@@ -116,13 +116,21 @@ const AUTO_HYDRATED_MEDIA_PARTS = new Set([
 ]);
 
 /**
+ * A run-resource URI names a conversation right after the scheme. Text that only
+ * mentions the scheme, such as the `flujo://run/…` example in FLUJO's system
+ * prompt, names nothing to read and must not offer `read_resource` on a turn that
+ * deliberately sends no tools (the forced summary turn, #253).
+ */
+const RUN_RESOURCE_URI = new RegExp(`${RUN_RESOURCE_SCHEME.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}[A-Za-z0-9_-]`);
+
+/**
  * Find a run-resource URI the model can actually see and pass to
  * `read_resource`. Structured media references are transport handles that are
  * hydrated into provider-native bytes before dispatch, so arming a tool for
  * those alone is both unnecessary and misleading.
  */
 function hasModelReadableRunResourceUri(value: unknown): boolean {
-  if (typeof value === 'string') return value.includes(RUN_RESOURCE_SCHEME);
+  if (typeof value === 'string') return value.includes(RUN_RESOURCE_SCHEME) && RUN_RESOURCE_URI.test(value);
   if (Array.isArray(value)) return value.some(hasModelReadableRunResourceUri);
   if (!value || typeof value !== 'object') return false;
   const record = value as Record<string, unknown>;
