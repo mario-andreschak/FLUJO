@@ -19,6 +19,10 @@ import { saveConfig } from '@/backend/services/mcp/config';
 import { previewBundledHostConsent, approveBundledHostConsent } from '@/backend/services/security/bundledMcpConsent';
 
 const store = new Map<string, unknown>();
+// Every launch of the real bundled Bash server re-checks its owner consent, and
+// each check walks the bundled dependency graph (3-5 s on Windows). Setup and a
+// case each launch it more than once, so they get two minutes and keep every check.
+const REAL_BASH_TIMEOUT_MS = 120_000;
 let fixtureFlow: Flow;
 
 jest.mock('@/utils/storage/backend', () => ({
@@ -130,7 +134,7 @@ describe('Real Bash Static scheduled process result (#537/#538)', () => {
     const connected = await mcpService.connectServer('bash');
     phase('connection-ready');
     expect(connected).toMatchObject({ success: true });
-  }, 60_000);
+  }, REAL_BASH_TIMEOUT_MS);
 
   beforeEach(async () => {
     const preparationStarted = performance.now();
@@ -162,7 +166,7 @@ describe('Real Bash Static scheduled process result (#537/#538)', () => {
     // Observe the production method without replacing delivery or protocol data.
     toolCall = jest.spyOn(mcpService, 'callTool');
     expectedErrors = jest.spyOn(console, 'error').mockImplementation(() => {});
-  }, 60_000);
+  }, REAL_BASH_TIMEOUT_MS);
 
   afterEach(async () => {
     toolCall.mockRestore();
@@ -230,7 +234,7 @@ describe('Real Bash Static scheduled process result (#537/#538)', () => {
     expect(record.outputText).toContain('PROBE_SUCCESS');
     expect(record.outputText).not.toBe('Processing complete.');
     expect(events).toEqual(expect.arrayContaining([expect.objectContaining({ status: 'completed', outputText: record.outputText })]));
-  }, 60_000);
+  }, REAL_BASH_TIMEOUT_MS);
 
   it('exit 2 in fail mode records a structured error in ephemeral history and terminal events', async () => {
     fixtureFlow = flow(2, 'fail');
@@ -243,7 +247,7 @@ describe('Real Bash Static scheduled process result (#537/#538)', () => {
     expect(record.errorDetails).toMatchObject({ code: 'static_mcp_tool_error', type: 'mcp_tool_error' });
     expect(events).toEqual(expect.arrayContaining([expect.objectContaining({ status: 'error' })]));
     expect(events.some(event => 'status' in event && event.status === 'completed')).toBe(false);
-  }, 60_000);
+  }, REAL_BASH_TIMEOUT_MS);
 
   it('exit 2 produces an error flow result and run:done error without following normal Finish', async () => {
     fixtureFlow = flow(2, 'fail');
@@ -256,7 +260,7 @@ describe('Real Bash Static scheduled process result (#537/#538)', () => {
     expect(result.error?.message).toContain('PROBE_FAILURE');
     expect(emitted).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'run:done', status: 'error', error: expect.objectContaining({ code: 'static_mcp_tool_error' }) })]));
     executedRunIndex();
-  }, 60_000);
+  }, REAL_BASH_TIMEOUT_MS);
 
   it('exit 2 in continue mode preserves completed fallback and inspectable tool context', async () => {
     fixtureFlow = flow(2, 'continue', false);
@@ -271,5 +275,5 @@ describe('Real Bash Static scheduled process result (#537/#538)', () => {
     expect(toolMessage?.content).toContain('"isError":true');
     expect(emitted).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'run:done', status: 'completed' })]));
     executedRunIndex();
-  }, 60_000);
+  }, REAL_BASH_TIMEOUT_MS);
 });
