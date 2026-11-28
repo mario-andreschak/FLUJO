@@ -58,6 +58,8 @@ describe('POST /api/packages/uninstall', () => {
     expect(await res.json()).toEqual(summary);
     expect(uninstallPackageMock).toHaveBeenCalledWith('my-pkg', {
       allowPersonaPlannedExecutions: false,
+      plan: null,
+      editor: null,
     });
   });
 
@@ -119,6 +121,8 @@ describe('POST /api/packages/uninstall', () => {
     expect(res.status).toBe(200);
     expect(uninstallPackageMock).toHaveBeenCalledWith('my-pkg', {
       allowPersonaPlannedExecutions: false,
+      plan: null,
+      editor: null,
     });
   });
 
@@ -130,6 +134,8 @@ describe('POST /api/packages/uninstall', () => {
     expect(res.status).toBe(200);
     expect(uninstallPackageMock).toHaveBeenCalledWith('my-pkg', {
       allowPersonaPlannedExecutions: true,
+      plan: null,
+      editor: null,
     });
   });
 });
