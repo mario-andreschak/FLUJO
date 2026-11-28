@@ -26,7 +26,7 @@ things stop. This is the "bus factor" gap in the
 | Product direction, breaking changes, licence, removing features | Mario | Mario, written down in the issue |
 | Who gets access, and how much | Mario | Mario; see [access](#access-and-rotation) |
 | Releases and their timing | Mario (agents release under his instructions) | Unchanged |
-| Private security reports | Mario | A named responder plus a backup (shared with [#565](https://github.com/mario-andreschak/FLUJO/issues/565)) |
+| Private security reports | Mario (named security owner in SECURITY.md) | A backup responder (shared with [#565](https://github.com/mario-andreschak/FLUJO/issues/565)) |
 
 An AI agent can write and merge code for Mario, but it never counts as a
 reviewer, a backup or a maintainer.

@@ -19,7 +19,7 @@ that page.
 | --- | --- | --- | --- | --- |
 | Idea / product fit | A− | Proof that people other than the author use it again and again | [#577](https://github.com/mario-andreschak/FLUJO/issues/577), [#572](https://github.com/mario-andreschak/FLUJO/issues/572) | No: needs real users |
 | Feature surface | A− | The main journeys checked on the shipped installers, not only on source | [#572](https://github.com/mario-andreschak/FLUJO/issues/572), [#570](https://github.com/mario-andreschak/FLUJO/issues/570), [#578](https://github.com/mario-andreschak/FLUJO/issues/578) | Mostly yes |
-| Engineering discipline | B+ | Merge rules that block failing changes; 70 open code-scanning alerts; 6 open dependency alerts; a named security responder | [#565](https://github.com/mario-andreschak/FLUJO/issues/565), [#576](https://github.com/mario-andreschak/FLUJO/issues/576) | Partly: merge rules need Mario's decision, the responder needs a person |
+| Engineering discipline | B+ | Merge rules that block failing changes; 70 open code-scanning alerts; 6 open dependency alerts; a backup security responder | [#565](https://github.com/mario-andreschak/FLUJO/issues/565), [#576](https://github.com/mario-andreschak/FLUJO/issues/576) | Partly: Mario chose fast merges over merge rules, so release gates do that job; Mario is the named security owner; a backup needs a second person |
 | Code health | B− | The four biggest files keep growing; 802 listed lint exceptions; a second person who can change the core | [#571](https://github.com/mario-andreschak/FLUJO/issues/571), [#1423](https://github.com/mario-andreschak/FLUJO/issues/1423), [#661](https://github.com/mario-andreschak/FLUJO/issues/661) | Splitting yes; the second person no |
 | Security | C+ | Credentials and login are protected only if the owner opts in; shared use is not isolated; scanner alerts in MCP code; no outside security review | **No owner** for the defaults (see below), [#565](https://github.com/mario-andreschak/FLUJO/issues/565), [#573](https://github.com/mario-andreschak/FLUJO/issues/573)–[#575](https://github.com/mario-andreschak/FLUJO/issues/575), [#578](https://github.com/mario-andreschak/FLUJO/issues/578) | Mostly yes, except the outside review |
 | Maturity / stability | C | Long real-model runs; installed restart and backup checks; experimental features still experimental; open bug reports | [#570](https://github.com/mario-andreschak/FLUJO/issues/570), [#578](https://github.com/mario-andreschak/FLUJO/issues/578), single bug issues | Yes, but long runs need elapsed time and a provider budget |
@@ -86,8 +86,8 @@ not kept current.
   - **6 open dependency alerts**: the five `hono` alerts are fixed on the cleanup
     branch (4.13.18). The `minimatch` alert (development only) waits for a Jest
     release on glob 14; forcing it could break the test runner.
-  - Response targets are now written in SECURITY.md, but no named security
-    responder or backup exists.
+  - Response targets are written in SECURITY.md and Mario is named there as
+    security owner (2026-11-28). No backup responder exists yet.
 
 ### Code health (B−)
 
@@ -213,10 +213,12 @@ not kept current.
 
 ## What only people can do
 
-- [ ] Decide whether `main` should require passing checks before a merge. Auto-merge
-      lets agents keep working without waiting. The ruleset, the one command and
-      the trade-off are in [main merge rules](../security/main-merge-rules.md) (#565).
-- [ ] Name a security responder and a backup (#565, #576).
+- [x] Decide whether `main` should require passing checks before a merge: decided
+      on 2026-11-28 to keep fast merges without required checks. Release gates refuse
+      any release whose exact commit did not pass verification. The ruleset and the
+      trade-off stay in [main merge rules](../security/main-merge-rules.md) (#565).
+- [x] Name a security owner: Mario, in SECURITY.md (2026-11-28, #565).
+- [ ] Name a backup security responder besides Mario (#576).
 - [ ] Find two more human maintainers and outside contributors (#576).
 - [ ] Run the product-fit pilot with real users (#577).
 - [x] Maintenance exercise (#661): done on 2026-11-28 by an AI agent, as the

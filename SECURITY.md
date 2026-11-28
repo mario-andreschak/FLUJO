@@ -52,13 +52,16 @@ What happens next, and how fast, is written in
 | Medium | 30 days | 90 days |
 | Low | 90 days | 180 days |
 
-These are targets, not a contract: no named human responder or trained backup
-exists yet, and no practice run of the full path has happened.
+These are targets, not a contract. The maintainer, Mario Andreschak, owns
+security and answers reports. No trained backup exists yet, and no practice run of
+the full path has happened.
 
-Security responders: none named yet
+Security responders: @mario-andreschak
 
 The release reassessment reads the line above after every release: it counts the
 GitHub handles on it (for example `@name`) and asks for a responder and a backup.
+The project's own accounts, including the maintainer's, do not count toward that,
+because the goal is someone who can answer when the maintainer cannot.
 
 In a private report include affected source commit and installed artifact/version,
 OS/install/exposure mode, prerequisites, a minimal sanitized reproduction,
