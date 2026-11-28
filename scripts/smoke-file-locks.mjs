@@ -9,6 +9,7 @@
  *   Windows refuse a rename over the file with EPERM.
  * Other systems have no mandatory locks, so the lock run is Windows only.
  */
+import { spawn } from 'node:child_process';
 import { constants, promises as fs } from 'node:fs';
 import path from 'node:path';
 
@@ -54,30 +55,59 @@ async function readerGotIn(file, handle) {
   try {
     const [held, opened] = await Promise.all([handle.stat({ bigint: true }), probe.stat({ bigint: true })]);
     return held.dev === opened.dev && held.ino === opened.ino
-      ? `a second reader opened the held file itself (file ${held.ino})`
-      : `the name now points to another file (held ${held.ino}, now ${opened.ino})`;
+      ? { replaced: false, text: `a second reader opened the held file itself (file ${held.ino})` }
+      : { replaced: true, text: `the name now points to another file (held ${held.ino}, now ${opened.ino})` };
   } finally { await probe.close(); }
+}
+
+/** Holds an exclusive byte-range lock over the whole file from a helper process, as backup tools do. */
+const BYTE_LOCK_SCRIPT = [
+  "$s = [IO.File]::Open($env:FLUJO_LOCK_FILE, 'Open', 'Read', 'ReadWrite')",
+  '$s.Lock(0, [Int64]::MaxValue)',
+  "[Console]::Out.WriteLine('held'); [Console]::Out.Flush()",
+  '[void][Console]::In.ReadLine()',
+  '$s.Unlock(0, [Int64]::MaxValue); $s.Close()',
+].join('; ');
+
+export async function holdBytes(file, { spawnProcess = spawn } = {}) {
+  const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const child = spawnProcess(powershell, ['-NoProfile', '-NonInteractive', '-Command', BYTE_LOCK_SCRIPT],
+    { env: { ...process.env, FLUJO_LOCK_FILE: file }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  const exited = new Promise((resolve) => { child.once('exit', resolve); });
+  let errors = '';
+  child.stderr.on('data', (chunk) => { errors += chunk; });
+  await new Promise((resolve, reject) => {
+    child.stdout.on('data', (chunk) => { if (String(chunk).includes('held')) resolve(); });
+    child.once('error', reject);
+    exited.then((code) => reject(new Error(`The byte-range lock helper ended (${code}) before it held ${path.basename(file)}: ${errors.trim()}`)));
+  });
+  return { how: 'byte range', release: async () => { child.stdin.end('\n'); await exited; } };
 }
 
 /**
  * Opens a handle the way a scanner does. An exclusive lock is checked to really
- * keep other readers out of the file at that name; while it does not, the lock
- * is taken again until `waitMs` has passed.
+ * keep other readers out of the file at that name; a file replaced meanwhile is
+ * locked again. When Windows still lets a reader into the held file itself,
+ * the file's bytes are locked instead, and reads must then fail with EBUSY.
  */
-export async function holdFile(file, kind, { platform = process.platform, waitMs = 30_000 } = {}) {
+export async function holdFile(file, kind, { platform = process.platform, waitMs = 30_000, lockBytes = holdBytes } = {}) {
   if (platform !== 'win32') throw new Error('Mandatory file locks exist only on Windows.');
   const flags = constants.O_RDONLY | (kind === 'exclusive' ? WINDOWS_NO_SHARING : 0);
   const deadline = Date.now() + waitMs;
   for (;;) {
     const handle = await openWhenFree(file, flags, deadline);
-    if (kind !== 'exclusive') return { release: () => handle.close() };
+    if (kind !== 'exclusive') return { how: 'open handle', release: () => handle.close() };
     let leak;
     try { leak = await readerGotIn(file, handle); }
     catch (error) { await handle.close().catch(() => {}); throw error; }
-    if (!leak) return { release: () => handle.close() };
+    if (!leak) return { how: 'no sharing', release: () => handle.close() };
     await handle.close();
-    if (Date.now() > deadline) throw new Error(`Windows did not apply the exclusive lock on ${path.basename(file)}: ${leak}.`);
-    await pause(10);
+    if (leak.replaced && Date.now() <= deadline) { await pause(10); continue; }
+    const held = await lockBytes(file);
+    const read = await fs.readFile(file).then(() => undefined, (error) => error);
+    if (read?.code === 'EBUSY') return held;
+    await held.release();
+    throw new Error(`Windows applied neither lock on ${path.basename(file)}: ${leak.text}; with its bytes locked a read ${read ? `failed with ${read.code}` : 'still succeeded'}.`);
   }
 }
 
@@ -101,7 +131,7 @@ export async function runWhileHeld({ file, kind, labels, operation, logs, hold =
   } finally { await held.release(); }
   const result = await running;
   const met = traced().filter((trace) => labels.includes(trace.label));
-  return { result, met };
+  return { result, met, how: held.how };
 }
 
 /** Runs each target until the app met its lock, up to `tries` times; fails when a target was never met. */
@@ -109,13 +139,14 @@ export async function qualifyUnderLocks(targets, { logs, tries = 3, hold, log = 
   const report = [];
   for (const target of targets) {
     let met = [];
+    let how;
     for (let attempt = 1; attempt <= tries && met.length === 0; attempt += 1) {
-      ({ met } = await runWhileHeld({ ...target, logs, hold }));
+      ({ met, how } = await runWhileHeld({ ...target, logs, hold }));
     }
     if (met.length === 0) {
       throw new Error(`No ${target.labels.join(' or ')} step met the ${target.kind} lock on ${path.basename(target.file)} during ${target.name}; the lock run would prove nothing.`);
     }
-    const summary = `${target.name}: met the ${target.kind} lock on ${path.basename(target.file)} (${met.map((trace) => `${trace.label} ${trace.code}`).join(', ')}) and finished`;
+    const summary = `${target.name}: met the ${target.kind} lock${how ? ` (${how})` : ''} on ${path.basename(target.file)} (${met.map((trace) => `${trace.label} ${trace.code}`).join(', ')}) and finished`;
     report.push(summary);
     log(summary);
   }

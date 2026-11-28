@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { assertNoRefusal, findServerConfig, holdFile, qualifyUnderLocks, retryTraces, runWhileHeld } from './smoke-file-locks.mjs';
+import { assertNoRefusal, findServerConfig, holdBytes, holdFile, qualifyUnderLocks, retryTraces, runWhileHeld } from './smoke-file-locks.mjs';
 import { probeResourceListing } from './smoke-mcp-artifacts.mjs';
 
 const windowsOnly = { skip: process.platform !== 'win32' && 'Mandatory file locks exist only on Windows.' };
@@ -136,6 +136,19 @@ test('an exclusive lock makes every other open fail with EBUSY until it is relea
     try {
       await assert.rejects(fs.readFile(file), { code: 'EBUSY' });
       assert.equal((await fs.lstat(file)).isFile(), true);
+    } finally { await held.release(); }
+    assert.equal(await fs.readFile(file, 'utf8'), '{"owner":true}');
+  });
+});
+
+test('a byte-range lock, the fallback when a reader gets past no sharing, makes reads fail with EBUSY until released', windowsOnly, async () => {
+  await withDirectory(async (directory) => {
+    const file = path.join(directory, 'owner.json');
+    await fs.writeFile(file, '{"owner":true}');
+    const held = await holdBytes(file);
+    try {
+      assert.equal(held.how, 'byte range');
+      await assert.rejects(fs.readFile(file), { code: 'EBUSY' });
     } finally { await held.release(); }
     assert.equal(await fs.readFile(file, 'utf8'), '{"owner":true}');
   });
