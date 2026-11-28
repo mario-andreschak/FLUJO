@@ -368,7 +368,11 @@ export function createFlujoProbe({ JSZip, pause = delay }) {
         approvals[marker] = waiting.find(item => item.runId === runs[marker])?.approvalId;
         if (!approvals[marker]) throw new Error(`The run to ${marker} is not in the list of waiting approvals.`);
       }
-      await waitFor(() => standIns.requestsFor('schedule').length > 0, { deadlineMs, pause, message: 'The schedule did not run before the restart.' });
+      // A model call alone is not enough: the app may be killed before that run is
+      // written to the history. Wait until one scheduled run has finished and been recorded.
+      await waitFor(async () => standIns.requestsFor('schedule').length > 0
+        && (await runsOf(request, plans.schedule.id)).some(run => run.status === 'completed'),
+      { deadlineMs, pause, message: 'The schedule did not run before the restart.' });
       return { plans, runs, approvals };
     },
 
