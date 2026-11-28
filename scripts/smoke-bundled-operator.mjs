@@ -42,10 +42,16 @@ export async function createSmokeOperator({ scopes = ['control:admin', 'mcp:acce
     issuer = loaded.exports;
     issuerEquipment = 'compiled-production-source';
   }
-  const parent = await fs.realpath(process.platform === 'win32' ? process.env.LOCALAPPDATA : os.tmpdir());
+  // FLUJO refuses an owner file in a folder that another account could replace,
+  // so on Windows the folder sits right in the home folder: its only parents are
+  // the home folder, C:\Users and C:\. Deeper folders such as AppData\Local or
+  // Temp can grant other accounts change rights (packaged apps and sandboxes add
+  // such grants), and a packaged app sees AppData redirected into its own storage.
+  const parent = await fs.realpath(process.platform === 'win32' ? os.homedir() : os.tmpdir());
   const directory = await fs.mkdtemp(path.join(parent, 'flujo-smoke-operator-'));
-  // A packaged desktop app can see this folder redirected into its own storage,
-  // so compare against where it resolved when it was made, not its plain name.
+  // Compare against where the folder resolved when it was made, not its plain
+  // name, and hand FLUJO that place too: it refuses an approval folder whose
+  // real location differs from its name.
   const resolved = await fs.realpath(directory);
   const restore = async () => {
     const stat = await fs.lstat(directory);
@@ -58,10 +64,10 @@ export async function createSmokeOperator({ scopes = ['control:admin', 'mcp:acce
     await ensurePrivateDirectory(directory);
     const issued = issuer.issueOwnerCredential(scopes, Date.now() + ttlMs);
     const policy = issuer.ownerPolicySchema.parse({ schemaVersion: 1, ownerId: 'packed-smoke-operator', credentials: [issued.record] });
-    const ownerFile = path.join(directory, 'owner.json');
+    const ownerFile = path.join(resolved, 'owner.json');
     await writePrivateJson(ownerFile, policy, { exclusive: true });
     return { token: issued.token, issuerSourceSha256, issuerCompiledSha256, issuerEquipment, env: { FLUJO_OWNER_AUTH_FILE: ownerFile,
-      FLUJO_MCP_TRUSTED_HOST_FILE: path.join(directory, 'approval.json') }, restore };
+      FLUJO_MCP_TRUSTED_HOST_FILE: path.join(resolved, 'approval.json') }, restore };
   } catch (error) {
     try { await restore(); } catch (cleanup) { throw new AggregateError([error, cleanup], 'Smoke operator setup and cleanup failed.', { cause: error }); }
     throw error;
