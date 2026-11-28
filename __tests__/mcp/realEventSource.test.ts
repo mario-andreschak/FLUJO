@@ -106,6 +106,13 @@ function alive(pid: number): boolean {
   }
 }
 
+/** The fixture announces its own loopback control port; only a valid port number reaches a request. */
+function fixtureControlUrl(announcedPort: unknown, route: string): string {
+  const port = Number(announcedPort);
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) throw new Error(`The event source announced an invalid port: ${String(announcedPort)}`);
+  return `http://127.0.0.1:${port}${route}`;
+}
+
 /** The outside server, seen from the test: its control port, its history file. */
 class EventSource {
   readonly dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flujo-event-source-'));
@@ -113,8 +120,12 @@ class EventSource {
   private port = 0;
 
   announced(): { pid: number; port: number } | null {
-    const file = path.join(this.dir, 'control.json');
-    return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+    try {
+      return JSON.parse(fs.readFileSync(path.join(this.dir, 'control.json'), 'utf8'));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw error;
+    }
   }
 
   /** Streamable HTTP: the test starts the server itself, as an independent process. */
@@ -132,7 +143,7 @@ class EventSource {
   async request<T>(route: string, body?: unknown): Promise<T> {
     const announced = this.announced();
     if (!announced) throw new Error('The event source is not running');
-    const response = await fetch(`http://127.0.0.1:${announced.port}${route}`, body === undefined
+    const response = await fetch(fixtureControlUrl(announced.port, route), body === undefined
       ? undefined
       : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     if (!response.ok) throw new Error(`${route} answered ${response.status}`);
@@ -149,11 +160,15 @@ class EventSource {
 
   /** An event that happened upstream while the server was down. */
   recordWhileDown(text: string): void {
-    const history = path.join(this.dir, 'history.jsonl');
-    const count = fs.existsSync(history) ? fs.readFileSync(history, 'utf8').split('\n').filter(Boolean).length : 0;
-    fs.appendFileSync(history, `${JSON.stringify({
-      eventId: `evt-${count + 1}`, name: 'message.received', timestamp: new Date().toISOString(), data: { text },
-    })}\n`);
+    const history = fs.openSync(path.join(this.dir, 'history.jsonl'), 'a+');
+    try {
+      const count = fs.readFileSync(history, 'utf8').split('\n').filter(Boolean).length;
+      fs.appendFileSync(history, `${JSON.stringify({
+        eventId: `evt-${count + 1}`, name: 'message.received', timestamp: new Date().toISOString(), data: { text },
+      })}\n`);
+    } finally {
+      fs.closeSync(history);
+    }
   }
 
   async kill(): Promise<number> {

@@ -1,13 +1,14 @@
 // Real stdio MCP server for the secret setting checks (#1337). Its one tool,
-// `deploy`, answers with a hash of the FLY_API_TOKEN it was started with, so a
-// test can tell which value arrived without the secret ever being printed.
+// `deploy`, answers with an scrypt fingerprint of the FLY_API_TOKEN it was
+// started with, so a test can tell which value arrived without the secret ever
+// being printed.
 // It records its pid so tests can tell a restarted process from the old one.
 import { appendFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { scryptSync } from 'node:crypto';
 
 if (process.env.PID_FILE) appendFileSync(process.env.PID_FILE, `${process.pid}\n`);
 const write = message => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
-const token = createHash('sha256').update(process.env.FLY_API_TOKEN ?? '').digest('hex');
+const token = scryptSync(process.env.FLY_API_TOKEN ?? '', 'flujo-secret-env-fixture', 32).toString('hex');
 let buffer = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', chunk => {

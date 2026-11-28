@@ -109,8 +109,13 @@ const server = createServer(async (request, response) => {
     return send(response, status, records);
   }
   if (url.pathname === '/backup') {
-    if (existsSync(lock)) return send(response, 423, { error: 'a backup is under way' });
-    if (mode === 'backup-lock') await writeFile(lock, 'backup under way');
+    if (mode !== 'backup-lock' && existsSync(lock)) return send(response, 423, { error: 'a backup is under way' });
+    if (mode === 'backup-lock') {
+      try { await writeFile(lock, 'backup under way', { flag: 'wx' }); } catch (error) {
+        if (error.code === 'EEXIST') return send(response, 423, { error: 'a backup is under way' });
+        throw error;
+      }
+    }
     if (url.searchParams.get('slow')) await new Promise(resolve => setTimeout(resolve, 5_000));
     if (mode === 'backup-lock') await rm(lock, { force: true });
     return send(response, 200, records);
