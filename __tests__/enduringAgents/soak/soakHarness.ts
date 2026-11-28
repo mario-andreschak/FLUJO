@@ -710,8 +710,13 @@ async function compactRuntime(personaId: string, now: number) {
 
   // Pruning deletes only once measured Persona cleanup is active (#481); the
   // soak exercises that state directly instead of waiting a simulated week.
-  const activeCleanup = jest.spyOn(personaRuntimeRetentionControl, 'getPersonaRuntimeRetentionMode')
-    .mockResolvedValue('active');
+  // The test file mocks the mode (see personaSoak.test.ts).
+  const mode = personaRuntimeRetentionControl.getPersonaRuntimeRetentionMode;
+  const measuredMode = jest.isMockFunction(mode) ? mode.getMockImplementation() : undefined;
+  if (!jest.isMockFunction(mode) || !measuredMode) {
+    throw new Error('Mock personaRuntimeRetentionControl.getPersonaRuntimeRetentionMode with the real one in the soak test file.');
+  }
+  mode.mockResolvedValue('active');
   let pruning: Awaited<ReturnType<typeof prunePersonaLeaseHistory>>;
   try {
     pruning = await prunePersonaLeaseHistory(personaId, {
@@ -719,7 +724,7 @@ async function compactRuntime(personaId: string, now: number) {
       maxDeletesPerSweep: 10_000,
     });
   } finally {
-    activeCleanup.mockRestore();
+    mode.mockImplementation(measuredMode);
   }
   const after = await listPersonaLeaseRecords(personaId);
   if (pruning.retainedUnverifiable > 0) {

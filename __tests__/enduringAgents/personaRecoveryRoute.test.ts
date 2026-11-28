@@ -11,7 +11,11 @@ const workerMock = jest.fn();
 const originalSnapshotControlToken = process.env.FLUJO_SNAPSHOT_CONTROL_TOKEN;
 const fixtureControlToken = 'persona-recovery-fixture-control';
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: () => unlockMock() }));
-jest.mock('@/backend/services/workspace/workerMode', () => ({ isWorkerMode: () => workerMock(), assertWorkerRequestReady: () => undefined }));
+jest.mock('@/backend/services/workspace/workerMode', () => ({
+  isWorkerMode: () => workerMock(),
+  assertWorkerRequestReady: () => null,
+  waitForWorkerRequestReady: async () => null,
+}));
 jest.mock('@/backend/services/enduringAgents/personaRecoveryCapture', () => ({ capturePersonaRecovery: (...args: unknown[]) => captureMock(...args) }));
 jest.mock('@/backend/services/enduringAgents/personaRecoveryPlan', () => ({ planPersonaRecoveryRestore: (...args: unknown[]) => planMock(...args) }));
 jest.mock('@/backend/services/enduringAgents/personaRecoveryRestore', () => ({ restorePersonaRecovery: (...args: unknown[]) => restoreMock(...args) }));

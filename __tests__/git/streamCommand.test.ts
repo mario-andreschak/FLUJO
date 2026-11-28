@@ -40,6 +40,9 @@ import { createNdjsonParser } from '@/shared/utils/ndjson';
 // Use a directory that actually exists so the route's fs.access(savePath) guard passes;
 // spawn is mocked, so no real process runs in it.
 const SAVE_PATH = os.tmpdir();
+// A production NODE_ENV makes FLUJO keep its first data folder for the whole process
+// (#757). Every test here gets its own folder, so the stand-in environment says "test".
+const HOST_NODE_ENV = 'test';
 
 function makeChild() {
   const child = new EventEmitter() as EventEmitter & {
@@ -98,7 +101,7 @@ describe('git route streaming Install/Build (#65)', () => {
     ['stored profile', 'global policy'].map(mutation => [action, mutation]),
   ))('%s rechecks %s changed while filesystem access is paused', async (action, mutation) => {
     const envReplacement = jest.replaceProperty(process, 'env', {
-      NODE_ENV: 'production', FLUJO_DATA_DIR: privateFixture.root,
+      NODE_ENV: HOST_NODE_ENV, FLUJO_DATA_DIR: privateFixture.root,
     });
     const originalAccess = fs.access.bind(fs);
     let reachedPause!: () => void;
@@ -154,7 +157,7 @@ describe('git route streaming Install/Build (#65)', () => {
     ['FLUJO_WORKER_MODE', '1'],
   ])('refuses every install/build variant before subprocesses for %s=%s', async (name, value) => {
     const envReplacement = jest.replaceProperty(process, 'env', {
-      NODE_ENV: 'production', FLUJO_DATA_DIR: privateFixture.root, [name]: value,
+      NODE_ENV: HOST_NODE_ENV, FLUJO_DATA_DIR: privateFixture.root, [name]: value,
     });
     try {
       for (const action of ['install', 'build', 'installStream', 'buildStream']) {
@@ -219,7 +222,7 @@ describe('git route streaming Install/Build (#65)', () => {
     ['buildStream', 'buildCommand', 'npm run build'],
   ])('%s scopes host credentials while preserving explicit server environment', async (action, commandKey, command) => {
     const envReplacement = jest.replaceProperty(process, 'env', {
-      NODE_ENV: 'production',
+      NODE_ENV: HOST_NODE_ENV,
       FLUJO_DATA_DIR: privateFixture.root,
       PATH: 'synthetic-installer-path',
       HOME: 'synthetic-installer-home',

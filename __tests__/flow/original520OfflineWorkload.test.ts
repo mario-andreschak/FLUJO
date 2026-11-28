@@ -10,7 +10,7 @@ import type { Flow } from '@/shared/types/flow';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { CompletionInput } from '@/backend/services/model/adapters/types';
 import type { SubflowInvocation, SubflowNodePrepResult } from '@/backend/execution/flow/types';
-import { createArchiveOwnedFixture } from './fixtures/archiveOwnedFixture';
+import { archiveFixtureChildEnv, archiveFixtureParentInChild, createArchiveOwnedFixture } from './fixtures/archiveOwnedFixture';
 import { witnessArchiveHistory } from './fixtures/archiveHistoryWitness';
 
 // This switch exists only in this disposable test worker. No production bypass.
@@ -137,7 +137,7 @@ async function installedSdkMetadata() {
 
 async function workerScenario(root: string) {
   const resolved = await fs.realpath(root);
-  if (resolved !== path.resolve(root) || path.dirname(resolved) !== await fs.realpath(os.tmpdir())
+  if (resolved !== path.resolve(root) || path.dirname(resolved) !== await archiveFixtureParentInChild()
       || !path.basename(resolved).startsWith('flujo-archive-control-')) throw new Error('Unowned workload root');
   process.env.FLUJO_DATA_DIR = resolved;
   delete process.env.FLUJO_PARENT_DATA_DIR;
@@ -396,7 +396,7 @@ if (process.env.FLUJO_520_WORKER) {
       [cli, '--selectProjects', 'node', '--runInBand', '--runTestsByPath', __filename], {
         cwd: checkout, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
         env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, TMP: process.env.TMP,
-          NODE_ENV: 'test', FLUJO_520_WORKER: mode, FLUJO_520_ROOT: owned.root },
+          NODE_ENV: 'test', FLUJO_520_WORKER: mode, FLUJO_520_ROOT: owned.root, ...archiveFixtureChildEnv(owned) },
       });
     child.stdin.end();
     const stdout: Buffer[] = [], stderr: Buffer[] = [];

@@ -53,6 +53,16 @@ describe('compactForWire', () => {
     expect(wireHasRunResourceUri(readableMarker)).toBe(true);
   });
 
+  it('does not count text that only mentions the run-resource scheme as a link', () => {
+    const storedResultsGuidance: Msg[] = [{
+      role: 'system',
+      content: '## Stored results\n- A long tool result may be replaced by a `flujo://run/…` link. Read it with `read_resource` instead of running the tool again.',
+    }];
+    expect(wireHasRunResourceUri(storedResultsGuidance)).toBe(false);
+    expect(wireHasRunResourceUri([{ role: 'user', content: 'Read flujo://run/... links or flujo://run/ alone.' }])).toBe(false);
+    expect(wireHasRunResourceUri([...storedResultsGuidance, { role: 'tool', tool_call_id: 'c1', content: 'Full result: flujo://run/conv-1/res_2' }])).toBe(true);
+  });
+
   it('returns the input untouched when nothing is old enough to compact', () => {
     const msgs: Msg[] = [
       { role: 'system', content: 'sys' },
