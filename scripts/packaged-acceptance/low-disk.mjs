@@ -2,7 +2,7 @@
 // in the disk-full check is the operating system's own answer (ENOSPC), not a
 // simulated error. Linux uses tmpfs, Windows a virtual disk, macOS a disk
 // image and Docker a tmpfs volume that a holder container keeps mounted.
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { delay, runCommand } from './targets.mjs';
 
@@ -124,6 +124,21 @@ async function retry(operation, { attempts = 10, pause = delay, waitMs = 500 } =
   }
 }
 
+/** Windows keeps a deleted file listed until its last handle closes, so its folder cannot be removed yet. */
+async function stillListed(file) {
+  try { return (await readdir(path.dirname(file))).includes(path.basename(file)); } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
+async function deleteReleased(file, pause) {
+  await retry(async () => {
+    await rm(file, { force: true });
+    if (await stillListed(file)) throw new Error(`${file} is still held open by the operating system`);
+  }, { pause, attempts: 120 });
+}
+
 /**
  * Create the small volume for a host run. `root` is the folder on it; the data
  * folder goes into `root/data` and the filler next to it, so the app never
@@ -142,7 +157,7 @@ export async function createHostVolume({ workDirectory, sizeMiB = LOW_DISK_MIB, 
   }
   const removeVolume = async () => {
     await retry(() => runAll(plan.remove, run), { pause });
-    for (const file of [...(plan.files ?? []), ...Object.keys(plan.scripts)]) await rm(file, { force: true });
+    for (const file of [...(plan.files ?? []), ...Object.keys(plan.scripts)]) await deleteReleased(file, pause);
   };
   const filler = hostFiller({ fillerDirectory: mountPoint, sizeMiB, run, node });
   let capacityBytes;
