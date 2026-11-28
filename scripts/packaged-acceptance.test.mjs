@@ -513,6 +513,24 @@ test('an upgrade keeps data written by the previous release and restores its bac
   assert.equal(JSON.parse(await readFile(path.join(directory, 'data', 'records.json'), 'utf8')).writtenBy, '1');
 });
 
+test('a previous release that hangs while starting is ended and started again; the release under test is not', async t => {
+  const directory = await sandbox(t);
+  const port = await unusedPort();
+  const fixturePrevious = fixtureTarget(directory, port, { label: 'previous release', version: '1' });
+  let starts = 0;
+  const previous = Object.assign(Object.create(fixturePrevious), {
+    start: async () => { starts += 1; return fixturePrevious.start(); },
+    request: (route, options) => (starts === 1 && route === '/api/cwd' ? Promise.resolve({ status: 503, bytes: Buffer.from('{}') }) : fixturePrevious.request(route, options)),
+  });
+  const candidate = fixtureTarget(directory, port, { version: '2' });
+  const standIns = await startStandIns();
+  t.after(() => standIns.close());
+  const report = await runAcceptance({ candidate, previous, probe: keyValueProbe, volume: fakeVolume(directory), standIns, timing: { ...quickTiming, readyMs: 1_000 } });
+  assert.equal(report.result, 'passed', JSON.stringify(report, null, 2));
+  assert.equal(starts, 2);
+  assert.equal(report.previousReleaseStarts, 2);
+});
+
 test('a release that ignores older data fails the upgrade check', async t => {
   const directory = await sandbox(t);
   const port = await unusedPort();

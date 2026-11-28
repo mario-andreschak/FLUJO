@@ -20,6 +20,11 @@ class FakeChild extends EventEmitter {
 }
 const runtime: AntigravityCliRuntime = { home: 'private', workingDirectory: 'neutral', env: { GEMINI_API_KEY: 'private-key' }, cleanup: async () => {} };
 let child: FakeChild;
+/** Waits until the CLI runs and FLUJO listens for it to end, however long a busy machine takes to get there. */
+async function started(): Promise<void> {
+  while (child.listenerCount('close') === 0) await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+}
 beforeEach(() => {
   child = new FakeChild();
   mockSpawn.mockReset().mockImplementation(() => { setImmediate(() => child.emit('spawn')); return child; });
@@ -154,8 +159,7 @@ test('a reopened conversation receives the prompt only after init confirms its i
   const events: string[] = [];
   const running = runAntigravityCli({ runtime, model: 'default', prompt: 'next question', signal: new AbortController().signal,
     resumeConversationId: 'saved-1', onEvent: event => { events.push(`${event.event}:${sent ? 'sent' : 'held'}`); } });
-  await new Promise(resolve => setImmediate(resolve));
-  await new Promise(resolve => setImmediate(resolve));
+  await started();
   expect(sent).toBe('');
   child.stdout.write(initLine('saved-1'));
   await running;
@@ -173,8 +177,7 @@ test.each([
   child.stdin.on('data', chunk => { sent += String(chunk); });
   const onEvent = jest.fn();
   const running = runAntigravityCli({ runtime, model: 'default', prompt: 'delta only', signal: new AbortController().signal, resumeConversationId: 'saved-1', onEvent });
-  await new Promise(resolve => setImmediate(resolve));
-  await new Promise(resolve => setImmediate(resolve));
+  await started();
   act();
   await expect(running).rejects.toMatchObject({ name: 'AntigravityResumeMiss' });
   expect(sent).toBe('');

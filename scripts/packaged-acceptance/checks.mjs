@@ -35,6 +35,8 @@ export const LIMITS = Object.freeze([
 ]);
 
 export const DEFAULT_TIMING = Object.freeze({ readyMs: 240_000, recoveryMs: 60_000, scheduleMs: 120_000, pause: delay });
+/** How often the previous release may be started before its start counts as failed. */
+export const PREVIOUS_RELEASE_STARTS = 3;
 
 /** The MCP checks come after every data check: they add servers and turn on encryption, which the data checks never expect. */
 export function planChecks({ upgrade, mcp = false }) {
@@ -123,6 +125,18 @@ export async function runAcceptance({ candidate, previous, probe, volume, standI
     }
   };
   const start = async target => { await target.start(); await waitUntilReady(target, probe, timing); };
+  // The previous release is a published build nobody can change. One that hung
+  // while starting on a busy machine is ended and started again, as a person
+  // would; the release under test gets no second start.
+  const startPrevious = async target => {
+    for (let attempt = 1; ; attempt += 1) {
+      try { return await start(target); } catch (error) {
+        if (attempt >= PREVIOUS_RELEASE_STARTS || !/did not answer within/.test(error.message)) throw error;
+        await target.kill();
+        report.previousReleaseStarts = attempt + 1;
+      }
+    }
+  };
   const stop = async (target, kind = 'stop') => {
     const record = kind === 'stop' ? await target.stop() : await target.kill();
     report.stops.push(record);
@@ -133,7 +147,7 @@ export async function runAcceptance({ candidate, previous, probe, volume, standI
   let original; let backup; let current; let restored;
   try {
     const writer = previous ?? candidate;
-    await check(previous ? 'previous-start' : 'start', () => start(writer));
+    await check(previous ? 'previous-start' : 'start', () => (previous ? startPrevious(writer) : start(writer)));
     await check('seed-and-backup', async () => {
       original = await probe.seed(writer.request);
       backup = await probe.backup(writer.request, original);
