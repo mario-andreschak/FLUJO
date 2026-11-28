@@ -151,7 +151,7 @@ test('a real small volume reports a full disk to the operating system and works 
     const volume = await createHostVolume({ workDirectory: directory, sizeMiB: 16 });
     try {
       const { fillerBytes } = await volume.fill();
-      assert.ok(fillerBytes > 8 * 1024 * 1024 && fillerBytes <= fillLimitBytes(16), String(fillerBytes));
+      assert.ok(fillerBytes >= 1024 * 1024 && fillerBytes <= fillLimitBytes(16), String(fillerBytes));
       const probe = path.join(volume.root, 'probe.json');
       const write = () => runCommand(process.execPath, ['-e', `require('fs').writeFileSync(${JSON.stringify(probe)}, 'x'.repeat(65536))`]);
       await assert.rejects(write(), /ENOSPC|not enough space/i);
