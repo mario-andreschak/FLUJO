@@ -133,6 +133,9 @@ it('reads only an own data code and never runs a getter', () => {
   expect(isTransientFileError('EBUSY')).toBe(false);
 });
 
+/** Another program (a virus scanner, an editor) keeping the file open for reading. */
+const holdOpenAsAnotherProgram = (file: string) => fs.open(file, 'r');
+
 describe('replaceFileWithRetry', () => {
   let root: string;
   beforeEach(async () => { root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-replace-retry-')); });
@@ -145,7 +148,7 @@ describe('replaceFileWithRetry', () => {
     await fs.writeFile(incoming, 'next');
     // Windows refuses to rename over a file another handle has open (EPERM);
     // other systems allow it, so this checks the real behaviour where it exists.
-    const reader = await fs.open(target, 'r');
+    const reader = await holdOpenAsAnotherProgram(target);
     const released = new Promise<void>(resolve => setTimeout(() => { void reader.close().then(resolve); }, 40));
     await replaceFileWithRetry(incoming, target, { label });
     await released;

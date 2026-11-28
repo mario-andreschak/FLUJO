@@ -276,6 +276,11 @@ export function messageEvents({ id = newId('msg'), model, blocks, usage = { inpu
   return events;
 }
 
+/** What a stand-in answers about a failure: the error's own message, never the error object or its stack. */
+export function publicErrorMessage(error) {
+  return typeof error?.message === 'string' ? error.message : 'The stand-in could not answer this request.';
+}
+
 /** The documented error body; `code` becomes `error.details.error_code`. */
 export function errorBody(type, message, requestId = newId('req'), code = undefined) {
   return { type: 'error', error: { type, message, ...(code ? { details: { error_code: code } } : {}) }, request_id: requestId };
@@ -529,7 +534,7 @@ export async function startAnthropicStandIn({
       send(response, 200, { id, type: 'message', role: 'assistant', model: body.model, content: blocks,
         stop_reason: blocks.some((block) => block.type === 'tool_use') ? 'tool_use' : 'end_turn', stop_sequence: null, usage }, headers);
     } catch (error) {
-      if (!response.headersSent) fail(response, error?.status ?? 500, error?.type ?? 'api_error', String(error?.message ?? error));
+      if (!response.headersSent) fail(response, error?.status ?? 500, error?.type ?? 'api_error', publicErrorMessage(error));
       else response.end();
     }
   });

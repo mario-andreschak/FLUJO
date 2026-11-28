@@ -125,10 +125,16 @@ async function snapshotRecordFiles(): Promise<Record<string, string>> {
         await visit(absolute);
         continue;
       }
-      const [stats, content] = await Promise.all([fs.stat(absolute), fs.readFile(absolute)]);
-      snapshot[path.relative(root, absolute)] = `${stats.mtimeMs}:${
-        createHash('sha256').update(content).digest('hex')
-      }`;
+      const handle = await fs.open(absolute, 'r');
+      try {
+        const stats = await handle.stat();
+        const content = await handle.readFile();
+        snapshot[path.relative(root, absolute)] = `${stats.mtimeMs}:${
+          createHash('sha256').update(content).digest('hex')
+        }`;
+      } finally {
+        await handle.close();
+      }
     }
   };
   await visit(root);

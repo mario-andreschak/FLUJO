@@ -13,8 +13,15 @@ let runs: number;
 async function hashFile(recorder: InspectionRecorder, gate?: Promise<void>): Promise<string> {
   runs += 1;
   await gate;
-  const before = await fs.promises.lstat(file, { bigint: true });
-  const digest = createHash('sha256').update(await fs.promises.readFile(file)).digest('hex');
+  const handle = await fs.promises.open(file, 'r');
+  let before: fs.BigIntStats;
+  let digest: string;
+  try {
+    before = await handle.stat({ bigint: true });
+    digest = createHash('sha256').update(await handle.readFile()).digest('hex');
+  } finally {
+    await handle.close();
+  }
   recorder.observed(file, before);
   const sibling = path.join(root, 'sibling');
   let answer: string | null = null;
@@ -53,10 +60,16 @@ test('a changed file forces a new inspection and a new result', async () => {
 
 test('a file replaced by one of the same size and time is still a new identity', async () => {
   const first = await store.inspect('key', recorder => hashFile(recorder));
-  const { atime, mtime } = fs.statSync(file);
-  fs.renameSync(file, `${file}.old`);
-  fs.writeFileSync(file, 'other revision');
-  fs.utimesSync(file, atime, mtime);
+  const previous = `${file}.old`;
+  fs.renameSync(file, previous);
+  const { atime, mtime } = fs.statSync(previous);
+  const replacement = fs.openSync(file, 'wx');
+  try {
+    fs.writeFileSync(replacement, 'other revision');
+    fs.futimesSync(replacement, atime, mtime);
+  } finally {
+    fs.closeSync(replacement);
+  }
   const second = await store.inspect('key', recorder => hashFile(recorder));
   expect(runs).toBe(2);
   expect(second).not.toBe(first);

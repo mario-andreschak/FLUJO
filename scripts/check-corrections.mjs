@@ -345,7 +345,8 @@ export function adoptAgentsTable(agentsText, existing) {
 }
 
 export function listTable(entries) {
-  const cell = (text) => text.replace(/\|/g, '\\|');
+  // A table cell escapes the escape character first, then the column separator.
+  const cell = (text) => text.replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
   return [
     '| Rule | Enforced by | File |',
     '|---|---|---|',

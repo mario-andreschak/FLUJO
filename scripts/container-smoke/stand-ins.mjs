@@ -9,7 +9,7 @@ import { performance } from 'node:perf_hooks';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { closer, listen, readBody, startAnthropicStandIn, systemTextOf, textOf } from '../anthropic-stand-in.mjs';
+import { closer, listen, publicErrorMessage, readBody, startAnthropicStandIn, systemTextOf, textOf } from '../anthropic-stand-in.mjs';
 
 export const TOOL_MARKER = '[smoke:tool]';
 export const CLASSIFY_INSTRUCTION = 'Answer with exactly one word: order, store or other.';
@@ -96,7 +96,7 @@ export async function startMcpStandIn({ port = 0, host = '127.0.0.1' } = {}) {
       if (session.transport.sessionId) sessions.set(session.transport.sessionId, session);
     } catch (error) {
       if (!response.headersSent) response.writeHead(500, { 'content-type': 'application/json' });
-      response.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32603, message: String(error?.message ?? error) }, id: null }));
+      response.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32603, message: publicErrorMessage(error) }, id: null }));
     }
   });
   const chosen = await listen(listener, port, host);

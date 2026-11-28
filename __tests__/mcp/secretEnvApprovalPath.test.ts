@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
+import { scryptSync } from 'node:crypto';
 import type { MCPServerConfig, MCPStdioConfig } from '@/shared/types/mcp';
 import { installPrivateProfileFixture, unlockPrivateFixtureInCurrentWorkspace } from '../utils/privateProfileFixture';
 import { installBundledFixtureOwner } from './fixtures/bundledFixtureOwner';
@@ -39,7 +39,8 @@ type Flujo = {
 const ENVIRONMENT = ['FLUJO_DATA_DIR', 'FLUJO_PARENT_DATA_DIR', 'FLUJO_OWNER_AUTH_FILE', 'FLUJO_MCP_TRUSTED_HOST_FILE',
   'FLUJO_MCP_ISOLATION_FILE', 'FLUJO_WORKER_MODE', 'FLUJO_EXPOSURE_MODE'];
 const FIXTURE = path.join(__dirname, 'fixtures', 'secretEnvStdioServer.mjs');
-const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
+/** The fingerprint the fixture answers with for the token it was started with. */
+const fingerprint = (value: string) => scryptSync(value, 'flujo-secret-env-fixture', 32).toString('hex');
 const secret = (value: string) => ({ value, metadata: { isSecret: true } });
 const globalsAtStart = new Set(Object.keys(globalThis));
 let savedEnvironment: Record<string, string | undefined>;
@@ -141,14 +142,14 @@ describe('a local server with a secret in localhost mode', () => {
     expect(await flujo.service.connectServer(name)).toMatchObject({ success: true });
     const first = await flujo.service.callTool(name, 'deploy', {});
     expect(first).toMatchObject({ success: true });
-    expect(text(first)).toContain(sha256('fly-token-one'));
+    expect(text(first)).toContain(fingerprint('fly-token-one'));
     expect(await flujo.service.callTool(name, 'deploy', {})).toMatchObject({ success: true });
 
     flujo = await restart(flujo, name);
     expect(await flujo.service.connectServer(name)).toMatchObject({ success: true });
     const afterRestart = await flujo.service.callTool(name, 'deploy', {});
     expect(afterRestart).toMatchObject({ success: true });
-    expect(text(afterRestart)).toContain(sha256('fly-token-one'));
+    expect(text(afterRestart)).toContain(fingerprint('fly-token-one'));
     expect(pidOf(afterRestart)).not.toBe(pidOf(first));
 
     const rotated = await flujo.service.updateServerConfig(name, {
@@ -158,7 +159,7 @@ describe('a local server with a secret in localhost mode', () => {
     expect(await flujo.service.connectServer(name)).toMatchObject({ success: true });
     const afterChange = await flujo.service.callTool(name, 'deploy', {});
     expect(afterChange).toMatchObject({ success: true });
-    expect(text(afterChange)).toContain(sha256('fly-token-two'));
+    expect(text(afterChange)).toContain(fingerprint('fly-token-two'));
   });
 });
 

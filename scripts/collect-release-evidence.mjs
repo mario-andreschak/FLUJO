@@ -69,6 +69,8 @@ export const SOURCE_METHODS = Object.freeze([
   'imageDigest', 'installerSignature',
 ]);
 
+/** Every regular expression metacharacter in `text`, escaped so it matches only itself. */
+const escapeRegExp = (text) => String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const oneLine = (text) => String(text ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean)[0] ?? 'unknown error';
 
 // ---------------------------------------------------------------------------
@@ -316,7 +318,7 @@ export function liveSources({ repository = REPOSITORY, run = runFile, fetchImpl 
       return alerts.map((alert) => normalizeAlert(source, alert));
     },
     async npmVersion(name, version) {
-      const response = await http(`${NPM_REGISTRY}/${name.replace('/', '%2f')}/${version}`);
+      const response = await http(`${NPM_REGISTRY}/${name.replaceAll('/', '%2f')}/${version}`);
       if (response.status === 404) return null;
       if (!response.ok) throw new Error(`npm registry answered HTTP ${response.status} for ${name}@${version}`);
       const document = await response.json();
@@ -769,7 +771,7 @@ export function assessEvidence(evidence) {
         : `${INSTALLER_FILE} (${installer.asset.size} bytes) matches ${INSTALLER_EVIDENCE_FILE} and ${INSTALLER_CHECKSUM_FILE}.`);
     if (installer.asset.sha256) {
       checks.push(signedCheck(evidence, 'installer-provenance', 'Windows installer build record', installer.provenance, '.github/workflows/installer.yml',
-        { refPattern: new RegExp(`^refs/(?:heads/main|tags/${evidence.tag.replace(/\./g, '\\.')})$`) }));
+        { refPattern: new RegExp(`^refs/(?:heads/main|tags/${escapeRegExp(evidence.tag)})$`) }));
     }
   }
   const authenticode = installer.authenticode;
@@ -805,7 +807,8 @@ function worst(id, piece, results, okDetail) {
 // ---------------------------------------------------------------------------
 // Render the page (a pure function of the JSON, so the page can be re-checked)
 
-const cell = (value) => String(value ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+// A table cell escapes the escape character first, then the column separator.
+const cell = (value) => String(value ?? '').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
 const when = (iso) => (iso ? `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC` : 'unknown');
 const commitLink = (repository, sha) => (sha ? `[\`${sha.slice(0, 12)}\`](https://github.com/${repository}/commit/${sha})` : 'unknown');
 const table = (header, rows) => [`| ${header.join(' | ')} |`, `| ${header.map(() => '---').join(' | ')} |`,

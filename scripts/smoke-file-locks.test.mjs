@@ -21,6 +21,8 @@ function fakeHold() {
 }
 
 const until = async (condition) => { while (!condition()) await new Promise((resolve) => setTimeout(resolve, 2)); };
+/** Another program (a virus scanner, an editor) keeping the file open for reading. */
+const holdOpenAsAnotherProgram = (file) => fs.open(file, 'r');
 
 async function withDirectory(operation) {
   const directory = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'flujo-smoke-locks-'));
@@ -158,13 +160,13 @@ test('an exclusive lock waits briefly while another handle has the file open, th
   await withDirectory(async (directory) => {
     const file = path.join(directory, 'mcp_servers.json');
     await fs.writeFile(file, '{}');
-    const other = await fs.open(file, 'r');
+    const other = await holdOpenAsAnotherProgram(file);
     const closing = new Promise((resolve) => setTimeout(() => { void other.close().then(resolve); }, 50));
     const held = await holdFile(file, 'exclusive');
     await closing;
     await held.release();
 
-    const stubborn = await fs.open(file, 'r');
+    const stubborn = await holdOpenAsAnotherProgram(file);
     try { await assert.rejects(holdFile(file, 'exclusive', { waitMs: 50 }), { code: 'EBUSY' }); }
     finally { await stubborn.close(); }
   });
