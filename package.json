@@ -77,7 +77,6 @@
     "conformance:mcp": "node scripts/mcp-conformance.mjs",
     "start": "node scripts/launch-next.mjs start",
     "demo:migration-ui": "node scripts/migration-landscape-demo.mjs",
-    "check:parallel-mcp:no-oauth": "node scripts/check-parallel-mcp-no-oauth.mjs",
     "lint": "eslint src",
     "lint:all": "eslint src __tests__ scripts --max-warnings=0",
     "lint:ratchet": "node scripts/check-lint-ratchet.mjs",
