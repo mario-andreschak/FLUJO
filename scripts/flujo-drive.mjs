@@ -313,7 +313,40 @@ async function warm(routes, options, log) {
   return failed ? 1 : 0;
 }
 
-function stop(log) {
+function signalGroup(pid, signal) {
+  try { process.kill(process.platform === 'win32' ? pid : -pid, signal); } catch { /* already gone */ }
+}
+
+/** The dev server runs in its own process group; any member still running can write into the data folder. */
+function groupAlive(pid) {
+  if (process.platform === 'win32') return isAlive(pid);
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === 'EPERM';
+  }
+}
+
+/**
+ * Waits until the stopped instance is gone, so nothing writes into its data
+ * folder while that folder is removed. One that has not ended after `graceMs`
+ * is killed, and the wait goes on until it is gone.
+ */
+export async function waitForExit(pid, { alive = groupAlive, kill = signalGroup, graceMs = 10_000, now = Date.now,
+  pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }) } = {}) {
+  const started = now();
+  let killed = false;
+  while (alive(pid)) {
+    if (!killed && now() - started >= graceMs) {
+      kill(pid, 'SIGKILL');
+      killed = true;
+    }
+    await pause(100);
+  }
+}
+
+async function stop(log) {
   const file = stateFile();
   const state = readJson(file);
   if (!state) {
@@ -323,9 +356,8 @@ function stop(log) {
   const { pid, dataDir } = stopPlan(state);
   if (pid !== undefined && isAlive(pid)) {
     if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
-    else {
-      try { process.kill(-pid, 'SIGTERM'); } catch { /* already gone */ }
-    }
+    else signalGroup(pid, 'SIGTERM');
+    await waitForExit(pid);
   }
   if (dataDir) rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
   else if (state.ownsDataDir && typeof state.dataDir === 'string') {

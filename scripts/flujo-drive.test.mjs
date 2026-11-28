@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  SHARING_NOTICE_TEXT, closeSharingNoticeWhenShown, defaultDriveHome, evidencePath, isOwnedDataDir, main, parseArgs, parseViewport, routeUrl, startupProblem, stateFileFor, stopPlan, validateSteps,
+  SHARING_NOTICE_TEXT, closeSharingNoticeWhenShown, defaultDriveHome, evidencePath, isOwnedDataDir, main, parseArgs, parseViewport, routeUrl, startupProblem, stateFileFor, stopPlan, validateSteps, waitForExit,
 } from './flujo-drive.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./flujo-drive.mjs', import.meta.url));
@@ -118,6 +118,20 @@ test('stop ignores a process id that would signal more than one process', () => 
   assert.deepEqual(stopPlan({ pid: -5 }), { pid: undefined, dataDir: undefined });
   assert.deepEqual(stopPlan({ pid: '42' }), { pid: undefined, dataDir: undefined });
   assert.equal(stopPlan({ pid: 42 }).pid, 42);
+});
+
+test('stop waits until the instance is gone before its data folder is removed, killing one that does not end', async () => {
+  let checks = 0;
+  const killed = [];
+  let clock = 0;
+  const timing = { now: () => clock, pause: async (ms) => { clock += ms; } };
+  const kill = (pid, signal) => killed.push([pid, signal]);
+  await waitForExit(42, { alive: () => ++checks < 4, kill, graceMs: 10_000, ...timing });
+  assert.equal(checks, 4);
+  assert.deepEqual(killed, []);
+  checks = 0;
+  await waitForExit(43, { alive: () => !killed.length || ++checks < 3, kill, graceMs: 1_000, ...timing });
+  assert.deepEqual(killed, [[43, 'SIGKILL']]);
 });
 
 test('stop never deletes a folder it did not create, whatever the state file says', () => {
