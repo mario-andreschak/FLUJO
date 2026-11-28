@@ -52,7 +52,9 @@ interface Pending { config: MCPStdioConfig; token: string; audience: string; wor
   ownerFile: string; state: 'inactive' | 'activating' | 'active' | 'retired' | 'uncertain'; generation?: string;
   record?: OwnedFile; marker?: OwnedFile; durablyRevoked?: boolean;
   /** Activation and retirement take turns on the owned descriptors; neither runs inside the other. */
-  files: Promise<void>; retiring?: Promise<void> }
+  files: Promise<void>; retiring?: Promise<void>;
+  /** When the published record's access ends; set once it is active, never extended. */
+  expiresAt?: number }
 const capsules = new WeakMap<object, Pending>();
 const principals = new WeakSet<object>();
 // Reuse only this graph's opaque request binding. Every action/effect still
@@ -139,6 +141,11 @@ export function getPendingWorkloadEnvironment(config: MCPStdioConfig, value: Pen
   const pending = capsule(value); assertPending(pending);
   if (!sameTrustedHostConsent(config, pending.config)) throw new BundledFlujoWorkloadError();
   return Object.freeze({ [BUNDLED_FLUJO_WORKLOAD_TOKEN_ENV]: pending.token, [BUNDLED_FLUJO_WORKLOAD_AUDIENCE_ENV]: pending.audience });
+}
+/** When an active launch's access ends (at most five minutes after it started); undefined before or after. */
+export function activeWorkloadExpiresAt(value: PendingBundledFlujoWorkload | undefined): number | undefined {
+  const pending = value ? capsules.get(value) : undefined;
+  return pending?.state === 'active' ? pending.expiresAt : undefined;
 }
 /**
  * Descriptor calls keep raw descriptor numbers: an ambiguous close is settled
@@ -266,6 +273,7 @@ export async function activatePendingWorkload(value: PendingBundledFlujoWorkload
       // A retirement requested while publishing wins over activation.
       assertPending(pending);
       pending.state = 'active';
+      pending.expiresAt = record.expiresAt;
     });
   } catch (cause) {
     try { await revokePendingWorkload(value); } catch (cleanup) { throw new AggregateError([cause, cleanup], 'Workload activation and durable retirement failed.', { cause }); }

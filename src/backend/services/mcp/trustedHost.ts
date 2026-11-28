@@ -8,7 +8,7 @@ import { TrustedHostMcpError, trustedHostEnvironment, trustedHostMcpApprovalAsyn
 import { mcpStringDataRecord } from '@/utils/mcp/connectionData';
 import { assertPackageRunnerResolution, packageRunnerArguments } from '../security/protectedPackageRunner';
 import { GOAL_ENDURANCE_FIXTURE_TOKEN_ENV, resolveGoalEnduranceFixtureToken } from './goalEnduranceFixtureEnvironment';
-import { activatePendingWorkload, getPendingWorkloadEnvironment, revokePendingWorkload, type PendingBundledFlujoWorkload } from '../security/bundledFlujoWorkload';
+import { activatePendingWorkload, activeWorkloadExpiresAt, getPendingWorkloadEnvironment, revokePendingWorkload, type PendingBundledFlujoWorkload } from '../security/bundledFlujoWorkload';
 import { resolveRuntimeHomeIsolation } from './runtimeHomeIsolation';
 import { stdioLaunchForm } from './launchForm';
 
@@ -31,6 +31,23 @@ const managedHosts = (() => {
   Object.defineProperty(globalThis, managedHostsKey, { value: hosts, writable: false, configurable: false, enumerable: false });
   return hosts;
 })();
+// The active bundled FLUJO launch of each workspace's server, shared by every
+// server graph like the registry above. It only says when that launch's access
+// ends; every request still runs the full durable check.
+const launchedWorkloadsKey = Symbol.for('FLUJO:bundled-workload-launches:v1');
+const launchedWorkloads: Map<string, PendingBundledFlujoWorkload> = (globalThis as Record<symbol, unknown>)[launchedWorkloadsKey] as Map<string, PendingBundledFlujoWorkload> | undefined
+  ?? ((globalThis as Record<symbol, unknown>)[launchedWorkloadsKey] = new Map<string, PendingBundledFlujoWorkload>()) as Map<string, PendingBundledFlujoWorkload>;
+const launchKey = (workspace: string, serverName: string) => `${workspace}\u0000${serverName}`;
+
+/**
+ * True when the bundled FLUJO server's current launch has less than `withinMs`
+ * of access left. That access is never extended, so a caller that is about to
+ * use the server should start it again first.
+ */
+export function bundledWorkloadEndsWithin(serverName: string, withinMs: number, now = Date.now()): boolean {
+  const expiresAt = activeWorkloadExpiresAt(launchedWorkloads.get(launchKey(getCurrentWorkspace(), serverName)));
+  return expiresAt !== undefined && expiresAt - now < withinMs;
+}
 interface VerifiedWorkloadStart { config: MCPStdioConfig; generation: string; ownerId: string; digest: string; assertLive(): void }
 const workloadStartProofs = new WeakMap<object, { capsule: PendingBundledFlujoWorkload; verified: VerifiedWorkloadStart }>();
 export function assertVerifiedBundledFlujoWorkloadStart(proof: unknown, capsule: PendingBundledFlujoWorkload): VerifiedWorkloadStart {
@@ -154,6 +171,8 @@ export async function attachTrustedHost(transport: HostTransport, config: MCPStd
   // of its authority settles afterwards, in the order it was requested.
   const retireWithReason = async (reason: 'explicit' | 'close' | 'onclose' | 'start-failed') => {
     const steps: Promise<void>[] = [revokePendingWorkload(workload)];
+    const key = launchKey(initial.workspace, captured.name);
+    if (workload && launchedWorkloads.get(key) === workload) launchedWorkloads.delete(key);
     if (!retired) {
       retired = true; cancellation.abort();
       try {
@@ -232,6 +251,7 @@ export async function attachTrustedHost(transport: HostTransport, config: MCPStd
         workloadStartProofs.set(proof, { capsule: workload, verified: Object.freeze({ config: captured,
           generation: managed.generation, ownerId: initial.ownerId, digest: initial.digest, assertLive: checkLive }) });
         try { await activatePendingWorkload(workload, proof); } finally { workloadStartProofs.delete(proof); }
+        launchedWorkloads.set(launchKey(initial.workspace, captured.name), workload);
         await managed.assertCurrent(await currentConfig(captured.name));
         checkLive();
       }
