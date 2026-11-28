@@ -26,6 +26,12 @@ test('the packed operator uses a genuine scoped credential with an absent cold l
     await writePrivateJson(ownerFile, revoked);
     assert.deepEqual(await readPrivateJson(ownerFile), revoked);
     await assert.rejects(fs.access(operator.env.FLUJO_MCP_TRUSTED_HOST_FILE), { code: 'ENOENT' });
+    // FLUJO only seeds an approval ledger in a folder whose real location is its name,
+    // also when a packaged app redirects the user's local app data folder.
+    for (const file of [ownerFile, operator.env.FLUJO_MCP_TRUSTED_HOST_FILE]) {
+      const folder = path.dirname(path.resolve(file));
+      assert.equal((await fs.realpath(folder)).toLowerCase(), folder.toLowerCase());
+    }
     const stat = await fs.stat(ownerFile);
     assert.equal(stat.nlink, 1);
     if (process.platform !== 'win32') assert.equal(stat.mode & 0o777, 0o600);

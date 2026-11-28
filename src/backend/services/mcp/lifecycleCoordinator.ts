@@ -333,6 +333,23 @@ export function hasDemand(serverName: string): boolean {
   return record.leases > 0 || record.pins.size > 0;
 }
 
+/** How long a reconnect waits for other borrowers of a server to finish. */
+export const IN_USE_WAIT_MS = 30_000;
+
+/**
+ * Resolves true once nothing leases or pins the server, or false when that has
+ * not happened within `timeoutMs`. A caller that must not interrupt another
+ * borrower waits here instead of refusing at once.
+ */
+export async function waitUntilUnused(serverName: string, timeoutMs = IN_USE_WAIT_MS): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (hasDemand(serverName)) {
+    if (Date.now() >= deadline) return false;
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+  }
+  return true;
+}
+
 // --- Diagnostics ------------------------------------------------------------
 
 export interface McpRuntimeDiagnostics {

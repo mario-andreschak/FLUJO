@@ -49,6 +49,25 @@ export function findProblems(files, isReferenced, debt = {}) {
   return problems;
 }
 
+const SCRIPT_FILE = /(?:^|[\s=])(?:\.\/)?((?:scripts|tooling|e2e)\/[^\s"'`;&|]+\.(?:mjs|cjs|js|ts))(?=$|[\s"'`;&|])/g;
+
+/**
+ * package.json scripts that run a repository file that is not there.
+ * @param {Record<string, string>} scripts the "scripts" of package.json
+ * @param {(file: string) => boolean} isTracked whether the repository has this file
+ */
+export function findMissingScriptFiles(scripts, isTracked) {
+  const problems = [];
+  for (const [name, command] of Object.entries(scripts ?? {})) {
+    for (const [, file] of String(command).matchAll(SCRIPT_FILE)) {
+      if (!isTracked(file)) {
+        problems.push({ file: 'package.json', problem: `the "${name}" script runs ${file}, which the repository does not have. Add the file or remove the script.` });
+      }
+    }
+  }
+  return problems;
+}
+
 export function run({ cwd = process.cwd(), log = console.log, error = console.error } = {}) {
   const listing = execFileSync('git', ['ls-files', '-s', '-z'], { cwd, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   const files = listing.split('\0').filter(Boolean).map((line) => {
@@ -67,7 +86,9 @@ export function run({ cwd = process.cwd(), log = console.log, error = console.er
     .join('\n');
   const isReferenced = (file) => corpus.includes(path.posix.basename(file));
   const debt = JSON.parse(readFileSync(path.join(cwd, DEBT_FILE), 'utf8'));
-  const problems = findProblems(files, isReferenced, debt);
+  const tracked = new Set(files.map(({ path: file }) => file));
+  const { scripts } = JSON.parse(readFileSync(path.join(cwd, 'package.json'), 'utf8'));
+  const problems = [...findProblems(files, isReferenced, debt), ...findMissingScriptFiles(scripts, (file) => tracked.has(file))];
   if (problems.length) {
     error(['Repository hygiene (AGENTS.md) found tracked files that do not belong:', ...problems.map(({ file, problem }) => `  ${file}: ${problem}`)].join('\n'));
     return 1;

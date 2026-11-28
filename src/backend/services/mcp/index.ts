@@ -53,6 +53,7 @@ import {
   peekRuntime,
   markConnectFailed,
   markConnected,
+  waitUntilUnused,
 } from "./lifecycleCoordinator";
 import {
   acquireLease,
@@ -1569,14 +1570,12 @@ export class MCPService {
     await assertBundledFlujoWorkloadEffectCurrent();
     assertMcpRuntimeAuthorityRetired(serverName);
     if (expectedClient) {
+      // Read-only recovery waits for other borrowers instead of interrupting them, and
+      // must not retire a replacement published while its failed request was finishing.
+      const unused = await waitUntilUnused(serverName);
       const current = this.getClient(serverName);
-      // Read-only recovery must not retire a replacement published while its
-      // failed request was finishing, or interrupt another active borrower.
       if (current !== expectedClient) return current ? { success: true } : this.connectServer(serverName);
-      const runtime = peekRuntime(serverName);
-      if (runtime && (runtime.leases > 0 || runtime.pins.size > 0)) {
-        return { success: false, error: `Server '${serverName}' is in use. Retry discovery when its current work finishes.` };
-      }
+      if (!unused) return { success: false, error: `Server '${serverName}' is in use. Retry discovery when its current work finishes.` };
     }
     log.info(
       `forceReconnect: Forcing fresh connection for server ${serverName}`,
