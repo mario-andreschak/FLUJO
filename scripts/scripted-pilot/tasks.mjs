@@ -227,6 +227,9 @@ export const TASKS = Object.freeze([
     limitSeconds: 240,
     expected: 'The debugger stops before a step, shows what the tool returned, and the run finishes after continuing.',
     async run({ page, log, notes }) {
+      // While the previous run is still finishing, the Debugger button attaches to
+      // that run instead of arming the next one; wait until the chat says it is done.
+      await visible(page.getByRole('alert').filter({ hasText: 'Conversation completed' })).waitFor({ timeout: WAIT });
       const approvals = await openRunOptions(page);
       if (await visible(approvals).isChecked()) await visible(approvals).uncheck();
       await button(page, /^(Debugger|Open the debugger)/).click();
