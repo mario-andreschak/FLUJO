@@ -2,8 +2,12 @@ import { spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
-import { createArchiveOwnedFixture, removeArchiveOwnedFixture } from './fixtures/archiveOwnedFixture';
+import {
+  archiveFixtureChildEnv,
+  archiveFixtureParentInChild,
+  createArchiveOwnedFixture,
+  removeArchiveOwnedFixture,
+} from './fixtures/archiveOwnedFixture';
 
 const worker = process.env.FLUJO_ARCHIVE_QUARANTINE_CHILD === '1';
 let ownedRoot: string;
@@ -44,7 +48,7 @@ if (worker) {
     const requested = process.env.FLUJO_ARCHIVE_QUARANTINE_ROOT;
     if (!requested) throw new Error('Missing owned worker root');
     ownedRoot = await fs.realpath(requested);
-    const temporaryParent = await fs.realpath(os.tmpdir());
+    const temporaryParent = await archiveFixtureParentInChild();
     const relative = path.relative(temporaryParent, ownedRoot);
     const identity = await fs.lstat(requested);
     if (identity.isSymbolicLink() || !identity.isDirectory() || !path.isAbsolute(requested)
@@ -100,7 +104,8 @@ if (worker) {
     const child = spawn(process.execPath, [cli, '--selectProjects', 'node', '--runInBand', '--runTestsByPath', __filename], {
       cwd: checkout, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
       env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, TMP: process.env.TMP,
-        NODE_ENV: 'test', FLUJO_ARCHIVE_QUARANTINE_CHILD: '1', FLUJO_ARCHIVE_QUARANTINE_ROOT: fixture.root },
+        NODE_ENV: 'test', FLUJO_ARCHIVE_QUARANTINE_CHILD: '1', FLUJO_ARCHIVE_QUARANTINE_ROOT: fixture.root,
+        ...archiveFixtureChildEnv(fixture) },
     });
     let outputBytes = 0;
     let timedOut = false;
