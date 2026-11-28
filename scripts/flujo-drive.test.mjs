@@ -6,11 +6,25 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  defaultDriveHome, evidencePath, isOwnedDataDir, main, parseArgs, parseViewport, routeUrl, startupProblem, stateFileFor, stopPlan, validateSteps,
+  SHARING_NOTICE_TEXT, closeSharingNoticeWhenShown, defaultDriveHome, evidencePath, isOwnedDataDir, main, parseArgs, parseViewport, routeUrl, startupProblem, stateFileFor, stopPlan, validateSteps,
 } from './flujo-drive.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./flujo-drive.mjs', import.meta.url));
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
+
+test('every run closes the activity-sharing notice whenever it covers the page', async () => {
+  const clicked = [];
+  const notice = { getByRole: (role, { name }) => ({ click: async () => { clicked.push(`${role}:${name}`); } }) };
+  let registered;
+  const page = {
+    getByRole: (role) => ({ filter: ({ hasText }) => ({ role, hasText }) }),
+    addLocatorHandler: async (locator, handler) => { registered = { locator, handler }; },
+  };
+  await closeSharingNoticeWhenShown(page);
+  assert.deepEqual(registered.locator, { role: 'alert', hasText: SHARING_NOTICE_TEXT });
+  await registered.handler(notice);
+  assert.deepEqual(clicked, ['button:Close']);
+});
 
 test('arguments split into command, positional values and options', () => {
   assert.deepEqual(parseArgs(['click', '/flows', '--role', 'button', '--name', 'New agent', '--full', '--viewport=360x800']), {

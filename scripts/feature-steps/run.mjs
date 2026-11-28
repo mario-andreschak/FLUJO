@@ -8,7 +8,7 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { EVIDENCE_DIR, loadChromium, parseArgs, parseViewport, runStep, save } from '../flujo-drive.mjs';
+import { EVIDENCE_DIR, closeSharingNoticeWhenShown, loadChromium, parseArgs, parseViewport, runStep, save } from '../flujo-drive.mjs';
 import { startProductionFlujo } from '../first-journey/production.mjs';
 import { startStubModel } from '../first-journey/stub-model.mjs';
 import { loadPlan, slug } from '../release-sweep/steps.mjs';
@@ -69,6 +69,7 @@ async function runOne(browser, check, context) {
   const browserContext = await browser.newContext({ viewport, locale: 'en-US' });
   await browserContext.addInitScript(() => { try { localStorage.setItem('flujo.locale', 'en'); } catch { /* storage blocked */ } });
   const page = await browserContext.newPage();
+  await closeSharingNoticeWhenShown(page);
   page.on('pageerror', (error) => result.problems.push(`page error: ${error.message.split('\n')[0]}`));
   page.on('console', (message) => { if (message.type() === 'error') result.problems.push(`console error: ${message.text().slice(0, 300)}`); });
   let index = 0;

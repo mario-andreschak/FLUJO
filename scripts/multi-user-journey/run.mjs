@@ -15,7 +15,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { checkMultiUser } from '../check-multi-user.mjs';
-import { EVIDENCE_DIR, loadChromium, parseArgs, parseViewport, runStep, save } from '../flujo-drive.mjs';
+import { EVIDENCE_DIR, closeSharingNoticeWhenShown, loadChromium, parseArgs, parseViewport, runStep, save } from '../flujo-drive.mjs';
 import { startProductionFlujo } from '../first-journey/production.mjs';
 
 const EVIDENCE = 'multi-user';
@@ -173,6 +173,7 @@ async function newPerson(browser, viewport, report, who) {
   const context = await browser.newContext({ viewport, locale: 'en-US' });
   await context.addInitScript(() => { try { localStorage.setItem('flujo.locale', 'en'); } catch { /* storage blocked */ } });
   const page = await context.newPage();
+  await closeSharingNoticeWhenShown(page);
   page.on('pageerror', (error) => report.problems.push(`${who}: page error: ${error.message.split('\n')[0]}`));
   page.on('console', (message) => { if (message.type() === 'error') report.problems.push(`${who}: console error: ${message.text().slice(0, 300)}`); });
   return { context, page };

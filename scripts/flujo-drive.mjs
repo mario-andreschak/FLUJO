@@ -344,6 +344,19 @@ export async function loadChromium({ args = [] } = {}) {
   return chromium.launch({ headless: true, args, ...(executablePath ? { executablePath } : {}) });
 }
 
+export const SHARING_NOTICE_TEXT = 'Anonymous daily activity sharing is on';
+
+/**
+ * The daily activity-sharing notice can appear at any moment of a run and, on a
+ * phone screen, cover the button a step wants to press; a pointer resting on it
+ * keeps it open. A person closes it, so every check run does the same whenever
+ * it is in the way.
+ */
+export async function closeSharingNoticeWhenShown(page) {
+  const notice = page.getByRole('alert').filter({ hasText: SHARING_NOTICE_TEXT });
+  await page.addLocatorHandler(notice, async (shown) => { await shown.getByRole('button', { name: 'Close' }).click(); });
+}
+
 // FLUJO shows `.app-loading` while it opens the workspace; role="alert" marks a dead end (error, owner sign-in).
 // A dead end that offers "Retry" is retried a few times and reported, because dev mode answers slowly while it compiles.
 // A step that expects the dead end (for example a refused workspace link) passes `{ deadEnd: true }`.
@@ -552,6 +565,7 @@ async function drive(command, positional, options, log) {
   const problems = [];
   try {
     const page = await browser.newPage({ viewport: parseViewport(options.viewport), locale: 'en-US' });
+    await closeSharingNoticeWhenShown(page);
     page.on('pageerror', (error) => problems.push(`page error: ${error.message}`));
     page.on('console', (message) => {
       if (message.type() === 'error') problems.push(`console error: ${message.text()}`);
