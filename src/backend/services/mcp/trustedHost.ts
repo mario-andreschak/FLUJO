@@ -90,6 +90,11 @@ export interface ManagedTrustedHost {
 
 /** Fixed absolute launch parameters bypass legacy runner/wrapper transformations. */
 export async function resolveTrustedHostLaunch(config: MCPStdioConfig) {
+  return (await resolveTrustedHostLaunchWithAuthority(config)).launch;
+}
+
+/** The launch parameters together with the owner approval they were checked against, read once. */
+export async function resolveTrustedHostLaunchWithAuthority(config: MCPStdioConfig) {
   const authority = await trustedHostMcpApprovalAsync(config);
   const environment = new Map<string, string>();
   const names = new Set<string>();
@@ -120,11 +125,11 @@ export async function resolveTrustedHostLaunch(config: MCPStdioConfig) {
     catch { throw new TrustedHostMcpError('HOST_SOURCE_CHANGED'); }
     const cache = [...environment].find(([name]) => name.toUpperCase() === 'NPM_CONFIG_CACHE')?.[1];
     if (!cache) throw new TrustedHostMcpError('HOST_POLICY_INVALID');
-    return { command: config.command,
+    return { authority, launch: { command: config.command,
       args: packageRunnerArguments(authority.policy.sourceRoot, runner, authority.policy.entryPoint, config.args ?? [], cache),
-      cwd: config.cwd!, env: mcpStringDataRecord(environment) };
+      cwd: config.cwd!, env: mcpStringDataRecord(environment) } };
   }
-  return { command: config.command, args: [...(config.args ?? [])], cwd: config.cwd!, env: mcpStringDataRecord(environment) };
+  return { authority, launch: { command: config.command, args: [...(config.args ?? [])], cwd: config.cwd!, env: mcpStringDataRecord(environment) } };
 }
 
 /** Only runner-issued scoped broker values can supplement the declared environment. */
