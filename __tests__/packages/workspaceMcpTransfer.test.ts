@@ -15,8 +15,8 @@ import { executionApprovalFailure } from '@/backend/services/mcp/executionApprov
 
 let mockWorkspace = '';
 // Tests that copy, fingerprint and start the real bundled filesystem server take
-// 25-30 s on a busy Windows machine; they keep every check and get two minutes.
-const REAL_BUNDLED_SERVER_TIMEOUT_MS = 120_000;
+// up to 15 s on a busy Windows machine, every check included.
+const REAL_BUNDLED_SERVER_TIMEOUT_MS = 30_000;
 const mockConfigStorage = new Map<StorageKey, unknown>();
 const mockPreparedConfigs = new Map<string, MCPServerConfig>();
 jest.mock('@/utils/storage/backend', () => ({

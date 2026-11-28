@@ -3,12 +3,12 @@ import { mcpAppsEnabled, mcpSkillsEnabled, mcpAppRuntimeBrokerEnabled } from '@/
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { CompleteToolDiscoveryClient } from './toolDiscovery';
 import { McpIsolationError } from '../security/isolatedMcp';
-import { resolveTrustedHostLaunch, trustedHostBrokerEnvironment, attachTrustedHost } from './trustedHost';
-import { trustedHostMcpApprovalAsync, TrustedHostMcpError } from '../security/trustedHostMcp';
+import { resolveTrustedHostLaunchWithAuthority, trustedHostBrokerEnvironment, attachTrustedHost } from './trustedHost';
+import { TrustedHostMcpError } from '../security/trustedHostMcp';
 import { attachLocalHostLaunch } from './localHost';
 import { hostTerminalEnvironment } from './hostTerminalEnvironment';
 import {
-  prepareMcpIsolation, isolatedSdkEnvironment, attachMcpIsolation, getManagedMcpIsolation, assertHostMcpLaunchAllowed,
+  prepareMcpIsolation, isolatedSdkEnvironment, attachMcpIsolation, getManagedMcpIsolation, assertHostMcpLaunchAllowed, assertNoIsolationGrant,
   settleMcpIsolationCleanup, type ManagedMcpIsolation,
 } from './isolation';
 import { isProtectedExecutionServer } from '@/backend/execution/extensions';
@@ -865,10 +865,9 @@ export async function resolveStdioLaunch(
     const { launch } = isolation;
     return { command: launch.command, args: [...launch.args], env: isolatedSdkEnvironment(launch), cwd: launch.cwd, isolation };
   }
-  await assertHostMcpLaunchAllowed(config);
   if (config.trustedHost !== undefined) {
-    const launch = await resolveTrustedHostLaunch(config);
-    const authority = await trustedHostMcpApprovalAsync(config);
+    await assertNoIsolationGrant(config);
+    const { launch, authority } = await resolveTrustedHostLaunchWithAuthority(config);
     const isolateHome = options?.isolateRuntimeHome === true;
     if (isolateHome !== (authority.policy.runtimeHome === 'isolated')) throw new TrustedHostMcpError('HOST_POLICY_INVALID');
     if (isolateHome) {
@@ -893,6 +892,7 @@ export async function resolveStdioLaunch(
     log.debug('Transformed environment variable names', Object.keys(launch.env));
     return launch;
   }
+  await assertHostMcpLaunchAllowed(config);
   // For Windows .bat files, we need to use cmd.exe to execute them
   const shippedDescriptor = shippedDescriptorForConfig(config);
   const isShipped = Boolean(shippedDescriptor);

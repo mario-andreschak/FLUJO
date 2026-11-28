@@ -290,6 +290,9 @@ test.each(['isolated', 'host'] as const)('a %s approval cannot survive a runtime
     }
     return handle;
   });
+  // A check reads an unchanged package only once; a new timestamp makes this start read the source for real.
+  const touched = new Date();
+  fs.utimesSync(source, touched, touched);
   try {
     await expect(transport.start()).rejects.toThrow();
     expect(flipped).toBe(true);

@@ -52,22 +52,24 @@ export async function approvedIsolationDigest(config: MCPStdioConfig, workspace 
 }
 
 /** A private isolation grant cannot be bypassed by omitting it from an imported config. */
-export async function assertHostMcpLaunchAllowed(config: MCPStdioConfig): Promise<void> {
-  if (localHostMcpAllowed(config)) return;
-  if (process.env.FLUJO_MCP_ISOLATION_FILE === undefined) {
-    await trustedHostMcpApprovalAsync(config);
-    return;
-  }
+export async function assertNoIsolationGrant(config: MCPStdioConfig): Promise<void> {
+  if (localHostMcpAllowed(config) || process.env.FLUJO_MCP_ISOLATION_FILE === undefined) return;
   try {
     const approvals = approvalSchema.parse(await readPrivatePolicy(process.env.FLUJO_MCP_ISOLATION_FILE));
     if (approvals.approvals.some(item => item.workspace === getCurrentWorkspace() && item.serverName === config.name)) {
       throw new McpIsolationError('ISOLATION_RECONSENT_REQUIRED');
     }
-    await trustedHostMcpApprovalAsync(config);
   } catch (error) {
-    if (error instanceof McpIsolationError || error instanceof TrustedHostMcpError) throw error;
+    if (error instanceof McpIsolationError) throw error;
     throw new McpIsolationError('ISOLATION_UNAVAILABLE');
   }
+}
+
+/** A host launch needs the local host allowance, or no isolation grant and the owner's trusted-host approval. */
+export async function assertHostMcpLaunchAllowed(config: MCPStdioConfig): Promise<void> {
+  if (localHostMcpAllowed(config)) return;
+  await assertNoIsolationGrant(config);
+  await trustedHostMcpApprovalAsync(config);
 }
 
 export interface ManagedMcpIsolation {

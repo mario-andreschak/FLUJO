@@ -184,6 +184,37 @@ it('requires re-consent for changed package bytes, including a nested dependency
   await expect(verifyTrustedHostMcp(config)).rejects.toThrow('package revision changed');
 });
 
+describe('a package that already passed a check', () => {
+  const source = () => path.join((config.trustedHost as { sourceRoot: string }).sourceRoot, 'server.js');
+  const countOpens = () => {
+    const open = jest.spyOn(fs.promises, 'open');
+    return () => open.mock.calls.filter(([filename]) => String(filename) === source()).length;
+  };
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it('is not read again while unchanged', async () => {
+    await verifyTrustedHostMcp(config);
+    const opens = countOpens();
+    expect((await verifyTrustedHostMcp(config)).policy.kind).toBe('trusted-host');
+    expect(opens()).toBe(0);
+  });
+
+  it('is read again and refused once a file changes', async () => {
+    await verifyTrustedHostMcp(config);
+    fs.writeFileSync(source(), 'changed package source after the accepted check');
+    const opens = countOpens();
+    await expect(verifyTrustedHostMcp(config)).rejects.toThrow('package revision changed');
+    expect(opens()).toBeGreaterThan(0);
+  });
+
+  it('is read once for checks that run at the same time', async () => {
+    const opens = countOpens();
+    const checks = await Promise.all([0, 1, 2].map(() => verifyTrustedHostMcp(config)));
+    expect(checks.map(check => check.policy.kind)).toEqual(['trusted-host', 'trusted-host', 'trusted-host']);
+    expect(opens()).toBe(1);
+  });
+});
+
 it('refuses executable replacement even when the remaining package is unchanged', async () => {
   fs.writeFileSync(config.command, 'different executable revision');
   await expect(verifyTrustedHostMcp(config)).rejects.toThrow('package revision changed');

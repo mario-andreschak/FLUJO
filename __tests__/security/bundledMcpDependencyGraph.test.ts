@@ -126,3 +126,59 @@ test('replacement after the final scan named observation but before canonical co
   expect(witnessedReplacement!.ino).toBe(replacementIdentity!.ino);
   expect(witnessedReplacement!.dev).toBe(replacementIdentity!.dev);
 });
+
+/** Counts file opens under the fixture: a walk opens every file it hashes, a kept graph opens none. */
+function countOpens(): () => number {
+  const open = jest.spyOn(fs.promises, 'open');
+  return () => open.mock.calls.filter(([filename]) => String(filename).startsWith(root)).length;
+}
+
+test('an unchanged graph is not walked again', async () => {
+  const first = await inspectBundledMcpDependencyGraph(root, [directory]);
+  const opens = countOpens();
+  const second = await inspectBundledMcpDependencyGraph(root, [directory]);
+  expect(second).toEqual(first);
+  expect(opens()).toBe(0);
+});
+
+test('a changed file in the graph forces a new walk and a new digest', async () => {
+  const first = await inspectBundledMcpDependencyGraph(root, [directory]);
+  fs.writeFileSync(path.join(directory, 'index.js'), 'export const value = 2;');
+  const opens = countOpens();
+  const second = await inspectBundledMcpDependencyGraph(root, [directory]);
+  expect(opens()).toBeGreaterThan(0);
+  expect(second.digest).not.toBe(first.digest);
+});
+
+test('a dependency that appears where Node looks first forces a new walk and a new graph', async () => {
+  fs.writeFileSync(manifest, '{"name":"fixture","version":"1.0.0","dependencies":{"helper":"1.0.0"}}');
+  const hoisted = path.join(root, 'node_modules', 'helper');
+  fs.mkdirSync(hoisted, { recursive: true });
+  fs.writeFileSync(path.join(hoisted, 'package.json'), '{"name":"helper","version":"1.0.0"}');
+  // The nested folder exists from the start, so only the lookup itself can notice the new package.
+  fs.mkdirSync(path.join(directory, 'node_modules'));
+  const first = await inspectBundledMcpDependencyGraph(root, [directory]);
+  expect(first.edges).toEqual([{ from: directory, name: 'helper', to: hoisted }]);
+  const nested = path.join(directory, 'node_modules', 'helper');
+  fs.mkdirSync(nested);
+  fs.writeFileSync(path.join(nested, 'package.json'), '{"name":"helper","version":"2.0.0"}');
+  const opens = countOpens();
+  const second = await inspectBundledMcpDependencyGraph(root, [directory]);
+  expect(opens()).toBeGreaterThan(0);
+  expect(second.edges).toEqual([{ from: directory, name: 'helper', to: nested }]);
+  expect(second.digest).not.toBe(first.digest);
+});
+
+test('parallel checks of the same graph share one walk', async () => {
+  const parallel = countOpens();
+  const results = await Promise.all([0, 1, 2].map(() => inspectBundledMcpDependencyGraph(root, [directory])));
+  const shared = parallel();
+  jest.restoreAllMocks();
+  expect(results[1]).toEqual(results[0]);
+  expect(results[2]).toEqual(results[0]);
+  // The same graph under another request key is one fresh walk: the shared one opened exactly as much.
+  const single = countOpens();
+  await inspectBundledMcpDependencyGraph(root, [directory, directory]);
+  expect(shared).toBe(single());
+  expect(shared).toBeGreaterThan(0);
+});

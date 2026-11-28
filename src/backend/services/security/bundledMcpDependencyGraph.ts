@@ -3,6 +3,7 @@ import type { FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import * as nodeModule from 'node:module';
+import { stampedInspections, type InspectionRecorder } from './stampedInspection';
 
 const MAX_FILES = 16_384;
 const MAX_BYTES = 256 * 1024 * 1024;
@@ -55,9 +56,11 @@ async function checkpoint(filename: string, identity: fs.BigIntStats, handle?: F
   if (!same(identity, named)) throw new Error(refusal);
 }
 
-/** Declared dependency inspection only: never loads package code or conveys consent. */
-export async function inspectBundledMcpDependencyGraph(installationRoot: string, initialDirectories: readonly string[], signal?: AbortSignal) {
+const realpathOf = (filename: string) => fs.promises.realpath(filename);
+
+async function walkBundledMcpDependencyGraph(installationRoot: string, initialDirectories: readonly string[], recorder: InspectionRecorder) {
   const installation = await fs.promises.realpath(installationRoot);
+  recorder.looked(installationRoot, installation, realpathOf);
   await linkFree(installation);
   const pending = [...initialDirectories];
   const visited = new Set<string>();
@@ -65,9 +68,7 @@ export async function inspectBundledMcpDependencyGraph(installationRoot: string,
   const edges: Array<{ from: string; name: string; to: string }> = [];
   const identities = new Map<string, fs.BigIntStats>();
   let members = 0, bytes = 0;
-  const live = () => { if (signal?.aborted) throw new Error('Dependency inspection cancelled.'); };
   const read = async (filename: string, maximum: number, hashOnly = false): Promise<{ content?: Buffer; digest: string }> => {
-    live();
     const handle = await fs.promises.open(filename, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     const chunks: Buffer[] = [];
     const buffer = Buffer.alloc(64 * 1024);
@@ -80,7 +81,6 @@ export async function inspectBundledMcpDependencyGraph(installationRoot: string,
       await checkpoint(filename, before);
       let length = 0;
       while (true) {
-        live();
         const result = await handle.read(buffer, 0, buffer.length, null);
         if (!result.bytesRead) break;
         length += result.bytesRead;
@@ -94,8 +94,9 @@ export async function inspectBundledMcpDependencyGraph(installationRoot: string,
     } finally { buffer.fill(0); for (const chunk of chunks) chunk.fill(0); await handle.close(); }
   };
   while (pending.length) {
-    live();
-    const directory = await fs.promises.realpath(pending.shift()!);
+    const requested = pending.shift()!;
+    const directory = await fs.promises.realpath(requested);
+    recorder.looked(requested, directory, realpathOf);
     if (!within(installation, directory)) throw new Error('Dependency resolves outside the inspected installation.');
     if (visited.has(directory)) continue;
     visited.add(directory);
@@ -115,7 +116,6 @@ export async function inspectBundledMcpDependencyGraph(installationRoot: string,
     }
     const tree = createHash('sha256').update('flujo:mcp:installed-dependency:v1\0');
     const walk = async (current: string): Promise<void> => {
-      live();
       if (++members > MAX_FILES) throw new Error('Dependency graph exceeds its member bound.');
       await linkFree(current);
       const before = await fs.promises.lstat(current, { bigint: true });
@@ -127,7 +127,6 @@ export async function inspectBundledMcpDependencyGraph(installationRoot: string,
       const names = (await fs.promises.readdir(current)).sort().filter(name => name !== 'node_modules');
       for (let offset = 0; offset < names.length; offset += 16) {
         const entries = await settledBatch(names.slice(offset, offset + 16).map(async name => {
-          live();
           const filename = path.join(current, name), stat = await fs.promises.lstat(filename, { bigint: true });
           if (stat.isDirectory() && !stat.isSymbolicLink()) return { filename, stat, digest: undefined };
           if (++members > MAX_FILES || !stat.isFile() || stat.isSymbolicLink()) throw new Error('Dependency member refused.');
@@ -158,8 +157,15 @@ export async function inspectBundledMcpDependencyGraph(installationRoot: string,
       if (!dependencyName.test(name)) throw new Error('Invalid dependency name.');
       let target: string | undefined;
       for (const candidate of resolver.resolve.paths(name) ?? []) {
-        try { target = await fs.promises.realpath(path.join(candidate, name)); break; }
-        catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+        const probe = path.join(candidate, name);
+        try { target = await fs.promises.realpath(probe); }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+          recorder.looked(probe, null, realpathOf);
+          continue;
+        }
+        recorder.looked(probe, target, realpathOf);
+        break;
       }
       if (!target) {
         if (Object.prototype.hasOwnProperty.call(manifest.dependencies ?? {}, name)) throw new Error('Required installation dependency missing.');
@@ -169,14 +175,29 @@ export async function inspectBundledMcpDependencyGraph(installationRoot: string,
       edges.push({ from: directory, name, to: target }); pending.push(target);
     }
   }
-  live();
   const observed = [...identities];
   for (let offset = 0; offset < observed.length; offset += 32) {
     await settledBatch(observed.slice(offset, offset + 32).map(async ([filename, identity]) => {
-      live(); await checkpoint(filename, identity, undefined, undefined, 'Installation changed during dependency inspection.');
+      await checkpoint(filename, identity, undefined, undefined, 'Installation changed during dependency inspection.');
     }));
   }
+  for (const [filename, identity] of observed) recorder.observed(filename, identity);
   packages.sort((a, b) => a.directory.localeCompare(b.directory));
   edges.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
   return { installation, packages, edges, digest: createHash('sha256').update(JSON.stringify({ domain: 'flujo:mcp:installed-dependency-graph:v1', installation, packages, edges })).digest('hex') };
+}
+
+export type BundledMcpDependencyGraph = Awaited<ReturnType<typeof walkBundledMcpDependencyGraph>>;
+const graphs = stampedInspections<BundledMcpDependencyGraph>('bundled-mcp-dependency-graph');
+
+/**
+ * Declared dependency inspection only: never loads package code or conveys consent.
+ * A graph is walked again only when a file, folder or lookup it was computed
+ * from changed since the last walk (`stampedInspection.ts`); checks that run
+ * at the same time share one walk.
+ */
+export function inspectBundledMcpDependencyGraph(installationRoot: string, initialDirectories: readonly string[],
+  signal?: AbortSignal): Promise<BundledMcpDependencyGraph> {
+  return graphs.inspect(JSON.stringify([installationRoot, initialDirectories]),
+    recorder => walkBundledMcpDependencyGraph(installationRoot, initialDirectories, recorder), signal);
 }

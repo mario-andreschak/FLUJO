@@ -19,10 +19,10 @@ import { saveConfig } from '@/backend/services/mcp/config';
 import { previewBundledHostConsent, approveBundledHostConsent } from '@/backend/services/security/bundledMcpConsent';
 
 const store = new Map<string, unknown>();
-// Every launch of the real bundled Bash server re-checks its owner consent, and
-// each check walks the bundled dependency graph (3-5 s on Windows). Setup and a
-// case each launch it more than once, so they get two minutes and keep every check.
-const REAL_BASH_TIMEOUT_MS = 120_000;
+// Every launch of the real bundled Bash server re-checks its owner consent. The
+// dependency graph is walked once and then reused while unchanged, so setup takes
+// about 15 s and a case about 22 s on a busy Windows machine.
+const REAL_BASH_TIMEOUT_MS = 60_000;
 let fixtureFlow: Flow;
 
 jest.mock('@/utils/storage/backend', () => ({
