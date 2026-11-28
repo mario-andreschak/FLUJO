@@ -12,7 +12,7 @@ import type { AddressInfo } from 'node:net';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { provisionOperatorSecret } from '../fixtures/operatorSecret';
 import { NextRequest } from 'next/server';
 
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({ debug: () => {}, verbose: () => {}, info: () => {}, warn: () => {}, error: () => {} }) }));
@@ -33,9 +33,7 @@ beforeAll(async () => {
   previous = ENV.map(name => process.env[name]);
   root = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'flujo-chat-burst-'));
   process.env.FLUJO_DATA_DIR = path.join(root, 'data');
-  const secret = path.join(root, 'secret');
-  await fs.writeFile(secret, randomBytes(32).toString('base64url'));
-  process.env.FLUJO_ENCRYPTION_SECRET_FILE = secret;
+  await provisionOperatorSecret(root);
   // Like a production server: shared writer registrations, and a wait long
   // enough that a slow shared test machine measures waiting, not refusals.
   delete process.env.FLUJO_WRITER_LEASE_IDLE_MS;

@@ -24,7 +24,8 @@ import type { AddressInfo } from 'node:net';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { provisionOperatorSecret } from '../fixtures/operatorSecret';
 import { NextRequest } from 'next/server';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -168,9 +169,7 @@ beforeAll(async () => {
   previous = ENV.map(name => process.env[name]);
   root = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'flujo-flow-turn-'));
   process.env.FLUJO_DATA_DIR = path.join(root, 'data');
-  const secret = path.join(root, 'secret');
-  await fs.writeFile(secret, randomBytes(32).toString('base64url'));
-  process.env.FLUJO_ENCRYPTION_SECRET_FILE = secret;
+  await provisionOperatorSecret(root);
   // Like a production server: one shared writer registration per burst of saves.
   delete process.env.FLUJO_WRITER_LEASE_IDLE_MS;
   if (traceFile) await fs.writeFile(traceFile, '');

@@ -32,6 +32,8 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch'
       || (github.event.workflow_run.conclusion == 'success'
+          && github.event.workflow_run.event == 'workflow_dispatch'
+          && github.event.workflow_run.head_repository.full_name == github.repository
           && startsWith(github.event.workflow_run.display_title, 'Release FLUJO '))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -53,6 +55,9 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/v$version" --jq .sha)"
           [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          # Only a release commit already on main is checked out and run below.
+          on_main="$(gh api "repos/$GITHUB_REPOSITORY/compare/$commit...main" --jq .status)"
+          [[ "$on_main" == ahead || "$on_main" == identical ]]
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
       - name: Start the full checks on the release tag

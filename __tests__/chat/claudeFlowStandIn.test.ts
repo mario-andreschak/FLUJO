@@ -21,7 +21,8 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { provisionOperatorSecret } from '../fixtures/operatorSecret';
 import { NextRequest } from 'next/server';
 import { createClaudeSdkRelay } from '../model/fixtures/claudeSdkStandIn';
 import { stopBackgroundWorkers } from '../helpers/backgroundWorkers';
@@ -137,9 +138,7 @@ beforeAll(async () => {
   for (const [name] of hostClaudeEnv) delete process.env[name];
   root = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'flujo-claude-flow-'));
   process.env.FLUJO_DATA_DIR = path.join(root, 'data');
-  const secret = path.join(root, 'secret');
-  await fs.writeFile(secret, randomBytes(32).toString('base64url'));
-  process.env.FLUJO_ENCRYPTION_SECRET_FILE = secret;
+  await provisionOperatorSecret(root);
   standIn = await startAnthropicStandIn({ reply: planReply, subscription: { fiveHour: 0.12, sevenDay: 0.31 } });
   standIn.subscriptionFor = credential => (credential.value === AT_LIMIT ? { fiveHour: 1, sevenDay: 0.5 } : undefined);
   queryMock.mockImplementation(relay.relayQuery);
