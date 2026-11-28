@@ -15,7 +15,7 @@ import {
   runJourney, shellCommand, verifyBackupFile,
 } from './operator-runbook.mjs';
 import { OPERATOR_VARIABLES, REQUIRED_STEPS, assignedVariables, parseRunbook, readSteps, referencedVariables } from './operator-runbook/parse.mjs';
-import { mergePackument, packageJsonOfTarball, previousVersion, startRegistry, versionEntry } from './operator-runbook/registry.mjs';
+import { mergePackument, packageDocumentUrl, packageFileUrl, packageJsonOfTarball, previousVersion, startRegistry, versionEntry } from './operator-runbook/registry.mjs';
 import { runCommand } from './packaged-acceptance/targets.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -145,6 +145,22 @@ test('the stand-in registry serves candidates, merges them into published docume
   assert.equal((await registry.published('flujo-ai')).name, 'flujo-ai');
   await assert.rejects(registry.published('broken'), /answered 503/);
   assert.equal(asked[0][1], 'application/vnd.npm.install-v1+json', 'npm\'s preferred format is asked for upstream');
+  const askedBefore = asked.length;
+  assert.equal((await get('%2e%2e%2fsecret')).status, 404);
+  assert.equal((await get('not/a/package/-/x.tgz')).status, 404);
+  assert.equal((await get('@scope/pkg/-/..%2f..%2fsecret')).status, 404);
+  assert.equal(asked.length, askedBefore, 'only package names and package files are asked upstream');
+});
+
+test('package names reach the upstream registry with every slash escaped, and nothing else does', () => {
+  assert.equal(packageDocumentUrl('https://registry.example', '@scope/name'), 'https://registry.example/@scope%2fname');
+  assert.equal(packageDocumentUrl('https://registry.example', 'JSONStream'), 'https://registry.example/JSONStream');
+  for (const name of ['../secret', '@scope/../x', 'a/b', '@a/b/c', '', '.hidden', 'name?x=1']) {
+    assert.equal(packageDocumentUrl('https://registry.example', name), undefined, name);
+  }
+  assert.equal(packageFileUrl('https://registry.example', '/@scope/pkg/-/pkg-1.0.0.tgz'), 'https://registry.example/@scope/pkg/-/pkg-1.0.0.tgz');
+  assert.equal(packageFileUrl('https://registry.example', '/pkg/-/../../secret'), undefined);
+  assert.equal(packageFileUrl('https://registry.example', '/pkg/-/pkg.json'), undefined);
 });
 
 test('options name one candidate and absolute paths', () => {

@@ -1,4 +1,5 @@
-import { promises as fs } from 'node:fs';
+import { constants as fsConstants, promises as fs } from 'node:fs';
+import type { FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, hkdf, randomBytes, randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -113,17 +114,47 @@ function parseRecord(value: unknown): SystemKeyRecord | null {
 
 type RecordRead = { kind: 'none' } | { kind: 'damaged' } | { kind: 'ok'; record: SystemKeyRecord };
 
-async function readRecord(dataDir: string): Promise<RecordRead> {
-  let text: string;
-  try {
-    const file = systemKeyRecordPath(dataDir);
-    const stat = await fs.lstat(file);
-    if (!stat.isFile() || stat.size > RECORD_MAX_BYTES) return { kind: 'damaged' };
-    text = await fs.readFile(file, 'utf8');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { kind: 'none' };
+const READ_ONLY_NO_FOLLOW = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0);
+/** A writer replaces the record atomically; a read that meets a replacement starts over. */
+const RECORD_READ_ATTEMPTS = 3;
+
+/**
+ * The record's text, read from one open handle that names the same plain file
+ * as its path. A link, or anything but a plain file, reads as damaged.
+ */
+async function readRecordText(file: string): Promise<string | 'none' | 'damaged' | 'replaced'> {
+  let handle: FileHandle;
+  try { handle = await fs.open(file, READ_ONLY_NO_FOLLOW); }
+  catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') return 'none';
+    if (code === 'ELOOP') return 'damaged';
     throw error;
   }
+  try {
+    const [held, named] = await Promise.all([handle.stat({ bigint: true }), fs.lstat(file, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return undefined;
+      throw error;
+    })]);
+    if (!held.isFile() || held.size > BigInt(RECORD_MAX_BYTES) || named?.isSymbolicLink()) return 'damaged';
+    if (!named || named.dev !== held.dev || named.ino !== held.ino) return 'replaced';
+    const bytes = Buffer.alloc(RECORD_MAX_BYTES + 1);
+    let length = 0;
+    while (length < bytes.length) {
+      const { bytesRead } = await handle.read(bytes, length, bytes.length - length, length);
+      if (bytesRead === 0) break;
+      length += bytesRead;
+    }
+    return length > RECORD_MAX_BYTES ? 'damaged' : bytes.subarray(0, length).toString('utf8');
+  } finally { await handle.close(); }
+}
+
+async function readRecord(dataDir: string): Promise<RecordRead> {
+  const file = systemKeyRecordPath(dataDir);
+  let text: string | 'none' | 'damaged' | 'replaced' = 'replaced';
+  for (let attempt = 0; attempt < RECORD_READ_ATTEMPTS && text === 'replaced'; attempt += 1) text = await readRecordText(file);
+  if (text === 'none') return { kind: 'none' };
+  if (text === 'damaged' || text === 'replaced') return { kind: 'damaged' };
   try {
     const record = parseRecord(JSON.parse(text));
     return record ? { kind: 'ok', record } : { kind: 'damaged' };

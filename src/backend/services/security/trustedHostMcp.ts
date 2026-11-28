@@ -447,6 +447,8 @@ async function policyDigestAsync(config: MCPStdioConfig, signal: AbortSignal | u
   } finally { digest.fill(0); }
 }
 
+export type TrustedHostApproval = Awaited<ReturnType<typeof trustedHostMcpApprovalAsync>>;
+
 export async function trustedHostMcpApprovalAsync(config: MCPStdioConfig, signal?: AbortSignal) {
   try {
     const captured = structuredClone(config);

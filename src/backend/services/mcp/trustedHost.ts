@@ -4,7 +4,7 @@ import { DEFAULT_INHERITED_ENV_VARS } from '@modelcontextprotocol/sdk/client/std
 import { DEFAULT_INHERITED_ENV_VARS as BETA_INHERITED_ENV_VARS } from '@modelcontextprotocol/client/stdio';
 import type { MCPStdioConfig } from '@/shared/types/mcp';
 import { getCurrentWorkspace } from '@/utils/workspace';
-import { TrustedHostMcpError, trustedHostEnvironment, trustedHostMcpApprovalAsync, trustedHostMcpPolicySchema, sameTrustedHostConsent, verifyTrustedHostMcp, trustedHostPackageRunnerContext } from '../security/trustedHostMcp';
+import { TrustedHostMcpError, trustedHostEnvironment, trustedHostMcpApprovalAsync, trustedHostMcpPolicySchema, sameTrustedHostConsent, verifyTrustedHostMcp, trustedHostPackageRunnerContext, type TrustedHostApproval } from '../security/trustedHostMcp';
 import { mcpStringDataRecord } from '@/utils/mcp/connectionData';
 import { assertPackageRunnerResolution, packageRunnerArguments } from '../security/protectedPackageRunner';
 import { GOAL_ENDURANCE_FIXTURE_TOKEN_ENV, resolveGoalEnduranceFixtureToken } from './goalEnduranceFixtureEnvironment';
@@ -88,14 +88,12 @@ export interface ManagedTrustedHost {
   retire(): Promise<void>;
 }
 
-/** Fixed absolute launch parameters bypass legacy runner/wrapper transformations. */
-export async function resolveTrustedHostLaunch(config: MCPStdioConfig) {
-  return (await resolveTrustedHostLaunchWithAuthority(config)).launch;
-}
-
-/** The launch parameters together with the owner approval they were checked against, read once. */
-export async function resolveTrustedHostLaunchWithAuthority(config: MCPStdioConfig) {
-  const authority = await trustedHostMcpApprovalAsync(config);
+/**
+ * Fixed absolute launch parameters bypass legacy runner/wrapper transformations.
+ * `approval` is one the caller has just read for this same config; without it the approval is read here.
+ */
+export async function resolveTrustedHostLaunch(config: MCPStdioConfig, approval?: TrustedHostApproval) {
+  const authority = approval ?? await trustedHostMcpApprovalAsync(config);
   const environment = new Map<string, string>();
   const names = new Set<string>();
   // Override the defaults of BOTH SDK generations, including inherited loaders.
@@ -125,11 +123,11 @@ export async function resolveTrustedHostLaunchWithAuthority(config: MCPStdioConf
     catch { throw new TrustedHostMcpError('HOST_SOURCE_CHANGED'); }
     const cache = [...environment].find(([name]) => name.toUpperCase() === 'NPM_CONFIG_CACHE')?.[1];
     if (!cache) throw new TrustedHostMcpError('HOST_POLICY_INVALID');
-    return { authority, launch: { command: config.command,
+    return { command: config.command,
       args: packageRunnerArguments(authority.policy.sourceRoot, runner, authority.policy.entryPoint, config.args ?? [], cache),
-      cwd: config.cwd!, env: mcpStringDataRecord(environment) } };
+      cwd: config.cwd!, env: mcpStringDataRecord(environment) };
   }
-  return { authority, launch: { command: config.command, args: [...(config.args ?? [])], cwd: config.cwd!, env: mcpStringDataRecord(environment) } };
+  return { command: config.command, args: [...(config.args ?? [])], cwd: config.cwd!, env: mcpStringDataRecord(environment) };
 }
 
 /** Only runner-issued scoped broker values can supplement the declared environment. */

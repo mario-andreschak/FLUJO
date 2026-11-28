@@ -104,6 +104,17 @@ export function browserResponseHeaders(headers, { upstream }) {
   return result;
 }
 
+/**
+ * The address on FLUJO for a browser request: FLUJO's own origin with the request's path and query.
+ * A path such as `/.//elsewhere.example/` stays a path on FLUJO and never names another host.
+ */
+export function upstreamUrl(target, url) {
+  const outgoing = new URL(target);
+  outgoing.pathname = url.pathname;
+  outgoing.search = url.search;
+  return outgoing;
+}
+
 function sameSecret(given, expected) {
   const left = Buffer.from(String(given ?? ''));
   const right = Buffer.from(expected);
@@ -127,7 +138,7 @@ export async function startFrontDoor({ hostname, password, certificate, dashboar
 
   const forward = (request, response, url, { target, publicOrigin, rewriteOrigin }) => {
     if (!target) { send(response, 502, { 'content-type': 'text/plain; charset=utf-8' }, 'FLUJO did not answer.'); return; }
-    const outgoing = http.request(new URL(url.pathname + url.search, target), {
+    const outgoing = http.request(upstreamUrl(target, url), {
       method: request.method,
       headers: upstreamRequestHeaders(request.headers, { upstream: target, publicOrigin, pathname: url.pathname, rewriteOrigin }),
     }, (answer) => {
@@ -145,7 +156,7 @@ export async function startFrontDoor({ hostname, password, certificate, dashboar
 
   const forwardUpgrade = (request, socket, head, url, { target, rewriteOrigin }) => {
     if (!target) { socket.end('HTTP/1.1 502 Bad Gateway\r\n\r\n'); return; }
-    const outgoing = http.request(new URL(url.pathname + url.search, target), {
+    const outgoing = http.request(upstreamUrl(target, url), {
       method: request.method,
       headers: { ...upstreamRequestHeaders(request.headers, { upstream: target, pathname: url.pathname, rewriteOrigin }),
         connection: 'Upgrade', upgrade: request.headers.upgrade ?? 'websocket' },

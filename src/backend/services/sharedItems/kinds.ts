@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { identityDigest } from '@/backend/utils/identityDigest';
 
 /**
  * Items people edit together in a team workspace (#575): flows, models and
@@ -49,5 +49,5 @@ export function itemRevision(kind: SharedItemKind, item: unknown): string {
     const updatedAt = (item as { updatedAt?: unknown } | null)?.updatedAt;
     return `f${typeof updatedAt === 'number' && Number.isFinite(updatedAt) ? updatedAt : 0}`;
   }
-  return `h${createHash('sha256').update(stableStringify(item)).digest('hex').slice(0, 32)}`;
+  return `h${identityDigest(stableStringify(item)).slice(0, 32)}`;
 }

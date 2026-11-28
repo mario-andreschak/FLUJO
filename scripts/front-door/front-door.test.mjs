@@ -5,7 +5,7 @@ import https from 'node:https';
 import { createPrivateKey, X509Certificate } from 'node:crypto';
 import { selfSignedCertificate } from './certificate.mjs';
 import { SANDBOX_ADDRESS_PATH, SESSION_COOKIE, SIGN_IN_PATH, browserResponseHeaders, safeNext, startFrontDoor,
-  upstreamRequestHeaders, withoutSessionCookie } from './proxy.mjs';
+  upstreamRequestHeaders, upstreamUrl, withoutSessionCookie } from './proxy.mjs';
 import { CHECKS, HOSTNAME, NAMES, agentFlow, frontDoorStartupLine, main, reachableThroughFrontDoor } from './run.mjs';
 
 const certificate = selfSignedCertificate(HOSTNAME);
@@ -23,6 +23,15 @@ test('the certificate names the front door host and verifies with its own key', 
 test('sign-in redirects only to paths on the front door itself', () => {
   assert.equal(safeNext('/chat?flow=a'), '/chat?flow=a');
   for (const value of ['//evil.test/x', '/\\evil.test', 'https://evil.test/', 'chat', undefined, '/a\r\nset-cookie: x']) assert.equal(safeNext(value), '/');
+});
+
+test('every forwarded request stays on FLUJO, whatever its path', () => {
+  const flujo = 'http://127.0.0.1:4200';
+  for (const requested of ['/.//evil.test/x?y=1', '/\\evil.test/x', '//evil.test/x', '/chat?flow=a']) {
+    const forwarded = upstreamUrl(flujo, new URL(requested, 'https://door.test'));
+    assert.equal(forwarded.origin, flujo, requested);
+  }
+  assert.equal(upstreamUrl(flujo, new URL('/.//evil.test/x?y=1', 'https://door.test')).href, 'http://127.0.0.1:4200//evil.test/x?y=1');
 });
 
 test('FLUJO never receives the front door cookie', () => {

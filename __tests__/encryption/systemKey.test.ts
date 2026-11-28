@@ -282,6 +282,22 @@ describe('when the system store has a problem', () => {
     expect((await record()).store).toBe('windows');
   });
 
+  it('reads a link in place of the key record as damaged, never as the file it points to', async () => {
+    const { fake } = await protectedInstall();
+    restart();
+    const recordFile = path.join(root, 'keys', 'system-key.json');
+    const elsewhere = path.join(root, 'elsewhere-system-key.json');
+    await fs.rename(recordFile, elsewhere);
+    try { await fs.symlink(elsewhere, recordFile, 'file'); }
+    catch (error) {
+      // Windows without the symlink privilege cannot make this link; Linux and macOS CI always can.
+      if ((error as NodeJS.ErrnoException).code === 'EPERM') return;
+      throw error;
+    }
+    const { secure } = await modules(fake.store);
+    expect(await secure.isEncryptionLocked()).toBe(true);
+  });
+
   it('re-protects a workspace restored from another FLUJO once its recovery key opens it', async () => {
     const other = await protectedInstall();
     const restored = await metadata();

@@ -12,6 +12,23 @@ import { gunzipSync } from 'node:zlib';
 
 export const PUBLIC_REGISTRY = 'https://registry.npmjs.org';
 
+/** An npm package name, scoped or not, and a published package file. Nothing else is passed upstream. */
+const PACKAGE_NAME = /^(?:@[A-Za-z0-9~-][A-Za-z0-9._~-]*\/)?[A-Za-z0-9~-][A-Za-z0-9._~-]*$/;
+const PACKAGE_FILE = /^[A-Za-z0-9~-][A-Za-z0-9._~-]*\.tgz$/;
+
+/** The upstream address of a package document, or undefined when `name` is not a package name. */
+export function packageDocumentUrl(upstream, name) {
+  if (!PACKAGE_NAME.test(name)) return undefined;
+  return `${upstream}/${name.replaceAll('/', '%2f')}`;
+}
+
+/** The upstream address of a published package file (`/<name>/-/<file>.tgz`), or undefined for any other path. */
+export function packageFileUrl(upstream, pathname) {
+  const match = /^\/(.+)\/-\/([^/]+)$/.exec(pathname);
+  if (!match || !PACKAGE_NAME.test(match[1]) || !PACKAGE_FILE.test(match[2])) return undefined;
+  return `${upstream}/${match[1]}/-/${match[2]}`;
+}
+
 /** package.json from an npm tarball (gzip of a tar whose entries start with `package/`). */
 export function packageJsonOfTarball(bytes) {
   const tar = gunzipSync(bytes);
@@ -88,13 +105,17 @@ export async function startRegistry({ tarballs, upstream = PUBLIC_REGISTRY, fetc
     candidates.set(manifest.name, [...(candidates.get(manifest.name) ?? []), versionEntry(manifest, bytes, `${base}/-/${name}`)]);
   }
   const fetchUpstream = async (name, accept) => {
-    const response = await fetchImpl(`${upstream}/${name.replace('/', '%2f')}`, { headers: { accept: accept ?? 'application/json' }, redirect: 'follow' });
+    const url = packageDocumentUrl(upstream, name);
+    if (!url) return { status: 404, text: '{"error":"not a package name"}' };
+    const response = await fetchImpl(url, { headers: { accept: accept ?? 'application/json' }, redirect: 'follow' });
     return { status: response.status, text: await response.text() };
   };
   const send = (response, status, body, type = 'application/json') => { response.writeHead(status, { 'content-type': type }); response.end(body); };
   /** npm fetches published package files through the configured registry too; pass them through as they stream. */
-  const passFile = async (rawPath, response) => {
-    const upstreamResponse = await fetchImpl(`${upstream}${rawPath}`, { redirect: 'follow' });
+  const passFile = async (pathname, response) => {
+    const url = packageFileUrl(upstream, pathname);
+    if (!url) return send(response, 404, '{"error":"not a package file"}');
+    const upstreamResponse = await fetchImpl(url, { redirect: 'follow' });
     response.writeHead(upstreamResponse.status, { 'content-type': upstreamResponse.headers.get('content-type') ?? 'application/octet-stream' });
     if (!upstreamResponse.body) return response.end();
     await pipeline(Readable.fromWeb(upstreamResponse.body), response);
@@ -108,7 +129,7 @@ export async function startRegistry({ tarballs, upstream = PUBLIC_REGISTRY, fetc
         const bytes = files.get(pathname.slice(3));
         return bytes ? send(response, 200, bytes, 'application/octet-stream') : send(response, 404, '{"error":"not found"}');
       }
-      if (pathname.includes('/-/')) return await passFile(rawPath, response);
+      if (pathname.includes('/-/')) return await passFile(pathname, response);
       const name = pathname.slice(1);
       const upstreamDocument = await fetchUpstream(name, request.headers.accept);
       if (!candidates.has(name)) return send(response, upstreamDocument.status, upstreamDocument.text);
