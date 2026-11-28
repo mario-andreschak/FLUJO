@@ -125,6 +125,10 @@ describe('workspace copies of shipped application packages', () => {
       await fs.writeFile(path.join(fixture, 'bundledMcpDependencyGraph.mjs'), ts.transpileModule(graphSource, {
         compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
       }).outputText);
+      const stampSource = await fs.readFile(path.join(process.cwd(), 'src/backend/services/security/stampedInspection.ts'), 'utf8');
+      await fs.writeFile(path.join(fixture, 'stampedInspection.mjs'), ts.transpileModule(stampSource, {
+        compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+      }).outputText);
       const diagnosticSource = await fs.readFile(path.join(process.cwd(), 'src/backend/services/security/bundledConsentDiagnostic.ts'), 'utf8');
       await fs.writeFile(path.join(fixture, 'bundledConsentDiagnostic.mjs'), ts.transpileModule(diagnosticSource, {
         compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },

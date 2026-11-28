@@ -11,6 +11,7 @@ import { ownerPolicySchema } from './ownerCredentials';
 import { windowsPrivateAuthorityStampAsync } from './windowsPrivateAuthority';
 import { BundledConsentDiagnostic, type ConsentDiagnosticStage } from './bundledConsentDiagnostic';
 import { protectedPackageRunnerSchema, assertPackageRunnerDeclaration, assertPackageRunnerResolution } from './protectedPackageRunner';
+import { stampedInspections, type InspectionRecorder } from './stampedInspection';
 
 /** Admit only own data properties; configuration accessors never run during consent. */
 export function trustedHostEnvironment(config: MCPStdioConfig): Map<string, string> {
@@ -542,15 +543,14 @@ async function hashStableFileAsync(filename: string, maximum: number, signal?: A
   }, { label: 'package-file', signal });
 }
 
-async function fingerprintSourceAsync(sourceRoot: string, signal?: AbortSignal, dependencyLinks: readonly { link: string; target: string }[] = []): Promise<string> {
-  const root = path.resolve(sourceRoot);
-  const relative = path.relative(path.resolve(getWorkspaceDataDir(), 'mcp-servers'), root);
-  if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) throw new Error();
+type DependencyLinks = readonly { link: string; target: string }[];
+
+async function walkSourceAsync(root: string, dependencyLinks: DependencyLinks, recorder: InspectionRecorder): Promise<string> {
+  recorder.looked(root, await realpath(root), realpath);
   const tree = createHash('sha256').update('flujo:mcp:trusted-host-source:v1\0');
   let members = 0;
   let bytes = 0;
   const visit = async (directory: string): Promise<void> => {
-    if (signal?.aborted) throw new Error();
     if (++members > MAX_MEMBERS) throw new Error();
     await assertLinkFreeAsync(directory);
     const before = await fs.promises.lstat(directory, { bigint: true });
@@ -558,29 +558,32 @@ async function fingerprintSourceAsync(sourceRoot: string, signal?: AbortSignal, 
     tree.update(JSON.stringify(['directory', path.relative(root, directory).split(path.sep).join('/'), String(before.mode)]));
     const names = (await fs.promises.readdir(directory)).sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
     // Keep the established ordered digest and every held-file/link check, but
-    // overlap independent sibling reads. No shared verification cache is used.
-    // Reserve bytes before opening a batch and drain every reader on refusal.
+    // overlap independent sibling reads. Reserve bytes before opening a batch
+    // and drain every reader on refusal.
     const pending: Array<{ filename: string; stat: BigIntStats }> = [];
     const flush = async (): Promise<void> => {
       const batch = pending.splice(0);
       const results = await Promise.allSettled(batch.map(({ filename, stat }) =>
-        hashStableFileAsync(filename, Number(stat.size), signal, stat)));
-      if (signal?.aborted || results.some(result => result.status === 'rejected')) throw new Error();
+        hashStableFileAsync(filename, Number(stat.size), undefined, stat)));
+      if (results.some(result => result.status === 'rejected')) throw new Error();
       for (const [index, result] of results.entries()) {
         if (result.status !== 'fulfilled') throw new Error();
         const { filename, stat } = batch[index];
         if (result.value.size !== Number(stat.size)) throw new Error();
+        recorder.observed(filename, stat);
         tree.update(JSON.stringify(['file', path.relative(root, filename).split(path.sep).join('/'), String(stat.mode), result.value.digest]));
       }
     };
     for (const name of names) {
-      if (signal?.aborted) throw new Error();
       const filename = path.join(directory, name);
       const stat = await fs.promises.lstat(filename, { bigint: true });
       if (stat.isSymbolicLink()) {
         await flush();
         const admitted = dependencyLinks.find(item => canonical(item.link) === canonical(filename));
-        if (!admitted || canonical(await realpath(filename)) !== canonical(admitted.target)) throw new Error();
+        const target = admitted && await realpath(filename);
+        if (!admitted || !target || canonical(target) !== canonical(admitted.target)) throw new Error();
+        recorder.observed(filename, stat);
+        recorder.looked(filename, target, realpath);
         tree.update(JSON.stringify(['approved-dependency-link', path.relative(root, filename).split(path.sep).join('/'), canonical(admitted.target)]));
         continue;
       }
@@ -594,9 +597,24 @@ async function fingerprintSourceAsync(sourceRoot: string, signal?: AbortSignal, 
     await flush();
     await assertLinkFreeAsync(directory);
     if (!sameIdentity(before, await fs.promises.lstat(directory, { bigint: true }))) throw new Error();
+    recorder.observed(directory, before);
   };
   await visit(root);
   return tree.digest('hex');
+}
+
+const sourceFingerprints = stampedInspections<string>('trusted-host-source-fingerprint');
+
+/**
+ * A source tree is read again only when a file, folder or link it was
+ * fingerprinted from changed since then (`stampedInspection.ts`); checks
+ * that run at the same time share one read.
+ */
+async function fingerprintSourceAsync(sourceRoot: string, signal?: AbortSignal, dependencyLinks: DependencyLinks = []): Promise<string> {
+  const root = path.resolve(sourceRoot);
+  const relative = path.relative(path.resolve(getWorkspaceDataDir(), 'mcp-servers'), root);
+  if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) throw new Error();
+  return sourceFingerprints.inspect(JSON.stringify([root, dependencyLinks]), recorder => walkSourceAsync(root, dependencyLinks, recorder), signal);
 }
 
 /** Fresh, bounded inspection for owner previews as well as launch guards. */
