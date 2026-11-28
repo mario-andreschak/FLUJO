@@ -2,6 +2,14 @@ import { promises as fs } from 'fs';
 import { tmpdir } from 'os';
 import path from 'path';
 
+// The harness turns measured Persona cleanup on for its pruning step only (#481).
+// Module exports cannot be replaced after loading, so the mode is a mock that
+// keeps the real answer until the harness overrides it.
+jest.mock('@/backend/services/enduringAgents/personaRuntimeRetentionControl', () => {
+  const actual = jest.requireActual('@/backend/services/enduringAgents/personaRuntimeRetentionControl');
+  return { ...actual, getPersonaRuntimeRetentionMode: jest.fn(actual.getPersonaRuntimeRetentionMode) };
+});
+
 import {
   claimNextPersonaActivity,
   completePersonaActivity,
