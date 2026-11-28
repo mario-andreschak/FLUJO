@@ -18,7 +18,9 @@ export async function createRole(page) {
 }
 
 export async function createPersona(page) {
-  await page.getByRole('tab', { name: 'Personas', exact: true }).click();
+  // Personas sit in the Experimental menu of the section tabs (#1278).
+  await page.getByRole('tab', { name: /^(Experimental|Experimentell)( · .+)?$/ }).click();
+  await page.getByRole('menuitem', { name: 'Personas', exact: true }).click();
   await page.getByRole('button', { name: /^(Create Persona|Persona erstellen)$/ }).first().click();
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill(names.persona);
   await page.getByRole('textbox', { name: /^(One-sentence purpose \(optional\)|Aufgabe in einem Satz \(optional\))$/ }).fill('Verify the local teammate journey.');

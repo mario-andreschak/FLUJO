@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { findProblems } from './check-repo-hygiene.mjs';
+import { findMissingScriptFiles, findProblems } from './check-repo-hygiene.mjs';
 
 const files = (...paths) => paths.map((file, index) => ({ path: file, blob: `blob${index}` }));
 const everywhere = () => true;
@@ -39,4 +39,17 @@ test('fixed debt must be removed from the list', () => {
 test('identical copies of a media file are flagged', () => {
   const found = findProblems([{ path: 'docs/images/a.png', blob: 'same' }, { path: 'githubpages/img/a-copy.png', blob: 'same' }], everywhere);
   assert.deepEqual(found.map(({ file }) => file), ['githubpages/img/a-copy.png']);
+});
+
+test('package.json scripts may only run files the repository has', () => {
+  const tracked = new Set(['scripts/run.mjs', 'tooling/rules.test.mjs', 'scripts/sequencer.cjs']);
+  const found = findMissingScriptFiles({
+    ok: 'node scripts/run.mjs --out x && node --test tooling/rules.test.mjs',
+    jest: 'node scripts/run.mjs --testSequencer=./scripts/sequencer.cjs',
+    gone: 'node scripts/check-gone.mjs',
+    later: 'npm run ok && node scripts/also-gone.cjs --flag',
+    config: 'playwright test --config=playwright.features.config.mjs',
+  }, (file) => tracked.has(file));
+  assert.deepEqual(found.map(({ problem }) => problem.match(/runs (\S+),/)[1]), ['scripts/check-gone.mjs', 'scripts/also-gone.cjs']);
+  assert.match(found[0].problem, /"gone" script/);
 });

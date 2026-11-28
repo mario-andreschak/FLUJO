@@ -67,7 +67,7 @@ jest.mock('@/backend/services/mcp/connection', () => ({
 }));
 
 import { MCPService } from '@/backend/services/mcp';
-import { _resetLifecycleForTests } from '@/backend/services/mcp/lifecycleCoordinator';
+import { _resetLifecycleForTests, IN_USE_WAIT_MS } from '@/backend/services/mcp/lifecycleCoordinator';
 
 const makeClient = (over: Record<string, unknown> = {}) => ({
   connect: jest.fn(async () => undefined),
@@ -198,23 +198,23 @@ describe('MCPService.listServerResources', () => {
     }
   });
 
-  it('failed discovery preserves a client held by another borrower and retries after release', async () => {
+  it('failed discovery waits for another borrower, never closes its client, and retries after release', async () => {
     createNewClientMock.mockImplementation(() => makeClient());
     const svc = new MCPService();
     const held = await svc.acquireServerLease('srv');
     expect(held.lease).toBeDefined();
-    listResourcesMock.mockResolvedValue({ resources: [], error: 'fetch failed' });
+    listResourcesMock.mockResolvedValueOnce({ resources: [], error: 'fetch failed' })
+      .mockResolvedValueOnce({ resources: [{ uri: 'file://recovered', name: 'Recovered' }] });
+    let discovery: ReturnType<MCPService['listServerResources']>;
     try {
-      const result = await svc.listServerResources('srv');
-      expect(result.error).toBeDefined();
+      discovery = svc.listServerResources('srv');
+      await new Promise((resolve) => setTimeout(resolve, 300));
       expect(safelyCloseClientMock).not.toHaveBeenCalled();
       expect(svc.getClient('srv')).toBe(held.lease!.client);
     } finally {
       held.lease!.release();
     }
-    listResourcesMock.mockResolvedValueOnce({ resources: [], error: 'fetch failed' })
-      .mockResolvedValueOnce({ resources: [{ uri: 'file://recovered', name: 'Recovered' }] });
-    await expect(svc.listServerResources('srv')).resolves.toMatchObject({ resources: [{ name: 'Recovered' }] });
+    await expect(discovery).resolves.toMatchObject({ resources: [{ name: 'Recovered' }] });
     expect(safelyCloseClientMock).toHaveBeenCalledTimes(1);
   });
 
@@ -239,10 +239,15 @@ describe('MCPService.listServerResources', () => {
     await svc.connectServer('srv');
     svc.pinServer('srv', 'active-app');
     listResourcesMock.mockResolvedValue({ resources: [], error: 'fetch failed' });
+    jest.useFakeTimers();
     try {
-      await expect(svc.listServerResources('srv')).resolves.toMatchObject({ error: expect.any(String) });
+      // The reconnect waits for the App, then gives up rather than closing it.
+      const discovery = svc.listServerResources('srv');
+      await jest.advanceTimersByTimeAsync(IN_USE_WAIT_MS + 1_000);
+      await expect(discovery).resolves.toMatchObject({ error: expect.stringMatching(/in use/) });
       expect(safelyCloseClientMock).not.toHaveBeenCalled();
     } finally {
+      jest.useRealTimers();
       svc.unpinServer('srv', 'active-app');
     }
   });
@@ -325,15 +330,19 @@ describe('MCPService.readResource / getPrompt pass-through', () => {
         return { success: true, data: kind === 'native resource' ? { contents: [] } : { messages: [] } };
       });
       const pending = kind === 'native resource' ? svc.readResource('srv', 'file://original') : svc.getPrompt('srv', 'original');
+      let discovery: ReturnType<MCPService['listServerResources']> | undefined;
       try {
         await readStarted;
         listResourcesMock.mockResolvedValue({ resources: [], error: 'fetch failed' });
-        await expect(svc.listServerResources('srv')).resolves.toMatchObject({ error: expect.any(String) });
+        // Discovery waits for the read instead of closing its connection.
+        discovery = svc.listServerResources('srv');
+        await new Promise((resolve) => setTimeout(resolve, 300));
         expect(safelyCloseClientMock).not.toHaveBeenCalled();
       } finally {
         finishRead();
         await expect(pending).resolves.toMatchObject({ success: true });
       }
+      await expect(discovery).resolves.toMatchObject({ error: expect.any(String) });
     });
   }
 

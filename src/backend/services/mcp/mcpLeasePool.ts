@@ -32,11 +32,15 @@ import {
   removePin,
   type McpRuntimeState,
 } from './lifecycleCoordinator';
+import { bundledWorkloadEndsWithin } from './trustedHost';
 
 const log = createLogger('backend/services/mcp/mcpLeasePool');
 
 /** How long a zero-lease, unpinned warm server may idle before it is closed. */
 const IDLE_TTL_MS = 10 * 60_000;
+
+/** An idle bundled FLUJO server is started again once less than this is left of its access. */
+export const BUNDLED_RESTART_BEFORE_END_MS = 2 * 60_000;
 
 function idleTtlMs(): number {
   return IDLE_TTL_MS;
@@ -163,7 +167,15 @@ export async function acquireLease(
     };
   }
 
-  const existing = backend.getClient(serverName);
+  let existing = backend.getClient(serverName);
+  if (existing && !hasDemand(serverName) && bundledWorkloadEndsWithin(serverName, BUNDLED_RESTART_BEFORE_END_MS)) {
+    // The bundled FLUJO server's access ends a few minutes after it starts and
+    // is never extended. Start it again while nothing uses it, instead of
+    // letting this request run into the end.
+    log.info(`acquireLease: restarting ${serverName} before its bundled access ends`);
+    await backend.disconnectServer(serverName).catch(() => undefined);
+    existing = backend.getClient(serverName);
+  }
   if (existing) {
     counters().coalesced += 1;
     const record = getRuntime(serverName);
