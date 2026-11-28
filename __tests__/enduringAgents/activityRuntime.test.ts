@@ -359,7 +359,7 @@ describe('enduring-agent Activity runtime', () => {
           '-NoProfile',
           '-NonInteractive',
           '-Command',
-          '$p=Get-Process -Id 321 -ErrorAction Stop; $p.StartTime.ToUniversalTime().Ticks',
+          '[System.Diagnostics.Process]::GetProcessById(321).StartTime.ToUniversalTime().Ticks',
         ],
         {
           encoding: 'utf8',

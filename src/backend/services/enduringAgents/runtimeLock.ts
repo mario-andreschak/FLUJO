@@ -441,6 +441,10 @@ async function getLinuxBootId(): Promise<string | null> {
   return bootId;
 }
 
+/**
+ * Asks .NET directly: `Get-Process` first loads PowerShell modules, which took
+ * 23-30 s on a fresh Windows Server 2025 profile, longer than the probe may wait.
+ */
 async function queryWindowsProcessBirthMarker(
   pid: number,
   timeoutMs = pid === process.pid ? OWN_WINDOWS_PROCESS_BIRTH_PROBE_TIMEOUT_MS : WINDOWS_PROCESS_BIRTH_PROBE_TIMEOUT_MS,
@@ -460,7 +464,7 @@ async function queryWindowsProcessBirthMarker(
     '-NoProfile',
     '-NonInteractive',
     '-Command',
-    `$p=Get-Process -Id ${pid} -ErrorAction Stop; $p.StartTime.ToUniversalTime().Ticks`,
+    `[System.Diagnostics.Process]::GetProcessById(${pid}).StartTime.ToUniversalTime().Ticks`,
   ], {
     encoding: 'utf8',
     timeout: timeoutMs,

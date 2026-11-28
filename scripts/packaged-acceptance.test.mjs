@@ -243,9 +243,10 @@ test('each host form starts the way its own launcher does', () => {
 
 test('the app environment is private and keeps only what starting programs needs', () => {
   const env = hostEnvironment({ sandbox: abs('box'), dataDir: abs('box', 'data'), sandboxPort: 5000, node: abs('rt', 'node.exe'), snapshotToken: 't'.repeat(43),
-    inherited: { PATH: 'base', SystemRoot: 'C:\\Windows', OPENAI_API_KEY: 'secret', NODE_OPTIONS: '--max-old-space-size=1', FLUJO_OWNER_AUTH_FILE: 'x', GITHUB_TOKEN: 't', FLUJO_SNAPSHOT_CONTROL_TOKEN: 'inherited' } });
+    inherited: { PATH: 'base', SystemRoot: 'C:\\Windows', PSModulePath: 'C:\\Windows\\Modules', OPENAI_API_KEY: 'secret', NODE_OPTIONS: '--max-old-space-size=1', FLUJO_OWNER_AUTH_FILE: 'x', GITHUB_TOKEN: 't', FLUJO_SNAPSHOT_CONTROL_TOKEN: 'inherited' } });
   assert.equal(env.PATH, [abs('rt'), 'base'].join(path.delimiter));
   assert.equal(env.SystemRoot, 'C:\\Windows');
+  assert.equal(env.PSModulePath, 'C:\\Windows\\Modules', 'Windows PowerShell finds its modules without a 30 s search');
   for (const name of ['OPENAI_API_KEY', 'NODE_OPTIONS', 'FLUJO_OWNER_AUTH_FILE', 'GITHUB_TOKEN']) assert.equal(env[name], undefined, name);
   assert.equal(env.FLUJO_DATA_DIR, abs('box', 'data'));
   assert.equal(env.HOME, abs('box', 'home'));

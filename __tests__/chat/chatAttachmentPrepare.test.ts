@@ -3,6 +3,9 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { prepareChatAttachment, type PreparedAttachment } from '@/backend/services/chatAttachments/prepare';
 import { walkXml } from '@/backend/services/chatAttachments/textBudget';
+import { extractOfficeText } from '@/backend/services/chatAttachments/officeText';
+import { openZip } from '@/backend/services/chatAttachments/zipEntries';
+import { maxPartBytes } from '@/backend/services/chatAttachments/limits';
 import type { ChatAttachmentLimits } from '@/shared/chatAttachments/limits';
 
 const FIXTURES = path.join(process.cwd(), '__tests__', 'fixtures', 'chat-attachments');
@@ -188,7 +191,11 @@ describe('chat attachment preparation (#1224)', () => {
     const bomb = await readFile(path.join(FIXTURES, 'bomb.docx'));
     expect(bomb.length).toBeLessThan(MiB);
     expect(firstMemberSize(bomb)).toBeGreaterThan(40 * MiB);
-    const prepared = await prepareChatAttachment({ bytes: bomb, name: 'bomb.docx', limits: { ...LIMITS, maxTextCharacters: 1000 } });
+    // Extract directly: preparation turns any unexpected error into a "damaged" note, which would hide it here.
+    const limits = { ...LIMITS, maxTextCharacters: 1000 };
+    const extracted = await extractOfficeText(await openZip(bomb), 'word', { maxPages: limits.maxPages, maxTextCharacters: 1000, maxPartBytes: maxPartBytes(limits) });
+    expect({ length: extracted.text.length, shortened: extracted.shortened }).toEqual({ length: 1000, shortened: { unit: 'character', kept: 1000 } });
+    const prepared = await prepareChatAttachment({ bytes: bomb, name: 'bomb.docx', limits });
     expect({ ...prepared, text: textOf(prepared).length }).toMatchObject({ kind: 'text', text: 1000, note: { code: 'text-extracted', shortened: { unit: 'character', kept: 1000 } } });
   });
 

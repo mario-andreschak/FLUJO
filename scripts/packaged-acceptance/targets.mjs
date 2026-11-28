@@ -178,9 +178,13 @@ export async function installNpmPackages({ consumer, specs, npmCli, env = proces
   return { appRoot, version: manifest.version };
 }
 
-/** A private, repeatable environment for host processes; nothing from the runner's profile leaks in. */
+/**
+ * A private, repeatable environment for host processes; nothing from the runner's profile leaks in.
+ * PSModulePath stays: without it Windows PowerShell searches for its modules for about 30 s on
+ * every start, longer than FLUJO's process probes wait.
+ */
 export function hostEnvironment({ sandbox, dataDir, sandboxPort, node, snapshotToken, inherited = process.env }) {
-  const keep = /^(path|pathext|systemroot|windir|comspec|systemdrive|programfiles|programfiles\(x86\)|programw6432|programdata)$/i;
+  const keep = /^(path|pathext|systemroot|windir|comspec|systemdrive|programfiles|programfiles\(x86\)|programw6432|programdata|psmodulepath)$/i;
   const env = Object.fromEntries(Object.entries(inherited).filter(([key, value]) => keep.test(key) && typeof value === 'string'));
   const pathKey = Object.keys(env).find(key => key.toLowerCase() === 'path') ?? 'PATH';
   if (node) env[pathKey] = [path.dirname(node), env[pathKey]].filter(Boolean).join(path.delimiter);
