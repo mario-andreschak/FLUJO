@@ -77,6 +77,14 @@ function failOpenOf(filename: string, failures: Array<() => never>) {
   });
 }
 
+/**
+ * Opens of the files under test only. Work an earlier test file left running in
+ * the same Jest worker can open other files while the patched open is in place.
+ */
+function opensOf(filenames: readonly string[]): number {
+  return jest.mocked(fs.promises.open).mock.calls.filter(([target]) => filenames.includes(String(target))).length;
+}
+
 function expectNoSecrets(value: unknown) {
   const serialized = JSON.stringify(value) + (value instanceof Error ? value.message : '');
   expect(serialized).not.toContain(secret);
@@ -88,7 +96,7 @@ it.each([['EBUSY', -4082], ['EPERM', -4048], ['EACCES', -4092]] as const)(
   'reads the whole set again after one %s while opening a member', async (code, number) => {
     failOpenOf(members[3], [() => { throw errno(code, number); }]);
     await expect(readPrivateApprovalSetAsync(members, undefined, roles)).resolves.toEqual(values);
-    expect(fs.promises.open).toHaveBeenCalledTimes(8);
+    expect(opensOf(members)).toBe(8);
     expect(windowsPrivateAuthorityStampAsync).toHaveBeenCalledTimes(3);
     expect(info).toHaveBeenCalledWith('[private-approval-set-reader]', 'retry', expect.objectContaining({
       phase: 'contents', role: 'ledger', errorKind: code, errno: number, attempts: 1, delayMs: expect.any(Number) }));
@@ -161,7 +169,7 @@ it('cancellation ends the wait at once and is never retried', async () => {
   expect(refused).toBeInstanceOf(PrivateApprovalReadError);
   expect(refused.refusal).toMatchObject({ phase: 'contents', role: 'record', cancelled: true, attempts: 1 });
   expect(refused.message).toContain('the request was cancelled');
-  expect(fs.promises.open).toHaveBeenCalledTimes(1);
+  expect(opensOf(members)).toBe(1);
   expectNoSecrets(refused);
 });
 
@@ -229,15 +237,15 @@ it('package byte checks open a briefly locked file again, and a lasting lock sta
     const expected = createHash('sha256').update('fingerprinted fixture; never executed').digest('hex');
     const open = fs.promises.open.bind(fs.promises);
     let locked = 1;
-    const opens = jest.spyOn(fs.promises, 'open').mockImplementation(async (...args: Parameters<typeof fs.promises.open>) => {
-      if (locked > 0) { locked -= 1; throw errno('EBUSY', -4082); }
+    jest.spyOn(fs.promises, 'open').mockImplementation(async (...args: Parameters<typeof fs.promises.open>) => {
+      if (String(args[0]) === executable && locked > 0) { locked -= 1; throw errno('EBUSY', -4082); }
       return open(...args);
     });
     await expect(fingerprintTrustedHostExecutableAsync(executable)).resolves.toBe(expected);
-    expect(opens).toHaveBeenCalledTimes(2);
+    expect(opensOf([executable])).toBe(2);
     locked = 10;
     await expect(fingerprintTrustedHostExecutableAsync(executable)).rejects.toMatchObject({ code: 'HOST_SOURCE_CHANGED' });
-    expect(opens).toHaveBeenCalledTimes(2 + 4);
+    expect(opensOf([executable])).toBe(2 + 4);
   } finally {
     jest.restoreAllMocks();
     await fs.promises.rm(directory, { recursive: true, force: true });
