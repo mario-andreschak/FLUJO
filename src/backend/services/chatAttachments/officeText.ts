@@ -58,8 +58,9 @@ export async function extractOfficeText(zip: JSZip, kind: OfficeKind, limits: Ex
   }
 }
 
+/** One table cell: a backslash is escaped before each `|`, so neither can end the cell early. */
 function cellText(value: string): string {
-  return value.replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|').trim();
+  return value.replace(/\s*\n\s*/g, ' ').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').trim();
 }
 
 export function markdownTable(rows: string[][]): string {

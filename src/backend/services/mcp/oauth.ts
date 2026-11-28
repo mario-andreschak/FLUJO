@@ -182,7 +182,7 @@ export async function revokeOAuthGrant(config: MCPStreamableConfig, fetchFn: typ
 }
 
 /** Legacy credentials must complete a fresh authorization before they can be reused. */
-export function hasOAuthIssuer(credential: { issuer?: unknown } | undefined): boolean {
+export function hasOAuthIssuer<T extends { issuer?: unknown }>(credential: T | undefined): credential is T & { issuer: string } {
   return typeof credential?.issuer === 'string' && credential.issuer.trim().length > 0;
 }
 
@@ -384,7 +384,7 @@ export class MCPOAuthClientProvider implements OAuthClientProvider {
 
   async clientInformation(): Promise<OAuthClientInformation | undefined> {
     const storedClient = await readOAuthClientInformation(this.config);
-    if (storedClient && hasOAuthIssuer(storedClient)) {
+    if (hasOAuthIssuer(storedClient)) {
       this.usingCimd = storedClient.client_id === this.clientMetadataUrl;
       // A background connection that has to start a sign-in (one more scope, a revoked
       // grant) must use the callback this client registered; the authorization server
@@ -519,7 +519,7 @@ export class MCPOAuthClientProvider implements OAuthClientProvider {
 
   async tokens(): Promise<OAuthTokens | undefined> {
     const tokens = await readOAuthTokens(this.config);
-    if (tokens && hasOAuthIssuer(tokens)) {
+    if (hasOAuthIssuer(tokens)) {
       log.debug(`Returning stored tokens for ${this.config.name}`);
 
       // An expired access token must still be returned WITH its refresh_token intact:

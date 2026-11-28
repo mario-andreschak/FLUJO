@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { createHash } from 'node:crypto';
+import { identityDigest } from '@/backend/utils/identityDigest';
 import { z } from 'zod';
 import { DEFAULT_INHERITED_ENV_VARS } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { DEFAULT_INHERITED_ENV_VARS as BETA_INHERITED_ENV_VARS } from '@modelcontextprotocol/client/stdio';
@@ -7,7 +7,7 @@ import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { MCPServerConfig, MCPStdioConfig } from '@/shared/types/mcp';
 import { getCurrentWorkspace, getWorkspaceDataDir, isValidWorkspaceName } from '@/utils/workspace';
 import { ownerPolicySchema } from '../security/ownerCredentials';
-import { readPrivateApprovalAsync, trustedHostMcpApprovalAsync, TrustedHostMcpError } from '../security/trustedHostMcp';
+import { readPrivateApprovalAsync, trustedHostMcpApprovalAsync, TrustedHostMcpError, type TrustedHostApproval } from '../security/trustedHostMcp';
 import { getManagedTrustedHost } from './trustedHost';
 import { getLocalHostLaunch, localHostMcpAllowed } from './localHost';
 import {
@@ -65,11 +65,14 @@ export async function assertNoIsolationGrant(config: MCPStdioConfig): Promise<vo
   }
 }
 
-/** A host launch needs the local host allowance, or no isolation grant and the owner's trusted-host approval. */
-export async function assertHostMcpLaunchAllowed(config: MCPStdioConfig): Promise<void> {
-  if (localHostMcpAllowed(config)) return;
+/**
+ * A host launch needs the local host allowance, or no isolation grant and the owner's trusted-host
+ * approval. Returns that approval, or undefined when the local host allowance admits the launch.
+ */
+export async function assertHostMcpLaunchAllowed(config: MCPStdioConfig): Promise<TrustedHostApproval | undefined> {
+  if (localHostMcpAllowed(config)) return undefined;
   await assertNoIsolationGrant(config);
-  await trustedHostMcpApprovalAsync(config);
+  return trustedHostMcpApprovalAsync(config);
 }
 
 export interface ManagedMcpIsolation {
@@ -107,9 +110,9 @@ export async function prepareMcpIsolation(config: MCPStdioConfig, environment: R
     // unobserved is tried again here, and the next launch tries once more.
     if (predecessor && (await predecessor.close()).outcome === 'unknown') throw new McpIsolationError('ISOLATION_UNAVAILABLE');
     const workspaceRoot = path.resolve(getWorkspaceDataDir());
-    const ownershipKey = createHash('sha256').update(JSON.stringify([
+    const ownershipKey = identityDigest(JSON.stringify([
       process.platform === 'win32' ? workspaceRoot.toLowerCase() : workspaceRoot, config.name,
-    ])).digest('hex');
+    ]));
     const launch = await createIsolatedMcpLaunch(config.isolation, policyDigest, workspaceRoot, environment, { key: ownershipKey });
     let cleanupPending = false;
     const managed: ManagedMcpIsolation = Object.freeze({ launch, policyDigest, workspace, serverName: config.name,
