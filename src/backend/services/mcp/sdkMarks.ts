@@ -36,6 +36,32 @@ export interface ClientMarks {
   __flujoCapKey?: string;
 }
 
+interface Connectable {
+  connect(...args: unknown[]): Promise<void>;
+}
+
+const connectedTransports = new WeakMap<object, unknown>();
+
+/**
+ * Both SDK generations drop a client's transport as soon as the connection
+ * closes, often before FLUJO's own shutdown runs. Recording it at connect time
+ * lets that shutdown still find the server's sandbox and report its removal.
+ */
+export function rememberConnectedTransport<C extends Connectable>(client: C): C {
+  const target: Connectable = client;
+  const connect = target.connect.bind(client);
+  target.connect = async (...args: unknown[]) => {
+    connectedTransports.set(client, args[0]);
+    return connect(...args);
+  };
+  return client;
+}
+
+/** The transport a client was last connected to, also after the SDK forgot it. */
+export function clientTransport(client: { transport?: unknown }): unknown {
+  return client.transport ?? connectedTransports.get(client);
+}
+
 export function markTransport(transport: object, marks: TransportWithConfigKey): void {
   Object.assign(transport, marks);
 }

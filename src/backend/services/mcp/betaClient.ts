@@ -36,7 +36,7 @@ import {
   attachHostAccessCheck,
   type TransportCreationOptions,
 } from "./connection";
-import { isBetaClient, markClient, markTransport } from "./sdkMarks";
+import { isBetaClient, markClient, markTransport, rememberConnectedTransport } from "./sdkMarks";
 import { createOAuthClientProvider } from "./oauth";
 import { rejectRepeatedToolCursors } from "./toolDiscovery";
 import { McpIsolationError } from '../security/isolatedMcp';
@@ -222,6 +222,7 @@ export function createNewBetaClient(
   // shouldRecreateClient compares it before its beta branch, so a beta client
   // without it would be needlessly rebuilt on every connect once sampling is on.
   markClient(client, { __flujoBeta: true, __flujoCapKey: capabilityKey(config) });
+  rememberConnectedTransport(client);
   log.info(
     `Created split-SDK MCP client for ${config.name} (version negotiation: ${config.transport === "stdio" ? stdioVersionNegotiation(config).mode : "auto"})`,
   );

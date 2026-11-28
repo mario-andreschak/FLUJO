@@ -28,7 +28,7 @@ import {
 } from "@modelcontextprotocol/sdk/client/sse.js";
 import { MCPSSEConfig } from "@/shared/types/mcp/mcp";
 import {
-  markClient, markTransport, isBetaClient, clientCapabilityKey, transportKind, transportStdioKey, transportHttpKey,
+  markClient, rememberConnectedTransport, clientTransport, markTransport, isBetaClient, clientCapabilityKey, transportKind, transportStdioKey, transportHttpKey,
   type TransportWithConfigKey,
 } from './sdkMarks';
 import fs from "fs/promises";
@@ -457,6 +457,7 @@ export function createNewClient(config: MCPServerConfig): Client {
     // The configured private integration accepts only synchronous tool calls.
     const client = new CompleteToolDiscoveryClient({ name: `flujo-${config.name}-client`, version: '3.48.10' }, { capabilities: {} });
     markClient(client, { __flujoCapKey: capabilityKey(config) });
+    rememberConnectedTransport(client);
     Object.defineProperty(client, '__flujoProtectedConfigFingerprint', {
       value: protectedConfigFingerprint(config), enumerable: false,
     });
@@ -521,6 +522,7 @@ export function createNewClient(config: MCPServerConfig): Client {
     registerElicitationHandler(client, config);
   }
   markClient(client, { __flujoCapKey: capabilityKey(config) });
+  rememberConnectedTransport(client);
 
   return client;
 }
@@ -1446,7 +1448,7 @@ export async function safelyCloseClient(
   const killEscalationMs = options?.killEscalationMs ?? 5000;
   let exited = false;
   let forced = false;
-  const rawTransport = getUnderlyingTransport(client.transport);
+  const rawTransport = getUnderlyingTransport(clientTransport(client));
   const isolation = getManagedMcpIsolation(rawTransport);
   let isolationCleanup: Awaited<ReturnType<ManagedMcpIsolation['close']>> | undefined;
   const child: ChildProcess | undefined = (
