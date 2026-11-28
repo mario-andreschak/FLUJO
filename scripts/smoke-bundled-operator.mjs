@@ -8,8 +8,12 @@ import { ensurePrivateDirectory, writePrivateJson } from './local-instance.mjs';
 
 const sourceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
+// Long enough for a whole installed-app smoke on a slow Windows machine (about
+// 17 minutes there). The operator folder and its grants are removed at the end.
+const EQUIPMENT_LIFETIME_MS = 60 * 60_000;
+
 /** Test equipment issues through the production issuer; tokens stay in RAM. */
-export async function createSmokeOperator({ scopes = ['control:admin', 'mcp:access', 'secrets:read'], ttlMs = 15 * 60_000 } = {}) {
+export async function createSmokeOperator({ scopes = ['control:admin', 'mcp:access', 'secrets:read'], ttlMs = EQUIPMENT_LIFETIME_MS } = {}) {
   const require = createRequire(import.meta.url);
   const filename = path.join(sourceRoot, 'src/backend/services/security/ownerCredentials.ts');
   let source;
@@ -84,6 +88,6 @@ export async function approveSmokeServer(baseUrl, name, token, timeoutMs, worksp
   const reviewed = await preview.json();
   if (reviewed.serverName !== name || !/^[a-f0-9]{64}$/.test(reviewed.policyDigest)) throw new Error('Invalid installed package consent preview.');
   const approval = await fetch(url, { method: 'POST', headers, signal: AbortSignal.timeout(timeoutMs),
-    body: JSON.stringify({ runtimeHome: 'host', reviewedDigest: reviewed.policyDigest, expiresAt: Date.now() + 10 * 60_000 }) });
+    body: JSON.stringify({ runtimeHome: 'host', reviewedDigest: reviewed.policyDigest, expiresAt: Date.now() + EQUIPMENT_LIFETIME_MS }) });
   if (!approval.ok || (await approval.json()).approved !== true) throw new Error(`Installed ${name} consent approval returned ${approval.status}.`);
 }
