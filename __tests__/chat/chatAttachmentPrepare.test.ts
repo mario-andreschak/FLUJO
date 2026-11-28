@@ -189,7 +189,7 @@ describe('chat attachment preparation (#1224)', () => {
     expect(bomb.length).toBeLessThan(MiB);
     expect(firstMemberSize(bomb)).toBeGreaterThan(40 * MiB);
     const prepared = await prepareChatAttachment({ bytes: bomb, name: 'bomb.docx', limits: { ...LIMITS, maxTextCharacters: 1000 } });
-    expect(prepared.note.shortened).toEqual({ unit: 'character', kept: 1000 });
+    expect({ ...prepared, text: textOf(prepared).length }).toMatchObject({ kind: 'text', text: 1000, note: { code: 'text-extracted', shortened: { unit: 'character', kept: 1000 } } });
   });
 
   it('gives other requests a turn while walking a large XML part', async () => {

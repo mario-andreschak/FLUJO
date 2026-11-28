@@ -13,6 +13,15 @@
       "minTests": 12185,
       "intentionalSkips": [
         {
+          "suite": "__tests__/utils/fileRetryCallers.test.ts",
+          "name": "a real exclusive Windows lock, released after a moment is waited out by stored-item, plain-file and owner sign-in reads",
+          "reason": "Opens the file with Windows' no-sharing flag (UV_FS_O_EXLOCK), which only Windows has; Unix has no mandatory exclusive lock. The same callers' wait-and-retry is covered on every platform by the injected EBUSY tests in this file.",
+          "platforms": [
+            "linux",
+            "darwin"
+          ]
+        },
+        {
           "suite": "__tests__/workspace/migrationRecovery.test.ts",
           "name": "interrupted workspace migration recovery retains an unknown dangling Windows junction before any move",
           "reason": "Windows junction behavior is exercised on Windows; Unix has no Windows junctions.",

@@ -3,8 +3,9 @@
  * real storage and locks, with a loopback stub model. Every request must reach
  * the model and answer; none may be refused because others arrived together.
  *
- * Measure other sizes with FLUJO_CHAT_BURST_COUNTS=1,50,300 (prints one
- * CHAT_BURST line per size). scripts/chat-burst-load-test.mjs runs the same
+ * The measurement prints one CHAT_BURST line per size: a single chat by
+ * default, as the baseline the burst is compared with, or the sizes in
+ * FLUJO_CHAT_BURST_COUNTS=1,50,300. scripts/chat-burst-load-test.mjs runs the same
  * burst against a production build.
  */
 import { createServer, type Server } from 'node:http';
@@ -140,7 +141,7 @@ it(`answers all ${BURST} parallel streamed chats without refusing any`, async ()
   expect(getChatIngressDiagnostics()).toMatchObject({ waiting: 0, parsing: 0 });
 });
 
-(measured.length ? it.each(measured) : it.skip.each([0]))('measures a burst of %i parallel streamed chats', async count => {
+it.each(measured.length ? measured : [1])('measures a burst of %i parallel streamed chats', async count => {
   const { results, firstCalls, elapsedMs } = await burst(count);
   const statuses: Record<number, number> = {};
   for (const result of results) statuses[result.status] = (statuses[result.status] ?? 0) + 1;

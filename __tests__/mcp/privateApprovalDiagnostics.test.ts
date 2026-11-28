@@ -23,7 +23,9 @@ const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!;
 let savedTrace: string | undefined;
 let savedSystemRoot: string | undefined;
 let log: jest.SpyInstance;
-const closeHandle = jest.fn(async () => undefined);
+/** Closed handles by file; other code opening files meanwhile does not count. */
+const closeHandle = jest.fn(async (_filename: string) => undefined);
+const memberCloses = () => closeHandle.mock.calls.filter(([filename]) => members.includes(filename)).length;
 
 beforeEach(() => {
   savedTrace = process.env.FLUJO_MCP_WORKLOAD_TRACE;
@@ -52,7 +54,7 @@ function mockStableContents() {
   jest.spyOn(fs.promises, 'realpath').mockImplementation((async (filename: fs.PathLike) => String(filename)) as typeof fs.promises.realpath);
   jest.spyOn(fs, 'realpath').mockImplementation(((filename: fs.PathLike, callback: (error: null, resolved: string) => void) =>
     callback(null, String(filename))) as typeof fs.realpath);
-  jest.spyOn(fs.promises, 'open').mockImplementation(async () => {
+  jest.spyOn(fs.promises, 'open').mockImplementation(async (filename: fs.PathLike | fs.promises.FileHandle) => {
     let read = false;
     return {
       stat: async () => identity,
@@ -60,7 +62,7 @@ function mockStableContents() {
         if (read) return { bytesRead: 0, buffer };
         read = true; contents.copy(buffer); return { bytesRead: contents.length, buffer };
       },
-      close: closeHandle,
+      close: () => closeHandle(String(filename)),
     } as unknown as fs.promises.FileHandle;
   });
 }
@@ -106,7 +108,7 @@ it('keeps an identity change fail closed after both native witnesses, on every a
   const refused = expectPlainRefusal(await readPrivateApprovalSetAsync(members, undefined, roles).catch(error => error));
   expect(refused).toMatchObject({ code: 'HOST_CONSENT_REQUIRED', refusal: { phase: 'identity-after', role: 'owner', attempts: 4 } });
   expect(windowsPrivateAuthorityStampAsync).toHaveBeenCalledTimes(8);
-  expect(closeHandle).toHaveBeenCalledTimes(16);
+  expect(memberCloses()).toBe(16);
   expectSafeTrace({ phase: 'identity-after', role: 'owner', errorKind: 'HOST_CONSENT_REQUIRED', cancelled: false, attempts: 4 });
 });
 

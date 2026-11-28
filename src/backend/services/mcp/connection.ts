@@ -854,6 +854,19 @@ const pathExists = (candidate: string): Promise<boolean> =>
   fs.access(candidate).then(() => true, () => false);
 
 /**
+ * A server saved without a folder runs in its own mcp-servers/<name> folder.
+ * A program cannot start in a missing folder: the system then reports the
+ * program itself as missing (spawn ENOENT).
+ */
+async function ensureDefaultServerFolder(cwd: string): Promise<void> {
+  try {
+    await fs.mkdir(cwd, { recursive: true });
+  } catch (error) {
+    log.warn(`Could not create the server folder ${cwd}:`, error);
+  }
+}
+
+/**
  * Resolve a stdio config into concrete spawn parameters (see StdioLaunch).
  */
 export async function resolveStdioLaunch(
@@ -997,6 +1010,7 @@ export async function resolveStdioLaunch(
     ? resolvedCwd
     : path.join(getWorkspaceDataDir(), resolvedCwd);
   log.debug(`cwd: ${cwd}`);
+  if (!config.rootPath && !config.cwd && !isShipped) await ensureDefaultServerFolder(cwd);
 
   // Transform the env object to extract only the value part from each key.
   const configuredEnv = transformEnv(config.env);

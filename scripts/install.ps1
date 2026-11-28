@@ -119,11 +119,20 @@ function Install-InstallerRepository {
     } finally {
         Remove-Item -LiteralPath $template -Recurse -Force -ErrorAction SilentlyContinue
     }
+    if ($env:FLUJO_REVISION -and -not $isReleaseRef -and (Read-InstallerGit @('rev-parse', 'HEAD')) -cne $env:FLUJO_REVISION.ToLowerInvariant()) {
+        # The branch moved on after this installer was built: install the installer's own revision.
+        Invoke-InstallerCommand -Stage 'repository' -Command 'git' -Arguments @('-C', $InstallDir, 'fetch', 'origin', $env:FLUJO_REVISION.ToLowerInvariant()) -Environment $installerEnvironment
+        Invoke-InstallerCommand -Stage 'repository' -Command 'git' -Arguments @('-C', $InstallDir, 'checkout', '-B', $Branch, 'FETCH_HEAD') -Environment $installerEnvironment
+    }
 }
 
 function Update-InstallerRepository {
     Assert-InstallerRepository
-    Invoke-InstallerCommand -Stage 'repository' -Command 'git' -Arguments @('-C', $InstallDir, 'fetch', 'origin', $Branch) -Environment $installerEnvironment
+    # An installer built from a branch downloads exactly its own revision, so a
+    # branch that moved on since the build does not change what gets installed.
+    # A release tag is fetched by name: a tag that moved is refused below.
+    $fetchTarget = if ($env:FLUJO_REVISION -and -not $isReleaseRef) { $env:FLUJO_REVISION.ToLowerInvariant() } else { $Branch }
+    Invoke-InstallerCommand -Stage 'repository' -Command 'git' -Arguments @('-C', $InstallDir, 'fetch', 'origin', $fetchTarget) -Environment $installerEnvironment
     if ($env:FLUJO_REVISION -and (Read-InstallerGit @('rev-parse', 'FETCH_HEAD^{commit}')) -cne $env:FLUJO_REVISION.ToLowerInvariant()) {
         throw 'The downloaded source does not match the installer revision. No checkout update was applied.'
     }

@@ -38,28 +38,47 @@ export function assertNoRefusal(text, context) {
   if (lines.length) throw new Error(`The installed FLUJO refused during ${context}:\n${lines.slice(0, 20).join('\n')}`);
 }
 
-/** Opens a handle the way a scanner does. An exclusive lock is checked to really keep other readers out. */
-export async function holdFile(file, kind, { platform = process.platform, waitMs = 5_000 } = {}) {
+/** FLUJO may have the file open for a moment itself; an exclusive open waits for that. */
+async function openWhenFree(file, flags, deadline) {
+  for (;;) {
+    try { return await fs.open(file, flags); }
+    catch (error) { if (error.code !== 'EBUSY' || Date.now() > deadline) throw error; await pause(10); }
+  }
+}
+
+/** Undefined when another reader is kept out; otherwise how it got in. */
+async function readerGotIn(file, handle) {
+  let probe;
+  try { probe = await fs.open(file, constants.O_RDONLY); }
+  catch (error) { if (error.code === 'EBUSY') return undefined; throw error; }
+  try {
+    const [held, opened] = await Promise.all([handle.stat({ bigint: true }), probe.stat({ bigint: true })]);
+    return held.dev === opened.dev && held.ino === opened.ino
+      ? `a second reader opened the held file itself (file ${held.ino})`
+      : `the name now points to another file (held ${held.ino}, now ${opened.ino})`;
+  } finally { await probe.close(); }
+}
+
+/**
+ * Opens a handle the way a scanner does. An exclusive lock is checked to really
+ * keep other readers out of the file at that name; while it does not, the lock
+ * is taken again until `waitMs` has passed.
+ */
+export async function holdFile(file, kind, { platform = process.platform, waitMs = 30_000 } = {}) {
   if (platform !== 'win32') throw new Error('Mandatory file locks exist only on Windows.');
   const flags = constants.O_RDONLY | (kind === 'exclusive' ? WINDOWS_NO_SHARING : 0);
   const deadline = Date.now() + waitMs;
-  let handle;
-  // FLUJO may have the file open for a moment itself; an exclusive lock waits for that.
-  while (!handle) {
-    try { handle = await fs.open(file, flags); }
-    catch (error) { if (error.code !== 'EBUSY' || Date.now() > deadline) throw error; await pause(10); }
+  for (;;) {
+    const handle = await openWhenFree(file, flags, deadline);
+    if (kind !== 'exclusive') return { release: () => handle.close() };
+    let leak;
+    try { leak = await readerGotIn(file, handle); }
+    catch (error) { await handle.close().catch(() => {}); throw error; }
+    if (!leak) return { release: () => handle.close() };
+    await handle.close();
+    if (Date.now() > deadline) throw new Error(`Windows did not apply the exclusive lock on ${path.basename(file)}: ${leak}.`);
+    await pause(10);
   }
-  if (kind === 'exclusive') {
-    try {
-      const probe = await fs.open(file, constants.O_RDONLY);
-      await probe.close();
-      await handle.close();
-      throw new Error(`Windows did not apply the exclusive lock on ${path.basename(file)}.`);
-    } catch (error) {
-      if (error.code !== 'EBUSY') { await handle.close().catch(() => {}); throw error; }
-    }
-  }
-  return { release: () => handle.close() };
 }
 
 /**

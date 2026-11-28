@@ -198,12 +198,13 @@ function websiteFixture(t) {
     oldVideo: git(upstream, 'rev-parse', 'HEAD~1:githubpages/film/walkthrough.mp4'), video: git(upstream, 'rev-parse', 'HEAD:githubpages/film/walkthrough.mp4') };
 }
 
-function clone(f, shell, { partial = true } = {}) {
-  const env = { ...process.env, FLUJO_FIXTURE_DIR: f.checkout, FLUJO_FIXTURE_URL: f.url, FLUJO_FIXTURE_GIT: gitBinary, FLUJO_FIXTURE_MANIFEST: path.join(f.directory, 'manifest') };
+function clone(f, shell, { partial = true, revision = '' } = {}) {
+  const env = { ...process.env, FLUJO_FIXTURE_DIR: f.checkout, FLUJO_FIXTURE_URL: f.url, FLUJO_FIXTURE_GIT: gitBinary, FLUJO_FIXTURE_MANIFEST: path.join(f.directory, 'manifest'), FLUJO_REVISION: revision };
   const content = shell === 'powershell' ? `$ErrorActionPreference = 'Stop'
 $InstallDir = $env:FLUJO_FIXTURE_DIR
 $Branch = 'main'
 $RepoUrl = $env:FLUJO_FIXTURE_URL
+$isReleaseRef = $false
 $installerEnvironment = @{}
 function git { & $env:FLUJO_FIXTURE_GIT @args }
 function Invoke-InstallerCommand {
@@ -211,7 +212,7 @@ function Invoke-InstallerCommand {
   & $Command @Arguments
   if ($LASTEXITCODE -ne 0) { throw 'Git operation failed' }
 }
-${['Test-InstallerPartialClone', 'Install-InstallerRepository'].map((name) => extract('scripts/install.ps1', name, true)).join('\n')}
+${['Read-InstallerGit', 'Test-InstallerPartialClone', 'Install-InstallerRepository'].map((name) => extract('scripts/install.ps1', name, true)).join('\n')}
 ${partial ? '' : 'function Test-InstallerPartialClone { return $false }'}
 Install-InstallerRepository
 ` : `set -euo pipefail
@@ -294,6 +295,17 @@ for (const shell of ['bash', ...(ps ? ['powershell'] : [])]) {
   });
 }
 
+test('Windows new install from a branch that moved on installs the revision the installer was built from', { skip: !ps }, (t) => {
+  const f = websiteFixture(t);
+  const built = git(f.upstream, 'rev-parse', 'HEAD~1');
+  const result = clone(f, 'powershell', { revision: built });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(git(f.checkout, 'rev-parse', 'HEAD'), built);
+  assert.equal(git(f.checkout, 'branch', '--show-current'), 'main');
+  assert.equal(existsSync(path.join(f.checkout, 'githubpages/film/walkthrough.mp4')), false);
+  assert.equal(git(f.checkout, 'status', '--porcelain', '--untracked-files=normal'), '');
+});
+
 test('app code reads website files only where both installers and the Docker image keep them', () => {
   const kept = 'githubpages/oauth/client-metadata.json';
   const source = (file) => readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n');
@@ -315,6 +327,17 @@ test('app code reads website files only where both installers and the Docker ima
   for (const { file, target } of references) {
     assert.equal(target, kept, `${file} reads ${target}, but new installs and the Docker image leave the website folder out. `
       + `Keep app data out of githubpages/, or change the kept files in scripts/install.sh, scripts/install.ps1 and .dockerignore together.`);
+  }
+});
+
+test('Windows branch installer installs its own revision after the branch moved on', { skip: !ps }, (t) => {
+  const f = fixture(t);
+  writeFileSync(path.join(f.upstream, 'work.txt'), 'pushed after the installer was built\n');
+  git(f.upstream, 'add', '.'); git(f.upstream, 'commit', '-m', 'fixture later push');
+  for (let run = 0; run < 2; run += 1) {
+    const result = update(f, 'powershell', 'main', f.after);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(git(f.checkout, 'rev-parse', 'HEAD'), f.after);
   }
 });
 

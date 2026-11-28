@@ -73,7 +73,7 @@ test('a "volume" that is really a big disk is never filled past the limit, leave
     return '';
   };
   await assert.rejects(createHostVolume({ workDirectory: directory, platform: 'linux', uid: 1, gid: 1, run, sizeMiB: 1 }), /holds more than/);
-  assert.deepEqual(await readdir(path.join(directory, 'volume')), []);
+  await assert.rejects(readdir(path.join(directory, 'volume')), { code: 'ENOENT' });
   assert.equal(removed.length, 1);
 });
 
@@ -100,6 +100,7 @@ test('removing a volume retries while the last file handles close, then deletes 
   await volume.remove();
   assert.equal(attempts, 3);
   await assert.rejects(stat(path.join(directory, 'low-disk.dmg')), { code: 'ENOENT' });
+  await assert.rejects(stat(path.join(directory, 'volume')), { code: 'ENOENT' }, 'the mount folder goes with the volume');
   const stuck = await createHostVolume({ workDirectory: directory, platform: 'darwin', run: fake(() => { throw new Error('still busy'); }), pause: async () => {} });
   await assert.rejects(stuck.remove(), /still busy/);
 });

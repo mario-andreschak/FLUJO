@@ -2,7 +2,7 @@
 // in the disk-full check is the operating system's own answer (ENOSPC), not a
 // simulated error. Linux uses tmpfs, Windows a virtual disk, macOS a disk
 // image and Docker a tmpfs volume that a holder container keeps mounted.
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rm, rmdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { delay, runCommand } from './targets.mjs';
 
@@ -132,6 +132,19 @@ async function stillListed(file) {
   }
 }
 
+/**
+ * A Windows mount folder stays behind after its virtual disk is detached, still
+ * marked as a mount point of the gone volume. Node then reports the folder as
+ * missing, so a recursive delete of its parent skips it and fails with
+ * ENOTEMPTY; removing the folder itself works.
+ */
+async function removeMountPoint(mountPoint, pause) {
+  await retry(async () => {
+    try { await rmdir(mountPoint); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    if (await stillListed(mountPoint)) throw new Error(`${mountPoint} is still listed after the volume was removed`);
+  }, { pause, attempts: 120 });
+}
+
 async function deleteReleased(file, pause) {
   await retry(async () => {
     await rm(file, { force: true });
@@ -158,6 +171,7 @@ export async function createHostVolume({ workDirectory, sizeMiB = LOW_DISK_MIB, 
   const removeVolume = async () => {
     await retry(() => runAll(plan.remove, run), { pause });
     for (const file of [...(plan.files ?? []), ...Object.keys(plan.scripts)]) await deleteReleased(file, pause);
+    await removeMountPoint(mountPoint, pause);
   };
   const filler = hostFiller({ fillerDirectory: mountPoint, sizeMiB, run, node });
   let capacityBytes;

@@ -126,8 +126,14 @@ try {
     # A second execution must safely update the actual installed checkout.
     $rerun = Start-Process -FilePath $installer -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/TASKS=desktopicon', "/DIR=`"$target`"", "/LOG=`"$evidence\rerun-setup.log`"") -WindowStyle Hidden -Wait -PassThru
     $result.rerunExitCode = $rerun.ExitCode
-    if ($rerun.ExitCode -ne 0 -or (git -C $target rev-parse HEAD) -cne $env:GITHUB_SHA) {
-        throw 'Rerunning the installed version failed or changed its source revision.'
+    if ($rerun.ExitCode -ne 0) {
+        $installError = Join-Path $cli 'install-error.txt'
+        $reason = if (Test-Path -LiteralPath $installError) { (Get-Content -LiteralPath $installError -Raw).Trim() } else { 'no install-error.txt was written' }
+        throw "Rerunning the installed version failed: setup exited $($rerun.ExitCode). $reason"
+    }
+    $rerunRevision = git -C $target rev-parse HEAD
+    if ($rerunRevision -cne $env:GITHUB_SHA) {
+        throw "Rerunning the installed version changed its source revision from $env:GITHUB_SHA to $rerunRevision."
     }
     $result.rerunPassed = $true
     if ((Get-Content -LiteralPath $sentinel -Raw).Trim() -cne 'Keep existing user data') {
