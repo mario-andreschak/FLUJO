@@ -76,6 +76,21 @@ test('a named file replaced during canonical metadata inspection is refused', as
   expect(replaced).toBe(true);
 });
 
+test('a named file that disappears during canonical metadata inspection is refused as changed', async () => {
+  const realpath = fs.promises.realpath.bind(fs.promises);
+  let removed = false;
+  jest.spyOn(fs.promises, 'realpath').mockImplementation((async (filename: fs.PathLike) => {
+    const result = await realpath(filename);
+    if (String(filename) === manifest && !removed) {
+      removed = true;
+      fs.renameSync(manifest, `${manifest}.old`);
+    }
+    return result;
+  }) as typeof fs.promises.realpath);
+  await expect(inspectBundledMcpDependencyGraph(root, [directory])).rejects.toThrow('Dependency asset changed');
+  expect(removed).toBe(true);
+});
+
 test('unchanged actual dependency assets retain a deterministic graph digest', async () => {
   const first = await inspectBundledMcpDependencyGraph(root, [directory]);
   const second = await inspectBundledMcpDependencyGraph(root, [directory]);

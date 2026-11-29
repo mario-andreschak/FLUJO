@@ -33,6 +33,9 @@ async function settledBatch<T>(operations: Promise<T>[]): Promise<T[]> {
   });
 }
 
+/** A file that disappeared while it was being inspected has changed. */
+const vanished = (error: unknown) => (error as NodeJS.ErrnoException | null)?.code === 'ENOENT';
+
 /** Drain independent metadata reads before reporting the original ordered refusal. */
 async function checkpoint(filename: string, identity: fs.BigIntStats, handle?: FileHandle, length?: number,
   refusal = 'Dependency asset changed.'): Promise<void> {
@@ -45,13 +48,14 @@ async function checkpoint(filename: string, identity: fs.BigIntStats, handle?: F
   if (canonical.status === 'rejected') throw canonical.reason;
   if (length !== undefined && BigInt(length) !== identity.size) throw new Error(refusal);
   for (const result of results.slice(1)) {
-    if (result.status === 'rejected') throw result.reason;
+    if (result.status === 'rejected') throw vanished(result.reason) ? new Error(refusal) : result.reason;
     if (!result.value || !same(identity, result.value)) throw new Error(refusal);
   }
   // Parallel observations may precede the final canonical-path yield. Reread
   // every identity after all operations settle. This restores post-canonical
   // witness ordering; subsequent caller awaits still require their own checks.
-  const [held, named] = await Promise.all([handle?.stat({ bigint: true }), fs.promises.lstat(filename, { bigint: true })]);
+  const [held, named] = await Promise.all([handle?.stat({ bigint: true }), fs.promises.lstat(filename, { bigint: true })])
+    .catch((error: unknown) => { throw vanished(error) ? new Error(refusal) : error; });
   if (held && !same(identity, held)) throw new Error(refusal);
   if (!same(identity, named)) throw new Error(refusal);
 }
