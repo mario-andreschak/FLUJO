@@ -384,7 +384,7 @@ export function assertNodeRuntimeWorkflowContract(workflows, { mainIntegration =
     if (index < 0 || qualification?.shell !== 'bash' || qualification.run !== SMOKE_COMMAND
         || qualification.if !== undefined || qualification['continue-on-error'] || qualification.env !== undefined) {
       throw new Error(`mcp-artifact-smoke must enforce actual packed-process acceptance of the built artifacts on Node ${profiles.slice(1).join(' and ')}, `
-        + `right after selecting and verifying ${MATRIX_NODE}, with shell failure propagation ("${SMOKE_COMMAND.trim().replace('\n', '; ')}").`);
+        + `right after selecting and verifying ${MATRIX_NODE}, with shell failure propagation ("${SMOKE_COMMAND.trim().replaceAll('\n', '; ')}").`);
     }
     if (!keepsRuntimeEvidence(smoke)) throw new Error('mcp-artifact-smoke must retain its runtime measurement evidence even after a failure.');
   }

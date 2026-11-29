@@ -63,9 +63,25 @@ async function openRunOptions(page) {
   return approvals;
 }
 
-async function ask(page, question) {
-  await visible(page.getByRole('textbox', { name: 'Message' })).fill(question);
-  await button(page, 'Send message', true).click();
+/**
+ * A new chat can draw its message box again while it finishes opening, which
+ * drops what was typed (seen on the phone-size screen). A person sees the empty
+ * box and types the question again; so does the pilot, then sends once it can.
+ */
+export async function ask(page, question) {
+  const box = visible(page.getByRole('textbox', { name: 'Message' }));
+  const send = button(page, 'Send message', true);
+  const typed = () => box.evaluate(element => element.value ?? element.textContent ?? '');
+  const until = Date.now() + WAIT;
+  for (;;) {
+    if (!(await typed()).includes(question)) await box.fill(question);
+    try {
+      await send.click({ timeout: 1_000 });
+      return;
+    } catch (error) {
+      if (Date.now() > until) throw error;
+    }
+  }
 }
 
 /**
