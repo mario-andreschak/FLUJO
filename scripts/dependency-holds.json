@@ -1,0 +1,10 @@
+{
+  "holds": [
+    {
+      "package": "unpdf",
+      "versions": "2.x",
+      "needsNode": ">=24",
+      "declined": "https://github.com/mario-andreschak/FLUJO/pull/1455"
+    }
+  ]
+}

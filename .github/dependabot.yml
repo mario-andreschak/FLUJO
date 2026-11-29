@@ -15,16 +15,16 @@ updates:
       interval: weekly
     open-pull-requests-limit: 10
     ignore:
-      # TypeScript7 has no compiler API; the locked parser supports versions below6.1.
+      # TypeScript 7 has no compiler API; the locked parser supports versions below 6.1.
       - dependency-name: typescript
         versions: ['7.x']
-      # The current React/import plugins exclude ESLint10 from their peer ranges.
+      # The current React/import plugins exclude ESLint 10 from their peer ranges.
       - dependency-name: eslint
         versions: ['10.x']
-      # Type declarations track the oldest supported runtime, Node22.
+      # Type declarations track the oldest supported runtime, Node 22.
       - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
-      # unpdf2 declares engines node>=24; FLUJO still supports Node22 (package.json engines).
+      # Held until FLUJO stops promising Node 22: scripts/dependency-holds.json, npm run check:dependency-engines.
       - dependency-name: unpdf
         versions: ['2.x']
     groups:
