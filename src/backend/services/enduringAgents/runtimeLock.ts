@@ -6,6 +6,8 @@ import path from 'path';
 import { promisify } from 'util';
 
 import { assertSafeCollectionId, runInWriteChain } from '@/utils/storage/backend';
+import { retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { sharedFreshCheck } from '@/utils/sharedFreshCheck';
 import { stableEnduringAgentId } from './ids';
 import { traceSpan } from '@/backend/execution/flow/turnTrace';
 import {
@@ -16,6 +18,7 @@ import {
   getCurrentWorkspace,
   getWorkspaceDbDir,
 } from '@/utils/workspace';
+import { testSetting } from '@/shared/testSetting';
 
 const runtimeClock = getPersonaRuntimeClock();
 const systemClock = getPersonaFilesystemClock();
@@ -29,6 +32,8 @@ const clockForLock = (): PersonaRuntimeClock => systemLockTime.getStore() ? syst
 const LOCK_ROOT_SEGMENTS = ['.runtime-locks', 'enduring-agents'] as const;
 const LOCK_ACQUIRE_TIMEOUT_MS = 15_000;
 const LOCK_RETRY_MS = 25;
+/** Nineteen short waits for a lock file another owner is retiring: about 0.5 s. */
+const LOCK_FILE_RETRY_DELAYS_MS: readonly number[] = Object.freeze(Array.from({ length: 19 }, () => LOCK_RETRY_MS));
 const PROCESS_BIRTH_CACHE_TTL_MS = 1_000;
 // Keep the Windows OS lookup well inside the 15-second acquisition budget.
 // A timeout is uncertainty and must never be treated as stale-owner evidence.
@@ -86,13 +91,10 @@ declare global {
   var __flujo_enduring_agent_deferred_lock_cleanups: Set<string> | undefined;
   var __flujo_workspace_writer_admission_chains: Map<string, Promise<void>> | undefined;
   var __flujo_shared_workspace_writer_leases: Map<string, SharedWriterLease> | undefined;
+  var __flujo_shared_model_catalog_readers_v2: Map<string, SharedCatalogReader> | undefined;
+  var __flujo_pending_model_catalog_writers: Map<string, number> | undefined;
   var __flujo_pending_workspace_captures: Map<string, number> | undefined;
-  var __flujo_model_catalog_lease_scope: AsyncLocalStorage<{
-    lock: PersonaRuntimeLock;
-    workspace: string;
-    writer: boolean;
-    readerId?: string;
-  }> | undefined;
+  var __flujo_model_catalog_lease_scope: AsyncLocalStorage<ModelCatalogLeaseStore> | undefined;
 }
 
 const PROCESS_INSTANCE_ID = global.__flujo_enduring_agent_process_instance_id ??= randomUUID();
@@ -101,8 +103,16 @@ const ISSUED_RUNTIME_LOCKS = global.__flujo_enduring_agent_issued_runtime_lock_s
   ??= new WeakMap<object, IssuedRuntimeLockScope>();
 const DEFERRED_CLEANUP_KEYS = global.__flujo_enduring_agent_deferred_lock_cleanups
   ??= new Set<string>();
+interface ModelCatalogLeaseStore {
+  lock: PersonaRuntimeLock;
+  workspace: string;
+  writer: boolean;
+  readerId?: string;
+  /** Absent for writers and for stores of older bundles. */
+  call?: CatalogReaderCall;
+}
 const modelCatalogLeaseScope = global.__flujo_model_catalog_lease_scope
-  ??= new AsyncLocalStorage<{ lock: PersonaRuntimeLock; workspace: string; writer: boolean; readerId?: string }>();
+  ??= new AsyncLocalStorage<ModelCatalogLeaseStore>();
 const processBirthCache = new Map<number, { checkedAt: number; marker: string | null }>();
 const processBirthInFlight = new Map<number, Promise<string | null>>();
 
@@ -245,35 +255,33 @@ async function ensureRuntimeLockRoot(): Promise<string> {
 }
 
 async function readLockRecord(lockPath: string): Promise<Record<string, unknown> | null> {
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      const parsed = JSON.parse(await fs.readFile(lockPath, 'utf8')) as unknown;
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        throw new PersonaRuntimeLockCorruptError(lockPath);
-      }
-      return parsed as Record<string, unknown>;
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code === 'ENOENT') return null;
-      // Windows can deny a read while another owner retires the pathname.
-      // Retry the observation; never interpret inaccessible bytes as no owner.
-      if (['EACCES', 'EBUSY', 'EPERM'].includes(code ?? '') && attempt < 19) {
-        await delay(LOCK_RETRY_MS);
-        continue;
-      }
-      // Published locks have fully flushed bytes. Malformed content remains
-      // corruption, never evidence that ownership may be stolen.
-      if (error instanceof SyntaxError) throw new PersonaRuntimeLockCorruptError(lockPath);
-      throw error;
-    }
+  let text: string;
+  try {
+    // Windows can deny a read while another owner retires the pathname. Read
+    // again; never interpret inaccessible bytes as no owner.
+    text = await retryTransientFileOperation(() => fs.readFile(lockPath, 'utf8'), {
+      label: 'persona-lock-read', delaysMs: LOCK_FILE_RETRY_DELAYS_MS, sleep: delay,
+    });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
   }
+  let parsed: unknown;
+  try { parsed = JSON.parse(text); }
+  catch (error) {
+    // Published locks have fully flushed bytes. Malformed content remains
+    // corruption, never evidence that ownership may be stolen.
+    if (error instanceof SyntaxError) throw new PersonaRuntimeLockCorruptError(lockPath);
+    throw error;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new PersonaRuntimeLockCorruptError(lockPath);
+  return parsed as Record<string, unknown>;
 }
 
-function parseOwnerRecord(
-  lockPath: string,
-  parsed: Record<string, unknown>,
-): LockOwnerRecord {
-  if (
+type ReadRecord<T> = Record<string, unknown> & T;
+
+function isLockOwnerRecord(parsed: Record<string, unknown>): parsed is ReadRecord<LockOwnerRecord> {
+  return !(
     typeof parsed.ownerId !== 'string'
     || !UUID_FILE_SEGMENT.test(parsed.ownerId)
     || typeof parsed.processInstanceId !== 'string'
@@ -290,10 +298,23 @@ function parseOwnerRecord(
     )
     || typeof parsed.workspace !== 'string'
     || typeof parsed.acquiredAt !== 'number'
-  ) {
-    throw new PersonaRuntimeLockCorruptError(lockPath);
-  }
-  return parsed as unknown as LockOwnerRecord;
+  );
+}
+
+type RecoveryTarget = Pick<RecoveryOwnerRecord, 'targetOwnerId' | 'targetProcessInstanceId' | 'targetPid'>;
+
+function hasRecoveryTarget(parsed: Record<string, unknown>): parsed is ReadRecord<RecoveryTarget> {
+  return typeof parsed.targetOwnerId === 'string'
+    && UUID_FILE_SEGMENT.test(parsed.targetOwnerId)
+    && typeof parsed.targetProcessInstanceId === 'string'
+    && typeof parsed.targetPid === 'number'
+    && Number.isInteger(parsed.targetPid)
+    && parsed.targetPid > 0;
+}
+
+function parseOwnerRecord(lockPath: string, parsed: Record<string, unknown>): LockOwnerRecord {
+  if (!isLockOwnerRecord(parsed)) throw new PersonaRuntimeLockCorruptError(lockPath);
+  return parsed;
 }
 
 async function readOwner(lockPath: string): Promise<LockOwnerRecord | null> {
@@ -305,17 +326,8 @@ async function readRecoveryOwner(lockPath: string): Promise<RecoveryOwnerRecord 
   const parsed = await readLockRecord(lockPath);
   if (!parsed) return null;
   const owner = parseOwnerRecord(lockPath, parsed);
-  if (
-    typeof parsed.targetOwnerId !== 'string'
-    || !UUID_FILE_SEGMENT.test(parsed.targetOwnerId)
-    || typeof parsed.targetProcessInstanceId !== 'string'
-    || typeof parsed.targetPid !== 'number'
-    || !Number.isInteger(parsed.targetPid)
-    || parsed.targetPid <= 0
-  ) {
-    throw new PersonaRuntimeLockCorruptError(lockPath);
-  }
-  return { ...owner, ...parsed } as unknown as RecoveryOwnerRecord;
+  if (!hasRecoveryTarget(parsed)) throw new PersonaRuntimeLockCorruptError(lockPath);
+  return { ...owner, ...parsed };
 }
 
 async function listRecoveryOwners(
@@ -429,6 +441,10 @@ async function getLinuxBootId(): Promise<string | null> {
   return bootId;
 }
 
+/**
+ * Asks .NET directly: `Get-Process` first loads PowerShell modules, which took
+ * 23-30 s on a fresh Windows Server 2025 profile, longer than the probe may wait.
+ */
 async function queryWindowsProcessBirthMarker(
   pid: number,
   timeoutMs = pid === process.pid ? OWN_WINDOWS_PROCESS_BIRTH_PROBE_TIMEOUT_MS : WINDOWS_PROCESS_BIRTH_PROBE_TIMEOUT_MS,
@@ -448,7 +464,7 @@ async function queryWindowsProcessBirthMarker(
     '-NoProfile',
     '-NonInteractive',
     '-Command',
-    `$p=Get-Process -Id ${pid} -ErrorAction Stop; $p.StartTime.ToUniversalTime().Ticks`,
+    `[System.Diagnostics.Process]::GetProcessById(${pid}).StartTime.ToUniversalTime().Ticks`,
   ], {
     encoding: 'utf8',
     timeout: timeoutMs,
@@ -783,16 +799,12 @@ export async function isRuntimeProcessIdentityAlive(identity: RuntimeProcessIden
 }
 
 async function unlinkWithRetry(filePath: string): Promise<void> {
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    try {
-      await fs.unlink(filePath);
-      return;
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code === 'ENOENT') return;
-      if (!['EACCES', 'EBUSY', 'EPERM'].includes(code ?? '') || attempt === 19) throw error;
-      await delay(LOCK_RETRY_MS);
-    }
+  try {
+    await retryTransientFileOperation(() => fs.unlink(filePath), {
+      label: 'persona-lock-unlink', delaysMs: LOCK_FILE_RETRY_DELAYS_MS, sleep: delay,
+    });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
 }
 
@@ -837,18 +849,10 @@ async function installCandidateLockWithRetry(
   owner: LockOwnerRecord,
 ): Promise<boolean> {
   const startedAt = clockForLock().monotonicNow();
-  while (true) {
-    try {
-      return await installCandidateLock(lockRoot, lockPath, owner);
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (
-        !['EACCES', 'EBUSY', 'EPERM'].includes(code ?? '')
-        || clockForLock().monotonicNow() - startedAt >= LOCK_ACQUIRE_TIMEOUT_MS
-      ) throw error;
-      await delay(LOCK_RETRY_MS);
-    }
-  }
+  return retryTransientFileOperation(() => installCandidateLock(lockRoot, lockPath, owner), {
+    label: 'persona-lock-install', sleep: delay,
+    delaysMs: () => clockForLock().monotonicNow() - startedAt >= LOCK_ACQUIRE_TIMEOUT_MS ? undefined : LOCK_RETRY_MS,
+  });
 }
 
 function backgroundDelay(ms: number): Promise<void> {
@@ -1148,7 +1152,9 @@ async function acquireFilesystemLock(personaId: string, timeoutMs = LOCK_ACQUIRE
     throw error;
   }
 
-  const assertOwned = async (): Promise<void> => {
+  // Every covered write verifies ownership before and after it runs; writes
+  // that ask together share one fresh read of the lock file (#757).
+  const assertOwned = sharedFreshCheck(async (): Promise<void> => {
     const current = await readOwner(lockPath);
     if (
       current?.ownerId !== owner.ownerId
@@ -1158,7 +1164,7 @@ async function acquireFilesystemLock(personaId: string, timeoutMs = LOCK_ACQUIRE
     ) {
       throw new PersonaRuntimeLockLostError(personaId);
     }
-  };
+  });
   const runtimeLock: PersonaRuntimeLock = { assertOwned };
   ISSUED_RUNTIME_LOCKS.set(runtimeLock, {
     personaId,
@@ -1242,9 +1248,11 @@ export function withWorkspaceRuntimeLock<T>(
 /**
  * Cross-process shared readers / exclusive writer for the whole models file.
  * A reader registers a unique owned lock under a short admission gate, then
- * releases the gate during prompt preparation or a provider call. A writer
- * closes admission and refuses the edit if any live reader remains before
- * replacing models.json.
+ * releases the gate during prompt preparation or a provider call. Model calls
+ * of one process share that registration (SharedCatalogReader), and it stays
+ * published for a while after the last call, so the next call joins it. A
+ * writer closes admission, waits a bounded time for live readers to leave and
+ * refuses the edit if one remains before replacing models.json.
  * None of this enters the workspace mutation gate: preparation can still write
  * run resources while a workspace snapshot is pending.
  */
@@ -1252,80 +1260,329 @@ const MODEL_CATALOG_LOCK = '.model-catalog-admission';
 const MODEL_CATALOG_READER_PREFIX = '.model-catalog-reader-';
 const MODEL_CATALOG_READER_LOCK = /^\.model-catalog-reader-[0-9a-f-]{36}\.lock$/;
 const MODEL_CATALOG_WAIT_MS = 120_000;
+const MODEL_CATALOG_READER_IDLE_MS = 30_000;
+const MODEL_CATALOG_READER_WATCH_MS = 250;
+const MODEL_CATALOG_WRITER_WAIT_MS = 2_000;
+const MODEL_CATALOG_WRITER_POLL_MS = 50;
+
+function nonNegativeMsFromEnv(name: string, fallback: number, max: number): number {
+  const configured = testSetting(name);
+  const value = configured === undefined || configured.trim() === '' ? NaN : Number(configured);
+  return Number.isFinite(value) && value >= 0 ? Math.min(value, max) : fallback;
+}
+
+/** FLUJO_MODEL_CATALOG_READER_IDLE_MS=0 releases the registration after every model call again. */
+function catalogReaderIdleMs(): number {
+  return nonNegativeMsFromEnv('FLUJO_MODEL_CATALOG_READER_IDLE_MS', MODEL_CATALOG_READER_IDLE_MS, 300_000);
+}
+
+/** How long a catalog edit waits for running model calls before it is refused. */
+function catalogWriterWaitMs(): number {
+  return nonNegativeMsFromEnv('FLUJO_MODEL_CATALOG_WRITER_WAIT_MS', MODEL_CATALOG_WRITER_WAIT_MS, 60_000);
+}
+
+/** One model call's use of a reader registration; children it admitted drain before it ends. */
+interface CatalogReaderCall {
+  open: boolean;
+  children: number;
+  drained: Set<() => void>;
+}
 
 async function withModelCatalogPhysicalLease<T>(
   task: () => Promise<T>,
   writer: boolean,
 ): Promise<T> {
   const inherited = modelCatalogLeaseScope.getStore();
-  // Deferred callbacks keep their ALS store after the physical lease retires.
-  // Only a still-issued, non-closing lease can admit a nested operation; later
-  // work must acquire a fresh lease. Already admitted children still drain.
+  // Deferred callbacks keep their ALS store after their call ended. Only a
+  // still-issued, non-closing lease of a call that is still running can admit
+  // a nested operation; later work must join or acquire a lease itself.
+  // Already admitted children still drain.
   const issued = inherited && ISSUED_RUNTIME_LOCKS.get(inherited.lock);
-  if (inherited?.workspace === getCurrentWorkspace() && issued && !issued.closing) {
+  const call = inherited?.call;
+  if (inherited?.workspace === getCurrentWorkspace() && issued && !issued.closing && call?.open !== false) {
     // An agentic model call can synchronously start a child Process. It shares
     // the parent's lease rather than waiting on its own physical lock. Editing
     // the catalog inside that call would invalidate its admitted snapshot.
     if (writer) throw new ModelCatalogBusyError();
     if (inherited.writer) throw new Error('Cannot prepare a model during a model catalog edit.');
-    return withIssuedPersonaRuntimeLockOperation(
-      inherited.lock,
-      inherited.writer ? MODEL_CATALOG_LOCK : inherited.readerId!,
-      task,
-    );
-  }
-  return systemLockTime.run(true, async () => {
-    if (writer) {
-      const admission = await acquireFilesystemLock(MODEL_CATALOG_LOCK, MODEL_CATALOG_WAIT_MS);
-      try {
-        const root = await ensureRuntimeLockRoot();
-        await admission.lock.assertOwned();
-        const readers = (await fs.readdir(root)).filter(name => MODEL_CATALOG_READER_LOCK.test(name));
-        for (const name of readers) {
-          const readerPath = path.join(root, name);
-          const owner = await readOwner(readerPath);
-          if (!owner) continue;
-          if (owner.workspace !== getCurrentWorkspace()) throw new Error('Model catalog reader has foreign ownership.');
-          const abandoned = await listAbandonedOwnerIds(root, readerPath);
-          if (await isOwnerProcessAlive(owner, abandoned)) throw new ModelCatalogBusyError();
-          const retired = await acquireFilesystemLock(name.slice(0, -'.lock'.length));
-          await retired.release();
-        }
-        await admission.lock.assertOwned();
-        return await modelCatalogLeaseScope.run(
-          { lock: admission.lock, workspace: getCurrentWorkspace(), writer: true },
-          task,
-        );
-      } finally {
-        await admission.release();
+    if (call) call.children += 1;
+    try {
+      return await withIssuedPersonaRuntimeLockOperation(inherited.lock, inherited.readerId!, task);
+    } finally {
+      if (call && --call.children === 0) {
+        for (const resolve of call.drained) resolve();
+        call.drained.clear();
       }
     }
-    let reader: Awaited<ReturnType<typeof acquireFilesystemLock>> | undefined;
-    const readerId = `${MODEL_CATALOG_READER_PREFIX}${randomUUID()}`;
-    await traceSpan('lock.catalogAdmit', async () => {
-      const admission = await acquireFilesystemLock(MODEL_CATALOG_LOCK, MODEL_CATALOG_WAIT_MS);
+  }
+  return systemLockTime.run(true, async () => {
+    const key = getWorkspaceDbDir();
+    if (writer) {
+      // Stop this process's model calls from joining the shared registration
+      // and retire an idle one before admission closes; see SharedCatalogReader.
+      PENDING_LOCAL_CATALOG_WRITERS.set(key, (PENDING_LOCAL_CATALOG_WRITERS.get(key) ?? 0) + 1);
       try {
-        await admission.lock.assertOwned();
-        reader = await acquireFilesystemLock(readerId, MODEL_CATALOG_WAIT_MS);
-      } finally {
+        await retireIdleCatalogReader(key);
+        const admission = await acquireFilesystemLock(MODEL_CATALOG_LOCK, MODEL_CATALOG_WAIT_MS);
         try {
+          await waitForCatalogReaders(admission.lock);
+          await admission.lock.assertOwned();
+          return await modelCatalogLeaseScope.run(
+            { lock: admission.lock, workspace: getCurrentWorkspace(), writer: true },
+            task,
+          );
+        } finally {
           await admission.release();
-        } catch (error) {
-          await reader?.release();
-          throw error;
         }
+      } finally {
+        const remaining = (PENDING_LOCAL_CATALOG_WRITERS.get(key) ?? 1) - 1;
+        if (remaining > 0) PENDING_LOCAL_CATALOG_WRITERS.set(key, remaining);
+        else PENDING_LOCAL_CATALOG_WRITERS.delete(key);
       }
-    });
+    }
+    const shared = await enterCatalogReader(key);
+    const readerCall: CatalogReaderCall = { open: true, children: 0, drained: new Set() };
     try {
-      await reader!.lock.assertOwned();
+      const reader = await shared.registered;
+      try {
+        await reader.lock.assertOwned();
+      } catch (error) {
+        // A lost or unreadable registration admits no further readers.
+        closeCatalogReader(key, shared);
+        throw error;
+      }
       return await modelCatalogLeaseScope.run(
-        { lock: reader!.lock, workspace: getCurrentWorkspace(), writer: false, readerId },
+        { lock: reader.lock, workspace: getCurrentWorkspace(), writer: false, readerId: shared.readerId, call: readerCall },
         task,
       );
     } finally {
-      if (reader) await traceSpan('lock.catalogRelease', () => reader!.release());
+      if (readerCall.children > 0) await new Promise<void>(resolve => readerCall.drained.add(resolve));
+      readerCall.open = false;
+      await leaveCatalogReader(key, shared);
     }
   });
+}
+
+/**
+ * Wait until no live reader of another call remains, or refuse the edit with
+ * ModelCatalogBusyError after catalogWriterWaitMs. New readers cannot register
+ * meanwhile (this writer holds admission) and no reader joins a shared
+ * registration while a writer waits, so the wait cannot be starved. Readers of
+ * a crashed process are retired through the usual liveness protocol.
+ */
+async function waitForCatalogReaders(admission: PersonaRuntimeLock): Promise<void> {
+  const deadline = clockForLock().monotonicNow() + catalogWriterWaitMs();
+  const root = await ensureRuntimeLockRoot();
+  while (true) {
+    await admission.assertOwned();
+    let live = false;
+    const readers = (await fs.readdir(root)).filter(name => MODEL_CATALOG_READER_LOCK.test(name));
+    for (const name of readers) {
+      const readerPath = path.join(root, name);
+      const owner = await readOwner(readerPath);
+      if (!owner) continue;
+      if (owner.workspace !== getCurrentWorkspace()) throw new Error('Model catalog reader has foreign ownership.');
+      const abandoned = await listAbandonedOwnerIds(root, readerPath);
+      if (await isOwnerProcessAlive(owner, abandoned)) {
+        live = true;
+        continue;
+      }
+      const retired = await acquireFilesystemLock(name.slice(0, -'.lock'.length));
+      await retired.release();
+    }
+    if (!live) return;
+    if (clockForLock().monotonicNow() >= deadline) throw new ModelCatalogBusyError();
+    await clockForLock().sleep(MODEL_CATALOG_WRITER_POLL_MS);
+  }
+}
+
+/**
+ * One published reader registration covering the model calls of this process
+ * (issues #757 and #1408). Registering takes the exclusive admission lock and
+ * two lock files with a flush to disk each, about 30 ms per model call. The
+ * first call registers and the others join while it is published:
+ *
+ * - A writer sees a live reader for as long as the registration exists, so it
+ *   never replaces the catalog under a running call.
+ * - After the last call leaves, the registration stays published for
+ *   catalogReaderIdleMs, so the next model call (the next turn of a voice
+ *   conversation) joins it instead of registering again.
+ * - A call joins only while no writer waits: never while a writer of this
+ *   process is pending and never while the admission lock exists. A waiting
+ *   writer holds that lock, so calls stop joining as soon as it starts.
+ * - An idle registration retires at once when a writer of this process starts,
+ *   and checks every MODEL_CATALOG_READER_WATCH_MS for a writer of another
+ *   process, so such a writer waits at most about that long for it.
+ * - A crashed process leaves a reader lock that writers retire through the
+ *   existing liveness protocol.
+ */
+interface SharedCatalogReader {
+  readonly readerId: string;
+  readonly registered: Promise<Awaited<ReturnType<typeof acquireFilesystemLock>>>;
+  /** Restores the registering call's async context for a release by another call. */
+  readonly inContext: <R>(fn: () => R) => R;
+  users: number;
+  closing: boolean;
+  idleTimer?: PersonaRuntimeTimer;
+  /** Changes whenever a call joins, so a stale idle check stops. */
+  idleGeneration: number;
+  retiring?: Promise<void>;
+}
+
+const SHARED_CATALOG_READERS = global.__flujo_shared_model_catalog_readers_v2
+  ??= new Map<string, SharedCatalogReader>();
+const PENDING_LOCAL_CATALOG_WRITERS = global.__flujo_pending_model_catalog_writers
+  ??= new Map<string, number>();
+
+function catalogWriterWaiting(key: string): boolean {
+  return (PENDING_LOCAL_CATALOG_WRITERS.get(key) ?? 0) > 0;
+}
+
+async function catalogAdmissionPresent(shared: SharedCatalogReader): Promise<boolean> {
+  const reader = await shared.registered;
+  try {
+    await fs.lstat(path.join(reader.lockRoot, `${MODEL_CATALOG_LOCK}.lock`));
+    return true;
+  } catch (error) {
+    // Only a definite absence admits a join; uncertainty registers normally.
+    return (error as NodeJS.ErrnoException).code !== 'ENOENT';
+  }
+}
+
+async function registerCatalogReader(readerId: string): Promise<Awaited<ReturnType<typeof acquireFilesystemLock>>> {
+  let reader: Awaited<ReturnType<typeof acquireFilesystemLock>> | undefined;
+  await traceSpan('lock.catalogAdmit', async () => {
+    const admission = await acquireFilesystemLock(MODEL_CATALOG_LOCK, MODEL_CATALOG_WAIT_MS);
+    try {
+      await admission.lock.assertOwned();
+      reader = await acquireFilesystemLock(readerId, MODEL_CATALOG_WAIT_MS);
+    } finally {
+      try {
+        await admission.release();
+      } catch (error) {
+        await reader?.release();
+        throw error;
+      }
+    }
+  });
+  return reader!;
+}
+
+/** Join this process's published registration, or start one that later callers join. */
+async function enterCatalogReader(key: string): Promise<SharedCatalogReader> {
+  const open = SHARED_CATALOG_READERS.get(key);
+  if (open && !open.closing && !catalogWriterWaiting(key)) {
+    // Pin before awaiting so the registration cannot retire under this call.
+    open.users += 1;
+    open.idleGeneration += 1;
+    open.idleTimer?.clear();
+    open.idleTimer = undefined;
+    let joined = false;
+    try {
+      await traceSpan('lock.catalogJoin', async () => {
+        await open.registered;
+        joined = !await catalogAdmissionPresent(open) && !catalogWriterWaiting(key) && !open.closing;
+      });
+    } catch (error) {
+      open.users -= 1;
+      if (open.users === 0 && !open.closing) closeCatalogReader(key, open);
+      throw error;
+    }
+    if (joined) return open;
+    // A writer waits: admit no further calls and register behind it. A failed
+    // release of the old registration belongs to it, not to this call.
+    closeCatalogReader(key, open);
+    await leaveCatalogReader(key, open).catch(() => undefined);
+  }
+  const readerId = `${MODEL_CATALOG_READER_PREFIX}${randomUUID()}`;
+  const shared: SharedCatalogReader = {
+    readerId,
+    registered: registerCatalogReader(readerId),
+    inContext: AsyncLocalStorage.snapshot(),
+    users: 1,
+    closing: false,
+    idleGeneration: 0,
+  };
+  const replaced = SHARED_CATALOG_READERS.get(key);
+  SHARED_CATALOG_READERS.set(key, shared);
+  // Concurrent first calls each register; the newest is the shared one and an
+  // idle older one retires now instead of when it would have expired.
+  if (replaced && replaced !== shared && replaced.users === 0) void retireCatalogReader(key, replaced).catch(() => undefined);
+  try {
+    await shared.registered;
+  } catch (error) {
+    shared.users -= 1;
+    closeCatalogReader(key, shared);
+    throw error;
+  }
+  return shared;
+}
+
+function closeCatalogReader(key: string, shared: SharedCatalogReader): void {
+  shared.closing = true;
+  if (SHARED_CATALOG_READERS.get(key) === shared) SHARED_CATALOG_READERS.delete(key);
+}
+
+function retireCatalogReader(key: string, shared: SharedCatalogReader): Promise<void> {
+  if (shared.retiring) return shared.retiring;
+  closeCatalogReader(key, shared);
+  shared.idleTimer?.clear();
+  shared.idleTimer = undefined;
+  shared.retiring = shared.registered.then(reader =>
+    traceSpan('lock.catalogRelease', () => shared.inContext(() => reader.release())));
+  return shared.retiring;
+}
+
+async function leaveCatalogReader(key: string, shared: SharedCatalogReader): Promise<void> {
+  shared.users -= 1;
+  if (shared.users > 0) return;
+  let retire = shared.closing || catalogWriterWaiting(key) || catalogReaderIdleMs() === 0
+    || SHARED_CATALOG_READERS.get(key) !== shared;
+  if (!retire) retire = await catalogAdmissionPresent(shared);
+  // A call may have joined while that check ran; its own departure decides.
+  if (shared.users > 0) return;
+  if (retire || shared.closing) {
+    await retireCatalogReader(key, shared);
+    return;
+  }
+  watchIdleCatalogReader(key, shared, systemClock.monotonicNow() + catalogReaderIdleMs());
+}
+
+/** Keep an idle registration until its idle time ends or a writer waits. */
+function watchIdleCatalogReader(key: string, shared: SharedCatalogReader, retireAt: number): void {
+  const generation = shared.idleGeneration;
+  const wait = Math.max(0, Math.min(MODEL_CATALOG_READER_WATCH_MS, retireAt - systemClock.monotonicNow()));
+  const timer = systemClock.setTimer(() => {
+    if (shared.idleTimer !== timer) return;
+    shared.idleTimer = undefined;
+    void (async () => {
+      const stale = () => shared.users > 0 || shared.closing || shared.idleGeneration !== generation;
+      if (stale()) return;
+      const retire = systemClock.monotonicNow() >= retireAt || catalogWriterWaiting(key)
+        || await catalogAdmissionPresent(shared);
+      if (stale()) return;
+      if (retire) await retireCatalogReader(key, shared);
+      else watchIdleCatalogReader(key, shared, retireAt);
+    })().catch(() => undefined);
+  }, wait);
+  timer.unref();
+  shared.idleTimer?.clear();
+  shared.idleTimer = timer;
+}
+
+/** Retire this process's idle shared reader registration for a workspace. */
+async function retireIdleCatalogReader(key: string): Promise<void> {
+  const shared = SHARED_CATALOG_READERS.get(key);
+  if (shared && shared.users === 0) await retireCatalogReader(key, shared).catch(() => undefined);
+}
+
+/**
+ * Release this process's idle model catalog reader registration for a
+ * workspace, so a reader of the workspace files sees the lock directory
+ * without it while no model call runs.
+ */
+export async function retireIdleModelCatalogReader(workspace?: string): Promise<void> {
+  await retireIdleCatalogReader(getWorkspaceDbDir(workspace));
 }
 
 export function withModelCatalogFilesystemLease<T>(task: () => Promise<T>): Promise<T> {
@@ -1339,7 +1596,7 @@ export function withModelCatalogFilesystemWriteLease<T>(task: () => Promise<T>):
 export async function assertModelCatalogFilesystemLeaseOwned(): Promise<void> {
   const inherited = modelCatalogLeaseScope.getStore();
   if (!inherited || inherited.workspace !== getCurrentWorkspace()
-      || !ISSUED_RUNTIME_LOCKS.has(inherited.lock)) {
+      || !ISSUED_RUNTIME_LOCKS.has(inherited.lock) || inherited.call?.open === false) {
     throw new Error('Model catalog lease is missing.');
   }
   await traceSpan('lock.catalogAssert', () => inherited.lock.assertOwned());
@@ -1511,9 +1768,7 @@ const PENDING_LOCAL_CAPTURES = global.__flujo_pending_workspace_captures
 
 /** FLUJO_WRITER_LEASE_IDLE_MS=0 registers every write separately again. */
 function writerLeaseIdleMs(): number {
-  const configured = process.env.FLUJO_WRITER_LEASE_IDLE_MS;
-  const value = configured === undefined || configured.trim() === '' ? NaN : Number(configured);
-  return Number.isFinite(value) && value >= 0 ? Math.min(value, 10_000) : WRITER_LEASE_IDLE_MS;
+  return nonNegativeMsFromEnv('FLUJO_WRITER_LEASE_IDLE_MS', WRITER_LEASE_IDLE_MS, 10_000);
 }
 
 function localCaptureWaiting(key: string): boolean {

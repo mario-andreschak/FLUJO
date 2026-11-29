@@ -49,7 +49,8 @@ export async function unrestrictedHostRoots(): Promise<Root[]> {
   return [{ uri: pathToFileURL(fallback).href, name: fallback }];
 }
 
-async function loadMcpRootsRestriction(): Promise<boolean> {
+/** Whether the user turned on "Restrict MCP filesystem access to configured roots". */
+export async function loadMcpRootsRestriction(): Promise<boolean> {
   try {
     const { loadItem } = await import('@/utils/storage/backend');
     const settings = await loadItem<Settings | undefined>(StorageKey.SPEECH_SETTINGS, undefined);
@@ -306,7 +307,7 @@ export function createRootsListHandler(config: MCPServerConfig,
     const current = await freshestConfig(config);
     if (!current || current.disabled || current.isolation !== undefined) {
       if (getManagedTrustedHost(owner?.transport)) {
-        getManagedTrustedHost(owner?.transport)!.retire();
+        await getManagedTrustedHost(owner?.transport)!.retire();
         try { await owner?.close(); } catch { /* retain lifecycle cleanup uncertainty */ }
       }
       return { roots: [] };
@@ -327,7 +328,7 @@ export function createRootsListHandler(config: MCPServerConfig,
         }
         return { roots };
       } catch {
-        getManagedTrustedHost(owner?.transport)?.retire();
+        await getManagedTrustedHost(owner?.transport)?.retire();
         try { await owner?.close(); } catch { /* retain lifecycle cleanup uncertainty */ }
         return { roots: [] };
       }

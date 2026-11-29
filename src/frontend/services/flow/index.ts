@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { Flow, FlowNode, HistoryEntry } from '@/shared/types/flow';
 import { Edge } from '@xyflow/react';
 import { createLogger } from '@/utils/logger';
+import { baseRevisionHeaders, editConflictFrom, flowRevision, type EditConflict } from '@/frontend/services/sharedItems';
 import type {
   FlowPlausibilityResult,
   StepAgentSuggestion,
@@ -12,6 +13,13 @@ import type {
   StepToolSuggestion,
   StepToolSuggestionResult,
 } from '@/shared/types/flow/assistance';
+import {
+  FLOW_IN_USE_CODE,
+  type FlowDeletePlan,
+  type FlowDeleteSummary,
+  type FlowInUseResponse,
+  type FlowUsage,
+} from '@/shared/types/flow/flowUsage';
 
 // Create a logger instance for this file
 const log = createLogger('frontend/services/flow/index');
@@ -48,6 +56,16 @@ export interface CreateModelAgentSelection {
 export interface CreatedModelAgent {
   flowId: string;
   name: string;
+}
+
+export interface FlowDeleteResult {
+  success: boolean;
+  error?: string;
+  /** Places that still use the flow; the page asks what happens to each (#1389). */
+  usage?: FlowUsage;
+  /** The places changed since the choices were made. */
+  usageChanged?: boolean;
+  summary?: FlowDeleteSummary;
 }
 
 /**
@@ -289,6 +307,8 @@ class FlowService {
       }
 
       const savedFlow = (await response.json()) as Flow;
+      if (typeof savedFlow.updatedAt === 'number') flow.updatedAt = savedFlow.updatedAt;
+      if (typeof savedFlow.createdAt === 'number') flow.createdAt = savedFlow.createdAt;
 
       // Update cache
       if (this.flowsCache) {
@@ -509,8 +529,14 @@ class FlowService {
 
   /**
    * Update an existing flow (PUT /api/flow/{id}). Use addFlow to create a new flow.
+   *
+   * Multi-user mode (#575): the save names the version it started from (the
+   * builder's registered version, else the flow's own `updatedAt`). When
+   * someone else saved in between, the server answers 409 and the result
+   * carries `conflict` instead of saving. With the mode off the server ignores
+   * the version.
    */
-  async updateFlow(flow: Flow): Promise<{ success: boolean; error?: string }> {
+  async updateFlow(flow: Flow, options: { baseRevision?: string | null } = {}): Promise<{ success: boolean; error?: string; conflict?: EditConflict }> {
     log.debug('updateFlow: Entering method', {
       flowId: flow.id,
       flowName: flow.name,
@@ -519,16 +545,21 @@ class FlowService {
     });
 
     try {
+      const fallbackBase = typeof flow.updatedAt === 'number' ? flowRevision(flow.updatedAt) : null;
+      const baseHeaders = baseRevisionHeaders('flow', flow.id, options.baseRevision);
       const response = await fetch(`/api/flow/${encodeURIComponent(flow.id)}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
+          ...(Object.keys(baseHeaders).length > 0 ? baseHeaders : baseRevisionHeaders('flow', flow.id, fallbackBase)),
         },
         body: JSON.stringify(flow)
       });
 
       if (!response.ok) {
         const errorData = await response.json();
+        const conflict = editConflictFrom(response.status, errorData);
+        if (conflict) return { success: false, error: conflict.message, conflict };
         return {
           success: false,
           error: errorData.error || 'Failed to update flow'
@@ -536,6 +567,10 @@ class FlowService {
       }
 
       const savedFlow = (await response.json()) as Flow;
+      // Hand the server's version stamp back to the caller's object, so the
+      // page keeps knowing which version it shows (the next save names it).
+      if (typeof savedFlow.updatedAt === 'number') flow.updatedAt = savedFlow.updatedAt;
+      if (typeof savedFlow.createdAt === 'number') flow.createdAt = savedFlow.createdAt;
 
       // Update cache
       if (this.flowsCache) {
@@ -559,35 +594,45 @@ class FlowService {
   }
 
   /**
-   * Delete a flow by ID
+   * Delete a flow by ID. While Personas, automations or other flows still use
+   * it, the answer carries `usage` so the page can ask what happens to each
+   * place; send the answers as `plan` to switch them and delete (#1389).
    */
-  async deleteFlow(flowId: string): Promise<{ success: boolean; error?: string }> {
+  async deleteFlow(flowId: string, plan?: FlowDeletePlan): Promise<FlowDeleteResult> {
     log.debug('deleteFlow: Entering method', { flowId });
     try {
       // Call the API to delete the flow
       const response = await fetch(`/api/flow/${encodeURIComponent(flowId)}`, {
         method: 'DELETE',
+        ...(plan ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan }) } : {}),
       });
 
       if (!response.ok) {
         // A proxy or crash can answer with a non-JSON body. The refusal itself
         // still has to reach the caller as a readable failure.
-        const errorData = await response.json().catch(() => null) as { error?: unknown } | null;
+        const errorData = await response.json().catch(() => null) as Partial<FlowInUseResponse> | { error?: unknown } | null;
+        const inUse = errorData && 'code' in errorData && errorData.code === FLOW_IN_USE_CODE && errorData.usage
+          ? errorData as FlowInUseResponse
+          : null;
         return {
           success: false,
           error: typeof errorData?.error === 'string' && errorData.error
             ? errorData.error
-            : 'Failed to delete flow'
+            : 'Failed to delete flow',
+          ...(inUse ? { usage: inUse.usage, usageChanged: inUse.changed === true } : {}),
         };
       }
 
-      // Update cache
-      if (this.flowsCache) {
-        this.flowsCache = this.flowsCache.filter(flow => flow.id !== flowId);
-      }
-      
+      const body = response.status === 200
+        ? await response.json().catch(() => null) as { summary?: FlowDeleteSummary } | null
+        : null;
+      // Flows that called the deleted one may have changed too; reload them next time.
+      this.flowsCache = body?.summary?.flows.length
+        ? null
+        : this.flowsCache?.filter(flow => flow.id !== flowId) ?? null;
+
       log.debug('deleteFlow: Flow deleted successfully', { flowId });
-      return { success: true };
+      return { success: true, ...(body?.summary ? { summary: body.summary } : {}) };
     } catch (error) {
       log.warn('deleteFlow: Failed to delete flow:', error);
       return { 
@@ -649,7 +694,9 @@ class FlowService {
       type,
       position,
       data: {
-        label: `${type === 'mcp' ? 'MCP' : type.charAt(0).toUpperCase() + type.slice(1)} Node`,
+        label: type === 'human'
+          ? 'Human step'
+          : `${type === 'mcp' ? 'MCP' : type.charAt(0).toUpperCase() + type.slice(1)} Node`,
         type,
         // Guided FlowBuilder does not expose process input modes. Persist its
         // intended "Full conversation" choice explicitly so a newly-created
@@ -661,6 +708,8 @@ class FlowService {
             // properties modal and validation never see an undefined array.
             : type === 'static'
             ? { entries: [] }
+            : type === 'human'
+            ? { mode: 'approval', prompt: '' }
             : type === 'subflow'
             ? {
                 resultPresentation: 'separate',

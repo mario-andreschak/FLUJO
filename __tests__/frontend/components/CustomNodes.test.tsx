@@ -4,12 +4,13 @@ import {
   MCPNode,
   ProcessNode,
   SignalNode,
+  HumanNode,
   FLOW_QUICK_CONNECT_EVENT,
 } from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomNodes';
 
 jest.mock('@xyflow/react', () => ({
-  Handle: ({ id, type, position }: { id: string; type: string; position: string }) => (
-    <div data-testid={`handle-${id}`} data-type={type} data-position={position} />
+  Handle: ({ id, type, position, 'aria-label': label }: { id: string; type: string; position: string; 'aria-label'?: string }) => (
+    <div data-testid={`handle-${id}`} data-type={type} data-position={position} aria-label={label} />
   ),
   NodeToolbar: ({ children, isVisible }: { children: React.ReactNode; isVisible?: boolean }) => (
     isVisible ? <div>{children}</div> : null
@@ -95,6 +96,32 @@ describe('FlowBuilder CustomNodes', () => {
 
   // Issue #412: technical details moved out of the canvas node into the
   // Inspector's last action, which opens a read-only modal.
+  it('renders a Human step with its two flow handles, kind and question', () => {
+    renderNode(HumanNode as typeof ProcessNode, {
+      label: 'Check the reply',
+      type: 'human',
+      properties: { mode: 'edit', prompt: 'Fix anything before it goes out.' },
+    });
+
+    expect(screen.getByTestId('handle-human-top')).toHaveAttribute('data-type', 'target');
+    expect(screen.getByTestId('handle-human-bottom')).toHaveAttribute('data-type', 'source');
+    // A connection from these goes where a no, or a time-out, should lead (#1095).
+    expect(screen.getByTestId('handle-human-no')).toHaveAttribute('data-type', 'source');
+    expect(screen.getByTestId('handle-human-timeout')).toHaveAttribute('data-type', 'source');
+    expect(screen.getByLabelText('No: connect where a no should go')).toBeInTheDocument();
+    expect(screen.getByLabelText('Timed out: connect where a time-out should go')).toBeInTheDocument();
+    const summary = within(screen.getByLabelText('Node summary'));
+    expect(summary.getByText('Review and edit')).toBeInTheDocument();
+    expect(summary.getByText(/Fix anything before it goes out/)).toBeInTheDocument();
+  });
+
+  it('marks a Human step without a question as not written yet', () => {
+    renderNode(HumanNode as typeof ProcessNode, { label: 'Human step', type: 'human', properties: { mode: 'approval', prompt: '' } });
+    const summary = within(screen.getByLabelText('Node summary'));
+    expect(summary.getByText('Approve')).toBeInTheDocument();
+    expect(summary.getByText('Not written yet')).toBeInTheDocument();
+  });
+
   it('no longer renders inline technical details while keeping the node summary', () => {
     renderNode(ProcessNode, {
       label: 'Safe node',

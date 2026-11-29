@@ -10,13 +10,6 @@ export function createDefaultSettings(): Settings {
   return {
     speech: { enabled: true },
     update: { checkOnStartup: false },
-    experimental: {
-      enabled: true,
-      claudeSessionResume: true,
-      autoUnloadOllamaModels: true,
-      compactionEnabled: true,
-      subflowDetachedInvocation: true,
-      subflowSessions: true,
-    },
+    experimental: {},
   };
 }

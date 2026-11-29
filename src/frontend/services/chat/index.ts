@@ -11,8 +11,11 @@ import type {
 import type { Flow } from '@/shared/types/flow';
 import type { ConversationChainsResponse } from '@/shared/types/conversationChain';
 import type { WirePreviewResponse } from '@/shared/types/execution/modelInput';
+import type { ManualCompactionResponse } from '@/shared/types/contextCompaction';
+import type { ChatGoal, ChatGoalAction, ChatGoalResponse, ChatGoalUpdate } from '@/shared/types/chatGoal';
 import type { ModelTurnSnapshot, ModelTurnTimelineResponse } from '@/shared/types/modelTurn';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
+import type { HumanAnswer } from '@/utils/shared/humanStep';
 import { readModelTurnInspection, type ModelTurnInspection } from './modelTurnInspection';
 
 // Create a logger instance for this file
@@ -281,6 +284,47 @@ class ChatService {
     return parse<WirePreviewResponse>(response);
   }
 
+  /** Ask the next model call of this conversation to use a summary of older messages ("/compact"). */
+  async requestCompaction(conversationId: string): Promise<ManualCompactionResponse> {
+    const response = await fetch(
+      withWorkspaceUrl(`${BASE}/${encodeURIComponent(conversationId)}/compact`),
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store', body: '{}' },
+    );
+    return parse<ManualCompactionResponse>(response);
+  }
+
+  /** The goal of a chat with an agent, or null ("/goal"). */
+  async getChatGoal(conversationId: string, options: { signal?: AbortSignal } = {}): Promise<ChatGoal | null> {
+    const response = await getWithPressureRetry(
+      withWorkspaceUrl(`${BASE}/${encodeURIComponent(conversationId)}/goal`), options.signal,
+    );
+    return (await parse<ChatGoalResponse>(response)).goal;
+  }
+
+  /** Give a chat with an agent a goal it keeps working on ("/goal <text>"). */
+  async setChatGoal(conversationId: string, text: string): Promise<ChatGoalUpdate> {
+    const response = await fetch(withWorkspaceUrl(`${BASE}/${encodeURIComponent(conversationId)}/goal`), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store', body: JSON.stringify({ text }),
+    });
+    return parse<ChatGoalUpdate>(response);
+  }
+
+  /** Pause or resume a chat's goal ("/goal pause", "/goal resume"). */
+  async updateChatGoal(conversationId: string, action: ChatGoalAction): Promise<ChatGoalUpdate> {
+    const response = await fetch(withWorkspaceUrl(`${BASE}/${encodeURIComponent(conversationId)}/goal`), {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, cache: 'no-store', body: JSON.stringify({ action }),
+    });
+    return parse<ChatGoalUpdate>(response);
+  }
+
+  /** Remove a chat's goal ("/goal clear"). Returns the removed goal, or null. */
+  async clearChatGoal(conversationId: string): Promise<ChatGoal | null> {
+    const response = await fetch(withWorkspaceUrl(`${BASE}/${encodeURIComponent(conversationId)}/goal`), {
+      method: 'DELETE', cache: 'no-store',
+    });
+    return (await parse<ChatGoalResponse>(response)).goal;
+  }
+
   /** Durable, exact SDK-dispatch markers for the Chat model-turn timeline. */
   async getModelTurns(
     conversationId: string,
@@ -448,14 +492,33 @@ class ChatService {
     id: string,
     action: 'approve' | 'reject',
     toolCallId: string,
+    human?: HumanAnswer,
   ): Promise<ChatApiResponse> {
     log.debug('respondToToolCall: Entering method', { conversationId: id, action, toolCallId });
     const response = await fetch(`${BASE}/${encodeURIComponent(id)}/respond`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, toolCallId }),
+      body: JSON.stringify({ action, toolCallId, ...(human ? { human } : {}) }),
     });
     return parse<ChatApiResponse>(response);
+  }
+
+  /**
+   * POST /api/human-tasks/{requestId} — answer a waiting Human step (#1095). The server
+   * saves the answer and replies at once; the run then goes on in the background and
+   * reports through the conversation's event stream.
+   */
+  async answerHumanTask(
+    requestId: string,
+    action: 'approve' | 'reject',
+    human: HumanAnswer & { conversationId?: string },
+  ): Promise<{ status: string; repeat?: boolean; conversationId?: string; receipt?: { decisionId: string; outcome: string } }> {
+    const response = await fetch(withWorkspaceUrl(`/api/human-tasks/${encodeURIComponent(requestId)}`), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, ...human }),
+    });
+    return parse(response);
   }
 
   /**
@@ -543,47 +606,6 @@ class ChatService {
       body: JSON.stringify(payload),
     });
     return parse<{ conversationId: string; flow: Flow }>(response);
-  }
-
-  /** Snapshot the latest editable, vendored Flow Generator for a modal session. */
-    async synthesizeFlowGenerator(payload: {
-      conversationId: string;
-      modelId: string;
-      allowInstall?: boolean;
-  }): Promise<{ conversationId: string; flow: Flow }> {
-    const response = await fetch('/api/flow/generator', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    return parse<{ conversationId: string; flow: Flow }>(response);
-  }
-
-  /** Send one non-streaming turn through a conversation-backed flow snapshot. */
-  async completeFlowGeneratorTurn(payload: {
-    conversationId: string;
-    messages: Array<Record<string, unknown>>;
-  }): Promise<ChatApiResponse> {
-    const response = await fetch('/v1/chat/completions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: 'flow-Flow Generator Session',
-        messages: payload.messages,
-        stream: false,
-        metadata: {
-          flujo: 'true',
-          conversationId: payload.conversationId,
-        },
-      }),
-    });
-    return parse<ChatApiResponse>(response);
-  }
-
-  /** Restore the bundled generator definition after user edits. */
-  async restoreFlowGenerator(): Promise<{ flow: Flow }> {
-    const response = await fetch('/api/flow/generator', { method: 'PUT' });
-    return parse<{ flow: Flow }>(response);
   }
 
   /** POST /v1/chat/conversations/{id}/cancel — cancel an in-flight run. */

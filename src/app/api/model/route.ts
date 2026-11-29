@@ -3,6 +3,9 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { Model } from '@/shared/types';
+import { adoptFirstModelForDefaultAgent } from '@/backend/services/flow/defaultAgent';
+import { currentSharedEditor, recordChange } from '@/backend/services/sharedItems/guard';
+import { loadSharedItem } from '@/backend/services/sharedItems/load';
 import * as modelAdapter from './frontend-model-adapter';
 
 const log = createLogger('app/api/model/route');
@@ -36,9 +39,22 @@ async function GET_handler(_request: Request) {
   }
 }
 
+/** The first AI also becomes the shipped FLUJO agent's AI. This never fails the save. */
+async function adoptAsFirstAi(model: Model) {
+  try {
+    const listed = await modelAdapter.loadModels();
+    if (listed.success && listed.models?.length === 1 && listed.models[0].id === model.id) {
+      await adoptFirstModelForDefaultAgent(model);
+    }
+  } catch (error) {
+    log.warn('The FLUJO agent could not adopt the first AI; the user can choose it in the agent', error);
+  }
+}
+
 /**
  * POST /api/model
- * Create a new model. The request body is the model object itself.
+ * Create a new model. The request body is the model object itself. A model
+ * without an id gets a new one, returned in the 201 body.
  */
 async function POST_handler(request: NextRequest) {
   const _lock = await assertUnlocked();
@@ -64,6 +80,13 @@ async function POST_handler(request: NextRequest) {
       });
     }
 
+    if (result.model) await adoptAsFirstAi(result.model);
+    // Multi-user mode (#575): the change history starts with who made it.
+    const editor = await currentSharedEditor();
+    if (editor && result.model?.id) {
+      await recordChange(editor, { kind: 'model', itemId: result.model.id, action: 'created', before: null,
+        after: await loadSharedItem('model', result.model.id) });
+    }
     return new Response(JSON.stringify(result.model), {
       status: 201,
       headers: { 'Content-Type': 'application/json' },

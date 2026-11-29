@@ -10,6 +10,9 @@ import { v4 as uuidv4 } from 'uuid';
 import { extractAssistantMedia } from './messageUtils';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import { stripOpenAiPromptCacheBreakpoints } from './openaiPromptCaching';
+import { readOpenAiCompatibleUsage } from './openaiUsage';
+import { chatTemplateWireFor } from './chatTemplateWire';
+import { withLengthFromUsage } from './cutOffReply';
 import { isOwnerCredentialBoundModel, type Model } from '@/shared/types/model';
 import { assertExecutionExtensionAdapterCurrent, assertExecutionExtensionCurrent, claimExecutionModelRequest, dispatchExecutionModelRequest, executionOwnerModelRouting, ExecutionExtensionError, executionExtensionSignal, executionExtensionSinglePhysicalAttempt, type ExecutionBoundModelIdentity, type ExecutionExtensionContext, type ExecutionModelRequestIntent } from '@/backend/execution/extensions';
 import {
@@ -18,6 +21,7 @@ import {
   translateMessagesForProvider,
   translateToolsForProvider,
 } from './providerToolNames';
+import { propertyOf } from '@/shared/utils/records';
 
 const log = createLogger('backend/services/model/adapters/openaiAdapter');
 // Required by the SDK constructor only. It is never sent by FLUJO for a model
@@ -45,6 +49,13 @@ const PROMPT_CACHE_KEY_PROVIDERS = new Set(['openai', 'openrouter', 'litellm']);
 const rejectedPromptCacheKey = new Set<string>();
 /** Endpoints/models that rejected GPT-5.6 explicit cache controls. */
 const rejectedPromptCacheControls = new Set<string>();
+/**
+ * Endpoints that refused `stream_options`. Every OpenAI-compatible server is
+ * asked for token counts while streaming (vLLM, LM Studio and Ollama send none
+ * otherwise); one that refuses the field is asked once, then streamed without
+ * it until FLUJO restarts.
+ */
+const rejectedStreamOptions = new Set<string>();
 
 const endpointKey = (provider?: string, baseUrl?: string) => `${provider ?? 'openai'}|${baseUrl ?? ''}`;
 
@@ -192,10 +203,10 @@ async function prepareProtectedOpenAiRequest<T extends object>(
     return sendPinnedOpenAIFetch(input, {
       method: 'POST',
       headers,
-      body: bodyBytes,
+      body: Uint8Array.from(bodyBytes),
       signal: init.signal,
       redirect: 'error',
-    } as unknown as RequestInit);
+    });
   };
   return {
     client: createProtectedOpenAIClient({
@@ -208,6 +219,19 @@ async function prepareProtectedOpenAiRequest<T extends object>(
   };
 }
 
+/**
+ * LM Studio refuses a request with `{"error": "<reason>"}`, a plain string
+ * where OpenAI sends an object. Give that reason to the SDK error as its
+ * message, so it reads as text instead of escaped JSON.
+ */
+function withReadableErrorBody(error: unknown): unknown {
+  if (!(error instanceof OpenAI.APIError) || !error.status || !error.headers) return error;
+  const reason: unknown = error.error;
+  return typeof reason === 'string'
+    ? OpenAI.APIError.generate(error.status, { error: { message: reason } }, undefined, error.headers)
+    : error;
+}
+
 function unwrapProtectedFetchError(error: unknown): never {
   if (error instanceof ExecutionExtensionError) throw error;
   const cause = (error as { cause?: unknown } | null)?.cause;
@@ -216,7 +240,7 @@ function unwrapProtectedFetchError(error: unknown): never {
 }
 
 function applyRequestedOutputModalities(
-  body: Record<string, unknown>,
+  body: object,
   outputModalities?: string[],
 ): void {
   const requested = (outputModalities ?? [])
@@ -228,9 +252,9 @@ function applyRequestedOutputModalities(
   // audio Chat Completions require audio configuration. Keep this duck-typed
   // because the installed OpenAI SDK's union intentionally knows only the
   // modalities supported by OpenAI's own Chat endpoint.
-  body.modalities = Array.from(new Set(requested));
+  Object.assign(body, { modalities: Array.from(new Set(requested)) });
   if (requested.includes('audio')) {
-    body.audio = { voice: 'alloy', format: 'mp3' };
+    Object.assign(body, { audio: { voice: 'alloy', format: 'mp3' } });
   }
 }
 
@@ -257,6 +281,21 @@ function isPromptCacheKeyRejection(err: unknown): boolean {
     haystack.includes('extra') ||
     haystack.includes('additional')
   );
+}
+
+/** True only when a server refuses the `stream_options` field itself. */
+function isStreamOptionsRejection(err: unknown): boolean {
+  const status = (err as { status?: number })?.status;
+  if (status !== 400 && status !== 422) return false;
+  const haystack = [
+    (err as { message?: string })?.message,
+    JSON.stringify((err as { error?: unknown })?.error ?? ''),
+  ]
+    .join(' ')
+    .toLowerCase();
+  if (!haystack.includes('stream_options') && !haystack.includes('include_usage')) return false;
+  return ['unknown', 'unrecognized', 'unsupported', 'not supported', 'not allowed', 'not permitted', 'extra', 'additional', 'invalid']
+    .some(word => haystack.includes(word));
 }
 
 /** True only for an unsupported explicit cache option/content marker. */
@@ -330,7 +369,7 @@ export class OpenAiAdapter implements CompletionAdapter {
     // canonical SDK client only after the final body is detached below.
     const openai = brandedSinglePhysicalAttempt ? undefined : this.createClient(model, apiKey);
     const toolNames = buildProviderToolNameTranslation(tools, toolNameMap);
-    const providerMessages = translateMessagesForProvider(messages, toolNames);
+    const providerMessages = chatTemplateWireFor(model, translateMessagesForProvider(messages, toolNames));
     const providerTools = translateToolsForProvider(tools, toolNames);
 
     const requestParams: OpenAI.Chat.ChatCompletionCreateParams = {
@@ -355,10 +394,7 @@ export class OpenAiAdapter implements CompletionAdapter {
     if (providerTools && providerTools.length > 0) {
       requestParams.tools = providerTools;
     }
-    applyRequestedOutputModalities(
-      requestParams as unknown as Record<string, unknown>,
-      model.outputModalities,
-    );
+    applyRequestedOutputModalities(requestParams, model.outputModalities);
 
     // Cache-routing hint. OpenAI's automatic prompt cache is sharded, and without
     // this the routing hash comes from the prefix alone â€” so concurrent requests
@@ -425,7 +461,7 @@ export class OpenAiAdapter implements CompletionAdapter {
               );
             } catch (error) {
               if (brandedSinglePhysicalAttempt) unwrapProtectedFetchError(error);
-              throw error;
+              throw withReadableErrorBody(error);
             }
           },
         ),
@@ -438,7 +474,13 @@ export class OpenAiAdapter implements CompletionAdapter {
     while (true) {
       try {
         const completion = await send(useCacheKey, useCacheControls);
-        const canonicalCompletion = translateCompletionFromProvider(completion, toolNames);
+        const canonicalCompletion = translateCompletionFromProvider(
+          withLengthFromUsage(
+            { ...completion, usage: readOpenAiCompatibleUsage(completion) },
+            { maxTokens, contextWindow: model.contextWindow },
+          ),
+          toolNames,
+        );
         return {
           completion: canonicalCompletion,
           contextUsage: contextUsageFromCompletion(canonicalCompletion.usage, model.contextWindow),
@@ -498,7 +540,7 @@ export class OpenAiAdapter implements CompletionAdapter {
     const signal = modelAbortSignal(executionExtensionContext, inputSignal);
     const openai = singlePhysicalAttempt ? undefined : this.createClient(model, apiKey);
     const toolNames = buildProviderToolNameTranslation(tools, toolNameMap);
-    const providerMessages = translateMessagesForProvider(messages, toolNames);
+    const providerMessages = chatTemplateWireFor(model, translateMessagesForProvider(messages, toolNames));
     const providerTools = translateToolsForProvider(tools, toolNames);
     const requestParams: OpenAI.Chat.ChatCompletionCreateParamsStreaming = {
       model: model.name,
@@ -515,14 +557,8 @@ export class OpenAiAdapter implements CompletionAdapter {
         : {}),
       ...(typeof maxTokens === 'number' ? { max_tokens: maxTokens } : {}),
       ...(providerTools?.length ? { tools: providerTools } : {}),
-      ...(['openai', 'openrouter'].includes(model.provider ?? 'openai')
-        ? { stream_options: { include_usage: true } }
-        : {}),
     };
-    applyRequestedOutputModalities(
-      requestParams as unknown as Record<string, unknown>,
-      model.outputModalities,
-    );
+    applyRequestedOutputModalities(requestParams, model.outputModalities);
     const endpoint = endpointKey(model.provider, model.baseUrl);
     const sendCacheKey =
       !!promptCacheKey &&
@@ -538,6 +574,7 @@ export class OpenAiAdapter implements CompletionAdapter {
     const consume = async (
       withCacheKey: boolean,
       withCacheControls: boolean,
+      withStreamOptions: boolean,
     ): Promise<CompletionResult> => {
       const baseParams = withCacheControls
         ? requestParams
@@ -547,6 +584,7 @@ export class OpenAiAdapter implements CompletionAdapter {
           };
       const body = {
         ...baseParams,
+        ...(withStreamOptions ? { stream_options: { include_usage: true } } : {}),
         ...(withCacheKey ? { prompt_cache_key: promptCacheKey } : {}),
         ...(withCacheControls ? { prompt_cache_options: { mode: 'explicit' as const } } : {}),
       };
@@ -570,7 +608,7 @@ export class OpenAiAdapter implements CompletionAdapter {
             );
           } catch (error) {
             if (singlePhysicalAttempt) unwrapProtectedFetchError(error);
-            throw error;
+            throw withReadableErrorBody(error);
           }
         },
       );
@@ -599,7 +637,7 @@ export class OpenAiAdapter implements CompletionAdapter {
         completionId = chunk.id || completionId;
         created = chunk.created || created;
         responseModel = chunk.model || responseModel;
-        usage = chunk.usage ?? usage;
+        usage = readOpenAiCompatibleUsage(chunk) ?? usage;
         const choice = chunk.choices?.[0];
         if (!choice) continue;
         if (choice.finish_reason) finishReason = choice.finish_reason;
@@ -619,16 +657,16 @@ export class OpenAiAdapter implements CompletionAdapter {
             onModelDelta?.({ messageId: liveMessageId, contentDelta: textDelta });
           }
         }
-        const rawDelta = choice.delta as unknown as {
-          audio?: { data?: string; transcript?: string; mime_type?: string; mimeType?: string };
-        };
-        if (rawDelta.audio?.data) streamedAudioChunks.push(rawDelta.audio.data);
-        if (rawDelta.audio?.transcript) streamedAudioTranscript += rawDelta.audio.transcript;
+        const deltaAudio = propertyOf(choice.delta, 'audio');
+        const audioData = propertyOf(deltaAudio, 'data');
+        const audioTranscript = propertyOf(deltaAudio, 'transcript');
+        if (typeof audioData === 'string' && audioData) streamedAudioChunks.push(audioData);
+        if (typeof audioTranscript === 'string' && audioTranscript) streamedAudioTranscript += audioTranscript;
         for (const part of extractAssistantMedia(choice.delta)) {
           // Chat audio arrives as append-only base64 deltas and must be joined
           // before it becomes a playable item. Other provider extensions (for
           // example OpenRouter `images`) are complete items.
-          if (part.type !== 'audio' || !rawDelta.audio) appendMedia(part);
+          if (part.type !== 'audio' || !deltaAudio) appendMedia(part);
         }
         for (const part of extractAssistantMedia(chunk)) appendMedia(part);
         for (const part of choice.delta.tool_calls ?? []) {
@@ -668,7 +706,7 @@ export class OpenAiAdapter implements CompletionAdapter {
         });
       }
 
-      const completion = translateCompletionFromProvider({
+      const completion = translateCompletionFromProvider(withLengthFromUsage({
         id: completionId,
         object: 'chat.completion',
         created,
@@ -685,7 +723,7 @@ export class OpenAiAdapter implements CompletionAdapter {
           },
         }],
         ...(usage ? { usage } : {}),
-      }, toolNames);
+      }, { maxTokens, contextWindow: model.contextWindow }), toolNames);
       return {
         liveMessageId,
         media,
@@ -696,11 +734,23 @@ export class OpenAiAdapter implements CompletionAdapter {
 
     let useCacheKey = sendCacheKey;
     let useCacheControls = sendCacheControls;
+    let useStreamOptions = !rejectedStreamOptions.has(endpoint);
     while (true) {
       try {
-        return await consume(useCacheKey, useCacheControls);
+        return await consume(useCacheKey, useCacheControls, useStreamOptions);
       } catch (error) {
+        const streamOptionsRefused = useStreamOptions && isStreamOptionsRejection(error);
+        // A single-attempt run cannot resend, but its next call leaves the field out.
+        if (streamOptionsRefused) rejectedStreamOptions.add(endpoint);
         if (singlePhysicalAttempt) throw error;
+        if (streamOptionsRefused) {
+          useStreamOptions = false;
+          log.warn('Provider refused stream_options; streaming without token counts', {
+            provider: model.provider,
+            baseUrl: model.baseUrl,
+          });
+          continue;
+        }
         if (useCacheControls && isPromptCacheControlsRejection(error)) {
           rejectedPromptCacheControls.add(cacheControlsKey);
           useCacheControls = false;

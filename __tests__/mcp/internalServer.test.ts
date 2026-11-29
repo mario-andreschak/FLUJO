@@ -33,6 +33,9 @@ import { installBundledFixtureOwner } from './fixtures/bundledFixtureOwner';
 import { ensureShippedWorkspacePackages } from '@/backend/services/mcp/shippedWorkspacePackages';
 import { approveBundledHostConsent, previewBundledHostConsent } from '@/backend/services/security/bundledMcpConsent';
 import { saveConfig } from '@/backend/services/mcp/config';
+import { PRIVATE_READ_TEST_MS } from '../helpers/privateReadTime';
+
+jest.setTimeout(PRIVATE_READ_TEST_MS);
 
 const loadItemMock = loadItem as jest.Mock;
 const saveItemMock = saveItem as jest.Mock;
@@ -195,7 +198,8 @@ describe('normal stdio delivery', () => {
       };
       phase('private-profile-enter');
       profile = installTrustedHostProfile({ nodeSource: '// Owned setup profile; never executed.' });
-      owner = installBundledFixtureOwner();
+      // The approvals must outlast this slow setup and every test after it.
+      owner = installBundledFixtureOwner({ lifetimeMs: 60 * 60 * 1000 });
       phase('private-profile-ready');
       phase('workspace-enter');
       await ensureWorkspaceDirs();
@@ -221,7 +225,9 @@ describe('normal stdio delivery', () => {
         phase('grant-ready');
         approved.set(descriptor.defaultName, result.config);
       }
-    }, 120_000);
+      // Four real consents over the real packages: 55 s alone on a busy Windows PC
+      // and over 120 s beside another worker, because each fresh ACL check starts PowerShell.
+    }, process.platform === 'win32' ? 300_000 : 120_000);
     beforeEach(() => {
       storage.set(StorageKey.MCP_SERVERS, Object.fromEntries([...approved].map(([name, config]) => [name, persisted(config)])));
     });
@@ -321,16 +327,19 @@ describe('normal stdio delivery', () => {
       PLAYWRIGHT_BROWSERS_PATH: '/ms-playwright',
     };
 
-    expect(shippedServerEnv(browser, environment)).toMatchObject({
+    const browserEnv = shippedServerEnv(browser, environment);
+    expect(browserEnv).toMatchObject({
       FLUJO_BROWSER_PROFILE_DIR: path.join(path.resolve('/data'), 'workspaces', 'default-workspace', 'browser-profile', 'trusted'),
       FLUJO_BROWSER_SCREENSHOT_DIR: path.join(path.resolve('/data'), 'workspaces', 'default-workspace', 'screenshots', 'browser'),
       FLUJO_BROWSER_RECORD_DIR: path.join(path.resolve('/data'), 'workspaces', 'default-workspace', 'recordings', 'browser'),
       FLUJO_BROWSER_ALLOW_PRIVATE_HOSTS: '1',
-      FLUJO_BROWSER_MODE: 'trusted',
-      FLUJO_BROWSER_WINDOW_VISIBILITY: 'offscreen',
-      FLUJO_BROWSER_EXTENSION_DIRS: '/extensions/one:/extensions/two',
       PLAYWRIGHT_BROWSERS_PATH: '/ms-playwright',
     });
+    // Since #1449 the browser mode, window and extensions are the server's own
+    // settings; the host's values never reach a FLUJO-managed browser.
+    for (const name of ['FLUJO_BROWSER_MODE', 'FLUJO_BROWSER_WINDOW_VISIBILITY', 'FLUJO_BROWSER_EXTENSION_DIRS']) {
+      expect(browserEnv).not.toHaveProperty(name);
+    }
     expect(shippedServerEnv(browser, {
       ...environment,
       FLUJO_BROWSER_ALLOW_PRIVATE_HOSTS: '0',

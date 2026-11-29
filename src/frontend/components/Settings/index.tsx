@@ -19,10 +19,12 @@ import {
   Typography,
 } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
+import AttachFileRoundedIcon from '@mui/icons-material/AttachFileRounded';
 import BackupRoundedIcon from '@mui/icons-material/BackupRounded';
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
 import DataObjectRoundedIcon from '@mui/icons-material/DataObjectRounded';
 import DnsRoundedIcon from '@mui/icons-material/DnsRounded';
+import GroupRoundedIcon from '@mui/icons-material/GroupRounded';
 import LockRoundedIcon from '@mui/icons-material/LockRounded';
 import LanguageRoundedIcon from '@mui/icons-material/LanguageRounded';
 import MicRoundedIcon from '@mui/icons-material/MicRounded';
@@ -48,11 +50,14 @@ import LanguageSettings from './LanguageSettings';
 import NetworkExposureSettings from './NetworkExposureSettings';
 import RuntimeEnvironmentSettings from './RuntimeEnvironmentSettings';
 import McpStartupSettings from './McpStartupSettings';
+import ChatFilesSettings from './ChatFilesSettings';
+import UserAccountsSettings from './UserAccountsSettings';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 
 type SettingsSectionId =
   | 'network'
+  | 'users'
   | 'modelAccess'
   | 'runtimeEnv'
   | 'mcpStartup'
@@ -62,6 +67,7 @@ type SettingsSectionId =
   | 'theme'
   | 'language'
   | 'speech'
+  | 'chatFiles'
   | 'onboarding'
   | 'updates'
   | 'privacy'
@@ -89,6 +95,13 @@ const SETTINGS_SECTIONS: SettingsSection[] = [
     descriptionKey: 'settings.section.networkDescription',
     icon: PublicRoundedIcon,
     component: NetworkExposureSettings,
+  },
+  {
+    id: 'users',
+    titleKey: 'settings.section.users',
+    descriptionKey: 'settings.section.usersDescription',
+    icon: GroupRoundedIcon,
+    component: UserAccountsSettings,
   },
   {
     id: 'modelAccess',
@@ -154,6 +167,13 @@ const SETTINGS_SECTIONS: SettingsSection[] = [
     component: SpeechRecognitionSettings,
   },
   {
+    id: 'chatFiles',
+    titleKey: 'settings.section.chatFiles',
+    descriptionKey: 'settings.section.chatFilesDescription',
+    icon: AttachFileRoundedIcon,
+    component: ChatFilesSettings,
+  },
+  {
     id: 'onboarding',
     titleKey: 'settings.section.onboarding',
     descriptionKey: 'settings.section.onboardingDescription',
@@ -188,13 +208,13 @@ const SETTINGS_CATEGORIES: SettingsCategory[] = [
     id: 'security',
     titleKey: 'settings.category.security',
     descriptionKey: 'settings.category.securityDescription',
-    sectionIds: ['network', 'modelAccess', 'runtimeEnv', 'globalEnv', 'encryption', 'backup'],
+    sectionIds: ['network', 'users', 'modelAccess', 'runtimeEnv', 'globalEnv', 'encryption', 'backup'],
   },
   {
     id: 'experience',
     titleKey: 'settings.category.experience',
     descriptionKey: 'settings.category.experienceDescription',
-    sectionIds: ['theme', 'language', 'speech', 'onboarding'],
+    sectionIds: ['theme', 'language', 'speech', 'chatFiles', 'onboarding'],
   },
   {
     id: 'system',
@@ -204,10 +224,26 @@ const SETTINGS_CATEGORIES: SettingsCategory[] = [
   },
 ];
 
-export default function Settings() {
+const isSectionId = (value: string | undefined): value is SettingsSectionId => SETTINGS_SECTIONS.some((section) => section.id === value);
+
+/**
+ * The open section lives in the address (`/settings?section=users`), so a link opens it and a
+ * reload (turning sign-in on or off reloads the page) keeps the person where they were.
+ */
+function showSectionInAddress(id: SettingsSectionId): void {
+  const url = new URL(window.location.href);
+  url.searchParams.set('section', id);
+  window.history.replaceState(window.history.state, '', url);
+}
+
+export default function Settings({ initialSection }: { initialSection?: string } = {}) {
   const theme = useTheme();
   const { t } = useI18n();
-  const [activeSectionId, setActiveSectionId] = useState<SettingsSectionId>('network');
+  const [activeSectionId, setActiveSection] = useState<SettingsSectionId>(isSectionId(initialSection) ? initialSection : 'network');
+  const setActiveSectionId = (id: SettingsSectionId) => {
+    setActiveSection(id);
+    showSectionInAddress(id);
+  };
 
   const sectionsById = useMemo(
     () =>

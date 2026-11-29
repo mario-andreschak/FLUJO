@@ -4,7 +4,7 @@ FLUJO implements the stable MCP Apps extension revision `2026-01-26` for interac
 
 ## Enabling Apps
 
-MCP Apps support is opt-in for each MCP server. When enabled, FLUJO advertises the `io.modelcontextprotocol/ui` extension and the `text/html;profile=mcp-app` MIME type during initialization. Servers that do not negotiate Apps continue to behave as ordinary MCP servers, and UI-enabled tools must still return useful standard MCP content for text-only fallback.
+MCP Apps are on for every MCP server unless the user turns them off with "Render interactive apps" on the server card (#1448). FLUJO then advertises the `io.modelcontextprotocol/ui` extension and the `text/html;profile=mcp-app` MIME type during initialization. A server that runs under an isolation or host-trust policy keeps the switch exactly as the person approved it, so there Apps stay off until switched on. One function decides this (`mcpAppsEnabled` in `src/shared/utils/mcpClientFeatures.ts`), and the lint rule `flujo/mcp-feature-defaults` keeps other code from reading the switch as opt-in. Servers that do not negotiate Apps continue to behave as ordinary MCP servers, and UI-enabled tools must still return useful standard MCP content for text-only fallback.
 
 FLUJO renders only a `ui://` resource predeclared by the tool definition. It reads that exact resource through `resources/read`; a result cannot redirect rendering to another resource. Both nested `_meta.ui.resourceUri` metadata and the deprecated flat `_meta["ui/resourceUri"]` form are accepted for compatibility.
 
@@ -25,7 +25,7 @@ Declared CSP origins are normalized and constrained to supported HTTP(S) origins
 
 External links are limited to safe HTTP(S) URLs. App-originated tool calls and resource reads pass through host authorization. App-provided model context is treated as untrusted, validated, size-bounded, and applied to later turns using last-write-wins semantics.
 
-Localhost and plain-HTTP Local Network installs work without sandbox configuration. For a hosted HTTPS deployment, choose **Settings → Network access → Public** and optionally configure a wildcard sandbox hostname as described below. See [Network exposure](../../../README.md#network-exposure).
+Localhost and plain-HTTP Local Network installs work without sandbox configuration. For a hosted HTTPS deployment, choose **Settings → Network access → Public** and optionally configure a wildcard sandbox hostname as described below, or keep Localhost mode behind your own signed-in front door ([see below](#localhost-mode-behind-a-trusted-front-door)). See [Network exposure](../../../README.md#network-exposure).
 
 ### Per-app sandbox origins
 
@@ -62,6 +62,35 @@ On localhost, FLUJO automatically uses `<app>.localhost:4201`. On a plain-HTTP L
 
 For a configured wildcard HTTPS endpoint, **the reverse proxy must preserve the original `Host` header when forwarding requests to the sandbox listener.** The listener extracts the effective key from that header and rejects a token minted for any other hostname.
 
+#### Localhost mode behind a trusted front door
+
+FLUJO can stay in Localhost mode on a server whose only way in is the
+operator's own signed-in gateway on the same machine. To show App views through
+that gateway, set `FLUJO_EXPOSURE_MODE=localhost` together with
+`FLUJO_MCP_APP_SANDBOX_PUBLIC_URL` (and usually `FLUJO_MCP_APP_HOST_ORIGINS`)
+where FLUJO is started. Then:
+
+- A dashboard request that reaches `/api/mcp/app-sandbox` with a
+  non-loopback `X-Forwarded-Host` gets the configured address (the `{app}`
+  template or the shared origin with the App key in the URL).
+- A browser on the machine itself still gets `<app>.localhost:4201`, one origin
+  per App.
+- `FLUJO_MCP_APP_HOST_ORIGINS` adds the gateway's dashboard origins to the
+  sandbox's `frame-ancestors`; unlike Local Network and Public mode, it does not
+  replace the local defaults.
+- The sandbox listener accepts an App key in the URL only when a valid shared
+  address is configured, and every token stays scoped to one App key. The
+  sandbox origin must still differ from the dashboard origin, so browser
+  storage stays separate. Browsers share cookies across ports of one host
+  name, so a sandbox on another port of the dashboard's host name can read
+  that host's cookies unless they are `HttpOnly`; prefer a separate host name,
+  or keep the gateway's cookies `HttpOnly`.
+
+If Localhost was chosen only on the Settings page, both variables are ignored
+so that values left over from an older hosted setup stay off. A malformed value
+is ignored too and App views keep the local address. Either way FLUJO writes
+one startup line naming what it uses or ignores and why.
+
 The proxy must also support WebSocket upgrades on this wildcard route. This is
 needed when an App has registered a private sidecar runtime as described below.
 
@@ -78,7 +107,8 @@ The App remains specification-compliant: its resource declares the resulting
 HTTPS origin in `_meta.ui.csp.frameDomains` (and any required connection/resource
 domains) in the normal way.
 
-For each managed stdio connection with MCP Apps enabled, FLUJO injects two
+For each managed stdio connection where MCP Apps were turned on by hand
+(`enableMcpApps: true`, not just left on by default), FLUJO injects two
 process-only variables:
 
 ```text

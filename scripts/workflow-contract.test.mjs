@@ -5,9 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import YAML from 'yaml';
-import { assertFullWorkflowContract, assertWorkflowContract } from './workflow-contract.mjs';
+import {
+  assertChatBurstLoadJob, assertContainerSmoke, assertContributorGuideJob, assertFullWorkflowContract, CHAT_BURST_RUNS, assertReleaseSweepReportsOnly, assertReleaseSweepRunsByDefault, assertWorkflowContract, CONTAINER_SMOKE_COMMAND, PACKAGED_ACCEPTANCE_TESTS, RELEASE_CONTAINER_SMOKE_COMMAND,
+  assertProductionQualificationJobs, PRODUCTION_BUILD_ARTIFACT, PRODUCTION_QUALIFICATION_JOB_IDS,
+} from './workflow-contract.mjs';
 
 const directory = new URL('../.github/workflows/', import.meta.url);
+const smokeStep = files => files['verify.yml'].jobs['mcp-artifact-smoke'].steps.find(step => step.run?.includes('npm run smoke:mcp-artifacts'));
 const readWorkflows = () => Object.fromEntries(readdirSync(directory).filter((file) => /\.ya?ml$/.test(file) && file !== 'verify.yml')
   .map((file) => [file === 'verify-full.yml' ? 'verify.yml' : file, YAML.parse(readFileSync(new URL(file, directory), 'utf8'))]));
 
@@ -49,11 +53,15 @@ for (const [label, change] of [
   ['optional matrix', (files) => { files['verify.yml'].jobs['production-build']['continue-on-error'] = true; }],
   ['conditional tests', (files) => { files['verify.yml'].jobs.test.if = 'false'; }],
   ['YAML boolean-false required job', (files) => { files['verify.yml'].jobs.test.if = YAML.parse('if: false').if; }],
-  ['omitted packed smoke', (files) => { files['verify.yml'].jobs['production-build'].steps.find((step) => step.name?.endsWith('on Node 22.23.4')).run = 'npm run build'; }],
-  ['repeated production build', files => { files['verify.yml'].jobs['production-build'].steps.find(step => step.name?.endsWith('on Node 22.23.4')).run += 'npm run build\n'; }],
-  ['repeated production install', files => { files['verify.yml'].jobs['production-build'].steps.find(step => step.name?.endsWith('on Node 22.23.4')).run += 'npm ci --include=dev\n'; }],
-  ['skipped packed smoke', (files) => { files['verify.yml'].jobs['production-build'].steps.find((step) => step.name?.endsWith('on Node 22.23.4')).if = 'false'; }],
-  ['unpaired production runtime guard', files => { delete files['verify.yml'].jobs['production-build'].steps.find(step => step.run === 'node scripts/verify-ci-node.mjs 22.23.4 --record').if; }],
+  ['omitted packed smoke', (files) => { smokeStep(files).run = 'npm run build'; }],
+  ['repeated production build', files => { files['verify.yml'].jobs['production-build'].steps.find(step => step.name === 'Validate built MCP package types and release inventory').run += 'npm run build\n'; }],
+  ['production build repeated by the packed smoke', files => { smokeStep(files).run += 'npm run build\n'; }],
+  ['repeated production install', files => { smokeStep(files).run += 'npm ci --include=dev\n'; }],
+  ['skipped packed smoke', (files) => { smokeStep(files).if = 'false'; }],
+  ['unverified packed smoke runtime', files => { const job = files['verify.yml'].jobs['mcp-artifact-smoke']; job.steps = job.steps.filter(step => step.run !== 'node scripts/verify-ci-node.mjs ${{ matrix.node }} --record'); }],
+  ['packed smoke on one Node line only', files => { files['verify.yml'].jobs['mcp-artifact-smoke'].strategy.matrix.node = ['24.22.1']; }],
+  ['packed smoke on an unpinned Node', files => { files['verify.yml'].jobs['mcp-artifact-smoke'].strategy.matrix.node = ['22', '24.22.1']; }],
+  ['packed smoke runtime evidence lost on failure', files => { delete files['verify.yml'].jobs['mcp-artifact-smoke'].steps.find(step => step.with?.path === 'ci-node-runtime/').if; }],
   ['shallow production comparison checkout', files => { files['verify.yml'].jobs['production-build'].steps.find(step => step.uses?.startsWith('actions/checkout@')).with['fetch-depth'] = 2; }],
   ['shallow historical fixture checkout', files => { files['verify.yml'].jobs['workflow-contract'].steps.find(step => step.uses?.startsWith('actions/checkout@')).with['fetch-depth'] = 1; }],
   ['untrusted production comparison revision', files => { files['verify.yml'].jobs['production-build'].steps.find(step => step.id === 'application-change').env.HEAD_REVISION = '${{ github.event.pull_request.title }}'; }],
@@ -80,7 +88,7 @@ for (const [label, change] of [
   ['new unpinned release job', (files) => { files['installer.yml'].jobs['new-release-job'] = { steps: [{ run: 'node scripts/installer-release.mjs validate' }] }; }],
   ['Node command before verified selection', (files) => { files['verify.yml'].jobs.typecheck.steps.unshift({ run: 'npm ci --include=dev' }); }],
   ['minimum Node 24 profile omitted', (files) => { files['verify.yml'].jobs['production-build'].steps = files['verify.yml'].jobs['production-build'].steps.filter((step) => step.with?.['node-version'] !== '24.22.1'); }],
-  ['lost shell failure propagation', (files) => { delete files['verify.yml'].jobs['production-build'].steps.find((step) => step.name?.endsWith('on Node 24.22.1')).shell; }],
+  ['lost shell failure propagation', (files) => { delete smokeStep(files).shell; }],
   ['increased production heap', (files) => { files['verify.yml'].jobs['production-build'].env = { NODE_OPTIONS: '--max-old-space-size=8192' }; }],
   ['missing runtime evidence retention', (files) => { files['verify.yml'].jobs['production-build'].steps = files['verify.yml'].jobs['production-build'].steps.filter((step) => step.name !== 'Retain exact runtime measurements'); }],
   ['omitted canonical runtime fixtures', (files) => { files['verify.yml'].jobs['workflow-contract'].steps.find((step) => step.run?.startsWith('node --test')).run = files['verify.yml'].jobs['workflow-contract'].steps.find((step) => step.run?.startsWith('node --test')).run.replace(' scripts/node-runtime.test.mjs', ''); }],
@@ -90,6 +98,32 @@ for (const [label, change] of [
   ['YAML boolean-false canonical fixture step', (files) => { files['verify.yml'].jobs['workflow-contract'].steps.find(step => step.run?.startsWith('node --test')).if = YAML.parse('if: false').if; }],
   ['filtered canonical runtime fixtures', (files) => { files['verify.yml'].jobs['workflow-contract'].steps.find((step) => step.run?.startsWith('node --test')).run += ' --test-name-pattern=embedding'; }],
   ['tolerated canonical runtime failure', (files) => { files['verify.yml'].jobs['workflow-contract'].steps.find((step) => step.run?.startsWith('node --test')).run += ' || true'; }],
+  ['omitted installed npm package acceptance', files => { const job = files['verify.yml'].jobs['npm-package-acceptance']; job.steps = job.steps.filter(step => !step.run?.includes('packaged-acceptance.mjs')); }],
+  ['installed npm package acceptance without upgrade', files => { const step = files['verify.yml'].jobs['npm-package-acceptance'].steps.find(step => step.run?.includes('packaged-acceptance.mjs')); step.run = step.run.replace(' --from npm:latest', ''); }],
+  ['installed npm package acceptance before the build is unpacked', files => { const steps = files['verify.yml'].jobs['npm-package-acceptance'].steps; const index = steps.findIndex(step => step.run?.includes('packaged-acceptance.mjs')); steps.splice(steps.findIndex(step => step.uses?.startsWith('actions/download-artifact@')), 0, ...steps.splice(index, 1)); }],
+  ['skipped release package acceptance', files => { files['publish-npm.yml'].jobs.prepare.steps.find(step => step.run?.includes('packaged-acceptance.mjs')).if = 'false'; }],
+  ['release package acceptance after upload', files => { const steps = files['publish-npm.yml'].jobs.prepare.steps; const index = steps.findIndex(step => step.run?.includes('packaged-acceptance.mjs')); steps.push(...steps.splice(index, 1)); }],
+  ['tolerated image acceptance', files => { files['publish-image.yml'].jobs.candidate.steps.find(step => step.run?.includes('packaged-acceptance.mjs'))['continue-on-error'] = true; }],
+  ['image acceptance after push', files => { const steps = files['publish-image.yml'].jobs.candidate.steps; const index = steps.findIndex(step => step.run?.includes('packaged-acceptance.mjs')); steps.push(...steps.splice(index, 1)); }],
+  ['installer acceptance on the wrong form', files => { const step = files['installer.yml'].jobs['installer-acceptance'].steps.find(step => step.run?.includes('packaged-acceptance.mjs')); step.run = step.run.replace('--form checkout', '--form npm'); }],
+  ['omitted harness tests', files => { files['verify.yml'].jobs['release-safety'].steps = files['verify.yml'].jobs['release-safety'].steps.filter(step => step.run !== PACKAGED_ACCEPTANCE_TESTS); }],
+  ['harness tests without the operator runbook tests', files => { const step = files['verify.yml'].jobs['release-safety'].steps.find(step => step.run === PACKAGED_ACCEPTANCE_TESTS); step.run = step.run.replace(' scripts/operator-runbook.test.mjs', ''); }],
+  ['omitted operator runbook in the broad run', files => { const job = files['verify.yml'].jobs['operator-runbook']; job.steps = job.steps.filter(step => !step.run?.includes('operator-runbook.mjs')); }],
+  ['skipped operator runbook', files => { files['verify.yml'].jobs['operator-runbook'].steps.find(step => step.run?.includes('operator-runbook.mjs')).if = 'false'; }],
+  ['operator runbook after its report is kept', files => { const steps = files['verify.yml'].jobs['operator-runbook'].steps; const index = steps.findIndex(step => step.run?.includes('operator-runbook.mjs')); steps.push(...steps.splice(index, 1)); }],
+  ['release packages published without the operator runbook', files => { files['publish-npm.yml'].jobs.prepare.steps = files['publish-npm.yml'].jobs.prepare.steps.filter(step => !step.run?.includes('operator-runbook.mjs')); }],
+  ['tolerated release operator runbook', files => { files['publish-npm.yml'].jobs.prepare.steps.find(step => step.run?.includes('operator-runbook.mjs'))['continue-on-error'] = true; }],
+  ['omitted installed Windows build check', files => { delete files['verify.yml'].jobs['installed-windows-acceptance']; }],
+  ['installed Windows build check on Linux', files => { files['verify.yml'].jobs['installed-windows-acceptance']['runs-on'] = 'ubuntu-24.04'; }],
+  ['conditional installed Windows build check', files => { files['verify.yml'].jobs['installed-windows-acceptance'].if = 'false'; }],
+  ['installed Windows build without compiling the installer', files => { files['verify.yml'].jobs['installed-windows-acceptance'].steps = files['verify.yml'].jobs['installed-windows-acceptance'].steps.filter(step => !step.run?.includes('flujo-setup.iss')); }],
+  ['installed Windows build checked as an npm package', files => { const step = files['verify.yml'].jobs['installed-windows-acceptance'].steps.find(step => step.run?.includes('packaged-acceptance.mjs')); step.run = step.run.replace('--form checkout', '--form npm'); }],
+  ['installed Windows build report not kept on failure', files => { delete files['verify.yml'].jobs['installed-windows-acceptance'].steps.find(step => step.uses?.startsWith('actions/upload-artifact@')).if; }],
+  ['omitted Docker image check', files => { delete files['verify.yml'].jobs['image-acceptance']; }],
+  ['tolerated Docker image check', files => { files['verify.yml'].jobs['image-acceptance'].steps.find(step => step.run?.includes('packaged-acceptance.mjs'))['continue-on-error'] = true; }],
+  ['Docker image check without an upgrade', files => { const step = files['verify.yml'].jobs['image-acceptance'].steps.find(step => step.run?.includes('packaged-acceptance.mjs')); step.run = step.run.replace(/ --from \S+/, ''); }],
+  ['Docker image check before the image is built', files => { const steps = files['verify.yml'].jobs['image-acceptance'].steps; const index = steps.findIndex(step => step.run?.includes('packaged-acceptance.mjs')); steps.unshift(...steps.splice(index, 1)); }],
+  ['Docker image pushed instead of checked locally', files => { files['verify.yml'].jobs['image-acceptance'].steps.find(step => step.uses?.startsWith('docker/build-push-action@')).with.push = true; }],
   ['omitted Docs workflow', files => { delete files['scorecard-source.yml']; }],
   ['YAML boolean-false Docs job', files => { files['scorecard-source.yml'].jobs['scorecard-source'].if = YAML.parse('if: false').if; }],
   ['omitted Docs capture', files => { files['scorecard-source.yml'].jobs['scorecard-source'].steps = files['scorecard-source.yml'].jobs['scorecard-source'].steps.filter(step => !step.run?.includes('check-scorecard-ci.mjs')); }],
@@ -118,6 +152,92 @@ for (const [label, change] of [
     const files = readWorkflows();
     change(files);
     assert.throws(() => assertFullWorkflowContract(files));
+  });
+}
+
+for (const [label, change] of [
+  ['can push code', (sweep) => { sweep.jobs.sweep.permissions.contents = 'write'; }],
+  ['can open pull requests', (sweep) => { sweep.jobs.report.permissions['pull-requests'] = 'write'; }],
+  ['has a job without its own permissions', (sweep) => { delete sweep.jobs.sweep.permissions; }],
+  ['runs FLUJO where it can file issues', (sweep) => { sweep.jobs.report.steps.push({ run: 'npm ci --include=dev' }); }],
+]) {
+  test(`the release sweep stays report-only: refuses a sweep that ${label}`, () => {
+    const files = readWorkflows();
+    assertReleaseSweepReportsOnly(files['release-sweep.yml']);
+    change(files['release-sweep.yml']);
+    assert.throws(() => assertFullWorkflowContract(files), /release-sweep\.yml\/(?:sweep|report) /);
+  });
+}
+
+test('the release sweep workflow is strict YAML and needs only the built-in token with issues: write', () => {
+  const text = readFileSync(new URL('release-sweep.yml', directory), 'utf8');
+  const document = YAML.parseDocument(text, { strict: true, uniqueKeys: true, prettyErrors: true });
+  assert.deepEqual([...document.errors, ...document.warnings].map(String), []);
+  const sweep = document.toJS();
+  assertReleaseSweepRunsByDefault(sweep);
+  assert.deepEqual(sweep.permissions, { contents: 'read' });
+  assert.deepEqual(Object.fromEntries(Object.entries(sweep.jobs).map(([id, job]) => [id, job.permissions])),
+    { sweep: { contents: 'read' }, report: { contents: 'read', issues: 'write' } });
+  const tokens = [...text.matchAll(/\$\{\{\s*([^}]*?(?:token|secrets)[^}]*?)\s*\}\}/g)].map((match) => match[1]);
+  assert.deepEqual(tokens, ['github.token']);
+  assert.ok(!/RELEASE_SWEEP/.test(text), 'the RELEASE_SWEEP switch is gone for good');
+});
+
+for (const [label, change] of [
+  ['waits for a repository variable', (sweep) => { sweep.jobs.sweep.if = `vars.RELEASE_SWEEP == 'report' && ${sweep.jobs.sweep.if}`; }],
+  ['files only when a variable says so', (sweep) => { sweep.jobs.report.steps.find((step) => step.name === 'File one issue per real problem').env.FILE_ISSUES = '${{ vars.RELEASE_SWEEP }}'; }],
+  ['needs a secret', (sweep) => { sweep.jobs.report.steps.find((step) => step.name === 'File one issue per real problem').env.GH_TOKEN = '${{ secrets.SWEEP_PAT }}'; }],
+  ['files only on request', (sweep) => { sweep.jobs.report.steps.find((step) => step.name === 'File one issue per real problem').if = "github.event_name == 'workflow_dispatch'"; }],
+  ['only plans issues', (sweep) => {
+    const step = sweep.jobs.report.steps.find((item) => item.name === 'File one issue per real problem');
+    step.run = step.run.replace(' --file', '');
+  }],
+  ['has a job without a time limit', (sweep) => { delete sweep.jobs.sweep['timeout-minutes']; }],
+  ['has a job that may run for hours', (sweep) => { sweep.jobs.report['timeout-minutes'] = 360; }],
+  ['does not bound the sweep itself', (sweep) => {
+    const step = sweep.jobs.sweep.steps.find((item) => item.id === 'sweep');
+    step.run = step.run.replace(/ --total-timeout \d+/, '');
+  }],
+  ['is not started by releases', (sweep) => { delete sweep.on.workflow_run; }],
+]) {
+  test(`the release sweep runs after every release by default: refuses a sweep that ${label}`, () => {
+    const files = readWorkflows();
+    assertReleaseSweepRunsByDefault(files['release-sweep.yml']);
+    change(files['release-sweep.yml']);
+    assert.throws(() => assertFullWorkflowContract(files), /release-sweep\.yml/);
+  });
+}
+
+const releaseGateCases = [
+  ['image promotion without exact-commit verification', files => {
+    const step = files['publish-image.yml'].jobs.publish.steps.find(item => item.run?.includes('image-release.mjs promote'));
+    step.run = 'node scripts/image-release.mjs promote\n';
+  }],
+  ['npm signing before exact-commit verification', files => {
+    const steps = files['publish-npm.yml'].jobs.attest.steps;
+    const [gate] = steps.splice(steps.findIndex(step => step.run === 'node scripts/require-release-verification.mjs npm'), 1);
+    steps.push(gate);
+  }],
+  ['conditional npm publication verification', files => {
+    files['publish-npm.yml'].jobs.publish.steps.find(step => step.run === 'node scripts/require-release-verification.mjs npm').if = 'false';
+  }],
+  ['tolerated npm finalization verification', files => {
+    files['publish-npm.yml'].jobs.finalize.steps.find(step => step.run === 'node scripts/require-release-verification.mjs npm')['continue-on-error'] = true;
+  }],
+  ['new release workflow without verification', files => {
+    files['publish-extra.yml'] = { on: { workflow_dispatch: {} }, permissions: { contents: 'read' }, jobs: { release: {
+      'runs-on': 'ubuntu-24.04', permissions: { contents: 'write' },
+      steps: [{ uses: `softprops/action-gh-release@${'a'.repeat(40)}`, with: { files: 'x' } }],
+    } } };
+  }],
+  ['stale release gate exception', files => { delete files['pages.yml']; }],
+];
+
+for (const [label, change] of releaseGateCases) {
+  test(`release gate refuses ${label}`, () => {
+    const files = readWorkflows();
+    change(files);
+    assert.throws(() => assertFullWorkflowContract(files), /exact-commit main verification|no longer matches a job/);
   });
 }
 
@@ -162,6 +282,19 @@ function journeyGitFixture(t) {
     return result;
   };
   return { ancestor, workflowSha, unmerged, git, execute };
+}
+
+for (const [label, change] of [
+  ['omitted installed Codex checks', files => { const job = files['installer.yml'].jobs['installer-acceptance']; job.steps = job.steps.filter(step => !step.run?.includes('packaged-codex-acceptance.mjs')); }],
+  ['tolerated installed Codex checks', files => { files['installer.yml'].jobs['installer-acceptance'].steps.find(step => step.run?.includes('packaged-codex-acceptance.mjs'))['continue-on-error'] = true; }],
+  ['installed Codex checks after the evidence upload', files => { const steps = files['installer.yml'].jobs['installer-acceptance'].steps; const index = steps.findIndex(step => step.run?.includes('packaged-codex-acceptance.mjs')); steps.push(...steps.splice(index, 1)); }],
+  ['omitted shipped Codex tests', files => { const job = files['verify.yml'].jobs['release-safety']; job.steps = job.steps.filter(step => step.run !== 'node --test scripts/packaged-codex-acceptance.test.mjs'); }],
+]) {
+  test(`workflow validation refuses ${label}`, () => {
+    const files = readWorkflows();
+    change(files);
+    assert.throws(() => assertFullWorkflowContract(files), /Codex checks/);
+  });
 }
 
 test('real selected-source guard accepts trusted workflow and ancestor checkouts', (t) => {
@@ -303,4 +436,397 @@ sleep() { :; }
     if (expectedStatus === 0) assert.ok(output.includes(`FLUJO_TEST_ISOLATION_IMAGE=${image}\n`));
     else assert.equal(output, '', 'A failed pull or malformed image must not supply probe environment.');
   }
+});
+
+const antigravityJob = files => files['verify.yml'].jobs['antigravity-cli'];
+const antigravityStep = (files, prefix) => antigravityJob(files).steps.find(step => step.run?.startsWith(prefix));
+const journeyJob = files => files['verify.yml'].jobs['first-use-journey'];
+const claudeCodeJob = files => files['verify.yml'].jobs['claude-code'];
+const journeyStep = (files, prefix) => journeyJob(files).steps.find(step => step.run?.startsWith(prefix));
+for (const [label, change, expected] of [
+  ['a missing official Antigravity CLI job', files => { delete files['verify.yml'].jobs['antigravity-cli']; }, /official Antigravity CLI suite on macOS and Windows/],
+  ['an Antigravity job without macOS', files => { antigravityJob(files).strategy.matrix.os = ['windows-latest']; }, /official Antigravity CLI suite/],
+  ['an Antigravity job with extra matrix rows', files => { antigravityJob(files).strategy.matrix.include = [{ os: 'ubuntu-latest' }]; }, /official Antigravity CLI suite/],
+  ['an optional Antigravity suite', files => { antigravityStep(files, 'node scripts/run-local-jest.cjs')['continue-on-error'] = true; }, /official Antigravity CLI suite/],
+  ['a skipped Antigravity job', files => { antigravityJob(files).if = 'false'; }, /official Antigravity CLI suite/],
+  ['an Antigravity suite filtered to fewer cases', files => { antigravityStep(files, 'node scripts/run-local-jest.cjs').run += ' -t effort'; }, /official Antigravity CLI suite/],
+  ['an Antigravity suite run before the CLI is installed', files => {
+    const steps = antigravityJob(files).steps;
+    const [installer] = steps.splice(steps.findIndex(step => step.run?.includes('antigravity-runtime.cjs')), 1);
+    steps.push(installer);
+  }, /official Antigravity CLI suite/],
+  ['an Antigravity job without the verified Node runtime', files => {
+    antigravityJob(files).steps = antigravityJob(files).steps.filter(step => !step.run?.startsWith('node scripts/verify-ci-node.mjs'));
+  }, /verify official binary identity/],
+  ['a verification gate that ignores the Antigravity job', files => { const gate = files['verify.yml'].jobs.verification; gate.needs = gate.needs.filter(id => id !== 'antigravity-cli'); }, /evaluate every prerequisite/],
+  ['a verification gate that ignores the installed Windows build check', files => { const gate = files['verify.yml'].jobs.verification; gate.needs = gate.needs.filter(id => id !== 'installed-windows-acceptance'); }, /evaluate every prerequisite/],
+  ['a verification gate that ignores the Docker image check', files => { const gate = files['verify.yml'].jobs.verification; gate.needs = gate.needs.filter(id => id !== 'image-acceptance'); }, /evaluate every prerequisite/],
+  ['a verification gate that ignores the first-use journey', files => { const gate = files['verify.yml'].jobs.verification; gate.needs = gate.needs.filter(id => id !== 'first-use-journey'); }, /evaluate every prerequisite/],
+  ['a missing first-use journey', files => { delete files['verify.yml'].jobs['first-use-journey']; }, /first-use journey/],
+  ['a skipped first-use journey', files => { journeyJob(files).if = 'false'; }, /first-use journey/],
+  ['a first-use journey without the phone screen', files => {
+    journeyJob(files).steps = journeyJob(files).steps.filter(step => !step.run?.includes('--viewport 390x844'));
+  }, /first-use journey/],
+  ['an optional first-use journey', files => { journeyStep(files, 'npm run journey:first-use')['continue-on-error'] = true; }, /first-use journey/],
+  ['a first-use journey before the production build', files => {
+    const steps = journeyJob(files).steps;
+    const [build] = steps.splice(steps.findIndex(step => step.run === 'npm run build'), 1);
+    steps.push(build);
+  }, /first-use journey/],
+  ['a first-use journey without the 128-tool app', files => {
+    journeyJob(files).steps = journeyJob(files).steps.filter(step => !step.run?.includes('playwright.features-first-use.config.mjs'));
+  }, /128-tool app/],
+  ['a first-use journey without the tool tester check', files => {
+    journeyJob(files).steps = journeyJob(files).steps.filter(step => !step.run?.includes('playwright.features.config.mjs'));
+  }, /tool tester/],
+  ['an optional tool tester check', files => {
+    journeyStep(files, 'npx playwright test --config=playwright.features.config.mjs')['continue-on-error'] = true;
+  }, /tool tester/],
+  ['a 128-tool check against another build', files => {
+    journeyStep(files, 'npx playwright test').env.FEATURE_BROWSER_APP_DIR = '/opt/old-flujo';
+  }, /128-tool app/],
+  ['a first-use journey that drops its evidence after a failure', files => {
+    journeyJob(files).steps.find(step => step.uses?.startsWith('actions/upload-artifact@')).if = 'success()';
+  }, /first-use journey/],
+  ['a missing bundled Claude Code job', files => { delete files['verify.yml'].jobs['claude-code']; }, /bundled Claude Code suites/],
+  ['a Claude Code job without macOS', files => { claudeCodeJob(files).strategy.matrix.os = ['windows-latest']; }, /bundled Claude Code suites/],
+  ['a skipped Claude Code job', files => { claudeCodeJob(files).if = 'false'; }, /bundled Claude Code suites/],
+  ['an optional Claude Code suite', files => { claudeCodeJob(files).steps.at(-1)['continue-on-error'] = true; }, /bundled Claude Code suites/],
+  ['a Claude Code suite filtered to fewer cases', files => { claudeCodeJob(files).steps.at(-1).run += ' -t approvals'; }, /bundled Claude Code suites/],
+  ['a Claude Code suite without the product check', files => {
+    const step = claudeCodeJob(files).steps.at(-1);
+    step.run = step.run.replace(' __tests__/chat/claudeFlowStandIn.test.ts', '');
+  }, /bundled Claude Code suites/],
+  ['a verification gate that ignores the Claude Code job', files => {
+    const gate = files['verify.yml'].jobs.verification;
+    gate.needs = gate.needs.filter(id => id !== 'claude-code');
+  }, /evaluate every prerequisite/],
+  ['a first-use job without the front door check', files => {
+    journeyJob(files).steps = journeyJob(files).steps.filter(step => step.run !== 'npm run journey:front-door');
+  }, /signed-in front door/],
+  ['an optional front door check', files => { journeyStep(files, 'npm run journey:front-door')['continue-on-error'] = true; }, /first-use journey/],
+  ['a front door check before the production build', files => {
+    const steps = journeyJob(files).steps;
+    const [check] = steps.splice(steps.findIndex(step => step.run === 'npm run journey:front-door'), 1);
+    steps.splice(steps.findIndex(step => step.run === 'npm run build'), 0, check);
+  }, /signed-in front door/],
+  ['a front door check that drops its evidence', files => {
+    const upload = journeyJob(files).steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
+    upload.with.path = upload.with.path.split('\n').filter(line => !line.includes('/evidence/front-door/')).join('\n');
+  }, /signed-in front door/],
+  ['a first-use job without the tool approval check', files => {
+    journeyJob(files).steps = journeyJob(files).steps.filter(step => step.run !== 'npm run journey:tool-approval');
+  }, /tool approvals in the browser/],
+  ['an optional tool approval check', files => { journeyStep(files, 'npm run journey:tool-approval')['continue-on-error'] = true; }, /first-use journey/],
+  ['a tool approval check before the production build', files => {
+    const steps = journeyJob(files).steps;
+    const [check] = steps.splice(steps.findIndex(step => step.run === 'npm run journey:tool-approval'), 1);
+    steps.splice(steps.findIndex(step => step.run === 'npm run build'), 0, check);
+  }, /tool approvals in the browser/],
+  ['a tool approval check that drops its evidence', files => {
+    const upload = journeyJob(files).steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
+    upload.with.path = upload.with.path.split('\n').filter(line => !line.includes('/evidence/tool-approval-journey/')).join('\n');
+  }, /tool approvals in the browser/],
+  ['a first-use job without the tool result size limit check', files => {
+    journeyJob(files).steps = journeyJob(files).steps.filter(step => step.run !== 'npm run check:tool-result-limit');
+  }, /tool result size limit/],
+  ['an optional tool result size limit check', files => { journeyStep(files, 'npm run check:tool-result-limit')['continue-on-error'] = true; }, /first-use journey/],
+  ['a tool result size limit check before the production build', files => {
+    const steps = journeyJob(files).steps;
+    const [check] = steps.splice(steps.findIndex(step => step.run === 'npm run check:tool-result-limit'), 1);
+    steps.splice(steps.findIndex(step => step.run === 'npm run build'), 0, check);
+  }, /tool result size limit/],
+  ['a tool result size limit check that drops its evidence', files => {
+    const upload = journeyJob(files).steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
+    upload.with.path = upload.with.path.split('\n').filter(line => !line.includes('/evidence/tool-result-limit/')).join('\n');
+  }, /tool result size limit/],
+  ...['npm run journey:feature-steps', 'npm run journey:multi-user'].flatMap(command => [
+    [`a first-use job without ${command}`, files => {
+      journeyJob(files).steps = journeyJob(files).steps.filter(step => step.run !== command);
+    }, /every feature map step file/],
+    [`an optional ${command}`, files => { journeyStep(files, command)['continue-on-error'] = true; }, /first-use journey/],
+    [`a skipped ${command}`, files => { journeyStep(files, command).if = 'false'; }, /first-use journey/],
+    [`${command} narrowed to some checks`, files => { journeyStep(files, command).run += ' -- --only agents'; }, /every feature map step file/],
+    [`${command} before the production build`, files => {
+      const steps = journeyJob(files).steps;
+      const [check] = steps.splice(steps.findIndex(step => step.run === command), 1);
+      steps.splice(steps.findIndex(step => step.run === 'npm run build'), 0, check);
+    }, /every feature map step file/],
+    [`${command} without its evidence folder`, files => { delete journeyStep(files, command).env; }, /every feature map step file/],
+  ]),
+  ...['feature-steps', 'multi-user'].map(folder => [`a first-use job that drops the ${folder} evidence`, files => {
+    const upload = journeyJob(files).steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
+    upload.with.path = upload.with.path.split('\n').filter(line => !line.includes(`/evidence/${folder}/`)).join('\n');
+  }, /every feature map step file/]),
+]) {
+  test(`broad qualification refuses ${label}`, () => {
+    const files = readWorkflows();
+    change(files);
+    assert.throws(() => assertFullWorkflowContract(files), expected);
+  });
+}
+
+const guideJob = files => files['verify.yml'].jobs['contributor-guide'];
+const guideStep = (files, prefix) => guideJob(files).steps.find(step => step.run?.startsWith(prefix) || step.uses?.startsWith(prefix));
+for (const [label, change, expected] of [
+  ['a missing contributor guide job', files => { delete files['verify.yml'].jobs['contributor-guide']; }, /follow the contributor guide on Linux and macOS/],
+  ['a contributor guide job without macOS', files => { guideJob(files).strategy.matrix.os = ['ubuntu-latest']; }, /follow the contributor guide/],
+  ['a contributor guide job with extra matrix rows', files => { guideJob(files).strategy.matrix.include = [{ os: 'windows-latest' }]; }, /follow the contributor guide/],
+  ['a contributor guide job that stops the other system on a failure', files => { guideJob(files).strategy['fail-fast'] = true; }, /follow the contributor guide/],
+  ['a skipped contributor guide job', files => { guideJob(files).if = 'false'; }, /follow the contributor guide/],
+  ['an optional walkthrough', files => { guideStep(files, 'node scripts/contributor-guide.mjs')['continue-on-error'] = true; }, /follow the contributor guide/],
+  ['a conditional walkthrough', files => { guideStep(files, 'node scripts/contributor-guide.mjs').if = "runner.os == 'Linux'"; }, /follow the contributor guide/],
+  ['a walkthrough with extra settings', files => { guideStep(files, 'node scripts/contributor-guide.mjs').env = { NODE_OPTIONS: '--max-old-space-size=8192' }; }, /follow the contributor guide/],
+  ['a contributor guide job with job-wide settings', files => { guideJob(files).env = { FLUJO_DATA_DIR: '/tmp/flujo' }; }, /follow the contributor guide/],
+  ['a shallow contributor guide checkout', files => { guideStep(files, 'actions/checkout@').with['fetch-depth'] = 1; }, /follow the contributor guide/],
+  ['a walkthrough that does not keep its report', files => { guideStep(files, 'actions/upload-artifact@').if = 'success()'; }, /follow the contributor guide/],
+  ['a walkthrough report kept from the wrong folder', files => { guideStep(files, 'actions/upload-artifact@').with.path = 'ci-node-runtime/'; }, /follow the contributor guide/],
+  ['a walkthrough run before the runtime is verified', files => {
+    const steps = guideJob(files).steps;
+    const [walkthrough] = steps.splice(steps.findIndex(step => step.run?.startsWith('node scripts/contributor-guide.mjs')), 1);
+    steps.splice(1, 0, walkthrough);
+  }, /executes Node commands (?:before runtime verification|without)|follow the contributor guide/],
+  ['a contributor guide job without the verified Node runtime', files => {
+    guideJob(files).steps = guideJob(files).steps.filter(step => !step.run?.startsWith('node scripts/verify-ci-node.mjs'));
+  }, /verify official binary identity/],
+  ['a verification gate that ignores the contributor guide job', files => {
+    files['verify.yml'].jobs.verification.needs = files['verify.yml'].jobs.verification.needs.filter(id => id !== 'contributor-guide');
+  }, /evaluate every prerequisite/],
+]) {
+  test(`broad qualification refuses ${label}`, () => {
+    const files = readWorkflows();
+    assertContributorGuideJob(files['verify.yml']);
+    change(files);
+    assert.throws(() => assertFullWorkflowContract(files), expected);
+  });
+}
+
+test('the main pull-request bridge does not need the broad-only jobs, and the broad gate waits for them', () => {
+  const files = Object.fromEntries(readdirSync(directory).filter(file => /\.ya?ml$/.test(file))
+    .map(file => [file, YAML.parse(readFileSync(new URL(file, directory), 'utf8'))]));
+  const broadOnly = ['mcp-artifact-smoke', 'npm-package-acceptance', 'operator-runbook', 'antigravity-consumer', 'antigravity-cli', 'installed-windows-acceptance', 'image-acceptance', 'system-key-store', 'system-key-store-linux', 'contributor-guide', 'first-use-journey', 'scripted-pilot', 'claude-code', 'chat-burst-load'];
+  for (const id of broadOnly) assert.equal(files['verify.yml'].jobs[id], undefined, id);
+  assert.deepEqual(files['verify-full.yml'].jobs.verification.needs.slice(-broadOnly.length), broadOnly);
+});
+
+const systemKeyJob = (files, id = 'system-key-store') => files['verify.yml'].jobs[id];
+const systemKeyStep = (files, id, matches) => systemKeyJob(files, id).steps.find(matches);
+const isSystemKeyCheck = step => step.run === 'node scripts/check-system-key-store.mjs';
+const isKeyringInstall = step => step.run?.includes('apt-get install');
+for (const [label, change, expected] of [
+  ['a missing desktop system key job', files => { delete files['verify.yml'].jobs['system-key-store']; }, /real key store on macOS, Windows and Linux/],
+  ['a missing Linux keyring job', files => { delete files['verify.yml'].jobs['system-key-store-linux']; }, /real key store/],
+  ['a system key job without macOS', files => { systemKeyJob(files).strategy.matrix.os = ['windows-latest']; }, /real key store/],
+  ['a system key job with extra matrix rows', files => { systemKeyJob(files).strategy.matrix.exclude = [{ os: 'macos-latest' }]; }, /real key store/],
+  ['a system key job that stops other systems on the first failure', files => { systemKeyJob(files).strategy['fail-fast'] = true; }, /real key store/],
+  ['a skipped Linux keyring job', files => { systemKeyJob(files, 'system-key-store-linux').if = 'false'; }, /real key store/],
+  ['a tolerated failing system key check', files => { systemKeyStep(files, 'system-key-store', isSystemKeyCheck)['continue-on-error'] = true; }, /real key store/],
+  ['a conditional system key check', files => { systemKeyStep(files, 'system-key-store-linux', isSystemKeyCheck).if = "runner.os == 'Linux'"; }, /real key store/],
+  ['a system key check that turns the real store off', files => { systemKeyStep(files, 'system-key-store', isSystemKeyCheck).env = { FLUJO_SYSTEM_KEY_STORE: 'off' }; }, /real key store/],
+  ['a system key check narrowed to one situation', files => { systemKeyJob(files, 'system-key-store-linux').env = { FLUJO_TEST_REAL_SYSTEM_KEY: 'absent' }; }, /real key store/],
+  ['a replaced system key check', files => { systemKeyStep(files, 'system-key-store', isSystemKeyCheck).run = 'node scripts/check-system-key-store.mjs || true'; }, /real key store/],
+  ['a Linux keyring job without the keyring', files => {
+    const job = systemKeyJob(files, 'system-key-store-linux');
+    job.steps = job.steps.filter(step => !isKeyringInstall(step));
+  }, /real key store/],
+  ['a Linux keyring installed after the check', files => {
+    const steps = systemKeyJob(files, 'system-key-store-linux').steps;
+    const [install] = steps.splice(steps.findIndex(isKeyringInstall), 1);
+    steps.push(install);
+  }, /real key store/],
+  ['a system key check run before npm ci', files => {
+    const steps = systemKeyJob(files).steps;
+    const [check] = steps.splice(steps.findIndex(isSystemKeyCheck), 1);
+    steps.splice(steps.findIndex(step => step.run === 'npm ci --include=dev'), 0, check);
+  }, /real key store/],
+  ['a system key job without the verified Node runtime', files => {
+    systemKeyJob(files).steps = systemKeyJob(files).steps.filter(step => !step.run?.startsWith('node scripts/verify-ci-node.mjs'));
+  }, /verify official binary identity/],
+  ['a verification gate that ignores the Linux keyring job', files => {
+    const gate = files['verify.yml'].jobs.verification;
+    gate.needs = gate.needs.filter(id => id !== 'system-key-store-linux');
+  }, /evaluate every prerequisite/],
+]) {
+  test(`broad qualification refuses ${label}`, () => {
+    const files = readWorkflows();
+    change(files);
+    assert.throws(() => assertFullWorkflowContract(files), expected);
+  });
+}
+
+const containerSteps = (files) => files['verify.yml'].jobs['container-smoke'].steps;
+const containerStep = (files, test) => containerSteps(files).find(test);
+const releaseSteps = (files) => files['publish-image.yml'].jobs.candidate.steps;
+for (const [label, change, where] of [
+  ['no container smoke on a main-target change', files => { files['verify.yml'].jobs['container-smoke'].steps = containerSteps(files).filter(step => step.run !== CONTAINER_SMOKE_COMMAND); }, /verify\.yml\/container-smoke/],
+  ['no container smoke job', files => { delete files['verify.yml'].jobs['container-smoke']; }, /verify\.yml\/container-smoke/],
+  ['a skipped container smoke job', files => { files['verify.yml'].jobs['container-smoke'].if = 'false'; }, /verify\.yml\/container-smoke/],
+  ['a verification gate that does not wait for the container smoke', files => { const gate = files['verify.yml'].jobs.verification; gate.needs = gate.needs.filter(id => id !== 'container-smoke'); }, /verify\.yml\/container-smoke/],
+  ['a skipped container smoke', files => { containerStep(files, step => step.run === CONTAINER_SMOKE_COMMAND).if = 'false'; }, /verify\.yml\/container-smoke/],
+  ['a tolerated container smoke failure', files => { containerStep(files, step => step.run === CONTAINER_SMOKE_COMMAND)['continue-on-error'] = true; }, /verify\.yml\/container-smoke/],
+  ['a container smoke on a pulled image', files => { containerStep(files, step => step.uses?.startsWith('docker/build-push-action@')).with.tags = 'ghcr.io/mario-andreschak/flujo:latest'; }, /verify\.yml\/container-smoke/],
+  ['a container smoke before the image is built', files => {
+    const steps = containerSteps(files);
+    const [build] = steps.splice(steps.findIndex(step => step.uses?.startsWith('docker/build-push-action@')), 1);
+    steps.push(build);
+  }, /verify\.yml\/container-smoke/],
+  ['a container smoke report kept only on success', files => { delete containerStep(files, step => step.with?.path === '${{ runner.temp }}/container-smoke/').if; }, /verify\.yml\/container-smoke/],
+  ['a release image pushed without the container smoke', files => {
+    files['publish-image.yml'].jobs.candidate.steps = releaseSteps(files).filter(step => step.run !== RELEASE_CONTAINER_SMOKE_COMMAND);
+  }, /publish-image\.yml\/candidate/],
+  ['a release container smoke after the push', files => {
+    const steps = releaseSteps(files);
+    const [smoke] = steps.splice(steps.findIndex(step => step.run === RELEASE_CONTAINER_SMOKE_COMMAND), 1);
+    steps.push(smoke);
+  }, /publish-image\.yml\/candidate/],
+  ['a release container smoke on another image', files => { releaseSteps(files).find(step => step.run === RELEASE_CONTAINER_SMOKE_COMMAND).env.TESTED_IMAGE_ID = 'flujo:latest'; }, /publish-image\.yml\/candidate/],
+]) {
+  test(`the container smoke contract refuses ${label} (#1408)`, () => {
+    const files = readWorkflows();
+    assertContainerSmoke(files);
+    change(files);
+    assert.throws(() => assertFullWorkflowContract(files), where);
+  });
+}
+
+const pilotJob = files => files['verify.yml'].jobs['scripted-pilot'];
+const pilotStep = (files, prefix) => pilotJob(files).steps.find(step => step.run?.startsWith(prefix) || step.uses?.startsWith(prefix));
+for (const [label, change, expected] of [
+  ['a missing scripted pilot job', files => { delete files['verify.yml'].jobs['scripted-pilot']; }, /scripted pilot/],
+  ['a pilot without Windows', files => { pilotJob(files).strategy.matrix.os = ['ubuntu-24.04']; }, /scripted pilot/],
+  ['a pilot with extra matrix rows', files => { pilotJob(files).strategy.matrix.include = [{ os: 'macos-latest' }]; }, /scripted pilot/],
+  ['a skipped pilot job', files => { pilotJob(files).if = 'false'; }, /scripted pilot/],
+  ['an optional pilot', files => { pilotStep(files, 'npm run pilot:scripted')['continue-on-error'] = true; }, /scripted pilot/],
+  ['a pilot that only runs sometimes', files => { pilotStep(files, 'npm run pilot:scripted').if = "github.event_name == 'push'"; }, /scripted pilot/],
+  ['a pilot on the development server', files => { pilotStep(files, 'npm run pilot:scripted').run = pilotStep(files, 'npm run pilot:scripted').run.replace('--mode start', '--mode dev'); }, /scripted pilot/],
+  ['a pilot limited to one tester', files => { pilotStep(files, 'npm run pilot:scripted').run += ' --only p01-desk'; }, /scripted pilot/],
+  ['a pilot run before the production build', files => {
+    const steps = pilotJob(files).steps;
+    const [build] = steps.splice(steps.findIndex(step => step.run === 'npm run build'), 1);
+    steps.push(build);
+  }, /scripted pilot/],
+  ['a pilot whose result is lost when it fails', files => { delete pilotStep(files, 'actions/upload-artifact@').if; }, /scripted pilot/],
+  ['a pilot whose result may be missing', files => { pilotStep(files, 'actions/upload-artifact@').with['if-no-files-found'] = 'warn'; }, /scripted pilot/],
+  ['a pilot job without the verified Node runtime', files => {
+    pilotJob(files).steps = pilotJob(files).steps.filter(step => !step.run?.startsWith('node scripts/verify-ci-node.mjs'));
+  }, /verify official binary identity/],
+  ['a verification gate that ignores the pilot', files => {
+    const gate = files['verify.yml'].jobs.verification;
+    gate.needs = gate.needs.filter(id => id !== 'scripted-pilot');
+  }, /evaluate every prerequisite/],
+]) {
+  test(`broad qualification refuses ${label}`, () => {
+    const files = readWorkflows();
+    change(files);
+    assert.throws(() => assertFullWorkflowContract(files), expected);
+  });
+}
+
+const burstJob = files => files['verify.yml'].jobs['chat-burst-load'];
+const burstStep = (files, run) => burstJob(files).steps.find(step => step.run === run);
+const [stream300, json300, json50, cold300] = CHAT_BURST_RUNS;
+for (const [label, change, expected] of [
+  ['a missing chat burst load job', files => { delete files['verify.yml'].jobs['chat-burst-load']; }, /chat burst load test/],
+  ['a skipped chat burst load job', files => { burstJob(files).if = 'false'; }, /chat burst load test/],
+  ['a tolerated chat burst failure', files => { burstStep(files, stream300)['continue-on-error'] = true; }, /chat burst load test/],
+  ['a chat burst that only runs sometimes', files => { burstStep(files, json300).if = "github.event_name == 'push'"; }, /chat burst load test/],
+  ['a smaller burst than the issue measured', files => { burstStep(files, stream300).run = stream300.replace('--parallel 300', '--parallel 30'); }, /chat burst load test/],
+  ['a burst without the plain 50', files => { burstJob(files).steps = burstJob(files).steps.filter(step => step.run !== json50); }, /chat burst load test/],
+  ['a burst that leaves out the start of FLUJO', files => { burstJob(files).steps = burstJob(files).steps.filter(step => step.run !== cold300); }, /chat burst load test/],
+  ['a burst with extra settings', files => { burstStep(files, cold300).env = { FLUJO_CHAT_ADMISSION_WAIT_MS: '900000' }; }, /chat burst load test/],
+  ['a burst against another server', files => { burstStep(files, stream300).run = `${stream300} --url http://127.0.0.1:4200 --flow plain`; }, /chat burst load test/],
+  ['a burst run before the production build', files => {
+    const steps = burstJob(files).steps;
+    const [build] = steps.splice(steps.findIndex(step => step.run === 'npm run build'), 1);
+    steps.push(build);
+  }, /chat burst load test/],
+  ['burst results lost when a run fails', files => { delete burstJob(files).steps.find(step => step.uses?.startsWith('actions/upload-artifact@')).if; }, /chat burst load test/],
+  ['burst results that may be missing', files => { burstJob(files).steps.find(step => step.uses?.startsWith('actions/upload-artifact@')).with['if-no-files-found'] = 'warn'; }, /chat burst load test/],
+  ['a chat burst job without the verified Node runtime', files => {
+    burstJob(files).steps = burstJob(files).steps.filter(step => !step.run?.startsWith('node scripts/verify-ci-node.mjs'));
+  }, /verify official binary identity/],
+  ['a verification gate that ignores the chat burst', files => {
+    const gate = files['verify.yml'].jobs.verification;
+    gate.needs = gate.needs.filter(id => id !== 'chat-burst-load');
+  }, /evaluate every prerequisite/],
+]) {
+  test(`broad qualification refuses ${label} (#757)`, () => {
+    const files = readWorkflows();
+    assertChatBurstLoadJob(files['verify.yml']);
+    change(files);
+    assert.throws(() => assertFullWorkflowContract(files), expected);
+  });
+}
+
+const buildKeep = files => files['verify.yml'].jobs['production-build'].steps.find(step => step.with?.name === PRODUCTION_BUILD_ARTIFACT);
+const qualificationJob = (files, id) => files['verify.yml'].jobs[id];
+const isUnpack = step => step.uses?.startsWith('actions/download-artifact@');
+for (const [label, change] of [
+  ['a build that is not kept for the qualification jobs', files => {
+    const job = files['verify.yml'].jobs['production-build'];
+    job.steps = job.steps.filter(step => step !== buildKeep(files));
+  }],
+  ['a build kept before it is built', files => {
+    const steps = files['verify.yml'].jobs['production-build'].steps;
+    steps.unshift(...steps.splice(steps.indexOf(buildKeep(files)), 1));
+  }],
+  ['a build kept without its MCP packages', files => { buildKeep(files).with.path = '.next/\n!.next/cache/\n'; }],
+  ['a build kept without hidden files, which leaves out .next', files => { buildKeep(files).with['include-hidden-files'] = false; }],
+  ['a build that may be kept empty', files => { buildKeep(files).with['if-no-files-found'] = 'warn'; }],
+  ['a kept build that a re-run cannot replace', files => { delete buildKeep(files).with.overwrite; }],
+  ['an artifact smoke with extra matrix rows', files => { qualificationJob(files, 'mcp-artifact-smoke').strategy.matrix.include = [{ os: 'macos-latest', node: '24.22.1' }]; }],
+  ['an Antigravity consumer that is not run', files => {
+    const job = qualificationJob(files, 'antigravity-consumer');
+    job.steps = job.steps.filter(step => !step.run?.includes('antigravity-cli-consumer.test.mjs'));
+  }],
+  ...PRODUCTION_QUALIFICATION_JOB_IDS.flatMap(id => [
+    [`${id} without the build`, files => { qualificationJob(files, id).steps = qualificationJob(files, id).steps.filter(step => !isUnpack(step)); }],
+    [`${id} checking the other system's build`, files => { qualificationJob(files, id).steps.find(isUnpack).with.name = 'production-build-ubuntu-latest-${{ github.sha }}-${{ github.run_id }}'; }],
+    [`${id} unpacking the build somewhere else`, files => { qualificationJob(files, id).steps.find(isUnpack).with.path = 'elsewhere'; }],
+    [`${id} unpacking before installing`, files => {
+      const steps = qualificationJob(files, id).steps;
+      steps.splice(steps.findIndex(step => step.run === 'npm ci --include=dev'), 0, ...steps.splice(steps.findIndex(isUnpack), 1));
+    }],
+    [`${id} building again`, files => { qualificationJob(files, id).steps.push({ run: 'npm run build:mcp' }); }],
+    [`${id} installing twice`, files => { qualificationJob(files, id).steps.push({ run: 'npm ci --include=dev' }); }],
+    [`${id} on Linux only`, files => { qualificationJob(files, id).strategy.matrix.os = ['ubuntu-latest']; }],
+    [`${id} skipped`, files => { qualificationJob(files, id).if = 'false'; }],
+    [`${id} run even when the run is cancelled`, files => { qualificationJob(files, id).if = 'always()'; }],
+    [`${id} not waiting for the build`, files => { delete qualificationJob(files, id).needs; }],
+    [`${id} with a tolerated failure`, files => { qualificationJob(files, id)['continue-on-error'] = true; }],
+    [`${id} with a tolerated step`, files => { qualificationJob(files, id).steps.find(step => step.run && !step.run.startsWith('node scripts/verify-ci-node.mjs') && step.run !== 'npm ci --include=dev')['continue-on-error'] = true; }],
+    [`${id} stopping the other systems on the first failure`, files => { qualificationJob(files, id).strategy['fail-fast'] = true; }],
+    [`${id} from a shallow checkout`, files => { qualificationJob(files, id).steps.find(step => step.uses?.startsWith('actions/checkout@')).with['fetch-depth'] = 1; }],
+    [`${id} on a floating runner`, files => { qualificationJob(files, id)['runs-on'] = '${{ matrix.os }}'; }],
+  ]),
+]) {
+  test(`production qualification refuses ${label}`, () => {
+    const files = readWorkflows();
+    assertProductionQualificationJobs(files['verify.yml']);
+    change(files);
+    assert.throws(() => assertProductionQualificationJobs(files['verify.yml']), /Production qualification/);
+    assert.throws(() => assertFullWorkflowContract(files));
+  });
+}
+
+for (const id of PRODUCTION_QUALIFICATION_JOB_IDS) {
+  test(`the broad verification gate refuses to ignore ${id}`, () => {
+    const files = readWorkflows();
+    const gate = files['verify.yml'].jobs.verification;
+    gate.needs = gate.needs.filter(need => need !== id);
+    assert.throws(() => assertFullWorkflowContract(files), /evaluate every prerequisite/);
+  });
+}
+
+test('every check the Windows production build ran one after another still runs, each on the build of its own system', () => {
+  const full = readWorkflows()['verify.yml'];
+  const commands = PRODUCTION_QUALIFICATION_JOB_IDS.flatMap(id => full.jobs[id].steps.map(step => step.run?.trim()).filter(Boolean));
+  for (const command of [
+    'set -euo pipefail\nnpm run smoke:mcp-artifacts',
+    'node scripts/packaged-acceptance.mjs --form npm --pack --from npm:latest --report "$env:RUNNER_TEMP/packaged-acceptance/npm.json"',
+    'set -euo pipefail\nnode scripts/operator-runbook.mjs --pack --report "$RUNNER_TEMP/packaged-acceptance/operator-runbook.json"',
+    'node --test scripts/antigravity-cli-consumer.test.mjs',
+  ]) assert.ok(commands.includes(command), command);
+  assert.deepEqual(full.jobs['mcp-artifact-smoke'].strategy.matrix, { os: ['ubuntu-latest', 'windows-latest'], node: ['22.23.4', '24.22.1'] });
+  assert.equal(full.jobs['npm-package-acceptance'].steps.find(step => step.run?.includes('packaged-acceptance.mjs')).shell, 'pwsh');
 });

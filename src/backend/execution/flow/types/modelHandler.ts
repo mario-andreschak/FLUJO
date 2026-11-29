@@ -11,7 +11,6 @@ import {
 import { FlujoChatMessage } from '@/shared/types/chat'; // Correct import path
 import { EmitFn, NodeRef } from '@/shared/types/execution/events';
 import type { ModelMediaPart } from '@/shared/types/model/media';
-import type { VisualCompactionDiagnostic } from '@/shared/types/visualArchive';
 import type { PersonaAttribution } from '@/shared/types/enduringAgent';
 import type { ModelInputSnapshot } from '../types';
 import type { ResponsesSessionState } from '@/backend/services/model/adapters/responsesSessionState';
@@ -32,8 +31,6 @@ export interface ModelCallInput {
    */
   wireMessages?: FlujoChatMessage[];
   tools?: OpenAI.ChatCompletionFunctionTool[];
-  iteration: number;
-  maxIterations: number;
   /**
    * Optional per-node override of the agentic-turn cap for self-orchestrating
    * adapters (Claude subscription). When set (> 0) it wins; otherwise callModel
@@ -52,10 +49,9 @@ export interface ModelCallInput {
   /** Existing Process-node summarizing-compaction overrides (#248). */
   compactionMode?: 'auto' | 'off';
   compactionKeepTokens?: number;
-  /** Debug-only observer for the final generic provider wire and visual route. */
+  /** Debug-only observer for the final generic provider wire. */
   onFinalWire?: (
     messages: OpenAI.ChatCompletionMessageParam[],
-    diagnostic?: VisualCompactionDiagnostic,
     modelInput?: ModelInputSnapshot,
   ) => void;
   /** Persist actual provider dispatches for ordinary, durable Chat conversations. */
@@ -86,6 +82,14 @@ export interface ModelCallInput {
   requireToolApproval?: boolean;
   /** Headless approval behavior for self-orchestrating adapters. */
   onApprovalRequired?: 'auto' | 'fail' | 'pause';
+  /** A sub-flow's approval card shows in this conversation (the one the person views). */
+  approvalConversationId?: string;
+  /** #1448: the step's deferred-tool and code-mode catalog, for in-loop executors. */
+  toolCatalog?: import('../toolLoading/toolLoadingExecutors').StepToolCatalog;
+  /** #1448: records deferred tools the model loaded, for the next turn. */
+  markToolsLoaded?: (names: readonly string[]) => void;
+  /** #1226: the step's own tool result size limit and where moved results are kept. */
+  toolResults?: import('@/shared/toolResultLimit').StepToolResults;
   /** Issue #239: bound MCP node references for native resource tools. Forwarded to
    *  localToolExecutors so self-orchestrating adapters can execute list_mcp_resources
    *  and native-URI read_resource in-loop. */
@@ -171,6 +175,18 @@ export interface ToolCallProcessingInput {
    * (e.g. ephemeral subflow-child runs, or legacy call sites).
    */
   conversationId?: string;
+  /**
+   * Context window (tokens) of the model that will read these results. Sizes
+   * the tool result size limit's 'auto' value and its safety ceiling (#1226);
+   * unknown ⇒ a 128K-token window is assumed.
+   */
+  modelContextWindow?: number;
+  /**
+   * The step's own tool result size limit and the conversation whose run
+   * resources keep moved results (#1226). A run that saves nothing has no
+   * `conversationId` here but still a store (see stepToolResults.ts).
+   */
+  toolResults?: import('@/shared/toolResultLimit').StepToolResults;
   /** Metadata-only logical run id for tool attribution. */
   runId?: string;
   /** Process node driving these calls — recorded as resource lineage producer. */
@@ -205,6 +221,18 @@ export interface ToolCallProcessingInput {
     executionExtensionContext?: import('@/backend/execution/extensions').ExecutionExtensionContext;
   personaAttribution?: PersonaAttribution;
   beforeToolDispatch?: () => Promise<void>;
+  /** #1448: the step's deferred-tool and code-mode catalog (rebuilt when missing). */
+  toolCatalog?: import('../toolLoading/toolLoadingExecutors').StepToolCatalog;
+  /** #1448: records deferred tools the model loaded, for the next turn. */
+  markToolsLoaded?: (names: readonly string[]) => void;
+  /**
+   * #1448: the run's Require Tool Approval setting and headless policy. Tools
+   * that a program or `call_tool` runs ask the one approval gate live with
+   * these, since such a call cannot pause the run.
+   */
+  requireToolApproval?: boolean;
+  onApprovalRequired?: 'auto' | 'fail' | 'pause';
+  approvalConversationId?: string;
 }
 
 // Tool call processing result

@@ -16,6 +16,7 @@ import { mcpService } from '@/backend/services/mcp';
 import { ownerScopeForRun } from '@/backend/services/mcp/ownerScope';
 import { getRunResourceSettings } from '@/backend/services/runResources';
 import { boundToolResult } from '@/backend/services/runResources/boundToolResult';
+import { withBoundedToolText } from '@/backend/services/runResources/toolResultBound';
 import { splitToolResultMedia } from '@/backend/services/runResources/toolResultMedia';
 import {
   resolveInvokedToolUiLink,
@@ -37,6 +38,8 @@ import { prepareCodexModelCatalogSnapshot } from './codexModelCatalog';
 import { prepareCodexRuntimeEnvironment } from './codexRuntimeHome';
 import { acquireOrdinaryCodexExecutable, readCodexRuntimeCompatibility } from './codexRuntimeUpdate';
 import { createCodexAppServerThread } from './codexAppServerThread';
+import { nativeCompactionCarry } from '@/backend/execution/flow/compaction/nativeCompactionCarry';
+import { readCodexAllowanceAccountKey, recordCodexRateLimitUpdate } from '@/backend/services/model/allowance/codex';
 import { answerCodexUserInput, answerCodexAsyncUserInput } from './codexUserInput';
 import { mapCodexUsage, subtractCodexUsage, subtractKnownCodexUsage, type CodexUsageLike } from './codexUsage';
 import { readCodexTokenSnapshot, type CodexTokenSnapshot } from './codexContextUsage';
@@ -72,6 +75,8 @@ import {
   RESTRICTED_CODEX_THREAD_OPTIONS,
   type RestrictedCodexProfile,
 } from './codexRestrictedProfile';
+import { testSetting } from '@/shared/testSetting';
+import { propertyOf } from '@/shared/utils/records';
 
 const log = createLogger('backend/services/model/adapters/codexAdapter');
 
@@ -212,7 +217,7 @@ export class CodexAdapter implements CompletionAdapter {
       || !input.signal || input.tools?.length || input.localToolExecutors || input.nativeToolPort
       || input.nativeOriginalProcessHost || input.executionExtensionContext || input.conversationId
       || input.nodeId || input.codexSession || input.sessionResume || input.steering
-      || process.env.FLUJO_CODEX_APP_SERVER === '0')) {
+      || testSetting('FLUJO_CODEX_APP_SERVER') === '0')) {
       throw new Error('Harness text inference requires a fresh, tool-free Codex subscription request.');
     }
     const invocationStartedAt = Date.now();
@@ -238,6 +243,7 @@ export class CodexAdapter implements CompletionAdapter {
       runId,
       nodeId,
       runResourceMarkers,
+      toolResults,
       sessionResume,
       codexSession,
       onCodexSessionChange,
@@ -569,18 +575,24 @@ export class CodexAdapter implements CompletionAdapter {
           description,
           inputSchema,
           ...(annotations ? { annotations } : {}),
-          handler: async (args) => {
+          handler: async (args, _requestIdentity, requestSignal) => {
             if (shouldEndAgenticTurn?.()) return endedToolResult();
             if (executionExtensionContext) {
               await assertExecutionModelTool(executionExtensionContext, fnName, decoded);
             }
+            // A cancelled run, or Codex dropping this call, ends its approval wait.
+            const callSignal = requestSignal ? AbortSignal.any([abortController.signal, requestSignal]) : abortController.signal;
             const callId = `call_${uuidv4()}`;
             const argsJson = JSON.stringify(args ?? {});
             // Emit before the approval gate and mcpService call. Large/slow tools
             // therefore appear in chat as pending as soon as the MCP request
             // reaches FLUJO instead of after their result is available, with the
             // arguments paced into the card while they are still being read (#337).
-            await streamToolCall({ id: callId, name: readableName, argsJson });
+            try { await streamToolCall({ id: callId, name: readableName, argsJson }, callSignal); } catch (error) {
+              if (callSignal.aborted && unansweredTools.has(callId)) recordToolResult({ id: callId,
+                resultContent: 'The run ended before this tool call started; it did not run.' });
+              throw error;
+            }
             const effectiveArgs = await applyPresetArguments(args ?? {}, presetArgs, context);
             const denied = await gate(
               callId,
@@ -598,6 +610,7 @@ export class CodexAdapter implements CompletionAdapter {
                   ? { ...link, cancelledReason: reason, isError: true }
                   : undefined;
               },
+              callSignal,
             );
             if (denied) return denied;
             await beforeToolDispatch?.();
@@ -668,18 +681,21 @@ export class CodexAdapter implements CompletionAdapter {
               // Tool-boundary bound (#251), same as the subscription path: this
               // bypasses ModelHandler's processToolCalls, so bound here or the
               // guarantee silently wouldn't apply on Codex runs.
-              if (conversationId && !executionExtensionContext) {
+              const resultStore = toolResults?.store ?? conversationId;
+              if (resultStore && !executionExtensionContext) {
                 const bound = async () => {
                   try {
                     const settings = await getRunResourceSettings();
                     return await boundToolResult({
-                      conversationId,
+                      conversationId: resultStore,
                       toolCallId: callId,
                       server,
                       toolName: originalTool,
                       nodeId: callerNodeId,
                       content: resultContent,
                       settings,
+                      contextWindow: model.contextWindow,
+                      limit: toolResults?.limit,
                     });
                   } catch (err) {
                     log.warn('boundToolResult failed on Codex path; keeping full result', err);
@@ -691,10 +707,7 @@ export class CodexAdapter implements CompletionAdapter {
                   : await bound();
                 if (bounded?.spilled) {
                   resultContent = bounded.content;
-                  callResult = {
-                    ...callResult,
-                    content: [...mediaItems, { type: 'text', text: bounded.content }],
-                  };
+                  callResult = withBoundedToolText(callResult, mediaItems, bounded.content);
                 }
               }
             } else {
@@ -794,7 +807,7 @@ export class CodexAdapter implements CompletionAdapter {
     let normalizedInput = fullInput;
     let inputSystemPrompt = systemPrompt;
     const ordinaryThreadPath = !nativeToolPort && !executionExtensionContext && !nativeOriginalProcessHost && !apiKey
-      && process.env.FLUJO_CODEX_APP_SERVER !== '0';
+      && testSetting('FLUJO_CODEX_APP_SERVER') !== '0';
     const sdkFallbackPath = !nativeToolPort && !executionExtensionContext && !nativeOriginalProcessHost && !ordinaryThreadPath;
     if (ordinaryThreadPath) configuration.developerInstructions +=
       '\nWhen calling FLUJO MCP tools from code-mode exec, capture the result and emit the relevant returned content with text(...) or image(...) for image blocks. Put that emission after await in the same exec script, including calls that yield and resume with wait. Use the emitted result to produce the requested final response.';
@@ -831,6 +844,7 @@ export class CodexAdapter implements CompletionAdapter {
     let sessionBefore: ReturnType<typeof findReusableCodexSession>;
     let unknownForkUsage = false;
     let ordinaryThread: ReturnType<typeof createCodexAppServerThread> | undefined;
+    let allowanceAccount: Promise<string | undefined> | undefined;
     let ordinarySessionCompatible = true;
     let contextUsage: CompletionResult['contextUsage'] = null;
     let privateRuntimeCleanup: (() => Promise<void>) | undefined;
@@ -1045,6 +1059,15 @@ export class CodexAdapter implements CompletionAdapter {
       ordinaryThread = ordinaryThreadPath ? createCodexAppServerThread({
         executable: codexExecutable!, env: nativeCodexEnvironment(runtime.env), config,
         options: threadOptions, resumeThreadId, outputSchema: input.outputSchema, maxTurns: input.maxTurns,
+        serviceTier: model.serviceTier ?? 'default',
+        // Codex's own compaction keeps whatever its summary says. FLUJO's
+        // standing instructions and receipts go back in right after it.
+        compactionCarry: () => {
+          const carry = nativeCompactionCarry([...messages, ...transcript]);
+          if (carry && !carry.complete) ordinarySessionCompatible = false;
+          return carry?.text;
+        },
+        onCompactionCarryLost: () => { ordinarySessionCompatible = false; },
         ...(forkCandidate ? { fork: { threadId: forkCandidate.session.threadId, lastTurnId: forkCandidate.checkpoint.turnId,
           ...(forkCandidate.session.nativeSessionId ? { sessionId: forkCandidate.session.nativeSessionId } : {}) } } : {}),
         beforeContinuation: input.beforeModelDispatch,
@@ -1060,6 +1083,14 @@ export class CodexAdapter implements CompletionAdapter {
             return result;
           },
         } : {}),
+        // The ordinary path always uses the ChatGPT login, so plan limits sent
+        // during the run belong to the same account as the allowance bar. The
+        // account key is read once, on the first update, off the event path.
+        onRateLimits: rateLimits => {
+          allowanceAccount ??= readCodexAllowanceAccountKey().catch(() => undefined);
+          void allowanceAccount.then(key => { if (key) recordCodexRateLimitUpdate(key, rateLimits); })
+            .catch(() => log.warn('Could not record a Codex allowance update'));
+        },
         onUsage: (total, context) => {
           protocolTotal = total;
           usage = forkCandidate ? subtractKnownCodexUsage(total, protocolBaseline)
@@ -1269,9 +1300,7 @@ export class CodexAdapter implements CompletionAdapter {
                 );
                 streamedText = true;
               } else if (item.type === 'agent_message') {
-                const messageMedia = extractNativeMediaParts(
-                  (item as unknown as { content?: unknown }).content,
-                );
+                const messageMedia = extractNativeMediaParts(propertyOf(item, 'content'));
                 // A message AFTER spawning means the model stopped queueing
                 // workers: end the run without accumulating post-handoff narration.
                 if (handoffCalls.length > 0) {
@@ -1587,7 +1616,7 @@ export class CodexAdapter implements CompletionAdapter {
           },
         },
       ],
-      ...(!unknownResumedSdkUsage && !unknownForkUsage ? { usage: {
+      ...(!unknownResumedSdkUsage && !unknownForkUsage && !ordinaryThread?.usageUnknown() ? { usage: {
         prompt_tokens: mappedUsage.promptTokens,
         completion_tokens: mappedUsage.completionTokens,
         total_tokens: mappedUsage.totalTokens,

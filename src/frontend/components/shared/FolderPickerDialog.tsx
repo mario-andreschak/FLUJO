@@ -26,6 +26,7 @@ import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import HomeIcon from '@mui/icons-material/Home';
 import { createLogger } from '@/utils/logger';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 
 const log = createLogger('frontend/components/shared/FolderPickerDialog');
 
@@ -48,12 +49,21 @@ interface BrowseResponse {
 export interface FolderPickerDialogProps {
   open: boolean;
   title?: string;
-  /** Allow picking files too; folders are always navigable and selectable. */
+  /** Allow picking files too; folders are always navigable. */
   selectFiles?: boolean;
-  /** Where to start browsing; defaults to the backend's home directory. */
+  /** Offer "Select this folder"; turn off when only a file will do. */
+  selectFolders?: boolean;
+  /** Where to start browsing; the backend's home directory when left out or missing. */
   initialPath?: string;
   onClose: () => void;
   onSelect: (path: string) => void;
+}
+
+async function browse(target?: string): Promise<{ body: BrowseResponse; status: number; failed: boolean }> {
+  const query = target ? `?path=${encodeURIComponent(target)}` : '';
+  const response = await fetch(`/api/browse${query}`);
+  const body = (await response.json()) as BrowseResponse;
+  return { body, status: response.status, failed: !response.ok || Boolean(body.error) };
 }
 
 /**
@@ -67,6 +77,7 @@ const FolderPickerDialog = ({
   open,
   title,
   selectFiles = false,
+  selectFolders = true,
   initialPath,
   onClose,
   onSelect,
@@ -74,38 +85,42 @@ const FolderPickerDialog = ({
   const { t } = useI18n();
   const [data, setData] = useState<BrowseResponse | null>(null);
   const [pathInput, setPathInput] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(open);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async (target?: string) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const query = target ? `?path=${encodeURIComponent(target)}` : '';
-      const response = await fetch(`/api/browse${query}`);
-      const body = (await response.json()) as BrowseResponse;
-      if (!response.ok || body.error) {
-        setError(body.error || `HTTP ${response.status}`);
+  /** Lists `target`; the caller shows the loading state first. */
+  const browseTo = useCallback((target?: string, homeIfMissing = false) => browse(target)
+    .then((listing) => (listing.failed && homeIfMissing && target ? browse() : listing))
+    .then((listing) => {
+      const { body } = listing;
+      if (listing.failed) {
+        setError(body.error || `HTTP ${listing.status}`);
         return;
       }
       setData(body);
       setPathInput(body.path);
-    } catch (err) {
+    })
+    .catch((err) => {
       log.warn('Browse failed', err);
       setError(t('folderPicker.backendError'));
-    } finally {
-      setLoading(false);
-    }
-  }, [t]);
+    })
+    .finally(() => setLoading(false)), [t]);
 
+  const load = useCallback((target?: string) => {
+    setLoading(true);
+    setError(null);
+    return browseTo(target);
+  }, [browseTo]);
+
+  // Opening shows the starting folder; closing forgets the listing.
+  useResetOnChange(open ? initialPath ?? '' : null, (openedAt) => {
+    setError(null);
+    if (openedAt === null) setData(null);
+    else setLoading(true);
+  });
   useEffect(() => {
-    if (open) {
-      void load(initialPath || undefined);
-    } else {
-      setData(null);
-      setError(null);
-    }
-  }, [open, initialPath, load]);
+    if (open) void browseTo(initialPath || undefined, true);
+  }, [open, initialPath, browseTo]);
 
   const pick = (value: string) => {
     onSelect(value);
@@ -204,13 +219,15 @@ const FolderPickerDialog = ({
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('common.cancel')}</Button>
-        <Button
-          variant="contained"
-          disabled={!data || loading}
-          onClick={() => data && pick(data.path)}
-        >
-          {t('folderPicker.select')}
-        </Button>
+        {selectFolders && (
+          <Button
+            variant="contained"
+            disabled={!data || loading}
+            onClick={() => data && pick(data.path)}
+          >
+            {t('folderPicker.select')}
+          </Button>
+        )}
       </DialogActions>
     </Dialog>
   );

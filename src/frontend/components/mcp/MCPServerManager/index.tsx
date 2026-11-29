@@ -7,11 +7,16 @@ import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import { openOAuthPopup, reserveOAuthPopup } from '@/frontend/utils/oauth';
 import ServerList from './ServerList';
 import ServerModal from './Modals/ServerModal/index';
+import EditConflictHost from '@/frontend/components/shared/sharedEditing/EditConflictHost';
 import { BIG_TUTORIAL_EVENT, isBigTutorialEvent } from '@/frontend/components/Tour/bigTutorialEvents';
 import { SaveAndAuthenticateResult, type ServerSetupTab } from './Modals/ServerModal/types';
 import McpConnectionWizard from './McpConnectionWizard';
 import ServerDetailsModal from './ServerDetailsModal';
 import McpAgentJourney from './McpAgentJourney';
+import McpServerDeleteDialog from './McpServerDeleteDialog';
+import type { DeletePlan } from '@/shared/types/deletePlan';
+import type { McpServerUsage } from '@/shared/types/mcp/serverUsage';
+import { useMcpBundleInstaller } from './McpBundleInstaller';
 import McpAppsDashboard, { type McpAppsDashboardSelection } from '../McpAppsDashboard';
 import type { ToolTesterPrefill } from '../MCPToolManager/ToolTester';
 import {
@@ -50,6 +55,7 @@ import {
 } from '@mui/material';
 import DownloadIcon from '@mui/icons-material/Download';
 import UploadIcon from '@mui/icons-material/Upload';
+import UploadFileIcon from '@mui/icons-material/UploadFile';
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
 import AddIcon from '@mui/icons-material/Add';
 import SearchIcon from '@mui/icons-material/Search';
@@ -83,9 +89,13 @@ import StickySearchBar from '@/frontend/components/shared/StickySearchBar';
 import { useListScrollNav } from '@/frontend/hooks/useListScrollNav';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTheme as useAppTheme } from '@/frontend/contexts/ThemeContext';
+import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 
 const log = createLogger('frontend/components/mcp/MCPServerManager');
 const MCP_JOURNEY_DISMISSED_KEY = 'flujo.mcpAgentJourney.dismissed';
+const readJourneyDismissed = () => {
+  try { return window.localStorage.getItem(MCP_JOURNEY_DISMISSED_KEY) === '1'; } catch { return false; }
+};
 
 type FilterOption = 'all' | 'connected' | 'disconnected' | 'error' | 'enabled' | 'disabled' | 'stdio' | 'websocket' | 'sse' | 'streamable';
 /** How server cards are folded into collapsible sections: off, by user folder (#71), or by the active sort key (#73). */
@@ -104,6 +114,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
     isLoading,
     loadError,
     connectingServers,
+    loadServers,
     toggleServer,
     retryServer,
     deleteServer,
@@ -113,16 +124,17 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
     setServerFavorite,
     saveEnv
   } = useServerStatus();
+  // #1230: drop a .mcpb file on this page, or pick it from the Import menu.
+  const bundleInstaller = useMcpBundleInstaller({ onInstalled: () => { void loadServers(); } });
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [showConnectionWizard, setShowConnectionWizard] = useState(false);
   // A per-viewer convenience: unavailable storage simply shows the guide again.
-  const [journeyDismissed, setJourneyDismissed] = useState(false);
-  useEffect(() => {
-    try { setJourneyDismissed(window.localStorage.getItem(MCP_JOURNEY_DISMISSED_KEY) === '1'); } catch { /* storage unavailable */ }
-  }, []);
+  const journeyDismissedEarlier = useBrowserValue(readJourneyDismissed, false);
+  const [journeyDismissedNow, setJourneyDismissedNow] = useState(false);
+  const journeyDismissed = journeyDismissedEarlier || journeyDismissedNow;
   const dismissJourney = useCallback(() => {
-    setJourneyDismissed(true);
+    setJourneyDismissedNow(true);
     try { window.localStorage.setItem(MCP_JOURNEY_DISMISSED_KEY, '1'); } catch { /* storage unavailable */ }
   }, []);
   const connectionWizardEpoch = useRef(0);
@@ -143,6 +155,13 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
   const [showImportModal, setShowImportModal] = useState(false);
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
+  // #1389: a Connected App that flows, Personas or automations still use asks what each place uses instead.
+  const [pendingDelete, setPendingDelete] = useState<{
+    usage: McpServerUsage;
+    error: string | null;
+    notice: string | null;
+  } | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [importFormat, setImportFormat] = useState<McpFormatId>('claude');
   const [exportMenuAnchor, setExportMenuAnchor] = useState<null | HTMLElement>(null);
@@ -252,6 +271,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
         const parsed = JSON.parse(query.get('args') || '{}');
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) argumentsPrefill = parsed;
       } catch { /* malformed query arguments safely become an empty object */ }
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the link is read from the address bar once the servers are known, then removed from it, so it cannot be worked out while rendering
       setToolPrefill({ toolName, arguments: argumentsPrefill });
     }
     setDetailsServerName(serverName);
@@ -283,6 +303,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
     const serverName = query.get(MCP_APP_PARAM);
     if (!serverName) return;
     if (!consumeQuickActionToken(query.get(MCP_APP_TOKEN_PARAM))) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the one-time token is spent and the address is cleared here, so this arrival intent can only be taken once, after mount
     openMcpQuickTarget({ serverName, uri: query.get(MCP_APP_URI_PARAM) || undefined });
     router.replace('/mcp');
   }, [openMcpQuickTarget, router]);
@@ -315,9 +336,10 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
     }
   };
 
-  const handleEnvRestart = async (serverName: string) => {
-    await toggleServer(serverName, false);
-    await toggleServer(serverName, true);
+  // The save itself restarts the app with its new environment; a second restart here
+  // would close that connection under a tool test that is already running (#577).
+  const handleEnvSaved = async (serverName: string) => {
+    await retryServer(serverName);
   };
 
   const detailsServer = detailsServerName
@@ -389,10 +411,28 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
     await retryServer(serverName);
   };
 
-  const handleServerDelete = async (serverName: string) => {
+  const runServerDelete = async (serverName: string, plan?: DeletePlan) => {
     log.debug(`Deleting server: ${serverName}`);
-    await deleteServer(serverName);
+    setDeleteBusy(true);
+    try {
+      const result = await deleteServer(serverName, plan);
+      if (result.status === 'deleted') {
+        setPendingDelete(null);
+      } else if (result.status === 'in-use') {
+        setPendingDelete({ usage: result.usage, error: null, notice: result.changed ? t('flows.delete.changed') : null });
+      } else {
+        setPendingDelete((current) => ({
+          usage: current?.usage ?? { serverName, uses: [] },
+          error: result.error || t('mcp.delete.failed', { name: serverName }),
+          notice: null,
+        }));
+      }
+    } finally {
+      setDeleteBusy(false);
+    }
   };
+
+  const handleServerDelete = (serverName: string) => runServerDelete(serverName);
 
   const handleEditServer = (server: MCPServerConfig) => {
     log.debug(`Editing server: ${server.name}`);
@@ -497,7 +537,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
     // `transport`/`serverUrl`) so the file can be pasted into that tool's
     // config. Servers exposed via FLUJO's mcp-proxy are emitted as http URLs
     // against this origin (e.g. http://localhost:4200/mcp-proxy/<name>).
-    const config = format.export(servers as unknown as MCPServerConfig[], {
+    const config = format.export(servers, {
       proxyBaseUrl: typeof window !== 'undefined' ? window.location.origin : '',
       workspace: getSelectedWorkspace(),
     });
@@ -824,7 +864,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
   );
 
   return (
-    <Box sx={{ color: 'text.primary' }}>
+    <Box sx={{ color: 'text.primary' }} {...bundleInstaller.dropZoneProps}>
       <PageHeader
         eyebrowKey="mcp.server.eyebrow"
         titleKey="mcp.server.title"
@@ -850,6 +890,16 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
             open={Boolean(importMenuAnchor)}
             onClose={() => setImportMenuAnchor(null)}
           >
+            <MenuItem
+              onClick={() => {
+                setImportMenuAnchor(null);
+                bundleInstaller.openFilePicker();
+              }}
+            >
+              <ListItemIcon><UploadFileIcon fontSize="small" /></ListItemIcon>
+              <ListItemText primary={t('mcp.bundle.importMenu')} secondary={t('mcp.bundle.importMenuHint')} />
+            </MenuItem>
+            <Divider />
             {MCP_FORMATS.map((format) => (
               <MenuItem key={format.id} onClick={() => openImportDialog(format.id)}>
                 <ListItemText primary={t('mcp.server.format', { name: format.label })} />
@@ -1241,6 +1291,8 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
         </DialogActions>
       </Dialog>
 
+      {bundleInstaller.element}
+
       <ServerModal
         isOpen={showAddModal}
         onAdd={handleAddServer}
@@ -1254,6 +1306,18 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
         onUpdate={handleUpdateServer}
         onRestartAfterUpdate={handleServerRetry}
         onSaveAndAuthenticate={handleSaveAndAuthenticate}
+        onReload={loadServers}
+      />
+      {/* Multi-user mode (#575): "someone else saved this server first". */}
+      <EditConflictHost kind="mcp-server" onReload={loadServers} />
+      <McpServerDeleteDialog
+        usage={pendingDelete?.usage ?? null}
+        servers={servers.map((server) => ({ name: server.name, disabled: server.disabled === true }))}
+        busy={deleteBusy}
+        error={pendingDelete?.error ?? null}
+        notice={pendingDelete?.notice ?? null}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={(plan) => { if (pendingDelete) void runServerDelete(pendingDelete.usage.serverName, plan); }}
       />
 
       {modern ? (
@@ -1272,7 +1336,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
         server={detailsServer ? { name: detailsServer.name, status: detailsServer.status, env: detailsServer.env } : null}
         onClose={handleCloseDetails}
         onSaveEnv={saveEnv}
-        onServerRestart={handleEnvRestart}
+        onServerRestart={handleEnvSaved}
         toolPrefill={toolPrefill}
       />
 

@@ -52,7 +52,12 @@ import { getSchedulerService } from '@/backend/services/scheduler';
 import { scheduleNextRuns } from '@/backend/services/scheduler/triggers/schedule';
 import type { PlannedExecution, TriggerConfig } from '@/shared/types/plannedExecution';
 import { runFlow } from '@/backend/execution/flow/runFlow';
+import { randomUUID } from 'node:crypto';
+import { flowMayWaitForPerson } from '@/utils/shared/flowApproval';
+import { getHarnessExecution } from '@/backend/services/harness/executionScope';
+import { waitingHandoffText } from './flowToolContinuations';
 import { compileSpec } from '@/backend/services/flow/compileFlow';
+import { deleteFlowAndMoveUses, findFlowUsage, flowInUseBody } from '@/backend/services/flow/flowDeletion';
 import { explainCompiledFlow } from '@/backend/services/flow/explainFlow';
 import { truncate, MAX_FLOW_DESCRIPTION_CHARS } from '@/backend/services/flow/generationContext';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
@@ -408,11 +413,15 @@ export function internalToolDefinitions(): Tool[] {
     {
       name: 'delete_flow',
       description:
-        'PERMANENTLY delete a FLUJO flow (by name or id). This cannot be undone — the flow\'s version history is deleted with it. Verify the target with list_flow_building_blocks first.',
+        'PERMANENTLY delete a FLUJO flow (by name or id). This cannot be undone — the flow\'s version history is deleted with it. Verify the target with list_flow_building_blocks first. A flow that Personas, automations or other flows still use is not deleted unless replace_with names a flow to use there instead.',
       inputSchema: {
         type: 'object',
         properties: {
           flow: { type: 'string', description: 'Flow name or flow id.' },
+          replace_with: {
+            type: 'string',
+            description: 'Optional flow name or id. Every Persona, automation and flow that uses the deleted flow switches to this one first.',
+          },
         },
         required: ['flow'],
       },
@@ -658,6 +667,9 @@ async function executeFlow(args: Record<string, unknown>): Promise<CallToolResul
     );
   }
 
+  // A flow that may wait for a person runs saved, so it can stop and come back (#1095).
+  const conversationId = !getHarnessExecution() && await flowMayWaitForPerson(flow, (id) => resolveFlow(id))
+    ? randomUUID() : undefined;
   return store.run(depth + 1, async () => {
     try {
     await assertBundledFlujoWorkloadEffectCurrent();
@@ -665,7 +677,8 @@ async function executeFlow(args: Record<string, unknown>): Promise<CallToolResul
       flowId: flow.id,
       prompt: String(args?.input ?? ''),
       source: 'internal',
-      mode: 'ephemeral',
+      mode: conversationId ? 'conversation' : 'ephemeral',
+      ...(conversationId ? { conversationId, userTurn: true } : {}),
       flujo: true,
       requireApproval: false,
     });
@@ -674,6 +687,10 @@ async function executeFlow(args: Record<string, unknown>): Promise<CallToolResul
     }
     if (result.status === 'error') {
       return textResult({ error: result.error?.message ?? 'Unknown error during flow execution.' }, true);
+    }
+    if (result.status === 'awaiting_tool_approval' && conversationId) {
+      // Stopped for a person: say so, never an empty success. It goes on in FLUJO.
+      return textResult(waitingHandoffText(conversationId, result.sharedState).text);
     }
       return textResult(result.outputText ?? '');
     } finally {
@@ -693,12 +710,30 @@ async function deleteFlow(args: Record<string, unknown>): Promise<CallToolResult
   if (!flow) {
     return textResult({ error: `No flow named or with id "${ref}".` }, true);
   }
-  await assertBundledFlujoWorkloadEffectCurrent();
-  const result = await flowService.deleteFlow(flow.id);
-  if (!result.success) {
-    return textResult({ error: result.error ?? `Failed to delete flow "${flow.name}".` }, true);
+  const replacementRef = String(args?.replace_with ?? '').trim();
+  const replacement = replacementRef ? await resolveFlow(replacementRef) : undefined;
+  if (replacementRef && !replacement) {
+    return textResult({ error: `No flow named or with id "${replacementRef}" to use instead.` }, true);
   }
-  return textResult({ deleted: true, flowId: flow.id, flowName: flow.name });
+  await assertBundledFlujoWorkloadEffectCurrent();
+  const usage = await findFlowUsage(flow.id);
+  const plan = replacement && usage
+    ? { choices: Object.fromEntries(usage.uses.map((use) => [use.key, { replaceWith: replacement.id }])) }
+    : null;
+  const outcome = await deleteFlowAndMoveUses(flow.id, plan, null);
+  switch (outcome.status) {
+    case 'deleted':
+      return textResult({ deleted: true, flowId: flow.id, flowName: flow.name, ...(plan ? { switched: outcome.summary } : {}) });
+    case 'not-found':
+      return textResult({ error: `No flow named or with id "${ref}".` }, true);
+    case 'in-use':
+      return textResult({
+        error: `${flowInUseBody(outcome.usage, outcome.changed).error} Call delete_flow again with replace_with (a flow name or id) to switch every place to that flow first, or ask the person to delete it on the Flows page, where they can choose for each place.`,
+        usedBy: outcome.usage.uses.map((use) => use.place),
+      }, true);
+    case 'refused':
+      return textResult({ error: outcome.error }, true);
+  }
 }
 
 /**
@@ -790,7 +825,7 @@ async function listFlowVersionsTool(args: Record<string, unknown>): Promise<Call
   };
   return {
     content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
-    structuredContent: page as unknown as Record<string, unknown>,
+    structuredContent: { ...page },
   };
 }
 

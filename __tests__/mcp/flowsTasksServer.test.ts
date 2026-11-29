@@ -15,11 +15,16 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 // Keep the real HTTP SDK, extension codecs, durable store and private policy.
 // Controlled work makes cancellation/authorization races deterministic without
 // calling a provider or executing an actual user's authored Flow.
-jest.mock('@/backend/services/mcp/flowTools', () => ({
-  flowToolsListTools: jest.fn(async () => ({ tools: [{ name: 'owned_flow', description: 'Owned test flow',
-    inputSchema: { type: 'object', properties: { input: { type: 'string' } }, required: ['input'] } }] })),
-  flowToolsCallTool: jest.fn(),
-}));
+jest.mock('@/backend/services/mcp/flowTools', () => {
+  const flowToolsCallTool = jest.fn();
+  return {
+    flowToolsListTools: jest.fn(async () => ({ tools: [{ name: 'owned_flow', description: 'Owned test flow',
+      inputSchema: { type: 'object', properties: { input: { type: 'string' } }, required: ['input'] } }] })),
+    flowToolsCallTool,
+    // A task runs the same call; these flows never wait for a person (see humanStepWaits.test.ts for that).
+    runFlowTool: async (...args: unknown[]) => ({ result: await flowToolsCallTool(...args) }),
+  };
+});
 jest.mock('@/backend/services/mcp/flowAuthoringTools', () => ({
   authoringToolDefinitions: () => [{ name: 'validate_flow_spec', inputSchema: { type: 'object' } }],
   isAuthoringTool: (name: string) => name === 'validate_flow_spec',
@@ -157,6 +162,25 @@ describe('modern Flows Tasks through actual SDK HTTP serving', () => {
     expect(mockRun).not.toHaveBeenCalled();
   });
 
+  it('serves ordinary modern tools without owner sign-in on a localhost install, without offering Tasks', async () => {
+    delete process.env.FLUJO_OWNER_AUTH_FILE;
+    const discover = await dispatch('server/discover', {}, { bearer: null });
+    expect(discover.status).toBe(200);
+    expect(discover.body.result?.supportedVersions).toContain('2026-07-28');
+    expect((discover.body.result?.capabilities as { extensions?: unknown }).extensions).toBeUndefined();
+    const listed = await dispatch('tools/list', {}, { bearer: null });
+    expect((listed.body.result?.tools as Array<{ name: string }>).map(tool => tool.name)).toEqual(['validate_flow_spec', 'owned_flow']);
+    const called = await dispatch('tools/call', { name: 'owned_flow', arguments: { input: 'sync' } }, { tasks: true, bearer: null });
+    expect(CallToolResultV2Schema.parse(called.body.result).resultType).toBe('complete');
+    expect(called.body.result).not.toHaveProperty('taskId');
+    const task = await dispatch('tasks/get', { taskId: 'anything' }, { tasks: true, bearer: null });
+    expect(task).toMatchObject({ status: 404, body: { error: { code: -32601 } } });
+  });
+
+  it('answers an unknown method with HTTP 404 and Method not found, as 2026-07-28 HTTP requires', async () => {
+    expect(await dispatch('acme/unknown')).toMatchObject({ status: 404, body: { error: { code: -32601 } } });
+  });
+
   it('advertises only enabled ordinary Tasks and leaves synchronous results intact', async () => {
     const discover = await dispatch('server/discover');
     expect((discover.body.result?.capabilities as { extensions: Record<string, unknown> }).extensions)
@@ -165,10 +189,9 @@ describe('modern Flows Tasks through actual SDK HTTP serving', () => {
     expect(CallToolResultV2Schema.parse(sync.body.result).resultType).toBe('complete');
     expect(sync.body.result).not.toHaveProperty('taskId');
     process.env.FLUJO_MCP_TASKS_SERVER = 'false';
-    const disabled = await dispatch('server/discover');
-    expect((disabled.body.result?.capabilities as { extensions?: unknown }).extensions).toBeUndefined();
-    const unaware = await dispatch('tools/call', { name: 'owned_flow' }, { tasks: true });
-    expect(unaware.body.result?.resultType).toBe('complete');
+    const retiredSwitch = await dispatch('server/discover');
+    expect((retiredSwitch.body.result?.capabilities as { extensions: Record<string, unknown> }).extensions)
+      .toHaveProperty(['io.modelcontextprotocol/tasks']);
   });
 
   it('never interprets task-shaped synchronous content or authoring calls as Tasks', async () => {

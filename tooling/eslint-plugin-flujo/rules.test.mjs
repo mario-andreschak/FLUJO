@@ -53,6 +53,21 @@ tester.run('no-double-cast', rules['no-double-cast'], {
   ],
 });
 
+tester.run('no-node-vm', rules['no-node-vm'], {
+  valid: [
+    "import { runToolScript } from '@/backend/execution/flow/codeMode/sandbox';",
+    "import { Worker } from 'node:worker_threads';",
+    'const run = Function.prototype.call;',
+  ],
+  invalid: [
+    { code: "import vm from 'node:vm';", errors: [{ messageId: 'notSandbox' }] },
+    { code: "import { runInNewContext } from 'vm';", errors: [{ messageId: 'notSandbox' }] },
+    { code: "const vm = require('vm');", errors: [{ messageId: 'notSandbox' }] },
+    { code: "const vm = await import('node:vm');", errors: [{ messageId: 'notSandbox' }] },
+    { code: 'const run = new Function("return 1");', errors: [{ messageId: 'notSandbox' }] },
+  ],
+});
+
 tester.run('no-raw-timers', rules['no-raw-timers'], {
   valid: [
     'useTimeout(() => setOpen(false), 2000);',
@@ -65,6 +80,29 @@ tester.run('no-raw-timers', rules['no-raw-timers'], {
     { code: 'window.requestAnimationFrame(measure);', errors: [{ messageId: 'rawTimer', data: { name: 'window.requestAnimationFrame' } }] },
     { code: 'const id = setInterval(poll, 1000);', errors: [{ messageId: 'rawTimer' }] },
     { code: 'requestIdleCallback(warm);', errors: [{ messageId: 'rawTimer' }] },
+  ],
+});
+
+tester.run('lazy-load-needs-boundary', rules['lazy-load-needs-boundary'], {
+  valid: [
+    "import { lazyOptional } from '@/frontend/lazy';\nconst RiverWorld = lazyOptional(() => import('./RiverWorld'), { name: 'RiverWorld' });",
+    "import { lazyEssential } from '@/frontend/lazy';\nconst Navigation = lazyEssential(() => import('./Navigation'), { name: 'Navigation', loading: () => null });",
+    "import { use, Suspense } from 'react';\nconst value = use(promise);",
+    "import { lazy } from './lazyHelpers';\nlazy(load);",
+    'cache.lazy(load);',
+  ],
+  invalid: [
+    {
+      code: "import dynamic from 'next/dynamic';\nconst RiverWorld = dynamic(() => import('./RiverWorld'), { ssr: false, loading: () => null });",
+      errors: [{ messageId: 'bareLazyLoad', data: { name: 'next/dynamic' } }],
+    },
+    { code: "import dynamicImport from 'next/dynamic';", errors: [{ messageId: 'bareLazyLoad', data: { name: 'next/dynamic' } }] },
+    { code: "import { lazy } from 'react';\nconst Dock = lazy(() => import('./Dock'));", errors: [{ messageId: 'bareLazyLoad', data: { name: 'React.lazy' } }] },
+    { code: "import { lazy as later } from 'react';\nlater(() => import('./Dock'));", errors: [{ messageId: 'bareLazyLoad', data: { name: 'React.lazy' } }] },
+    { code: "import React from 'react';\nconst Dock = React.lazy(() => import('./Dock'));", errors: [{ messageId: 'bareLazyLoad', data: { name: 'React.lazy' } }] },
+    { code: "import * as R from 'react';\nR.lazy(() => import('./Dock'));", errors: [{ messageId: 'bareLazyLoad', data: { name: 'React.lazy' } }] },
+    { code: "const dynamic = require('next/dynamic');", errors: [{ messageId: 'bareLazyLoad', data: { name: 'next/dynamic' } }] },
+    { code: "const { default: dynamic } = await import('next/dynamic');", errors: [{ messageId: 'bareLazyLoad', data: { name: 'next/dynamic' } }] },
   ],
 });
 
@@ -83,5 +121,167 @@ tester.run('no-sync-fs', rules['no-sync-fs'], {
     { code: "require('fs').mkdirSync(p);", errors: [{ messageId: 'syncFs' }] },
     { code: "import fs from 'node:fs';\nfs.realpathSync(p);", errors: [{ messageId: 'syncRealpath' }] },
     { code: "import { realpathSync } from 'fs';\nrealpathSync(p);", errors: [{ messageId: 'syncRealpath' }] },
+  ],
+});
+
+tester.run('no-adhoc-startup-error-match', rules['no-adhoc-startup-error-match'], {
+  valid: [
+    'const hint = findStartupFailureHint(result.error);',
+    "if (error.code === 'MODULE_NOT_FOUND') return fallback();",
+    "if ('ERR_MODULE_NOT_FOUND' !== err.code) throw err;",
+    "const label = 'Module not installed';",
+  ],
+  invalid: [
+    {
+      code: "if (consoleOutput.includes(\"MODULE_NOT_FOUND\")) {\n  setMessage({ type: 'error', text: t('mcp.local.run.moduleNotFound') });\n}",
+      errors: [{ messageId: 'adhocMatch', data: { marker: 'MODULE_NOT_FOUND' } }],
+    },
+    { code: 'const missing = /ModuleNotFoundError: (.+)/.exec(stderr);', errors: [{ messageId: 'adhocMatch', data: { marker: 'ModuleNotFoundError' } }] },
+    { code: "if (text.startsWith(`Error: Cannot find module ${name}`)) warn();", errors: [{ messageId: 'adhocMatch' }] },
+    { code: "const isMissing = stderr.includes(\"can't open file\");", errors: [{ messageId: 'adhocMatch' }] },
+    { code: "const isMissing = codes.includes('MODULE_NOT_FOUND');", errors: [{ messageId: 'adhocMatch' }] },
+  ],
+});
+
+tester.run('no-hand-rolled-file-retry', rules['no-hand-rolled-file-retry'], {
+  valid: [
+    "await retryTransientFileOperation(() => fs.readFile(file, 'utf8'), { label: 'storage-read' });",
+    "await replaceFileWithRetry(temporary, target, { label: 'workspace-metadata-replace' });",
+    // Telling the user a folder is not readable is not a retry.
+    "try { await fs.readdir(dir); } catch (error) { if (error.code === 'EACCES' || error.code === 'EPERM') return forbidden(); }",
+    // A live process the caller may not signal is still alive.
+    "function alive(pid) { try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } }",
+    // Renaming a directory onto an existing one fails with EPERM on Windows: a collision, not a lock.
+    "while (true) { try { await fs.rename(candidate, lock); return; } catch (error) { if (!['EEXIST', 'ENOTEMPTY', 'EPERM', 'EACCES'].includes(error.code)) throw error; } await wait(); }",
+    // A loop over directory entries that skips unreadable ones.
+    "for (const name of names) { try { await read(name); } catch (error) { if (error.code === 'EACCES') continue; throw error; } }",
+    // A function defined inside a loop is not part of that loop's retry.
+    "for (let i = 0; i < 3; i++) { handlers.push(() => { try { stop(); } catch (error) { return error.code === 'EPERM'; } }); }",
+  ],
+  invalid: [
+    { code: "const RETRYABLE = new Set(['EPERM', 'EACCES', 'EBUSY']);", errors: [{ messageId: 'retryCode', data: { code: 'EBUSY' } }] },
+    { code: "if (code === `EMFILE`) await sleep(10);", errors: [{ messageId: 'retryCode', data: { code: 'EMFILE' } }] },
+    { code: "type Busy = 'EAGAIN';", errors: [{ messageId: 'retryCode', data: { code: 'EAGAIN' } }] },
+    {
+      code: "for (let attempt = 0; ; attempt++) { try { await fs.rename(a, b); break; } catch (error) { if (attempt >= 14 || !['EPERM', 'EACCES'].includes(error.code)) throw error; await sleep(5); } }",
+      errors: [{ messageId: 'retryLoop' }],
+    },
+    {
+      code: "while (true) { try { return await fs.unlink(file); } catch (error) { if (error.code !== 'EPERM') throw error; await delay(25); } }",
+      errors: [{ messageId: 'retryLoop' }],
+    },
+    {
+      code: "do { try { return JSON.parse(await fs.readFile(file, 'utf8')); } catch (error) { if (!isTransientFileError(error)) throw error; } await sleep(50); } while (tries++ < 3);",
+      errors: [{ messageId: 'retryLoop' }],
+    },
+    {
+      code: "for (let attempt = 0; attempt < 5; attempt++) { try { await fs.rm(dir, { recursive: true }); return; } catch (error) { if (error.code === 'EBUSY' || error.code === 'EPERM') continue; throw error; } }",
+      errors: [{ messageId: 'retryLoop' }, { messageId: 'retryCode', data: { code: 'EBUSY' } }],
+    },
+  ],
+});
+
+tester.run('single-tool-approval-gate', rules['single-tool-approval-gate'], {
+  valid: [
+    'const on = requireApprovalOf(state.requireApproval);',
+    'setRequireApproval(conversation.requireApproval ?? false);',
+    'if (requireApproval || held.length > 0) hold();',
+    "import { listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';",
+    {
+      code: "import { registerPendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';",
+      filename: '/repo/src/backend/execution/flow/toolApprovalGate.ts',
+    },
+    {
+      code: "import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterApproval';",
+      filename: '/repo/src/app/api/approvals/[id]/route.ts',
+    },
+    {
+      // The approval inbox answers a live wait by its receipt (#1284).
+      code: "import { findLiveApproval, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';",
+      filename: '/repo/src/app/api/approvals/[id]/route.ts',
+    },
+    { code: "sharedState.status = 'awaiting_tool_approval';", filename: '/repo/src/backend/execution/flow/runFlow.ts' },
+  ],
+  invalid: [
+    { code: 'run({ requireApproval: state.requireApproval ?? true });', errors: [{ messageId: 'fallback', data: { name: 'requireApproval' } }] },
+    { code: 'const gate = input.requireToolApproval ?? defaults.gate;', errors: [{ messageId: 'fallback', data: { name: 'requireToolApproval' } }] },
+    { code: 'const gate = requireApproval || true;', errors: [{ messageId: 'fallback' }] },
+    {
+      code: "import { registerPendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';",
+      filename: '/repo/src/backend/services/model/adapters/newAdapter.ts',
+      errors: [{ messageId: 'decisionPoint', data: { name: 'registerPendingApproval' } }],
+    },
+    {
+      code: "import { resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';",
+      filename: '/repo/src/app/api/approvals/route.ts',
+      errors: [{ messageId: 'decisionPoint', data: { name: 'resolvePendingApproval' } }],
+    },
+    {
+      code: "import { applyApprovalDecision } from '../flow/resumeAfterApproval';",
+      filename: '/repo/src/backend/services/scheduler/autoApprove.ts',
+      errors: [{ messageId: 'decisionPoint', data: { name: 'applyApprovalDecision' } }],
+    },
+    {
+      code: "state.status = 'awaiting_tool_approval';",
+      filename: '/repo/src/backend/execution/flow/nodes/NewNode.ts',
+      errors: [{ messageId: 'pauseWriter' }],
+    },
+    {
+      code: "import * as approvals from '@/backend/execution/flow/toolApprovalRegistry';",
+      filename: '/repo/src/backend/services/newService.ts',
+      errors: [{ messageId: 'decisionPoint' }],
+    },
+    {
+      code: "const { applyApprovalDecision } = await import('@/backend/execution/flow/resumeAfterApproval');",
+      filename: '/repo/src/backend/services/newService.ts',
+      errors: [{ messageId: 'decisionPoint' }],
+    },
+  ],
+});
+
+tester.run('mcp-feature-defaults', rules['mcp-feature-defaults'], {
+  valid: [
+    'const on = mcpAppsEnabled(config);',
+    'if (config.enableMcpApps === false) off();',
+    'const changed = detail.config?.enableMcpApps !== false;',
+    'if (config.enableMcpApps || config.elicitation?.enabled) refuse();',
+    {
+      code: 'export const on = (config) => config.enableMcpApps === true;',
+      filename: '/repo/src/shared/utils/mcpClientFeatures.ts',
+    },
+  ],
+  invalid: [
+    { code: 'const on = config.enableMcpApps === true;', errors: [{ messageId: 'compare', data: { name: 'enableMcpApps' } }] },
+    { code: 'if (config.enableMcpSkills !== true) return;', errors: [{ messageId: 'compare', data: { name: 'enableMcpSkills' } }] },
+    { code: 'const on = true === server?.enableMcpApps;', errors: [{ messageId: 'compare' }] },
+    { code: 'const on = config.elicitation?.enabled === true;', errors: [{ messageId: 'compare', data: { name: 'elicitation.enabled' } }] },
+  ],
+});
+
+tester.run('route-request-required', rules['route-request-required'], {
+  valid: [
+    'export async function GET(request: Request) { return request; }',
+    'export async function GET() { return null; }',
+    'export const POST = async (request: Request) => request;',
+    'async function helper(request?: Request) { return request; }',
+    'export function format(value?: string) { return value; }',
+    [
+      'export function GET(): Response;',
+      'export function GET(request: Request): Response;',
+      "export function GET(request: Request = new Request('http://x/')) { return new Response(request.url); }",
+    ].join('\n'),
+  ],
+  invalid: [
+    { code: 'export async function GET(request?: Request) { return request; }', errors: [{ messageId: 'optionalRequest', data: { name: 'GET' } }] },
+    { code: 'export async function PATCH(request: Request = new Request("http://x")) { return request; }', errors: [{ messageId: 'optionalRequest' }] },
+    { code: 'export const DELETE = async (request?: Request) => request;', errors: [{ messageId: 'optionalRequest', data: { name: 'DELETE' } }] },
+    {
+      code: [
+        'export function GET(request: Request): Response;',
+        'export function GET(request?: Request): Response;',
+        'export function GET(request?: Request) { return new Response(String(request)); }',
+      ].join('\n'),
+      errors: [{ messageId: 'optionalRequest' }],
+    },
   ],
 });

@@ -1,3 +1,8 @@
+// These tests fake the classic SDK client factories, so they pin the classic handshake.
+jest.mock("@/backend/services/mcp/betaClient", () => ({
+  ...jest.requireActual("@/backend/services/mcp/betaClient"),
+  usesNegotiatingClient: jest.fn(() => false),
+}));
 jest.mock("@/backend/utils/resolveGlobalVars", () => ({
   resolveGlobalVars: jest.fn(async (value: unknown) => value),
 }));

@@ -1,3 +1,4 @@
+import type { OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js';
 import { runWithWorkspace } from '@/utils/workspace';
 import { MCPOAuthClientProvider, matchesOAuthState } from '@/backend/services/mcp/oauth';
 
@@ -23,6 +24,18 @@ describe('OAuth workspace state', () => {
       config,
       'http://localhost/api/oauth/callback?workspace=team-a',
     ));
+    // A new sign-in starts only with a sign-in service that confirms S256 PKCE.
+    const issuer = 'https://auth.example.test';
+    provider.saveDiscoveryState({
+      authorizationServerUrl: issuer,
+      authorizationServerMetadata: {
+        issuer,
+        authorization_endpoint: `${issuer}/authorize`,
+        token_endpoint: `${issuer}/token`,
+        response_types_supported: ['code'],
+        code_challenge_methods_supported: ['S256'],
+      },
+    } satisfies OAuthDiscoveryState);
     const state = runWithWorkspace('team-a', () => provider.state());
 
     expect(state).toMatch(/^[A-Za-z0-9_-]{43}$/);

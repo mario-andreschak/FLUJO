@@ -70,10 +70,6 @@ type PendingSession = {
   timer?: ReturnType<typeof setTimeout>;
 };
 
-interface ClientWithStdioOAuthMarker {
-  __flujoStdioOAuth?: true;
-}
-
 declare global {
   var __mcp_external_authorization_status:
     Map<string, CachedStatus> | undefined;
@@ -123,7 +119,7 @@ export function registerExternalAuthorizationClient(
   if (stdioOAuthClients.has(client)) return;
 
   const oauth = createStdioOAuthClient({
-    mcpClient: client as unknown as StdioOAuthMcpClient,
+    mcpClient: client as StdioOAuthMcpClient,
     installElicitationHandler: false,
     ...(mrtrController ? { mrtrController } : {}),
     onUrlElicitation: bindToCurrentWorkspace(async (request: ValidatedUrlElicitationRequest) => {
@@ -137,7 +133,6 @@ export function registerExternalAuthorizationClient(
   });
 
   stdioOAuthClients.set(client, oauth);
-  (client as unknown as ClientWithStdioOAuthMarker).__flujoStdioOAuth = true;
 }
 
 function externalAuthorizationClient(client: Client): StdioOAuthClient {
@@ -152,11 +147,7 @@ export function serverSupportsExternalAuthorization(
   client: Client | undefined,
 ): boolean {
   if (!client) return false;
-  const offered =
-    (client as unknown as ClientWithStdioOAuthMarker).__flujoStdioOAuth ===
-    true;
-  const oauth = stdioOAuthClients.get(client);
-  return offered && Boolean(oauth?.isSupported());
+  return Boolean(stdioOAuthClients.get(client)?.isSupported());
 }
 
 function blockingAuthorization(
@@ -299,9 +290,10 @@ export function declineExternalAuthorization(
 }
 
 /**
- * Captures URL-mode elicitation only while a user-started extension request is
- * pending. Every other URL elicitation is cancelled, so a background flow can
- * never make a browser prompt appear asynchronously.
+ * Captures URL-mode elicitation while a user-started account sign-in is
+ * pending. Any other link request is left (`undefined`) to the ordinary
+ * elicitation flow, which shows it only in the run that called the tool and
+ * never opens it by itself.
  */
 export async function captureExternalAuthorizationElicitation(
   serverName: string,
@@ -313,19 +305,13 @@ export async function captureExternalAuthorizationElicitation(
 ): Promise<ElicitResult | undefined> {
   if (params.mode !== "url") return undefined;
   const session = findPendingSession(serverName);
+  if (!session) return undefined;
 
   if (typeof params.url !== "string" || params.url.length === 0) {
-    if (session) {
-      session.rejectPrompt(
-        new Error("The MCP server supplied a malformed authorization URL."),
-      );
-      session.abortController.abort();
-    }
-    return { action: "cancel" };
-  }
-
-  if (!session) {
-    log.warn(`Rejected unsolicited URL elicitation from ${serverName}`);
+    session.rejectPrompt(
+      new Error("The MCP server supplied a malformed authorization URL."),
+    );
+    session.abortController.abort();
     return { action: "cancel" };
   }
 

@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
+import { useInterval } from '@/frontend/hooks/timing';
 import { Box, Button, Chip, CircularProgress, Collapse, IconButton, Tooltip, Typography } from '@mui/material';
 import PauseCircleOutlineIcon from '@mui/icons-material/PauseCircleOutlined';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
@@ -33,6 +34,8 @@ export function toolProgressStatus(name: string, message?: string | null): strin
 /** Live execution stats, driven by the SSE event stream while a run is active. */
 export interface LiveRunStats {
   totalTokens: number;
+  /** A model call in this run came back without token counts. */
+  tokensNotReported?: boolean;
   activeNode: string | null;
   startedAt: number;
   lastEventAt: number;
@@ -151,10 +154,7 @@ const LiveRunIndicator: React.FC<LiveRunIndicatorProps> = ({ liveStats, onStop, 
   const [mountedAt] = useState<number>(() => Date.now());
   const [compactExpanded, setCompactExpanded] = useState(false);
 
-  useEffect(() => {
-    const timer = setInterval(() => setNowTick(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
+  useInterval(() => setNowTick(Date.now()), 1000);
 
   const elapsed = liveStats ? Math.max(0, Math.round((nowTick - liveStats.startedAt) / 1000)) : 0;
   const sinceLast = liveStats ? Math.round((nowTick - liveStats.lastEventAt) / 1000) : 0;
@@ -181,6 +181,10 @@ const LiveRunIndicator: React.FC<LiveRunIndicatorProps> = ({ liveStats, onStop, 
           })
         : t('chat.live.retryWait', { seconds: formatNumber(retrySeconds) }))
     : null;
+
+  // A server that sends no token counts would otherwise read as "0 tokens".
+  const tokensNotReported = Boolean(liveStats?.tokensNotReported) && !liveStats?.totalTokens;
+  const tokenCount = tokensNotReported ? t('chat.stats.notReported') : formatNumber(liveStats?.totalTokens ?? 0);
 
   const laneRows = lanes ? laneList(lanes) : [];
   const summary = laneRows.length > 0 ? (() => {
@@ -252,7 +256,7 @@ const LiveRunIndicator: React.FC<LiveRunIndicatorProps> = ({ liveStats, onStop, 
           </Typography>
           {!awaitingApproval && (
             <Typography variant="caption" color={stuck ? 'warning.main' : 'text.secondary'} sx={{ whiteSpace: 'nowrap' }}>
-              {formatNumber(liveStats?.totalTokens ?? 0)} · {formatNumber(elapsed)}s
+              {tokenCount} · {formatNumber(elapsed)}s
             </Typography>
           )}
           {summary && (
@@ -405,7 +409,7 @@ const LiveRunIndicator: React.FC<LiveRunIndicatorProps> = ({ liveStats, onStop, 
       {!awaitingApproval && (
         <Typography variant="caption" color={stuck ? 'warning.main' : 'textSecondary'}>
           {tp('chat.live.elapsed', elapsed, {
-            tokens: t('chat.stats.tokens', { count: formatNumber(liveStats?.totalTokens ?? 0) }),
+            tokens: tokensNotReported ? t('chat.stats.notReported') : t('chat.stats.tokens', { count: tokenCount }),
           })}
           {stuck ? ` · ${tp('chat.live.inactive', sinceLast)}` : ''}
         </Typography>

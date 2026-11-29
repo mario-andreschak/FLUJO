@@ -11,14 +11,19 @@ import { persistConversationState } from '@/backend/execution/flow/persistConver
 import { appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
-import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterApproval';
+import { applyApprovalDecision, refusedHumanStepAnswer } from '@/backend/execution/flow/resumeAfterApproval';
+import type { HumanAnswer } from '@/utils/shared/humanStep';
+import { findDelegatedHumanTask } from '@/backend/execution/flow/humanTask';
+import { answerHumanTask, continueAnsweredHumanTask } from '@/backend/services/humanTasks/answerHumanTask';
 import { processChatCompletion } from '@/app/v1/chat/completions/chatCompletionService';
 import { ChatCompletionRequest } from '@/app/v1/chat/completions/requestParser';
 import { flowService } from '@/backend/services/flow/index';
 import {
-  getPendingApproval,
+  approvalReceiptOf,
+  findPendingApprovalByReceipt,
   putPendingApproval,
   removePendingApproval,
+  type PendingApprovalEntry,
 } from '@/backend/services/scheduler/pendingApprovals';
 import { updateRunRecord } from '@/backend/services/scheduler/runHistory';
 import { resolvePendingQuestion, declinePendingQuestion } from '@/backend/services/questionRegistry';
@@ -29,6 +34,8 @@ import {
 } from '@/backend/services/enduringAgents/personaDispatcher';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { getSchedulerService } from '@/backend/services/scheduler';
+import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
+import { findLiveApproval, resolvePendingApproval, type LiveApprovalListing } from '@/backend/execution/flow/toolApprovalRegistry';
 
 const log = createLogger('app/api/approvals/[id]/route');
 
@@ -50,6 +57,8 @@ interface ApprovalActionBody {
   answers?: string[][];
   /** Optional: resolve one specific pending tool call. Omit to resolve all. */
   toolCallId?: string;
+  /** A Human step's answer: the digest the person saw and the typed or changed value (#1095). */
+  human?: HumanAnswer;
 }
 
 function pendingToolCallsMeta(state: SharedState): Array<{ id: string; name: string }> {
@@ -57,6 +66,48 @@ function pendingToolCallsMeta(state: SharedState): Array<{ id: string; name: str
     id: tc.id,
     name: tc.type === 'function' ? tc.function.name : String(tc.type),
   }));
+}
+
+/**
+ * The calls of the receipt's batch that still wait. Empty when the receipt is
+ * for a batch that was already decided, so an old receipt can never decide a
+ * later batch (#1284).
+ */
+function waitingCallsOfBatch(entry: PendingApprovalEntry, state: SharedState): string[] {
+  const batch = new Set(entry.pendingToolCalls.map((call) => call.id));
+  return (state.pendingToolCalls ?? []).filter((call) => batch.has(call.id)).map((call) => call.id);
+}
+
+/**
+ * Answer a call a running agent SDK or sub-flow waits on (a live wait, #1284).
+ * The run is still going and does the rest; this only hands it the decision,
+ * exactly like the chat card's /respond. The receipt names one call and stops
+ * working once it is answered.
+ */
+async function answerLiveApproval(
+  request: NextRequest,
+  approvalId: string,
+  live: LiveApprovalListing,
+  toolCallId: string | undefined,
+  action: 'approve' | 'reject',
+): Promise<Response> {
+  if (toolCallId && toolCallId !== live.toolCall.id) {
+    return json({ error: `Pending tool call with ID ${toolCallId} not found` }, 404);
+  }
+  const state = FlowExecutor.conversationStates.get(live.conversationId) ?? await loadConversationState(live.conversationId);
+  if (!state || isPersonaOwnedConversationState(state)) {
+    const notLoopback = assertLocalRequest(request, { strictLoopback: true });
+    if (notLoopback) return notLoopback;
+  }
+  if (state?.personaArchived) return json({ error: 'An anonymized Persona archive is read-only.' }, 409);
+  if (isPersonaOwnedConversationState(state) && !state?.personaAttribution) {
+    return json({ error: 'Persona conversation attribution is incomplete; refusing an unfenced approval.' }, 409);
+  }
+  if (!resolvePendingApproval(live.conversationId, live.toolCall.id, action === 'approve')) {
+    return json({ error: 'This approval is no longer awaiting a decision' }, 404);
+  }
+  log.info('Answered a live approval from the inbox', { approvalId, conversationId: live.conversationId, action });
+  return json({ status: 'running', approvalId, conversationId: live.conversationId, live: true });
 }
 
 function deriveOutputText(state: SharedState | undefined): string | undefined {
@@ -74,10 +125,16 @@ function deriveOutputText(state: SharedState | undefined): string | undefined {
  * POST /api/approvals/:id  (issue #115)
  *
  * Resolve a paused HEADLESS run from the approval inbox. `:id` is the
- * approvalId (== the paused run's conversationId). Body:
+ * approvalId that GET /api/approvals lists: an opaque receipt for one batch of
+ * waiting tool calls (entries saved before #1284 use the conversationId).
+ * Body:
  *   { "action": "approve" | "deny", "toolCallId"?: "<id>" }
- * When `toolCallId` is omitted every pending tool call is resolved with the
- * same action. `deny` maps to the existing reject semantics.
+ * When `toolCallId` is omitted every call of that batch that still waits is
+ * resolved with the same action; calls the run makes after it continues are
+ * never included. `deny` maps to the existing reject semantics. A receipt
+ * stops working once its batch is decided; a later batch has a new one.
+ * A live wait (`live: true` in the listing) names one call of a running agent
+ * or sub-flow; answering it hands the run the decision and returns at once.
  *
  * The tool decision is applied via the SAME helper the interactive chat
  * `/respond` route uses (applyApprovalDecision), then the run is resumed via
@@ -107,6 +164,9 @@ async function POST_handler(
     const valid = ['approve', 'deny', 'question-answer', 'question-decline'];
     if (!body || !valid.includes(body.action)) {
       throw new Error('Invalid request body. Required: action ("approve", "deny", "question-answer" or "question-decline").');
+    }
+    if (body.human !== undefined && (!body.human || typeof body.human !== 'object' || Array.isArray(body.human))) {
+      throw new Error('human must be an object with the digest and the answer.');
     }
   } catch (error) {
     if (error instanceof ConversationLogReadPressureError) throw error;
@@ -145,11 +205,14 @@ async function POST_handler(
   }
 
   const mappedAction: 'approve' | 'reject' = body.action === 'approve' ? 'approve' : 'reject';
+  const humanContext = { answer: body.human, channel: 'approvals' as const };
   log.info('Resolving approval', { requestId, approvalId: id, action: body.action, toolCallId: body.toolCallId });
 
   try {
-    const candidateEntry = await getPendingApproval(id);
+    const candidateEntry = await findPendingApprovalByReceipt(id);
     if (!candidateEntry) {
+      const live = findLiveApproval(id);
+      if (live) return await answerLiveApproval(request, id, live, body.toolCallId, mappedAction);
       return json({ error: `No pending approval with id "${id}"` }, 404);
     }
 
@@ -157,7 +220,7 @@ async function POST_handler(
     // Re-read both receipt and conversation under the conversation lease. A
     // pre-lock snapshot must never authorize legacy tool execution after the
     // Persona deletion workflow has anonymized the durable state.
-    const entry = await getPendingApproval(id);
+    const entry = await findPendingApprovalByReceipt(id);
     if (!entry || entry.conversationId !== candidateEntry.conversationId) {
       return json({ error: `No pending approval with id "${id}"` }, 404);
     }
@@ -220,7 +283,7 @@ async function POST_handler(
             personaAttribution: { personaId, activityId, behaviorRevisionId },
             terminalPublication: entry.terminalPublication,
           });
-          await removePendingApproval(id);
+          await removePendingApproval(entry.approvalId);
           return json({
             status: finalStatus,
             approvalId: id,
@@ -249,14 +312,42 @@ async function POST_handler(
         }, 202);
       }
       // Already resolved (or the conversation is gone): idempotent no-op.
-      await removePendingApproval(id).catch(() => { /* best-effort */ });
+      await removePendingApproval(entry.approvalId).catch(() => { /* best-effort */ });
       return json({ error: 'This approval is no longer awaiting a decision' }, 404);
     }
 
-    // Which pending tool call(s) to resolve.
-    const targetIds = body.toolCallId
-      ? [body.toolCallId]
-      : state.pendingToolCalls.map(tc => tc.id);
+    // Which pending tool call(s) to resolve: only calls of the receipt's batch,
+    // captured here under the conversation lock.
+    const waiting = waitingCallsOfBatch(entry, state);
+    if (waiting.length === 0) {
+      // The receipt is for a batch that was already decided, for example in the
+      // chat. Point the inbox at the batch that waits now, under a new receipt.
+      await putPendingApproval({ ...entry, pendingToolCalls: pendingToolCallsMeta(state) });
+      return json({ error: 'This approval is no longer awaiting a decision' }, 404);
+    }
+    if (body.toolCallId && !waiting.includes(body.toolCallId)) {
+      return json({ error: `Pending tool call with ID ${body.toolCallId} not found` }, 404);
+    }
+    const targetIds = body.toolCallId ? [body.toolCallId] : waiting;
+
+    // Human steps of sub-flows this run only shows: answer each where it was asked.
+    const delegated = targetIds.map((toolCallId) => findDelegatedHumanTask(state, { toolCallId }));
+    if (delegated.some(Boolean)) {
+      if (!delegated.every(Boolean) || (mappedAction === 'approve' && delegated.length > 1)) {
+        return json({ error: 'Answer each sub-flow step on its own: send its toolCallId.' }, 400);
+      }
+      const receipts = [];
+      for (const task of delegated) {
+        const answered = await answerHumanTask({
+          requestId: task!.requestId, accept: mappedAction === 'approve', answer: body.human ?? {}, channel: 'approvals',
+          conversationId: task!.conversationId, fromThisComputer: assertLocalRequest(request, { strictLoopback: true }) === null,
+        });
+        if (answered.kind === 'refused') return json({ error: answered.error, fieldErrors: answered.fieldErrors }, answered.status);
+        continueAnsweredHumanTask(answered);
+        receipts.push(answered.receipt);
+      }
+      return json({ status: 'decided', approvalId: id, conversationId: entry.conversationId, receipts }, 202);
+    }
 
     if (state.personaAttribution) {
       const { personaId, activityId, behaviorRevisionId } = state.personaAttribution;
@@ -265,8 +356,9 @@ async function POST_handler(
           error: 'Persona conversation attribution is incomplete; refusing an unfenced approval resume.',
         }, 409);
       }
-      if (body.toolCallId && !state.pendingToolCalls.some((toolCall) => toolCall.id === body.toolCallId)) {
-        return json({ error: `Pending tool call with ID ${body.toolCallId} not found` }, 404);
+      for (const toolCallId of targetIds) {
+        const refused = refusedHumanStepAnswer(state, toolCallId, mappedAction, humanContext);
+        if (refused) return json({ error: refused.error, fieldErrors: refused.fieldErrors }, refused.status);
       }
       const dispatch = await resumePersonaFlowDispatch({
         personaId,
@@ -276,7 +368,7 @@ async function POST_handler(
         reason: 'approval',
         flowInputPatch: {
           messages: state.messages,
-          requireApproval: state.requireApproval ?? true,
+          requireApproval: requireApprovalOf(state.requireApproval),
           debug: state.debugMode ?? false,
           continueDebug: false,
           userTurn: false,
@@ -289,6 +381,7 @@ async function POST_handler(
               state,
               toolCallId,
               mappedAction,
+              humanContext,
             );
             if (decision.outcome === 'tool_not_found') {
               if (body.toolCallId) {
@@ -296,6 +389,7 @@ async function POST_handler(
               }
               continue;
             }
+            if (decision.outcome === 'human_refused') throw new Error(decision.error);
             appendedMessages.push(...decision.appendedMessages);
             if (decision.outcome === 'ready') break;
           }
@@ -328,10 +422,10 @@ async function POST_handler(
       const finalState = await loadConversationState(entry.conversationId);
       if (finalState?.status === 'awaiting_tool_approval') {
         const remaining = pendingToolCallsMeta(finalState);
-        await putPendingApproval({ ...resumedEntry, pendingToolCalls: remaining });
+        const saved = await putPendingApproval({ ...resumedEntry, pendingToolCalls: remaining });
         return json({
           status: 'awaiting_tool_approval',
-          approvalId: id,
+          approvalId: approvalReceiptOf(saved),
           conversationId: entry.conversationId,
           pendingToolCalls: remaining,
           dispatchId: dispatch.id,
@@ -375,7 +469,7 @@ async function POST_handler(
             ?? `Run ended with status "${finalState?.status ?? dispatch.state}" after approval`,
         terminalPublication: entry.terminalPublication,
       });
-      await removePendingApproval(id);
+      await removePendingApproval(entry.approvalId);
       return json({
         status: finalStatus,
         approvalId: id,
@@ -384,14 +478,22 @@ async function POST_handler(
       });
     }
 
+    for (const toolCallId of targetIds) {
+      // Check every Human step answer first, so a refusal leaves the whole batch untouched.
+      const refused = refusedHumanStepAnswer(state, toolCallId, mappedAction, humanContext);
+      if (refused) return json({ error: refused.error, fieldErrors: refused.fieldErrors }, refused.status);
+    }
     const appendedMessages: FlujoChatMessage[] = [];
     for (const toolCallId of targetIds) {
-      const decision = await applyApprovalDecision(state, toolCallId, mappedAction);
+      const decision = await applyApprovalDecision(state, toolCallId, mappedAction, humanContext);
       if (decision.outcome === 'tool_not_found') {
         if (body.toolCallId) {
           return json({ error: `Pending tool call with ID ${toolCallId} not found` }, 404);
         }
         continue; // snapshot drift — skip
+      }
+      if (decision.outcome === 'human_refused') {
+        return json({ error: decision.error, fieldErrors: decision.fieldErrors }, decision.status);
       }
       appendedMessages.push(...decision.appendedMessages);
       if (decision.outcome === 'ready') {
@@ -407,10 +509,10 @@ async function POST_handler(
     // Still awaiting (a specific toolCallId was resolved but others remain).
     if (state.status === 'awaiting_tool_approval') {
       const remaining = pendingToolCallsMeta(state);
-      await putPendingApproval({ ...entry, pendingToolCalls: remaining });
+      const saved = await putPendingApproval({ ...entry, pendingToolCalls: remaining });
       return json({
         status: 'awaiting_tool_approval',
-        approvalId: id,
+        approvalId: approvalReceiptOf(saved),
         conversationId: entry.conversationId,
         pendingToolCalls: remaining,
       });
@@ -430,7 +532,7 @@ async function POST_handler(
     await processChatCompletion(
       simulatedRequestData,
       true, // flujo
-      state.requireApproval ?? true,
+      requireApprovalOf(state.requireApproval),
       false, // flujodebug
       entry.conversationId
     );
@@ -439,12 +541,13 @@ async function POST_handler(
     const finalState = await loadConversationState(entry.conversationId);
 
     if (finalState?.status === 'awaiting_tool_approval') {
-      // The resumed run paused again on a later tool: keep it in the inbox.
+      // The resumed run paused again on a later tool: keep it in the inbox,
+      // under a new receipt for the new batch.
       const remaining = pendingToolCallsMeta(finalState);
-      await putPendingApproval({ ...entry, pendingToolCalls: remaining });
+      const saved = await putPendingApproval({ ...entry, pendingToolCalls: remaining });
       return json({
         status: 'awaiting_tool_approval',
-        approvalId: id,
+        approvalId: approvalReceiptOf(saved),
         conversationId: entry.conversationId,
         pendingToolCalls: remaining,
       });
@@ -464,7 +567,7 @@ async function POST_handler(
           : `Run ended with status "${finalState?.status ?? 'unknown'}" after approval`,
       pendingApproval: undefined,
     });
-    await removePendingApproval(id);
+    await removePendingApproval(entry.approvalId);
 
     return json({
       status: finalStatus,

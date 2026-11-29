@@ -17,12 +17,16 @@ import { callTool } from '@/backend/services/mcp/tools';
 import { createRootsListHandler, setNodeRoots, _resetNodeRootsForTests } from '@/backend/services/mcp/roots';
 import { resolveGlobalVars } from '@/backend/utils/resolveGlobalVars';
 import { getMcpAppRuntimeBrokerSnapshot, revokeMcpAppRuntimeBrokerForServer } from '@/backend/mcpApps/runtimeBroker';
+import { PRIVATE_READ_TEST_MS } from '../helpers/privateReadTime';
+
+jest.setTimeout(PRIVATE_READ_TEST_MS);
 
 jest.mock('@/backend/services/mcp/config', () => ({ loadServerConfigs: jest.fn() }));
 jest.mock('@/utils/storage/backend', () => ({ loadItem: jest.fn(async () => undefined), saveItem: jest.fn() }));
-jest.mock('@/backend/utils/resolveGlobalVars', () => ({ resolveGlobalVars: jest.fn(() => {
-  throw new Error('Trusted host dispatch must not access the shared secret store');
-}) }));
+jest.mock('@/backend/utils/resolveGlobalVars', () => ({
+  resolveGlobalVars: jest.fn(() => { throw new Error('Trusted host dispatch must not access the shared secret store'); }),
+  resolveAndDecryptApiKey: jest.fn(async (value: string) => value),
+}));
 
 let directory: string;
 let fixtureParent: string;
@@ -223,9 +227,11 @@ test('roots disclose only approved literal entries and reject newly approved sta
   expect(resolveGlobalVars).not.toHaveBeenCalled();
 });
 
-test('beta local client refuses automatic sibling-process negotiation', () => {
+test('beta local client negotiates on its own process, never on an untracked sibling', async () => {
   const client = createNewBetaClient(config);
-  expect((client as unknown as { _versionNegotiation: unknown })._versionNegotiation).toEqual({ mode: 'legacy' });
+  expect((client as unknown as { _versionNegotiation: unknown })._versionNegotiation).toEqual({ mode: 'auto', probe: { timeoutMs: 20_000 } });
+  const transport = await createBetaTransport(config);
+  expect(Object.prototype.hasOwnProperty.call(Object.getPrototypeOf(transport), '_dispose')).toBe(false);
 });
 
 test('natural close preserves SDK callbacks and refuses reuse of the retired generation', async () => {

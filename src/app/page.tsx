@@ -37,6 +37,7 @@ import { useTour } from '@/frontend/contexts/TourContext';
 import { chatService } from '@/frontend/services/chat';
 import { flowService } from '@/frontend/services/flow';
 import { modelService } from '@/frontend/services/model';
+import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
 import {
   DASHBOARD_CARD_IDS,
   LEGACY_HIDDEN_DASHBOARD_CARD_IDS,
@@ -44,6 +45,7 @@ import {
   type DashboardCardId,
 } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
+import { useReloadWhenServerReturns } from '@/frontend/hooks/useReloadWhenServerReturns';
 
 const log = createLogger('app/page');
 
@@ -64,6 +66,8 @@ interface WorkspaceStatus {
   /** null means the encrypted/local model store could not be checked. */
   models: number | null;
   assistants: number;
+  /** Agents the person made, without the FLUJO agent every workspace ships with. */
+  ownAssistants: number;
   conversations: number;
   loading: boolean;
   conversationsLoading: boolean;
@@ -79,10 +83,13 @@ export default function HomePage() {
   const [updateInfo, setUpdateInfo] = useState<{ behindBy: number; branch: string } | null>(null);
   const [updateNotice, setUpdateNotice] = useState<{ message: string; pinned: boolean } | null>(null);
   const [updating, setUpdating] = useState(false);
+  const [restarting, setRestarting] = useState(false);
+  useReloadWhenServerReturns(restarting);
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [workspaceStatus, setWorkspaceStatus] = useState<WorkspaceStatus>({
     models: null,
     assistants: 0,
+    ownAssistants: 0,
     conversations: 0,
     loading: true,
     conversationsLoading: true,
@@ -97,6 +104,7 @@ export default function HomePage() {
         ...current,
         models: models.status === 'fulfilled' && models.value !== null ? models.value.length : null,
         assistants: flows.status === 'fulfilled' ? flows.value.length : 0,
+        ownAssistants: flows.status === 'fulfilled' ? flows.value.filter((flow) => flow.id !== DEFAULT_FLUJO_AGENT_ID).length : 0,
         loading: false,
       }));
     });
@@ -137,29 +145,20 @@ export default function HomePage() {
   useEffect(() => {
     const checkEncryptionStatus = async () => {
       try {
-        const initResponse = await fetch('/api/encryption/secure', {
+        const response = await fetch('/api/encryption/secure', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'check_initialized' }),
+          body: JSON.stringify({ action: 'status' }),
         });
-        if (!initResponse.ok) {
+        if (!response.ok) {
           setEncryptionKeySet(false);
           return;
         }
-        const initData = await initResponse.json();
-        const initialized = initData.initialized === true;
-        setEncryptionKeySet(initialized);
-        if (!initialized) return;
-
-        const userResponse = await fetch('/api/encryption/secure', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'check_user_encryption' }),
-        });
-        if (userResponse.ok) {
-          const userData = await userResponse.json();
-          setIsUserEncryption(userData.userEncryption === true);
-        }
+        const status = await response.json();
+        // A fresh install on a computer with a protected key store is protected by the system key on first save (#1443).
+        const systemKeyAhead = status.protection === 'uninitialized' && Boolean(status.systemKey?.available);
+        setEncryptionKeySet(status.initialized === true || systemKeyAhead);
+        setIsUserEncryption(systemKeyAhead || ['passphrase', 'operator-file', 'os-store'].includes(status.protection));
       } catch (error) {
         log.error('Error checking encryption status', error);
         setEncryptionKeySet(false);
@@ -185,20 +184,7 @@ export default function HomePage() {
         return;
       }
       if (data.restarting) {
-        let sawDown = false;
-        const poll = async () => {
-          try {
-            const ping = await fetch('/api/cwd', { cache: 'no-store' });
-            if (ping.ok && sawDown) {
-              window.location.reload();
-              return;
-            }
-          } catch {
-            sawDown = true;
-          }
-          setTimeout(poll, 3000);
-        };
-        setTimeout(poll, 5000);
+        setRestarting(true);
       } else {
         setUpdating(false);
         setUpdateInfo(null);
@@ -214,6 +200,7 @@ export default function HomePage() {
   const aiReady = workspaceStatus.models !== null && workspaceStatus.models > 0;
   const aiCheckUnavailable = !workspaceStatus.loading && workspaceStatus.models === null;
   const assistantReady = workspaceStatus.assistants > 0;
+  const ownAssistantReady = workspaceStatus.ownAssistants > 0;
   const talkReady = workspaceStatus.conversations > 0;
   const setupSteps: SetupStep[] = [
     {
@@ -240,11 +227,15 @@ export default function HomePage() {
       title: t('home.agent.title'),
       description: t('home.agent.description'),
       icon: AutoAwesomeRounded,
-      complete: assistantReady,
+      complete: ownAssistantReady,
       available: aiReady,
-      status: assistantReady ? tp('home.createdCount', workspaceStatus.assistants) : aiReady ? t('home.next') : t('home.afterAi'),
+      status: ownAssistantReady
+        ? tp('home.createdCount', workspaceStatus.ownAssistants)
+        : assistantReady
+          ? t('home.agent.builtInIncluded')
+          : aiReady ? t('home.next') : t('home.afterAi'),
       href: aiReady ? '/flows?create=assistant' : undefined,
-      action: !aiReady ? t('home.agent.connectFirst') : assistantReady ? t('home.agent.another') : t('home.agent.openBuilder'),
+      action: !aiReady ? t('home.agent.connectFirst') : ownAssistantReady ? t('home.agent.another') : t('home.agent.openBuilder'),
     },
     {
       id: 'talk',

@@ -30,7 +30,9 @@ const startEnabledServersMock = jest.fn();
 const refreshSpotlightMock = jest.fn();
 const schedulerStartMock = jest.fn();
 const isEncryptionLockedMock = jest.fn();
-const isUserEncryptionEnabledMock = jest.fn();
+const hasUnlockStepMock = jest.fn();
+const getEncryptionStatusMock = jest.fn();
+const describeWorkerEncryptionLockMock = jest.fn();
 const ensureDefaultFlujoAgentMock = jest.fn();
 const listPersonasMock = jest.fn();
 const reconcilePersonaRoleBehaviorsMock = jest.fn();
@@ -47,6 +49,16 @@ const getServerStatusMock = jest.fn();
 const reconcileOrphanedTasksMock = jest.fn();
 const resumeRemoteMcpTasksMock = jest.fn();
 const workerRecoveryConfiguredMock = jest.fn();
+const connectServerMock = jest.fn();
+const warnLogMock = jest.fn();
+
+jest.mock('@/utils/logger', () => {
+  const actual = jest.requireActual('@/utils/logger');
+  return { ...actual, createLogger: (file: string, level?: number) => {
+    const real = actual.createLogger(file, level);
+    return file.includes('workerMcpServers') ? { ...real, warn: (...a: unknown[]) => warnLogMock(...a) } : real;
+  } };
+});
 
 jest.mock('@/backend/services/scheduler/workerLocalRecovery', () => ({
   isWorkerLocalRecoveryConfigured: () => workerRecoveryConfiguredMock(),
@@ -82,6 +94,7 @@ jest.mock('@/backend/services/mcp', () => ({
     startEnabledServers: (...a: unknown[]) => startEnabledServersMock(...a),
     loadServerConfigs: (...a: unknown[]) => loadServerConfigsMock(...a),
     getServerStatus: (...a: unknown[]) => getServerStatusMock(...a),
+    connectServer: (...a: unknown[]) => connectServerMock(...a),
   },
 }));
 jest.mock('@/backend/services/mcp/shippedServerMigration', () => ({
@@ -99,7 +112,9 @@ jest.mock('@/backend/services/scheduler', () => ({
 }));
 jest.mock('@/utils/encryption/secure', () => ({
   isEncryptionLocked: (...a: unknown[]) => isEncryptionLockedMock(...a),
-  isUserEncryptionEnabled: (...a: unknown[]) => isUserEncryptionEnabledMock(...a),
+  hasUnlockStep: (...a: unknown[]) => hasUnlockStepMock(...a),
+  getEncryptionStatus: (...a: unknown[]) => getEncryptionStatusMock(...a),
+  describeWorkerEncryptionLock: (...a: unknown[]) => describeWorkerEncryptionLockMock(...a),
 }));
 jest.mock('@/backend/services/flow/defaultAgent', () => ({
   ensureDefaultFlujoAgent: (...a: unknown[]) => ensureDefaultFlujoAgentMock(...a),
@@ -119,7 +134,9 @@ import {
   onUnlocked,
 } from '@/backend/init';
 import { ensureWorkspaceDirs } from '@/utils/workspace';
-import { getWorkerBootstrapStatus } from '@/backend/services/workspace/workerMode';
+import { assertWorkerRequestReady, getWorkerBootstrapStatus, setWorkerBootstrapStatus } from '@/backend/services/workspace/workerMode';
+import { workerMcpServerReport } from '@/backend/services/workspace/workerMcpReason';
+import { startApprovedWorkerServer, stopWorkerMcpRecheck } from '@/backend/services/workspace/workerMcpServers';
 import { NextRequest } from 'next/server';
 import { GET as initializeRoute } from '@/app/api/init/route';
 
@@ -150,7 +167,8 @@ describe('backend init startup gating (#78)', () => {
     refreshSpotlightMock.mockResolvedValue(undefined);
     schedulerStartMock.mockResolvedValue(undefined);
     isEncryptionLockedMock.mockResolvedValue(false);
-    isUserEncryptionEnabledMock.mockResolvedValue(false);
+    hasUnlockStepMock.mockResolvedValue(false);
+    getEncryptionStatusMock.mockResolvedValue({ protection: 'passphrase' });
     delete process.env.FLUJO_WORKER_MODE;
     global.__flujo_worker_bootstrap_status = undefined;
     restoreWorkerSnapshotMock.mockResolvedValue({ workspace: 'default-workspace', codexAuth: 'none', encryption: 'default',
@@ -166,6 +184,7 @@ describe('backend init startup gating (#78)', () => {
   });
 
   afterEach(() => {
+    stopWorkerMcpRecheck();
     if (originalWorkerMode === undefined) delete process.env.FLUJO_WORKER_MODE;
     else process.env.FLUJO_WORKER_MODE = originalWorkerMode;
     global.__flujo_worker_bootstrap_status = undefined;
@@ -240,9 +259,43 @@ describe('backend init startup gating (#78)', () => {
     expect(startPersonaGoalRuntimeMock).not.toHaveBeenCalled();
   });
 
+  it('locked by the system key: retries in the background and starts the deferred services once it opens (#1443)', async () => {
+    isEncryptionLockedMock.mockResolvedValue(true);
+    hasUnlockStepMock.mockResolvedValue(true);
+    getEncryptionStatusMock.mockResolvedValue({ protection: 'os-store' });
+    const realSetTimeout = global.setTimeout;
+    const retries: Array<{ ms: number; run: () => void }> = [];
+    jest.spyOn(global, 'setTimeout').mockImplementation(((callback: () => void, ms?: number) => {
+      if (ms !== undefined && ms >= 5_000) {
+        retries.push({ ms, run: callback });
+        return { unref: () => undefined } as unknown as ReturnType<typeof setTimeout>;
+      }
+      return realSetTimeout(callback, ms);
+    }) as typeof setTimeout);
+    const settle = async (done: () => boolean) => {
+      for (let i = 0; i < 100 && !done(); i++) await new Promise(resolve => realSetTimeout(resolve, 5));
+    };
+
+    await ensureBackendInitialized();
+    expect(startEnabledServersMock).not.toHaveBeenCalled();
+    await settle(() => retries.length === 1);
+    expect(retries.map(retry => retry.ms)).toEqual([5_000]);
+
+    retries[0].run();
+    await settle(() => retries.length === 2);
+    expect(retries[1].ms).toBe(10_000);
+    expect(startEnabledServersMock).not.toHaveBeenCalled();
+
+    isEncryptionLockedMock.mockResolvedValue(false);
+    retries[1].run();
+    await settle(() => startEnabledServersMock.mock.calls.length > 0);
+    expect(startEnabledServersMock).toHaveBeenCalledTimes(1);
+    expect(retries).toHaveLength(2);
+  });
+
   it('the init response joins deferred services after a completed locked boot and an unlock', async () => {
     isEncryptionLockedMock.mockResolvedValue(true);
-    isUserEncryptionEnabledMock.mockResolvedValue(true);
+    hasUnlockStepMock.mockResolvedValue(true);
     await ensureBackendInitialized();
     expect(startEnabledServersMock).not.toHaveBeenCalled();
 
@@ -274,7 +327,7 @@ describe('backend init startup gating (#78)', () => {
 
   it('the init response propagates deferred startup failure after a completed locked boot', async () => {
     isEncryptionLockedMock.mockResolvedValue(true);
-    isUserEncryptionEnabledMock.mockResolvedValue(true);
+    hasUnlockStepMock.mockResolvedValue(true);
     await ensureBackendInitialized();
     isEncryptionLockedMock.mockResolvedValue(false);
     migrateInternalMcpServersMock.mockRejectedValue(new Error('synthetic shipped-service startup failure'));
@@ -286,7 +339,7 @@ describe('backend init startup gating (#78)', () => {
 
   it('the init route retains the locked boot path without starting secret-dependent effects', async () => {
     isEncryptionLockedMock.mockResolvedValue(true);
-    isUserEncryptionEnabledMock.mockResolvedValue(true);
+    hasUnlockStepMock.mockResolvedValue(true);
     const response = await initializeRoute(new NextRequest('http://localhost/api/init'));
     expect(response.status).toBe(200);
     expect(migrateInternalMcpServersMock).not.toHaveBeenCalled();
@@ -296,7 +349,7 @@ describe('backend init startup gating (#78)', () => {
 
   it('onUnlocked starts services once and re-kicks durable Persona work on later unlocks', async () => {
     isEncryptionLockedMock.mockResolvedValue(true);
-    isUserEncryptionEnabledMock.mockResolvedValue(true);
+    hasUnlockStepMock.mockResolvedValue(true);
 
     await ensureBackendInitialized();
     expect(startEnabledServersMock).not.toHaveBeenCalled();
@@ -330,7 +383,7 @@ describe('backend init startup gating (#78)', () => {
   });
 
   it('onUnlocked in DEFAULT mode is a no-op (boot already started everything)', async () => {
-    // isUserEncryptionEnabled=false → DEFAULT mode.
+    // hasUnlockStep=false → DEFAULT mode.
     await onUnlocked();
 
     expect(startEnabledServersMock).not.toHaveBeenCalled();
@@ -341,7 +394,7 @@ describe('backend init startup gating (#78)', () => {
 
   it('a later ensureBackendInitialized after unlock does not re-start the services', async () => {
     isEncryptionLockedMock.mockResolvedValue(true);
-    isUserEncryptionEnabledMock.mockResolvedValue(true);
+    hasUnlockStepMock.mockResolvedValue(true);
 
     await ensureBackendInitialized(); // deferred (locked)
     await onUnlocked(); // starts once
@@ -379,10 +432,20 @@ describe('backend init startup gating (#78)', () => {
     expect(migrateEnduringAgentDirectoryShardsMock).not.toHaveBeenCalled();
     expect(migrateInternalMcpServersMock).not.toHaveBeenCalled();
     expect(getWorkerBootstrapStatus().state).toBe('ready');
-    isUserEncryptionEnabledMock.mockResolvedValue(true);
+    hasUnlockStepMock.mockResolvedValue(true);
     await onUnlocked();
     expect(startPersonaFlowDispatcherMock).not.toHaveBeenCalled();
     expect(reconcilePersonaSchedulerProjectionsMock).not.toHaveBeenCalled();
+  });
+
+  it('a locked worker reports why it is locked and how to fix it', async () => {
+    process.env.FLUJO_WORKER_MODE = '1';
+    isEncryptionLockedMock.mockResolvedValue(true);
+    describeWorkerEncryptionLockMock.mockResolvedValue('Encrypted secrets were found in db/models.json, but the key file is missing.');
+    await ensureBackendInitialized();
+    expect(getWorkerBootstrapStatus()).toMatchObject({ state: 'locked',
+      error: 'Encrypted secrets were found in db/models.json, but the key file is missing.' });
+    expect(startEnabledServersMock).not.toHaveBeenCalled();
   });
 
   it('worker startup failure stays unready and can be retried', async () => {
@@ -425,6 +488,73 @@ describe('backend init startup gating (#78)', () => {
     await expect(ensureBackendInitialized()).rejects.toThrow('MCP startup failed');
     expect(getWorkerBootstrapStatus().state).toBe('error');
     expect(JSON.stringify(getWorkerBootstrapStatus())).not.toContain('credential-bearing diagnostic');
+    expect(getWorkerBootstrapStatus().servers).toEqual([expect.objectContaining({ name: 'server-one', status: 'failed',
+      reason: expect.objectContaining({ code: 'CONNECT_FAILED' }) })]);
     expect(schedulerStartMock).not.toHaveBeenCalled();
+  });
+
+  describe('private-workspace worker with bundled servers (#1369)', () => {
+    const bundled = ['flujo', 'filesystem', 'bash', 'browser'];
+    const approved = new Set<string>();
+    const consentRefusal = { success: false, statusCode: 409, errorType: 'execution-approval', requiresApproval: true,
+      errorCode: 'HOST_CONSENT_REQUIRED', error: 'Owner approval required.' };
+
+    beforeEach(() => {
+      approved.clear();
+      process.env.FLUJO_WORKER_MODE = '1';
+      setWorkerBootstrapStatus({ workspace: 'default-workspace' });
+      reinstallWorkspaceMcpServersMock.mockResolvedValue({ ok: true,
+        servers: bundled.map(name => workerMcpServerReport(name, 'HOST_CONSENT_REQUIRED')) });
+      loadServerConfigsMock.mockResolvedValue(bundled.map(name => ({ name, transport: 'stdio', disabled: false })));
+      getServerStatusMock.mockImplementation(async (name: string) => approved.has(name) ? { status: 'connected' }
+        : { status: 'requires_approval', requiresApproval: true, errorCode: 'HOST_CONSENT_REQUIRED', message: 'Owner approval required.' });
+      connectServerMock.mockImplementation(async (name: string) => approved.has(name) ? { success: true } : consentRefusal);
+    });
+
+    it('starts a fresh workspace with its servers waiting for approval and says why', async () => {
+      await ensureBackendInitialized();
+      const status = getWorkerBootstrapStatus();
+      expect(status.state).toBe('ready');
+      expect(status.servers?.map(server => [server.name, server.status])).toEqual(bundled.map(name => [name, 'waiting']));
+      for (const server of status.servers ?? []) {
+        if (server.status !== 'waiting') throw new Error('Expected a waiting server.');
+        expect(server.reason.code).toBe('HOST_CONSENT_REQUIRED');
+        expect(server.reason.message).toBe('This server needs the owner\'s approval before it can run on this worker.');
+        expect(server.reason.action).toContain(`/api/mcp/servers/${server.name}/host-consent`);
+      }
+      // The worker is usable for everything that does not need those servers.
+      expect(assertWorkerRequestReady(new Request('http://worker/v1/chat/completions'), 'default-workspace')).toBeNull();
+      expect(warnLogMock.mock.calls.map(call => String(call[0])).filter(line => line.includes('HOST_CONSENT_REQUIRED'))).toHaveLength(4);
+    });
+
+    it('starts a server approved later without a restart', async () => {
+      await ensureBackendInitialized();
+      approved.add('filesystem');
+      const report = await startApprovedWorkerServer('filesystem');
+      expect(report).toEqual({ name: 'filesystem', status: 'ready' });
+      const status = getWorkerBootstrapStatus();
+      expect(status.state).toBe('ready');
+      expect(status.servers?.find(server => server.name === 'filesystem')).toEqual({ name: 'filesystem', status: 'ready' });
+      expect(status.servers?.filter(server => server.status === 'waiting').map(server => server.name)).toEqual(['flujo', 'bash', 'browser']);
+      expect(reinstallWorkspaceMcpServersMock).toHaveBeenCalledTimes(1);
+      expect(connectServerMock).toHaveBeenCalledWith('filesystem');
+      expect(connectServerMock).not.toHaveBeenCalledWith('bash');
+    });
+
+    it('keeps a real preparation failure in error with a reason and no error text', async () => {
+      reinstallWorkspaceMcpServersMock.mockResolvedValueOnce({ ok: false, servers: [
+        workerMcpServerReport('flujo', 'HOST_CONSENT_REQUIRED'), workerMcpServerReport('github-tools', 'INSTALL_FAILED'),
+      ] });
+      await expect(ensureBackendInitialized()).rejects.toThrow('MCP dependency');
+      const status = getWorkerBootstrapStatus();
+      expect(status.state).toBe('error');
+      expect(status.servers).toEqual([
+        expect.objectContaining({ name: 'flujo', status: 'waiting' }),
+        { name: 'github-tools', status: 'failed', error: 'Installing this server on the worker failed.',
+          reason: { code: 'INSTALL_FAILED', message: 'Installing this server on the worker failed.',
+            action: 'Check that the worker can reach GitHub and the package registry. Then call /api/init or restart the worker to try again.' } },
+      ]);
+      expect(warnLogMock.mock.calls.some(call => String(call[0]).includes('"github-tools" is failed (INSTALL_FAILED)'))).toBe(true);
+    });
   });
 });

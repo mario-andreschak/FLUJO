@@ -87,6 +87,8 @@ jest.mock('@/backend/services/model/adapters', () => ({
 }));
 
 import { ModelHandler } from '@/backend/execution/flow/handlers/ModelHandler';
+import { __resetLearnedContextLimits } from '@/backend/execution/flow/handlers/contextWindowFit';
+import { getCompactionGlobalSettings } from '@/backend/execution/flow/handlers/modelHandlerSettings';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 
@@ -124,8 +126,6 @@ const callModel = (conversationId: string) =>
       },
       { role: 'tool', tool_call_id: 'call-1', content: HUGE, id: 't1', timestamp: 3 },
     ],
-    iteration: 1,
-    maxIterations: 1,
     nodeName: 'Node',
     nodeId: 'node-1',
     conversationId,
@@ -137,6 +137,8 @@ const toolContentOf = (msgs: OpenAI.ChatCompletionMessageParam[]): string => {
 };
 
 beforeEach(() => {
+  // Each case starts without a size an earlier case's refusal taught.
+  __resetLearnedContextLimits();
   readRunResourceBoundedMock.mockReset();
   loadItemMock.mockReset().mockImplementation(async (_key: unknown, fallback: unknown) => fallback);
   conversationStates.clear();
@@ -165,13 +167,12 @@ afterEach(() => jest.restoreAllMocks());
 
 describe('runtime compaction policy settings', () => {
   const runtime = ModelHandler as unknown as {
-    getCompactionGlobalSettings: () => Promise<{ compactionEnabled?: boolean; compactionThresholdPercent?: number }>;
     maybeCompactWire: (...args: unknown[]) => Promise<unknown>;
     generateCompletion: (...args: unknown[]) => Promise<{ success: true; value: { content: string } }>;
   };
 
   it('retries a timed-out router summary with a fresh deadline and the same source', async () => {
-    loadItemMock.mockResolvedValue({ experimental: { compactionEnabled: true, compactionKeepTokens: 20 } });
+    loadItemMock.mockResolvedValue({ experimental: { compactionKeepTokens: 20 } });
     const state = seedState('summary-deadline');
     let now = 100_000;
     jest.spyOn(Date, 'now').mockImplementation(() => now);
@@ -200,7 +201,7 @@ describe('runtime compaction policy settings', () => {
   });
 
   it('aborts internal compaction with its parent and neither retries nor publishes the result', async () => {
-    loadItemMock.mockResolvedValue({ experimental: { compactionEnabled: true, compactionKeepTokens: 20 } });
+    loadItemMock.mockResolvedValue({ experimental: { compactionKeepTokens: 20 } });
     const state = seedState('summary-cancel');
     let cancelled = false;
     const source: SharedState['messages'] = [
@@ -225,7 +226,7 @@ describe('runtime compaction policy settings', () => {
 
   it.each(['openai', 'openai-responses', 'openrouter-agent'] as const)(
     'keeps a verified summary through %s tool follow-ups to the same user request', async adapter => {
-    loadItemMock.mockResolvedValue({ experimental: { compactionEnabled: true, compactionKeepTokens: 20 } });
+    loadItemMock.mockResolvedValue({ experimental: { compactionKeepTokens: 20 } });
     const state = seedState('tool-followup');
     const summary = COMPACTION_SUMMARY_SECTIONS.map(section => section + '\n- None.').join('\n\n');
     const generate = jest.spyOn(runtime, 'generateCompletion').mockResolvedValue({ success: true, value: { content: summary } });
@@ -277,7 +278,7 @@ describe('runtime compaction policy settings', () => {
 
   it.each(['openai-responses', 'openrouter-agent'] as const)(
     'keeps canonical %s input after a rejected summary until the next request', async adapter => {
-    loadItemMock.mockResolvedValue({ experimental: { compactionEnabled: true, compactionKeepTokens: 20 } });
+    loadItemMock.mockResolvedValue({ experimental: { compactionKeepTokens: 20 } });
     const state = seedState('native-fallback');
     const summary = COMPACTION_SUMMARY_SECTIONS.map(section => section + '\n- None.').join('\n\n');
     const generate = jest.spyOn(runtime, 'generateCompletion').mockResolvedValue({ success: true, value: { content: summary } });
@@ -321,7 +322,7 @@ describe('runtime compaction policy settings', () => {
 
   it.each(['openai-responses', 'openrouter-agent'] as const)(
     'keeps canonical %s input when a tool result first crosses the summary threshold', async adapter => {
-    loadItemMock.mockResolvedValue({ experimental: { compactionEnabled: true, compactionKeepTokens: 20 } });
+    loadItemMock.mockResolvedValue({ experimental: { compactionKeepTokens: 20 } });
     const state = seedState('native-threshold');
     const summary = COMPACTION_SUMMARY_SECTIONS.map(section => section + '\n- None.').join('\n\n');
     const generate = jest.spyOn(runtime, 'generateCompletion').mockResolvedValue({ success: true, value: { content: summary } });
@@ -351,7 +352,7 @@ describe('runtime compaction policy settings', () => {
   });
 
   it.each(['edited-request', 'edited-prefix', 'missing-boundary'])('invalidates a pinned summary after %s', async change => {
-    loadItemMock.mockResolvedValue({ experimental: { compactionEnabled: true, compactionKeepTokens: 20 } });
+    loadItemMock.mockResolvedValue({ experimental: { compactionKeepTokens: 20 } });
     const state = seedState('pin-invalidation');
     const summary = COMPACTION_SUMMARY_SECTIONS.map(section => section + '\n- None.').join('\n\n');
     const generate = jest.spyOn(runtime, 'generateCompletion').mockResolvedValue({ success: true, value: { content: summary } });
@@ -381,15 +382,15 @@ describe('runtime compaction policy settings', () => {
     expect(result.wireMessages.slice(-2)).toEqual(followup.slice(-2));
   });
 
-  it('loads a saved percentage and keeps the documented disabled policy after a settings error', async () => {
+  it('loads a saved percentage and falls back to the defaults after a settings error', async () => {
     loadItemMock.mockResolvedValueOnce({ experimental: { compactionThresholdPercent: 60 } });
-    expect(await runtime.getCompactionGlobalSettings()).toMatchObject({ compactionThresholdPercent: 60 });
+    expect(await getCompactionGlobalSettings()).toMatchObject({ compactionThresholdPercent: 60 });
     loadItemMock.mockRejectedValueOnce(new Error('settings unavailable'));
-    expect(await runtime.getCompactionGlobalSettings()).toMatchObject({ compactionEnabled: false });
+    expect(await getCompactionGlobalSettings()).toEqual({});
   });
 
   it('uses the model percentage and current tools/new history despite an old tiny prompt count', async () => {
-    loadItemMock.mockResolvedValue({ experimental: { compactionEnabled: true, compactionKeepTokens: 20,
+    loadItemMock.mockResolvedValue({ experimental: { compactionKeepTokens: 20,
       compactionThresholdPercent: 90 } });
     const summary = COMPACTION_SUMMARY_SECTIONS.map(section => section + '\n- None.').join('\n\n');
     const generate = jest.spyOn(runtime, 'generateCompletion').mockResolvedValue({
@@ -416,7 +417,7 @@ describe('runtime compaction policy settings', () => {
   });
 
   it('reuses an unchanged old prefix as the recent tail grows and invalidates an edited prefix', async () => {
-    loadItemMock.mockResolvedValue({ experimental: { compactionEnabled: true, compactionKeepTokens: 100 } });
+    loadItemMock.mockResolvedValue({ experimental: { compactionKeepTokens: 100 } });
     const summary = COMPACTION_SUMMARY_SECTIONS.map(section => section + '\n- None.').join('\n\n');
     const generate = jest.spyOn(runtime, 'generateCompletion').mockResolvedValue({
       success: true, value: { content: summary },
@@ -442,7 +443,7 @@ describe('runtime compaction policy settings', () => {
   });
 
   it.each([false, true])('keeps compaction controls outside the source user transcript (prior summary: %s)', async priorSummary => {
-    loadItemMock.mockResolvedValue({ experimental: { compactionEnabled: true, compactionKeepTokens: 20 } });
+    loadItemMock.mockResolvedValue({ experimental: { compactionKeepTokens: 20 } });
     const state = seedState('source-control-boundary');
     const source: SharedState['messages'] = [
       { id: 'u-old', role: 'user', content: 'Do not publish. Wait for my next instruction.', timestamp: 1 },
@@ -476,7 +477,7 @@ describe('runtime compaction policy settings', () => {
     { adapter: 'codex-cli', provider: 'codex', name: 'gpt-6-luna' },
     { adapter: 'openai', provider: 'openrouter', name: 'openrouter/free' },
   ])('constrains $name leaf and parent summaries and rejects an answer to the archived task', async route => {
-    loadItemMock.mockResolvedValue({ experimental: { compactionEnabled: true, compactionKeepTokens: 20 } });
+    loadItemMock.mockResolvedValue({ experimental: { compactionKeepTokens: 20 } });
     const summary = COMPACTION_SUMMARY_SECTIONS.map(section => section + '\n- None.').join('\n\n');
     const generate = jest.spyOn(runtime, 'generateCompletion')
       .mockResolvedValueOnce({ success: true, value: { content: '{"destination":"Quito"}' } })
@@ -501,7 +502,7 @@ describe('runtime compaction policy settings', () => {
   it.each(['tools-added', 'tools-removed', 'tool-schema', 'model-identity', 'model-name', 'provider', 'output-budget',
     'effective-policy', 'projection-view', 'node', 'artifact-policy', 'previous-prompt-policy', 'artifact-schema'])(
     'invalidates the same archived prefix after %s changes', async change => {
-      loadItemMock.mockResolvedValue({ experimental: { compactionEnabled: true, compactionKeepTokens: 100 } });
+      loadItemMock.mockResolvedValue({ experimental: { compactionKeepTokens: 100 } });
       const summary = COMPACTION_SUMMARY_SECTIONS.map(section => section + '\n- None.').join('\n\n');
       const generate = jest.spyOn(runtime, 'generateCompletion').mockResolvedValue({ success: true, value: { content: summary } });
       const state = seedState('configuration-test');
@@ -546,7 +547,7 @@ describe('runtime compaction policy settings', () => {
   );
 
   it('refuses provider-truncated summaries even when all five section headings are present', async () => {
-    loadItemMock.mockResolvedValue({ experimental: { compactionEnabled: true, compactionKeepTokens: 20 } });
+    loadItemMock.mockResolvedValue({ experimental: { compactionKeepTokens: 20 } });
     const summary = COMPACTION_SUMMARY_SECTIONS.map(section => section + '\n- None.').join('\n\n');
     jest.spyOn(runtime, 'generateCompletion').mockResolvedValue({ success: true, value: {
       content: summary, fullResponse: { choices: [{ finish_reason: 'length' }] },
@@ -563,7 +564,7 @@ describe('runtime compaction policy settings', () => {
   });
 
   it('discards a summary generated across a source edit and retries from the changed history', async () => {
-    loadItemMock.mockResolvedValue({ experimental: { compactionEnabled: true, compactionKeepTokens: 20 } });
+    loadItemMock.mockResolvedValue({ experimental: { compactionKeepTokens: 20 } });
     const state = seedState('edited-during-summary');
     const source: SharedState['messages'] = [
       { id: 'u1', role: 'user', content: 'Never publish.', timestamp: 1 },
@@ -589,7 +590,7 @@ describe('runtime compaction policy settings', () => {
   });
 
   it.each(['anchor', 'metadata'])('keeps the last durable artifact after %s persistence fails and can recover', async failure => {
-    loadItemMock.mockResolvedValue({ experimental: { compactionEnabled: true, compactionKeepTokens: 20 } });
+    loadItemMock.mockResolvedValue({ experimental: { compactionKeepTokens: 20 } });
     const state = seedState('persistence-' + failure);
     const source: SharedState['messages'] = [
       { id: 'u1', role: 'user', content: 'Never publish.', timestamp: 1 },
@@ -647,7 +648,7 @@ describe('context-length overflow refit', () => {
     const before = JSON.stringify(messages);
     seedState('image-refit');
     const result = await ModelHandler.callModel({ modelId: 'model-1', prompt: '', messages, maxTokens: 256,
-      iteration: 1, maxIterations: 1, nodeId: 'node-1', nodeName: 'Node', conversationId: 'image-refit' });
+      nodeId: 'node-1', nodeName: 'Node', conversationId: 'image-refit' });
     expect(result.success).toBe(true);
     expect(widths).toHaveLength(2);
     expect(widths[1]).toBeLessThan(widths[0]);
@@ -664,7 +665,7 @@ describe('context-length overflow refit', () => {
       { id: 't1', timestamp: 3, role: 'tool' as const, tool_call_id: 'call-1', content: body },
     ];
     const result = await ModelHandler.callModel({ modelId: 'model-1', prompt: '', messages,
-      iteration: 1, maxIterations: 1, nodeName: 'Node', nodeId: 'node-1', conversationId: 'codex-large-tool' });
+      nodeName: 'Node', nodeId: 'node-1', conversationId: 'codex-large-tool' });
     expect(result.success).toBe(true);
     expect(createCompletionMock).toHaveBeenCalledTimes(1);
     expect(writeRunResourceMock).toHaveBeenCalledWith(expect.objectContaining({ data: { text: body } }));
@@ -712,6 +713,39 @@ describe('context-length overflow refit', () => {
     expect(toolContentOf(calls[0])).toBe(HUGE);
   });
 
+  it('stores small results and long arguments once at the emergency boundary, so their groups can leave as exact receipts (#1327)', async () => {
+    getModelMock.mockResolvedValue({ id: 'model-1', name: 'test-model', provider: 'openai', contextWindow: 6_100, maxTokens: 3700 });
+    let written = 0;
+    writeRunResourceMock.mockImplementation(async (request: { producedBy: { source: string; toolCallId: string } }) => ({
+      uri: `flujo://run/small-store/${request.producedBy.source}-${request.producedBy.toolCallId}-${written++}`,
+      size: 1, kind: 'text', mimeType: 'text/plain', producedBy: request.producedBy,
+    }));
+    const args = JSON.stringify({ query: 'q'.repeat(300) });
+    const messages = [
+      { role: 'user', content: 'Do not repeat any completed action.', id: 'u-old', timestamp: 1 },
+      ...Array.from({ length: 8 }, (_, index) => [
+        { role: 'assistant', content: '', id: 'a-' + index, timestamp: 2 + index,
+          tool_calls: [{ id: 'call-' + index, type: 'function', function: { name: 'read', arguments: args } }] },
+        // Each result is below the oversized-result size; none was stored before.
+        { role: 'tool', tool_call_id: 'call-' + index, content: 'x'.repeat(1_500), id: 't-' + index, timestamp: 2 + index },
+      ]).flat(),
+      { role: 'user', content: 'Continue.', id: 'u-now', timestamp: 20 },
+    ];
+    seedState('small-store');
+    const result = await ModelHandler.callModel({ modelId: 'model-1', prompt: '', messages,
+      nodeId: 'node-1', nodeName: 'Node', conversationId: 'small-store', compactionMode: 'off',
+    } as Parameters<typeof ModelHandler.callModel>[0]);
+    if (!result.success) throw new Error(result.error.message);
+    expect(createCompletionMock).toHaveBeenCalledTimes(1);
+    const sent = JSON.stringify(calls[0]);
+    expect(sent).toContain('flujo://run/small-store/tool-result-call-0');
+    expect(sent).toContain('"arguments_resource\\":\\"flujo://run/small-store/tool-args-call-0');
+    expect(sent).toContain('Do not repeat any completed action.');
+    const sources = writeRunResourceMock.mock.calls.map(([request]) => request.producedBy.source);
+    expect(sources.filter(source => source === 'tool-result')).toHaveLength(8);
+    expect(sources.filter(source => source === 'tool-args')).toHaveLength(8);
+  });
+
   it('retains the reader for captured small results introduced only by the emergency receipt', async () => {
     getModelMock.mockResolvedValue({ id: 'model-1', name: 'test-model', provider: 'openai', contextWindow: 6_100, maxTokens: 3700 });
     listRunResourcesMock.mockResolvedValue(Array.from({ length: 8 }, (_, index) => ({
@@ -740,7 +774,7 @@ describe('context-length overflow refit', () => {
     const result = await ModelHandler.callModel({ modelId: 'model-1', prompt: '', messages,
       tools: [{ type: 'function', function: { name: 'optional', description: 'schema '.repeat(8_000),
         parameters: { type: 'object', properties: {} } } }],
-      iteration: 1, maxIterations: 1, nodeId: 'node-1', nodeName: 'Node', conversationId: 'small-receipt', compactionMode: 'off',
+      nodeId: 'node-1', nodeName: 'Node', conversationId: 'small-receipt', compactionMode: 'off',
     } as Parameters<typeof ModelHandler.callModel>[0]);
     if (!result.success) throw new Error(result.error.message);
     expect(JSON.stringify(calls[0])).toContain('flujo://run/small-receipt/');
@@ -772,6 +806,31 @@ describe('context-length overflow refit', () => {
     // The retry succeeded.
     expect(result.success).toBe(true);
     if (result.success) expect(result.value.content).toBe('ok');
+  });
+
+  it('remembers a refused size, so the next turn is shortened before it is sent, and forgets it later (#1327)', async () => {
+    createCompletionMock.mockImplementation((input: { messages: OpenAI.ChatCompletionMessageParam[] }) => {
+      if (toolContentOf(input.messages).length <= 3000) return defaultCreateCompletion(input);
+      calls.push(input.messages);
+      return Promise.resolve({ completion: { error: { message: 'Prompt is too long' } } });
+    });
+    seedState('conv-learn-1');
+    expect((await callModel('conv-learn-1')).success).toBe(true);
+    expect(createCompletionMock).toHaveBeenCalledTimes(2);
+
+    // The model publishes no context window, yet the next turn is not refused again.
+    seedState('conv-learn-2');
+    expect((await callModel('conv-learn-2')).success).toBe(true);
+    expect(createCompletionMock).toHaveBeenCalledTimes(3);
+    expect(toolContentOf(calls[2]).length).toBeLessThan(3000);
+
+    // An hour later the full request is tried again: a larger window needs no restart.
+    const later = Date.now() + 60 * 60_000 + 1;
+    jest.spyOn(Date, 'now').mockReturnValue(later);
+    seedState('conv-learn-3');
+    expect((await callModel('conv-learn-3')).success).toBe(true);
+    expect(createCompletionMock).toHaveBeenCalledTimes(5);
+    expect(toolContentOf(calls[3]).length).toBe(400_000);
   });
 
   it('refits a known-context request before its first provider call', async () => {
@@ -857,8 +916,6 @@ describe('context-length overflow refit', () => {
       modelId: 'model-1',
       prompt: 'continue',
       messages,
-      iteration: 1,
-      maxIterations: 1,
       nodeName: 'Node',
       nodeId: 'node-1',
       conversationId: 'conv-codex-overflow',
@@ -890,8 +947,6 @@ describe('context-length overflow refit', () => {
       modelId: 'model-1',
       prompt: 'hello',
       messages: [{ role: 'user', content: 'hello', id: 'u1', timestamp: 1 }],
-      iteration: 1,
-      maxIterations: 1,
       nodeName: 'Node',
       nodeId: 'node-1',
       conversationId: 'conv-preflight',
@@ -947,8 +1002,6 @@ describe('context-length overflow refit', () => {
       modelId: 'model-1',
       prompt: 'draw',
       messages: [{ role: 'user', content: 'draw', id: 'u1', timestamp: 1 }],
-      iteration: 1,
-      maxIterations: 1,
       nodeName: 'Node',
       nodeId: 'node-1',
       conversationId: 'conv-late-media',

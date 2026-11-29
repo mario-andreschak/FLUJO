@@ -36,15 +36,22 @@ const nextConfig = {
     // turns are append-only, but edits, retries, and first sends can legitimately
     // carry the full transcript, so retain enough headroom for those paths.
     proxyClientMaxBodySize: '100mb',
+    // Load each route when it is first used. Loading all of them at start held
+    // the only thread for seconds just as a restarted FLUJO began to accept
+    // connections, so a burst of chats waited behind pages nobody asked for and
+    // Windows refused the connections it could not queue (#757).
+    preloadEntriesOnStart: false,
   },
   // Pin the workspace root to this project. Without this, a stray
   // package-lock.json in a parent dir (e.g. the user's home folder) makes
   // Next infer the wrong root and install/resolve deps like typescript in the
   // wrong place, breaking `next build`.
   outputFileTracingRoot: __dirname,
-  // Both SDKs locate their native executables relative to import.meta.url.
-  // Keep Node's installed-package lookup when the built app moves machines.
-  serverExternalPackages: ['@openai/codex-sdk', '@anthropic-ai/claude-agent-sdk'],
+  // Both SDKs locate their native executables relative to import.meta.url,
+  // unpdf loads its PDF.js build with a runtime import, and @hyzyla/pdfium
+  // reads its WebAssembly file from next to itself. Keep Node's
+  // installed-package lookup when the built app moves machines.
+  serverExternalPackages: ['@openai/codex-sdk', '@anthropic-ai/claude-agent-sdk', 'unpdf', '@hyzyla/pdfium'],
   // Runtime workspace data can contain Windows junctions such as the legacy
   // Content.IE5 cache link. It is never a deployable application dependency,
   // so keep it out of Next's output traces.

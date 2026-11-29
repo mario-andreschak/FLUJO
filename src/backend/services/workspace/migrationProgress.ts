@@ -1,9 +1,9 @@
 import path from 'node:path';
-import { clearLine, cursorTo } from 'node:readline';
 import {
   MigrationLandscapeSession,
   terminalCanShowMigrationLandscape,
 } from './migrationLandscape';
+import { testSetting } from '@/shared/testSetting';
 
 export type MigrationProgressDetails = Record<
   string,
@@ -57,6 +57,10 @@ export interface MigrationProgressReporterOptions {
   animationIntervalMs?: number;
   input?: MigrationTerminalInput;
 }
+
+/** The control sequences node:readline's clearLine(stream, 0) and cursorTo(stream, 0) write. */
+const CLEAR_LINE = '\u001B[2K';
+const CURSOR_TO_LINE_START = '\u001B[1G';
 
 const ANSI = {
   reset: '\u001B[0m',
@@ -780,9 +784,8 @@ class TtyMigrationProgressReporter implements MigrationProgressReporter {
 
   private clearLiveLine(): void {
     if (!this.liveLineRendered) return;
-    const writable = this.stream as unknown as NodeJS.WritableStream;
-    clearLine(writable, 0);
-    cursorTo(writable, 0);
+    this.stream.write(CLEAR_LINE);
+    this.stream.write(CURSOR_TO_LINE_START);
     this.liveLineRendered = false;
   }
 
@@ -953,9 +956,6 @@ export function shouldUseInteractiveMigrationUI(
   stream: MigrationTerminalStream = process.stdout,
   env: MigrationEnvironment = process.env,
 ): boolean {
-  const requested = env.FLUJO_MIGRATION_UI?.trim().toLowerCase();
-  if (requested === 'plain') return false;
-  if (requested === 'tty' || requested === 'compact' || requested === 'landscape') return true;
   const ci = env.CI?.trim().toLowerCase();
   const isCi = Boolean(ci && ci !== '0' && ci !== 'false');
   return Boolean(stream.isTTY) && env.TERM !== 'dumb' && !isCi;
@@ -965,11 +965,8 @@ export function shouldUseFullscreenMigrationUI(
   stream: MigrationTerminalStream = process.stdout,
   env: MigrationEnvironment = process.env,
 ): boolean {
-  const requested = env.FLUJO_MIGRATION_UI?.trim().toLowerCase();
-  if (requested === 'plain' || requested === 'tty' || requested === 'compact') return false;
   if (!shouldUseInteractiveMigrationUI(stream, env)) return false;
   if (!terminalSupportsColor(stream, env)) return false;
-  if (['1', 'true', 'yes'].includes(env.FLUJO_MIGRATION_ASCII?.trim().toLowerCase() ?? '')) return false;
   return terminalCanShowMigrationLandscape(stream);
 }
 
@@ -1028,9 +1025,6 @@ function createDefaultReporter(): MigrationProgressReporter {
     colors,
     fullscreen: shouldUseFullscreenMigrationUI(stream),
     trueColor: terminalSupportsTrueColor(stream, process.env),
-    ascii: ['1', 'true', 'yes'].includes(
-      process.env.FLUJO_MIGRATION_ASCII?.trim().toLowerCase() ?? '',
-    ),
   });
 }
 
@@ -1042,7 +1036,7 @@ export function reportWorkspaceMigration(
   // Runtime migrations stay visible regardless of the configured application
   // log level. Jest remains quiet unless a migration test opts into the real
   // transcript explicitly.
-  if (process.env.NODE_ENV === 'test' && process.env.FLUJO_MIGRATION_VERBOSE !== '1') return;
+  if (process.env.NODE_ENV === 'test' && testSetting('FLUJO_MIGRATION_VERBOSE') !== '1') return;
 
   if (message === 'started') {
     activeReporter?.close();

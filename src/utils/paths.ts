@@ -47,11 +47,19 @@ export function getAppDir(): string {
  * should continue configuring FLUJO_DATA_DIR; a nonblank internal marker wins.
  */
 export function getDataDir(): string {
+  if (productionDataDir !== undefined) return productionDataDir;
   const parent = process.env.FLUJO_PARENT_DATA_DIR;
-  if (parent && parent.trim().length > 0) return path.resolve(parent);
   const custom = process.env.FLUJO_DATA_DIR;
-  return custom && custom.trim().length > 0 ? path.resolve(custom) : getAppDir();
+  const dir = parent && parent.trim().length > 0 ? path.resolve(parent)
+    : custom && custom.trim().length > 0 ? path.resolve(custom) : getAppDir();
+  // A running production server never changes its environment or folder, and
+  // every storage path starts here: reading the environment each time cost a
+  // burst of chats more than any single step (#757). Tests and development
+  // change it between runs, so they keep reading it.
+  if (process.env.NODE_ENV === 'production') productionDataDir = dir;
+  return dir;
 }
+let productionDataDir: string | undefined;
 
 /**
  * Base URL of the Ollama server FLUJO should talk to for local models.
@@ -69,16 +77,9 @@ export function getOllamaUrl(): string {
   return base.replace(/\/+$/, '');
 }
 
-/**
- * Whether this install explicitly advertises local models (the Ollama-enabled
- * Docker image sets FLUJO_OLLAMA=1). This is only a hint for surfacing the
- * local-model onboarding: a native install where the user installed Ollama
- * themselves won't set it, so callers should treat actual Ollama reachability as
- * the authoritative signal and use this only as an additional opt-in.
- */
+/** An explicitly configured Ollama endpoint (for example a Docker sidecar) is offered even while it starts. */
 export function isLocalModelsEnabled(): boolean {
-  const v = process.env.FLUJO_OLLAMA;
-  return v === '1' || v === 'true' || v === 'yes';
+  return Boolean(process.env.FLUJO_OLLAMA_URL?.trim());
 }
 
 export type InstallMode = 'git' | 'container' | 'npm';

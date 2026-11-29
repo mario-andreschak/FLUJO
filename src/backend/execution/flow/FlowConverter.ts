@@ -1,7 +1,7 @@
 // Local implementation of PocketFlow for debugging
 import { Flow, BaseNode } from './pocketflow';
 import type { Flow as ReactFlow, FlowNode } from '@/shared/types/flow/flow';
-import { StartNode, ProcessNode, MCPNode, FinishNode, SubflowNode, ResourceNode, SignalNode, StaticNode } from './nodes';
+import { StartNode, ProcessNode, MCPNode, FinishNode, SubflowNode, ResourceNode, SignalNode, StaticNode, HumanNode } from './nodes';
 import { createLogger } from '@/utils/logger';
 import {
   NodeParams,
@@ -17,9 +17,11 @@ import {
   SubflowNodeProperties,
   ResourceNodeProperties,
   SignalNodeProperties,
-  StaticNodeProperties
+  StaticNodeProperties,
+  type HumanNodeParams
 } from './types';
 import { isEdgeCondition } from '@/utils/shared/edgeConditions';
+import { humanRouteOfEdge, type HumanStepProperties } from '@/utils/shared/humanStep';
 
 // Create a logger instance for this file
 const log = createLogger('backend/flow/execution/FlowConverter');
@@ -216,6 +218,12 @@ export class FlowConverter {
             sourceNode.node_params.edgeConditions = sourceNode.node_params.edgeConditions || {};
             sourceNode.node_params.edgeConditions[action] = condition;
             log.info(`Retained edge condition for routing`, { edgeId: action, source: edge.source });
+          }
+          // A Human step's connection drawn for one answer (yes, no, timed out), #1095.
+          const humanRoute = sourceNode.node_params.type === 'human' ? humanRouteOfEdge(edge) : undefined;
+          if (humanRoute) {
+            const params = sourceNode.node_params as HumanNodeParams;
+            params.humanRoutes = { ...params.humanRoutes, [action]: humanRoute };
           }
 
           // A bidirectional edge is one connector carrying both transitions:
@@ -445,6 +453,16 @@ export class FlowConverter {
             // mutate/persist a stale runtime copy on the authored Static node.
             mcpNodes: [],
           }
+        };
+        break;
+      case 'human':
+        // Human step (#1095): waits for a person, then routes on ordinary successor edges.
+        pocketNode = new HumanNode();
+        nodeParams = {
+          id: node.id,
+          label: node.data.label,
+          type: 'human',
+          properties: (node.data.properties as HumanStepProperties | undefined) ?? { name: node.data.label },
         };
         break;
       default:

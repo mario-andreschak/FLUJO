@@ -133,6 +133,24 @@ describe('claudeSessionStore (#154)', () => {
       expect(await sessionCount()).toBe(0);
     });
 
+    it('says why a stored session cannot be continued (#1096)', async () => {
+      const reasonFor = async (...args: [string, Array<{ role: string; content: string }>, number]) => {
+        let reason: string | undefined;
+        await findReusableSession(key, args[0], args[1], args[2], value => { reason = value; });
+        return reason;
+      };
+      expect(await reasonFor(prefixHash, history(4, 1), 1)).toBe('no-session');
+      await recordSession(key, { sessionId: 'sid-1', prefixHash, seenMessageCount: 3, leadingSystemMessageCount: 1 });
+      expect(await reasonFor(prefixHash, history(4, 1), 1)).toBeUndefined();
+      expect(await reasonFor(computePrefixHash('sys v2', ['t']), history(4, 1), 1)).toBe('instructions-tools-or-settings-changed');
+      expect(await reasonFor(prefixHash, history(4, 2), 2)).toBe('leading-system-messages-changed');
+      expect(await reasonFor(prefixHash, history(2, 1), 1)).toBe('history-shrank');
+      expect(await reasonFor(prefixHash, history(4, 1).map((message, index) => index === 1 ? { ...message, content: 'edited' } : message), 1))
+        .toBe('history-changed');
+      await recordSession(key, { sessionId: 'stale', prefixHash, seenMessageCount: 3 } as never);
+      expect(await reasonFor(prefixHash, history(4, 1), 1)).toBe('outdated-record');
+    });
+
     it('keeps sessions for different (conversation,node) keys independent', async () => {
       const keyA = sessionKey('conv', 'node-a');
       const keyB = sessionKey('conv', 'node-b');

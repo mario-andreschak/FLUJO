@@ -20,6 +20,9 @@ import { issueOwnerCredential } from '@/backend/services/security/ownerCredentia
 import { callTool } from '@/backend/services/mcp/tools';
 import { resolveGlobalVars } from '@/backend/utils/resolveGlobalVars';
 import { getMcpAppRuntimeBrokerSnapshot, revokeMcpAppRuntimeBrokerForServer } from '@/backend/mcpApps/runtimeBroker';
+import { PRIVATE_READ_TEST_MS } from '../helpers/privateReadTime';
+
+jest.setTimeout(PRIVATE_READ_TEST_MS);
 
 jest.mock('@/backend/services/security/isolatedMcp', () => ({
   ...jest.requireActual('@/backend/services/security/isolatedMcp'), createIsolatedMcpLaunch: jest.fn(),
@@ -61,11 +64,11 @@ beforeEach(() => {
   approvals = { schemaVersion: 1, ownerId: 'approved-owner', approvals: [{ workspace: getCurrentWorkspace(), serverName: config.name,
     policyDigest: isolatedMcpPolicyDigest(config.isolation), expiresAt: Date.now() + 60_000 }] };
   persist();
-  close = jest.fn(() => ({ outcome: 'removed' }));
+  close = jest.fn(async () => ({ outcome: 'removed' }));
   launch = { command: path.join(directory, 'docker'), args: ['container', 'start', '--attach', 'c'.repeat(64)],
     env: { NODE_ENV: 'production', ...(process.platform === 'win32' ? { SystemRoot: 'C:\\Windows' } : {}) }, cwd: directory, generation,
     containerId: 'c'.repeat(64), close };
-  create.mockReset().mockReturnValue(launch);
+  create.mockReset().mockResolvedValue(launch);
   configs.mockReset().mockResolvedValue([config]);
   jest.mocked(resolveGlobalVars).mockClear();
   global.__flujo_mcp_isolated_generations?.clear();
@@ -98,9 +101,11 @@ test.each(['v1', 'beta'])('%s factory selects only the isolated attach command a
   expect(close).toHaveBeenCalled();
 });
 
-test('beta client uses documented legacy mode instead of cloning a disposable sibling for the same CID', () => {
+test('beta client probes server/discover inside the same container instead of cloning a sibling for the CID', async () => {
   const client = createNewBetaClient(config);
-  expect((client as unknown as { _versionNegotiation: unknown })._versionNegotiation).toEqual({ mode: 'legacy' });
+  expect((client as unknown as { _versionNegotiation: unknown })._versionNegotiation).toEqual({ mode: 'auto', probe: { timeoutMs: 20_000 } });
+  const transport = await createBetaTransport(config);
+  expect(Object.prototype.hasOwnProperty.call(Object.getPrototypeOf(transport), '_dispose')).toBe(false);
 });
 
 test.each(['v1', 'beta'])('%s valid isolated factory ignores the broker option without requiring host approval', async era => {
@@ -218,24 +223,44 @@ test.each(['FLUJO_MCP_ISOLATION_FILE', 'FLUJO_OWNER_AUTH_FILE'])('refuses multip
   expect(create).not.toHaveBeenCalled();
 });
 
-test('refuses an approval file that changes during its actual descriptor read', async () => {
+/** Change the approval file while FLUJO reads it, on the first `times` opens of that file. */
+function changeApprovalDuringRead(times: number) {
   const open = fs.promises.open.bind(fs.promises);
-  let changed = false;
+  const approvalFile = process.env.FLUJO_MCP_ISOLATION_FILE!;
+  const seen = { opens: 0, changes: 0 };
   jest.spyOn(fs.promises, 'open').mockImplementation(async (...args) => {
     const handle = await open(...args);
+    if (path.resolve(String(args[0])) !== path.resolve(approvalFile)) return handle;
+    seen.opens += 1;
+    let changedThisOpen = false;
     const read = handle.read.bind(handle);
     handle.read = (async (...readArgs: Parameters<typeof handle.read>) => {
       const result = await read(...readArgs);
-      if (!changed && result.bytesRead > 0) {
-        changed = true;
-        fs.appendFileSync(process.env.FLUJO_MCP_ISOLATION_FILE!, ' ');
+      if (!changedThisOpen && seen.changes < times && result.bytesRead > 0) {
+        changedThisOpen = true;
+        seen.changes += 1;
+        fs.appendFileSync(approvalFile, ' ');
       }
       return result;
     }) as typeof handle.read;
     return handle;
   });
+  return seen;
+}
+
+test('launches only from a fresh, complete read when the approval file changes during its actual descriptor read', async () => {
+  const seen = changeApprovalDuringRead(1);
+  // The torn read is dropped; the reader starts again and uses the changed, complete file (#1050).
+  await expect(createStdioTransport(config)).resolves.toBeDefined();
+  expect(seen.changes).toBe(1);
+  expect(seen.opens).toBeGreaterThan(1);
+  expect(create).toHaveBeenCalledTimes(1);
+});
+
+test('refuses an approval file that changes during every descriptor read', async () => {
+  const seen = changeApprovalDuringRead(Number.POSITIVE_INFINITY);
   await expect(createStdioTransport(config)).rejects.toThrow(expect.objectContaining({ code: 'ISOLATION_UNAVAILABLE' }));
-  expect(changed).toBe(true);
+  expect(seen.changes).toBeGreaterThan(1);
   expect(create).not.toHaveBeenCalled();
 });
 
@@ -398,6 +423,7 @@ test('natural transport close removes its generation and preserves subsequently 
   transport.onclose();
   expect(close).toHaveBeenCalled();
   expect(callback).toHaveBeenCalledTimes(1);
+  await new Promise(resolve => { setImmediate(resolve); });
   expect(global.__flujo_mcp_isolated_generations?.size).toBe(0);
 });
 
@@ -427,11 +453,11 @@ test('a second launch cannot remove an active same-server generation as a test p
 
 test('unobserved cleanup prevents replacement; successful reconciliation permits it', async () => {
   const first = await createStdioTransport(config);
-  close.mockReturnValue({ outcome: 'unknown' });
+  close.mockResolvedValue({ outcome: 'unknown' });
   await first.close();
   await expect(createStdioTransport(config)).rejects.toThrow(expect.objectContaining({ code: 'ISOLATION_UNAVAILABLE' }));
   expect(create).toHaveBeenCalledTimes(1);
-  close.mockReturnValue({ outcome: 'removed' });
+  close.mockResolvedValue({ outcome: 'removed' });
   await createStdioTransport(config);
   expect(create).toHaveBeenCalledTimes(2);
 });
@@ -439,7 +465,7 @@ test('unobserved cleanup prevents replacement; successful reconciliation permits
 test('a stopped attach CLI cannot qualify unknown container cleanup', async () => {
   const transport = await createStdioTransport(config);
   (transport as unknown as { _process: unknown })._process = { exitCode: 0, signalCode: null, kill: jest.fn() };
-  close.mockReturnValue({ outcome: 'unknown' });
+  close.mockResolvedValue({ outcome: 'unknown' });
   const result = await safelyCloseClient({ transport, close: jest.fn() } as unknown as Client, config.name, config);
   expect(result.exited).toBe(false);
   expect(result.exitOutcome).toBe('unknown');

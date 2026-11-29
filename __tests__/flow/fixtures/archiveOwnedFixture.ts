@@ -9,6 +9,24 @@ export interface ArchiveOwnedFixture {
   parentIdentity: BigIntStats;
 }
 
+/**
+ * A child Jest run gets its own temp folder (jest.globalSetup.cjs), so the
+ * child learns the folder this fixture was made in from its parent.
+ */
+const FIXTURE_PARENT_ENV = 'FLUJO_ARCHIVE_FIXTURE_PARENT';
+
+/** Environment entries a child test process needs to verify the fixture it was given. */
+export function archiveFixtureChildEnv(fixture: ArchiveOwnedFixture): Record<string, string> {
+  return { [FIXTURE_PARENT_ENV]: fixture.parent };
+}
+
+/** In the child: the folder the parent made the fixture in, resolved without links. */
+export async function archiveFixtureParentInChild(): Promise<string> {
+  const parent = process.env[FIXTURE_PARENT_ENV];
+  if (!parent || !path.isAbsolute(parent)) throw new Error('The parent test did not name the owned fixture folder');
+  return fs.realpath(parent);
+}
+
 export async function createArchiveOwnedFixture(): Promise<ArchiveOwnedFixture> {
   const parent = await fs.realpath(os.tmpdir());
   const parentIdentity = await fs.lstat(parent, { bigint: true });

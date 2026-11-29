@@ -17,7 +17,7 @@ deployment and authorization requirements. The legacy endpoint stays synchronous
 ## Pinned protocol contract
 
 Implemented against the repository's resolved
-`@modelcontextprotocol/sdk` **1.32.1** (`dist/esm/experimental/tasks/*`), which
+`@modelcontextprotocol/sdk` **1.32.2** (`dist/esm/experimental/tasks/*`), which
 provides the legacy contract; an isolated adapter also validates the newer extension. All
 unstable SDK surface is isolated in
 [`src/backend/services/mcp/tasksProtocol.ts`](../../src/backend/services/mcp/tasksProtocol.ts);
@@ -173,26 +173,21 @@ Stored under `StorageKey.MCP_REMOTE_TASK_SETTINGS` (no secrets), defaults in
 Exceeding a concurrency cap refuses the task (`task-poll-limit`) rather than
 creating a poll storm. An hourly cron sweeps expiry and retention per workspace.
 
-## Feature flags
+## Always on
 
-`src/config/features.ts`:
-
-- `ENABLE_MCP_TASKS_CLIENT` (default `false`) — governs negotiation **and**
-  durable record creation, so FLUJO never claims partial support. With the flag
-  off FLUJO never requests task augmentation; if a server returns a schema-valid
-  task handle anyway it is still handled correctly (never misread as a tool
-  result), just without durable-compliance claims.
-- `ENABLE_MCP_TASKS_SERVER` (default `false`) — see below.
+The Tasks client and the Tasks server are always on. There is no switch, so
+FLUJO never claims partial support: negotiation and durable record creation go
+together.
 
 ## Server-side status
 
 The modern `/mcp-flows` handler supports caller/workspace-bound durable Tasks
-for saved flows when `FLUJO_MCP_TASKS_SERVER=true`. It requires the configured
+for saved flows. It requires the configured
 owner policy and an explicit authorized bearer, rechecks authority before
 execution and each lifecycle operation, and retains encrypted results across
 restart without replaying interrupted work. Task IDs alone grant no access.
-The feature defaults to off. The legacy `/mcp-flows` handler and `/mcp-proxy`
-remain synchronous. See [MCP Tasks 2026](mcp-tasks-2026.md) for supported profiles,
+Without owner sign-in the modern handler serves ordinary tools and offers no
+Tasks. The legacy `/mcp-flows` handler and `/mcp-proxy` remain synchronous. See [MCP Tasks 2026](mcp-tasks-2026.md) for supported profiles,
 bounds, protocol migration and the production smoke command.
 
 ## Observability
@@ -204,7 +199,7 @@ inputs and results are not.
 
 ## Interoperability
 
-The resolved reference is `@modelcontextprotocol/sdk` 1.32.1's experimental Tasks
+The resolved reference is `@modelcontextprotocol/sdk` 1.32.2's experimental Tasks
 implementation (`experimental/tasks/server.ts` +
 `experimental/tasks/stores/in-memory.ts`), which is what an end-to-end
 interoperability suite should be run against. Classic (non-Tasks) servers over

@@ -111,26 +111,40 @@ export default function PersonaFlowsArea({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async (background = false) => {
+  const fetchArea = useCallback((isCurrent: () => boolean = () => true) => Promise.all([
+    personasService.getComposition(detail.persona.id),
+    flowService.loadFlows({ refresh: true }),
+  ]).then(([nextComposition, nextFlows]) => {
+    if (!isCurrent()) return false;
+    setComposition(nextComposition);
+    setFlows(nextFlows);
+    return true;
+  }, (cause) => {
+    if (isCurrent()) setError(cause instanceof Error ? cause.message : t('personas.flows.loadFailed'));
+    return false;
+  }), [detail.persona.id, t]);
+
+  const load = async (background = false) => {
     if (!background) setLoading(true);
     setError(null);
-    try {
-      const [nextComposition, nextFlows] = await Promise.all([
-        personasService.getComposition(detail.persona.id),
-        flowService.loadFlows({ refresh: true }),
-      ]);
-      setComposition(nextComposition);
-      setFlows(nextFlows);
-      return true;
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t('personas.flows.loadFailed'));
-      return false;
-    } finally {
-      if (!background) setLoading(false);
-    }
-  }, [detail.persona.id, t]);
+    const loaded = await fetchArea();
+    if (!background) setLoading(false);
+    return loaded;
+  };
 
-  useEffect(() => { void load(); }, [load]);
+  const [loadedFor, setLoadedFor] = useState(detail.persona.id);
+  if (loadedFor !== detail.persona.id) {
+    setLoadedFor(detail.persona.id);
+    setLoading(true);
+    setError(null);
+  }
+  useEffect(() => {
+    let current = true;
+    void fetchArea(() => current).then(() => {
+      if (current) setLoading(false);
+    });
+    return () => { current = false; };
+  }, [fetchArea]);
 
   const pickerModel = useCardPicker<Flow>(
     'flows',
@@ -307,7 +321,7 @@ export default function PersonaFlowsArea({
     label: flow.name,
     searchText: `${flow.name} ${flow.description ?? ''}`,
     content: (
-      <Stack spacing={1.25} sx={{ height: '100%' }}>
+      <Stack role="group" aria-label={flow.name} spacing={1.25} sx={{ height: '100%' }}>
         <FlowCard flow={flow} selected={false} pickerMode selectionManaged onSelect={() => {}} />
         {flow.personaOwnership && <Typography variant="body2">{t('personas.behaviors.ownedCopyHelp')}</Typography>}
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
@@ -339,6 +353,11 @@ export default function PersonaFlowsArea({
   return (
     <Stack spacing={2}>
       {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
+      {composition.appIssues?.map((issue) => (
+        <Alert key={issue.name} severity="warning">
+          {t(issue.problem === 'missing' ? 'personas.flows.appMissing' : 'personas.flows.appDisabled', { name: issue.name })}
+        </Alert>
+      ))}
       <Alert severity="info">{t('personas.behaviors.futureActivity')}</Alert>
       <Button component={Link} href={withWorkspaceUrl(`/harness?personaId=${encodeURIComponent(detail.persona.id)}`)}>{t('harness.versions')}</Button>
       <FlowSection

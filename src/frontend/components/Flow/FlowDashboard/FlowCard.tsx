@@ -32,6 +32,7 @@ import { getNodeColor } from '@/frontend/components/Flow/FlowManager/FlowBuilder
 import { FlowValidationResult } from '@/utils/shared/flowValidation';
 import { getFlowCardMetrics } from '@/utils/shared/flowCardMetrics';
 import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
+import CopyToTeamButton from '@/frontend/components/shared/CopyToTeamButton';
 import { createLogger } from '@/utils/logger';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import AllowanceBar from '@/frontend/components/shared/AllowanceBar';
@@ -331,6 +332,8 @@ const FlowCard = ({
     <StyledCard
       selected={selected}
       data-tutorial-flow-id={flow.id}
+      role={pickerMode ? undefined : 'article'}
+      aria-label={pickerMode ? undefined : flow.name}
       aria-disabled={disabled || undefined}
       sx={{ opacity: disabled ? 0.58 : 1 }}
     >
@@ -553,6 +556,9 @@ const FlowCard = ({
                 </IconButton>
               </Tooltip>
             )}
+
+            {/* Multi-user mode only (#575): renders nothing otherwise. */}
+            <CopyToTeamButton kind="flow" itemId={flow.id} itemName={flow.name} />
 
             {onSetFolder && (
               <Tooltip title={flow.folder ? t('flows.card.folder', { folder: flow.folder }) : t('flows.card.organize')}>

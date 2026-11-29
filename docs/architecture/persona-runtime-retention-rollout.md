@@ -1,115 +1,107 @@
-# Persona runtime retention rollout
+# Persona history cleanup rollout
 
-Issue #481 introduces rollout control for the soft-compaction policy documented
-in [persona-runtime-retention.md](./persona-runtime-retention.md). It does not
-enable lease-history deletion, which remains independently gated and default-off.
+Issue #481 decides how the soft cleanup described in
+[persona-runtime-retention.md](./persona-runtime-retention.md) reaches real
+installations. It does not touch lease-history deletion, which stays separately
+gated and off by default.
 
-## Safety contract
+## Decision (November 2026)
 
-`FEATURES.ENABLE_PERSONA_RUNTIME_RETENTION` is the emergency master switch and
-remains `false` by default. The deployment configuration is read from:
+Nobody switches cleanup on or off. Every workspace **measures first**, switches
+real cleanup on **by itself** once its own measurements pass fixed rules, and
+goes back to measuring **by itself** on any anomaly. There is no setting, no
+environment variable and no code flag for it (#1449: no new flags).
 
-- `FLUJO_PERSONA_RUNTIME_RETENTION_MODE`: `disabled`, `shadow`, or `active`.
-- `FLUJO_PERSONA_RUNTIME_RETENTION_BASIS_POINTS`: integer `0..10000`.
-- `FLUJO_PERSONA_RUNTIME_RETENTION_COHORT_VERSION`: versioned cohort salt.
-- `FLUJO_PERSONA_RUNTIME_RETENTION_CRITICAL_PERSONA_IDS`: comma-separated,
-  deployment-managed Persona IDs excluded from every rollout cohort.
+Why no off switch: every way cleanup can go wrong that a program can see is an
+anomaly that turns it off at once (below), and the things it cannot see do not
+need a switch because cleanup never deletes a record and never touches one that
+live work still uses. A switch would only be one more thing nobody sets.
 
-Missing or malformed configuration resolves to disabled/zero. Criticality is
-only the explicit deployment list; `priority`, `autonomyLevel`, roles, and
-other behavior fields never imply criticality.
+Why no separate backup copy: cleanup is soft. It keeps every record with its
+identity, state, times, keys and digests, and removes only bulky detail of old,
+finished work. A full copy of that detail would cost the space cleanup saves and
+would need its own encryption, deletion and privacy handling. Safety comes from
+checking every record right before it is rewritten, under the Persona lock.
 
-Cohorts are SHA-256 buckets of the framed cohort version, workspace ID, and
-Persona ID. The stable bucket range is `0..9999`; a Persona is selected when
-its bucket is below the configured basis-point threshold. Changing the cohort
-version is an explicit reshuffle and requires the same review as increasing the
-threshold.
+## How a workspace moves between the two modes
 
-A sweep returns before listing Personas when the master switch is off, mode is
-disabled, or the threshold is zero. Shadow mode uses the same pure plans as
-active mode and performs no retention saves. Active work holds the Persona
-runtime lock across list, plan, and save. Immediately before every save it
-asserts lock ownership and re-reads the master switch, mode, cohort version,
-threshold, and critical list. Disabling or changing the rollout therefore stops
-remaining writes in an in-flight sweep; already completed atomic saves remain
-valid and a later sweep converges idempotently.
+The state lives in the workspace item `persona_runtime_retention_state`. It
+survives restarts. The generic storage API cannot read or write it, so it cannot
+be used as a back-door switch.
 
-The hourly scheduler runs at minute 47. It is safe to arm while disabled because
-the runner performs no Persona/storage reads in the disabled path. Sweeps do not
-overlap within a workspace and Persona work has bounded concurrency.
+```
+            24 clean measuring runs in a row,
+            the first one at least 7 days old
+ measuring ───────────────────────────────────▶ cleaning up
+ (shadow)  ◀─────────────────────────────────── (active)
+            any anomaly: back at once, fresh streak
+```
 
-## Rollout stages
+The hourly sweep (minute 47) is the only path that writes. Each run measures
+every Persona: which old records cleanup would rewrite and how many bytes it
+would save. A clean run in measuring mode extends the streak. After 24 clean
+runs in a row, with the first at least seven days old, the next run cleans up.
 
-### Stage 0 — disabled baseline
+**Anomalies** (each one sends the workspace back to measuring, starts a fresh
+streak, and logs one plain line):
 
-- Master switch: off.
-- Mode: `disabled`; basis points: `0`.
-- Capture seven days of baseline mailbox scan latency, runtime storage, and
-  reconciliation error rate.
-- Exit only after dashboards/queries can report the gates below.
+| Anomaly | When |
+|---|---|
+| `referenced` | A record cleanup would rewrite is still used by unfinished work: a running Activity, an unsettled dispatch, a pending delivery, an open maintenance run. |
+| `invalid` | The cleaned-up form of a record would not pass its stored schema, or would change an identity field. |
+| `error` | A Persona could not be read, or a cleanup write failed. |
+| `volume` | A run would rewrite more than twice the most records any clean run since the last anomaly would have, plus 100. |
 
-### Stage 1 — shadow
+An anomaly is stored the moment it is found. Every write re-reads the stored
+state first, so a running cleanup in any process stops before its next write.
+Nothing needs a restart: the next clean week switches cleanup on again.
 
-- Master switch: on.
-- Mode: `shadow`; begin at 100 basis points (1%) of non-critical Personas.
-- Observe at least seven days and at least 10,000 planned candidates.
-- There must be zero retention saves and zero file-mtime changes attributable to
-  the sweep.
-- Promote only when candidate/audit-identity and admission-digest validation has
-  zero failures.
+**Never rewritten**, whatever the mode: a record still in use, a record whose
+cleaned-up form is invalid, and a record that would not get smaller (a mailbox
+item with a short summary grows, because it gains a fingerprint). In-progress
+states are not candidates at all: a coalesced input whose delivery is pending
+(it returns to the queue when its target ends) and a dispatch whose projections
+are not settled yet.
 
-### Stage 2 — 1% active non-critical
+## How it stays safe
 
-- Mode: `active`; basis points: `100`; keep the same cohort version.
-- Observe for at least seven days and 10,000 attempted candidates.
-- Error/write-failure rate must be below 0.1%, with zero audit-identity,
-  admission-digest, crash-recovery, or reconciliation correctness failures.
-- Mailbox scan p95 may regress by at most 10% from baseline and p99 by at most
-  15%; no individual retention-held lock may exceed 1 second.
-- Actual serialized storage for compacted collections must fall by at least 20%
-  for Personas having eligible bulky records.
+- Writes need a grant from `acquirePersonaRuntimeRetentionWriteGrant`
+  (`personaRuntimeRetentionControl.ts`), issued only while the workspace is
+  cleaning up and the caller holds the Persona's runtime lock.
+  `executeRetentionPlan` in `retention.ts` takes the grant and refuses one that
+  was not issued there. Before every write the grant re-checks the workspace,
+  the lock and the stored state.
+- The first failed write stops the rest of that Persona's run.
+- Each record is written atomically. A process killed in the middle of a
+  cleanup leaves every record either old or cleaned up, and the stored state
+  unchanged; the next run finishes the rest exactly once.
+- A briefly locked state file means measuring only for that run, without
+  recording anything. A damaged one is rewritten as a fresh measuring state.
+- A sweep still running after two hours is treated as stuck, and the next
+  trigger starts a fresh one.
+- Finishing an Activity no longer runs any cleanup. That path re-read all of a
+  Persona's records after every Activity; the hourly sweep does the same work
+  once an hour.
 
-### Stage 3 — 50% active
+## What is recorded
 
-- Mode: `active`; basis points: `5000`; keep the same cohort version.
-- Observe for at least fourteen days.
-- Apply the Stage 2 gates, plus no sustained increase above 5% in aggregate
-  Persona runtime lock wait p95.
-- Run the full Activity runtime, Behavior maintenance, idempotency retry,
-  crash-recovery, and reconciliation gates with the master switch enabled.
+The state holds the mode, the streak and its start, the volume baseline, when
+cleanup last switched on, how often it went back, the last anomaly (kind, time,
+mode) and a summary of the last run (time, mode, Personas, candidates, records
+cleaned up, anomalies). It holds numbers only: no Persona ids, text, keys or
+digests. Per-Persona storage statistics (`GET /v1/personas/{id}/storage-stats`)
+report `retentionMode` and `retentionEnabled` (true while cleaning up).
 
-### Stage 4 — manual 100% decision
+## Evidence
 
-A named backend owner and operations owner must review the Stage 3 evidence.
-Moving to 10,000 basis points or changing the checked-in master-switch default is
-a separate reviewed change. This issue does not authorize default-on.
-
-## Required observations
-
-Each sweep result contains a random sweep ID, mode, cohort version and threshold,
-Persona counts, duration, and per-collection scanned/candidate/write/failure
-counts. Per-Persona observations contain only identifiers and numeric metadata;
-they never include payloads, instruction context, idempotency keys, digests,
-secrets, or raw error text.
-
-For active mode, `actualBytesBefore` and `actualBytesAfter` use measured
-persisted collection sizes. `bytesBefore` and `projectedBytesAfter` report the
-pure planner's serialized-record projection. Shadow mode reports the unchanged
-actual size alongside that projection.
-
-Acceptance evidence must also validate:
-
-- retries remain coalesced after mailbox compaction;
-- `admissionDigest` is present and correct where required;
-- record IDs, Persona/workspace ownership, lifecycle state, timestamps, and
-  audit linkage survive compaction;
-- interrupted and repeated sweeps converge without duplicate effects.
-
-## Rollback
-
-Set the checked-in/emergency master switch to `false` and deployment mode to
-`disabled` with basis points `0`. A running sweep stops before its next save.
-Do not enable the independent lease-history pruning flag as part of this
-rollback or rollout. Retention is additive optional-field compaction with no
-schema-version bump; rollback does not attempt to restore intentionally removed
-bulky detail.
+| Rule | Test |
+|---|---|
+| Measuring writes no Persona record | `personaRuntimeRetentionSweep.test.ts` (file times and contents unchanged) |
+| Cleanup switches on after a clean measuring week, then cleans up | same file, and the rules in `personaRuntimeRetention.test.ts` |
+| Each anomaly sends it back, writes nothing, heals without a restart | same files, one case per anomaly |
+| A record in use is never rewritten | same files, and `findPersonaRuntimeRecordsInUse` cases |
+| An anomaly stored elsewhere stops a running cleanup before its next write | `personaRuntimeRetentionSweep.test.ts` |
+| A real process killed mid-cleanup: state kept, rest finished exactly once | `personaRuntimeRetentionProcess.test.ts` |
+| A restart keeps the streak and the mode | same file (three processes in a row) |
+| A retry after cleanup is still the same request | `personaRuntimeRetentionSweep.test.ts` |
+| Cleanup stays on through a long simulated run with no anomaly | the soak harness fails on any anomaly |

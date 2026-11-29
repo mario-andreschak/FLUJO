@@ -9,8 +9,8 @@
  * with conversation length. The efficient fix is to REUSE the SDK session across
  * turns of the same single-node Flow via the SDK's `resume` option
  * (`options.resume?: string` loads a persisted session's history) and send only
- * the per-turn delta. That fix is now wired through this registry and gated by
- * the experimental `claudeSessionResume` setting.
+ * the per-turn delta. That fix is wired through this registry and is on for
+ * every full-history Claude subscription node (#1449).
  *
  * WHY A REGISTRY. A session is only safe to resume while the reusable prefix is
  * stable: each Process/MCP node has its OWN systemPrompt + tool set, so the key
@@ -23,8 +23,8 @@
  * accounting checkpoints and process/session leases. The adapter READS it (to
  * decide whether to `resume` this turn) and WRITES it (recording the captured
  * session id + watermark after a successful run). The actual send-path behaviour
- * change lives in the adapter and is gated by the experimental
- * `claudeSessionResume` setting; this module stays behaviour-agnostic.
+ * change lives in the adapter (`CompletionInput.sessionResume`); this module
+ * stays behaviour-agnostic.
  */
 
 import { getCurrentWorkspace } from '@/utils/workspace';
@@ -110,7 +110,17 @@ export function computePrefixHash(
 }
 
 /** Ignores transport ids/timestamps; retains content, tool identity, media and ordering. */
-export function computeHistoryHash(messages: readonly { role: string; [key: string]: unknown }[], leadingSystems = 0): string {
+/** The message fields a session's history hash covers. */
+export interface SessionHistoryMessage {
+  role: string;
+  content?: unknown;
+  tool_calls?: unknown;
+  tool_call_id?: unknown;
+  name?: unknown;
+  media?: unknown;
+}
+
+export function computeHistoryHash(messages: readonly SessionHistoryMessage[], leadingSystems = 0): string {
   const hash = createHash('sha256').update('claude-history-v2\0');
   for (let index = leadingSystems; index < messages.length; index++) {
     const message = messages[index];
@@ -130,25 +140,35 @@ export function computeHistoryHash(messages: readonly { role: string; [key: stri
  * contiguous leading system-message count has not changed. The latter protects
  * the positional watermark from future context transformations that alter the
  * message-array head. Entries missing this metadata are treated as stale.
+ * `onMiss` learns why a stored session cannot be continued (#1096), so the
+ * request record says why a turn started a new session.
  */
 export async function findReusableSession(
   key: string,
   prefixHash: string,
-  currentMessages: readonly { role: string; [key: string]: unknown }[],
+  currentMessages: readonly SessionHistoryMessage[],
   currentLeadingSystemMessageCount: number,
+  onMiss?: (reason: SessionReuseMiss) => void,
 ): Promise<StoredSession | undefined> {
+  const miss = (reason: SessionReuseMiss): undefined => { onMiss?.(reason); return undefined; };
   const existing = (await sessions()).get(key);
-  if (!existing) return undefined;
-  if (Date.now() - existing.updatedAt > CLAUDE_SESSION_TTL_MS) { await invalidateSession(key); return undefined; }
-  if (existing.prefixHash !== prefixHash) return undefined;
-  if (existing.leadingSystemMessageCount === undefined) return undefined;
-  if (existing.leadingSystemMessageCount !== currentLeadingSystemMessageCount) return undefined;
+  if (!existing) return miss('no-session');
+  if (Date.now() - existing.updatedAt > CLAUDE_SESSION_TTL_MS) { await invalidateSession(key); return miss('expired'); }
+  if (existing.prefixHash !== prefixHash) return miss('instructions-tools-or-settings-changed');
+  if (existing.leadingSystemMessageCount === undefined) return miss('outdated-record');
+  if (existing.leadingSystemMessageCount !== currentLeadingSystemMessageCount) return miss('leading-system-messages-changed');
   const currentMessageCount = currentMessages.length;
-  if (currentMessageCount < existing.seenMessageCount) return undefined;
+  if (currentMessageCount < existing.seenMessageCount) return miss('history-shrank');
   if (!existing.historyHash
-    || existing.historyHash !== computeHistoryHash(currentMessages.slice(0, existing.seenMessageCount), currentLeadingSystemMessageCount)) return undefined;
+    || existing.historyHash !== computeHistoryHash(currentMessages.slice(0, existing.seenMessageCount), currentLeadingSystemMessageCount)) {
+    return miss('history-changed');
+  }
   return existing;
 }
+
+/** Why `findReusableSession` found nothing to continue. */
+export type SessionReuseMiss = 'no-session' | 'expired' | 'instructions-tools-or-settings-changed' | 'outdated-record'
+  | 'leading-system-messages-changed' | 'history-shrank' | 'history-changed';
 
 /** Record (or refresh) the session for a key after a successful run. */
 export async function recordSession(key: string, observation: SessionObservation): Promise<void> {

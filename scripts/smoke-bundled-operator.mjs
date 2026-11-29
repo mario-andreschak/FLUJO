@@ -8,8 +8,12 @@ import { ensurePrivateDirectory, writePrivateJson } from './local-instance.mjs';
 
 const sourceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
+// Long enough for a whole installed-app smoke on a slow Windows machine (about
+// 17 minutes there). The operator folder and its grants are removed at the end.
+const EQUIPMENT_LIFETIME_MS = 60 * 60_000;
+
 /** Test equipment issues through the production issuer; tokens stay in RAM. */
-export async function createSmokeOperator({ scopes = ['control:admin', 'mcp:access', 'secrets:read'], ttlMs = 15 * 60_000 } = {}) {
+export async function createSmokeOperator({ scopes = ['control:admin', 'mcp:access', 'secrets:read'], ttlMs = EQUIPMENT_LIFETIME_MS } = {}) {
   const require = createRequire(import.meta.url);
   const filename = path.join(sourceRoot, 'src/backend/services/security/ownerCredentials.ts');
   let source;
@@ -42,23 +46,32 @@ export async function createSmokeOperator({ scopes = ['control:admin', 'mcp:acce
     issuer = loaded.exports;
     issuerEquipment = 'compiled-production-source';
   }
-  const parent = await fs.realpath(process.platform === 'win32' ? process.env.LOCALAPPDATA : os.tmpdir());
+  // FLUJO refuses an owner file in a folder that another account could replace,
+  // so on Windows the folder sits right in the home folder: its only parents are
+  // the home folder, C:\Users and C:\. Deeper folders such as AppData\Local or
+  // Temp can grant other accounts change rights (packaged apps and sandboxes add
+  // such grants), and a packaged app sees AppData redirected into its own storage.
+  const parent = await fs.realpath(process.platform === 'win32' ? os.homedir() : os.tmpdir());
   const directory = await fs.mkdtemp(path.join(parent, 'flujo-smoke-operator-'));
+  // Compare against where the folder resolved when it was made, not its plain
+  // name, and hand FLUJO that place too: it refuses an approval folder whose
+  // real location differs from its name.
+  const resolved = await fs.realpath(directory);
   const restore = async () => {
     const stat = await fs.lstat(directory);
     if (!stat.isDirectory() || stat.isSymbolicLink() || path.dirname(directory) !== parent
       || !/^flujo-smoke-operator-[A-Za-z0-9]+$/.test(path.basename(directory))
-      || await fs.realpath(directory) !== directory) throw new Error('Unsafe smoke operator cleanup.');
+      || await fs.realpath(directory) !== resolved) throw new Error('Unsafe smoke operator cleanup.');
     await fs.rm(directory, { recursive: true, force: true });
   };
   try {
     await ensurePrivateDirectory(directory);
     const issued = issuer.issueOwnerCredential(scopes, Date.now() + ttlMs);
     const policy = issuer.ownerPolicySchema.parse({ schemaVersion: 1, ownerId: 'packed-smoke-operator', credentials: [issued.record] });
-    const ownerFile = path.join(directory, 'owner.json');
+    const ownerFile = path.join(resolved, 'owner.json');
     await writePrivateJson(ownerFile, policy, { exclusive: true });
     return { token: issued.token, issuerSourceSha256, issuerCompiledSha256, issuerEquipment, env: { FLUJO_OWNER_AUTH_FILE: ownerFile,
-      FLUJO_MCP_TRUSTED_HOST_FILE: path.join(directory, 'approval.json') }, restore };
+      FLUJO_MCP_TRUSTED_HOST_FILE: path.join(resolved, 'approval.json') }, restore };
   } catch (error) {
     try { await restore(); } catch (cleanup) { throw new AggregateError([error, cleanup], 'Smoke operator setup and cleanup failed.', { cause: error }); }
     throw error;
@@ -75,6 +88,6 @@ export async function approveSmokeServer(baseUrl, name, token, timeoutMs, worksp
   const reviewed = await preview.json();
   if (reviewed.serverName !== name || !/^[a-f0-9]{64}$/.test(reviewed.policyDigest)) throw new Error('Invalid installed package consent preview.');
   const approval = await fetch(url, { method: 'POST', headers, signal: AbortSignal.timeout(timeoutMs),
-    body: JSON.stringify({ runtimeHome: 'host', reviewedDigest: reviewed.policyDigest, expiresAt: Date.now() + 10 * 60_000 }) });
+    body: JSON.stringify({ runtimeHome: 'host', reviewedDigest: reviewed.policyDigest, expiresAt: Date.now() + EQUIPMENT_LIFETIME_MS }) });
   if (!approval.ok || (await approval.json()).approved !== true) throw new Error(`Installed ${name} consent approval returned ${approval.status}.`);
 }

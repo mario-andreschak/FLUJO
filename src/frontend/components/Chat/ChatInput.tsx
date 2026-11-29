@@ -42,6 +42,9 @@ import BugReportIcon from '@mui/icons-material/BugReport';
 import FlowNodePicker from './FlowNodePicker';
 import { v4 as uuidv4 } from 'uuid';
 import type { Attachment } from './chatApiContent';
+import { filesToAttachments, pendingAttachment, resolveIntakeLimits } from './attachmentIntake';
+import { attachmentStatusText } from './attachmentStatus';
+import { isNameOnlyNote } from '@/shared/chatAttachments/limits';
 import GlobalReferenceEditor, { GlobalReferenceEditorRef } from '@/frontend/components/shared/GlobalReferenceEditor';
 import { mcpService } from '@/frontend/services/mcp';
 import {
@@ -51,9 +54,43 @@ import {
 } from '@/utils/shared/promptRefs';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { PointerDragShield, usePointerDrag } from './floatingPanel';
+import { useKeyedState } from './hooks/useKeyedState';
+import { useInterval } from '@/frontend/hooks/timing';
+import {
+  SLASH_COMMANDS,
+  filterSlashCommands,
+  findSlashQuery,
+  literalSlashText,
+  parseSlashCommand,
+  type SlashCommandHost,
+  type SlashCommandNotice,
+  type SlashCommandSpec,
+} from './slashCommands';
+import SlashCommandMenu, { SLASH_MENU_ID, SlashCommandNoticeBanner, slashOptionId } from './SlashCommandMenu';
 
 const COMPOSER_HEIGHT_KEY = 'flujo-chat-composer-height';
 const MIN_EDITOR_HEIGHT = 24;
+
+function readSavedComposerHeight(): number | null {
+  try {
+    const saved = Number(window.localStorage.getItem(COMPOSER_HEIGHT_KEY));
+    return Number.isFinite(saved) && saved >= MIN_EDITOR_HEIGHT ? saved : null;
+  } catch {
+    return null; // Resizing still works when browser storage is unavailable.
+  }
+}
+
+// Agent tickets (#379): "Ask FLUJO" on a dashboard ticket card routes here and
+// hands over a one-shot composer draft through sessionStorage. The composer
+// starts with it, and clears it once it has mounted, so a later reload starts empty.
+function readTicketDraft(): string {
+  try {
+    return sessionStorage.getItem(ticketDraftStorageKey()) ?? '';
+  } catch (error) {
+    log.debug('Could not read ticket draft from sessionStorage', { error });
+    return '';
+  }
+}
 
 interface ChatInputProps {
   onSendMessage: (content: string, attachments: Attachment[]) => void;
@@ -64,6 +101,12 @@ interface ChatInputProps {
   // Add callback and state for the approval toggle
   requireApproval?: boolean;
   onRequireApprovalChange?: (checked: boolean) => void;
+  /**
+   * Whether "Require tool approvals" can be changed. Defaults to `disabled`.
+   * The chat keeps it usable while a card waits or the debugger pauses: a
+   * change then applies to the next batch (#1284).
+   */
+  approvalSettingDisabled?: boolean;
   /**
    * THE debugger control (one button, not two).
    *
@@ -98,6 +141,10 @@ interface ChatInputProps {
    * start of the run options row, or in the phone run-options sheet.
    */
   projectControl?: React.ReactNode;
+  /** Slash commands ("/goal", "/compact", …). Without it a leading "/" is plain text. */
+  slashCommands?: SlashCommandHost;
+  /** The chat on screen; a command's answer shows only in the chat it belongs to. */
+  slashNoticeKey?: string | null;
 }
 
 const ChatInput: React.FC<ChatInputProps> = ({
@@ -108,6 +155,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
   placeholder,
   requireApproval = false,
   onRequireApprovalChange,
+  approvalSettingDisabled,
   debuggerOpen = false,
   onToggleDebugger,
   availableNodes = [],
@@ -121,8 +169,10 @@ const ChatInput: React.FC<ChatInputProps> = ({
   onSaveEdit,
   onCancelEdit,
   projectControl,
+  slashCommands,
+  slashNoticeKey = null,
 }) => {
-  const { t } = useI18n();
+  const { t, tp } = useI18n();
   const theme = useTheme();
   const isPhoneLayout = useMediaQuery(theme.breakpoints.down('sm'), { noSsr: true });
   const { settings, globalEnvVars } = useStorage();
@@ -133,23 +183,16 @@ const ChatInput: React.FC<ChatInputProps> = ({
       .sort((a, b) => a.localeCompare(b)),
     [globalEnvVars],
   );
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState(readTicketDraft);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const attachmentsPending = attachments.some(attachment => attachment.pending);
   const composerRef = useRef<HTMLDivElement>(null);
-  const [preferredEditorHeight, setPreferredEditorHeight] = useState<number | null>(null);
+  const [preferredEditorHeight, setPreferredEditorHeight] = useState<number | null>(readSavedComposerHeight);
   const [editorMetrics, setEditorMetrics] = useState({ height: MIN_EDITOR_HEIGHT, maxHeight: 240 });
   const { activeCursor, startPointerDrag } = usePointerDrag();
   const editorHeight = resizable && preferredEditorHeight !== null
     ? Math.min(editorMetrics.maxHeight, Math.max(MIN_EDITOR_HEIGHT, preferredEditorHeight))
     : undefined;
-
-  useEffect(() => {
-    if (!resizable) return;
-    try {
-      const saved = Number(window.localStorage.getItem(COMPOSER_HEIGHT_KEY));
-      if (Number.isFinite(saved) && saved >= MIN_EDITOR_HEIGHT) setPreferredEditorHeight(saved);
-    } catch { /* Resizing still works when browser storage is unavailable. */ }
-  }, [resizable]);
 
   useEffect(() => {
     if (!resizable) return;
@@ -192,23 +235,17 @@ const ChatInput: React.FC<ChatInputProps> = ({
     try { window.localStorage.removeItem(COMPOSER_HEIGHT_KEY); } catch { /* Optional preference. */ }
   };
 
-  // Agent tickets (#379): "Ask FLUJO" on a dashboard ticket card routes here and
-  // hands over a one-shot composer draft through sessionStorage. The draft is
-  // consumed (and cleared) exactly once so a later reload starts empty.
   useEffect(() => {
     try {
-      const key = ticketDraftStorageKey();
-      const draft = sessionStorage.getItem(key);
-      if (!draft) return;
-      sessionStorage.removeItem(key);
-      setMessage((current) => (current ? current : draft));
+      sessionStorage.removeItem(ticketDraftStorageKey());
     } catch (error) {
-      log.debug('Could not read ticket draft from sessionStorage', { error });
+      log.debug('Could not clear ticket draft from sessionStorage', { error });
     }
   }, []);
   const [isRecording, setIsRecording] = useState(false);
   const [recordingTime, setRecordingTime] = useState(0);
-  const recordingIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // The recording clock ticks while recording.
+  useInterval(() => setRecordingTime((previous) => previous + 1), isRecording ? 1000 : null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const editorRef = useRef<GlobalReferenceEditorRef>(null);
   const dragDepthRef = useRef(0);
@@ -219,6 +256,12 @@ const ChatInput: React.FC<ChatInputProps> = ({
   const recordingStreamRef = useRef<MediaStream | null>(null);
   const transcriptionAbortRef = useRef<AbortController | null>(null);
   const pendingAudioBlobRef = useRef<Blob | null>(null);
+  // Whether a recording can be sent for transcription again; the blob itself stays out of render.
+  const [hasPendingAudio, setHasPendingAudio] = useState(false);
+  const rememberPendingAudio = (blob: Blob | null) => {
+    pendingAudioBlobRef.current = blob;
+    setHasPendingAudio(blob !== null);
+  };
   const recordingAttemptRef = useRef(0);
   const mountedRef = useRef(true);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -229,11 +272,6 @@ const ChatInput: React.FC<ChatInputProps> = ({
     return () => {
       mountedRef.current = false;
       recordingAttemptRef.current += 1;
-
-      if (recordingIntervalRef.current) {
-        clearInterval(recordingIntervalRef.current);
-        recordingIntervalRef.current = null;
-      }
 
       const recorder = mediaRecorderRef.current;
       mediaRecorderRef.current = null;
@@ -275,7 +313,43 @@ const ChatInput: React.FC<ChatInputProps> = ({
     else onSelectNode?.(nodeId);
   };
 
-  const [referenceSuggestions, setReferenceSuggestions] = useState<PromptReferenceSuggestion[]>([]);
+  // The MCP servers wired to the process node the next message goes to, and the
+  // tools and resources each one allows.
+  const referenceContexts = useMemo(() => {
+    if (!flow) return [];
+    const startNode = flow.nodes.find((candidate) => (candidate.data?.type ?? candidate.type) === 'start');
+    const startTargetId = startNode
+      ? flow.edges.find((edge) => edge.source === startNode.id && edge.data?.edgeType !== 'mcp')?.target
+      : undefined;
+    const processNodeId = pickerSelectedId
+      ?? startTargetId
+      ?? flow.nodes.find((candidate) => (candidate.data?.type ?? candidate.type) === 'process')?.id;
+    if (!processNodeId) return [];
+
+    const mcpNodeIds = new Set(flow.edges
+      .filter((edge) => edge.data?.edgeType === 'mcp'
+        && (edge.source === processNodeId || edge.target === processNodeId))
+      .map((edge) => edge.source === processNodeId ? edge.target : edge.source));
+    return flow.nodes
+      .filter((candidate) => (candidate.data?.type ?? candidate.type) === 'mcp' && mcpNodeIds.has(candidate.id))
+      .map((candidate) => ({
+        server: candidate.data.properties?.boundServer as string | undefined,
+        enabledTools: Array.isArray(candidate.data.properties?.enabledTools)
+          ? candidate.data.properties.enabledTools.filter((tool): tool is string => typeof tool === 'string')
+          : [],
+        enabledResources: candidate.data.properties?.enabledResources as string[] | 'all' | undefined,
+      }))
+      .filter((context): context is {
+        server: string;
+        enabledTools: string[];
+        enabledResources: string[] | 'all' | undefined;
+      } => !!context.server);
+  }, [flow, pickerSelectedId]);
+  const referenceContextsKey = JSON.stringify(referenceContexts);
+  const [referenceSuggestions, setReferenceSuggestions] = useKeyedState<PromptReferenceSuggestion[]>(
+    referenceContextsKey,
+    [],
+  );
   const editorSuggestions = useMemo<PromptReferenceSuggestion[]>(() => [
     ...referenceSuggestions,
     ...(flow?.nodes ?? []).map(node => ({
@@ -286,51 +360,10 @@ const ChatInput: React.FC<ChatInputProps> = ({
   ], [flow, referenceSuggestions]);
 
   useEffect(() => {
+    if (referenceContexts.length === 0) return undefined;
     let cancelled = false;
-    if (!flow) {
-      setReferenceSuggestions([]);
-      return () => { cancelled = true; };
-    }
-
-    const startNode = flow.nodes.find((candidate) => (candidate.data?.type ?? candidate.type) === 'start');
-    const startTargetId = startNode
-      ? flow.edges.find((edge) => edge.source === startNode.id && edge.data?.edgeType !== 'mcp')?.target
-      : undefined;
-    const processNodeId = pickerSelectedId
-      ?? startTargetId
-      ?? flow.nodes.find((candidate) => (candidate.data?.type ?? candidate.type) === 'process')?.id;
-    if (!processNodeId) {
-      setReferenceSuggestions([]);
-      return () => { cancelled = true; };
-    }
-
-    const mcpNodeIds = new Set(flow.edges
-      .filter((edge) => edge.data?.edgeType === 'mcp'
-        && (edge.source === processNodeId || edge.target === processNodeId))
-      .map((edge) => edge.source === processNodeId ? edge.target : edge.source));
-    const contexts = flow.nodes
-      .filter((candidate) => (candidate.data?.type ?? candidate.type) === 'mcp' && mcpNodeIds.has(candidate.id))
-      .map((candidate) => ({
-        server: candidate.data.properties?.boundServer as string | undefined,
-        enabledTools: new Set<string>(
-          Array.isArray(candidate.data.properties?.enabledTools)
-            ? candidate.data.properties.enabledTools.filter((tool): tool is string => typeof tool === 'string')
-            : [],
-        ),
-        enabledResources: candidate.data.properties?.enabledResources as string[] | 'all' | undefined,
-      }))
-      .filter((context): context is {
-        server: string;
-        enabledTools: Set<string>;
-        enabledResources: string[] | 'all' | undefined;
-      } => !!context.server);
-
-    if (contexts.length === 0) {
-      setReferenceSuggestions([]);
-      return () => { cancelled = true; };
-    }
-
-    void Promise.all(contexts.map(async ({ server, enabledTools, enabledResources }) => {
+    void Promise.all(referenceContexts.map(async ({ server, enabledTools: enabledToolNames, enabledResources }) => {
+      const enabledTools = new Set(enabledToolNames);
       const suggestions: PromptReferenceSuggestion[] = [];
       try {
         const result = await mcpService.listServerTools(server);
@@ -375,7 +408,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
     });
 
     return () => { cancelled = true; };
-  }, [flow, pickerSelectedId]);
+  }, [referenceContextsKey]);
 
   // Dialog state
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -393,10 +426,35 @@ const ChatInput: React.FC<ChatInputProps> = ({
     'idle' | 'processing' | 'success' | 'empty' | 'error' | 'disabled' | 'cancelled'
   >('idle');
   
+  // Slash commands (#1225): "/" plus a word opens the command menu. A known
+  // command runs instead of being sent; anything else is sent as typed.
+  const slashEnabled = Boolean(slashCommands) && !isEditing;
+  const [slashNotice, setSlashNotice] = useState<{ notice: SlashCommandNotice; key: string | null } | null>(null);
+  const [slashIndex, setSlashIndex] = useState(0);
+  const [slashDismissedText, setSlashDismissedText] = useState<string | null>(null);
+  const slashQuery = slashEnabled ? findSlashQuery(message) : null;
+  const slashMatches = useMemo<SlashCommandSpec[]>(() => {
+    if (slashQuery === null || !slashCommands) return [];
+    const available = SLASH_COMMANDS.filter(command => slashCommands.availability(command.id).available);
+    return filterSlashCommands(available, slashQuery, command => t(command.description));
+  }, [slashCommands, slashQuery, t]);
+  const slashMenuOpen = slashQuery !== null && slashDismissedText !== message;
+  const unavailableSlash = slashCommands && slashQuery && slashMatches.length === 0
+    ? SLASH_COMMANDS.find(command => command.name === slashQuery)
+    : undefined;
+  const unavailableSlashState = unavailableSlash ? slashCommands?.availability(unavailableSlash.id) : undefined;
+  const slashEmptyText = unavailableSlashState && !unavailableSlashState.available ? unavailableSlashState.reason : undefined;
+  const activeSlashIndex = Math.min(slashIndex, Math.max(0, slashMatches.length - 1));
+  const pendingSlashCommand = slashEnabled ? parseSlashCommand(message) : null;
+  const visibleSlashNotice = slashNotice && slashNotice.key === slashNoticeKey ? slashNotice.notice : null;
+
   // Handle text input change (routes to the parent while editing).
   const handleMessageChange = (value: string) => {
     if (isEditing) onEditingContentChange?.(value);
-    else setMessage(value);
+    else {
+      setMessage(value);
+      setSlashIndex(0);
+    }
   };
 
   // Save the in-progress edit (only when there's content).
@@ -404,16 +462,63 @@ const ChatInput: React.FC<ChatInputProps> = ({
     if (editing && editing.content.trim()) onSaveEdit?.();
   };
 
+  const runSlashCommand = async (command: SlashCommandSpec, args: string) => {
+    if (!slashCommands) return;
+    const startedIn = slashNoticeKey;
+    const allowed = slashCommands.availability(command.id);
+    if (!allowed.available) {
+      // Explain why, and keep the text so it can still be edited or sent.
+      setSlashNotice({ notice: { tone: 'warning', title: `/${command.name}`, lines: [allowed.reason] }, key: startedIn });
+      return;
+    }
+    const typed = message;
+    setMessage('');
+    setSlashNotice(null);
+    let notice: SlashCommandNotice | null;
+    try {
+      notice = await slashCommands.run(command.id, args);
+    } catch (error) {
+      log.warn('Slash command failed', { command: command.id, error });
+      notice = {
+        tone: 'error',
+        title: `/${command.name}`,
+        lines: [t('chat.slash.failed', { error: error instanceof Error ? error.message : String(error) })],
+      };
+    }
+    if (!mountedRef.current) return;
+    if (notice) setSlashNotice({ notice, key: notice.conversationId ?? startedIn });
+    // A failed command gives the typed text back instead of losing it.
+    if (notice?.tone === 'error') setMessage(current => current || typed);
+    editorRef.current?.focus();
+  };
+
+  const completeSlashCommand = (command: SlashCommandSpec) => {
+    setMessage(`/${command.name}${command.acceptsArgs ? ' ' : ''}`);
+    setSlashIndex(0);
+    editorRef.current?.focus();
+  };
+
+  // Enter or a click on a menu entry: run it, or wait for its text first.
+  const chooseSlashCommand = (command: SlashCommandSpec) => {
+    if (command.acceptsArgs && slashQuery !== command.name) completeSlashCommand(command);
+    else void runSlashCommand(command, '');
+  };
+
   // Handle sending a message
   const handleSend = () => {
+    if (pendingSlashCommand) {
+      void runSlashCommand(pendingSlashCommand.command, pendingSlashCommand.args);
+      return;
+    }
     // The textbox stays editable while `disabled` (so the user can type ahead while a
     // conversation loads or a run is in flight), so sending is gated here instead.
-    if (disabled) return;
+    if (disabled || attachmentsPending) return;
     if (message.trim() || attachments.length > 0) {
       log.debug('Sending message', { messageLength: message.length, attachmentsCount: attachments.length });
-      onSendMessage(message, attachments);
+      onSendMessage((slashEnabled ? literalSlashText(message) : null) ?? message, attachments);
       setMessage('');
       setAttachments([]);
+      setSlashNotice(null);
       // Keep the caret in the composer so the user can keep typing after a send.
       editorRef.current?.focus();
     }
@@ -421,6 +526,31 @@ const ChatInput: React.FC<ChatInputProps> = ({
 
   // Handle key press (Enter to send / save edit)
   const handleKeyPress = (e: React.KeyboardEvent) => {
+    if (slashMenuOpen) {
+      const selected = slashMatches[activeSlashIndex];
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && slashMatches.length > 0) {
+        e.preventDefault();
+        const step = e.key === 'ArrowDown' ? 1 : -1;
+        setSlashIndex((activeSlashIndex + step + slashMatches.length) % slashMatches.length);
+        return;
+      }
+      if (e.key === 'Tab' && !e.shiftKey && selected) {
+        e.preventDefault();
+        completeSlashCommand(selected);
+        return;
+      }
+      if (e.key === 'Enter' && !e.shiftKey && selected) {
+        e.preventDefault();
+        chooseSlashCommand(selected);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setSlashDismissedText(message);
+        return;
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       if (isEditing) {
@@ -435,42 +565,40 @@ const ChatInput: React.FC<ChatInputProps> = ({
     }
   };
 
-  // Handle pasting images (e.g. Ctrl+V of a screenshot) into the input. Each
-  // pasted image is read as a data URL and added as an image attachment; when
-  // images are found we preventDefault so the data URL text isn't also dumped
-  // into the textbox. Non-image pastes fall through to the default behavior.
+  // Every way of adding files (drop, paste, the attach button) ends here, so
+  // they all accept the same formats (#1224). Each file shows a chip at once;
+  // the chip fills in when the file has been read or converted.
+  const addFiles = async (files: File[]) => {
+    if (files.length === 0) return;
+    log.debug('Adding attachment(s)', { count: files.length });
+    const pendings = files.map(pendingAttachment);
+    setAttachments(prev => [...prev, ...pendings]);
+    const limits = await resolveIntakeLimits(settings.chatAttachments);
+    await filesToAttachments(files, limits, (pendingId, attachment) => {
+      if (!mountedRef.current) return;
+      setAttachments(prev => prev.map(item => (item.id === pendingId ? attachment : item)));
+    }, undefined, pendings);
+  };
+
+  // Pasted files (a screenshot, files copied in the file manager) become
+  // attachments, and the paste is stopped so no file text lands in the
+  // textbox. A paste without files is ordinary text.
   const handlePaste = (e: React.ClipboardEvent) => {
     const items = e.clipboardData?.items;
     if (!items) return;
-    const imageFiles: File[] = [];
+    const files: File[] = [];
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
-      if (item.kind === 'file' && item.type.startsWith('image/')) {
+      if (item.kind === 'file') {
         const file = item.getAsFile();
-        if (file) imageFiles.push(file);
+        if (file) files.push(file);
       }
     }
-    if (imageFiles.length === 0) return; // let normal text paste proceed
+    if (files.length === 0) return;
     e.preventDefault();
-    log.debug('Pasting image attachment(s)', { count: imageFiles.length });
-    imageFiles.forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        const dataUrl = ev.target?.result;
-        if (typeof dataUrl !== 'string') return;
-        const ext = (file.type.split('/')[1] || 'png').split('+')[0];
-        setAttachments(prev => [...prev, {
-          id: uuidv4(),
-          type: 'image',
-          content: dataUrl,
-          originalName: file.name && !/^image\.\w+$/i.test(file.name) ? file.name : `Pasted image.${ext}`,
-        }]);
-      };
-      reader.onerror = () => log.error('Failed to read pasted image');
-      reader.readAsDataURL(file);
-    });
+    void addFiles(files);
   };
-  
+
   // Handle file selection
   const handleFileSelect = () => {
     log.debug('File selection triggered');
@@ -515,89 +643,14 @@ const ChatInput: React.FC<ChatInputProps> = ({
     setIsDraggingFiles(false);
     if (disabled || isEditing) return;
 
-    const files = Array.from(e.dataTransfer.files ?? []);
-    if (files.length === 0) return;
-    log.debug('Adding dropped attachment(s)', { count: files.length });
+    void addFiles(Array.from(e.dataTransfer.files ?? []));
+  };
 
-    const results = await Promise.allSettled(files.map(fileToAttachment));
-    const nextAttachments = results.flatMap((result, index) => {
-      if (result.status === 'fulfilled') return [result.value];
-      log.error(`Failed to read dropped file: ${files[index]?.name ?? 'unknown'}`, result.reason);
-      return [];
-    });
-    if (nextAttachments.length > 0) {
-      setAttachments(prev => [...prev, ...nextAttachments]);
-    }
-  };
-  
-  // Process selected file
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
-    
-    const file = files[0];
-    log.debug('File selected', { fileName: file.name, fileSize: file.size, fileType: file.type });
-    try {
-      const mimeType = file.type || 'application/octet-stream';
-      const isText =
-        mimeType.startsWith('text/') ||
-        /\.(txt|md|json|csv|html?|xml|js|ts|jsx|tsx|css|scss)$/i.test(file.name);
-      if (!isText) {
-        const dataUrl = await readFileAsDataUrl(file);
-        const type: Attachment['type'] =
-          mimeType.startsWith('image/') ? 'image'
-            : mimeType.startsWith('audio/') ? 'audio'
-              : mimeType.startsWith('video/') ? 'video'
-                : 'document';
-        setAttachments(prev => [...prev, {
-          id: uuidv4(),
-          type,
-          content: dataUrl,
-          originalName: file.name,
-          mimeType,
-        }]);
-      } else {
-        setDialogTitle(t('chat.input.processingFile', { file: file.name }));
-        setDialogType('document');
-        setDialogContent('');
-        setIsProcessing(true);
-        setDialogOpen(true);
-        const text = await readFileAsText(file);
-        log.debug('File read successfully', { contentLength: text.length });
-        setDialogContent(text);
-        setIsProcessing(false);
-      }
-    } catch (error) {
-      log.error('Error reading file:', error);
-      setDialogContent(t('chat.input.readFailed'));
-      setIsProcessing(false);
-    }
-    
-    // Reset file input
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
-    }
-  };
-  
-  // Read file as text
-  const readFileAsText = (file: File): Promise<string> => {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      
-      reader.onload = (event) => {
-        if (typeof event.target?.result === 'string') {
-          resolve(event.target.result as string);
-        } else {
-          reject(new Error('Failed to read file'));
-        }
-      };
-      
-      reader.onerror = () => {
-        reject(new Error('Error reading file'));
-      };
-      
-      reader.readAsText(file);
-    });
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    // Clear the picker so choosing the same file again still fires a change.
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    void addFiles(files);
   };
 
   const readFileAsDataUrl = (file: Blob): Promise<string> =>
@@ -611,33 +664,6 @@ const ChatInput: React.FC<ChatInputProps> = ({
       reader.readAsDataURL(file);
     });
 
-  const fileToAttachment = async (file: File): Promise<Attachment> => {
-    const mimeType = file.type || 'application/octet-stream';
-    const isText =
-      mimeType.startsWith('text/') ||
-      /\.(txt|md|json|csv|html?|xml|js|ts|jsx|tsx|css|scss)$/i.test(file.name);
-    const content = isText
-      ? await readFileAsText(file)
-      : await readFileAsDataUrl(file);
-    const type: Attachment['type'] = isText
-      ? 'document'
-      : mimeType.startsWith('image/')
-        ? 'image'
-        : mimeType.startsWith('audio/')
-          ? 'audio'
-          : mimeType.startsWith('video/')
-            ? 'video'
-            : 'document';
-
-    return {
-      id: uuidv4(),
-      type,
-      content,
-      originalName: file.name,
-      mimeType,
-    };
-  };
-  
   const stopRecordingResources = () => {
     const stream = recordingStreamRef.current;
     recordingStreamRef.current = null;
@@ -751,7 +777,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
 
       log.debug('Audio stream obtained successfully');
       recordingStreamRef.current = stream;
-      pendingAudioBlobRef.current = null;
+      rememberPendingAudio(null);
       audioChunksRef.current = [];
 
       // Prefer formats accepted directly by OpenAI-compatible transcription
@@ -810,10 +836,6 @@ const ChatInput: React.FC<ChatInputProps> = ({
           recordingAttemptRef.current === attemptId
         ) {
           recordingAttemptRef.current += 1;
-          if (recordingIntervalRef.current) {
-            clearInterval(recordingIntervalRef.current);
-            recordingIntervalRef.current = null;
-          }
           setRecordingTime(0);
           setIsRecording(false);
           setIsProcessing(false);
@@ -854,7 +876,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
         setDialogOpen(true);
 
         if (audioBlob.size === 0) {
-          pendingAudioBlobRef.current = null;
+          rememberPendingAudio(null);
           setPendingAudioMimeType(undefined);
           setTranscriptionStatus(t('chat.input.noAudioData'));
           setTranscriptionState('error');
@@ -862,7 +884,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
           return;
         }
 
-        pendingAudioBlobRef.current = audioBlob;
+        rememberPendingAudio(audioBlob);
 
         try {
           const audioDataUrl = await readFileAsDataUrl(audioBlob);
@@ -883,10 +905,6 @@ const ChatInput: React.FC<ChatInputProps> = ({
 
       mediaRecorder.start();
       setIsRecording(true);
-
-      recordingIntervalRef.current = setInterval(() => {
-        setRecordingTime((previous) => previous + 1);
-      }, 1000);
     } catch (error) {
       if (!mountedRef.current || recordingAttemptRef.current !== attemptId) return;
 
@@ -920,12 +938,6 @@ const ChatInput: React.FC<ChatInputProps> = ({
       } finally {
         stopRecordingResources();
         setIsRecording(false);
-
-        if (recordingIntervalRef.current) {
-          clearInterval(recordingIntervalRef.current);
-          recordingIntervalRef.current = null;
-        }
-
         setRecordingTime(0);
       }
     }
@@ -952,7 +964,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
       recordingAttemptRef.current += 1;
       transcriptionAbortRef.current?.abort();
       transcriptionAbortRef.current = null;
-      pendingAudioBlobRef.current = null;
+      rememberPendingAudio(null);
       stopRecordingResources();
       setIsProcessing(false);
       setTranscriptionState('cancelled');
@@ -981,10 +993,10 @@ const ChatInput: React.FC<ChatInputProps> = ({
         : {}),
     };
     
-    setAttachments([...attachments, newAttachment]);
+    setAttachments(prev => [...prev, newAttachment]);
     transcriptionAbortRef.current?.abort();
     transcriptionAbortRef.current = null;
-    pendingAudioBlobRef.current = null;
+    rememberPendingAudio(null);
     setPendingAudioDataUrl(null);
     setPendingAudioMimeType(undefined);
     setTranscriptionState('idle');
@@ -994,7 +1006,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
   // Remove attachment
   const handleRemoveAttachment = (id: string) => {
     log.debug('Removing attachment', { id });
-    setAttachments(attachments.filter(att => att.id !== id));
+    setAttachments(prev => prev.filter(att => att.id !== id));
   };
   
   return (
@@ -1088,19 +1100,29 @@ const ChatInput: React.FC<ChatInputProps> = ({
         {/* Attachments display */}
         {attachments.length > 0 && (
           <Box sx={{ mb: 2, display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-            {attachments.map((attachment) => (
+            {attachments.map((attachment) => {
+              const name = attachment.originalName || t('chat.input.attachment', { type: attachment.type });
+              const status = attachment.pending
+                ? t('chat.attachments.reading')
+                : attachment.note ? attachmentStatusText(attachment.note, t, tp) : undefined;
+              const nameOnly = isNameOnlyNote(attachment.note);
+              return (
               <Paper
                 key={attachment.id}
                 variant="outlined"
-                sx={{ 
-                  p: 1, 
-                  display: 'flex', 
+                data-testid="chat-attachment-chip"
+                sx={{
+                  p: 1,
+                  display: 'flex',
                   alignItems: 'center',
                   borderRadius: 1,
-                  bgcolor: 'background.default'
+                  bgcolor: 'background.default',
+                  ...(nameOnly && { borderColor: 'warning.main' }),
                 }}
               >
-                {attachment.type === 'image' ? (
+                {attachment.pending ? (
+                  <CircularProgress size={18} sx={{ mr: 1 }} />
+                ) : attachment.type === 'image' ? (
                   <Box
                     component="img"
                     src={attachment.content}
@@ -1118,21 +1140,52 @@ const ChatInput: React.FC<ChatInputProps> = ({
                 ) : (
                   <MicIcon fontSize="small" sx={{ mr: 1 }} />
                 )}
-                <Typography variant="body2" noWrap sx={{ maxWidth: 150 }}>
-                  {attachment.originalName || t('chat.input.attachment', { type: attachment.type })}
-                </Typography>
-                <IconButton 
-                  size="small" 
+                <Tooltip title={status ? `${name} · ${status}` : name}>
+                  <Box sx={{ minWidth: 0, maxWidth: 220 }}>
+                    <Typography variant="body2" noWrap>
+                      {name}
+                    </Typography>
+                    {status && (
+                      <Typography
+                        variant="caption"
+                        noWrap
+                        component="div"
+                        data-testid="chat-attachment-status"
+                        color={nameOnly ? 'warning.main' : 'text.secondary'}
+                      >
+                        {status}
+                      </Typography>
+                    )}
+                  </Box>
+                </Tooltip>
+                <IconButton
+                  size="small"
+                  aria-label={t('chat.attachments.remove', { name })}
                   onClick={() => handleRemoveAttachment(attachment.id)}
                   sx={{ ml: 1 }}
                 >
                   <CloseIcon fontSize="small" />
                 </IconButton>
               </Paper>
-            ))}
+              );
+            })}
           </Box>
         )}
         
+        {visibleSlashNotice && (
+          <SlashCommandNoticeBanner notice={visibleSlashNotice} onClose={() => setSlashNotice(null)} />
+        )}
+
+        {slashMenuOpen && (
+          <SlashCommandMenu
+            commands={slashMatches}
+            activeIndex={activeSlashIndex}
+            emptyText={slashEmptyText}
+            onHover={setSlashIndex}
+            onChoose={chooseSlashCommand}
+          />
+        )}
+
         {/* Edit banner: shown while editing an existing message in the input. */}
         {isEditing && (
           <Box sx={{ mb: 1, display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -1159,6 +1212,9 @@ const ChatInput: React.FC<ChatInputProps> = ({
             height={editorHeight}
             dataTour="chat-input"
             ariaLabel={isEditing ? t('chat.input.editMessage') : t('chat.input.message')}
+            ariaControls={slashMenuOpen ? SLASH_MENU_ID : undefined}
+            ariaActiveDescendant={slashMenuOpen && slashMatches[activeSlashIndex]
+              ? slashOptionId(slashMatches[activeSlashIndex].id) : undefined}
             placeholder={isEditing ? t('chat.input.editPlaceholder') : (placeholder || t('chat.input.placeholder'))}
             onKeyDown={handleKeyPress}
             onPaste={handlePaste}
@@ -1192,7 +1248,8 @@ const ChatInput: React.FC<ChatInputProps> = ({
             ref={fileInputRef}
             onChange={handleFileChange}
             style={{ display: 'none' }}
-            accept="image/*,audio/*,video/*,.pdf,.txt,.md,.json,.csv,.html,.xml,.js,.ts,.jsx,.tsx,.css,.scss"
+            multiple
+            data-testid="chat-attach-input"
           />
 
           {/* Audio recording button */}
@@ -1262,7 +1319,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
                 <IconButton
                   color="primary"
                   onClick={handleSend}
-                  disabled={disabled || (!message.trim() && attachments.length === 0)}
+                  disabled={!pendingSlashCommand && (disabled || attachmentsPending || (!message.trim() && attachments.length === 0))}
                   aria-label={t('chat.input.send')}
                   sx={{
                     width: 44,
@@ -1309,7 +1366,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
                 visual picker and choose a node from the pre-rendered flow. */}
             {(onSelectNode || isEditing) && availableNodes.length > 0 && (
               <>
-                <Tooltip title={isEditing
+                <Tooltip disableInteractive title={isEditing
                   ? t('chat.input.nodeEditing')
                   : (nodeOverrideActive
                     ? t('chat.input.nodeOverride')
@@ -1341,7 +1398,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
                   checked={requireApproval}
                   onChange={(e) => onRequireApprovalChange(e.target.checked)}
                   size="small"
-                  disabled={disabled}
+                  disabled={approvalSettingDisabled ?? disabled}
                 />
               }
               label={<Typography variant="caption">{t('chat.input.requireApprovals')}</Typography>}
@@ -1353,7 +1410,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
                 composer is disabled while a run is in flight or paused, which
                 is exactly when opening the debugger is most useful. */}
             {onToggleDebugger && (
-              <Tooltip title={debuggerOpen ? t('chat.input.debuggerClose') : t('chat.input.debuggerOpen')}>
+              <Tooltip disableInteractive title={debuggerOpen ? t('chat.input.debuggerClose') : t('chat.input.debuggerOpen')}>
                 <Chip
                   icon={<BugReportIcon />}
                   label={t('chat.input.debugger')}
@@ -1431,7 +1488,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
               <Checkbox
                 checked={requireApproval}
                 onChange={(e) => onRequireApprovalChange(e.target.checked)}
-                disabled={disabled}
+                disabled={approvalSettingDisabled ?? disabled}
               />
             }
             label={t('chat.input.requireApprovals')}
@@ -1531,7 +1588,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
           {dialogType === 'audio' &&
             !isProcessing &&
             (transcriptionState === 'empty' || transcriptionState === 'error') &&
-            pendingAudioBlobRef.current !== null && (
+            hasPendingAudio && (
               <Button onClick={handleRetryTranscription}>
                 {t('chat.input.retryTranscription')}
               </Button>

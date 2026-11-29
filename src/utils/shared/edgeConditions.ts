@@ -11,8 +11,8 @@
  * deterministic default route that fires on ANY reply (including plain text), so
  * a process node carrying an `always` edge advances instead of silently
  * terminating when a small model does not emit a handoff tool call (issue #111).
- * It replaces the non-obvious always-matching `[\s\S]*` regex workaround and
- * needs no `value`.
+ * It replaces the non-obvious always-matching `[\s\S]*` regex flows used before,
+ * and needs no `value`.
  *
  * Conditions may also leave a Start or Static node, which lets a flow check a
  * message BEFORE any model sees it. Such a flow re-enters at its Start node on
@@ -79,12 +79,12 @@ export const VALUELESS_CONDITION_KINDS: readonly EdgeConditionKind[] = ['always'
 export const EDGE_CONDITION_TARGETS: readonly EdgeConditionTarget[] = ['last-assistant', 'last-message', 'last-user', 'variable'];
 
 /** Node types whose outgoing edges may carry a routing condition. */
-export const CONDITION_SOURCE_NODE_TYPES: readonly string[] = ['process', 'start', 'static'];
+export const CONDITION_SOURCE_NODE_TYPES: readonly string[] = ['process', 'start', 'static', 'human'];
 
 /** The message a condition tests when it names no target, by the node it leaves. */
 export function defaultConditionTarget(sourceNodeType: string | undefined): EdgeConditionTarget {
   if (sourceNodeType === 'start') return 'last-user';
-  if (sourceNodeType === 'static') return 'last-message';
+  if (sourceNodeType === 'static' || sourceNodeType === 'human') return 'last-message';
   return 'last-assistant';
 }
 

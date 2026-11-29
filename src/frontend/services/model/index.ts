@@ -1,6 +1,8 @@
 import { Model } from '@/shared/types';
 import { ModelTestResult, NormalizedModel } from '@/shared/types/model/response';
 import { createLogger } from '@/utils/logger';
+import { baseRevisionHeaders, editConflictFrom, type EditConflict } from '@/frontend/services/sharedItems';
+import { lazyBrowserService } from '@/frontend/services/lazyBrowserService';
 
 const log = createLogger('frontend/services/model');
 
@@ -10,6 +12,20 @@ export interface ModelResult {
   success: boolean;
   model?: Model;
   error?: string;
+  /** Multi-user mode (#575): someone else saved this model first; nothing was saved. */
+  conflict?: EditConflict;
+}
+
+/** A failed request, with the answer the server gave. */
+class ModelRequestError extends Error {
+  readonly status: number;
+  readonly data: unknown;
+  constructor(message: string, status: number, data: unknown) {
+    super(message);
+    this.name = 'ModelRequestError';
+    this.status = status;
+    this.data = data;
+  }
 }
 
 interface ModelsResult {
@@ -81,7 +97,7 @@ class ModelService {
           data 
         });
         
-        throw new Error(errorMessage);
+        throw new ModelRequestError(errorMessage, response.status, data);
       }
       
       // Log success
@@ -217,7 +233,12 @@ class ModelService {
     }
   }
 
-  async updateModel(model: Model): Promise<ModelResult> {
+  /**
+   * Multi-user mode (#575): the save names the version its editor opened
+   * (registered by the model editor's edit lease). When someone else saved in
+   * between, the result carries `conflict` and nothing is saved.
+   */
+  async updateModel(model: Model, options: { baseRevision?: string | null } = {}): Promise<ModelResult> {
     try {
       // First validate the model has required fields
       if (!model.id) {
@@ -237,6 +258,7 @@ class ModelService {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
+          ...baseRevisionHeaders('model', model.id, options.baseRevision),
         },
         body: JSON.stringify(model),
       });
@@ -260,6 +282,9 @@ class ModelService {
         displayName: model.displayName,
         error: error instanceof Error ? error.message : error 
       });
+
+      const conflict = error instanceof ModelRequestError ? editConflictFrom(error.status, error.data) : null;
+      if (conflict) return { success: false, error: conflict.message, conflict };
 
       // Return a user-friendly error message
       const errorMessage = error instanceof Error ? error.message : 'Failed to update model';
@@ -447,29 +472,7 @@ class ModelService {
   }
 }
 
-// Lazy initialization to prevent SSR issues
-let _modelService: ModelService | null = null;
+const lazyModelService = lazyBrowserService('ModelService', () => new ModelService());
 
-export const getModelService = (): ModelService => {
-  if (typeof window === 'undefined') {
-    throw new Error('ModelService can only be used in browser environment');
-  }
-
-  if (!_modelService) {
-    _modelService = new ModelService();
-  }
-
-  return _modelService;
-};
-
-// Lazy proxy: this module gets pulled into server bundles (it is imported by client
-// components that Next also evaluates during SSR/prerender), so importing it must never
-// throw. The browser-only guard fires only if a method is actually *invoked* on the
-// server - which never happens in normal use.
-export const modelService: ModelService = new Proxy({} as ModelService, {
-  get(_target, prop) {
-    const service = getModelService();
-    const value = (service as unknown as Record<string | symbol, unknown>)[prop];
-    return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(service) : value;
-  }
-});
+export const getModelService = lazyModelService.get;
+export const modelService = lazyModelService.service;

@@ -1,6 +1,7 @@
 import type { DecisionRule, FlowDecision } from '@/utils/shared/decisionRules';
 import type { EdgeConditionTarget, RecordedVariableSource } from '@/utils/shared/edgeConditions';
 import type { DecisionQuestion } from '@/utils/shared/modelDecision';
+import type { HumanField, HumanNoChoice, HumanOutcome, HumanRoute, HumanStepMode, HumanStepProperties } from '@/utils/shared/humanStep';
 import type { ModelInputSnapshot } from '@/shared/types/execution/modelInput';
 import type { DebuggerStateView } from '@/shared/types/execution/debuggerState';
 export type {
@@ -21,9 +22,12 @@ import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import type { MCPToolParameterPresets, McpSkillSelection } from '@/shared/types/mcp';
 import OpenAI from 'openai';
 import type { ModelMediaPart } from '@/shared/types/model/media';
+import type { FlujoFunctionToolCall } from '@/shared/types/openai';
 import type { NormalizedChatError } from '@/shared/types/execution/errors';
 import type { MeetingToolAction } from '@/shared/types/meeting';
+import type { FlujoSystemPromptSectionId } from '@/shared/utils/flujoSystemPrompt';
 import type { ConversationCompactionState } from './compaction/types';
+import type { ManualCompactionRequest } from './compaction/manualRequest';
 import type { ResponsesSessionState } from '@/backend/services/model/adapters/responsesSessionState';
 import type {
   Persona,
@@ -167,10 +171,12 @@ export interface ProcessNodeProperties {
     systemPromptPolicy?: 'stable' | 'per-turn';
     excludeModelPrompt?: boolean;
     excludeStartNodePrompt?: boolean;
-    /** When true, suppress the hardcoded `# GENERAL INFORMATION:` system block
-     *  (workflow/handoff guidance) from the rendered prompt. Independent of
-     *  excludeModelPrompt. Defaults to false (block shown). Issue #67. */
+    /** When true, leave out all of FLUJO's own `# GENERAL INFORMATION:`
+     *  sections. Independent of excludeModelPrompt. Defaults to false. Issue #67. */
     excludeSystemPrompt?: boolean;
+    /** FLUJO sections to leave out one by one (`workflow`, `agents`, …).
+     *  Each section is only added when the step can use it anyway. */
+    excludeSystemPromptSections?: FlujoSystemPromptSectionId[];
     /** How much of the conversation the node's MODEL sees. Mirrors the subflow
      *  node's input modes so a process node can run scoped to the current task
      *  or fully self-contained:
@@ -215,6 +221,16 @@ export interface ProcessNodeProperties {
      *  visit. The list is re-injected into the system prompt each turn and shown
      *  live in the UI. Off by default (undefined/false = off). */
     enableTodoTool?: boolean;
+    /** #1448: how MCP tool descriptions reach the model. 'auto' (default) sends
+     *  names first and loads full descriptions on demand once they would fill
+     *  a noticeable share of the context window; 'on-demand' always does;
+     *  'up-front' sends every description each turn. */
+    toolLoading?: import('@/shared/types/flow/toolLoading').ToolLoadingMode;
+    /** #1448: offer `run_tool_script` (code mode). 'auto' (default) offers it
+     *  together with on-demand descriptions; 'on' always; 'off' never. */
+    codeMode?: import('@/shared/types/flow/toolLoading').CodeModeSetting;
+    /** #1226: this step's own tool result size limit; absent = the workspace setting. */
+    toolResultLimit?: import('@/shared/toolResultLimit').StepToolResultLimit;
     /** Issue #415: explicit native Persona tools authored for this Process. */
     personaTools?: PersonaNativeAbilityId[];
     boundModel?: string;
@@ -239,10 +255,9 @@ export interface ProcessNodeProperties {
      */
     maxTokens?: number;
     /**
-     * Per-node summarizing-compaction control (issue #248). `'off'` opts this
-     * node OUT of compaction even when the global experimental flag is on;
-     * `'auto'` (or unset) inherits the global setting. A node cannot turn
-     * compaction ON by itself — it stays gated behind `compactionEnabled`.
+     * Per-node summarizing-compaction control (issue #248). Compaction is on
+     * for every node (#1449); `'off'` opts this node OUT, `'auto'` (or unset)
+     * keeps it.
      */
     compactionMode?: 'auto' | 'off';
     /**
@@ -553,11 +568,23 @@ export interface SubflowLaneResult {
     conversationId?: string;
     /** Stable caller-visible handle for a resumable keyed child conversation. */
     sessionKey?: string;
+    /** The child stopped at a Human step and waits, saved, for a person (#1095). */
+    waiting?: SubflowHumanWait[];
+}
+
+/** A sub-flow child that waits for a person: its step and the call the parent shows for it. */
+export interface SubflowHumanWait {
+    requestId: string;
+    toolCallId: string;
+    conversationId: string;
+    call: FlujoFunctionToolCall;
 }
 
 export type SubflowInvocationLaneStatus =
     | 'pending'
     | 'running'
+    /** The child stopped at a Human step and is saved; `humanTasks` names the steps (#1095). */
+    | 'waiting'
     | 'completed'
     | 'error'
     | 'cancelled';
@@ -584,6 +611,8 @@ export interface SubflowInvocationLane extends SubflowLanePlan {
     resumedVisit?: boolean;
     /** Issue #390: 1-based ordinal of the visit currently executing. */
     sessionVisit?: number;
+    /** While `waiting`: the child's Human steps (its own, or its children's). The parent shows their calls; answers go to the step's owner. */
+    humanTasks?: Array<{ requestId: string; toolCallId: string }>;
 }
 
 export type SubflowInvocationStatus = 'running' | 'blocked' | 'ready' | 'folded';
@@ -683,6 +712,57 @@ export interface StaticNodeParams extends BaseNodeParams<StaticNodeProperties> {
     type: 'static';
 }
 
+export interface HumanNodeParams extends BaseNodeParams<HumanStepProperties> {
+    /** Routing conditions on this node's outgoing edges, keyed by edge id. */
+    edgeConditions?: Record<string, EdgeCondition>;
+    /** Outgoing edges drawn for one answer (yes, no, timed out), keyed by edge id. */
+    humanRoutes?: Record<string, HumanRoute>;
+    /** Outgoing control edges in author order, so the first match is deterministic. */
+    orderedOutgoingEdges?: string[];
+    type: 'human';
+}
+
+/** A person's saved answer to a Human step. */
+export interface HumanTaskDecision {
+    decisionId: string;
+    outcome: HumanOutcome;
+    /** The typed answers or the changed text, already checked. */
+    value?: unknown;
+    /** Digest of `value`, so a changed text is a new version with its own identity. */
+    valueDigest?: string;
+    decidedAt: string;
+    /** Where the answer came from. `expiry` is the deadline, never a person. */
+    channel: 'chat' | 'api' | 'approvals' | 'mcp' | 'expiry' | 'evaluation';
+    idempotencyKey?: string;
+}
+
+/**
+ * A Human step that is waiting, frozen when the wait began (#1095). Saved with the
+ * conversation, so the wait, its content and its deadline survive a restart. What the
+ * person sees is fixed here and covered by `digest`; the node's later edits do not change it.
+ */
+export interface HumanTaskState {
+    requestId: string;
+    toolCallId: string;
+    nodeId: string;
+    logicalRunId?: string;
+    mode: HumanStepMode;
+    title: string;
+    prompt: string;
+    candidate?: string;
+    format?: 'text' | 'json';
+    fields?: HumanField[];
+    outputVariable: string;
+    onReject: HumanNoChoice;
+    onTimeout: HumanNoChoice;
+    rejectedText?: string;
+    timedOutText?: string;
+    digest: string;
+    createdAt: string;
+    expiresAt: string;
+    decision?: HumanTaskDecision;
+}
+
 export interface StaticAttachment {
     id?: string;
     type: 'document' | 'audio' | 'image' | 'video';
@@ -780,7 +860,7 @@ export interface StaticNodeProperties {
 }
 
 // Union type for all node params
-export type NodeParams = StartNodeParams | ProcessNodeParams | FinishNodeParams | MCPNodeParams | SubflowNodeParams | ResourceNodeParams | SignalNodeParams | StaticNodeParams;
+export type NodeParams = StartNodeParams | ProcessNodeParams | FinishNodeParams | MCPNodeParams | SubflowNodeParams | ResourceNodeParams | SignalNodeParams | StaticNodeParams | HumanNodeParams;
 
 // Resource node (Tier 3) — a config-holder like the MCP node: it represents a
 // data artifact in the graph and is never executed. FlowConverter folds its
@@ -1032,6 +1112,8 @@ export interface SharedState extends DebuggerStateView {
     messages: FlujoChatMessage[];
     /** Versioned provider-wire summary artifacts, persisted separately. */
     compactionState?: ConversationCompactionState;
+    /** The person's latest "/compact"; honoured by the next model call (#1225). */
+    compactionRequest?: ManualCompactionRequest;
     /** Codex SDK threads persisted with the conversation, keyed by Process node id. */
     codexSessions?: Record<string, CodexSessionMetadata>;
     /** Bounded native Responses windows; never replace canonical messages. */
@@ -1149,6 +1231,14 @@ export interface SharedState extends DebuggerStateView {
       argumentsJson: string;
       decision?: 'approved' | 'rejected';
     };
+    /** A Human step that waits for a person, or whose answer the node has not applied yet. */
+    humanTask?: HumanTaskState;
+    /** The latest Human step answers of this conversation, newest last, for the record. */
+    humanTaskLog?: Array<Pick<HumanTaskDecision, 'decisionId' | 'outcome' | 'decidedAt' | 'channel' | 'valueDigest'> & {
+      requestId: string;
+      nodeId: string;
+      candidateDigest: string;
+    }>;
     /**
      * Synthetic tools (`read_resource`, `list_mcp_resources`) that have been
      * armed at any point in this conversation.
@@ -1166,6 +1256,19 @@ export interface SharedState extends DebuggerStateView {
      * a run. Plain string[] so it persists with the conversation.
      */
     armedSyntheticTools?: string[];
+    /**
+     * Deferred MCP tools the model loaded with `search_tools` or ran with
+     * `call_tool` (#1448), by model-facing name, sorted. Once loaded a tool
+     * keeps its full description for the rest of the conversation, so the tool
+     * block only grows (prompt cache). Plain string[] so it persists.
+     */
+    loadedDeferredTools?: string[];
+    /**
+     * Runtime-only: the current step's deferred-tool and code-mode catalog,
+     * set by ProcessNode.prep as a non-enumerable property so it is never
+     * persisted or cloned. Missing after a restart; the executors rebuild it.
+     */
+    stepToolCatalog?: import('./toolLoading/toolLoadingExecutors').StepToolCatalog;
     /**
      * Frozen system-prompt string per process node, captured on first render of
      * a conversation and re-sent byte-identically thereafter (#249). Keyed by
@@ -1239,6 +1342,11 @@ export interface SharedState extends DebuggerStateView {
     // fires: the next ProcessNode.prep strips all tools so the model can only
     // produce a text summary. Cleared once the summary turn completes.
     forceSummaryTurn?: boolean;
+    // #1419: the Process node handed off to Finish without an answer. Its next
+    // step runs once more with no tools and asks for the answer as text; then
+    // the run follows `edgeId` to Finish. Cleared when that step ends, and at
+    // the start of every run, so it can never outlive one request.
+    finishAnswerTurn?: { nodeId: string; edgeId: string };
     // True once the run landed at the turn cap; carried onto the run result.
     capped?: boolean;
     // Why the run was capped (currently only 'maxTurns').
@@ -1479,6 +1587,13 @@ export interface SharedState extends DebuggerStateView {
     onApprovalRequired?: 'auto' | 'fail' | 'pause';
 
     /**
+     * A sub-flow cannot pause on its own, so it asks for approval live, in this
+     * conversation: the one whose chat the person is viewing (#1284).
+     * Runtime-only; inherited from the parent run.
+     */
+    approvalConversationId?: string;
+
+    /**
      * True for a transient run (subflow child, future scheduler runs): this
      * state must NEVER reach the conversations/* store, so it never appears in
      * the chat sidebar. The policy travels ON the state and is enforced inside
@@ -1614,6 +1729,8 @@ export interface ProcessNodePrepResult extends BasePrepResult {
     requireToolApproval?: boolean;
     /** Approval behavior forwarded to adapters which execute their own tool loop. */
     onApprovalRequired?: 'auto' | 'fail' | 'pause';
+    /** A sub-flow's approval card shows in this conversation. */
+    approvalConversationId?: string;
     /** Unattended run (issue #258): forwarded so the synthetic `question` tool
      *  degrades to a tool-error instead of blocking for an answer. */
     unattended?: boolean;
@@ -1621,6 +1738,10 @@ export interface ProcessNodePrepResult extends BasePrepResult {
      *  the turn cap fired. When true, execCore sends NO tools so the model can
      *  only produce a final text summary. */
     forceSummaryTurn?: boolean;
+    /** #1419: set from SharedState.finishAnswerTurn. The step sends no tools,
+     *  ends with FINISH_ANSWER_INSTRUCTION on the wire and returns
+     *  FINAL_RESPONSE_ACTION, so runFlow can go on to Finish. */
+    finishAnswerTurn?: boolean;
     /** Debugger model-input visualization (issue #153). Computed in prep (where
     *  the threaded/folded/scoped views are all in scope) and promoted onto the
     *  DebugStep by FlowExecutor. Populated only when the run is in debug mode /
@@ -1649,6 +1770,12 @@ export interface ProcessNodePrepResult extends BasePrepResult {
     takeModelStepOrdinal?: () => number;
     /** Records a fallback policy member as it is tried. Not enumerable, like the ordinal. */
     recordModelUsed?: (modelId: string) => void;
+    /** Non-enumerable: the step's deferred-tool and code-mode catalog (#1448). */
+    toolCatalog?: import('./toolLoading/toolLoadingExecutors').StepToolCatalog;
+    /** Non-enumerable: records deferred tools the model loaded (#1448). */
+    markToolsLoaded?: (names: readonly string[]) => void;
+    /** #1226: the step's own tool result size limit and where moved results are kept. */
+    toolResults?: import('@/shared/toolResultLimit').StepToolResults;
     /** Runtime-only run cancellation forwarded to the in-flight model call. */
     abortSignal?: AbortSignal;
     /** Safe actor attribution paired with executionAuthority for fail-closed writes. */
@@ -1698,6 +1825,12 @@ export interface SubflowNodePrepResult extends BasePrepResult {
     chainDepth?: number;
     /** Parent conversation id, for nesting provenance. */
     parentRunId?: string;
+    /** The parent run's approval setting; a child uses the same gate (#1284). */
+    requireApproval?: boolean;
+    /** Where the child asks for approval live: the conversation the person views. */
+    approvalConversationId?: string;
+    /** The parent run's no-approver outcome, passed unchanged to the child. */
+    onApprovalRequired?: 'auto' | 'fail' | 'pause';
     /** The parent run's planned-execution id (issue #220), passed unchanged to
      *  each child run so a persisted sub-flow conversation inherits the parent's
      *  wave membership instead of falling into the "Ad-hoc" bucket. Undefined for
@@ -1826,6 +1959,8 @@ export interface SubflowNodeExecResult extends BaseExecResult {
     lanes?: SubflowLaneResult[];
     /** True when SOME (but not all) lanes succeeded under 'collect-all'. */
     partial?: boolean;
+    /** Children that stopped at a Human step; the parent waits for them before it joins (#1095). */
+    waiting?: SubflowHumanWait[];
 }
 
 // Union type for all exec results

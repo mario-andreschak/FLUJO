@@ -11,7 +11,19 @@ import {
 import { TestConnectionEvent } from '@/shared/types/streaming';
 import { readNdjsonStream } from '@/frontend/utils/ndjsonReader';
 import { createLogger } from '@/utils/logger';
-import { FEATURES } from '@/config/features'; // Import the feature flags
+import type { DeletePlan } from '@/shared/types/deletePlan';
+import {
+  MCP_SERVER_IN_USE_CODE,
+  type McpServerDeleteSummary,
+  type McpServerInUseResponse,
+  type McpServerUsage,
+} from '@/shared/types/mcp/serverUsage';
+
+export type McpServerDeleteResult =
+  | { status: 'deleted'; summary?: McpServerDeleteSummary }
+  | { status: 'in-use'; usage: McpServerUsage; changed: boolean; error: string }
+  | { status: 'failed'; error: string };
+import { announceEditConflict, baseRevisionHeaders, editConflictFrom } from '@/frontend/services/sharedItems';
 import {
   callStreamingTool,
   type StreamingToolCallOptions,
@@ -78,14 +90,14 @@ class MCPService {
    * List tools available from an MCP server with caching
    */
   /** The events a server can report; empty when it has none or cannot be reached. */
-  async listServerEvents(serverName: string): Promise<{ supported: boolean; events: McpEventEntry[] }> {
+  async listServerEvents(serverName: string): Promise<{ supported: boolean; channel: boolean; events: McpEventEntry[] }> {
     try {
       const response = await fetch(`/api/mcp/servers/${encodeURIComponent(serverName)}/events`);
-      const data = await response.json() as { supported?: boolean; events?: McpEventEntry[] };
-      return { supported: data.supported === true, events: data.events ?? [] };
+      const data = await response.json() as { supported?: boolean; channel?: boolean; events?: McpEventEntry[] };
+      return { supported: data.supported === true, channel: data.channel === true, events: data.events ?? [] };
     } catch (error) {
       log.warn(`Failed to list events for ${serverName}`, error);
-      return { supported: false, events: [] };
+      return { supported: false, channel: false, events: [] };
     }
   }
 
@@ -489,18 +501,37 @@ class MCPService {
    * The update is considered successful if the config is saved correctly,
    * regardless of whether the server can connect with the new configuration.
    */
-  async updateServerConfig(serverName: string, updates: Partial<MCPServerConfig>) {
+  async updateServerConfig(serverName: string, updates: Partial<MCPServerConfig>,
+    options: { baseRevision?: string | null } = {}) {
     try {
       const response = await fetch(`/api/mcp/servers/${encodeURIComponent(serverName)}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
+          // Multi-user mode (#575): the version the open editor started from.
+          ...baseRevisionHeaders('mcp-server', serverName, options.baseRevision),
         },
         body: JSON.stringify(updates),
       });
 
       // PUT /api/mcp/{name} returns the updated config on success, or { error } on failure.
       const data = await response.json();
+
+      // Multi-user mode (#575): someone else saved this server first. Nothing
+      // was saved; the page's conflict host asks what to keep (the editor has
+      // usually closed by now).
+      const conflict = editConflictFrom(response.status, data);
+      if (conflict) {
+        announceEditConflict({
+          conflict,
+          mine: updates,
+          saveMine: async () => {
+            const retry = await this.updateServerConfig(serverName, updates, { baseRevision: conflict.currentRevision });
+            return 'success' in retry && retry.success === true;
+          },
+        });
+        return { success: false, error: conflict.message, conflict };
+      }
 
       if (response.ok) {
         log.info(`Successfully updated server config for ${serverName}`);
@@ -701,18 +732,28 @@ class MCPService {
   }
 
   /**
-   * Delete an MCP server configuration
+   * Delete an MCP server configuration. While flows, Personas or automations
+   * still use it, nothing is deleted and the answer lists every place (#1389);
+   * send the person's choices as `plan` to switch or release them first.
    */
-  async deleteServerConfig(serverName: string) {
+  async deleteServerConfig(serverName: string, plan?: DeletePlan): Promise<McpServerDeleteResult> {
     try {
       const response = await fetch(`/api/mcp/servers/${encodeURIComponent(serverName)}`, {
         method: 'DELETE',
+        ...(plan ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan }) } : {}),
       });
-
-      return await response.json();
+      const body = await response.json().catch(() => ({})) as Partial<McpServerInUseResponse> & {
+        error?: string;
+        summary?: McpServerDeleteSummary;
+      };
+      if (response.ok) return { status: 'deleted', ...(body.summary ? { summary: body.summary } : {}) };
+      if (response.status === 409 && body.code === MCP_SERVER_IN_USE_CODE && body.usage) {
+        return { status: 'in-use', usage: body.usage, changed: body.changed === true, error: body.error ?? '' };
+      }
+      return { status: 'failed', error: body.error || `Failed to delete server config (${response.status})` };
     } catch (error) {
       log.warn(`Failed to delete server config for ${serverName}:`, error);
-      return { error: 'Failed to delete server config' };
+      return { status: 'failed', error: 'Failed to delete server config' };
     }
   }
 

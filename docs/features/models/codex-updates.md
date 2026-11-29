@@ -3,7 +3,11 @@
 The Codex model picker and connection wizard discover the catalogue through the
 same workspace's file-backed ChatGPT login and ordinary Codex executable used
 for inference. They call the public app-server `model/list` protocol, including
-all pages, and use its reasoning options. There is no FLUJO-maintained list of
+all pages, and use its reasoning options and speed tiers. The **Priority** choice
+(Codex's "Fast" tier) is offered only for models whose catalogue entry lists the
+`priority` tier; FLUJO sends the saved tier as the thread's `serviceTier` and
+uses `default` otherwise, so a personal Codex Fast setting never applies to
+FLUJO by accident. There is no FLUJO-maintained list of
 Codex model names. Discovery creates no thread, inference turn or tool call.
 
 The catalogue is cached for one minute per workspace, login revision and CLI
@@ -21,7 +25,17 @@ version, initialize over real stdio, return every catalogue page within bounded
 page/model counts, reject invalid parameters with the expected JSON-RPC error
 frame, and parse the installed public SDK's start/resume execution options. The
 SDK's `--experimental-json` spelling is checked even when it is a hidden CLI
-alias. These probes request no thread, turn or tool execution.
+alias. The running app-server must also name the same version in its
+`initialize` answer. Last, the candidate runs one conversation turn in its own
+empty home against a small stand-in for the model service on 127.0.0.1, and
+FLUJO's own conversation code must read the reply and its token totals. This
+uses no login, account or real model, and runs no tools.
+
+FLUJO needs Codex 0.162.1 or newer for ordinary conversations (steering, fork,
+live text, token totals and questions). Every ordinary conversation reads the
+version from `initialize` and stops a too-old program before any thread or
+turn exists, with a plain message. A server that does not name its version is
+allowed, because update qualification already checked it.
 
 An atomic receipt records the binary version and digest, installed SDK version,
 app-server protocol contract and qualification contract. A receipt from an older
@@ -58,6 +72,28 @@ required verification gates. This keeps the SDK wrapper moving independently of
 manual model-name edits. Application releases and deployments still follow the
 normal release gates; an older deployed image must first receive this change.
 
+### Recorded protocol check
+
+`npm run record:codex-protocol` starts the bundled CLI in an empty temporary
+Codex home, points it at the local stand-in for the model service on
+127.0.0.1 (`scripts/codex-stand-in.mjs`), and records every app-server message to
+`__tests__/model/fixtures/codexAppServerProtocol.json`. No login, account or
+real model call is used. It records a new conversation, a resume after restart,
+a turn refused because the plan's limit is used up, a fork after the first
+turn, a turn with an output schema, a connection lost before Codex saved the
+input, a connection lost mid-answer, and Codex compacting the conversation on
+its own. The recorder itself checks that the schema reached the model request
+and that FLUJO's compaction carry reached the model after the summary. Machine
+name, install id and paths are replaced by placeholders.
+
+`__tests__/model/codexAppServerProtocolReplay.test.ts` plays that recording
+through FLUJO's real conversation code. It fails when the installed CLI or SDK
+no longer matches the recording, so every Codex update (including Dependabot's)
+must re-record and pass these checks: text deltas, final answer, token totals,
+plan limits, resume without double counting, the plain usage-limit message, the
+fork checks, the output schema, both lost-connection cases and the compaction
+carry. The recording uses the same request fields FLUJO sends.
+
 The optional experimental host catalogue snapshot checks compatibility against
 the selected executable's actual version instead of a hardcoded CLI generation.
 It remains an explicitly enabled, per-invocation immutable override.
@@ -79,15 +115,49 @@ Steering uses the active turn ID and acknowledges the mailbox only after the
 server accepts it. A received completion-race rejection returns the correction
 to the inbox and invalidates session reuse. Cancellation interrupts the owned
 turn and closes the child; text already displayed stays in the transcript.
-Uncertain ordinary submissions fail without an automatic replacement turn.
-`FLUJO_CODEX_APP_SERVER=0` selects the retained SDK route for an intentional
-rollback; API-key, restricted and Native routes still use their admitted paths.
+
+Every input FLUJO sends (`turn/start` and `turn/steer`) carries its own
+`clientUserMessageId`. When the connection to Codex is lost while an input may
+have arrived, FLUJO starts a new connection, resumes the thread and looks the id
+up in `thread/turns/list` before doing anything else:
+
+- Codex has a finished turn for it: FLUJO shows the answer it had not seen and
+  sends nothing again. Its token totals count only if Codex reports them.
+- Codex has an interrupted turn for it: FLUJO asks Codex to continue from where
+  it stopped, without the original input.
+- Codex has no such turn: the same input, with the same id, is sent once more.
+- A steer lost with the connection is acknowledged if Codex has it and returned
+  to the inbox if it does not.
+
+Nothing is sent when Codex cannot confirm, or after two lost connections in one
+turn; the next turn starts fresh.
+
+Cancelling a run, or Codex dropping a tool call, ends the FLUJO tool call: a tool
+still waiting for approval stops waiting and records why, and running tool work
+receives the cancellation. A forced stop ends Codex's whole process tree,
+including helpers it started (such as git).
+`FLUJO_CODEX_APP_SERVER=0` is only a test hook that selects the retained SDK
+route; API-key, restricted and Native routes still use their admitted paths.
 
 Ordinary flows expose filesystem and other operations through FLUJO's MCP
 bridge. Current CodeModeOnly models use Codex's computational wrapper to call
 those offered tools. Native shell, agent, browser and computer feature flags are
 disabled at startup; unsupported operations and server requests are refused.
 The effective tool policy participates in session compatibility.
+
+FLUJO's approval setting is the only approval gate. If Codex asks for approval
+anyway, FLUJO answers in Codex's own format instead of with an error: command,
+file-change, extra-permission and unknown-tool prompts are declined (an empty
+permission grant adds nothing). Codex's approval prompt for a FLUJO tool
+(`mcpServer/elicitation/request` from the `flujo` server marked
+`codex_approval_kind: mcp_tool_call`) is accepted only for the active turn, so
+the call reaches FLUJO's tool handler, where FLUJO's own approval decides. Any
+other MCP form or link is declined.
+
+When Codex reports an error or a failed turn, FLUJO shows a plain sentence for
+the kind of problem (for example a used-up plan, an expired sign-in or an
+unavailable model) followed by Codex's own words, such as when a limit resets.
+The input is never sent again automatically.
 Ordinary instructions also require code-mode scripts to emit the relevant
 returned tool content after awaiting it, including when a long call yields and
 resumes. This keeps the actual result available for the model's final response.
@@ -108,8 +178,25 @@ waiting. Invalid answers retain the prompt for correction; resolved, stopped or
 obsolete requests reject later answers. An application restart discards pending
 mailboxes and clears stale forms without replaying the submitted turn.
 
-The ordinary lifecycle batch does not claim issue #1097 complete. Native fork,
-advertised service-tier controls, native compaction integration and packaged
-runtime acceptance retain their separate criteria.
+Structured output: a FLUJO output schema (decisions, summaries) goes with each
+`turn/start` as `outputSchema`; the recording shows Codex passing it to the
+model as a JSON schema format.
+
+Codex compacts a long conversation on its own, with a summary its model writes
+alone. FLUJO's compaction rules (#1091) still apply: when Codex starts
+compacting, FLUJO steers in its standing user instructions word for word and
+the exact receipts of tool calls that already ran, and Codex adds them right
+after its summary. If Codex refuses or drops that text, or it does not fit, the
+thread is not reused and the next turn is rebuilt from FLUJO's own history.
+
+Resume and fork ask for no inline history (`excludeTurns: true`) and read the
+newest turns from `thread/turns/list`, as Codex 0.164+ recommends. A Codex that
+still returns history inline is read from the response instead.
+
+The Codex an installed FLUJO runs is checked where it is installed:
+`scripts/packaged-codex-acceptance.mjs --app-root DIR` finds it the same way
+FLUJO does, checks its version against FLUJO's pin, and runs a conversation, a
+restart and a cancel against the local stand-in. The Windows installer job runs
+it on the fresh install; release safety runs its tests on Windows and Linux.
 
 Protocol reference: [Codex app-server models](https://learn.chatgpt.com/docs/app-server).

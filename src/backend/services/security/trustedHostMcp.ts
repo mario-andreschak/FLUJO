@@ -6,10 +6,12 @@ import type { MCPStdioConfig } from '@/shared/types/mcp';
 import { getCurrentWorkspace, getWorkspaceDataDir, isValidWorkspaceName } from '@/utils/workspace';
 import { getDataDir } from '@/utils/paths';
 import { realpath } from '@/utils/realpath';
+import { TRANSIENT_FILE_ERROR_CODES, fileErrorCode, isTransientFileError, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { ownerPolicySchema } from './ownerCredentials';
-import { windowsPrivateAuthorityStamp, windowsPrivateAuthorityStampAsync } from './windowsPrivateAuthority';
+import { windowsPrivateAuthorityStampAsync } from './windowsPrivateAuthority';
 import { BundledConsentDiagnostic, type ConsentDiagnosticStage } from './bundledConsentDiagnostic';
 import { protectedPackageRunnerSchema, assertPackageRunnerDeclaration, assertPackageRunnerResolution } from './protectedPackageRunner';
+import { stampedInspections, type InspectionRecorder } from './stampedInspection';
 
 /** Admit only own data properties; configuration accessors never run during consent. */
 export function trustedHostEnvironment(config: MCPStdioConfig): Map<string, string> {
@@ -101,13 +103,15 @@ export const trustedHostApprovalsSchema = z.object({
 }).strict().refine(value => new Set(value.approvals.map(item => JSON.stringify([item.workspace, item.serverName]))).size === value.approvals.length);
 const approvalsSchema = trustedHostApprovalsSchema;
 
+const TRUSTED_HOST_MESSAGES = {
+  HOST_CONSENT_REQUIRED: 'MCP host execution requires explicit owner consent for this workspace, server, package revision and capabilities. Configure an approved isolated profile or a separately protected trusted-host approval.',
+  HOST_SOURCE_CHANGED: 'MCP executable or package revision changed. Inspect the fixed package and renew owner consent before execution.',
+  HOST_POLICY_INVALID: 'MCP trusted-host policy is invalid. Use an absolute executable, working directory and fixed workspace package; dynamic package runners require an approved isolated profile.',
+} as const;
+
 export class TrustedHostMcpError extends Error {
-  constructor(readonly code: 'HOST_CONSENT_REQUIRED' | 'HOST_SOURCE_CHANGED' | 'HOST_POLICY_INVALID') {
-    super(code === 'HOST_CONSENT_REQUIRED'
-      ? 'MCP host execution requires explicit owner consent for this workspace, server, package revision and capabilities. Configure an approved isolated profile or a separately protected trusted-host approval.'
-      : code === 'HOST_SOURCE_CHANGED'
-        ? 'MCP executable or package revision changed. Inspect the fixed package and renew owner consent before execution.'
-        : 'MCP trusted-host policy is invalid. Use an absolute executable, working directory and fixed workspace package; dynamic package runners require an approved isolated profile.');
+  constructor(readonly code: keyof typeof TRUSTED_HOST_MESSAGES) {
+    super(TRUSTED_HOST_MESSAGES[code]);
     this.name = 'TrustedHostMcpError';
   }
 }
@@ -117,113 +121,175 @@ function canonical(value: string): string {
   return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
 
-function assertLinkFree(filename: string): void {
-  let current = path.resolve(filename);
-  while (true) {
-    if (fs.lstatSync(current).isSymbolicLink()) throw new TrustedHostMcpError('HOST_SOURCE_CHANGED');
-    const parent = path.dirname(current);
-    if (parent === current) break;
-    current = parent;
-  }
-  if (canonical(fs.realpathSync(filename)) !== canonical(filename)) throw new TrustedHostMcpError('HOST_SOURCE_CHANGED');
-}
-
 function sameIdentity(before: BigIntStats, after: BigIntStats): boolean {
   return before.dev === after.dev && before.ino === after.ino && before.size === after.size
     && before.mtimeNs === after.mtimeNs && before.ctimeNs === after.ctimeNs
     && before.mode === after.mode && before.uid === after.uid && before.gid === after.gid && before.nlink === after.nlink;
 }
 
-function readStableFile(filename: string, maximum: number, consume: (chunk: Buffer) => void): BigIntStats {
-  const fd = fs.openSync(filename, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
-  try {
-    const opened = fs.fstatSync(fd, { bigint: true });
-    if (!opened.isFile() || opened.nlink !== BigInt(1) || opened.size > BigInt(maximum)) throw new TrustedHostMcpError('HOST_SOURCE_CHANGED');
-    assertLinkFree(filename);
-    if (!sameIdentity(opened, fs.lstatSync(filename, { bigint: true }))) throw new TrustedHostMcpError('HOST_SOURCE_CHANGED');
-    const buffer = Buffer.alloc(64 * 1024);
-    let length = 0;
-    while (true) {
-      const count = fs.readSync(fd, buffer, 0, buffer.length, null);
-      if (!count) break;
-      length += count;
-      if (length > maximum || BigInt(length) > opened.size) throw new TrustedHostMcpError('HOST_SOURCE_CHANGED');
-      consume(buffer.subarray(0, count));
-    }
-    assertLinkFree(filename);
-    if (BigInt(length) !== opened.size || !sameIdentity(opened, fs.fstatSync(fd, { bigint: true }))
-        || !sameIdentity(opened, fs.lstatSync(filename, { bigint: true }))) throw new TrustedHostMcpError('HOST_SOURCE_CHANGED');
-    return opened;
-  } finally { fs.closeSync(fd); }
-}
-
 /** Shared local execution authority reader; callers translate profile-specific errors. */
-export function readPrivateApproval(filename: string | undefined): unknown {
-  const before = process.platform === 'win32' && filename ? windowsPrivateAuthorityStamp(filename) : undefined;
-  const identity = filename ? fs.lstatSync(filename, { bigint: true }) : undefined;
-  const value = readPrivateApprovalContents(filename);
-  if (before !== undefined && windowsPrivateAuthorityStamp(filename!) !== before) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
-  if (identity && filename) { assertLinkFree(filename); if (!sameIdentity(identity, fs.lstatSync(filename, { bigint: true }))) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED'); }
-  return value;
-}
-
 export async function readPrivateApprovalAsync(filename: string | undefined, signal?: AbortSignal): Promise<unknown> {
-  return (await readPrivateApprovalEvidenceAsync(filename, signal)).value;
+  return (await readPrivateApprovalWithRetry('[private-approval-reader]', [filename], signal))[0];
 }
 
 /** Fresh private evidence for two related files, never a cross-request cache. */
 export async function readPrivateApprovalPairAsync(first: string | undefined, second: string | undefined, signal?: AbortSignal): Promise<[unknown, unknown]> {
-  if (!first || !second || signal?.aborted) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
-  const filenames = [first, second];
-  const identities: BigIntStats[] = [];
-  for (const filename of filenames) identities.push(await fs.promises.lstat(filename, { bigint: true }));
-  const before = process.platform === 'win32' ? await windowsPrivateAuthorityStampAsync(filenames, signal) : undefined;
-  const values: unknown[] = [];
-  for (const filename of filenames) values.push(await readPrivateApprovalContentsAsync(filename));
-  if (before !== undefined && await windowsPrivateAuthorityStampAsync(filenames, signal) !== before) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
-  for (const [index, filename] of filenames.entries()) {
-    await assertLinkFreeAsync(filename);
-    if (!sameIdentity(identities[index], await fs.promises.lstat(filename, { bigint: true }))) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
-  }
-  if (signal?.aborted) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
-  return [values[0], values[1]];
+  const [firstValue, secondValue] = await readPrivateApprovalWithRetry('[private-approval-reader]', [first, second], signal);
+  return [firstValue, secondValue];
 }
 
 export type PrivateApprovalFileRole = 'record' | 'marker' | 'owner' | 'ledger';
-type PrivateApprovalReadPhase = 'input' | 'identity-before' | 'native-before' | 'contents' | 'native-after' | 'identity-after' | 'signal-after';
+export type PrivateApprovalReadPhase = 'input' | 'identity-before' | 'native-before' | 'contents' | 'native-after' | 'identity-after' | 'signal-after';
 
-/** Never serialize exceptions, paths, native evidence or approval contents. */
-function tracePrivateApprovalSetRefusal(phase: PrivateApprovalReadPhase, memberIndex: number | undefined,
-  roles: readonly PrivateApprovalFileRole[] | undefined, error: unknown, signal: AbortSignal | undefined, started: number | undefined): void {
-  try {
-    if (started === undefined) return;
-    const roleDescriptor = memberIndex !== undefined && roles ? Object.getOwnPropertyDescriptor(roles, String(memberIndex)) : undefined;
-    const suppliedRole: unknown = roleDescriptor && 'value' in roleDescriptor ? roleDescriptor.value : undefined;
-    const role = memberIndex === undefined ? 'set'
-      : suppliedRole === 'record' || suppliedRole === 'marker' || suppliedRole === 'owner' || suppliedRole === 'ledger' ? suppliedRole : 'member';
-    // Read only own data properties; a diagnostic must not invoke error accessors.
-    const descriptors = error && typeof error === 'object' ? Object.getOwnPropertyDescriptors(error) : {};
-    const code: unknown = descriptors.code && 'value' in descriptors.code ? descriptors.code.value : undefined;
-    const errno: unknown = descriptors.errno && 'value' in descriptors.errno ? descriptors.errno.value : undefined;
-    const errorKind = typeof code === 'string' && ['HOST_CONSENT_REQUIRED', 'HOST_SOURCE_CHANGED', 'HOST_POLICY_INVALID',
-      'ENOENT', 'EACCES', 'EPERM', 'EIO', 'EBUSY', 'EMFILE', 'ENFILE', 'ENOTDIR', 'ELOOP', 'EINVAL'].includes(code) ? code : 'unknown';
-    console.info('[private-approval-set-reader]', 'refused', { phase, role, errorKind,
-      ...(typeof errno === 'number' && Number.isInteger(errno) && Math.abs(errno) <= 65535 ? { errno } : {}),
-      cancelled: signal?.aborted === true, elapsedMs: Math.max(0, Date.now() - started) });
-  } catch { /* Preserve the original failure, including when the logger throws. */ }
+/** What a refused private read reports: steps, roles and error codes only. */
+export interface PrivateApprovalRefusal {
+  readonly phase: PrivateApprovalReadPhase;
+  readonly role: PrivateApprovalFileRole | 'member' | 'set';
+  readonly errorKind: string;
+  readonly errno?: number;
+  readonly nativeFailure?: string;
+  readonly cancelled: boolean;
+  readonly attempts: number;
+  readonly elapsedMs: number;
 }
 
-/** One bounded fresh native witness set; never stored or reused by a request. */
-export async function readPrivateApprovalSetAsync(input: readonly string[], signal?: AbortSignal,
-  roles?: readonly PrivateApprovalFileRole[]): Promise<unknown[]> {
-  const started = process.env.FLUJO_MCP_WORKLOAD_TRACE === '1' ? Date.now() : undefined;
+const REFUSAL_STEPS: Record<PrivateApprovalReadPhase, string> = {
+  input: 'checking the request', 'identity-before': 'looking up the file', 'native-before': 'checking Windows file permissions',
+  contents: 'reading the file', 'native-after': 're-checking Windows file permissions',
+  'identity-after': 'confirming the file did not change', 'signal-after': 'finishing the check',
+};
+
+const NATIVE_HINTS: Record<string, string> = {
+  spawn: 'The Windows permission helper could not start.', stdin: 'The Windows permission helper could not start.',
+  exit: 'The Windows permission helper stopped early.', evidence: 'The Windows permission helper stopped early.',
+  deadline: 'The Windows permission helper did not finish in time.', bounds: 'The Windows permission helper reported too much.',
+  refused: 'Windows reports that the file or one of its folders is not private to this account.',
+  unavailable: 'The Windows permission helper is not available.',
+};
+
+function describeRefusal(refusal: PrivateApprovalRefusal): string {
+  const file = refusal.role === 'set' ? 'the private approval files' : refusal.role === 'member' ? 'a private approval file' : `the private ${refusal.role} file`;
+  const causes: string[] = [];
+  if (refusal.errorKind !== 'unknown' || !refusal.nativeFailure) causes.push(`${refusal.errorKind}${refusal.errno === undefined ? '' : ` (errno ${refusal.errno})`}`);
+  if (refusal.nativeFailure) causes.push(`Windows permission helper ${refusal.nativeFailure}`);
+  const hint = refusal.cancelled ? ''
+    : refusal.nativeFailure && NATIVE_HINTS[refusal.nativeFailure] ? ` ${NATIVE_HINTS[refusal.nativeFailure]}`
+      : TRANSIENT_FILE_ERROR_CODES.has(refusal.errorKind) ? ' This is usually another program, such as antivirus or file indexing, holding the file.'
+        : ` ${TRUSTED_HOST_MESSAGES.HOST_CONSENT_REQUIRED}`;
+  return `FLUJO refused a private approval check while ${REFUSAL_STEPS[refusal.phase]} for ${file}: `
+    + `${refusal.cancelled ? 'the request was cancelled' : causes.join(', ')}. `
+    + `It stopped after ${refusal.attempts === 1 ? '1 try' : `${refusal.attempts} tries`} in ${refusal.elapsedMs} ms.${hint}`;
+}
+
+/** A plain refusal that never carries a path, file contents or the original error text. */
+export class PrivateApprovalReadError extends TrustedHostMcpError {
+  constructor(readonly refusal: PrivateApprovalRefusal) {
+    super('HOST_CONSENT_REQUIRED');
+    this.name = 'PrivateApprovalReadError';
+    this.message = describeRefusal(refusal);
+  }
+}
+
+/** Where one attempt stopped; it never leaves this module. */
+class PrivateApprovalAttemptFailure {
+  constructor(readonly phase: PrivateApprovalReadPhase, readonly memberIndex: number | undefined, readonly error: unknown) {}
+}
+
+function ownDataValue(value: unknown, key: string): unknown {
+  if (!value || typeof value !== 'object') return undefined;
+  const descriptor = Object.getOwnPropertyDescriptor(value, key);
+  return descriptor && 'value' in descriptor ? descriptor.value : undefined;
+}
+
+const REPORTED_ERROR_KINDS = new Set(['HOST_CONSENT_REQUIRED', 'HOST_SOURCE_CHANGED', 'HOST_POLICY_INVALID', 'ENOENT', 'EIO',
+  'ENOTDIR', 'ELOOP', 'EINVAL', 'ENOMEM', 'EPIPE', 'ETIMEDOUT', ...TRANSIENT_FILE_ERROR_CODES]);
+
+/** Never serialize exceptions, paths, native evidence or approval contents; never invoke accessors. */
+function privateApprovalRefusal(failure: PrivateApprovalAttemptFailure, roles: readonly PrivateApprovalFileRole[] | undefined,
+  signal: AbortSignal | undefined, attempts: number, started: number): PrivateApprovalRefusal {
+  const suppliedRole = failure.memberIndex !== undefined && roles ? ownDataValue(roles, String(failure.memberIndex)) : undefined;
+  const role = failure.memberIndex === undefined ? 'set'
+    : suppliedRole === 'record' || suppliedRole === 'marker' || suppliedRole === 'owner' || suppliedRole === 'ledger' ? suppliedRole : 'member';
+  const code = fileErrorCode(failure.error);
+  const errno = ownDataValue(failure.error, 'errno');
+  const nativeFailure = ownDataValue(failure.error, 'nativeFailure');
+  return {
+    phase: failure.phase, role, errorKind: code !== undefined && REPORTED_ERROR_KINDS.has(code) ? code : 'unknown',
+    ...(typeof errno === 'number' && Number.isInteger(errno) && Math.abs(errno) <= 65535 ? { errno } : {}),
+    ...(typeof nativeFailure === 'string' && /^[a-z]{1,16}$/.test(nativeFailure) ? { nativeFailure } : {}),
+    cancelled: signal?.aborted === true, attempts, elapsedMs: Math.max(0, Date.now() - started),
+  };
+}
+
+/**
+ * A failure a fresh, complete attempt may not meet again: a file briefly held
+ * by antivirus or the indexer, the Windows permission helper failing to run, a
+ * file replaced between two looks, or a short or torn read while it was being
+ * rewritten. Cancellation and fixed refusals (links, location, permissions,
+ * policy) are never retried.
+ */
+function mayClearUp(failure: unknown, signal: AbortSignal | undefined): boolean {
+  if (signal?.aborted || !(failure instanceof PrivateApprovalAttemptFailure)) return false;
+  const { phase, error } = failure;
+  if (phase === 'input' || phase === 'signal-after') return false;
+  if (isTransientFileError(error) || ownDataValue(error, 'transient') === true) return true;
+  if (error instanceof TrustedHostMcpError) {
+    return (phase === 'contents' && error.code === 'HOST_SOURCE_CHANGED')
+      || ((phase === 'native-after' || phase === 'identity-after') && error.code === 'HOST_CONSENT_REQUIRED');
+  }
+  return phase === 'contents' && (error instanceof SyntaxError || error instanceof TypeError);
+}
+
+type PrivateApprovalTraceLabel = '[private-approval-set-reader]' | '[private-approval-reader]';
+
+function tracePrivateApproval(label: PrivateApprovalTraceLabel, event: 'retry' | 'refused', details: object): void {
+  try { if (process.env.FLUJO_MCP_WORKLOAD_TRACE === '1') console.info(label, event, details); }
+  catch { /* Diagnostics never change the outcome, even when the logger throws. */ }
+}
+
+/** Always on, because a lock that needed a retry is worth seeing; the text holds no path or contents. */
+function warnPrivateApproval(label: PrivateApprovalTraceLabel, message: string): void {
+  try { console.warn(label, message); } catch { /* Diagnostics never change the outcome, even when the logger throws. */ }
+}
+
+/**
+ * One bounded fresh native witness set, read again from scratch after a short
+ * wait while a failure may clear up. Values are never stored or reused across
+ * attempts or requests; only a complete, consistent attempt is returned.
+ */
+async function readPrivateApprovalWithRetry(label: PrivateApprovalTraceLabel, input: readonly (string | undefined)[],
+  signal?: AbortSignal, roles?: readonly PrivateApprovalFileRole[]): Promise<unknown[]> {
+  const started = Date.now();
+  let attempts = 0;
+  try {
+    const values = await retryTransientFileOperation(() => { attempts += 1; return readPrivateApprovalSetOnce(input, signal); }, {
+      label: 'private-approval', signal, isTransient: failure => mayClearUp(failure, signal),
+      onRetry: (failure, failed, delayMs) => {
+        if (failure instanceof PrivateApprovalAttemptFailure) {
+          tracePrivateApproval(label, 'retry', { ...privateApprovalRefusal(failure, roles, signal, failed, started), delayMs });
+        }
+      },
+    });
+    if (attempts > 1) warnPrivateApproval(label, `Private approval check passed after ${attempts} tries in ${Math.max(0, Date.now() - started)} ms.`);
+    return values;
+  } catch (failure) {
+    if (!(failure instanceof PrivateApprovalAttemptFailure)) throw failure;
+    const refusal = privateApprovalRefusal(failure, roles, signal, attempts, started);
+    tracePrivateApproval(label, 'refused', refusal);
+    const error = new PrivateApprovalReadError(refusal);
+    if (attempts > 1) warnPrivateApproval(label, error.message);
+    throw error;
+  }
+}
+
+async function readPrivateApprovalSetOnce(input: readonly (string | undefined)[], signal?: AbortSignal): Promise<unknown[]> {
   let phase: PrivateApprovalReadPhase = 'input';
   let memberIndex: number | undefined;
   try {
     if (!input.length || input.length > 4 || new Set(input).size !== input.length
         || input.some(filename => typeof filename !== 'string' || !path.isAbsolute(filename) || filename.length > 2048 || filename.includes('\0'))
         || signal?.aborted) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
-    const filenames = [...input];
+    const filenames = input as readonly string[];
     phase = 'identity-before';
     const identities: BigIntStats[] = [];
     for (const [index, filename] of filenames.entries()) { memberIndex = index; identities.push(await fs.promises.lstat(filename, { bigint: true })); }
@@ -244,54 +310,14 @@ export async function readPrivateApprovalSetAsync(input: readonly string[], sign
     if (signal?.aborted) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
     return values;
   } catch (error) {
-    tracePrivateApprovalSetRefusal(phase, memberIndex, roles, error, signal, started);
-    throw error;
+    throw new PrivateApprovalAttemptFailure(phase, memberIndex, error);
   }
 }
 
-async function readPrivateApprovalEvidenceAsync(filename: string | undefined, signal?: AbortSignal) {
-  let phase: 'signal-before' | 'native-before' | 'identity-before' | 'contents' | 'native-after' | 'identity-after' | 'signal-after' = 'signal-before';
-  try {
-  if (signal?.aborted) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
-  phase = 'native-before';
-  const before = process.platform === 'win32' && filename ? await windowsPrivateAuthorityStampAsync(filename, signal) : undefined;
-  phase = 'identity-before';
-  const identity = filename ? await fs.promises.lstat(filename, { bigint: true }) : undefined;
-  phase = 'contents';
-  const value = await readPrivateApprovalContentsAsync(filename);
-  phase = 'native-after';
-  if (before !== undefined && await windowsPrivateAuthorityStampAsync(filename!, signal) !== before) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
-  phase = 'identity-after';
-  if (identity && filename) { await assertLinkFreeAsync(filename); if (!sameIdentity(identity, await fs.promises.lstat(filename, { bigint: true }))) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED'); }
-  phase = 'signal-after';
-  if (signal?.aborted) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
-  return { value, windowsAuthority: before };
-  } catch (error) {
-    try { if (process.env.FLUJO_MCP_WORKLOAD_TRACE === '1') console.info('[private-approval-reader]', 'refused', phase); } catch { /* Preserve the original failure. */ }
-    throw error;
-  }
-}
-
-function readPrivateApprovalContents(filename: string | undefined): unknown {
-  assertPrivateFilename(filename);
-  if (process.platform !== 'win32' && typeof process.getuid === 'function') {
-    const uid = BigInt(process.getuid());
-    let directory = path.dirname(path.resolve(filename));
-    while (true) {
-      const stat = fs.lstatSync(directory, { bigint: true });
-      if (!stat.isDirectory() || stat.isSymbolicLink() || (stat.uid !== uid && stat.uid !== BigInt(0))
-          || ((stat.mode & BigInt(0o022)) !== BigInt(0) && (stat.mode & BigInt(0o1000)) === BigInt(0))) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
-      const parent = path.dirname(directory);
-      if (parent === directory) break;
-      directory = parent;
-    }
-  }
-  const chunks: Buffer[] = [];
-  try {
-    assertPrivateOwner(readStableFile(filename, 64 * 1024, chunk => chunks.push(Buffer.from(chunk))));
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
-  }
-  finally { for (const chunk of chunks) chunk.fill(0); }
+/** One bounded fresh native witness set; never stored or reused by a request. */
+export async function readPrivateApprovalSetAsync(input: readonly string[], signal?: AbortSignal,
+  roles?: readonly PrivateApprovalFileRole[]): Promise<unknown[]> {
+  return readPrivateApprovalWithRetry('[private-approval-set-reader]', input, signal, roles);
 }
 
 function assertPrivateFilename(filename: string | undefined): asserts filename is string {
@@ -370,6 +396,7 @@ function consentInput(config: MCPStdioConfig, diagnostic = false): { consent: st
       domain: 'flujo:mcp:trusted-host-consent:v2', command, args, cwd, requestedEnvironment,
       policy: { ...policy, environmentNames: [...policy.environmentNames].sort() },
       capabilities: { roots, sampling: config.sampling ?? null, elicitation: config.elicitation ?? null,
+        // eslint-disable-next-line flujo/mcp-feature-defaults -- the signed consent records the stored switch; host-trusted servers treat unset as off
         apps: config.enableMcpApps === true, skills: config.enableMcpSkills === true, rootPath,
         runtimeHomeMode: config.runtimeHomeMode ?? null },
     });
@@ -420,6 +447,8 @@ async function policyDigestAsync(config: MCPStdioConfig, signal: AbortSignal | u
   } finally { digest.fill(0); }
 }
 
+export type TrustedHostApproval = Awaited<ReturnType<typeof trustedHostMcpApprovalAsync>>;
+
 export async function trustedHostMcpApprovalAsync(config: MCPStdioConfig, signal?: AbortSignal) {
   try {
     const captured = structuredClone(config);
@@ -429,19 +458,32 @@ export async function trustedHostMcpApprovalAsync(config: MCPStdioConfig, signal
     const approvalFile = process.env.FLUJO_MCP_TRUSTED_HOST_FILE;
     const ownerFile = process.env.FLUJO_OWNER_AUTH_FILE;
     if (!approvalFile || !ownerFile) throw new Error();
-    // One fresh native snapshot covers BOTH chains before and after the held-FD
-    // reads. There is no gap where one private reader awaits another helper.
-    const results = await readPrivateApprovalPairAsync(approvalFile, ownerFile, signal);
-    if (approvalFile !== process.env.FLUJO_MCP_TRUSTED_HOST_FILE || ownerFile !== process.env.FLUJO_OWNER_AUTH_FILE) throw new Error();
-    const approvals = approvalsSchema.parse(results[0]);
-    const owner = ownerPolicySchema.parse(results[1]);
-    const grant = approvals.approvals.find(item => item.workspace === workspace && item.serverName === captured.name);
-    if (signal?.aborted || workspace !== getCurrentWorkspace() || owner.ownerId !== approvals.ownerId
-        || !grant || grant.expiresAt <= Date.now() || grant.policyDigest !== digest) throw new Error();
-    return { policy, digest, ownerId: owner.ownerId, workspace, expiresAt: grant.expiresAt };
+    for (let upgraded = false; ; upgraded = true) {
+      // One fresh native snapshot covers BOTH chains before and after the held-FD
+      // reads. There is no gap where one private reader awaits another helper.
+      const results = await readPrivateApprovalPairAsync(approvalFile, ownerFile, signal);
+      if (approvalFile !== process.env.FLUJO_MCP_TRUSTED_HOST_FILE || ownerFile !== process.env.FLUJO_OWNER_AUTH_FILE) throw new Error();
+      const approvals = approvalsSchema.parse(results[0]);
+      const owner = ownerPolicySchema.parse(results[1]);
+      const grant = approvals.approvals.find(item => item.workspace === workspace && item.serverName === captured.name);
+      if (!upgraded && grant && grant.policyDigest !== digest && await upgradeStoredFormApproval(captured, signal)) continue;
+      if (signal?.aborted || workspace !== getCurrentWorkspace() || owner.ownerId !== approvals.ownerId
+          || !grant || grant.expiresAt <= Date.now() || grant.policyDigest !== digest) throw new Error();
+      return { policy, digest, ownerId: owner.ownerId, workspace, expiresAt: grant.expiresAt };
+    }
   } catch (error) {
     if (error instanceof TrustedHostMcpError) throw error;
     throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
+  }
+}
+
+/** An approval made before #1337 covered the saved form; it moves to the launch form once (`storedFormApprovalUpgrade.ts`). */
+async function upgradeStoredFormApproval(config: MCPStdioConfig, signal?: AbortSignal): Promise<boolean> {
+  try {
+    const { upgradeStoredFormApproval: upgrade } = await import('./storedFormApprovalUpgrade');
+    return await upgrade(config, signal);
+  } catch {
+    return false;
   }
 }
 
@@ -494,21 +536,23 @@ async function readStableFileAsync(filename: string, maximum: number, consume: (
   } finally { buffer?.fill(0); await handle.close(); }
 }
 
+/** A file briefly held by antivirus or the indexer is read again from scratch; nothing from a failed read is kept. */
 async function hashStableFileAsync(filename: string, maximum: number, signal?: AbortSignal, expected?: BigIntStats): Promise<{ digest: string; size: number }> {
-  const hash = createHash('sha256');
-  const opened = await readStableFileAsync(filename, maximum, chunk => hash.update(chunk), signal, expected);
-  return { digest: hash.digest('hex'), size: Number(opened.size) };
+  return retryTransientFileOperation(async () => {
+    const hash = createHash('sha256');
+    const opened = await readStableFileAsync(filename, maximum, chunk => hash.update(chunk), signal, expected);
+    return { digest: hash.digest('hex'), size: Number(opened.size) };
+  }, { label: 'package-file', signal });
 }
 
-async function fingerprintSourceAsync(sourceRoot: string, signal?: AbortSignal, dependencyLinks: readonly { link: string; target: string }[] = []): Promise<string> {
-  const root = path.resolve(sourceRoot);
-  const relative = path.relative(path.resolve(getWorkspaceDataDir(), 'mcp-servers'), root);
-  if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) throw new Error();
+type DependencyLinks = readonly { link: string; target: string }[];
+
+async function walkSourceAsync(root: string, dependencyLinks: DependencyLinks, recorder: InspectionRecorder): Promise<string> {
+  recorder.looked(root, await realpath(root), realpath);
   const tree = createHash('sha256').update('flujo:mcp:trusted-host-source:v1\0');
   let members = 0;
   let bytes = 0;
   const visit = async (directory: string): Promise<void> => {
-    if (signal?.aborted) throw new Error();
     if (++members > MAX_MEMBERS) throw new Error();
     await assertLinkFreeAsync(directory);
     const before = await fs.promises.lstat(directory, { bigint: true });
@@ -516,29 +560,32 @@ async function fingerprintSourceAsync(sourceRoot: string, signal?: AbortSignal, 
     tree.update(JSON.stringify(['directory', path.relative(root, directory).split(path.sep).join('/'), String(before.mode)]));
     const names = (await fs.promises.readdir(directory)).sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
     // Keep the established ordered digest and every held-file/link check, but
-    // overlap independent sibling reads. No shared verification cache is used.
-    // Reserve bytes before opening a batch and drain every reader on refusal.
+    // overlap independent sibling reads. Reserve bytes before opening a batch
+    // and drain every reader on refusal.
     const pending: Array<{ filename: string; stat: BigIntStats }> = [];
     const flush = async (): Promise<void> => {
       const batch = pending.splice(0);
       const results = await Promise.allSettled(batch.map(({ filename, stat }) =>
-        hashStableFileAsync(filename, Number(stat.size), signal, stat)));
-      if (signal?.aborted || results.some(result => result.status === 'rejected')) throw new Error();
+        hashStableFileAsync(filename, Number(stat.size), undefined, stat)));
+      if (results.some(result => result.status === 'rejected')) throw new Error();
       for (const [index, result] of results.entries()) {
         if (result.status !== 'fulfilled') throw new Error();
         const { filename, stat } = batch[index];
         if (result.value.size !== Number(stat.size)) throw new Error();
+        recorder.observed(filename, stat);
         tree.update(JSON.stringify(['file', path.relative(root, filename).split(path.sep).join('/'), String(stat.mode), result.value.digest]));
       }
     };
     for (const name of names) {
-      if (signal?.aborted) throw new Error();
       const filename = path.join(directory, name);
       const stat = await fs.promises.lstat(filename, { bigint: true });
       if (stat.isSymbolicLink()) {
         await flush();
         const admitted = dependencyLinks.find(item => canonical(item.link) === canonical(filename));
-        if (!admitted || canonical(await realpath(filename)) !== canonical(admitted.target)) throw new Error();
+        const target = admitted && await realpath(filename);
+        if (!admitted || !target || canonical(target) !== canonical(admitted.target)) throw new Error();
+        recorder.observed(filename, stat);
+        recorder.looked(filename, target, realpath);
         tree.update(JSON.stringify(['approved-dependency-link', path.relative(root, filename).split(path.sep).join('/'), canonical(admitted.target)]));
         continue;
       }
@@ -552,9 +599,24 @@ async function fingerprintSourceAsync(sourceRoot: string, signal?: AbortSignal, 
     await flush();
     await assertLinkFreeAsync(directory);
     if (!sameIdentity(before, await fs.promises.lstat(directory, { bigint: true }))) throw new Error();
+    recorder.observed(directory, before);
   };
   await visit(root);
   return tree.digest('hex');
+}
+
+const sourceFingerprints = stampedInspections<string>('trusted-host-source-fingerprint');
+
+/**
+ * A source tree is read again only when a file, folder or link it was
+ * fingerprinted from changed since then (`stampedInspection.ts`); checks
+ * that run at the same time share one read.
+ */
+async function fingerprintSourceAsync(sourceRoot: string, signal?: AbortSignal, dependencyLinks: DependencyLinks = []): Promise<string> {
+  const root = path.resolve(sourceRoot);
+  const relative = path.relative(path.resolve(getWorkspaceDataDir(), 'mcp-servers'), root);
+  if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) throw new Error();
+  return sourceFingerprints.inspect(JSON.stringify([root, dependencyLinks]), recorder => walkSourceAsync(root, dependencyLinks, recorder), signal);
 }
 
 /** Fresh, bounded inspection for owner previews as well as launch guards. */

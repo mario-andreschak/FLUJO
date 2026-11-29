@@ -82,9 +82,22 @@ export const ISOLATED_TEST_FILES = [
   '__tests__/model/claudeArchiveMemoryBoundary.test.ts',
   '__tests__/mcp/processBoundary.test.ts',
   '__tests__/mcp/stdioServers.test.ts',
+  // A real event server process that the checks kill, restart and hang on purpose.
+  '__tests__/mcp/realEventSource.test.ts',
+  // A local authorization server, and the official conformance tool once per scenario.
+  '__tests__/mcp/oauthReferenceServer.test.ts',
+  '__tests__/mcp/mcpClientConformance.test.ts',
   '__tests__/mcp/browserCaptureRecording.test.ts',
   '__tests__/packages/workspaceMcpTransfer.test.ts',
+  // Real local servers with a secret setting, across a restart and the approval update (#1337).
+  '__tests__/mcp/secretEnvApprovalPath.test.ts',
   '__tests__/snapshot/ShadowRepoService.test.ts',
+  // Real bundled Codex processes; the cancellation checks count processes.
+  '__tests__/model/codexStandIn.test.ts',
+  // Real bundled Claude Code processes against the Anthropic stand-in; every
+  // check counts the Claude Code processes left after its turn.
+  '__tests__/model/claudeCodeStandIn.test.ts',
+  '__tests__/chat/claudeFlowStandIn.test.ts',
 ];
 
 // Environment switch consulted by jest.config.mjs. scripts/run-local-jest.cjs

@@ -8,14 +8,14 @@ import {
 } from '@/shared/types/model/fallbackPolicy';
 import { normalizeMaxTokens } from '@/shared/types/model';
 import { isSelfOrchestratingAdapter, normalizeModelTemperature } from '@/shared/types/model/provider';
-import { loadItem } from '@/utils/storage/backend';
-import { StorageKey } from '@/shared/types/storage';
+import { loadStoredModels } from '../storedModels';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { resolveAndDecryptApiKey } from '../encryption';
 import { parseRetryAfterMs } from '@/backend/execution/flow/retryAfter';
 import { isFlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
 import type { CompletionAdapter, CompletionInput, CompletionResult } from './types';
 import { executionExtensionSinglePhysicalAttempt, ExecutionExtensionError } from '@/backend/execution/extensions';
+import { propertyOf } from '@/shared/utils/records';
 
 const cooldowns = new Map<string, { until: number; reason: FallbackTrigger }>();
 
@@ -58,7 +58,7 @@ export class FallbackAdapter implements CompletionAdapter {
     if (input.executionExtensionContext || isOwnerCredentialBoundModel(input.model)) {
       throw new ExecutionExtensionError('execution_model_fallback_forbidden');
     }
-    const models = await loadItem<Model[]>(StorageKey.MODELS, []);
+    const { models } = await loadStoredModels();
     const invalid = validateFallbackPolicy(input.model, models);
     if (invalid) throw new Error(invalid);
     const policy = input.model.fallbackPolicy!;
@@ -138,7 +138,7 @@ export class FallbackAdapter implements CompletionAdapter {
           ? await adapter.createStreamCompletion(memberInput)
           : await adapter.createCompletion(memberInput);
         input.signal?.throwIfAborted();
-        const inBandError = (result.completion as unknown as { error?: unknown })?.error;
+        const inBandError = propertyOf(result.completion, 'error');
         if (inBandError) throw inBandError;
         if (!result.completion?.choices?.length) throw new Error('Invalid response from policy member.');
         routing.attempts.push({ modelId: id, outcome: 'completed' });

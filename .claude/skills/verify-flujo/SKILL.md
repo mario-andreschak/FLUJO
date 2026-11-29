@@ -18,14 +18,15 @@ Run every command from the repository root, with Node 22.23+ and this
 checkout's own `npm ci`.
 
 ```
-npm run build:mcp                          # once per checkout; FLUJO cannot start without its built-in tool servers
+npm run build:mcp                          # optional: launch builds missing built-in tool servers itself the first time
 node scripts/flujo-drive.mjs launch        # free port, new empty data folder
 node scripts/flujo-drive.mjs warm          # compile every page once (dev mode); takes several minutes
 ```
 
 `launch` returns only once `/api/cwd` answers and the home page renders. On
-failure it prints the end of the server log. One instance at a time; `--port`
-and `--data-dir` pick them yourself. Without `warm`, the first visit to a large
+failure it prints the end of the server log. One instance per checkout, so
+agents in other worktrees keep theirs; `--port` and `--data-dir` pick them
+yourself. Without `warm`, the first visit to a large
 page can take minutes while dev mode compiles it. `warm` with routes
 (`warm flows chat`) compiles only those.
 
@@ -72,12 +73,44 @@ instance:
 node scripts/flujo-drive.mjs steps chat --file journey.json
 ```
 
+For anything on the path a new user takes (Home, AI Setup, Connected Apps,
+the simple builder, Talk, `/v1`, the MCP proxy), also run the whole first-use
+journey. It brings its own free stub model, so the reply steps can pass. It
+drives your `launch` instance while that runs; otherwise it starts its own
+FLUJO from the production build (4 GB memory cap) and removes it afterwards:
+
+```
+npm run build && npm run journey:first-use      # add --viewport 390x844 for the phone layout
+```
+
+For a broad "did anything break" pass over every page, run the release sweep
+(`npm run release:sweep`, `docs/release-sweep.md`): it walks every feature map
+step it can run on the launched instance and writes one report with proof of
+each failure.
+
 Step kinds are `goto`, `click`, `fill`, `press`, `wait-for`, `expect-text`,
-`shot` and `aria`. `click`, `fill` and `wait-for` find visible elements by
-ARIA role and English name (part of the name is enough). `expect-text` waits
-for text a user can see, so screen-reader-only text does not count. Never use
+`expect-no-text`, `drop-file`, `choose-file`, `shot` and `aria`. `click`, `fill` and `wait-for` find visible elements by
+ARIA role and English name (part of the name is enough). `drop-file` drags the
+local `file` onto the element named by `role` and `name`; `choose-file` clicks
+that element and picks `file` in the file dialog it opens. `expect-text` waits
+for text a user can see, so screen-reader-only text does not count;
+`expect-no-text` waits until that text is gone (for example "Reading…"). Never use
 CSS classes or screen positions. Add `--viewport 360x800` to check the phone
 layout.
+
+More kinds: `select` picks `option` in the dropdown labelled `label` (a native
+select or a list that opens on click); `check` and `uncheck` make sure a
+checkbox or switch is on or off; `expect-state` waits until the element named
+by `role` and `name` is `checked`, `unchecked`, `disabled`, `enabled`, `filled`
+or `empty`. Any step that finds an element, and `expect-text`/`expect-no-text`,
+can take `"within": { "role": "dialog", "name": "Delete “bash”?" }` to look
+only inside that part of the page (agent and app cards are `article`s named
+after the agent or app). `"exact": true` matches the whole name.
+
+A check that has to keep running belongs in a step file in
+`docs/feature-map/steps/`, named from its feature map bullet; then
+`npm run journey:feature-steps` and the release sweep run it, and CI runs it
+on every broad qualification. Never leave steps for a person in an issue.
 
 Every command waits until FLUJO's "Opening your workspace" screen is gone, and
 stops with the on-screen message if FLUJO shows an error or sign-in screen
@@ -98,8 +131,9 @@ Things that trip up a run:
 ## Evidence
 
 Relative `--out`, `--then-shot` and `--then-aria` paths are saved under
-`<temp>/flujo-drive/evidence/`, outside the repository (see Repository hygiene
-in AGENTS.md). Good proof:
+`flujo-drive/evidence/` in your own cache folder (`%LOCALAPPDATA%` on Windows,
+`~/.cache` elsewhere; `FLUJO_DRIVE_HOME` moves it), outside the repository (see
+Repository hygiene in AGENTS.md). Good proof:
 
 - follows the real user path, not internal APIs or test-only routes;
 - shows the action and the result: a before and after screenshot, plus an
@@ -118,9 +152,11 @@ passes.
 node scripts/flujo-drive.mjs stop
 ```
 
-Stops only the process tree this tool started and deletes the data folder it
-created. Evidence stays. Never stop node or FLUJO processes by name. Run `stop`
-after a failed attempt too.
+Stops only the process tree this tool started from this checkout and deletes
+the data folder it created. Evidence stays. Never stop node or FLUJO processes
+by name, and never delete other `flujo-drive-data-*` folders in the temp
+folder: they belong to other agents' instances. Run `stop` after a failed
+attempt too.
 
 ## Keep the map honest
 

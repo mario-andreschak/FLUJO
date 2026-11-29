@@ -17,9 +17,11 @@
    cd FLUJO
    ```
 
-2. Install dependencies:
+2. Install dependencies and build the four built-in Connected Apps (MCP servers).
+   If you skip the second command, `npm run dev` builds them the first time:
    ```bash
    npm ci
+   npm run build:mcp
    ```
 
 3. Start the development server:

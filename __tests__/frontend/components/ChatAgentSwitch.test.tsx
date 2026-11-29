@@ -17,6 +17,7 @@ const mockSynthesizeQuickChat = jest.fn();
 const mockUpdateConversationPersonaTarget = jest.fn();
 const mockGetModelTurns = jest.fn();
 const mockGetModelTurnInspection = jest.fn();
+const mockUpdateConversationApproval = jest.fn();
 
 async function inspectionFixture(value: unknown) {
   const bytes = Buffer.from(JSON.stringify(value));
@@ -90,7 +91,7 @@ jest.mock('@/frontend/services/chat', () => {
       subscribeToSidebarEvents: (...args: unknown[]) => mockSubscribeToSidebarEvents(...args),
       subscribeToEvents: (...args: unknown[]) => mockSubscribeToEvents(...args),
       updateConversationFlow: jest.fn(),
-      updateConversationApproval: jest.fn(),
+      updateConversationApproval: (...args: unknown[]) => mockUpdateConversationApproval(...args),
       updateConversationTitle: jest.fn(),
       createConversation: (...args: unknown[]) => mockCreateConversation(...args),
       updateConversationPersonaTarget: (...args: unknown[]) => mockUpdateConversationPersonaTarget(...args),
@@ -103,6 +104,13 @@ jest.mock('@/frontend/services/chat', () => {
       debugStep: jest.fn(),
       setBreakpoints: jest.fn(),
       synthesizeQuickChat: (...args: unknown[]) => mockSynthesizeQuickChat(...args),
+      // The goal bar (#1225) reads the chat's goal; these conversations have none.
+      getChatGoal: jest.fn(async () => null),
+      // A chat whose run ended in an error asks whether sub-flows can be recovered.
+      getSubflowRecoveryOptions: jest.fn(async () => ({ hasRecoverableFamily: false })),
+      setChatGoal: jest.fn(),
+      updateChatGoal: jest.fn(),
+      clearChatGoal: jest.fn(),
     },
   };
 });
@@ -155,11 +163,26 @@ jest.mock('@/frontend/components/Chat/McpAppFrame', () => ({
   jsonUtf8ByteLength: () => 0,
 }));
 
-jest.mock('@/frontend/components/Chat/ChatHistory', () => ({ __esModule: true, default: () => null }));
+// Hidden from the accessibility tree so role queries elsewhere are unaffected.
+jest.mock('@/frontend/components/Chat/ChatHistory', () => ({
+  __esModule: true,
+  default: ({ conversations, onSelectConversation }: {
+    conversations?: Array<{ id: string }>;
+    onSelectConversation?: (id: string) => void;
+  }) => (
+    <div hidden>
+      {conversations?.map((conversation) => (
+        <button key={conversation.id} type="button" data-testid={`open-${conversation.id}`} onClick={() => onSelectConversation?.(conversation.id)} />
+      ))}
+    </div>
+  ),
+}));
 jest.mock('@/frontend/components/Chat/ChatMessages', () => ({
   __esModule: true,
-  default: ({ messages, pendingQuestion, pendingElicitation, onAnswerQuestion, onDeclineQuestion, onSubmitElicitation, onCancelElicitation }: {
+  default: ({ messages, pendingQuestion, pendingElicitation, pendingToolCalls, onApproveToolCall, onAnswerQuestion, onDeclineQuestion, onSubmitElicitation, onCancelElicitation }: {
     messages?: unknown[];
+    pendingToolCalls?: Array<{ id: string; function: { name: string } }> | null;
+    onApproveToolCall?: (id: string) => void;
     pendingQuestion?: PendingQuestion | null;
     pendingElicitation?: PendingElicitation | null;
     onAnswerQuestion: (id: string, answers: string[][]) => void;
@@ -169,6 +192,11 @@ jest.mock('@/frontend/components/Chat/ChatMessages', () => ({
   }) => (
     <>
       <div data-testid="rendered-message-count">{messages?.length ?? 0}</div>
+      <div data-testid="last-message-text">{String((messages?.at(-1) as { content?: unknown } | undefined)?.content ?? '')}</div>
+      {pendingToolCalls?.length ? <div data-testid="approval-card">{pendingToolCalls.map((call) => call.function.name).join(',')}</div> : null}
+      {pendingToolCalls?.map((call) => (
+        <button key={call.id} type="button" onClick={() => onApproveToolCall?.(call.id)}>{`Approve ${call.function.name}`}</button>
+      ))}
       {pendingQuestion && <>
         <button type="button" onClick={() => onAnswerQuestion(pendingQuestion.questionId, [['Retained answer']])}>Answer pending question</button>
         <button type="button" onClick={() => onDeclineQuestion(pendingQuestion.questionId)}>Decline pending question</button>
@@ -182,7 +210,11 @@ jest.mock('@/frontend/components/Chat/ChatMessages', () => ({
 }));
 jest.mock('@/frontend/components/Chat/ChatInput', () => {
   const React = jest.requireActual<typeof import('react')>('react');
-  const MockChatInput = ({ disabled }: { disabled?: boolean }) => {
+  const MockChatInput = ({ disabled, requireApproval, onRequireApprovalChange }: {
+    disabled?: boolean;
+    requireApproval?: boolean;
+    onRequireApprovalChange?: (value: boolean) => void;
+  }) => {
     const [draft, setDraft] = React.useState('');
     return (
       <div data-testid="chat-input" data-disabled={String(Boolean(disabled))}>
@@ -191,6 +223,16 @@ jest.mock('@/frontend/components/Chat/ChatInput', () => {
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
         />
+        {onRequireApprovalChange && (
+          <label>
+            <input
+              type="checkbox"
+              checked={Boolean(requireApproval)}
+              onChange={(event) => onRequireApprovalChange(event.target.checked)}
+            />
+            Require tool approvals
+          </label>
+        )}
       </div>
     );
   };
@@ -279,6 +321,54 @@ describe('Talk conversation Agent switch terminology', () => {
     mockSubscribeToEvents.mockReset().mockImplementation(() => ({ close: jest.fn() }));
     mockSubscribeToSidebarEvents.mockReset().mockImplementation(() => ({ close: jest.fn() }));
     mockStartCompletion.mockReset();
+    mockUpdateConversationApproval.mockReset().mockResolvedValue(conversationSummary);
+  });
+
+  const approvalBox = () => screen.getByRole('checkbox', { name: translate('en', 'chat.input.requireApprovals') });
+
+  it('puts the tool approval box back and says so when saving it fails (#1284)', async () => {
+    mockUpdateConversationApproval.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    render(<Chat />);
+    // Toggle after the conversation has loaded, as a person would.
+    await waitFor(() => expect(mockGetConversation).toHaveBeenCalled());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const box = approvalBox();
+    expect(box).not.toBeChecked();
+
+    fireEvent.click(box);
+
+    await waitFor(() => expect(mockUpdateConversationApproval).toHaveBeenCalledWith('conversation-current', true));
+    expect(await screen.findByText(translate('en', 'chat.page.approvalSaveFailed'))).toBeInTheDocument();
+    expect(approvalBox()).not.toBeChecked();
+  });
+
+  it('says a save failed also in a chat whose last run ended in an error, such as a Stop (#1284)', async () => {
+    const stopped = { ...detailedConversation, status: 'error', lastError: { message: 'Execution cancelled by user.', code: 'CANCELLED' } };
+    mockListConversations.mockResolvedValue([{ ...conversationSummary, status: 'error' }]);
+    mockGetConversation.mockResolvedValue(stopped);
+    mockUpdateConversationApproval.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    render(<Chat />);
+    await waitFor(() => expect(mockGetConversation).toHaveBeenCalled());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+    fireEvent.click(approvalBox());
+
+    expect(await screen.findByText(translate('en', 'chat.page.approvalSaveFailed'))).toBeInTheDocument();
+    expect(approvalBox()).not.toBeChecked();
+  });
+
+  it('keeps the tool approval box quietly when the save works (#1284)', async () => {
+    render(<Chat />);
+    // Toggle after the conversation has loaded, as a person would.
+    await waitFor(() => expect(mockGetConversation).toHaveBeenCalled());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const box = approvalBox();
+
+    fireEvent.click(box);
+
+    await waitFor(() => expect(mockUpdateConversationApproval).toHaveBeenCalledWith('conversation-current', true));
+    await waitFor(() => expect(approvalBox()).toBeChecked());
+    expect(screen.queryByText(translate('en', 'chat.page.approvalSaveFailed'))).not.toBeInTheDocument();
   });
 
   it('recovers the viewed snapshot before reconnecting and cancels recovery on unmount', async () => {
@@ -633,6 +723,106 @@ describe('Talk conversation Agent switch terminology', () => {
       elicitations: [{ elicitationId: 'pending-form', createdAt: 1, message: 'Review', requestedSchema: { properties: { note: { type: 'string' } } } }],
     },
   };
+
+  it('shows the approval card again after a reload while a running agent waits on a tool (#1284)', async () => {
+    const waiting = {
+      ...detailedConversation, status: 'running',
+      pendingInputs: { nextSeq: 1, questions: [], elicitations: [],
+        toolCalls: [{ id: 'sdk-1', type: 'function', function: { name: 'send_email', arguments: '{"to":"a@b.c"}' } }] },
+    };
+    mockListConversations.mockResolvedValue([waiting]);
+    mockGetConversation.mockResolvedValue(waiting);
+
+    const view = render(<Chat />);
+    try {
+      expect(await screen.findByTestId('approval-card')).toHaveTextContent('send_email');
+    } finally { view.unmount(); }
+  });
+
+  it('streams the reply in short batches and paints the rest at once when the next event arrives', async () => {
+    const running = { ...detailedConversation, status: 'running' };
+    mockListConversations.mockResolvedValue([{ ...conversationSummary, status: 'running' }]);
+    mockGetConversation.mockResolvedValue(running);
+    const delta = (seq: number, text: string) => ({
+      type: 'model:delta', conversationId: 'conversation-current', messageId: 'assistant-1', seq, timestamp: seq, delta: text,
+    }) as never;
+
+    const view = render(<Chat />);
+    try {
+      await waitFor(() => expect(screen.getByTestId('rendered-message-count')).toHaveTextContent('1'));
+      await waitFor(() => expect(mockSubscribeToEvents).toHaveBeenCalled());
+      const handlers = mockSubscribeToEvents.mock.calls.at(-1)![1] as EventStreamHandlers;
+
+      act(() => handlers.onEvent(delta(1, 'Hello ')));
+      expect(screen.getByTestId('last-message-text')).not.toHaveTextContent('Hello');
+      await waitFor(() => expect(screen.getByTestId('last-message-text')).toHaveTextContent('Hello'));
+
+      act(() => {
+        handlers.onEvent(delta(2, 'world'));
+        handlers.onEvent({
+          type: 'node:enter', conversationId: 'conversation-current', seq: 3, timestamp: 3,
+          node: { nodeId: 'node-writer', nodeName: 'Writer' },
+        } as never);
+      });
+      expect(screen.getByTestId('last-message-text')).toHaveTextContent('Hello world');
+    } finally { view.unmount(); }
+  });
+
+  it('drops the approval card and shows the saved approval setting when switching conversations (#1284)', async () => {
+    const waiting = {
+      ...detailedConversation, status: 'awaiting_tool_approval', requireApproval: false,
+      pendingToolCalls: [{ id: 'call-1', type: 'function', function: { name: 'send_email', arguments: '{}' } }],
+    };
+    const other = {
+      ...detailedConversation, id: 'conversation-other', title: 'Other chat', status: 'completed', requireApproval: true,
+    };
+    mockListConversations.mockResolvedValue([waiting, { ...conversationSummary, id: 'conversation-other', title: 'Other chat' }]);
+    mockGetConversation.mockImplementation(async (id: string) => (id === 'conversation-other' ? other : waiting));
+
+    const view = render(<Chat />);
+    try {
+      expect(await screen.findByTestId('approval-card')).toHaveTextContent('send_email');
+      expect(approvalBox()).not.toBeChecked();
+
+      fireEvent.click(await screen.findByTestId('open-conversation-other'));
+      expect(screen.queryByTestId('approval-card')).not.toBeInTheDocument();
+      await waitFor(() => expect(mockGetConversation).toHaveBeenCalledWith('conversation-other', expect.anything()));
+      await waitFor(() => expect(approvalBox()).toBeChecked());
+      expect(screen.queryByTestId('approval-card')).not.toBeInTheDocument();
+    } finally { view.unmount(); }
+  });
+
+  it('sends one answer for a double click and keeps the other calls of the batch on the card (#1284)', async () => {
+    const waiting = {
+      ...detailedConversation, status: 'awaiting_tool_approval',
+      pendingToolCalls: [
+        { id: 'call-1', type: 'function', function: { name: 'send_email', arguments: '{}' } },
+        { id: 'call-2', type: 'function', function: { name: 'post_message', arguments: '{}' } },
+      ],
+    };
+    mockListConversations.mockResolvedValue([waiting]);
+    mockGetConversation.mockResolvedValue(waiting);
+    const { chatService } = jest.requireMock('@/frontend/services/chat') as { chatService: { respondToToolCall: jest.Mock } };
+    chatService.respondToToolCall.mockImplementation(() => new Promise(() => undefined));
+
+    const view = render(<Chat />);
+    try {
+      const approve = await screen.findByRole('button', { name: 'Approve send_email' });
+      fireEvent.click(approve);
+      fireEvent.click(approve);
+      // The answer goes out once the live stream is open.
+      await waitFor(() => expect(mockSubscribeToEvents).toHaveBeenCalled());
+      act(() => { (mockSubscribeToEvents.mock.calls.at(-1)![1] as EventStreamHandlers).onOpen?.(); });
+      await waitFor(() => expect(chatService.respondToToolCall).toHaveBeenCalled());
+      expect(chatService.respondToToolCall).toHaveBeenCalledTimes(1);
+      expect(chatService.respondToToolCall).toHaveBeenCalledWith('conversation-current', 'approve', 'call-1');
+      expect(screen.queryByRole('button', { name: 'Approve send_email' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Approve post_message' })).toBeInTheDocument();
+    } finally {
+      view.unmount();
+      chatService.respondToToolCall.mockReset();
+    }
+  });
 
   it.each(SUPPORTED_LOCALES.map(({ code }) => code))('localizes a failed Persona input in %s without offering a new run', async locale => {
     const originalFetch = globalThis.fetch;

@@ -5,11 +5,12 @@ FlowBuilder flows follow execution edges between steps. App and resource connect
 | Node type | Purpose | Reference |
 |---|---|---|
 | Start | Defines where a flow begins. | — |
-| Process | Sends conversation context to a model. | — |
+| Process | Sends conversation context to a model. | [What FLUJO tells the AI](./system-prompt.md) |
 | MCP | Connects an MCP server's tools to an AI step. | [Connected apps](../mcp/overview.md) |
 | Resource | Shares a temporary result within a run or reads a resource exposed by an MCP server. | — |
 | Subflow | Runs another flow as a child step. | — |
 | Static | Injects authored messages or synthetic tool exchanges into a conversation. | [Static node](./static-node.md) |
+| Human step | Waits until a person approves, fills in answers or edits a result. | [Human step](./human-step.md) |
 | Finish | Ends a flow and returns its result. | — |
 | Signal | Emits a notification that can activate another automation. | — |
 | Trigger | Starts a flow on a configured schedule or event. | [Running agents](running-flows.md) |
@@ -60,6 +61,16 @@ FLUJO checks the model against this list before a run starts and again before ev
 **See what a run used.** A `/v1/chat/completions` response for a flow includes `flujo_models`, the ids of every model this turn sent a request to or tried to. The streamed form does not include it.
 
 The list limits which FLUJO models are used. It cannot see past a model entry: a router such as `openrouter/auto` picks a provider itself, so do not list one if the destination matters.
+
+## A run that reaches Finish always answers
+
+A model sometimes hands off to Finish after thinking only, without writing an answer. FLUJO then does not reply with empty text. In this order, it:
+
+1. uses the answer when the model put it into the hand-off call itself,
+2. asks the same step once more for its answer as plain text. That step offers none of its tools, only `read_resource` when the conversation points at a stored result. The person's chat shows just the answer,
+3. if the model still writes nothing, replies "The model finished without writing an answer. Please ask again." The chat shows the same note under the empty message, and the `/v1/chat/completions` response has `flujo_no_answer: true`, also in its streamed form.
+
+This costs one extra model request, and only for a hand-off to Finish without an answer. Some models answer with an empty reply instead. FLUJO retries that as it does for any model call, then reports an error.
 
 ## A step can only use the tools it offers
 

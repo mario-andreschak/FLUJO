@@ -1,4 +1,5 @@
 import type { Flow } from '@/shared/types/flow';
+import { humanRouteOfEdge } from './humanStep';
 import {
   getGuidedSubagentLinks,
   isCanonicalGuidedSubagent,
@@ -12,10 +13,14 @@ const ADVANCED_PROCESS_PROPERTIES = new Set([
   'excludeModelPrompt',
   'excludeStartNodePrompt',
   'excludeSystemPrompt',
+  'excludeSystemPromptSections',
   'allowedTools',
   'isolatedPrompt',
   'allowCallerPrompt',
   'enableTodoTool',
+  'toolLoading',
+  'codeMode',
+  'toolResultLimit',
   'captureVariable',
   'captureResource',
   'captureKv',
@@ -60,9 +65,11 @@ export function flowUsesAdvancedFeatures(flow: Pick<Flow, 'nodes' | 'edges'>): b
     // Any node type NOT in this list — including 'static', 'resource', 'signal', 'trigger' — flags the
     // flow as advanced. This is intentional: those types are Advanced/FlowSpec-only by design, not an
     // oversight, so do not "fix" this list by adding them without updating the policy doc first.
-    if (!['start', 'process', 'finish', 'subflow', 'mcp'].includes(node.type ?? '')) return true;
+    // 'human' is Guided only while a no or a time-out stops the run (checked below).
+    if (!['start', 'process', 'finish', 'subflow', 'mcp', 'human'].includes(node.type ?? '')) return true;
     const properties = node.data?.properties ?? {};
     const keys = Object.keys(properties);
+    if (node.type === 'human' && (properties.onReject === 'continue' || properties.onTimeout === 'continue')) return true;
     if (node.type === 'process' && keys.some((key) => ADVANCED_PROCESS_PROPERTIES.has(key))) return true;
     if (node.type === 'subflow' && keys.some((key) => ADVANCED_SUBFLOW_PROPERTIES.has(key))) return true;
     if (
@@ -94,6 +101,7 @@ export function flowUsesAdvancedFeatures(flow: Pick<Flow, 'nodes' | 'edges'>): b
       const reverse = `${edge.target}\u0000${edge.source}`;
       if (!guidedSubagentPairs.has(forward) && !guidedSubagentPairs.has(reverse)) return true;
     }
-    return !!data?.condition || data?.edgeType === 'resource';
+    // A connection drawn for one answer of a Human step is a branch the simple builder cannot show.
+    return !!data?.condition || data?.edgeType === 'resource' || humanRouteOfEdge(edge) !== undefined;
   });
 }

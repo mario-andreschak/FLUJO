@@ -1,5 +1,6 @@
 'use client';
 
+import { mcpElicitationEnabled } from '@/shared/utils/mcpClientFeatures';
 import React, { useEffect, useRef, useState } from 'react';
 import { TabProps, MessageState } from '../../types';
 import { MCPServerConfig, MCPStdioConfig, MCPSSEConfig, MCPStreamableConfig } from '@/shared/types/mcp/mcp';
@@ -44,6 +45,7 @@ import type { McpTroubleshootPatch } from '@/shared/types/mcp/assistant';
 import McpInstallTroubleshooter from './McpInstallTroubleshooter';
 import ToolParameterPresetsEditor from '@/frontend/components/mcp/ToolParameterPresetsEditor';
 import { useServerTools } from '@/frontend/hooks/useServerTools';
+import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 
 /**
  * The single configure-and-verify sink for every transport and every
@@ -155,13 +157,13 @@ const ConfigureTab: React.FC<TabProps> = ({
 
   // A new handoff/configuration must not inherit failures from the server that
   // previously occupied this tab (including repeat Marketplace installs).
-  useEffect(() => {
+  useResetOnChange(JSON.stringify([handoffId, initialConfig?.name ?? null]), () => {
     setFormError(null);
     setAuthError(null);
     setInstallError(null);
     setBuildError(null);
     setTestRunError(null);
-  }, [handoffId, initialConfig?.name]);
+  });
 
   const setFormOperationMessage = (nextMessage: MessageState | null) => {
     setMessage(nextMessage);
@@ -802,12 +804,7 @@ const ConfigureTab: React.FC<TabProps> = ({
                     // the editor emits verbatim (masked, a ${global:} binding, or a new value).
                     onOAuthClientSecretChange={(oauthClientSecret) => setLocalConfig(prev => ({ ...prev, oauthClientSecret }))}
                     serverName={localConfig.name}
-                    consoleOutput={consoleOutput}
                     message={message}
-                    setMessage={(nextMessage) => {
-                      setMessage(nextMessage);
-                      setTestRunError(nextMessage?.type === 'error' ? nextMessage.text : null);
-                    }}
                     oauthCapable={oauthCapable}
                     onSaveAndAuthenticate={onSaveAndAuthenticate ? onSaveAndAuthenticateClick : undefined}
                     isAuthenticating={isAuthenticating}
@@ -869,7 +866,7 @@ const ConfigureTab: React.FC<TabProps> = ({
 
                   <Box>
                     <ElicitationManager
-                      policy={localConfig.elicitation}
+                      enabled={mcpElicitationEnabled(localConfig)}
                       onChange={(elicitation) => setLocalConfig(prev => ({ ...prev, elicitation }))}
                     />
                   </Box>

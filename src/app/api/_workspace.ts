@@ -7,7 +7,8 @@ import {
 } from '@/utils/workspace';
 import { createLogger } from '@/utils/logger';
 import { waitForWorkspaceLayoutReady } from '@/backend/services/workspace/layoutReadiness';
-import { assertWorkerRequestReady, isWorkerMode } from '@/backend/services/workspace/workerMode';
+import { waitForWorkerRequestReady, isWorkerMode } from '@/backend/services/workspace/workerMode';
+import { startupWaitFor } from '@/backend/services/workspace/startupWait';
 import { authorizeExecutionTransport, withExecutionExtensionRoute, executionExtensionAdapter, hasExecutionExtensionContext } from '@/backend/execution/extensions';
 import { assertOwnerRequest, isOwnerProtocolException, resolveOwnerRequest, type OwnerRequestAuthorization } from '@/backend/services/security/ownerAccess';
 import { bindOwnerStream } from '@/backend/services/security/ownerStream';
@@ -21,6 +22,10 @@ import {
 import { isRequestHostAllowed, isLocalRequest } from '@/utils/http/localRequest';
 import { assertSnapshotBearer } from '@/backend/services/workspace/snapshotControlAuth';
 import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
+import { gateAccountRequest } from '@/backend/services/accounts/requestAccess';
+import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
+import { bindAccountStream } from '@/backend/services/accounts/stream';
+import type { AccountPrincipal } from '@/shared/types/accounts';
 
 const log = createLogger('app/api/_workspace');
 
@@ -99,8 +104,9 @@ export async function resolveWorkspace(request: Request): Promise<string> {
   const workspace = parseWorkspaceParam(request);
   try {
     // Do not let a request observe the legacy root while startup is still
-    // migrating it. Concurrent callers share the migration's in-flight promise.
-    await waitForWorkspaceLayoutReady();
+    // migrating it. Concurrent callers share the migration's in-flight promise,
+    // and a request that arrives before startup began waits for it.
+    await waitForWorkspaceLayoutReady(startupWaitFor(request));
   } catch (error) {
     log.error('Workspace layout is not ready; refusing workspace request', error);
     throw new WorkspaceRequestError(
@@ -160,7 +166,7 @@ export async function withWorkspace<T>(
       ));
     }
 
-    const workerUnavailable = assertWorkerRequestReady(request, workspace);
+    const workerUnavailable = await waitForWorkerRequestReady(request, workspace, startupWaitFor(request));
     if (workerUnavailable) return workerUnavailable;
     return handler(workspace);
   });
@@ -175,12 +181,12 @@ export async function withWorkspace<T>(
  * The handler itself is unchanged and keeps resolving paths through the ordinary
  * workspace-aware services.
  */
-export function withWorkspaceRoute<
-  H extends (request: never, ...rest: never[]) => Promise<Response> | Response,
->(handler: H): H {
-  const invoke = async (...args: unknown[]): Promise<Response> => {
+export function withWorkspaceRoute<A extends unknown[]>(
+  handler: (...args: A) => Promise<Response> | Response,
+): (...args: A) => Promise<Response> {
+  const invoke = async (...args: A): Promise<Response> => {
     try {
-      return await (handler as unknown as (...a: unknown[]) => Promise<Response>)(...args);
+      return await handler(...args);
     } catch (error) {
       if (!(error instanceof ConversationLogReadPressureError)) throw error;
       return Response.json({ error: error.message, code: error.code }, {
@@ -189,7 +195,11 @@ export function withWorkspaceRoute<
       });
     }
   };
-  return (async (request: Request | undefined, ...rest: unknown[]) => {
+  return async (...args: A): Promise<Response> => {
+    const [request, ...rest]: unknown[] = args;
+    // The handler receives the caller's own arguments, with only a missing
+    // request filled in.
+    const callHandler = (first: unknown) => invoke(...([first, ...rest] as A));
     // A number of route unit tests (and a few internal callers) invoke handlers
     // such as GET()/PUT() with no argument. Normalize before workspace parsing
     // so compatibility calls cannot crash at request.headers.
@@ -222,7 +232,7 @@ export function withWorkspaceRoute<
               return new Response(JSON.stringify({ error: 'Forbidden.' }), { status: 403 });
             }
             await assertBundledFlujoWorkloadCurrent(workload.authorization, transportRequest);
-            return invoke(handlerRequest, ...rest);
+            return callHandler(handlerRequest);
           });
           await assertBundledFlujoWorkloadCurrent(workload.authorization, transportRequest);
           return selected instanceof Response
@@ -237,33 +247,44 @@ export function withWorkspaceRoute<
     const extensionResponse = authorizeExecutionTransport(transportRequest);
     if (extensionResponse) return extensionResponse;
     let ownerAuthorization: OwnerRequestAuthorization | undefined;
+    let accountPrincipal: AccountPrincipal | null | undefined;
     if (extensionResponse === undefined) {
-      const denied = isWorkerMode()
-        ? assertSnapshotBearer(transportRequest)
-        : await assertOwnerRequest(transportRequest);
-      if (denied) return denied;
-      if (!isWorkerMode() && process.env.FLUJO_OWNER_AUTH_FILE !== undefined
-          && !isOwnerProtocolException(transportRequest)) {
-        const resolved = await resolveOwnerRequest(transportRequest);
-        if (!resolved.ok) return resolved.response;
-        ownerAuthorization = resolved.authorization;
+      // Multi-user mode (opt-in, #574) replaces the owner policy; while it is
+      // off the gate answers `off` and the owner checks below run unchanged.
+      const accountGate = await gateAccountRequest(transportRequest);
+      if (accountGate.kind === 'denied') return accountGate.response;
+      if (accountGate.kind === 'allowed') accountPrincipal = accountGate.principal;
+      else {
+        const denied = isWorkerMode()
+          ? assertSnapshotBearer(transportRequest)
+          : await assertOwnerRequest(transportRequest);
+        if (denied) return denied;
+        if (!isWorkerMode() && process.env.FLUJO_OWNER_AUTH_FILE !== undefined
+            && !isOwnerProtocolException(transportRequest)) {
+          const resolved = await resolveOwnerRequest(transportRequest);
+          if (!resolved.ok) return resolved.response;
+          ownerAuthorization = resolved.authorization;
+        }
       }
     }
     return withExecutionExtensionRoute((request ?? normalizedRequest) as Request, async (admittedRequest) => {
       const selected = await withWorkspace(admittedRequest, async () => {
-        const run = () => invoke(
+        const run = () => callHandler(
           admittedRequest === (request ?? normalizedRequest) ? handlerRequest : admittedRequest,
-          ...rest,
         );
+        if (accountPrincipal) return runWithAccountPrincipal(accountPrincipal, run);
         if (ownerAuthorization && admittedRequest.method === 'GET' && !isWorkerMode()) {
           const { withOriginalOwnerHistoryAccess } = await import('@/backend/services/originalOwner/history');
           return withOriginalOwnerHistoryAccess(admittedRequest, run);
         }
         return run();
       });
+      if (accountPrincipal !== undefined && selected instanceof Response) {
+        return bindAccountStream(selected, transportRequest, transportRequest.signal);
+      }
       return ownerAuthorization && selected instanceof Response
         ? await bindOwnerStream(selected, ownerAuthorization, transportRequest.signal)
         : selected;
     });
-  }) as unknown as H;
+  };
 }

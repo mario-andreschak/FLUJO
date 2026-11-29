@@ -41,8 +41,12 @@ import { findBindings } from './mcpBinding';
 import { decisionRuleIssues, type DecisionRule } from './decisionRules';
 import { modelDecisionIssues, type DecisionQuestion } from './modelDecision';
 import { isValidRunVarName } from './resolveRunVars';
+import { HUMAN_ROUTE_HANDLES, HUMAN_ROUTES, humanRouteOfEdge, humanStepIssues, type HumanRoute, type HumanStepProperties } from './humanStep';
 import { CONDITION_SOURCE_NODE_TYPES, defaultConditionTarget, EDGE_CONDITION_TARGETS, EdgeCondition, EdgeConditionTarget, isValidConditionKind, isRegexCompilable } from './edgeConditions';
 import { buildHandoffToolNameMap, type HandoffTargetRef } from '@/shared/utils/handoffNaming';
+import { normalizeExcludedSystemPromptSections } from '@/shared/utils/flujoSystemPrompt';
+import { CODE_MODE_SETTINGS, TOOL_LOADING_MODES, normalizeCodeModeSetting, normalizeToolLoadingMode, type CodeModeSetting, type ToolLoadingMode } from '@/shared/types/flow/toolLoading';
+import { TOOL_RESULT_CUSTOM_MAX_KB, TOOL_RESULT_CUSTOM_MIN_KB, kilobytesToToolResultBytes, normalizeStepToolResultLimit, toolResultBytesToKilobytes } from '@/shared/toolResultLimit';
 
 // ---------------------------------------------------------------------------
 // Recursion bounds (issue #94) — token/latency + loop guards
@@ -122,7 +126,53 @@ export interface FlowSpecServerRef {
   tools?: string[];
 }
 
-export interface FlowSpecNode {
+/**
+ * The Human step fields a spec node carries (#1095), in the same shape as the node's
+ * properties. `prompt` is the question; the rest sit beside it on the node.
+ */
+export type FlowSpecHumanFields = Omit<HumanStepProperties, 'name' | 'prompt'>;
+
+const HUMAN_STEP_KEYS = [
+  'mode', 'title', 'prompt', 'review', 'fields', 'outputVariable',
+  'timeoutMinutes', 'onReject', 'onTimeout', 'rejectedText', 'timedOutText',
+] as const;
+const HUMAN_TEXT_KEYS: ReadonlySet<string> = new Set(['title', 'prompt', 'rejectedText', 'timedOutText']);
+const HUMAN_REVIEW_KEYS = ['source', 'variable', 'format'] as const;
+const HUMAN_FIELD_KEYS = ['name', 'label', 'type', 'required', 'options', 'min', 'max', 'maxLength'] as const;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function pickDefined(source: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
+  const picked: Record<string, unknown> = {};
+  for (const key of keys) {
+    if (source[key] !== undefined) picked[key] = source[key];
+  }
+  return picked;
+}
+
+/**
+ * Keep only the Human step fields of `source` (a spec node or a node's properties).
+ * Unknown keys are dropped at every level. Text that is not text is dropped; any other
+ * wrong value is kept so {@link humanStepIssues} reports it instead of hiding it.
+ */
+export function humanStepFields(source: unknown, omit: readonly string[] = []): HumanStepProperties {
+  if (!isPlainObject(source)) return {};
+  const picked: Record<string, unknown> = {};
+  for (const key of HUMAN_STEP_KEYS) {
+    const value = source[key];
+    if (value === undefined || omit.includes(key)) continue;
+    if (HUMAN_TEXT_KEYS.has(key) && typeof value !== 'string') continue;
+    if (key === 'review' && isPlainObject(value)) picked.review = pickDefined(value, HUMAN_REVIEW_KEYS);
+    else if (key === 'fields' && Array.isArray(value)) {
+      picked.fields = value.map((field) => (isPlainObject(field) ? pickDefined(field, HUMAN_FIELD_KEYS) : field));
+    } else picked[key] = value;
+  }
+  return picked as HumanStepProperties;
+}
+
+export interface FlowSpecNode extends FlowSpecHumanFields {
   /** Spec-local handle other nodes' edges refer to. Must be unique. */
   key: string;
   /**
@@ -145,12 +195,15 @@ export interface FlowSpecNode {
    * semantics fit in serializable `entries`/`injectOnce` properties, so it IS included —
    * omitting it silently dropped static nodes on flowToSpec (AI-Improve data loss), the
    * same class of bug previously fixed for 'signal' (#117) and 'resource'.
+   *
+   * 'human' (#1095) waits for a person and then goes on through ordinary edges. Its
+   * whole setup is the Human step fields ({@link FlowSpecHumanFields}) plus `prompt`.
    */
-  type: 'start' | 'process' | 'finish' | 'subflow' | 'resource' | 'signal' | 'static';
+  type: 'start' | 'process' | 'finish' | 'subflow' | 'resource' | 'signal' | 'static' | 'human';
   label?: string;
   /** Free-text description; lands on FlowNode.data.description (wins verbatim in handoff synthesis). */
   description?: string;
-  /** start: the flow's system-level prompt. process: the step prompt. subflow: isolated-mode prompt. */
+  /** start: the flow's system-level prompt. process: the step prompt. subflow: isolated-mode prompt. human: the question. */
   prompt?: string;
   /** process only: model id OR displayName/name — resolved against the context. */
   model?: string;
@@ -173,12 +226,20 @@ export interface FlowSpecNode {
   requireApprovalFor?: string[];
   /** process and static: every MCP tool in this step not marked read-only waits for a person. */
   requireApprovalForWrites?: boolean;
+  /** process only (#1448): how MCP tool descriptions reach the model. */
+  toolLoading?: ToolLoadingMode;
+  /** process only (#1448): offer `run_tool_script`. */
+  codeMode?: CodeModeSetting;
+  /** process only (#1226): this step's tool result size limit, as "auto", "off" or whole kilobytes. */
+  toolResultLimit?: 'auto' | 'off' | number;
   /** process only: drop the bound model's base/system prompt from the rendered prompt. */
   excludeModelPrompt?: boolean;
   /** process only: drop the start node's prompt from this step's rendered prompt. */
   excludeStartNodePrompt?: boolean;
-  /** process only: suppress the hardcoded workflow/handoff guidance block. */
+  /** process only: leave out all of FLUJO's own system sections. */
   excludeSystemPrompt?: boolean;
+  /** process only: leave out single FLUJO system sections (`workflow`, `agents`, …). */
+  excludeSystemPromptSections?: string[];
   /**
    * process only: a step-level tool allowlist, independent of the per-MCP-node
    * `servers[].tools` (enabledTools). Only these tool names are offered to the model.
@@ -332,6 +393,10 @@ export interface FlowSpecEdge {
    *  edge wins, in author order); a bare edge is the fallback. Only meaningful
    *  on edges leaving a process, start or static node. */
   condition?: EdgeCondition;
+  /** Only on edges leaving a human node: the answer this edge is for (#1095).
+   *  `rejected` and `timed_out` edges are taken for a no or a time-out; an edge
+   *  without one is the step's plain path. */
+  humanOutcome?: HumanRoute;
 }
 
 export interface FlowSpec {
@@ -585,9 +650,10 @@ export function controlEdge(
   source: FlowNode,
   target: FlowNode,
   bidirectional?: boolean,
-  condition?: EdgeCondition
+  condition?: EdgeCondition,
+  humanOutcome?: HumanRoute,
 ): Edge {
-  const sourceHandle = `${source.type}-bottom`;
+  const sourceHandle = humanOutcome ? HUMAN_ROUTE_HANDLES[humanOutcome] : `${source.type}-bottom`;
   const targetHandle = `${target.type}-top`;
   return {
     id: `${source.id}:${sourceHandle}->${target.id}:${targetHandle}`,
@@ -600,6 +666,7 @@ export function controlEdge(
       edgeType: 'standard',
       ...(bidirectional ? { bidirectional: true } : {}),
       ...(condition ? { condition } : {}),
+      ...(humanOutcome ? { humanOutcome } : {}),
     },
     animated: true,
   } as Edge;
@@ -732,7 +799,7 @@ export function compileFlowSpec(
         );
         continue;
       }
-      if (type !== 'start' && type !== 'process' && type !== 'finish' && type !== 'subflow' && type !== 'resource' && type !== 'signal' && type !== 'static') {
+      if (type !== 'start' && type !== 'process' && type !== 'finish' && type !== 'subflow' && type !== 'resource' && type !== 'signal' && type !== 'static' && type !== 'human') {
         error('unknown-node-type', `Node "${key}" has unknown type "${String(type)}".`, key);
         continue;
       }
@@ -820,6 +887,8 @@ export function compileFlowSpec(
         if (typeof specNode.excludeModelPrompt === 'boolean') properties.excludeModelPrompt = specNode.excludeModelPrompt;
         if (typeof specNode.excludeStartNodePrompt === 'boolean') properties.excludeStartNodePrompt = specNode.excludeStartNodePrompt;
         if (typeof specNode.excludeSystemPrompt === 'boolean') properties.excludeSystemPrompt = specNode.excludeSystemPrompt;
+        const excludedSections = normalizeExcludedSystemPromptSections(specNode.excludeSystemPromptSections);
+        if (excludedSections.length > 0) properties.excludeSystemPromptSections = excludedSections;
 
         // allowedTools (1d): step-level tool allowlist (strings only).
         if (Array.isArray(specNode.allowedTools)) {
@@ -955,6 +1024,33 @@ export function compileFlowSpec(
             if (specNode.requireApprovalForWrites) properties.requireApprovalForWrites = true;
           } else {
             error('invalid-require-approval-for-writes', `Node "${key}": requireApprovalForWrites must be true or false.`, key);
+          }
+        }
+      }
+      // #1448: only a choice that differs from the default `auto` is stored.
+      if (type === 'process') {
+        if (specNode.toolLoading !== undefined) {
+          if (TOOL_LOADING_MODES.includes(specNode.toolLoading)) {
+            if (specNode.toolLoading !== 'auto') properties.toolLoading = specNode.toolLoading;
+          } else {
+            warn('invalid-tool-loading', `Node "${key}": toolLoading must be one of ${TOOL_LOADING_MODES.join(', ')}; using auto.`, key);
+          }
+        }
+        if (specNode.codeMode !== undefined) {
+          if (CODE_MODE_SETTINGS.includes(specNode.codeMode)) {
+            if (specNode.codeMode !== 'auto') properties.codeMode = specNode.codeMode;
+          } else {
+            warn('invalid-code-mode', `Node "${key}": codeMode must be one of ${CODE_MODE_SETTINGS.join(', ')}; using auto.`, key);
+          }
+        }
+        // #1226: the step's own tool result size limit; absent = the workspace setting.
+        if (specNode.toolResultLimit !== undefined) {
+          const limit = specNode.toolResultLimit;
+          const maxBytes = typeof limit === 'number' ? kilobytesToToolResultBytes(String(limit)) : null;
+          if (limit === 'auto' || limit === 'off') properties.toolResultLimit = { mode: limit };
+          else if (maxBytes !== null) properties.toolResultLimit = { mode: 'custom', maxBytes };
+          else {
+            warn('invalid-tool-result-limit', `Node "${key}": toolResultLimit must be "auto", "off" or whole kilobytes from ${TOOL_RESULT_CUSTOM_MIN_KB} to ${TOOL_RESULT_CUSTOM_MAX_KB}; using the workspace setting.`, key);
           }
         }
       }
@@ -1136,6 +1232,11 @@ export function compileFlowSpec(
           warn('static-invalid-injectonce', `Node \"${key}\": injectOnce must be a boolean; value ignored.`, key);
         }
         if (typeof specNode.outputTemplate === 'string') properties.outputTemplate = specNode.outputTemplate;
+      } else if (type === 'human') {
+        // A Human step that cannot run would let the flow promise a person it never asks,
+        // so every problem stops the compile.
+        Object.assign(properties, humanStepFields(specNode));
+        for (const issue of humanStepIssues(properties)) error(issue.code, `Node "${key}": ${issue.message}`, key);
       }
       // finish: no properties.
 
@@ -1276,7 +1377,18 @@ export function compileFlowSpec(
         error('edge-out-of-finish', `Edge "${fromKey}" -> "${toKey}": nothing may connect OUT OF a finish node.`);
         continue;
       }
-      const pair = `${fromKey}->${toKey}`;
+      let humanOutcome: HumanRoute | undefined;
+      if (specEdge.humanOutcome !== undefined) {
+        if (source.type !== 'human') {
+          warn('edge-human-outcome-non-human', `Edge "${fromKey}" -> "${toKey}": only edges leaving a human node can be for an answer; humanOutcome dropped.`);
+        } else if (!(HUMAN_ROUTES as readonly string[]).includes(specEdge.humanOutcome)) {
+          error('edge-human-outcome', `Edge "${fromKey}" -> "${toKey}": humanOutcome is accepted, rejected or timed_out.`);
+          continue;
+        } else {
+          humanOutcome = specEdge.humanOutcome;
+        }
+      }
+      const pair = `${fromKey}->${toKey}${humanOutcome ? `:${humanOutcome}` : ''}`;
       if (seenControlPairs.has(pair)) {
         warn('edge-duplicate', `Edge "${fromKey}" -> "${toKey}" appears more than once; kept the first.`);
         continue;
@@ -1291,7 +1403,7 @@ export function compileFlowSpec(
 
       // Tier 2b: deterministic edge condition. Sanitize here so a bad predicate
       // is dropped (warned) rather than carried into the runtime graph. Only
-      // process, start and static nodes route deterministically, so a condition on
+      // process, start, static and human nodes route deterministically, so a condition on
       // any other source is dropped with a warning (it would be silently ignored).
       let condition: EdgeCondition | undefined;
       const rawCond = specEdge.condition;
@@ -1310,7 +1422,7 @@ export function compileFlowSpec(
         } else if (!CONDITION_SOURCE_NODE_TYPES.includes(source.type ?? 'unknown')) {
           warn(
             'edge-condition-non-process',
-            `Edge "${fromKey}" -> "${toKey}" has a condition but leaves a ${source.type} node; conditions only route from process, start and static nodes and were dropped.`
+            `Edge "${fromKey}" -> "${toKey}" has a condition but leaves a ${source.type} node; conditions only route from process, start, static and human nodes and were dropped.`
           );
         } else if (!isValidConditionKind(rawCond.kind)) {
           warn(
@@ -1356,7 +1468,7 @@ export function compileFlowSpec(
         }
       }
 
-      edges.push(controlEdge(source, target, bidirectional, condition));
+      edges.push(controlEdge(source, target, bidirectional, condition, humanOutcome));
     }
 
     // MCP edges after control edges (order is cosmetic; grouping aids debugging).
@@ -1685,6 +1797,7 @@ export function flowToSpec(flow: Flow): FlowSpec {
   // Index MCP nodes so each process node can pull back its bound server + enabled tools.
   const mcpById = new Map<string, FlowNode>();
   for (const n of nodes) if (n.type === 'mcp') mcpById.set(n.id, n);
+  const humanNodeIds = new Set(nodes.filter((n) => n.type === 'human').map((n) => n.id));
 
   // Tool-consumer node id → server refs, independent of authored edge direction.
   const serversByConsumer = new Map<string, FlowSpecServerRef[]>();
@@ -1709,7 +1822,7 @@ export function flowToSpec(flow: Flow): FlowSpec {
   for (const node of nodes) {
     if (node.type === 'mcp') continue; // folded into `servers`
     const type = node.type;
-    if (type !== 'start' && type !== 'process' && type !== 'finish' && type !== 'subflow' && type !== 'resource' && type !== 'signal' && type !== 'static') continue;
+    if (type !== 'start' && type !== 'process' && type !== 'finish' && type !== 'subflow' && type !== 'resource' && type !== 'signal' && type !== 'static' && type !== 'human') continue;
     const props = (node.data?.properties ?? {}) as Record<string, unknown>;
     const specNode: FlowSpecNode = {
       key: node.id,
@@ -1734,9 +1847,19 @@ export function flowToSpec(flow: Flow): FlowSpec {
       if (props.terminalRouting === 'tool-free') specNode.terminalRouting = 'tool-free';
       if (Array.isArray(props.requireApprovalFor) && props.requireApprovalFor.length > 0) specNode.requireApprovalFor = props.requireApprovalFor as string[];
       if (props.requireApprovalForWrites === true) specNode.requireApprovalForWrites = true;
+      const toolLoading = normalizeToolLoadingMode(props.toolLoading);
+      if (toolLoading !== 'auto') specNode.toolLoading = toolLoading;
+      const codeMode = normalizeCodeModeSetting(props.codeMode);
+      if (codeMode !== 'auto') specNode.codeMode = codeMode;
+      const toolResultLimit = normalizeStepToolResultLimit(props.toolResultLimit);
+      if (toolResultLimit) {
+        specNode.toolResultLimit = toolResultLimit.mode === 'custom' ? toolResultBytesToKilobytes(toolResultLimit.maxBytes) : toolResultLimit.mode;
+      }
       if (props.excludeModelPrompt === true) specNode.excludeModelPrompt = true;
       if (props.excludeStartNodePrompt === true) specNode.excludeStartNodePrompt = true;
       if (props.excludeSystemPrompt === true) specNode.excludeSystemPrompt = true;
+      const excludedSections = normalizeExcludedSystemPromptSections(props.excludeSystemPromptSections);
+      if (excludedSections.length > 0) specNode.excludeSystemPromptSections = excludedSections;
       if (Array.isArray(props.allowedTools) && props.allowedTools.length > 0) {
         specNode.allowedTools = props.allowedTools.filter((t: unknown): t is string => typeof t === 'string' && !!t);
       }
@@ -1821,6 +1944,8 @@ export function flowToSpec(flow: Flow): FlowSpec {
       if (typeof props.decisionVariable === 'string' && props.decisionVariable) specNode.decisionVariable = props.decisionVariable;
       const servers = serversByConsumer.get(node.id);
       if (servers && servers.length > 0) specNode.servers = servers;
+    } else if (type === 'human') {
+      Object.assign(specNode, humanStepFields(props));
     }
     // finish: no properties to carry.
     specNodes.push(specNode);
@@ -1834,11 +1959,13 @@ export function flowToSpec(flow: Flow): FlowSpec {
     if (!e.source || !e.target) continue;
     if (mcpById.has(e.source) || mcpById.has(e.target)) continue;
     const edgeData = e.data as { bidirectional?: boolean; condition?: EdgeCondition } | undefined;
+    const humanOutcome = humanNodeIds.has(e.source) ? humanRouteOfEdge(e) : undefined;
     specEdges.push({
       from: e.source,
       to: e.target,
       ...(edgeData?.bidirectional ? { bidirectional: true } : {}),
       ...(edgeData?.condition ? { condition: edgeData.condition } : {}),
+      ...(humanOutcome ? { humanOutcome } : {}),
     });
   }
 

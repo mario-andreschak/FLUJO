@@ -1,6 +1,6 @@
 # Single-gate tool approval proposal
 
-Status: Design accepted for implementation planning under user-delegated judgment; runtime acceptance pending
+Status: Implemented for #1284 (see "Implementation record" at the end); browser acceptance pending
 
 Design issue: [#469](https://github.com/mario-andreschak/FLUJO/issues/469)
 
@@ -394,3 +394,35 @@ must preserve decision records and avoid replaying any completed or uncertain
 effect; reverting code alone is insufficient if a storage format has changed.
 Runtime acceptance remains open in that follow-up; this document ships no runtime
 or UI changes.
+
+## Implementation record (#1284, November 25, 2026)
+
+Rechecked on the implementation revision. What changed, and the calls made
+where the design left room:
+
+| Topic | Implementation |
+| --- | --- |
+| One reader for the setting (R1) | `requireApprovalOf()` in `src/backend/execution/flow/toolApprovalGate.ts`; only `true` is on. The four `?? true` resume sites (chat respond, approval API) and two more copied into the Human step continuation now read missing as off. |
+| One gate | Runs that can pause use runFlow's pause; runs that own their tool loop (Claude, Codex, Antigravity, native broker) and sub-flows ask live through `createLiveToolApproval` / `waitForLiveToolDecision`. Both show the same card and are answered by the same `/respond` route. |
+| Code mode and `call_tool` (#1448) | A program (`run_tool_script`) and `call_tool` run step tools through `invokeStepTool`, which asks `createLiveToolApproval` with the real tool name and arguments, like an agent SDK. `createLiveToolApproval` lets the `call_tool` wrapper itself through, because its inner call asks; the program call itself is asked like any other call when approval is on. |
+| Sub-flows | Before: a child ran with approval off, so tools ran unasked under a checked box. Now a child gets the parent's setting and no-approver outcome and asks live in the conversation the person views (`approvalConversationId`). A step rule inside a sub-flow asks instead of failing. |
+| Nobody answers | A saved pause waits without limit (it holds no process). A live wait ends after `LIVE_APPROVAL_WAIT_MS` (30 minutes): the card is taken back, the tool does not run, and the run ends with a plain message; sending a message asks again. A run with approval on and no conversation to ask in now fails instead of running the tool. |
+| Decision before invocation (crash window) | `applyApprovalDecision` saves a `tool:before` recovery checkpoint before an approved call starts and `tool:after` / `tool:unknown` after it. A call that still has an open checkpoint on the next decision is settled with a fixed "interrupted, not run again" tool result instead of running twice. Read-only tools have no checkpoint and may run again. Persona fences (`executionAuthority`, attribution) are passed to the approved call as runFlow does. |
+| Batch receipts | Inbox entries carry an opaque `receipt` per batch (`apr_<uuid>`), assigned inside the inbox lock: a batch that goes on keeps it, a new batch gets a new one, a caller cannot choose it. `GET /api/approvals` returns it as `approvalId`. Entries saved before have no receipt and answer to the conversation id for their current batch only. An omitted `toolCallId` decides only the receipt batch's waiting calls, captured under the conversation lock. A stale receipt returns 404 and the inbox is moved to the batch that waits now. |
+| Inbox safety | A failed inbox read is retried for short-lived file errors and otherwise refuses the change; it never writes an empty inbox over the real one. A conversation that cannot be read no longer prunes its inbox entry. |
+| Checkbox save failure (R15) | Saves run one after another; a failed save (other than the harmless 404 of a not-yet-saved conversation) puts the box back to the last saved value and shows the existing chat error line, unless the person already switched conversation or made a newer choice. No other UI was added. |
+| Flow step rules | `requireApprovalFor` / `requireApprovalForWrites` (added November 4, after this design) feed the same gate; they decide whether a call asks, never how it is answered. |
+| Check | `flujo/single-tool-approval-gate` fails on a fallback other than `false` for the setting, on new importers of the decision points (`registerPendingApproval`, `withdrawPendingApproval`, `resolvePendingApproval`, `clearPendingApprovals`, `applyApprovalDecision`) and on any code other than runFlow setting `awaiting_tool_approval`. |
+
+### Second pass (#1284, November 28, 2026)
+
+The first pass left these open; all of them are done:
+
+| Topic | Implementation |
+| --- | --- |
+| R2 for `/v1` callers | `metadata.requireApproval` is read by `parseRequireApproval()`: `"true"`/`true` and `"false"`/`false` are a choice the run saves (as before); left out (or `null`) hands `undefined` to runFlow, which keeps the conversation's saved value (`approvalSettingForRun()` in `approvalSetting.ts`, applied in `runStateSetup.ts`). A new conversation therefore starts off, exactly as before. Any other value is refused with `400 invalid_require_approval`. The only behaviour that changes: a request without the field on a conversation whose box is ticked used to run tools unasked and switch the saved box off; now it asks and the box stays on. Nothing that asked before stops asking. |
+| R8 inside one run | A run reads the setting when it accepts a batch (`approvalForBatch()`, the latest save of the conversation the person views; for a sub-flow the one it asks in). An agent SDK reads it before each call (`createLiveToolApproval({ followSetting })`, only for watched runs without an execution extension, native host or Persona). A PATCH of only `requireApproval` while a run holds the conversation is saved into that run's live state at once (`saveApprovalSettingDuringRun()`), instead of waiting for the run to end; while that save is written the next batch asks, and a failed save restores the old value and answers 500 (the chat then puts the box back). Calls already on the card keep waiting either way. |
+| Live waits in the inbox | Each live wait gets its own opaque receipt (`apr_…`) and `expiresAt` in `toolApprovalRegistry.ts`. `GET /api/approvals` lists them with `live: true`, ids and tool name only; `POST /api/approvals/{approvalId}` answers them through `resolvePendingApproval` (the inbox route is now a listed decision point of the lint rule) and returns `{ status: 'running', live: true }`; the receipt names one call and is 404 after it. The chat also restores a live card after a reload: `GET /v1/chat/conversations/{id}` carries the waiting calls in `pendingInputs.toolCalls`. |
+| R12 accessibility | The card is a region named by its title, its help line has `role="status"`, and each Approve/Reject button is described by its tool's name. No visible change. |
+| Rollback | `applyApprovalDecision` now takes an approved call out of `pendingToolCalls` (and flips the run to `running` when it was the last) in the same save as the `tool:before` checkpoint, before the tool starts. Every version, including one rolled back to, reads that as "not waiting": it cannot be approved again, and the resumed run's existing dangling-call repair answers it as interrupted (a crash with nothing else waiting ends as an interrupted run on load). An attempt that fails half way is settled at once with `INTERRUPTED_APPROVED_TOOL_RESULT` and, with nothing else waiting, an error status. States written before this pass, where an interrupted call still waits, are still settled by `approvedEffectIsUncertain`. The only other stored addition is the optional inbox `receipt`, which older code ignores. |
+| Browser acceptance | The eleven click-through steps are `scripts/tool-approval-journey/run.mjs` (`npm run journey:tool-approval`), on a production build with local stand-ins for an OpenAI-style model and for Anthropic's service, in the `First-use journey` job of `verify-full.yml` (`assertFirstUseJourneyJob` requires it). |

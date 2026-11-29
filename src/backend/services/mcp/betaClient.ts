@@ -1,8 +1,9 @@
 import { registerTaskInputHandler, dispatchTaskInputRequest } from './taskInputHandlers';
+import { mcpAppsEnabled, mcpSkillsEnabled, mcpAppRuntimeBrokerEnabled } from '@/shared/utils/mcpClientFeatures';
 import { getCurrentWorkspace, bindToCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { registerTasksExtensionClient } from './tasksExtensionSession';
+import { liveClient } from './serviceRegistries';
 import { MCP_SKILLS_EXTENSION_ID } from '@/shared/types/mcp';
-import { FEATURES } from '@/config/features';
 import { InputResponseV2Schema } from '@modelcontextprotocol/ext-tasks/core/v2';
 import { getElicitationContext } from './elicitationContext';
 import { prepareBundledFlujoWorkload, getPendingWorkloadEnvironment, revokePendingWorkload, type PendingBundledFlujoWorkload } from '../security/bundledFlujoWorkload';
@@ -16,11 +17,10 @@ import {
   type OAuthClientProvider as BetaOAuthClientProvider,
 } from "@modelcontextprotocol/client";
 import { StdioClientTransport as BetaStdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { z } from "zod";
 import { createLogger } from "@/utils/logger";
+import { InPlaceProbeStdioClientTransport, stdioVersionNegotiation } from "./stdioNegotiation";
 import { assertMcpTransport } from './transportAdmission';
-import { loadItem } from "@/utils/storage/backend";
-import { StorageKey } from "@/shared/types/storage";
-import { Settings } from "@/shared/types/storage/storage";
 import { MCPServerConfig, MCPStreamableConfig } from "@/shared/types/mcp";
 import { MCPSSEConfig, MCPHeaderValue } from "@/shared/types/mcp/mcp";
 import {
@@ -28,23 +28,24 @@ import {
   httpConfigKey,
   resolveStdioLaunch,
   McpRuntimeAuthorityRetirementError,
-  assertMcpRuntimeAuthorityRetired,
+  settleMcpRuntimeAuthorityRetirement,
   retireMcpRuntimeAuthority,
   stdioConfigKey,
   capabilityKey,
   attachShippedWorkspaceReadiness,
-  ClientWithBetaMarker,
-  TransportWithConfigKey,
+  attachHostAccessCheck,
   type TransportCreationOptions,
 } from "./connection";
+import { isBetaClient, markClient, markTransport, rememberConnectedTransport } from "./sdkMarks";
 import { createOAuthClientProvider } from "./oauth";
+import { rejectRepeatedToolCursors } from "./toolDiscovery";
 import { McpIsolationError } from '../security/isolatedMcp';
 import { attachMcpIsolation } from './isolation';
 import { attachTrustedHost, trustedHostBrokerEnvironment } from './trustedHost';
 import { attachLocalHostLaunch } from './localHost';
 import { createRootsListHandler } from "./roots";
 import { samplingEnabled, createSamplingHandler } from "./sampling";
-import { elicitationEnabled, createElicitationHandler } from "./elicitation";
+import { elicitationCapability, createElicitationHandler, createElicitationCompleteHandler } from "./elicitation";
 import {
   MCP_APPS_EXTENSION_ID,
   MCP_APP_RESOURCE_MIME_TYPE,
@@ -63,52 +64,47 @@ import {
 // ---------------------------------------------------------------------------
 // Split SDK MCP protocol support (spec revision 2026-07-28).
 //
-// When the `mcpBetaProtocol` experimental setting is on, connections are built
-// on `@modelcontextprotocol/client` (the stable v2 SDK, pinned in package.json)
-// instead of `@modelcontextprotocol/sdk` v1. The v2 client is created with
-// `versionNegotiation: { mode: 'auto' }`: it probes each server with
-// `server/discover` and speaks the new stateless 2026-07-28 protocol when the
-// server supports it, transparently falling back to the classic `initialize`
-// handshake for every existing (2025-era) server — so turning the toggle on
-// must never break a working server.
+// By default connections are built on `@modelcontextprotocol/client` (the
+// stable v2 SDK, pinned in package.json) instead of `@modelcontextprotocol/sdk`
+// v1. The v2 client asks each server `server/discover` and speaks the stateless
+// 2026-07-28 protocol when the server supports it, falling back to the classic
+// `initialize` handshake for every older server. Remote servers use the SDK's
+// `auto` mode; stdio servers are asked on their own process (stdioNegotiation.ts).
 //
-// The v2 Client is method-compatible with every call FLUJO makes on a v1
-// Client (connect/listTools/callTool/listResources/readResource/
-// listResourceTemplates/listPrompts/getPrompt/sendRootsListChanged/close, plus
-// the `transport` getter), so the instance is returned typed as the v1 Client
-// and the rest of the MCP service stays untouched. The ONE deliberate
-// signature difference is callTool (v1: (params, resultSchema?, options?);
-// v2: (params, options?)) — call sites branch on isBetaClient() for it (see
-// tools.ts). The marker fields below let shouldRecreateClient() and the call
-// sites tell the generations apart.
+// The v2 Client answers every call FLUJO makes on a v1 Client (see
+// STORED_CLIENT_CALLS), so once servesStoredClientCalls() has checked that,
+// the instance lives in the shared connection map as a v1 Client and the rest
+// of the MCP service stays untouched. The ONE deliberate signature difference
+// is callTool (v1: (params, resultSchema?, options?); v2: (params, options?)):
+// call sites branch on isBetaClient() for it (see tools.ts). The marks recorded
+// below (sdkMarks.ts) let shouldRecreateClient() and the call sites tell the
+// generations apart.
 // ---------------------------------------------------------------------------
 
 const log = createLogger("backend/services/mcp/betaClient");
 
 /**
- * Read the experimental `mcpBetaProtocol` flag from the persisted Settings
- * blob. Mirrors ModelHandler.isClaudeSessionResumeEnabled: in-process backend
- * read, best-effort — any failure (or a missing value) reads as disabled, so
- * connections keep the proven v1 SDK path.
+ * Whether a connection is built by the negotiating SDK. Every server is,
+ * except protected execution servers and websocket ones (the newer SDK has no
+ * websocket transport). Negotiation falls back to the classic handshake for
+ * older servers by itself (#1449).
  */
-export async function isMcpBetaProtocolEnabled(): Promise<boolean> {
-  try {
-    const settings = await loadItem<Settings | undefined>(
-      StorageKey.SPEECH_SETTINGS,
-      undefined,
-    );
-    return Boolean(settings?.experimental?.mcpBetaProtocol);
-  } catch (err) {
-    log.warn("Failed to read mcpBetaProtocol setting; defaulting to disabled", {
-      err,
-    });
-    return false;
-  }
+export function usesNegotiatingClient(config: Pick<MCPServerConfig, 'transport'>, protectedServer: boolean): boolean {
+  return !protectedServer && config.transport !== "websocket";
 }
 
-/** Whether a client (as stored in the connection map) was built by the beta path. */
-export function isBetaClient(client: Client): boolean {
-  return (client as unknown as ClientWithBetaMarker).__flujoBeta === true;
+export { isBetaClient };
+
+/** Every call FLUJO makes on a client stored in the connection map. */
+const STORED_CLIENT_CALLS = [
+  'connect', 'close', 'ping', 'request', 'notification', 'setRequestHandler', 'setNotificationHandler',
+  'getServerCapabilities', 'getServerVersion', 'listTools', 'callTool', 'listResources', 'readResource',
+  'listResourceTemplates', 'subscribeResource', 'listPrompts', 'getPrompt', 'sendRootsListChanged',
+] as const;
+
+/** Checks that a client of either SDK answers every call FLUJO makes on a stored v1 Client. */
+function servesStoredClientCalls(client: object): client is Client {
+  return 'transport' in client && STORED_CLIENT_CALLS.every(call => typeof Reflect.get(client, call) === 'function');
 }
 
 /**
@@ -120,13 +116,19 @@ export function isBetaClient(client: Client): boolean {
  * `setRequestHandler` takes a method string instead of a schema, but the
  * handler bodies are shared with the v1 registration (roots.ts/sampling.ts).
  *
- * Returned typed as the v1 Client so it can live in the shared connection map;
- * see the module comment for why that cast is sound.
+ * Returned as the v1 Client so it can live in the shared connection map, after
+ * servesStoredClientCalls() has checked it answers every call made there.
  */
-export function createNewBetaClient(config: MCPServerConfig, onResourcesChanged?: () => void, onToolsChanged?: () => void): Client {
+export function createNewBetaClient(
+  config: MCPServerConfig,
+  onResourcesChanged?: () => void,
+  onToolsChanged?: () => void,
+  extensionNotifications: ExtensionNotificationHandlers = {},
+): Client {
   const serverHasSampling = samplingEnabled(config);
-  const serverHasElicitation = elicitationEnabled(config);
-  const serverHasMcpApps = config.enableMcpApps === true;
+  const elicitation = elicitationCapability(config);
+  const serverHasElicitation = elicitation?.form !== undefined;
+  const serverHasMcpApps = mcpAppsEnabled(config);
   const serverHasStdioOAuth = config.transport === "stdio" && config.isolation === undefined;
   const clientInfo = {
       name: `flujo-${config.name}-client`,
@@ -135,16 +137,9 @@ export function createNewBetaClient(config: MCPServerConfig, onResourcesChanged?
   const clientCapabilities = {
         roots: { listChanged: true },
         ...(serverHasSampling ? { sampling: {} } : {}),
-        ...(serverHasStdioOAuth || serverHasElicitation
-          ? {
-              elicitation: {
-                ...(serverHasStdioOAuth ? { url: {} } : {}),
-                ...(serverHasElicitation ? { form: {} } : {}),
-              },
-            }
-          : {}),
+        ...(elicitation ? { elicitation } : {}),
         extensions: {
-          ...(config.enableMcpSkills === true ? { [MCP_SKILLS_EXTENSION_ID]: {} } : {}),
+          ...(mcpSkillsEnabled(config) ? { [MCP_SKILLS_EXTENSION_ID]: {} } : {}),
           ...(serverHasStdioOAuth
             ? { [STDIO_OAUTH_EXTENSION_ID]: STDIO_OAUTH_EXTENSION_CAPABILITY }
             : {}),
@@ -157,7 +152,8 @@ export function createNewBetaClient(config: MCPServerConfig, onResourcesChanged?
             : {}),
         },
   };
-  const client = new BetaClient(clientInfo, {
+  // A tools page that points back to itself must fail discovery, not shorten the list.
+  const client = rejectRepeatedToolCursors(new BetaClient(clientInfo, {
       capabilities: clientCapabilities,
       // The SDK opens modern listen streams, validates acknowledgment/correlation,
       // invalidates catalog caches, and closes streams with this generation.
@@ -166,20 +162,16 @@ export function createNewBetaClient(config: MCPServerConfig, onResourcesChanged?
         prompts: { autoRefresh: false, onChanged: () => {} },
         resources: { autoRefresh: false, onChanged: () => onResourcesChanged?.() },
       },
-      // 'auto': probe for a 2026-07-28 server, fall back to the classic
-      // initialize handshake on anything else. Never 'pin' — FLUJO must keep
-      // working against every existing server.
-      // An isolated v1 image uses the classic handshake. The SDK's auto mode
-      // clones stdio spawn parameters for a sibling; that cannot share one CID.
-      // Auto negotiation may clone a stdio transport and spawn an untracked
-      // sibling. Every local process must use the profile-owned generation.
-      versionNegotiation: { mode: config.transport === 'stdio' ? "legacy" : "auto" },
+      // Never 'pin': FLUJO must keep working against every existing server.
+      versionNegotiation: config.transport === "stdio" ? stdioVersionNegotiation(config) : { mode: "auto" },
     },
-  );
+  ));
+  const stored: object = client;
+  if (!servesStoredClientCalls(stored)) throw new Error('The MCP client package lacks a call FLUJO makes on every connection.');
 
   const rootsHandler = createRootsListHandler(config, client);
   const samplingHandler = serverHasSampling ? createSamplingHandler(config) : undefined;
-  const elicitationHandler = serverHasStdioOAuth || serverHasElicitation ? createElicitationHandler(config) : undefined;
+  const elicitationHandler = elicitation ? createElicitationHandler(config) : undefined;
   registerTaskInputHandler(client, 'roots/list', rootsHandler);
   if (samplingHandler) registerTaskInputHandler(client, 'sampling/createMessage', samplingHandler);
   if (elicitationHandler) registerTaskInputHandler(client, 'elicitation/create', elicitationHandler);
@@ -194,52 +186,70 @@ export function createNewBetaClient(config: MCPServerConfig, onResourcesChanged?
       samplingHandler!(request, { signal: context.mcpReq.signal }),
     );
   }
-  if (serverHasStdioOAuth || serverHasElicitation) {
+  if (elicitationHandler) {
     client.setRequestHandler("elicitation/create", async (request, context) =>
-      elicitationHandler!(request, { signal: context.mcpReq.signal }),
+      elicitationHandler(request, { signal: context.mcpReq.signal }),
     );
+    client.setNotificationHandler("notifications/elicitation/complete", createElicitationCompleteHandler(config.name));
   }
+  registerExtensionNotifications(client, config.name, extensionNotifications);
 
-  // Register the declared host identity before discovery. Only negotiated
-  // modern remote connections can later create the raw extension channel.
-  if (config.transport !== 'stdio' && config.isolation === undefined && config.trustedHost === undefined) {
-    const isAuthorityCurrent = bindToCurrentWorkspace(async () => {
-      if (!FEATURES.ENABLE_MCP_TASKS_CLIENT) return false;
-      const { mcpService } = await import('@/backend/services/mcp');
-      return mcpService.getClient(config.name) === (client as unknown as Client);
-    });
-    registerTasksExtensionClient(client, {
-      endpointId: workspaceCacheKey(config.name), clientInfo, clientCapabilities,
-      authorizeLateTaskCancellation: isAuthorityCurrent,
-      isAuthorityCurrent,
-      handleInputRequest: bindToCurrentWorkspace(async (request, signal, expectedConversationId) => {
-        const assertCurrent = async () => {
-          signal?.throwIfAborted();
-          if (!await isAuthorityCurrent()) throw new Error('MCP Tasks input connection is no longer current');
-          const context = getElicitationContext(config.name);
-          if (expectedConversationId !== undefined && (!context || context.conversationId !== expectedConversationId || context.getUnattended())) {
-            throw new Error('MCP Tasks input owner is no longer attended');
-          }
-        };
-        await assertCurrent();
-        if (request.method === 'elicitation/create' && !serverHasElicitation) throw new Error('The requested MCP Tasks input capability is disabled');
-        const response = await dispatchTaskInputRequest(client, request, { signal, assertCurrent, expectedConversationId });
-        await assertCurrent();
-        return InputResponseV2Schema.parse(response);
-      }),
-    });
-  }
+  // Register the declared host identity before discovery. Only connections
+  // that negotiated 2026-07-28 can later create the raw extension channel.
+  const isAuthorityCurrent = bindToCurrentWorkspace(async () => liveClient(config.name) === stored);
+  registerTasksExtensionClient(client, {
+    endpointId: workspaceCacheKey(config.name), clientInfo, clientCapabilities,
+    authorizeLateTaskCancellation: isAuthorityCurrent,
+    isAuthorityCurrent,
+    handleInputRequest: bindToCurrentWorkspace(async (request, signal, expectedConversationId) => {
+      const assertCurrent = async () => {
+        signal?.throwIfAborted();
+        if (!await isAuthorityCurrent()) throw new Error('MCP Tasks input connection is no longer current');
+        const context = getElicitationContext(config.name);
+        if (expectedConversationId !== undefined && (!context || context.conversationId !== expectedConversationId || context.getUnattended())) {
+          throw new Error('MCP Tasks input owner is no longer attended');
+        }
+      };
+      await assertCurrent();
+      if (request.method === 'elicitation/create' && !serverHasElicitation) throw new Error('The requested MCP Tasks input capability is disabled');
+      const response = await dispatchTaskInputRequest(client, request, { signal, assertCurrent, expectedConversationId });
+      await assertCurrent();
+      return InputResponseV2Schema.parse(response);
+    }),
+  });
 
-  (client as unknown as ClientWithBetaMarker).__flujoBeta = true;
-  // Same capability key the v1 factory stamps (see connection.ts ClientWithCapKey):
+  // Same capability key the v1 factory records (see connection.ts capabilityKey):
   // shouldRecreateClient compares it before its beta branch, so a beta client
   // without it would be needlessly rebuilt on every connect once sampling is on.
-  (client as unknown as { __flujoCapKey?: string }).__flujoCapKey =
-    capabilityKey(config);
+  markClient(client, { __flujoBeta: true, __flujoCapKey: capabilityKey(config) });
+  rememberConnectedTransport(client);
   log.info(
-    `Created split-SDK MCP client for ${config.name} (version negotiation: ${config.transport === 'stdio' ? 'legacy' : 'auto'})`,
+    `Created split-SDK MCP client for ${config.name} (version negotiation: ${config.transport === "stdio" ? stdioVersionNegotiation(config).mode : "auto"})`,
   );
-  return client as unknown as Client;
+  return stored;
+}
+
+/** Handlers for notifications outside the core protocol, by method. */
+export type ExtensionNotificationHandlers = Record<string, (params: unknown) => void>;
+
+const ExtensionNotificationParams = z.object({}).passthrough();
+
+/**
+ * The newer client only takes a handler for a non-core notification together
+ * with a schema; without one it throws while the connection is being built.
+ */
+export function registerExtensionNotifications(
+  client: Pick<BetaClient, 'setNotificationHandler'>,
+  serverName: string,
+  handlers: ExtensionNotificationHandlers,
+): void {
+  for (const [method, handler] of Object.entries(handlers)) {
+    try {
+      client.setNotificationHandler(method, { params: ExtensionNotificationParams }, params => handler(params));
+    } catch (error) {
+      log.warn(`Could not listen for ${method} from ${serverName}`, error);
+    }
+  }
 }
 
 /** Merge resolved custom headers into a RequestInit, like connection.ts does for v1. */
@@ -323,9 +333,7 @@ export async function createBetaTransport(
       new URL(streamableConfig.serverUrl),
       options,
     );
-    const keyed = transport as unknown as TransportWithConfigKey;
-    keyed.__flujoHttpKey = httpConfigKey(config);
-    keyed.__flujoKind = "streamable";
+    markTransport(transport, { __flujoHttpKey: httpConfigKey(config), __flujoKind: "streamable" });
     log.info(`Created v2-beta streamable transport for ${config.name}`);
     return transport;
   }
@@ -345,9 +353,7 @@ export async function createBetaTransport(
       new URL(sseConfig.serverUrl),
       options,
     );
-    const keyed = transport as unknown as TransportWithConfigKey;
-    keyed.__flujoHttpKey = httpConfigKey(config);
-    keyed.__flujoKind = "sse";
+    markTransport(transport, { __flujoHttpKey: httpConfigKey(config), __flujoKind: "sse" });
     log.info(`Created v2-beta SSE transport for ${config.name}`);
     return transport;
   }
@@ -360,9 +366,9 @@ export async function createBetaTransport(
   const retireRuntimeAuthority = () => retireMcpRuntimeAuthority(config.name, workloadWorkspace, workload, runtimeBroker);
   let transport: BetaStdioClientTransport;
   try {
-    assertMcpRuntimeAuthorityRetired(config.name);
+    await settleMcpRuntimeAuthorityRetirement(config.name);
     workload = prepareBundledFlujoWorkload(config);
-    runtimeBroker = options?.enableRuntimeBroker && config.enableMcpApps === true
+    runtimeBroker = options?.enableRuntimeBroker && mcpAppRuntimeBrokerEnabled(config)
       ? issueMcpAppRuntimeBrokerEnvironment(config.name) : undefined;
     const workloadEnv = workload ? getPendingWorkloadEnvironment(config, workload) : {};
     const brokerEnv = runtimeBroker ? (config.trustedHost ? await trustedHostBrokerEnvironment(config, runtimeBroker.env) : runtimeBroker.env) : {};
@@ -379,31 +385,28 @@ export async function createBetaTransport(
       Object.freeze(parameters.env);
       Object.freeze(parameters);
     }
-    transport = new BetaStdioClientTransport(parameters);
+    transport = new InPlaceProbeStdioClientTransport(parameters);
+    if (!isolation) attachHostAccessCheck(transport);
     if (isolation) attachMcpIsolation(transport, config, isolation, retireRuntimeAuthority);
     else if (config.trustedHost) await attachTrustedHost(transport, config, retireRuntimeAuthority, workload);
     else {
       attachShippedWorkspaceReadiness(transport, config, cwd);
-      attachLocalHostLaunch(transport, config, current => JSON.stringify([
-        stdioConfigKey(current, options?.isolateRuntimeHome === true), capabilityKey(current),
-      ]));
+      attachLocalHostLaunch(transport, config, { isolateRuntimeHome: options?.isolateRuntimeHome === true });
     }
   } catch (error) {
     const cleanupErrors: unknown[] = [];
-    try { isolation?.close(); } catch (cleanup) { cleanupErrors.push(cleanup); }
-    try { retireRuntimeAuthority(); } catch (cleanup) { cleanupErrors.push(cleanup); }
+    try { await isolation?.close(); } catch (cleanup) { cleanupErrors.push(cleanup); }
+    try { await retireRuntimeAuthority(); } catch (cleanup) { cleanupErrors.push(cleanup); }
     if (cleanupErrors.length) throw new McpRuntimeAuthorityRetirementError([error, ...cleanupErrors], 'MCP transport creation and authority retirement failed.', { cause: error });
     throw error;
   }
-  const keyed = transport as unknown as TransportWithConfigKey;
-  keyed.__flujoRuntimeBrokerLeaseId = runtimeBroker?.leaseId;
-  keyed.__flujoBundledWorkload = workload;
-  keyed.__flujoRetireRuntimeAuthority = retireRuntimeAuthority;
-  keyed.__flujoStdioKey = stdioConfigKey(
-    config,
-    options?.isolateRuntimeHome === true,
-  );
-  keyed.__flujoKind = "stdio";
+  markTransport(transport, {
+    __flujoRuntimeBrokerLeaseId: runtimeBroker?.leaseId,
+    __flujoBundledWorkload: workload,
+    __flujoRetireRuntimeAuthority: retireRuntimeAuthority,
+    __flujoStdioKey: stdioConfigKey(config, options?.isolateRuntimeHome === true),
+    __flujoKind: "stdio",
+  });
   stdioOAuthControllers.set(transport, new StdioOAuthDeferredMrtrController());
   log.info(`Created v2-beta stdio transport for ${config.name}`);
   return transport;
@@ -423,9 +426,8 @@ export function getStdioOAuthMrtrController(
 
 /**
  * Attach the extension retry interceptor only after the SDK has completed era
- * negotiation and the MCP handshake. Keeping the exact base stdio transport
- * through connect is required for the SDK's disposable sibling probe and
- * legacy fallback.
+ * negotiation and the MCP handshake, so the `server/discover` probe and the
+ * classic fallback reach the plain transport.
  */
 export function activateStdioOAuthMrtrController(transport: unknown): void {
   const stdioTransport = transport as BetaStdioClientTransport;
@@ -439,8 +441,11 @@ export function activateStdioOAuthMrtrController(transport: unknown): void {
  */
 export function negotiatedProtocolVersion(client: Client): string | undefined {
   if (!isBetaClient(client)) return undefined;
+  const read: unknown = Reflect.get(client, 'getNegotiatedProtocolVersion');
+  if (typeof read !== 'function') return undefined;
   try {
-    return (client as unknown as BetaClient).getNegotiatedProtocolVersion();
+    const version: unknown = Reflect.apply(read, client, []);
+    return typeof version === 'string' ? version : undefined;
   } catch {
     return undefined;
   }

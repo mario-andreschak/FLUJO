@@ -9,6 +9,11 @@
  * instead of attempting a pointless reconnect.
  */
 
+// These tests fake the classic SDK client factories, so they pin the classic handshake.
+jest.mock('@/backend/services/mcp/betaClient', () => ({
+  ...jest.requireActual('@/backend/services/mcp/betaClient'),
+  usesNegotiatingClient: jest.fn(() => false),
+}));
 jest.mock('@/backend/utils/resolveGlobalVars', () => ({
   resolveGlobalVars: jest.fn(async (v: unknown) => v),
 }));
@@ -41,6 +46,7 @@ const createTransportMock = jest.fn((..._args: unknown[]) => ({}));
 jest.mock('@/backend/services/mcp/connection', () => ({
   McpRuntimeAuthorityRetirementError: jest.requireActual('@/backend/services/mcp/connection').McpRuntimeAuthorityRetirementError,
   assertMcpRuntimeAuthorityRetired: jest.requireActual('@/backend/services/mcp/connection').assertMcpRuntimeAuthorityRetired,
+  settleMcpRuntimeAuthorityRetirement: jest.requireActual('@/backend/services/mcp/connection').settleMcpRuntimeAuthorityRetirement,
   createNewClient: (...args: unknown[]) => createNewClientMock(...args),
   createTransport: (...args: unknown[]) => createTransportMock(...args),
   resolveConfigHeaders: jest.fn(async (config: unknown) => config),

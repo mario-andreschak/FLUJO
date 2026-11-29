@@ -1,13 +1,14 @@
 import { Cron } from 'croner';
-import { FEATURES } from '@/config/features';
 import { verifyStorage } from '@/utils/storage/backend';
 import { mcpService } from '@/backend/services/mcp';
+import { settleMcpRuntimeRetirements } from '@/backend/services/mcp/connection';
 import { sweepOldRunResources } from '@/backend/services/runResources';
+import { sweepUnsavedRunStores } from '@/backend/execution/flow/stepToolResults';
 import { snapshotStore } from '@/backend/services/snapshot/SnapshotStore';
 import { reconcileOrphanedTasks, sweepOldSubflowTasks } from '@/backend/services/subflowTasks';
 import { refreshSpotlightServers } from '@/backend/services/spotlight';
 import { getSchedulerService } from '@/backend/services/scheduler';
-import { isEncryptionLocked, isUserEncryptionEnabled } from '@/utils/encryption/secure';
+import { describeWorkerEncryptionLock, getEncryptionStatus, hasUnlockStep, isEncryptionLocked } from '@/utils/encryption/secure';
 import { createLogger } from '@/utils/logger';
 import { ensureDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
 import {
@@ -56,6 +57,10 @@ declare global {
   // Next.js hot-reload / duplicate module instantiation can't arm it twice
   // (mirrors __flujo_run_resources / the scheduler singletons).
   var __flujo_retention_cron: Cron | undefined;
+  // Every-minute Human step sweep (#1095): deadlines and saved answers to pick up.
+  var __flujo_human_task_cron: Cron | undefined;
+  // Every-minute chat goal sweep (#1225): goals to pick up after a restart or a wait.
+  var __flujo_chat_goal_cron: Cron | undefined;
   var __flujo_subflow_task_retention_cron: Cron | undefined;
   // Hourly retention/expiry sweep for durable REMOTE MCP task records (#404).
   var __flujo_mcp_remote_task_retention_cron: Cron | undefined;
@@ -67,7 +72,7 @@ declare global {
   var __flujo_memory_lifecycle_cron: Cron | undefined;
   // Default-off, irreversible Persona lease-history pruning sweep (issue #478).
   var __flujo_persona_lease_history_pruning_cron: Cron | undefined;
-  // Staged Persona soft-retention sweep (issue #481); the runner fails closed.
+  // Persona history cleanup sweep (issue #481): measures, then cleans up by itself.
   var __flujo_persona_runtime_retention_cron: Cron | undefined;
   // Closed Persona runtime-event segment retention (issue #482).
   var __flujo_persona_runtime_event_retention_cron: Cron | undefined;
@@ -105,6 +110,11 @@ export function shutdownBackendServices(reason: string): Promise<void> {
   if (global.__flujo_shutdown_promise) return global.__flujo_shutdown_promise;
   const promise = (async () => {
     log.info(`Shutting down backend services (${reason})`);
+    if (isWorkerMode()) {
+      await import('@/backend/services/workspace/workerMcpServers')
+        .then(worker => worker.stopWorkerMcpRecheck())
+        .catch(error => log.warn('Could not stop worker MCP server checks:', error));
+    }
     let workspaces: string[];
     try {
       workspaces = (await listWorkspaces()).map(w => w.name);
@@ -119,6 +129,9 @@ export function shutdownBackendServices(reason: string): Promise<void> {
         log.warn(`MCP teardown failed for workspace ${workspace}:`, error);
       }
     }
+    // A server that stopped by itself started its cleanup without anyone
+    // waiting. Finish it here, while the process may still run async work.
+    await settleMcpRuntimeRetirements();
   })().catch(error => {
     log.warn('Backend shutdown encountered an error:', error);
   });
@@ -209,9 +222,32 @@ function setMemo(kind: 'init' | 'secret', promise: Promise<void> | undefined): v
  * retentionAgeDays <= 0, so this is safe to arm unconditionally.
  */
 function armRetentionSweep(): void {
+  // Human steps (#1095): a deadline must hold even when nobody looks, and a saved answer
+  // must not be lost when FLUJO stopped before the run went on. Once now, then every minute.
+  if (!global.__flujo_human_task_cron) {
+    const sweepHumanSteps = (full: boolean) => sweepEveryWorkspace('Human step', async () => {
+      const { sweepHumanTasks } = await import('@/backend/services/humanTasks/humanTaskSweep');
+      return sweepHumanTasks(new Date(), { full });
+    });
+    global.__flujo_human_task_cron = new Cron('* * * * *', { unref: true }, () => { void sweepHumanSteps(false); });
+    void sweepHumanSteps(true);
+    log.info('Armed Human step sweep (every minute)');
+  }
+  // Chat goals (#1225): a goal goes on after a restart, after a failed turn's wait, and
+  // when FLUJO was too busy to start its next turn. Once now, then every minute.
+  if (!global.__flujo_chat_goal_cron) {
+    const sweepGoals = () => sweepEveryWorkspace('chat goal', async () => {
+      const { sweepChatGoals } = await import('@/backend/services/chatGoals/chatGoalRuntime');
+      return sweepChatGoals();
+    });
+    global.__flujo_chat_goal_cron = new Cron('* * * * *', { unref: true }, () => { void sweepGoals(); });
+    void sweepGoals();
+    log.info('Armed chat goal sweep (every minute)');
+  }
   if (!global.__flujo_retention_cron) {
     global.__flujo_retention_cron = new Cron('0 * * * *', { unref: true }, () => {
       void sweepEveryWorkspace('run-resource', () => sweepOldRunResources());
+      void sweepEveryWorkspace('unsaved-run tool result', () => sweepUnsavedRunStores());
     });
     log.info('Armed run-resource retention sweep (hourly)');
   }
@@ -243,13 +279,9 @@ function armRetentionSweep(): void {
     });
     log.info('Armed memory candidate lifecycle sweep (hourly)');
   }
-  // Lease-history pruning (issue #478) is deliberately armed only when its
-  // independent irreversible-deletion flag is enabled. The callback rechecks
-  // the flag inside the pruning service before every Persona deletion sweep.
-  if (
-    FEATURES.ENABLE_PERSONA_LEASE_HISTORY_PRUNING
-    && !global.__flujo_persona_lease_history_pruning_cron
-  ) {
+  // Lease-history pruning (issue #478) deletes only while the workspace's
+  // measured Persona cleanup (#481) is active, rechecked before every delete.
+  if (!global.__flujo_persona_lease_history_pruning_cron) {
     global.__flujo_persona_lease_history_pruning_cron = new Cron(
       '31 * * * *',
       { unref: true },
@@ -262,10 +294,9 @@ function armRetentionSweep(): void {
     );
     log.info('Armed Persona lease-history pruning sweep (hourly)');
   }
-  // Persona runtime soft retention (issue #481) is armed unconditionally so a
-  // deployment can move between disabled, shadow, and active without restarting.
-  // The runner checks the emergency flag/config before any Persona storage read,
-  // prevents overlap per workspace, and re-authorizes every active write.
+  // Persona history cleanup (issue #481) is armed unconditionally. Each
+  // workspace measures first and switches cleanup on and off by itself; the
+  // runner prevents overlap per workspace and re-authorizes every write.
   if (!global.__flujo_persona_runtime_retention_cron) {
     global.__flujo_persona_runtime_retention_cron = new Cron(
       '47 * * * *',
@@ -279,8 +310,8 @@ function armRetentionSweep(): void {
     );
     log.info('Armed Persona runtime retention sweep (hourly)');
   }
-  // Runtime-event segment retention (#482) is armed unconditionally. The
-  // validated retentionDays <= 0 default makes the sweep a read-free no-op.
+  // Runtime-event segment retention (#482) is armed unconditionally and removes
+  // old segments only while the workspace's measured Persona cleanup is active.
   if (!global.__flujo_persona_runtime_event_retention_cron) {
     global.__flujo_persona_runtime_event_retention_cron = new Cron(
       '53 * * * *',
@@ -453,10 +484,11 @@ async function runInitialization(): Promise<void> {
   // startup must be DEFERRED until the user unlocks (see onUnlocked). In DEFAULT
   // mode — or once already unlocked — it runs immediately, exactly as before.
   if (await isEncryptionLocked()) {
-    setWorkerBootstrapStatus({ state: 'locked', error: 'Worker workspace encryption is locked. Unlock this workspace before running jobs.' });
+    if (isWorkerMode()) setWorkerBootstrapStatus({ state: 'locked', error: await describeWorkerEncryptionLock() });
     log.info(
       'Encryption locked — deferring MCP/scheduler startup until unlock'
     );
+    if (!isWorkerMode()) await retrySystemKeyUnlockLater(getCurrentWorkspace());
     return;
   }
 
@@ -575,29 +607,19 @@ async function startWorkerRuntime(): Promise<void> {
   if (!snapshot || snapshot.workspace !== getCurrentWorkspace()) throw new Error('Worker runtime workspace mismatch.');
   setWorkerBootstrapStatus({ state: 'installing', error: undefined });
   await verifyWorkerCodexAuth(snapshot);
+  const { collectWorkerMcpServers, publishWorkerMcpServers, scheduleWorkerMcpRecheck } = await import('@/backend/services/workspace/workerMcpServers');
   const installation = await reinstallWorkspaceMcpServers(snapshot.mcpTransfer);
-  const reports = installation.servers.map(server => ({
-    name: server.name, status: server.status,
-    ...(server.status === 'failed' ? { error: 'MCP dependency could not be prepared.' } : {}),
-  }));
-  setWorkerBootstrapStatus({ servers: reports });
+  publishWorkerMcpServers(installation.servers);
   if (!installation.ok) throw new Error('Worker MCP dependency preparation failed. Check the worker server status.');
   await mcpService.startEnabledServers();
-  const configs = await mcpService.loadServerConfigs();
-  if (!Array.isArray(configs)) throw new Error('Worker MCP configurations could not be loaded.');
-  const servers = await Promise.all(configs.map(async config => {
-    if (config.disabled) return { name: config.name, status: 'disabled' };
-    const status = await mcpService.getServerStatus(config.name);
-    return {
-      name: config.name, status: status.status === 'connected' ? 'ready' : 'failed',
-      ...(status.status !== 'connected' ? { error: 'MCP server did not connect.' } : {}),
-    };
-  }));
-  setWorkerBootstrapStatus({ servers });
+  const servers = await collectWorkerMcpServers(installation.servers);
+  publishWorkerMcpServers(servers);
   if (servers.some(server => server.status === 'failed')) {
-    throw new Error('Worker MCP startup failed. Every enabled server must connect before jobs are accepted.');
+    throw new Error('Worker MCP startup failed. Every enabled server must connect or wait for approval before jobs are accepted.');
   }
+  // Servers waiting for approval do not hold back the others; they start once approved.
   setWorkerBootstrapStatus({ state: 'ready', error: undefined });
+  scheduleWorkerMcpRecheck({ reset: true });
   // This entry point preserves snapshot/Persona suppression and admits only
   // separately enrolled installation-local ordinary schedule generations.
   const { isWorkerLocalRecoveryConfigured } = await import('@/backend/services/scheduler/workerLocalRecovery');
@@ -616,7 +638,7 @@ async function startWorkerRuntime(): Promise<void> {
  * everything.
  */
 export async function onUnlocked(): Promise<void> {
-  if (!(await isUserEncryptionEnabled())) {
+  if (!(await hasUnlockStep())) {
     // DEFAULT mode: secret-dependent services started at boot already.
     return;
   }
@@ -641,4 +663,33 @@ export async function onUnlocked(): Promise<void> {
   await getSchedulerService().reconcilePersonaSchedulerProjections(false).catch(error => {
     log.error('Failed to reconcile Persona scheduler projections after unlock:', error);
   });
+}
+
+const SYSTEM_KEY_RETRY_FIRST_MS = 5_000;
+const SYSTEM_KEY_RETRY_MAX_MS = 5 * 60_000;
+
+/**
+ * The system key store (#1443) did not answer at start. Try again with growing
+ * pauses (5 s up to 5 minutes) and start the deferred services as soon as the
+ * workspace opens, so a slow or briefly locked store never needs a restart.
+ * Stops when the workspace is open (also through a recovery key) or no longer
+ * protected by the system key.
+ */
+async function retrySystemKeyUnlockLater(workspace: string, attempt = 1): Promise<void> {
+  if ((await getEncryptionStatus()).protection !== 'os-store') return;
+  const pause = Math.min(SYSTEM_KEY_RETRY_MAX_MS, SYSTEM_KEY_RETRY_FIRST_MS * 2 ** (attempt - 1));
+  const timer = setTimeout(() => {
+    runWithWorkspace(workspace, async () => {
+      if (await isEncryptionLocked()) {
+        await retrySystemKeyUnlockLater(workspace, attempt + 1);
+        return;
+      }
+      log.info(`The system key opened workspace ${workspace}; starting deferred MCP/scheduler startup`);
+      await onUnlocked();
+    }).catch(error => {
+      log.warn('Trying the system key again failed; trying later', error);
+      void runWithWorkspace(workspace, () => retrySystemKeyUnlockLater(workspace, attempt + 1)).catch(() => undefined);
+    });
+  }, pause);
+  timer.unref?.();
 }

@@ -18,6 +18,7 @@ import { trustedHostMcpPolicyDigest, trustedHostMcpPolicySchema, verifyTrustedHo
 import { fingerprintTrustedHostSource } from './fixtures/trustedHostFingerprint';
 
 import { materializeProtectedPackageRunner } from './fixtures/protectedPackageRunner';
+import { PRIVATE_READ_TEST_MS } from '../helpers/privateReadTime';
 
 // This server uses genuine npm exec resolution and real SDK stdio transport.
 // Its one materialized synthetic dependency exercises actual Node resolution.
@@ -53,7 +54,7 @@ let saved: Record<string, string | undefined>;
 let ledger: { schemaVersion: number; ownerId: string; approvals: Array<{
   workspace: string; serverName: string; policyDigest: string; expiresAt: number;
 }> };
-const envNames = ['FLUJO_DATA_DIR', 'FLUJO_PARENT_DATA_DIR', 'FLUJO_OWNER_AUTH_FILE', 'FLUJO_MCP_RUNTIME_HOME_ISOLATION',
+const envNames = ['FLUJO_DATA_DIR', 'FLUJO_PARENT_DATA_DIR', 'FLUJO_OWNER_AUTH_FILE',
   'FLUJO_MCP_TRUSTED_HOST_FILE', 'FLUJO_MCP_ISOLATION_FILE'];
 const persist = () => fs.writeFileSync(process.env.FLUJO_MCP_TRUSTED_HOST_FILE!, JSON.stringify(ledger), { mode: 0o600 });
 const approve = (value = config) => { ledger.approvals = [{ workspace: getCurrentWorkspace(),
@@ -61,10 +62,15 @@ const approve = (value = config) => { ledger.approvals = [{ workspace: getCurren
 
 // The 2026-10-09 isolated Windows run took 206.13s: closure cases took
 // 13.05/13.17s and four launch/home/writer cases exceeded the old 25s budget.
-// Allow full fresh fingerprint/ACL work and cleanup; SDK connect/call remain 10s.
-const caseTimeout = process.platform === 'win32' ? 60_000 : 25_000;
-const closureTimeout = process.platform === 'win32' ? 60_000 : 15_000;
-const cleanupTimeout = process.platform === 'win32' ? 120_000 : 15_000;
+// On a busy Windows PC (2026-11-28) the file took 431s even on its own: the
+// host-home cases took 63/97s and the writer case passed 100s beside another
+// worker, because every fresh ACL check starts a PowerShell process. Allow that
+// full fresh fingerprint/ACL work and cleanup; SDK connect/call remain 10s.
+const caseTimeout = process.platform === 'win32' ? 240_000 : 25_000;
+const closureTimeout = process.platform === 'win32' ? 120_000 : 15_000;
+// Longer than a case: a timed-out case still drains here before the next one starts.
+const cleanupTimeout = process.platform === 'win32' ? 300_000 : 15_000;
+jest.setTimeout(PRIVATE_READ_TEST_MS);
 const ownedCases = new Set<Promise<void>>();
 function ownedCase(operation: () => Promise<void>): Promise<void> {
   const pending = operation();
@@ -88,7 +94,6 @@ beforeAll(() => {
   process.env.FLUJO_DATA_DIR = path.join(directory, 'data');
   delete process.env.FLUJO_PARENT_DATA_DIR;
   delete process.env.FLUJO_MCP_ISOLATION_FILE;
-  delete process.env.FLUJO_MCP_RUNTIME_HOME_ISOLATION;
   process.env.FLUJO_OWNER_AUTH_FILE = path.join(directory, 'owner.json');
   process.env.FLUJO_MCP_TRUSTED_HOST_FILE = path.join(directory, 'approval.json');
   fs.writeFileSync(process.env.FLUJO_OWNER_AUTH_FILE, JSON.stringify({ schemaVersion: 1,
@@ -180,18 +185,10 @@ test('the production owner-bearer writer publishes an exact package-runner appro
   } finally { owner.restore(); }
 }), caseTimeout);
 
-test('effective runtime-home precedence uses actual workspace settings and server/process preferences', async () => {
-  const inherited = { ...config, runtimeHomeMode: 'inherit' as const };
-  await saveItem(StorageKey.SPEECH_SETTINGS, { experimental: { mcpRuntimeHomeIsolation: true } });
-  try {
-    expect(await resolveRuntimeHomeIsolation(inherited, {})).toBe(true);
-    expect(await resolveRuntimeHomeIsolation({ ...config, runtimeHomeMode: 'host' }, {})).toBe(false);
-    expect(await resolveRuntimeHomeIsolation({ ...config, runtimeHomeMode: 'host' }, { FLUJO_MCP_RUNTIME_HOME_ISOLATION: 'isolated' })).toBe(true);
-    expect(await resolveRuntimeHomeIsolation(config, { FLUJO_MCP_RUNTIME_HOME_ISOLATION: 'host' })).toBe(false);
-    await saveItem(StorageKey.SPEECH_SETTINGS, { experimental: { mcpRuntimeHomeIsolation: false } });
-    expect(await resolveRuntimeHomeIsolation(inherited, {})).toBe(false);
-    expect(await resolveRuntimeHomeIsolation({ ...config, runtimeHomeMode: 'isolated' }, {})).toBe(true);
-  } finally { await saveItem(StorageKey.SPEECH_SETTINGS, {}); }
+test('effective runtime home follows only the server setting', async () => {
+  expect(await resolveRuntimeHomeIsolation({ ...config, runtimeHomeMode: 'inherit' })).toBe(false);
+  expect(await resolveRuntimeHomeIsolation({ ...config, runtimeHomeMode: 'host' })).toBe(false);
+  expect(await resolveRuntimeHomeIsolation({ ...config, runtimeHomeMode: 'isolated' })).toBe(true);
 });
 
 test.each(['v1', 'beta'])('%s refuses an isolated approval requested with host launch mode', async era => {
@@ -265,43 +262,46 @@ test.each(['missing', 'ambient'])('a reapproved source cannot execute an %s mand
   }
 }), closureTimeout);
 
-test.each(['isolated', 'host'] as const)('a %s approval cannot survive an override flip during the actual source reader', async initialMode => {
+test.each(['isolated', 'host'] as const)('a %s approval cannot survive a runtime-home flip of the server setting during the actual source reader', async initialMode => {
   const policy = trustedHostMcpPolicySchema.parse(config.trustedHost);
   const marker = path.join(directory, 'late-mode-startup-marker');
   const home = path.join(directory, 'late-mode-host-home');
   const hostCwd = path.join(directory, 'late-mode-host-cwd');
   fs.mkdirSync(hostCwd, { recursive: true });
-  const current = { ...config, runtimeHomeMode: 'inherit' as const,
+  // Since #1449 the runtime home comes only from the server's own setting.
+  const current = { ...config, runtimeHomeMode: initialMode,
     cwd: initialMode === 'host' ? hostCwd : config.cwd,
     env: { ...config.env, SYNTHETIC_STARTUP_MARKER: marker,
       ...(initialMode === 'host' ? { HOME: home, USERPROFILE: home, NPM_CONFIG_CACHE: path.join(home, '.npm') } : {}) },
     trustedHost: { ...policy, runtimeHome: initialMode,
       environmentNames: [...policy.environmentNames, 'SYNTHETIC_STARTUP_MARKER'] } };
-  process.env.FLUJO_MCP_RUNTIME_HOME_ISOLATION = initialMode;
   approve(current);
   expect(await saveConfig(new Map([[current.name, current]]))).toMatchObject({ success: true });
   const transport = await createStdioTransport(current, { isolateRuntimeHome: initialMode === 'isolated' });
   const source = path.join(policy.packageRunner!.packageDirectory, 'node_modules', 'owned-probe', 'server.cjs');
   const actualOpen = fs.promises.open.bind(fs.promises);
+  const other = initialMode === 'isolated' ? 'host' : 'isolated';
   let flipped = false;
   const reader = jest.spyOn(fs.promises, 'open').mockImplementation(async (filename, flags, mode) => {
     const handle = await actualOpen(filename, flags, mode);
     if (String(filename) === source && !flipped) {
       flipped = true;
-      process.env.FLUJO_MCP_RUNTIME_HOME_ISOLATION = initialMode === 'isolated' ? 'host' : 'isolated';
+      expect(await saveConfig(new Map([[current.name, { ...current, runtimeHomeMode: other }]]))).toMatchObject({ success: true });
     }
     return handle;
   });
+  // A check reads an unchanged package only once; a new timestamp makes this start read the source for real.
+  const touched = new Date();
+  fs.utimesSync(source, touched, touched);
   try {
     await expect(transport.start()).rejects.toThrow();
     expect(flipped).toBe(true);
     expect(fs.existsSync(marker)).toBe(false);
   } finally {
     reader.mockRestore();
-    delete process.env.FLUJO_MCP_RUNTIME_HOME_ISOLATION;
     await transport.close();
   }
-}, 25_000);
+}, caseTimeout);
 
 test.each(['expired', 'wrong-owner', 'imported'])('real authority refuses %s approvals', async state => {
   if (state === 'expired') ledger.approvals[0].expiresAt = Date.now() - 1;

@@ -20,6 +20,14 @@ Continue with [your first conversation](../../getting-started/README.md) or [mod
 
 For a new connection, **LiteLLM** uses Responses. If your proxy only supports Chat Completions, choose **LiteLLM Chat Completions**. Existing saved connections keep their selected format; older connections without a saved format keep Chat Completions. Use **Test model** to check your proxy before running an agent.
 
+## MartLLM
+
+[MartLLM](https://martllm.com) is a paid service that gives you many models with one key. In the manual form, open **Provider**, choose **MartLLM** under **Routers & gateways**, and paste your MartLLM API key. The base URL is filled in for you: `https://api.martllm.com/v1`. FLUJO talks to it in the OpenAI Chat Completions format.
+
+The technical name has the form `vendor/model`, for example `deepseek/deepseek-v4.1-flash`. FLUJO loads MartLLM's model list, so you can pick a name from the suggestions. Prices are listed at [martllm.com/models](https://martllm.com/models).
+
+MartLLM was called UberLLM until November 2026. Connections that still use an `uberllm.dev` address keep working, and FLUJO recognises them as MartLLM. Use **Test model** to check your key before running an agent.
+
 ## Codex
 
 Codex models are discovered from the running server's workspace login instead of
@@ -43,6 +51,6 @@ Sign-in must be available to the operating-system user running the FLUJO server 
 
 The **Antigravity CLI Default** selection uses the CLI's default model. The picker loads the official CLI catalog for the selected authentication mode; an unknown headless model fails explicitly. Account and API-key model catalogs can differ. See [Google's headless CLI documentation](https://antigravity.google/docs/cli/headless/) for model selection.
 
-FLUJO gives each invocation a private CLI home and working directory and exposes the tools configured for that FLUJO run through its approval checks. Account runs may copy only the official credential cache into that private home. Personal settings, plugins, hooks, project instructions, and CLI sessions are not imported. FLUJO conversation history supplies subsequent turns. Antigravity CLI connections currently accept text; choose the Gemini native API connection for supported media inputs. Temperature and output-token controls are not forwarded to the CLI.
+FLUJO gives each invocation a private CLI home and working directory and exposes the tools configured for that FLUJO run through its approval checks. Account runs may copy only the official credential cache into that private home. Personal settings, plugins, hooks, project instructions, and CLI sessions are not imported. FLUJO conversation history supplies subsequent turns; the experimental [conversation continuation](antigravity-runtime.md#continuing-the-cli-conversation-experimental) instead reopens FLUJO's own private CLI conversation and sends only new messages. Antigravity CLI connections currently accept text; choose the Gemini native API connection for supported media inputs. Temperature and output-token controls are not forwarded to the CLI.
 
 Workspace snapshots preserve the saved model configuration while excluding the private Antigravity runtime, copied credentials, and CLI sessions. Authenticate separately on the destination host before using a restored account connection. Keep credentials and authorization codes out of Git and shared evidence.

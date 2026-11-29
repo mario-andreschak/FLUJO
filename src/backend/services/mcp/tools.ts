@@ -14,13 +14,13 @@ import { isBetaClient } from "./betaClient";
 import {
   buildTaskAugmentation,
   decideTaskAugmentation,
-  mcpTasksClientEnabled,
   extensionDispatchOptions,
 } from "./tasksProtocol";
 import { getTasksExtensionSession, TasksExtensionRequestTimeoutError } from './tasksExtensionSession';
 import { getElicitationContext } from './elicitationContext';
 import { runRemoteTaskLifecycle } from "./clientTasks";
 import { resolveServerIdentity } from "./remoteTaskStore";
+import { liveClient } from "./serviceRegistries";
 import {
   checkToolCallVisibility,
   filterToolsForAudience,
@@ -295,6 +295,7 @@ export async function callTool(
       ? await modernTasks.callTool(JSON.parse(JSON.stringify(requestParams)), { ...extensionDispatchOptions(callOptions), expectedConversationId: trustedConversationId })
       : isBetaClient(client)
       ? await (
+          // eslint-disable-next-line flujo/no-double-cast -- betaClient.ts types a v2-beta client as the SDK1 Client, whose callTool takes a result schema before the options.
           client.callTool as unknown as (
             params: typeof requestParams,
             options?: typeof callOptions,
@@ -334,24 +335,30 @@ export async function callTool(
     }
 
     if (classified.kind === "task") {
-      // Durable records are part of the gated feature. Resolving the server
-      // identity fingerprint is only meaningful (and only worth the config
-      // read) when a record is actually going to be persisted.
-      const persist = mcpTasksClientEnabled();
-      const serverIdentity = persist
-        ? dispatchIdentity ?? await resolveServerIdentity(serverName)
-        : "unnegotiated";
-      const assertCurrent = async () => {
-        await assertMcpIsolationDispatch(client, serverName);
+      const serverIdentity = dispatchIdentity ?? await resolveServerIdentity(serverName);
+      // A task on FLUJO's own registered connection, or one followed onto a new
+      // connection, must stay on that server's current, unchanged connection. A
+      // caller's own connection that FLUJO never registered cannot be replaced, so
+      // its task is followed where it started, as before tasks were always recorded.
+      const registered = liveClient(serverName) === client;
+      const assertCurrent = async (current: Client) => {
+        await assertMcpIsolationDispatch(current, serverName);
         await assertBundledFlujoWorkloadEffectCurrent();
-        if (persist) {
-          const { mcpService } = await import('@/backend/services/mcp');
-          if (serverIdentity === 'unknown' || mcpService.getClient(serverName) !== client || await resolveServerIdentity(serverName) !== serverIdentity) throw new Error('MCP task server connection identity changed');
+        if ((registered || current !== client)
+            && (serverIdentity === 'unknown' || liveClient(serverName) !== current || await resolveServerIdentity(serverName) !== serverIdentity)) {
+          throw new Error('MCP task server connection identity changed');
         }
         if (originatingInputContext && getElicitationContext(serverName) !== originatingInputContext) throw new Error('MCP task originating run is no longer current');
       };
+      // Only a durably recorded task with a known server identity may be
+      // followed onto a replacement connection of that same server.
+      const reacquireClient = serverIdentity !== 'unknown' ? async () => {
+        const current = liveClient(serverName);
+        return current && await resolveServerIdentity(serverName) === serverIdentity ? current : undefined;
+      } : undefined;
       const taskResult = await runRemoteTaskLifecycle({
         client,
+        ...(reacquireClient ? { reacquireClient } : {}),
         serverName,
         serverIdentity,
         toolName,
@@ -369,9 +376,6 @@ export async function callTool(
           source,
         },
         ...(originatingInputContext ? { originatingInputContext } : {}),
-        // Without the flag the lifecycle still runs (a server may answer with
-        // a task regardless) — it just does not claim durable compliance.
-        persist,
         // With no negotiated capability information, cancellation stays
         // best-effort exactly as it was before this change.
         supportsCancel:

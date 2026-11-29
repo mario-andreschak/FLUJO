@@ -9,6 +9,11 @@
  * says the config actually changed.
  */
 
+// These tests fake the classic SDK client factories, so they pin the classic handshake.
+jest.mock('@/backend/services/mcp/betaClient', () => ({
+  ...jest.requireActual('@/backend/services/mcp/betaClient'),
+  usesNegotiatingClient: jest.fn(() => false),
+}));
 jest.mock('@/backend/utils/resolveGlobalVars', () => ({
   resolveGlobalVars: jest.fn(async (v: unknown) => v),
 }));
@@ -32,6 +37,7 @@ const probeOAuthSupportMock = jest.fn();
 jest.mock('@/backend/services/mcp/connection', () => ({
   McpRuntimeAuthorityRetirementError: jest.requireActual('@/backend/services/mcp/connection').McpRuntimeAuthorityRetirementError,
   assertMcpRuntimeAuthorityRetired: jest.requireActual('@/backend/services/mcp/connection').assertMcpRuntimeAuthorityRetired,
+  settleMcpRuntimeAuthorityRetirement: jest.requireActual('@/backend/services/mcp/connection').settleMcpRuntimeAuthorityRetirement,
   createNewClient: (...a: unknown[]) => createNewClientMock(...a),
   createTransport: jest.fn(() => ({})),
   resolveConfigHeaders: jest.fn(async (config: unknown) => config),

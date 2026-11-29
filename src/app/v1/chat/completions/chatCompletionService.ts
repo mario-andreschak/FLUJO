@@ -1,4 +1,5 @@
-import { claimChatIngress, type ChatIngressPermit } from '@/utils/http/chatIngress';
+import { chatAdmissionWaitMs, claimChatIngress, type ChatIngressPermit } from '@/utils/http/chatIngress';
+import type { CapacityWaitOptions } from '@/utils/capacityWaitQueue';
 import { NextResponse } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
@@ -9,7 +10,7 @@ import { TOOL_CALL_ACTION, FINAL_RESPONSE_ACTION, STAY_ON_NODE_ACTION } from '@/
 import { FlujoChatMessage } from '@/shared/types/chat'; // Import FlujoChatMessage from shared types
 import { StorageKey } from '@/shared/types/storage'; // Import StorageKey
 import { runFlow } from '@/backend/execution/flow/runFlow';
-import { acquireFlowRunAdmission, withFlowRunAdmission, isFlowRunPressureError,
+import { acquireFlowRunAdmissionWhenAvailable, withFlowRunAdmission, isFlowRunPressureError,
   type FlowRunAdmissionPermit, type FlowRunPressureError } from '@/backend/execution/flow/runAdmission';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { prepareConversationSequence, warmConversationSequence } from '@/backend/execution/flow/conversationLog';
@@ -22,6 +23,7 @@ import { DIRECT_MODEL_CALLS_DISABLED_CODE, DIRECT_MODEL_CALLS_DISABLED_MESSAGE, 
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
 import { projectLazyToolPayloads } from '@/backend/execution/flow/lazyToolPayloads';
+import { latestTurnHasNoAnswer, NO_ANSWER_TEXT } from '@/backend/execution/flow/finishAnswer';
 import { normalizeChatError, deriveLastErrorFromLastResponse } from '@/backend/execution/flow/normalizeError';
 import { createHash } from 'crypto';
 import {
@@ -66,7 +68,16 @@ function conversationDurabilityResponse(error: ConversationSequenceSafetyError |
 /** Reserve observation only; neither submit nor cancel an execution. */
 function reserveCompletionStream(conversationId: string): CompletionStreamAdmission | undefined {
   const releaseReader = executionStreamAdmission.reserve(conversationId);
-  if (!releaseReader) return undefined;
+  return releaseReader ? pinCompletionStream(conversationId, releaseReader) : undefined;
+}
+
+/** Like reserveCompletionStream, but waits in arrival order while every stream is in use. */
+async function reserveCompletionStreamWhenAvailable(conversationId: string, wait: CapacityWaitOptions): Promise<CompletionStreamAdmission | undefined> {
+  const releaseReader = await executionStreamAdmission.reserveWhenAvailable(conversationId, wait);
+  return releaseReader ? pinCompletionStream(conversationId, releaseReader) : undefined;
+}
+
+function pinCompletionStream(conversationId: string, releaseReader: () => void): CompletionStreamAdmission | undefined {
   let unsubscribePin: (() => void) | undefined;
   let released = false;
   const releasePin = () => {
@@ -115,7 +126,7 @@ const persistState = persistConversationState;
 async function processChatCompletionInternal(
   data: ChatCompletionRequest,
   flujo: boolean,
-  requireApproval: boolean,
+  requireApproval: boolean | undefined,
   flujodebug: boolean,
   conversationId?: string,
   // When true, bypass debugger single-stepping and run until a natural stop.
@@ -214,7 +225,7 @@ async function processChatCompletionInternal(
   }
 
   // --- Success (Final, Tool Call, Stay, or Awaiting Approval) ---
-  const responseMessage: OpenAI.ChatCompletionAssistantMessageParam = {
+  const responseMessage: OpenAI.ChatCompletionAssistantMessageParam & { media?: ModelMediaPart[] } = {
     role: 'assistant',
     content: result.outputText,
     tool_calls: result.toolCalls,
@@ -229,7 +240,7 @@ async function processChatCompletionInternal(
     if (latestAssistantMedia && latestModelUsage) break;
   }
   if (latestAssistantMedia?.length) {
-    (responseMessage as unknown as { media?: ModelMediaPart[] }).media = latestAssistantMedia;
+    responseMessage.media = latestAssistantMedia;
   }
 
   // Determine finish reason. Order matters: awaiting_tool_approval reports as a
@@ -284,6 +295,8 @@ async function processChatCompletionInternal(
     // The caller named a flow, so `model` above cannot say which models answered.
     ...(result.modelsUsed?.length ? { flujo_models: result.modelsUsed } : {}),
     ...(result.decisions?.length ? { flujo_decisions: result.decisions } : {}),
+    // The model ended without an answer; `content` says so in words (#1419).
+    ...(latestTurnHasNoAnswer(result.messages) ? { flujo_no_answer: true } : {}),
   };
 
   log.info(`Returning success response for conv ${result.conversationId}`, { action: result.finalAction, status: responseData.status, flujo, requireApproval, flujodebug, finish_reason });
@@ -302,7 +315,7 @@ function personaIdempotencyKey(
   conversationId: string,
   flags: {
     flujo: boolean;
-    requireApproval: boolean;
+    requireApproval: boolean | undefined;
     flujodebug: boolean;
     continueDebug: boolean;
     userTurn: boolean;
@@ -320,6 +333,7 @@ function personaIdempotencyKey(
       processNodeId: data.processNodeId,
       conversationId,
       ...flags,
+      requireApproval: flags.requireApproval === true,
     }))
     .digest('hex');
   return `chat:${conversationId}:${requestDigest}`;
@@ -394,7 +408,7 @@ function personaCompletionResponse(
       completion_tokens: completionTokens,
       total_tokens: promptTokens + completionTokens,
     },
-    messages: [...data.messages, responseMessage] as unknown as FlujoChatMessage[],
+    messages: [...data.messages, responseMessage],
     conversation_id: record.outcome?.conversationId ?? conversationId,
     status: record.outcome?.status ?? 'completed',
     dispatch_id: record.id,
@@ -449,7 +463,7 @@ async function processPersonaChatCompletion(
   data: ChatCompletionRequest,
   target: PersonaChatCompletionTarget,
   flujo: boolean,
-  requireApproval: boolean,
+  requireApproval: boolean | undefined,
   flujodebug: boolean,
   conversationId: string | undefined,
   continueDebug: boolean,
@@ -585,7 +599,7 @@ async function processPersonaChatCompletion(
 export async function processChatCompletion(
   data: ChatCompletionRequest,
   flujo: boolean,
-  requireApproval: boolean,
+  requireApproval: boolean | undefined,
   flujodebug: boolean,
   conversationId?: string,
   continueDebug: boolean = false,
@@ -597,14 +611,14 @@ export async function processChatCompletion(
   const owner = ingress ? claimChatIngress(ingress) : undefined;
   try {
     return await processAdmittedChatCompletion(data, flujo, requireApproval, flujodebug,
-      conversationId, continueDebug, userTurn, personaTarget, owner, externalTurn);
+      conversationId, continueDebug, userTurn, personaTarget, owner, externalTurn, ingress?.signal);
   } finally { owner?.release(); }
 }
 
 async function processAdmittedChatCompletion(
   data: ChatCompletionRequest,
   flujo: boolean,
-  requireApproval: boolean,
+  requireApproval: boolean | undefined,
   flujodebug: boolean,
   conversationId?: string,
   continueDebug: boolean = false,
@@ -612,6 +626,7 @@ async function processAdmittedChatCompletion(
   personaTarget?: PersonaChatCompletionTarget,
   ingressOwner?: ReturnType<typeof claimChatIngress>,
   externalTurn?: ExternalChatTurn,
+  callerSignal?: AbortSignal,
 ) {
   if (personaTarget && typeof data.model === 'string' && (data.model.startsWith('model-') || data.model.startsWith('policy/'))) {
     return NextResponse.json({
@@ -666,20 +681,23 @@ async function processAdmittedChatCompletion(
     return processDirectModelCompletion(data);
   }
 
+  // A burst of requests waits for a free run and stream instead of being
+  // refused at once; the wait ends with the usual retryable refusal.
+  const wait = { deadline: Date.now() + chatAdmissionWaitMs(), signal: callerSignal };
+  const admissionInput = (id: string | undefined) => ({ modelName: data.model, messages: data.messages,
+    mcpAppContexts: data.mcpAppContexts, mcpSkillSelections: data.mcpSkillSelections,
+    processNodeId: data.processNodeId, conversationId: id });
+
   // Handle streaming requests differently
   if (data.stream === true) {
     // Generate a conversation ID if not provided
     const effectiveConvId = conversationId || crypto.randomUUID();
     await traceSpan('service.warmSequence', () => warmConversationSequence(effectiveConvId));
-    const snapshotReplayFrom = data.appendMessages || !userTurn
-      ? FlowExecutor.conversationStates.get(effectiveConvId)?.messages.length : undefined;
-    const streamFromSeq = executionEventBus.currentSeq(effectiveConvId);
     let runAdmission: FlowRunAdmissionPermit;
     try {
       prepareConversationSequence(effectiveConvId);
-      runAdmission = acquireFlowRunAdmission({ modelName: data.model, messages: data.messages,
-        mcpAppContexts: data.mcpAppContexts, mcpSkillSelections: data.mcpSkillSelections,
-        processNodeId: data.processNodeId, conversationId: effectiveConvId });
+      runAdmission = await traceSpan('service.runAdmission',
+        () => acquireFlowRunAdmissionWhenAvailable(admissionInput(effectiveConvId), wait));
     } catch (error) {
       if (isConversationDurabilityError(error)) return conversationDurabilityResponse(error);
       if (isFlowRunPressureError(error)) return flowRunPressureResponse(error);
@@ -690,11 +708,16 @@ async function processAdmittedChatCompletion(
     let primarySubmissionFailure: unknown;
     let submitted = false;
     try {
-      admission = reserveCompletionStream(effectiveConvId);
+      admission = await traceSpan('service.streamAdmission', () => reserveCompletionStreamWhenAvailable(effectiveConvId, wait));
       if (!admission) {
         runAdmission.release();
         return completionStreamCapacityResponse();
       }
+      // Read where the reply starts only once this request may run: another
+      // turn of the same conversation can have finished while it waited.
+      const snapshotReplayFrom = data.appendMessages || !userTurn
+        ? FlowExecutor.conversationStates.get(effectiveConvId)?.messages.length : undefined;
+      const streamFromSeq = executionEventBus.currentSeq(effectiveConvId);
       log.info(`Streaming requested for conversation ${effectiveConvId}. Starting async processing.`);
       // Start processing asynchronously (don't await)
       // The reference in FlowExecutor.conversationStates will prevent garbage collection
@@ -777,7 +800,10 @@ async function processAdmittedChatCompletion(
   } else {
     // Non-streaming path - use the internal function directly
     try {
-      return await processChatCompletionInternal(data, flujo, requireApproval, flujodebug, conversationId, continueDebug, userTurn, externalTurn);
+      const runAdmission = await traceSpan('service.runAdmission',
+        () => acquireFlowRunAdmissionWhenAvailable(admissionInput(conversationId), wait));
+      return await withFlowRunAdmission(runAdmission, () =>
+        processChatCompletionInternal(data, flujo, requireApproval, flujodebug, conversationId, continueDebug, userTurn, externalTurn));
     } catch (error) {
       if (isConversationDurabilityError(error)) return conversationDurabilityResponse(error);
       if (isFlowRunPressureError(error)) return flowRunPressureResponse(error);
@@ -1062,6 +1088,11 @@ export function createStreamingResponse(
                   }
                 }
                 for (let index = start; index < currentState.messages.length; index++) sendAssistant(currentState.messages[index]);
+              }
+              // The model ended without an answer: say so, as the JSON reply does (#1419).
+              if (status === 'completed' && currentState && latestTurnHasNoAnswer(currentState.messages)) {
+                if (externalTurn) streamedText += NO_ANSWER_TEXT;
+                send(baseChunk({ content: NO_ANSWER_TEXT, flujo_no_answer: true }, null));
               }
               if (status === 'completed') {
                 void externalTurn?.remember(streamedText, conversationId, currentState?.messages.at(-1)?.id);

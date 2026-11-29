@@ -2,6 +2,7 @@
 // Launches a throwaway FLUJO and drives it like a user, for agents verifying their own changes.
 // The how-to is .claude/skills/verify-flujo/SKILL.md; what to drive is docs/feature-map/.
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -10,17 +11,47 @@ import { fileURLToPath } from 'node:url';
 import { findPages, pageRoutes } from './check-feature-map.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const HOME = process.env.FLUJO_DRIVE_HOME || path.join(os.tmpdir(), 'flujo-drive');
-const STATE_FILE = path.join(HOME, 'instance.json');
+const DATA_DIR_PREFIX = 'flujo-drive-data-';
+
+// The shared temp folder is writable by every user on Linux and macOS, so the state file that
+// names what "stop" kills and deletes lives in the user's own cache folder instead.
+export function defaultDriveHome(env = process.env, platform = process.platform, home = os.homedir()) {
+  if (env.FLUJO_DRIVE_HOME) return path.resolve(env.FLUJO_DRIVE_HOME);
+  if (platform === 'win32' && env.LOCALAPPDATA) return path.join(env.LOCALAPPDATA, 'flujo-drive');
+  return path.join(env.XDG_CACHE_HOME || path.join(home, '.cache'), 'flujo-drive');
+}
+
+export const HOME = defaultDriveHome();
+
+/** One state file per checkout, so "stop" in one worktree never stops another worktree's instance or deletes its data. */
+export function stateFileFor(root, home = HOME, platform = process.platform) {
+  const key = platform === 'win32' ? path.resolve(root).toLowerCase() : path.resolve(root);
+  return path.join(home, `instance-${createHash('sha256').update(key).digest('hex').slice(0, 12)}.json`);
+}
+
+const STATE_FILE = stateFileFor(ROOT);
+// Written by versions that kept one state file for every checkout.
+const SHARED_STATE_FILE = path.join(HOME, 'instance.json');
 export const EVIDENCE_DIR = path.join(HOME, 'evidence');
 const RESERVED_PORTS = new Set([4200]);
-const STEP_KINDS = new Set(['goto', 'click', 'fill', 'press', 'wait-for', 'expect-text', 'shot', 'aria']);
+const STEP_KINDS = new Set([
+  'goto', 'click', 'fill', 'select', 'check', 'uncheck', 'press', 'wait-for', 'expect-text', 'expect-no-text', 'expect-state',
+  'drop-file', 'choose-file', 'shot', 'aria',
+]);
+const STEP_FIELDS = {
+  goto: ['route'], click: ['role', 'name'], fill: ['label', 'value'], select: ['label', 'option'], check: ['role', 'name'],
+  uncheck: ['role', 'name'], press: ['key'], 'wait-for': ['role', 'name'], 'expect-text': ['text'], 'expect-no-text': ['text'],
+  'expect-state': ['role', 'name', 'state'], 'drop-file': ['role', 'name', 'file'], 'choose-file': ['role', 'name', 'file'],
+  shot: ['out'], aria: ['out'],
+};
+const STATES = new Set(['checked', 'unchecked', 'disabled', 'enabled', 'filled', 'empty']);
 
 export const USAGE = `Usage: node scripts/flujo-drive.mjs <command> [options]
 
-Instance (one at a time, never the instance on port 4200):
+Instance (one per checkout, never the instance on port 4200):
   launch [--port N] [--data-dir DIR] [--timeout SECONDS]
-                      Start a throwaway FLUJO with an empty data folder; returns once a page renders.
+                      Start a throwaway FLUJO with an empty data folder; returns once a page renders
+                      (waits up to 30 minutes by default, and stops early if it keeps running out of memory).
   doctor              Read-only: is the instance this tool started alive, on its port, and serving pages?
   warm [ROUTE...]     Load every page once (default: all pages without [params]) so dev mode compiles them
                       before you drive; the first compile of a large page takes up to a few minutes.
@@ -82,23 +113,55 @@ export function validateSteps(steps) {
   steps.forEach((step, index) => {
     const where = `step ${index + 1}`;
     if (!STEP_KINDS.has(step?.do)) throw new Error(`${where}: "do" must be one of ${[...STEP_KINDS].join(', ')}`);
-    const need = { goto: ['route'], click: ['role', 'name'], fill: ['label', 'value'], press: ['key'], 'wait-for': ['role', 'name'], 'expect-text': ['text'], shot: ['out'], aria: ['out'] }[step.do];
-    for (const field of need) {
-      if (typeof step[field] !== 'string' || !step[field]) throw new Error(`${where} (${step.do}) needs "${field}"`);
+    for (const field of STEP_FIELDS[step.do]) {
+      if (typeof step[field] !== 'string' || (!step[field] && field !== 'value')) throw new Error(`${where} (${step.do}) needs "${field}"`);
+    }
+    if (step.do === 'expect-state' && !STATES.has(step.state)) throw new Error(`${where} (expect-state): "state" must be one of ${[...STATES].join(', ')}`);
+    if (step.within !== undefined && (typeof step.within?.role !== 'string' || typeof step.within?.name !== 'string')) {
+      throw new Error(`${where} (${step.do}): "within" needs a "role" and a "name", for example { "role": "dialog", "name": "Delete" }`);
     }
   });
   return steps;
 }
 
-function readState() {
+function samePath(left, right) {
+  return process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right;
+}
+
+export function isOwnedDataDir(dir, tempDir = os.tmpdir()) {
+  if (typeof dir !== 'string' || !path.isAbsolute(dir)) return false;
+  const resolved = path.resolve(dir);
+  return samePath(path.dirname(resolved), path.resolve(tempDir))
+    && new RegExp(`^${DATA_DIR_PREFIX}[A-Za-z0-9]{6}$`).test(path.basename(resolved));
+}
+
+export function stopPlan(state, tempDir = os.tmpdir()) {
+  const pid = Number.isInteger(state?.pid) && state.pid > 0 ? state.pid : undefined;
+  if (pid === undefined) return { pid: undefined, dataDir: undefined };
+  const dataDir = state.ownsDataDir && isOwnedDataDir(state.dataDir, tempDir) ? path.resolve(state.dataDir) : undefined;
+  return { pid, dataDir };
+}
+
+function readJson(file) {
   try {
-    return JSON.parse(readFileSync(STATE_FILE, 'utf8'));
+    return JSON.parse(readFileSync(file, 'utf8'));
   } catch {
     return undefined;
   }
 }
 
-function isAlive(pid) {
+/** This checkout's state file, or the older shared one while it still names an instance started from this checkout. */
+function stateFile() {
+  if (existsSync(STATE_FILE)) return STATE_FILE;
+  const shared = readJson(SHARED_STATE_FILE);
+  return typeof shared?.root === 'string' && samePath(path.resolve(shared.root), ROOT) ? SHARED_STATE_FILE : STATE_FILE;
+}
+
+export function readState() {
+  return readJson(stateFile());
+}
+
+export function isAlive(pid) {
   try {
     process.kill(pid, 0);
     return true;
@@ -107,7 +170,7 @@ function isAlive(pid) {
   }
 }
 
-async function freePort() {
+export async function freePort() {
   for (;;) {
     const port = await new Promise((resolve, reject) => {
       const server = net.createServer();
@@ -122,7 +185,7 @@ async function freePort() {
 }
 
 // Dev mode drops pages it has not served for a while and compiles them again on the next visit.
-async function probe(baseUrl, apiTimeoutMs = 5_000) {
+export async function probe(baseUrl, apiTimeoutMs = 5_000) {
   const result = { api: false, page: false };
   try {
     const response = await fetch(new URL('/api/cwd', baseUrl), { redirect: 'error', signal: AbortSignal.timeout(apiTimeoutMs) });
@@ -135,7 +198,30 @@ async function probe(baseUrl, apiTimeoutMs = 5_000) {
   return result;
 }
 
-function tail(file, lines = 25) {
+const MEMORY_RESTART = /approaching the used memory threshold, restarting/g;
+
+/**
+ * Why a starting instance will never become ready, read from its log. Next.js restarts the
+ * development server when it nears its heap limit, which throws the compile away; twice means
+ * it will keep looping instead of finishing (#1441).
+ */
+export function startupProblem(logText) {
+  const restarts = logText.match(MEMORY_RESTART)?.length ?? 0;
+  if (restarts < 2) return undefined;
+  return `FLUJO ran out of memory while compiling and restarted ${restarts} times, so it would never finish. `
+    + 'The first compile needs about 5 GB. Remove a smaller --max-old-space-size from NODE_OPTIONS: '
+    + 'the launcher then picks a size that fits this computer.';
+}
+
+function readLog(file) {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+export function tail(file, lines = 25) {
   try {
     return readFileSync(file, 'utf8').split(/\r?\n/).slice(-lines).join('\n');
   } catch {
@@ -150,9 +236,9 @@ async function launch(options, log) {
   }
   const port = options.port ? Number(options.port) : await freePort();
   if (!Number.isInteger(port) || RESERVED_PORTS.has(port)) throw new Error(`Port ${options.port} is reserved or invalid; 4200 belongs to the everyday FLUJO.`);
-  mkdirSync(HOME, { recursive: true });
+  mkdirSync(HOME, { recursive: true, mode: 0o700 });
   const ownsDataDir = !options['data-dir'];
-  const dataDir = path.resolve(options['data-dir'] || mkdtempSync(path.join(os.tmpdir(), 'flujo-drive-data-')));
+  const dataDir = path.resolve(options['data-dir'] || mkdtempSync(path.join(os.tmpdir(), DATA_DIR_PREFIX)));
   mkdirSync(dataDir, { recursive: true });
   const logFile = path.join(HOME, `instance-${port}.log`);
   const out = openSync(logFile, 'w');
@@ -167,16 +253,21 @@ async function launch(options, log) {
   child.unref();
   const baseUrl = `http://127.0.0.1:${port}/`;
   const state = { pid: child.pid, port, baseUrl, dataDir, ownsDataDir, logFile, root: ROOT, startedAt: new Date().toISOString() };
-  writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
-  log(`Starting FLUJO at ${baseUrl} (pid ${child.pid}, data ${dataDir}). The first page compile can take a few minutes.`);
-  const deadline = Date.now() + Number(options.timeout || 600) * 1000;
+  writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), { mode: 0o600 });
+  log(`Starting FLUJO at ${baseUrl} (pid ${child.pid}, data ${dataDir}). The first page compile can take ten minutes or more.`);
+  const started = Date.now();
+  const deadline = started + Number(options.timeout || 1800) * 1000;
+  let minutes = 0;
   while (Date.now() < deadline) {
     if (!isAlive(child.pid)) throw new Error(`FLUJO exited during startup. Last log lines:\n${tail(logFile)}`);
+    const problem = startupProblem(readLog(logFile));
+    if (problem) throw new Error(`${problem} It is still running; use "stop".`);
     const { api, page } = await probe(baseUrl);
     if (api && page) {
       log(`Ready: ${baseUrl}\nLog: ${logFile}`);
       return 0;
     }
+    if (Date.now() - started >= (minutes + 1) * 60_000) log(`Still compiling (${++minutes} min so far).`);
     await new Promise((resolve) => { setTimeout(resolve, 2_000); });
   }
   throw new Error(`FLUJO did not become ready in time. It is still running; use "doctor" or "stop". Last log lines:\n${tail(logFile)}`);
@@ -222,33 +313,86 @@ async function warm(routes, options, log) {
   return failed ? 1 : 0;
 }
 
-function stop(log) {
-  const state = readState();
+function signalGroup(pid, signal) {
+  try { process.kill(process.platform === 'win32' ? pid : -pid, signal); } catch { /* already gone */ }
+}
+
+/** The dev server runs in its own process group; any member still running can write into the data folder. */
+function groupAlive(pid) {
+  if (process.platform === 'win32') return isAlive(pid);
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === 'EPERM';
+  }
+}
+
+/**
+ * Waits until the stopped instance is gone, so nothing writes into its data
+ * folder while that folder is removed. One that has not ended after `graceMs`
+ * is killed, and the wait goes on until it is gone.
+ */
+export async function waitForExit(pid, { alive = groupAlive, kill = signalGroup, graceMs = 10_000, now = Date.now,
+  pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }) } = {}) {
+  const started = now();
+  let killed = false;
+  while (alive(pid)) {
+    if (!killed && now() - started >= graceMs) {
+      kill(pid, 'SIGKILL');
+      killed = true;
+    }
+    await pause(100);
+  }
+}
+
+async function stop(log) {
+  const file = stateFile();
+  const state = readJson(file);
   if (!state) {
     log('Nothing to stop: no instance started by this tool.');
     return 0;
   }
-  if (isAlive(state.pid)) {
-    if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(state.pid), '/T', '/F'], { stdio: 'ignore' });
-    else {
-      try { process.kill(-state.pid, 'SIGTERM'); } catch { /* already gone */ }
-    }
+  const { pid, dataDir } = stopPlan(state);
+  if (pid !== undefined && isAlive(pid)) {
+    if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
+    else signalGroup(pid, 'SIGTERM');
+    await waitForExit(pid);
   }
-  if (state.ownsDataDir) rmSync(state.dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
-  rmSync(STATE_FILE, { force: true });
-  log(`Stopped pid ${state.pid}${state.ownsDataDir ? ' and removed its data folder' : ''}. Evidence stays in ${EVIDENCE_DIR}.`);
+  if (dataDir) rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+  else if (state.ownsDataDir && typeof state.dataDir === 'string') {
+    log(`! ${state.dataDir} is not a data folder this tool created in ${os.tmpdir()}, so it was left in place.`);
+  }
+  rmSync(file, { force: true });
+  const stopped = pid === undefined ? 'Nothing stopped: the state file named no valid process' : `Stopped pid ${pid}`;
+  log(`${stopped}${dataDir ? ' and removed its data folder' : ''}. Evidence stays in ${EVIDENCE_DIR}.`);
   return 0;
 }
 
-async function loadChromium() {
+/** `args` are extra Chromium switches, for example a host name map for a local front door. */
+export async function loadChromium({ args = [] } = {}) {
   const { chromium } = await import('playwright');
   const executablePath = process.env.FLUJO_DRIVE_CHROMIUM || process.env.FEATURE_BROWSER_CHROMIUM_EXECUTABLE;
-  return chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
+  return chromium.launch({ headless: true, args, ...(executablePath ? { executablePath } : {}) });
+}
+
+export const SHARING_NOTICE_TEXT = 'Anonymous daily activity sharing is on';
+
+/**
+ * The daily activity-sharing notice can appear at any moment of a run and, on a
+ * phone screen, cover the button a step wants to press; a pointer resting on it
+ * keeps it open. A person closes it, so every check run does the same whenever
+ * it is in the way.
+ */
+export async function closeSharingNoticeWhenShown(page) {
+  const notice = page.getByRole('alert').filter({ hasText: SHARING_NOTICE_TEXT });
+  await page.addLocatorHandler(notice, async (shown) => { await shown.getByRole('button', { name: 'Close' }).click(); });
 }
 
 // FLUJO shows `.app-loading` while it opens the workspace; role="alert" marks a dead end (error, owner sign-in).
 // A dead end that offers "Retry" is retried a few times and reported, because dev mode answers slowly while it compiles.
-async function settle(page, log) {
+// A step that expects the dead end (for example a refused workspace link) passes `{ deadEnd: true }`.
+export async function settle(page, log, { deadEnd = false } = {}) {
   await page.waitForLoadState('load');
   for (let attempt = 1; ; attempt += 1) {
     await page.waitForFunction(
@@ -259,7 +403,7 @@ async function settle(page, log) {
       throw new Error('FLUJO stayed on its loading screen for 3 minutes. Run "doctor" and read the instance log.');
     });
     const dead = page.locator('.app-loading[role="alert"]');
-    if (!(await dead.count())) break;
+    if (!(await dead.count()) || deadEnd) break;
     const message = (await dead.first().innerText()).replace(/\s+/g, ' ').trim();
     const retry = dead.getByRole('button', { name: 'Retry' });
     if (attempt > 3 || !(await retry.count())) throw new Error(`FLUJO shows instead of the page: "${message}"`);
@@ -277,7 +421,7 @@ async function settle(page, log) {
   ).catch(() => log('! A loading spinner was still showing after 60s.'));
 }
 
-async function gotoWithRetry(page, url, log) {
+export async function gotoWithRetry(page, url, log) {
   const deadline = Date.now() + 120_000;
   for (;;) {
     try {
@@ -291,7 +435,7 @@ async function gotoWithRetry(page, url, log) {
   }
 }
 
-async function save(page, kind, file, log) {
+export async function save(page, kind, file, log) {
   const target = evidencePath(file);
   mkdirSync(path.dirname(target), { recursive: true });
   if (kind === 'shot') await page.screenshot({ path: target, fullPage: true });
@@ -299,35 +443,135 @@ async function save(page, kind, file, log) {
   log(`Saved ${kind === 'shot' ? 'screenshot' : 'ARIA snapshot'}: ${target}`);
 }
 
-async function runStep(page, step, baseUrl, log) {
+/** Files named in steps are read from this checkout, wherever the driver was started. */
+export function stepFile(file, root = ROOT) {
+  return path.resolve(root, file);
+}
+
+/** The part of the page a step acts in: the whole page, or the visible element its `within` names. */
+function scopeOf(page, step) {
+  return step.within ? page.getByRole(step.within.role, { name: step.within.name, exact: step.within.exact ?? false }).filter({ visible: true }).first() : page;
+}
+
+const byRole = (scope, step) => scope.getByRole(step.role, { name: step.name, exact: step.exact ?? false }).filter({ visible: true }).first();
+const normalText = (text) => text.replace(/\s+/g, ' ').toLowerCase();
+
+async function visibleText(page, step) {
+  if (!step.within) return page.evaluate(() => document.body.innerText);
+  const scope = scopeOf(page, step);
+  return (await scope.count()) ? scope.innerText() : '';
+}
+
+/** Polls until `condition` holds, then returns; throws `message` after `timeout` milliseconds. */
+async function waitUntilTrue(page, condition, timeout, message) {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    if (await condition().catch(() => false)) return;
+    if (Date.now() > deadline) throw new Error(message);
+    await page.waitForTimeout(250);
+  }
+}
+
+const STATE_CHECKS = {
+  checked: (target) => target.isChecked(),
+  unchecked: async (target) => !(await target.isChecked()),
+  disabled: (target) => target.isDisabled(),
+  enabled: (target) => target.isEnabled(),
+  filled: async (target) => (await target.inputValue()).trim() !== '',
+  empty: async (target) => (await target.inputValue()) === '',
+};
+
+/** Turns a checkbox or switch on or off unless it already is, then waits until it shows that state. */
+async function setChecked(page, step, on, log) {
+  const target = byRole(scopeOf(page, step), step);
+  await target.waitFor({ timeout: Number(step.timeout ?? 60_000) });
+  if ((await target.isChecked()) !== on) await target.click();
+  await waitUntilTrue(page, async () => (await target.isChecked()) === on, 10_000, `The ${step.role} "${step.name}" did not turn ${on ? 'on' : 'off'}.`);
+  await settle(page, log);
+}
+
+/** Picks `option` in the dropdown labelled `label`: a native select, or a list that opens on click. */
+async function selectOption(page, step, log) {
+  const field = scopeOf(page, step).getByRole('combobox', { name: step.label, exact: step.exact ?? false }).filter({ visible: true }).first();
+  await field.waitFor({ timeout: Number(step.timeout ?? 60_000) });
+  if (await field.evaluate((element) => element.tagName === 'SELECT')) {
+    const value = await field.evaluate((element, { option, exact }) => {
+      const match = [...element.options].find((candidate) => (exact ? candidate.label.trim() === option : candidate.label.includes(option)));
+      return match?.value;
+    }, { option: step.option, exact: step.exactOption ?? false });
+    if (value === undefined) throw new Error(`The dropdown "${step.label}" has no option "${step.option}".`);
+    await field.selectOption(value);
+  } else {
+    await field.click();
+    await page.getByRole('option', { name: step.option, exact: step.exactOption ?? false }).filter({ visible: true }).first().click();
+  }
+  await settle(page, log);
+}
+
+export async function runStep(page, step, baseUrl, log) {
+  const timeout = Number(step.timeout ?? 60_000);
   switch (step.do) {
     case 'goto':
       await gotoWithRetry(page, routeUrl(baseUrl, step.route), log);
-      await settle(page, log);
+      await settle(page, log, { deadEnd: step.deadEnd === true });
       break;
     case 'click':
-      await page.getByRole(step.role, { name: step.name, exact: step.exact ?? false }).filter({ visible: true }).first().click();
+      await byRole(scopeOf(page, step), step).click({ timeout });
       await settle(page, log);
       break;
     case 'fill':
-      await page.getByLabel(step.label, { exact: step.exact ?? false }).filter({ visible: true }).first().fill(step.value);
+      await scopeOf(page, step).getByLabel(step.label, { exact: step.exact ?? false }).filter({ visible: true }).first().fill(step.value, { timeout });
+      break;
+    case 'select':
+      await selectOption(page, step, log);
+      break;
+    case 'check':
+    case 'uncheck':
+      await setChecked(page, step, step.do === 'check', log);
       break;
     case 'press':
       await page.keyboard.press(step.key);
       await settle(page, log);
       break;
     case 'wait-for':
-      await page.getByRole(step.role, { name: step.name }).filter({ visible: true }).first().waitFor({ timeout: Number(step.timeout ?? 60_000) });
+      await byRole(scopeOf(page, step), step).waitFor({ timeout });
       break;
     case 'expect-text':
-      await page.waitForFunction(
-        (text) => document.body.innerText.replace(/\s+/g, ' ').toLowerCase().includes(text.replace(/\s+/g, ' ').toLowerCase()),
-        step.text,
-        { timeout: Number(step.timeout ?? 60_000) },
-      ).catch(() => {
-        throw new Error(`"${step.text}" did not appear on the page within ${Number(step.timeout ?? 60_000) / 1000}s.`);
-      });
+    case 'expect-no-text': {
+      const wanted = step.do === 'expect-text';
+      await waitUntilTrue(page, async () => normalText(await visibleText(page, step)).includes(normalText(step.text)) === wanted, timeout,
+        wanted ? `"${step.text}" did not appear ${step.within ? `in ${step.within.role} "${step.within.name}" ` : 'on the page '}within ${timeout / 1000}s.`
+          : `"${step.text}" was still ${step.within ? `in ${step.within.role} "${step.within.name}"` : 'on the page'} after ${timeout / 1000}s.`);
       break;
+    }
+    case 'expect-state': {
+      const target = byRole(scopeOf(page, step), step);
+      await waitUntilTrue(page, () => STATE_CHECKS[step.state](target), timeout,
+        `The ${step.role} "${step.name}" was not ${step.state} within ${timeout / 1000}s.`);
+      break;
+    }
+    case 'drop-file': {
+      // A real drag and drop of a local file onto the element, as a person would do from the file manager.
+      const bytes = [...readFileSync(stepFile(step.file))];
+      const transfer = await page.evaluateHandle(({ bytes: content, name }) => {
+        const data = new DataTransfer();
+        data.items.add(new File([new Uint8Array(content)], name));
+        return data;
+      }, { bytes, name: path.basename(step.file) });
+      const target = byRole(scopeOf(page, step), step);
+      for (const type of ['dragenter', 'dragover', 'drop']) await target.dispatchEvent(type, { dataTransfer: transfer });
+      await settle(page, log);
+      break;
+    }
+    case 'choose-file': {
+      const [chooser] = await Promise.all([
+        page.waitForEvent('filechooser', { timeout: 30_000 }),
+        byRole(scopeOf(page, step), step).click(),
+      ]);
+      await chooser.setFiles(stepFile(step.file));
+      await settle(page, log);
+      break;
+    }
     default:
       await save(page, step.do, step.out, log);
   }
@@ -353,6 +597,7 @@ async function drive(command, positional, options, log) {
   const problems = [];
   try {
     const page = await browser.newPage({ viewport: parseViewport(options.viewport), locale: 'en-US' });
+    await closeSharingNoticeWhenShown(page);
     page.on('pageerror', (error) => problems.push(`page error: ${error.message}`));
     page.on('console', (message) => {
       if (message.type() === 'error') problems.push(`console error: ${message.text()}`);

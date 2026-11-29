@@ -10,6 +10,7 @@ const mockReuse = jest.fn();
 jest.mock('@/backend/services/mcp/connection', () => ({
   McpRuntimeAuthorityRetirementError: jest.requireActual('@/backend/services/mcp/connection').McpRuntimeAuthorityRetirementError,
   assertMcpRuntimeAuthorityRetired: jest.requireActual('@/backend/services/mcp/connection').assertMcpRuntimeAuthorityRetired,
+  settleMcpRuntimeAuthorityRetirement: jest.requireActual('@/backend/services/mcp/connection').settleMcpRuntimeAuthorityRetirement,
   resolveConfigHeaders: (...args: unknown[]) => mockResolveHeaders(...args),
   createTransport: (...args: unknown[]) => mockFactory(...args),
   createNewClient: (...args: unknown[]) => mockFactory(...args),
@@ -17,7 +18,7 @@ jest.mock('@/backend/services/mcp/connection', () => ({
   safelyCloseClient: jest.fn(),
 }));
 jest.mock('@/backend/services/mcp/betaClient', () => ({
-  isMcpBetaProtocolEnabled: (...args: unknown[]) => mockFactory(...args),
+  usesNegotiatingClient: (...args: unknown[]) => mockFactory(...args),
   createBetaTransport: (...args: unknown[]) => mockFactory(...args),
   createNewBetaClient: (...args: unknown[]) => mockFactory(...args),
 }));

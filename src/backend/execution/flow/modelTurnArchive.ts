@@ -21,7 +21,6 @@ import type {
   ModelTurnMediaDescriptor,
   ModelTurnSnapshot,
 } from '@/shared/types/modelTurn';
-import type { VisualCompactionDiagnostic } from '@/shared/types/visualArchive';
 import { MODEL_TURN_OUTCOME_MAX_BYTES, parseModelTurnOutcomeRecord } from '@/shared/types/modelTurn';
 import { mediaTypeFromMime } from '@/shared/types/model/media';
 import { getWorkspaceDataDir } from '@/utils/workspace';
@@ -438,7 +437,6 @@ export interface ArchiveModelDispatchInput {
   genericWire: OpenAI.ChatCompletionMessageParam[];
   sdkRequest: unknown;
   modelInput?: ModelInputSnapshot;
-  visualCompaction?: VisualCompactionDiagnostic;
 }
 
 /** Immutable, content-addressed pages avoid cloning the entire conversation at
@@ -613,9 +611,9 @@ export async function preparePagedCanonicalArchive(
 export async function archiveModelDispatch(
   input: ArchiveModelDispatchInput, prepare?: () => ArchiveModelDispatchInput,
 ): Promise<ModelTurnIndexEntry> {
-  const protectedDispatch = Boolean(input.id || input.durableContext?.executionAuthority
-    || input.durableContext?.executionExtensionContext || input.durableContext?.personaAttribution);
-  const writeAdmission = protectedDispatch ? undefined : input.writeAdmission;
+  // A journalled native invocation keeps its immediate refusal; every other
+  // dispatch, Persona and extension work included, waits its turn (#757).
+  const writeAdmission = input.id ? undefined : input.writeAdmission;
   const canonicalCapture = input.canonicalArchive?.capture();
   const pagedProvenance = (input.modelInput?.provenance.length ?? 0) > 1000;
   const modelInput = input.modelInput ? { inputMode: input.modelInput.inputMode, counts: input.modelInput.counts,
@@ -623,7 +621,7 @@ export async function archiveModelDispatch(
     provenance: pagedProvenance ? [] : input.modelInput.provenance } : undefined;
   const payload = { canonicalMessages: input.canonicalMessages, genericWire: input.genericWire,
     ...(input.canonicalArchive ? { canonicalUpdates: [...canonicalCapture!.updates.values()], media: input.canonicalArchive.media } : {}),
-    sdkRequest: input.sdkRequest, modelInput, visualCompaction: input.visualCompaction };
+    sdkRequest: input.sdkRequest, modelInput };
   return withArchiveWriteMemory(payload, () => withWorkspaceMutation(() => commitFlowDurableMutation(
     input.durableContext ?? {}, () => {
       writeAdmission?.signal?.throwIfAborted();
@@ -693,10 +691,12 @@ async function archiveModelDispatchWithinMutation(
     media: ctx.media,
     provenance: pagedProvenance ? undefined : input.modelInput?.provenance,
     counts: input.modelInput?.counts,
-    visualCompaction: input.visualCompaction,
     contextCompaction: input.modelInput?.contextCompaction,
   };
   recheckArchiveWriteMemory(snapshot, true);
+  // The sanitized snapshot is archive-owned and no longer changes. Only the
+  // caller's provenance pages below need a fresh look while they stream.
+  const snapshotBytes = pagedProvenance ? estimateArchivePayload(snapshot) : 0;
 
   await settleArchiveWrites([...ctx.writes.entries()].map(async ([sha256, bytes]) => {
     const target = mediaPath(input.conversationId, sha256);
@@ -727,7 +727,7 @@ async function archiveModelDispatchWithinMutation(
               if (!descriptor || !('value' in descriptor)) throw new ModelTurnArchiveMemoryError('MODEL_TURN_ARCHIVE_MEMORY_LIMIT');
               page.push(descriptor.value);
             }
-            recheckArchiveWriteMemory({ ...snapshot, provenance: page }, true);
+            recheckArchiveWriteMemory(page, true, snapshotBytes);
             yield (offset ? ',' : '') + JSON.stringify(page).slice(1, -1);
           }
           yield ']';

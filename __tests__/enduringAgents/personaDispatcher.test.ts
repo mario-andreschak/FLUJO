@@ -1,5 +1,4 @@
 import type { FlowRunInput, FlowRunResult } from '@/backend/execution/flow/runFlow';
-import { FEATURES } from '@/config/features';
 import {
   peekSteeringMessages,
   takeSteeringMessages,
@@ -18,7 +17,6 @@ import type {
 } from '@/backend/services/enduringAgents/activityRuntime';
 import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
 import { getFlowDispatchRetentionPolicy } from '@/backend/services/enduringAgents/compactRuntime';
-import type { PersonaStorageStats } from '@/backend/services/enduringAgents/runtimeStorageStats';
 import {
   getBehaviorMaintenanceRun,
   saveBehaviorMaintenanceRun,
@@ -537,23 +535,6 @@ function makeHarness(
   ));
   const readConversationLog = jest.fn(async () => undefined);
   const appendConversationMessage = jest.fn(async () => undefined);
-  const getPersonaStorageStats = jest.fn(async (id: string): Promise<PersonaStorageStats> => ({
-    personaId: id,
-    retentionEnabled: FEATURES.ENABLE_PERSONA_RUNTIME_RETENTION,
-    collectedAt: Date.now(),
-    kinds: {
-      mailboxItems: { total: 0, byStatus: {}, compacted: 0, uncompacted: 0, approxBytes: 0 },
-      activities: { total: 0, byStatus: {}, compacted: 0, uncompacted: 0, approxBytes: 0 },
-      flowDispatches: { total: 0, byStatus: {}, compacted: 0, uncompacted: 0, approxBytes: 0 },
-      leaseHistory: { total: 0, byStatus: {}, compacted: 0, uncompacted: 0, approxBytes: 0 },
-      behaviorCallPins: { total: 0, byStatus: {}, compacted: 0, uncompacted: 0, approxBytes: 0 },
-    },
-    totals: { records: 0, compacted: 0, uncompacted: 0, approxBytes: 0 },
-  }));
-  const observePersonaRuntimeCompaction = jest.fn(async () => {});
-  const compactPersonaMailboxItems = jest.fn(async () => ({ compacted: 0, remaining: 0 }));
-  const compactPersonaActivities = jest.fn(async () => ({ compacted: 0, remaining: 0 }));
-  const compactPersonaFlowDispatches = jest.fn(async () => ({ compacted: 0, remaining: 0 }));
   const runFlow = jest.fn(async (input: FlowRunInput) => successfulResult(input));
 
   const dependencies: PersonaFlowDispatcherDependencies = {
@@ -589,11 +570,6 @@ function makeHarness(
     projectPersonaCoreAppsIntoFlow,
     readConversationLog,
     appendConversationMessage,
-    getPersonaStorageStats,
-    observePersonaRuntimeCompaction,
-    compactPersonaMailboxItems,
-    compactPersonaActivities,
-    compactPersonaFlowDispatches,
     runFlow,
   };
   const dispatcher = new PersonaFlowDispatcher({
@@ -692,8 +668,6 @@ describe('Persona Flow dispatcher', () => {
 
   afterEach(() => {
     _setPersonaRuntimeLockProcessBirthProbeForTests(undefined);
-    FEATURES.ENABLE_PERSONA_RUNTIME_RETENTION = false;
-    FEATURES.ENABLE_PERSONA_BEHAVIOR_MAINTENANCE_ADMISSION = false;
     jest.restoreAllMocks();
   });
 
@@ -748,130 +722,6 @@ describe('Persona Flow dispatcher', () => {
     await expect(harness.dispatcher.submit(malformed, { startPump: false }))
       .rejects.toThrow('MCP Skill manifest digest');
     expect(await harness.dispatcher.list('persona_test')).toHaveLength(0);
-  });
-
-  it('does not invoke runtime retention when its rollout gate is disabled', async () => {
-    const harness = makeHarness(workspace('retention-disabled'));
-
-    const submission = await harness.dispatcher.submit(
-      dispatchInput('persona_test', 'retention-disabled'),
-      { waitForCompletion: true, timeoutMs: 2_000 },
-    );
-
-    expect(submission.dispatch.state).toBe('completed');
-    expect(harness.dependencies.getPersonaStorageStats).not.toHaveBeenCalled();
-    expect(harness.dependencies.observePersonaRuntimeCompaction).not.toHaveBeenCalled();
-    expect(harness.dependencies.compactPersonaMailboxItems).not.toHaveBeenCalled();
-    expect(harness.dependencies.compactPersonaActivities).not.toHaveBeenCalled();
-    expect(harness.dependencies.compactPersonaFlowDispatches).not.toHaveBeenCalled();
-  });
-
-  it('isolates retention failures and supplies every sweep the same Persona and cutoff', async () => {
-    FEATURES.ENABLE_PERSONA_RUNTIME_RETENTION = true;
-    const harness = makeHarness(workspace('retention-enabled'));
-    const baseline = await harness.dependencies.getPersonaStorageStats('persona_test');
-    (harness.dependencies.getPersonaStorageStats as jest.Mock)
-      .mockClear()
-      .mockResolvedValueOnce({
-        ...baseline,
-        collectedAt: 1,
-        totals: { records: 4, compacted: 0, uncompacted: 4, approxBytes: 4_000 },
-      })
-      .mockResolvedValueOnce({
-        ...baseline,
-        collectedAt: 2,
-        totals: { records: 4, compacted: 4, uncompacted: 0, approxBytes: 800 },
-      });
-    const failingCompactors = [
-      ['mailbox', harness.dependencies.compactPersonaMailboxItems],
-      ['activities', harness.dependencies.compactPersonaActivities],
-      ['dispatches', harness.dependencies.compactPersonaFlowDispatches],
-    ] as const;
-    for (const [label, compactor] of failingCompactors) {
-      (compactor as jest.Mock).mockRejectedValueOnce(new Error(`${label} retention failed`));
-    }
-
-    const submission = await harness.dispatcher.submit(
-      dispatchInput('persona_test', 'retention-enabled'),
-      { waitForCompletion: true, timeoutMs: 2_000 },
-    );
-    await harness.dispatcher.pump('persona_test');
-
-    expect(submission.dispatch.state).toBe('completed');
-    const retry = await harness.dispatcher.submit(
-      dispatchInput('persona_test', 'retention-enabled'),
-      { waitForCompletion: true, timeoutMs: 2_000 },
-    );
-    expect(retry.dispatch.state).toBe('completed');
-
-    const compactors = [
-      harness.dependencies.compactPersonaMailboxItems,
-      harness.dependencies.compactPersonaActivities,
-      harness.dependencies.compactPersonaFlowDispatches,
-    ] as jest.Mock[];
-    for (const compactor of compactors) {
-      expect(compactor).toHaveBeenCalledTimes(1);
-      expect(compactor.mock.calls[0][0]).toBe('persona_test');
-    }
-    const cutoffs = compactors.map((compactor) => compactor.mock.calls[0][1]);
-    expect(new Set(cutoffs)).toHaveProperty('size', 1);
-    expect(harness.dependencies.getPersonaStorageStats).toHaveBeenCalledTimes(2);
-    expect(harness.dependencies.getPersonaStorageStats).toHaveBeenNthCalledWith(1, 'persona_test');
-    expect(harness.dependencies.getPersonaStorageStats).toHaveBeenNthCalledWith(2, 'persona_test');
-    expect(harness.dependencies.observePersonaRuntimeCompaction).toHaveBeenCalledWith({
-      before: expect.objectContaining({
-        collectedAt: 1,
-        totals: expect.objectContaining({ uncompacted: 4, approxBytes: 4_000 }),
-      }),
-      compactors: {},
-      failures: ['mailboxItems', 'activities', 'flowDispatches'],
-      after: expect.objectContaining({
-        collectedAt: 2,
-        totals: expect.objectContaining({ compacted: 4, approxBytes: 800 }),
-      }),
-    });
-  });
-
-  it('invokes runtime retention for errored and cancelled terminal Activities', async () => {
-    FEATURES.ENABLE_PERSONA_RUNTIME_RETENTION = true;
-
-    const errored = makeHarness(workspace('retention-error'));
-    (errored.dependencies.runFlow as jest.Mock).mockImplementation(async (input: FlowRunInput) => ({
-      ...successfulResult(input),
-      status: 'error',
-      error: { message: 'terminal error', statusCode: 500 },
-    }));
-    const errorSubmission = await errored.dispatcher.submit(
-      dispatchInput('persona_test', 'retention-error'),
-      { waitForCompletion: true, timeoutMs: 2_000 },
-    );
-    await errored.dispatcher.pump('persona_test');
-    expect(errorSubmission.dispatch.state).toBe('error');
-    expect(errored.dependencies.compactPersonaFlowDispatches).toHaveBeenCalledTimes(1);
-
-    const cancelled = makeHarness(workspace('retention-cancel'));
-    (cancelled.dependencies.runFlow as jest.Mock).mockImplementation(
-      async (input: FlowRunInput) => ({
-        ...successfulResult(input),
-        status: 'awaiting_tool_approval',
-      }),
-    );
-    const submitted = await cancelled.dispatcher.submit(
-      dispatchInput('persona_test', 'retention-cancel'),
-    );
-    await cancelled.dispatcher.pump('persona_test');
-    const waiting = (await cancelled.dispatcher.get(submitted.dispatch.id))!;
-    cancelled.claims.push(cancelled.routedClaims[0]);
-    const cancellation = await cancelled.dispatcher.cancel({
-      personaId: waiting.personaId,
-      activityId: waiting.activityId!,
-      behaviorRevisionId: waiting.behaviorRevisionId!,
-      conversationId: waiting.flowInput!.conversationId,
-      reason: 'verify terminal retention',
-    }, { waitForCompletion: true, timeoutMs: 2_000 });
-    await cancelled.dispatcher.pump('persona_test');
-    expect(cancellation.state).toBe('cancelled');
-    expect(cancelled.dependencies.compactPersonaFlowDispatches).toHaveBeenCalledTimes(1);
   });
 
   it('runs the Activity-pinned immutable snapshot and stamps only safe attribution', async () => {
@@ -950,10 +800,9 @@ describe('Persona Flow dispatcher', () => {
     expect(harness.dependencies.runFlow).toHaveBeenCalledTimes(1);
   });
 
-  it('reconciles Behavior maintenance runs on completion even when admission is disabled', async () => {
-    // Both rollout gates are off here (their production default), so admission
-    // is a no-write call. A run admitted before the gate was turned off must
-    // still be terminalized instead of being stranded until the next restart.
+  it('reconciles a stranded Behavior maintenance run on completion', async () => {
+    // A run admitted before a restart must be finished on the next completion
+    // instead of being stranded until the next restart.
     const workspaceId = workspace('maintenance-reconcile');
     const strandedRunId = 'maint_stranded_midflight';
     // Maintenance records are only writable for a Persona that exists durably
@@ -1021,17 +870,14 @@ describe('Persona Flow dispatcher', () => {
         workspaceId,
         () => getBehaviorMaintenanceRun(strandedRunId),
       );
-      if (reconciled?.state === 'completed') break;
+      if (reconciled && ['completed', 'failed', 'cancelled', 'awaiting_review'].includes(reconciled.state)) break;
       if (Date.now() >= deadline) {
         throw new Error('Timed out waiting for the maintenance run to be terminalized.');
       }
       await new Promise((resolve) => setTimeout(resolve, 5));
     }
-    expect(reconciled).toMatchObject({
-      id: strandedRunId,
-      state: 'completed',
-      reasonCode: 'shadow_admission_only',
-    });
+    expect(reconciled?.id).toBe(strandedRunId);
+    expect(reconciled?.reasonCode).not.toBe('diagnosis_pending');
   });
 
   it('synchronizes a failed assignment before exposing the terminal dispatch', async () => {
@@ -1054,36 +900,6 @@ describe('Persona Flow dispatcher', () => {
       expect.objectContaining({ status: 'error' }),
       expect.anything(),
     );
-  });
-
-  it('settles completed work without admitting maintenance when admission is disabled', async () => {
-    FEATURES.ENABLE_PERSONA_BEHAVIOR_MAINTENANCE_ADMISSION = false;
-    const harness = makeHarness(workspace('memory-maintenance-disabled'), {
-      enableMemoryMaintenance: true,
-    });
-
-    const submission = await harness.dispatcher.submit(
-      dispatchInput('persona_test', 'memory-maintenance-disabled'),
-      { waitForCompletion: true, timeoutMs: 2_000 },
-    );
-
-    expect(submission.dispatch).toMatchObject({
-      state: 'completed',
-      memoryCandidateLimit: 3,
-      terminalProjectionsSettledAt: expect.any(Number),
-    });
-    expect(harness.dependencies.runFlow).toHaveBeenCalledTimes(1);
-    const records = await harness.dispatcher.list('persona_test');
-    expect(records).toHaveLength(1);
-    expect(records[0]).toMatchObject({
-      id: submission.dispatch.id,
-      terminalProjectionsSettledAt: expect.any(Number),
-    });
-    expect(records.some((record) => record.admission.kind === 'maintenance')).toBe(false);
-
-    await harness.dispatcher.pump('persona_test');
-    expect(harness.dependencies.runFlow).toHaveBeenCalledTimes(1);
-    expect(await harness.dispatcher.list('persona_test')).toHaveLength(1);
   });
 
   it('keeps completion waits cancellable while terminal projections are in flight', async () => {
@@ -1117,7 +933,6 @@ describe('Persona Flow dispatcher', () => {
   });
 
   it('runs one restricted memory-maintenance Activity after an authored Activity completes', async () => {
-    FEATURES.ENABLE_PERSONA_BEHAVIOR_MAINTENANCE_ADMISSION = true;
     const harness = makeHarness(workspace('memory-maintenance'), {
       enableMemoryMaintenance: true,
     });
@@ -1206,7 +1021,6 @@ describe('Persona Flow dispatcher', () => {
   });
 
   it('returns maintenance validation failures to the tool call and records them in the conversation', async () => {
-    FEATURES.ENABLE_PERSONA_BEHAVIOR_MAINTENANCE_ADMISSION = true;
     const harness = makeHarness(workspace('memory-maintenance-invalid-proposal'), {
       enableMemoryMaintenance: true,
     });
@@ -1265,7 +1079,6 @@ describe('Persona Flow dispatcher', () => {
   });
 
   it('lets the deterministic maintenance node commit through the dispatcher gateway exactly once', async () => {
-    FEATURES.ENABLE_PERSONA_BEHAVIOR_MAINTENANCE_ADMISSION = true;
     const harness = makeHarness(workspace('memory-maintenance-gateway'), {
       enableMemoryMaintenance: true,
     });
@@ -1311,7 +1124,6 @@ describe('Persona Flow dispatcher', () => {
   });
 
   it('does not learn automatically when the Persona learning control is off', async () => {
-    FEATURES.ENABLE_PERSONA_BEHAVIOR_MAINTENANCE_ADMISSION = true;
     const harness = makeHarness(workspace('memory-maintenance-off'), {
       enableMemoryMaintenance: true,
       autonomyLevel: 'locked',

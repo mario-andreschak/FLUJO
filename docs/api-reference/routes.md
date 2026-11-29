@@ -4,10 +4,15 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 235.
+Route files: 251.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
+| `/api/accounts/mode` | POST | [source](../../src/app/api/accounts/mode/route.ts) |
+| `/api/accounts/session` | DELETE, GET, POST | [source](../../src/app/api/accounts/session/route.ts) |
+| `/api/accounts/teams` | DELETE, GET, PATCH, POST | [source](../../src/app/api/accounts/teams/route.ts) |
+| `/api/accounts/tokens` | DELETE, GET, POST | [source](../../src/app/api/accounts/tokens/route.ts) |
+| `/api/accounts/users` | GET, PATCH, POST, PUT | [source](../../src/app/api/accounts/users/route.ts) |
 | `/api/approvals` | GET | [source](../../src/app/api/approvals/route.ts) |
 | `/api/approvals/{id}` | POST | [source](../../src/app/api/approvals/[id]/route.ts) |
 | `/api/automation-map` | GET | [source](../../src/app/api/automation-map/route.ts) |
@@ -22,12 +27,16 @@ Route files: 235.
 | `/api/backup` | POST | [source](../../src/app/api/backup/route.ts) |
 | `/api/browse` | GET | [source](../../src/app/api/browse/route.ts) |
 | `/api/bugs/enhance` | POST | [source](../../src/app/api/bugs/enhance/route.ts) |
+| `/api/chat/attachments` | GET, POST | [source](../../src/app/api/chat/attachments/route.ts) |
 | `/api/cloud/instance` | GET | [source](../../src/app/api/cloud/instance/route.ts) |
 | `/api/credential-migration` | GET, POST | [source](../../src/app/api/credential-migration/route.ts) |
 | `/api/credential-transfer` | POST | [source](../../src/app/api/credential-transfer/route.ts) |
 | `/api/credential-transfer/restore` | POST | [source](../../src/app/api/credential-transfer/restore/route.ts) |
 | `/api/cwd` | GET | [source](../../src/app/api/cwd/route.ts) |
+| `/api/diagnostics/report` | GET | [source](../../src/app/api/diagnostics/report/route.ts) |
+| `/api/edit-locks` | DELETE, GET, POST | [source](../../src/app/api/edit-locks/route.ts) |
 | `/api/encryption/secure` | POST | [source](../../src/app/api/encryption/secure/route.ts) |
+| `/api/encryption/system-key` | POST | [source](../../src/app/api/encryption/system-key/route.ts) |
 | `/api/env` | GET, POST | [source](../../src/app/api/env/route.ts) |
 | `/api/factory-observatory` | GET | [source](../../src/app/api/factory-observatory/route.ts) |
 | `/api/flow` | GET, POST | [source](../../src/app/api/flow/route.ts) |
@@ -35,7 +44,6 @@ Route files: 235.
 | `/api/flow/compile` | POST | [source](../../src/app/api/flow/compile/route.ts) |
 | `/api/flow/generate` | POST | [source](../../src/app/api/flow/generate/route.ts) |
 | `/api/flow/generate/visual` | POST | [source](../../src/app/api/flow/generate/visual/route.ts) |
-| `/api/flow/generator` | POST, PUT | [source](../../src/app/api/flow/generator/route.ts) |
 | `/api/flow/improve` | POST | [source](../../src/app/api/flow/improve/route.ts) |
 | `/api/flow/model-agent` | POST | [source](../../src/app/api/flow/model-agent/route.ts) |
 | `/api/flow/prompt-renderer` | POST | [source](../../src/app/api/flow/prompt-renderer/route.ts) |
@@ -52,6 +60,9 @@ Route files: 235.
 | `/api/harness/comparisons/{id}` | DELETE, GET | [source](../../src/app/api/harness/comparisons/[id]/route.ts) |
 | `/api/harness/profiles` | GET, POST | [source](../../src/app/api/harness/profiles/route.ts) |
 | `/api/harness/{id}` | GET, POST | [source](../../src/app/api/harness/[id]/route.ts) |
+| `/api/history` | GET, POST | [source](../../src/app/api/history/route.ts) |
+| `/api/human-tasks` | GET | [source](../../src/app/api/human-tasks/route.ts) |
+| `/api/human-tasks/{requestId}` | GET, POST | [source](../../src/app/api/human-tasks/[requestId]/route.ts) |
 | `/api/init` | GET | [source](../../src/app/api/init/route.ts) |
 | `/api/local-models/capability` | GET | [source](../../src/app/api/local-models/capability/route.ts) |
 | `/api/local-models/pull` | POST | [source](../../src/app/api/local-models/pull/route.ts) |
@@ -61,6 +72,7 @@ Route files: 235.
 | `/api/mcp/app-consent` | DELETE, GET, POST | [source](../../src/app/api/mcp/app-consent/route.ts) |
 | `/api/mcp/app-sandbox` | GET | [source](../../src/app/api/mcp/app-sandbox/route.ts) |
 | `/api/mcp/assistant` | POST | [source](../../src/app/api/mcp/assistant/route.ts) |
+| `/api/mcp/bundles` | POST | [source](../../src/app/api/mcp/bundles/route.ts) |
 | `/api/mcp/cancel` | POST | [source](../../src/app/api/mcp/cancel/route.ts) |
 | `/api/mcp/flujo/authoring` | POST | [source](../../src/app/api/mcp/flujo/authoring/route.ts) |
 | `/api/mcp/flujo/automation` | POST | [source](../../src/app/api/mcp/flujo/automation/route.ts) |
@@ -150,9 +162,11 @@ Route files: 235.
 | `/api/snapshots/open-folder` | POST | [source](../../src/app/api/snapshots/open-folder/route.ts) |
 | `/api/statistics` | GET | [source](../../src/app/api/statistics/route.ts) |
 | `/api/storage` | DELETE, GET, POST | [source](../../src/app/api/storage/route.ts) |
+| `/api/team-copy` | GET, POST | [source](../../src/app/api/team-copy/route.ts) |
 | `/api/telemetry/daily-active` | GET, POST | [source](../../src/app/api/telemetry/daily-active/route.ts) |
 | `/api/tickets` | DELETE, GET, POST | [source](../../src/app/api/tickets/route.ts) |
 | `/api/tickets/{id}` | DELETE, GET, PATCH | [source](../../src/app/api/tickets/[id]/route.ts) |
+| `/api/tool-result-limit` | GET, PATCH | [source](../../src/app/api/tool-result-limit/route.ts) |
 | `/api/transcription` | POST | [source](../../src/app/api/transcription/route.ts) |
 | `/api/update` | GET, POST | [source](../../src/app/api/update/route.ts) |
 | `/api/waves` | GET | [source](../../src/app/api/waves/route.ts) |
@@ -168,12 +182,14 @@ Route files: 235.
 | `/v1/chat/conversations/{conversationId}` | DELETE, GET, PATCH | [source](../../src/app/v1/chat/conversations/[conversationId]/route.ts) |
 | `/v1/chat/conversations/{conversationId}/breakpoints` | PUT | [source](../../src/app/v1/chat/conversations/[conversationId]/breakpoints/route.ts) |
 | `/v1/chat/conversations/{conversationId}/cancel` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/cancel/route.ts) |
+| `/v1/chat/conversations/{conversationId}/compact` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/compact/route.ts) |
 | `/v1/chat/conversations/{conversationId}/debug/attach` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/debug/attach/route.ts) |
 | `/v1/chat/conversations/{conversationId}/debug/continue` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/debug/continue/route.ts) |
 | `/v1/chat/conversations/{conversationId}/debug/state` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/debug/state/route.ts) |
 | `/v1/chat/conversations/{conversationId}/debug/step` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/debug/step/route.ts) |
 | `/v1/chat/conversations/{conversationId}/edit-state` | PATCH | [source](../../src/app/v1/chat/conversations/[conversationId]/edit-state/route.ts) |
 | `/v1/chat/conversations/{conversationId}/events` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/events/route.ts) |
+| `/v1/chat/conversations/{conversationId}/goal` | DELETE, GET, PATCH, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/goal/route.ts) |
 | `/v1/chat/conversations/{conversationId}/inject` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/inject/route.ts) |
 | `/v1/chat/conversations/{conversationId}/model-turns` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/model-turns/route.ts) |
 | `/v1/chat/conversations/{conversationId}/model-turns/{dispatchId}` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/model-turns/[dispatchId]/route.ts) |

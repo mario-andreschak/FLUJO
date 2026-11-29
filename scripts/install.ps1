@@ -94,9 +94,45 @@ function Assert-InstallerRepository {
     if (-not $decision.CanProceed) { throw $decision.Reason }
 }
 
+function Test-InstallerPartialClone {
+    $version = (& git --version 2>$null) -join ' '
+    if ($LASTEXITCODE -ne 0 -or $version -notmatch '(\d+)\.(\d+)') { return $false }
+    $major = [int]$Matches[1]
+    return ($major -gt 2) -or ($major -eq 2 -and [int]$Matches[2] -ge 25)
+}
+
+# A new install downloads only the files of the chosen version, not the whole
+# history, and leaves out the website folder (githubpages/, mostly video and
+# audio) except the OAuth metadata the app builds in. The Docker image leaves
+# out the same files (.dockerignore). `git sparse-checkout disable` brings the
+# website back. Older Git without partial clone downloads the full history.
+function Install-InstallerRepository {
+    $template = Join-Path ([IO.Path]::GetTempPath()) ('flujo-clone-template-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Force -Path (Join-Path $template 'info') | Out-Null
+    try {
+        $patterns = "/*`n!/githubpages/`n/githubpages/oauth/client-metadata.json`n"
+        [IO.File]::WriteAllText((Join-Path $template 'info\sparse-checkout'), $patterns, (New-Object System.Text.UTF8Encoding $false))
+        $arguments = @('clone')
+        if (Test-InstallerPartialClone) { $arguments += '--filter=blob:none' }
+        $arguments += @("--template=$template", '-c', 'core.sparseCheckout=true', '-c', 'core.sparseCheckoutCone=false', '-b', $Branch, $RepoUrl, $InstallDir)
+        Invoke-InstallerCommand -Stage 'repository' -Command 'git' -Arguments $arguments -Environment $installerEnvironment
+    } finally {
+        Remove-Item -LiteralPath $template -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    if ($env:FLUJO_REVISION -and -not $isReleaseRef -and (Read-InstallerGit @('rev-parse', 'HEAD')) -cne $env:FLUJO_REVISION.ToLowerInvariant()) {
+        # The branch moved on after this installer was built: install the installer's own revision.
+        Invoke-InstallerCommand -Stage 'repository' -Command 'git' -Arguments @('-C', $InstallDir, 'fetch', 'origin', $env:FLUJO_REVISION.ToLowerInvariant()) -Environment $installerEnvironment
+        Invoke-InstallerCommand -Stage 'repository' -Command 'git' -Arguments @('-C', $InstallDir, 'checkout', '-B', $Branch, 'FETCH_HEAD') -Environment $installerEnvironment
+    }
+}
+
 function Update-InstallerRepository {
     Assert-InstallerRepository
-    Invoke-InstallerCommand -Stage 'repository' -Command 'git' -Arguments @('-C', $InstallDir, 'fetch', 'origin', $Branch) -Environment $installerEnvironment
+    # An installer built from a branch downloads exactly its own revision, so a
+    # branch that moved on since the build does not change what gets installed.
+    # A release tag is fetched by name: a tag that moved is refused below.
+    $fetchTarget = if ($env:FLUJO_REVISION -and -not $isReleaseRef) { $env:FLUJO_REVISION.ToLowerInvariant() } else { $Branch }
+    Invoke-InstallerCommand -Stage 'repository' -Command 'git' -Arguments @('-C', $InstallDir, 'fetch', 'origin', $fetchTarget) -Environment $installerEnvironment
     if ($env:FLUJO_REVISION -and (Read-InstallerGit @('rev-parse', 'FETCH_HEAD^{commit}')) -cne $env:FLUJO_REVISION.ToLowerInvariant()) {
         throw 'The downloaded source does not match the installer revision. No checkout update was applied.'
     }
@@ -410,11 +446,11 @@ function Get-ManagedNodeSpec {
         default { throw "FLUJO requires 64-bit Windows; unsupported architecture: $Architecture" }
     }
     $hashes = @{
-        x64 = 'cbc74b5e0982c9dbb41525fd8fb5dcd32fbee237863f7829072f4639a1ce5f20'
-        arm64 = 'a8b8cd79cbbb3062435f449591d98dd63730bbbf30ce2d7cc3a6376c236cb111'
+        x64 = 'd2046d28c2c3dcd211ac5145c0bf30e2047ef9dfb306693c8c6e2eccd8b95fa5'
+        arm64 = 'a0c807319fede24c4a0d8f84564c82a619bd313b16b10c007c383c2609e99171'
     }
-    $folder = "node-v22.23.4-win-$arch"
-    return [PSCustomObject]@{ Folder = $folder; Sha256 = $hashes[$arch]; Url = "https://nodejs.org/dist/v22.23.4/$folder.zip" }
+    $folder = "node-v24.22.1-win-$arch"
+    return [PSCustomObject]@{ Folder = $folder; Sha256 = $hashes[$arch]; Url = "https://nodejs.org/dist/v24.22.1/$folder.zip" }
 }
 
 function Install-ManagedNode {
@@ -427,7 +463,7 @@ function Install-ManagedNode {
     New-Item -ItemType Directory -Path $staging | Out-Null
     $archive = Join-Path $staging 'node.zip'
     try {
-        Write-Step 'Downloading verified Node.js 22.23.4 (includes npm)'
+        Write-Step 'Downloading verified Node.js 24.22.1 (includes npm)'
         $download = @{ Uri = $spec.Url; OutFile = $archive; UseBasicParsing = $true }
         if ($installerEnvironment['HTTPS_PROXY']) { $download.Proxy = $installerEnvironment['HTTPS_PROXY'] }
         Invoke-WebRequest @download
@@ -868,7 +904,7 @@ if (Test-Path (Join-Path $InstallDir '.git')) {
     if ($parent -and -not (Test-Path $parent)) {
         New-Item -ItemType Directory -Force -Path $parent | Out-Null
     }
-    Invoke-InstallerCommand -Stage 'repository' -Command 'git' -Arguments @('clone', '-b', $Branch, $RepoUrl, $InstallDir) -Environment $installerEnvironment
+    Install-InstallerRepository
 }
 $installedRevision = Read-InstallerGit @('rev-parse', 'HEAD')
 if ($env:FLUJO_REVISION -and $installedRevision -cne $env:FLUJO_REVISION.ToLowerInvariant()) { throw 'The cloned source does not match the installer revision. Installation stopped before building or registration.' }

@@ -38,6 +38,7 @@ import {
   persistConversationSummaryStrict,
 } from '@/backend/execution/flow/conversationSummaryStore';
 import { flowService } from '@/backend/services/flow';
+import { deleteChatProject } from '@/backend/services/projects/chatProjectBindings';
 import {
   getPersona,
   getPersonaDeletionTombstone,
@@ -606,21 +607,19 @@ async function GET_handler(request: NextRequest) {
 
   } catch (error: unknown) {
     if (error instanceof ConversationLogReadPressureError) throw error;
-    const duration = Date.now() - startTime;
-    log.error('Error listing conversations', {
-      requestId,
-      error: error instanceof Error ? { name: error.name, message: error.message, stack: error.stack, code: (error as NodeJS.ErrnoException).code } : error,
-      duration: `${duration}ms`
-    });
-
-    // Check if the error is because the directory doesn't exist
+    // A fresh workspace has no conversations folder until the first chat is saved.
     if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
-      log.warn('Conversations directory does not exist, returning empty list.', { requestId, path: conversationsDir });
+      log.debug('No conversations folder yet; returning an empty list.', { requestId, path: conversationsDir });
       if (presenceOnly) return NextResponse.json({ count: 0 });
       if (paged) return NextResponse.json({ items: [], total: 0, hasMore: false });
       return NextResponse.json([]); // Legacy unpaged contract
     }
 
+    log.error('Error listing conversations', {
+      requestId,
+      error: error instanceof Error ? { name: error.name, message: error.message, stack: error.stack, code: (error as NodeJS.ErrnoException).code } : error,
+      duration: `${Date.now() - startTime}ms`
+    });
     return NextResponse.json({ error: 'Failed to list conversations' }, { status: 500 });
   }
 }
@@ -769,9 +768,9 @@ async function POST_handler(req: NextRequest) {
     // Check if file already exists to prevent accidental overwrite (optional but good practice)
     try {
       await fs.access(filePath);
+      // Creating a legacy conversation under an existing id starts it over; the
+      // Persona-owned case was refused above, and a deleted target rolls back below.
       log.warn(`Conversation file already exists, potentially overwriting`, { requestId, conversationId, filePath });
-      // Decide on behavior: return error, allow overwrite, etc. Let's allow overwrite for now.
-      // return NextResponse.json({ error: `Conversation with ID ${conversationId} already exists` }, { status: 409 }); // 409 Conflict
     } catch (accessError: unknown) {
       if (!accessError || typeof accessError !== 'object' || !('code' in accessError) || accessError.code !== 'ENOENT') {
         throw accessError; // Re-throw unexpected errors
@@ -953,6 +952,7 @@ async function DELETE_handler(req: NextRequest) {
         await deleteConversationLog(id);
         await deleteRunResources(id);
         await deleteConversationSummary(id);
+        await deleteChatProject(id);
         FlowExecutor.clearFlowCache(quickChatFlowId(id));
         deleted++;
       });

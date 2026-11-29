@@ -31,6 +31,129 @@ explains how to launch a throwaway FLUJO and drive these steps.
   POV), Driving it with flujo-drive, Gotchas. `npm run check:feature-map`
   enforces this, and that every page in `src/app` has exactly one entry.
 
+## Steps the release sweep can run
+
+The release sweep (`npm run release:sweep`, see `docs/release-sweep.md`) runs
+every "Driving it" bullet written like this, page by page in the order of the
+feature list below, each in a fresh browser session on one throwaway instance.
+Other bullets are listed as manual in its report. `npm run check:feature-map`
+fails when an entry has no bullet the sweep can run.
+
+- A command: `` `node scripts/flujo-drive.mjs open <route>` `` (also `text`,
+  `aria`, `shot`), `click <route> --role ROLE --name "NAME"` or
+  `fill <route> --label "LABEL" --value "TEXT"`.
+- A steps list: `` `steps /route` `` (or `` `steps` on `/route` ``, or
+  `` `steps` `` alone for the entry's first route), then `:` and items split by
+  `,` or `;`, ending at the first full stop. Items: `click <role> "Name"` (role
+  is button, link, tab, radio, switch, checkbox, menu item, option or
+  combobox), `fill "Label"` with an optional `` with `value` `` (without it the
+  sweep types "Release sweep check"), `expect-text "Text"`, `press Enter`,
+  `` choose-file "Button" with `path/from/the/repository/root` `` (clicks the
+  button and picks that file in the file dialog it opens), and
+  `shot` or `aria`, which the sweep skips because it saves its own proof. A
+  `steps` command with `--file` puts the list after "The steps:".
+- A step file: `` `node scripts/flujo-drive.mjs steps /route --file docs/feature-map/steps/<name>.json` ``
+  runs the steps in that file, which check their own results; the words after
+  `→` then only describe them. Each file in `docs/feature-map/steps/` is named
+  by exactly one bullet, and `npm run check:feature-map` fails on a file no
+  bullet names or whose steps are not valid.
+- `click switch "X"` and `click checkbox "X"` mean "make sure it is on", so
+  walking several entries in a row never turns it off again.
+- After `→`, a leading `heading "X"`, `dialog "X"` or `"quoted text"` is
+  checked. Put conditional alternatives in parentheses after it.
+- `(needs …)` right after the bold label, or a `<placeholder>` in a route or
+  value, marks a bullet a fresh instance cannot run.
+- The sweep never presses "Send", "Update now", "Delete permanently", the
+  sign-in or encryption password switches, or "Public" / "Local Network".
+
+## First-use journey
+
+`npm run journey:first-use` walks the path a new user takes, in one browser
+session on a throwaway instance: Home → connect an AI by hand → test it (with
+its tool round-trip) → inspect the built-in `filesystem` app and test one tool →
+build an agent in the simple builder and try it → run it with tool approval on
+and approve the call → open the executed steps → call the agent through `/v1`
+→ expose the app and call it through the MCP proxy from an outside MCP client.
+It starts a free local stub model (`scripts/first-journey/stub-model.mjs`), so
+no account or key is needed; a pass proves the wiring, not the quality of a
+real AI. Each stage saves a screenshot and an ARIA snapshot, plus
+`report.json` (seconds per stage, where it stopped, errors on the page), under
+`first-journey/<viewport>/` in the evidence folder. `--viewport 390x844`
+checks the phone layout. A failed stage stops the run and saves
+`<stage>-failed.png`.
+
+Without a running `launch` instance it starts its own FLUJO from the production
+build (run `npm run build` first) on a fresh data folder with the memory capped
+at 4 GB, and stops it and deletes the folder at the end. Then the run also fails
+on a crash on the page or when the whole path takes longer than 15 minutes, the
+target for a newcomer. The `First-use journey` job of `verify-full.yml` runs it
+this way on desktop and phone screens and keeps the evidence. On a `launch`
+(dev mode) instance, warm the pages first (`warm models mcp flows chat`); dev
+mode needs about 8–10 GB for this many pages, otherwise Next restarts itself
+mid-run and the loading stage fails with `ERR_CONNECTION_REFUSED`.
+
+## Tool approval journey
+
+`npm run journey:tool-approval` checks "Require tool approvals" (#1284) the way a
+person uses it, with a local stand-in model and a local stand-in for Anthropic's
+service: off and on, mixed decisions on one card, each chat's own box, unticking
+while a call waits, reload and double click, Stop, a failed save, a sub-flow's
+wait in the parent chat and in the approval inbox, keyboard use, a Claude
+subscription model and a paused automation. It always starts its own FLUJO from
+the production build and removes it afterwards. Evidence lands in
+`tool-approval-journey/`. The steps are listed in [Talk](talk.md)
+(`talk-tool-approval`).
+
+## Human step journey
+
+`npm run journey:human-step` checks a step that waits for a person (#1095) the
+way a user meets it, with the same free local stand-in model: add a Human step in
+the Easy view and on the Expert canvas, run Draft → Review and edit → Send in the
+chat and answer the card, then answer a Fill-in step at phone width with wrong
+answers first and open the conversation again. Like the first-use journey it
+drives a `launch` instance while one runs, or else starts its own FLUJO from the
+production build and removes it afterwards. Evidence lands in
+`human-step-journey/`. The steps are listed in [Agents](agents.md).
+
+## Step files and the two-person journey
+
+`npm run journey:feature-steps` (after `npm run build`) runs every step file
+the entries name, on throwaway FLUJOs from the production build, in the order
+of the feature list. A bullet marked `(needs …)` gets its precondition from
+`scripts/feature-steps/setups.mjs` first (the local stand-in model, a launch
+setting such as `NODE_EXTRA_CA_CERTS`, saved agents, a Persona, a package
+from a local stand-in registry); the run fails when a step file needs
+something no setup provides. Each check saves a screenshot and an ARIA
+snapshot, plus `report.json`, under `feature-steps/` in the evidence folder.
+
+`npm run journey:multi-user` checks several people on one FLUJO: the HTTP and
+browser checks of `scripts/check-multi-user.mjs` on one fresh FLUJO, then a
+team in two browsers at once on another (sign-in turned on in Settings, a
+person added, a team with a team workspace and an agent, both editing it,
+"Someone else saved first", "Who changed what", copying into the team,
+removing a member, sign-in turned off again). Evidence goes to `multi-user/`.
+
+The `First-use journey` job of `verify-full.yml` runs both on the production
+build; `scripts/workflow-contract.mjs` refuses removing, skipping or
+narrowing them.
+
+## Scripted pilot
+
+`npm run pilot:scripted` (after `npm run build`) plays three first-time users
+(desktop, laptop and phone-sized windows) through the day-one tasks of the
+pilot's [tester guide](../pilots/product-fit/tester-guide.md). Each one gets
+its own fresh FLUJO with an empty data folder and a local stand-in model
+(`scripts/scripted-pilot/pilot-model.mjs`) that lists the allowed folders,
+reads the practice note and quotes its receipt phrase. Every task has a fixed
+rule: its result shows on screen within its time limit and no red error
+message appears. It ends with Settings → Privacy & usage → "Create report" and
+checks that the report counts the tester's work and holds nothing private. It
+writes `result.md` in plain language, `result.json`, each tester's diagnostic
+report and a screenshot and page snapshot per task, and exits with 1 when any
+task fails. The anonymous usage pulse goes to a local stand-in
+(`scripts/scripted-pilot/pulse-collector.mjs`), never to the real collector.
+The broad CI run (`verify-full`) runs it on Linux and Windows.
+
 ## Features
 
 The order below doubles as the sweep order for a broad "did we break the app" pass.

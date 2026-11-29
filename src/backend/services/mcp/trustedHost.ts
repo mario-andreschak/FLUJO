@@ -1,14 +1,16 @@
 import { randomUUID } from 'node:crypto';
+import { mcpAppRuntimeBrokerEnabled } from '@/shared/utils/mcpClientFeatures';
 import { DEFAULT_INHERITED_ENV_VARS } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { DEFAULT_INHERITED_ENV_VARS as BETA_INHERITED_ENV_VARS } from '@modelcontextprotocol/client/stdio';
 import type { MCPStdioConfig } from '@/shared/types/mcp';
 import { getCurrentWorkspace } from '@/utils/workspace';
-import { TrustedHostMcpError, trustedHostEnvironment, trustedHostMcpApprovalAsync, trustedHostMcpPolicySchema, sameTrustedHostConsent, verifyTrustedHostMcp, trustedHostPackageRunnerContext } from '../security/trustedHostMcp';
+import { TrustedHostMcpError, trustedHostEnvironment, trustedHostMcpApprovalAsync, trustedHostMcpPolicySchema, sameTrustedHostConsent, verifyTrustedHostMcp, trustedHostPackageRunnerContext, type TrustedHostApproval } from '../security/trustedHostMcp';
 import { mcpStringDataRecord } from '@/utils/mcp/connectionData';
 import { assertPackageRunnerResolution, packageRunnerArguments } from '../security/protectedPackageRunner';
 import { GOAL_ENDURANCE_FIXTURE_TOKEN_ENV, resolveGoalEnduranceFixtureToken } from './goalEnduranceFixtureEnvironment';
-import { activatePendingWorkload, getPendingWorkloadEnvironment, revokePendingWorkload, type PendingBundledFlujoWorkload } from '../security/bundledFlujoWorkload';
-import { parseRuntimeHomeIsolationOverride, resolveRuntimeHomeIsolation, MCP_RUNTIME_HOME_ISOLATION_ENV } from './runtimeHomeIsolation';
+import { activatePendingWorkload, activeWorkloadExpiresAt, getPendingWorkloadEnvironment, revokePendingWorkload, type PendingBundledFlujoWorkload } from '../security/bundledFlujoWorkload';
+import { resolveRuntimeHomeIsolation } from './runtimeHomeIsolation';
+import { stdioLaunchForm } from './launchForm';
 
 const BROKER_NAMES = ['FLUJO_MCP_APP_RUNTIME_REGISTER_URL', 'FLUJO_MCP_APP_RUNTIME_REGISTER_TOKEN'];
 const RESERVED_RUNTIME_NAMES = [...BROKER_NAMES, GOAL_ENDURANCE_FIXTURE_TOKEN_ENV, 'FLUJO_SNAPSHOT_CONTROL_TOKEN', 'FLUJO_WORKER_MODE', 'FLUJO_MCP_WORKLOAD_TOKEN', 'FLUJO_MCP_WORKLOAD_AUDIENCE'];
@@ -29,6 +31,23 @@ const managedHosts = (() => {
   Object.defineProperty(globalThis, managedHostsKey, { value: hosts, writable: false, configurable: false, enumerable: false });
   return hosts;
 })();
+// The active bundled FLUJO launch of each workspace's server, shared by every
+// server graph like the registry above. It only says when that launch's access
+// ends; every request still runs the full durable check.
+const launchedWorkloadsKey = Symbol.for('FLUJO:bundled-workload-launches:v1');
+const launchedWorkloads: Map<string, PendingBundledFlujoWorkload> = (globalThis as Record<symbol, unknown>)[launchedWorkloadsKey] as Map<string, PendingBundledFlujoWorkload> | undefined
+  ?? ((globalThis as Record<symbol, unknown>)[launchedWorkloadsKey] = new Map<string, PendingBundledFlujoWorkload>()) as Map<string, PendingBundledFlujoWorkload>;
+const launchKey = (workspace: string, serverName: string) => `${workspace}\u0000${serverName}`;
+
+/**
+ * True when the bundled FLUJO server's current launch has less than `withinMs`
+ * of access left. That access is never extended, so a caller that is about to
+ * use the server should start it again first.
+ */
+export function bundledWorkloadEndsWithin(serverName: string, withinMs: number, now = Date.now()): boolean {
+  const expiresAt = activeWorkloadExpiresAt(launchedWorkloads.get(launchKey(getCurrentWorkspace(), serverName)));
+  return expiresAt !== undefined && expiresAt - now < withinMs;
+}
 interface VerifiedWorkloadStart { config: MCPStdioConfig; generation: string; ownerId: string; digest: string; assertLive(): void }
 const workloadStartProofs = new WeakMap<object, { capsule: PendingBundledFlujoWorkload; verified: VerifiedWorkloadStart }>();
 export function assertVerifiedBundledFlujoWorkloadStart(proof: unknown, capsule: PendingBundledFlujoWorkload): VerifiedWorkloadStart {
@@ -63,13 +82,18 @@ export interface ManagedTrustedHost {
   readonly workspace: string;
   readonly serverName: string;
   readonly generation: string;
+  /** Accepts the stored or the launch form; both are compared in launch form. */
   assertCurrent(config: MCPStdioConfig): Promise<void>;
-  retire(): void;
+  /** Refuses the generation at once; settles when its authority is durably retired. */
+  retire(): Promise<void>;
 }
 
-/** Fixed absolute launch parameters bypass legacy runner/wrapper transformations. */
-export async function resolveTrustedHostLaunch(config: MCPStdioConfig) {
-  const authority = await trustedHostMcpApprovalAsync(config);
+/**
+ * Fixed absolute launch parameters bypass legacy runner/wrapper transformations.
+ * `approval` is one the caller has just read for this same config; without it the approval is read here.
+ */
+export async function resolveTrustedHostLaunch(config: MCPStdioConfig, approval?: TrustedHostApproval) {
+  const authority = approval ?? await trustedHostMcpApprovalAsync(config);
   const environment = new Map<string, string>();
   const names = new Set<string>();
   // Override the defaults of BOTH SDK generations, including inherited loaders.
@@ -110,7 +134,7 @@ export async function resolveTrustedHostLaunch(config: MCPStdioConfig) {
 export async function trustedHostBrokerEnvironment(config: MCPStdioConfig, broker: Record<string, string> | undefined): Promise<Record<string, string>> {
   if (!broker) return {};
   const { policy } = await trustedHostMcpApprovalAsync(config);
-  if (!config.enableMcpApps || Object.keys(broker).some(name => !BROKER_NAMES.includes(name) || !policy.environmentNames.includes(name))) throw new TrustedHostMcpError('HOST_POLICY_INVALID');
+  if (!mcpAppRuntimeBrokerEnabled(config) || Object.keys(broker).some(name => !BROKER_NAMES.includes(name) || !policy.environmentNames.includes(name))) throw new TrustedHostMcpError('HOST_POLICY_INVALID');
   return { ...broker };
 }
 
@@ -130,11 +154,11 @@ async function currentConfig(serverName: string): Promise<MCPStdioConfig> {
   const configs = await (await import('./config')).loadServerConfigs();
   const config = Array.isArray(configs) ? configs.find(item => item.name === serverName) : undefined;
   if (!config || config.disabled || config.transport !== 'stdio') throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
-  return config;
+  return stdioLaunchForm(config);
 }
 
 /** Capture the launched identity, not whatever later happens to be approved. */
-export async function attachTrustedHost(transport: HostTransport, config: MCPStdioConfig, onRetire?: () => void, workload?: PendingBundledFlujoWorkload): Promise<void> {
+export async function attachTrustedHost(transport: HostTransport, config: MCPStdioConfig, onRetire?: () => Promise<void> | void, workload?: PendingBundledFlujoWorkload): Promise<void> {
   const captured = structuredClone(config);
   const initial = await trustedHostMcpApprovalAsync(captured);
   const fixtureToken = resolveGoalEnduranceFixtureToken(captured);
@@ -146,25 +170,27 @@ export async function attachTrustedHost(transport: HostTransport, config: MCPStd
   const attachedAt = performance.now();
   type LaunchPhase = 'attached' | 'pre-start' | 'workload-activation' | 'transport-start' | 'post-start' | 'ready';
   let launchPhase: LaunchPhase = 'attached';
-  const retireWithReason = (reason: 'explicit' | 'close' | 'onclose' | 'start-failed') => {
-    const errors: unknown[] = [];
-    try { revokePendingWorkload(workload); } catch (error) { errors.push(error); }
+  // The generation is refused before the first await; the durable retirement
+  // of its authority settles afterwards, in the order it was requested.
+  const retireWithReason = async (reason: 'explicit' | 'close' | 'onclose' | 'start-failed') => {
+    const steps: Promise<void>[] = [revokePendingWorkload(workload)];
+    const key = launchKey(initial.workspace, captured.name);
+    if (workload && launchedWorkloads.get(key) === workload) launchedWorkloads.delete(key);
     if (!retired) {
       retired = true; cancellation.abort();
       try {
         if (process.env.FLUJO_MCP_WORKLOAD_TRACE === '1') console.info('[trusted-host-retirement]', reason,
           launchPhase, Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.floor(performance.now() - attachedAt))));
       } catch { /* Observation cannot replace retirement or cleanup. */ }
-      try { onRetire?.(); } catch (error) { errors.push(error); }
+      steps.push(new Promise<void>(resolve => { resolve(onRetire?.()); }));
     }
+    const errors = (await Promise.allSettled(steps)).flatMap(step => step.status === 'rejected' ? [step.reason] : []);
     if (errors.length) throw new AggregateError(errors, 'Trusted host retirement failed.');
   };
   const start = transport.start.bind(transport);
   const close = transport.close.bind(transport);
   const checkLive = () => {
     if (retired || getCurrentWorkspace() !== initial.workspace) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
-    const globalHome = parseRuntimeHomeIsolationOverride(process.env[MCP_RUNTIME_HOME_ISOLATION_ENV]);
-    if (initial.policy.packageRunner && globalHome !== undefined && globalHome !== (initial.policy.runtimeHome === 'isolated')) throw new TrustedHostMcpError('HOST_POLICY_INVALID');
     if (resolveGoalEnduranceFixtureToken(captured) !== fixtureToken) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
     if (JSON.stringify(workerRuntimeCredentials(captured)) !== JSON.stringify(workerCredentials)) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
     if (JSON.stringify(getPendingWorkloadEnvironment(captured, workload)) !== JSON.stringify(workloadEnvironment)) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
@@ -172,8 +198,9 @@ export async function attachTrustedHost(transport: HostTransport, config: MCPStd
   const managed: ManagedTrustedHost = Object.freeze({
     workspace: initial.workspace, serverName: config.name, generation: randomUUID(),
     retire: () => retireWithReason('explicit'),
-    assertCurrent: async (current: MCPStdioConfig) => {
+    assertCurrent: async (given: MCPStdioConfig) => {
       checkLive();
+      const current = await stdioLaunchForm(given);
       if (initial.policy.packageRunner) {
         if (await resolveRuntimeHomeIsolation(current) !== (initial.policy.runtimeHome === 'isolated')) throw new TrustedHostMcpError('HOST_POLICY_INVALID');
       }
@@ -192,11 +219,11 @@ export async function attachTrustedHost(transport: HostTransport, config: MCPStd
     },
   });
   managedHosts.set(transport, managed);
+  // The SDK reports a closed transport synchronously. Retirement runs on; a
+  // failure stays recorded for the next launch, which waits for it and retries.
   const wrapClose = (callback: (() => void) | undefined) => () => {
-    const errors: unknown[] = [];
-    try { retireWithReason('onclose'); } catch (error) { errors.push(error); }
-    try { callback?.(); } catch (error) { errors.push(error); }
-    if (errors.length) throw new AggregateError(errors, 'Trusted host close callback failed.');
+    void retireWithReason('onclose').catch(() => undefined);
+    try { callback?.(); } catch (error) { throw new AggregateError([error], 'Trusted host close callback failed.'); }
   };
   let onclose = wrapClose(transport.onclose);
   Object.defineProperty(transport, 'onclose', {
@@ -206,7 +233,7 @@ export async function attachTrustedHost(transport: HostTransport, config: MCPStd
   });
   transport.close = async () => {
     const errors: unknown[] = [];
-    try { retireWithReason('close'); } catch (error) { errors.push(error); }
+    try { await retireWithReason('close'); } catch (error) { errors.push(error); }
     try { await close(); } catch (error) { errors.push(error); }
     if (errors.length) throw new AggregateError(errors, 'Trusted host close failed.');
   };
@@ -227,6 +254,7 @@ export async function attachTrustedHost(transport: HostTransport, config: MCPStd
         workloadStartProofs.set(proof, { capsule: workload, verified: Object.freeze({ config: captured,
           generation: managed.generation, ownerId: initial.ownerId, digest: initial.digest, assertLive: checkLive }) });
         try { await activatePendingWorkload(workload, proof); } finally { workloadStartProofs.delete(proof); }
+        launchedWorkloads.set(launchKey(initial.workspace, captured.name), workload);
         await managed.assertCurrent(await currentConfig(captured.name));
         checkLive();
       }
@@ -247,7 +275,7 @@ export async function attachTrustedHost(transport: HostTransport, config: MCPStd
       launchPhase = 'ready';
     } catch (error) {
       const cleanupErrors: unknown[] = [];
-      try { retireWithReason('start-failed'); } catch (cleanup) { cleanupErrors.push(cleanup); }
+      try { await retireWithReason('start-failed'); } catch (cleanup) { cleanupErrors.push(cleanup); }
       try { await close(); } catch (cleanup) { cleanupErrors.push(cleanup); }
       if (cleanupErrors.length) throw new AggregateError([error, ...cleanupErrors], 'Trusted host start and cleanup failed.', { cause: error });
       if (error instanceof TrustedHostMcpError) throw error;

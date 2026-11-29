@@ -60,7 +60,7 @@ jobs:
           npm run validate:mcp-release
           npm run smoke:mcp-artifacts
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -108,6 +108,19 @@ jobs:
           node scripts/smoke-mcp-artifacts.mjs --proxy-only http://127.0.0.1:4200
           echo "image_id=$image_id" >> "$GITHUB_OUTPUT"
           mkdir -p "$IMAGE_EVIDENCE_DIR"
+      # First chat, voice check and a hard stop on the exact tested image (#1408).
+      - name: Check the exact image's health, first chat and voice settings
+        env:
+          TESTED_IMAGE_ID: ${{ steps.smoke.outputs.image_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/smoke-container-image.mjs --image "$TESTED_IMAGE_ID"
+      # The published image writes the data on a volume, the tested image takes it over.
+      - name: Back up, restart, upgrade and restore with the exact image
+        env:
+          TESTED_IMAGE_ID: ${{ steps.smoke.outputs.image_id }}
+        run: node scripts/packaged-acceptance.mjs --form docker --image "$TESTED_IMAGE_ID" --from image:ghcr.io/mario-andreschak/flujo:latest
       - name: Inventory OS and installed packages from the tested image
         id: sbom
         uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
@@ -174,7 +187,7 @@ jobs:
         run: |
           node scripts/require-release-verification.mjs image
           node scripts/image-release.mjs validate
-      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -220,7 +233,7 @@ jobs:
           artifact-ids: ${{ needs.candidate.outputs.artifact_id }}
           path: ${{ env.IMAGE_EVIDENCE_DIR }}
           merge-multiple: true
-      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}

@@ -33,6 +33,12 @@ jest.mock('@/backend/services/model/adapters/codexRuntimeUpdate', () => ({
   readOrdinaryCodexVersion: jest.fn(async () => '0.162.1'),
   readCodexRuntimeCompatibility: jest.fn(async () => ({ cliVersion: '0.162.1', sdkVersion: '0.162.1', protocolContract: 'flujo-codex-app-server-v1' })),
 }));
+const recordRateLimitMock = jest.fn();
+const allowanceAccountMock = jest.fn(async () => 'codex-allowance-account');
+jest.mock('@/backend/services/model/allowance/codex', () => ({
+  readCodexAllowanceAccountKey: () => allowanceAccountMock(),
+  recordCodexRateLimitUpdate: (...args: unknown[]) => recordRateLimitMock(...args),
+}));
 // Existing SDK/private/native contract regressions retain the explicit fallback.
 // Ordinary RPC lifecycle is exercised separately in codexAppServerThread.test.ts.
 const previousAppServer = process.env.FLUJO_CODEX_APP_SERVER;
@@ -82,7 +88,7 @@ const resumeThreadMock = jest.fn();
 const runStreamedMock = jest.fn();
 const appServerThreadMock = jest.fn();
 jest.mock('@/backend/services/model/adapters/codexAppServerThread', () => ({
-  createCodexAppServerThread: (...args: unknown[]) => appServerThreadMock(...args),
+  createCodexAppServerThread: (...args: unknown[]) => ({ usageUnknown: () => false, ...appServerThreadMock(...args) }),
 }));
 const readTokenSnapshotMock = jest.fn();
 jest.mock('@/backend/services/model/adapters/codexContextUsage', () => ({
@@ -306,6 +312,27 @@ describe('CodexAdapter — catalog snapshot lifetime', () => {
       }) },
     }));
     expect(onCodexSessionChange).toHaveBeenLastCalledWith(undefined);
+  });
+
+  it('passes the speed tier and compaction carry to the thread, and leaves usage out when a recovered turn never reported it', async () => {
+    process.env.FLUJO_CODEX_APP_SERVER = '1';
+    let carry: string | undefined;
+    appServerThreadMock.mockImplementationOnce(options => ({
+      runStreamed: async () => ({ events: (async function* () {
+        yield { type: 'thread.started', thread_id: 'recovered-thread' };
+        carry = options.compactionCarry();
+        yield agentMessage('Recovered answer.');
+        yield turnCompleted({ input_tokens: 100, output_tokens: 20 });
+      })() }), close: jest.fn(async () => {}), canSteer: () => false, usage: () => ({ input_tokens: 100, output_tokens: 20 }),
+      usageUnknown: () => true,
+    }));
+    const result = await new CodexAdapter().createCompletion(baseInput({ apiKey: '',
+      model: { id: 'm1', name: 'gpt-5.5', provider: 'codex', adapter: 'codex-cli', serviceTier: 'priority', ApiKey: '' },
+      messages: [{ role: 'user', content: 'Never push to main.' }] as OpenAI.ChatCompletionMessageParam[] }));
+    expect(appServerThreadMock.mock.calls.at(-1)![0]).toMatchObject({ serviceTier: 'priority' });
+    expect(carry).toContain('1. Never push to main.');
+    expect(result.completion.choices[0].message.content).toBe('Recovered answer.');
+    expect(result.completion.usage).toBeUndefined();
   });
 
   it('retains executable and snapshot until a failed ordinary close receives actual close proof', async () => {
@@ -1137,6 +1164,55 @@ describe('CodexAdapter — tool bridging', () => {
     }));
   });
 
+  it('drops structuredContent from a bounded result and sizes the limit from the model window (#1226)', async () => {
+    callToolMock.mockResolvedValueOnce({
+      success: true,
+      data: { content: [{ type: 'text', text: 'x'.repeat(60_000) }], structuredContent: { rows: 'x'.repeat(60_000) } },
+    });
+    boundToolResultMock.mockResolvedValueOnce({ spilled: true, content: '[bounded text preview]' });
+    let bridgeResult: unknown;
+    runStreamedMock.mockImplementationOnce(async () => ({
+      events: (async function* () {
+        bridgeResult = await capturedBridgeTools[0].handler({ q: 'x' });
+        yield agentMessage('done');
+        yield turnCompleted({ input_tokens: 1, cached_input_tokens: 0, output_tokens: 1 });
+      })(),
+    }));
+
+    await new CodexAdapter().createCompletion(baseInput({
+      model: { ...baseInput().model, contextWindow: 400_000 },
+      conversationId: 'conv-1',
+      tools: [mcpTool],
+      toolNameMap: { mcp_hashed_name: { server: 'my-server', tool: 'list_things' } },
+    }));
+
+    expect(bridgeResult).toEqual({ content: [{ type: 'text', text: '[bounded text preview]' }] });
+    expect(boundToolResultMock).toHaveBeenCalledWith(expect.objectContaining({ contextWindow: 400_000 }));
+  });
+
+  it('sizes a result with the step\'s own limit and keeps it where the step keeps moved results (#1226)', async () => {
+    callToolMock.mockResolvedValueOnce({ success: true, data: { content: [{ type: 'text', text: 'x'.repeat(5_000) }] } });
+    runStreamedMock.mockImplementationOnce(async () => ({
+      events: (async function* () {
+        await capturedBridgeTools[0].handler({ q: 'x' });
+        yield agentMessage('done');
+        yield turnCompleted({ input_tokens: 1, cached_input_tokens: 0, output_tokens: 1 });
+      })(),
+    }));
+
+    await new CodexAdapter().createCompletion(baseInput({
+      conversationId: 'subflow-lane',
+      toolResults: { limit: { mode: 'custom', maxBytes: 1024 }, store: 'parent-chat' },
+      tools: [mcpTool],
+      toolNameMap: { mcp_hashed_name: { server: 'my-server', tool: 'list_things' } },
+    }));
+
+    expect(boundToolResultMock).toHaveBeenCalledWith(expect.objectContaining({
+      conversationId: 'parent-chat',
+      limit: { mode: 'custom', maxBytes: 1024 },
+    }));
+  });
+
   it('streams a pending tool call before the bridge result resolves', async () => {
     let resolveTool!: (value: { success: true; data: { content: Array<{ type: 'text'; text: string }> } }) => void;
     const toolResult = new Promise<{ success: true; data: { content: Array<{ type: 'text'; text: string }> } }>(
@@ -1471,6 +1547,24 @@ describe('CodexAdapter — tool bridging', () => {
     });
     expect(completion.choices[0].message.content).toBeNull();
   });
+});
+
+it('moves the allowance bar from plan limits Codex sends during an ordinary run, reading the account once', async () => {
+  process.env.FLUJO_CODEX_APP_SERVER = '1';
+  recordRateLimitMock.mockReset(); allowanceAccountMock.mockClear();
+  const first = { limitId: 'codex', primary: { usedPercent: 40 } }, second = { limitId: 'codex', primary: { usedPercent: 41 } };
+  appServerThreadMock.mockImplementation(input => ({
+    runStreamed: async () => {
+      input.onRateLimits(first); input.onRateLimits(second);
+      return { events: eventStream([threadStarted('ordinary-thread'), agentMessage('done'), turnCompleted({ input_tokens: 1, output_tokens: 1 })])() };
+    },
+    close: jest.fn(async () => {}), canSteer: () => false, usage: () => undefined, completedTurnId: () => undefined, nativeSessionId: () => undefined,
+  }));
+  const result = await new CodexAdapter().createCompletion(baseInput({ apiKey: undefined }));
+  expect(result.completion.choices[0].message.content).toBe('done');
+  await new Promise(resolve => setImmediate(resolve));
+  expect(allowanceAccountMock).toHaveBeenCalledTimes(1);
+  expect(recordRateLimitMock.mock.calls).toEqual([['codex-allowance-account', first], ['codex-allowance-account', second]]);
 });
 
 describe('CodexAdapter — SDK thread reuse', () => {

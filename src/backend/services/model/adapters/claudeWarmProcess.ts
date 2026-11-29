@@ -4,8 +4,6 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type {
   HookCallback, Options, PermissionResult, Query, SDKUserMessage, SpareProcess,
 } from '@anthropic-ai/claude-agent-sdk';
-import { loadItem } from '@/utils/storage/backend';
-import { StorageKey, type Settings } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
 
 /**
@@ -16,19 +14,19 @@ import { createLogger } from '@/utils/logger';
  * calls (usage policy, remote settings) before the process is ready: about
  * 1.6 s on a Windows dev machine, before the model is even asked.
  *
- * When enabled (`experimental.claudeWarmProcess`, or FLUJO_CLAUDE_WARM_PROCESS=1),
- * a finished request leaves one parked spare process for its exact request
+ * A finished request leaves one parked spare process for its exact request
  * shape: model, system prompt, tool definitions, options and environment
  * (which carries the account's token and the workspace's private Claude
  * home). The next request with the same shape claims it with the Agent SDK's
  * `prewarm()`/`claim()` and skips the start-up.
  *
  * Isolation: a spare serves exactly one request and then exits, so no history
- * or session state carries over. Its callbacks (tool handlers, PreToolUse
- * hook, canUseTool) are bound at claim time to the claiming request's own
- * handlers; before a claim and after the request they deny everything. A spare
- * is only ever claimed by a request whose key matches, so the account,
- * workspace home and tool set are the ones it was started with.
+ * or session state carries over. Its callbacks (tool handlers, PreToolUse and
+ * PostToolBatch hooks, canUseTool) are bound at claim time to the claiming
+ * request's own handlers; before a claim and after the request they deny
+ * everything (the batch hook stops Claude Code). A spare is only ever claimed
+ * by a request whose key matches, so the account, workspace home and tool set
+ * are the ones it was started with.
  *
  * Resilience: a spare that dies, is refused or is too slow to claim is simply
  * dropped and the request starts Claude Code as before. Spares idle for
@@ -45,6 +43,8 @@ type CanUseTool = NonNullable<Options['canUseTool']>;
 export interface ClaudeSpareBinding {
   canUseTool: CanUseTool;
   preToolUse: HookCallback;
+  postToolBatch: HookCallback;
+  sessionStart: HookCallback;
   tools: ReadonlyMap<string, ToolHandler>;
 }
 
@@ -67,19 +67,6 @@ declare global {
   var __flujoClaudeSpares: Map<string, Spare> | undefined;
 }
 const spares = globalThis.__flujoClaudeSpares ??= new Map<string, Spare>();
-
-/** Opt-in: the experimental setting, or FLUJO_CLAUDE_WARM_PROCESS for headless installs. */
-export async function isClaudeWarmProcessEnabled(): Promise<boolean> {
-  const configured = process.env.FLUJO_CLAUDE_WARM_PROCESS?.trim();
-  if (configured) return configured === '1' || configured.toLowerCase() === 'true';
-  try {
-    const settings = await loadItem<Settings | undefined>(StorageKey.SPEECH_SETTINGS, undefined);
-    return settings?.experimental?.claudeWarmProcess === true;
-  } catch (error) {
-    log.warn('Could not read the Claude warm process setting; starting Claude Code per request', error);
-    return false;
-  }
-}
 
 /** One parked spare per 2 GiB of memory, between 1 and 4. */
 export function maxClaudeSpares(totalMemory = os.totalmem()): number {
@@ -244,6 +231,8 @@ export function prepareClaudeSpare(params: {
     abortController: AbortController;
     canUseTool: CanUseTool;
     preToolUse: HookCallback;
+    postToolBatch: HookCallback;
+    sessionStart: HookCallback;
     toolHandler: (name: string) => ToolHandler;
   }) => Options;
 }): void {
@@ -267,6 +256,11 @@ export function prepareClaudeSpare(params: {
         ? binding.current.preToolUse(input, toolUseId, opts)
         : Promise.resolve({ hookSpecificOutput: { hookEventName: 'PreToolUse' as const,
           permissionDecision: 'deny' as const, permissionDecisionReason: unbound } }),
+      postToolBatch: (input, toolUseId, opts) => binding.current
+        ? binding.current.postToolBatch(input, toolUseId, opts)
+        : Promise.resolve({ continue: false, stopReason: unbound }),
+      sessionStart: (input, toolUseId, opts) => binding.current
+        ? binding.current.sessionStart(input, toolUseId, opts) : Promise.resolve({}),
       toolHandler: name => (args, extra) => {
         const handler = binding.current?.tools.get(name);
         return handler ? handler(args, extra)

@@ -114,7 +114,11 @@ export default defineConfig([
       'flujo/no-workaround-comment': 'error',
       'flujo/disable-needs-reason': 'error',
       'flujo/no-double-cast': 'error',
+      'flujo/no-node-vm': 'error',
       'flujo/no-sync-fs': 'error',
+      'flujo/single-tool-approval-gate': 'error',
+      'flujo/mcp-feature-defaults': 'error',
+      'flujo/lazy-load-needs-boundary': 'error',
       '@typescript-eslint/ban-ts-comment': ['error', {
         'ts-expect-error': 'allow-with-description',
         'ts-ignore': true,
@@ -131,6 +135,42 @@ export default defineConfig([
       'react-hooks/static-components': 'error',
       'react-hooks/use-memo': 'error',
       'react-hooks/error-boundaries': 'error',
+    },
+  },
+  {
+    // These files are generated from flujo-avatar and kept byte for byte
+    // (src/vendor/avatar/PROVENANCE.json, checked by
+    // __tests__/architecture/vendorAvatarProvenance.test.ts). Fix them in
+    // flujo-avatar and resync instead of editing the copy.
+    files: [
+      'src/vendor/avatar/client/Eyes.tsx',
+      'src/vendor/avatar/client/nativeRouterPlayback.ts',
+      'src/vendor/avatar/client/useNativeRouterVoice.ts',
+      'src/vendor/avatar/client/usePocketSpeech.ts',
+    ],
+    rules: {
+      'react-hooks/refs': 'off',
+      'flujo/no-double-cast': 'off',
+    },
+  },
+  {
+    files: ['src/**/*.{js,jsx,ts,tsx}'],
+    ignores: ['src/utils/mcp/startupFailureHint.ts'],
+    rules: {
+      'flujo/no-adhoc-startup-error-match': 'error',
+    },
+  },
+  {
+    files: ['src/**/*.{js,jsx,ts,tsx}'],
+    ignores: ['src/utils/transientFileRetry.ts'],
+    rules: {
+      'flujo/no-hand-rolled-file-retry': 'error',
+    },
+  },
+  {
+    files: ['src/app/**/route.{js,ts}'],
+    rules: {
+      'flujo/route-request-required': 'error',
     },
   },
   {

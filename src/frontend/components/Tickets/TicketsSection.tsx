@@ -1,6 +1,6 @@
 'use client';
 
-import { Alert, Badge, Box, Button, CircularProgress, Stack, Typography } from '@mui/material';
+import { Alert, Badge, Box, Button, Stack, Typography } from '@mui/material';
 import { useCallback, useEffect, useState } from 'react';
 
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -21,13 +21,11 @@ export function TicketsSection() {
   const { t } = useI18n();
   const [items, setItems] = useState<Ticket[]>([]);
   const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
   const [allOpen, setAllOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      const page = await ticketService.listTickets({ status: 'open', limit: DASHBOARD_TICKET_LIMIT });
+  const load = useCallback(() => ticketService.listTickets({ status: 'open', limit: DASHBOARD_TICKET_LIMIT })
+    .then((page) => {
       // The service normalises the payload, but the dashboard must survive a
       // stubbed/degraded API too: never let `items`/`total` become undefined,
       // otherwise the whole home page crashes on `items.map` (#379).
@@ -35,15 +33,13 @@ export function TicketsSection() {
       setItems(list);
       setTotal(typeof page?.total === 'number' && Number.isFinite(page.total) ? page.total : list.length);
       setError(null);
-    } catch (loadError) {
+    })
+    .catch((loadError) => {
       log.warn('Failed to load tickets', loadError);
       setItems([]);
       setTotal(0);
       setError(t('tickets.toast.loadFailed'));
-    } finally {
-      setLoading(false);
-    }
-  }, [t]);
+    }), [t]);
 
   useEffect(() => {
     void load();
@@ -76,8 +72,9 @@ export function TicketsSection() {
     }
   };
 
-  // Keep the dashboard quiet when there is nothing to hand back to the human.
-  if (!loading && total === 0 && !error) return null;
+  // Keep the dashboard quiet when there is nothing to hand back to the human,
+  // including while the first check runs: most people have no tickets.
+  if (total === 0 && !error) return null;
 
   return (
     <Box component="section" sx={{ mt: 3, mb: 3 }}>
@@ -94,9 +91,7 @@ export function TicketsSection() {
 
         {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
 
-        {loading ? (
-          <CircularProgress size={22} />
-        ) : items.length === 0 ? (
+        {items.length === 0 ? (
           <Typography variant="body2" color="text.secondary">{t('tickets.section.empty')}</Typography>
         ) : (
           items.map((ticket) => (

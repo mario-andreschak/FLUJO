@@ -22,7 +22,7 @@ interface AdmissionBarrier {
   waiters: Set<() => void>;
 }
 
-const globalCoordinator = globalThis as unknown as {
+const globalCoordinator = globalThis as typeof globalThis & {
   __flujoCancellableRuns?: Map<string, Map<string, CancellableRun>>;
   __flujoAdmissionBarriers?: Map<string, AdmissionBarrier>;
   __flujoAdmissionBarrierToken?: number;
@@ -104,6 +104,14 @@ export async function registerCancellableRun(input: {
     }
     await waitForWorkspaceRunAdmission(input.runId, input.signal);
   }
+}
+
+/** A runFlow invocation for this conversation is registered and still going. */
+export function hasRegisteredRun(conversationId: string): boolean {
+  for (const run of currentRuns().values()) {
+    if (run.conversationId === conversationId) return true;
+  }
+  return false;
 }
 
 /**

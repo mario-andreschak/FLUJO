@@ -230,8 +230,14 @@ export interface RunAwaitingElicitationEvent extends ExecutionEventBase {
   elicitationId: string;
   /** Human-readable prompt from the server. */
   message: string;
-  /** JSON Schema object subset describing the fields to collect. */
-  requestedSchema: Record<string, unknown>;
+  /** Configured name of the MCP server that asks. */
+  serverName?: string;
+  /** `form` (the default) collects fields; `url` asks the person to open a link. */
+  mode?: 'form' | 'url';
+  /** JSON Schema object subset describing the fields to collect (form mode). */
+  requestedSchema?: Record<string, unknown>;
+  /** The checked link to open (URL mode). */
+  url?: string;
 }
 /** One prompt of a model-initiated `question` tool call (issue #258). */
 export interface QuestionPrompt {
@@ -268,8 +274,21 @@ export interface PendingInputSnapshot {
   /** Next sequence observed with the synchronous mailbox snapshot. */
   nextSeq: number;
   questions: Array<{ questionId: string; questions: QuestionPrompt[]; createdAt: number; node?: NodeRef }>;
-  elicitations: Array<{ elicitationId: string; message: string; requestedSchema: Record<string, unknown>; createdAt: number; node?: NodeRef }>;
+  elicitations: PendingElicitationPrompt[];
+  /**
+   * Tool calls a running agent or sub-flow is waiting on a decision for (#1284).
+   * Present only while some wait, so the approval card comes back after a reload.
+   */
+  toolCalls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>;
 }
+/** A waiting MCP elicitation as a conversation snapshot shows it: a form or a link. */
+export type PendingElicitationPrompt = {
+  elicitationId: string;
+  message: string;
+  createdAt: number;
+  serverName?: string;
+  node?: NodeRef;
+} & ({ mode: 'form'; requestedSchema: Record<string, unknown> } | { mode: 'url'; url: string });
 export interface RunDoneEvent extends ExecutionEventBase {
   type: 'run:done';
   // 'capped' (issue #253): the run landed gracefully at a Process node's
@@ -453,6 +472,8 @@ export interface UsageEvent extends ExecutionEventBase {
   cacheReadTokens?: number;
   /** Subset of promptTokens written to the provider prompt cache. */
   cacheWriteTokens?: number;
+  /** The AI server did not say how many tokens this call used; the counts are 0 placeholders. */
+  notReported?: true;
 }
 /** A new message was appended to the conversation (assistant, tool result, etc.). */
 export interface MessageEvent extends ExecutionEventBase {
@@ -646,6 +667,12 @@ export interface UsageTotals {
   cacheReadTokens?: number;
   /** Sum of prompt tokens written to provider caches. */
   cacheWriteTokens?: number;
+  /**
+   * Model calls whose AI server did not say how many tokens they used. They
+   * add nothing to the sums above, so a total of 0 with calls here means
+   * "not reported", not "used nothing".
+   */
+  unreportedCalls?: number;
   byNode: Record<string, {
     promptTokens: number;
     completionTokens: number;
@@ -653,5 +680,6 @@ export interface UsageTotals {
     costUsd: number;
     cacheReadTokens?: number;
     cacheWriteTokens?: number;
+    unreportedCalls?: number;
   }>;
 }

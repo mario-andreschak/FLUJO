@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState, useCallback } from 'react';
 import {
   Box,
   Paper,
@@ -21,14 +21,11 @@ import {
   Collapse,
   CircularProgress,
   TextField,
-  Select,
   Checkbox,
   Radio,
   RadioGroup,
   FormControl,
   FormLabel,
-  InputLabel,
-  FormHelperText,
   Dialog,
   DialogTitle,
   DialogContent,
@@ -56,12 +53,14 @@ import ArrowRightAltIcon from '@mui/icons-material/ArrowRightAlt'; // For handof
 import RestoreIcon from '@mui/icons-material/Restore';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import LinkRoundedIcon from '@mui/icons-material/LinkRounded';
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import { ChatMessage } from './index';
 import { magicLinkUrl } from '@/frontend/utils/magicLink';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { copyText } from '@/frontend/components/shared/CopyLinkButton';
 import RevertPreviewDialog from './RevertPreviewDialog';
-import { useStorage } from '@/frontend/contexts/StorageContext';
+import { useKeyedState } from './hooks/useKeyedState';
+import { useAnimationFrame, useTimeout } from '@/frontend/hooks/timing';
 import type { QueuedMessage } from './chatQueue'; // #221: inline pending bubbles
 import OpenAI from 'openai'; // Import OpenAI types for tool calls
 import { displayToolName } from '@/utils/shared/common'; // Friendly tool-name decode
@@ -79,6 +78,9 @@ import {
 } from '@/frontend/components/shared/MarkdownLink';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import SubflowLaneChip from './SubflowLaneChip';
+import HumanTaskCard, { type HumanTaskAnswerResult } from './HumanTaskCard';
+import { ElicitationCard, type PendingElicitation } from './ElicitationCard';
+import { parseHumanTaskCall, type HumanAnswer } from '@/utils/shared/humanStep';
 import { formatPartialJson } from '@/frontend/utils/partialJson';
 import {
   groupMcpAppOccurrences,
@@ -121,12 +123,7 @@ const isImageUrlContentPart = (value: unknown): value is ImageUrlContentPart => 
 const MESSAGES_WINDOW_INITIAL = 50;
 const MESSAGES_WINDOW_STEP = 200;
 
-/** Shape of a pending elicitation request surfaced from the `run:awaiting_elicitation` SSE event. */
-export interface PendingElicitation {
-  elicitationId: string;
-  message: string;
-  requestedSchema: Record<string, unknown>;
-}
+export type { PendingElicitation };
 
 /** One prompt of a model-initiated `question` tool call (issue #258). */
 export interface PendingQuestionPrompt {
@@ -174,9 +171,19 @@ interface ChatMessagesProps {
   onBeginEditMessage?: (messageId: string) => void;
   onApproveToolCall?: (toolCallId: string) => void;
   onRejectToolCall?: (toolCallId: string) => void;
+  /** Answer a waiting Human step (#1095); resolves with the server's verdict for the card. */
+  onAnswerHumanStep?: (
+    target: { toolCallId: string; requestId: string },
+    action: 'approve' | 'reject',
+    human: HumanAnswer,
+  ) => Promise<HumanTaskAnswerResult>;
   onCancelToolCall?: (toolCallId: string) => void; // Issue #357: cancel one in-flight tool call
   /** Submit elicitation form — called with the collected field values. */
   onSubmitElicitation?: (elicitationId: string, content: Record<string, string | number | boolean | string[]>) => void;
+  /** The person finished the page a link request opened. */
+  onDoneElicitation?: (elicitationId: string) => void;
+  /** Refuse the pending elicitation request. */
+  onDeclineElicitation?: (elicitationId: string) => void;
   /** Cancel the pending elicitation request. */
   onCancelElicitation?: (elicitationId: string) => void;
   /** Active model-initiated question (issue #258), if any. */
@@ -451,8 +458,7 @@ const ResultPager: React.FC<{
 
 const PagedInlineText: React.FC<{ content: string }> = ({ content }) => {
   const pageCount = Math.max(1, Math.ceil(content.length / TOOL_RESULT_TEXT_PAGE_CHARS));
-  const [page, setPage] = useState(0);
-  useEffect(() => setPage(0), [content]);
+  const [page, setPage] = useKeyedState(content, 0);
   const safePage = Math.min(page, pageCount - 1);
   const visible = content.slice(
     safePage * TOOL_RESULT_TEXT_PAGE_CHARS,
@@ -474,20 +480,14 @@ interface WorkerResultMeta {
 const ProgressiveStructuredResult: React.FC<{ content: string }> = ({ content }) => {
   const workerRef = useRef<Worker | null>(null);
   const requestIdRef = useRef('');
-  const [meta, setMeta] = useState<WorkerResultMeta | null>(null);
-  const [items, setItems] = useState<string[]>([]);
-  const [page, setPage] = useState(0);
-  const [notJson, setNotJson] = useState(false);
+  const [meta, setMeta] = useKeyedState<WorkerResultMeta | null>(content, null);
+  const [items, setItems] = useKeyedState<string[]>(content, []);
+  const [page, setPage] = useKeyedState(content, 0);
+  const [workerFailed, setWorkerFailed] = useKeyedState(content, false);
+  const notJson = workerFailed || typeof Worker === 'undefined';
 
   useEffect(() => {
-    setMeta(null);
-    setItems([]);
-    setPage(0);
-    setNotJson(false);
-    if (typeof Worker === 'undefined') {
-      setNotJson(true);
-      return;
-    }
+    if (typeof Worker === 'undefined') return;
     const worker = new Worker('/workers/tool-result-worker.js', {
       name: 'flujo-tool-result-viewer',
     });
@@ -506,10 +506,10 @@ const ProgressiveStructuredResult: React.FC<{ content: string }> = ({ content })
       } else if (event.data.type === 'page' && Array.isArray(event.data.items)) {
         setItems(event.data.items);
       } else if (event.data.type === 'error') {
-        setNotJson(true);
+        setWorkerFailed(true);
       }
     };
-    worker.onerror = () => setNotJson(true);
+    worker.onerror = () => setWorkerFailed(true);
     worker.postMessage({ type: 'open', requestId, content });
     return () => {
       worker.postMessage({ type: 'close', requestId });
@@ -557,6 +557,15 @@ const ProgressiveStructuredResult: React.FC<{ content: string }> = ({ content })
  * Small results keep the rich MCP renderer. Large results are parsed and
  * paginated in a worker so React never constructs the complete object tree.
  */
+/** Parses a tool result once, so drawing it never happens inside a try/catch. */
+function parseToolResult(content: string): { json: true; value: unknown } | { json: false } {
+  try {
+    return { json: true, value: JSON.parse(content) };
+  } catch {
+    return { json: false };
+  }
+}
+
 const ToolResultView: React.FC<{ content: unknown; showRaw: boolean }> = ({ content, showRaw }) => {
   if (typeof content !== 'string') {
     return (
@@ -572,48 +581,47 @@ const ToolResultView: React.FC<{ content: unknown; showRaw: boolean }> = ({ cont
   }
   if (showRaw) return <Box component="pre" sx={{ ...resultPreSx, maxHeight: '300px' }}>{content}</Box>;
 
+  const parsed = parseToolResult(content);
+  const parsedRecord = parsed.json ? asRecord(parsed.value) : undefined;
   return (
     <Box sx={{ width: '100%', minWidth: 0, maxHeight: '560px', overflow: 'auto' }}>
       {(() => {
-        try {
-          const parsedContent: unknown = JSON.parse(content);
-          const parsedRecord = asRecord(parsedContent);
-          if (Array.isArray(parsedRecord?.content)) {
-            return (
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                {parsedRecord.content.map((item, index) => {
-                  const itemRecord = asRecord(item);
-                  const itemType = typeof itemRecord?.type === 'string' ? itemRecord.type : 'unknown';
-                  const itemData = typeof itemRecord?.data === 'string' ? itemRecord.data : undefined;
-                  const itemMimeType = typeof itemRecord?.mimeType === 'string' ? itemRecord.mimeType : undefined;
-                  if (itemType === 'text' && typeof itemRecord?.text === 'string') {
-                    return <ReactMarkdown key={index} remarkPlugins={[remarkGfm]} components={MARKDOWN_LINK_COMPONENTS}>{itemRecord.text}</ReactMarkdown>;
-                  }
-                  if (itemType === 'image' && itemData && itemMimeType) {
-                    return (
-                      // eslint-disable-next-line @next/next/no-img-element -- tool images are data URLs, which the Next image optimizer does not support
-                      <img key={index} src={`data:${itemMimeType};base64,${itemData}`} alt={`Tool Result Image ${index + 1}`} style={{ maxWidth: '100%', height: 'auto', borderRadius: '4px', marginTop: '8px' }} />
-                    );
-                  }
-                  if (itemType === 'audio' && itemData && itemMimeType) {
-                    return <audio key={index} controls src={`data:${itemMimeType};base64,${itemData}`} style={{ width: '100%', marginTop: '8px' }} />;
-                  }
-                  if (itemType === 'video' && itemData && itemMimeType) {
-                    return <video key={index} controls src={`data:${itemMimeType};base64,${itemData}`} style={{ maxWidth: '100%', maxHeight: '560px', marginTop: '8px' }} />;
-                  }
-                  return (
-                    <Box key={index} component="pre" sx={resultPreSx}>
-                      {`Unsupported content type: ${itemType}\n${JSON.stringify(item, null, 2)}`}
-                    </Box>
-                  );
-                })}
-              </Box>
-            );
-          }
-          return <ReactMarkdown remarkPlugins={[remarkGfm]} components={MARKDOWN_LINK_COMPONENTS}>{'```json\n' + JSON.stringify(parsedContent, null, 2) + '\n```'}</ReactMarkdown>;
-        } catch {
+        if (!parsed.json) {
           return <ReactMarkdown remarkPlugins={[remarkGfm]} components={MARKDOWN_LINK_COMPONENTS}>{content}</ReactMarkdown>;
         }
+        if (Array.isArray(parsedRecord?.content)) {
+          return (
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+              {parsedRecord.content.map((item, index) => {
+                const itemRecord = asRecord(item);
+                const itemType = typeof itemRecord?.type === 'string' ? itemRecord.type : 'unknown';
+                const itemData = typeof itemRecord?.data === 'string' ? itemRecord.data : undefined;
+                const itemMimeType = typeof itemRecord?.mimeType === 'string' ? itemRecord.mimeType : undefined;
+                if (itemType === 'text' && typeof itemRecord?.text === 'string') {
+                  return <ReactMarkdown key={index} remarkPlugins={[remarkGfm]} components={MARKDOWN_LINK_COMPONENTS}>{itemRecord.text}</ReactMarkdown>;
+                }
+                if (itemType === 'image' && itemData && itemMimeType) {
+                  return (
+                    // eslint-disable-next-line @next/next/no-img-element -- tool images are data URLs, which the Next image optimizer does not support
+                    <img key={index} src={`data:${itemMimeType};base64,${itemData}`} alt={`Tool Result Image ${index + 1}`} style={{ maxWidth: '100%', height: 'auto', borderRadius: '4px', marginTop: '8px' }} />
+                  );
+                }
+                if (itemType === 'audio' && itemData && itemMimeType) {
+                  return <audio key={index} controls src={`data:${itemMimeType};base64,${itemData}`} style={{ width: '100%', marginTop: '8px' }} />;
+                }
+                if (itemType === 'video' && itemData && itemMimeType) {
+                  return <video key={index} controls src={`data:${itemMimeType};base64,${itemData}`} style={{ maxWidth: '100%', maxHeight: '560px', marginTop: '8px' }} />;
+                }
+                return (
+                  <Box key={index} component="pre" sx={resultPreSx}>
+                    {`Unsupported content type: ${itemType}\n${JSON.stringify(item, null, 2)}`}
+                  </Box>
+                );
+              })}
+            </Box>
+          );
+        }
+        return <ReactMarkdown remarkPlugins={[remarkGfm]} components={MARKDOWN_LINK_COMPONENTS}>{'```json\n' + JSON.stringify(parsed.value, null, 2) + '\n```'}</ReactMarkdown>;
       })()}
     </Box>
   );
@@ -638,11 +646,11 @@ function decodeUtf8Page(
 const PagedRemoteToolResult: React.FC<{ payload: LazyToolPayloadRef }> = ({ payload }) => {
   const pageCount = Math.max(1, Math.ceil(payload.size / TOOL_RESULT_REMOTE_PAGE_BYTES));
   const [page, setPage] = useState(0);
-  const [state, setState] = useState<{ loading: boolean; text: string; error?: string }>({
-    loading: true,
-    text: '',
-  });
   const safePage = Math.min(page, pageCount - 1);
+  const [state, setState] = useKeyedState<{ loading: boolean; text: string; error?: string }>(
+    `${payload.href}\u0000${payload.size}\u0000${safePage}`,
+    { loading: true, text: '' },
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -650,7 +658,6 @@ const PagedRemoteToolResult: React.FC<{ payload: LazyToolPayloadRef }> = ({ payl
     const wantedEnd = Math.min(payload.size - 1, wantedStart + TOOL_RESULT_REMOTE_PAGE_BYTES - 1);
     const requestStart = Math.max(0, wantedStart - 3);
     const requestEnd = Math.min(payload.size - 1, wantedEnd + 3);
-    setState({ loading: true, text: '' });
     void fetch(payload.href, {
       headers: { Range: `bytes=${requestStart}-${requestEnd}` },
       signal: controller.signal,
@@ -742,22 +749,21 @@ function useLazyToolPayload(payload: LazyToolPayloadRef | undefined, fallback: s
   loading: boolean;
   error: boolean;
 } {
-  const [state, setState] = useState({
-    value: fallback,
-    loading: Boolean(payload),
-    error: false,
-  });
+  const payloadKey = payload ? `${payload.uri}\u0000${payload.href}` : null;
+  const [loaded, setLoaded] = useKeyedState<{ value: string } | 'failed' | null>(payloadKey, null);
   useEffect(() => {
+    if (!payload) return undefined;
     let active = true;
-    setState({ value: fallback, loading: Boolean(payload), error: false });
-    if (!payload) return () => { active = false; };
     requestToolPayload(payload).then(
-      (value) => { if (active) setState({ value, loading: false, error: false }); },
-      () => { if (active) setState({ value: fallback, loading: false, error: true }); },
+      (value) => { if (active) setLoaded({ value }); },
+      () => { if (active) setLoaded('failed'); },
     );
     return () => { active = false; };
-  }, [fallback, payload]);
-  return state;
+  }, [payloadKey]);
+  if (!payload) return { value: fallback, loading: false, error: false };
+  if (loaded === null) return { value: fallback, loading: true, error: false };
+  if (loaded === 'failed') return { value: fallback, loading: false, error: true };
+  return { value: loaded.value, loading: false, error: false };
 }
 
 const DeferredToolResultView: React.FC<{
@@ -1238,11 +1244,7 @@ const MessageBubble = React.memo<MessageBubbleProps>(function MessageBubble({
     setCopyStatus(copied ? 'copied' : 'failed');
   }, [copyableText]);
 
-  useEffect(() => {
-    if (copyStatus === 'idle') return;
-    const timeout = window.setTimeout(() => setCopyStatus('idle'), 1500);
-    return () => window.clearTimeout(timeout);
-  }, [copyStatus]);
+  useTimeout(() => setCopyStatus('idle'), copyStatus === 'idle' ? null : 1500, copyStatus);
 
   const copyLabel = copyStatus === 'copied'
     ? t('chat.actions.copied')
@@ -1253,12 +1255,19 @@ const MessageBubble = React.memo<MessageBubbleProps>(function MessageBubble({
   // guide line + chip. They are display-only (never sent back as history).
   const depth = message.depth ?? 0;
   const agentMessage = message.agentMessage;
-  const isHumanMessage = message.role === 'user' && !agentMessage;
-  const hasNeutralBubble = Boolean(agentMessage) || message.role === 'assistant' || message.role === 'tool';
+  const triggerEvent = message.triggerEvent;
+  const goalTurn = message.goalTurn;
+  const isHumanMessage = message.role === 'user' && !agentMessage && !triggerEvent && !goalTurn;
+  const hasNeutralBubble = Boolean(agentMessage) || Boolean(triggerEvent) || Boolean(goalTurn)
+    || message.role === 'assistant' || message.role === 'tool';
   const senderLabel = agentMessage
     ? t(agentMessage.kind === 'completion' ? 'chat.messages.agentCompletion' : 'chat.messages.agentMessage', {
         sender: agentMessage.senderName?.trim() || agentMessage.senderConversationId,
       })
+    : triggerEvent
+      ? t('chat.messages.triggerEvent', { server: triggerEvent.serverName })
+    : goalTurn
+      ? t('chat.messages.goalTurn', { round: goalTurn.round })
     : message.role === 'user'
       ? t('chat.messages.you')
       : message.role === 'assistant'
@@ -1300,7 +1309,7 @@ const MessageBubble = React.memo<MessageBubbleProps>(function MessageBubble({
           variant="caption"
           color="text.secondary"
           sx={{ mr: 1, overflowWrap: 'anywhere' }}
-          title={agentMessage?.senderConversationId}
+          title={agentMessage?.senderConversationId ?? triggerEvent?.executionName}
         >
           {senderLabel} • {typeof message.timestamp === 'number' && !Number.isNaN(message.timestamp)
                   ? formatLocalizedDate(message.timestamp, { hour: '2-digit', minute: '2-digit' })
@@ -1642,156 +1651,31 @@ const MessageBubble = React.memo<MessageBubbleProps>(function MessageBubble({
           </Box>
         )}
       </Paper>
+      {message.role === 'assistant' && message.cutOff === 'length' && (
+        <Typography
+          role="note"
+          variant="caption"
+          color="text.secondary"
+          sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5, maxWidth: '75vw' }}
+        >
+          <InfoOutlinedIcon fontSize="inherit" aria-hidden />
+          {t('chat.messages.cutOffLength')}
+        </Typography>
+      )}
+      {message.role === 'assistant' && message.noAnswer && (
+        <Typography
+          role="note"
+          variant="caption"
+          color="text.secondary"
+          sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5, maxWidth: '75vw' }}
+        >
+          <InfoOutlinedIcon fontSize="inherit" aria-hidden />
+          {t('chat.messages.noAnswer')}
+        </Typography>
+      )}
     </Box>
   );
 });
-
-// ---------------------------------------------------------------------------
-// ElicitationFormCard — renders a server-supplied elicitation form
-// ---------------------------------------------------------------------------
-
-type FieldSchema = {
-  type?: string;
-  title?: string;
-  description?: string;
-  enum?: string[];
-  enumNames?: string[];
-  minLength?: number;
-  maxLength?: number;
-  minimum?: number;
-  maximum?: number;
-  default?: unknown;
-};
-
-interface ElicitationFormCardProps {
-  elicitation: PendingElicitation;
-  onSubmit?: (elicitationId: string, content: Record<string, string | number | boolean | string[]>) => void;
-  onCancel?: (elicitationId: string) => void;
-}
-
-const ElicitationFormCard: React.FC<ElicitationFormCardProps> = ({ elicitation, onSubmit, onCancel }) => {
-  const { t } = useI18n();
-  const { elicitationId, message, requestedSchema } = elicitation;
-  const schemaProps = (requestedSchema?.properties ?? {}) as Record<string, FieldSchema>;
-  const fieldNames = Object.keys(schemaProps);
-
-  const initValues = () => {
-    const vals: Record<string, string | number | boolean | string[]> = {};
-    for (const key of fieldNames) {
-      const f = schemaProps[key];
-      if (f.default !== undefined) vals[key] = f.default as string | number | boolean | string[];
-      else if (f.type === 'boolean') vals[key] = false;
-      else if (f.type === 'number' || f.type === 'integer') vals[key] = 0;
-      else vals[key] = '';
-    }
-    return vals;
-  };
-
-  const [values, setValues] = useState<Record<string, string | number | boolean | string[]>>(initValues);
-
-  const patch = (key: string, val: string | number | boolean | string[]) => {
-    setValues(prev => ({ ...prev, [key]: val }));
-  };
-
-  const handleSubmit = () => {
-    if (onSubmit) onSubmit(elicitationId, values);
-  };
-
-  const handleCancel = () => {
-    if (onCancel) onCancel(elicitationId);
-  };
-
-  return (
-    <Paper
-      elevation={2}
-      sx={{ p: 2, mt: 2, bgcolor: 'info.light', border: '1px solid', borderColor: 'info.main', borderRadius: 2 }}
-    >
-      <Typography variant="h6" sx={{ mb: 1 }}>{t('chat.elicitation.title')}</Typography>
-      <Typography variant="body2" sx={{ mb: 2 }}>{message}</Typography>
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-        {fieldNames.map((key, fieldIndex) => {
-          const f = schemaProps[key];
-          const label = f.title || key;
-          const val = values[key];
-
-          if (f.type === 'boolean') {
-            return (
-              <FormControlLabel
-                key={key}
-                control={
-                  <Checkbox
-                    checked={!!val}
-                    onChange={(e) => patch(key, e.target.checked)}
-                    size="small"
-                  />
-                }
-                label={label}
-              />
-            );
-          }
-
-          if (f.enum && f.enum.length > 0) {
-            const selectId = `${elicitationId}-${fieldIndex}`;
-            return (
-              <FormControl key={key} size="small" sx={{ minWidth: 200 }}>
-                <InputLabel id={`${selectId}-label`}>{label}</InputLabel>
-                <Select
-                  id={selectId}
-                  labelId={`${selectId}-label`}
-                  label={label}
-                  value={String(val ?? '')}
-                  onChange={(e) => patch(key, e.target.value)}
-                >
-                  {f.enum.map((opt, i) => (
-                    <MenuItem key={opt} value={opt}>
-                      {f.enumNames?.[i] || opt}
-                    </MenuItem>
-                  ))}
-                </Select>
-                {f.description && <FormHelperText>{f.description}</FormHelperText>}
-              </FormControl>
-            );
-          }
-
-          // string / number / integer
-          const isNumeric = f.type === 'number' || f.type === 'integer';
-          return (
-            <TextField
-              key={key}
-              size="small"
-              label={label}
-              type={isNumeric ? 'number' : 'text'}
-              value={String(val ?? '')}
-              helperText={f.description}
-              slotProps={{ htmlInput: {
-                minLength: f.minLength,
-                maxLength: f.maxLength,
-                min: f.minimum,
-                max: f.maximum,
-              } }}
-              onChange={(e) => {
-                if (isNumeric) {
-                  const n = parseFloat(e.target.value);
-                  patch(key, isNaN(n) ? 0 : n);
-                } else {
-                  patch(key, e.target.value);
-                }
-              }}
-            />
-          );
-        })}
-      </Box>
-      <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, mt: 2 }}>
-        <Button variant="outlined" color="inherit" size="small" onClick={handleCancel} disabled={!onCancel}>
-          {t('common.cancel')}
-        </Button>
-        <Button variant="contained" color="primary" size="small" onClick={handleSubmit} disabled={!onSubmit}>
-          {t('chat.elicitation.submit')}
-        </Button>
-      </Box>
-    </Paper>
-  );
-};
 
 // ---------------------------------------------------------------------------
 // QuestionCard — renders a model-initiated multiple-choice question (issue #258)
@@ -1940,8 +1824,11 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
   onBeginEditMessage,
   onApproveToolCall, // Destructure new prop
   onRejectToolCall, // Destructure new prop
+  onAnswerHumanStep,
   onCancelToolCall, // Issue #357
   onSubmitElicitation,
+  onDoneElicitation,
+  onDeclineElicitation,
   onCancelElicitation,
   pendingQuestion,
   onAnswerQuestion,
@@ -1959,41 +1846,47 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
   queueHoldReason = null,
   anchorMessageId,
 }) => {
-  const { settings, settingsHydrated } = useStorage();
-  const restoreEnabled = settingsHydrated && settings?.experimental?.snapshotsEnabled === true;
   const { t, tp } = useI18n();
+  const approvalCardId = useId();
+  // A waiting Human step gets its own card; the rest are ordinary tool approvals.
+  const { humanStepCalls, toolCallsToApprove } = useMemo(() => {
+    const human: Array<{ call: OpenAI.ChatCompletionMessageFunctionToolCall; task: NonNullable<ReturnType<typeof parseHumanTaskCall>> }> = [];
+    const tools: OpenAI.ChatCompletionMessageFunctionToolCall[] = [];
+    for (const call of pendingToolCalls ?? []) {
+      const task = parseHumanTaskCall(call);
+      if (task) human.push({ call, task });
+      else tools.push(call);
+    }
+    return { humanStepCalls: human, toolCallsToApprove: tools };
+  }, [pendingToolCalls]);
   // --- Render window (long-conversation performance) ---
-  const [visibleCount, setVisibleCount] = useState<number>(MESSAGES_WINDOW_INITIAL);
-  useEffect(() => {
-    setVisibleCount(MESSAGES_WINDOW_INITIAL);
-  }, [conversationId]);
+  const [visibleCount, setVisibleCount] = useKeyedState<number>(conversationId, MESSAGES_WINDOW_INITIAL);
 
   const totalCount = Array.isArray(messages) ? messages.length : 0;
+  // #374: `?message=<id>` magic link target. Grow the render window while
+  // rendering so the anchor is mounted in the same commit.
+  const anchorIndex = anchorMessageId && Array.isArray(messages)
+    ? messages.findIndex((m) => m.id === anchorMessageId)
+    : -1;
+  const anchorNeededVisible = anchorIndex === -1 ? 0 : totalCount - anchorIndex;
+  if (anchorNeededVisible > visibleCount) setVisibleCount(anchorNeededVisible);
   const hiddenCount = Math.max(0, totalCount - visibleCount);
   const visibleMessages = useMemo(
     () => (Array.isArray(messages) ? (hiddenCount > 0 ? messages.slice(hiddenCount) : messages) : []),
     [messages, hiddenCount]
   );
 
-  // #374: `?message=<id>` magic link target. Expand the render window (if
-  // needed) so the anchor is actually mounted, then scroll it into view once
-  // it is; the highlight itself is driven by `isAnchor` on MessageBubble.
+  // Scroll the mounted anchor into view on the next frame; the highlight
+  // itself is driven by `isAnchor` on MessageBubble.
+  const requestFrame = useAnimationFrame();
   useEffect(() => {
-    if (!anchorMessageId || !Array.isArray(messages)) return;
-    const idx = messages.findIndex((m) => m.id === anchorMessageId);
-    if (idx === -1) return;
-    const neededVisible = totalCount - idx;
-    if (neededVisible > visibleCount) {
-      setVisibleCount(neededVisible);
-      return; // re-run after the window has expanded to include it
-    }
-    if (typeof document === 'undefined' || typeof window === 'undefined') return;
-    const raf = window.requestAnimationFrame(() => {
+    if (!anchorMessageId || anchorIndex === -1) return undefined;
+    if (typeof document === 'undefined' || typeof window === 'undefined') return undefined;
+    return requestFrame(() => {
       document
         .querySelector(`[data-ask-flujo-message-id="${anchorMessageId}"]`)
         ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
-    return () => window.cancelAnimationFrame(raf);
   }, [anchorMessageId, messages, totalCount, visibleCount]);
 
   // #95 (follow-up): group each contiguous assistant run's (non-handoff) tool
@@ -2331,8 +2224,7 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
             <ListItemText>{t('chat.actions.splitFromHere')}</ListItemText>
           </MenuItem>
         )}
-        {restoreEnabled
-          && activeMsgForMenu
+        {activeMsgForMenu
           && (activeMsgForMenu.role === 'user' || activeMsgForMenu.role === 'assistant') ? (
           <MenuItem onClick={handleRevertToHere}>
             <ListItemIcon><RestoreIcon fontSize="small" /></ListItemIcon>
@@ -2345,7 +2237,7 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
         </MenuItem>
       </Menu>
 
-      {restoreEnabled && conversationId && (
+      {conversationId && (
         <RevertPreviewDialog
           open={!!revertMessageId}
           conversationId={conversationId}
@@ -2357,10 +2249,12 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
 
       {/* Display Pending Elicitation Form */}
       {pendingElicitation && (
-        <ElicitationFormCard
+        <ElicitationCard
           key={pendingElicitation.elicitationId}
           elicitation={pendingElicitation}
           onSubmit={onSubmitElicitation}
+          onDone={onDoneElicitation}
+          onDecline={onDeclineElicitation}
           onCancel={onCancelElicitation}
         />
       )}
@@ -2375,20 +2269,26 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
         />
       )}
 
+      {humanStepCalls.map(({ call, task }) => (
+        <HumanTaskCard key={call.id} toolCallId={call.id} task={task} onAnswer={onAnswerHumanStep} />
+      ))}
+
       {/* Display Pending Tool Calls for Approval */}
-      {/* Add null check for pendingToolCalls before accessing length */}
-      {pendingToolCalls && pendingToolCalls.length > 0 && (
+      {toolCallsToApprove.length > 0 && (
         <Paper
           elevation={2}
+          role="region"
+          aria-labelledby={`${approvalCardId}-title`}
           sx={{ p: 2, mt: 2, bgcolor: 'warning.light', border: '1px solid', borderColor: 'warning.main', borderRadius: 2 }}
         >
-          <Typography variant="h6" sx={{ mb: 1, display: 'flex', alignItems: 'center' }}>
-            <HandymanIcon sx={{ mr: 1 }} /> {t('chat.approval.title')}
+          <Typography id={`${approvalCardId}-title`} variant="h6" sx={{ mb: 1, display: 'flex', alignItems: 'center' }}>
+            <HandymanIcon sx={{ mr: 1 }} aria-hidden /> {t('chat.approval.title')}
           </Typography>
-          <Typography variant="body2" sx={{ mb: 2 }}>
+          {/* Read out when the card appears, so a screen reader user knows a decision waits (#1284, R12). */}
+          <Typography variant="body2" sx={{ mb: 2 }} role="status">
             {t('chat.approval.help')}
           </Typography>
-          {pendingToolCalls.map((toolCall, ptcIndex) => { // Added index for key
+          {toolCallsToApprove.map((toolCall, ptcIndex) => { // Added index for key
             const toolName = displayToolName(toolCall.function.name);
             let formattedArgs = toolCall.function.arguments;
             try {
@@ -2404,8 +2304,8 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
               >
                 <AccordionSummary expandIcon={<ExpandMoreIcon />}>
                   <Box sx={{ display: 'flex', alignItems: 'center', width: '100%' }}>
-                    <HandymanIcon fontSize="small" sx={{ mr: 1, color: 'primary.main' }} />
-                    <Typography variant="subtitle2" sx={{ fontWeight: 'bold', flexGrow: 1 }}>
+                    <HandymanIcon fontSize="small" sx={{ mr: 1, color: 'primary.main' }} aria-hidden />
+                    <Typography id={`${approvalCardId}-tool-${ptcIndex}`} variant="subtitle2" sx={{ fontWeight: 'bold', flexGrow: 1 }}>
                       {toolName}
                     </Typography>
                     <Chip
@@ -2428,6 +2328,7 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
                       variant="outlined" color="error" size="small" startIcon={<ThumbDownIcon />}
                       onClick={() => onRejectToolCall?.(toolCall.id)}
                       disabled={!onRejectToolCall}
+                      aria-describedby={`${approvalCardId}-tool-${ptcIndex}`}
                     >
                       {t('chat.approval.reject')}
                     </Button>
@@ -2435,6 +2336,7 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
                       variant="contained" color="success" size="small" startIcon={<ThumbUpIcon />}
                       onClick={() => onApproveToolCall?.(toolCall.id)}
                       disabled={!onApproveToolCall}
+                      aria-describedby={`${approvalCardId}-tool-${ptcIndex}`}
                     >
                       {t('chat.approval.approve')}
                     </Button>

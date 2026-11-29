@@ -1,8 +1,14 @@
 // Local implementation of PocketFlow for debugging
+import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
 import { BaseNode } from '../pocketflow';
 import { createLogger } from '@/utils/logger';
 import { traceSpan } from '../turnTrace';
 import { promptRenderer } from '@/backend/utils/PromptRenderer';
+import {
+  buildFlujoSystemPrompt,
+  fillFlujoSystemSections,
+  normalizeExcludedSystemPromptSections,
+} from '@/shared/utils/flujoSystemPrompt';
 import { ToolHandler } from '../handlers/ToolHandler';
 import { ModelHandler } from '../handlers/ModelHandler';
 import { createProcessNativeOriginalHost } from '../handlers/nativeOriginalHost';
@@ -21,7 +27,8 @@ import { RUN_RESOURCE_SCHEME } from '@/shared/types/runResources';
 import { prepareModelInputMaterialization, finalizeModelInputMaterialization } from '../materializeModelInput';
 import { resolveFrozenSystemPrompt } from '../systemPromptFreeze';
 import { buildHandoffDescription } from '../buildHandoffDescription';
-import { buildHandoffToolNameMap, buildSubflowToolNameMap, SUBFLOW_TOOL_PREFIX } from '@/shared/utils/handoffNaming';
+import { FINISH_ANSWER_INSTRUCTION } from '../finishAnswer';
+import { buildHandoffToolNameMap, buildSubflowToolNameMap, HANDOFF_TOOL_PREFIX, SUBFLOW_TOOL_PREFIX } from '@/shared/utils/handoffNaming';
 import { buildSubflowTool } from '../handlers/subflowToolInvocation';
 import { buildBehaviorToolDefinitions } from '../handlers/behaviorToolInvocation';
 import { buildPersonaTools } from '../handlers/personaTools';
@@ -34,7 +41,6 @@ import { replaceResponsesSession } from '@/backend/services/model/adapters/respo
 import { admitCatalogModel, assertCatalogAdmissionCurrent, assertModelCatalogLeaseOwned, withModelCatalogLease, type ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
 import { isOwnerCredentialBoundModel, validateOwnerCredentialBinding } from '@/shared/types/model';
 import { FlowNode } from '@/shared/types/flow';
-import { FEATURES } from '@/config/features'; // Import feature flags
 import {
   SharedState,
   ProcessNodeParams,
@@ -64,6 +70,8 @@ import { ExecutionExtensionError, assertExecutionExtensionCurrent, assertExecuti
 import { combineAbortSignals } from '../combineAbortSignals';
 import { upsertMessageById } from '../conversationMessages';
 import type { DecodedTool } from '../handlers/toolNamespace';
+import { addLoadedDeferredTools, attachRuntimeOnly, planStepTools } from '../toolLoading/planStepTools';
+import { stepToolResultsFor } from '../stepToolResults';
 import OpenAI from 'openai';
 import { v4 as uuidv4 } from 'uuid'; // Import uuid
 
@@ -427,6 +435,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     const excludeModelPrompt = node_params?.properties?.excludeModelPrompt || false;
     const excludeStartNodePrompt = node_params?.properties?.excludeStartNodePrompt || false;
     const excludeSystemPrompt = node_params?.properties?.excludeSystemPrompt || false;
+    const excludedSystemSections = normalizeExcludedSystemPromptSections(node_params?.properties?.excludeSystemPromptSections);
     const executionExtensionContext = sharedState.executionExtensionContext;
     if (isExecutionProtectedState(sharedState) && !executionExtensionContext) {
       throw new ExecutionExtensionError('trusted_execution_context_required');
@@ -525,6 +534,9 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
       excludeModelPrompt: executionExtensionContext ? true : excludeModelPrompt,
       excludeStartNodePrompt,
       excludeSystemPrompt,
+      // FLUJO's sections describe only tools this step offers, which are
+      // known after the tool set below is built.
+      systemPromptContext: 'deferred',
       rejectResourceBindings: Boolean(executionExtensionContext),
       // A Persona execution is pinned to this immutable snapshot. Never fall
       // back to the mutable Flow record while one is present.
@@ -804,6 +816,53 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
       }
     }
 
+    // #1448: large MCP tool sets reach the model as a short catalog first, with
+    // full descriptions loaded on demand, and code mode may be offered. Every
+    // filtered tool stays in toolNameMap, so dispatch and approval are unchanged.
+    const stepToolsForPrompt = availableTools;
+    const stepTools = planStepTools({
+      tools: availableTools,
+      nodeId,
+      toolLoading: node_params?.properties?.toolLoading,
+      codeMode: node_params?.properties?.codeMode,
+      loadedNames: sharedState.loadedDeferredTools,
+      model: admission.model ?? undefined,
+      restricted: Boolean(executionExtensionContext) || terminalRouting === 'tool-free',
+    });
+    availableTools = stepTools.tools;
+    attachRuntimeOnly(sharedState, 'stepToolCatalog', stepTools.catalog);
+
+    // read_resource is armed from what this step has before any stored-result
+    // link exists (see below), so the prompt can already describe it.
+    const hasMcpTools = stepTools.catalog.tools.length > 0;
+    const hasWriteResource = availableTools.some((t) => t.name === WRITE_RESOURCE_TOOL_NAME);
+    const hasResourceNodes = resourceNodes.length > 0;
+    const hasNativeResources = availableTools.some(
+      (t) => t.name === LIST_MCP_RESOURCES_TOOL_NAME,
+    );
+    const armsReadResourceAtPrep = !executionExtensionContext && (
+      hasMcpTools || hasWriteResource || hasResourceNodes || hasNativeResources
+    );
+    const offersReadResource = armsReadResourceAtPrep || (
+      !executionExtensionContext && (sharedState.armedSyntheticTools ?? []).includes(READ_RESOURCE_TOOL_NAME)
+    );
+    const promptTools = [
+      ...stepToolsForPrompt,
+      ...availableTools.filter((tool) => !tool.server && !stepToolsForPrompt.includes(tool)),
+    ];
+    completePrompt = fillFlujoSystemSections(completePrompt, buildFlujoSystemPrompt({
+      tools: offersReadResource && !promptTools.some((t) => t.name === READ_RESOURCE_TOOL_NAME)
+        ? [...promptTools, { name: READ_RESOURCE_TOOL_NAME }]
+        : promptTools,
+      handoffs: availableTools
+        .filter((tool) => !tool.server && tool.name.startsWith(HANDOFF_TOOL_PREFIX))
+        .map((tool) => ({
+          name: tool.name,
+          targetType: sharedState.handoffTargetTypes?.[sharedState.handoffNameMap?.[tool.name] ?? ''] ?? 'unknown',
+        })),
+      startedByAgent: Boolean(sharedState.parentRunId || sharedState.parentConversationId),
+    }, excludedSystemSections));
+
   // Create a properly typed PrepResult
   const prepResult: ProcessNodePrepResult = {
     nodeId,
@@ -818,6 +877,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     // prompts on this conversation's event stream and honour the approval setting.
     conversationId: sharedState.conversationId,
     runId: sharedState.logicalRunId,
+    toolResults: stepToolResultsFor(node_params?.properties, sharedState),
     archiveModelTurns: !sharedState.ephemeral,
     codexSession: sharedState.codexSessions?.[nodeId],
     responsesSession: sharedState.responsesSessions?.[nodeId],
@@ -832,8 +892,9 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
         sharedState.codexSessions = Object.keys(remaining).length > 0 ? remaining : undefined;
       }
     },
-    requireToolApproval: sharedState.requireApproval ?? false,
+    requireToolApproval: requireApprovalOf(sharedState.requireApproval),
     onApprovalRequired: sharedState.onApprovalRequired,
+    approvalConversationId: sharedState.approvalConversationId,
     // Issue #258: carry the resolved unattended flag so execCore can pass it to
     // the model call (the synthetic `question` tool degrades in unattended runs).
     unattended: sharedState.unattended,
@@ -863,6 +924,8 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     writable: false,
     configurable: false,
   });
+  attachRuntimeOnly(prepResult, 'toolCatalog', stepTools.catalog);
+  attachRuntimeOnly(prepResult, 'markToolsLoaded', (names: readonly string[]) => addLoadedDeferredTools(sharedState, names));
   Object.defineProperty(prepResult, 'takeModelStepOrdinal', {
     value: () => takeExecutionModelStepOrdinal(sharedState, nodeId, prepResult.runId),
     enumerable: false,
@@ -949,22 +1012,12 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
       sharedState.handoffInput && sharedState.handoffInput.targetNodeId === node_params?.id
         ? sharedState.handoffInput
         : undefined;
-    // Claude's experimental session resume tracks a message-count watermark. An
+    // Claude's session resume tracks a message-count watermark. An
     // output-folded history from another node no longer aligns with it, so keep
     // the full history for this eligible call. Explicit input scoping remains
     // unsafe and continues through the normal wire-view path below.
-    let preserveFullHistoryForClaudeResume = false;
-    if (inputMode === 'full-history') {
-      try {
-        const model = admission.model;
-        preserveFullHistoryForClaudeResume =
-          model?.adapter === 'claude-cli' &&
-          await ModelHandler.isClaudeSessionResumeEnabled();
-      } catch (err) {
-        // If the model cannot be resolved, retain the established folding behavior.
-        log.warn('Could not determine Claude session-resume compatibility', { err });
-      }
-    }
+    const preserveFullHistoryForClaudeResume =
+      inputMode === 'full-history' && admission.model.adapter === 'claude-cli';
 
     let collapsedNodeIds = new Set<string>();
     if (!preserveFullHistoryForClaudeResume) {
@@ -1125,20 +1178,8 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
         part => part.resourceUri?.startsWith(RUN_RESOURCE_SCHEME) && !part.localPath,
       ) ?? false;
     });
-    const hasMcpTools = availableTools.some((t) => !!t.server);
-    const hasWriteResource = availableTools.some((t) => t.name === WRITE_RESOURCE_TOOL_NAME);
-    const hasResourceNodes = resourceNodes.length > 0;
-    const hasNativeResources = availableTools.some(
-      (t) => t.name === LIST_MCP_RESOURCES_TOOL_NAME,
-    );
     const shouldArmReadResource =
-      !executionExtensionContext && (
-        hasMcpTools ||
-        hasWriteResource ||
-        hasResourceNodes ||
-        hasNativeResources ||
-        historyHasRunResourceUri
-      );
+      armsReadResourceAtPrep || (!executionExtensionContext && historyHasRunResourceUri);
 
     // Sticky arming: a synthetic tool offered once on this conversation keeps
     // being offered. Guards the reverse flip — e.g. a server's resource listing
@@ -1187,6 +1228,17 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
         } as FlujoChatMessage);
       }
     }
+    // #1419: the step handed off to Finish without an answer. Ask for it last,
+    // on the wire only, so the person's transcript keeps just the answer.
+    const finishAnswerTurn = Boolean(node_params?.id) && sharedState.finishAnswerTurn?.nodeId === node_params?.id;
+    if (finishAnswerTurn) {
+      additionalWireMessages.push({
+        id: uuidv4(),
+        role: 'user',
+        content: FINISH_ANSWER_INSTRUCTION,
+        timestamp: Date.now(),
+      } as FlujoChatMessage);
+    }
     if (additionalWireMessages.length > 0) {
       materialized = finalizeModelInputMaterialization({
         ...materializationBase,
@@ -1214,9 +1266,9 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     // conversation the model receives (after fold + scope + handoff-plumbing
     // strip), and per-message provenance. Derived from the SAME pipeline
     // functions used above, so it can never drift from behaviour. Gated on debug
-    // mode / the execution tracker so normal runs pay nothing, and carries
+    // mode so normal runs pay nothing, and carries
     // conversation content ONLY (never credentials).
-    if (sharedState.debugMode || FEATURES.ENABLE_EXECUTION_TRACKER) {
+    if (sharedState.debugMode) {
       try {
         prepResult.modelInput = materialized.snapshot;
         // Issue #167 (Phase 2 of #162): expose the per-model-call wire snapshots
@@ -1247,13 +1299,22 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
       prepResult.availableTools = [];
       prepResult.forceSummaryTurn = true;
     }
+    if (finishAnswerTurn) {
+      log.info(`[ProcessNode ${prepResult.nodeId}] Asking once more, without tools, for the answer it did not write before Finish (#1419).`);
+      prepResult.availableTools = [];
+      prepResult.finishAnswerTurn = true;
+    }
 
     if (terminalRouting === 'tool-free' && prepResult.availableTools?.length) {
       throw new Error('Tool-free terminal routing cannot advertise executable tools');
     }
     // Written last so it reflects every late change above, such as sticky synthetic
     // tools or the forced summary turn that strips all tools.
-    sharedState.offeredToolNames = (prepResult.availableTools ?? []).map((tool) => tool.name);
+    // Deferred tools are offered too, only not described yet (#1448).
+    sharedState.offeredToolNames = [
+      ...(prepResult.availableTools ?? []).map((tool) => tool.name),
+      ...(prepResult.availableTools?.length ? stepTools.deferredNames : []),
+    ];
     log.info('prep() completed', {
       completePromptLength: completePrompt.length,
       boundModel,
@@ -1302,7 +1363,12 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
       // (mirrors prep()'s SharedState.toolNameMap) so adapters that run their own
       // agentic tool loop (Claude subscription) can dispatch calls to mcpService.
       const toolNameMap: Record<string, DecodedTool> = {};
-      for (const t of prepResult.availableTools ?? []) {
+      // Deferred tools (#1448) are still the step's tools: `call_tool` and
+      // code mode dispatch them through this map.
+      const mappedTools = prepResult.availableTools?.length
+        ? [...prepResult.availableTools, ...(prepResult.toolCatalog?.tools ?? [])]
+        : [];
+      for (const t of mappedTools) {
         if (t.server && t.originalName) {
           // Issue #255: preserve the identity token for the adapter dispatch path too.
           toolNameMap[t.name] = {
@@ -1363,8 +1429,6 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
             // the full `messages`, never this.
             wireMessages: prepResult.wireMessages,
             tools: attemptTools,
-            iteration: 1, // Iteration is no longer handled by ModelHandler, but keep for now
-            maxIterations: 1, // Vestigial: the agentic-turn cap is now resolved from maxTurns (see below)
             // Per-node override of the agentic-turn cap. ModelHandler merges this with
             // the bound model's maxTurns setting and the system default (255), replacing
             // the former hard-coded 30 that aborted long Claude-subscription runs (#48).
@@ -1379,7 +1443,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
             compactionMode: node_params?.properties?.compactionMode,
             compactionKeepTokens: node_params?.properties?.compactionKeepTokens,
             onFinalWire: prepResult.modelInput
-              ? (finalWire, visualCompaction, finalModelInput) => {
+              ? (finalWire, finalModelInput) => {
                   if (finalModelInput) {
                     prepResult.modelInput = finalModelInput;
                     prepResult.modelInputForArchive = finalModelInput;
@@ -1399,10 +1463,6 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
                       : message.content,
                   })) as FlujoChatMessage[];
                   prepResult.modelInput!.wireMessages = captured;
-                  if (visualCompaction) {
-                    visualCompaction.finalWireCaptured = true;
-                    prepResult.modelInput!.visualCompaction = visualCompaction;
-                  }
                   prepResult.modelInputs = [prepResult.modelInput!];
                 }
               : undefined,
@@ -1412,6 +1472,9 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
             nodeId: prepResult.nodeId, // Pass the node ID
             takeModelStepOrdinal,
             toolNameMap, // Lets self-orchestrating adapters dispatch tool calls to mcpService
+            toolCatalog: prepResult.toolCatalog,
+            markToolsLoaded: prepResult.markToolsLoaded,
+            toolResults: prepResult.toolResults,
             conversationId: prepResult.conversationId, // For mid-run tool-approval prompts
             runId: prepResult.runId,
             codexSession: prepResult.codexSession,
@@ -1420,6 +1483,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
             onResponsesSessionChange: prepResult.onResponsesSessionChange,
             requireToolApproval: prepResult.requireToolApproval, // Gate tool calls on user approval
             onApprovalRequired: prepResult.onApprovalRequired,
+            approvalConversationId: prepResult.approvalConversationId,
             mcpNodes: prepResult.mcpNodesForDispatch ?? node_params?.properties?.mcpNodes,
             unattended: prepResult.unattended, // Issue #258: degrade the question tool in unattended runs
             beforeToolDispatch: async () => {
@@ -1936,24 +2000,6 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
       });
     }
 
-    // Add tracking information for the ProcessNode itself
-    if (FEATURES.ENABLE_EXECUTION_TRACKER && Array.isArray(sharedState.trackingInfo.nodeExecutionTracker)) {
-      sharedState.trackingInfo.nodeExecutionTracker.push({
-        nodeType: 'ProcessNode',
-        nodeId: node_params?.id || 'unknown',
-        nodeName: node_params?.properties?.name || 'Process Node',
-        modelDisplayName: prepResult.modelDisplayName || 'Unknown Model', // Note: modelDisplayName might not be in prepResult, adjust if needed
-        modelTechnicalName: prepResult.boundModel || 'unknown',
-        allowedTools: node_params?.properties?.allowedTools?.join(', '),
-        timestamp: new Date().toISOString()
-      });
-
-      log.info('Added ProcessNode tracking information', {
-        modelDisplayName: prepResult.modelDisplayName, // Adjust if needed
-        modelTechnicalName: prepResult.boundModel
-      });
-    }
-
     // Silence is terminal for this participant's current meeting round. If the
     // model emitted it in the same provider response as a handoff, route the
     // batch through the normal local-tool dispatcher first; runFlow will accept
@@ -1982,6 +2028,14 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
         stagedHandoff: handoffRequested && !!sharedState.handoffRequested,
       });
       return TOOL_CALL_ACTION;
+    }
+
+    // #1419: this step only fetched the answer of a hand-off to Finish that
+    // came without one (a tool it still had, such as read_resource, ran above).
+    // runFlow now follows that hand-off.
+    if (prepResult.finishAnswerTurn) {
+      log.info('Answer step before Finish done, returning FINAL_RESPONSE_ACTION');
+      return FINAL_RESPONSE_ACTION;
     }
 
     if (handoffRequested && sharedState.handoffRequested) {

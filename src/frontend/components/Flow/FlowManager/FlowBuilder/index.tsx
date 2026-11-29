@@ -78,6 +78,7 @@ import SubflowNodePropertiesModal from './Modals/SubflowNodePropertiesModal';
 import ResourceNodePropertiesModal from './Modals/ResourceNodePropertiesModal';
 import SignalNodePropertiesModal from './Modals/SignalNodePropertiesModal';
 import StaticNodePropertiesModal from './Modals/StaticNodePropertiesModal';
+import HumanNodePropertiesModal from './Modals/HumanNodePropertiesModal';
 import TriggerNodePropertiesModal from './Modals/TriggerNodePropertiesModal';
 import FlowVersionHistoryDialog from './Modals/FlowVersionHistoryDialog';
 import ConvertProcessToSubflowDialog from './Modals/ConvertProcessToSubflowDialog';
@@ -103,6 +104,11 @@ import {
 import type { Model } from '@/shared/types/model';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useEditLease } from '@/frontend/hooks/useEditLease';
+import { useDebouncedCallback, useTimeout } from '@/frontend/hooks/timing';
+import { clearEditBase, flowRevision, setEditBase } from '@/frontend/services/sharedItems';
+import EditingNotice from '@/frontend/components/shared/sharedEditing/EditingNotice';
+import ChangeHistoryDialog from '@/frontend/components/shared/sharedEditing/ChangeHistoryDialog';
 import { FlowNamesContext } from './CustomNodes/flowNamesContext';
 import {
   configureGuidedSubagentEdge,
@@ -195,6 +201,12 @@ interface FlowBuilderProps {
   isDraft?: boolean;
   onTry?: () => void;
   onNavigateToFlow?: (flowId: string) => void;
+  /**
+   * Multi-user mode (#575): the flow was saved outside this builder (an older
+   * version was restored from the change history). The page shows that
+   * version instead of the canvas.
+   */
+  onExternalSave?: (flow: Flow) => void;
 }
 
 // Imperative handle for the parent page: navigation away from the builder
@@ -213,7 +225,15 @@ type DialogType = 'none' | 'duplicate' | 'rename' | 'unsaved';
 type SaveResult = 'saved' | 'invalid-name' | 'failed';
 type SaveStatus = 'saved' | 'unsaved' | 'saving' | 'error';
 
-const GUIDED_CONTROL_TYPES = new Set<NodeType>(['start', 'process', 'finish', 'subflow', 'signal']);
+const GUIDED_CONTROL_TYPES = new Set<NodeType>(['start', 'process', 'finish', 'subflow', 'signal', 'human']);
+const GUIDED_STEP_TYPES = ['process', 'subflow', 'signal', 'human'];
+const GUIDED_SOURCE_HANDLES: Partial<Record<NodeType, string>> = {
+  start: 'start-bottom',
+  process: 'process-bottom',
+  subflow: 'subflow-bottom',
+  signal: 'signal-bottom',
+  human: 'human-bottom',
+};
 const isPlaceholderGuidedName = (name: string, localizedUntitled?: string) => {
   const normalized = name.trim();
   return /^(?:NewFlow\d*|Untitled (?:assistant|agent)(?: \d+)?)$/i.test(normalized)
@@ -282,7 +302,7 @@ const analyzeGuidedGraph = (nodes: FlowNode[], edges: Edge[]) => {
   return { unsafe, orderedNodeIds, subagentNodeIds };
 };
 
-export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>(({ initialFlow, initialAuthoringMode, onSave, onDelete, onConversionCommitted, allFlows, relatedDraftFlows = [], onRelatedDraftFlowsChange, isDraft = false, onTry, onNavigateToFlow }, ref) => {
+export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>(({ initialFlow, initialAuthoringMode, onSave, onDelete, onConversionCommitted, allFlows, relatedDraftFlows = [], onRelatedDraftFlowsChange, isDraft = false, onTry, onNavigateToFlow, onExternalSave }, ref) => {
   log.debug('FlowBuilder rendered with initialFlow:', initialFlow);
   const { t, tp, formatList } = useI18n();
   const theme = useTheme();
@@ -290,6 +310,11 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
 
   const [nodes, setNodes] = useState<FlowNode[]>(initialFlow?.nodes || []);
 
+  // The tutorial filters the app picker once the selected step's inspector has opened it.
+  const filterTutorialAppPicker = useDebouncedCallback((query: string) => emitBigTutorialEvent({
+    type: 'filter-app-picker',
+    query,
+  }), 150);
   useEffect(() => {
     const listener = (event: Event) => {
       if (!isBigTutorialEvent(event) || event.detail.type !== 'prepare-app-picker') return;
@@ -298,14 +323,11 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
         ...node,
         selected: node.id === processNodeId,
       })));
-      window.setTimeout(() => emitBigTutorialEvent({
-        type: 'filter-app-picker',
-        query,
-      }), 150);
+      filterTutorialAppPicker(query);
     };
     window.addEventListener(BIG_TUTORIAL_EVENT, listener);
     return () => window.removeEventListener(BIG_TUTORIAL_EVENT, listener);
-  }, []);
+  }, [filterTutorialAppPicker]);
   // Initialize with the *filtered* edges (same rule the init effect applies)
   // so the very first render already matches what history is seeded with —
   // otherwise an unfiltered→filtered diff could itself mark the flow dirty.
@@ -365,6 +387,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
   const [resourceModalOpen, setResourceModalOpen] = useState(false);
   const [signalModalOpen, setSignalModalOpen] = useState(false);
   const [staticModalOpen, setStaticModalOpen] = useState(false);
+  const [humanModalOpen, setHumanModalOpen] = useState(false);
   const [triggerModalOpen, setTriggerModalOpen] = useState(false);
   // Read-only technical details for the selected node (issue #412). Only the
   // node id is stored so the dialog always reflects the live node data.
@@ -391,6 +414,21 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
 
   // Version history: browse/preview/restore archived versions of a saved flow.
   const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);
+
+  // Multi-user mode (#575): "Anna is editing" notes and who changed what.
+  // Both stay off (no request) while the mode is off.
+  const savedFlowId = initialFlow && !isDraft ? initialFlow.id : null;
+  const editLease = useEditLease('flow', savedFlowId, savedFlowId !== null);
+  const [changeHistoryOpen, setChangeHistoryOpen] = useState(false);
+  // The version this canvas started from, so a save can tell whether someone
+  // else saved in between. It follows the page's copy, which takes the new
+  // stamp after each of this person's own saves.
+  const savedFlowUpdatedAt = initialFlow?.updatedAt;
+  useEffect(() => {
+    if (!savedFlowId || typeof savedFlowUpdatedAt !== 'number') return undefined;
+    setEditBase('flow', savedFlowId, flowRevision(savedFlowUpdatedAt));
+    return () => clearEditBase('flow', savedFlowId);
+  }, [savedFlowId, savedFlowUpdatedAt]);
   
   // History for undo/redo functionality
   const [history, setHistory] = useState<HistoryEntry[]>([]);
@@ -1142,8 +1180,8 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
 
   const showBuilderNotice = useCallback((message: string) => {
     setBuilderNotice(message);
-    setTimeout(() => setBuilderNotice(current => current === message ? null : current), 5000);
   }, []);
+  useTimeout(() => setBuilderNotice(null), builderNotice ? 5000 : null, builderNotice);
 
   const handleCreateNode = useCallback((
     nodeType: NodeType,
@@ -1193,13 +1231,8 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
     // When a control-flow step is selected, one-click Add means "append after
     // this step". Attachment nodes remain unconnected so their semantic MCP /
     // resource handle can be chosen deliberately.
-    const controlSources: Partial<Record<NodeType, string>> = {
-      start: 'start-bottom',
-      process: 'process-bottom',
-      subflow: 'subflow-bottom',
-      signal: 'signal-bottom',
-    };
-    const controlTargets: NodeType[] = ['process', 'finish', 'subflow', 'signal'];
+    const controlSources = GUIDED_SOURCE_HANDLES;
+    const controlTargets: NodeType[] = ['process', 'finish', 'subflow', 'signal', 'human'];
     const shouldAppend = !!selected && controlTargets.includes(nodeType);
     const preparedNode = flowService.createNode(nodeType, position);
 
@@ -1245,26 +1278,25 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
       .filter((node): node is FlowNode => !!node);
     const source = [...orderedControls]
       .reverse()
-      .find(node => ['start', 'process', 'subflow', 'signal'].includes(node.data.type))
+      .find(node => ['start', ...GUIDED_STEP_TYPES].includes(node.data.type))
       ?? start;
     if (!source) {
       showBuilderNotice(t('flows.builder.missingStart'));
       return;
     }
 
-    const sourceHandles: Partial<Record<NodeType, string>> = {
-      start: 'start-bottom',
-      process: 'process-bottom',
-      subflow: 'subflow-bottom',
-      signal: 'signal-bottom',
-    };
-    const sourceHandle = sourceHandles[source.data.type as NodeType];
+    const sourceHandle = GUIDED_SOURCE_HANDLES[source.data.type as NodeType];
     if (!sourceHandle) {
       showBuilderNotice(t('flows.builder.addExpert'));
       return;
     }
 
     const isFirstProcessStep = !nodes.some(node => node.data.type === 'process');
+    // "Build it myself" only declines AI help while building. The new step still
+    // needs an AI to run, so it gets the favourite (or only) connected AI.
+    const stepModelId = guidedAiAssistance === 'assisted' && guidedSelectedModelId
+      ? guidedSelectedModelId
+      : getPreferredGuidedModelId(guidedModels);
     const processNode = flowService.createNode('process', {
       x: source.position.x,
       y: source.position.y + 180,
@@ -1277,9 +1309,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
         promptTemplate: prompt,
         inputMode: 'full-history',
         outputMode: 'latest-message',
-        ...(guidedAiAssistance === 'assisted' && guidedSelectedModelId
-          ? { boundModel: guidedSelectedModelId }
-          : {}),
+        ...(stepModelId ? { boundModel: stepModelId } : {}),
       },
     };
 
@@ -1386,7 +1416,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
       setAssistanceNodeId(processNode.id);
       setAssistanceFocus('apps');
       setAssistanceOpen(true);
-    } else if (!guidedSelectedModelId) {
+    } else if (!stepModelId) {
       showBuilderNotice(t('flows.builder.connectModel'));
     }
   }, [
@@ -1394,6 +1424,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
     edges,
     guidedAiAssistance,
     guidedSelectedModelId,
+    guidedModels,
     guidedGraph.orderedNodeIds,
     hasUnsafeGuidedGraph,
     showBuilderNotice,
@@ -1404,6 +1435,91 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
     markDirty,
     t,
   ]);
+
+  const handleAddGuidedHumanStep = useCallback(() => {
+    if (hasUnsafeGuidedGraph) {
+      showBuilderNotice(t('flows.builder.customWiring'));
+      return;
+    }
+    const existingFinish = nodes.find(node => node.data.type === 'finish');
+    const source = guidedGraph.orderedNodeIds
+      .map(nodeId => nodes.find(node => node.id === nodeId))
+      .filter((node): node is FlowNode => !!node)
+      .reverse()
+      .find(node => ['start', ...GUIDED_STEP_TYPES].includes(node.data.type))
+      ?? nodes.find(node => node.data.type === 'start');
+    const sourceHandle = source ? GUIDED_SOURCE_HANDLES[source.data.type as NodeType] : undefined;
+    if (!source || !sourceHandle) {
+      showBuilderNotice(t('flows.builder.missingStart'));
+      return;
+    }
+
+    const humanNode = flowService.createNode('human', {
+      x: source.position.x,
+      y: source.position.y + 180,
+    });
+    humanNode.data = {
+      ...humanNode.data,
+      label: t('flows.human.defaultLabel'),
+      properties: {
+        mode: 'approval',
+        prompt: t('flows.human.defaultPrompt'),
+      },
+    };
+    const finishNode = existingFinish ?? flowService.createNode('finish', {
+      x: source.position.x,
+      y: source.position.y + 360,
+    });
+    const nextNodes = [
+      ...nodes
+        .filter(node => node.id !== finishNode.id)
+        .map(node => ({ ...node, selected: false })),
+      { ...humanNode, selected: true },
+      {
+        ...finishNode,
+        position: { x: source.position.x, y: source.position.y + 360 },
+        selected: false,
+      },
+    ];
+    const remainingEdges = edges.filter(edge =>
+      !(existingFinish && edge.source === source.id && edge.target === existingFinish.id)
+    );
+    const nextEdges = [
+      ...remainingEdges,
+      createEdgeFromConnection({
+        source: source.id,
+        sourceHandle,
+        target: humanNode.id,
+        targetHandle: defaultTargetHandleFor('human', sourceHandle),
+      }, nextNodes),
+      createEdgeFromConnection({
+        source: humanNode.id,
+        sourceHandle: 'human-bottom',
+        target: finishNode.id,
+        targetHandle: defaultTargetHandleFor('finish', 'human-bottom'),
+      }, nextNodes),
+    ];
+    setNodes(source.data.type === 'process'
+      ? nextNodes.map((candidate) => candidate.id === source.id ? {
+          ...candidate,
+          data: {
+            ...candidate.data,
+            properties: {
+              ...(candidate.data.properties ?? {}),
+              promptTemplate: reconcileHandoffPromptForTopologyChange({
+                prompt: String(source.data.properties?.promptTemplate ?? ''),
+                nodeId: source.id,
+                previous: { nodes, edges },
+                next: { nodes: nextNodes, edges: nextEdges },
+              }),
+            },
+          },
+        } : candidate)
+      : nextNodes);
+    setEdges(nextEdges);
+    setNodeToEdit(humanNode);
+    setHumanModalOpen(true);
+  }, [nodes, edges, guidedGraph.orderedNodeIds, hasUnsafeGuidedGraph, showBuilderNotice, t]);
 
   const selectedNode = nodes.find(node => node.selected) ?? null;
 
@@ -1500,6 +1616,13 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
     nodes,
   ]);
 
+  // Selecting a step redraws its card, so the highlight goes on after that redraw.
+  const highlightNodeCardAfterRedraw = useDebouncedCallback((nodeId: string) => {
+    const element = [...document.querySelectorAll('.react-flow__node')]
+      .find(candidate => candidate.getAttribute('data-id') === nodeId) ?? null;
+    highlightAskFlujoElement(element);
+  }, 0);
+
   const highlightAskFlowNode = useCallback((nodeId: string) => {
     const node = nodes.find(candidate => candidate.id === nodeId);
     if (!node) return false;
@@ -1508,13 +1631,10 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
       selected: candidate.id === nodeId,
     })));
     reactFlowInstance?.setCenter(node.position.x, node.position.y, { zoom: 1.2, duration: 450 });
-    window.requestAnimationFrame(() => {
-      const element = [...document.querySelectorAll('.react-flow__node')]
-        .find(candidate => candidate.getAttribute('data-id') === nodeId) ?? null;
-      highlightAskFlujoElement(element);
-    });
+    highlightNodeCardAfterRedraw(nodeId);
     return true;
-  }, [nodes, reactFlowInstance]);
+  }, [highlightNodeCardAfterRedraw, nodes, reactFlowInstance]);
+  const highlightAskFlowNodeAfterRedraw = useDebouncedCallback(highlightAskFlowNode, 0);
 
   const handleAskFlujoAction = useCallback((action: AskFlujoUiAction) => {
     if (action.target.kind === 'flow-node' && action.target.id && action.type === 'highlight') {
@@ -1572,12 +1692,12 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
       }
       setNodes(current => current.map(node => node.id === nodeId ? updatedNode : node));
       markDirty();
-      window.requestAnimationFrame(() => highlightAskFlowNode(nodeId));
+      highlightAskFlowNodeAfterRedraw(nodeId);
       return { success: true, message: 'Updated the step in the unsaved flow. Review it, then Save.' };
     }
 
     return { success: false, message: 'That flow UI target is not supported.' };
-  }, [highlightAskFlowNode, markDirty, nodes, validateFlowName]);
+  }, [highlightAskFlowNode, highlightAskFlowNodeAfterRedraw, markDirty, nodes, validateFlowName]);
 
   useAskFlujoPage({
     scopeId: `flow:${currentFlow.id}`,
@@ -1670,11 +1790,12 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
   // opt-in action (kept out of the primary toolbar; reachable from the
   // overflow "more actions" menu) since it no longer doubles as the default
   // de-overlap action. fitView re-frames after the new positions are applied.
+  const fitViewAfterRedraw = useDebouncedCallback(() => reactFlowInstance?.fitView({ padding: 0.2 }), 0);
   const handleRelayout = useCallback(() => {
     log.debug('handleRelayout: re-arranging flow nodes top-to-bottom');
     setNodes(prev => computeAutoLayout(prev, edges));
-    requestAnimationFrame(() => reactFlowInstance?.fitView({ padding: 0.2 }));
-  }, [edges, reactFlowInstance]);
+    fitViewAfterRedraw();
+  }, [edges, fitViewAfterRedraw]);
 
   const updateNodeData = useCallback((nodeId: string, data: FlowNode['data']) => {
     log.debug(`handleNodeUpdate: Updating node ${nodeId} properties`);
@@ -1706,6 +1827,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
     setResourceModalOpen(false);
     setSignalModalOpen(false);
     setStaticModalOpen(false);
+    setHumanModalOpen(false);
     setTriggerModalOpen(false);
     setNodeToEdit(null);
     log.debug(`handleNodeUpdate: Closed property modals`);
@@ -1964,6 +2086,8 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
       setSignalModalOpen(true);
     } else if (node.data.type === 'static') {
       setStaticModalOpen(true);
+    } else if (node.data.type === 'human') {
+      setHumanModalOpen(true);
     } else if (node.data.type === 'trigger') {
       setTriggerModalOpen(true);
     } else {
@@ -2038,7 +2162,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
               <Typography data-ask-flujo-flow-field="name" variant="subtitle2" sx={{ fontWeight: 850 }} noWrap>{flowName}</Typography>
               <Typography variant="caption" color="text.secondary">
                 {authoringMode === 'guided'
-                  ? tp('flows.builder.step', nodes.filter(node => ['process', 'subflow', 'signal'].includes(node.data.type)).length)
+                  ? tp('flows.builder.step', nodes.filter(node => GUIDED_STEP_TYPES.includes(node.data.type)).length)
                   : `${tp('flows.builder.node', nodes.length)} · ${tp('flows.builder.connection', edges.length)}`}
               </Typography>
             </Box>
@@ -2265,6 +2389,16 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
                   {authoringMode === 'guided' ? t('flows.builder.previousVersions') : t('flows.builder.history')}
                 </MenuItem>
               )}
+              {initialFlow && !isDraft && editLease.enabled && (
+                <MenuItem
+                  onClick={() => {
+                    setMoreActionsMenuAnchor(null);
+                    setChangeHistoryOpen(true);
+                  }}
+                >
+                  Who changed what
+                </MenuItem>
+              )}
               {initialFlow && !isDraft && <MenuItem component="a" href={withWorkspaceUrl(`/harness?flowId=${encodeURIComponent(initialFlow.id)}`)}>{t('harness.versions')}</MenuItem>}
               {initialFlow && !isDraft && (
                 <MenuItem
@@ -2306,6 +2440,13 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
             )}
           </Collapse>
 
+          {/* Multi-user mode (#575): someone else has this flow open too. */}
+          {editLease.others.length > 0 && (
+            <Box sx={{ mb: 1 }}>
+              <EditingNotice others={editLease.others} />
+            </Box>
+          )}
+
           {/* AI-Improve result notice (issue #99) — dismissible summary of the last revision. */}
           <Collapse in={!!improveNotice} unmountOnExit>
             {improveNotice && (
@@ -2336,6 +2477,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
               onSelectNode={handleSelectGuidedNode}
               onOpenNode={(node) => openNodeProperties(node)}
               onAddTask={handleAddGuidedTask}
+              onAddHumanStep={handleAddGuidedHumanStep}
               onTry={onTry ? () => { void handleTry(); } : undefined}
               isSaving={saveStatus === 'saving'}
               hasAdvancedFeatures={hasUnsafeGuidedGraph}
@@ -2394,7 +2536,6 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
                 onDrop={onDrop}
                 onDragOver={onDragOver}
                 onInit={onInit}
-                reactFlowWrapper={reactFlowWrapper}
                 onEditNode={openNodeProperties}
                 onCreateNode={handleCreateNode}
                 onConfigureNode={configureQuickCreatedAttachment}
@@ -2584,6 +2725,14 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
         onSave={handleStaticNodeUpdate}
       />
 
+      <HumanNodePropertiesModal
+        open={humanModalOpen}
+        node={nodeToEdit}
+        onClose={() => setHumanModalOpen(false)}
+        onSave={handleNodeUpdate}
+        authoringMode={authoringMode}
+      />
+
       <TriggerNodePropertiesModal
         open={triggerModalOpen}
         node={nodeToEdit}
@@ -2627,6 +2776,21 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
         onClose={() => setConversionProcessId(null)}
         onAccept={handleAcceptProcessConversion}
       />
+
+      {/* Multi-user mode (#575): who changed this flow, and bringing back an older version. */}
+      {editLease.enabled && (
+        <ChangeHistoryDialog
+          open={changeHistoryOpen}
+          kind="flow"
+          itemId={savedFlowId}
+          itemLabel="flow"
+          onClose={() => setChangeHistoryOpen(false)}
+          onRestored={(item) => {
+            setChangeHistoryOpen(false);
+            if (item && typeof item === 'object') onExternalSave?.(item as Flow);
+          }}
+        />
+      )}
 
       {/* Version history: browse/preview/restore archived versions of this flow. */}
       <FlowVersionHistoryDialog

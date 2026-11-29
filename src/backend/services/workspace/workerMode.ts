@@ -1,3 +1,37 @@
+import { startupChanged, waitForStartup, type StartupWait } from './startupWait';
+
+/** Why an MCP server is not running on the worker. Built only by `workerMcpReason.ts`. */
+export type WorkerMcpReasonCode =
+  | 'HOST_CONSENT_REQUIRED' | 'HOST_SOURCE_CHANGED' | 'HOST_POLICY_INVALID'
+  | 'ISOLATION_RECONSENT_REQUIRED' | 'ISOLATION_POLICY_INVALID' | 'ISOLATION_UNAVAILABLE'
+  | 'RUNTIME_MISMATCH' | 'RECIPE_MISSING' | 'INSTALL_FAILED' | 'CONFIG_CHANGED'
+  | 'CONNECT_FAILED' | 'PREPARE_FAILED';
+
+export interface WorkerMcpReason {
+  code: WorkerMcpReasonCode;
+  /** One plain sentence from a fixed list; never an error's own text. */
+  message: string;
+  /** What the operator can do about it. */
+  action: string;
+}
+
+/**
+ * A server that is not running always says why. `waiting` servers do not block
+ * the worker and start by themselves once their approval or runtime appears.
+ */
+export type WorkerMcpServerReport =
+  | { name: string; status: 'ready' | 'disabled' }
+  | { name: string; status: 'waiting' | 'failed'; error: string; reason: WorkerMcpReason };
+
+declare const rebuiltFromFixedWording: unique symbol;
+
+/**
+ * The server list the status shows. Only `normalizeWorkerMcpServers` in
+ * `workerMcpReason.ts` makes one, so a hand-built entry with an error's own
+ * text cannot reach the status.
+ */
+export type PublishedWorkerMcpServers = readonly WorkerMcpServerReport[] & { readonly [rebuiltFromFixedWording]: true };
+
 /** Lightweight worker state shared by the startup graph and HTTP routes. */
 export interface WorkerBootstrapStatus {
   mode: 'local' | 'worker';
@@ -5,7 +39,7 @@ export interface WorkerBootstrapStatus {
   workspace?: string;
   archiveSha256?: string;
   error?: string;
-  servers?: Array<{ name: string; status: string; error?: string }>;
+  servers?: PublishedWorkerMcpServers;
 }
 
 declare global {
@@ -28,6 +62,7 @@ export function setWorkerBootstrapStatus(update: Partial<WorkerBootstrapStatus>)
     ...update,
     mode: 'worker',
   };
+  startupChanged();
 }
 
 /** Route-runtime gate; proxy authentication must not depend on shared globals. */
@@ -46,4 +81,18 @@ export function assertWorkerRequestReady(request: Request, workspace: string): R
   return Response.json({ error: 'Worker is not ready.', code: 'WORKER_NOT_READY' }, {
     status: 503, headers: { 'Cache-Control': 'no-store' },
   });
+}
+
+/** States a worker passes through on its own while it starts; `locked` and `error` need someone. */
+const STARTING_STATES: ReadonlySet<WorkerBootstrapStatus['state']> = new Set(['not-started', 'restoring', 'installing']);
+
+/**
+ * Like assertWorkerRequestReady, but a request that arrives while the worker is
+ * still starting waits for it (#757) instead of getting 503 at once.
+ */
+export async function waitForWorkerRequestReady(request: Request, workspace: string, wait: StartupWait): Promise<Response | null> {
+  const refused = assertWorkerRequestReady(request, workspace);
+  if (!refused || refused.status !== 503 || !STARTING_STATES.has(getWorkerBootstrapStatus().state)) return refused;
+  await waitForStartup(() => !STARTING_STATES.has(getWorkerBootstrapStatus().state), wait);
+  return assertWorkerRequestReady(request, workspace);
 }

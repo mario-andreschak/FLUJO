@@ -51,16 +51,10 @@ import {
 } from '@/backend/services/enduringAgents/store';
 import { behaviorOutcomeMetricId } from '@/backend/services/enduringAgents/behaviorOutcome';
 import { resolvePersonaCoreRevision } from '@/backend/services/enduringAgents/personaCoreResolver';
-import {
-  compactPersonaActivities,
-  compactPersonaFlowDispatches,
-  compactPersonaMailboxItems,
-  getBehaviorCallPinRetentionPolicy,
-} from '@/backend/services/enduringAgents/compactRuntime';
-import { createBehaviorCallPin, completeBehaviorCallPin, listBehaviorCallPins } from '@/backend/services/enduringAgents/behaviorCallPins';
-import { applyRetention } from '@/backend/services/enduringAgents/retention';
-import { withPersonaRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
-import { FEATURES } from '@/config/features';
+import { createBehaviorCallPin, completeBehaviorCallPin } from '@/backend/services/enduringAgents/behaviorCallPins';
+import * as personaRuntimeRetentionControl from '@/backend/services/enduringAgents/personaRuntimeRetentionControl';
+import { readPersonaRuntimeRetentionState } from '@/backend/services/enduringAgents/personaRuntimeRetentionControl';
+import { runPersonaRuntimeRetentionSweep } from '@/backend/services/enduringAgents/personaRuntimeRetentionRollout';
 import {
   ENDURING_AGENT_SCHEMA_VERSION,
   MemoryItemSchema,
@@ -82,6 +76,7 @@ import {
   type PersonaProcessClient,
 } from '../personaProcessBoundaryHarness';
 import { createPersonaFromRole } from '../fixtures/personaFactory';
+import { storeRetentionState } from '../fixtures/retentionState';
 import {
   PERSONA_SOAK_EVIDENCE_SCHEMA_VERSION,
   SOAK_ACCEPTANCE_NUMERIC_CONTRACTS,
@@ -150,15 +145,6 @@ export interface PersonaSoakSummary {
   learningEvidence: LearningRollbackEvidence;
   criteria: SoakCriterionResult[];
   metrics: DailySoakMetric[];
-}
-
-interface MutableFeatureSnapshot {
-  runtimeRetention: boolean;
-  leasePruning: boolean;
-  maintenanceAdmission: boolean;
-  maintenanceDiagnosis: boolean;
-  outcomeMetrics: boolean;
-  outcomeAutoRollback: boolean;
 }
 
 interface ProcessPersona {
@@ -247,26 +233,6 @@ function debugActivity(message: string): void {
   if (process.env.PERSONA_SOAK_DEBUG === 'verbose') {
     process.stderr.write(`[persona-soak] ${message}\n`);
   }
-}
-
-function featureSnapshot(): MutableFeatureSnapshot {
-  return {
-    runtimeRetention: FEATURES.ENABLE_PERSONA_RUNTIME_RETENTION,
-    leasePruning: FEATURES.ENABLE_PERSONA_LEASE_HISTORY_PRUNING,
-    maintenanceAdmission: FEATURES.ENABLE_PERSONA_BEHAVIOR_MAINTENANCE_ADMISSION,
-    maintenanceDiagnosis: FEATURES.ENABLE_PERSONA_BEHAVIOR_MAINTENANCE_DIAGNOSIS,
-    outcomeMetrics: FEATURES.ENABLE_PERSONA_BEHAVIOR_OUTCOME_METRICS,
-    outcomeAutoRollback: FEATURES.ENABLE_PERSONA_BEHAVIOR_OUTCOME_AUTO_ROLLBACK,
-  };
-}
-
-function restoreFeatures(snapshot: MutableFeatureSnapshot): void {
-  FEATURES.ENABLE_PERSONA_RUNTIME_RETENTION = snapshot.runtimeRetention;
-  FEATURES.ENABLE_PERSONA_LEASE_HISTORY_PRUNING = snapshot.leasePruning;
-  FEATURES.ENABLE_PERSONA_BEHAVIOR_MAINTENANCE_ADMISSION = snapshot.maintenanceAdmission;
-  FEATURES.ENABLE_PERSONA_BEHAVIOR_MAINTENANCE_DIAGNOSIS = snapshot.maintenanceDiagnosis;
-  FEATURES.ENABLE_PERSONA_BEHAVIOR_OUTCOME_METRICS = snapshot.outcomeMetrics;
-  FEATURES.ENABLE_PERSONA_BEHAVIOR_OUTCOME_AUTO_ROLLBACK = snapshot.outcomeAutoRollback;
 }
 
 function fenceForClaim(claim: PersonaActivityClaim) {
@@ -708,17 +674,22 @@ async function completeWorkloadBatch(
   }));
 }
 
+/**
+ * One cleanup sweep per simulated day, as a workspace whose measuring week has
+ * passed. Any anomaly fails the soak instead of quietly measuring only.
+ */
 async function compactRuntime(personaId: string, now: number) {
-  await withPersonaRuntimeLock(personaId, async (lock) => {
-    await compactPersonaMailboxItems(personaId, now);
-    await compactPersonaActivities(personaId, now);
-    await compactPersonaFlowDispatches(personaId, now);
-    await applyRetention(
-      await listBehaviorCallPins(personaId),
-      getBehaviorCallPinRetentionPolicy(await listPersonaActivities(personaId), lock),
-      now,
-    );
-  });
+  if ((await readPersonaRuntimeRetentionState()).state.mode !== 'active') {
+    await storeRetentionState({ mode: 'active' });
+  }
+  const cleanup = await runPersonaRuntimeRetentionSweep({ now });
+  if (cleanup.anomalies.length > 0 || cleanup.personasFailed > 0 || cleanup.mode !== 'active') {
+    throw new Error(`Persona history cleanup did not clean up during the soak: ${JSON.stringify({
+      mode: cleanup.mode,
+      anomalies: cleanup.anomalies,
+      personasFailed: cleanup.personasFailed,
+    })}`);
+  }
 
   const before = await listPersonaLeaseRecords(personaId);
   const proofRecords = before
@@ -737,16 +708,23 @@ async function compactRuntime(personaId: string, now: number) {
     .update(stableJsonStringify(proofRecords))
     .digest('hex');
 
-  const previousLeasePruning = FEATURES.ENABLE_PERSONA_LEASE_HISTORY_PRUNING;
+  // Pruning deletes only once measured Persona cleanup is active (#481); the
+  // soak exercises that state directly instead of waiting a simulated week.
+  // The test file mocks the mode (see personaSoak.test.ts).
+  const mode = personaRuntimeRetentionControl.getPersonaRuntimeRetentionMode;
+  const measuredMode = jest.isMockFunction(mode) ? mode.getMockImplementation() : undefined;
+  if (!jest.isMockFunction(mode) || !measuredMode) {
+    throw new Error('Mock personaRuntimeRetentionControl.getPersonaRuntimeRetentionMode with the real one in the soak test file.');
+  }
+  mode.mockResolvedValue('active');
   let pruning: Awaited<ReturnType<typeof prunePersonaLeaseHistory>>;
   try {
-    FEATURES.ENABLE_PERSONA_LEASE_HISTORY_PRUNING = true;
     pruning = await prunePersonaLeaseHistory(personaId, {
       retainedCount: LEASE_HISTORY_SOAK_CAP,
       maxDeletesPerSweep: 10_000,
     });
   } finally {
-    FEATURES.ENABLE_PERSONA_LEASE_HISTORY_PRUNING = previousLeasePruning;
+    mode.mockImplementation(measuredMode);
   }
   const after = await listPersonaLeaseRecords(personaId);
   if (pruning.retainedUnverifiable > 0) {
@@ -1080,11 +1058,6 @@ function terminalLearningActivity(input: {
 }
 
 async function exerciseLearningRollback(seed: number): Promise<LearningRollbackEvidence> {
-  FEATURES.ENABLE_PERSONA_BEHAVIOR_OUTCOME_METRICS = true;
-  FEATURES.ENABLE_PERSONA_BEHAVIOR_OUTCOME_AUTO_ROLLBACK = true;
-  FEATURES.ENABLE_PERSONA_BEHAVIOR_MAINTENANCE_ADMISSION = true;
-  FEATURES.ENABLE_PERSONA_BEHAVIOR_MAINTENANCE_DIAGNOSIS = false;
-
   const setup = await createPersonaFromRole({
     name: 'Soak learning Persona',
     autonomyLevel: 'propose_overrides',
@@ -1347,7 +1320,6 @@ export async function runPersonaSoak(options: PersonaSoakOptions): Promise<Perso
   const faults = defaultFaultSchedule(options.days);
   const expectedFaultIds = faults.map(fault => `day-${fault.day}:${fault.kind}`);
   const metrics: DailySoakMetric[] = [];
-  const features = featureSnapshot();
   const previousClock = _setPersonaRuntimeClockForTests(clock);
   const previousEventConfig = _setPersonaRuntimeEventLogConfigForTests({
     maxSegmentBytes: 1_048_576,
@@ -1394,16 +1366,7 @@ export async function runPersonaSoak(options: PersonaSoakOptions): Promise<Perso
       });
     }
     summary = await runWithWorkspace(workspaceId, async () => {
-      // The harness executes one explicit, evidence-captured sweep per simulated
-      // day. Per-terminal retention would rescan the same growing collections
-      // after every Activity and turn the acceptance harness quadratic again.
-      FEATURES.ENABLE_PERSONA_RUNTIME_RETENTION = false;
-      FEATURES.ENABLE_PERSONA_LEASE_HISTORY_PRUNING = false;
-      FEATURES.ENABLE_PERSONA_BEHAVIOR_MAINTENANCE_ADMISSION = false;
-      FEATURES.ENABLE_PERSONA_BEHAVIOR_MAINTENANCE_DIAGNOSIS = false;
-      FEATURES.ENABLE_PERSONA_BEHAVIOR_OUTCOME_METRICS = false;
-      FEATURES.ENABLE_PERSONA_BEHAVIOR_OUTCOME_AUTO_ROLLBACK = false;
-
+      // The harness executes one explicit, evidence-captured sweep per simulated day.
       const bundle = await createPersonaFromRole({
         name: 'Runtime-backed soak Persona',
         autonomyLevel: 'propose_overrides',
@@ -2229,7 +2192,6 @@ export async function runPersonaSoak(options: PersonaSoakOptions): Promise<Perso
   } finally {
     _setPersonaRuntimeClockForTests(previousClock);
     _setPersonaRuntimeEventLogConfigForTests(previousEventConfig);
-    restoreFeatures(features);
   }
 
   if (options.outputDirectory) {

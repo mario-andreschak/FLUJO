@@ -1,4 +1,5 @@
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } from '@/backend/services/security/bundledFlujoWorkload';
+import { assertHostAccess } from '@/backend/services/accounts/hostAccess';
 import path from 'path';
 import fs from 'fs/promises';
 import { createHash } from 'crypto';
@@ -41,10 +42,7 @@ export interface PreparedGithubServerRuntime extends GithubInstallResult {
 }
 
 
-const INSTALL_TIMEOUT_MS = Math.max(
-  60_000,
-  Number(process.env.FLUJO_GITHUB_INSTALL_TIMEOUT_MS) || 15 * 60 * 1000,
-);
+const INSTALL_TIMEOUT_MS = 15 * 60 * 1000;
 const OUTPUT_TAIL_LIMIT = 8_000;
 
 interface PackageJson {
@@ -137,6 +135,7 @@ async function run(
   secretValues: string[],
 ): Promise<void> {
   await assertBundledFlujoWorkloadEffectCurrent();
+  await assertHostAccess('github-install');
   return new Promise((resolve, reject) => {
     let settled = false;
     let output = '';
@@ -400,7 +399,7 @@ export async function prepareGithubServerRuntime(input: GithubInstallInput): Pro
         secretNames.has(name) ? { value, metadata: { isSecret: true } } : value,
       ]),
     );
-    const config = {
+    const config: Partial<MCPServerConfig> = {
       name: input.name,
       transport: 'stdio',
       command: 'node',
@@ -412,7 +411,7 @@ export async function prepareGithubServerRuntime(input: GithubInstallInput): Pro
       source,
       _installCommand: installCommand,
       _buildCommand: buildCommand,
-    } as unknown as Partial<MCPServerConfig>;
+    };
     return { installed: true, serverName: input.name, config };
   } catch (error) {
     if (error instanceof BundledFlujoWorkloadError) throw error;

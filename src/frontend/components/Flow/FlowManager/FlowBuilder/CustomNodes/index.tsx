@@ -1,4 +1,4 @@
-import React, { memo, useContext, useEffect, useRef, useState } from 'react';
+import React, { memo, useContext, useState } from 'react';
 import { 
   Handle, 
   Position, 
@@ -21,6 +21,7 @@ import DescriptionIcon from '@mui/icons-material/Description';
 import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive';
 import BoltIcon from '@mui/icons-material/Bolt';
 import NoteAddIcon from '@mui/icons-material/NoteAdd';
+import FrontHandRoundedIcon from '@mui/icons-material/FrontHandRounded';
 import BuildRoundedIcon from '@mui/icons-material/BuildRounded';
 import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
 import type { NodeType } from '@/frontend/types/flow/flow';
@@ -28,6 +29,8 @@ import { flowNodeColors, flowNodeLightColors } from '@/frontend/utils/flowPalett
 import { buildNodeInformation } from './nodeInformation';
 import { FlowNamesContext } from './flowNamesContext';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useTimeout } from '@/frontend/hooks/timing';
+import { HUMAN_ROUTE_HANDLES } from '@/utils/shared/humanStep';
 
 // Resource, signal, and trigger nodes use shared semantic tokens because the
 // MUI palette slots are already occupied by the other FlowBuilder node types.
@@ -43,6 +46,9 @@ export const TRIGGER_COLOR_LIGHT = flowNodeLightColors.trigger;
 export const STATIC_COLOR = flowNodeColors.light.static;
 export const STATIC_COLOR_LIGHT = flowNodeLightColors.static;
 
+export const HUMAN_COLOR = flowNodeColors.light.human;
+export const HUMAN_COLOR_LIGHT = flowNodeLightColors.human;
+
 // One authority for per-type node colors instead of five repeated ternary
 // chains. `main` styles borders/icons; `light` styles the header divider.
 const NODE_TYPE_COLORS: Record<NodeType, { main: (theme: Theme) => string; light: (theme: Theme) => string }> = {
@@ -55,6 +61,7 @@ const NODE_TYPE_COLORS: Record<NodeType, { main: (theme: Theme) => string; light
   signal: { main: () => SIGNAL_COLOR, light: () => SIGNAL_COLOR_LIGHT },
   trigger: { main: () => TRIGGER_COLOR, light: () => TRIGGER_COLOR_LIGHT },
   static: { main: () => STATIC_COLOR, light: () => STATIC_COLOR_LIGHT },
+  human: { main: () => HUMAN_COLOR, light: () => HUMAN_COLOR_LIGHT },
 };
 
 const nodeMainColor = (type: NodeType, theme: Theme) => (NODE_TYPE_COLORS[type] ?? NODE_TYPE_COLORS.start).main(theme);
@@ -170,6 +177,7 @@ const QUICK_CONNECT_HANDLES: Record<NodeType, QuickConnectHandle[]> = {
     { handleId: 'static-left-mcp', side: 'left', anchor: '50%' },
     { handleId: 'static-right-mcp', side: 'right', anchor: '50%' },
   ],
+  human: [{ handleId: 'human-bottom', side: 'bottom' }],
 };
 
 const quickConnectRotation: Record<QuickConnectSide, number> = {
@@ -201,6 +209,8 @@ const getNodeIcon = (type: NodeType) => {
     case 'static':
       // Static node (issue #358): pre-authored conversation content.
       return <NoteAddIcon sx={{ color: STATIC_COLOR }} />;
+    case 'human':
+      return <FrontHandRoundedIcon sx={{ color: HUMAN_COLOR }} />;
     default:
       return <ChatIcon sx={{ color: '#7E889E' }} />;
   }
@@ -250,48 +260,32 @@ const CustomNode = ({ id, data, nodeType, selected }: CustomNodeProps & { select
   const { t, tp, formatList } = useI18n();
   const flowNames = useContext(FlowNamesContext);
   const [hoverReady, setHoverReady] = useState(false);
-  const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [hovering, setHovering] = useState(false);
   const information = buildNodeInformation(data, nodeType, { t, tp, formatList }, flowNames);
-
-  useEffect(() => () => {
-    if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
-    if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
-  }, []);
 
   // Selection opens the inspector and pins the add-and-connect controls. This
   // keeps the common "select, then continue building" gesture to one click.
-  useEffect(() => {
-    if (!selected) return;
-    if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
-    if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
-    hoverTimerRef.current = null;
-    hideTimerRef.current = null;
-    setHoverReady(false);
-  }, [selected]);
+  const [wasSelected, setWasSelected] = useState(selected);
+  if (selected !== wasSelected) {
+    setWasSelected(selected);
+    if (selected) {
+      setHoverReady(false);
+      setHovering(false);
+    }
+  }
+
+  // Hovering an unselected step reveals the controls after a short pause and
+  // hides them shortly after the pointer leaves, so passing over does not flash them.
+  useTimeout(() => setHoverReady(true), hovering && !hoverReady ? 450 : null);
+  useTimeout(() => setHoverReady(false), !hovering && hoverReady ? 180 : null);
 
   const quickConnectVisible = !!selected || hoverReady;
 
   const startHoverReveal = () => {
-    if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
-    hideTimerRef.current = null;
-    if (selected || hoverReady || hoverTimerRef.current) return;
-    hoverTimerRef.current = setTimeout(() => {
-      setHoverReady(true);
-      hoverTimerRef.current = null;
-    }, 450);
+    if (!selected) setHovering(true);
   };
 
-  const stopHoverReveal = () => {
-    if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
-    hoverTimerRef.current = null;
-    if (selected) return;
-    if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
-    hideTimerRef.current = setTimeout(() => {
-      setHoverReady(false);
-      hideTimerRef.current = null;
-    }, 180);
-  };
+  const stopHoverReveal = () => setHovering(false);
 
   const requestQuickConnect = (
     event: React.MouseEvent<HTMLButtonElement>,
@@ -522,6 +516,42 @@ const CustomNode = ({ id, data, nodeType, selected }: CustomNodeProps & { select
           />
         </>
       );
+    } else if (nodeType === 'human') {
+      return (
+        <>
+          <Handle
+            id="human-top"
+            type="target"
+            position={Position.Top}
+            style={getProcessHandleStyle(theme)}
+          />
+          <Handle
+            id="human-bottom"
+            type="source"
+            position={Position.Bottom}
+            style={getProcessHandleStyle(theme)}
+            title={t('flows.human.handleYes')}
+            aria-label={t('flows.human.handleYes')}
+          />
+          {/* A connection from these goes where a no, or a time-out, should lead (#1095). */}
+          <Handle
+            id={HUMAN_ROUTE_HANDLES.rejected}
+            type="source"
+            position={Position.Left}
+            style={{ ...getProcessHandleStyle(theme), backgroundColor: theme.palette.error.main }}
+            title={t('flows.human.handleNo')}
+            aria-label={t('flows.human.handleNo')}
+          />
+          <Handle
+            id={HUMAN_ROUTE_HANDLES.timed_out}
+            type="source"
+            position={Position.Right}
+            style={{ ...getProcessHandleStyle(theme), backgroundColor: theme.palette.warning.main }}
+            title={t('flows.human.handleTimeout')}
+            aria-label={t('flows.human.handleTimeout')}
+          />
+        </>
+      );
     } else if (nodeType === 'trigger') {
       // Trigger nodes (issue #241) sit ABOVE the Start node. They have only a
       // bottom source handle — the edge flows Trigger → Start.
@@ -712,4 +742,8 @@ export const TriggerNode = memo(function TriggerNode(props: NodeProps) {
 
 export const StaticNode = memo(function StaticNode(props: NodeProps) {
   return <CustomNode {...props} nodeType="static" selected={props.selected} />;
+});
+
+export const HumanNode = memo(function HumanNode(props: NodeProps) {
+  return <CustomNode {...props} nodeType="human" selected={props.selected} />;
 });

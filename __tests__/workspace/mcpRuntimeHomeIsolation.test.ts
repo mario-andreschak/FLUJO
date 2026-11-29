@@ -163,6 +163,9 @@ describe('stdio MCP runtime homes', () => {
     expect(launchA.env.HOME).not.toBe(launchB.env.HOME);
   });
 
+  // The fixture copies the genuine installed npm (thousands of files) for each of
+  // three runners, about 5.5 s each on Windows; resolving each launch adds about 1 s.
+  const RUNNER_TEST_TIMEOUT_MS = 45_000;
   it('keeps reviewed npx package runners in private runtime cwd outside their managed source roots', async () => {
     const resolveRunner = async (name: string) => {
       const fixture = installTrustedHostProfile({ name, runtimeHome: 'isolated' });
@@ -192,7 +195,7 @@ describe('stdio MCP runtime homes', () => {
     for (const name of ['HOME', 'NPM_CONFIG_CACHE', 'TMP', 'TEMP']) {
       expect(first.launch.env[name]).not.toBe(otherWorkspace.launch.env[name]);
     }
-  });
+  }, RUNNER_TEST_TIMEOUT_MS);
 
   // A stdio server inherits an explicit env, and the MCP SDK's Windows defaults
   // carry no ComSpec. npm takes its script shell from ComSpec without a fallback,

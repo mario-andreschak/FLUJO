@@ -7,7 +7,7 @@ Audited FLUJO revision: `a3612f93dcb83ac3d909698bdeae34c26ee31ef8` on `main`. Th
 October 12 reconciliation: the current outer iframe uses `allow-scripts
 allow-same-origin` on a distinct sandbox origin. The inner View receives the
 intersection of requested and owner-granted permissions; CSP continues to restrict
-network/frame/resource domains. The current candidate pins Apps 2.0.3 and uses the 2026-01-26 wire protocol.
+network/frame/resource domains. The current candidate pins Apps 2.0.4 (no library change from 2.0.3) and uses the 2026-01-26 wire protocol.
 October 15 source-production Tool Tester browser evidence now covers SDK1 HTTP at
 1440px and SDK2 modern HTTP at 390px, including origin separation, same-server
 visibility, links/downloads, consent revocation/remount and pending-work teardown.
@@ -31,7 +31,7 @@ Outcomes use these meanings:
 
 | Area and stable requirement | FLUJO behavior and implementation evidence | Automated evidence | Outcome / limitation |
 | --- | --- | --- | --- |
-| Extension negotiation: advertise `io.modelcontextprotocol/ui` with required MIME types only when Apps is enabled | `src/backend/services/mcp/appsProtocol.ts`; capability construction and reconnect flow in `src/backend/services/mcp/` | `__tests__/mcp/mcpAppsNegotiation.test.ts`, `__tests__/mcp/capabilitiesService.test.ts` | **Compliant.** Per-server opt-in is required; disabled servers retain standard MCP behavior. |
+| Extension negotiation: advertise `io.modelcontextprotocol/ui` with required MIME types only when Apps is enabled | `src/backend/services/mcp/appsProtocol.ts`; capability construction and reconnect flow in `src/backend/services/mcp/` | `__tests__/mcp/mcpAppsNegotiation.test.ts`, `__tests__/mcp/capabilitiesService.test.ts` | **Compliant.** On unless turned off for the server (#1448); servers under an isolation or host-trust policy keep their approved switch; servers with Apps off retain standard MCP behavior. |
 | View protocol revision is `2026-01-26` | `MCP_APPS_PROTOCOL_VERSION` in `appsProtocol.ts`; AppBridge initialization in `src/frontend/components/Chat/McpAppFrame.tsx` | `__tests__/frontend/components/McpAppFrameCompliance.test.ts` | **Compliant.** No draft-only capability is advertised as part of the stable baseline. |
 | UI resource URI uses `ui://`; MIME type is exactly `text/html;profile=mcp-app` | Validation and extraction in `src/shared/utils/mcpApps.ts`; resolution in `src/backend/mcpApps/toolUi.ts` | `__tests__/mcp/mcpApps.test.ts`, `__tests__/mcp/filesystemApp.test.ts` | **Compliant.** Other content types fail closed. |
 | Resource content is supplied as text or base64 blob and is bounded before rendering | Decode, HTML extraction, and byte limits in `mcpApps.ts` and `McpAppFrame.tsx` | `__tests__/mcp/mcpApps.test.ts`, `McpAppFrameCompliance.test.ts` | **Compliant.** Invalid/oversized content is rejected and Chat keeps the ordinary tool result. |

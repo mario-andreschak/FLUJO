@@ -4,6 +4,7 @@ import { getHeapStatistics } from 'node:v8';
 import { pendingAllocationBytes, setAllocationReservation } from './allocationReservations';
 import { getFlowRunAdmissionDiagnostics } from './runAdmission';
 import { ConversationPublicationError, isConversationPublicationError } from './conversationPublicationError';
+import { fileErrorCode, isTransientFileError, retryTransientFileOperation } from '@/utils/transientFileRetry';
 export { ConversationPublicationError, isConversationPublicationError } from './conversationPublicationError';
 
 const MiB = 1024 * 1024;
@@ -305,7 +306,8 @@ export async function flushConversationPublication(key: string): Promise<void> {
   if (fence) throw fence;
 }
 
-const TRANSIENT_ERRNO = new Set(['EBUSY', 'EPERM', 'EACCES', 'EAGAIN', 'EMFILE', 'ENFILE', 'ETIMEDOUT', 'EIO', 'ENOSPC']);
+/** Beyond short-lived file locks: a slow network drive, a flaky disk, a disk that is briefly full. */
+const PRESSURE_ERRNO = new Set(['ETIMEDOUT', 'EIO', 'ENOSPC']);
 const TRANSIENT_NAMES = new Set(['PersonaRuntimeLockTimeoutError', 'WorkspaceSnapshotTimeoutError']);
 export const CONVERSATION_PUBLICATION_RETRY_DELAYS_MS: readonly number[] = Object.freeze([100, 300, 900]);
 
@@ -313,7 +315,7 @@ function transientPublicationFailure(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   if (TRANSIENT_NAMES.has(error.name)) return true;
   if (isConversationPublicationError(error)) return error.code !== 'CONVERSATION_PUBLICATION_DATA';
-  return TRANSIENT_ERRNO.has((error as NodeJS.ErrnoException).code ?? '');
+  return isTransientFileError(error) || PRESSURE_ERRNO.has(fileErrorCode(error) ?? '');
 }
 
 /**
@@ -322,15 +324,10 @@ function transientPublicationFailure(error: unknown): boolean {
  * Each attempt starts as a clean transaction: the log writer rolls back or
  * newline-terminates a partial append, so a retry never concatenates onto it.
  */
-export async function retryConversationPublication<T>(attempt: () => Promise<T>): Promise<T> {
-  for (let tries = 0; ; tries++) {
-    try { return await attempt(); }
-    catch (error) {
-      const delay = CONVERSATION_PUBLICATION_RETRY_DELAYS_MS[tries];
-      if (delay === undefined || !transientPublicationFailure(error)) throw error;
-      await new Promise(resolve => setTimeout(resolve, delay));
-    }
-  }
+export function retryConversationPublication<T>(attempt: () => Promise<T>): Promise<T> {
+  return retryTransientFileOperation(() => attempt(), {
+    label: 'conversation-save', delaysMs: CONVERSATION_PUBLICATION_RETRY_DELAYS_MS, isTransient: transientPublicationFailure,
+  });
 }
 /**
  * Group commit: append one item to the conversation's newest still-unstarted
@@ -378,7 +375,45 @@ export function getConversationPublicationDiagnostics() {
     fences: ledger.fences.size, receipts: ledger.receipts.size, quarantinedWriterSlots: ledger.quarantined, rejected: ledger.rejected };
 }
 
+/**
+ * Whether `value` can be written with one JSON.stringify call: plain JSON data
+ * (as captured publications are), at most `budget` bytes even if every
+ * character were escaped. The walk stops as soon as the budget is spent, so it
+ * costs at most that much work. One native call per small message replaced
+ * thousands of generator steps per save (#757); larger values keep the bounded
+ * part-by-part encoding.
+ */
+function fitsOnePart(value: object, budget: number): boolean {
+  const pending: unknown[] = [value];
+  let bytes = 0;
+  while (pending.length) {
+    const item = pending.pop();
+    if (typeof item === 'string') bytes += item.length * 6 + 2;
+    else if (typeof item === 'number' || typeof item === 'boolean' || item === null) bytes += 24;
+    else if (typeof item !== 'object') return false;
+    else {
+      const array = Array.isArray(item);
+      const prototype = Object.getPrototypeOf(item);
+      if (array ? prototype !== Array.prototype : prototype !== null && prototype !== Object.prototype) return false;
+      if (typeof (item as { toJSON?: unknown }).toJSON === 'function') return false;
+      bytes += 2;
+      let index = 0;
+      for (const key in item) {
+        if (!Object.hasOwn(item, key)) continue;
+        if (array && key !== String(index)) return false;
+        if (!array) bytes += key.length * 6 + 3;
+        bytes += 1;
+        index++;
+        pending.push((item as Record<string, unknown>)[key]);
+      }
+      if (array && index !== (item as unknown[]).length) return false;
+    }
+    if (bytes > budget) return false;
+  }
+  return true;
+}
 function* stringParts(value: string): Generator<string> {
+  if (value.length <= CONVERSATION_PUBLICATION_LIMITS.stringChars) { yield JSON.stringify(value); return; }
   yield '"';
   for (let start = 0; start < value.length;) {
     let end = Math.min(start + CONVERSATION_PUBLICATION_LIMITS.stringChars, value.length);
@@ -392,6 +427,7 @@ function* stringParts(value: string): Generator<string> {
 function* jsonParts(value: unknown): Generator<string> {
   if (typeof value === 'string') { yield* stringParts(value); return; }
   if (value === null || typeof value !== 'object') { yield JSON.stringify(value); return; }
+  if (fitsOnePart(value, CONVERSATION_PUBLICATION_LIMITS.bufferBytes)) { yield JSON.stringify(value); return; }
   const array = Array.isArray(value);
   yield array ? '[' : '{';
   let count = 0;

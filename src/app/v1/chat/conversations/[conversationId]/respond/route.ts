@@ -15,8 +15,12 @@ import { isPersonaOwnedConversationState } from '@/backend/execution/flow/person
 import { resolvePendingApproval, listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import { cancelToolCall } from '@/backend/execution/flow/toolCancelRegistry';
 import { resolveConversationElicitation, InvalidElicitationResponseError } from '@/backend/services/mcp/elicitationRegistry';
+import type { ElicitResult } from '@modelcontextprotocol/sdk/types.js';
 import { resolvePendingQuestion, declinePendingQuestion, InvalidQuestionAnswerError } from '@/backend/services/questionRegistry';
-import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterApproval';
+import { applyApprovalDecision, refusedHumanStepAnswer } from '@/backend/execution/flow/resumeAfterApproval';
+import type { HumanAnswer } from '@/utils/shared/humanStep';
+import { findDelegatedHumanTask } from '@/backend/execution/flow/humanTask';
+import { answerHumanTask, continueAnsweredHumanTask } from '@/backend/services/humanTasks/answerHumanTask';
 import { processChatCompletion } from '@/app/v1/chat/completions/chatCompletionService';
 import { ChatCompletionRequest } from '@/app/v1/chat/completions/requestParser';
 import { flowService } from '@/backend/services/flow/index';
@@ -26,6 +30,7 @@ import {
   resumePersonaFlowDispatch,
   type PersonaFlowDispatchRecord,
 } from '@/backend/services/enduringAgents/personaDispatcher';
+import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/respond/route');
 
@@ -61,10 +66,19 @@ async function personaResumeResponse(
   }, { status: dispatch.state === 'queued' || dispatch.state === 'running' ? 202 : 200 });
 }
 
+/**
+ * Answers to an MCP elicitation: `submit` sends a filled form, `done` says the
+ * person finished a link request, `decline` refuses, and `cancel` dismisses.
+ */
+const ELICITATION_ACTIONS = ['elicitation-submit', 'elicitation-done', 'elicitation-decline', 'elicitation-cancel'] as const;
+type ElicitationAction = typeof ELICITATION_ACTIONS[number];
+const isElicitationAction = (action: string): action is ElicitationAction =>
+  (ELICITATION_ACTIONS as readonly string[]).includes(action);
+
 type RespondRequestBody =
-  | { action: 'approve' | 'reject'; toolCallId: string }
+  | { action: 'approve' | 'reject'; toolCallId: string; human?: HumanAnswer }
   | { action: 'elicitation-submit'; elicitationId: string; content: Record<string, string | number | boolean | string[]> }
-  | { action: 'elicitation-cancel'; elicitationId: string }
+  | { action: 'elicitation-cancel' | 'elicitation-decline' | 'elicitation-done'; elicitationId: string }
   | { action: 'question-answer'; questionId: string; answers: string[][] }
   | { action: 'question-decline'; questionId: string }
   | { action: 'cancelToolCall'; toolCallId: string };
@@ -94,14 +108,14 @@ async function POST_handler(
   try {
     requestBody = await request.json();
     if (!requestBody || typeof requestBody !== 'object' || Array.isArray(requestBody)) throw new Error('An action object is required');
-    const validActions = ['approve', 'reject', 'elicitation-submit', 'elicitation-cancel', 'question-answer', 'question-decline', 'cancelToolCall'];
+    const validActions = ['approve', 'reject', ...ELICITATION_ACTIONS, 'question-answer', 'question-decline', 'cancelToolCall'];
     if (!requestBody.action || !validActions.includes(requestBody.action)) {
       throw new Error(`Invalid request body. action must be one of: ${validActions.join(', ')}`);
     }
     if ((requestBody.action === 'approve' || requestBody.action === 'reject' || requestBody.action === 'cancelToolCall') && !requestBody.toolCallId) {
       throw new Error('toolCallId is required for approve/reject/cancelToolCall actions');
     }
-    if ((requestBody.action === 'elicitation-submit' || requestBody.action === 'elicitation-cancel') && !requestBody.elicitationId) {
+    if (isElicitationAction(requestBody.action) && !('elicitationId' in requestBody && requestBody.elicitationId)) {
       throw new Error('elicitationId is required for elicitation actions');
     }
     if ((requestBody.action === 'question-answer' || requestBody.action === 'question-decline') && !requestBody.questionId) {
@@ -109,11 +123,14 @@ async function POST_handler(
     }
     const id = requestBody.action === 'question-answer' || requestBody.action === 'question-decline'
       ? requestBody.questionId
-      : requestBody.action === 'elicitation-submit' || requestBody.action === 'elicitation-cancel'
-        ? requestBody.elicitationId : requestBody.toolCallId;
+      : 'elicitationId' in requestBody ? requestBody.elicitationId : requestBody.toolCallId;
     if (typeof id !== 'string' || !id.trim() || id.length > 256) throw new Error('A valid input ID is required');
     if (requestBody.action === 'elicitation-submit' && (!requestBody.content
       || typeof requestBody.content !== 'object' || Array.isArray(requestBody.content))) throw new Error('Elicitation content must be an object');
+    if ((requestBody.action === 'approve' || requestBody.action === 'reject') && requestBody.human !== undefined
+      && (!requestBody.human || typeof requestBody.human !== 'object' || Array.isArray(requestBody.human))) {
+      throw new Error('human must be an object with the digest and the answer');
+    }
     if (requestBody.action === 'question-answer' && (!Array.isArray(requestBody.answers)
       || requestBody.answers.some(answer => !Array.isArray(answer) || answer.some(value => typeof value !== 'string')))) {
       throw new Error('Question answers must be arrays of strings');
@@ -157,19 +174,20 @@ async function POST_handler(
 
   // A finished run may briefly retain a mailbox until the external request
   // cancellation/timeout arrives. A late answer must not release its server.
-  if (['question-answer', 'question-decline', 'elicitation-submit', 'elicitation-cancel'].includes(requestBody.action)
+  if ((['question-answer', 'question-decline'].includes(requestBody.action) || isElicitationAction(requestBody.action))
     && ['completed', 'error', 'capped'].includes(responseState?.status ?? '')) {
     return NextResponse.json({ error: 'This conversation is no longer awaiting this input.' }, { status: 404 });
   }
 
   // --- Elicitation submit/cancel (in-request path: run is live, blocked in the handler) ---
-  if (requestBody.action === 'elicitation-submit' || requestBody.action === 'elicitation-cancel') {
+  if ('elicitationId' in requestBody) {
     const { action, elicitationId } = requestBody;
-    const resolve = () => action === 'elicitation-submit'
-      ? resolveConversationElicitation(conversationId, elicitationId, { action: 'accept', content: requestBody.content })
-      : resolveConversationElicitation(conversationId, elicitationId, { action: 'cancel' });
+    const answer: ElicitResult = action === 'elicitation-submit' ? { action: 'accept', content: requestBody.content }
+      : action === 'elicitation-done' ? { action: 'accept' }
+        : action === 'elicitation-decline' ? { action: 'decline' } : { action: 'cancel' };
+    const resolve = () => resolveConversationElicitation(conversationId, elicitationId, answer);
     let result: ReturnType<typeof resolve>;
-    if (action === 'elicitation-submit' && isPersonaOwnedConversationState(responseState)) {
+    if (answer.action === 'accept' && isPersonaOwnedConversationState(responseState)) {
       const authority = responseState?.executionAuthority;
       if (!authority?.commitWhileCurrent) {
         return NextResponse.json({
@@ -234,7 +252,8 @@ async function POST_handler(
     return NextResponse.json({ status: 'running', conversation_id: conversationId });
   }
 
-  const { action, toolCallId } = requestBody as { action: 'approve' | 'reject'; toolCallId: string };
+  const { action, toolCallId, human } = requestBody as { action: 'approve' | 'reject'; toolCallId: string; human?: HumanAnswer };
+  const humanContext = { answer: human, channel: 'chat' as const };
   log.info(`Processing response action`, { requestId, conversationId, action, toolCallId });
 
   // In-request agentic approval (Claude subscription): the run is still live and
@@ -288,6 +307,20 @@ async function POST_handler(
       return NextResponse.json({ error: 'Conversation is not awaiting tool approval' }, { status: 400 });
     }
 
+    // A sub-flow's Human step that this run only shows: answer it where it was asked.
+    const delegated = findDelegatedHumanTask(sharedState, { toolCallId });
+    if (delegated) {
+      const answered = await answerHumanTask({
+        requestId: delegated.requestId, accept: action === 'approve', answer: human ?? {}, channel: 'chat',
+        conversationId: delegated.conversationId, fromThisComputer: assertLocalRequest(request, { strictLoopback: true }) === null,
+      });
+      if (answered.kind === 'refused') {
+        return NextResponse.json({ error: answered.error, fieldErrors: answered.fieldErrors }, { status: answered.status });
+      }
+      continueAnsweredHumanTask(answered);
+      return NextResponse.json({ status: 'running', conversation_id: conversationId, receipt: answered.receipt }, { status: 202 });
+    }
+
     // Persona-owned conversations are continuations of the Activity pinned in
     // persisted attribution. Apply the side-effecting decision only after the
     // dispatcher reacquires that exact Activity and supplies fresh authority.
@@ -301,6 +334,10 @@ async function POST_handler(
       if (!sharedState.pendingToolCalls.some((toolCall) => toolCall.id === toolCallId)) {
         return NextResponse.json({ error: `Pending tool call with ID ${toolCallId} not found` }, { status: 404 });
       }
+      const refused = refusedHumanStepAnswer(sharedState, toolCallId, action, humanContext);
+      if (refused) {
+        return NextResponse.json({ error: refused.error, fieldErrors: refused.fieldErrors }, { status: refused.status });
+      }
       // Approval decisions are intentionally limited to the persisted action and
       // target call. Persona resumes must not accept ambient policy overrides.
       const dispatch = await resumePersonaFlowDispatch({
@@ -311,7 +348,7 @@ async function POST_handler(
         reason: 'approval',
         flowInputPatch: {
           messages: sharedState.messages,
-          requireApproval: sharedState.requireApproval ?? true,
+          requireApproval: requireApprovalOf(sharedState.requireApproval),
           debug: sharedState.debugMode ?? false,
           continueDebug: false,
           userTurn: false,
@@ -322,10 +359,12 @@ async function POST_handler(
             sharedState,
             toolCallId,
             action,
+            humanContext,
           );
           if (decision.outcome === 'tool_not_found') {
             throw new Error(`Pending tool call with ID ${toolCallId} disappeared during resume.`);
           }
+          if (decision.outcome === 'human_refused') throw new Error(decision.error);
           sharedState.lastResponse = undefined;
           sharedState.lastError = undefined;
           sharedState.errorEventEmitted = false;
@@ -345,10 +384,13 @@ async function POST_handler(
     // flip back to 'running' when done). Shared with the headless approval
     // inbox (POST /api/approvals/:id) via applyApprovalDecision so both paths
     // behave identically (issue #115).
-    const decision = await applyApprovalDecision(sharedState, toolCallId, action);
+    const decision = await applyApprovalDecision(sharedState, toolCallId, action, humanContext);
     if (decision.outcome === 'tool_not_found') {
       log.warn(`Pending tool call not found`, { requestId, conversationId, toolCallId });
       return NextResponse.json({ error: `Pending tool call with ID ${toolCallId} not found` }, { status: 404 });
+    }
+    if (decision.outcome === 'human_refused') {
+      return NextResponse.json({ error: decision.error, fieldErrors: decision.fieldErrors }, { status: decision.status });
     }
     const appendedMessages: FlujoChatMessage[] = decision.appendedMessages;
 
@@ -401,9 +443,8 @@ async function POST_handler(
     const response = await processChatCompletion(
       simulatedRequestData,
       true, // flujo
-      // Got here via approval, so keep requiring approval for later calls unless
-      // the run explicitly recorded otherwise.
-      sharedState.requireApproval ?? true,
+      // The conversation's saved setting decides later batches; missing is off (#1284).
+      requireApprovalOf(sharedState.requireApproval),
       false, // flujodebug param ignored on resume (debugMode already in state)
       conversationId
     );

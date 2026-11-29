@@ -1,7 +1,7 @@
 /**
  * Issue #154 — the Claude Subscription adapter's session-RESUME + delta-send
- * path, gated by the experimental `claudeSessionResume` setting (threaded as
- * CompletionInput.sessionResume).
+ * path, used whenever ModelHandler passes CompletionInput.sessionResume (every
+ * full-history node since #1449).
  *
  * The contract this test pins:
  *  - Turn 1 (no session yet): a FULL flatten is sent and NO `resume` option is
@@ -9,7 +9,7 @@
  *  - Turn 2 (session exists, prefix unchanged, history grew): the adapter passes
  *    `resume: <sessionId>` and sends ONLY the delta (the new user message), not
  *    the whole history — the whole point of #154.
- *  - With the flag OFF, the adapter never resumes and always re-flattens.
+ *  - With sessionResume false, the adapter never resumes and always re-flattens.
  *  - A shrunk history (client pruning/divergence) refuses reuse and re-flattens.
  *
  * The Agent SDK is mocked (its ESM load is the reason the adapter imports it
@@ -409,6 +409,27 @@ describe('ClaudeSubscriptionAdapter — session resume (#154)', () => {
     expect(optionsOf(1).resume).toBe('sess-A');
     // ONLY the delta (the new user turn) — not the flattened history.
     expect(await promptContentOf(1)).toBe('follow-up question');
+  });
+
+  it('never counts a forked session as the resumed one and starts fresh afterwards', async () => {
+    const adapter = new ClaudeSubscriptionAdapter();
+    queryMock.mockImplementationOnce(() => successStream('parent-session', 'first answer'));
+    await adapter.createCompletion(baseInput({ sessionResume: true, messages: [{ role: 'user', content: 'hello' }] }));
+    const history: OpenAI.ChatCompletionMessageParam[] = [
+      { role: 'user', content: 'hello' }, { role: 'assistant', content: 'first answer' }, { role: 'user', content: 'next' },
+    ];
+    const accounting: Array<{ partial?: boolean }> = [];
+    // The SDK answers a resume with another root session id (a fork).
+    queryMock.mockImplementationOnce(() => successStream('forked-session', 'second answer'));
+    await expect(adapter.createCompletion(baseInput({ sessionResume: true, messages: history,
+      onSessionEvent: event => { if (event.kind === 'accounting') accounting.push(event.accounting as { partial?: boolean }); },
+    }))).rejects.toThrow('lineage changed');
+    expect(optionsOf(1)).toMatchObject({ resume: 'parent-session' });
+    expect(optionsOf(1).forkSession).toBeUndefined();
+    expect(accounting).toEqual([expect.objectContaining({ partial: true })]);
+    queryMock.mockImplementationOnce(() => successStream('fresh-session'));
+    await adapter.createCompletion(baseInput({ sessionResume: true, messages: [...history, { role: 'user', content: 'again' }] }));
+    expect(optionsOf(2).resume).toBeUndefined();
   });
 
   it('resumes when the contiguous leading system-message count is unchanged', async () => {

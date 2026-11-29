@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'crypto';
+import { BACKGROUND_PAUSE_RETRY_MS, backgroundWorkPause } from '@/backend/services/accounts/background';
 import { bindPersonaNativeOriginalAuthority } from '@/backend/execution/flow/handlers/nativeOriginalHost';
 import { captureOriginalOwnerAuthority, runOriginalOwnerNativeFlow } from '@/backend/services/originalOwner/producer';
 import { ownerDigest } from '@/backend/services/originalOwner/types';
@@ -71,7 +72,6 @@ import type {
 } from '@/backend/execution/flow/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { Flow } from '@/shared/types/flow';
-import { FEATURES } from '@/config/features';
 import {
   PERSONA_MEMORY_GATEWAY_SERVER,
   PERSONA_MEMORY_MAINTENANCE_COMMIT_TOOL,
@@ -147,11 +147,6 @@ import {
   reconcileBehaviorMaintenanceRuns,
 } from './behaviorMaintenance';
 import { recordBehaviorOutcomeSampleSafely } from './behaviorOutcome';
-import {
-  compactPersonaActivities,
-  compactPersonaFlowDispatches,
-  compactPersonaMailboxItems,
-} from './compactRuntime';
 import { ENDURING_AGENT_COLLECTIONS } from './collections';
 import {
   createPersonaActivitySnapshot,
@@ -190,10 +185,6 @@ import {
   type MemoryMaintenanceResult,
 } from './memoryMaintenance';
 import { getPersonaRuntimeClock, type PersonaRuntimeTimer } from './runtimeClock';
-import {
-  getPersonaStorageStats,
-  type PersonaRuntimeCompactionObservation,
-} from './runtimeStorageStats';
 import {
   withPersonaRuntimeLock,
   type PersonaRuntimeLock,
@@ -855,13 +846,6 @@ export interface PersonaFlowDispatcherDependencies {
   projectPersonaCoreAppsIntoFlow: typeof projectPersonaCoreAppsIntoFlow;
   readConversationLog: typeof readConversationLog;
   appendConversationMessage: typeof appendPersonaConversationMessage;
-  getPersonaStorageStats: typeof getPersonaStorageStats;
-  observePersonaRuntimeCompaction: (
-    observation: PersonaRuntimeCompactionObservation,
-  ) => Promise<void>;
-  compactPersonaMailboxItems: typeof compactPersonaMailboxItems;
-  compactPersonaActivities: typeof compactPersonaActivities;
-  compactPersonaFlowDispatches: typeof compactPersonaFlowDispatches;
   runFlow: (input: FlowRunInput) => Promise<FlowRunResult>;
 }
 
@@ -904,18 +888,6 @@ const DEFAULT_DEPENDENCIES: PersonaFlowDispatcherDependencies = {
   projectPersonaCoreAppsIntoFlow,
   readConversationLog,
   appendConversationMessage: appendPersonaConversationMessage,
-  getPersonaStorageStats,
-  observePersonaRuntimeCompaction: async (observation) => {
-    log.info(`Persona runtime retention observation: ${JSON.stringify({
-      compactors: observation.compactors,
-      failures: observation.failures,
-      before: observation.before?.totals,
-      after: observation.after?.totals,
-    })}`);
-  },
-  compactPersonaMailboxItems,
-  compactPersonaActivities,
-  compactPersonaFlowDispatches,
   runFlow,
 };
 
@@ -2124,86 +2096,6 @@ export class PersonaFlowDispatcher {
     }
   }
 
-  private async compactRuntimeAfterTerminal(
-    activity: PersonaActivity,
-    dispatch: PersonaFlowDispatchRecord,
-  ): Promise<PersonaRuntimeCompactionObservation | undefined> {
-    if (!FEATURES.ENABLE_PERSONA_RUNTIME_RETENTION) return undefined;
-
-    const personaId = activity.personaId;
-    if (dispatch.personaId !== personaId) {
-      log.warn(
-        `Skipped Persona runtime retention for Activity ${activity.id}: `
-        + `dispatch ${dispatch.id} belongs to a different Persona.`,
-      );
-      return undefined;
-    }
-    const now = runtimeClock.now();
-    const context = `Persona ${personaId}, Activity ${activity.id}, dispatch ${dispatch.id}`;
-    const observation: PersonaRuntimeCompactionObservation = {
-      compactors: {},
-      failures: [],
-    };
-
-    try {
-      observation.before = await this.inWorkspace(
-        () => this.dependencies.getPersonaStorageStats(personaId),
-      );
-    } catch (error) {
-      log.warn(`Failed to collect pre-retention storage stats for ${context}:`, error);
-    }
-
-    try {
-      observation.compactors.mailboxItems = await this.inWorkspace(
-        () => withPersonaRuntimeLock(
-          personaId,
-          () => this.dependencies.compactPersonaMailboxItems(personaId, now),
-        ),
-      );
-    } catch (error) {
-      observation.failures.push('mailboxItems');
-      log.warn(`Failed to compact mailbox items for ${context}:`, error);
-    }
-
-    try {
-      observation.compactors.activities = await this.inWorkspace(
-        () => withPersonaRuntimeLock(
-          personaId,
-          () => this.dependencies.compactPersonaActivities(personaId, now),
-        ),
-      );
-    } catch (error) {
-      observation.failures.push('activities');
-      log.warn(`Failed to compact Activities for ${context}:`, error);
-    }
-
-    try {
-      observation.compactors.flowDispatches = await this.inWorkspace(
-        () => withPersonaRuntimeLock(
-          personaId,
-          () => this.dependencies.compactPersonaFlowDispatches(personaId, now),
-        ),
-      );
-    } catch (error) {
-      observation.failures.push('flowDispatches');
-      log.warn(`Failed to compact Flow dispatches for ${context}:`, error);
-    }
-
-    // Lease history is intentionally excluded: its small records gain nothing
-    // from soft compaction. Irreversible count pruning runs separately behind
-    // ENABLE_PERSONA_LEASE_HISTORY_PRUNING (issue #478).
-
-    try {
-      observation.after = await this.inWorkspace(
-        () => this.dependencies.getPersonaStorageStats(personaId),
-      );
-    } catch (error) {
-      log.warn(`Failed to collect post-retention storage stats for ${context}:`, error);
-    }
-
-    return observation;
-  }
-
   private async commitTerminal(
     record: PersonaFlowDispatchRecord,
     fence: PersonaLeaseFence,
@@ -2330,22 +2222,6 @@ export class PersonaFlowDispatcher {
         completion.activity,
         assignmentSynchronized,
       );
-      // Retention is awaited for deterministic cutoff behavior, but every
-      // collection has its own post-authoritative lock and failure boundary.
-      const retentionObservation = await this.compactRuntimeAfterTerminal(
-        completion.activity,
-        terminal,
-      );
-      if (retentionObservation) {
-        try {
-          await this.inWorkspace(() => (
-            this.dependencies.observePersonaRuntimeCompaction(retentionObservation)
-          ));
-        } catch (error) {
-          log.warn(`Failed to observe Persona runtime retention for ${fence.activityId}:`, error);
-        }
-      }
-
       let maintenanceRun: BehaviorMaintenanceRun | null = null;
       try {
         // The rollout gate defaults off, making this a no-write call. When
@@ -2455,7 +2331,6 @@ export class PersonaFlowDispatcher {
   private async ensurePostActivityMaintenance(
     source: PersonaFlowDispatchRecord,
   ): Promise<PersonaFlowDispatchRecord | null> {
-    if (!FEATURES.ENABLE_PERSONA_BEHAVIOR_MAINTENANCE_ADMISSION) return null;
     if (
       source.state !== 'completed'
       || source.admission.kind === 'maintenance'
@@ -3662,6 +3537,12 @@ export class PersonaFlowDispatcher {
 
     for (;;) {
       if (control.cancelRequested || this.quiescedPersonas.has(personaId)) return;
+      // Multi-user mode (#574): queued work waits while the workspace owner is
+      // turned off and is looked at again later, so it resumes by itself.
+      if ((await backgroundWorkPause(this.workspaceId)).paused) {
+        this.scheduleWake(personaId, runtimeClock.now() + BACKGROUND_PAUSE_RETRY_MS);
+        return;
+      }
       let claim: PersonaActivityClaim | null;
       try {
         claim = await this.inWorkspace(() => this.dependencies.claimNextPersonaActivity({

@@ -1,15 +1,8 @@
 import { createDefaultSettings } from '@/shared/config/defaultSettings';
 
 describe('fresh-install settings', () => {
-  it('enables the selected experimental features by default', () => {
-    expect(createDefaultSettings().experimental).toEqual({
-      enabled: true,
-      claudeSessionResume: true,
-      autoUnloadOllamaModels: true,
-      compactionEnabled: true,
-      subflowDetachedInvocation: true,
-      subflowSessions: true,
-    });
+  it('holds no feature switches (#1449)', () => {
+    expect(createDefaultSettings().experimental).toEqual({});
   });
 
   it('returns independent settings objects', () => {

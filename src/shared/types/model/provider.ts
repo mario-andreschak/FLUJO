@@ -1,20 +1,30 @@
+import { ANTIGRAVITY_EFFORT_LEVELS, antigravityModelTakesEffort } from './antigravityEffort';
+
 /**
  * Supported model providers (the vendor / endpoint identity).
  */
-export type ModelProvider =
-  | 'openai'
-  | 'azure'
-  | 'openrouter'
-  | 'requesty'
-  | 'anthropic'
-  | 'gemini'
-  | 'mistral'
-  | 'xai'
-  | 'ollama'
-  | 'litellm'
-  | 'claude-subscription'
-  | 'codex'
-  | 'antigravity-cli';
+export const MODEL_PROVIDERS = [
+  'openai',
+  'azure',
+  'openrouter',
+  'requesty',
+  'martllm',
+  'anthropic',
+  'gemini',
+  'mistral',
+  'xai',
+  'ollama',
+  'litellm',
+  'claude-subscription',
+  'codex',
+  'antigravity-cli',
+] as const;
+export type ModelProvider = typeof MODEL_PROVIDERS[number];
+
+/** True for a provider id FLUJO knows, such as one read from an API answer. */
+export function isModelProvider(value: unknown): value is ModelProvider {
+  return MODEL_PROVIDERS.some((provider) => provider === value);
+}
 
 /** Stable Azure OpenAI data-plane API version used for new connections. */
 export const AZURE_OPENAI_DEFAULT_API_VERSION = '2024-10-21';
@@ -45,16 +55,23 @@ export const AZURE_OPENAI_DEFAULT_API_VERSION = '2024-10-21';
  * - 'antigravity-cli' -> AntigravityCliAdapter, drives the official Antigravity CLI
  *                   with its local account login or a Gemini API key.
  */
-export type ModelAdapter =
-  | 'openai'
-  | 'openai-responses'
-  | 'openrouter-agent'
-  | 'azure'
-  | 'gemini'
-  | 'anthropic'
-  | 'claude-cli'
-  | 'codex-cli'
-  | 'antigravity-cli';
+export const MODEL_ADAPTERS = [
+  'openai',
+  'openai-responses',
+  'openrouter-agent',
+  'azure',
+  'gemini',
+  'anthropic',
+  'claude-cli',
+  'codex-cli',
+  'antigravity-cli',
+] as const;
+export type ModelAdapter = typeof MODEL_ADAPTERS[number];
+
+/** True for an adapter id FLUJO knows, such as one read from an API answer. */
+export function isModelAdapter(value: unknown): value is ModelAdapter {
+  return MODEL_ADAPTERS.some((adapter) => adapter === value);
+}
 
 /** CLI adapters that can use a host login when no API key was configured. */
 export function supportsLocalModelAuth(adapter?: string): boolean {
@@ -89,6 +106,12 @@ export type ModelServiceTier = 'default' | 'priority';
 export interface ModelConfigurationCapabilities {
   /** Temperature, presented to users as Creativity. */
   creativity?: { min: number; max: number; step: number };
+  /**
+   * The request format has no Creativity setting any more (Anthropic Messages,
+   * API version 2026-10-21). A value saved earlier is kept as it is but never
+   * sent, and the settings show a note instead of the field.
+   */
+  keepsUnusedCreativity?: boolean;
   /** Provider-supported qualitative reasoning values. */
   effortLevels?: ModelReasoningEffort[];
   /** Gemini 3+ qualitative thinking levels. */
@@ -135,7 +158,7 @@ export function validateModelConfiguration(
 
   const capabilities = getModelConfigurationCapabilities(model.provider, model.adapter, model.name ?? '');
 
-  if (model.temperature !== undefined && model.temperature !== '') {
+  if (model.temperature !== undefined && model.temperature !== '' && !capabilities.keepsUnusedCreativity) {
     const temperature = typeof model.temperature === 'number'
       ? model.temperature
       : typeof model.temperature === 'string' ? Number(model.temperature) : NaN;
@@ -227,9 +250,13 @@ export function getModelConfigurationCapabilities(
   }
 
   if (resolvedAdapter === 'antigravity-cli') {
-    // FLUJO does not map generation controls onto the native CLI contract.
-    // Keep stale SDK settings out of requests until a mapping is verified.
-    return { maxOutputTokens: false };
+    // The CLI owns every other generation control. Its --effort picks one of
+    // the levels `agy models` lists for the model; the model editor narrows
+    // this vocabulary to that list and the CLI refuses any other level.
+    return {
+      ...(antigravityModelTakesEffort(name) ? { effortLevels: [...ANTIGRAVITY_EFFORT_LEVELS] } : {}),
+      maxOutputTokens: false,
+    };
   }
 
   if (resolvedAdapter === 'codex-cli') {
@@ -255,9 +282,7 @@ export function getModelConfigurationCapabilities(
 
   if (resolvedAdapter === 'anthropic') {
     return {
-      ...(!ANTHROPIC_ADAPTIVE_MODEL.test(name)
-        ? { creativity: { min: 0, max: 1, step: 0.1 } }
-        : {}),
+      keepsUnusedCreativity: true,
       ...(ANTHROPIC_EFFORT_MODEL.test(name)
         ? { effortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] as ModelReasoningEffort[] }
         : {}),
@@ -329,6 +354,10 @@ export const PROVIDER_INFO: Record<ModelProvider, Omit<ProviderInfo, 'id'>> = {
   requesty: {
     label: 'Requesty',
     baseUrl: 'https://router.requesty.ai/v1'
+  },
+  martllm: {
+    label: 'MartLLM',
+    baseUrl: 'https://api.martllm.com/v1'
   },
   xai: {
     label: 'X.ai',
@@ -527,6 +556,19 @@ export const PROVIDER_PROFILES: ProviderProfile[] = [
     // name to `policy/<policy-name>` and the router applies that policy's
     // fallback chain. Policies also appear in Requesty's /v1/models listing,
     // so the autocomplete surfaces them automatically.
+  },
+  {
+    // OpenAI-compatible gateway (formerly UberLLM; api.uberllm.dev still
+    // answers). One key covers its catalogue of `vendor/model` ids, which its
+    // /models listing returns in the shape the autocomplete already reads.
+    // Not official OpenAI, so the system message keeps its usual first place.
+    id: 'martllm',
+    label: 'MartLLM',
+    provider: 'martllm',
+    adapter: 'openai',
+    sdkLabel: 'OpenAI SDK',
+    baseUrl: 'https://api.martllm.com/v1',
+    showBaseUrl: true,
   },
   {
     id: 'xai',

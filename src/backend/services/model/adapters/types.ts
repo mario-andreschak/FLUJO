@@ -157,10 +157,9 @@ export interface CompletionInput {
    * present and a reusable session exists for this node), the adapter resumes
    * the persisted SDK session and sends only the per-turn delta instead of
    * re-flattening the whole history. When false/omitted the adapter always
-   * re-flattens (the always-correct fallback). Claude reuse is gated by the
-   * experimental `claudeSessionResume` setting; Codex reuse is enabled by
-   * default. Both are only set for full-history nodes (a wire-scoped view can't
-   * be reconciled against the session's watermark).
+   * re-flattens (the always-correct fallback). ModelHandler sets it for Claude
+   * subscription, Codex and Antigravity, only on full-history nodes (a
+   * wire-scoped view can't be reconciled against the session's watermark).
    * Request/response adapters ignore it.
    */
   sessionResume?: boolean;
@@ -174,6 +173,12 @@ export interface CompletionInput {
   codexSession?: CodexSessionMetadata;
   /** Structured-output constraint for capable Codex/OpenAI-compatible routes. */
   outputSchema?: Record<string, unknown>;
+  /**
+   * Ask the provider to summarize `messages` itself instead of answering
+   * (#1091). Only the Anthropic adapter supports it: its result carries the
+   * signed summary in `providerMetadata.anthropicCompaction`, or it throws.
+   */
+  nativeCompaction?: { instructions: string };
   /** Replace or invalidate the durable Codex metadata after an adapter turn. */
   onCodexSessionChange?: (session: CodexSessionMetadata | undefined) => void;
   /** Conversation-owned native output; canonical history remains authoritative. */
@@ -312,6 +317,13 @@ export interface CompletionInput {
    */
   runResourceMarkers?: Map<string, ToolResourceMarker>;
   /**
+   * The AI step's own tool result size limit and the conversation whose run
+   * resources keep moved results (#1226). Adapters that call FLUJO's tools
+   * themselves size each result with these; `store` falls back to
+   * `conversationId`.
+   */
+  toolResults?: import('@/shared/toolResultLimit').StepToolResults;
+  /**
    * Cache-routing hint for providers with a sharded automatic prompt cache
    * (OpenAI's `prompt_cache_key`). Requests carrying the same key AND the same
    * prefix are routed to the same machine, so a warm cache is actually found
@@ -419,6 +431,11 @@ export function assertReadOnlyAssessmentInput(input: CompletionInput): void {
   input.signal.throwIfAborted();
 }
 
+function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
+  return (typeof value === 'object' || typeof value === 'function') && value !== null
+    && Symbol.asyncIterator in value && typeof value[Symbol.asyncIterator] === 'function';
+}
+
 /**
  * Wrap one concrete SDK/CLI invocation with durable request observation. Archive
  * failures remain best-effort except bounded admission, required conversation
@@ -450,9 +467,8 @@ export async function observeSdkRequest<T>(
   };
   try {
     const result = await task();
-    const iterable = result as unknown as AsyncIterable<unknown> | null | undefined;
-    if (iterable && typeof iterable[Symbol.asyncIterator] === 'function') {
-      const asyncIterable = iterable;
+    if (isAsyncIterable(result)) {
+      const asyncIterable = result;
       async function* observedIterator(): AsyncGenerator<unknown> {
         try {
           for await (const item of asyncIterable) yield item;

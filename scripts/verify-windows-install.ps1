@@ -109,9 +109,9 @@ try {
     if (-not (Test-Path -LiteralPath $launcher)) { throw 'Global launcher was not created.' }
     $browserNode = 'node'
     if ($requiresPrivateNode) {
-        $browserNode = Join-Path $cli 'runtime\node-v22.23.4-win-x64\node.exe'
+        $browserNode = Join-Path $cli 'runtime\node-v24.22.1-win-x64\node.exe'
         $result.bootstrappedNodeVersion = & $browserNode --version
-        if ($LASTEXITCODE -ne 0 -or $result.bootstrappedNodeVersion -cne 'v22.23.4') { throw 'Private Node bootstrap did not install the qualified runtime.' }
+        if ($LASTEXITCODE -ne 0 -or $result.bootstrappedNodeVersion -cne 'v24.22.1') { throw 'Private Node bootstrap did not install the qualified runtime.' }
         if ($manifest.prerequisites | Where-Object command -eq 'node') { throw 'Private Node runtime was incorrectly registered for shared WinGet removal.' }
         $result.nodeBootstrapPassed = $true
     }
@@ -126,8 +126,14 @@ try {
     # A second execution must safely update the actual installed checkout.
     $rerun = Start-Process -FilePath $installer -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/TASKS=desktopicon', "/DIR=`"$target`"", "/LOG=`"$evidence\rerun-setup.log`"") -WindowStyle Hidden -Wait -PassThru
     $result.rerunExitCode = $rerun.ExitCode
-    if ($rerun.ExitCode -ne 0 -or (git -C $target rev-parse HEAD) -cne $env:GITHUB_SHA) {
-        throw 'Rerunning the installed version failed or changed its source revision.'
+    if ($rerun.ExitCode -ne 0) {
+        $installError = Join-Path $cli 'install-error.txt'
+        $reason = if (Test-Path -LiteralPath $installError) { (Get-Content -LiteralPath $installError -Raw).Trim() } else { 'no install-error.txt was written' }
+        throw "Rerunning the installed version failed: setup exited $($rerun.ExitCode). $reason"
+    }
+    $rerunRevision = git -C $target rev-parse HEAD
+    if ($rerunRevision -cne $env:GITHUB_SHA) {
+        throw "Rerunning the installed version changed its source revision from $env:GITHUB_SHA to $rerunRevision."
     }
     $result.rerunPassed = $true
     if ((Get-Content -LiteralPath $sentinel -Raw).Trim() -cne 'Keep existing user data') {

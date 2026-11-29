@@ -2,8 +2,8 @@
  * Tests for the experimental MCP v2-beta protocol support (spec revision 2026-07-28).
  *
  * Covers the three seams the feature adds:
- *  1. isMcpBetaProtocolEnabled — reads the experimental flag from the Settings blob,
- *     defaulting to disabled on a missing value or a storage failure.
+ *  1. usesNegotiatingClient — every server except protected and websocket ones
+ *     since #1449; negotiation falls back to the classic handshake per server.
  *  2. shouldRecreateClient — a toggle flip must rebuild the connection (a v1 client
  *     can never be reused as a beta client or vice versa), while a stable beta
  *     connection with an unchanged config must NOT be rebuilt (the restart-death-
@@ -20,6 +20,8 @@ jest.mock("@/utils/storage/backend", () => ({
 }));
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { InMemoryTransport as BetaInMemoryTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport as BetaStdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import {
   createNewClient,
@@ -29,7 +31,7 @@ import {
 } from "@/backend/services/mcp/connection";
 import {
   activateStdioOAuthMrtrController,
-  isMcpBetaProtocolEnabled,
+  usesNegotiatingClient,
   isBetaClient,
   createNewBetaClient,
   createBetaTransport,
@@ -69,22 +71,14 @@ beforeEach(() => {
 });
 afterEach(() => approvedHost.restore());
 
-describe("isMcpBetaProtocolEnabled", () => {
-  it("is disabled when the settings blob has no experimental section", async () => {
-    loadItemMock.mockResolvedValue({ speech: { enabled: false } });
-    expect(await isMcpBetaProtocolEnabled()).toBe(false);
-  });
-
-  it("is enabled when the flag is set", async () => {
-    loadItemMock.mockResolvedValue({
-      experimental: { enabled: true, mcpBetaProtocol: true },
-    });
-    expect(await isMcpBetaProtocolEnabled()).toBe(true);
-  });
-
-  it("is disabled when storage fails (best-effort read)", async () => {
-    loadItemMock.mockRejectedValue(new Error("disk gone"));
-    expect(await isMcpBetaProtocolEnabled()).toBe(false);
+describe("usesNegotiatingClient", () => {
+  it("negotiates for every server except protected and websocket ones; old settings change nothing (#1449)", () => {
+    loadItemMock.mockResolvedValue({ experimental: { mcpBetaProtocol: false } });
+    expect(usesNegotiatingClient(stdio(), false)).toBe(true);
+    expect(usesNegotiatingClient(streamable(), false)).toBe(true);
+    expect(usesNegotiatingClient({ transport: "websocket" }, false)).toBe(false);
+    expect(usesNegotiatingClient(stdio(), true)).toBe(false);
+    expect(loadItemMock).not.toHaveBeenCalled();
   });
 });
 
@@ -182,6 +176,30 @@ describe("shouldRecreateClient — stable beta connections", () => {
 });
 
 describe("beta factories", () => {
+  it("delivers resource, Claude channel and MCP events notifications to the handlers it was built with", async () => {
+    const seen: Array<[string, unknown]> = [];
+    const methods = [
+      "notifications/resources/updated",
+      "notifications/claude/channel",
+      "notifications/events/event",
+    ];
+    const handlers = Object.fromEntries(methods.map(method => [method, (params: unknown) => { seen.push([method, params]); }]));
+    const client = createNewBetaClient(stdio(), undefined, undefined, handlers);
+    const server = new Server({ name: "srv", version: "1" }, { capabilities: { resources: { subscribe: true } } });
+    const [clientSide, serverSide] = BetaInMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverSide), client.connect(clientSide as never)]);
+    await server.notification({ method: "notifications/resources/updated", params: { uri: "file:///a" } });
+    await server.notification({ method: "notifications/claude/channel", params: { content: "hi" } });
+    await server.notification({ method: "notifications/events/event", params: { eventId: "e", name: "n" } });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(seen).toEqual([
+      ["notifications/resources/updated", expect.objectContaining({ uri: "file:///a" })],
+      ["notifications/claude/channel", expect.objectContaining({ content: "hi" })],
+      ["notifications/events/event", expect.objectContaining({ eventId: "e" })],
+    ]);
+    await client.close();
+  });
+
   it("marks beta clients and leaves v1 clients unmarked", () => {
     expect(isBetaClient(createNewBetaClient(stdio()))).toBe(true);
     expect(isBetaClient(createNewClient(stdio()) as Client)).toBe(false);
@@ -202,7 +220,7 @@ describe("beta factories", () => {
     expect(beta.__flujoStdioKey).toBe(v1.__flujoStdioKey);
   });
 
-  it("keeps the exact base stdio transport through negotiation and defers MRTR attachment", async () => {
+  it("hands the SDK a stdio subclass, so the server/discover probe runs on FLUJO's own process, and defers MRTR attachment", async () => {
     const beta = (await createBetaTransport(stdio())) as BetaStdioClientTransport & {
       __flujoKind?: string;
     };
@@ -210,19 +228,24 @@ describe("beta factories", () => {
 
     expect(beta.__flujoKind).toBe("stdio");
     expect(beta).toBeInstanceOf(BetaStdioClientTransport);
-    expect(Object.getPrototypeOf(beta)).toBe(
-      BetaStdioClientTransport.prototype,
-    );
+    // The SDK clones only its exact base class into a hidden probe process.
+    expect(Object.getPrototypeOf(beta)).not.toBe(BetaStdioClientTransport.prototype);
+    expect(Object.prototype.hasOwnProperty.call(Object.getPrototypeOf(beta), "_dispose")).toBe(false);
     expect(controller).toBeDefined();
     expect(controller).not.toBe(beta);
 
     // connect() installs the SDK callbacks before FLUJO activates the adapter.
+    const prototype = Object.getPrototypeOf(beta);
     beta.onmessage = jest.fn();
     activateStdioOAuthMrtrController(beta);
-    expect(Object.getPrototypeOf(beta)).toBe(
-      BetaStdioClientTransport.prototype,
-    );
+    expect(Object.getPrototypeOf(beta)).toBe(prototype);
     expect(getStdioOAuthMrtrController(beta)).toBe(controller);
+  });
+
+  it("asks stdio servers server/discover with a bounded probe, remote servers in auto mode", () => {
+    const negotiation = (client: unknown) => (client as { _versionNegotiation: unknown })._versionNegotiation;
+    expect(negotiation(createNewBetaClient(stdio()))).toEqual({ mode: "auto", probe: { timeoutMs: 20_000 } });
+    expect(negotiation(createNewBetaClient(streamable()))).toEqual({ mode: "auto" });
   });
 
   it("stashes kind + http key on streamable transports and refuses websocket", async () => {

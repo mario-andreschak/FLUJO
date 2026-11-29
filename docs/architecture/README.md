@@ -27,6 +27,12 @@ Docker probes do not qualify an installed FLUJO artifact or shared/team deployme
 
 ## Decision Records
 
+- [Multi-user and teams plan](./multi-user-plan.md): opt-in accounts, the
+  workspace as the unit of ownership, team workspaces, data layout, migration
+  and the step order for #573, #574 and #575 (epic #212).
+- [Multi-user contracts](./multi-user-contracts.md): account files, passwords,
+  browser sessions, API tokens, access rules, route kinds and how each person's
+  secrets are protected (#573).
 - [Shared model-input and wire-preview contract](./model-input-contract.md):
   Debugger data contracts and backend compatibility type exports.
 - [Shared debugger state view](./debugger-state-view.md):
@@ -39,6 +45,9 @@ Docker probes do not qualify an installed FLUJO artifact or shared/team deployme
 - [Persona run context contract](./persona-run-contract.md):
   Attributed instruction/snapshot decisions, caller ownership and ordered
   source-regression traces for incremental execution simplification (#571).
+- [Human step node](./human-step-node.md): a flow step that waits for a
+  person's approval, typed answers or edit, bound to a digest of what they saw,
+  saved across restarts and ended by a deadline (#1095).
 - [Single-gate tool approval proposal](./tool-approval-single-gate-proposal.md):
   Proposed conversation-scoped approval contract, workflow evidence, state and API
   requirements, verification matrix, and required stakeholder sign-off for issue #469.

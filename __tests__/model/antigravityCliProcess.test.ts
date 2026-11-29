@@ -20,6 +20,11 @@ class FakeChild extends EventEmitter {
 }
 const runtime: AntigravityCliRuntime = { home: 'private', workingDirectory: 'neutral', env: { GEMINI_API_KEY: 'private-key' }, cleanup: async () => {} };
 let child: FakeChild;
+/** Waits until the CLI runs and FLUJO listens for it to end, however long a busy machine takes to get there. */
+async function started(): Promise<void> {
+  while (child.listenerCount('close') === 0) await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+}
 beforeEach(() => {
   child = new FakeChild();
   mockSpawn.mockReset().mockImplementation(() => { setImmediate(() => child.emit('spawn')); return child; });
@@ -142,8 +147,123 @@ test('catalog cancellation kills its child and sanitized command failures omit n
   await expect(readAntigravityCliCommand(runtime, 'models')).rejects.toThrow('Antigravity model discovery failed. Check the connection authentication and runtime.');
 });
 
+const initLine = (id: string) => JSON.stringify({ event: 'init', conversation_id: id, init: { cwd: 'neutral', tools: [], permission_mode: 'request-review', agent: 'flujo' } }) + '\n';
+
+test('a reopened conversation receives the prompt only after init confirms its identity', async () => {
+  let sent = '';
+  child.stdin.on('data', chunk => { sent += String(chunk); });
+  child.stdin.on('finish', () => {
+    child.stdout.write('{"event":"result","result":{"conversation_id":"saved-1","status":"SUCCESS","response":"done"}}\n');
+    setImmediate(() => child.emit('close', 0));
+  });
+  const events: string[] = [];
+  const running = runAntigravityCli({ runtime, model: 'default', prompt: 'next question', signal: new AbortController().signal,
+    resumeConversationId: 'saved-1', onEvent: event => { events.push(`${event.event}:${sent ? 'sent' : 'held'}`); } });
+  await started();
+  expect(sent).toBe('');
+  child.stdout.write(initLine('saved-1'));
+  await running;
+  const args = mockSpawn.mock.calls[0][1] as string[];
+  expect(args.slice(args.indexOf('--conversation'), args.indexOf('--conversation') + 2)).toEqual(['--conversation', 'saved-1']);
+  expect(JSON.parse(sent).message.content).toContain('next question');
+  expect(events).toEqual(['init:held', 'result:sent']);
+});
+
+test.each([
+  ['a new conversation instead of the saved one', () => child.stdout.write(initLine('new-conversation'))],
+  ['an exit before init', () => setImmediate(() => child.emit('close', 0))],
+])('a missed reopen (%s) sends nothing and reports a resume miss', async (_name, act) => {
+  let sent = '';
+  child.stdin.on('data', chunk => { sent += String(chunk); });
+  const onEvent = jest.fn();
+  const running = runAntigravityCli({ runtime, model: 'default', prompt: 'delta only', signal: new AbortController().signal, resumeConversationId: 'saved-1', onEvent });
+  await started();
+  act();
+  await expect(running).rejects.toMatchObject({ name: 'AntigravityResumeMiss' });
+  expect(sent).toBe('');
+  expect(onEvent).not.toHaveBeenCalled();
+});
+
+test('an unsafe saved conversation identity is never passed to the CLI', async () => {
+  await expect(runAntigravityCli({ runtime, model: 'default', prompt: 'x', signal: new AbortController().signal, resumeConversationId: '--dangerously-skip-permissions', onEvent: () => {} }))
+    .rejects.toMatchObject({ name: 'AntigravityResumeMiss' });
+  expect(mockSpawn).not.toHaveBeenCalled();
+});
+
+test('a sign-in failure reported only in the result event still gets sign-in guidance', async () => {
+  child.stdin.on('finish', () => {
+    child.stdout.write('{"event":"result","result":{"conversation_id":"id","status":"ERROR","response":"","error":"authentication required secret-token"}}\n');
+    setImmediate(() => child.emit('close', 1));
+  });
+  const failure = await run().catch((error: Error) => error);
+  expect(failure).toBeInstanceOf(Error);
+  expect((failure as Error).message).toMatch(/complete Google sign-in/);
+  expect((failure as Error).message).not.toContain('secret-token');
+});
+
+test.each([
+  ['Authentication expired. Please log back in. secret-token', /complete Google sign-in/, false],
+  ['network unreachable secret-token', /^Antigravity model discovery failed\. Check the connection authentication and runtime\.$/, true],
+])('catalog failure %j is explained without native text', async (diagnostic, expected, transient) => {
+  child.stdin.on('finish', () => { child.stderr.write(diagnostic); setImmediate(() => child.emit('close', 1)); });
+  const failure = await readAntigravityCliCommand(runtime, 'models').catch((error: Error) => error);
+  expect((failure as Error).message).toMatch(expected);
+  expect((failure as Error).message).not.toContain('secret-token');
+  expect((failure as { transient?: boolean }).transient).toBe(transient);
+});
+
 test('rejects an oversized catalog and terminates before retaining more output', async () => {
   child.stdin.on('finish', () => child.stdout.write('x'.repeat(1024 * 1024 + 1)));
   await expect(readAntigravityCliCommand(runtime, 'models')).rejects.toThrow('Antigravity model catalog exceeded its limit.');
   expect(child.kill).toHaveBeenCalled();
+});
+
+test('a chosen effort reaches the CLI next to the model, and an unknown level never does', async () => {
+  child.stdin.on('finish', () => {
+    child.stdout.write('{"event":"result","result":{"conversation_id":"id","status":"SUCCESS","response":"done"}}\n');
+    setImmediate(() => child.emit('close', 0));
+  });
+  await runAntigravityCli({ runtime, model: 'gemini-3.1-pro', effort: 'low', prompt: 'x', signal: new AbortController().signal, onEvent: () => {} });
+  const args = mockSpawn.mock.calls[0][1] as string[];
+  expect(args.slice(args.indexOf('--model'), args.indexOf('--model') + 4)).toEqual(['--model', 'gemini-3.1-pro', '--effort', 'low']);
+  mockSpawn.mockClear();
+  await expect(runAntigravityCli({ runtime, model: 'gemini-3.1-pro', effort: '--dangerously-skip-permissions' as 'low', prompt: 'x', signal: new AbortController().signal, onEvent: () => {} }))
+    .rejects.toThrow('Unsupported Antigravity effort level.');
+  expect(mockSpawn).not.toHaveBeenCalled();
+});
+
+// Refusals printed by the official CLI 1.4.8 before it starts a conversation.
+test.each([
+  ['invalid model selection (--model "gemini-3.1-pro" --effort "medium"): gemini-3.1-pro has no "medium" effort (available: low, high)',
+    'This Antigravity model has no "medium" effort level. It offers low, high. Choose one of them in the model settings.'],
+  ['invalid model selection (--model "gemini-3.1-pro-high" --effort "low"): --model gemini-3.1-pro-high conflicts with --effort=low',
+    'This Antigravity model name already includes an effort level. Choose the name without the level to pick an effort, or clear the effort setting.'],
+  ['invalid model selection (--model "no-such-model" --effort "high"): --effort is not supported for model "no-such-model"',
+    'This Antigravity model has no effort levels. Clear the effort setting in the model settings.'],
+  ['invalid model selection (--model "no-such-model" --effort ""): model no-such-model is not recognized as a known model or custom model in settings',
+    'The Antigravity CLI does not know this model. Reload the model list and choose a listed model.'],
+  ['invalid model selection (--model "x" --effort "high"): something new account@example.com',
+    'The Antigravity CLI refused this model selection. Reload the model list and check the model and effort settings.'],
+])('the CLI refusal %j is explained in FLUJO words, also when reopening a conversation', async (diagnostic, expected) => {
+  for (const resumeConversationId of [undefined, 'saved-1']) {
+    child = new FakeChild();
+    mockSpawn.mockReset().mockImplementation(() => {
+      setImmediate(() => {
+        child.emit('spawn');
+        child.stdout.write(JSON.stringify({ event: 'result', result: { conversation_id: '', status: 'ERROR', response: '', error: diagnostic, num_turns: 0 } }) + '\n');
+        setImmediate(() => child.emit('close', 1));
+      });
+      return child;
+    });
+    let sent = '';
+    child.stdin.on('data', chunk => { sent += String(chunk); });
+    const onEvent = jest.fn();
+    const failure = await runAntigravityCli({ runtime, model: 'gemini-3.1-pro', prompt: 'x', signal: new AbortController().signal, onEvent,
+      ...(resumeConversationId ? { resumeConversationId } : {}) }).catch((error: Error) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toBe(expected);
+    expect((failure as Error).name).not.toBe('AntigravityResumeMiss');
+    expect(onEvent).not.toHaveBeenCalled();
+    if (resumeConversationId) expect(sent).toBe('');
+  }
 });

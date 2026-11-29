@@ -15,10 +15,11 @@ export interface ChatCompletionMetadata {
   conversationId?: string;
 
   /**
-   * Indicates if tool calls within a Flujo execution require user approval before proceeding.
-   * Expected value: "true"
+   * The conversation's "Require tool approvals" setting for this run and the ones
+   * after it: "true" or "false". Left out, the conversation's saved setting applies
+   * (off for a new conversation).
    */
-  requireApproval?: "true";
+  requireApproval?: "true" | "false";
 
   /**
    * Indicates if the request should be executed in debug mode (step-by-step).
@@ -193,6 +194,20 @@ export type FlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
   contextUsage?: import('./model/contextUsage').ModelContextUsage | null;
 
   /**
+   * Display-only: this reply is complete as far as it goes, but stopped early
+   * because it reached the model's output length limit. The chat shows a soft
+   * notice instead of an error; never sent to a model.
+   */
+  cutOff?: 'length';
+
+  /**
+   * Display-only: the model handed off to Finish and, asked once more, still
+   * wrote no answer (#1419). The chat shows a soft notice and the reply says
+   * so in words; never sent to a model.
+   */
+  noAnswer?: true;
+
+  /**
    * Trusted provenance for an inter-agent delivery. Its user role is a provider
    * transport detail, not a human sender. Persist this metadata for transcript
    * display; strip it from provider wire messages while retaining the textual
@@ -203,6 +218,29 @@ export type FlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
     senderName?: string;
     recipientConversationId: string;
     kind: 'message' | 'completion';
+  };
+
+  /**
+   * Trusted provenance for an event an automation steered into this running
+   * conversation (#1401). The user role is a transport detail: the content is
+   * the automation's prompt plus the event as labelled, untrusted data. Shown
+   * in the transcript; stripped from provider wire messages like agentMessage.
+   */
+  triggerEvent?: {
+    executionId: string;
+    executionName?: string;
+    serverName: string;
+    source: 'events' | 'claude-channel';
+  };
+
+  /**
+   * FLUJO wrote this message to keep the agent working on the chat's goal
+   * (#1225). The user role is a transport detail, not the person. Shown in the
+   * transcript; stripped from provider wire messages like agentMessage.
+   */
+  goalTurn?: {
+    goalId: string;
+    round: number;
   };
 
   /** Token usage for the call/run that produced this message; may cover multiple model requests. */
@@ -220,6 +258,13 @@ export type FlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
     /** Subset of `promptTokens` written to the provider prompt cache. */
     cacheWriteTokens?: number;
   };
+
+  /**
+   * Display-only: the AI server answered this model call without saying how
+   * many tokens it used, so the chat says "not reported" instead of counting 0.
+   * Never sent to a model.
+   */
+  usageNotReported?: true;
 
   /**
    * Provider-neutral media attached to or generated with this message.

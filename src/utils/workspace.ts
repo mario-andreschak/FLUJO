@@ -4,6 +4,8 @@ import { AsyncLocalStorage } from 'async_hooks';
 import { randomUUID } from 'crypto';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { getDataDir } from './paths';
+import { replaceFileWithRetry, retryTransientFileOperation } from './transientFileRetry';
+import { SharedFreshChecks } from './sharedFreshCheck';
 
 /**
  * Workspaces (#406) — a logical namespace *beneath* the existing FLUJO data root.
@@ -112,24 +114,37 @@ export function normalizeWorkspaceName(value: unknown): string {
 
 /** `<data root>/workspaces` — the only place workspace trees may live. */
 export function getWorkspacesDir(): string {
-  return path.join(getDataDir(), 'workspaces');
+  const dataDir = getDataDir();
+  if (workspacesDirFor?.dataDir !== dataDir) workspacesDirFor = { dataDir, dir: path.join(dataDir, 'workspaces') };
+  return workspacesDirFor.dir;
 }
+let workspacesDirFor: { dataDir: string; dir: string } | undefined;
 
 /**
  * `<data root>/workspaces/<name>`, validated *and* containment-checked. The
  * second check is redundant given the allowlist, but it is cheap and it means a
  * future loosening of the pattern cannot silently become a traversal bug.
+ * Every storage path is built from it, so a checked result is remembered for
+ * its root and name (#757).
  */
 export function getWorkspaceDir(workspace?: string): string {
-  const name = normalizeWorkspaceName(workspace);
   const root = getWorkspacesDir();
+  if (checkedWorkspaceDirs?.root !== root) checkedWorkspaceDirs = { root, dirs: new Map() };
+  const known = checkedWorkspaceDirs.dirs.get(workspace);
+  if (known !== undefined) return known;
+  const name = normalizeWorkspaceName(workspace);
   const resolved = path.resolve(root, name);
   const rel = path.relative(root, resolved);
   if (rel === '' || rel.startsWith('..') || path.isAbsolute(rel)) {
     throw new InvalidWorkspaceNameError(workspace);
   }
+  if (checkedWorkspaceDirs.dirs.size >= CHECKED_WORKSPACE_DIRS) checkedWorkspaceDirs.dirs.clear();
+  checkedWorkspaceDirs.dirs.set(workspace, resolved);
   return resolved;
 }
+/** Only names that passed the check enter; more workspaces than this simply start over. */
+const CHECKED_WORKSPACE_DIRS = 1024;
+let checkedWorkspaceDirs: { root: string; dirs: Map<string | undefined, string> } | undefined;
 
 /**
  * The data root *for the selected workspace*. This is the drop-in replacement for
@@ -427,27 +442,6 @@ const metadataHost = globalThis as typeof globalThis & {
 };
 const metadataWrites = metadataHost.__flujoWorkspaceMetadataWritesV1 ??= new Map();
 
-// Windows refuses to replace a file while any reader holds it open (EPERM/
-// EBUSY/EACCES). `.workspace.json` is read on every roots/list and project
-// tool call, so such a conflict is routine and clears within milliseconds.
-// The attempts bound only one write: nothing is fenced, the next write starts
-// fresh.
-const RETRYABLE_RENAME_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
-const MAX_RENAME_ATTEMPTS = 15;
-
-async function replaceFile(temporary: string, target: string): Promise<void> {
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      await fs.rename(temporary, target);
-      return;
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (attempt >= MAX_RENAME_ATTEMPTS || !code || !RETRYABLE_RENAME_CODES.has(code)) throw error;
-      await new Promise(resolve => setTimeout(resolve, Math.min(100, 5 * 2 ** (attempt - 1)) + Math.random() * 10));
-    }
-  }
-}
-
 /**
  * The current record for a write. An unreadable (corrupt) file starts over
  * from an empty record, as the roots editor always did, so saving the
@@ -487,7 +481,7 @@ export async function updateWorkspaceMetadata(
       const temporary = path.join(dir, `${WORKSPACE_METADATA_FILE}.${process.pid}.${randomUUID()}.tmp`);
       await fs.writeFile(temporary, `${JSON.stringify(next, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
       try {
-        await replaceFile(temporary, target);
+        await replaceFileWithRetry(temporary, target, { label: 'workspace-metadata-replace' });
       } catch (error) {
         await fs.rm(temporary, { force: true });
         throw error;
@@ -560,7 +554,7 @@ export async function listWorkspaces(): Promise<WorkspaceInfo[]> {
   };
   let entries: WorkspaceDirent[] = [];
   try {
-    entries = (await fs.readdir(root, { withFileTypes: true })) as unknown as WorkspaceDirent[];
+    entries = await fs.readdir(root, { withFileTypes: true });
   } catch (error) {
     // No workspaces directory yet (fresh install, or migration not run): the
     // default workspace is still the correct answer.
@@ -597,9 +591,18 @@ export async function listWorkspaces(): Promise<WorkspaceInfo[]> {
   return Promise.all(sortedNames.map(workspaceInfo));
 }
 
+// Every request revalidates its workspace's folders; requests arriving
+// together share one fresh check of the disk (#757).
+const existenceChecks = new SharedFreshChecks<boolean>();
+const folderChecks = new SharedFreshChecks<string>();
+
 /** Whether a (syntactically valid) workspace exists on disk. */
-export async function workspaceExists(workspace: string): Promise<boolean> {
-  if (!isValidWorkspaceName(workspace)) return false;
+export function workspaceExists(workspace: string): Promise<boolean> {
+  if (!isValidWorkspaceName(workspace)) return Promise.resolve(false);
+  return existenceChecks.run(getWorkspaceDir(workspace), () => checkWorkspaceExists(workspace));
+}
+
+async function checkWorkspaceExists(workspace: string): Promise<boolean> {
   try {
     const entries = await fs.readdir(getWorkspacesDir(), { withFileTypes: true });
     const aliases = entries.filter(entry =>
@@ -826,12 +829,20 @@ export async function updateWorkspaceRoots(
 }
 
 
-/** Permanently delete a non-default workspace and all of its owned data. */
-export async function deleteWorkspace(workspace: string): Promise<void> {
-  return withWorkspaceNamespaceMutation(() => deleteWorkspaceWithinNamespaceLock(workspace));
+/**
+ * Permanently remove a non-default workspace and all of its owned data.
+ * `stopWorkspace` runs inside that workspace first and must stop everything
+ * that still uses its files; `deleteWorkspace` in
+ * `src/backend/services/workspace/workspaceDeletion.ts` supplies it.
+ */
+export async function removeWorkspace(workspace: string, stopWorkspace: () => Promise<void>): Promise<void> {
+  return withWorkspaceNamespaceMutation(() => removeWorkspaceWithinNamespaceLock(workspace, stopWorkspace));
 }
 
-async function deleteWorkspaceWithinNamespaceLock(workspace: string): Promise<void> {
+/** A just-stopped MCP server or the indexer can still hold a file in the tree: about 1.5 s in total. */
+const WORKSPACE_DELETE_RETRY_DELAYS_MS: readonly number[] = Object.freeze([100, 200, 400, 800]);
+
+async function removeWorkspaceWithinNamespaceLock(workspace: string, stopWorkspace: () => Promise<void>): Promise<void> {
   const name = assertValidWorkspaceName(workspace);
   if (name === DEFAULT_WORKSPACE) {
     throw new WorkspaceMutationError(
@@ -840,47 +851,19 @@ async function deleteWorkspaceWithinNamespaceLock(workspace: string): Promise<vo
     );
   }
   const dir = await resolveManagedWorkspace(name);
-  const { stopAndDrainPersonaGoalRuntime } = await import('@/backend/services/enduringAgents/goalRuntime');
-  await runWithWorkspace(name, () => stopAndDrainPersonaGoalRuntime());
-  const { mcpService } = await import('@/backend/services/mcp');
-  const disconnected = await runWithWorkspace(name, () => mcpService.disconnectAll('workspace deletion'));
-  const unconfirmed = new Set(disconnected.failed);
-  for (const receipt of disconnected.shutdownReceipts) {
-    if (receipt.exitOutcome === 'unknown' || receipt.isolation?.cleanupOutcome === 'unknown') unconfirmed.add(receipt.serverName);
-  }
-  if (unconfirmed.size > 0) {
-    throw new Error(`Cannot delete workspace while ${unconfirmed.size} MCP server(s) remain open.`);
-  }
-  
-  // Force delete with retry logic for EBUSY (Windows file locking)
-  const maxRetries = 5;
-  const baseDelayMs = 100;
-  
-  for (let attempt = 0; attempt < maxRetries; attempt++) {
-    try {
-      await fs.rm(dir, { recursive: true, force: true });
-      return; // Success
-    } catch (error) {
-      const errno = (error as NodeJS.ErrnoException).code;
-      const isLastAttempt = attempt === maxRetries - 1;
-      
-      // Retry on EBUSY (resource busy/locked) and EPERM (permission denied, can happen on Windows)
-      if (!isLastAttempt && (errno === 'EBUSY' || errno === 'EPERM')) {
-        const delay = baseDelayMs * Math.pow(2, attempt); // Exponential backoff
-        await new Promise(resolve => setTimeout(resolve, delay));
-        continue;
-      }
-      
-      // Re-throw if not retryable or last attempt
-      throw error;
-    }
-  }
+  await runWithWorkspace(name, stopWorkspace);
+  await retryTransientFileOperation(() => fs.rm(dir, { recursive: true, force: true }), {
+    label: 'workspace-delete', delaysMs: WORKSPACE_DELETE_RETRY_DELAYS_MS,
+  });
 }
 
-
 /** Create the complete workspace-owned directory set if missing. Idempotent. */
-export async function ensureWorkspaceDirs(workspace?: string): Promise<string> {
+export function ensureWorkspaceDirs(workspace?: string): Promise<string> {
   const dir = getWorkspaceDir(workspace);
+  return folderChecks.run(dir, () => checkWorkspaceDirs(dir));
+}
+
+async function checkWorkspaceDirs(dir: string): Promise<string> {
   const workspacesRoot = await ensureWorkspacesRoot();
 
   const expectedName = path.basename(dir);

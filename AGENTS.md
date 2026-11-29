@@ -8,7 +8,18 @@ existing screenshots rather than committing identical copies.
 Perform cleanup and file deletions through the flujo-bash MCP. Keep the primary
 development checkout on `main`; remove temporary branches after delivery.
 
+Delete only what you created, by its exact path. Temp, scratchpad and worktree
+folders are shared with other agents working at the same time: never clean them
+with a wildcard or name pattern, and never remove another session's worktree,
+branch or files.
+
 `npm run check:repo-hygiene` enforces the file rules above.
+
+# Issues kept for newcomers
+
+Leave issues labelled `good first issue` to first-time human contributors. Do
+not fix them in an agent session unless Mario asks for that exact issue. When
+one closes, open a replacement and update `docs/contributing/starter-backlog.md`.
 
 # Corrections become checks
 
@@ -26,7 +37,15 @@ return. Take the first of these that works:
 Before you call a change a user can see done, check it in a throwaway FLUJO with
 the `verify-flujo` skill and keep the proof.
 
-Then add a row to the table. The recipe is `.claude/skills/correct/SKILL.md`.
+Then record the rule as its own small file in `docs/corrections/`, never as a
+table here: one file per rule keeps parallel branches from editing the same
+lines. `npm run check:corrections` fails when a rule names a lint rule, file,
+test or script that does not exist, or a check that CI never runs;
+`npm run check:corrections -- --list` prints every rule with its check. The
+recipe is `.claude/skills/correct/SKILL.md`.
+
+Changed an API route? Run `npm run check:routes`: unlock gate, multi-user kind,
+record ids and `docs/api-reference/routes.md`.
 
 Code that already broke a rule when the rule arrived is listed in
 `eslint-suppressions.json`. That list only shrinks: ESLint fails on entries
@@ -37,21 +56,6 @@ that are no longer needed (`npm run lint:prune` removes them) and
 
 Write code that needs no comment, and never use a comment to explain away a
 workaround.
-
-| Rule | Enforced by |
-|---|---|
-| Fix the cause; no comments that justify a workaround | `flujo/no-workaround-comment` |
-| Every lint or type exception names its rule and reason | `flujo/disable-needs-reason`, `@typescript-eslint/ban-ts-comment` |
-| No `as unknown as` casts | `flujo/no-double-cast` |
-| Keep work off the event loop: no synchronous file calls in `src/` | `flujo/no-sync-fs` |
-| Resolve links without blocking but keep the path's spelling: `realpath` from `@/utils/realpath`, not `fs.promises.realpath` | `flujo/no-sync-fs` message, `__tests__/utils/realpath.test.ts` |
-| No raw timers in UI code; use `src/frontend/hooks/timing.ts` | `flujo/no-raw-timers` |
-| Effects, refs and state follow React's rules | `react-hooks/*` in `eslint.config.mjs` |
-| `backend`, `frontend` and `shared` import only what their layer allows | `__tests__/architecture/importBoundaries.test.ts` |
-| Repository hygiene | `scripts/check-repo-hygiene.mjs` |
-| Every page has exactly one feature map entry | `scripts/check-feature-map.mjs` |
-| A conversation save's fences, quarantined slots, intent files and writer locks heal when their owner settles or its process is gone; no chat stays blocked | `npm run check:formal` (`docs/formal/`), `__tests__/flow/conversationPublication.property.test.ts` |
-| Resilience over refusal | Prose: needs judgment |
 
 # Resilience over refusal
 

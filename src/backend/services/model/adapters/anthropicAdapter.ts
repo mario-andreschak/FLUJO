@@ -15,6 +15,23 @@ import { v4 as uuidv4 } from 'uuid';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import { mediaTypeFromMime } from '@/shared/types/model/media';
 import { assertOwnerCredentialAdapterRoute } from '@/backend/execution/extensions';
+import { ANTHROPIC_API_VERSION, ANTHROPIC_PREVIOUS_API_VERSION } from './anthropicApiVersion';
+import type { AnthropicCompactionRecord, ModelProviderMetadata } from '@/shared/types/openai';
+import type { Model } from '@/shared/types/model';
+import {
+  ANTHROPIC_COMPACTION_BETA,
+  ANTHROPIC_COMPACTION_MAX_TOKENS,
+  anthropicCompactionAvailable,
+  AnthropicCompactionMissingError,
+  compactionRecordOf,
+  compactionRecordOfMessage,
+  compactionUsage,
+  isCompactionRefusal,
+  isTransientCompactionFailure,
+  markAnthropicCompactionRefused,
+  placeCompactionBlock,
+  textAfterCompaction,
+} from './anthropicCompaction';
 
 const log = createLogger('backend/services/model/adapters/anthropicAdapter');
 
@@ -23,9 +40,6 @@ const log = createLogger('backend/services/model/adapters/anthropicAdapter');
 // per-model Model.maxTokens). It is no longer a silent ceiling: when a value is
 // resolved it is used verbatim, so larger caps are honored (issue #173).
 const DEFAULT_MAX_TOKENS = 8192;
-
-const CAPABILITY_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
-const modelCapabilityCache = new Map<string, { supportsTemperature: boolean; expiresAt: number }>();
 
 // --- Prompt caching -------------------------------------------------------
 //
@@ -94,114 +108,72 @@ export function isCacheControlRejection(err: unknown): boolean {
 }
 
 /**
+ * Endpoints (provider + baseURL) that refused {@link ANTHROPIC_API_VERSION}:
+ * an Anthropic-compatible server that only knows the earlier version. They get
+ * {@link ANTHROPIC_PREVIOUS_API_VERSION} instead, under which every request
+ * FLUJO builds is equally valid. In-process only, like `rejectedCacheControl`:
+ * a restart costs at most one more retry.
+ */
+const previousVersionEndpoints = new Set<string>();
+
+/** Test seam: forget which endpoints refused the current API version. */
+export function __resetApiVersionSupport(): void {
+  previousVersionEndpoints.clear();
+}
+
+/**
+ * True when a 400 names the `anthropic-version` header itself. Deliberately
+ * narrow, like {@link isCacheControlRejection}: a 400 about the request body
+ * (a field the version refuses, say) propagates unchanged instead of being
+ * hidden by a quiet move to the older version.
+ */
+export function isApiVersionRejection(err: unknown): boolean {
+  const status = (err as { status?: number })?.status;
+  if (status !== 400) return false;
+  const haystack = [
+    (err as { message?: string })?.message,
+    JSON.stringify((err as { error?: unknown })?.error ?? ''),
+  ]
+    .join(' ')
+    .toLowerCase();
+  return haystack.includes('anthropic-version');
+}
+
+/**
  * How many optional request features `complete()` can negotiate away
- * (`cache_control`, `temperature`) — the retry bound for its attempt loop.
+ * (`cache_control`, the current API version, a signed summary block) — the
+ * retry bound for its attempt loop.
  */
-const DROPPABLE_FEATURES = 2;
+const DROPPABLE_FEATURES = 3;
 
-/** True when a 400 is Anthropic telling us `temperature` is gone on this model. */
-function isTemperatureDeprecated(err: unknown): boolean {
-  return (
-    err instanceof Anthropic.BadRequestError &&
-    err.message.includes('temperature') &&
-    err.message.toLowerCase().includes('deprecated')
-  );
-}
+/** One request body; `beta` is set when it asks for or carries native compaction. */
+type AnthropicRequest = {
+  params: Anthropic.MessageCreateParamsNonStreaming;
+  beta?: Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
+};
 
-/** Clears the capability cache. Call in tests between cases. */
-export function clearModelCapabilityCache(): void {
-  modelCapabilityCache.clear();
-}
+type AnthropicReply = Anthropic.Message | Anthropic.Beta.BetaMessage;
 
 /**
- * Static denylist of model-name substrings that no longer accept the
- * `temperature` sampling parameter (Anthropic deprecated it for adaptive-
- * thinking models starting with claude-opus-4-7).
- *
- * Rules:
- * - Match is case-insensitive substring; we use lowercase model names.
- * - Prefer false-negatives (include temperature) over false-positives (break
- *   the call) for unknown models: an unsupported temperature produces a 400
- *   that the retry path catches; a missing temperature on a model that wants it
- *   would silently change behaviour.
+ * Client options for one connection. A client holds exactly one credential in
+ * SDK 1.x. An API key still goes out in `X-Api-Key`, as it did before 1.x:
+ * the Claude API accepts it there, and gateways or Anthropic-compatible
+ * servers behind a custom base URL (Microsoft Foundry among them) read it from
+ * that header. OpenRouter expects its key as a bearer token.
  */
-export const TEMPERATURE_DEPRECATED_SUBSTRINGS = [
-  'claude-opus-4-7',
-  'claude-opus-4-8',
-  'claude-opus-4-9',
-  'claude-opus-5',
-  'claude-fable-4',
-  'claude-fable-5',
-  'claude-sonnet-5',
-  'claude-haiku-5',
-] as const;
-
-async function fetchTemperatureSupportFromApi(
-  client: Anthropic,
-  modelName: string
-): Promise<boolean | null> {
-  try {
-    const model = await client.models.retrieve(modelName);
-    const caps = (model as unknown as Record<string, unknown>)['capabilities'] as Record<string, unknown> | undefined;
-    const thinking = caps?.['thinking'] as Record<string, unknown> | undefined;
-    const types = thinking?.['types'] as Record<string, unknown> | undefined;
-    const adaptive = types?.['adaptive'] as Record<string, unknown> | undefined;
-    if (typeof adaptive?.['supported'] === 'boolean') {
-      // adaptive.supported === true → model uses only adaptive thinking → no temperature
-      return !adaptive['supported'];
-    }
-    return null; // capability field absent — unknown
-  } catch {
-    return null; // API unavailable or model not returned — fall back to static list
-  }
-}
-
-/**
- * Returns true when the Anthropic model is expected to accept the `temperature`
- * parameter; false for models that reject it with a 400.
- *
- * Resolution order:
- * 1. Cache hit (keyed by lowercase model name, TTL 5 min).
- * 2. Live API lookup via client.models.retrieve (when client is provided).
- * 3. Static denylist fallback (TEMPERATURE_DEPRECATED_SUBSTRINGS).
- */
-export async function anthropicModelSupportsTemperature(
-  modelName: string,
-  client?: Anthropic
-): Promise<boolean> {
-  const key = modelName.toLowerCase().replace(/\./g, '-');
-
-  // 1. Cache hit
-  const cached = modelCapabilityCache.get(key);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.supportsTemperature;
-  }
-
-  // 2. Live API lookup
-  if (client) {
-    const apiResult = await fetchTemperatureSupportFromApi(client, modelName);
-    if (apiResult !== null) {
-      modelCapabilityCache.set(key, {
-        supportsTemperature: apiResult,
-        expiresAt: Date.now() + CAPABILITY_CACHE_TTL_MS,
-      });
-      return apiResult;
-    }
-    log.debug(
-      'Anthropic Models API returned no temperature capability info; using static denylist',
-      { model: modelName }
-    );
-  }
-
-  // 3. Static denylist fallback
-  const staticResult = !TEMPERATURE_DEPRECATED_SUBSTRINGS.some(s => key.includes(s));
-  if (client) {
-    modelCapabilityCache.set(key, {
-      supportsTemperature: staticResult,
-      expiresAt: Date.now() + CAPABILITY_CACHE_TTL_MS,
-    });
-  }
-  return staticResult;
+export function anthropicClientOptions(input: {
+  provider?: string;
+  apiKey: string;
+  baseUrl?: string;
+}): ConstructorParameters<typeof Anthropic>[0] {
+  return {
+    ...(input.provider === 'openrouter'
+      ? { authToken: input.apiKey }
+      : { apiKey: input.apiKey, defaultHeaders: { 'X-Api-Key': input.apiKey, Authorization: null } }),
+    // Honour a custom base URL if one was configured; otherwise the SDK
+    // default (api.anthropic.com) is used.
+    ...(input.baseUrl ? { baseURL: input.baseUrl } : {}),
+  };
 }
 
 /**
@@ -212,12 +184,23 @@ export async function anthropicModelSupportsTemperature(
  *     (consecutive tool results are merged into one user message, as the API
  *     requires)
  */
-export function toAnthropicMessages(messages: OpenAI.ChatCompletionMessageParam[]): {
+export function toAnthropicMessages(
+  messages: OpenAI.ChatCompletionMessageParam[],
+  options: {
+    /** Send a native summary as its signed block (#1091); false sends it as plain text. */
+    compactionBlock?: boolean;
+    /** A compaction request summarizes every message it gets, a final reply included. */
+    keepTrailingAssistant?: boolean;
+  } = {},
+): {
   system?: string;
   messages: Anthropic.MessageParam[];
+  /** The signed summary that goes first; `merged` means messages[0] holds the records after it. */
+  compaction?: { record: AnthropicCompactionRecord; merged: boolean };
 } {
   const systemParts: string[] = [];
   const out: Anthropic.MessageParam[] = [];
+  let compaction: { record: AnthropicCompactionRecord; merged: boolean } | undefined;
 
   const pushToolResult = (toolUseId: string, content: string) => {
     const block: Anthropic.ToolResultBlockParam = {
@@ -302,6 +285,15 @@ export function toAnthropicMessages(messages: OpenAI.ChatCompletionMessageParam[
     if (msg.role === 'assistant') {
       const blocks: Anthropic.ContentBlockParam[] = [];
       const text = extractText(msg.content ?? '');
+      // The signed block must open `messages`; anywhere else it is a 400.
+      const record = options.compactionBlock !== false && !compaction && out.length === 0 && !msg.tool_calls?.length
+        ? compactionRecordOfMessage(msg) : undefined;
+      const after = record ? textAfterCompaction(text, record) : undefined;
+      if (record && after !== undefined) {
+        compaction = { record, merged: after.length > 0 };
+        if (after) out.push({ role: 'assistant', content: [{ type: 'text', text: after }] });
+        continue;
+      }
       if (text) blocks.push({ type: 'text', text });
 
       for (const tc of msg.tool_calls ?? []) {
@@ -324,7 +316,7 @@ export function toAnthropicMessages(messages: OpenAI.ChatCompletionMessageParam[
   // Anthropic API requires the last message to be a user turn.
   // If the message list (after all processing) still ends with an assistant
   // turn, drop it. This prevents a 400 on models that don't support prefill.
-  while (out.length > 0 && out[out.length - 1].role === 'assistant') {
+  while (!options.keepTrailingAssistant && out.length > (compaction?.merged ? 1 : 0) && out[out.length - 1].role === 'assistant') {
     out.pop();
     log.warn('toAnthropicMessages: stripped trailing assistant message — Anthropic API requires user-last');
   }
@@ -332,6 +324,7 @@ export function toAnthropicMessages(messages: OpenAI.ChatCompletionMessageParam[
   return {
     system: systemParts.length > 0 ? systemParts.join('\n\n') : undefined,
     messages: out,
+    ...(compaction ? { compaction } : {}),
   };
 }
 
@@ -360,6 +353,7 @@ export function toAnthropicTools(
  * shape that can carry the marker.
  */
 function withCacheControl(message: Anthropic.MessageParam): Anthropic.MessageParam | null {
+  if (message.role === 'system') return null;
   const { content } = message;
 
   if (typeof content === 'string') {
@@ -454,7 +448,7 @@ export function applyCacheBreakpoints(input: {
 /** Map an Anthropic response back into an OpenAI-shaped ChatCompletion. */
 function toChatCompletion(
   fallbackModel: string,
-  resp: Anthropic.Message
+  resp: AnthropicReply
 ): { completion: OpenAI.Chat.Completions.ChatCompletion; media: ModelMediaPart[] } {
   let text = '';
   const toolCalls: OpenAI.ChatCompletionMessageFunctionToolCall[] = [];
@@ -473,7 +467,7 @@ function toChatCompletion(
         },
       });
     } else {
-      const nativeBlock = block as unknown as Record<string, unknown>;
+      const nativeBlock: Record<string, unknown> = { ...block };
       const nativeType = typeof nativeBlock.type === 'string' ? nativeBlock.type : '';
       if (['image', 'audio', 'video', 'file', 'document'].includes(nativeType)) {
         const source = nativeBlock.source && typeof nativeBlock.source === 'object'
@@ -562,6 +556,79 @@ function toChatCompletion(
 }
 
 /**
+ * The answer to a compaction request: the summary as the reply text and the
+ * signed block in `providerMetadata`. Its tokens come from `usage.iterations`.
+ */
+function toCompactionResult(model: Model, resp: AnthropicReply): CompletionResult {
+  const record = compactionRecordOf(resp, model.name);
+  const usage = compactionUsage(resp.usage);
+  const promptTokens = usage.input + usage.cacheRead + usage.cacheWrite;
+  const providerMetadata: ModelProviderMetadata = { anthropicCompaction: record };
+  return {
+    completion: {
+      id: resp.id,
+      object: 'chat.completion',
+      created: Math.floor(Date.now() / 1000),
+      model: resp.model || model.name,
+      choices: [{
+        index: 0,
+        finish_reason: 'stop',
+        logprobs: null,
+        message: { role: 'assistant', content: record.block.content, refusal: null },
+      }],
+      usage: {
+        prompt_tokens: promptTokens,
+        completion_tokens: usage.output,
+        total_tokens: promptTokens + usage.output,
+        prompt_tokens_details: { cached_tokens: usage.cacheRead, cache_write_tokens: usage.cacheWrite },
+      },
+    },
+    providerMetadata,
+    // The summary call's input is not the conversation's next request.
+    contextUsage: null,
+  };
+}
+
+/** Forwards streamed text and tool-call deltas as they arrive. */
+async function relayStream(stream: object, input: CompletionInput, liveMessageId: string): Promise<void> {
+  // The real SDK stream is async-iterable. Keeping the finalMessage-only
+  // fallback also supports older SDK-compatible clients and test doubles.
+  if (!(Symbol.asyncIterator in stream)) return;
+  const toolIndexes = new Map<number, number>();
+  let nextToolIndex = 0;
+  for await (const rawEvent of stream as AsyncIterable<unknown>) {
+    const event = rawEvent as Anthropic.RawMessageStreamEvent;
+    if (event.type === 'content_block_start' && event.content_block.type === 'tool_use') {
+      const toolIndex = nextToolIndex++;
+      toolIndexes.set(event.index, toolIndex);
+      input.onModelDelta?.({
+        messageId: liveMessageId,
+        toolCallDelta: {
+          index: toolIndex,
+          id: event.content_block.id,
+          nameDelta: event.content_block.name,
+        },
+      });
+    } else if (event.type === 'content_block_delta') {
+      if (event.delta.type === 'text_delta' && event.delta.text) {
+        input.onModelDelta?.({ messageId: liveMessageId, contentDelta: event.delta.text });
+      } else if (event.delta.type === 'input_json_delta' && event.delta.partial_json) {
+        const toolIndex = toolIndexes.get(event.index);
+        if (toolIndex != null) {
+          input.onModelDelta?.({
+            messageId: liveMessageId,
+            toolCallDelta: {
+              index: toolIndex,
+              argumentsDelta: event.delta.partial_json,
+            },
+          });
+        }
+      }
+    }
+  }
+}
+
+/**
  * Native Anthropic adapter (using @anthropic-ai/sdk). Used by the
  * "Anthropic (Native)" provider profile. Supports tool calling: tools are
  * translated to Anthropic's tool schema and `tool_use` responses are mapped
@@ -569,8 +636,10 @@ function toChatCompletion(
  */
 export class AnthropicAdapter implements CompletionAdapter {
   async createCompletion(input: CompletionInput): Promise<CompletionResult> {
-    return this.complete(input, 'createCompletion', async (client, params, options) => ({
-      message: await client.messages.create(params, options),
+    return this.complete(input, 'createCompletion', async (client, request, options) => ({
+      message: request.beta
+        ? await client.beta.messages.create(request.beta, options)
+        : await client.messages.create(request.params, options),
     }));
   }
 
@@ -579,61 +648,27 @@ export class AnthropicAdapter implements CompletionAdapter {
    * client.messages.stream() helper to open a native streaming connection,
    * then collects the final assembled Message via stream.finalMessage().
    *
-   * AUDIT NOTE (issue #274): As of the audit at baseSha
-   * 18dbcbbbf7223aba499f4bc8f5489e5a52010ef8 there was no streaming branch in
-   * this adapter. This method adds one proactively so that the same temperature
-   * guard and catch-and-retry applied to createCompletion cannot be bypassed by
-   * callers that prefer native SDK streaming.
-   *
    * The interface contract is identical to createCompletion: callers receive a
-   * CompletionResult containing an OpenAI-shaped ChatCompletion. Both paths now
-   * share `complete()` below, so the parameter fallbacks cannot diverge between
-   * them — which was the whole point of adding this method.
+   * CompletionResult containing an OpenAI-shaped ChatCompletion. Both paths
+   * share `complete()` below, so the request body and the negotiated fallbacks
+   * cannot diverge between them.
    */
   async createStreamCompletion(input: CompletionInput): Promise<CompletionResult> {
     if (input.readOnlyAssessment) throw new Error('Read-only assessment does not support streaming.');
+    // A summary arrives whole, in one content_block_start, with no deltas.
+    if (input.nativeCompaction) return this.createCompletion(input);
     const liveMessageId = `stream_${uuidv4()}`;
-    return this.complete(input, 'createStreamCompletion', async (client, params, options) => {
+    return this.complete(input, 'createStreamCompletion', async (client, request, options) => {
+      if (request.beta) {
+        const stream = client.beta.messages.stream(request.beta, options);
+        await relayStream(stream, input, liveMessageId);
+        return { message: await stream.finalMessage(), liveMessageId };
+      }
       const stream = client.messages.stream(
-        params as Parameters<typeof client.messages.stream>[0],
+        request.params as Parameters<typeof client.messages.stream>[0],
         options
       );
-      const toolIndexes = new Map<number, number>();
-      let nextToolIndex = 0;
-      // The real SDK stream is async-iterable. Keeping the finalMessage-only
-      // fallback also supports older SDK-compatible clients and test doubles.
-      if (Symbol.asyncIterator in Object(stream)) {
-        for await (const rawEvent of stream) {
-          const event = rawEvent as Anthropic.RawMessageStreamEvent;
-          if (event.type === 'content_block_start' && event.content_block.type === 'tool_use') {
-            const toolIndex = nextToolIndex++;
-            toolIndexes.set(event.index, toolIndex);
-            input.onModelDelta?.({
-              messageId: liveMessageId,
-              toolCallDelta: {
-                index: toolIndex,
-                id: event.content_block.id,
-                nameDelta: event.content_block.name,
-              },
-            });
-          } else if (event.type === 'content_block_delta') {
-            if (event.delta.type === 'text_delta' && event.delta.text) {
-              input.onModelDelta?.({ messageId: liveMessageId, contentDelta: event.delta.text });
-            } else if (event.delta.type === 'input_json_delta' && event.delta.partial_json) {
-              const toolIndex = toolIndexes.get(event.index);
-              if (toolIndex != null) {
-                input.onModelDelta?.({
-                  messageId: liveMessageId,
-                  toolCallDelta: {
-                    index: toolIndex,
-                    argumentsDelta: event.delta.partial_json,
-                  },
-                });
-              }
-            }
-          }
-        }
-      }
+      await relayStream(stream, input, liveMessageId);
       return { message: await stream.finalMessage(), liveMessageId };
     });
   }
@@ -641,59 +676,65 @@ export class AnthropicAdapter implements CompletionAdapter {
   /**
    * The one request path, shared by the streaming and non-streaming entry points.
    *
-   * Negotiates away two optional-but-valuable request features, each detected
-   * narrowly and each dropped at most once, so the loop cannot spin:
+   * The body follows API version 2026-10-21: it never carries `temperature`,
+   * `top_p` or `top_k` (refused on every model), documents travel only in user
+   * turns and user text never carries citations. A Creativity value saved on
+   * the model is therefore ignored here; the model settings say so.
+   *
+   * Negotiates three optional-but-valuable request features, each detected
+   * narrowly and each dropped at most once, so the loop cannot spin. The first
+   * two are remembered per (provider, baseURL) for the rest of the process,
+   * since the answer never changes mid-run:
    *   - `cache_control` breakpoints — absent from Anthropic-compatible proxies
-   *     that don't implement prompt caching. Disabled per (provider, baseURL) for
-   *     the rest of the process, since the answer never changes mid-run.
-   *   - `temperature` — rejected by adaptive-thinking models (claude-opus-4-7+)
-   *     that aren't yet on the static denylist. NOT remembered: the capability
-   *     cache and Models API lookup already handle that per model.
+   *     that don't implement prompt caching.
+   *   - the current API version — an Anthropic-compatible server that only
+   *     knows the earlier one gets that instead.
+   *   - a signed native summary (#1091) — a server that refuses it gets the
+   *     same summary as plain text, and the model gets FLUJO's own summaries
+   *     for a while (see anthropicCompaction.ts).
+   *
+   * With `input.nativeCompaction` the request asks for a summary instead of a
+   * reply (beta compact-2026-09-04). It never falls back to an ordinary reply:
+   * a refusal or a missing summary throws, and the caller uses FLUJO's own.
    */
   private async complete(
     input: CompletionInput,
     label: string,
     send: (
       client: Anthropic,
-      params: Anthropic.MessageCreateParamsNonStreaming,
-      options?: { signal: AbortSignal }
-    ) => Promise<{ message: Anthropic.Message; liveMessageId?: string }>
+      request: AnthropicRequest,
+      options?: Anthropic.RequestOptions
+    ) => Promise<{ message: AnthropicReply; liveMessageId?: string }>
   ): Promise<CompletionResult> {
     assertReadOnlyAssessmentInput(input);
-    const { model, apiKey, messages, tools, temperature, maxTokens, signal, onSdkRequest, onSdkRequestResult, readOnlyAssessment } = input;
+    const { model, apiKey, messages, tools, maxTokens, signal, onSdkRequest, onSdkRequestResult, readOnlyAssessment, nativeCompaction } = input;
     assertOwnerCredentialAdapterRoute(model, 'anthropic');
     const client = new Anthropic({
-      ...(model.provider === 'openrouter'
-        ? { apiKey: null, authToken: apiKey }
-        : { apiKey, authToken: null }),
-      // Honour a custom base URL if one was configured; otherwise the SDK
-      // default (api.anthropic.com) is used.
-      ...(model.baseUrl ? { baseURL: model.baseUrl } : {}),
+      ...anthropicClientOptions({ provider: model.provider, apiKey, baseUrl: model.baseUrl }),
       // The SDK defaults to a ~10-minute per-request timeout; raise it so a slow
       // turn in a long flow isn't aborted (see shared timeouts config).
       timeout: LLM_REQUEST_TIMEOUT_MS,
       ...(readOnlyAssessment ? { maxRetries: 0, fetchOptions: { redirect: 'error' as const } } : {}),
     });
 
-    const { system, messages: anthropicMessages } = toAnthropicMessages(messages);
+    const keepTrailingAssistant = Boolean(nativeCompaction);
+    const withBlock = toAnthropicMessages(messages, { keepTrailingAssistant });
+    const plain = withBlock.compaction ? toAnthropicMessages(messages, { compactionBlock: false, keepTrailingAssistant }) : withBlock;
     const anthropicTools = toAnthropicTools(tools);
-
-    // NOTE: anthropicModelSupportsTemperature is now async (issue #275): it first
-    // checks a short-lived cache, then queries the Anthropic Models API for
-    // live capability data, and finally falls back to the static denylist.
-    const includeTemperature = readOnlyAssessment ? false : await anthropicModelSupportsTemperature(model.name, client);
     const endpoint = endpointKey(model.provider, model.baseUrl);
 
     // Each attempt builds its own body from the untouched translation output, so
     // the params already handed to the SDK are never rewritten underneath it.
-    const build = (opts: { cache: boolean; temperature: boolean }) => {
+    const build = (opts: { cache: boolean; block: boolean }): { request: AnthropicRequest; breakpoints: number } => {
+      const translated = opts.block ? withBlock : plain;
       const shaped = opts.cache
-        ? applyCacheBreakpoints({ system, messages: anthropicMessages, tools: anthropicTools })
-        : { system, messages: anthropicMessages, tools: anthropicTools, breakpoints: 0 };
+        ? applyCacheBreakpoints({ system: translated.system, messages: translated.messages, tools: anthropicTools })
+        : { system: translated.system, messages: translated.messages, tools: anthropicTools, breakpoints: 0 };
       const params: Anthropic.MessageCreateParamsNonStreaming = {
         model: model.name,
-        max_tokens: maxTokens ?? DEFAULT_MAX_TOKENS,
-        ...(opts.temperature ? { temperature } : {}),
+        max_tokens: nativeCompaction
+          ? Math.max(maxTokens ?? 0, ANTHROPIC_COMPACTION_MAX_TOKENS)
+          : maxTokens ?? DEFAULT_MAX_TOKENS,
         ...(model.reasoningEffort
           ? {
               output_config: {
@@ -705,25 +746,47 @@ export class AnthropicAdapter implements CompletionAdapter {
         ...(shaped.system ? { system: shaped.system } : {}),
         ...(shaped.tools ? { tools: shaped.tools } : {}),
       };
-      return { params, breakpoints: shaped.breakpoints };
+      const compaction = opts.block ? translated.compaction : undefined;
+      if (!nativeCompaction && !compaction) return { request: { params }, breakpoints: shaped.breakpoints };
+      return {
+        request: {
+          params,
+          beta: {
+            ...params,
+            messages: compaction ? placeCompactionBlock(shaped.messages, compaction, opts.cache) : shaped.messages,
+            betas: [ANTHROPIC_COMPACTION_BETA],
+            ...(nativeCompaction ? { compaction: { type: 'summarize' as const, instructions: nativeCompaction.instructions } } : {}),
+          },
+        },
+        breakpoints: shaped.breakpoints + (compaction && opts.cache ? 1 : 0),
+      };
     };
 
     let useCache = !readOnlyAssessment && !rejectedCacheControl.has(endpoint);
-    let useTemperature = includeTemperature;
-    // The abort signal (Stop button) cancels the in-flight HTTP request.
-    const options = signal ? { signal } : undefined;
+    let useCurrentVersion = !previousVersionEndpoints.has(endpoint);
+    // A summary made before this model's endpoint refused one goes as text.
+    let useBlock = Boolean(withBlock.compaction) && anthropicCompactionAvailable(model.id);
 
     // One attempt, plus at most one retry per droppable feature. Each retry
     // clears the flag its own guard tests, so the loop cannot spin; the bound
     // mirrors openaiResponsesAdapter's negotiation loop as a backstop.
     for (let attempt = 0; attempt <= DROPPABLE_FEATURES; attempt++) {
-      const { params, breakpoints } = build({ cache: useCache, temperature: useTemperature });
+      const { request, breakpoints } = build({ cache: useCache, block: useBlock });
+      // The abort signal (Stop button) cancels the in-flight HTTP request.
+      const options: Anthropic.RequestOptions | undefined = signal || !useCurrentVersion
+        ? {
+            ...(signal ? { signal } : {}),
+            ...(!useCurrentVersion ? { headers: { 'anthropic-version': ANTHROPIC_PREVIOUS_API_VERSION } } : {}),
+          }
+        : undefined;
 
       log.debug(`${label} via Anthropic SDK`, {
         model: model.name,
         toolCount: anthropicTools?.length ?? 0,
-        hasSystem: Boolean(system),
+        hasSystem: Boolean(withBlock.system),
         cacheBreakpoints: breakpoints,
+        apiVersion: useCurrentVersion ? ANTHROPIC_API_VERSION : ANTHROPIC_PREVIOUS_API_VERSION,
+        nativeCompaction: nativeCompaction ? 'request' : useBlock ? 'replay' : undefined,
       });
 
       try {
@@ -731,11 +794,13 @@ export class AnthropicAdapter implements CompletionAdapter {
           { onSdkRequest, onSdkRequestResult, signal },
           {
             adapter: 'anthropic',
-            operation: label === 'createStreamCompletion' ? 'messages.stream' : 'messages.create',
-            request: params,
+            operation: nativeCompaction ? 'beta.messages.create (compaction)'
+              : `${request.beta ? 'beta.' : ''}${label === 'createStreamCompletion' ? 'messages.stream' : 'messages.create'}`,
+            request: request.beta ?? request.params,
           },
-          () => send(client, params, options),
+          () => send(client, request, options),
         );
+        if (nativeCompaction) return toCompactionResult(model, result.message);
         const translated = toChatCompletion(model.name, result.message);
         return {
           ...translated,
@@ -744,6 +809,15 @@ export class AnthropicAdapter implements CompletionAdapter {
         };
       } catch (err) {
         if (readOnlyAssessment) throw err;
+        if (useCurrentVersion && isApiVersionRejection(err)) {
+          previousVersionEndpoints.add(endpoint);
+          log.warn(
+            `Endpoint refused Anthropic API version ${ANTHROPIC_API_VERSION}; retrying with ${ANTHROPIC_PREVIOUS_API_VERSION} for it.`,
+            { model: model.name, provider: model.provider, baseUrl: model.baseUrl }
+          );
+          useCurrentVersion = false;
+          continue;
+        }
         if (useCache && breakpoints > 0 && isCacheControlRejection(err)) {
           rejectedCacheControl.add(endpoint);
           log.warn(
@@ -754,16 +828,19 @@ export class AnthropicAdapter implements CompletionAdapter {
           useCache = false;
           continue;
         }
-        // Some models (e.g. claude-opus-4-7+) reject `temperature` with a 400.
-        // When not yet covered by the static denylist, auto-retry without it.
-        if (useTemperature && isTemperatureDeprecated(err)) {
+        if (useBlock && isCompactionRefusal(err)) {
+          markAnthropicCompactionRefused(model.id);
           log.warn(
-            'Anthropic API rejected temperature for model; retrying without it. ' +
-              'Consider adding this model to TEMPERATURE_DEPRECATED_SUBSTRINGS.',
-            { model: model.name }
+            'Endpoint refused the signed Anthropic summary; sending the same summary as text and using FLUJO summaries for this model for a while.',
+            { model: model.name, provider: model.provider, baseUrl: model.baseUrl }
           );
-          useTemperature = false;
+          useBlock = false;
           continue;
+        }
+        if (nativeCompaction && (err instanceof AnthropicCompactionMissingError || !isTransientCompactionFailure(err))) {
+          markAnthropicCompactionRefused(model.id);
+          log.warn('Anthropic native compaction gave no summary; FLUJO summarizes this model itself for a while.',
+            { model: model.name, provider: model.provider, reason: err instanceof Error ? err.message : String(err) });
         }
         throw err;
       }
