@@ -26,6 +26,10 @@ for (const [label, mutate] of [
   ['unrelated PR base', value => { value.on.pull_request.branches = ['feature']; }],
   ['intermediate PRs', value => { value.on.pull_request = null; }],
   ['filtered main push', value => { value.on.push.paths = ['src/**']; }],
+  ['gate that does not wait for the container smoke', value => { value.jobs.verification.needs = value.jobs.verification.needs.filter(id => id !== 'container-smoke'); }],
+  ['removed container smoke job', value => { delete value.jobs['container-smoke']; }],
+  ['skipped container smoke job', value => { value.jobs['container-smoke'].if = 'false'; }],
+  ['tolerated container smoke', value => { value.jobs['container-smoke'].steps.find(step => step.run?.includes('smoke-container-image.mjs'))['continue-on-error'] = true; }],
 ]) test('reject ' + label, () => { const value = actual(); mutate(value); assert.throws(() => assertRequiredCheckWorkflow(value)); });
 
 test('a second PR workflow is refused even when integration verification passes', () => {

@@ -1,5 +1,5 @@
 import { assertRequiredCheckWorkflow } from './required-check-workflow.mjs';
-import { FULL_JOB_IDS as REQUIRED_JOB_IDS, FULL_CHECK_NAMES as REQUIRED_CHECK_NAMES, REQUIRED_CHECK_NAMES as MAIN_CHECK_NAMES } from './verification-contract.mjs';
+import { FULL_JOB_IDS as REQUIRED_JOB_IDS, FULL_CHECK_NAMES as REQUIRED_CHECK_NAMES, GATED_JOB_IDS, REQUIRED_CHECK_NAMES as MAIN_CHECK_NAMES } from './verification-contract.mjs';
 import { CI_NODE_PROFILES } from './verify-ci-node.mjs';
 import { assertScannerWorkflowContract } from './scanner-workflow-contract.mjs';
 
@@ -8,8 +8,27 @@ const isApplicationSelection = (file, id, condition) => file === 'verify.yml' &&
 
 const VERIFICATION_MATRIX_RUNNER = "${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}";
 
+const MATRIX_NODE = '${{ matrix.node }}';
+/**
+ * The broad run's production qualification jobs and the Node each selects: the build's
+ * runtime to install, then (for the artifact smoke) each supported runtime to check on.
+ */
+const QUALIFICATION_RUNTIMES = Object.freeze({
+  'mcp-artifact-smoke': [CI_NODE_PROFILES.current24, MATRIX_NODE],
+  'npm-package-acceptance': [CI_NODE_PROFILES.current24],
+  'operator-runbook': [CI_NODE_PROFILES.current24],
+  'antigravity-consumer': [CI_NODE_PROFILES.current24],
+});
+export const PRODUCTION_QUALIFICATION_JOB_IDS = Object.freeze(Object.keys(QUALIFICATION_RUNTIMES));
+export const PRODUCTION_BUILD_ARTIFACT = 'production-build-${{ matrix.os }}-${{ github.sha }}-${{ github.run_id }}';
+const PRODUCTION_BUILD_PATHS = Object.freeze(['.next/', '!.next/cache/', 'mcp-servers/*/dist/']);
+const QUALIFICATION_IF = '${{ !cancelled() }}';
+const isQualificationJob = (file, id, job) => file === 'verify.yml' && PRODUCTION_QUALIFICATION_JOB_IDS.includes(id) && job?.if === QUALIFICATION_IF;
+const SMOKE_COMMAND = 'set -euo pipefail\nnpm run smoke:mcp-artifacts\n';
+const ANTIGRAVITY_CONSUMER = 'node --test scripts/antigravity-cli-consumer.test.mjs';
+
 /** Jobs only the manual broad qualification runs; its verification gate needs them too. */
-const BROAD_ONLY_JOB_IDS = Object.freeze(['antigravity-cli', 'installed-windows-acceptance', 'image-acceptance', 'system-key-store', 'system-key-store-linux', 'contributor-guide', 'first-use-journey', 'scripted-pilot', 'claude-code', 'chat-burst-load']);
+const BROAD_ONLY_JOB_IDS = Object.freeze([...PRODUCTION_QUALIFICATION_JOB_IDS, 'antigravity-cli', 'installed-windows-acceptance', 'image-acceptance', 'system-key-store', 'system-key-store-linux', 'contributor-guide', 'first-use-journey', 'scripted-pilot', 'claude-code', 'chat-burst-load']);
 const JOURNEY_DESKTOP = 'npm run journey:first-use';
 const JOURNEY_PHONE = 'npm run journey:first-use -- --viewport 390x844';
 const BIG_APP = 'npx playwright test --config=playwright.features-first-use.config.mjs';
@@ -263,8 +282,10 @@ export function assertChatBurstLoadJob(workflow) {
 function assertVerificationRunners(workflow) {
   for (const [id, job] of Object.entries(workflow?.jobs ?? {})) {
     // Their runners are checked by assertAntigravityPlatformJob, assertSystemKeyStoreJobs,
-    // assertContributorGuideJob, assertScriptedPilotJob and assertClaudeCodePlatformJob.
-    if (['antigravity-cli', 'system-key-store', 'system-key-store-linux', 'contributor-guide', 'scripted-pilot', 'claude-code'].includes(id)) continue;
+    // assertContributorGuideJob, assertScriptedPilotJob, assertClaudeCodePlatformJob and
+    // assertProductionQualificationJobs.
+    if (['antigravity-cli', 'system-key-store', 'system-key-store-linux', 'contributor-guide', 'scripted-pilot', 'claude-code',
+      ...PRODUCTION_QUALIFICATION_JOB_IDS].includes(id)) continue;
     if (Object.hasOwn(NON_LINUX_VERIFICATION_JOBS, id)) {
       if (job['runs-on'] !== NON_LINUX_VERIFICATION_JOBS[id][0]) throw new Error(`${id} must run on ${NON_LINUX_VERIFICATION_JOBS[id][0]}: ${NON_LINUX_VERIFICATION_JOBS[id][1]}`);
     } else if (['production-build', 'release-safety'].includes(id)) {
@@ -279,7 +300,7 @@ function assertVerificationRunners(workflow) {
   }
 }
 
-export function assertNodeRuntimeWorkflowContract(workflows) {
+export function assertNodeRuntimeWorkflowContract(workflows, { mainIntegration = false } = {}) {
   const profiles = [...new Set(Object.values(CI_NODE_PROFILES))];
   for (const [file, workflow] of Object.entries(workflows)) {
     for (const [id, job] of Object.entries(workflow.jobs ?? {})) {
@@ -289,9 +310,16 @@ export function assertNodeRuntimeWorkflowContract(workflows) {
         throw new Error(`${file}/${id} executes Node commands without an exact verified runtime.`);
       }
       const versions = setups.map((index) => steps[index].with?.['node-version']);
-      const expected = file === 'verify.yml' && id === 'production-build' ? [CI_NODE_PROFILES.current24, ...profiles.slice(1)]
-        : setups.map(() => file === 'publish-npm.yml' ? CI_NODE_PROFILES.current24 : CI_NODE_PROFILES.current22);
+      const qualification = file === 'verify.yml' && !mainIntegration && Object.hasOwn(QUALIFICATION_RUNTIMES, id);
+      // The broad run builds once on Node 24 and checks that build in the qualification jobs.
+      const productionBuild = mainIntegration ? [CI_NODE_PROFILES.current24, ...profiles.slice(1)] : [CI_NODE_PROFILES.current24];
+      const expected = file === 'verify.yml' && id === 'production-build' ? productionBuild
+        : qualification ? QUALIFICATION_RUNTIMES[id]
+          : setups.map(() => file === 'publish-npm.yml' ? CI_NODE_PROFILES.current24 : CI_NODE_PROFILES.current22);
       if (JSON.stringify(versions) !== JSON.stringify(expected)) throw new Error(`${file}/${id} has a missing or unpinned CI runtime profile.`);
+      if (versions.includes(MATRIX_NODE) && JSON.stringify(job.strategy?.matrix?.node) !== JSON.stringify(profiles.slice(1))) {
+        throw new Error(`${file}/${id} must check on exactly the supported Node profiles: matrix.node ${JSON.stringify(profiles.slice(1))}.`);
+      }
       for (const [position, index] of setups.entries()) {
         const version = versions[position];
         const guard = steps[index + 1];
@@ -323,11 +351,12 @@ export function assertNodeRuntimeWorkflowContract(workflows) {
     throw new Error('The guarded workflow-contract job must enforce all canonical runtime and verification fixtures without filters or tolerated failures.');
   }
   const build = workflows['verify.yml']?.jobs?.['production-build'];
-  if (build?.env?.NODE_OPTIONS || build?.env?.NODE_V8_OPTIONS || workflows['verify.yml']?.env?.NODE_OPTIONS) {
+  const production = [build, ...(mainIntegration ? [] : PRODUCTION_QUALIFICATION_JOB_IDS.map(id => workflows['verify.yml']?.jobs?.[id]))];
+  if (production.some(job => job?.env?.NODE_OPTIONS || job?.env?.NODE_V8_OPTIONS) || workflows['verify.yml']?.env?.NODE_OPTIONS) {
     throw new Error('Production qualification must use the ordinary default Node heap.');
   }
   const steps = build?.steps ?? [];
-  if (steps.some((step) => step.env?.NODE_OPTIONS || step.env?.NODE_V8_OPTIONS || /--max-old-space-size|NODE_OPTIONS=/i.test(step.run ?? ''))) {
+  if (production.flatMap(job => job?.steps ?? []).some((step) => step.env?.NODE_OPTIONS || step.env?.NODE_V8_OPTIONS || /--max-old-space-size|NODE_OPTIONS=/i.test(step.run ?? ''))) {
     throw new Error('Production qualification commands must preserve ordinary Node options and default heap.');
   }
   if (!steps.some((step) => step.name === 'Build with the ordinary command and default Node heap' && step.run === 'npm run build')) {
@@ -337,18 +366,80 @@ export function assertNodeRuntimeWorkflowContract(workflows) {
       || steps.flatMap(step => (step.run ?? '').split('\n')).filter(line => line === 'npm ci --include=dev').length !== 1) {
     throw new Error('Production qualification must install and build once per operating system.');
   }
-  const command = 'set -euo pipefail\nnpm run smoke:mcp-artifacts\n';
-  for (const version of profiles.slice(1)) {
-    const index = steps.findIndex((step) => step.run === `node scripts/verify-ci-node.mjs ${version} --record` && step.if === APPLICATION_CHANGED);
-    const qualification = steps[index + 1];
-    if (index < 0 || qualification?.shell !== 'bash' || qualification.run !== command
-        || (qualification.if !== undefined && qualification.if !== APPLICATION_CHANGED) || qualification['continue-on-error'] || qualification.env?.NODE_OPTIONS) {
-      throw new Error(`Node ${version} must enforce actual packed-process acceptance of the built artifacts with shell failure propagation.`);
+  const keepsRuntimeEvidence = jobSteps => jobSteps.some((step) => step.uses?.startsWith('actions/upload-artifact@') && step.if === 'always()'
+    && step.with?.path === 'ci-node-runtime/' && step.with['if-no-files-found'] === 'error');
+  if (mainIntegration) {
+    for (const version of profiles.slice(1)) {
+      const index = steps.findIndex((step) => step.run === `node scripts/verify-ci-node.mjs ${version} --record` && step.if === APPLICATION_CHANGED);
+      const qualification = steps[index + 1];
+      if (index < 0 || qualification?.shell !== 'bash' || qualification.run !== SMOKE_COMMAND
+          || (qualification.if !== undefined && qualification.if !== APPLICATION_CHANGED) || qualification['continue-on-error'] || qualification.env?.NODE_OPTIONS) {
+        throw new Error(`Node ${version} must enforce actual packed-process acceptance of the built artifacts with shell failure propagation.`);
+      }
+    }
+  } else {
+    const smoke = workflows['verify.yml']?.jobs?.['mcp-artifact-smoke']?.steps ?? [];
+    const index = smoke.findIndex((step) => step.run === `node scripts/verify-ci-node.mjs ${MATRIX_NODE} --record`);
+    const qualification = smoke[index + 1];
+    if (index < 0 || qualification?.shell !== 'bash' || qualification.run !== SMOKE_COMMAND
+        || qualification.if !== undefined || qualification['continue-on-error'] || qualification.env !== undefined) {
+      throw new Error(`mcp-artifact-smoke must enforce actual packed-process acceptance of the built artifacts on Node ${profiles.slice(1).join(' and ')}, `
+        + `right after selecting and verifying ${MATRIX_NODE}, with shell failure propagation ("${SMOKE_COMMAND.trim().replace('\n', '; ')}").`);
+    }
+    if (!keepsRuntimeEvidence(smoke)) throw new Error('mcp-artifact-smoke must retain its runtime measurement evidence even after a failure.');
+  }
+  if (!keepsRuntimeEvidence(steps)) {
+    throw new Error('Production runtime measurement evidence must be retained even after a failure.');
+  }
+}
+
+/**
+ * The broad run checks each production build in jobs that run side by side, so the Windows
+ * checks (about 30 minutes each) no longer wait for one another. The build job keeps its whole
+ * finished build; each qualification job installs on the build's Node, unpacks exactly that
+ * build of the same run and system, never builds again, and runs its check with nothing optional.
+ */
+export function assertProductionQualificationJobs(workflow) {
+  const fail = (what) => {
+    throw new Error(`Production qualification ${what}. production-build keeps its build as "${PRODUCTION_BUILD_ARTIFACT}" `
+      + `(${PRODUCTION_BUILD_PATHS.join(' ')}), and ${PRODUCTION_QUALIFICATION_JOB_IDS.join(', ')} each unpack that artifact after npm ci and before their check.`);
+  };
+  const build = workflow?.jobs?.['production-build'];
+  const buildSteps = build?.steps ?? [];
+  const built = buildSteps.findIndex(step => step.run === 'npm run build');
+  const kept = buildSteps.findIndex(step => uploads(step) && step.with?.name === PRODUCTION_BUILD_ARTIFACT);
+  const keep = buildSteps[kept];
+  const paths = String(keep?.with?.path ?? '').split('\n').map(line => line.trim()).filter(Boolean);
+  if (built < 0 || kept <= built || ![undefined, APPLICATION_CHANGED].includes(keep.if) || keep['continue-on-error']
+      || JSON.stringify(paths) !== JSON.stringify(PRODUCTION_BUILD_PATHS) || keep.with['include-hidden-files'] !== true
+      || keep.with['if-no-files-found'] !== 'error' || keep.with.overwrite !== true) {
+    fail('must keep the whole finished build right after it is built, failing when it is missing');
+  }
+  for (const id of PRODUCTION_QUALIFICATION_JOB_IDS) {
+    const job = workflow.jobs[id];
+    const steps = job?.steps ?? [];
+    const matrix = job?.strategy?.matrix ?? {};
+    const checkout = steps.find(step => step.uses?.startsWith('actions/checkout@'));
+    const install = steps.findIndex(step => step.run === 'npm ci --include=dev');
+    const downloads = steps.flatMap((step, index) => step.uses?.startsWith('actions/download-artifact@') ? [index] : []);
+    const unpack = steps[downloads[0]];
+    const lines = steps.flatMap(step => (step.run ?? '').split('\n'));
+    if (!job || [job.needs].flat().join() !== 'production-build' || !isQualificationJob('verify.yml', id, job) || job['continue-on-error']
+        || job.env !== undefined || job['runs-on'] !== VERIFICATION_MATRIX_RUNNER || job.strategy?.['fail-fast'] !== false
+        || Object.keys(matrix).join() !== (Object.hasOwn(matrix, 'node') ? 'os,node' : 'os')
+        || JSON.stringify(matrix.os) !== JSON.stringify(build?.strategy?.matrix?.os)
+        || checkout?.with?.['fetch-depth'] !== 0 || install < 0 || downloads.length !== 1 || downloads[0] <= install
+        || JSON.stringify(unpack.with) !== JSON.stringify({ name: PRODUCTION_BUILD_ARTIFACT }) || unpack.if !== undefined
+        || lines.filter(line => line === 'npm ci --include=dev').length !== 1 || lines.some(line => /\bnpm run build\b|\bnext build\b/.test(line))
+        || steps.some(step => step['continue-on-error'] || (step.if !== undefined && !(uploads(step) && step.if === 'always()')))) {
+      fail(`job ${id} must run after production-build on the same systems (${QUALIFICATION_IF}, fail-fast off), from a full-history checkout, `
+        + 'install once, unpack the build of its own system and never build again, with nothing optional');
     }
   }
-  if (!steps.some((step) => step.uses?.startsWith('actions/upload-artifact@') && step.if === 'always()'
-      && step.with?.path === 'ci-node-runtime/' && step.with['if-no-files-found'] === 'error')) {
-    throw new Error('Production runtime measurement evidence must be retained even after a failure.');
+  const consumer = workflow.jobs['antigravity-consumer'].steps;
+  const check = consumer.findIndex(step => step.run === ANTIGRAVITY_CONSUMER);
+  if (check <= consumer.findIndex(step => step.uses?.startsWith('actions/download-artifact@'))) {
+    fail(`job antigravity-consumer must run "${ANTIGRAVITY_CONSUMER}" on the unpacked build`);
   }
 }
 
@@ -488,7 +579,7 @@ function assertOrderedCommand(workflows, file, id, command, form, isBefore, isAf
   const before = steps.findIndex(isBefore);
   const after = steps.findIndex((item, index) => index > indexes[0] && isAfter(item));
   // Release jobs may be switched by their own dispatch inputs; a skipped one publishes nothing.
-  const conditionalJob = file === 'verify.yml' && job?.if !== undefined;
+  const conditionalJob = file === 'verify.yml' && job?.if !== undefined && !isQualificationJob(file, id, job);
   if (!job || conditionalJob || job['continue-on-error'] || indexes.length !== 1 || !step.run.includes(form)
       || step['continue-on-error'] || !allowedCondition.includes(step.if) || before < 0 || before > indexes[0] || after < 0) {
     throw new Error(message);
@@ -503,12 +594,14 @@ function assertOrderedCommand(workflows, file, id, command, form, isBefore, isAf
  * package on both systems, the installed Windows build and the Docker image.
  */
 export function assertPackagedAcceptance(workflows, { mainIntegration = false } = {}) {
+  const unpacksBuild = step => step.uses?.startsWith('actions/download-artifact@') && step.with?.name === PRODUCTION_BUILD_ARTIFACT;
+  const keptAlways = step => uploads(step) && step.if === 'always()';
   const forms = [
     ['publish-npm.yml', 'prepare', '--form npm --tarballs ', step => step.run === 'node scripts/npm-release.mjs prepare', uploads],
     ['publish-image.yml', 'candidate', '--form docker ', step => step.id === 'smoke', step => step.run === 'node scripts/image-release.mjs candidate'],
     ['installer.yml', 'installer-acceptance', '--form checkout ', step => step.run?.startsWith('./scripts/verify-windows-install.ps1'), uploads],
     ...(mainIntegration ? [] : [
-      ['verify.yml', 'production-build', '--form npm --pack ', step => step.run?.includes('npm run smoke:mcp-artifacts'), step => step.name === 'Retain exact runtime measurements'],
+      ['verify.yml', 'npm-package-acceptance', '--form npm --pack ', unpacksBuild, keptAlways],
       ['verify.yml', 'installed-windows-acceptance', '--form checkout ', step => step.run?.startsWith('./scripts/verify-windows-install.ps1'), step => uploads(step) && step.if === 'always()'],
       ['verify.yml', 'image-acceptance', '--form docker ', step => step.uses?.startsWith('docker/build-push-action@') && step.with?.load === true && step.with?.push === false,
         step => uploads(step) && step.if === 'always()'],
@@ -528,8 +621,7 @@ export function assertPackagedAcceptance(workflows, { mainIntegration = false } 
   }
   const runbooks = [
     ['publish-npm.yml', 'prepare', '--tarballs ', step => step.run?.includes(`${PACKAGED_ACCEPTANCE}--form npm`), uploads],
-    ...(mainIntegration ? [] : [['verify.yml', 'production-build', '--pack', step => step.run?.includes(`${PACKAGED_ACCEPTANCE}--form npm`),
-      step => step.name === 'Retain the packaged acceptance report']]),
+    ...(mainIntegration ? [] : [['verify.yml', 'operator-runbook', '--pack', unpacksBuild, keptAlways]]),
   ];
   for (const [file, id, form, isBefore, isAfter] of runbooks) {
     assertOrderedCommand(workflows, file, id, OPERATOR_RUNBOOK, form, isBefore, isAfter,
@@ -558,17 +650,23 @@ export function assertContainerSmoke(workflows) {
       + 'with nothing optional; see docs/operations/ci-node-runtime-verification.md, section "Container smoke".');
   };
   const optional = step => step.if !== undefined || step['continue-on-error'];
-  const steps = workflows['verify.yml']?.jobs?.test?.steps ?? [];
+  const where = 'verify.yml/container-smoke';
+  const job = workflows['verify.yml']?.jobs?.['container-smoke'];
+  const steps = job?.steps ?? [];
   const build = steps.findIndex(step => step.uses?.startsWith('docker/build-push-action@'));
   const smoke = steps.findIndex(step => step.run === CONTAINER_SMOKE_COMMAND);
   const keep = steps.findIndex(step => step.uses?.startsWith('actions/upload-artifact@') && step.with?.path === '${{ runner.temp }}/container-smoke/');
   const options = steps[build]?.with ?? {};
+  if (!job || job.if !== undefined || job['continue-on-error'] || job.strategy !== undefined
+      || !workflows['verify.yml'].jobs.verification?.needs?.includes('container-smoke')) {
+    fail(where, 'always run as its own job, and the verification gate must need it');
+  }
   if (build < 0 || optional(steps[build]) || options.context !== '.' || options.load !== true || options.push !== false
       || options.platforms !== 'linux/amd64' || options.tags !== CONTAINER_SMOKE_TAG) {
-    fail('verify.yml/test', `build the image from this checkout (context ".", linux/amd64, load, no push) as ${CONTAINER_SMOKE_TAG}`);
+    fail(where, `build the image from this checkout (context ".", linux/amd64, load, no push) as ${CONTAINER_SMOKE_TAG}`);
   }
-  if (smoke <= build || optional(steps[smoke]) || steps[smoke].shell !== 'bash') fail('verify.yml/test', 'run the container smoke on the image it built');
-  if (keep <= smoke || steps[keep].if !== 'always()') fail('verify.yml/test', 'keep the container smoke report even after a failure');
+  if (smoke <= build || optional(steps[smoke]) || steps[smoke].shell !== 'bash') fail(where, 'run the container smoke on the image it built');
+  if (keep <= smoke || steps[keep].if !== 'always()') fail(where, 'keep the container smoke report even after a failure');
   const candidate = workflows['publish-image.yml']?.jobs?.candidate?.steps ?? [];
   const tested = candidate.findIndex(step => step.id === 'smoke');
   const release = candidate.findIndex(step => step.run === RELEASE_CONTAINER_SMOKE_COMMAND);
@@ -676,7 +774,7 @@ export function assertFullWorkflowContract(workflows, { mainIntegration = false 
       || installerDecisions.run !== 'Install-Module Pester -RequiredVersion 5.7.1 -Scope CurrentUser -Force -SkipPublisherCheck\nImport-Module Pester -RequiredVersion 5.7.1\nInvoke-Pester -Path tests/installer.Tests.ps1 -CI\n') {
     throw new Error('Release safety must enforce the full Windows installer decisions with pinned Pester and historical fixtures before publication.');
   }
-  assertNodeRuntimeWorkflowContract(workflows);
+  assertNodeRuntimeWorkflowContract(workflows, { mainIntegration });
   assertScannerWorkflowContract(workflows['verify.yml']);
   const docsWorkflow = workflows['scorecard-source.yml'];
   const docs = docsWorkflow?.jobs?.['scorecard-source'];
@@ -735,7 +833,7 @@ export function assertFullWorkflowContract(workflows, { mainIntegration = false 
   if (!workflow || !Object.hasOwn(workflow.on, 'workflow_dispatch') || (!mainIntegration && (Object.hasOwn(workflow.on, 'pull_request') || Object.hasOwn(workflow.on, 'push')))) {
     throw new Error('Broad qualification must be explicitly dispatched; it cannot run on every PR or push.');
   }
-  for (const id of REQUIRED_JOB_IDS) {
+  for (const id of [...REQUIRED_JOB_IDS, ...GATED_JOB_IDS]) {
     const job = workflow.jobs[id];
     if (!job || job.if !== undefined || job['continue-on-error']) throw new Error(`Required job ${id} cannot be conditional or optional.`);
     for (const step of job.steps ?? []) {
@@ -774,7 +872,8 @@ export function assertFullWorkflowContract(workflows, { mainIntegration = false 
       throw new Error('Workflow-only qualification requires the exact Git revision comparison and mandatory publisher shell syntax validation.');
     }
   }
-  for (const command of ['npm run build', 'npm run typecheck:mcp', 'npm run validate:mcp-release', 'npm run smoke:mcp-artifacts']) {
+  // The broad run's smoke has its own job; assertNodeRuntimeWorkflowContract checks it there.
+  for (const command of ['npm run build', 'npm run typecheck:mcp', 'npm run validate:mcp-release', ...(mainIntegration ? ['npm run smoke:mcp-artifacts'] : [])]) {
     if (!build.some((step) => step.run?.split('\n').includes(command))) throw new Error(`Production checks omitted ${command}.`);
   }
   for (const [id, stage, report] of [['test', 'ci', 'jest-results.json'], ['test-isolated', 'isolated', 'jest-results-isolated.json']]) {
@@ -814,10 +913,11 @@ export function assertFullWorkflowContract(workflows, { mainIntegration = false 
     assertScriptedPilotJob(workflow);
     assertClaudeCodePlatformJob(workflow);
     assertChatBurstLoadJob(workflow);
+    assertProductionQualificationJobs(workflow);
   }
   const gate = workflow.jobs.verification;
   if (gate?.name !== 'verification' || gate.if !== 'always()'
-      || JSON.stringify(gate.needs) !== JSON.stringify(mainIntegration ? REQUIRED_JOB_IDS : [...REQUIRED_JOB_IDS, ...BROAD_ONLY_JOB_IDS])
+      || JSON.stringify(gate.needs) !== JSON.stringify(mainIntegration ? [...REQUIRED_JOB_IDS, ...GATED_JOB_IDS] : [...REQUIRED_JOB_IDS, ...GATED_JOB_IDS, ...BROAD_ONLY_JOB_IDS])
       || gate['continue-on-error'] || !gate.steps.some((step) => step.run?.includes('assertFullDependencyResults') && step.if === undefined && !step['continue-on-error'])) {
     throw new Error('The required verification check must evaluate every prerequisite even after failures.');
   }
