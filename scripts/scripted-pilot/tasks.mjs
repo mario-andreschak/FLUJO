@@ -98,6 +98,13 @@ async function hasReply(page, question, needle) {
   return page.evaluate(repliedAfterQuestion, { question, needle });
 }
 
+/** Whether text containing `needle` shows after the newest text containing `anchor`. */
+function shownAfter({ anchor, needle }) {
+  const leaves = [...document.querySelectorAll('p, span, div')].filter((element) => element.childElementCount === 0 && element.getClientRects().length);
+  const last = leaves.map((element) => element.textContent.includes(anchor)).lastIndexOf(true);
+  return last >= 0 && leaves.slice(last + 1).some((element) => element.textContent.includes(needle));
+}
+
 async function waitForReply(page, question, needle, timeout = WAIT) {
   await page.waitForFunction(repliedAfterQuestion, { question, needle }, { timeout }).catch(() => {
     throw new Error(`No reply with "${needle}" showed after the question within ${timeout / 1000}s.`);
@@ -209,7 +216,10 @@ export const TASKS = Object.freeze([
       const approve = button(page, 'Approve', true);
       await ask(page, NAMES.question);
       const deadline = Date.now() + WAIT;
-      for (let approved = 0; !(await hasReply(page, NAMES.question, answer)); ) {
+      // The same question is asked again in this chat and its newest copy can show a moment
+      // late, so an earlier answer may look like this one's. With approvals on, this answer
+      // only counts after at least one Approve.
+      for (let approved = 0; !(approved > 0 && await hasReply(page, NAMES.question, answer)); ) {
         if (Date.now() > deadline) throw new Error('Neither an approval prompt nor the answer showed after the question.');
         if (!(await isShown(approve))) {
           await page.waitForTimeout(250);
@@ -227,14 +237,16 @@ export const TASKS = Object.freeze([
       await reject.click();
       await reject.waitForElementState('hidden', { timeout: WAIT });
       await waitForReply(page, NAMES.question, COULD_NOT_READ);
-      if (await hasReply(page, NAMES.question, answer)) {
-        throw new Error('After Reject the agent still answered with the phrase, so the tool ran anyway.');
-      }
       await button(page, 'Approve', true).waitFor({ state: 'hidden', timeout: 15_000 }).catch(() => {
         throw new Error('The run ended after Reject, but the approval prompt stayed on screen and the chat stayed blocked.');
       });
       await visible(page.getByRole('textbox', { name: 'Message' })).waitFor({ timeout: WAIT });
       await settle(page, log);
+      // Judged by the rejected run's own reply, which shows even when the repeated question
+      // shows a moment late: nothing after it may answer with the phrase.
+      if (await page.evaluate(shownAfter, { anchor: COULD_NOT_READ, needle: answer })) {
+        throw new Error('After Reject the agent still answered with the phrase, so the tool ran anyway.');
+      }
     },
   },
   {
