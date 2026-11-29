@@ -211,4 +211,19 @@ describe('chat attachment preparation (#1224)', () => {
     });
     expect(sawOtherWorkMidWalk).toBe(true);
   });
+
+  it('walks a very long text run and a very long attribute value without a regular expression over them', async () => {
+    const long = 'a'.repeat(32 * MiB);
+    const xml = `<?xml version="1.0"?><!-- note --><w:p w:val="${long}" x='1'><w:t>${long}</w:t><w:br/><![CDATA[<raw>]]>&amp;</w:p><w:t>cut off`;
+    const tokens: string[] = [];
+    await walkXml(xml, token => {
+      if (token.kind === 'open') tokens.push(`open ${token.name} ${Object.entries(token.attrs).map(([key, value]) => `${key}=${value.length}`).join(',')}${token.selfClosing ? ' /' : ''}`);
+      else if (token.kind === 'close') tokens.push(`close ${token.name}`);
+      else tokens.push(`text ${token.text.length > 100 ? token.text.length : token.text}`);
+    });
+    expect(tokens).toEqual([
+      `open p val=${long.length},x=1`, 'open t ', `text ${long.length}`, 'close t', 'open br  /', 'close br', 'text <raw>', 'text &', 'close p',
+      'open t ', 'text cut off',
+    ]);
+  });
 });

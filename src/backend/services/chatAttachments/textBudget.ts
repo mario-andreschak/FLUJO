@@ -42,8 +42,6 @@ export type XmlToken =
   | { kind: 'close'; name: string }
   | { kind: 'text'; text: string };
 
-const TOKEN = /<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<\?[\s\S]*?\?>|<![^>]*>|<\/([^\s>]+)\s*>|<([^\s/>!?]+)((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)/g;
-const ATTRIBUTE = /([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 const ENTITY = /&(?:(lt|gt|amp|quot|apos)|#(\d+)|#x([0-9a-f]+));/gi;
 const NAMED: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
 
@@ -62,34 +60,99 @@ function localName(name: string): string {
   return colon >= 0 ? name.slice(colon + 1) : name;
 }
 
+const isSpace = (code: number) => code === 0x20 || code === 0x09 || code === 0x0a || code === 0x0d;
+
+function skipSpace(source: string, from: number): number {
+  let index = from;
+  while (index < source.length && isSpace(source.charCodeAt(index))) index++;
+  return index;
+}
+
 function parseAttributes(source: string): Record<string, string> {
   const attrs: Record<string, string> = {};
-  if (!source) return attrs;
-  for (const match of source.matchAll(ATTRIBUTE)) {
-    attrs[localName(match[1])] = decodeXmlEntities(match[2] ?? match[3] ?? '');
+  for (let index = skipSpace(source, 0); index < source.length; index = skipSpace(source, index)) {
+    const nameStart = index;
+    while (index < source.length && !isSpace(source.charCodeAt(index)) && source[index] !== '=') index++;
+    const name = source.slice(nameStart, index);
+    index = skipSpace(source, index);
+    if (!name || source[index] !== '=') break;
+    index = skipSpace(source, index + 1);
+    const quote = source[index];
+    const end = quote === '"' || quote === "'" ? source.indexOf(quote, index + 1) : -1;
+    if (end < 0) break;
+    attrs[localName(name)] = decodeXmlEntities(source.slice(index + 1, end));
+    index = end + 1;
   }
   return attrs;
+}
+
+/** The `>` that ends the tag starting before `from`, skipping quoted attribute values; -1 when cut off. */
+function tagEnd(xml: string, from: number): number {
+  for (let index = from; index < xml.length; index++) {
+    const code = xml.charCodeAt(index);
+    if (code === 0x3e) return index;
+    if (code === 0x22 || code === 0x27) {
+      index = xml.indexOf(code === 0x22 ? '"' : "'", index + 1);
+      if (index < 0) return -1;
+    }
+  }
+  return -1;
+}
+
+function tagToken(body: string): XmlToken | undefined {
+  if (body.startsWith('/')) {
+    const name = body.slice(1).trim().split(/\s+/)[0];
+    return name ? { kind: 'close', name: localName(name) } : undefined;
+  }
+  const trimmed = body.trimEnd();
+  const selfClosing = trimmed.endsWith('/');
+  const inner = selfClosing ? trimmed.slice(0, -1) : trimmed;
+  let nameEnd = 0;
+  while (nameEnd < inner.length && !isSpace(inner.charCodeAt(nameEnd))) nameEnd++;
+  const name = inner.slice(0, nameEnd);
+  return name ? { kind: 'open', name: localName(name), attrs: parseAttributes(inner.slice(nameEnd)), selfClosing } : undefined;
 }
 
 /**
  * Walk the machine-written XML inside Office and OpenDocument files. Element
  * and attribute names arrive without their namespace prefix. The visitor
- * returns `false` to stop early. A cut-off tail (from a size cap) is ignored.
+ * returns `false` to stop early. A cut-off tail (from a size cap) is ignored,
+ * except text, which is kept. The XML is scanned by hand: a regular expression
+ * over one very long text run or value overflowed the engine's stack.
  */
 export async function walkXml(
   xml: string,
   visit: (token: XmlToken) => boolean | void,
   tokensPerTurn = 20_000,
 ): Promise<void> {
-  const tokens = new RegExp(TOKEN.source, 'g');
   let count = 0;
-  for (let match = tokens.exec(xml); match; match = tokens.exec(xml)) {
+  for (let index = 0; index < xml.length;) {
     let token: XmlToken | undefined;
-    if (match[1] !== undefined) token = { kind: 'text', text: match[1] };
-    else if (match[2] !== undefined) token = { kind: 'close', name: localName(match[2]) };
-    else if (match[3] !== undefined) {
-      token = { kind: 'open', name: localName(match[3]), attrs: parseAttributes(match[4] ?? ''), selfClosing: match[5] === '/' };
-    } else if (match[6] !== undefined) token = { kind: 'text', text: decodeXmlEntities(match[6]) };
+    let next: number;
+    if (xml.charCodeAt(index) !== 0x3c) {
+      const end = xml.indexOf('<', index);
+      next = end < 0 ? xml.length : end;
+      token = { kind: 'text', text: decodeXmlEntities(xml.slice(index, next)) };
+    } else if (xml.startsWith('<!--', index)) {
+      const end = xml.indexOf('-->', index + 4);
+      next = end < 0 ? -1 : end + 3;
+    } else if (xml.startsWith('<![CDATA[', index)) {
+      const end = xml.indexOf(']]>', index + 9);
+      next = end < 0 ? -1 : end + 3;
+      if (end >= 0) token = { kind: 'text', text: xml.slice(index + 9, end) };
+    } else if (xml.startsWith('<?', index)) {
+      const end = xml.indexOf('?>', index + 2);
+      next = end < 0 ? -1 : end + 2;
+    } else if (xml.startsWith('<!', index)) {
+      const end = xml.indexOf('>', index + 2);
+      next = end < 0 ? -1 : end + 1;
+    } else {
+      const end = tagEnd(xml, index + 1);
+      next = end < 0 ? -1 : end + 1;
+      if (end >= 0) token = tagToken(xml.slice(index + 1, end));
+    }
+    if (next < 0) return;
+    index = next;
     if (token) {
       if (visit(token) === false) return;
       if (token.kind === 'open' && token.selfClosing && visit({ kind: 'close', name: token.name }) === false) return;
