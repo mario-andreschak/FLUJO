@@ -86,6 +86,7 @@ import QuickChatDialog, { QuickChatStartSelection } from './QuickChatDialog';
 import DebuggerCanvas from './DebuggerCanvas';
 import DebuggerConversation from './DebuggerConversation';
 import DebuggerPendingPanel from './DebuggerPendingPanel';
+import { RunRequests, type RunRequest } from './runRequests';
 import ExecutedFlowPanel from './ExecutedFlowPanel';
 import ModelTurnTimeline from './ModelTurnTimeline';
 import ModelTurnInspector, { ArchivedModelTurnChat, type ModelTurnInspectorTab } from './ModelTurnInspector';
@@ -658,6 +659,7 @@ const Chat: React.FC = () => {
   // Armed for the next message: the final reply of a run started before the arming
   // must not disarm it (#577).
   const debuggerArmedForNextSendRef = useRef(false);
+  const runRequestsRef = useRef(new RunRequests());
   // An attach is in flight (wildcard breakpoint armed, waiting for the loop to
   // reach its next node) — drives the panel's spinner caption.
   const [debugAttaching, setDebugAttaching] = useState<boolean>(false);
@@ -3231,8 +3233,17 @@ const Chat: React.FC = () => {
   // Handle a conversation run response (from the OpenAI completion call, or the
   // respond/debug REST endpoints), including debug-paused state. `data` is the
   // parsed response body.
-  const handleApiResponse = useCallback((data: ChatApiResponse, conversationId: string) => {
+  const handleApiResponse = useCallback((data: ChatApiResponse, request: RunRequest) => {
+    const { conversationId } = request;
     log.verbose('Handling API response data', JSON.stringify(data));
+
+    // A newer request for this conversation went out while this one was open,
+    // so this reply is about an earlier run. The newer run owns the running
+    // state, the live view and the debugger armed for it (#1451).
+    if (!runRequestsRef.current.isNewest(request)) {
+      log.debug('Ignoring a reply about an earlier run', { conversationId, status: data.status });
+      return false;
+    }
 
     // Keep the per-conversation running set in sync from the response status, for
     // every funnel (send/edit/respond/debug). Only 'running' keeps the input
@@ -3488,6 +3499,7 @@ const Chat: React.FC = () => {
       && !localOnlyConversationIdsRef.current.has(conversation.id),
     );
 
+    const request = runRequestsRef.current.begin(conversation.id);
     // Reset pending calls and error before sending
     setPendingToolCalls(null);
     setError(null);
@@ -3682,7 +3694,7 @@ const Chat: React.FC = () => {
           updatedAt: (completion as OpenAI.ChatCompletion & ChatApiResponse).updatedAt || Date.now()
       };
 
-      const handledDebug = handleApiResponse(responseData, conversation.id);
+      const handledDebug = handleApiResponse(responseData, request);
 
       // If debug state was handled, polling is stopped by the handler
       // If not handled (standard response), start polling if needed (isLoading is true)
@@ -4227,6 +4239,7 @@ const Chat: React.FC = () => {
     log.info(`Handling tool response: ${action}`, { conversationId: currentConversationId, toolCallId });
 
     rememberAnsweredToolCall(answeredToolCallIdsRef.current, toolCallId);
+    const request = runRequestsRef.current.begin(currentConversationId);
     // Only this call leaves the card: the others of the batch stay open to be
     // decided while this one runs (#1284). The card closes with the last one.
     setPendingToolCalls((calls) => unansweredToolCalls(calls, answeredToolCallIdsRef.current));
@@ -4246,7 +4259,7 @@ const Chat: React.FC = () => {
       // handler. Live updates also arrive over the already-open SSE stream.
       const data = await chatService.respondToToolCall(currentConversationId, action, toolCallId);
       log.debug(`Tool response successful`, { conversationId: currentConversationId, action, toolCallId });
-      handleApiResponse(data, currentConversationId);
+      handleApiResponse(data, request);
 
     } catch (err) {
       if (isCancellationError(err) || stoppedConversationIdsRef.current.has(currentConversationId)) {
@@ -4407,6 +4420,7 @@ const Chat: React.FC = () => {
   const handleDebugStep = async () => {
     if (!currentConversationId || !isDebugPaused || debugStepInFlightRef.current) return;
     debugStepInFlightRef.current = true;
+    const request = runRequestsRef.current.begin(currentConversationId);
     log.info('Handling debug step request', { conversationId: currentConversationId });
     setIsLoading(true); // Show loading during step
     setLoadingConversationId(currentConversationId);
@@ -4416,7 +4430,7 @@ const Chat: React.FC = () => {
     await openEventStream(currentConversationId);
     try {
       const data = await chatService.debugStep(currentConversationId);
-      handleApiResponse(data, currentConversationId); // Process the response (updates state, status)
+      handleApiResponse(data, request); // Process the response (updates state, status)
     } catch (err) {
       log.error('Error during debug step API call', { conversationId: currentConversationId, err });
       setError(err instanceof Error ? err.message : t('chat.page.debugStepFailed'));
@@ -4431,6 +4445,7 @@ const Chat: React.FC = () => {
 
   const handleDebugContinue = async () => {
     if (!currentConversationId || !isDebugPaused) return;
+    const request = runRequestsRef.current.begin(currentConversationId);
     log.info('Handling debug continue request', { conversationId: currentConversationId });
     setIsLoading(true); // Show loading during continue
     setLoadingConversationId(currentConversationId);
@@ -4451,7 +4466,7 @@ const Chat: React.FC = () => {
     await openEventStream(currentConversationId);
     try {
       const data = await chatService.debugContinue(currentConversationId);
-      handleApiResponse(data, currentConversationId); // Process the response
+      handleApiResponse(data, request); // Process the response
       // Polling might restart via useEffect if status is 'running'
     } catch (err) {
       log.error('Error during debug continue API call', { conversationId: currentConversationId, err });
@@ -4562,6 +4577,7 @@ const Chat: React.FC = () => {
   // elsewhere / finishes. Implemented client-side as a bounded loop of steps.
   const handleStepOver = async () => {
     if (!currentConversationId || !isDebugPaused) return;
+    const request = runRequestsRef.current.begin(currentConversationId);
     const startNodeId = debugState?.currentNodeId;
     setIsLoading(true);
     setLoadingConversationId(currentConversationId);
@@ -4576,7 +4592,7 @@ const Chat: React.FC = () => {
         const nodeId = data?.debugState?.currentNodeId;
         // Stop once we leave the original node or are no longer paused for debug.
         if (status !== 'paused_debug' || (nodeId && nodeId !== startNodeId)) {
-          handleApiResponse(data, currentConversationId);
+          handleApiResponse(data, request);
           return;
         }
       }
@@ -4714,6 +4730,7 @@ const Chat: React.FC = () => {
     if (!wasPaused) return; // nothing parked — the run (if any) keeps going
     // Resume the parked run in the background and keep tracking it in the
     // normal chat live view.
+    const request = runRequestsRef.current.begin(conversationId);
     setIsLoading(true);
     setLoadingConversationId(conversationId);
     markConvRunning(conversationId, true);
@@ -4721,7 +4738,7 @@ const Chat: React.FC = () => {
     await openEventStream(conversationId);
     try {
       const data = await chatService.debugContinue(conversationId);
-      handleApiResponse(data, conversationId);
+      handleApiResponse(data, request);
     } catch (err) {
       log.error('Failed to resume run while detaching the debugger', { conversationId, err });
       setIsLoading(false);
