@@ -95,6 +95,22 @@ jobs:
       - name: Build with the ordinary command and default Node heap
         if: steps.application-change.outputs.changed == 'true'
         run: npm run build
+      # The production qualification jobs below pack and install exactly this
+      # build side by side. The name leaves out the attempt, so re-running only
+      # a failed qualification job reuses the build it checked before.
+      - name: Keep the finished build for the production qualification jobs
+        if: steps.application-change.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: production-build-${{ matrix.os }}-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            .next/
+            !.next/cache/
+            mcp-servers/*/dist/
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
       - name: Validate built MCP package types and release inventory
         if: steps.application-change.outputs.changed == 'true'
         shell: bash
@@ -102,64 +118,6 @@ jobs:
           set -euo pipefail
           npm run typecheck:mcp
           npm run validate:mcp-release
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
-        if: steps.application-change.outputs.changed == 'true'
-        with:
-          node-version: '22.23.4'
-          cache: npm
-      - name: Verify exact official Node runtime
-        if: steps.application-change.outputs.changed == 'true'
-        run: node scripts/verify-ci-node.mjs 22.23.4 --record
-      # Installs the packed app into a fresh profile, starts it, connects the
-      # bundled MCP servers and lists resources repeatedly. On windows-latest
-      # it also lists while real file locks (as antivirus takes them) hold the
-      # owner, approval and server-config files, and fails on any refusal (#1050).
-      - name: Qualify installed app, packed MCP packages and resource listing on Node 22.23.4
-        if: steps.application-change.outputs.changed == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          npm run smoke:mcp-artifacts
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
-        if: steps.application-change.outputs.changed == 'true'
-        with:
-          node-version: '24.22.1'
-          cache: npm
-      - name: Verify exact official Node runtime
-        if: steps.application-change.outputs.changed == 'true'
-        run: node scripts/verify-ci-node.mjs 24.22.1 --record
-      - name: Qualify installed app, packed MCP packages and resource listing on Node 24.22.1
-        if: steps.application-change.outputs.changed == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          npm run smoke:mcp-artifacts
-      # Same checks as the release image and installer jobs (#570). The data
-      # folder sits on a small tmpfs (Linux) or virtual disk (Windows) that the
-      # disk-full check fills; both need the runner's sudo or administrator rights.
-      - name: Back up, restart, upgrade, fill the disk and restore the installed npm package
-        if: steps.application-change.outputs.changed == 'true'
-        # PowerShell 7, as in the installed Windows check: the published previous
-        # release reads its own start time through Windows PowerShell's Get-Process,
-        # which takes over 20 s on the Windows runner under any other shell's module
-        # path and makes that release refuse to start. The release under test no
-        # longer uses Get-Process.
-        shell: pwsh
-        run: node scripts/packaged-acceptance.mjs --form npm --pack --from npm:latest --report "$env:RUNNER_TEMP/packaged-acceptance/npm.json"
-      - name: Follow the operator runbook with the packed release
-        if: steps.application-change.outputs.changed == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          node scripts/operator-runbook.mjs --pack --report "$RUNNER_TEMP/packaged-acceptance/operator-runbook.json"
-      - name: Retain the packaged acceptance report
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: packaged-acceptance-${{ matrix.os }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/packaged-acceptance/
-          if-no-files-found: ignore
-          retention-days: 30
       - name: Retain exact runtime measurements
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -168,8 +126,176 @@ jobs:
           path: ci-node-runtime/
           if-no-files-found: error
           retention-days: 30
+
+  # Production qualification of each build above. These checks used to run one
+  # after another in the build job (about 30 minutes each on Windows); now each
+  # has its own job. Every job checks out the same revision, installs on Node
+  # 24.22.1 as the build did, unpacks that exact build and runs its one check.
+  # A job still runs when the other system's build failed; its own build must exist.
+  mcp-artifact-smoke:
+    name: MCP artifact smoke (${{ matrix.os }}, Node ${{ matrix.node }})
+    needs: production-build
+    if: ${{ !cancelled() }}
+    runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: ['22.23.4', '24.22.1']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24.22.1'
+          cache: npm
+      - name: Verify exact official Node runtime
+        run: node scripts/verify-ci-node.mjs 24.22.1 --record
+      - run: npm ci --include=dev
+      - name: Unpack the production build of this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: production-build-${{ matrix.os }}-${{ github.sha }}-${{ github.run_id }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - name: Verify exact official Node runtime
+        run: node scripts/verify-ci-node.mjs ${{ matrix.node }} --record
+      # Installs the packed app into a fresh profile, starts it, connects the
+      # bundled MCP servers and lists resources repeatedly. On windows-latest
+      # it also lists while real file locks (as antivirus takes them) hold the
+      # owner, approval and server-config files, and fails on any refusal (#1050).
+      - name: Qualify installed app, packed MCP packages and resource listing on Node ${{ matrix.node }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run smoke:mcp-artifacts
+      - name: Retain exact runtime measurements
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ci-node-runtime-${{ matrix.os }}-node-${{ matrix.node }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ci-node-runtime/
+          if-no-files-found: error
+          retention-days: 30
+
+  npm-package-acceptance:
+    name: npm package acceptance (${{ matrix.os }})
+    needs: production-build
+    if: ${{ !cancelled() }}
+    runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24.22.1'
+          cache: npm
+      - name: Verify exact official Node runtime
+        run: node scripts/verify-ci-node.mjs 24.22.1 --record
+      - run: npm ci --include=dev
+      - name: Unpack the production build of this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: production-build-${{ matrix.os }}-${{ github.sha }}-${{ github.run_id }}
+      # Same checks as the release image and installer jobs (#570). The data
+      # folder sits on a small tmpfs (Linux) or virtual disk (Windows) that the
+      # disk-full check fills; both need the runner's sudo or administrator rights.
+      - name: Back up, restart, upgrade, fill the disk and restore the installed npm package
+        # PowerShell 7, as in the installed Windows check: the published previous
+        # release reads its own start time through Windows PowerShell's Get-Process,
+        # which takes over 20 s on the Windows runner under any other shell's module
+        # path and makes that release refuse to start. The release under test no
+        # longer uses Get-Process.
+        shell: pwsh
+        run: node scripts/packaged-acceptance.mjs --form npm --pack --from npm:latest --report "$env:RUNNER_TEMP/packaged-acceptance/npm.json"
+      - name: Retain the packaged acceptance report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: packaged-acceptance-${{ matrix.os }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/packaged-acceptance/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  operator-runbook:
+    name: Operator runbook (${{ matrix.os }})
+    needs: production-build
+    if: ${{ !cancelled() }}
+    runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24.22.1'
+          cache: npm
+      - name: Verify exact official Node runtime
+        run: node scripts/verify-ci-node.mjs 24.22.1 --record
+      - run: npm ci --include=dev
+      - name: Unpack the production build of this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: production-build-${{ matrix.os }}-${{ github.sha }}-${{ github.run_id }}
+      - name: Follow the operator runbook with the packed release
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/operator-runbook.mjs --pack --report "$RUNNER_TEMP/packaged-acceptance/operator-runbook.json"
+      - name: Retain the operator runbook report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: operator-runbook-${{ matrix.os }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/packaged-acceptance/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  antigravity-consumer:
+    name: Antigravity production consumer (${{ matrix.os }})
+    needs: production-build
+    if: ${{ !cancelled() }}
+    runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24.22.1'
+          cache: npm
+      - name: Verify exact official Node runtime
+        run: node scripts/verify-ci-node.mjs 24.22.1 --record
+      - run: npm ci --include=dev
+      - name: Unpack the production build of this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: production-build-${{ matrix.os }}-${{ github.sha }}-${{ github.run_id }}
       - name: Verify the packed Antigravity production consumer
-        if: steps.application-change.outputs.changed == 'true'
         run: node --test scripts/antigravity-cli-consumer.test.mjs
 
   persona-memory-profile:
@@ -570,8 +696,47 @@ jobs:
         env:
           FLUJO_RUN_ISOLATION_SOURCE_PROBE: '1'
         run: node scripts/run-local-jest.cjs --ci --selectProjects node --runInBand __tests__/mcp/isolatedMcpContainerSource.test.ts
-      # The shipped image, built from this checkout, starts on 1 CPU and 2 GB, passes its health
-      # check and answers a first chat and the voice check against local stand-ins (#1408).
+      - name: Critical backend regressions
+        run: node scripts/run-local-jest.cjs --ci --selectProjects node --runInBand --runTestsByPath __tests__/settings/backupRestoreRoutes.test.ts __tests__/settings/backupStrictStorage.test.ts __tests__/workspace/workspaceListRoute.test.ts __tests__/workspace/workspaceCreateMcpRecords.test.ts __tests__/workspace/workspaceRouteWrapper.test.ts __tests__/flow/conversationLogReadAdmission.test.ts __tests__/flow/conversationSnapshotAdmission.test.ts __tests__/flow/modelTurnArchiveWriteBudget.test.ts __tests__/mcp/toolDiscoveryPagination.test.ts __tests__/mcp/storedTransportAdmission.test.ts __tests__/mcp/tasksGenerationsProtocol.test.ts __tests__/mcp/clientTasksLifecycle.test.ts __tests__/mcp/tasksExtensionSession.test.ts __tests__/mcp/serverTasks.test.ts __tests__/mcp/flowsTasksServer.test.ts __tests__/mcp/flowsTasksRouteClassification.test.ts __tests__/mcp/protectedPackageRunner.test.ts __tests__/model/openaiCompatibleProvider.test.ts __tests__/ollama/ollamaClient.test.ts __tests__/ollama/pullRoute.test.ts __tests__/packages/workspaceMcpPreparationMarker.test.ts __tests__/security/ownerAccess.test.ts __tests__/security/isolatedMcp.test.ts __tests__/mcp/isolatedMcpTransport.test.ts __tests__/mcp/securityReviewSource.test.ts __tests__/mcp/securityReviewReport.test.ts __tests__/mcp/securityReviewRoute.test.ts __tests__/mcp/securityReviewLifecycle.test.ts __tests__/mcp/securityReviewRunner.test.ts __tests__/mcp/modelRiskEvidence.test.ts __tests__/mcp/modelRiskAssessment.test.ts __tests__/mcp/modelRiskAssessmentRoute.test.ts __tests__/model/readOnlyAssessmentAdapter.test.ts __tests__/mcp/discoverySearch.test.ts __tests__/mcp/registryDiscovery.test.ts __tests__/mcp/assistedPreferences.test.ts __tests__/mcp/assistedRanking.test.ts __tests__/mcp/assistedInstall.test.ts __tests__/mcp/assistantRoute.test.ts __tests__/mcp/registryInstall.test.ts __tests__/mcp/registryIconsRoute.test.ts __tests__/mcp/registryDiscoveryClient.test.ts __tests__/mcp/registryDiscoveryRoute.test.ts __tests__/mcp/registryWorkspaceIsolation.test.ts __tests__/mcp/quality/orchestrator.test.ts __tests__/mcp/installBestAssistedTool.test.ts __tests__/mcp/assistedDiscoveryBody.test.ts
+      - name: Critical frontend regressions
+        run: node scripts/run-local-jest.cjs --ci --selectProjects jsdom --runInBand --runTestsByPath __tests__/frontend/components/DayViewMiniMonth.test.tsx __tests__/frontend/components/ChatHistory.test.tsx __tests__/frontend/components/PersonaGoalCard.test.tsx __tests__/frontend/components/PersonaGoalValidation.test.tsx __tests__/frontend/components/BackupSettings.test.tsx __tests__/frontend/components/ModelConnectionWizard.test.tsx __tests__/frontend/components/McpConnectionWizard.test.tsx __tests__/frontend/components/McpAiConnectionPanel.test.tsx __tests__/frontend/components/McpServerManagerWizardOwnership.test.tsx __tests__/frontend/components/oauthPopup.test.ts __tests__/frontend/components/CardPickerGrid.test.tsx __tests__/frontend/components/PersonaCreationWizard.test.tsx __tests__/frontend/components/RoleVersionCardLocalization.test.tsx __tests__/frontend/components/McpSecurityReviewPanel.test.tsx __tests__/frontend/components/McpModelRiskAssessmentPanel.test.tsx __tests__/frontend/components/ServerModalDiscoverySession.test.tsx __tests__/frontend/components/MarketplaceTab.test.tsx
+      # Jest's own exit code is deliberately not the gate: the baseline script
+      # below is, because it distinguishes "a quarantined flake failed" from
+      # "a suite stopped executing". It still records the raw results.
+      - name: Run the suite
+        id: jest
+        continue-on-error: true
+        env:
+          FLUJO_RUN_ISOLATION_SOURCE_PROBE: '1'
+        run: npm run test:ci
+      - name: Verify the published test baseline
+        run: npm run verify:test-baseline -- --stage=ci --results=jest-results.json
+      - name: Upload Jest results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: jest-results-ci
+          path: jest-results.json
+          if-no-files-found: warn
+
+  # The shipped image, built from this checkout, starts on 1 CPU and 2 GB, passes its health
+  # check and answers a first chat and the voice check against local stand-ins (#1408).
+  # Its own job, so the image builds while the test suite runs instead of before it.
+  container-smoke:
+    name: Container image smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '22.23.4'
+          cache: npm
+      - name: Verify exact official Node runtime
+        run: node scripts/verify-ci-node.mjs 22.23.4 --record
+      - run: npm ci --include=dev
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build the container image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -598,28 +763,6 @@ jobs:
           path: ${{ runner.temp }}/container-smoke/
           if-no-files-found: ignore
           retention-days: 30
-      - name: Critical backend regressions
-        run: node scripts/run-local-jest.cjs --ci --selectProjects node --runInBand --runTestsByPath __tests__/settings/backupRestoreRoutes.test.ts __tests__/settings/backupStrictStorage.test.ts __tests__/workspace/workspaceListRoute.test.ts __tests__/workspace/workspaceCreateMcpRecords.test.ts __tests__/workspace/workspaceRouteWrapper.test.ts __tests__/flow/conversationLogReadAdmission.test.ts __tests__/flow/conversationSnapshotAdmission.test.ts __tests__/flow/modelTurnArchiveWriteBudget.test.ts __tests__/mcp/toolDiscoveryPagination.test.ts __tests__/mcp/storedTransportAdmission.test.ts __tests__/mcp/tasksGenerationsProtocol.test.ts __tests__/mcp/clientTasksLifecycle.test.ts __tests__/mcp/tasksExtensionSession.test.ts __tests__/mcp/serverTasks.test.ts __tests__/mcp/flowsTasksServer.test.ts __tests__/mcp/flowsTasksRouteClassification.test.ts __tests__/mcp/protectedPackageRunner.test.ts __tests__/model/openaiCompatibleProvider.test.ts __tests__/ollama/ollamaClient.test.ts __tests__/ollama/pullRoute.test.ts __tests__/packages/workspaceMcpPreparationMarker.test.ts __tests__/security/ownerAccess.test.ts __tests__/security/isolatedMcp.test.ts __tests__/mcp/isolatedMcpTransport.test.ts __tests__/mcp/securityReviewSource.test.ts __tests__/mcp/securityReviewReport.test.ts __tests__/mcp/securityReviewRoute.test.ts __tests__/mcp/securityReviewLifecycle.test.ts __tests__/mcp/securityReviewRunner.test.ts __tests__/mcp/modelRiskEvidence.test.ts __tests__/mcp/modelRiskAssessment.test.ts __tests__/mcp/modelRiskAssessmentRoute.test.ts __tests__/model/readOnlyAssessmentAdapter.test.ts __tests__/mcp/discoverySearch.test.ts __tests__/mcp/registryDiscovery.test.ts __tests__/mcp/assistedPreferences.test.ts __tests__/mcp/assistedRanking.test.ts __tests__/mcp/assistedInstall.test.ts __tests__/mcp/assistantRoute.test.ts __tests__/mcp/registryInstall.test.ts __tests__/mcp/registryIconsRoute.test.ts __tests__/mcp/registryDiscoveryClient.test.ts __tests__/mcp/registryDiscoveryRoute.test.ts __tests__/mcp/registryWorkspaceIsolation.test.ts __tests__/mcp/quality/orchestrator.test.ts __tests__/mcp/installBestAssistedTool.test.ts __tests__/mcp/assistedDiscoveryBody.test.ts
-      - name: Critical frontend regressions
-        run: node scripts/run-local-jest.cjs --ci --selectProjects jsdom --runInBand --runTestsByPath __tests__/frontend/components/DayViewMiniMonth.test.tsx __tests__/frontend/components/ChatHistory.test.tsx __tests__/frontend/components/PersonaGoalCard.test.tsx __tests__/frontend/components/PersonaGoalValidation.test.tsx __tests__/frontend/components/BackupSettings.test.tsx __tests__/frontend/components/ModelConnectionWizard.test.tsx __tests__/frontend/components/McpConnectionWizard.test.tsx __tests__/frontend/components/McpAiConnectionPanel.test.tsx __tests__/frontend/components/McpServerManagerWizardOwnership.test.tsx __tests__/frontend/components/oauthPopup.test.ts __tests__/frontend/components/CardPickerGrid.test.tsx __tests__/frontend/components/PersonaCreationWizard.test.tsx __tests__/frontend/components/RoleVersionCardLocalization.test.tsx __tests__/frontend/components/McpSecurityReviewPanel.test.tsx __tests__/frontend/components/McpModelRiskAssessmentPanel.test.tsx __tests__/frontend/components/ServerModalDiscoverySession.test.tsx __tests__/frontend/components/MarketplaceTab.test.tsx
-      # Jest's own exit code is deliberately not the gate: the baseline script
-      # below is, because it distinguishes "a quarantined flake failed" from
-      # "a suite stopped executing". It still records the raw results.
-      - name: Run the suite
-        id: jest
-        continue-on-error: true
-        env:
-          FLUJO_RUN_ISOLATION_SOURCE_PROBE: '1'
-        run: npm run test:ci
-      - name: Verify the published test baseline
-        run: npm run verify:test-baseline -- --stage=ci --results=jest-results.json
-      - name: Upload Jest results
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: jest-results-ci
-          path: jest-results.json
-          if-no-files-found: warn
 
   test-isolated:
     name: test-isolated
@@ -992,7 +1135,7 @@ jobs:
   verification:
     name: verification
     if: always()
-    needs: [production-build, release-safety, typecheck, lint, test, test-isolated, workflow-contract, dependency-security, codeql, antigravity-cli, installed-windows-acceptance, image-acceptance, system-key-store, system-key-store-linux, contributor-guide, first-use-journey, scripted-pilot, claude-code, chat-burst-load]
+    needs: [production-build, release-safety, typecheck, lint, test, test-isolated, workflow-contract, dependency-security, codeql, container-smoke, mcp-artifact-smoke, npm-package-acceptance, operator-runbook, antigravity-consumer, antigravity-cli, installed-windows-acceptance, image-acceptance, system-key-store, system-key-store-linux, contributor-guide, first-use-journey, scripted-pilot, claude-code, chat-burst-load]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

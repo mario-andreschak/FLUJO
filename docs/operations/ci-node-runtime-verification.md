@@ -80,8 +80,10 @@ bytes against the recorded digest and linux/amd64 image.
 
 Nothing leaves the machine except the registry read in step 1. The report
 (`--report`) holds every check and the voice timings; CI shows them in the job
-summary and keeps the report as an artifact. The `test` job of `verify.yml`
-builds the image from every main-target change and runs the smoke, and
+summary and keeps the report as an artifact. The `container-smoke` job of
+`verify.yml` (and of `verify-full.yml`) builds the image from every
+main-target change and runs the smoke beside the test suite, the
+`verification` gate needs it, and
 `publish-image.yml` runs it on the exact image before pushing it.
 `assertContainerSmoke` in `scripts/workflow-contract.mjs` keeps both in place.
 

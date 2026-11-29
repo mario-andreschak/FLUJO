@@ -1,4 +1,4 @@
-import { REQUIRED_JOB_IDS, REQUIRED_CHECK_NAMES } from './verification-contract.mjs';
+import { GATED_JOB_IDS, REQUIRED_JOB_IDS, REQUIRED_CHECK_NAMES } from './verification-contract.mjs';
 import { assertScannerWorkflowContract } from './scanner-workflow-contract.mjs';
 
 /** Critical local and hosted regressions are retained alongside genuine merge checks. */
@@ -79,8 +79,14 @@ export function assertRequiredCheckWorkflow(workflow) {
       || !Object.hasOwn(events, 'workflow_dispatch') || Object.hasOwn(events, 'pull_request_target')) {
     throw new Error('Integration verification must run on all main-target PRs and main pushes, plus explicit dispatch.');
   }
-  const expectedJobs = [...REQUIRED_JOB_IDS, 'verification', 'persona-memory-profile'].sort();
+  const expectedJobs = [...REQUIRED_JOB_IDS, ...GATED_JOB_IDS, 'verification', 'persona-memory-profile'].sort();
   if (JSON.stringify(Object.keys(workflow.jobs ?? {}).sort()) !== JSON.stringify(expectedJobs)) throw new Error('The genuine required jobs cannot be replaced or supplemented by status-only jobs.');
+  for (const id of GATED_JOB_IDS) {
+    const job = workflow.jobs[id];
+    if (job.if !== undefined || job['continue-on-error'] || job.steps?.some(step => step.run && (step.if !== undefined || step['continue-on-error']))) {
+      throw new Error(`${id} is a prerequisite of the verification gate: it must always run, with nothing optional.`);
+    }
+  }
   if (workflow.permissions?.contents !== 'read' || Object.values(workflow.permissions).some(value => !['read', 'none'].includes(value))) throw new Error('Verification defaults must be read-only.');
   const names = REQUIRED_JOB_IDS.flatMap(id => {
     const job = workflow.jobs[id];
@@ -91,7 +97,7 @@ export function assertRequiredCheckWorkflow(workflow) {
   if (JSON.stringify([...names, workflow.jobs.verification.name]) !== JSON.stringify(REQUIRED_CHECK_NAMES)) throw new Error('Actual job names must match all twelve active required contexts.');
   const gate = workflow.jobs.verification;
   if (gate.name !== 'verification' || gate.if !== 'always()' || gate['continue-on-error']
-      || JSON.stringify(gate.needs) !== JSON.stringify(REQUIRED_JOB_IDS)
+      || JSON.stringify(gate.needs) !== JSON.stringify([...REQUIRED_JOB_IDS, ...GATED_JOB_IDS])
       || !gate.steps?.some(step => step.run?.includes('assertFullDependencyResults') && step.if === undefined && !step['continue-on-error'])) throw new Error('Verification must fail closed over every real prerequisite.');
   assertScannerWorkflowContract(workflow);
   for (const command of [CRITICAL_TEST_COMMAND, CRITICAL_FRONTEND_TEST_COMMAND]) {
