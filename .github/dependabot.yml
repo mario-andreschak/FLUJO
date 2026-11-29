@@ -24,6 +24,9 @@ updates:
       # Type declarations track the oldest supported runtime, Node22.
       - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
+      # unpdf2 declares engines node>=24; FLUJO still supports Node22 (package.json engines).
+      - dependency-name: unpdf
+        versions: ['2.x']
     groups:
       development-tools:
         dependency-type: development

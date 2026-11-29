@@ -1,8 +1,8 @@
 {
  "recordedWith": {
-  "cliVersion": "0.166.0",
-  "sdkVersion": "0.166.0",
-  "recordedAt": "2026-11-28",
+  "cliVersion": "0.172.0",
+  "sdkVersion": "0.172.0",
+  "recordedAt": "2026-11-29",
   "provider": "Local stand-in Responses server on 127.0.0.1. No login, no account and no real model call."
  },
  "sessions": [
@@ -28,11 +28,35 @@
      "message": {
       "id": 1,
       "result": {
-       "userAgent": "flujo_conversation/0.166.0 (Windows 10.0.19045; x86_64) unknown (flujo_conversation; 1)",
+       "userAgent": "flujo_conversation/0.172.0 (Windows 10.0.19045; x86_64) unknown (flujo_conversation; 1)",
        "codexHome": "<CODEX_HOME>",
        "platformFamily": "windows",
        "platformOs": "windows"
       }
+     }
+    },
+    {
+     "direction": "in",
+     "message": {
+      "method": "configWarning",
+      "params": {
+       "summary": "Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  session-flags: `tools.view_image` is ignored.",
+       "details": null
+      },
+      "emittedAtMs": 1795935827774
+     }
+    },
+    {
+     "direction": "in",
+     "message": {
+      "method": "remoteControl/status/changed",
+      "params": {
+       "status": "disabled",
+       "serverName": "<HOST>",
+       "installationId": "<INSTALLATION_ID>",
+       "environmentId": null
+      },
+      "emittedAtMs": 1795935827774
      }
     },
     {
@@ -68,34 +92,10 @@
     {
      "direction": "in",
      "message": {
-      "method": "configWarning",
-      "params": {
-       "summary": "Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  session-flags: `tools.view_image` is ignored.",
-       "details": null
-      },
-      "emittedAtMs": 1795825760234
-     }
-    },
-    {
-     "direction": "in",
-     "message": {
-      "method": "remoteControl/status/changed",
-      "params": {
-       "status": "disabled",
-       "serverName": "<HOST>",
-       "installationId": "<INSTALLATION_ID>",
-       "environmentId": null
-      },
-      "emittedAtMs": 1795825760234
-     }
-    },
-    {
-     "direction": "in",
-     "message": {
       "id": 2,
       "result": {
        "thread": {
-        "id": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+        "id": "01a2261d-f745-7f40-9961-4230c7cd980d",
         "environments": [
          {
           "environmentId": "local",
@@ -106,8 +106,9 @@
          }
         ],
         "extra": null,
-        "sessionId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+        "sessionId": "01a2261d-f745-7f40-9961-4230c7cd980d",
         "forkedFromId": null,
+        "attachedToThreadId": null,
         "parentThreadId": null,
         "preview": "",
         "ephemeral": false,
@@ -118,15 +119,15 @@
         "modelProvider": "flujo_fixture",
         "model": "flujo-fixture-model",
         "reasoningEffort": null,
-        "createdAt": 1795825760,
-        "updatedAt": 1795825760,
-        "recencyAt": 1795825760,
+        "createdAt": 1795935827,
+        "updatedAt": 1795935827,
+        "recencyAt": 1795935827,
         "status": {
          "type": "idle"
         },
-        "path": "<CODEX_HOME>\\sessions\\2026\\11\\27\\rollout-2026-11-27T19-29-20-01a21f8e-77f8-7530-b4dc-434a0da54b3f.jsonl",
+        "path": "<CODEX_HOME>\\sessions\\2026\\11\\29\\rollout-2026-11-29T02-03-47-01a2261d-f745-7f40-9961-4230c7cd980d.jsonl",
         "cwd": "<WORKSPACE>",
-        "cliVersion": "0.166.0",
+        "cliVersion": "0.172.0",
         "originator": "flujo_conversation",
         "source": "vscode",
         "canAcceptDirectInput": true,
@@ -136,6 +137,7 @@
         "gitInfo": null,
         "name": null,
         "daybreakEnabled": null,
+        "daybreakProgramPropagationEnrolled": false,
         "turns": []
        },
        "model": "flujo-fixture-model",
@@ -165,7 +167,7 @@
       "id": 3,
       "method": "turn/start",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "model": "flujo-fixture-model",
        "effort": "low",
        "input": [
@@ -184,7 +186,7 @@
       "method": "thread/started",
       "params": {
        "thread": {
-        "id": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+        "id": "01a2261d-f745-7f40-9961-4230c7cd980d",
         "environments": [
          {
           "environmentId": "local",
@@ -195,8 +197,9 @@
          }
         ],
         "extra": null,
-        "sessionId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+        "sessionId": "01a2261d-f745-7f40-9961-4230c7cd980d",
         "forkedFromId": null,
+        "attachedToThreadId": null,
         "parentThreadId": null,
         "preview": "",
         "ephemeral": false,
@@ -207,15 +210,15 @@
         "modelProvider": "flujo_fixture",
         "model": "flujo-fixture-model",
         "reasoningEffort": null,
-        "createdAt": 1795825760,
-        "updatedAt": 1795825760,
-        "recencyAt": 1795825760,
+        "createdAt": 1795935827,
+        "updatedAt": 1795935827,
+        "recencyAt": 1795935827,
         "status": {
          "type": "idle"
         },
-        "path": "<CODEX_HOME>\\sessions\\2026\\11\\27\\rollout-2026-11-27T19-29-20-01a21f8e-77f8-7530-b4dc-434a0da54b3f.jsonl",
+        "path": "<CODEX_HOME>\\sessions\\2026\\11\\29\\rollout-2026-11-29T02-03-47-01a2261d-f745-7f40-9961-4230c7cd980d.jsonl",
         "cwd": "<WORKSPACE>",
-        "cliVersion": "0.166.0",
+        "cliVersion": "0.172.0",
         "originator": "flujo_conversation",
         "source": "vscode",
         "canAcceptDirectInput": true,
@@ -225,10 +228,11 @@
         "gitInfo": null,
         "name": null,
         "daybreakEnabled": null,
+        "daybreakProgramPropagationEnrolled": false,
         "turns": []
        }
       },
-      "emittedAtMs": 1795825760280
+      "emittedAtMs": 1795935827814
      }
     },
     {
@@ -236,10 +240,10 @@
      "message": {
       "method": "warning",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "message": "Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  session-flags: `tools.view_image` is ignored."
       },
-      "emittedAtMs": 1795825760280
+      "emittedAtMs": 1795935827814
      }
     },
     {
@@ -247,10 +251,10 @@
      "message": {
       "method": "warning",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "message": "Model metadata for `flujo-fixture-model` not found. Defaulting to fallback metadata; this can degrade performance and cause issues."
       },
-      "emittedAtMs": 1795825760302
+      "emittedAtMs": 1795935827828
      }
     },
     {
@@ -259,8 +263,8 @@
       "id": 3,
       "result": {
        "turn": {
-        "id": "01a21f8e-781e-7881-93c9-6c7b085538a6",
-        "rootTurnId": "01a21f8e-781e-7881-93c9-6c7b085538a6",
+        "id": "01a2261d-f768-7db3-8dfc-84f6c0f1edce",
+        "rootTurnId": "01a2261d-f768-7db3-8dfc-84f6c0f1edce",
         "items": [],
         "itemsView": "notLoaded",
         "status": "inProgress",
@@ -277,13 +281,13 @@
      "message": {
       "method": "thread/status/changed",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "status": {
         "type": "active",
         "activeFlags": []
        }
       },
-      "emittedAtMs": 1795825760367
+      "emittedAtMs": 1795935827891
      }
     },
     {
@@ -291,20 +295,20 @@
      "message": {
       "method": "turn/started",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "turn": {
-        "id": "01a21f8e-781e-7881-93c9-6c7b085538a6",
-        "rootTurnId": "01a21f8e-781e-7881-93c9-6c7b085538a6",
+        "id": "01a2261d-f768-7db3-8dfc-84f6c0f1edce",
+        "rootTurnId": "01a2261d-f768-7db3-8dfc-84f6c0f1edce",
         "items": [],
         "itemsView": "notLoaded",
         "status": "inProgress",
         "error": null,
-        "startedAt": 1795825760,
+        "startedAt": 1795935827,
         "completedAt": null,
         "durationMs": null
        }
       },
-      "emittedAtMs": 1795825760367
+      "emittedAtMs": 1795935827891
      }
     },
     {
@@ -314,7 +318,7 @@
       "params": {
        "item": {
         "type": "userMessage",
-        "id": "01a21f8e-788e-77a3-92d8-63f06bcabbd1",
+        "id": "01a2261d-f7d5-7650-bddc-dbe447abc017",
         "clientId": "flujo-send-1",
         "content": [
          {
@@ -323,14 +327,14 @@
           "text_elements": []
          }
         ],
-        "startedAtMs": 1795825760407,
+        "startedAtMs": 1795935827933,
         "completedAtMs": null
        },
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-781e-7881-93c9-6c7b085538a6",
-       "startedAtMs": 1795825760407
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-f768-7db3-8dfc-84f6c0f1edce",
+       "startedAtMs": 1795935827933
       },
-      "emittedAtMs": 1795825760407
+      "emittedAtMs": 1795935827933
      }
     },
     {
@@ -340,7 +344,7 @@
       "params": {
        "item": {
         "type": "userMessage",
-        "id": "01a21f8e-788e-77a3-92d8-63f06bcabbd1",
+        "id": "01a2261d-f7d5-7650-bddc-dbe447abc017",
         "clientId": "flujo-send-1",
         "content": [
          {
@@ -349,14 +353,15 @@
           "text_elements": []
          }
         ],
-        "startedAtMs": 1795825760407,
-        "completedAtMs": 1795825760407
+        "startedAtMs": 1795935827933,
+        "completedAtMs": 1795935827933
        },
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-781e-7881-93c9-6c7b085538a6",
-       "completedAtMs": 1795825760407
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-f768-7db3-8dfc-84f6c0f1edce",
+       "contentTokenCount": null,
+       "completedAtMs": 1795935827933
       },
-      "emittedAtMs": 1795825760416
+      "emittedAtMs": 1795935827944
      }
     },
     {
@@ -366,20 +371,21 @@
       "params": {
        "item": {
         "type": "agentMessage",
+        "moderation": null,
         "id": "msg_fixture_1",
         "text": "",
         "phase": null,
         "memoryCitation": null,
         "delivery": null,
         "questions": null,
-        "startedAtMs": 1795825760429,
+        "startedAtMs": 1795935827958,
         "completedAtMs": null
        },
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-781e-7881-93c9-6c7b085538a6",
-       "startedAtMs": 1795825760429
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-f768-7db3-8dfc-84f6c0f1edce",
+       "startedAtMs": 1795935827958
       },
-      "emittedAtMs": 1795825760429
+      "emittedAtMs": 1795935827958
      }
     },
     {
@@ -387,12 +393,12 @@
      "message": {
       "method": "item/agentMessage/delta",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-781e-7881-93c9-6c7b085538a6",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-f768-7db3-8dfc-84f6c0f1edce",
        "itemId": "msg_fixture_1",
        "delta": "Fixture "
       },
-      "emittedAtMs": 1795825760429
+      "emittedAtMs": 1795935827958
      }
     },
     {
@@ -400,12 +406,12 @@
      "message": {
       "method": "item/agentMessage/delta",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-781e-7881-93c9-6c7b085538a6",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-f768-7db3-8dfc-84f6c0f1edce",
        "itemId": "msg_fixture_1",
        "delta": "reply 1."
       },
-      "emittedAtMs": 1795825760429
+      "emittedAtMs": 1795935827958
      }
     },
     {
@@ -415,20 +421,22 @@
       "params": {
        "item": {
         "type": "agentMessage",
+        "moderation": null,
         "id": "msg_fixture_1",
         "text": "Fixture reply 1.",
         "phase": null,
         "memoryCitation": null,
         "delivery": null,
         "questions": null,
-        "startedAtMs": 1795825760429,
-        "completedAtMs": 1795825760429
+        "startedAtMs": 1795935827958,
+        "completedAtMs": 1795935827958
        },
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-781e-7881-93c9-6c7b085538a6",
-       "completedAtMs": 1795825760429
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-f768-7db3-8dfc-84f6c0f1edce",
+       "contentTokenCount": null,
+       "completedAtMs": 1795935827958
       },
-      "emittedAtMs": 1795825760437
+      "emittedAtMs": 1795935827968
      }
     },
     {
@@ -436,8 +444,8 @@
      "message": {
       "method": "thread/tokenUsage/updated",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-781e-7881-93c9-6c7b085538a6",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-f768-7db3-8dfc-84f6c0f1edce",
        "tokenUsage": {
         "total": {
          "totalTokens": 138,
@@ -458,7 +466,7 @@
         "modelContextWindow": 258400
        }
       },
-      "emittedAtMs": 1795825760463
+      "emittedAtMs": 1795935827997
      }
     },
     {
@@ -487,7 +495,7 @@
         "rateLimitReachedType": null
        }
       },
-      "emittedAtMs": 1795825760463
+      "emittedAtMs": 1795935827997
      }
     },
     {
@@ -495,12 +503,12 @@
      "message": {
       "method": "thread/status/changed",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "status": {
         "type": "idle"
        }
       },
-      "emittedAtMs": 1795825760475
+      "emittedAtMs": 1795935828011
      }
     },
     {
@@ -508,32 +516,33 @@
      "message": {
       "method": "turn/completed",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "turn": {
-        "id": "01a21f8e-781e-7881-93c9-6c7b085538a6",
-        "rootTurnId": "01a21f8e-781e-7881-93c9-6c7b085538a6",
+        "id": "01a2261d-f768-7db3-8dfc-84f6c0f1edce",
+        "rootTurnId": "01a2261d-f768-7db3-8dfc-84f6c0f1edce",
         "items": [
          {
           "type": "agentMessage",
+          "moderation": null,
           "id": "msg_fixture_1",
           "text": "Fixture reply 1.",
           "phase": null,
           "memoryCitation": null,
           "delivery": null,
           "questions": null,
-          "startedAtMs": 1795825760429,
-          "completedAtMs": 1795825760429
+          "startedAtMs": 1795935827958,
+          "completedAtMs": 1795935827958
          }
         ],
         "itemsView": "summary",
         "status": "completed",
         "error": null,
-        "startedAt": 1795825760,
-        "completedAt": 1795825760,
-        "durationMs": 163
+        "startedAt": 1795935827,
+        "completedAt": 1795935827,
+        "durationMs": 170
        }
       },
-      "emittedAtMs": 1795825760475
+      "emittedAtMs": 1795935828011
      }
     }
    ]
@@ -560,7 +569,7 @@
      "message": {
       "id": 1,
       "result": {
-       "userAgent": "flujo_conversation/0.166.0 (Windows 10.0.19045; x86_64) unknown (flujo_conversation; 1)",
+       "userAgent": "flujo_conversation/0.172.0 (Windows 10.0.19045; x86_64) unknown (flujo_conversation; 1)",
        "codexHome": "<CODEX_HOME>",
        "platformFamily": "windows",
        "platformOs": "windows"
@@ -593,7 +602,7 @@
        },
        "developerInstructions": "You are the FLUJO protocol recording fixture.",
        "serviceTier": "default",
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "excludeTurns": true
       }
      }
@@ -606,7 +615,7 @@
        "summary": "Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  session-flags: `tools.view_image` is ignored.",
        "details": null
       },
-      "emittedAtMs": 1795825761319
+      "emittedAtMs": 1795935828594
      }
     },
     {
@@ -619,7 +628,7 @@
        "installationId": "<INSTALLATION_ID>",
        "environmentId": null
       },
-      "emittedAtMs": 1795825761319
+      "emittedAtMs": 1795935828594
      }
     },
     {
@@ -627,10 +636,10 @@
      "message": {
       "method": "warning",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "message": "Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  session-flags: `tools.view_image` is ignored."
       },
-      "emittedAtMs": 1795825761402
+      "emittedAtMs": 1795935828737
      }
     },
     {
@@ -638,12 +647,12 @@
      "message": {
       "method": "thread/status/changed",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "status": {
         "type": "idle"
        }
       },
-      "emittedAtMs": 1795825761404
+      "emittedAtMs": 1795935828743
      }
     },
     {
@@ -652,7 +661,7 @@
       "id": 2,
       "result": {
        "thread": {
-        "id": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+        "id": "01a2261d-f745-7f40-9961-4230c7cd980d",
         "environments": [
          {
           "environmentId": "local",
@@ -663,8 +672,9 @@
          }
         ],
         "extra": null,
-        "sessionId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+        "sessionId": "01a2261d-f745-7f40-9961-4230c7cd980d",
         "forkedFromId": null,
+        "attachedToThreadId": null,
         "parentThreadId": null,
         "preview": "Say the fixture reply.",
         "ephemeral": false,
@@ -675,15 +685,15 @@
         "modelProvider": "flujo_fixture",
         "model": "flujo-fixture-model",
         "reasoningEffort": null,
-        "createdAt": 1795825760,
-        "updatedAt": 1795825761,
-        "recencyAt": 1795825760,
+        "createdAt": 1795935827,
+        "updatedAt": 1795935828,
+        "recencyAt": 1795935827,
         "status": {
          "type": "idle"
         },
-        "path": "\\\\?\\<CODEX_HOME>\\sessions\\2026\\11\\27\\rollout-2026-11-27T19-29-20-01a21f8e-77f8-7530-b4dc-434a0da54b3f.jsonl",
+        "path": "\\\\?\\<CODEX_HOME>\\sessions\\2026\\11\\29\\rollout-2026-11-29T02-03-47-01a2261d-f745-7f40-9961-4230c7cd980d.jsonl",
         "cwd": "<WORKSPACE>",
-        "cliVersion": "0.166.0",
+        "cliVersion": "0.172.0",
         "originator": "flujo_conversation",
         "source": "vscode",
         "canAcceptDirectInput": true,
@@ -693,6 +703,7 @@
         "gitInfo": null,
         "name": null,
         "daybreakEnabled": null,
+        "daybreakProgramPropagationEnrolled": false,
         "turns": []
        },
        "model": "flujo-fixture-model",
@@ -722,8 +733,8 @@
        },
        "multiAgentMode": "explicitRequestOnly",
        "initialTurnsPage": null,
-       "turnsBackwardsCursor": "{\"requestedThreadId\":\"01a21f8e-77f8-7530-b4dc-434a0da54b3f\",\"rolloutOrdinal\":1,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}",
-       "itemsBackwardsCursor": "{\"requestedThreadId\":\"01a21f8e-77f8-7530-b4dc-434a0da54b3f\",\"rolloutOrdinal\":9,\"includeAnchor\":true,\"scope\":{\"kind\":\"itemsByCreatedAtOrdinal\"}}"
+       "turnsBackwardsCursor": "{\"requestedThreadId\":\"01a2261d-f745-7f40-9961-4230c7cd980d\",\"rolloutOrdinal\":1,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}",
+       "itemsBackwardsCursor": "{\"requestedThreadId\":\"01a2261d-f745-7f40-9961-4230c7cd980d\",\"rolloutOrdinal\":9,\"includeAnchor\":true,\"scope\":{\"kind\":\"itemsByCreatedAtOrdinal\"}}"
       }
      }
     },
@@ -733,7 +744,7 @@
       "id": 3,
       "method": "thread/turns/list",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "limit": 4,
        "sortDirection": "desc",
        "itemsView": "summary"
@@ -745,8 +756,8 @@
      "message": {
       "method": "thread/tokenUsage/updated",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-781e-7881-93c9-6c7b085538a6",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-f768-7db3-8dfc-84f6c0f1edce",
        "tokenUsage": {
         "total": {
          "totalTokens": 138,
@@ -767,7 +778,7 @@
         "modelContextWindow": 258400
        }
       },
-      "emittedAtMs": 1795825761406
+      "emittedAtMs": 1795935828750
      }
     },
     {
@@ -775,9 +786,9 @@
      "message": {
       "method": "thread/goal/cleared",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f"
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d"
       },
-      "emittedAtMs": 1795825761406
+      "emittedAtMs": 1795935828754
      }
     },
     {
@@ -787,12 +798,12 @@
       "result": {
        "data": [
         {
-         "id": "01a21f8e-781e-7881-93c9-6c7b085538a6",
-         "rootTurnId": "01a21f8e-781e-7881-93c9-6c7b085538a6",
+         "id": "01a2261d-f768-7db3-8dfc-84f6c0f1edce",
+         "rootTurnId": "01a2261d-f768-7db3-8dfc-84f6c0f1edce",
          "items": [
           {
            "type": "userMessage",
-           "id": "01a21f8e-788e-77a3-92d8-63f06bcabbd1",
+           "id": "01a2261d-f7d5-7650-bddc-dbe447abc017",
            "clientId": "flujo-send-1",
            "content": [
             {
@@ -801,31 +812,32 @@
              "text_elements": []
             }
            ],
-           "startedAtMs": 1795825760407,
-           "completedAtMs": 1795825760407
+           "startedAtMs": 1795935827933,
+           "completedAtMs": 1795935827933
           },
           {
            "type": "agentMessage",
+           "moderation": null,
            "id": "msg_fixture_1",
            "text": "Fixture reply 1.",
            "phase": null,
            "memoryCitation": null,
            "delivery": null,
            "questions": null,
-           "startedAtMs": 1795825760429,
-           "completedAtMs": 1795825760429
+           "startedAtMs": 1795935827958,
+           "completedAtMs": 1795935827958
           }
          ],
          "itemsView": "summary",
          "status": "completed",
          "error": null,
-         "startedAt": 1795825760,
-         "completedAt": 1795825760,
-         "durationMs": 163
+         "startedAt": 1795935827,
+         "completedAt": 1795935827,
+         "durationMs": 170
         }
        ],
        "nextCursor": null,
-       "backwardsCursor": "{\"requestedThreadId\":\"01a21f8e-77f8-7530-b4dc-434a0da54b3f\",\"rolloutOrdinal\":1,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}"
+       "backwardsCursor": "{\"requestedThreadId\":\"01a2261d-f745-7f40-9961-4230c7cd980d\",\"rolloutOrdinal\":1,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}"
       }
      }
     },
@@ -835,7 +847,7 @@
       "id": 4,
       "method": "turn/start",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "model": "flujo-fixture-model",
        "effort": "low",
        "input": [
@@ -853,10 +865,10 @@
      "message": {
       "method": "warning",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "message": "Model metadata for `flujo-fixture-model` not found. Defaulting to fallback metadata; this can degrade performance and cause issues."
       },
-      "emittedAtMs": 1795825761437
+      "emittedAtMs": 1795935828783
      }
     },
     {
@@ -865,8 +877,8 @@
       "id": 4,
       "result": {
        "turn": {
-        "id": "01a21f8e-7c90-7a31-9d66-c7a203225c8b",
-        "rootTurnId": "01a21f8e-7c90-7a31-9d66-c7a203225c8b",
+        "id": "01a2261d-fb22-7203-9e97-04c02bbb5e64",
+        "rootTurnId": "01a2261d-fb22-7203-9e97-04c02bbb5e64",
         "items": [],
         "itemsView": "notLoaded",
         "status": "inProgress",
@@ -883,13 +895,13 @@
      "message": {
       "method": "thread/status/changed",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "status": {
         "type": "active",
         "activeFlags": []
        }
       },
-      "emittedAtMs": 1795825761448
+      "emittedAtMs": 1795935828795
      }
     },
     {
@@ -897,20 +909,20 @@
      "message": {
       "method": "turn/started",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "turn": {
-        "id": "01a21f8e-7c90-7a31-9d66-c7a203225c8b",
-        "rootTurnId": "01a21f8e-7c90-7a31-9d66-c7a203225c8b",
+        "id": "01a2261d-fb22-7203-9e97-04c02bbb5e64",
+        "rootTurnId": "01a2261d-fb22-7203-9e97-04c02bbb5e64",
         "items": [],
         "itemsView": "notLoaded",
         "status": "inProgress",
         "error": null,
-        "startedAt": 1795825761,
+        "startedAt": 1795935828,
         "completedAt": null,
         "durationMs": null
        }
       },
-      "emittedAtMs": 1795825761448
+      "emittedAtMs": 1795935828795
      }
     },
     {
@@ -920,7 +932,7 @@
       "params": {
        "item": {
         "type": "userMessage",
-        "id": "01a21f8e-7cb5-7853-b542-dd200c1192f9",
+        "id": "01a2261d-fb48-7353-b407-f14987ac32ba",
         "clientId": "flujo-send-2",
         "content": [
          {
@@ -929,14 +941,14 @@
           "text_elements": []
          }
         ],
-        "startedAtMs": 1795825761469,
+        "startedAtMs": 1795935828816,
         "completedAtMs": null
        },
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-7c90-7a31-9d66-c7a203225c8b",
-       "startedAtMs": 1795825761469
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-fb22-7203-9e97-04c02bbb5e64",
+       "startedAtMs": 1795935828816
       },
-      "emittedAtMs": 1795825761469
+      "emittedAtMs": 1795935828816
      }
     },
     {
@@ -946,7 +958,7 @@
       "params": {
        "item": {
         "type": "userMessage",
-        "id": "01a21f8e-7cb5-7853-b542-dd200c1192f9",
+        "id": "01a2261d-fb48-7353-b407-f14987ac32ba",
         "clientId": "flujo-send-2",
         "content": [
          {
@@ -955,14 +967,15 @@
           "text_elements": []
          }
         ],
-        "startedAtMs": 1795825761469,
-        "completedAtMs": 1795825761469
+        "startedAtMs": 1795935828816,
+        "completedAtMs": 1795935828816
        },
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-7c90-7a31-9d66-c7a203225c8b",
-       "completedAtMs": 1795825761469
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-fb22-7203-9e97-04c02bbb5e64",
+       "contentTokenCount": null,
+       "completedAtMs": 1795935828816
       },
-      "emittedAtMs": 1795825761479
+      "emittedAtMs": 1795935828826
      }
     },
     {
@@ -972,20 +985,21 @@
       "params": {
        "item": {
         "type": "agentMessage",
+        "moderation": null,
         "id": "msg_fixture_2",
         "text": "",
         "phase": null,
         "memoryCitation": null,
         "delivery": null,
         "questions": null,
-        "startedAtMs": 1795825761484,
+        "startedAtMs": 1795935828832,
         "completedAtMs": null
        },
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-7c90-7a31-9d66-c7a203225c8b",
-       "startedAtMs": 1795825761484
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-fb22-7203-9e97-04c02bbb5e64",
+       "startedAtMs": 1795935828832
       },
-      "emittedAtMs": 1795825761484
+      "emittedAtMs": 1795935828833
      }
     },
     {
@@ -993,12 +1007,12 @@
      "message": {
       "method": "item/agentMessage/delta",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-7c90-7a31-9d66-c7a203225c8b",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-fb22-7203-9e97-04c02bbb5e64",
        "itemId": "msg_fixture_2",
        "delta": "Fixture "
       },
-      "emittedAtMs": 1795825761484
+      "emittedAtMs": 1795935828833
      }
     },
     {
@@ -1006,12 +1020,12 @@
      "message": {
       "method": "item/agentMessage/delta",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-7c90-7a31-9d66-c7a203225c8b",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-fb22-7203-9e97-04c02bbb5e64",
        "itemId": "msg_fixture_2",
        "delta": "reply 2."
       },
-      "emittedAtMs": 1795825761484
+      "emittedAtMs": 1795935828833
      }
     },
     {
@@ -1021,20 +1035,22 @@
       "params": {
        "item": {
         "type": "agentMessage",
+        "moderation": null,
         "id": "msg_fixture_2",
         "text": "Fixture reply 2.",
         "phase": null,
         "memoryCitation": null,
         "delivery": null,
         "questions": null,
-        "startedAtMs": 1795825761484,
-        "completedAtMs": 1795825761484
+        "startedAtMs": 1795935828832,
+        "completedAtMs": 1795935828833
        },
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-7c90-7a31-9d66-c7a203225c8b",
-       "completedAtMs": 1795825761484
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-fb22-7203-9e97-04c02bbb5e64",
+       "contentTokenCount": null,
+       "completedAtMs": 1795935828833
       },
-      "emittedAtMs": 1795825761493
+      "emittedAtMs": 1795935828842
      }
     },
     {
@@ -1042,8 +1058,8 @@
      "message": {
       "method": "thread/tokenUsage/updated",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-7c90-7a31-9d66-c7a203225c8b",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-fb22-7203-9e97-04c02bbb5e64",
        "tokenUsage": {
         "total": {
          "totalTokens": 396,
@@ -1064,7 +1080,7 @@
         "modelContextWindow": 258400
        }
       },
-      "emittedAtMs": 1795825761519
+      "emittedAtMs": 1795935828867
      }
     },
     {
@@ -1093,7 +1109,7 @@
         "rateLimitReachedType": null
        }
       },
-      "emittedAtMs": 1795825761519
+      "emittedAtMs": 1795935828867
      }
     },
     {
@@ -1101,12 +1117,12 @@
      "message": {
       "method": "thread/status/changed",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "status": {
         "type": "idle"
        }
       },
-      "emittedAtMs": 1795825761531
+      "emittedAtMs": 1795935828890
      }
     },
     {
@@ -1114,32 +1130,33 @@
      "message": {
       "method": "turn/completed",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "turn": {
-        "id": "01a21f8e-7c90-7a31-9d66-c7a203225c8b",
-        "rootTurnId": "01a21f8e-7c90-7a31-9d66-c7a203225c8b",
+        "id": "01a2261d-fb22-7203-9e97-04c02bbb5e64",
+        "rootTurnId": "01a2261d-fb22-7203-9e97-04c02bbb5e64",
         "items": [
          {
           "type": "agentMessage",
+          "moderation": null,
           "id": "msg_fixture_2",
           "text": "Fixture reply 2.",
           "phase": null,
           "memoryCitation": null,
           "delivery": null,
           "questions": null,
-          "startedAtMs": 1795825761484,
-          "completedAtMs": 1795825761484
+          "startedAtMs": 1795935828832,
+          "completedAtMs": 1795935828833
          }
         ],
         "itemsView": "summary",
         "status": "completed",
         "error": null,
-        "startedAt": 1795825761,
-        "completedAt": 1795825761,
-        "durationMs": 83
+        "startedAt": 1795935828,
+        "completedAt": 1795935828,
+        "durationMs": 85
        }
       },
-      "emittedAtMs": 1795825761531
+      "emittedAtMs": 1795935828890
      }
     }
    ]
@@ -1153,7 +1170,7 @@
       "id": 5,
       "method": "turn/start",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "model": "flujo-fixture-model",
        "effort": "low",
        "input": [
@@ -1171,10 +1188,10 @@
      "message": {
       "method": "warning",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "message": "Model metadata for `flujo-fixture-model` not found. Defaulting to fallback metadata; this can degrade performance and cause issues."
       },
-      "emittedAtMs": 1795825761547
+      "emittedAtMs": 1795935828903
      }
     },
     {
@@ -1183,8 +1200,8 @@
       "id": 5,
       "result": {
        "turn": {
-        "id": "01a21f8e-7cff-7c93-8da3-65564153baf8",
-        "rootTurnId": "01a21f8e-7cff-7c93-8da3-65564153baf8",
+        "id": "01a2261d-fb9b-7f90-a510-89cdf6e981a5",
+        "rootTurnId": "01a2261d-fb9b-7f90-a510-89cdf6e981a5",
         "items": [],
         "itemsView": "notLoaded",
         "status": "inProgress",
@@ -1201,13 +1218,13 @@
      "message": {
       "method": "thread/status/changed",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "status": {
         "type": "active",
         "activeFlags": []
        }
       },
-      "emittedAtMs": 1795825761557
+      "emittedAtMs": 1795935828914
      }
     },
     {
@@ -1215,20 +1232,20 @@
      "message": {
       "method": "turn/started",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "turn": {
-        "id": "01a21f8e-7cff-7c93-8da3-65564153baf8",
-        "rootTurnId": "01a21f8e-7cff-7c93-8da3-65564153baf8",
+        "id": "01a2261d-fb9b-7f90-a510-89cdf6e981a5",
+        "rootTurnId": "01a2261d-fb9b-7f90-a510-89cdf6e981a5",
         "items": [],
         "itemsView": "notLoaded",
         "status": "inProgress",
         "error": null,
-        "startedAt": 1795825761,
+        "startedAt": 1795935828,
         "completedAt": null,
         "durationMs": null
        }
       },
-      "emittedAtMs": 1795825761557
+      "emittedAtMs": 1795935828914
      }
     },
     {
@@ -1238,7 +1255,7 @@
       "params": {
        "item": {
         "type": "userMessage",
-        "id": "01a21f8e-7d21-7843-9e22-391b37f7e01f",
+        "id": "01a2261d-fbc0-7811-9962-b0609dd69b46",
         "clientId": "flujo-send-3",
         "content": [
          {
@@ -1247,14 +1264,14 @@
           "text_elements": []
          }
         ],
-        "startedAtMs": 1795825761577,
+        "startedAtMs": 1795935828938,
         "completedAtMs": null
        },
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-7cff-7c93-8da3-65564153baf8",
-       "startedAtMs": 1795825761577
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-fb9b-7f90-a510-89cdf6e981a5",
+       "startedAtMs": 1795935828938
       },
-      "emittedAtMs": 1795825761577
+      "emittedAtMs": 1795935828938
      }
     },
     {
@@ -1264,7 +1281,7 @@
       "params": {
        "item": {
         "type": "userMessage",
-        "id": "01a21f8e-7d21-7843-9e22-391b37f7e01f",
+        "id": "01a2261d-fbc0-7811-9962-b0609dd69b46",
         "clientId": "flujo-send-3",
         "content": [
          {
@@ -1273,14 +1290,15 @@
           "text_elements": []
          }
         ],
-        "startedAtMs": 1795825761577,
-        "completedAtMs": 1795825761577
+        "startedAtMs": 1795935828938,
+        "completedAtMs": 1795935828938
        },
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-7cff-7c93-8da3-65564153baf8",
-       "completedAtMs": 1795825761577
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-fb9b-7f90-a510-89cdf6e981a5",
+       "contentTokenCount": null,
+       "completedAtMs": 1795935828938
       },
-      "emittedAtMs": 1795825761586
+      "emittedAtMs": 1795935828949
      }
     },
     {
@@ -1288,8 +1306,8 @@
      "message": {
       "method": "thread/tokenUsage/updated",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-7cff-7c93-8da3-65564153baf8",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-fb9b-7f90-a510-89cdf6e981a5",
        "tokenUsage": {
         "total": {
          "totalTokens": 396,
@@ -1310,7 +1328,7 @@
         "modelContextWindow": 258400
        }
       },
-      "emittedAtMs": 1795825761608
+      "emittedAtMs": 1795935828973
      }
     },
     {
@@ -1339,7 +1357,7 @@
         "rateLimitReachedType": null
        }
       },
-      "emittedAtMs": 1795825761608
+      "emittedAtMs": 1795935828973
      }
     },
     {
@@ -1347,12 +1365,12 @@
      "message": {
       "method": "thread/status/changed",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "status": {
         "type": "systemError"
        }
       },
-      "emittedAtMs": 1795825761611
+      "emittedAtMs": 1795935828976
      }
     },
     {
@@ -1367,10 +1385,10 @@
         "misalignment": null
        },
        "willRetry": false,
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-7cff-7c93-8da3-65564153baf8"
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-fb9b-7f90-a510-89cdf6e981a5"
       },
-      "emittedAtMs": 1795825761611
+      "emittedAtMs": 1795935828977
      }
     },
     {
@@ -1378,10 +1396,10 @@
      "message": {
       "method": "turn/completed",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "turn": {
-        "id": "01a21f8e-7cff-7c93-8da3-65564153baf8",
-        "rootTurnId": "01a21f8e-7cff-7c93-8da3-65564153baf8",
+        "id": "01a2261d-fb9b-7f90-a510-89cdf6e981a5",
+        "rootTurnId": "01a2261d-fb9b-7f90-a510-89cdf6e981a5",
         "items": [],
         "itemsView": "notLoaded",
         "status": "failed",
@@ -1391,12 +1409,12 @@
          "additionalDetails": null,
          "misalignment": null
         },
-        "startedAt": 1795825761,
-        "completedAt": 1795825761,
-        "durationMs": 65
+        "startedAt": 1795935828,
+        "completedAt": 1795935828,
+        "durationMs": 73
        }
       },
-      "emittedAtMs": 1795825761629
+      "emittedAtMs": 1795935828990
      }
     }
    ]
@@ -1423,8 +1441,8 @@
        },
        "developerInstructions": "You are the FLUJO protocol recording fixture.",
        "serviceTier": "default",
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "lastTurnId": "01a21f8e-781e-7881-93c9-6c7b085538a6",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "lastTurnId": "01a2261d-f768-7db3-8dfc-84f6c0f1edce",
        "ephemeral": false,
        "excludeTurns": true
       }
@@ -1435,10 +1453,10 @@
      "message": {
       "method": "warning",
       "params": {
-       "threadId": "01a21f8e-7d77-7742-a2e5-da26e5ec01c0",
+       "threadId": "01a2261d-fc15-7380-8a29-97ecc06ce6c5",
        "message": "Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  session-flags: `tools.view_image` is ignored."
       },
-      "emittedAtMs": 1795825761690
+      "emittedAtMs": 1795935829050
      }
     },
     {
@@ -1447,7 +1465,7 @@
       "id": 6,
       "result": {
        "thread": {
-        "id": "01a21f8e-7d77-7742-a2e5-da26e5ec01c0",
+        "id": "01a2261d-fc15-7380-8a29-97ecc06ce6c5",
         "environments": [
          {
           "environmentId": "local",
@@ -1458,10 +1476,11 @@
          }
         ],
         "extra": null,
-        "sessionId": "01a21f8e-7d77-7742-a2e5-da26e5ec01c0",
-        "forkedFromId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+        "sessionId": "01a2261d-fc15-7380-8a29-97ecc06ce6c5",
+        "forkedFromId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+        "attachedToThreadId": null,
         "parentThreadId": null,
-        "preview": "",
+        "preview": "Say the fixture reply.",
         "ephemeral": false,
         "section": null,
         "sectionEnteredAt": null,
@@ -1470,15 +1489,15 @@
         "modelProvider": "flujo_fixture",
         "model": "flujo-fixture-model",
         "reasoningEffort": null,
-        "createdAt": 1795825761,
-        "updatedAt": 1795825761,
-        "recencyAt": 1795825761,
+        "createdAt": 1795935829,
+        "updatedAt": 1795935829,
+        "recencyAt": 1795935829,
         "status": {
          "type": "idle"
         },
-        "path": "<CODEX_HOME>\\sessions\\2026\\11\\27\\rollout-2026-11-27T19-29-21-01a21f8e-7d77-7742-a2e5-da26e5ec01c0.jsonl",
+        "path": "<CODEX_HOME>\\sessions\\2026\\11\\29\\rollout-2026-11-29T02-03-49-01a2261d-fc15-7380-8a29-97ecc06ce6c5.jsonl",
         "cwd": "<WORKSPACE>",
-        "cliVersion": "0.166.0",
+        "cliVersion": "0.172.0",
         "originator": "flujo_conversation",
         "source": "vscode",
         "canAcceptDirectInput": true,
@@ -1488,6 +1507,7 @@
         "gitInfo": null,
         "name": null,
         "daybreakEnabled": null,
+        "daybreakProgramPropagationEnrolled": false,
         "turns": []
        },
        "model": "flujo-fixture-model",
@@ -1517,7 +1537,7 @@
       "id": 7,
       "method": "thread/turns/list",
       "params": {
-       "threadId": "01a21f8e-7d77-7742-a2e5-da26e5ec01c0",
+       "threadId": "01a2261d-fc15-7380-8a29-97ecc06ce6c5",
        "limit": 4,
        "sortDirection": "desc",
        "itemsView": "summary"
@@ -1530,7 +1550,7 @@
       "method": "thread/started",
       "params": {
        "thread": {
-        "id": "01a21f8e-7d77-7742-a2e5-da26e5ec01c0",
+        "id": "01a2261d-fc15-7380-8a29-97ecc06ce6c5",
         "environments": [
          {
           "environmentId": "local",
@@ -1541,10 +1561,11 @@
          }
         ],
         "extra": null,
-        "sessionId": "01a21f8e-7d77-7742-a2e5-da26e5ec01c0",
-        "forkedFromId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+        "sessionId": "01a2261d-fc15-7380-8a29-97ecc06ce6c5",
+        "forkedFromId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+        "attachedToThreadId": null,
         "parentThreadId": null,
-        "preview": "",
+        "preview": "Say the fixture reply.",
         "ephemeral": false,
         "section": null,
         "sectionEnteredAt": null,
@@ -1553,15 +1574,15 @@
         "modelProvider": "flujo_fixture",
         "model": "flujo-fixture-model",
         "reasoningEffort": null,
-        "createdAt": 1795825761,
-        "updatedAt": 1795825761,
-        "recencyAt": 1795825761,
+        "createdAt": 1795935829,
+        "updatedAt": 1795935829,
+        "recencyAt": 1795935829,
         "status": {
          "type": "idle"
         },
-        "path": "<CODEX_HOME>\\sessions\\2026\\11\\27\\rollout-2026-11-27T19-29-21-01a21f8e-7d77-7742-a2e5-da26e5ec01c0.jsonl",
+        "path": "<CODEX_HOME>\\sessions\\2026\\11\\29\\rollout-2026-11-29T02-03-49-01a2261d-fc15-7380-8a29-97ecc06ce6c5.jsonl",
         "cwd": "<WORKSPACE>",
-        "cliVersion": "0.166.0",
+        "cliVersion": "0.172.0",
         "originator": "flujo_conversation",
         "source": "vscode",
         "canAcceptDirectInput": true,
@@ -1571,10 +1592,11 @@
         "gitInfo": null,
         "name": null,
         "daybreakEnabled": null,
+        "daybreakProgramPropagationEnrolled": false,
         "turns": []
        }
       },
-      "emittedAtMs": 1795825761691
+      "emittedAtMs": 1795935829051
      }
     },
     {
@@ -1584,12 +1606,12 @@
       "result": {
        "data": [
         {
-         "id": "01a21f8e-781e-7881-93c9-6c7b085538a6",
-         "rootTurnId": "01a21f8e-781e-7881-93c9-6c7b085538a6",
+         "id": "01a2261d-f768-7db3-8dfc-84f6c0f1edce",
+         "rootTurnId": "01a2261d-f768-7db3-8dfc-84f6c0f1edce",
          "items": [
           {
            "type": "userMessage",
-           "id": "01a21f8e-788e-77a3-92d8-63f06bcabbd1",
+           "id": "01a2261d-f7d5-7650-bddc-dbe447abc017",
            "clientId": "flujo-send-1",
            "content": [
             {
@@ -1598,31 +1620,32 @@
              "text_elements": []
             }
            ],
-           "startedAtMs": 1795825760407,
-           "completedAtMs": 1795825760407
+           "startedAtMs": 1795935827933,
+           "completedAtMs": 1795935827933
           },
           {
            "type": "agentMessage",
+           "moderation": null,
            "id": "msg_fixture_1",
            "text": "Fixture reply 1.",
            "phase": null,
            "memoryCitation": null,
            "delivery": null,
            "questions": null,
-           "startedAtMs": 1795825760429,
-           "completedAtMs": 1795825760429
+           "startedAtMs": 1795935827958,
+           "completedAtMs": 1795935827958
           }
          ],
          "itemsView": "summary",
          "status": "completed",
          "error": null,
-         "startedAt": 1795825760,
-         "completedAt": 1795825760,
-         "durationMs": 163
+         "startedAt": 1795935827,
+         "completedAt": 1795935827,
+         "durationMs": 170
         }
        ],
        "nextCursor": null,
-       "backwardsCursor": "{\"requestedThreadId\":\"01a21f8e-7d77-7742-a2e5-da26e5ec01c0\",\"rolloutOrdinal\":1,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}"
+       "backwardsCursor": "{\"requestedThreadId\":\"01a2261d-fc15-7380-8a29-97ecc06ce6c5\",\"rolloutOrdinal\":1,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}"
       }
      }
     }
@@ -1650,7 +1673,7 @@
      "message": {
       "id": 1,
       "result": {
-       "userAgent": "flujo_conversation/0.166.0 (Windows 10.0.19045; x86_64) unknown (flujo_conversation; 1)",
+       "userAgent": "flujo_conversation/0.172.0 (Windows 10.0.19045; x86_64) unknown (flujo_conversation; 1)",
        "codexHome": "<CODEX_HOME>",
        "platformFamily": "windows",
        "platformOs": "windows"
@@ -1683,7 +1706,7 @@
        },
        "developerInstructions": "You are the FLUJO protocol recording fixture.",
        "serviceTier": "default",
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "excludeTurns": true
       }
      }
@@ -1696,7 +1719,7 @@
        "summary": "Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  session-flags: `tools.view_image` is ignored.",
        "details": null
       },
-      "emittedAtMs": 1795825762464
+      "emittedAtMs": 1795935829410
      }
     },
     {
@@ -1709,7 +1732,7 @@
        "installationId": "<INSTALLATION_ID>",
        "environmentId": null
       },
-      "emittedAtMs": 1795825762464
+      "emittedAtMs": 1795935829410
      }
     },
     {
@@ -1717,10 +1740,10 @@
      "message": {
       "method": "warning",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "message": "Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  session-flags: `tools.view_image` is ignored."
       },
-      "emittedAtMs": 1795825762549
+      "emittedAtMs": 1795935829495
      }
     },
     {
@@ -1728,12 +1751,12 @@
      "message": {
       "method": "thread/status/changed",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "status": {
         "type": "idle"
        }
       },
-      "emittedAtMs": 1795825762551
+      "emittedAtMs": 1795935829497
      }
     },
     {
@@ -1742,7 +1765,7 @@
       "id": 2,
       "result": {
        "thread": {
-        "id": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+        "id": "01a2261d-f745-7f40-9961-4230c7cd980d",
         "environments": [
          {
           "environmentId": "local",
@@ -1753,8 +1776,9 @@
          }
         ],
         "extra": null,
-        "sessionId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+        "sessionId": "01a2261d-f745-7f40-9961-4230c7cd980d",
         "forkedFromId": null,
+        "attachedToThreadId": null,
         "parentThreadId": null,
         "preview": "Say the fixture reply.",
         "ephemeral": false,
@@ -1765,15 +1789,15 @@
         "modelProvider": "flujo_fixture",
         "model": "flujo-fixture-model",
         "reasoningEffort": null,
-        "createdAt": 1795825760,
-        "updatedAt": 1795825762,
-        "recencyAt": 1795825761,
+        "createdAt": 1795935827,
+        "updatedAt": 1795935829,
+        "recencyAt": 1795935828,
         "status": {
          "type": "idle"
         },
-        "path": "\\\\?\\<CODEX_HOME>\\sessions\\2026\\11\\27\\rollout-2026-11-27T19-29-20-01a21f8e-77f8-7530-b4dc-434a0da54b3f.jsonl",
+        "path": "\\\\?\\<CODEX_HOME>\\sessions\\2026\\11\\29\\rollout-2026-11-29T02-03-47-01a2261d-f745-7f40-9961-4230c7cd980d.jsonl",
         "cwd": "<WORKSPACE>",
-        "cliVersion": "0.166.0",
+        "cliVersion": "0.172.0",
         "originator": "flujo_conversation",
         "source": "vscode",
         "canAcceptDirectInput": true,
@@ -1783,6 +1807,7 @@
         "gitInfo": null,
         "name": null,
         "daybreakEnabled": null,
+        "daybreakProgramPropagationEnrolled": false,
         "turns": []
        },
        "model": "flujo-fixture-model",
@@ -1812,8 +1837,8 @@
        },
        "multiAgentMode": "explicitRequestOnly",
        "initialTurnsPage": null,
-       "turnsBackwardsCursor": "{\"requestedThreadId\":\"01a21f8e-77f8-7530-b4dc-434a0da54b3f\",\"rolloutOrdinal\":26,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}",
-       "itemsBackwardsCursor": "{\"requestedThreadId\":\"01a21f8e-77f8-7530-b4dc-434a0da54b3f\",\"rolloutOrdinal\":29,\"includeAnchor\":true,\"scope\":{\"kind\":\"itemsByCreatedAtOrdinal\"}}"
+       "turnsBackwardsCursor": "{\"requestedThreadId\":\"01a2261d-f745-7f40-9961-4230c7cd980d\",\"rolloutOrdinal\":26,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}",
+       "itemsBackwardsCursor": "{\"requestedThreadId\":\"01a2261d-f745-7f40-9961-4230c7cd980d\",\"rolloutOrdinal\":29,\"includeAnchor\":true,\"scope\":{\"kind\":\"itemsByCreatedAtOrdinal\"}}"
       }
      }
     },
@@ -1823,7 +1848,7 @@
       "id": 3,
       "method": "thread/turns/list",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "limit": 4,
        "sortDirection": "desc",
        "itemsView": "summary"
@@ -1835,8 +1860,8 @@
      "message": {
       "method": "thread/tokenUsage/updated",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-7cff-7c93-8da3-65564153baf8",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-fb9b-7f90-a510-89cdf6e981a5",
        "tokenUsage": {
         "total": {
          "totalTokens": 396,
@@ -1857,7 +1882,7 @@
         "modelContextWindow": 258400
        }
       },
-      "emittedAtMs": 1795825762554
+      "emittedAtMs": 1795935829501
      }
     },
     {
@@ -1865,9 +1890,9 @@
      "message": {
       "method": "thread/goal/cleared",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f"
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d"
       },
-      "emittedAtMs": 1795825762554
+      "emittedAtMs": 1795935829501
      }
     },
     {
@@ -1877,12 +1902,12 @@
       "result": {
        "data": [
         {
-         "id": "01a21f8e-7cff-7c93-8da3-65564153baf8",
-         "rootTurnId": "01a21f8e-7cff-7c93-8da3-65564153baf8",
+         "id": "01a2261d-fb9b-7f90-a510-89cdf6e981a5",
+         "rootTurnId": "01a2261d-fb9b-7f90-a510-89cdf6e981a5",
          "items": [
           {
            "type": "userMessage",
-           "id": "01a21f8e-7d21-7843-9e22-391b37f7e01f",
+           "id": "01a2261d-fbc0-7811-9962-b0609dd69b46",
            "clientId": "flujo-send-3",
            "content": [
             {
@@ -1891,8 +1916,8 @@
              "text_elements": []
             }
            ],
-           "startedAtMs": 1795825761577,
-           "completedAtMs": 1795825761577
+           "startedAtMs": 1795935828938,
+           "completedAtMs": 1795935828938
           }
          ],
          "itemsView": "summary",
@@ -1903,17 +1928,17 @@
           "additionalDetails": null,
           "misalignment": null
          },
-         "startedAt": 1795825761,
-         "completedAt": 1795825761,
-         "durationMs": 65
+         "startedAt": 1795935828,
+         "completedAt": 1795935828,
+         "durationMs": 73
         },
         {
-         "id": "01a21f8e-7c90-7a31-9d66-c7a203225c8b",
-         "rootTurnId": "01a21f8e-7c90-7a31-9d66-c7a203225c8b",
+         "id": "01a2261d-fb22-7203-9e97-04c02bbb5e64",
+         "rootTurnId": "01a2261d-fb22-7203-9e97-04c02bbb5e64",
          "items": [
           {
            "type": "userMessage",
-           "id": "01a21f8e-7cb5-7853-b542-dd200c1192f9",
+           "id": "01a2261d-fb48-7353-b407-f14987ac32ba",
            "clientId": "flujo-send-2",
            "content": [
             {
@@ -1922,35 +1947,36 @@
              "text_elements": []
             }
            ],
-           "startedAtMs": 1795825761469,
-           "completedAtMs": 1795825761469
+           "startedAtMs": 1795935828816,
+           "completedAtMs": 1795935828816
           },
           {
            "type": "agentMessage",
+           "moderation": null,
            "id": "msg_fixture_2",
            "text": "Fixture reply 2.",
            "phase": null,
            "memoryCitation": null,
            "delivery": null,
            "questions": null,
-           "startedAtMs": 1795825761484,
-           "completedAtMs": 1795825761484
+           "startedAtMs": 1795935828832,
+           "completedAtMs": 1795935828833
           }
          ],
          "itemsView": "summary",
          "status": "completed",
          "error": null,
-         "startedAt": 1795825761,
-         "completedAt": 1795825761,
-         "durationMs": 83
+         "startedAt": 1795935828,
+         "completedAt": 1795935828,
+         "durationMs": 85
         },
         {
-         "id": "01a21f8e-781e-7881-93c9-6c7b085538a6",
-         "rootTurnId": "01a21f8e-781e-7881-93c9-6c7b085538a6",
+         "id": "01a2261d-f768-7db3-8dfc-84f6c0f1edce",
+         "rootTurnId": "01a2261d-f768-7db3-8dfc-84f6c0f1edce",
          "items": [
           {
            "type": "userMessage",
-           "id": "01a21f8e-788e-77a3-92d8-63f06bcabbd1",
+           "id": "01a2261d-f7d5-7650-bddc-dbe447abc017",
            "clientId": "flujo-send-1",
            "content": [
             {
@@ -1959,31 +1985,32 @@
              "text_elements": []
             }
            ],
-           "startedAtMs": 1795825760407,
-           "completedAtMs": 1795825760407
+           "startedAtMs": 1795935827933,
+           "completedAtMs": 1795935827933
           },
           {
            "type": "agentMessage",
+           "moderation": null,
            "id": "msg_fixture_1",
            "text": "Fixture reply 1.",
            "phase": null,
            "memoryCitation": null,
            "delivery": null,
            "questions": null,
-           "startedAtMs": 1795825760429,
-           "completedAtMs": 1795825760429
+           "startedAtMs": 1795935827958,
+           "completedAtMs": 1795935827958
           }
          ],
          "itemsView": "summary",
          "status": "completed",
          "error": null,
-         "startedAt": 1795825760,
-         "completedAt": 1795825760,
-         "durationMs": 163
+         "startedAt": 1795935827,
+         "completedAt": 1795935827,
+         "durationMs": 170
         }
        ],
        "nextCursor": null,
-       "backwardsCursor": "{\"requestedThreadId\":\"01a21f8e-77f8-7530-b4dc-434a0da54b3f\",\"rolloutOrdinal\":26,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}"
+       "backwardsCursor": "{\"requestedThreadId\":\"01a2261d-f745-7f40-9961-4230c7cd980d\",\"rolloutOrdinal\":26,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}"
       }
      }
     },
@@ -1993,7 +2020,7 @@
       "id": 4,
       "method": "turn/start",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "model": "flujo-fixture-model",
        "effort": "low",
        "input": [
@@ -2023,10 +2050,10 @@
      "message": {
       "method": "warning",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "message": "Model metadata for `flujo-fixture-model` not found. Defaulting to fallback metadata; this can degrade performance and cause issues."
       },
-      "emittedAtMs": 1795825762582
+      "emittedAtMs": 1795935829528
      }
     },
     {
@@ -2035,8 +2062,8 @@
       "id": 4,
       "result": {
        "turn": {
-        "id": "01a21f8e-810a-70e1-8221-71936b755643",
-        "rootTurnId": "01a21f8e-810a-70e1-8221-71936b755643",
+        "id": "01a2261d-fe0b-75f0-b91b-d9fc76eef596",
+        "rootTurnId": "01a2261d-fe0b-75f0-b91b-d9fc76eef596",
         "items": [],
         "itemsView": "notLoaded",
         "status": "inProgress",
@@ -2053,13 +2080,13 @@
      "message": {
       "method": "thread/status/changed",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "status": {
         "type": "active",
         "activeFlags": []
        }
       },
-      "emittedAtMs": 1795825762593
+      "emittedAtMs": 1795935829539
      }
     },
     {
@@ -2067,20 +2094,20 @@
      "message": {
       "method": "turn/started",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "turn": {
-        "id": "01a21f8e-810a-70e1-8221-71936b755643",
-        "rootTurnId": "01a21f8e-810a-70e1-8221-71936b755643",
+        "id": "01a2261d-fe0b-75f0-b91b-d9fc76eef596",
+        "rootTurnId": "01a2261d-fe0b-75f0-b91b-d9fc76eef596",
         "items": [],
         "itemsView": "notLoaded",
         "status": "inProgress",
         "error": null,
-        "startedAt": 1795825762,
+        "startedAt": 1795935829,
         "completedAt": null,
         "durationMs": null
        }
       },
-      "emittedAtMs": 1795825762593
+      "emittedAtMs": 1795935829539
      }
     },
     {
@@ -2090,7 +2117,7 @@
       "params": {
        "item": {
         "type": "userMessage",
-        "id": "01a21f8e-812e-7401-b09e-dde2a2af55eb",
+        "id": "01a2261d-fe30-7e41-8e97-7e783bea8ee3",
         "clientId": "flujo-send-4",
         "content": [
          {
@@ -2099,14 +2126,14 @@
           "text_elements": []
          }
         ],
-        "startedAtMs": 1795825762615,
+        "startedAtMs": 1795935829564,
         "completedAtMs": null
        },
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-810a-70e1-8221-71936b755643",
-       "startedAtMs": 1795825762615
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-fe0b-75f0-b91b-d9fc76eef596",
+       "startedAtMs": 1795935829564
       },
-      "emittedAtMs": 1795825762615
+      "emittedAtMs": 1795935829564
      }
     },
     {
@@ -2116,7 +2143,7 @@
       "params": {
        "item": {
         "type": "userMessage",
-        "id": "01a21f8e-812e-7401-b09e-dde2a2af55eb",
+        "id": "01a2261d-fe30-7e41-8e97-7e783bea8ee3",
         "clientId": "flujo-send-4",
         "content": [
          {
@@ -2125,14 +2152,15 @@
           "text_elements": []
          }
         ],
-        "startedAtMs": 1795825762615,
-        "completedAtMs": 1795825762615
+        "startedAtMs": 1795935829564,
+        "completedAtMs": 1795935829564
        },
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-810a-70e1-8221-71936b755643",
-       "completedAtMs": 1795825762615
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-fe0b-75f0-b91b-d9fc76eef596",
+       "contentTokenCount": null,
+       "completedAtMs": 1795935829564
       },
-      "emittedAtMs": 1795825762625
+      "emittedAtMs": 1795935829573
      }
     },
     {
@@ -2142,20 +2170,21 @@
       "params": {
        "item": {
         "type": "agentMessage",
+        "moderation": null,
         "id": "msg_fixture_4",
         "text": "",
         "phase": null,
         "memoryCitation": null,
         "delivery": null,
         "questions": null,
-        "startedAtMs": 1795825762630,
+        "startedAtMs": 1795935829580,
         "completedAtMs": null
        },
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-810a-70e1-8221-71936b755643",
-       "startedAtMs": 1795825762630
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-fe0b-75f0-b91b-d9fc76eef596",
+       "startedAtMs": 1795935829580
       },
-      "emittedAtMs": 1795825762631
+      "emittedAtMs": 1795935829580
      }
     },
     {
@@ -2163,12 +2192,12 @@
      "message": {
       "method": "item/agentMessage/delta",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-810a-70e1-8221-71936b755643",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-fe0b-75f0-b91b-d9fc76eef596",
        "itemId": "msg_fixture_4",
        "delta": "{\"answer"
       },
-      "emittedAtMs": 1795825762631
+      "emittedAtMs": 1795935829580
      }
     },
     {
@@ -2176,12 +2205,12 @@
      "message": {
       "method": "item/agentMessage/delta",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-810a-70e1-8221-71936b755643",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-fe0b-75f0-b91b-d9fc76eef596",
        "itemId": "msg_fixture_4",
        "delta": "\":\"Fixture reply 4.\"}"
       },
-      "emittedAtMs": 1795825762631
+      "emittedAtMs": 1795935829580
      }
     },
     {
@@ -2191,20 +2220,22 @@
       "params": {
        "item": {
         "type": "agentMessage",
+        "moderation": null,
         "id": "msg_fixture_4",
         "text": "{\"answer\":\"Fixture reply 4.\"}",
         "phase": null,
         "memoryCitation": null,
         "delivery": null,
         "questions": null,
-        "startedAtMs": 1795825762630,
-        "completedAtMs": 1795825762631
+        "startedAtMs": 1795935829580,
+        "completedAtMs": 1795935829580
        },
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-810a-70e1-8221-71936b755643",
-       "completedAtMs": 1795825762631
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-fe0b-75f0-b91b-d9fc76eef596",
+       "contentTokenCount": null,
+       "completedAtMs": 1795935829580
       },
-      "emittedAtMs": 1795825762640
+      "emittedAtMs": 1795935829592
      }
     },
     {
@@ -2212,8 +2243,8 @@
      "message": {
       "method": "thread/tokenUsage/updated",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-810a-70e1-8221-71936b755643",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-fe0b-75f0-b91b-d9fc76eef596",
        "tokenUsage": {
         "total": {
          "totalTokens": 894,
@@ -2234,7 +2265,7 @@
         "modelContextWindow": 258400
        }
       },
-      "emittedAtMs": 1795825762666
+      "emittedAtMs": 1795935829619
      }
     },
     {
@@ -2263,7 +2294,7 @@
         "rateLimitReachedType": null
        }
       },
-      "emittedAtMs": 1795825762666
+      "emittedAtMs": 1795935829619
      }
     },
     {
@@ -2271,12 +2302,12 @@
      "message": {
       "method": "thread/status/changed",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "status": {
         "type": "idle"
        }
       },
-      "emittedAtMs": 1795825762679
+      "emittedAtMs": 1795935829633
      }
     },
     {
@@ -2284,32 +2315,33 @@
      "message": {
       "method": "turn/completed",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "turn": {
-        "id": "01a21f8e-810a-70e1-8221-71936b755643",
-        "rootTurnId": "01a21f8e-810a-70e1-8221-71936b755643",
+        "id": "01a2261d-fe0b-75f0-b91b-d9fc76eef596",
+        "rootTurnId": "01a2261d-fe0b-75f0-b91b-d9fc76eef596",
         "items": [
          {
           "type": "agentMessage",
+          "moderation": null,
           "id": "msg_fixture_4",
           "text": "{\"answer\":\"Fixture reply 4.\"}",
           "phase": null,
           "memoryCitation": null,
           "delivery": null,
           "questions": null,
-          "startedAtMs": 1795825762630,
-          "completedAtMs": 1795825762631
+          "startedAtMs": 1795935829580,
+          "completedAtMs": 1795935829580
          }
         ],
         "itemsView": "summary",
         "status": "completed",
         "error": null,
-        "startedAt": 1795825762,
-        "completedAt": 1795825762,
-        "durationMs": 86
+        "startedAt": 1795935829,
+        "completedAt": 1795935829,
+        "durationMs": 94
        }
       },
-      "emittedAtMs": 1795825762679
+      "emittedAtMs": 1795935829633
      }
     }
    ]
@@ -2336,7 +2368,7 @@
      "message": {
       "id": 1,
       "result": {
-       "userAgent": "flujo_conversation/0.166.0 (Windows 10.0.19045; x86_64) unknown (flujo_conversation; 1)",
+       "userAgent": "flujo_conversation/0.172.0 (Windows 10.0.19045; x86_64) unknown (flujo_conversation; 1)",
        "codexHome": "<CODEX_HOME>",
        "platformFamily": "windows",
        "platformOs": "windows"
@@ -2369,7 +2401,7 @@
        },
        "developerInstructions": "You are the FLUJO protocol recording fixture.",
        "serviceTier": "default",
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "excludeTurns": true
       }
      }
@@ -2382,7 +2414,7 @@
        "summary": "Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  session-flags: `tools.view_image` is ignored.",
        "details": null
       },
-      "emittedAtMs": 1795825763556
+      "emittedAtMs": 1795935830185
      }
     },
     {
@@ -2395,7 +2427,7 @@
        "installationId": "<INSTALLATION_ID>",
        "environmentId": null
       },
-      "emittedAtMs": 1795825763556
+      "emittedAtMs": 1795935830185
      }
     },
     {
@@ -2403,10 +2435,10 @@
      "message": {
       "method": "warning",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "message": "Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  session-flags: `tools.view_image` is ignored."
       },
-      "emittedAtMs": 1795825763637
+      "emittedAtMs": 1795935830271
      }
     },
     {
@@ -2414,12 +2446,12 @@
      "message": {
       "method": "thread/status/changed",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "status": {
         "type": "idle"
        }
       },
-      "emittedAtMs": 1795825763639
+      "emittedAtMs": 1795935830273
      }
     },
     {
@@ -2428,7 +2460,7 @@
       "id": 2,
       "result": {
        "thread": {
-        "id": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+        "id": "01a2261d-f745-7f40-9961-4230c7cd980d",
         "environments": [
          {
           "environmentId": "local",
@@ -2439,8 +2471,9 @@
          }
         ],
         "extra": null,
-        "sessionId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+        "sessionId": "01a2261d-f745-7f40-9961-4230c7cd980d",
         "forkedFromId": null,
+        "attachedToThreadId": null,
         "parentThreadId": null,
         "preview": "Say the fixture reply.",
         "ephemeral": false,
@@ -2451,15 +2484,15 @@
         "modelProvider": "flujo_fixture",
         "model": "flujo-fixture-model",
         "reasoningEffort": null,
-        "createdAt": 1795825760,
-        "updatedAt": 1795825763,
-        "recencyAt": 1795825762,
+        "createdAt": 1795935827,
+        "updatedAt": 1795935830,
+        "recencyAt": 1795935829,
         "status": {
          "type": "idle"
         },
-        "path": "\\\\?\\<CODEX_HOME>\\sessions\\2026\\11\\27\\rollout-2026-11-27T19-29-20-01a21f8e-77f8-7530-b4dc-434a0da54b3f.jsonl",
+        "path": "\\\\?\\<CODEX_HOME>\\sessions\\2026\\11\\29\\rollout-2026-11-29T02-03-47-01a2261d-f745-7f40-9961-4230c7cd980d.jsonl",
         "cwd": "<WORKSPACE>",
-        "cliVersion": "0.166.0",
+        "cliVersion": "0.172.0",
         "originator": "flujo_conversation",
         "source": "vscode",
         "canAcceptDirectInput": true,
@@ -2469,6 +2502,7 @@
         "gitInfo": null,
         "name": null,
         "daybreakEnabled": null,
+        "daybreakProgramPropagationEnrolled": false,
         "turns": []
        },
        "model": "flujo-fixture-model",
@@ -2498,8 +2532,8 @@
        },
        "multiAgentMode": "explicitRequestOnly",
        "initialTurnsPage": null,
-       "turnsBackwardsCursor": "{\"requestedThreadId\":\"01a21f8e-77f8-7530-b4dc-434a0da54b3f\",\"rolloutOrdinal\":34,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}",
-       "itemsBackwardsCursor": "{\"requestedThreadId\":\"01a21f8e-77f8-7530-b4dc-434a0da54b3f\",\"rolloutOrdinal\":38,\"includeAnchor\":true,\"scope\":{\"kind\":\"itemsByCreatedAtOrdinal\"}}"
+       "turnsBackwardsCursor": "{\"requestedThreadId\":\"01a2261d-f745-7f40-9961-4230c7cd980d\",\"rolloutOrdinal\":34,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}",
+       "itemsBackwardsCursor": "{\"requestedThreadId\":\"01a2261d-f745-7f40-9961-4230c7cd980d\",\"rolloutOrdinal\":38,\"includeAnchor\":true,\"scope\":{\"kind\":\"itemsByCreatedAtOrdinal\"}}"
       }
      }
     },
@@ -2509,7 +2543,7 @@
       "id": 3,
       "method": "thread/turns/list",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "limit": 4,
        "sortDirection": "desc",
        "itemsView": "summary"
@@ -2521,8 +2555,8 @@
      "message": {
       "method": "thread/tokenUsage/updated",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-810a-70e1-8221-71936b755643",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-fe0b-75f0-b91b-d9fc76eef596",
        "tokenUsage": {
         "total": {
          "totalTokens": 894,
@@ -2543,7 +2577,7 @@
         "modelContextWindow": 258400
        }
       },
-      "emittedAtMs": 1795825763641
+      "emittedAtMs": 1795935830275
      }
     },
     {
@@ -2551,9 +2585,9 @@
      "message": {
       "method": "thread/goal/cleared",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f"
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d"
       },
-      "emittedAtMs": 1795825763641
+      "emittedAtMs": 1795935830276
      }
     },
     {
@@ -2563,12 +2597,12 @@
       "result": {
        "data": [
         {
-         "id": "01a21f8e-810a-70e1-8221-71936b755643",
-         "rootTurnId": "01a21f8e-810a-70e1-8221-71936b755643",
+         "id": "01a2261d-fe0b-75f0-b91b-d9fc76eef596",
+         "rootTurnId": "01a2261d-fe0b-75f0-b91b-d9fc76eef596",
          "items": [
           {
            "type": "userMessage",
-           "id": "01a21f8e-812e-7401-b09e-dde2a2af55eb",
+           "id": "01a2261d-fe30-7e41-8e97-7e783bea8ee3",
            "clientId": "flujo-send-4",
            "content": [
             {
@@ -2577,35 +2611,36 @@
              "text_elements": []
             }
            ],
-           "startedAtMs": 1795825762615,
-           "completedAtMs": 1795825762615
+           "startedAtMs": 1795935829564,
+           "completedAtMs": 1795935829564
           },
           {
            "type": "agentMessage",
+           "moderation": null,
            "id": "msg_fixture_4",
            "text": "{\"answer\":\"Fixture reply 4.\"}",
            "phase": null,
            "memoryCitation": null,
            "delivery": null,
            "questions": null,
-           "startedAtMs": 1795825762630,
-           "completedAtMs": 1795825762631
+           "startedAtMs": 1795935829580,
+           "completedAtMs": 1795935829580
           }
          ],
          "itemsView": "summary",
          "status": "completed",
          "error": null,
-         "startedAt": 1795825762,
-         "completedAt": 1795825762,
-         "durationMs": 86
+         "startedAt": 1795935829,
+         "completedAt": 1795935829,
+         "durationMs": 94
         },
         {
-         "id": "01a21f8e-7cff-7c93-8da3-65564153baf8",
-         "rootTurnId": "01a21f8e-7cff-7c93-8da3-65564153baf8",
+         "id": "01a2261d-fb9b-7f90-a510-89cdf6e981a5",
+         "rootTurnId": "01a2261d-fb9b-7f90-a510-89cdf6e981a5",
          "items": [
           {
            "type": "userMessage",
-           "id": "01a21f8e-7d21-7843-9e22-391b37f7e01f",
+           "id": "01a2261d-fbc0-7811-9962-b0609dd69b46",
            "clientId": "flujo-send-3",
            "content": [
             {
@@ -2614,8 +2649,8 @@
              "text_elements": []
             }
            ],
-           "startedAtMs": 1795825761577,
-           "completedAtMs": 1795825761577
+           "startedAtMs": 1795935828938,
+           "completedAtMs": 1795935828938
           }
          ],
          "itemsView": "summary",
@@ -2626,17 +2661,17 @@
           "additionalDetails": null,
           "misalignment": null
          },
-         "startedAt": 1795825761,
-         "completedAt": 1795825761,
-         "durationMs": 65
+         "startedAt": 1795935828,
+         "completedAt": 1795935828,
+         "durationMs": 73
         },
         {
-         "id": "01a21f8e-7c90-7a31-9d66-c7a203225c8b",
-         "rootTurnId": "01a21f8e-7c90-7a31-9d66-c7a203225c8b",
+         "id": "01a2261d-fb22-7203-9e97-04c02bbb5e64",
+         "rootTurnId": "01a2261d-fb22-7203-9e97-04c02bbb5e64",
          "items": [
           {
            "type": "userMessage",
-           "id": "01a21f8e-7cb5-7853-b542-dd200c1192f9",
+           "id": "01a2261d-fb48-7353-b407-f14987ac32ba",
            "clientId": "flujo-send-2",
            "content": [
             {
@@ -2645,35 +2680,36 @@
              "text_elements": []
             }
            ],
-           "startedAtMs": 1795825761469,
-           "completedAtMs": 1795825761469
+           "startedAtMs": 1795935828816,
+           "completedAtMs": 1795935828816
           },
           {
            "type": "agentMessage",
+           "moderation": null,
            "id": "msg_fixture_2",
            "text": "Fixture reply 2.",
            "phase": null,
            "memoryCitation": null,
            "delivery": null,
            "questions": null,
-           "startedAtMs": 1795825761484,
-           "completedAtMs": 1795825761484
+           "startedAtMs": 1795935828832,
+           "completedAtMs": 1795935828833
           }
          ],
          "itemsView": "summary",
          "status": "completed",
          "error": null,
-         "startedAt": 1795825761,
-         "completedAt": 1795825761,
-         "durationMs": 83
+         "startedAt": 1795935828,
+         "completedAt": 1795935828,
+         "durationMs": 85
         },
         {
-         "id": "01a21f8e-781e-7881-93c9-6c7b085538a6",
-         "rootTurnId": "01a21f8e-781e-7881-93c9-6c7b085538a6",
+         "id": "01a2261d-f768-7db3-8dfc-84f6c0f1edce",
+         "rootTurnId": "01a2261d-f768-7db3-8dfc-84f6c0f1edce",
          "items": [
           {
            "type": "userMessage",
-           "id": "01a21f8e-788e-77a3-92d8-63f06bcabbd1",
+           "id": "01a2261d-f7d5-7650-bddc-dbe447abc017",
            "clientId": "flujo-send-1",
            "content": [
             {
@@ -2682,31 +2718,32 @@
              "text_elements": []
             }
            ],
-           "startedAtMs": 1795825760407,
-           "completedAtMs": 1795825760407
+           "startedAtMs": 1795935827933,
+           "completedAtMs": 1795935827933
           },
           {
            "type": "agentMessage",
+           "moderation": null,
            "id": "msg_fixture_1",
            "text": "Fixture reply 1.",
            "phase": null,
            "memoryCitation": null,
            "delivery": null,
            "questions": null,
-           "startedAtMs": 1795825760429,
-           "completedAtMs": 1795825760429
+           "startedAtMs": 1795935827958,
+           "completedAtMs": 1795935827958
           }
          ],
          "itemsView": "summary",
          "status": "completed",
          "error": null,
-         "startedAt": 1795825760,
-         "completedAt": 1795825760,
-         "durationMs": 163
+         "startedAt": 1795935827,
+         "completedAt": 1795935827,
+         "durationMs": 170
         }
        ],
        "nextCursor": null,
-       "backwardsCursor": "{\"requestedThreadId\":\"01a21f8e-77f8-7530-b4dc-434a0da54b3f\",\"rolloutOrdinal\":34,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}"
+       "backwardsCursor": "{\"requestedThreadId\":\"01a2261d-f745-7f40-9961-4230c7cd980d\",\"rolloutOrdinal\":34,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}"
       }
      }
     },
@@ -2716,7 +2753,7 @@
       "id": 4,
       "method": "turn/start",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "model": "flujo-fixture-model",
        "effort": "low",
        "input": [
@@ -2753,7 +2790,7 @@
      "message": {
       "id": 1,
       "result": {
-       "userAgent": "flujo_conversation/0.166.0 (Windows 10.0.19045; x86_64) unknown (flujo_conversation; 1)",
+       "userAgent": "flujo_conversation/0.172.0 (Windows 10.0.19045; x86_64) unknown (flujo_conversation; 1)",
        "codexHome": "<CODEX_HOME>",
        "platformFamily": "windows",
        "platformOs": "windows"
@@ -2786,7 +2823,7 @@
        },
        "developerInstructions": "You are the FLUJO protocol recording fixture.",
        "serviceTier": "default",
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "excludeTurns": true
       }
      }
@@ -2799,7 +2836,7 @@
        "summary": "Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  session-flags: `tools.view_image` is ignored.",
        "details": null
       },
-      "emittedAtMs": 1795825764573
+      "emittedAtMs": 1795935830981
      }
     },
     {
@@ -2812,7 +2849,7 @@
        "installationId": "<INSTALLATION_ID>",
        "environmentId": null
       },
-      "emittedAtMs": 1795825764573
+      "emittedAtMs": 1795935830981
      }
     },
     {
@@ -2820,10 +2857,10 @@
      "message": {
       "method": "warning",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "message": "Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  session-flags: `tools.view_image` is ignored."
       },
-      "emittedAtMs": 1795825764646
+      "emittedAtMs": 1795935831057
      }
     },
     {
@@ -2831,12 +2868,12 @@
      "message": {
       "method": "thread/status/changed",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "status": {
         "type": "idle"
        }
       },
-      "emittedAtMs": 1795825764648
+      "emittedAtMs": 1795935831060
      }
     },
     {
@@ -2845,7 +2882,7 @@
       "id": 2,
       "result": {
        "thread": {
-        "id": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+        "id": "01a2261d-f745-7f40-9961-4230c7cd980d",
         "environments": [
          {
           "environmentId": "local",
@@ -2856,8 +2893,9 @@
          }
         ],
         "extra": null,
-        "sessionId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+        "sessionId": "01a2261d-f745-7f40-9961-4230c7cd980d",
         "forkedFromId": null,
+        "attachedToThreadId": null,
         "parentThreadId": null,
         "preview": "Say the fixture reply.",
         "ephemeral": false,
@@ -2868,15 +2906,15 @@
         "modelProvider": "flujo_fixture",
         "model": "flujo-fixture-model",
         "reasoningEffort": null,
-        "createdAt": 1795825760,
-        "updatedAt": 1795825763,
-        "recencyAt": 1795825762,
+        "createdAt": 1795935827,
+        "updatedAt": 1795935830,
+        "recencyAt": 1795935829,
         "status": {
          "type": "idle"
         },
-        "path": "\\\\?\\<CODEX_HOME>\\sessions\\2026\\11\\27\\rollout-2026-11-27T19-29-20-01a21f8e-77f8-7530-b4dc-434a0da54b3f.jsonl",
+        "path": "\\\\?\\<CODEX_HOME>\\sessions\\2026\\11\\29\\rollout-2026-11-29T02-03-47-01a2261d-f745-7f40-9961-4230c7cd980d.jsonl",
         "cwd": "<WORKSPACE>",
-        "cliVersion": "0.166.0",
+        "cliVersion": "0.172.0",
         "originator": "flujo_conversation",
         "source": "vscode",
         "canAcceptDirectInput": true,
@@ -2886,6 +2924,7 @@
         "gitInfo": null,
         "name": null,
         "daybreakEnabled": null,
+        "daybreakProgramPropagationEnrolled": false,
         "turns": []
        },
        "model": "flujo-fixture-model",
@@ -2915,8 +2954,8 @@
        },
        "multiAgentMode": "explicitRequestOnly",
        "initialTurnsPage": null,
-       "turnsBackwardsCursor": "{\"requestedThreadId\":\"01a21f8e-77f8-7530-b4dc-434a0da54b3f\",\"rolloutOrdinal\":34,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}",
-       "itemsBackwardsCursor": "{\"requestedThreadId\":\"01a21f8e-77f8-7530-b4dc-434a0da54b3f\",\"rolloutOrdinal\":38,\"includeAnchor\":true,\"scope\":{\"kind\":\"itemsByCreatedAtOrdinal\"}}"
+       "turnsBackwardsCursor": "{\"requestedThreadId\":\"01a2261d-f745-7f40-9961-4230c7cd980d\",\"rolloutOrdinal\":34,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}",
+       "itemsBackwardsCursor": "{\"requestedThreadId\":\"01a2261d-f745-7f40-9961-4230c7cd980d\",\"rolloutOrdinal\":38,\"includeAnchor\":true,\"scope\":{\"kind\":\"itemsByCreatedAtOrdinal\"}}"
       }
      }
     },
@@ -2926,7 +2965,7 @@
       "id": 3,
       "method": "thread/turns/list",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "limit": 4,
        "sortDirection": "desc",
        "itemsView": "full"
@@ -2938,8 +2977,8 @@
      "message": {
       "method": "thread/tokenUsage/updated",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-810a-70e1-8221-71936b755643",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261d-fe0b-75f0-b91b-d9fc76eef596",
        "tokenUsage": {
         "total": {
          "totalTokens": 894,
@@ -2960,7 +2999,7 @@
         "modelContextWindow": 258400
        }
       },
-      "emittedAtMs": 1795825764650
+      "emittedAtMs": 1795935831062
      }
     },
     {
@@ -2968,9 +3007,9 @@
      "message": {
       "method": "thread/goal/cleared",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f"
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d"
       },
-      "emittedAtMs": 1795825764650
+      "emittedAtMs": 1795935831062
      }
     },
     {
@@ -2980,12 +3019,12 @@
       "result": {
        "data": [
         {
-         "id": "01a21f8e-810a-70e1-8221-71936b755643",
-         "rootTurnId": "01a21f8e-810a-70e1-8221-71936b755643",
+         "id": "01a2261d-fe0b-75f0-b91b-d9fc76eef596",
+         "rootTurnId": "01a2261d-fe0b-75f0-b91b-d9fc76eef596",
          "items": [
           {
            "type": "userMessage",
-           "id": "01a21f8e-812e-7401-b09e-dde2a2af55eb",
+           "id": "01a2261d-fe30-7e41-8e97-7e783bea8ee3",
            "clientId": "flujo-send-4",
            "content": [
             {
@@ -2994,35 +3033,36 @@
              "text_elements": []
             }
            ],
-           "startedAtMs": 1795825762615,
-           "completedAtMs": 1795825762615
+           "startedAtMs": 1795935829564,
+           "completedAtMs": 1795935829564
           },
           {
            "type": "agentMessage",
+           "moderation": null,
            "id": "msg_fixture_4",
            "text": "{\"answer\":\"Fixture reply 4.\"}",
            "phase": null,
            "memoryCitation": null,
            "delivery": null,
            "questions": null,
-           "startedAtMs": 1795825762630,
-           "completedAtMs": 1795825762631
+           "startedAtMs": 1795935829580,
+           "completedAtMs": 1795935829580
           }
          ],
          "itemsView": "full",
          "status": "completed",
          "error": null,
-         "startedAt": 1795825762,
-         "completedAt": 1795825762,
-         "durationMs": 86
+         "startedAt": 1795935829,
+         "completedAt": 1795935829,
+         "durationMs": 94
         },
         {
-         "id": "01a21f8e-7cff-7c93-8da3-65564153baf8",
-         "rootTurnId": "01a21f8e-7cff-7c93-8da3-65564153baf8",
+         "id": "01a2261d-fb9b-7f90-a510-89cdf6e981a5",
+         "rootTurnId": "01a2261d-fb9b-7f90-a510-89cdf6e981a5",
          "items": [
           {
            "type": "userMessage",
-           "id": "01a21f8e-7d21-7843-9e22-391b37f7e01f",
+           "id": "01a2261d-fbc0-7811-9962-b0609dd69b46",
            "clientId": "flujo-send-3",
            "content": [
             {
@@ -3031,8 +3071,8 @@
              "text_elements": []
             }
            ],
-           "startedAtMs": 1795825761577,
-           "completedAtMs": 1795825761577
+           "startedAtMs": 1795935828938,
+           "completedAtMs": 1795935828938
           }
          ],
          "itemsView": "full",
@@ -3043,17 +3083,17 @@
           "additionalDetails": null,
           "misalignment": null
          },
-         "startedAt": 1795825761,
-         "completedAt": 1795825761,
-         "durationMs": 65
+         "startedAt": 1795935828,
+         "completedAt": 1795935828,
+         "durationMs": 73
         },
         {
-         "id": "01a21f8e-7c90-7a31-9d66-c7a203225c8b",
-         "rootTurnId": "01a21f8e-7c90-7a31-9d66-c7a203225c8b",
+         "id": "01a2261d-fb22-7203-9e97-04c02bbb5e64",
+         "rootTurnId": "01a2261d-fb22-7203-9e97-04c02bbb5e64",
          "items": [
           {
            "type": "userMessage",
-           "id": "01a21f8e-7cb5-7853-b542-dd200c1192f9",
+           "id": "01a2261d-fb48-7353-b407-f14987ac32ba",
            "clientId": "flujo-send-2",
            "content": [
             {
@@ -3062,35 +3102,36 @@
              "text_elements": []
             }
            ],
-           "startedAtMs": 1795825761469,
-           "completedAtMs": 1795825761469
+           "startedAtMs": 1795935828816,
+           "completedAtMs": 1795935828816
           },
           {
            "type": "agentMessage",
+           "moderation": null,
            "id": "msg_fixture_2",
            "text": "Fixture reply 2.",
            "phase": null,
            "memoryCitation": null,
            "delivery": null,
            "questions": null,
-           "startedAtMs": 1795825761484,
-           "completedAtMs": 1795825761484
+           "startedAtMs": 1795935828832,
+           "completedAtMs": 1795935828833
           }
          ],
          "itemsView": "full",
          "status": "completed",
          "error": null,
-         "startedAt": 1795825761,
-         "completedAt": 1795825761,
-         "durationMs": 83
+         "startedAt": 1795935828,
+         "completedAt": 1795935828,
+         "durationMs": 85
         },
         {
-         "id": "01a21f8e-781e-7881-93c9-6c7b085538a6",
-         "rootTurnId": "01a21f8e-781e-7881-93c9-6c7b085538a6",
+         "id": "01a2261d-f768-7db3-8dfc-84f6c0f1edce",
+         "rootTurnId": "01a2261d-f768-7db3-8dfc-84f6c0f1edce",
          "items": [
           {
            "type": "userMessage",
-           "id": "01a21f8e-788e-77a3-92d8-63f06bcabbd1",
+           "id": "01a2261d-f7d5-7650-bddc-dbe447abc017",
            "clientId": "flujo-send-1",
            "content": [
             {
@@ -3099,31 +3140,32 @@
              "text_elements": []
             }
            ],
-           "startedAtMs": 1795825760407,
-           "completedAtMs": 1795825760407
+           "startedAtMs": 1795935827933,
+           "completedAtMs": 1795935827933
           },
           {
            "type": "agentMessage",
+           "moderation": null,
            "id": "msg_fixture_1",
            "text": "Fixture reply 1.",
            "phase": null,
            "memoryCitation": null,
            "delivery": null,
            "questions": null,
-           "startedAtMs": 1795825760429,
-           "completedAtMs": 1795825760429
+           "startedAtMs": 1795935827958,
+           "completedAtMs": 1795935827958
           }
          ],
          "itemsView": "full",
          "status": "completed",
          "error": null,
-         "startedAt": 1795825760,
-         "completedAt": 1795825760,
-         "durationMs": 163
+         "startedAt": 1795935827,
+         "completedAt": 1795935827,
+         "durationMs": 170
         }
        ],
        "nextCursor": null,
-       "backwardsCursor": "{\"requestedThreadId\":\"01a21f8e-77f8-7530-b4dc-434a0da54b3f\",\"rolloutOrdinal\":34,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}"
+       "backwardsCursor": "{\"requestedThreadId\":\"01a2261d-f745-7f40-9961-4230c7cd980d\",\"rolloutOrdinal\":34,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}"
       }
      }
     },
@@ -3133,7 +3175,7 @@
       "id": 4,
       "method": "turn/start",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "model": "flujo-fixture-model",
        "effort": "low",
        "input": [
@@ -3151,10 +3193,10 @@
      "message": {
       "method": "warning",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "message": "Model metadata for `flujo-fixture-model` not found. Defaulting to fallback metadata; this can degrade performance and cause issues."
       },
-      "emittedAtMs": 1795825764679
+      "emittedAtMs": 1795935831089
      }
     },
     {
@@ -3163,8 +3205,8 @@
       "id": 4,
       "result": {
        "turn": {
-        "id": "01a21f8e-893a-76a1-bbc7-ae92deb32eca",
-        "rootTurnId": "01a21f8e-893a-76a1-bbc7-ae92deb32eca",
+        "id": "01a2261e-0424-7682-8833-fb5bfda2b64f",
+        "rootTurnId": "01a2261e-0424-7682-8833-fb5bfda2b64f",
         "items": [],
         "itemsView": "notLoaded",
         "status": "inProgress",
@@ -3181,13 +3223,13 @@
      "message": {
       "method": "thread/status/changed",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "status": {
         "type": "active",
         "activeFlags": []
        }
       },
-      "emittedAtMs": 1795825764690
+      "emittedAtMs": 1795935831101
      }
     },
     {
@@ -3195,20 +3237,20 @@
      "message": {
       "method": "turn/started",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "turn": {
-        "id": "01a21f8e-893a-76a1-bbc7-ae92deb32eca",
-        "rootTurnId": "01a21f8e-893a-76a1-bbc7-ae92deb32eca",
+        "id": "01a2261e-0424-7682-8833-fb5bfda2b64f",
+        "rootTurnId": "01a2261e-0424-7682-8833-fb5bfda2b64f",
         "items": [],
         "itemsView": "notLoaded",
         "status": "inProgress",
         "error": null,
-        "startedAt": 1795825764,
+        "startedAt": 1795935831,
         "completedAt": null,
         "durationMs": null
        }
       },
-      "emittedAtMs": 1795825764690
+      "emittedAtMs": 1795935831101
      }
     },
     {
@@ -3218,7 +3260,7 @@
       "params": {
        "item": {
         "type": "userMessage",
-        "id": "01a21f8e-895f-71d1-9da5-b131cb7e57f2",
+        "id": "01a2261e-044b-7843-a9e6-5119ed76a110",
         "clientId": "flujo-send-5",
         "content": [
          {
@@ -3227,14 +3269,14 @@
           "text_elements": []
          }
         ],
-        "startedAtMs": 1795825764711,
+        "startedAtMs": 1795935831123,
         "completedAtMs": null
        },
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-893a-76a1-bbc7-ae92deb32eca",
-       "startedAtMs": 1795825764711
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261e-0424-7682-8833-fb5bfda2b64f",
+       "startedAtMs": 1795935831123
       },
-      "emittedAtMs": 1795825764711
+      "emittedAtMs": 1795935831123
      }
     },
     {
@@ -3244,7 +3286,7 @@
       "params": {
        "item": {
         "type": "userMessage",
-        "id": "01a21f8e-895f-71d1-9da5-b131cb7e57f2",
+        "id": "01a2261e-044b-7843-a9e6-5119ed76a110",
         "clientId": "flujo-send-5",
         "content": [
          {
@@ -3253,14 +3295,15 @@
           "text_elements": []
          }
         ],
-        "startedAtMs": 1795825764711,
-        "completedAtMs": 1795825764711
+        "startedAtMs": 1795935831123,
+        "completedAtMs": 1795935831123
        },
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-893a-76a1-bbc7-ae92deb32eca",
-       "completedAtMs": 1795825764711
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261e-0424-7682-8833-fb5bfda2b64f",
+       "contentTokenCount": null,
+       "completedAtMs": 1795935831123
       },
-      "emittedAtMs": 1795825764721
+      "emittedAtMs": 1795935831133
      }
     },
     {
@@ -3270,20 +3313,21 @@
       "params": {
        "item": {
         "type": "agentMessage",
+        "moderation": null,
         "id": "msg_fixture_5",
         "text": "",
         "phase": null,
         "memoryCitation": null,
         "delivery": null,
         "questions": null,
-        "startedAtMs": 1795825764726,
+        "startedAtMs": 1795935831139,
         "completedAtMs": null
        },
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-893a-76a1-bbc7-ae92deb32eca",
-       "startedAtMs": 1795825764726
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261e-0424-7682-8833-fb5bfda2b64f",
+       "startedAtMs": 1795935831139
       },
-      "emittedAtMs": 1795825764726
+      "emittedAtMs": 1795935831140
      }
     },
     {
@@ -3291,12 +3335,12 @@
      "message": {
       "method": "item/agentMessage/delta",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-893a-76a1-bbc7-ae92deb32eca",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261e-0424-7682-8833-fb5bfda2b64f",
        "itemId": "msg_fixture_5",
        "delta": "Fixture "
       },
-      "emittedAtMs": 1795825764726
+      "emittedAtMs": 1795935831140
      }
     },
     {
@@ -3304,12 +3348,12 @@
      "message": {
       "method": "item/agentMessage/delta",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-893a-76a1-bbc7-ae92deb32eca",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261e-0424-7682-8833-fb5bfda2b64f",
        "itemId": "msg_fixture_5",
        "delta": "reply 5."
       },
-      "emittedAtMs": 1795825764726
+      "emittedAtMs": 1795935831140
      }
     },
     {
@@ -3319,20 +3363,22 @@
       "params": {
        "item": {
         "type": "agentMessage",
+        "moderation": null,
         "id": "msg_fixture_5",
         "text": "Fixture reply 5.",
         "phase": null,
         "memoryCitation": null,
         "delivery": null,
         "questions": null,
-        "startedAtMs": 1795825764726,
-        "completedAtMs": 1795825764726
+        "startedAtMs": 1795935831139,
+        "completedAtMs": 1795935831140
        },
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-893a-76a1-bbc7-ae92deb32eca",
-       "completedAtMs": 1795825764726
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261e-0424-7682-8833-fb5bfda2b64f",
+       "contentTokenCount": null,
+       "completedAtMs": 1795935831140
       },
-      "emittedAtMs": 1795825764734
+      "emittedAtMs": 1795935831149
      }
     },
     {
@@ -3340,8 +3386,8 @@
      "message": {
       "method": "thread/tokenUsage/updated",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-893a-76a1-bbc7-ae92deb32eca",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261e-0424-7682-8833-fb5bfda2b64f",
        "tokenUsage": {
         "total": {
          "totalTokens": 1512,
@@ -3362,7 +3408,7 @@
         "modelContextWindow": 258400
        }
       },
-      "emittedAtMs": 1795825764761
+      "emittedAtMs": 1795935831177
      }
     },
     {
@@ -3391,7 +3437,7 @@
         "rateLimitReachedType": null
        }
       },
-      "emittedAtMs": 1795825764761
+      "emittedAtMs": 1795935831177
      }
     },
     {
@@ -3399,12 +3445,12 @@
      "message": {
       "method": "thread/status/changed",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "status": {
         "type": "idle"
        }
       },
-      "emittedAtMs": 1795825764773
+      "emittedAtMs": 1795935831199
      }
     },
     {
@@ -3412,32 +3458,33 @@
      "message": {
       "method": "turn/completed",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "turn": {
-        "id": "01a21f8e-893a-76a1-bbc7-ae92deb32eca",
-        "rootTurnId": "01a21f8e-893a-76a1-bbc7-ae92deb32eca",
+        "id": "01a2261e-0424-7682-8833-fb5bfda2b64f",
+        "rootTurnId": "01a2261e-0424-7682-8833-fb5bfda2b64f",
         "items": [
          {
           "type": "agentMessage",
+          "moderation": null,
           "id": "msg_fixture_5",
           "text": "Fixture reply 5.",
           "phase": null,
           "memoryCitation": null,
           "delivery": null,
           "questions": null,
-          "startedAtMs": 1795825764726,
-          "completedAtMs": 1795825764726
+          "startedAtMs": 1795935831139,
+          "completedAtMs": 1795935831140
          }
         ],
         "itemsView": "summary",
         "status": "completed",
         "error": null,
-        "startedAt": 1795825764,
-        "completedAt": 1795825764,
-        "durationMs": 83
+        "startedAt": 1795935831,
+        "completedAt": 1795935831,
+        "durationMs": 90
        }
       },
-      "emittedAtMs": 1795825764773
+      "emittedAtMs": 1795935831199
      }
     }
    ]
@@ -3464,7 +3511,7 @@
      "message": {
       "id": 1,
       "result": {
-       "userAgent": "flujo_conversation/0.166.0 (Windows 10.0.19045; x86_64) unknown (flujo_conversation; 1)",
+       "userAgent": "flujo_conversation/0.172.0 (Windows 10.0.19045; x86_64) unknown (flujo_conversation; 1)",
        "codexHome": "<CODEX_HOME>",
        "platformFamily": "windows",
        "platformOs": "windows"
@@ -3497,7 +3544,7 @@
        },
        "developerInstructions": "You are the FLUJO protocol recording fixture.",
        "serviceTier": "default",
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "excludeTurns": true
       }
      }
@@ -3510,7 +3557,7 @@
        "summary": "Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  session-flags: `tools.view_image` is ignored.",
        "details": null
       },
-      "emittedAtMs": 1795825765646
+      "emittedAtMs": 1795935831845
      }
     },
     {
@@ -3523,7 +3570,7 @@
        "installationId": "<INSTALLATION_ID>",
        "environmentId": null
       },
-      "emittedAtMs": 1795825765646
+      "emittedAtMs": 1795935831845
      }
     },
     {
@@ -3531,10 +3578,10 @@
      "message": {
       "method": "warning",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "message": "Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  session-flags: `tools.view_image` is ignored."
       },
-      "emittedAtMs": 1795825765728
+      "emittedAtMs": 1795935831930
      }
     },
     {
@@ -3542,12 +3589,12 @@
      "message": {
       "method": "thread/status/changed",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "status": {
         "type": "idle"
        }
       },
-      "emittedAtMs": 1795825765731
+      "emittedAtMs": 1795935831933
      }
     },
     {
@@ -3556,7 +3603,7 @@
       "id": 2,
       "result": {
        "thread": {
-        "id": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+        "id": "01a2261d-f745-7f40-9961-4230c7cd980d",
         "environments": [
          {
           "environmentId": "local",
@@ -3567,8 +3614,9 @@
          }
         ],
         "extra": null,
-        "sessionId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+        "sessionId": "01a2261d-f745-7f40-9961-4230c7cd980d",
         "forkedFromId": null,
+        "attachedToThreadId": null,
         "parentThreadId": null,
         "preview": "Say the fixture reply.",
         "ephemeral": false,
@@ -3579,15 +3627,15 @@
         "modelProvider": "flujo_fixture",
         "model": "flujo-fixture-model",
         "reasoningEffort": null,
-        "createdAt": 1795825760,
-        "updatedAt": 1795825765,
-        "recencyAt": 1795825764,
+        "createdAt": 1795935827,
+        "updatedAt": 1795935831,
+        "recencyAt": 1795935831,
         "status": {
          "type": "idle"
         },
-        "path": "\\\\?\\<CODEX_HOME>\\sessions\\2026\\11\\27\\rollout-2026-11-27T19-29-20-01a21f8e-77f8-7530-b4dc-434a0da54b3f.jsonl",
+        "path": "\\\\?\\<CODEX_HOME>\\sessions\\2026\\11\\29\\rollout-2026-11-29T02-03-47-01a2261d-f745-7f40-9961-4230c7cd980d.jsonl",
         "cwd": "<WORKSPACE>",
-        "cliVersion": "0.166.0",
+        "cliVersion": "0.172.0",
         "originator": "flujo_conversation",
         "source": "vscode",
         "canAcceptDirectInput": true,
@@ -3597,6 +3645,7 @@
         "gitInfo": null,
         "name": null,
         "daybreakEnabled": null,
+        "daybreakProgramPropagationEnrolled": false,
         "turns": []
        },
        "model": "flujo-fixture-model",
@@ -3626,8 +3675,8 @@
        },
        "multiAgentMode": "explicitRequestOnly",
        "initialTurnsPage": null,
-       "turnsBackwardsCursor": "{\"requestedThreadId\":\"01a21f8e-77f8-7530-b4dc-434a0da54b3f\",\"rolloutOrdinal\":45,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}",
-       "itemsBackwardsCursor": "{\"requestedThreadId\":\"01a21f8e-77f8-7530-b4dc-434a0da54b3f\",\"rolloutOrdinal\":49,\"includeAnchor\":true,\"scope\":{\"kind\":\"itemsByCreatedAtOrdinal\"}}"
+       "turnsBackwardsCursor": "{\"requestedThreadId\":\"01a2261d-f745-7f40-9961-4230c7cd980d\",\"rolloutOrdinal\":45,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}",
+       "itemsBackwardsCursor": "{\"requestedThreadId\":\"01a2261d-f745-7f40-9961-4230c7cd980d\",\"rolloutOrdinal\":49,\"includeAnchor\":true,\"scope\":{\"kind\":\"itemsByCreatedAtOrdinal\"}}"
       }
      }
     },
@@ -3637,7 +3686,7 @@
       "id": 3,
       "method": "thread/turns/list",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "limit": 4,
        "sortDirection": "desc",
        "itemsView": "summary"
@@ -3649,8 +3698,8 @@
      "message": {
       "method": "thread/tokenUsage/updated",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-893a-76a1-bbc7-ae92deb32eca",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261e-0424-7682-8833-fb5bfda2b64f",
        "tokenUsage": {
         "total": {
          "totalTokens": 1512,
@@ -3671,7 +3720,7 @@
         "modelContextWindow": 258400
        }
       },
-      "emittedAtMs": 1795825765732
+      "emittedAtMs": 1795935831934
      }
     },
     {
@@ -3679,9 +3728,9 @@
      "message": {
       "method": "thread/goal/cleared",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f"
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d"
       },
-      "emittedAtMs": 1795825765733
+      "emittedAtMs": 1795935831934
      }
     },
     {
@@ -3691,12 +3740,12 @@
       "result": {
        "data": [
         {
-         "id": "01a21f8e-893a-76a1-bbc7-ae92deb32eca",
-         "rootTurnId": "01a21f8e-893a-76a1-bbc7-ae92deb32eca",
+         "id": "01a2261e-0424-7682-8833-fb5bfda2b64f",
+         "rootTurnId": "01a2261e-0424-7682-8833-fb5bfda2b64f",
          "items": [
           {
            "type": "userMessage",
-           "id": "01a21f8e-895f-71d1-9da5-b131cb7e57f2",
+           "id": "01a2261e-044b-7843-a9e6-5119ed76a110",
            "clientId": "flujo-send-5",
            "content": [
             {
@@ -3705,35 +3754,36 @@
              "text_elements": []
             }
            ],
-           "startedAtMs": 1795825764711,
-           "completedAtMs": 1795825764711
+           "startedAtMs": 1795935831123,
+           "completedAtMs": 1795935831123
           },
           {
            "type": "agentMessage",
+           "moderation": null,
            "id": "msg_fixture_5",
            "text": "Fixture reply 5.",
            "phase": null,
            "memoryCitation": null,
            "delivery": null,
            "questions": null,
-           "startedAtMs": 1795825764726,
-           "completedAtMs": 1795825764726
+           "startedAtMs": 1795935831139,
+           "completedAtMs": 1795935831140
           }
          ],
          "itemsView": "summary",
          "status": "completed",
          "error": null,
-         "startedAt": 1795825764,
-         "completedAt": 1795825764,
-         "durationMs": 83
+         "startedAt": 1795935831,
+         "completedAt": 1795935831,
+         "durationMs": 90
         },
         {
-         "id": "01a21f8e-810a-70e1-8221-71936b755643",
-         "rootTurnId": "01a21f8e-810a-70e1-8221-71936b755643",
+         "id": "01a2261d-fe0b-75f0-b91b-d9fc76eef596",
+         "rootTurnId": "01a2261d-fe0b-75f0-b91b-d9fc76eef596",
          "items": [
           {
            "type": "userMessage",
-           "id": "01a21f8e-812e-7401-b09e-dde2a2af55eb",
+           "id": "01a2261d-fe30-7e41-8e97-7e783bea8ee3",
            "clientId": "flujo-send-4",
            "content": [
             {
@@ -3742,35 +3792,36 @@
              "text_elements": []
             }
            ],
-           "startedAtMs": 1795825762615,
-           "completedAtMs": 1795825762615
+           "startedAtMs": 1795935829564,
+           "completedAtMs": 1795935829564
           },
           {
            "type": "agentMessage",
+           "moderation": null,
            "id": "msg_fixture_4",
            "text": "{\"answer\":\"Fixture reply 4.\"}",
            "phase": null,
            "memoryCitation": null,
            "delivery": null,
            "questions": null,
-           "startedAtMs": 1795825762630,
-           "completedAtMs": 1795825762631
+           "startedAtMs": 1795935829580,
+           "completedAtMs": 1795935829580
           }
          ],
          "itemsView": "summary",
          "status": "completed",
          "error": null,
-         "startedAt": 1795825762,
-         "completedAt": 1795825762,
-         "durationMs": 86
+         "startedAt": 1795935829,
+         "completedAt": 1795935829,
+         "durationMs": 94
         },
         {
-         "id": "01a21f8e-7cff-7c93-8da3-65564153baf8",
-         "rootTurnId": "01a21f8e-7cff-7c93-8da3-65564153baf8",
+         "id": "01a2261d-fb9b-7f90-a510-89cdf6e981a5",
+         "rootTurnId": "01a2261d-fb9b-7f90-a510-89cdf6e981a5",
          "items": [
           {
            "type": "userMessage",
-           "id": "01a21f8e-7d21-7843-9e22-391b37f7e01f",
+           "id": "01a2261d-fbc0-7811-9962-b0609dd69b46",
            "clientId": "flujo-send-3",
            "content": [
             {
@@ -3779,8 +3830,8 @@
              "text_elements": []
             }
            ],
-           "startedAtMs": 1795825761577,
-           "completedAtMs": 1795825761577
+           "startedAtMs": 1795935828938,
+           "completedAtMs": 1795935828938
           }
          ],
          "itemsView": "summary",
@@ -3791,17 +3842,17 @@
           "additionalDetails": null,
           "misalignment": null
          },
-         "startedAt": 1795825761,
-         "completedAt": 1795825761,
-         "durationMs": 65
+         "startedAt": 1795935828,
+         "completedAt": 1795935828,
+         "durationMs": 73
         },
         {
-         "id": "01a21f8e-7c90-7a31-9d66-c7a203225c8b",
-         "rootTurnId": "01a21f8e-7c90-7a31-9d66-c7a203225c8b",
+         "id": "01a2261d-fb22-7203-9e97-04c02bbb5e64",
+         "rootTurnId": "01a2261d-fb22-7203-9e97-04c02bbb5e64",
          "items": [
           {
            "type": "userMessage",
-           "id": "01a21f8e-7cb5-7853-b542-dd200c1192f9",
+           "id": "01a2261d-fb48-7353-b407-f14987ac32ba",
            "clientId": "flujo-send-2",
            "content": [
             {
@@ -3810,31 +3861,32 @@
              "text_elements": []
             }
            ],
-           "startedAtMs": 1795825761469,
-           "completedAtMs": 1795825761469
+           "startedAtMs": 1795935828816,
+           "completedAtMs": 1795935828816
           },
           {
            "type": "agentMessage",
+           "moderation": null,
            "id": "msg_fixture_2",
            "text": "Fixture reply 2.",
            "phase": null,
            "memoryCitation": null,
            "delivery": null,
            "questions": null,
-           "startedAtMs": 1795825761484,
-           "completedAtMs": 1795825761484
+           "startedAtMs": 1795935828832,
+           "completedAtMs": 1795935828833
           }
          ],
          "itemsView": "summary",
          "status": "completed",
          "error": null,
-         "startedAt": 1795825761,
-         "completedAt": 1795825761,
-         "durationMs": 83
+         "startedAt": 1795935828,
+         "completedAt": 1795935828,
+         "durationMs": 85
         }
        ],
-       "nextCursor": "{\"requestedThreadId\":\"01a21f8e-77f8-7530-b4dc-434a0da54b3f\",\"rolloutOrdinal\":16,\"includeAnchor\":false,\"scope\":{\"kind\":\"turns\"}}",
-       "backwardsCursor": "{\"requestedThreadId\":\"01a21f8e-77f8-7530-b4dc-434a0da54b3f\",\"rolloutOrdinal\":45,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}"
+       "nextCursor": "{\"requestedThreadId\":\"01a2261d-f745-7f40-9961-4230c7cd980d\",\"rolloutOrdinal\":16,\"includeAnchor\":false,\"scope\":{\"kind\":\"turns\"}}",
+       "backwardsCursor": "{\"requestedThreadId\":\"01a2261d-f745-7f40-9961-4230c7cd980d\",\"rolloutOrdinal\":45,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}"
       }
      }
     },
@@ -3844,7 +3896,7 @@
       "id": 4,
       "method": "turn/start",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "model": "flujo-fixture-model",
        "effort": "low",
        "input": [
@@ -3862,10 +3914,10 @@
      "message": {
       "method": "warning",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "message": "Model metadata for `flujo-fixture-model` not found. Defaulting to fallback metadata; this can degrade performance and cause issues."
       },
-      "emittedAtMs": 1795825765762
+      "emittedAtMs": 1795935831966
      }
     },
     {
@@ -3874,8 +3926,8 @@
       "id": 4,
       "result": {
        "turn": {
-        "id": "01a21f8e-8d75-7092-adbe-2d6e0010fe0c",
-        "rootTurnId": "01a21f8e-8d75-7092-adbe-2d6e0010fe0c",
+        "id": "01a2261e-078a-74a0-bbab-1d7eb50b0bd1",
+        "rootTurnId": "01a2261e-078a-74a0-bbab-1d7eb50b0bd1",
         "items": [],
         "itemsView": "notLoaded",
         "status": "inProgress",
@@ -3892,13 +3944,13 @@
      "message": {
       "method": "thread/status/changed",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "status": {
         "type": "active",
         "activeFlags": []
        }
       },
-      "emittedAtMs": 1795825765773
+      "emittedAtMs": 1795935831978
      }
     },
     {
@@ -3906,20 +3958,20 @@
      "message": {
       "method": "turn/started",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "turn": {
-        "id": "01a21f8e-8d75-7092-adbe-2d6e0010fe0c",
-        "rootTurnId": "01a21f8e-8d75-7092-adbe-2d6e0010fe0c",
+        "id": "01a2261e-078a-74a0-bbab-1d7eb50b0bd1",
+        "rootTurnId": "01a2261e-078a-74a0-bbab-1d7eb50b0bd1",
         "items": [],
         "itemsView": "notLoaded",
         "status": "inProgress",
         "error": null,
-        "startedAt": 1795825765,
+        "startedAt": 1795935831,
         "completedAt": null,
         "durationMs": null
        }
       },
-      "emittedAtMs": 1795825765773
+      "emittedAtMs": 1795935831978
      }
     },
     {
@@ -3929,7 +3981,7 @@
       "params": {
        "item": {
         "type": "userMessage",
-        "id": "01a21f8e-8da0-7b01-a1be-ff51f86d58b8",
+        "id": "01a2261e-07b8-7871-ad8a-a0deb8c7cd0d",
         "clientId": "flujo-send-6",
         "content": [
          {
@@ -3938,14 +3990,14 @@
           "text_elements": []
          }
         ],
-        "startedAtMs": 1795825765801,
+        "startedAtMs": 1795935831999,
         "completedAtMs": null
        },
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-8d75-7092-adbe-2d6e0010fe0c",
-       "startedAtMs": 1795825765801
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261e-078a-74a0-bbab-1d7eb50b0bd1",
+       "startedAtMs": 1795935831999
       },
-      "emittedAtMs": 1795825765801
+      "emittedAtMs": 1795935832000
      }
     },
     {
@@ -3955,7 +4007,7 @@
       "params": {
        "item": {
         "type": "userMessage",
-        "id": "01a21f8e-8da0-7b01-a1be-ff51f86d58b8",
+        "id": "01a2261e-07b8-7871-ad8a-a0deb8c7cd0d",
         "clientId": "flujo-send-6",
         "content": [
          {
@@ -3964,14 +4016,15 @@
           "text_elements": []
          }
         ],
-        "startedAtMs": 1795825765801,
-        "completedAtMs": 1795825765801
+        "startedAtMs": 1795935831999,
+        "completedAtMs": 1795935831999
        },
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-8d75-7092-adbe-2d6e0010fe0c",
-       "completedAtMs": 1795825765801
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261e-078a-74a0-bbab-1d7eb50b0bd1",
+       "contentTokenCount": null,
+       "completedAtMs": 1795935831999
       },
-      "emittedAtMs": 1795825765813
+      "emittedAtMs": 1795935832011
      }
     }
    ]
@@ -3998,7 +4051,7 @@
      "message": {
       "id": 1,
       "result": {
-       "userAgent": "flujo_conversation/0.166.0 (Windows 10.0.19045; x86_64) unknown (flujo_conversation; 1)",
+       "userAgent": "flujo_conversation/0.172.0 (Windows 10.0.19045; x86_64) unknown (flujo_conversation; 1)",
        "codexHome": "<CODEX_HOME>",
        "platformFamily": "windows",
        "platformOs": "windows"
@@ -4031,7 +4084,7 @@
        },
        "developerInstructions": "You are the FLUJO protocol recording fixture.",
        "serviceTier": "default",
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "excludeTurns": true
       }
      }
@@ -4044,7 +4097,7 @@
        "summary": "Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  session-flags: `tools.view_image` is ignored.",
        "details": null
       },
-      "emittedAtMs": 1795825766687
+      "emittedAtMs": 1795935832636
      }
     },
     {
@@ -4057,7 +4110,7 @@
        "installationId": "<INSTALLATION_ID>",
        "environmentId": null
       },
-      "emittedAtMs": 1795825766687
+      "emittedAtMs": 1795935832636
      }
     },
     {
@@ -4065,10 +4118,10 @@
      "message": {
       "method": "warning",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "message": "Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  session-flags: `tools.view_image` is ignored."
       },
-      "emittedAtMs": 1795825766774
+      "emittedAtMs": 1795935832725
      }
     },
     {
@@ -4076,12 +4129,12 @@
      "message": {
       "method": "thread/status/changed",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "status": {
         "type": "idle"
        }
       },
-      "emittedAtMs": 1795825766776
+      "emittedAtMs": 1795935832728
      }
     },
     {
@@ -4090,7 +4143,7 @@
       "id": 2,
       "result": {
        "thread": {
-        "id": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+        "id": "01a2261d-f745-7f40-9961-4230c7cd980d",
         "environments": [
          {
           "environmentId": "local",
@@ -4101,8 +4154,9 @@
          }
         ],
         "extra": null,
-        "sessionId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+        "sessionId": "01a2261d-f745-7f40-9961-4230c7cd980d",
         "forkedFromId": null,
+        "attachedToThreadId": null,
         "parentThreadId": null,
         "preview": "Say the fixture reply.",
         "ephemeral": false,
@@ -4113,15 +4167,15 @@
         "modelProvider": "flujo_fixture",
         "model": "flujo-fixture-model",
         "reasoningEffort": null,
-        "createdAt": 1795825760,
-        "updatedAt": 1795825766,
-        "recencyAt": 1795825765,
+        "createdAt": 1795935827,
+        "updatedAt": 1795935832,
+        "recencyAt": 1795935831,
         "status": {
          "type": "idle"
         },
-        "path": "\\\\?\\<CODEX_HOME>\\sessions\\2026\\11\\27\\rollout-2026-11-27T19-29-20-01a21f8e-77f8-7530-b4dc-434a0da54b3f.jsonl",
+        "path": "\\\\?\\<CODEX_HOME>\\sessions\\2026\\11\\29\\rollout-2026-11-29T02-03-47-01a2261d-f745-7f40-9961-4230c7cd980d.jsonl",
         "cwd": "<WORKSPACE>",
-        "cliVersion": "0.166.0",
+        "cliVersion": "0.172.0",
         "originator": "flujo_conversation",
         "source": "vscode",
         "canAcceptDirectInput": true,
@@ -4131,6 +4185,7 @@
         "gitInfo": null,
         "name": null,
         "daybreakEnabled": null,
+        "daybreakProgramPropagationEnrolled": false,
         "turns": []
        },
        "model": "flujo-fixture-model",
@@ -4160,8 +4215,8 @@
        },
        "multiAgentMode": "explicitRequestOnly",
        "initialTurnsPage": null,
-       "turnsBackwardsCursor": "{\"requestedThreadId\":\"01a21f8e-77f8-7530-b4dc-434a0da54b3f\",\"rolloutOrdinal\":56,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}",
-       "itemsBackwardsCursor": "{\"requestedThreadId\":\"01a21f8e-77f8-7530-b4dc-434a0da54b3f\",\"rolloutOrdinal\":59,\"includeAnchor\":true,\"scope\":{\"kind\":\"itemsByCreatedAtOrdinal\"}}"
+       "turnsBackwardsCursor": "{\"requestedThreadId\":\"01a2261d-f745-7f40-9961-4230c7cd980d\",\"rolloutOrdinal\":56,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}",
+       "itemsBackwardsCursor": "{\"requestedThreadId\":\"01a2261d-f745-7f40-9961-4230c7cd980d\",\"rolloutOrdinal\":59,\"includeAnchor\":true,\"scope\":{\"kind\":\"itemsByCreatedAtOrdinal\"}}"
       }
      }
     },
@@ -4171,7 +4226,7 @@
       "id": 3,
       "method": "thread/turns/list",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "limit": 4,
        "sortDirection": "desc",
        "itemsView": "full"
@@ -4183,8 +4238,8 @@
      "message": {
       "method": "thread/tokenUsage/updated",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-893a-76a1-bbc7-ae92deb32eca",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261e-0424-7682-8833-fb5bfda2b64f",
        "tokenUsage": {
         "total": {
          "totalTokens": 1512,
@@ -4205,7 +4260,7 @@
         "modelContextWindow": 258400
        }
       },
-      "emittedAtMs": 1795825766778
+      "emittedAtMs": 1795935832730
      }
     },
     {
@@ -4213,9 +4268,9 @@
      "message": {
       "method": "thread/goal/cleared",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f"
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d"
       },
-      "emittedAtMs": 1795825766779
+      "emittedAtMs": 1795935832730
      }
     },
     {
@@ -4225,12 +4280,12 @@
       "result": {
        "data": [
         {
-         "id": "01a21f8e-8d75-7092-adbe-2d6e0010fe0c",
-         "rootTurnId": "01a21f8e-8d75-7092-adbe-2d6e0010fe0c",
+         "id": "01a2261e-078a-74a0-bbab-1d7eb50b0bd1",
+         "rootTurnId": "01a2261e-078a-74a0-bbab-1d7eb50b0bd1",
          "items": [
           {
            "type": "userMessage",
-           "id": "01a21f8e-8da0-7b01-a1be-ff51f86d58b8",
+           "id": "01a2261e-07b8-7871-ad8a-a0deb8c7cd0d",
            "clientId": "flujo-send-6",
            "content": [
             {
@@ -4239,24 +4294,24 @@
              "text_elements": []
             }
            ],
-           "startedAtMs": 1795825765801,
-           "completedAtMs": 1795825765801
+           "startedAtMs": 1795935831999,
+           "completedAtMs": 1795935831999
           }
          ],
          "itemsView": "full",
          "status": "interrupted",
          "error": null,
-         "startedAt": 1795825765,
+         "startedAt": 1795935831,
          "completedAt": null,
          "durationMs": null
         },
         {
-         "id": "01a21f8e-893a-76a1-bbc7-ae92deb32eca",
-         "rootTurnId": "01a21f8e-893a-76a1-bbc7-ae92deb32eca",
+         "id": "01a2261e-0424-7682-8833-fb5bfda2b64f",
+         "rootTurnId": "01a2261e-0424-7682-8833-fb5bfda2b64f",
          "items": [
           {
            "type": "userMessage",
-           "id": "01a21f8e-895f-71d1-9da5-b131cb7e57f2",
+           "id": "01a2261e-044b-7843-a9e6-5119ed76a110",
            "clientId": "flujo-send-5",
            "content": [
             {
@@ -4265,35 +4320,36 @@
              "text_elements": []
             }
            ],
-           "startedAtMs": 1795825764711,
-           "completedAtMs": 1795825764711
+           "startedAtMs": 1795935831123,
+           "completedAtMs": 1795935831123
           },
           {
            "type": "agentMessage",
+           "moderation": null,
            "id": "msg_fixture_5",
            "text": "Fixture reply 5.",
            "phase": null,
            "memoryCitation": null,
            "delivery": null,
            "questions": null,
-           "startedAtMs": 1795825764726,
-           "completedAtMs": 1795825764726
+           "startedAtMs": 1795935831139,
+           "completedAtMs": 1795935831140
           }
          ],
          "itemsView": "full",
          "status": "completed",
          "error": null,
-         "startedAt": 1795825764,
-         "completedAt": 1795825764,
-         "durationMs": 83
+         "startedAt": 1795935831,
+         "completedAt": 1795935831,
+         "durationMs": 90
         },
         {
-         "id": "01a21f8e-810a-70e1-8221-71936b755643",
-         "rootTurnId": "01a21f8e-810a-70e1-8221-71936b755643",
+         "id": "01a2261d-fe0b-75f0-b91b-d9fc76eef596",
+         "rootTurnId": "01a2261d-fe0b-75f0-b91b-d9fc76eef596",
          "items": [
           {
            "type": "userMessage",
-           "id": "01a21f8e-812e-7401-b09e-dde2a2af55eb",
+           "id": "01a2261d-fe30-7e41-8e97-7e783bea8ee3",
            "clientId": "flujo-send-4",
            "content": [
             {
@@ -4302,35 +4358,36 @@
              "text_elements": []
             }
            ],
-           "startedAtMs": 1795825762615,
-           "completedAtMs": 1795825762615
+           "startedAtMs": 1795935829564,
+           "completedAtMs": 1795935829564
           },
           {
            "type": "agentMessage",
+           "moderation": null,
            "id": "msg_fixture_4",
            "text": "{\"answer\":\"Fixture reply 4.\"}",
            "phase": null,
            "memoryCitation": null,
            "delivery": null,
            "questions": null,
-           "startedAtMs": 1795825762630,
-           "completedAtMs": 1795825762631
+           "startedAtMs": 1795935829580,
+           "completedAtMs": 1795935829580
           }
          ],
          "itemsView": "full",
          "status": "completed",
          "error": null,
-         "startedAt": 1795825762,
-         "completedAt": 1795825762,
-         "durationMs": 86
+         "startedAt": 1795935829,
+         "completedAt": 1795935829,
+         "durationMs": 94
         },
         {
-         "id": "01a21f8e-7cff-7c93-8da3-65564153baf8",
-         "rootTurnId": "01a21f8e-7cff-7c93-8da3-65564153baf8",
+         "id": "01a2261d-fb9b-7f90-a510-89cdf6e981a5",
+         "rootTurnId": "01a2261d-fb9b-7f90-a510-89cdf6e981a5",
          "items": [
           {
            "type": "userMessage",
-           "id": "01a21f8e-7d21-7843-9e22-391b37f7e01f",
+           "id": "01a2261d-fbc0-7811-9962-b0609dd69b46",
            "clientId": "flujo-send-3",
            "content": [
             {
@@ -4339,8 +4396,8 @@
              "text_elements": []
             }
            ],
-           "startedAtMs": 1795825761577,
-           "completedAtMs": 1795825761577
+           "startedAtMs": 1795935828938,
+           "completedAtMs": 1795935828938
           }
          ],
          "itemsView": "full",
@@ -4351,13 +4408,13 @@
           "additionalDetails": null,
           "misalignment": null
          },
-         "startedAt": 1795825761,
-         "completedAt": 1795825761,
-         "durationMs": 65
+         "startedAt": 1795935828,
+         "completedAt": 1795935828,
+         "durationMs": 73
         }
        ],
-       "nextCursor": "{\"requestedThreadId\":\"01a21f8e-77f8-7530-b4dc-434a0da54b3f\",\"rolloutOrdinal\":26,\"includeAnchor\":false,\"scope\":{\"kind\":\"turns\"}}",
-       "backwardsCursor": "{\"requestedThreadId\":\"01a21f8e-77f8-7530-b4dc-434a0da54b3f\",\"rolloutOrdinal\":56,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}"
+       "nextCursor": "{\"requestedThreadId\":\"01a2261d-f745-7f40-9961-4230c7cd980d\",\"rolloutOrdinal\":26,\"includeAnchor\":false,\"scope\":{\"kind\":\"turns\"}}",
+       "backwardsCursor": "{\"requestedThreadId\":\"01a2261d-f745-7f40-9961-4230c7cd980d\",\"rolloutOrdinal\":56,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}"
       }
      }
     },
@@ -4367,7 +4424,7 @@
       "id": 4,
       "method": "turn/start",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "model": "flujo-fixture-model",
        "effort": "low",
        "input": [
@@ -4385,10 +4442,10 @@
      "message": {
       "method": "warning",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "message": "Model metadata for `flujo-fixture-model` not found. Defaulting to fallback metadata; this can degrade performance and cause issues."
       },
-      "emittedAtMs": 1795825766808
+      "emittedAtMs": 1795935832756
      }
     },
     {
@@ -4397,8 +4454,8 @@
       "id": 4,
       "result": {
        "turn": {
-        "id": "01a21f8e-918b-7460-94df-919b299ad428",
-        "rootTurnId": "01a21f8e-918b-7460-94df-919b299ad428",
+        "id": "01a2261e-0aa7-7081-ae7b-324c862dcd69",
+        "rootTurnId": "01a2261e-0aa7-7081-ae7b-324c862dcd69",
         "items": [],
         "itemsView": "notLoaded",
         "status": "inProgress",
@@ -4415,13 +4472,13 @@
      "message": {
       "method": "thread/status/changed",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "status": {
         "type": "active",
         "activeFlags": []
        }
       },
-      "emittedAtMs": 1795825766819
+      "emittedAtMs": 1795935832768
      }
     },
     {
@@ -4429,20 +4486,20 @@
      "message": {
       "method": "turn/started",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "turn": {
-        "id": "01a21f8e-918b-7460-94df-919b299ad428",
-        "rootTurnId": "01a21f8e-918b-7460-94df-919b299ad428",
+        "id": "01a2261e-0aa7-7081-ae7b-324c862dcd69",
+        "rootTurnId": "01a2261e-0aa7-7081-ae7b-324c862dcd69",
         "items": [],
         "itemsView": "notLoaded",
         "status": "inProgress",
         "error": null,
-        "startedAt": 1795825766,
+        "startedAt": 1795935832,
         "completedAt": null,
         "durationMs": null
        }
       },
-      "emittedAtMs": 1795825766819
+      "emittedAtMs": 1795935832768
      }
     },
     {
@@ -4452,7 +4509,7 @@
       "params": {
        "item": {
         "type": "userMessage",
-        "id": "01a21f8e-91ae-73e3-be56-273bb6424aee",
+        "id": "01a2261e-0acd-7b43-aff2-5147f0e474ed",
         "clientId": "flujo-send-7",
         "content": [
          {
@@ -4461,14 +4518,14 @@
           "text_elements": []
          }
         ],
-        "startedAtMs": 1795825766838,
+        "startedAtMs": 1795935832790,
         "completedAtMs": null
        },
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-918b-7460-94df-919b299ad428",
-       "startedAtMs": 1795825766838
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261e-0aa7-7081-ae7b-324c862dcd69",
+       "startedAtMs": 1795935832790
       },
-      "emittedAtMs": 1795825766838
+      "emittedAtMs": 1795935832790
      }
     },
     {
@@ -4478,7 +4535,7 @@
       "params": {
        "item": {
         "type": "userMessage",
-        "id": "01a21f8e-91ae-73e3-be56-273bb6424aee",
+        "id": "01a2261e-0acd-7b43-aff2-5147f0e474ed",
         "clientId": "flujo-send-7",
         "content": [
          {
@@ -4487,14 +4544,15 @@
           "text_elements": []
          }
         ],
-        "startedAtMs": 1795825766838,
-        "completedAtMs": 1795825766838
+        "startedAtMs": 1795935832790,
+        "completedAtMs": 1795935832790
        },
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-918b-7460-94df-919b299ad428",
-       "completedAtMs": 1795825766838
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261e-0aa7-7081-ae7b-324c862dcd69",
+       "contentTokenCount": null,
+       "completedAtMs": 1795935832790
       },
-      "emittedAtMs": 1795825766848
+      "emittedAtMs": 1795935832798
      }
     },
     {
@@ -4504,20 +4562,21 @@
       "params": {
        "item": {
         "type": "agentMessage",
+        "moderation": null,
         "id": "msg_fixture_7",
         "text": "",
         "phase": null,
         "memoryCitation": null,
         "delivery": null,
         "questions": null,
-        "startedAtMs": 1795825766852,
+        "startedAtMs": 1795935832805,
         "completedAtMs": null
        },
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-918b-7460-94df-919b299ad428",
-       "startedAtMs": 1795825766852
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261e-0aa7-7081-ae7b-324c862dcd69",
+       "startedAtMs": 1795935832805
       },
-      "emittedAtMs": 1795825766852
+      "emittedAtMs": 1795935832805
      }
     },
     {
@@ -4525,12 +4584,12 @@
      "message": {
       "method": "item/agentMessage/delta",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-918b-7460-94df-919b299ad428",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261e-0aa7-7081-ae7b-324c862dcd69",
        "itemId": "msg_fixture_7",
        "delta": "Fixture "
       },
-      "emittedAtMs": 1795825766852
+      "emittedAtMs": 1795935832805
      }
     },
     {
@@ -4538,12 +4597,12 @@
      "message": {
       "method": "item/agentMessage/delta",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-918b-7460-94df-919b299ad428",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261e-0aa7-7081-ae7b-324c862dcd69",
        "itemId": "msg_fixture_7",
        "delta": "reply 7."
       },
-      "emittedAtMs": 1795825766852
+      "emittedAtMs": 1795935832805
      }
     },
     {
@@ -4553,20 +4612,22 @@
       "params": {
        "item": {
         "type": "agentMessage",
+        "moderation": null,
         "id": "msg_fixture_7",
         "text": "Fixture reply 7.",
         "phase": null,
         "memoryCitation": null,
         "delivery": null,
         "questions": null,
-        "startedAtMs": 1795825766852,
-        "completedAtMs": 1795825766852
+        "startedAtMs": 1795935832805,
+        "completedAtMs": 1795935832805
        },
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-918b-7460-94df-919b299ad428",
-       "completedAtMs": 1795825766852
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261e-0aa7-7081-ae7b-324c862dcd69",
+       "contentTokenCount": null,
+       "completedAtMs": 1795935832805
       },
-      "emittedAtMs": 1795825766861
+      "emittedAtMs": 1795935832814
      }
     },
     {
@@ -4574,8 +4635,8 @@
      "message": {
       "method": "thread/tokenUsage/updated",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
-       "turnId": "01a21f8e-918b-7460-94df-919b299ad428",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
+       "turnId": "01a2261e-0aa7-7081-ae7b-324c862dcd69",
        "tokenUsage": {
         "total": {
          "totalTokens": 2370,
@@ -4596,7 +4657,7 @@
         "modelContextWindow": 258400
        }
       },
-      "emittedAtMs": 1795825766885
+      "emittedAtMs": 1795935832841
      }
     },
     {
@@ -4625,7 +4686,7 @@
         "rateLimitReachedType": null
        }
       },
-      "emittedAtMs": 1795825766885
+      "emittedAtMs": 1795935832841
      }
     },
     {
@@ -4633,12 +4694,12 @@
      "message": {
       "method": "thread/status/changed",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "status": {
         "type": "idle"
        }
       },
-      "emittedAtMs": 1795825766899
+      "emittedAtMs": 1795935832853
      }
     },
     {
@@ -4646,32 +4707,33 @@
      "message": {
       "method": "turn/completed",
       "params": {
-       "threadId": "01a21f8e-77f8-7530-b4dc-434a0da54b3f",
+       "threadId": "01a2261d-f745-7f40-9961-4230c7cd980d",
        "turn": {
-        "id": "01a21f8e-918b-7460-94df-919b299ad428",
-        "rootTurnId": "01a21f8e-918b-7460-94df-919b299ad428",
+        "id": "01a2261e-0aa7-7081-ae7b-324c862dcd69",
+        "rootTurnId": "01a2261e-0aa7-7081-ae7b-324c862dcd69",
         "items": [
          {
           "type": "agentMessage",
+          "moderation": null,
           "id": "msg_fixture_7",
           "text": "Fixture reply 7.",
           "phase": null,
           "memoryCitation": null,
           "delivery": null,
           "questions": null,
-          "startedAtMs": 1795825766852,
-          "completedAtMs": 1795825766852
+          "startedAtMs": 1795935832805,
+          "completedAtMs": 1795935832805
          }
         ],
         "itemsView": "summary",
         "status": "completed",
         "error": null,
-        "startedAt": 1795825766,
-        "completedAt": 1795825766,
-        "durationMs": 78
+        "startedAt": 1795935832,
+        "completedAt": 1795935832,
+        "durationMs": 86
        }
       },
-      "emittedAtMs": 1795825766899
+      "emittedAtMs": 1795935832853
      }
     }
    ]
@@ -4698,7 +4760,7 @@
      "message": {
       "id": 1,
       "result": {
-       "userAgent": "flujo_conversation/0.166.0 (Windows 10.0.19045; x86_64) unknown (flujo_conversation; 1)",
+       "userAgent": "flujo_conversation/0.172.0 (Windows 10.0.19045; x86_64) unknown (flujo_conversation; 1)",
        "codexHome": "<CODEX_HOME>",
        "platformFamily": "windows",
        "platformOs": "windows"
@@ -4744,7 +4806,7 @@
        "summary": "Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  session-flags: `tools.view_image` is ignored.",
        "details": null
       },
-      "emittedAtMs": 1795825767763
+      "emittedAtMs": 1795935833641
      }
     },
     {
@@ -4757,7 +4819,7 @@
        "installationId": "<INSTALLATION_ID>",
        "environmentId": null
       },
-      "emittedAtMs": 1795825767763
+      "emittedAtMs": 1795935833641
      }
     },
     {
@@ -4766,7 +4828,7 @@
       "id": 2,
       "result": {
        "thread": {
-        "id": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
+        "id": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
         "environments": [
          {
           "environmentId": "local",
@@ -4777,8 +4839,9 @@
          }
         ],
         "extra": null,
-        "sessionId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
+        "sessionId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
         "forkedFromId": null,
+        "attachedToThreadId": null,
         "parentThreadId": null,
         "preview": "",
         "ephemeral": false,
@@ -4789,15 +4852,15 @@
         "modelProvider": "flujo_fixture",
         "model": "flujo-fixture-model",
         "reasoningEffort": null,
-        "createdAt": 1795825767,
-        "updatedAt": 1795825767,
-        "recencyAt": 1795825767,
+        "createdAt": 1795935833,
+        "updatedAt": 1795935833,
+        "recencyAt": 1795935833,
         "status": {
          "type": "idle"
         },
-        "path": "<CODEX_HOME>\\sessions\\2026\\11\\27\\rollout-2026-11-27T19-29-27-01a21f8e-9559-7ba0-aad4-0512b6ee61de.jsonl",
+        "path": "<CODEX_HOME>\\sessions\\2026\\11\\29\\rollout-2026-11-29T02-03-53-01a2261e-0e2f-7cb2-9500-3311d6086a9e.jsonl",
         "cwd": "<WORKSPACE>",
-        "cliVersion": "0.166.0",
+        "cliVersion": "0.172.0",
         "originator": "flujo_conversation",
         "source": "vscode",
         "canAcceptDirectInput": true,
@@ -4807,6 +4870,7 @@
         "gitInfo": null,
         "name": null,
         "daybreakEnabled": null,
+        "daybreakProgramPropagationEnrolled": false,
         "turns": []
        },
        "model": "flujo-fixture-model",
@@ -4836,7 +4900,7 @@
       "id": 3,
       "method": "turn/start",
       "params": {
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
        "model": "flujo-fixture-model",
        "effort": "low",
        "input": [
@@ -4855,7 +4919,7 @@
       "method": "thread/started",
       "params": {
        "thread": {
-        "id": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
+        "id": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
         "environments": [
          {
           "environmentId": "local",
@@ -4866,8 +4930,9 @@
          }
         ],
         "extra": null,
-        "sessionId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
+        "sessionId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
         "forkedFromId": null,
+        "attachedToThreadId": null,
         "parentThreadId": null,
         "preview": "",
         "ephemeral": false,
@@ -4878,15 +4943,15 @@
         "modelProvider": "flujo_fixture",
         "model": "flujo-fixture-model",
         "reasoningEffort": null,
-        "createdAt": 1795825767,
-        "updatedAt": 1795825767,
-        "recencyAt": 1795825767,
+        "createdAt": 1795935833,
+        "updatedAt": 1795935833,
+        "recencyAt": 1795935833,
         "status": {
          "type": "idle"
         },
-        "path": "<CODEX_HOME>\\sessions\\2026\\11\\27\\rollout-2026-11-27T19-29-27-01a21f8e-9559-7ba0-aad4-0512b6ee61de.jsonl",
+        "path": "<CODEX_HOME>\\sessions\\2026\\11\\29\\rollout-2026-11-29T02-03-53-01a2261e-0e2f-7cb2-9500-3311d6086a9e.jsonl",
         "cwd": "<WORKSPACE>",
-        "cliVersion": "0.166.0",
+        "cliVersion": "0.172.0",
         "originator": "flujo_conversation",
         "source": "vscode",
         "canAcceptDirectInput": true,
@@ -4896,10 +4961,11 @@
         "gitInfo": null,
         "name": null,
         "daybreakEnabled": null,
+        "daybreakProgramPropagationEnrolled": false,
         "turns": []
        }
       },
-      "emittedAtMs": 1795825767799
+      "emittedAtMs": 1795935833683
      }
     },
     {
@@ -4907,10 +4973,10 @@
      "message": {
       "method": "warning",
       "params": {
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
        "message": "Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  session-flags: `tools.view_image` is ignored."
       },
-      "emittedAtMs": 1795825767799
+      "emittedAtMs": 1795935833683
      }
     },
     {
@@ -4918,10 +4984,10 @@
      "message": {
       "method": "warning",
       "params": {
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
        "message": "Model metadata for `flujo-fixture-model` not found. Defaulting to fallback metadata; this can degrade performance and cause issues."
       },
-      "emittedAtMs": 1795825767815
+      "emittedAtMs": 1795935833697
      }
     },
     {
@@ -4930,8 +4996,8 @@
       "id": 3,
       "result": {
        "turn": {
-        "id": "01a21f8e-957d-7710-910a-4633ae6e295e",
-        "rootTurnId": "01a21f8e-957d-7710-910a-4633ae6e295e",
+        "id": "01a2261e-0e54-7030-a3ca-e81a6e083d1a",
+        "rootTurnId": "01a2261e-0e54-7030-a3ca-e81a6e083d1a",
         "items": [],
         "itemsView": "notLoaded",
         "status": "inProgress",
@@ -4948,13 +5014,13 @@
      "message": {
       "method": "thread/status/changed",
       "params": {
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
        "status": {
         "type": "active",
         "activeFlags": []
        }
       },
-      "emittedAtMs": 1795825767874
+      "emittedAtMs": 1795935833761
      }
     },
     {
@@ -4962,20 +5028,20 @@
      "message": {
       "method": "turn/started",
       "params": {
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
        "turn": {
-        "id": "01a21f8e-957d-7710-910a-4633ae6e295e",
-        "rootTurnId": "01a21f8e-957d-7710-910a-4633ae6e295e",
+        "id": "01a2261e-0e54-7030-a3ca-e81a6e083d1a",
+        "rootTurnId": "01a2261e-0e54-7030-a3ca-e81a6e083d1a",
         "items": [],
         "itemsView": "notLoaded",
         "status": "inProgress",
         "error": null,
-        "startedAt": 1795825767,
+        "startedAt": 1795935833,
         "completedAt": null,
         "durationMs": null
        }
       },
-      "emittedAtMs": 1795825767874
+      "emittedAtMs": 1795935833761
      }
     },
     {
@@ -4985,7 +5051,7 @@
       "params": {
        "item": {
         "type": "userMessage",
-        "id": "01a21f8e-95df-7f22-81ca-0927eee25309",
+        "id": "01a2261e-0ec1-74a3-928d-c63af5bbef63",
         "clientId": "flujo-send-8",
         "content": [
          {
@@ -4994,14 +5060,14 @@
           "text_elements": []
          }
         ],
-        "startedAtMs": 1795825767911,
+        "startedAtMs": 1795935833801,
         "completedAtMs": null
        },
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
-       "turnId": "01a21f8e-957d-7710-910a-4633ae6e295e",
-       "startedAtMs": 1795825767911
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
+       "turnId": "01a2261e-0e54-7030-a3ca-e81a6e083d1a",
+       "startedAtMs": 1795935833801
       },
-      "emittedAtMs": 1795825767911
+      "emittedAtMs": 1795935833801
      }
     },
     {
@@ -5011,7 +5077,7 @@
       "params": {
        "item": {
         "type": "userMessage",
-        "id": "01a21f8e-95df-7f22-81ca-0927eee25309",
+        "id": "01a2261e-0ec1-74a3-928d-c63af5bbef63",
         "clientId": "flujo-send-8",
         "content": [
          {
@@ -5020,14 +5086,15 @@
           "text_elements": []
          }
         ],
-        "startedAtMs": 1795825767911,
-        "completedAtMs": 1795825767911
+        "startedAtMs": 1795935833801,
+        "completedAtMs": 1795935833801
        },
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
-       "turnId": "01a21f8e-957d-7710-910a-4633ae6e295e",
-       "completedAtMs": 1795825767911
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
+       "turnId": "01a2261e-0e54-7030-a3ca-e81a6e083d1a",
+       "contentTokenCount": null,
+       "completedAtMs": 1795935833801
       },
-      "emittedAtMs": 1795825767920
+      "emittedAtMs": 1795935833812
      }
     },
     {
@@ -5037,20 +5104,21 @@
       "params": {
        "item": {
         "type": "agentMessage",
+        "moderation": null,
         "id": "msg_fixture_1",
         "text": "",
         "phase": null,
         "memoryCitation": null,
         "delivery": null,
         "questions": null,
-        "startedAtMs": 1795825767925,
+        "startedAtMs": 1795935833818,
         "completedAtMs": null
        },
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
-       "turnId": "01a21f8e-957d-7710-910a-4633ae6e295e",
-       "startedAtMs": 1795825767925
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
+       "turnId": "01a2261e-0e54-7030-a3ca-e81a6e083d1a",
+       "startedAtMs": 1795935833818
       },
-      "emittedAtMs": 1795825767925
+      "emittedAtMs": 1795935833818
      }
     },
     {
@@ -5058,12 +5126,12 @@
      "message": {
       "method": "item/agentMessage/delta",
       "params": {
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
-       "turnId": "01a21f8e-957d-7710-910a-4633ae6e295e",
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
+       "turnId": "01a2261e-0e54-7030-a3ca-e81a6e083d1a",
        "itemId": "msg_fixture_1",
        "delta": "Fixture "
       },
-      "emittedAtMs": 1795825767925
+      "emittedAtMs": 1795935833818
      }
     },
     {
@@ -5071,12 +5139,12 @@
      "message": {
       "method": "item/agentMessage/delta",
       "params": {
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
-       "turnId": "01a21f8e-957d-7710-910a-4633ae6e295e",
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
+       "turnId": "01a2261e-0e54-7030-a3ca-e81a6e083d1a",
        "itemId": "msg_fixture_1",
        "delta": "reply 1."
       },
-      "emittedAtMs": 1795825767925
+      "emittedAtMs": 1795935833818
      }
     },
     {
@@ -5086,20 +5154,22 @@
       "params": {
        "item": {
         "type": "agentMessage",
+        "moderation": null,
         "id": "msg_fixture_1",
         "text": "Fixture reply 1.",
         "phase": null,
         "memoryCitation": null,
         "delivery": null,
         "questions": null,
-        "startedAtMs": 1795825767925,
-        "completedAtMs": 1795825767925
+        "startedAtMs": 1795935833818,
+        "completedAtMs": 1795935833818
        },
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
-       "turnId": "01a21f8e-957d-7710-910a-4633ae6e295e",
-       "completedAtMs": 1795825767925
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
+       "turnId": "01a2261e-0e54-7030-a3ca-e81a6e083d1a",
+       "contentTokenCount": null,
+       "completedAtMs": 1795935833818
       },
-      "emittedAtMs": 1795825767934
+      "emittedAtMs": 1795935833828
      }
     },
     {
@@ -5107,8 +5177,8 @@
      "message": {
       "method": "thread/tokenUsage/updated",
       "params": {
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
-       "turnId": "01a21f8e-957d-7710-910a-4633ae6e295e",
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
+       "turnId": "01a2261e-0e54-7030-a3ca-e81a6e083d1a",
        "tokenUsage": {
         "total": {
          "totalTokens": 5018,
@@ -5129,7 +5199,7 @@
         "modelContextWindow": 95000
        }
       },
-      "emittedAtMs": 1795825767959
+      "emittedAtMs": 1795935833857
      }
     },
     {
@@ -5158,7 +5228,7 @@
         "rateLimitReachedType": null
        }
       },
-      "emittedAtMs": 1795825767959
+      "emittedAtMs": 1795935833857
      }
     },
     {
@@ -5166,12 +5236,12 @@
      "message": {
       "method": "thread/status/changed",
       "params": {
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
        "status": {
         "type": "idle"
        }
       },
-      "emittedAtMs": 1795825767973
+      "emittedAtMs": 1795935833869
      }
     },
     {
@@ -5179,32 +5249,33 @@
      "message": {
       "method": "turn/completed",
       "params": {
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
        "turn": {
-        "id": "01a21f8e-957d-7710-910a-4633ae6e295e",
-        "rootTurnId": "01a21f8e-957d-7710-910a-4633ae6e295e",
+        "id": "01a2261e-0e54-7030-a3ca-e81a6e083d1a",
+        "rootTurnId": "01a2261e-0e54-7030-a3ca-e81a6e083d1a",
         "items": [
          {
           "type": "agentMessage",
+          "moderation": null,
           "id": "msg_fixture_1",
           "text": "Fixture reply 1.",
           "phase": null,
           "memoryCitation": null,
           "delivery": null,
           "questions": null,
-          "startedAtMs": 1795825767925,
-          "completedAtMs": 1795825767925
+          "startedAtMs": 1795935833818,
+          "completedAtMs": 1795935833818
          }
         ],
         "itemsView": "summary",
         "status": "completed",
         "error": null,
-        "startedAt": 1795825767,
-        "completedAt": 1795825767,
-        "durationMs": 146
+        "startedAt": 1795935833,
+        "completedAt": 1795935833,
+        "durationMs": 161
        }
       },
-      "emittedAtMs": 1795825767973
+      "emittedAtMs": 1795935833869
      }
     },
     {
@@ -5213,7 +5284,7 @@
       "id": 4,
       "method": "turn/start",
       "params": {
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
        "model": "flujo-fixture-model",
        "effort": "low",
        "input": [
@@ -5231,10 +5302,10 @@
      "message": {
       "method": "warning",
       "params": {
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
        "message": "Model metadata for `flujo-fixture-model` not found. Defaulting to fallback metadata; this can degrade performance and cause issues."
       },
-      "emittedAtMs": 1795825767990
+      "emittedAtMs": 1795935833883
      }
     },
     {
@@ -5243,8 +5314,8 @@
       "id": 4,
       "result": {
        "turn": {
-        "id": "01a21f8e-962b-7941-ad57-04d68d4aa573",
-        "rootTurnId": "01a21f8e-962b-7941-ad57-04d68d4aa573",
+        "id": "01a2261e-0f0f-7ec1-aa93-1ddbf74af365",
+        "rootTurnId": "01a2261e-0f0f-7ec1-aa93-1ddbf74af365",
         "items": [],
         "itemsView": "notLoaded",
         "status": "inProgress",
@@ -5261,13 +5332,13 @@
      "message": {
       "method": "thread/status/changed",
       "params": {
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
        "status": {
         "type": "active",
         "activeFlags": []
        }
       },
-      "emittedAtMs": 1795825768000
+      "emittedAtMs": 1795935833894
      }
     },
     {
@@ -5275,20 +5346,20 @@
      "message": {
       "method": "turn/started",
       "params": {
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
        "turn": {
-        "id": "01a21f8e-962b-7941-ad57-04d68d4aa573",
-        "rootTurnId": "01a21f8e-962b-7941-ad57-04d68d4aa573",
+        "id": "01a2261e-0f0f-7ec1-aa93-1ddbf74af365",
+        "rootTurnId": "01a2261e-0f0f-7ec1-aa93-1ddbf74af365",
         "items": [],
         "itemsView": "notLoaded",
         "status": "inProgress",
         "error": null,
-        "startedAt": 1795825767,
+        "startedAt": 1795935833,
         "completedAt": null,
         "durationMs": null
        }
       },
-      "emittedAtMs": 1795825768000
+      "emittedAtMs": 1795935833894
      }
     },
     {
@@ -5298,15 +5369,15 @@
       "params": {
        "item": {
         "type": "contextCompaction",
-        "id": "01a21f8e-9641-79f2-9a37-8f3db338971d",
-        "startedAtMs": 1795825768001,
+        "id": "01a2261e-0f29-7121-afaa-e711e04a32be",
+        "startedAtMs": 1795935833897,
         "completedAtMs": null
        },
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
-       "turnId": "01a21f8e-962b-7941-ad57-04d68d4aa573",
-       "startedAtMs": 1795825768001
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
+       "turnId": "01a2261e-0f0f-7ec1-aa93-1ddbf74af365",
+       "startedAtMs": 1795935833897
       },
-      "emittedAtMs": 1795825768002
+      "emittedAtMs": 1795935833897
      }
     },
     {
@@ -5315,8 +5386,8 @@
       "id": 5,
       "method": "turn/steer",
       "params": {
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
-       "expectedTurnId": "01a21f8e-962b-7941-ad57-04d68d4aa573",
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
+       "expectedTurnId": "01a2261e-0f0f-7ec1-aa93-1ddbf74af365",
        "input": [
         {
          "type": "text",
@@ -5332,7 +5403,7 @@
      "message": {
       "id": 5,
       "result": {
-       "turnId": "01a21f8e-962b-7941-ad57-04d68d4aa573"
+       "turnId": "01a2261e-0f0f-7ec1-aa93-1ddbf74af365"
       }
      }
     },
@@ -5341,8 +5412,8 @@
      "message": {
       "method": "thread/tokenUsage/updated",
       "params": {
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
-       "turnId": "01a21f8e-962b-7941-ad57-04d68d4aa573",
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
+       "turnId": "01a2261e-0f0f-7ec1-aa93-1ddbf74af365",
        "tokenUsage": {
         "total": {
          "totalTokens": 5018,
@@ -5363,7 +5434,7 @@
         "modelContextWindow": 95000
        }
       },
-      "emittedAtMs": 1795825768014
+      "emittedAtMs": 1795935833911
      }
     },
     {
@@ -5392,7 +5463,7 @@
         "rateLimitReachedType": null
        }
       },
-      "emittedAtMs": 1795825768014
+      "emittedAtMs": 1795935833911
      }
     },
     {
@@ -5400,8 +5471,8 @@
      "message": {
       "method": "thread/tokenUsage/updated",
       "params": {
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
-       "turnId": "01a21f8e-962b-7941-ad57-04d68d4aa573",
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
+       "turnId": "01a2261e-0f0f-7ec1-aa93-1ddbf74af365",
        "tokenUsage": {
         "total": {
          "totalTokens": 10036,
@@ -5422,7 +5493,7 @@
         "modelContextWindow": 95000
        }
       },
-      "emittedAtMs": 1795825768041
+      "emittedAtMs": 1795935833940
      }
     },
     {
@@ -5451,7 +5522,7 @@
         "rateLimitReachedType": null
        }
       },
-      "emittedAtMs": 1795825768041
+      "emittedAtMs": 1795935833940
      }
     },
     {
@@ -5459,8 +5530,8 @@
      "message": {
       "method": "thread/tokenUsage/updated",
       "params": {
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
-       "turnId": "01a21f8e-962b-7941-ad57-04d68d4aa573",
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
+       "turnId": "01a2261e-0f0f-7ec1-aa93-1ddbf74af365",
        "tokenUsage": {
         "total": {
          "totalTokens": 10036,
@@ -5471,7 +5542,7 @@
          "reasoningOutputTokens": 12
         },
         "last": {
-         "totalTokens": 6139,
+         "totalTokens": 6179,
          "inputTokens": 0,
          "cachedInputTokens": 0,
          "cacheWriteInputTokens": 0,
@@ -5481,7 +5552,7 @@
         "modelContextWindow": 95000
        }
       },
-      "emittedAtMs": 1795825768061
+      "emittedAtMs": 1795935833962
      }
     },
     {
@@ -5510,7 +5581,7 @@
         "rateLimitReachedType": null
        }
       },
-      "emittedAtMs": 1795825768061
+      "emittedAtMs": 1795935833962
      }
     },
     {
@@ -5520,15 +5591,16 @@
       "params": {
        "item": {
         "type": "contextCompaction",
-        "id": "01a21f8e-9641-79f2-9a37-8f3db338971d",
-        "startedAtMs": 1795825768001,
-        "completedAtMs": 1795825768061
+        "id": "01a2261e-0f29-7121-afaa-e711e04a32be",
+        "startedAtMs": 1795935833897,
+        "completedAtMs": 1795935833962
        },
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
-       "turnId": "01a21f8e-962b-7941-ad57-04d68d4aa573",
-       "completedAtMs": 1795825768061
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
+       "turnId": "01a2261e-0f0f-7ec1-aa93-1ddbf74af365",
+       "contentTokenCount": null,
+       "completedAtMs": 1795935833962
       },
-      "emittedAtMs": 1795825768069
+      "emittedAtMs": 1795935833973
      }
     },
     {
@@ -5538,7 +5610,7 @@
       "params": {
        "item": {
         "type": "userMessage",
-        "id": "01a21f8e-968b-7603-a1c9-ea50d57d0995",
+        "id": "01a2261e-0f7a-7021-8c52-cb2584dae5f4",
         "clientId": "flujo-send-9",
         "content": [
          {
@@ -5547,14 +5619,14 @@
           "text_elements": []
          }
         ],
-        "startedAtMs": 1795825768083,
+        "startedAtMs": 1795935833988,
         "completedAtMs": null
        },
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
-       "turnId": "01a21f8e-962b-7941-ad57-04d68d4aa573",
-       "startedAtMs": 1795825768083
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
+       "turnId": "01a2261e-0f0f-7ec1-aa93-1ddbf74af365",
+       "startedAtMs": 1795935833988
       },
-      "emittedAtMs": 1795825768083
+      "emittedAtMs": 1795935833988
      }
     },
     {
@@ -5564,7 +5636,7 @@
       "params": {
        "item": {
         "type": "userMessage",
-        "id": "01a21f8e-968b-7603-a1c9-ea50d57d0995",
+        "id": "01a2261e-0f7a-7021-8c52-cb2584dae5f4",
         "clientId": "flujo-send-9",
         "content": [
          {
@@ -5573,14 +5645,15 @@
           "text_elements": []
          }
         ],
-        "startedAtMs": 1795825768083,
-        "completedAtMs": 1795825768083
+        "startedAtMs": 1795935833988,
+        "completedAtMs": 1795935833988
        },
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
-       "turnId": "01a21f8e-962b-7941-ad57-04d68d4aa573",
-       "completedAtMs": 1795825768083
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
+       "turnId": "01a2261e-0f0f-7ec1-aa93-1ddbf74af365",
+       "contentTokenCount": null,
+       "completedAtMs": 1795935833988
       },
-      "emittedAtMs": 1795825768093
+      "emittedAtMs": 1795935833998
      }
     },
     {
@@ -5590,15 +5663,15 @@
       "params": {
        "item": {
         "type": "contextCompaction",
-        "id": "01a21f8e-96a3-7473-b5ef-c73eea510e8c",
-        "startedAtMs": 1795825768099,
+        "id": "01a2261e-0f94-7460-8ec5-13835dbe3760",
+        "startedAtMs": 1795935834004,
         "completedAtMs": null
        },
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
-       "turnId": "01a21f8e-962b-7941-ad57-04d68d4aa573",
-       "startedAtMs": 1795825768099
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
+       "turnId": "01a2261e-0f0f-7ec1-aa93-1ddbf74af365",
+       "startedAtMs": 1795935834004
       },
-      "emittedAtMs": 1795825768099
+      "emittedAtMs": 1795935834005
      }
     },
     {
@@ -5606,8 +5679,8 @@
      "message": {
       "method": "thread/tokenUsage/updated",
       "params": {
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
-       "turnId": "01a21f8e-962b-7941-ad57-04d68d4aa573",
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
+       "turnId": "01a2261e-0f0f-7ec1-aa93-1ddbf74af365",
        "tokenUsage": {
         "total": {
          "totalTokens": 10036,
@@ -5618,7 +5691,7 @@
          "reasoningOutputTokens": 12
         },
         "last": {
-         "totalTokens": 6139,
+         "totalTokens": 6179,
          "inputTokens": 0,
          "cachedInputTokens": 0,
          "cacheWriteInputTokens": 0,
@@ -5628,7 +5701,7 @@
         "modelContextWindow": 95000
        }
       },
-      "emittedAtMs": 1795825768111
+      "emittedAtMs": 1795935834016
      }
     },
     {
@@ -5657,7 +5730,7 @@
         "rateLimitReachedType": null
        }
       },
-      "emittedAtMs": 1795825768111
+      "emittedAtMs": 1795935834016
      }
     },
     {
@@ -5665,8 +5738,8 @@
      "message": {
       "method": "thread/tokenUsage/updated",
       "params": {
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
-       "turnId": "01a21f8e-962b-7941-ad57-04d68d4aa573",
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
+       "turnId": "01a2261e-0f0f-7ec1-aa93-1ddbf74af365",
        "tokenUsage": {
         "total": {
          "totalTokens": 15054,
@@ -5687,7 +5760,7 @@
         "modelContextWindow": 95000
        }
       },
-      "emittedAtMs": 1795825768138
+      "emittedAtMs": 1795935834043
      }
     },
     {
@@ -5716,7 +5789,7 @@
         "rateLimitReachedType": null
        }
       },
-      "emittedAtMs": 1795825768138
+      "emittedAtMs": 1795935834043
      }
     },
     {
@@ -5724,8 +5797,8 @@
      "message": {
       "method": "thread/tokenUsage/updated",
       "params": {
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
-       "turnId": "01a21f8e-962b-7941-ad57-04d68d4aa573",
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
+       "turnId": "01a2261e-0f0f-7ec1-aa93-1ddbf74af365",
        "tokenUsage": {
         "total": {
          "totalTokens": 15054,
@@ -5736,7 +5809,7 @@
          "reasoningOutputTokens": 18
         },
         "last": {
-         "totalTokens": 6142,
+         "totalTokens": 6182,
          "inputTokens": 0,
          "cachedInputTokens": 0,
          "cacheWriteInputTokens": 0,
@@ -5746,7 +5819,7 @@
         "modelContextWindow": 95000
        }
       },
-      "emittedAtMs": 1795825768158
+      "emittedAtMs": 1795935834062
      }
     },
     {
@@ -5775,7 +5848,7 @@
         "rateLimitReachedType": null
        }
       },
-      "emittedAtMs": 1795825768158
+      "emittedAtMs": 1795935834062
      }
     },
     {
@@ -5785,15 +5858,16 @@
       "params": {
        "item": {
         "type": "contextCompaction",
-        "id": "01a21f8e-96a3-7473-b5ef-c73eea510e8c",
-        "startedAtMs": 1795825768099,
-        "completedAtMs": 1795825768158
+        "id": "01a2261e-0f94-7460-8ec5-13835dbe3760",
+        "startedAtMs": 1795935834004,
+        "completedAtMs": 1795935834062
        },
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
-       "turnId": "01a21f8e-962b-7941-ad57-04d68d4aa573",
-       "completedAtMs": 1795825768158
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
+       "turnId": "01a2261e-0f0f-7ec1-aa93-1ddbf74af365",
+       "contentTokenCount": null,
+       "completedAtMs": 1795935834062
       },
-      "emittedAtMs": 1795825768168
+      "emittedAtMs": 1795935834071
      }
     },
     {
@@ -5803,7 +5877,7 @@
       "params": {
        "item": {
         "type": "userMessage",
-        "id": "01a21f8e-96ed-7ee1-b174-6fddf7679cc3",
+        "id": "01a2261e-0fda-7531-aadb-02aeabda8f06",
         "clientId": "flujo-send-10",
         "content": [
          {
@@ -5812,14 +5886,14 @@
           "text_elements": []
          }
         ],
-        "startedAtMs": 1795825768182,
+        "startedAtMs": 1795935834082,
         "completedAtMs": null
        },
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
-       "turnId": "01a21f8e-962b-7941-ad57-04d68d4aa573",
-       "startedAtMs": 1795825768182
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
+       "turnId": "01a2261e-0f0f-7ec1-aa93-1ddbf74af365",
+       "startedAtMs": 1795935834082
       },
-      "emittedAtMs": 1795825768182
+      "emittedAtMs": 1795935834082
      }
     },
     {
@@ -5829,7 +5903,7 @@
       "params": {
        "item": {
         "type": "userMessage",
-        "id": "01a21f8e-96ed-7ee1-b174-6fddf7679cc3",
+        "id": "01a2261e-0fda-7531-aadb-02aeabda8f06",
         "clientId": "flujo-send-10",
         "content": [
          {
@@ -5838,14 +5912,15 @@
           "text_elements": []
          }
         ],
-        "startedAtMs": 1795825768182,
-        "completedAtMs": 1795825768182
+        "startedAtMs": 1795935834082,
+        "completedAtMs": 1795935834082
        },
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
-       "turnId": "01a21f8e-962b-7941-ad57-04d68d4aa573",
-       "completedAtMs": 1795825768182
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
+       "turnId": "01a2261e-0f0f-7ec1-aa93-1ddbf74af365",
+       "contentTokenCount": null,
+       "completedAtMs": 1795935834082
       },
-      "emittedAtMs": 1795825768192
+      "emittedAtMs": 1795935834092
      }
     },
     {
@@ -5855,20 +5930,21 @@
       "params": {
        "item": {
         "type": "agentMessage",
+        "moderation": null,
         "id": "msg_fixture_5",
         "text": "",
         "phase": null,
         "memoryCitation": null,
         "delivery": null,
         "questions": null,
-        "startedAtMs": 1795825768214,
+        "startedAtMs": 1795935834097,
         "completedAtMs": null
        },
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
-       "turnId": "01a21f8e-962b-7941-ad57-04d68d4aa573",
-       "startedAtMs": 1795825768214
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
+       "turnId": "01a2261e-0f0f-7ec1-aa93-1ddbf74af365",
+       "startedAtMs": 1795935834097
       },
-      "emittedAtMs": 1795825768214
+      "emittedAtMs": 1795935834097
      }
     },
     {
@@ -5876,12 +5952,12 @@
      "message": {
       "method": "item/agentMessage/delta",
       "params": {
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
-       "turnId": "01a21f8e-962b-7941-ad57-04d68d4aa573",
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
+       "turnId": "01a2261e-0f0f-7ec1-aa93-1ddbf74af365",
        "itemId": "msg_fixture_5",
        "delta": "Fixture "
       },
-      "emittedAtMs": 1795825768214
+      "emittedAtMs": 1795935834097
      }
     },
     {
@@ -5889,12 +5965,12 @@
      "message": {
       "method": "item/agentMessage/delta",
       "params": {
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
-       "turnId": "01a21f8e-962b-7941-ad57-04d68d4aa573",
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
+       "turnId": "01a2261e-0f0f-7ec1-aa93-1ddbf74af365",
        "itemId": "msg_fixture_5",
        "delta": "reply 5."
       },
-      "emittedAtMs": 1795825768214
+      "emittedAtMs": 1795935834097
      }
     },
     {
@@ -5904,20 +5980,22 @@
       "params": {
        "item": {
         "type": "agentMessage",
+        "moderation": null,
         "id": "msg_fixture_5",
         "text": "Fixture reply 5.",
         "phase": null,
         "memoryCitation": null,
         "delivery": null,
         "questions": null,
-        "startedAtMs": 1795825768214,
-        "completedAtMs": 1795825768214
+        "startedAtMs": 1795935834097,
+        "completedAtMs": 1795935834097
        },
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
-       "turnId": "01a21f8e-962b-7941-ad57-04d68d4aa573",
-       "completedAtMs": 1795825768214
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
+       "turnId": "01a2261e-0f0f-7ec1-aa93-1ddbf74af365",
+       "contentTokenCount": null,
+       "completedAtMs": 1795935834097
       },
-      "emittedAtMs": 1795825768223
+      "emittedAtMs": 1795935834107
      }
     },
     {
@@ -5925,8 +6003,8 @@
      "message": {
       "method": "thread/tokenUsage/updated",
       "params": {
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
-       "turnId": "01a21f8e-962b-7941-ad57-04d68d4aa573",
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
+       "turnId": "01a2261e-0f0f-7ec1-aa93-1ddbf74af365",
        "tokenUsage": {
         "total": {
          "totalTokens": 20072,
@@ -5947,7 +6025,7 @@
         "modelContextWindow": 95000
        }
       },
-      "emittedAtMs": 1795825768251
+      "emittedAtMs": 1795935834133
      }
     },
     {
@@ -5976,7 +6054,7 @@
         "rateLimitReachedType": null
        }
       },
-      "emittedAtMs": 1795825768251
+      "emittedAtMs": 1795935834133
      }
     },
     {
@@ -5984,12 +6062,12 @@
      "message": {
       "method": "thread/status/changed",
       "params": {
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
        "status": {
         "type": "idle"
        }
       },
-      "emittedAtMs": 1795825768263
+      "emittedAtMs": 1795935834144
      }
     },
     {
@@ -5997,32 +6075,33 @@
      "message": {
       "method": "turn/completed",
       "params": {
-       "threadId": "01a21f8e-9559-7ba0-aad4-0512b6ee61de",
+       "threadId": "01a2261e-0e2f-7cb2-9500-3311d6086a9e",
        "turn": {
-        "id": "01a21f8e-962b-7941-ad57-04d68d4aa573",
-        "rootTurnId": "01a21f8e-962b-7941-ad57-04d68d4aa573",
+        "id": "01a2261e-0f0f-7ec1-aa93-1ddbf74af365",
+        "rootTurnId": "01a2261e-0f0f-7ec1-aa93-1ddbf74af365",
         "items": [
          {
           "type": "agentMessage",
+          "moderation": null,
           "id": "msg_fixture_5",
           "text": "Fixture reply 5.",
           "phase": null,
           "memoryCitation": null,
           "delivery": null,
           "questions": null,
-          "startedAtMs": 1795825768214,
-          "completedAtMs": 1795825768214
+          "startedAtMs": 1795935834097,
+          "completedAtMs": 1795935834097
          }
         ],
         "itemsView": "summary",
         "status": "completed",
         "error": null,
-        "startedAt": 1795825767,
-        "completedAt": 1795825768,
-        "durationMs": 262
+        "startedAt": 1795935833,
+        "completedAt": 1795935834,
+        "durationMs": 250
        }
       },
-      "emittedAtMs": 1795825768263
+      "emittedAtMs": 1795935834144
      }
     }
    ]
