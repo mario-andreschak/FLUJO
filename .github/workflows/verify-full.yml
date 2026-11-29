@@ -139,10 +139,13 @@ jobs:
       # disk-full check fills; both need the runner's sudo or administrator rights.
       - name: Back up, restart, upgrade, fill the disk and restore the installed npm package
         if: steps.application-change.outputs.changed == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          node scripts/packaged-acceptance.mjs --form npm --pack --from npm:latest --report "$RUNNER_TEMP/packaged-acceptance/npm.json"
+        # PowerShell 7, as in the installed Windows check: the published previous
+        # release reads its own start time through Windows PowerShell's Get-Process,
+        # which takes over 20 s on the Windows runner under any other shell's module
+        # path and makes that release refuse to start. The release under test no
+        # longer uses Get-Process.
+        shell: pwsh
+        run: node scripts/packaged-acceptance.mjs --form npm --pack --from npm:latest --report "$env:RUNNER_TEMP/packaged-acceptance/npm.json"
       - name: Follow the operator runbook with the packed release
         if: steps.application-change.outputs.changed == 'true'
         shell: bash
