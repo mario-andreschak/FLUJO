@@ -1,6 +1,6 @@
 ---
 name: correct
-description: Turn a repeated mistake into a check so it cannot come back. Use when the user or a reviewer corrects an agent, when the same fix shows up a second time, or when asked to "make this a rule", "stop agents doing X" or "/correct".
+description: Turn a repeated mistake or a lesson into a check so it cannot come back. Use when the user or a reviewer corrects an agent, when the same fix shows up a second time, before saving a memory note or writing what to do "next time", or when asked to "make this a rule", "stop agents doing X" or "/correct".
 ---
 
 # Correct: turn a repeated mistake into a check
