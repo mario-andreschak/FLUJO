@@ -32,7 +32,7 @@ function formatUnbuiltMcpMessage(names, rootDir) {
     + `(mcp-servers/<name>/dist is missing). Run \`${BUILD_COMMAND}\` once in ${path.resolve(rootDir)}, then try again.`;
 }
 
-/** Building is safe only in a source checkout with its own TypeScript install. */
+/** Building is safe only in a source checkout with its own install of the compiler `build:mcp` runs. */
 function buildableFromSource(rootDir, names) {
   const root = path.resolve(rootDir);
   try {
@@ -41,7 +41,7 @@ function buildableFromSource(rootDir, names) {
   } catch {
     return false;
   }
-  if (!fs.existsSync(path.join(root, 'node_modules', 'typescript', 'package.json'))) return false;
+  if (!fs.existsSync(path.join(root, 'node_modules', 'typescript7', 'package.json'))) return false;
   return names.every((name) => fs.existsSync(path.join(root, 'mcp-servers', name, 'src')));
 }
 

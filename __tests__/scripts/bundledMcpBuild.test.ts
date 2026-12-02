@@ -47,7 +47,8 @@ describe('bundled MCP package build', () => {
 
   function sourceCheckout(names: string[], buildScript = 'node build.js'): void {
     write(path.join(root, 'package.json'), JSON.stringify({ name: 'checkout', private: true, scripts: { 'build:mcp': buildScript } }));
-    write(path.join(root, 'node_modules', 'typescript', 'package.json'), '{"name":"typescript"}');
+    write(path.join(root, 'node_modules', 'typescript', 'package.json'), '{"name":"@typescript/typescript6"}');
+    write(path.join(root, 'node_modules', 'typescript7', 'package.json'), '{"name":"typescript"}');
     for (const name of names) {
       write(path.join(root, 'mcp-servers', name, 'package.json'), JSON.stringify({ name }));
       write(path.join(root, 'mcp-servers', name, 'src', 'index.ts'), 'export {};');
@@ -98,6 +99,16 @@ describe('bundled MCP package build', () => {
   it('does not build without sources or TypeScript, and says what to run instead', async () => {
     sourceCheckout(['bash']);
     fs.rmSync(path.join(root, 'node_modules'), { recursive: true });
+    const build = jest.fn(async () => ({ ok: true }));
+
+    await expect(ensureBundledMcpBuilt(root, { log, build })).resolves.toEqual({ built: false, missing: ['bash'] });
+    expect(build).not.toHaveBeenCalled();
+    expect(lines).toEqual([formatUnbuiltMcpMessage(['bash'], root)]);
+  });
+
+  it('does not build when only TypeScript 6 is installed, because build:mcp runs TypeScript 7', async () => {
+    sourceCheckout(['bash']);
+    fs.rmSync(path.join(root, 'node_modules', 'typescript7'), { recursive: true });
     const build = jest.fn(async () => ({ ok: true }));
 
     await expect(ensureBundledMcpBuilt(root, { log, build })).resolves.toEqual({ built: false, missing: ['bash'] });

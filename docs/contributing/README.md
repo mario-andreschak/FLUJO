@@ -20,9 +20,10 @@ fixing this page is a welcome first pull request.
 - About **5 GB of free disk space**. The installed packages take 1.4 GB; with the
   pages the app compiles on its first start, a clone took 4 GB on Linux.
 - About **8 GB of memory**. The type check and the app's first start each use
-  about 4 GB, more than Node.js allows itself on a computer with less than 16 GB.
-  `npm run typecheck` and the app launcher raise that limit to fit your computer,
-  so you do not need to set anything.
+  about 4 GB. For the app that is more than Node.js allows itself on a computer
+  with less than 16 GB, so the app launcher raises that limit to fit your
+  computer. The type check runs TypeScript's native compiler, which has no such
+  limit. You do not need to set anything.
 
 Check what you have:
 
@@ -72,7 +73,7 @@ npm run build:mcp
 - `npm ci` installs the exact package versions from `package-lock.json`. It took
   4 minutes. Warnings about deprecated packages are normal.
 - `npm run build:mcp` builds the four built-in MCP servers in `mcp-servers/`
-  (about 30 seconds). The app and every test that creates a workspace need them.
+  (about 10 seconds). The app and every test that creates a workspace need them.
   If you skip this step, the test runner and `npm run dev` build them for you the
   first time. When a package is still missing, FLUJO names it and tells you to
   run `npm run build:mcp`.
@@ -161,7 +162,7 @@ continuous integration (CI) runs the full suite on every pull request.
 | --- | --- |
 | Any code | The test files for it: `node scripts/run-local-jest.cjs <test files> --runInBand` |
 | Any code | Lint only your files: `npx eslint <files>`, then `npm run lint:ratchet` |
-| TypeScript | `npm run typecheck` (about 3 minutes) |
+| TypeScript | `npm run typecheck` (under a minute) |
 | A page in `src/app` | `npm run check:feature-map`, and update its entry in `docs/feature-map/` |
 | An API route added or removed | `node scripts/generate-api-inventory.mjs` |
 | `mcp-servers/` | `npm run build:mcp` and `npm run test:mcp-process-boundary` |

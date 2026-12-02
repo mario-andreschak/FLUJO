@@ -66,7 +66,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     'Inspect and admit a changed build command before using this source-only equipment.');
   for (const name of ['shared', 'filesystem', 'bash', 'browser', 'flujo']) {
     const workspace = JSON.parse(await fs.readFile(path.join(application, 'mcp-servers', name, 'package.json'), 'utf8'));
-    assert.ok(workspace.scripts.build.startsWith('tsc ') && !/docker|podman|buildah|workflow/i.test(workspace.scripts.build),
+    assert.ok(workspace.scripts.build.startsWith('node ../../node_modules/typescript7/bin/tsc ') && !/docker|podman|buildah|workflow/i.test(workspace.scripts.build),
       'Inspect the workspace build before using this source-only equipment.');
   }
   const npmPaths = [process.env.npm_execpath, path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js'),
