@@ -10,6 +10,7 @@ import { normalizeMaxTokens } from '@/shared/types/model';
 import { isSelfOrchestratingAdapter, normalizeModelTemperature } from '@/shared/types/model/provider';
 import { usesAntigravitySignIn } from '@/shared/types/model/antigravitySignIn';
 import { antigravitySignInSkip } from './antigravitySignIn';
+import { modelCallerOf } from './modelCaller';
 import { loadStoredModels } from '../storedModels';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { resolveAndDecryptApiKey } from '../encryption';
@@ -89,7 +90,7 @@ export class FallbackAdapter implements CompletionAdapter {
         continue;
       }
       // A member on the computer's Google sign-in is skipped where it may not run now.
-      const signInSkip = usesAntigravitySignIn(model) ? await antigravitySignInSkip(input.caller) : undefined;
+      const signInSkip = usesAntigravitySignIn(model) ? await antigravitySignInSkip(modelCallerOf(input)) : undefined;
       if (signInSkip) {
         routing.attempts.push({ modelId: id, outcome: signInSkip });
         continue;

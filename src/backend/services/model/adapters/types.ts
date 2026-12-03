@@ -94,14 +94,19 @@ export interface ModelSteering {
 
 /**
  * Who asks for a completion. `outside-app` is another program that reaches a
- * saved model through FLUJO: `/v1/chat/completions` with `model-<name>` or
- * `policy/<name>`, or an MCP server asking for sampling. `flujo` is FLUJO
- * itself: flows, chats, Test model and FLUJO's own features.
+ * saved model through FLUJO: `/v1/chat/completions` with `model-<name>`,
+ * `policy/<name>` or a `flow-<name>` it uses as its model (every model call
+ * of that run and the runs it starts), or an MCP server asking for sampling.
+ * `flujo` is FLUJO itself: flows, chats, Test model and FLUJO's own features.
  */
 export type ModelCaller = 'flujo' | 'outside-app';
 
 export interface CompletionInput {
-  /** Omitted means FLUJO itself. Outside apps never run on the computer's Antigravity sign-in. */
+  /**
+   * Omitted means the caller of the flow run this call belongs to, else FLUJO
+   * itself (`modelCallerOf`). Outside apps never run on the computer's
+   * Antigravity sign-in.
+   */
   caller?: ModelCaller;
   /** Harness Lab only: fresh, keyless Codex text inference with native capabilities disabled. */
   harnessTextOnly?: boolean;

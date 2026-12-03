@@ -14,6 +14,7 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { claimFlowRunAdmission, recheckFlowRunAdmission, type FlowRunAdmissionPermit } from './runAdmission';
 import { traceMark, traceSpan } from './turnTrace';
+import { withFlowRunCaller } from '@/backend/services/model/adapters/modelCaller';
 import { assertSubflowLaneCount, preflightSubflowHandoffArguments, subflowWorkerLimit, withSubflowPreparationBudget, type SubflowPreparationBudget } from './subflowPreparationBudget';
 import {
   forget as forgetConversationCacheEntry,
@@ -118,7 +119,7 @@ export async function runFlow(input: FlowRunInput): Promise<FlowRunResult> {
     abortSignal: getHarnessExecution()!.signal };
   const admission = claimFlowRunAdmission(input);
   try {
-    return await runFlowAdmitted(input, admission);
+    return await withFlowRunCaller(() => runFlowAdmitted(input, admission));
   } finally {
     admission.release();
   }

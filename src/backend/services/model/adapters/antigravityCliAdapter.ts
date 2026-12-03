@@ -35,6 +35,7 @@ import {
 import { antigravityModelTakesEffort, isAntigravityEffort } from '@/shared/types/model/antigravityEffort';
 import { ANTIGRAVITY_RUN_WAIT_STATUS } from '@/shared/types/model/antigravitySignIn';
 import { assertAntigravitySignInUse, antigravitySignInWorked, outsideAppSignInError, withAntigravitySignInRun } from './antigravitySignIn';
+import { modelCallerOf } from './modelCaller';
 
 const USAGE_COUNTERS = ['total_tokens', 'input_tokens', 'output_tokens', 'thinking_tokens', 'cache_read_tokens'];
 function reportedCounters(stats: AntigravityCliStats | undefined): Record<string, number> {
@@ -103,7 +104,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
     }
     if (input.apiKey) return this.runTurn(input);
     // Without an API key the turn runs on the computer's Google sign-in.
-    if (input.caller === 'outside-app') throw outsideAppSignInError();
+    if (modelCallerOf(input) === 'outside-app') throw outsideAppSignInError();
     await assertAntigravitySignInUse();
     const result = await withAntigravitySignInRun({
       signal: input.signal,

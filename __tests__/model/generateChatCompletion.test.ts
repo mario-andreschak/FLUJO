@@ -443,7 +443,7 @@ describe('ModelService.generateChatCompletion — resolution', () => {
     const result = await modelService.generateChatCompletion({ caller: 'outside-app', modelIdentifier: 'GPT Test', messages });
     expect(result).toMatchObject({ success: false, statusCode: 403, error: {
       type: 'permission_error', code: 'antigravity_sign_in_not_for_outside_apps', param: 'model',
-      message: expect.stringMatching(/Google sign-in of the computer running FLUJO[\s\S]*add a Gemini API key to it in FLUJO, or choose another model/),
+      message: expect.stringMatching(/Google sign-in of the computer running FLUJO[\s\S]*add a Gemini API key to the model in FLUJO, or choose another model/),
     } });
     expect(mockCreateCompletion).not.toHaveBeenCalled();
   });
