@@ -68,12 +68,35 @@ describe('samplingEnabled / samplingConfigKey', () => {
 });
 
 describe('sampling handler', () => {
-  it.each(['antigravity-cli', 'claude-cli', 'codex-cli'])('refuses adapter %s that cannot enforce a sampling token bound', async adapter => {
-    getModelMock.mockResolvedValue({ name: 'default', adapter, ApiKey: '' });
+  it.each([
+    ['antigravity-cli', 'enc'], ['claude-cli', ''], ['codex-cli', ''],
+  ])('refuses adapter %s that cannot enforce a sampling token bound', async (adapter, ApiKey) => {
+    getModelMock.mockResolvedValue({ name: 'default', adapter, ApiKey });
     const handler = captureHandler(cfg({ enabled: true, modelId: 'm1' }));
     await expect(handler(sampleRequest)).rejects.toThrow('supports an output-token limit');
     expect(createCompletionMock).not.toHaveBeenCalled();
     expect(resolveKeyMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { adapter: 'antigravity-cli' }, { provider: 'antigravity-cli' },
+  ])('never answers an MCP server on the computer\'s Antigravity Google sign-in (%j)', async route => {
+    getModelMock.mockResolvedValue({ name: 'default', ApiKey: '', ...route });
+    const handler = captureHandler(cfg({ enabled: true, modelId: 'm1' }));
+    const refusal = await handler(sampleRequest).catch((error: unknown) => error);
+    expect(refusal).toMatchObject({
+      code: -32600,
+      data: { code: 'antigravity_sign_in_not_for_outside_apps' },
+      message: expect.stringMatching(/Google sign-in of the computer running FLUJO[\s\S]*Gemini API key/),
+    });
+    expect(createCompletionMock).not.toHaveBeenCalled();
+    expect(resolveKeyMock).not.toHaveBeenCalled();
+  });
+
+  it('tells the adapter an outside app asks, so it can never fall back to the sign-in', async () => {
+    const handler = captureHandler(cfg({ enabled: true, modelId: 'm1' }));
+    await handler(sampleRequest);
+    expect(createCompletionMock).toHaveBeenCalledWith(expect.objectContaining({ caller: 'outside-app' }));
   });
 
   it('honors the request, model and policy bounds and maps provider length completion', async () => {

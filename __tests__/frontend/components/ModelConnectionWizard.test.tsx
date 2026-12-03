@@ -576,7 +576,9 @@ describe('ModelConnectionWizard', () => {
     expect(await screen.findByText(installCommand)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Official installation instructions' })).toHaveAttribute('href', 'https://antigravity.google/docs/cli/install/');
     expect(screen.queryByRole('button', { name: 'Install with WinGet' })).not.toBeInTheDocument();
-    expect(screen.getByText(/same operating-system user.*native keyring or CLI credential cache/)).toBeInTheDocument();
+    expect(screen.getByText(/runs Google's official Antigravity CLI, unchanged.*operating-system user running FLUJO \(from the CLI's keyring or credential cache\).*only for your own flows and chats in FLUJO: other apps and other people need a Gemini API key/))
+      .toBeInTheDocument();
+    expect(screen.queryByText(/FLUJO packages/)).not.toBeInTheDocument();
   });
 
   it.each([

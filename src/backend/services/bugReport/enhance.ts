@@ -131,6 +131,7 @@ export async function enhanceBugReport(params: EnhanceParams): Promise<EnhanceSe
 
   try {
     const completion = await modelService.generateChatCompletion({
+      caller: 'flujo',
       modelIdentifier: identifier,
       messages,
     });

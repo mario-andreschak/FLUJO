@@ -3,6 +3,7 @@ import { modelCache } from '@/backend/services/model/cache';
 import { prepareAntigravityCliRuntime } from '@/backend/services/model/adapters/antigravityCliRuntime';
 import { readAntigravityCliCommand } from '@/backend/services/model/adapters/antigravityCliProcess';
 import { readStableFile } from '@/utils/readStableFile';
+import { antigravitySuspension, _resetAntigravitySignInForTests } from '@/backend/services/model/adapters/antigravitySignIn';
 jest.mock('@/backend/services/model/adapters/antigravityCliRuntime', () => ({ ANTIGRAVITY_CLI_VERSION: '1.3.3', prepareAntigravityCliRuntime: jest.fn() }));
 jest.mock('@/backend/services/model/adapters/antigravityCliProcess', () => ({
   readAntigravityCliCommand: jest.fn(), isAntigravityCliInstalled: jest.fn(() => true),
@@ -18,7 +19,7 @@ const catalog = { models: [{ id: 'custom/model', name: 'Custom model' }], entitl
 beforeEach(() => {
   jest.clearAllMocks();
   _clearAntigravityCatalogsForTests();
-  jest.mocked(prepareAntigravityCliRuntime).mockResolvedValue({ home: '/private', workingDirectory: '/private/workspace', env: {}, cleanup });
+  jest.mocked(prepareAntigravityCliRuntime).mockResolvedValue({ home: '/private', workingDirectory: '/private/workspace', env: {}, account: false, cleanup });
   jest.mocked(readAntigravityCliCommand).mockImplementation(async (_runtime, command) => command === 'version' ? '1.3.3\n' : JSON.stringify(catalog));
   jest.mocked(readStableFile).mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' }));
 });
@@ -95,6 +96,15 @@ test('a sign-in failure is never hidden behind the last known list', async () =>
   jest.mocked(readAntigravityCliCommand).mockImplementation(async (_runtime, command) => { if (command === 'version') return '1.3.3\n'; attempts++; throw signIn; });
   await expect(fetchAntigravityCliModels('api-key')).rejects.toBe(signIn);
   expect(attempts).toBe(1);
+});
+test('a stopped sign-in lists nothing and is not even prepared, while an API key still lists models (#1478)', async () => {
+  antigravitySuspension('PERMISSION_DENIED (code 403): reason TOS_VIOLATION', true);
+  try {
+    await expect(fetchAntigravityCliModels('')).rejects.toMatchObject({ code: 'antigravity_sign_in_suspended' });
+    expect(prepareAntigravityCliRuntime).not.toHaveBeenCalled();
+    expect(readAntigravityCliCommand).not.toHaveBeenCalled();
+    await expect(fetchAntigravityCliModels('api-key')).resolves.toMatchObject([{ id: 'custom/model' }]);
+  } finally { _resetAntigravitySignInForTests(); }
 });
 test('catalog rejects drift and forged entitlement while preserving free-text custom choices', () => {
   expect(normalizeAntigravityCatalog(catalog)[0].id).toBe('custom/model');

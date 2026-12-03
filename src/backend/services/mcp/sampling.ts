@@ -10,6 +10,8 @@ import { createLogger } from '@/utils/logger';
 import { MCPServerConfig, MCPSamplingPolicy } from '@/shared/types/mcp';
 import { modelService } from '@/backend/services/model';
 import { getCompletionAdapter } from '@/backend/services/model/adapters';
+import { outsideAppSignInError } from '@/backend/services/model/adapters/antigravitySignIn';
+import { callerMayUseModel } from '@/backend/services/model/callers';
 import { normalizeMaxTokens } from '@/shared/types/model';
 import { resolveModelAdapter, supportsLocalModelAuth, getModelConfigurationCapabilities } from '@/shared/types/model/provider';
 
@@ -122,9 +124,15 @@ export function createSamplingHandler(
     if (model.ownerCredentialBinding !== undefined) {
       throw new McpError(ErrorCode.InvalidRequest, 'Owner-bound models require an authorized model-step transport.');
     }
-    if (model.fallbackPolicy || !getModelConfigurationCapabilities(model.provider, model.adapter, model.name).maxOutputTokens) {
-      throw new McpError(ErrorCode.InvalidRequest, 'Sampling requires a model that supports an output-token limit');
+    const noOutputLimit = () => new McpError(ErrorCode.InvalidRequest, 'Sampling requires a model that supports an output-token limit');
+    if (model.fallbackPolicy) throw noOutputLimit();
+    // The asking MCP server is another app; it never runs on the computer's
+    // Antigravity sign-in. Sampling runs no policy, so no members are needed.
+    if (!callerMayUseModel('outside-app', model, [])) {
+      const refusal = outsideAppSignInError();
+      throw new McpError(ErrorCode.InvalidRequest, refusal.message, { code: refusal.code });
     }
+    if (!getModelConfigurationCapabilities(model.provider, model.adapter, model.name).maxOutputTokens) throw noOutputLimit();
     const resolvedKey = await modelService.resolveAndDecryptApiKey(model.ApiKey);
     await assertTaskInputCurrent(options);
     const apiKey = resolvedKey || (model.fallbackPolicy || (supportsLocalModelAuth(resolveModelAdapter(model.provider, model.adapter)) && !model.ApiKey?.trim()) ? '' : null);
@@ -150,7 +158,7 @@ export function createSamplingHandler(
       .filter((cap): cap is number => cap !== undefined);
     const maxTokens = Math.min(...caps);
     await assertTaskInputCurrent(options);
-    const { completion } = await adapter.createCompletion({ model, apiKey, messages, temperature, temperatureOverride: temperature, maxTokens, signal: options.signal });
+    const { completion } = await adapter.createCompletion({ caller: 'outside-app', model, apiKey, messages, temperature, temperatureOverride: temperature, maxTokens, signal: options.signal });
     await assertTaskInputCurrent(options);
 
     const raw = completion.choices?.[0]?.message?.content;

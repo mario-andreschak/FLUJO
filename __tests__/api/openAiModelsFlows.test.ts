@@ -5,7 +5,7 @@ import { installPrivateProfileFixture, unlockPrivateFixtureInCurrentWorkspace } 
 import { runWithWorkspace } from '@/utils/workspace';
 import { GET } from '@/app/v1/models/route';
 
-jest.mock('@/backend/services/model', () => ({ modelService: { loadModels: jest.fn(async () => []) } }));
+jest.mock('@/backend/services/model', () => ({ modelService: { loadModels: jest.fn(async () => []), loadModelsFor: jest.fn(async () => []) } }));
 
 describe('OpenAI client discovery of saved Flow collections', () => {
   let fixture: Awaited<ReturnType<typeof installPrivateProfileFixture>>;

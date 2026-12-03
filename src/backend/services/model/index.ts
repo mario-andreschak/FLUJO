@@ -40,8 +40,10 @@ import { modelCache, filterModels } from './cache';
 import { sameCatalogueEndpoint } from './catalogueDestination';
 import { testModelConnection } from './testConnection';
 import { ModelTestResult } from '@/shared/types/model/response';
-import { getCompletionAdapter } from './adapters';
+import { getCompletionAdapter, type ModelCaller } from './adapters';
 import { resolveCompletionAdapterRoute } from './adapters/completionRoute';
+import { isAntigravitySignInError, outsideAppSignInError } from './adapters/antigravitySignIn';
+import { callerMayUseModel } from './callers';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import { hasOwnerBoundFallbackMember, materializeFallbackPolicy, validateFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import { FallbackRoutingError } from './adapters/fallbackAdapter';
@@ -105,6 +107,12 @@ class ModelService {
       log.warn('loadModels: Failed to load models:', error);
       return [];
     }
+  }
+
+  /** The saved models this caller may reach (see `callerMayUseModel`). */
+  async loadModelsFor(caller: ModelCaller): Promise<Model[]> {
+    const models = await this.loadModels();
+    return models.filter(model => callerMayUseModel(caller, model, models));
   }
 
   /**
@@ -672,7 +680,9 @@ class ModelService {
       }
 
       return allModels;
-    } catch {
+    } catch (error) {
+      // FLUJO's own reason for not using the computer's Antigravity sign-in says what to do.
+      if (isAntigravitySignInError(error)) throw error;
       if (ownerTransportRequired) {
         throw new Error('Owner-bound models require an authorized model-step transport.');
       }
@@ -729,6 +739,7 @@ class ModelService {
         if (storedModel.fallbackPolicy) {
           const started = Date.now();
           const result = await this.generateChatCompletion({
+            caller: 'flujo',
             modelIdentifier: storedModel.name,
             messages: [{ role: 'user', content: 'Reply with OK.' }], maxTokens: 16,
           });
@@ -813,6 +824,8 @@ class ModelService {
    * message/type/code/param fields.
    */
   async generateChatCompletion(params: {
+    /** Who asks: `/v1/chat/completions` passes `outside-app`; FLUJO's own features pass `flujo`. */
+    caller: ModelCaller;
     /** The identifier with the `model-` prefix already stripped. */
     modelIdentifier: string;
     messages: OpenAI.ChatCompletionMessageParam[];
@@ -901,6 +914,14 @@ class ModelService {
           statusCode: 403,
         };
       }
+      if (!callerMayUseModel(params.caller, candidates[0], models)) {
+        const refusal = outsideAppSignInError(Boolean(candidates[0].fallbackPolicy));
+        return {
+          success: false,
+          error: { message: refusal.message, type: 'permission_error', code: refusal.code, param: 'model' },
+          statusCode: refusal.status,
+        };
+      }
 
       // The self-orchestrating adapters (Claude subscription / Codex) run an
       // agentic loop when given tools, which diverges from standard OpenAI tool
@@ -960,6 +981,7 @@ class ModelService {
       });
 
       const { completion, media, routing } = await adapter.createCompletion({
+        caller: params.caller,
         model,
         apiKey: decryptedApiKey,
         messages,
@@ -1015,6 +1037,11 @@ class ModelService {
       if (error instanceof FallbackRoutingError) {
         return { success: false, statusCode: error.status, error: {
           message: error.message, type: 'api_error', code: error.code, flujo_routing: error.routing,
+        } };
+      }
+      if (isAntigravitySignInError(error)) {
+        return { success: false, statusCode: error.status, error: {
+          message: error.message, type: 'permission_error', code: error.code, param: 'model',
         } };
       }
       // Never include the key or the raw provider payload in what goes back out.

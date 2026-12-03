@@ -1,7 +1,7 @@
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import type { AccountsFile } from '@/shared/types/accounts';
-import { activeUser, hasHostAccess } from './access';
+import { activeUser, decideComputerSignInUse, hasHostAccess } from './access';
 import { currentAccountPrincipal } from './context';
 import { loadAccountsState } from './store';
 
@@ -76,4 +76,18 @@ export async function mayStartHostProgram(now = Date.now()): Promise<boolean> {
 /** Throw {@link HostAccessRequiredError} unless {@link mayStartHostProgram}. Call right before the program starts. */
 export async function assertHostAccess(activity: HostActivity): Promise<void> {
   if (!(await mayStartHostProgram())) throw new HostAccessRequiredError(activity);
+}
+
+/**
+ * Whether the current person (or, for background work, the workspace owner)
+ * may use the computer's own AI sign-in, which belongs to one person only.
+ * Always true while multi-user mode is off and on a worker, which serves the
+ * one owner of its workspace. See `decideComputerSignInUse`.
+ */
+export async function mayUseComputerSignIn(now = Date.now()): Promise<boolean> {
+  if (isWorkerMode()) return true;
+  const state = await loadAccountsState();
+  if (state.mode === 'off') return true;
+  if (state.mode === 'damaged') return false;
+  return decideComputerSignInUse(state.accounts, currentAccountPrincipal(), getCurrentWorkspace(), now);
 }

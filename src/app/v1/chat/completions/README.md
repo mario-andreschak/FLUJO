@@ -110,7 +110,13 @@ a flow. FLUJO looks the name up the same way every time:
 
 Upper and lower case do not matter. The model's `id` is not used here. When a
 technical name belongs to more than one model, the call fails with
-`model_ambiguous`; use the display name instead. `GET /v1/models` lists the
+`model_ambiguous`; use the display name instead. An Antigravity model without
+an API key runs on the Google sign-in of the computer running FLUJO, which
+Google does not allow other apps to use: it is not listed, and `model-<name>`,
+`policy/<name>` or a `flow-<name>` request without `metadata.flujo` that
+reaches it answers status 403 with code `antigravity_sign_in_not_for_outside_apps`
+([details](../../../../../docs/features/models/antigravity-runtime.md#staying-within-googles-terms)).
+`GET /v1/models` lists the
 names you can use.
 
 ## Request Format

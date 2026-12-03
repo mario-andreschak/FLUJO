@@ -1,6 +1,7 @@
 import type { MessageRow } from '../schema';
 
 export const chatMessageRows = {
+  'chat.sdk.antigravityWait': ['Waiting for a free Antigravity run on this Google account', 'Esperando una ejecución libre de Antigravity en esta cuenta de Google', 'Warten auf einen freien Antigravity-Lauf mit diesem Google-Konto', 'En attente d’une exécution Antigravity libre sur ce compte Google', 'In attesa di un’esecuzione Antigravity libera su questo account Google', 'Aguardando uma execução livre do Antigravity nesta conta do Google', '正在等待此 Google 账号上空闲的 Antigravity 运行'],
   'chat.sdk.compacting': ['Making room in the conversation…', 'Haciendo espacio en la conversación…', 'Platz im Gespräch schaffen…', 'Création de place dans la conversation…', 'Creo spazio nella conversazione…', 'Abrindo espaço na conversa…', '正在为对话腾出空间…'],
   'chat.sdk.requiresAction': ['Waiting for your decision', 'Esperando tu decisión', 'Warten auf deine Entscheidung', 'En attente de votre décision', 'In attesa della tua decisione', 'Aguardando sua decisão', '等待你的决定'],
   'chat.sdk.retry': ['Claude is retrying ({attempt})…', 'Claude está reintentando ({attempt})…', 'Claude versucht es erneut ({attempt})…', 'Claude réessaie ({attempt})…', 'Claude riprova ({attempt})…', 'Claude está tentando novamente ({attempt})…', 'Claude 正在重试（{attempt}）…'],

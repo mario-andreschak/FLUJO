@@ -64,7 +64,7 @@ export interface FlowRunInput extends FlowReplayInputs {
   title?: string;
 
   /** Engine flags (defaults preserve the legacy completions behavior). */
-  flujo?: boolean;               // default true
+  flujo?: boolean;               // default true; false: another app's /v1 request, whose models serve that app
   requireApproval?: boolean;     // default: the conversation's saved setting (missing is off)
   debug?: boolean;               // maps to the legacy flujodebug flag; default false
   continueDebug?: boolean;       // default false

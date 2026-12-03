@@ -124,6 +124,9 @@ const CURATED_GROUPS: ApiGroup[] = [
           { name: 'requireApproval', type: '"true" | "false"', description: 'Turn "Require tool approvals" on or off for this conversation (saved for later runs). Leave it out to keep the conversation\'s saved setting; a new conversation starts with it off.' },
           { name: 'flujodebug', type: 'boolean', description: 'Run in the visual debugger (single-step).' },
         ],
+        notes: [
+          'An Antigravity model without an API key runs on the Google sign-in of the computer running FLUJO, which Google does not allow other apps to use. A request without the flujo flag that reaches one, directly or through a flow, answers 403 antigravity_sign_in_not_for_outside_apps before the CLI starts. Give the model a Gemini API key to use it from another app.',
+        ],
         response: 'OpenAI ChatCompletion object, or an SSE stream of chunks when stream=true.',
       },
       {

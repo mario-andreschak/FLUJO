@@ -1,5 +1,6 @@
 import { Model } from '@/shared/types';
 import { ModelTestResult, NormalizedModel } from '@/shared/types/model/response';
+import { antigravitySignInRefusal } from '@/shared/types/model/antigravitySignIn';
 import { createLogger } from '@/utils/logger';
 import { baseRevisionHeaders, editConflictFrom, type EditConflict } from '@/frontend/services/sharedItems';
 import { lazyBrowserService } from '@/frontend/services/lazyBrowserService';
@@ -466,7 +467,8 @@ class ModelService {
       return response.models || [];
     } catch (error) {
       log.error('Failed to fetch provider models', { baseUrl, searchTerm, error });
-        if (throwOnError) throw error;
+      // A refusal to use the computer's Antigravity sign-in is not an empty list.
+      if (throwOnError || antigravitySignInRefusal(error)) throw error;
       return [];
     }
   }

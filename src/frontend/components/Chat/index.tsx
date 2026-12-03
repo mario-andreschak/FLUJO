@@ -126,6 +126,7 @@ import {
   type McpSkillSelection,
 } from '@/shared/types/mcp';
 import type { ModelTurnIndexEntry } from '@/shared/types/modelTurn';
+import { ANTIGRAVITY_RUN_WAIT_STATUS } from '@/shared/types/model/antigravitySignIn';
 import { ModelTurnDetailCache } from './modelTurnDetailCache';
 import { isModelTurnInspection, type ModelTurnView } from '@/frontend/services/chat/modelTurnInspection';
 import {
@@ -2258,7 +2259,8 @@ const Chat: React.FC = () => {
         const text = event.state === 'requires_action' ? t('chat.sdk.requiresAction')
           : event.state === 'compacting' ? t('chat.sdk.compacting')
           : event.kind === 'api_retry' ? t('chat.sdk.retry', { attempt: event.attempt ?? 1 })
-          : event.kind === 'rate_limit_event' && event.state === 'rejected' ? t('chat.sdk.rateLimit') : null;
+          : event.kind === 'rate_limit_event' && event.state === 'rejected' ? t('chat.sdk.rateLimit')
+          : event.kind === ANTIGRAVITY_RUN_WAIT_STATUS && event.state === 'waiting' ? t('chat.sdk.antigravityWait') : null;
         setSdkStatus(text ? { conversationId: event.conversationId, text } : null);
         touch({});
         break;

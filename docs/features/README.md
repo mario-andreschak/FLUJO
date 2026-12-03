@@ -19,6 +19,8 @@ Direct model calls on the `/v1` API and Quick Chat let a person talk to a model 
 
 These switches keep people on flows. They do not stop someone who can open the Settings page or edit flows, because that person can change the switch or build a flow. To rule that out, do not give them access to the FLUJO interface.
 
+An Antigravity model without an API key is never reachable from other apps, whatever these switches say: it runs on the Google sign-in of the computer running FLUJO, and Google's terms do not allow that. `/v1/models` does not list it, and a `model-<name>`, `policy/<name>` or `flow-<name>` request from another app that reaches it answers status 403 (`antigravity_sign_in_not_for_outside_apps`). See [Staying within Google's terms](models/antigravity-runtime.md#staying-within-googles-terms).
+
 Saved flows, automations and FLUJO's own internal model use, such as the bug report helper, are not affected.
 
 ## Quick Chat

@@ -144,7 +144,7 @@ describe('enhanceBugReport', () => {
     expect(res.result.severity).toBe('high');
     // Resolved by display name, not raw id.
     expect(generateChatCompletionMock).toHaveBeenCalledWith(
-      expect.objectContaining({ modelIdentifier: 'GPT-4o' })
+      expect.objectContaining({ caller: 'flujo', modelIdentifier: 'GPT-4o' })
     );
   });
 

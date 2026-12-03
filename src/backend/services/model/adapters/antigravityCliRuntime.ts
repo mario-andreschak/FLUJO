@@ -18,6 +18,8 @@ export interface AntigravityCliRuntime {
   home: string;
   workingDirectory: string;
   env: Record<string, string>;
+  /** Runs on the Google sign-in of the computer's CLI (no API key), so its guardrails apply (`antigravitySignIn.ts`). */
+  account: boolean;
   cleanup(): Promise<void>;
 }
 
@@ -146,7 +148,7 @@ export async function prepareAntigravityCliRuntime(options: {
       env.HOMEDRIVE = parsed.root.replace(/[\\/]$/, '');
       env.HOMEPATH = home.slice(parsed.root.length - 1);
     }
-    return { home, workingDirectory, env, cleanup };
+    return { home, workingDirectory, env, account: !options.apiKey && !options.diagnosticsOnly, cleanup };
   } catch (error) {
     await cleanup();
     throw error;
