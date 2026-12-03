@@ -113,6 +113,35 @@ it('offers exactly the Antigravity effort levels the CLI lists for the chosen mo
   expect(save.mock.calls[0][0]).toMatchObject({ name: 'gemini-3.1-pro', reasoningEffort: 'high' });
 });
 
+describe('reloading CLI model lists while the editor is open', () => {
+  let timers: jest.SpyInstance;
+  beforeEach(() => { timers = jest.spyOn(global, 'setInterval'); });
+  afterEach(() => timers.mockRestore());
+  const repeatingTimers = () => timers.mock.calls.filter(([, delay]) => typeof delay === 'number' && delay >= 1000).length;
+  const openEditor = (saved: Model) => render(<ThemeProvider theme={createTheme()}>
+    <ModelModal open model={saved} onSave={jest.fn()} onClose={jest.fn()} /></ThemeProvider>);
+
+  it('loads the Antigravity list once on opening and again only from "Reload models", never on a timer (#1478)', async () => {
+    mockDiscover.mockResolvedValue([{ id: 'gemini-3.1-pro', name: 'Gemini 3.1 Pro' }]);
+    openEditor({ ...model, provider: 'antigravity-cli', adapter: 'antigravity-cli', name: 'default' });
+    await waitFor(() => expect(mockDiscover).toHaveBeenCalledTimes(1));
+    const reload = screen.getByRole('button', { name: 'Reload models' });
+    await waitFor(() => expect(reload).toBeEnabled());
+    expect(repeatingTimers()).toBe(0);
+    fireEvent.click(reload);
+    await waitFor(() => expect(mockDiscover).toHaveBeenCalledTimes(2));
+    expect(mockDiscover).toHaveBeenLastCalledWith('', 'subscription', undefined, '', 'antigravity-cli');
+    expect(repeatingTimers()).toBe(0);
+  });
+
+  it('still refreshes the Codex list every minute', async () => {
+    mockDiscover.mockResolvedValue([{ id: 'saved-model', name: 'Saved' }]);
+    openEditor(model);
+    await waitFor(() => expect(mockDiscover).toHaveBeenCalledTimes(1));
+    expect(timers.mock.calls.filter(([, delay]) => delay === 60_000)).toHaveLength(1);
+  });
+});
+
 it('keeps a saved Antigravity name that already carries its level without a separate effort', async () => {
   mockDiscover.mockResolvedValue([{ id: 'gemini-3.1-pro', name: 'Gemini 3.1 Pro', reasoningEfforts: ['low', 'high'] }]);
   const save = jest.fn(async (_model: Model) => ({ success: true }));

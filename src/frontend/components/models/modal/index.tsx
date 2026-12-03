@@ -334,11 +334,13 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
     );
   }, open && canDiscoverProviderModels && hasDiscoveryCredential ? 100 : null, `${discoveryIdentity}:${model.id}`);
 
-  // Refresh CLI catalogues while the editor is open.
-  // Pick up account/catalogue changes and a completed background CLI update.
+  // Refresh the Codex catalogue while the editor is open, to pick up
+  // account/catalogue changes and a completed background CLI update.
+  // Antigravity loads once on open and on "Reload models": every load starts
+  // the CLI on the person's Google sign-in, which must never run on a timer.
   useInterval(
     () => fetchModels('', undefined, currentProfile.id, discoveryCredential),
-    open && ['codex', 'antigravity-cli'].includes(currentProfile.id) ? 60_000 : null,
+    open && currentProfile.id === 'codex' ? 60_000 : null,
   );
 
   // Reset form when modal opens/closes or model changes
