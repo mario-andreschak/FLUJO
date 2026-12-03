@@ -88,4 +88,15 @@ describe('#1351: "Test model" for Anthropic (Native) on API version 2026-10-21',
     expect(models.map(model => model.id)).toEqual(expect.arrayContaining(['claude-opus-5-5', 'claude-haiku-4-5']));
     expect(standIn.requests.at(-1)).toMatchObject({ path: '/v1/models', version: API_VERSIONS.current, apiKeyHeader: true, bearer: false, status: 200 });
   });
+
+  it('reads the live catalogue, labelling each model from its `display_name` so the list is never a stale snapshot', async () => {
+    const models = await fetchModelsFromProvider('anthropic', `${standIn.baseUrl}/v1`, KEY, 'anthropic');
+    // Anthropic's Models API carries the label in `display_name`, not `name`.
+    expect(models).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'claude-opus-5-5', name: 'Claude Opus 5.5' }),
+      expect.objectContaining({ id: 'claude-haiku-4-5', name: 'Claude Haiku 4.5' }),
+    ]));
+    // Every listed model came from the live response, so none is left with a bare id for a name.
+    expect(models.every(model => model.name && model.name !== model.id)).toBe(true);
+  });
 });
