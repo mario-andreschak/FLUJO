@@ -229,6 +229,8 @@ Reuse FLUJO from Cline, Roo Code, Cursor, an OpenAI SDK client or another compat
 | `http://localhost:4200/mcp-flows` | Access flows through FLUJO's MCP transport |
 | `http://localhost:4200/mcp-proxy/<server-name>` | Reuse an explicitly exposed MCP server's tools and resources; the proxy is currently localhost-only |
 
+A flow that uses an Antigravity model without an API key does not answer other apps through `/v1`: Google's terms do not allow its sign-in as the model of another app's agent. Give that model a Gemini API key, or call the flow as a tool through `/mcp-flows`. See [Staying within Google's terms](docs/features/models/antigravity-runtime.md#staying-within-googles-terms).
+
 The default local profile accepts a compatibility API-key value; that value is not authentication. An explicitly enabled owner policy requires an issued, scoped bearer. These interfaces have exposure and workspace-access rules; see the [API reference](docs/api-reference/README.md).
 
 FLUJO connects **to Ollama** as a model provider. It does not expose an Ollama-compatible server endpoint.

@@ -49,7 +49,7 @@ With a Gemini API key, paste the key and connect: FLUJO finds or installs the of
 
 Sign-in must be available to the operating-system user running the FLUJO server or worker. A login on another computer or under another user does not authenticate a remote server or container. A background model request cannot complete interactive sign-in. FLUJO links the official platform instructions; there is no Antigravity WinGet one-click installer. For unattended hosts, a saved Gemini API key avoids the account login flow.
 
-Google allows the account sign-in only for your own use. Without an API key, FLUJO never lets other apps (`/v1` model calls, MCP sampling) or other people on the same FLUJO use it, runs at most four Antigravity runs on it at once, and stops using it after Google suspends it. See [Staying within Google's terms](antigravity-runtime.md#staying-within-googles-terms). For shared, automated or outside-app use, give the model a Gemini API key.
+Google allows the account sign-in only for your own use. Without an API key, FLUJO never lets other apps (`/v1` model and flow calls, MCP sampling) or other people on the same FLUJO use it, runs at most four Antigravity runs on it at once, and stops using it after Google suspends it. See [Staying within Google's terms](antigravity-runtime.md#staying-within-googles-terms). For shared, automated or outside-app use, give the model a Gemini API key.
 
 The **Antigravity CLI Default** selection uses the CLI's default model. The picker loads the official CLI catalog for the selected authentication mode; an unknown headless model fails explicitly. Account and API-key model catalogs can differ. See [Google's headless CLI documentation](https://antigravity.google/docs/cli/headless/) for model selection.
 
