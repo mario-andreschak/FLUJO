@@ -12,7 +12,9 @@ import { intersectAllowedModels } from '@/utils/shared/flowModelBoundary';
 import { isQuickChatEnabled, QUICK_CHAT_DISABLED_CODE, QUICK_CHAT_DISABLED_MESSAGE } from '@/backend/services/workspace/modelAccess';
 import type { FlowRunInput } from './runFlowContract';
 import type { RunStateSource } from './runStateLoading';
-import { setFlowRunCaller } from '@/backend/services/model/adapters/modelCaller';
+import { setFlowRunCaller, withFlowRunCaller } from '@/backend/services/model/adapters/modelCaller';
+
+export { withFlowRunCaller };
 
 const log = createLogger('backend/execution/flow/runPreflight');
 

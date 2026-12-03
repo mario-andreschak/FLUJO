@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { scaledHeapMegabytes, withScaledHeap } from '../bin/node-heap.mjs';
+import { scaledHeapMegabytes, withScaledHeap, withScaledHeapEnv } from '../bin/node-heap.mjs';
 import { serverNodeArgs, withDevelopmentHeap } from './launch-next.mjs';
 
 const GB = 1024 ** 3;
@@ -27,7 +27,7 @@ test('a heap size already set in NODE_OPTIONS wins', () => {
   assert.equal(withScaledHeap('--max-old-space-size 4096', 6144), '--max-old-space-size 4096');
 });
 
-test('only the development server gets the scaled heap', () => {
+test('the development launcher applies its heap only to dev', () => {
   const env = { NODE_OPTIONS: '--use-system-ca', OTHER: 'kept' };
   const dev = withDevelopmentHeap(env, ['dev', '--webpack', '-p', '4300']);
   assert.match(dev.NODE_OPTIONS, /^--use-system-ca --max-old-space-size=\d+$/);
@@ -35,6 +35,18 @@ test('only the development server gets the scaled heap', () => {
   assert.equal(env.NODE_OPTIONS, '--use-system-ca', 'the caller\'s environment is not changed');
   assert.equal(withDevelopmentHeap(env, ['start', '-p', '4200']), env);
   assert.equal(withDevelopmentHeap({ NODE_OPTIONS: '--max-old-space-size=4096' }, ['dev']).NODE_OPTIONS, '--max-old-space-size=4096');
+});
+
+test('the production build passes a scaled heap to Next.js workers', () => {
+  const original = { NODE_OPTIONS: '--use-system-ca', OTHER: 'kept' };
+  const env = withScaledHeapEnv(original, 6144);
+  assert.equal(env.NODE_OPTIONS, '--use-system-ca --max-old-space-size=6144');
+  assert.equal(env.OTHER, 'kept');
+  assert.equal(original.NODE_OPTIONS, '--use-system-ca');
+  assert.equal(withScaledHeapEnv({ NODE_OPTIONS: '--max-old-space-size=4096' }, 6144).NODE_OPTIONS, '--max-old-space-size=4096');
+  const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(scripts.build, 'npm run build:mcp && node scripts/run-next-build.mjs');
+  assert.match(readFileSync(new URL('./run-next-build.mjs', import.meta.url), 'utf8'), /withScaledHeapEnv/);
 });
 
 test('the server keeps async context in frames on Node 22, as Node 24 does by default (#757)', () => {
