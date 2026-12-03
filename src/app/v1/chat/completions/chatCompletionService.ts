@@ -829,6 +829,7 @@ async function processDirectModelCompletion(data: ChatCompletionRequest) {
   });
 
   const result = await modelService.generateChatCompletion({
+    caller: 'outside-app',
     modelIdentifier: identifier,
     messages: data.messages,
     temperature: data.temperature,

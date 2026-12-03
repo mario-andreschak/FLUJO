@@ -50,6 +50,7 @@ describe('model access switches', () => {
       modelService: {
         generateChatCompletion: mockGenerate,
         loadModels: async () => mockModels,
+        loadModelsFor: async () => mockModels,
         getModel: async (id: string) => mockModels.find((model) => model.id === id) ?? null,
       },
     }));

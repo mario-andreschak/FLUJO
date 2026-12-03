@@ -301,6 +301,32 @@ export function decideBackgroundAccess(accounts: AccountsFile | null, workspace:
   return allow(grant);
 }
 
+/**
+ * The person the computer's own AI sign-ins belong to in multi-user mode, such
+ * as the Google sign-in of its Antigravity CLI: the first person, the admin
+ * who turned the mode on. `undefined` while that person is turned off.
+ */
+export function computerSignInHolder(accounts: AccountsFile): AccountUser | undefined {
+  const first = accounts.users.reduce<AccountUser | undefined>(
+    (earliest, user) => !earliest || user.createdAt < earliest.createdAt ? user : earliest, undefined);
+  return first && !first.disabled ? first : undefined;
+}
+
+/**
+ * May the computer's own AI sign-in run now? Only for its holder: their own
+ * request, or background work in their personal workspace. Background work in
+ * a team workspace acts for several people, so it never may.
+ */
+export function decideComputerSignInUse(accounts: AccountsFile | null, principal: AccountPrincipal | null | undefined,
+  workspace: string, now: number): boolean {
+  if (!accounts || !isMultiUserEnabled(accounts)) return true;
+  const holder = computerSignInHolder(accounts);
+  if (!holder) return false;
+  if (principal) return activeUser(accounts, principal, now)?.id === holder.id;
+  const owner = Object.prototype.hasOwnProperty.call(accounts.workspaces, workspace) ? accounts.workspaces[workspace] : undefined;
+  return owner?.ownerType === 'user' && owner.ownerId === holder.id;
+}
+
 /** Adding, disabling and changing people, and turning the mode off, are admin work. */
 export function mayManageAccounts(user: AccountUser): boolean {
   return !user.disabled && user.role === 'admin';

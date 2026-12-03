@@ -8,6 +8,8 @@ import {
 } from '@/shared/types/model/fallbackPolicy';
 import { normalizeMaxTokens } from '@/shared/types/model';
 import { isSelfOrchestratingAdapter, normalizeModelTemperature } from '@/shared/types/model/provider';
+import { usesAntigravitySignIn } from '@/shared/types/model/antigravitySignIn';
+import { antigravitySignInSkip } from './antigravitySignIn';
 import { loadStoredModels } from '../storedModels';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { resolveAndDecryptApiKey } from '../encryption';
@@ -84,6 +86,12 @@ export class FallbackAdapter implements CompletionAdapter {
       if ((input.tools?.length && (model.supportsTools === false ||
           (input.directCompletion && isSelfOrchestratingAdapter(model.adapter)))) || incompatibleMedia) {
         routing.attempts.push({ modelId: id, outcome: 'incompatible' });
+        continue;
+      }
+      // A member on the computer's Google sign-in is skipped where it may not run now.
+      const signInSkip = usesAntigravitySignIn(model) ? await antigravitySignInSkip(input.caller) : undefined;
+      if (signInSkip) {
+        routing.attempts.push({ modelId: id, outcome: signInSkip });
         continue;
       }
       // A configuration/credential change immediately invalidates stale cooldowns.

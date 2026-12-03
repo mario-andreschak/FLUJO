@@ -28,6 +28,10 @@ jest.mock('@/backend/services/runResources/boundToolResult', () => ({ boundToolR
 jest.mock('@/backend/services/statistics', () => ({ classifyStatisticsError: () => 'tool', createStatisticsEvent: (event: unknown) => event, recordStatisticsEvent: () => {} }));
 
 import { AntigravityCliAdapter } from '@/backend/services/model/adapters/antigravityCliAdapter';
+import {
+  ANTIGRAVITY_SIGN_IN_PARALLEL_RUNS, antigravitySignInRunCount, antigravitySuspension, runAntigravityRecheck,
+  withAntigravitySignInRun, _resetAntigravitySignInForTests,
+} from '@/backend/services/model/adapters/antigravitySignIn';
 type RunOptions = { onEvent(event: AntigravityCliEvent): void; onStarted(): Promise<void>; signal: AbortSignal; prompt: string };
 const fnTool = (name: string) => ({ type: 'function' as const, function: { name, parameters: { type: 'object', properties: {} } } });
 const input = (overrides: Partial<CompletionInput> = {}): CompletionInput => ({
@@ -645,4 +649,132 @@ test('steering interrupts the current child, replays settled history and acknowl
 test('unsupported attachments fail explicitly before opening a runtime', async () => {
   await expect(new AntigravityCliAdapter().createCompletion(input({ messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,YQ==' } }] }] }))).rejects.toThrow(/text input only/);
   expect(mockPrepare).not.toHaveBeenCalled();
+});
+
+describe('the computer\'s Google sign-in (#1478)', () => {
+  const held = () => {
+    let finish!: () => void;
+    const done = new Promise<void>(resolve => { finish = resolve; });
+    let started!: () => void;
+    const running = new Promise<void>(resolve => { started = resolve; });
+    const run = withAntigravitySignInRun({}, async () => { started(); await done; });
+    return { run, running, finish };
+  };
+  const fillPlaces = async (count = ANTIGRAVITY_SIGN_IN_PARALLEL_RUNS) => {
+    const places = Array.from({ length: count }, held);
+    await Promise.all(places.map(place => place.running));
+    return places;
+  };
+  const freeAll = async (places: Array<ReturnType<typeof held>>) => {
+    for (const place of places) place.finish();
+    await Promise.all(places.map(place => place.run));
+  };
+  /** The turn checks who may use the sign-in (a file read) before it joins the queue. */
+  const queued = async () => { while (!antigravitySignInRunCount().waiting) await new Promise(resolve => setImmediate(resolve)); };
+  const suspension ='PERMISSION_DENIED (code 403): This service has been disabled in this account for violation of Terms of Service. Please submit an appeal to continue using this product.';
+  beforeEach(() => _resetAntigravitySignInForTests());
+
+  test('an outside app never gets a turn on the sign-in; with an API key it does, without taking a place', async () => {
+    await expect(new AntigravityCliAdapter().createCompletion(input({ caller: 'outside-app' })))
+      .rejects.toMatchObject({ code: 'antigravity_sign_in_not_for_outside_apps', status: 403 });
+    expect(mockPrepare).not.toHaveBeenCalled();
+    const places: number[] = [];
+    mockRun.mockImplementation(async (options: RunOptions) => { places.push(antigravitySignInRunCount().running); await start(options); finish(options); });
+    await new AntigravityCliAdapter().createCompletion(input({ caller: 'outside-app', apiKey: 'gemini-key' }));
+    await new AntigravityCliAdapter().createCompletion(input());
+    expect(places).toEqual([0, 1]);
+  });
+
+  test('a turn waits in order for a free run, says so, and keeps its one place through a steering restart', async () => {
+    const others = await fillPlaces();
+    const status = jest.fn();
+    let notify: (() => void) | undefined;
+    let taken = false;
+    const steering: ModelSteering = {
+      take: async () => { if (taken) return undefined; taken = true; return { messages: [{ id: 'steer', role: 'user', content: 'change course', timestamp: 1 }], acknowledge: async () => {}, beforeSend: async () => {}, requeue: () => {} }; },
+      subscribe: listener => { notify = listener; return () => {}; },
+    };
+    const places: number[] = [];
+    mockRun.mockImplementationOnce(async (options: RunOptions) => {
+      places.push(antigravitySignInRunCount().running);
+      await start(options);
+      const cancelled = new Promise<void>((_, reject) => options.signal.addEventListener('abort', () => reject(Object.assign(new Error('cancelled'), { name: 'AbortError' })), { once: true }));
+      notify!();
+      return cancelled;
+    }).mockImplementationOnce(async (options: RunOptions) => {
+      places.push(antigravitySignInRunCount().running);
+      await start(options); finish(options);
+    });
+    const turn = new AntigravityCliAdapter().createCompletion(input({ steering, onSessionEvent: status }));
+    await queued();
+    expect(status.mock.calls).toEqual([[{ kind: 'antigravity_run_wait', state: 'waiting' }]]);
+    expect(mockPrepare).not.toHaveBeenCalled();
+    expect(antigravitySignInRunCount()).toEqual({ running: 4, waiting: 1 });
+    others[0].finish();
+    const result = await turn;
+    expect(status.mock.calls[1]).toEqual([{ kind: 'antigravity_run_wait', state: 'started' }]);
+    expect(mockRun).toHaveBeenCalledTimes(2);
+    expect(places).toEqual([4, 4]);
+    expect(result.completion.choices[0].message.content).toBe('Hello world');
+    expect(antigravitySignInRunCount()).toEqual({ running: 3, waiting: 0 });
+    await freeAll(others);
+  });
+
+  test.each([
+    ['the CLI crashes', async (_controller: AbortController) => { mockRun.mockRejectedValueOnce(new Error('Antigravity CLI exited with code 3221225477.')); }],
+    ['the CLI returns no valid result', async (_controller: AbortController) => { mockRun.mockImplementationOnce(async (options: RunOptions) => { await start(options); }); }],
+    ['the person presses Stop', async (controller: AbortController) => {
+      mockRun.mockImplementationOnce(async (options: RunOptions) => {
+        await start(options);
+        const cancelled = new Promise<void>((_, reject) => options.signal.addEventListener('abort', () => reject(Object.assign(new Error('cancelled'), { name: 'AbortError' })), { once: true }));
+        controller.abort();
+        return cancelled;
+      });
+    }],
+  ])('frees its place when %s', async (_ending, arrange) => {
+    const controller = new AbortController();
+    await arrange(controller);
+    await expect(new AntigravityCliAdapter().createCompletion(input({ signal: controller.signal }))).rejects.toBeDefined();
+    expect(antigravitySignInRunCount()).toEqual({ running: 0, waiting: 0 });
+    expect(mockCleanup).toHaveBeenCalledTimes(1);
+  });
+
+  test('Stop while a turn waits ends the wait before anything starts', async () => {
+    const others = await fillPlaces();
+    const controller = new AbortController();
+    const turn = new AntigravityCliAdapter().createCompletion(input({ signal: controller.signal }));
+    await queued();
+    controller.abort();
+    await expect(turn).rejects.toMatchObject({ name: 'AbortError' });
+    expect(mockPrepare).not.toHaveBeenCalled();
+    expect(antigravitySignInRunCount()).toEqual({ running: 4, waiting: 0 });
+    await freeAll(others);
+  });
+
+  test('a turn started by a running turn\'s tool call (a sub-flow) never waits for its parent\'s place', async () => {
+    const others = await fillPlaces(ANTIGRAVITY_SIGN_IN_PARALLEL_RUNS - 1);
+    const status = jest.fn();
+    const subflow = jest.fn(async () => (await new AntigravityCliAdapter().createCompletion(input({ onSessionEvent: status }))).completion.choices[0].message.content);
+    mockRun.mockImplementationOnce(async (options: RunOptions) => {
+      await start(options);
+      await mockTools[0].handler({});
+      finish(options);
+    });
+    await new AntigravityCliAdapter().createCompletion(input({ tools: [fnTool('call_subflow_research')], localToolExecutors: { call_subflow_research: subflow } }));
+    expect(subflow).toHaveBeenCalledTimes(1);
+    await expect(subflow.mock.results[0].value).resolves.toBe('Hello world');
+    expect(status).not.toHaveBeenCalled();
+    await freeAll(others);
+    expect(antigravitySignInRunCount()).toEqual({ running: 0, waiting: 0 });
+  });
+
+  test('after Google suspends the sign-in, turns fail before the CLI starts until a Test model works', async () => {
+    antigravitySuspension(suspension, true);
+    await expect(new AntigravityCliAdapter().createCompletion(input())).rejects.toMatchObject({ code: 'antigravity_sign_in_suspended',
+      message: expect.stringContaining('Google says: "This service has been disabled in this account for violation of Terms of Service. Please submit an appeal to continue using this product."') });
+    expect(mockPrepare).not.toHaveBeenCalled();
+    await expect(new AntigravityCliAdapter().createCompletion(input({ apiKey: 'gemini-key' }))).resolves.toBeDefined();
+    await expect(runAntigravityRecheck(() => new AntigravityCliAdapter().createCompletion(input()))).resolves.toBeDefined();
+    await expect(new AntigravityCliAdapter().createCompletion(input())).resolves.toBeDefined();
+  });
 });

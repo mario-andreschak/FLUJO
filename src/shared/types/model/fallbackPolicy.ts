@@ -16,7 +16,12 @@ export interface ModelRouteReceipt {
   selectedModelId?: string;
   attempts: Array<{
     modelId: string;
-    outcome: 'completed' | 'failed' | 'cooldown' | 'incompatible';
+    /**
+     * `needs_api_key`: an Antigravity member without an API key, skipped for an
+     * outside app or a person the computer's Google sign-in does not belong to.
+     * `suspended`: skipped because Google suspended that sign-in.
+     */
+    outcome: 'completed' | 'failed' | 'cooldown' | 'incompatible' | 'needs_api_key' | 'suspended';
     reason?: FallbackTrigger;
   }>;
 }
