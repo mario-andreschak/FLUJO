@@ -56,7 +56,7 @@ const nextConfig = {
   // Content.IE5 cache link. It is never a deployable application dependency,
   // so keep it out of Next's output traces.
   outputFileTracingExcludes: {
-    '*': [WORKSPACES_TRACE_IGNORE],
+    '*': [WORKSPACES_TRACE_IGNORE, '.claude/worktrees/**', '.tmp/**', 'goal-acceptance-artifacts/**', 'soak-artifacts/**', 'test-outputs/**'],
   },
   // CORS for `/api/*` is defense-in-depth secondary to the fail-closed origin
   // guard in `src/middleware.ts` (#142). We do NOT advertise a wildcard
