@@ -11,7 +11,7 @@ import { startCodexToolBridge } from '@/backend/services/model/adapters/codexToo
 import {
   ANTIGRAVITY_SIGN_IN_PARALLEL_RUNS, AntigravitySignInError, antigravitySignInRunCount, antigravitySignInSkip,
   antigravitySignInWorked, antigravitySuspension, assertAntigravitySignInUse, googleSuspensionNotice,
-  runAntigravityRecheck, withAntigravitySignInRun, _resetAntigravitySignInForTests,
+  outsideAntigravityRun, runAntigravityRecheck, withAntigravitySignInRun, _resetAntigravitySignInForTests,
 } from '@/backend/services/model/adapters/antigravitySignIn';
 import { runWithWorkspace } from '@/utils/workspace';
 import type { AccountsFile, AccountUser } from '@/shared/types/accounts';
@@ -75,7 +75,7 @@ describe('who may use the computer\'s Google sign-in', () => {
       const error = await refusal(() => runWithAccountPrincipal(session(other), () => assertAntigravitySignInUse()));
       expect(error).toBeInstanceOf(AntigravitySignInError);
       expect(error).toMatchObject({ code: 'antigravity_sign_in_one_person', status: 403,
-        message: expect.stringMatching(/only the first admin[\s\S]*Add your own Gemini API key to this model/) });
+        message: expect.stringMatching(/only the first admin[\s\S]*add a model with your own Gemini API key \(for example a copy of this one\)/) });
     }
   });
 
@@ -111,14 +111,17 @@ describe('who may use the computer\'s Google sign-in', () => {
 });
 
 describe('runs at once on one Google sign-in', () => {
+  /** A run that holds its place until `finish`; started inside another run, it is that run's tool call. */
   const held = () => {
+    const progress = { started: false };
     let finish!: () => void;
     const done = new Promise<void>(resolve => { finish = resolve; });
     let started!: () => void;
     const running = new Promise<void>(resolve => { started = resolve; });
-    const run = withAntigravitySignInRun({}, async () => { started(); await done; });
-    return { run, running, finish };
+    const run = withAntigravitySignInRun({}, async () => { progress.started = true; started(); await done; });
+    return { run, running, finish, progress };
   };
+  const LIMIT = ANTIGRAVITY_SIGN_IN_PARALLEL_RUNS;
   const settle = () => new Promise(resolve => setImmediate(resolve));
   const queued = async (count: number) => { while (antigravitySignInRunCount().waiting < count) await settle(); };
 
@@ -163,29 +166,103 @@ describe('runs at once on one Google sign-in', () => {
     expect(antigravitySignInRunCount()).toEqual({ running: 0, waiting: 0 });
   });
 
-  it('never makes a run started from a running run\'s tool call wait for the place its parent holds', async () => {
-    const others = Array.from({ length: ANTIGRAVITY_SIGN_IN_PARALLEL_RUNS - 1 }, held);
+  it('lets a run started from a running run\'s tool call use its parent\'s place, never a fifth one', async () => {
+    const others = Array.from({ length: LIMIT - 1 }, held);
     await Promise.all(others.map(item => item.running));
     const waiting = jest.fn();
-    let parentLater!: () => void;
-    const later = new Promise<void>(resolve => { parentLater = resolve; });
-    let afterParent: Promise<string> | undefined;
-    const parent = withAntigravitySignInRun({}, async () => {
-      const nested = await withAntigravitySignInRun({ onWaiting: waiting }, async () => antigravitySignInRunCount().running);
-      // Work the parent leaves behind (a detached sub-flow) only starts after the parent ended.
-      afterParent = later.then(() => withAntigravitySignInRun({ onWaiting: () => waiting('after parent') }, async () => 'after'));
-      return nested;
-    });
-    expect(await parent).toBe(ANTIGRAVITY_SIGN_IN_PARALLEL_RUNS + 1);
+    const parent = withAntigravitySignInRun({}, () =>
+      withAntigravitySignInRun({ onWaiting: waiting }, async () => antigravitySignInRunCount()));
+    expect(await parent).toEqual({ running: LIMIT, waiting: 0 });
     expect(waiting).not.toHaveBeenCalled();
-    others.push(held());
-    await others[others.length - 1].running;
-    parentLater();
+    for (const item of others) item.finish();
+    await Promise.all(others.map(item => item.run));
+    expect(antigravitySignInRunCount()).toEqual({ running: 0, waiting: 0 });
+  });
+
+  it('shares the parent\'s place among runs its parallel tool calls start, and serves them before runs that started on their own', async () => {
+    const others = Array.from({ length: LIMIT - 1 }, held);
+    await Promise.all(others.map(item => item.running));
+    let children: Array<ReturnType<typeof held>> = [];
+    let parentStarted!: () => void;
+    const parentRunning = new Promise<void>(resolve => { parentStarted = resolve; });
+    let startChildren!: () => void;
+    const go = new Promise<void>(resolve => { startChildren = resolve; });
+    const parent = withAntigravitySignInRun({}, async () => {
+      parentStarted();
+      await go;
+      children = Array.from({ length: 3 }, held);
+      await Promise.all(children.map(child => child.run));
+    });
+    await parentRunning;
+    const late = held();
     await queued(1);
-    expect(waiting).toHaveBeenCalledWith('after parent');
+    startChildren();
+    while (!children.length) await settle();
+    await children[0].running;
+    await queued(3);
+    expect(antigravitySignInRunCount()).toEqual({ running: LIMIT, waiting: 3 });
+    expect(children.map(child => child.progress.started)).toEqual([true, false, false]);
+
     others[0].finish();
+    await children[1].running;
+    expect(late.progress.started).toBe(false);
+    expect(antigravitySignInRunCount()).toEqual({ running: LIMIT, waiting: 2 });
+
+    children[0].finish();
+    await children[2].running;
+    expect(late.progress.started).toBe(false);
+    expect(antigravitySignInRunCount()).toEqual({ running: LIMIT, waiting: 1 });
+
+    children[1].finish();
+    await late.running;
+    expect(antigravitySignInRunCount()).toEqual({ running: LIMIT, waiting: 0 });
+
+    children[2].finish();
+    await parent;
+    expect(antigravitySignInRunCount()).toEqual({ running: LIMIT - 1, waiting: 0 });
+    for (const item of [late, ...others]) item.finish();
+    await Promise.all([late, ...others].map(item => item.run));
+    expect(antigravitySignInRunCount()).toEqual({ running: 0, waiting: 0 });
+  });
+
+  it('makes work a run leaves behind, such as a detached sub-flow, wait for a place of its own', async () => {
+    const others = Array.from({ length: LIMIT - 1 }, held);
+    await Promise.all(others.map(item => item.running));
+    const waiting = jest.fn();
+    let detached: Promise<string> | undefined;
+    await withAntigravitySignInRun({}, async () => {
+      detached = outsideAntigravityRun(() => withAntigravitySignInRun({ onWaiting: waiting }, async () => 'detached ran'));
+      await queued(1);
+      expect(antigravitySignInRunCount()).toEqual({ running: LIMIT, waiting: 1 });
+    });
+    await expect(detached).resolves.toBe('detached ran');
+    expect(waiting).toHaveBeenCalledTimes(1);
+    for (const item of others) item.finish();
+    await Promise.all(others.map(item => item.run));
+    expect(antigravitySignInRunCount()).toEqual({ running: 0, waiting: 0 });
+  });
+
+  it('keeps a lent place taken until the run using it ends, and treats later work of an ended run as its own', async () => {
+    let child: ReturnType<typeof held> | undefined;
+    let parentEnded!: () => void;
+    const ended = new Promise<void>(resolve => { parentEnded = resolve; });
+    let afterParent: Promise<string> | undefined;
+    const waiting = jest.fn();
+    await withAntigravitySignInRun({}, async () => {
+      child = held();
+      afterParent = ended.then(() => withAntigravitySignInRun({ onWaiting: waiting }, async () => 'after'));
+      await child.running;
+    });
+    expect(antigravitySignInRunCount()).toEqual({ running: 1, waiting: 0 });
+    const others = Array.from({ length: LIMIT - 1 }, held);
+    await Promise.all(others.map(item => item.running));
+    parentEnded();
+    await queued(1);
+    expect(waiting).toHaveBeenCalledTimes(1);
+    child!.finish();
     await expect(afterParent).resolves.toBe('after');
-    for (const item of others.slice(1)) item.finish();
+    expect(antigravitySignInRunCount()).toEqual({ running: LIMIT - 1, waiting: 0 });
+    for (const item of others) item.finish();
     await Promise.all(others.map(item => item.run));
     expect(antigravitySignInRunCount()).toEqual({ running: 0, waiting: 0 });
   });
@@ -244,11 +321,15 @@ describe('Google suspends the sign-in', () => {
     const body = JSON.stringify({ error: { code: 403, message: GOOGLE, status: 'PERMISSION_DENIED', details: [{ reason: 'TOS_VIOLATION',
       metadata: { appeal_url: 'https://forms.gle/AbCdEf123456', appeal_url_link_text: 'Submit Appeal' } }] } });
     expect(googleSuspensionNotice(body)).toEqual({ words: GOOGLE, appeal: 'https://forms.gle/AbCdEf123456' });
+    // The form the CLI prints over ACP ends Google's sentence with a comma before `Status:`.
+    expect(googleSuspensionNotice('Error 403, Message: This service has been disabled in this account for violation of Terms of Service, '
+      + 'Status: PERMISSION_DENIED, Details: [reason:TOS_VIOLATION]')).toEqual({
+      words: 'This service has been disabled in this account for violation of Terms of Service.', appeal: 'https://forms.gle/hGzM9MEUv2azZsrb9' });
     expect(googleSuspensionNotice('PERMISSION_DENIED reason TOS_VIOLATION')).toEqual({ words: 'TOS_VIOLATION', appeal: expect.any(String) });
     expect(googleSuspensionNotice('403 PERMISSION_DENIED: caller does not have permission')).toBeUndefined();
     const message = antigravitySuspension(CLI_REPORT, true)!.message;
     expect(message).toContain(`Google says: "${GOOGLE}"`);
-    expect(message).toMatch(/schedules, triggers and other automatic flows[\s\S]*one appeal[\s\S]*"Test model"/);
+    expect(message).toMatch(/schedules, triggers and other automatic flows[\s\S]*appeal once[\s\S]*second violation is permanent[\s\S]*"Test model"/);
     expect(message).not.toMatch(/person@example|secret-token|cec98619|Private detail/);
   });
 
@@ -279,11 +360,22 @@ describe('Google suspends the sign-in', () => {
     await expect(assertAntigravitySignInUse()).resolves.toBeUndefined();
   });
 
-  it('is forgotten when FLUJO restarts', async () => {
+  it('holds for every copy of this code in one FLUJO, and is forgotten when FLUJO restarts', async () => {
     antigravitySuspension(CLI_REPORT, true);
     await jest.isolateModulesAsync(async () => {
-      const fresh = await import('@/backend/services/model/adapters/antigravitySignIn');
-      await expect(fresh.assertAntigravitySignInUse()).resolves.toBeUndefined();
+      const copy = await import('@/backend/services/model/adapters/antigravitySignIn');
+      await expect(copy.assertAntigravitySignInUse()).rejects.toMatchObject({ code: 'antigravity_sign_in_suspended' });
     });
+    const flujoProcess = globalThis as typeof globalThis & { __flujoAntigravitySignIn?: unknown };
+    const kept = flujoProcess.__flujoAntigravitySignIn;
+    delete flujoProcess.__flujoAntigravitySignIn;
+    try {
+      await jest.isolateModulesAsync(async () => {
+        const restarted = await import('@/backend/services/model/adapters/antigravitySignIn');
+        await expect(restarted.assertAntigravitySignInUse()).resolves.toBeUndefined();
+      });
+    } finally {
+      flujoProcess.__flujoAntigravitySignIn = kept;
+    }
   });
 });

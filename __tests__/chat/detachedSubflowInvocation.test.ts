@@ -88,6 +88,9 @@ import { getCurrentWorkspace } from '@/utils/workspace';
 import { DEFAULT_SUBFLOW_TASK_SETTINGS, SUBFLOW_TASK_SCHEME } from '@/shared/types/subflowTasks';
 import type { SharedState, SubflowNodePrepResult } from '@/backend/execution/flow/types';
 import * as backend from '@/utils/storage/backend';
+import {
+  ANTIGRAVITY_SIGN_IN_PARALLEL_RUNS, antigravitySignInRunCount, withAntigravitySignInRun, _resetAntigravitySignInForTests,
+} from '@/backend/services/model/adapters/antigravitySignIn';
 
 const conversationStates = FlowExecutor.conversationStates as Map<string, SharedState>;
 const TOOL = 'start_subflow_worker';
@@ -288,6 +291,32 @@ describe('executeDetachedSubflowStart', () => {
     const result = await executeDetachedSubflowStart(TOOL, { task: 'go' }, { conversationId: 'conv-parent' });
     expect(result.success).toBe(false);
     expect(result.error).toContain('no configured subflowId');
+  });
+
+  it('makes the worker wait for its own Antigravity run instead of using the run of the model that started it (#1478)', async () => {
+    seedParent();
+    const settle = () => new Promise(resolve => setImmediate(resolve));
+    const holders = Array.from({ length: ANTIGRAVITY_SIGN_IN_PARALLEL_RUNS - 1 }, () => deferred<void>());
+    const others = holders.map(holder => withAntigravitySignInRun({}, () => holder.promise));
+    const waited = jest.fn();
+    runSubflowLanesMock.mockImplementation(() =>
+      withAntigravitySignInRun({ onWaiting: waited }, async () => ({ success: true, outputText: 'worker done' })));
+    try {
+      let taskId = '';
+      await withAntigravitySignInRun({}, async () => {
+        const started = await executeDetachedSubflowStart(TOOL, { task: 'crunch' }, { conversationId: 'conv-parent' });
+        taskId = (started.data as { taskId: string }).taskId;
+        for (let tries = 0; tries < 500 && !waited.mock.calls.length; tries++) await settle();
+        expect(waited).toHaveBeenCalledTimes(1);
+        expect(antigravitySignInRunCount()).toEqual({ running: ANTIGRAVITY_SIGN_IN_PARALLEL_RUNS, waiting: 1 });
+      });
+      await detachedJobRegistry.get(taskId)?.promise;
+      expect((await getTask(taskId))!.outputText).toBe('worker done');
+    } finally {
+      for (const holder of holders) holder.resolve();
+      await Promise.all(others);
+      _resetAntigravitySignInForTests();
+    }
   });
 });
 

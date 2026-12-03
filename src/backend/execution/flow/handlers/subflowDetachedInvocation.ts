@@ -32,6 +32,7 @@ import { isCancelledByAncestry } from '../cancellation';
 import { publishSubflowCompletion } from '../subflowCommunication';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { outsideAntigravityRun } from '@/backend/services/model/adapters/antigravitySignIn';
 
 const log = createLogger('backend/flow/execution/handlers/subflowDetachedInvocation');
 export const SUBFLOW_DETACHED_TOOL_PREFIX = 'start_subflow_';
@@ -253,25 +254,28 @@ async function startDetachedSubflow(
     }
     // Bind the fire-and-forget job explicitly: it outlives the request that
     // launched it and every storage/cache operation must retain that workspace.
+    // It also outlives this tool call, so it does not use the Antigravity run
+    // of the model that called the tool.
     const launchDetachedJob = bindToCurrentWorkspace(runDetachedJob);
-    const job = launchDetachedJob(
+    const telemetry: DetachedSubflowTelemetry = {
+      parentRunId: shared.logicalRunId,
+      invocationId: newStatisticsInvocationId(),
+      subflow: { id: props.subflowId, ...(subflowName ? { name: subflowName } : {}) },
+      node: {
+        id: targetNodeId,
+        ...(node?.data?.label ? { name: node.data.label } : {}),
+      },
+      childRunId: task.childConversationId,
+    };
+    const job = outsideAntigravityRun(() => launchDetachedJob(
       task,
       prep,
       { nodeId: targetNodeId, nodeName: node?.data?.label, nodeType: 'subflow' },
       { prompt },
       controller,
       settings.maxJobRuntimeMs,
-      {
-        parentRunId: shared.logicalRunId,
-        invocationId: newStatisticsInvocationId(),
-        subflow: { id: props.subflowId, ...(subflowName ? { name: subflowName } : {}) },
-        node: {
-          id: targetNodeId,
-          ...(node?.data?.label ? { name: node.data.label } : {}),
-        },
-        childRunId: task.childConversationId,
-      },
-    );
+      telemetry,
+    ));
     detachedJobRegistry.set(detachedJobKey(task.taskId), { controller, promise: job });
     void job;
     return { success: true, data: { ...toTaskHandle(task), childConversationId: task.childConversationId, parentConversationId: task.originConversationId } };
