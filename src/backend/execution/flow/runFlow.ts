@@ -14,7 +14,6 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { claimFlowRunAdmission, recheckFlowRunAdmission, type FlowRunAdmissionPermit } from './runAdmission';
 import { traceMark, traceSpan } from './turnTrace';
-import { withFlowRunCaller } from '@/backend/services/model/adapters/modelCaller';
 import { assertSubflowLaneCount, preflightSubflowHandoffArguments, subflowWorkerLimit, withSubflowPreparationBudget, type SubflowPreparationBudget } from './subflowPreparationBudget';
 import {
   forget as forgetConversationCacheEntry,
@@ -85,7 +84,7 @@ import { assertLoadedStateMayRun, loadRunState } from './runStateLoading';
 import { createRunStatistics, resolveRunFlowRevision } from './runStatistics';
 import { admitTurnMessages } from './runTurnAdmission';
 import { routeTurnStart } from './runTurnRouting';
-import { runPreflightChecks } from './runPreflight';
+import { runPreflightChecks, withFlowRunCaller } from './runPreflight';
 import { installRunInputs, openRunState } from './runStateSetup';
 import {
   consumeAttachRequest, hasAttachRequest, latestModelInput, matchedToolBreakpointName, pauseForAttachAtSafePoint,

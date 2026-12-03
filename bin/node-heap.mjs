@@ -1,9 +1,13 @@
 // Heap sizes that follow the machine. Node gives itself 2 GB on computers with less than 15 GB
-// of memory, and compiling FLUJO's pages in development needs more (#1441). A heap size already
+// of memory, and FLUJO's production Webpack worker needs more too. A heap size already
 // set in NODE_OPTIONS always wins.
 import os from 'node:os';
 import process from 'node:process';
 import v8 from 'node:v8';
+
+export function withScaledHeapEnv(env = process.env, heap = scaledHeapMegabytes()) {
+  return { ...env, NODE_OPTIONS: withScaledHeap(env.NODE_OPTIONS, heap) };
+}
 
 const MB = 1024 * 1024;
 const SHARE_OF_MEMORY = 0.75;
