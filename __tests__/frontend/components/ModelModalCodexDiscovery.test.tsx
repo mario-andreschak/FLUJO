@@ -140,6 +140,19 @@ describe('reloading CLI model lists while the editor is open', () => {
     await waitFor(() => expect(mockDiscover).toHaveBeenCalledTimes(1));
     expect(timers.mock.calls.filter(([, delay]) => delay === 60_000)).toHaveLength(1);
   });
+
+  it('shows FLUJO\'s reason when it may not use the computer\'s Google sign-in for the list, and the usual hint otherwise (#1478)', async () => {
+    const suspended = 'Google has suspended Antigravity for the Google account signed in on this computer. Google says: "…"';
+    mockDiscover.mockRejectedValueOnce(Object.assign(new Error(suspended), { status: 403, data: { error: suspended, code: 'antigravity_sign_in_suspended' } }));
+    openEditor({ ...model, provider: 'antigravity-cli', adapter: 'antigravity-cli', name: 'default' });
+    expect(await screen.findByText(suspended)).toBeInTheDocument();
+    expect(screen.queryByText(/Could not load Antigravity models/)).not.toBeInTheDocument();
+
+    mockDiscover.mockRejectedValueOnce(new Error('Provider catalogue request failed'));
+    fireEvent.click(screen.getByRole('button', { name: 'Reload models' }));
+    expect(await screen.findByText(/Could not load Antigravity models/)).toBeInTheDocument();
+    expect(screen.queryByText(suspended)).not.toBeInTheDocument();
+  });
 });
 
 it('keeps a saved Antigravity name that already carries its level without a separate effort', async () => {

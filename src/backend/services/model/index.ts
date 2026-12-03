@@ -680,7 +680,9 @@ class ModelService {
       }
 
       return allModels;
-    } catch {
+    } catch (error) {
+      // FLUJO's own reason for not using the computer's Antigravity sign-in says what to do.
+      if (isAntigravitySignInError(error)) throw error;
       if (ownerTransportRequired) {
         throw new Error('Owner-bound models require an authorized model-step transport.');
       }

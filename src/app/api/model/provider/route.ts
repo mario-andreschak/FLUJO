@@ -4,6 +4,7 @@ import type { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { getProviderProfileById } from '@/shared/types/model/provider';
 import { fetchProviderModels } from '../backend-provider-adapter';
+import { isAntigravitySignInError } from '@/backend/services/model/adapters/antigravitySignIn';
 
 const log = createLogger('app/api/model/provider/route');
 
@@ -87,7 +88,13 @@ async function POST_handler(request: NextRequest) {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
     });
-  } catch {
+  } catch (error) {
+    if (isAntigravitySignInError(error)) {
+      return new Response(JSON.stringify({ error: error.message, code: error.code }), {
+        status: error.status,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
     log.error('Error handling provider models request');
     return new Response(JSON.stringify({ error: 'Internal server error' }), {
       status: 500,

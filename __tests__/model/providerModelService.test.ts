@@ -41,6 +41,7 @@ jest.mock('@/backend/services/model/cache', () => {
 });
 
 import { modelService } from '@/backend/services/model';
+import { AntigravitySignInError } from '@/backend/services/model/adapters/antigravitySignIn';
 jest.mock('@/backend/services/model/adapters/codexDiscovery', () => ({ fetchCodexModels: jest.fn() }));
 jest.mock('@/backend/services/model/adapters/antigravityCliDiscovery', () => ({ fetchAntigravityCliModels: jest.fn() }));
 
@@ -72,6 +73,13 @@ describe('profile-aware provider model service', () => {
     await modelService.fetchProviderModels('', undefined, undefined, 'direct-key', 'antigravity-cli');
     expect(discovery.fetchAntigravityCliModels).toHaveBeenLastCalledWith('resolved-gemini-key');
     expect(providerMock.fetchModelsFromProvider).not.toHaveBeenCalled();
+  });
+
+  it('passes on FLUJO\'s reason for not using the computer\'s Antigravity sign-in instead of a general failure (#1478)', async () => {
+    const discovery = jest.requireMock('@/backend/services/model/adapters/antigravityCliDiscovery') as { fetchAntigravityCliModels: jest.Mock };
+    const refusal = new AntigravitySignInError('antigravity_sign_in_one_person', 'Only the first admin may use it.');
+    discovery.fetchAntigravityCliModels.mockRejectedValueOnce(refusal);
+    await expect(modelService.fetchProviderModels('', undefined, undefined, undefined, 'antigravity-cli')).rejects.toBe(refusal);
   });
 
   it('honors a cleared Antigravity key, keeps saved keys on their provider and never falls back after key resolution fails', async () => {

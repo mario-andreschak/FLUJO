@@ -31,6 +31,7 @@ import { useStorage } from '@/frontend/contexts/StorageContext';
 import PromptBuilder, { PromptBuilderRef } from '@/frontend/components/shared/PromptBuilder';
 import { Model } from '@/shared/types';
 import { NormalizedModel } from '@/shared/types/model/response';
+import { antigravitySignInRefusal } from '@/shared/types/model/antigravitySignIn';
 import {
   ModelProvider,
   ModelAdapter,
@@ -126,6 +127,8 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
   const [openRouterModels, setOpenRouterModels] = useState<NormalizedModel[]>([]);
   const [isLoadingModels, setIsLoadingModels] = useState(false);
   const [catalogUnavailable, setCatalogUnavailable] = useState(false);
+  /** FLUJO's reason for not loading the Antigravity list with the computer's sign-in. */
+  const [catalogRefusal, setCatalogRefusal] = useState<string>();
   const promptBuilderRef = useRef<PromptBuilderRef>(null);
   const discoveryRequestIdRef = useRef(0);
   const currentProfile = getProviderProfile(formState.provider, formState.adapter);
@@ -239,6 +242,7 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
       apiKey: apiKeyForFetch ? "present" : "not present",
     });
     setIsLoadingModels(true);
+    setCatalogRefusal(undefined);
     setErrors({});
     try {
       // Pass the current key directly so unsaved models can discover without
@@ -283,6 +287,7 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
       if (requestId !== discoveryRequestIdRef.current) return;
       log.warn("Error fetching models", { baseUrl, searchTerm, error });
       setCatalogUnavailable(true);
+      setCatalogRefusal(antigravitySignInRefusal(error));
       setOpenRouterModels([]);
     } finally {
       if (requestId === discoveryRequestIdRef.current) {
@@ -803,9 +808,9 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
                 {currentProfile.adapter === 'antigravity-cli' && (
                   <Box sx={{ my: 1 }}>
                     <Alert severity={catalogUnavailable ? 'warning' : 'info'}>
-                      {t(isLoadingModels ? 'models.modal.antigravityCli.loading'
-                        : catalogUnavailable ? 'models.modal.antigravityCli.unavailable'
-                          : 'models.modal.antigravityCli.catalogHelp')}
+                      {isLoadingModels ? t('models.modal.antigravityCli.loading')
+                        : catalogUnavailable ? catalogRefusal ?? t('models.modal.antigravityCli.unavailable')
+                          : t('models.modal.antigravityCli.catalogHelp')}
                     </Alert>
                     <Button disabled={isLoadingModels} onClick={() => void fetchModels('', undefined, currentProfile.id, discoveryCredential)}>
                       {t('models.modal.antigravityCli.refresh')}
