@@ -221,7 +221,7 @@
     "process": "^0.11.10",
     "semver": "7.8.5",
     "tinyglobby": "0.2.17",
-    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "typescript": "^6.0.3",
     "typescript7": "npm:typescript@7.0.2",
     "wait-on": "9.5.1",
     "webpack": "5.112.2"

@@ -5,6 +5,7 @@ const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 
 const BUILD_COMMAND = 'npm run build:mcp';
+const COMPILER_PACKAGE = 'typescript7';
 const LOCK_WAIT_MS = 10 * 60_000;
 const LOCK_POLL_MS = 500;
 const BUILD_TIMEOUT_MS = 10 * 60_000;
@@ -32,17 +33,30 @@ function formatUnbuiltMcpMessage(names, rootDir) {
     + `(mcp-servers/<name>/dist is missing). Run \`${BUILD_COMMAND}\` once in ${path.resolve(rootDir)}, then try again.`;
 }
 
-/** Building is safe only in a source checkout with its own install of the compiler `build:mcp` runs. */
-function buildableFromSource(rootDir, names) {
-  const root = path.resolve(rootDir);
+function formatMissingCompilerMessage(names, rootDir) {
+  return `The bundled MCP packages are not built yet: ${names.join(', ')} (mcp-servers/<name>/dist is missing), `
+    + `and TypeScript 7, which builds them, is not installed (node_modules/${COMPILER_PACKAGE} is missing). `
+    + `Run \`npm ci\` (or \`npm install\`) in ${path.resolve(rootDir)}, then \`${BUILD_COMMAND}\`, then try again.`;
+}
+
+function isSourceCheckout(root, names) {
   try {
     const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
     if (typeof manifest.scripts?.['build:mcp'] !== 'string') return false;
   } catch {
     return false;
   }
-  if (!fs.existsSync(path.join(root, 'node_modules', 'typescript7', 'package.json'))) return false;
   return names.every((name) => fs.existsSync(path.join(root, 'mcp-servers', name, 'src')));
+}
+
+/** What stops this checkout from building the packages itself, as the message to show; undefined when nothing does. */
+function sourceBuildBlocker(rootDir, names) {
+  const root = path.resolve(rootDir);
+  if (!isSourceCheckout(root, names)) return formatUnbuiltMcpMessage(names, root);
+  if (!fs.existsSync(path.join(root, 'node_modules', COMPILER_PACKAGE, 'package.json'))) {
+    return formatMissingCompilerMessage(names, root);
+  }
+  return undefined;
 }
 
 /** Official Node.js downloads keep npm next to node; `npm run` names its own CLI. */
@@ -152,8 +166,9 @@ async function ensureBundledMcpBuilt(rootDir, {
   const root = path.resolve(rootDir);
   const missing = unbuiltMcpPackages(root);
   if (missing.length === 0) return { built: false, missing };
-  if (!buildableFromSource(root, missing)) {
-    log(formatUnbuiltMcpMessage(missing, root));
+  const blocker = sourceBuildBlocker(root, missing);
+  if (blocker) {
+    log(blocker);
     return { built: false, missing };
   }
   const isBuilt = () => unbuiltMcpPackages(root).length === 0;
@@ -186,8 +201,8 @@ async function ensureBundledMcpBuilt(rootDir, {
 
 module.exports = {
   BUILD_COMMAND,
-  buildableFromSource,
   ensureBundledMcpBuilt,
+  formatMissingCompilerMessage,
   formatUnbuiltMcpMessage,
   npmInvocation,
   unbuiltMcpPackages,
