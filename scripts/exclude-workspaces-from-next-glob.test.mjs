@@ -82,6 +82,59 @@ test('a managed checkout under the Codex home keeps its assets while pruning pri
   assert.deepEqual(report.ordinaryCodex.sort(), ['private', 'worktrees']);
 });
 
+test('Next tracer skips git data and checkouts nested in the project', (t) => {
+  const temporary = path.resolve(tmpdir());
+  const root = mkdtempSync(path.join(temporary, 'flujo-next-trace-test-'));
+  t.after(() => {
+    assert.equal(path.dirname(root), temporary);
+    assert.ok(path.basename(root).startsWith('flujo-next-trace-test-'));
+    rmSync(root, { recursive: true, force: true });
+  });
+  const write = (relative, content) => {
+    const target = path.join(root, relative);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, content);
+  };
+  write('.git/HEAD', 'ref: refs/heads/main');
+  write('.claude/worktrees/agent-1/.git', 'gitdir: elsewhere');
+  write('.claude/worktrees/agent-1/node_modules/copy/index.js', 'module.exports = 1;');
+  write('.claude/skills/skill.md', 'kept');
+  write('assets/template.txt', 'Required application asset');
+  write('entry.cjs', `
+    const fs = require('node:fs'), path = require('node:path');
+    fs.readFileSync(path.join(process.cwd(), process.env.DYNAMIC_DIRECTORY, 'assets', process.env.DYNAMIC_FILE));
+    fs.readFileSync(path.join(__dirname, 'assets', 'template.txt'));
+  `);
+  const probe = String.raw`
+    const fs = require('node:fs'), path = require('node:path');
+    const hidden = [path.join(process.cwd(), '.git'), path.join(process.cwd(), '.claude', 'worktrees', 'agent-1')];
+    let reads = 0, tracing = true;
+    for (const [object, method] of [[fs, 'readdir'], [fs, 'readdirSync'], [fs.promises, 'readdir']]) {
+      const original = object[method];
+      object[method] = function(candidate, ...args) {
+        if (tracing && hidden.some(dir => !path.relative(dir, String(candidate)).startsWith('..'))) reads++;
+        return original.call(this, candidate, ...args);
+      };
+    }
+    require(process.argv[1]);
+    require(process.argv[2]).nodeFileTrace(['entry.cjs'], { base: process.cwd(), processCwd: process.cwd() }).then(result => {
+      tracing = false;
+      console.log(JSON.stringify({ reads, files: [...result.fileList].map(file => file.replaceAll('\\', '/')),
+        ordinary: fs.readdirSync(hidden[1]).sort() }));
+    }).catch(error => { console.error(error); process.exitCode = 1; });
+  `;
+  const result = spawnSync(process.execPath, ['-e', probe, preload, tracer], {
+    cwd: root, encoding: 'utf8', windowsHide: true, timeout: 30_000,
+  });
+  assert.equal(result.error, undefined);
+  assert.equal(result.status, 0, result.stderr);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.reads, 0, 'The tracer must not walk git data or nested checkouts');
+  assert.ok(report.files.includes('assets/template.txt'));
+  assert.ok(!report.files.some(file => file.startsWith('.git/') || file.startsWith('.claude/worktrees/')));
+  assert.deepEqual(report.ordinary, ['.git', 'node_modules'], 'Application filesystem access remains unchanged');
+});
+
 for (const pattern of ['dynamic project-wide glob', 'direct workspace glob', 'host Codex runtime glob']) {
   test(`Next tracer prunes runtime data before traversing a ${pattern}`, (t) => {
     const tempRoot = path.resolve(tmpdir());
