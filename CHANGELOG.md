@@ -10,6 +10,16 @@ Most flows behave as before. Three things changed on purpose, in 3.48.5 and 3.48
 - A real tool call in a Static node now follows Require Tool Approval. With approval on it waits for a person, where it used to run at once. With approval off nothing changes. An automation set to fail when approval is needed now fails at such a node, and one set to run tools automatically runs as before.
 - Conditions can now sit on edges that leave a Start or a Static node. A flow with such a condition goes back to its Start node on every message. Existing flows are not affected, because these conditions were refused before.
 
+### Antigravity
+
+- Use your Google sign-in only the way Google allows (#1478). An Antigravity model without an API key runs on the Google sign-in of the computer's `agy`, and since 30 November [Google's terms](https://antigravity.google/terms/) suspend Antigravity access when other software uses that sign-in as a model or several people share it. A second suspension is permanent. A Gemini API key on the model is not limited by any of this.
+  - Other apps no longer get such a model: `/v1/chat/completions` with `model-<name>` answers 403 `antigravity_sign_in_not_for_outside_apps`, `/v1/models` leaves it out, fallback policies skip it for outside apps, and MCP sampling refuses it. Your own flows and chats keep using it.
+  - With several people on one FLUJO, only the first admin may use it, and automatic work only in that admin's own workspace. Everyone else adds their own Gemini API key to the model.
+  - At most four Antigravity runs use the sign-in at once. More wait their turn, and the chat shows "Waiting for a free Antigravity run on this Google account".
+  - When Google suspends the account, the error shows Google's own message, the appeal form and what to do, and FLUJO starts no more runs with the sign-in, also not from schedules, until Test model works again or FLUJO restarts.
+  - The model editor no longer starts `agy` every minute to reload the model list; it loads the list when it opens and with "Reload models".
+  - The unused `packages/antigravity-cli` wrapper is gone; FLUJO runs Google's own `agy`.
+
 ### Speed
 
 - Optional: answer faster with remote MCP servers. In one flow turn FLUJO asked each MCP server for its tool list several times and for its resource lists once per model call: five requests for a plain answer and eleven for a turn with one tool call. Turn on Settings > Experimental > Reuse MCP tool lists (or set `FLUJO_MCP_LIST_CACHE=1`) to keep these lists between requests. Only servers that announce changes to their lists are affected; a list is refreshed when the server announces a change, after a reconnect, and at the latest after 60 seconds. With a server that answers in 50 ms, a turn became about 180 ms faster, and a turn with a tool call about 360 ms faster. Off by default.

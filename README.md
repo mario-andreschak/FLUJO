@@ -65,7 +65,7 @@ Open [localhost:4200](http://localhost:4200) and keep the FLUJO server running. 
 
 - **Choose your provider:** OpenAI, Azure OpenAI, Anthropic, Google Gemini, X.ai, OpenRouter, supported subscription connections, or local models through Ollama.
 - **Guided or expert setup:** use a gentle walkthrough, a faster guided path or the complete configuration form. Test the saved connection before using it.
-- **Subscription and CLI options:** Claude Subscription uses the Claude Agent SDK; Codex and the bundled Antigravity CLI have their own login and host requirements. Provider access and allowance still apply.
+- **Subscription and CLI options:** Claude Subscription uses the Claude Agent SDK; Codex and Google's official Antigravity CLI have their own login and host requirements. Provider access and allowance still apply. An Antigravity Google sign-in serves only your own flows and chats, as [Google's terms](docs/features/models/antigravity-runtime.md#staying-within-googles-terms) require; other apps and other people need a Gemini API key.
 - **Reuse and organize:** keep connections in folders, mark favorites and select different models for different AI steps.
 - **Fallback policies:** try ordered backup connections for selected limits or outages, before output or tool activity begins.
 

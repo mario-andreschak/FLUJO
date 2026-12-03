@@ -85,6 +85,13 @@ Anyone who can do that can read every person's files. So only admins can, plus
 people an admin trusted with **host access** in Settings. Everyone else uses MCP
 servers in the isolated container profile or remote MCP servers.
 
+An Antigravity model without an API key runs on the Google sign-in of the
+server's Antigravity CLI, and Google does not allow sharing one person's
+Antigravity access. So only the first admin, who turned on sign-in, may run
+it, and schedules, triggers and Personas only in that admin's own workspace.
+Everyone else, admins and trusted people too, adds their own Gemini API key to
+the model ([details](../features/models/antigravity-runtime.md#staying-within-googles-terms)).
+
 ## Scheduled work
 
 Schedules, triggers and personas act for the workspace owner. When an admin

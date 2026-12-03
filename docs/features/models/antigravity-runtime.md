@@ -19,7 +19,8 @@ Antigravity model availability can differ by authentication mode and CLI version
 Update the official CLI with `agy update` when Google adds CLI model support;
 no FLUJO model-list edit is required. Catalog results are cached for five minutes
 per workspace, CLI version, authentication mode and private credential identity.
-The open editor reloads periodically and provides a reload action. A timed-out
+The editor loads the list when it opens and again when you choose **Reload
+models**; it never reloads the list on a timer. A timed-out
 or briefly failing `agy models` call is tried once more. If it still fails, the
 last list loaded for the same CLI version and key (up to a day old) is shown
 and marked as earlier. Sign-in failures are never hidden this way: they show
@@ -42,6 +43,70 @@ tool denial, FLUJO MCP grants, cancellation and bounded output protections remai
 The private settings pin the default agent mode: newer CLIs start in Auto mode
 where it is available, and Auto mode ignores the tool approval setting.
 Authenticated restricted execution still excludes Antigravity.
+
+## Staying within Google's terms
+
+An Antigravity model without an API key runs on the Google sign-in of the `agy`
+on the computer running FLUJO. Google's
+[Antigravity terms](https://antigravity.google/terms/) (section 6) and
+[FAQ](https://antigravity.google/docs/faq) allow that sign-in only for its
+owner's own use through Antigravity's supported ways, such as calling the
+unchanged CLI as an agent from another program. They forbid using it inside
+other software, as a plain model for an outside agent, or shared between
+several people. Google suspends Antigravity access for a violation; it allows
+one appeal, and a second violation is permanent.
+
+What FLUJO does: it runs Google's own, unchanged `agy` (headless, as an agent
+with FLUJO's tools), never calls Google itself, never sends a made-up program
+name, and never signs in for you. On top of that, four guardrails protect the
+sign-in:
+
+1. **No other apps.** `/v1/chat/completions` with `model-<name>` refuses an
+   Antigravity model without an API key with code
+   `antigravity_sign_in_not_for_outside_apps` (HTTP 403) and says to add a
+   Gemini API key or choose another model. `/v1/models` does not list such
+   models, nor fallback policies made only of them; other policies skip those
+   members for outside apps (route receipt `needs_api_key`). An MCP server that
+   asks for sampling gets the same refusal. Your own flows and chats in FLUJO,
+   including flows that outside apps start with `flow-<name>`, keep using it.
+2. **One person.** With [several people on FLUJO](../../guides/multi-user.md),
+   only the first admin (the person who turned on sign-in for several people)
+   may run Antigravity without an API key, and automatic work (schedules,
+   triggers, Personas) only in that person's own workspace. Everyone else adds
+   their own Gemini API key to the model. While that admin is turned off,
+   nobody uses the sign-in; it never passes to the next admin. A worker serves
+   the one owner of its workspace. With one person on FLUJO nothing changes.
+3. **At most four runs at once.** Google expects one person's own use, and
+   guidance on its developer forum speaks of two to five sessions a person
+   starts. So at most four Antigravity runs use the sign-in at the same time.
+   More (parallel chats, sub-flow workers, parallel handoffs) wait in order;
+   the chat shows "Waiting for a free Antigravity run on this Google account".
+   Stop ends the wait, and the five-minute run limit starts only when the run
+   starts. A run that a tool call of another Antigravity run starts (for
+   example a sub-flow) runs at once, because its parent waits for it. Every
+   ending frees the place, so the queue empties on its own as runs finish.
+4. **Stop after a suspension.** When Google answers with its suspension
+   (`403 PERMISSION_DENIED`, reason `TOS_VIOLATION`, "This service has been
+   disabled in this account for violation of Terms of Service"), FLUJO shows
+   Google's own words, the appeal form, and what to do. It then starts no more
+   runs with the sign-in, also not from automatic work, so nothing can cause the
+   permanent second suspension; fallback policies skip the model (route
+   receipt `suspended`). Take Antigravity models without an API key out of
+   automatic flows until access is back. FLUJO shows the appeal link from
+   Google's error, or else the form Google names for Antigravity appeals,
+   <https://forms.gle/hGzM9MEUv2azZsrb9>; open it once while signed in to the
+   affected account. When Google has restored access, **Test model** on the
+   model runs despite the stop and lifts it when it works. Restarting FLUJO also
+   lifts it.
+
+No timer in FLUJO starts `agy`. It runs for a model turn (also in scheduled
+flows), for **Test model**, and for the model list, which the editor loads only
+when it opens and when you choose **Reload models**.
+
+For shared, automated or outside-app use, give the model a Gemini API key from
+[Google AI Studio](https://aistudio.google.com/apikey): Google's FAQ names an
+API key as the way to connect other software to Gemini models. None of the
+limits above apply to it.
 
 ## Effort
 

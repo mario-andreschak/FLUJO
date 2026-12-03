@@ -193,6 +193,15 @@ owner's native tools (`originalOwner/nativeToolEffects.ts`). In multi-user mode
 each needs host access for the person behind the request, or for the workspace
 owner when background work starts it (#574, step 574-4).
 
+The Google sign-in of the server's Antigravity CLI belongs to one person
+(Google's terms forbid sharing it, #1478). An Antigravity run without an API key
+therefore also needs `mayUseComputerSignIn` (`hostAccess.ts`, rule
+`decideComputerSignInUse` in `access.ts`): the person behind the request must be
+the first person in `accounts.json` (the admin who turned the mode on), and
+background work must run in that person's personal workspace. While that person
+is turned off, nobody may; the sign-in never passes to the next admin.
+`antigravityCliProcess.ts` checks it right before `agy` starts.
+
 ## Encryption keys: how each person's secrets are protected
 
 1. **No new encryption.** Each workspace keeps its own keyring in
