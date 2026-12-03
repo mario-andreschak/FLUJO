@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
@@ -38,19 +39,25 @@ function runtime({ present = true, version = '1.4.2', failInstall = false, help 
   return { native: nativeModule.exports, calls };
 }
 
-test('production package ships direct official CLI support without a wrapper or install hook', () => {
+const antigravityWrapper = name => /antigravity|(?:^|[/@-])agy(?:$|[/-])/i.test(name);
+
+test('FLUJO starts the official CLI itself: no wrapper package, extra command or install hook', () => {
   const application = require('../package.json');
-  assert.equal(application.dependencies['@flujo-ai/antigravity-cli'], undefined);
-  assert.equal(application.bin['flujo-agy'], undefined);
+  assert.deepEqual(Object.keys({ ...application.dependencies, ...application.devDependencies }).filter(antigravityWrapper), []);
+  assert.deepEqual(Object.keys(application.bin), ['flujo']);
   assert.equal(application.scripts.postinstall, undefined);
-  assert.ok(!application.workspaces.includes('packages/antigravity-cli'));
+  assert.deepEqual(application.workspaces.filter(antigravityWrapper), []);
+  assert.deepEqual(application.files.filter(antigravityWrapper), []);
+  assert.deepEqual(readdirSync(new URL('../packages/', import.meta.url)).filter(antigravityWrapper), []);
 });
 
 test('release pre-flight launches the installed official CLI with the required protocol', { timeout: 300000 }, async () => {
   const native = require('../bin/antigravity-runtime.cjs');
   const executable = await native.resolveBinary();
   assert.ok(path.isAbsolute(executable));
-  assert.ok(!executable.includes('packages' + path.sep + 'antigravity-cli'));
+  assert.match(path.basename(executable), /^agy(?:\.exe)?$/);
+  const inside = path.relative(fileURLToPath(new URL('../', import.meta.url)), executable);
+  assert.ok(inside.startsWith('..') || path.isAbsolute(inside), 'FLUJO must start the installed official CLI, never a copy inside FLUJO');
 });
 
 test('detects a newly installed Windows CLI without PATH refresh and checks its protocol flags', async () => {

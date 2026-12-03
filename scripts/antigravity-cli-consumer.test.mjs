@@ -107,8 +107,9 @@ test('a packed production consumer includes official CLI discovery without a bun
     assert.ok(files.includes('packages/avatar-sdk/flujo-ai-avatar-sdk-0.1.0.tgz'), 'Root tarball omitted the pinned Avatar SDK');
     assert.ok(files.includes('packages/avatar-sdk/package.json'), 'Root tarball omitted the SDK directory');
     assert.ok(files.includes('bin/antigravity-runtime.cjs'), 'Root tarball omitted official CLI discovery');
-    assert.ok(!files.some(file => file.startsWith('packages/antigravity-cli/')), 'Legacy wrapper must not ship');
-    assert.ok(!files.some(file => file.startsWith('packages/antigravity-cli/.cache/')), 'Published package contains a host native cache');
+    assert.deepEqual(files.filter(file => file.startsWith('packages/') && !file.startsWith('packages/avatar-sdk/')), [],
+      'Only the Avatar SDK ships from packages/: no CLI wrapper and no host native cache');
+    assert.deepEqual(files.filter(file => /(?:^|\/)agy(?:\.exe)?$/i.test(file)), [], 'The package must not ship an Antigravity executable');
     const packages = [path.join(tarballs, packed.filename)];
     for (const name of ['filesystem', 'bash', 'browser', 'flujo']) {
       const result = JSON.parse(await runNpm(`${name} pack`, ['pack', '--json', '--ignore-scripts', '--pack-destination', tarballs, './mcp-servers/' + name], root, PACK_TIMEOUT_MS, deadlineAt))[0];
@@ -118,8 +119,8 @@ test('a packed production consumer includes official CLI discovery without a bun
     await runNpm('production install', ['install', '--omit=dev', '--prefer-offline', '--no-audit', '--no-fund', '--package-lock=false', ...packages], consumer, INSTALL_TIMEOUT_MS, deadlineAt);
     const manifest = path.join(consumer, 'node_modules', 'flujo-ai', 'package.json');
     const installed = JSON.parse(await readFile(manifest, 'utf8'));
-    assert.equal(installed.dependencies['@flujo-ai/antigravity-cli'], undefined);
-    assert.equal(installed.bin['flujo-agy'], undefined);
+    assert.deepEqual(Object.keys(installed.dependencies).filter(name => /antigravity|(?:^|[/@-])agy(?:$|[/-])/i.test(name)), []);
+    assert.deepEqual(Object.keys(installed.bin), ['flujo']);
     const sdk = JSON.parse(await readFile(createRequire(manifest).resolve('@flujo-ai/avatar-sdk/package.json'), 'utf8'));
     assert.equal(sdk.name, '@flujo-ai/avatar-sdk');
     assert.equal(sdk.version, '0.1.0');
