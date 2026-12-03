@@ -21,7 +21,7 @@ Messages can include `~FLUJO=HTML`, `~FLUJO=MARKDOWN`, `~FLUJO=JSON` or `~FLUJO=
 - [Contribution guide](../contributing/README.md), [starter backlog](../contributing/starter-backlog.md) and [documentation guide](../contributing/documentation-guidelines.md).
 - [Maintainer release procedure](../npm-release.md), including `npm run release -- patch`.
 
-The project is [MIT licensed](../../LICENSE), powered by [PocketFlow](https://the-pocket-world.github.io/Pocket-Flow-Framework/), and built with help from Cline and Claude Code. Questions and ideas belong in [GitHub issues](https://github.com/mario-andreschak/FLUJO/issues) or [Discord](https://discord.gg/KPyrjTSSat).
+The project is [MIT licensed](../../LICENSE), powered by [PocketFlow](https://the-pocket.github.io/PocketFlow/), and built with help from Cline and Claude Code. Questions and ideas belong in [GitHub issues](https://github.com/mario-andreschak/FLUJO/issues) or [Discord](https://discord.gg/KPyrjTSSat).
 
 Project author: [mario-andreschak](https://github.com/mario-andreschak) · [LinkedIn](https://www.linkedin.com/in/mario-andreschak-674033299/).
 

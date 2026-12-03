@@ -333,7 +333,7 @@ Contributions, bug reports and ideas are welcome. [Read the contributor guide](d
 - [Original product film and studio](https://flujo.com.co/short/) · [Guided walkthrough](https://flujo.com.co/film/)
 - [Developer notes, response formatting and debugging options](docs/start-here/developers.md#response-and-debugging-options)
 
-FLUJO is [MIT licensed](LICENSE), powered by [PocketFlow](https://the-pocket-world.github.io/Pocket-Flow-Framework/), and built with Cline, Claude Code and a lot of love.
+FLUJO is [MIT licensed](LICENSE), powered by [PocketFlow](https://the-pocket.github.io/PocketFlow/), and built with Cline, Claude Code and a lot of love.
 
 ### Bonus: “A sad song about MCP”
 
