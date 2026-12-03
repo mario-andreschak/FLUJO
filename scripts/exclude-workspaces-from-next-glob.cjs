@@ -18,6 +18,22 @@ const os = require('node:os');
 const { fileURLToPath } = require('node:url');
 
 const WORKSPACES_ROOT = path.resolve(process.cwd(), 'workspaces');
+// Other git-ignored local data in the checkout. Agent worktrees each carry a
+// full checkout plus node_modules (hundreds of GB on a busy machine), so a
+// project-wide glob descending into them exhausts the build worker's heap.
+const LOCAL_DATA_ROOTS = [
+  '.git',
+  '.claude/worktrees',
+  '.tmp',
+  'goal-acceptance-artifacts',
+  'soak-artifacts',
+  'soak-smoke-artifacts',
+  'benchmark-artifacts',
+  'test-outputs',
+  'persona-browser-artifacts',
+  'feature-first-use-artifacts',
+  'feature-browser-artifacts',
+].map((relative) => path.resolve(process.cwd(), relative));
 // Host login/config/cache is runtime user data, never an application asset.
 // Dynamic Codex reads otherwise expand into its protected sandbox markers.
 const CODEX_RUNTIME_ROOT = path.resolve(process.env.CODEX_HOME?.trim() || path.join(os.homedir(), '.codex'));
@@ -45,6 +61,7 @@ function isInsideWorkspaces(candidate) {
     );
   };
   if (inside(WORKSPACES_ROOT, target)) return true;
+  if (LOCAL_DATA_ROOTS.some((root) => inside(root, target))) return true;
   // Managed checkouts can live under ~/.codex/worktrees. Preserve the project
   // and the directory chain leading to it, while pruning private siblings.
   return inside(CODEX_RUNTIME_ROOT, target)
