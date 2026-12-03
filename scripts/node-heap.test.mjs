@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { scaledHeapMegabytes, withScaledHeap } from '../bin/node-heap.mjs';
 import { serverNodeArgs, withDevelopmentHeap } from './launch-next.mjs';
-import { compilerNodeArgs } from './run-tsc.mjs';
 
 const GB = 1024 ** 3;
 
@@ -25,8 +24,7 @@ test('a heap size already set in NODE_OPTIONS wins', () => {
   assert.equal(withScaledHeap('--max-old-space-size=4096 --use-system-ca', 6144), '--max-old-space-size=4096 --use-system-ca');
   assert.equal(withScaledHeap('--use-system-ca', 6144), '--use-system-ca --max-old-space-size=6144');
   assert.equal(withScaledHeap(undefined, 6144), '--max-old-space-size=6144');
-  assert.deepEqual(compilerNodeArgs({ NODE_OPTIONS: '--max-old-space-size 4096' }, 6144), []);
-  assert.deepEqual(compilerNodeArgs({}, 6144), ['--max-old-space-size=6144']);
+  assert.equal(withScaledHeap('--max-old-space-size 4096', 6144), '--max-old-space-size 4096');
 });
 
 test('only the development server gets the scaled heap', () => {
@@ -37,11 +35,6 @@ test('only the development server gets the scaled heap', () => {
   assert.equal(env.NODE_OPTIONS, '--use-system-ca', 'the caller\'s environment is not changed');
   assert.equal(withDevelopmentHeap(env, ['start', '-p', '4200']), env);
   assert.equal(withDevelopmentHeap({ NODE_OPTIONS: '--max-old-space-size=4096' }, ['dev']).NODE_OPTIONS, '--max-old-space-size=4096');
-});
-
-test('npm run typecheck runs the compiler through the scaling launcher', () => {
-  const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  assert.equal(scripts.typecheck, 'next typegen && node scripts/run-tsc.mjs --noEmit -p tsconfig.json');
 });
 
 test('the server keeps async context in frames on Node 22, as Node 24 does by default (#757)', () => {

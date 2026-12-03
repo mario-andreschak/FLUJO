@@ -14,11 +14,13 @@ type EnsureOptions = {
 
 const {
   ensureBundledMcpBuilt,
+  formatMissingCompilerMessage,
   formatUnbuiltMcpMessage,
   npmInvocation,
   unbuiltMcpPackages,
 } = require('../../scripts/bundled-mcp-build.cjs') as {
   ensureBundledMcpBuilt(root: string, options?: EnsureOptions): Promise<{ built: boolean; missing: string[] }>;
+  formatMissingCompilerMessage(names: string[], root: string): string;
   formatUnbuiltMcpMessage(names: string[], root: string): string;
   npmInvocation(options: { execPath: string; platform: NodeJS.Platform; env: Record<string, string | undefined> }): {
     file: string;
@@ -48,6 +50,7 @@ describe('bundled MCP package build', () => {
   function sourceCheckout(names: string[], buildScript = 'node build.js'): void {
     write(path.join(root, 'package.json'), JSON.stringify({ name: 'checkout', private: true, scripts: { 'build:mcp': buildScript } }));
     write(path.join(root, 'node_modules', 'typescript', 'package.json'), '{"name":"typescript"}');
+    write(path.join(root, 'node_modules', 'typescript7', 'package.json'), '{"name":"typescript"}');
     for (const name of names) {
       write(path.join(root, 'mcp-servers', name, 'package.json'), JSON.stringify({ name }));
       write(path.join(root, 'mcp-servers', name, 'src', 'index.ts'), 'export {};');
@@ -95,14 +98,29 @@ describe('bundled MCP package build', () => {
     expect(fs.existsSync(lockFile())).toBe(false);
   });
 
-  it('does not build without sources or TypeScript, and says what to run instead', async () => {
+  it('does not build without sources, and says what to run instead', async () => {
     sourceCheckout(['bash']);
-    fs.rmSync(path.join(root, 'node_modules'), { recursive: true });
+    fs.rmSync(path.join(root, 'mcp-servers', 'bash', 'src'), { recursive: true });
     const build = jest.fn(async () => ({ ok: true }));
 
     await expect(ensureBundledMcpBuilt(root, { log, build })).resolves.toEqual({ built: false, missing: ['bash'] });
     expect(build).not.toHaveBeenCalled();
     expect(lines).toEqual([formatUnbuiltMcpMessage(['bash'], root)]);
+  });
+
+  it.each([
+    ['nothing is installed', 'node_modules'],
+    ['only TypeScript 6 is installed', path.join('node_modules', 'typescript7')],
+  ])('does not build when %s, and says to install the packages first', async (_situation, removed) => {
+    sourceCheckout(['bash']);
+    fs.rmSync(path.join(root, removed), { recursive: true });
+    const build = jest.fn(async () => ({ ok: true }));
+
+    await expect(ensureBundledMcpBuilt(root, { log, build })).resolves.toEqual({ built: false, missing: ['bash'] });
+    expect(build).not.toHaveBeenCalled();
+    expect(lines).toEqual([formatMissingCompilerMessage(['bash'], root)]);
+    expect(lines[0]).toContain('TypeScript 7');
+    expect(lines[0]).toContain(`Run \`npm ci\` (or \`npm install\`) in ${root}, then \`npm run build:mcp\``);
   });
 
   it('carries on after a failed build and names the fix', async () => {

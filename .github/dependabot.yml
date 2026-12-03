@@ -15,7 +15,11 @@ updates:
       interval: weekly
     open-pull-requests-limit: 10
     ignore:
-      # TypeScript 7 has no compiler API; the locked parser supports versions below 6.1.
+      # The typescript package stays on TypeScript 6: ESLint's parser and Next's build check need its
+      # compiler API, which TypeScript 7 does not have, and the locked parser supports versions below 6.1.
+      # TypeScript 7 runs the type check and the MCP builds as typescript7 (npm:typescript@7.x).
+      # Dependabot skips such npm: aliases, so update it by hand, in package.json and all five
+      # mcp-servers/*/package.json at once; scripts/typescript-versions.test.mjs checks they match.
       - dependency-name: typescript
         versions: ['7.x']
       # The current React/import plugins exclude ESLint 10 from their peer ranges.
