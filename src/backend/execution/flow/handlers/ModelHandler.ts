@@ -46,7 +46,7 @@ import { resolveOutputCap } from './maxTokens';
 import {
   EMPTY_LENGTH_COMPLETION_REASON, EMPTY_STOP_COMPLETION_REASON, EMPTY_STOP_RETRIES_BEFORE_SYNTHETIC_MESSAGE,
   EMPTY_STOP_RETRY_TEMPERATURE, EMPTY_STOP_SYNTHETIC_USER_MESSAGE, EMPTY_STOP_TEMPERATURE_RETRY,
-  isEmptyStoppedCompletionError, raisedCapAfterEmptyLength,
+  createDiscardedUsageLedger, isEmptyStoppedCompletionError, raisedCapAfterEmptyLength,
 } from './emptyCompletionRecovery';
 import { withExactSourceRecall } from '../compaction/exactSourceRecall';
 import { isOwnerCredentialBoundModel, normalizeMaxTokens, validateOwnerCredentialBinding, type Model } from '@/shared/types/model';
@@ -536,8 +536,6 @@ export class ModelHandler {
       modelId, conversationId, nodeId, messages, toolNameMap, durableContext, emit, liveMessageIds, effectiveMaxTurns,
     }, response.value);
   }
-
-
 
   /**
    * Generate completion using model service - pure function
@@ -1484,6 +1482,7 @@ export class ModelHandler {
        * returned unchanged, so runFlow's existing recovery classification,
        * persistence, and terminal `run:done` handling stay exactly as they were.
        */
+      const discardedUsage = createDiscardedUsageLedger();
       const attemptWithLimitRetry = async (
         attemptMessages: OpenAI.ChatCompletionMessageParam[],
         attemptTools: OpenAI.ChatCompletionFunctionTool[] | undefined,
@@ -1492,6 +1491,7 @@ export class ModelHandler {
         for (;;) {
           attemptProducedOutput = false;
           const attemptResult = await attempt(attemptMessages, attemptTools, attemptTemperature);
+          discardedUsage.note(attemptResult);
           if (attemptResult.success || isConversationDurabilityCode(attemptResult.error.code)) return attemptResult;
           if (singlePhysicalAttempt || getHarnessExecution()) return attemptResult;
 
@@ -1645,7 +1645,7 @@ export class ModelHandler {
         if (refit) result = await attemptWithLimitRetry(refit.apiMessages, refit.sanitizedTools);
       }
 
-      return result;
+      return discardedUsage.attach(result);
     } catch (error) {
       // Setup (model fetch / key decrypt / compaction) threw — attempts shape
       // their own errors and never throw out.

@@ -1,4 +1,6 @@
 import type { ExecutionError, Result } from '../errors';
+import type { ModelCallResult } from '../types/modelHandler';
+import { mapOpenAiUsage, type OpenAiUsageLike } from '@/backend/services/model/adapters/openaiUsage';
 import { normalizeMaxTokens } from '@/shared/types/model';
 import type { Model } from '@/shared/types/model';
 import { resolveModelAdapter } from '@/shared/types/model/provider';
@@ -11,6 +13,37 @@ export const EMPTY_STOP_TEMPERATURE_RETRY = 3;
 export const EMPTY_STOP_RETRY_TEMPERATURE = 1 as const;
 export const EMPTY_STOP_SYNTHETIC_USER_MESSAGE =
   'Your previous response was empty. Please provide a complete response or make the appropriate tool call.';
+
+/**
+ * Collects what attempts cost whose reply was thrown away and retried. A failed
+ * attempt carries the provider's usage in its raw response; without this, the
+ * tokens of every empty reply were billed but never counted.
+ */
+export function createDiscardedUsageLedger() {
+  let total: NonNullable<ModelCallResult['discardedUsage']> | undefined;
+  return {
+    note(result: Result<unknown>): void {
+      if (result.success) return;
+      const raw = (result.error.details?.rawResponse as { usage?: OpenAiUsageLike } | undefined)?.usage;
+      const usage = mapOpenAiUsage(raw);
+      if (!usage) return;
+      const sum = (a?: number, b?: number) => (a === undefined && b === undefined ? undefined : (a ?? 0) + (b ?? 0));
+      const cacheReadTokens = sum(total?.cacheReadTokens, usage.cacheReadTokens);
+      const cacheWriteTokens = sum(total?.cacheWriteTokens, usage.cacheWriteTokens);
+      total = {
+        attempts: (total?.attempts ?? 0) + 1,
+        promptTokens: (total?.promptTokens ?? 0) + usage.promptTokens,
+        completionTokens: (total?.completionTokens ?? 0) + usage.completionTokens,
+        totalTokens: (total?.totalTokens ?? 0) + usage.totalTokens,
+        ...(cacheReadTokens === undefined ? {} : { cacheReadTokens }),
+        ...(cacheWriteTokens === undefined ? {} : { cacheWriteTokens }),
+      };
+    },
+    attach(result: Result<ModelCallResult>): Result<ModelCallResult> {
+      return total && result.success ? { success: true, value: { ...result.value, discardedUsage: total } } : result;
+    },
+  };
+}
 
 export function isEmptyStoppedCompletionError(error: ExecutionError): boolean {
   return error.type === 'model'
