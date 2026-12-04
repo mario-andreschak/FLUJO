@@ -247,3 +247,28 @@ describe('max_tokens threading across the completion-adapter seam (issue #173)',
     });
   });
 });
+
+describe('Anthropic default output cap leaves room for thinking (issues #1495, #1501)', () => {
+  const ask = (reasoningEffort?: Model['reasoningEffort']) => new AnthropicAdapter().createCompletion({
+    model: { ...MODEL, ...(reasoningEffort ? { reasoningEffort } : {}) }, apiKey: 'k', messages: MESSAGES, temperature: 0,
+  });
+
+  test.each<[NonNullable<Model['reasoningEffort']>, number]>([
+    ['low', 16_000], ['medium', 16_000], ['high', 32_000], ['xhigh', 64_000], ['max', 64_000],
+  ])('sends %s thinking with a %d token cap when none is configured', async (effort, cap) => {
+    await ask(effort);
+    expect(anthropicCreate).toHaveBeenLastCalledWith(expect.objectContaining({ max_tokens: cap }), undefined);
+  });
+
+  test('keeps 8192 for a model without a thinking level', async () => {
+    await ask();
+    expect(anthropicCreate).toHaveBeenLastCalledWith(expect.objectContaining({ max_tokens: 8192 }), undefined);
+  });
+
+  test('a configured cap still wins over the thinking default', async () => {
+    await new AnthropicAdapter().createCompletion({
+      model: { ...MODEL, reasoningEffort: 'xhigh' }, apiKey: 'k', messages: MESSAGES, temperature: 0, maxTokens: 4_000,
+    });
+    expect(anthropicCreate).toHaveBeenLastCalledWith(expect.objectContaining({ max_tokens: 4_000 }), undefined);
+  });
+});
