@@ -46,7 +46,7 @@ import { resolveOutputCap } from './maxTokens';
 import {
   EMPTY_LENGTH_COMPLETION_REASON, EMPTY_STOP_COMPLETION_REASON, EMPTY_STOP_RETRIES_BEFORE_SYNTHETIC_MESSAGE,
   EMPTY_STOP_RETRY_TEMPERATURE, EMPTY_STOP_SYNTHETIC_USER_MESSAGE, EMPTY_STOP_TEMPERATURE_RETRY,
-  createDiscardedUsageLedger, isEmptyStoppedCompletionError, raisedCapAfterEmptyLength,
+  createDiscardedUsageLedger, isEmptyStoppedCompletionError, planEmptyLengthRecovery, type EmptyLengthRecovery,
 } from './emptyCompletionRecovery';
 import { withExactSourceRecall } from '../compaction/exactSourceRecall';
 import { isOwnerCredentialBoundModel, normalizeMaxTokens, validateOwnerCredentialBinding, type Model } from '@/shared/types/model';
@@ -802,8 +802,7 @@ export class ModelHandler {
       // starts its own cancellation watch (the shared abortController persists,
       // so a Stop during attempt 1 stays aborted and blocks a retry). Never
       // throws — a thrown SDK error is shaped into an error Result in-place.
-      let disableReasoningForRecovery = false;
-      let recoveryMaxTokens: number | undefined;
+      const recovery: EmptyLengthRecovery = {};
       const attempt = async (
         attemptMessages: OpenAI.ChatCompletionMessageParam[],
         attemptTools: OpenAI.ChatCompletionFunctionTool[] | undefined,
@@ -1155,8 +1154,9 @@ export class ModelHandler {
               // Effective output-token cap: node-level override → per-model default
               // (resolved in callModel, #189), falling back to the per-model value
               // for any caller that doesn't pass one. Undefined ⇒ adapter default.
-              maxTokens: recoveryMaxTokens ?? opts?.maxTokens ?? normalizeMaxTokens(model.maxTokens),
-              ...(disableReasoningForRecovery ? { disableReasoningForRecovery: true } : {}),
+              maxTokens: recovery.maxTokens ?? opts?.maxTokens ?? normalizeMaxTokens(model.maxTokens),
+              ...(recovery.disableReasoning ? { disableReasoningForRecovery: true } : {}),
+              ...(recovery.reasoningEffort ? { reasoningEffortForRecovery: recovery.reasoningEffort } : {}),
               outputSchema: opts?.outputSchema,
               nativeCompaction: opts?.nativeCompaction,
               toolNameMap: nativeToolPort ? undefined : opts?.toolNameMap,
@@ -1572,16 +1572,7 @@ export class ModelHandler {
       if (!singlePhysicalAttempt && !opts?.nativeBrokerAuthority && !result.success && isEmptyStoppedCompletionError(result.error)) {
         for (let retry = 1; retry <= EMPTY_STOP_RETRIES_BEFORE_SYNTHETIC_MESSAGE; retry++) {
           if (abortController.signal.aborted || opts?.shouldAbort?.() || attemptProducedOutput) break;
-          // Replaying an exhausted reasoning budget unchanged can consume every
-          // retry without producing a visible token. Keep the same Free/model
-          // route and output cap, but ask OpenRouter to turn reasoning off for
-          // this recovery request. Other adapters and saved settings are intact.
-          if (!result.success && result.error.details?.reason === EMPTY_LENGTH_COMPLETION_REASON
-            && model.provider === 'openrouter'
-            && (!model.adapter || model.adapter === 'openai' || model.adapter === 'openai-responses')) {
-            disableReasoningForRecovery = true;
-          }
-          recoveryMaxTokens = raisedCapAfterEmptyLength(result, model, opts?.outputCapIsDefault) ?? recoveryMaxTokens;
+          if (planEmptyLengthRecovery(result, model, opts?.outputCapIsDefault, recovery) === 'stop') break;
           const retryTemperature = retry === EMPTY_STOP_TEMPERATURE_RETRY
             ? EMPTY_STOP_RETRY_TEMPERATURE
             : temperature;
@@ -1598,6 +1589,7 @@ export class ModelHandler {
         if (
           !result.success
           && isEmptyStoppedCompletionError(result.error)
+          && !recovery.exhausted
           && !abortController.signal.aborted
           && !opts?.shouldAbort?.()
           && !attemptProducedOutput
