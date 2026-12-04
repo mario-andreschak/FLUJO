@@ -21,6 +21,9 @@ export type GenerateCompletionOptions = {
   /** Effective per-completion output-token cap, already resolved by callModel
    *  (node override → model setting). Undefined ⇒ adapter default (#189). */
   maxTokens?: number;
+  /** True when `maxTokens` is a provider default nobody configured, so a reply
+   *  that ends at the cap with no answer may be retried with a larger one. */
+  outputCapIsDefault?: boolean;
   /** Internal structured replies, forwarded only to adapters supporting them. */
   outputSchema?: Record<string, unknown>;
   /** A provider-side summary of exactly these messages instead of a reply (#1091). */

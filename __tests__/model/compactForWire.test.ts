@@ -1,5 +1,5 @@
 import type OpenAI from 'openai';
-import { compactForWire, couldCompact, wireHasRunResourceUri } from '@/backend/execution/flow/handlers/compactForWire';
+import { compactForWire, compactionBoundary, couldCompact, wireHasRunResourceUri } from '@/backend/execution/flow/handlers/compactForWire';
 import type { ToolResourceMarker } from '@/backend/services/model/adapters/types';
 import type { RunResourceEntry } from '@/shared/types/runResources';
 
@@ -79,6 +79,7 @@ describe('compactForWire', () => {
       ...toolTurn('c1', 50_000), // old, captured
       { role: 'user', content: 'next' },
       ...toolTurn('c2', 50_000), // recent
+      { role: 'user', content: 'and then?' }, // recent
     ];
     const out = compactForWire(msgs, {
       keepRecentMessages: 3,
@@ -103,6 +104,7 @@ describe('compactForWire', () => {
       ...toolTurn('c1', 50_000), // old, NOT captured
       { role: 'user', content: 'next' },
       ...toolTurn('c2', 50_000), // recent
+      { role: 'user', content: 'and then?' }, // recent
     ];
     const out = compactForWire(msgs, { keepRecentMessages: 3, toolResultHeadChars: 2000 });
     expect(((out[1] as OpenAI.ChatCompletionToolMessageParam).content as string).length).toBe(50_000);
@@ -114,6 +116,7 @@ describe('compactForWire', () => {
       ...toolTurn('c1', 50_000),
       { role: 'user', content: 'next' },
       ...toolTurn('c2', 50_000),
+      { role: 'user', content: 'and then?' },
     ];
     const out = compactForWire(msgs, {
       keepRecentMessages: 3,
@@ -158,6 +161,7 @@ describe('compactForWire', () => {
       ...toolTurn('c1', 10, 'let me download the file first'), // old
       { role: 'user', content: 'thanks' },
       ...toolTurn('c2', 10, 'now the recent one'), // recent
+      { role: 'user', content: 'and then?' }, // recent
     ];
     const out = compactForWire(msgs, { keepRecentMessages: 3, dropOldAssistantProse: true });
 
@@ -191,24 +195,25 @@ describe('compactForWire', () => {
     expect((out[0] as OpenAI.ChatCompletionAssistantMessageParam).content).toBe('keep this prose');
   });
 
-  it('is deterministic across turns for the stable prefix (cache stability)', () => {
-    // Turn N: history H. Turn N+1: same H plus one appended user message.
+  it('sends byte-identical history on the next turn while the boundary stays put (cache stability)', () => {
+    // Turn N: history H. Turn N+1: the same H plus one appended user message.
     const base: Msg[] = [
       { role: 'system', content: 'sys' },
       ...toolTurn('c1', 50_000, 'p1'),
       ...toolTurn('c2', 50_000, 'p2'),
       ...toolTurn('c3', 50_000, 'p3'),
+      ...toolTurn('c4', 50_000, 'p4'),
     ];
-    const turnN = compactForWire(base, { keepRecentMessages: 4 });
-    const turnN1 = compactForWire([...base, { role: 'user', content: 'more' }], {
+    const options = {
       keepRecentMessages: 4,
-    });
+      resourceMarkers: new Map<string, ToolResourceMarker>(['c1', 'c2', 'c3', 'c4'].map(id =>
+        [id, { result: { uri: `flujo://run/conv/${id}` } as RunResourceEntry }])),
+    };
+    const turnN = compactForWire(base, options);
+    const turnN1 = compactForWire([...base, { role: 'user', content: 'more' }], options);
 
-    // The compacted prefix that both turns share must be byte-identical so the
-    // provider prompt cache stays warm. Compare the region that is "old" in BOTH
-    // turns (indices strictly before the recent window of the SHORTER turn).
-    const sharedOld = base.length - 4; // old count for turn N
-    for (let i = 0; i < sharedOld; i++) {
+    expect(turnN.some((message, index) => JSON.stringify(message) !== JSON.stringify(base[index]))).toBe(true);
+    for (let i = 0; i < turnN.length; i++) {
       expect(JSON.stringify(turnN1[i])).toBe(JSON.stringify(turnN[i]));
     }
   });
@@ -347,5 +352,56 @@ describe('compactForWire', () => {
       expect(out.length).toBe(msgs.length);
       expect(out.map((m) => m.role)).toEqual(msgs.map((m) => m.role));
     });
+  });
+});
+
+describe('cache-stable compaction boundary (issues #1497, #1500)', () => {
+  const markers = new Map<string, ToolResourceMarker>();
+  const growing = (turns: number) => {
+    const history: Msg[] = [{ role: 'system', content: 'sys' }, { role: 'user', content: 'go' }];
+    for (let turn = 0; turn < turns; turn++) {
+      history.push(...toolTurn(`call-${turn}`, 6_000));
+      markers.set(`call-${turn}`, { result: { uri: `flujo://run/conv/call-${turn}` } as RunResourceEntry });
+    }
+    return history;
+  };
+
+  it('moves the boundary in whole steps of the recent window', () => {
+    expect(compactionBoundary(12, 12)).toBe(0);
+    expect(compactionBoundary(23, 12)).toBe(0);
+    expect(compactionBoundary(24, 12)).toBe(12);
+    expect(compactionBoundary(35, 12)).toBe(12);
+    expect(compactionBoundary(36, 12)).toBe(24);
+    expect(compactionBoundary(8, 4)).toBe(4);
+    expect(compactionBoundary(3, 12)).toBe(0);
+  });
+
+  it('never shrinks a message the provider already has cached, except when the boundary steps', () => {
+    const options = { keepRecentMessages: 12, toolResultHeadChars: 2_000, resourceMarkers: markers };
+    let previous: Msg[] | undefined;
+    let turnsThatRewroteSentMessages = 0;
+    const turns = 60;
+    for (let turn = 1; turn <= turns; turn++) {
+      const sent = compactForWire(growing(turn), options);
+      if (previous && previous.some((message, index) => JSON.stringify(message) !== JSON.stringify(sent[index]))) {
+        turnsThatRewroteSentMessages++;
+      }
+      previous = sent;
+    }
+    // Each turn adds two messages and the boundary steps every 12, so about one
+    // turn in six rewrites history. Moving with every message rewrote it on
+    // almost every turn once past the window.
+    expect(turnsThatRewroteSentMessages).toBeLessThanOrEqual(Math.ceil((turns * 2) / 12));
+  });
+
+  it('keeps the verbatim window between one and two steps long', () => {
+    for (let turn = 1; turn <= 40; turn++) {
+      const history = growing(turn);
+      const boundary = compactionBoundary(history.length, 12);
+      if (boundary === 0) continue;
+      const verbatim = history.length - boundary;
+      expect(verbatim).toBeGreaterThanOrEqual(12);
+      expect(verbatim).toBeLessThan(24);
+    }
   });
 });

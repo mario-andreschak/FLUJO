@@ -16,6 +16,7 @@ import type { ModelMediaPart } from '@/shared/types/model/media';
 import { mediaTypeFromMime } from '@/shared/types/model/media';
 import { assertOwnerCredentialAdapterRoute } from '@/backend/execution/extensions';
 import { ANTHROPIC_API_VERSION, ANTHROPIC_PREVIOUS_API_VERSION } from './anthropicApiVersion';
+import { anthropicDefaultMaxTokens } from './anthropicOutputCap';
 import type { AnthropicCompactionRecord, ModelProviderMetadata } from '@/shared/types/openai';
 import type { Model } from '@/shared/types/model';
 import {
@@ -35,11 +36,11 @@ import {
 
 const log = createLogger('backend/services/model/adapters/anthropicAdapter');
 
-// The Anthropic Messages API REQUIRES max_tokens, so this is a fallback-only
-// default used solely when no cap was resolved (no request max_tokens and no
-// per-model Model.maxTokens). It is no longer a silent ceiling: when a value is
-// resolved it is used verbatim, so larger caps are honored (issue #173).
-const DEFAULT_MAX_TOKENS = 8192;
+// The Anthropic Messages API REQUIRES max_tokens, so a default is sent solely
+// when no cap was resolved (no request max_tokens and no per-model
+// Model.maxTokens). It is not a silent ceiling: a resolved value is used
+// verbatim, so larger caps are honored (issue #173). The default grows with the
+// thinking level, because thinking is counted inside max_tokens.
 
 // --- Prompt caching -------------------------------------------------------
 //
@@ -722,6 +723,7 @@ export class AnthropicAdapter implements CompletionAdapter {
     const plain = withBlock.compaction ? toAnthropicMessages(messages, { compactionBlock: false, keepTrailingAssistant }) : withBlock;
     const anthropicTools = toAnthropicTools(tools);
     const endpoint = endpointKey(model.provider, model.baseUrl);
+    const defaultMaxTokens = anthropicDefaultMaxTokens(model.reasoningEffort);
 
     // Each attempt builds its own body from the untouched translation output, so
     // the params already handed to the SDK are never rewritten underneath it.
@@ -734,7 +736,7 @@ export class AnthropicAdapter implements CompletionAdapter {
         model: model.name,
         max_tokens: nativeCompaction
           ? Math.max(maxTokens ?? 0, ANTHROPIC_COMPACTION_MAX_TOKENS)
-          : maxTokens ?? DEFAULT_MAX_TOKENS,
+          : maxTokens ?? defaultMaxTokens,
         ...(model.reasoningEffort
           ? {
               output_config: {

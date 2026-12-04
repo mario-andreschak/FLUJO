@@ -7,10 +7,10 @@ it('labels full input and output separately and uses the actual context snapshot
   render(<ConversationStats usage={usage} availableNodes={[]} contextInfo={{
     promptTokens: 165897, completionTokens: 390, totalTokens: 166287, contextWindow: 258400,
   }} />);
-  expect(screen.getByText('6.47M in · 39.6k out')).toBeInTheDocument();
+  expect(screen.getByText('Processed: 6.47M in · 39.6k out')).toBeInTheDocument();
   expect(screen.getByText('Context 166k/258k (64%)')).toBeInTheDocument();
   expect(screen.queryByText(/fresh tokens/)).not.toBeInTheDocument();
-  fireEvent.click(screen.getByText('6.47M in · 39.6k out'));
+  fireEvent.click(screen.getByText('Processed: 6.47M in · 39.6k out'));
   const table = screen.getByRole('table');
   expect(within(table).getByRole('columnheader', { name: 'Total processed' })).toBeInTheDocument();
   expect(within(table).getByText('6,508,543')).toBeInTheDocument();
@@ -47,7 +47,7 @@ it('labels a configured limit and distinguishes unreported cache counts from zer
     availableNodes={[]} contextInfo={{ promptTokens: 1000, contextWindow: 200000, contextWindowSource: 'configured' }} />);
   fireEvent.mouseOver(screen.getByText('Context 1.0k/200k (1%)'));
   expect(await screen.findByRole('tooltip')).toHaveTextContent('Limit from model settings.');
-  fireEvent.click(screen.getByText('1.0k in · 50 out'));
+  fireEvent.click(screen.getByText('Processed: 1.0k in · 50 out'));
   expect(within(screen.getByRole('table')).getAllByText('—')).toHaveLength(2);
 });
 
@@ -63,7 +63,7 @@ describe('a server that sends no token counts (issue #1367)', () => {
     render(<ConversationStats usage={{ promptTokens: 1000, completionTokens: 50, totalTokens: 1050, costUsd: 0, byNode: {}, unreportedCalls: 1 }}
       availableNodes={[]} contextInfo={undefined} />);
     expect(screen.queryByTestId('tokens-not-reported')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByText('1.0k in · 50 out'));
+    fireEvent.click(screen.getByText('Processed: 1.0k in · 50 out'));
     expect(screen.getByText('Model calls without token counts from the AI server: 1. The totals leave them out.')).toBeInTheDocument();
   });
 });
