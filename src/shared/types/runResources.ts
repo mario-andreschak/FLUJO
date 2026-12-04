@@ -158,8 +158,9 @@ export interface RunResourceSettings {
   toolResultTruncationEnabled: boolean;
   /**
    * How the byte limit is chosen while the switch is on (issue #1226):
-   *  - 'auto' (default): an eighth of the model's context window, the share
-   *    Claude Code's own 25,000-token MCP output cap gives a 200k model.
+   *  - 'auto' (default): 16 KiB, growing with the model's context window to at
+   *    most 64 KiB (see `autoToolResultBytes`). The full result stays readable
+   *    through its run resource.
    *  - 'custom': `toolResultMaxBytes`.
    * Missing on a stored settings file that set `toolResultMaxBytes` by hand ⇒
    * treated as 'custom' when loaded (see `normalizeRunResourceSettings`).
@@ -194,7 +195,7 @@ export const DEFAULT_RUN_RESOURCE_SETTINGS: RunResourceSettings = {
   maxResourceBytes: 50 * 1024 * 1024,
   maxConversationBytes: 256 * 1024 * 1024,
   replaceLargeTextWithStub: false,
-  toolResultTruncationEnabled: false,
+  toolResultTruncationEnabled: true,
   toolResultLimitMode: 'auto',
   toolResultMaxLines: DEFAULT_TOOL_RESULT_MAX_LINES,
   toolResultMaxBytes: DEFAULT_TOOL_RESULT_MAX_BYTES,

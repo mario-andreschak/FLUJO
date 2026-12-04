@@ -115,12 +115,26 @@ async function openStepSettings(page, baseUrl, log, notes) {
 /** Each stage acts like a person and checks what a person would see. */
 export const STAGES = [
   {
-    id: 'settings-limit',
-    title: 'Settings: turn the limit on, refuse 0 KB, save 32 KB, and keep it after a reload',
+    id: 'default-on',
+    title: 'Settings: a new workspace already moves large results, with the automatic size',
     async run({ page, baseUrl, log }) {
       await openSettingsAdvanced(page, baseUrl, log);
       const toggle = visible(page.getByRole('switch', { name: 'Move large tool results to a resource' }));
-      if (!(await toggle.isChecked())) await toggle.click();
+      if (!(await toggle.isChecked())) throw new Error('The limit is off in a new workspace; it must be on by default.');
+      const automatic = visible(page.getByRole('radio', { name: 'Automatic (based on the model)' }));
+      if (!(await automatic.isChecked())) throw new Error('A new workspace does not use the automatic size.');
+    },
+  },
+  {
+    id: 'settings-limit',
+    title: 'Settings: switch the limit off and on, refuse 0 KB, save 32 KB, and keep it after a reload',
+    async run({ page, baseUrl, log }) {
+      await openSettingsAdvanced(page, baseUrl, log);
+      const toggle = visible(page.getByRole('switch', { name: 'Move large tool results to a resource' }));
+      await toggle.click();
+      await page.waitForFunction(() => document.querySelector('input[name="toolResultTruncationEnabled"]')?.checked === false, null, { timeout: WAIT });
+      await toggle.click();
+      await page.waitForFunction(() => document.querySelector('input[name="toolResultTruncationEnabled"]')?.checked === true, null, { timeout: WAIT });
       await seeText(page, 'Saved. The next tool call uses the new setting.');
       // The choice saves at once and shows as chosen when the server answers.
       const custom = visible(page.getByRole('radio', { name: 'Custom size' }));
@@ -217,13 +231,12 @@ export const STAGES = [
     },
   },
   {
-    id: 'settings-off-again',
-    title: 'Switch the limit off again, as a person would after trying it',
+    id: 'settings-on-after-reload',
+    title: 'Reopen Settings: the limit is still on',
     async run({ page, baseUrl, log }) {
       await openSettingsAdvanced(page, baseUrl, log);
       const toggle = visible(page.getByRole('switch', { name: 'Move large tool results to a resource' }));
-      if (await toggle.isChecked()) await toggle.click();
-      await seeText(page, 'Saved. The next tool call uses the new setting.');
+      if (!(await toggle.isChecked())) throw new Error('The limit was off after reopening Settings.');
     },
   },
 ];

@@ -25,8 +25,8 @@ beforeEach(() => {
 });
 
 describe('boundToolResult FLUJO boundary', () => {
-  it('keeps a result above the SDK legacy limit inline when it is below the FLUJO limit', async () => {
-    const content = 'x'.repeat(60_000);
+  it('keeps a result inline when it is below the default FLUJO limit', async () => {
+    const content = 'x'.repeat(16_000);
 
     const outcome = await boundToolResult(baseInput(content));
 
@@ -60,16 +60,18 @@ describe('boundToolResult FLUJO boundary', () => {
   });
 
   it('sizes the automatic limit from the model context window (#1226)', async () => {
-    // 200,000 tokens / 8 * 4 bytes = 100,000 bytes.
+    // 200,000 tokens / 50 * 4 bytes = 16,000 bytes, raised to the 16 KiB floor.
     const settings = { ...DEFAULT_RUN_RESOURCE_SETTINGS, toolResultTruncationEnabled: true, toolResultLimitMode: 'auto' as const };
-    const under = await boundToolResult({ ...baseInput('x'.repeat(99_000)), settings, contextWindow: 200_000 });
+    const under = await boundToolResult({ ...baseInput('x'.repeat(16_000)), settings, contextWindow: 200_000 });
     expect(under.spilled).toBe(false);
-    const over = await boundToolResult({ ...baseInput('x'.repeat(101_000)), settings, contextWindow: 200_000 });
+    const over = await boundToolResult({ ...baseInput('x'.repeat(17_000)), settings, contextWindow: 200_000 });
     expect(over.spilled).toBe(true);
     expect(over.reason).toBe('limit');
-    // The same 101,000 bytes fit an eighth of a 1M-token window.
-    const big = await boundToolResult({ ...baseInput('x'.repeat(101_000)), settings, contextWindow: 1_000_000 });
+    // A 1M-token window raises the limit to its 64 KiB ceiling.
+    const big = await boundToolResult({ ...baseInput('x'.repeat(60_000)), settings, contextWindow: 1_000_000 });
     expect(big.spilled).toBe(false);
+    const tooBig = await boundToolResult({ ...baseInput('x'.repeat(70_000)), settings, contextWindow: 1_000_000 });
+    expect(tooBig.spilled).toBe(true);
   });
 
   it('lowers a custom limit the model cannot take to the safety ceiling, with a note', async () => {

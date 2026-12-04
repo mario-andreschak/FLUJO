@@ -494,8 +494,8 @@ describe('tool result size limit on the FLUJO tool loop (#1226)', () => {
   });
 
   it('with the limit on and automatic, sizes it from the model window', async () => {
-    // 200,000 tokens / 8 * 4 bytes = 100,000 bytes.
-    const data = bigText(120_000);
+    // 200,000 tokens -> the 16 KiB floor; 1,000,000 tokens -> 64 KiB.
+    const data = bigText(60_000);
     callToolMock.mockResolvedValue({ success: true, data });
     captureToolResultMock.mockResolvedValue({ result: data, captured: [] });
     getRunResourceSettingsMock.mockResolvedValue({
