@@ -26,13 +26,17 @@ const log = createLogger('backend/execution/flow/handlers/compactForWire');
  *     (This also keeps the debugger's `sent` set — buildNodeContext — faithful:
  *     which messages reach the model is unchanged; only their size shrinks.)
  *
- *  2. Prefix-cache stability. Re-compacting the whole prefix every turn would
- *     destroy the provider prompt cache — the exact thing keeping cost down. So
- *     the last `keepRecentMessages` are kept verbatim and everything OLDER is
- *     compacted by a deterministic, position-independent rule. An already-
- *     compacted old message produces byte-identical output next turn, so the
- *     stable prefix stays cache-warm; only the one message that crosses the
- *     recent/old boundary each turn changes.
+ *  2. Prefix-cache stability. A provider's prompt cache matches a request to an
+ *     earlier one only while every byte before the cached point is identical.
+ *     Shrinking a message that was already sent in full therefore discards the
+ *     cache for everything after it. If the old/recent boundary moved with
+ *     every message, one more message would shrink on every turn and the whole
+ *     recent window would be re-written to the cache each time. So the last
+ *     `keepRecentMessages` are kept verbatim, everything older is compacted by
+ *     a deterministic, position-independent rule, and the boundary moves only
+ *     in whole steps of `keepRecentMessages` (see `compactionBoundary`): the
+ *     request stays byte-identical turn after turn and is rewritten once per
+ *     step instead of once per turn.
  *
  *  3. Recoverability (no silent data loss). Tier-0 truncation of a tool result
  *     is only performed when the FULL content is still retrievable — i.e. the
@@ -95,13 +99,26 @@ const DEFAULTS: Required<Omit<CompactForWireOptions, 'resourceMarkers'>> = {
   compactRecentToolResults: false,
 };
 
+/**
+ * How many leading messages count as old. The boundary moves in steps of
+ * `keepRecentMessages`, so between steps every message keeps the exact bytes it
+ * was sent with and the provider's prompt cache stays valid. The verbatim
+ * window is therefore between `keepRecentMessages` and twice that.
+ */
+export function compactionBoundary(messageCount: number, keepRecentMessages: number): number {
+  const old = messageCount - keepRecentMessages;
+  if (old <= 0) return 0;
+  const step = Math.max(1, keepRecentMessages);
+  return old - (old % step);
+}
+
 /** True when compaction could ever shrink this history; lets callers skip the copy. */
 export function couldCompact(
   messages: OpenAI.ChatCompletionMessageParam[],
   opts?: CompactForWireOptions
 ): boolean {
   const keep = opts?.keepRecentMessages ?? DEFAULTS.keepRecentMessages;
-  return messages.length > keep;
+  return compactionBoundary(messages.length, keep) > 0;
 }
 
 const AUTO_HYDRATED_MEDIA_PARTS = new Set([
@@ -160,7 +177,7 @@ export function compactForWire(
   // in emergency mode, where even a short history can carry one fat NEW result.
   if (!compactRecentToolResults && messages.length <= keepRecentMessages) return messages;
 
-  const oldCount = messages.length - keepRecentMessages;
+  const oldCount = compactionBoundary(messages.length, keepRecentMessages);
   let savedChars = 0;
 
   const out = messages.map((msg, i) => {

@@ -385,3 +385,51 @@ describe('empty stopped completion guard (#288)', () => {
     }
   });
 });
+
+describe('an Anthropic reply that thinks until the output cap (issues #1495, #1497, #1501)', () => {
+  const claude = (extra: Record<string, unknown> = {}) => ({
+    id: 'model-1', name: 'claude-opus-5-5', provider: 'anthropic', adapter: 'anthropic', reasoningEffort: 'low', ...extra,
+  });
+  const emptyAtCap = (used: number) => {
+    const reply = completion('');
+    reply.completion.choices[0].finish_reason = 'length';
+    Object.assign(reply.completion, { usage: { prompt_tokens: 5_000, completion_tokens: used, total_tokens: 5_000 + used } });
+    return reply;
+  };
+
+  it('retries with a larger cap instead of replaying the request that just ran out', async () => {
+    getModelMock.mockResolvedValue(claude());
+    createCompletionMock.mockResolvedValueOnce(emptyAtCap(16_000)).mockResolvedValueOnce(completion('Done'));
+    seedState('claude-raise');
+    const result = await callModel('claude-raise');
+    expect(result.success).toBe(true);
+    expect(createCompletionMock.mock.calls[0][0].maxTokens).toBe(16_000);
+    expect(createCompletionMock.mock.calls[1][0].maxTokens).toBe(32_000);
+  });
+
+  it('keeps doubling only up to the largest default', async () => {
+    getModelMock.mockResolvedValue(claude());
+    createCompletionMock
+      .mockResolvedValueOnce(emptyAtCap(16_000)).mockResolvedValueOnce(emptyAtCap(32_000))
+      .mockResolvedValueOnce(emptyAtCap(64_000)).mockResolvedValueOnce(completion('Done'));
+    seedState('claude-ceiling');
+    expect((await callModel('claude-ceiling')).success).toBe(true);
+    expect(createCompletionMock.mock.calls.map(call => call[0].maxTokens)).toEqual([16_000, 32_000, 64_000, 64_000]);
+  });
+
+  it('respects a cap the user configured on the model', async () => {
+    getModelMock.mockResolvedValue(claude({ maxTokens: 4_096 }));
+    createCompletionMock.mockResolvedValueOnce(emptyAtCap(4_096)).mockResolvedValueOnce(completion('Done'));
+    seedState('claude-configured');
+    expect((await callModel('claude-configured')).success).toBe(true);
+    expect(createCompletionMock.mock.calls.map(call => call[0].maxTokens)).toEqual([4_096, 4_096]);
+  });
+
+  it('never exceeds a quarter of a known context window', async () => {
+    getModelMock.mockResolvedValue(claude({ contextWindow: 100_000 }));
+    createCompletionMock.mockResolvedValueOnce(emptyAtCap(16_000)).mockResolvedValueOnce(completion('Done'));
+    seedState('claude-window');
+    expect((await callModel('claude-window')).success).toBe(true);
+    expect(createCompletionMock.mock.calls.map(call => call[0].maxTokens)).toEqual([16_000, 25_000]);
+  });
+});

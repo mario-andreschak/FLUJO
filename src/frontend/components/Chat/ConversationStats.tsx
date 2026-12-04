@@ -34,8 +34,10 @@ interface ConversationStatsProps {
 }
 
 /**
- * Conversation-wide input/output totals, with the latest individual
- * request's context displayed independently. Click for full processed totals.
+ * The latest request's context comes first: it is what fills the model's
+ * window. Conversation-wide input/output totals follow, labelled as processed,
+ * because every call re-reads the whole context and the sum grows far faster.
+ * Click for the full processed totals.
  */
 const ConversationStats: React.FC<ConversationStatsProps> = ({ usage, contextInfo, availableNodes, compact = false }) => {
   const { t, formatNumber } = useI18n();
@@ -85,6 +87,48 @@ const ConversationStats: React.FC<ConversationStatsProps> = ({ usage, contextInf
           />
         </Tooltip>
       )}
+      {contextInfo && contextPct !== undefined && !compact && (
+        <Tooltip
+          title={contextTooltip}
+        >
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 140 }}>
+            <LinearProgress
+              variant="determinate"
+              value={Math.min(100, contextPct)}
+              color={contextPct >= 90 ? 'error' : contextPct >= 70 ? 'warning' : 'primary'}
+              sx={{ flex: 1, height: 6, borderRadius: 3 }}
+            />
+            <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
+              {t('chat.stats.contextLabel')} {formatTokens(contextTokens!)}/{formatTokens(contextInfo.contextWindow!)} ({contextPct}%)
+            </Typography>
+          </Box>
+        </Tooltip>
+      )}
+
+      {contextInfo && contextPct !== undefined && compact && (
+        <Tooltip title={contextTooltip}>
+          <Typography variant="caption" color={contextPct >= 90 ? 'error.main' : 'text.secondary'} sx={{ whiteSpace: 'nowrap' }}>
+            ctx {contextPct}%
+          </Typography>
+        </Tooltip>
+      )}
+
+      {contextInfo && hasContext && contextPct === undefined && (
+        <Tooltip title={t('chat.stats.noWindow', {
+          model: contextInfo.modelDisplayName ? t('chat.stats.model', { model: contextInfo.modelDisplayName }) : '',
+        })}>
+          <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
+            {t('chat.stats.contextLabel')} {formatTokens(contextTokens!)}
+          </Typography>
+        </Tooltip>
+      )}
+      {contextInfo && !hasContext && (
+        <Tooltip title={t('chat.stats.contextUnavailableHelp')}>
+          <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
+            {t('chat.stats.contextUnavailable')}
+          </Typography>
+        </Tooltip>
+      )}
       {usage && meter!.processedTotalTokens > 0 && (
         <>
           <Tooltip title={`${t('chat.stats.tooltip', {
@@ -95,10 +139,10 @@ const ConversationStats: React.FC<ConversationStatsProps> = ({ usage, contextInf
           })}${unreportedCalls > 0 ? ` ${t('chat.stats.partlyNotReported', { count: formatNumber(unreportedCalls) })}` : ''}`}>
             <Chip
               icon={<DataUsageIcon />}
-              label={t(compact ? 'chat.stats.inputOutputCompact' : 'chat.stats.inputOutput', {
+              label={`${compact ? '' : `${t('chat.stats.processed')}: `}${t(compact ? 'chat.stats.inputOutputCompact' : 'chat.stats.inputOutput', {
                 input: formatTokens(promptTokens),
                 output: formatTokens(meter!.completionTokens),
-              })}
+              })}`}
               size="small"
               variant="outlined"
               onClick={(e) => setAnchorEl(e.currentTarget)}
@@ -175,48 +219,6 @@ const ConversationStats: React.FC<ConversationStatsProps> = ({ usage, contextInf
         </>
       )}
 
-      {contextInfo && contextPct !== undefined && !compact && (
-        <Tooltip
-          title={contextTooltip}
-        >
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 140 }}>
-            <LinearProgress
-              variant="determinate"
-              value={Math.min(100, contextPct)}
-              color={contextPct >= 90 ? 'error' : contextPct >= 70 ? 'warning' : 'primary'}
-              sx={{ flex: 1, height: 6, borderRadius: 3 }}
-            />
-            <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
-              {t('chat.stats.contextLabel')} {formatTokens(contextTokens!)}/{formatTokens(contextInfo.contextWindow!)} ({contextPct}%)
-            </Typography>
-          </Box>
-        </Tooltip>
-      )}
-
-      {contextInfo && contextPct !== undefined && compact && (
-        <Tooltip title={contextTooltip}>
-          <Typography variant="caption" color={contextPct >= 90 ? 'error.main' : 'text.secondary'} sx={{ whiteSpace: 'nowrap' }}>
-            ctx {contextPct}%
-          </Typography>
-        </Tooltip>
-      )}
-
-      {contextInfo && hasContext && contextPct === undefined && (
-        <Tooltip title={t('chat.stats.noWindow', {
-          model: contextInfo.modelDisplayName ? t('chat.stats.model', { model: contextInfo.modelDisplayName }) : '',
-        })}>
-          <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
-            {t('chat.stats.contextLabel')} {formatTokens(contextTokens!)}
-          </Typography>
-        </Tooltip>
-      )}
-      {contextInfo && !hasContext && (
-        <Tooltip title={t('chat.stats.contextUnavailableHelp')}>
-          <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
-            {t('chat.stats.contextUnavailable')}
-          </Typography>
-        </Tooltip>
-      )}
     </Box>
   );
 };

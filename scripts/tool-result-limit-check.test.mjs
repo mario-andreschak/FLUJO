@@ -31,6 +31,6 @@ test('leaves every other request to the first-use journey\'s stand-in', () => {
   assert.ok(!other.tool_calls || other.tool_calls[0].function.name !== 'filesystem__read_text_file');
 });
 
-test('checks the Settings page, a moved result, the step\'s own choice, and switches the limit off again', () => {
-  assert.deepEqual(STAGES.map((stage) => stage.id), ['settings-limit', 'connect-ai', 'big-result-moved', 'step-keeps-full', 'settings-off-again']);
+test('checks the default, the Settings page, a moved result, the step\'s own choice, and that the limit stays on', () => {
+  assert.deepEqual(STAGES.map((stage) => stage.id), ['default-on', 'settings-limit', 'connect-ai', 'big-result-moved', 'step-keeps-full', 'settings-on-after-reload']);
 });

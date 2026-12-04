@@ -7,6 +7,10 @@ memory (#1441). Give such a tool `scaledHeapMegabytes` or `withScaledHeap` from
 `bin/node-heap.mjs` instead of a fixed `--max-old-space-size`; a heap set in
 NODE_OPTIONS still wins.
 
+The production build's Next.js worker can also exceed Node's default heap on
+supported Windows machines. Pass withScaledHeapEnv from bin/node-heap.mjs to
+the build process so the limit follows available machine memory.
+
 `npm run typecheck` needed the same until it moved to TypeScript 7 (#1477). That
 compiler is a native program, not Node.js, so Node's heap limit does not apply
 to it.

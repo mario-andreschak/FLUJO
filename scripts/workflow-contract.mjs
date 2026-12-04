@@ -353,14 +353,14 @@ export function assertNodeRuntimeWorkflowContract(workflows, { mainIntegration =
   const build = workflows['verify.yml']?.jobs?.['production-build'];
   const production = [build, ...(mainIntegration ? [] : PRODUCTION_QUALIFICATION_JOB_IDS.map(id => workflows['verify.yml']?.jobs?.[id]))];
   if (production.some(job => job?.env?.NODE_OPTIONS || job?.env?.NODE_V8_OPTIONS) || workflows['verify.yml']?.env?.NODE_OPTIONS) {
-    throw new Error('Production qualification must use the ordinary default Node heap.');
+    throw new Error('Production qualification must leave heap selection to the repository build launcher.');
   }
   const steps = build?.steps ?? [];
   if (production.flatMap(job => job?.steps ?? []).some((step) => step.env?.NODE_OPTIONS || step.env?.NODE_V8_OPTIONS || /--max-old-space-size|NODE_OPTIONS=/i.test(step.run ?? ''))) {
-    throw new Error('Production qualification commands must preserve ordinary Node options and default heap.');
+    throw new Error('Production qualification steps must not override the heap selected by the repository build launcher.');
   }
-  if (!steps.some((step) => step.name === 'Build with the ordinary command and default Node heap' && step.run === 'npm run build')) {
-    throw new Error('The ordinary default-heap build must remain mandatory.');
+  if (!steps.some((step) => step.name === 'Build with the ordinary command and memory-scaled Node heap' && step.run === 'npm run build')) {
+    throw new Error('The ordinary build with the repository-scaled heap must remain mandatory.');
   }
   if (steps.flatMap(step => (step.run ?? '').split('\n')).filter(line => line === 'npm run build').length !== 1
       || steps.flatMap(step => (step.run ?? '').split('\n')).filter(line => line === 'npm ci --include=dev').length !== 1) {

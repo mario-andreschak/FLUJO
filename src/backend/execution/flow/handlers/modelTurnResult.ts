@@ -62,7 +62,10 @@ export async function materializeModelTurn(
   // OpenAI-path sibling #89). The mapping is a small pure helper so it can be
   // unit-tested (see __tests__/model/openaiUsageMapping.test.ts).
   const usage = mapOpenAiUsage(modelResponse.fullResponse?.usage);
-  const usageReport = usage ? { usage } : { usageNotReported: true as const };
+  const usageReport = {
+    ...(usage ? { usage } : { usageNotReported: true as const }),
+    ...(modelResponse.discardedUsage ? { discardedUsage: modelResponse.discardedUsage } : {}),
+  };
 
   const projectMcpToolCalls = (toolCalls: unknown): FlujoChatMessage['mcpToolCalls'] => {
     if (!Array.isArray(toolCalls)) return undefined;

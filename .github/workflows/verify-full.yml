@@ -92,7 +92,7 @@ jobs:
       - name: Verify tracing against a populated runtime directory
         if: steps.application-change.outputs.changed == 'true'
         run: node --test scripts/exclude-workspaces-from-next-glob.test.mjs
-      - name: Build with the ordinary command and default Node heap
+      - name: Build with the ordinary command and memory-scaled Node heap
         if: steps.application-change.outputs.changed == 'true'
         run: npm run build
       # The production qualification jobs below pack and install exactly this

@@ -267,6 +267,20 @@ export type FlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
   usageNotReported?: true;
 
   /**
+   * Tokens spent on attempts of this model call whose reply was discarded and
+   * retried (an empty reply). They count in the run's processed total, never in
+   * the context meter, which shows the size of the call that was kept.
+   */
+  discardedUsage?: {
+    attempts: number;
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+    cacheReadTokens?: number;
+    cacheWriteTokens?: number;
+  };
+
+  /**
    * Provider-neutral media attached to or generated with this message.
    * Generated payloads are normally persisted as run resources, leaving only
    * a lightweight URL/resourceUri here rather than base64 in conversation JSON.

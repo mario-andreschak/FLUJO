@@ -19,6 +19,7 @@ import path from 'node:path';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import { prepareImageInput } from './prepareImageInput';
 import { searchCompactionResource } from '@/backend/services/runResources/searchCompactionResource';
+import { searchStoredTextResource } from '@/backend/services/runResources/searchStoredText';
 import { NativeReadResourceError } from './nativeReadResourceError';
 
 /**
@@ -70,7 +71,7 @@ export function buildReadResourceTool(): ToolDefinition {
   return {
     name: READ_RESOURCE_TOOL_NAME,
     description:
-      'Read flujo://run/... resources, native MCP URIs or bound files. search_text finds exact original messages beneath archived summaries. Images return pixels; use image_region to inspect fine details. Quote recovered identifiers verbatim, including their prefixes and punctuation.',
+      'Read flujo://run/... resources, native MCP URIs or bound files. search_text finds text in stored results and original messages beneath summaries. Images return pixels; image_region inspects details. Quote recovered identifiers verbatim, including their prefixes and punctuation.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -87,7 +88,7 @@ export function buildReadResourceTool(): ToolDefinition {
         start_char: {
           type: 'integer',
           minimum: 0,
-          description: 'Stored-text offset; continue with range.nextChar.',
+          description: 'Stored-text offset; continue with range.nextChar. With search_text it is where the search starts; continue with next_start_char.',
         },
         expected_sha256: {
           type: 'string',
@@ -95,7 +96,7 @@ export function buildReadResourceTool(): ToolDefinition {
         },
         search_text: {
           type: 'string', minLength: 1, maxLength: 512,
-          description: 'Case-sensitive literal text search or exact source message ID lookup in archived originals.',
+          description: 'Case-sensitive literal text search in a stored result, or exact source message ID lookup in archived originals.',
         },
         start_message: {
           type: 'integer', minimum: 0,
@@ -341,6 +342,9 @@ async function executeReadResource(
       if (args.search_text !== undefined) {
         if (!ctx.conversationId || typeof args.search_text !== 'string' || args.image_region !== undefined) {
           return { success: false, error: 'Search requires conversation ownership and text, without image_region.' };
+        }
+        if (entry.producedBy.source !== 'compaction-artifact') {
+          return { success: true, data: await searchStoredTextResource({ entry, text: args.search_text, startChar, maxChars: maxChars ?? 12_000 }) };
         }
         return { success: true, data: await searchCompactionResource({ uri, conversationId: ctx.conversationId,
           text: args.search_text, startMessage: (args.start_message ?? 0) as number, maxChars: maxChars ?? 12_000 }) };

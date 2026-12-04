@@ -42,7 +42,12 @@ import { modelService } from '@/backend/services/model';
 import { assertCatalogAdmissionCurrent, assertModelCatalogLeaseOwned, withModelCatalogLease, type ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
 import { hydrateRunResourceMedia } from '@/backend/services/model/mediaHandoff';
 import { resolveEffectiveMaxTurns } from './maxTurns';
-import { resolveEffectiveMaxTokens } from './maxTokens';
+import { resolveOutputCap } from './maxTokens';
+import {
+  EMPTY_LENGTH_COMPLETION_REASON, EMPTY_STOP_COMPLETION_REASON, EMPTY_STOP_RETRIES_BEFORE_SYNTHETIC_MESSAGE,
+  EMPTY_STOP_RETRY_TEMPERATURE, EMPTY_STOP_SYNTHETIC_USER_MESSAGE, EMPTY_STOP_TEMPERATURE_RETRY,
+  createDiscardedUsageLedger, isEmptyStoppedCompletionError, raisedCapAfterEmptyLength,
+} from './emptyCompletionRecovery';
 import { withExactSourceRecall } from '../compaction/exactSourceRecall';
 import { isOwnerCredentialBoundModel, normalizeMaxTokens, validateOwnerCredentialBinding, type Model } from '@/shared/types/model';
 import {
@@ -101,20 +106,6 @@ import { createProviderAttemptRecorder } from './providerAttemptStatistics';
 import { publishNativeOriginalSession } from './nativeOriginalPublication';
 
 export { extractGeneratedImageParts } from './modelMedia';
-
-const EMPTY_STOP_COMPLETION_REASON = 'empty_stop_completion';
-const EMPTY_LENGTH_COMPLETION_REASON = 'empty_length_completion';
-const EMPTY_STOP_RETRIES_BEFORE_SYNTHETIC_MESSAGE = 5;
-const EMPTY_STOP_TEMPERATURE_RETRY = 3;
-const EMPTY_STOP_RETRY_TEMPERATURE = 1 as const;
-const EMPTY_STOP_SYNTHETIC_USER_MESSAGE =
-  'Your previous response was empty. Please provide a complete response or make the appropriate tool call.';
-
-function isEmptyStoppedCompletionError(error: ExecutionError): boolean {
-  return error.type === 'model'
-    && error.code === 'api_error'
-    && (error.details?.reason === EMPTY_STOP_COMPLETION_REASON || error.details?.reason === EMPTY_LENGTH_COMPLETION_REASON);
-}
 
 const log = createLogger('backend/flow/execution/handlers/ModelHandler'
   // , LOG_LEVEL.VERBOSE // override for the current file
@@ -262,6 +253,7 @@ export class ModelHandler {
     let modelTechnicalName = '';
     let modelMaxTurns: number | undefined;
     let modelMaxTokens: number | undefined;
+    let modelReasoningEffort: Model['reasoningEffort'];
     let modelIsFallbackPolicy = false;
     let modelAdapter: ModelAdapter | undefined;
     let modelContextWindow: number | undefined;
@@ -278,6 +270,7 @@ export class ModelHandler {
         modelMaxTokens = model.maxTokens;
         modelIsFallbackPolicy = Boolean(model.fallbackPolicy);
         modelAdapter = resolveModelAdapter(model.provider, model.adapter);
+        modelReasoningEffort = model.reasoningEffort;
         modelContextWindow = model.contextWindow;
         modelCompactionThreshold = model.compactionThreshold;
         modelCompactionThresholdPercent = model.compactionThresholdPercent;
@@ -332,7 +325,8 @@ export class ModelHandler {
     // Resolve the effective per-completion output-token cap (#189). Precedence:
     // per-node override → bound-model maxTokens → adapter default. `undefined`
     // here means "let the adapter decide" (there is no numeric system default).
-    const effectiveMaxTokens = resolveEffectiveMaxTokens(maxTokens, modelMaxTokens, modelContextWindow);
+    const { maxTokens: effectiveMaxTokens, isDefault: outputCapIsDefault } = resolveOutputCap(
+      { nodeOverride: maxTokens, modelSetting: modelMaxTokens, contextWindow: modelContextWindow, adapter: modelAdapter, reasoningEffort: modelReasoningEffort });
 
     log.info(`callModel - Single execution`, {
       modelId,
@@ -449,6 +443,7 @@ export class ModelHandler {
       toolNameMap,
       maxTurns: modelIsFallbackPolicy && !normalizeMaxTokens(maxTurns) ? undefined : effectiveMaxTurns,
       maxTokens: effectiveMaxTokens,
+      ...(outputCapIsDefault ? { outputCapIsDefault } : {}),
       temperatureOverride: input.temperatureOverride,
       requestToolApproval,
       onTranscriptMessage,
@@ -541,8 +536,6 @@ export class ModelHandler {
       modelId, conversationId, nodeId, messages, toolNameMap, durableContext, emit, liveMessageIds, effectiveMaxTurns,
     }, response.value);
   }
-
-
 
   /**
    * Generate completion using model service - pure function
@@ -810,6 +803,7 @@ export class ModelHandler {
       // so a Stop during attempt 1 stays aborted and blocks a retry). Never
       // throws — a thrown SDK error is shaped into an error Result in-place.
       let disableReasoningForRecovery = false;
+      let recoveryMaxTokens: number | undefined;
       const attempt = async (
         attemptMessages: OpenAI.ChatCompletionMessageParam[],
         attemptTools: OpenAI.ChatCompletionFunctionTool[] | undefined,
@@ -1161,7 +1155,7 @@ export class ModelHandler {
               // Effective output-token cap: node-level override → per-model default
               // (resolved in callModel, #189), falling back to the per-model value
               // for any caller that doesn't pass one. Undefined ⇒ adapter default.
-              maxTokens: opts?.maxTokens ?? normalizeMaxTokens(model.maxTokens),
+              maxTokens: recoveryMaxTokens ?? opts?.maxTokens ?? normalizeMaxTokens(model.maxTokens),
               ...(disableReasoningForRecovery ? { disableReasoningForRecovery: true } : {}),
               outputSchema: opts?.outputSchema,
               nativeCompaction: opts?.nativeCompaction,
@@ -1488,6 +1482,7 @@ export class ModelHandler {
        * returned unchanged, so runFlow's existing recovery classification,
        * persistence, and terminal `run:done` handling stay exactly as they were.
        */
+      const discardedUsage = createDiscardedUsageLedger();
       const attemptWithLimitRetry = async (
         attemptMessages: OpenAI.ChatCompletionMessageParam[],
         attemptTools: OpenAI.ChatCompletionFunctionTool[] | undefined,
@@ -1496,6 +1491,7 @@ export class ModelHandler {
         for (;;) {
           attemptProducedOutput = false;
           const attemptResult = await attempt(attemptMessages, attemptTools, attemptTemperature);
+          discardedUsage.note(attemptResult);
           if (attemptResult.success || isConversationDurabilityCode(attemptResult.error.code)) return attemptResult;
           if (singlePhysicalAttempt || getHarnessExecution()) return attemptResult;
 
@@ -1585,6 +1581,7 @@ export class ModelHandler {
             && (!model.adapter || model.adapter === 'openai' || model.adapter === 'openai-responses')) {
             disableReasoningForRecovery = true;
           }
+          recoveryMaxTokens = raisedCapAfterEmptyLength(result, model, opts?.outputCapIsDefault) ?? recoveryMaxTokens;
           const retryTemperature = retry === EMPTY_STOP_TEMPERATURE_RETRY
             ? EMPTY_STOP_RETRY_TEMPERATURE
             : temperature;
@@ -1648,7 +1645,7 @@ export class ModelHandler {
         if (refit) result = await attemptWithLimitRetry(refit.apiMessages, refit.sanitizedTools);
       }
 
-      return result;
+      return discardedUsage.attach(result);
     } catch (error) {
       // Setup (model fetch / key decrypt / compaction) threw — attempts shape
       // their own errors and never throw out.
