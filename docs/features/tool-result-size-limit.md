@@ -8,7 +8,8 @@ each tool round. FLUJO therefore stores such a result as a **run resource**
 instead, **by default**. The model then sees the
 beginning and the end of the result, plus a link (`flujo://run/...`). It reads
 the rest with the `read_resource` tool, in parts if needed (`max_chars` and
-`start_char`).
+`start_char`), or finds the part it needs with `search_text`, which returns
+short excerpts of a stored result with their line numbers and character ranges.
 
 ## Where to find it
 
