@@ -72,3 +72,56 @@ export function raisedCapAfterEmptyLength(
     : ANTHROPIC_LARGEST_DEFAULT_MAX_TOKENS;
   return raisedOutputCap(usage?.completion_tokens ?? 0, ceiling);
 }
+
+export interface EmptyLengthRecovery {
+  maxTokens?: number;
+  reasoningEffort?: string;
+  disableReasoning?: boolean;
+  unchangedRetries?: number;
+  exhausted?: boolean;
+}
+
+const LOWER_EFFORT_FOR_RECOVERY: Readonly<Record<string, string>> = {
+  max: 'medium',
+  xhigh: 'medium',
+  high: 'low',
+  medium: 'low',
+};
+
+/**
+ * Chooses what the next attempt changes after a reply ended at the output cap
+ * with no answer, because replaying the same request unchanged runs out the
+ * same way and bills every attempt in full. Saved settings are never touched:
+ * - OpenRouter asks for reasoning to be turned off, with the same cap.
+ * - Anthropic raises a cap nobody configured; when that is not possible (the
+ *   user set the cap, or it is already the largest) it lowers the thinking
+ *   level for this request, so the answer fits in the cap.
+ * - With nothing left to change, one plain retry is allowed and then it stops
+ *   ('stop'), so the error reaches the user instead of five more billed copies.
+ */
+export function planEmptyLengthRecovery(
+  result: Result<unknown>,
+  model: Pick<Model, 'provider' | 'adapter' | 'maxTokens' | 'contextWindow' | 'reasoningEffort'>,
+  outputCapIsDefault: boolean | undefined,
+  recovery: EmptyLengthRecovery,
+): 'continue' | 'stop' {
+  if (result.success || result.error.details?.reason !== EMPTY_LENGTH_COMPLETION_REASON) return 'continue';
+  if (model.provider === 'openrouter' && (!model.adapter || model.adapter === 'openai' || model.adapter === 'openai-responses')) {
+    recovery.disableReasoning = true;
+  }
+  if (resolveModelAdapter(model.provider, model.adapter) !== 'anthropic') return 'continue';
+  const raised = raisedCapAfterEmptyLength(result, model, outputCapIsDefault);
+  if (raised !== undefined) {
+    recovery.maxTokens = raised;
+    return 'continue';
+  }
+  const lowered = LOWER_EFFORT_FOR_RECOVERY[recovery.reasoningEffort ?? model.reasoningEffort ?? ''];
+  if (lowered) {
+    recovery.reasoningEffort = lowered;
+    return 'continue';
+  }
+  recovery.unchangedRetries = (recovery.unchangedRetries ?? 0) + 1;
+  if (recovery.unchangedRetries < 2) return 'continue';
+  recovery.exhausted = true;
+  return 'stop';
+}

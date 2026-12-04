@@ -709,6 +709,7 @@ export class AnthropicAdapter implements CompletionAdapter {
   ): Promise<CompletionResult> {
     assertReadOnlyAssessmentInput(input);
     const { model, apiKey, messages, tools, maxTokens, signal, onSdkRequest, onSdkRequestResult, readOnlyAssessment, nativeCompaction } = input;
+    const reasoningEffort = input.reasoningEffortForRecovery ?? model.reasoningEffort;
     assertOwnerCredentialAdapterRoute(model, 'anthropic');
     const client = new Anthropic({
       ...anthropicClientOptions({ provider: model.provider, apiKey, baseUrl: model.baseUrl }),
@@ -723,7 +724,7 @@ export class AnthropicAdapter implements CompletionAdapter {
     const plain = withBlock.compaction ? toAnthropicMessages(messages, { compactionBlock: false, keepTrailingAssistant }) : withBlock;
     const anthropicTools = toAnthropicTools(tools);
     const endpoint = endpointKey(model.provider, model.baseUrl);
-    const defaultMaxTokens = anthropicDefaultMaxTokens(model.reasoningEffort);
+    const defaultMaxTokens = anthropicDefaultMaxTokens(reasoningEffort);
 
     // Each attempt builds its own body from the untouched translation output, so
     // the params already handed to the SDK are never rewritten underneath it.
@@ -737,10 +738,10 @@ export class AnthropicAdapter implements CompletionAdapter {
         max_tokens: nativeCompaction
           ? Math.max(maxTokens ?? 0, ANTHROPIC_COMPACTION_MAX_TOKENS)
           : maxTokens ?? defaultMaxTokens,
-        ...(model.reasoningEffort
+        ...(reasoningEffort
           ? {
               output_config: {
-                effort: model.reasoningEffort as 'low' | 'medium' | 'high' | 'xhigh' | 'max',
+                effort: reasoningEffort as 'low' | 'medium' | 'high' | 'xhigh' | 'max',
               },
             }
           : {}),

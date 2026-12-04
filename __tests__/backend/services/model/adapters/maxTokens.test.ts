@@ -190,6 +190,18 @@ describe('max_tokens threading across the completion-adapter seam (issue #173)',
         undefined,
       );
     });
+
+    test('a recovery request asks for less thinking without changing the saved level', async () => {
+      const model = { ...MODEL, reasoningEffort: 'xhigh' as const };
+      await new AnthropicAdapter().createCompletion({
+        model, apiKey: 'k', messages: MESSAGES, temperature: 0, maxTokens: 1500, reasoningEffortForRecovery: 'medium',
+      });
+      expect(anthropicCreate).toHaveBeenCalledWith(
+        expect.objectContaining({ max_tokens: 1500, output_config: { effort: 'medium' } }),
+        undefined,
+      );
+      expect(model.reasoningEffort).toBe('xhigh');
+    });
   });
 
   describe('Gemini Interactions adapter', () => {

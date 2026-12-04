@@ -118,6 +118,9 @@ export interface CompletionInput {
   /** OpenRouter recovery after a reasoning-only length stop. Request visible
    * output within the same cap; never changes the model or saved settings. */
   disableReasoningForRecovery?: boolean;
+  /** Anthropic recovery after a thinking-only length stop: a lower thinking level
+   * for this request only, so the answer fits in the cap. Saved settings stay. */
+  reasoningEffortForRecovery?: string;
   /** Re-check execution authority immediately before every policy member. */
   beforeModelDispatch?: () => Promise<void>;
   /** Metadata only, used to attribute native dispatches and usage correctly. */
