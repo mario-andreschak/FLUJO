@@ -163,14 +163,17 @@ describe('provider wire history', () => {
     expect(wires[ROUNDS - 1].join('\n')).not.toContain('tool result truncated for context');
   });
 
-  it('shortens old messages every turn only when the user opts in', async () => {
+  it('shortens old messages only when the user opts in, and then only in whole blocks of the kept window', async () => {
     loadItemMock.mockImplementation(async (key: unknown, fallback: unknown) =>
       key === StorageKey.SPEECH_SETTINGS ? { experimental: { historyKeepRecentMessages: 6 } } : fallback);
 
     await runRounds('append-only-opt-in');
 
     const rewritten = wires.slice(1).filter((wire, index) => firstChangedIndex(wires[index], wire) >= 0);
-    expect(rewritten.length).toBeGreaterThan(ROUNDS / 2);
+    const keep = 6;
+    const messagesAddedPerRound = 2;
+    expect(rewritten.length).toBeGreaterThan(0);
+    expect(rewritten.length).toBeLessThanOrEqual(Math.ceil((ROUNDS * messagesAddedPerRound) / keep) + 1);
     expect(wires[ROUNDS - 1].join('\n')).toContain('tool result truncated for context');
   });
 });
