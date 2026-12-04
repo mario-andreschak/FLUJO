@@ -45,6 +45,7 @@ import { resolveCompletionAdapterRoute } from './adapters/completionRoute';
 import { isAntigravitySignInError, outsideAppSignInError } from './adapters/antigravitySignIn';
 import { callerMayUseModel } from './callers';
 import type { ModelMediaPart } from '@/shared/types/model/media';
+import type { ModelStreamDelta } from './adapters/types';
 import { hasOwnerBoundFallbackMember, materializeFallbackPolicy, validateFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import { FallbackRoutingError } from './adapters/fallbackAdapter';
 import { withModelCatalogWriteLease } from './catalogAdmission';
@@ -837,6 +838,8 @@ class ModelService {
     maxTokens?: number;
     /** Client-supplied tool definitions — passed through per standard OpenAI semantics. */
     tools?: OpenAI.ChatCompletionFunctionTool[];
+    onModelDelta?: (delta: ModelStreamDelta) => void;
+    signal?: AbortSignal;
   }): Promise<DirectCompletionResult> {
     const { modelIdentifier, messages, tools } = params;
     log.debug('generateChatCompletion: Entering method', {
@@ -980,8 +983,13 @@ class ModelService {
         maxTokens: resolvedMaxTokens,
       });
 
-      const { completion, media, routing } = await adapter.createCompletion({
+      const createCompletion = params.onModelDelta && adapter.createStreamCompletion
+        ? adapter.createStreamCompletion.bind(adapter)
+        : adapter.createCompletion.bind(adapter);
+      const { completion, media, routing } = await createCompletion({
         caller: params.caller,
+        onModelDelta: params.onModelDelta,
+        signal: params.signal,
         model,
         apiKey: decryptedApiKey,
         messages,
