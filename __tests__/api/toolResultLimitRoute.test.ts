@@ -32,11 +32,11 @@ beforeEach(() => {
 });
 
 describe('/api/tool-result-limit', () => {
-  it('shows the defaults: off, automatic, 256 KB custom value, 10,000 lines', async () => {
+  it('shows the defaults: on, automatic, 256 KB custom value, 10,000 lines', async () => {
     const response = await GET(makeLocalRequest({ url: 'http://localhost/api/tool-result-limit' }));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ settings: {
-      toolResultTruncationEnabled: false, toolResultLimitMode: 'auto',
+      toolResultTruncationEnabled: true, toolResultLimitMode: 'auto',
       toolResultMaxBytes: 256 * 1024, toolResultMaxLines: 10_000,
     } });
   });
@@ -44,22 +44,22 @@ describe('/api/tool-result-limit', () => {
   it('saves a change, keeps other stored settings and applies it to the next tool call at once', async () => {
     stored.set(KEY, { textThresholdChars: 4096 });
     // Warm the 30-second settings cache with the old value.
-    expect((await getRunResourceSettings()).toolResultTruncationEnabled).toBe(false);
+    expect((await getRunResourceSettings()).toolResultTruncationEnabled).toBe(true);
 
     const response = await PATCH(makeLocalRequest({ body: {
-      toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 32 * 1024, toolResultMaxLines: 500,
+      toolResultTruncationEnabled: false, toolResultLimitMode: 'custom', toolResultMaxBytes: 32 * 1024, toolResultMaxLines: 500,
     } }));
 
     expect(response.status).toBe(200);
     expect((await response.json()).settings).toEqual({
-      toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 32 * 1024, toolResultMaxLines: 500,
+      toolResultTruncationEnabled: false, toolResultLimitMode: 'custom', toolResultMaxBytes: 32 * 1024, toolResultMaxLines: 500,
     });
     expect(stored.get(KEY)).toEqual({
-      textThresholdChars: 4096, toolResultTruncationEnabled: true, toolResultLimitMode: 'custom',
+      textThresholdChars: 4096, toolResultTruncationEnabled: false, toolResultLimitMode: 'custom',
       toolResultMaxBytes: 32 * 1024, toolResultMaxLines: 500,
     });
     expect(await getRunResourceSettings()).toMatchObject({
-      textThresholdChars: 4096, toolResultTruncationEnabled: true, toolResultMaxBytes: 32 * 1024,
+      textThresholdChars: 4096, toolResultTruncationEnabled: false, toolResultMaxBytes: 32 * 1024,
     });
   });
 

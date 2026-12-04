@@ -2,8 +2,10 @@
 
 Some tools answer with a lot of text: a long log, a big web page, a whole
 file. Sending all of it to the model costs money, slows the run and can fill
-the model's memory for the conversation (its *context window*). FLUJO can
-store such a result as a **run resource** instead. The model then sees the
+the model's memory for the conversation (its *context window*). Every later
+model call sends the whole history again, so one large result is paid for on
+each tool round. FLUJO therefore stores such a result as a **run resource**
+instead, **by default**. The model then sees the
 beginning and the end of the result, plus a link (`flujo://run/...`). It reads
 the rest with the `read_resource` tool, in parts if needed (`max_chars` and
 `start_char`).
@@ -15,8 +17,8 @@ results to a resource.**
 
 | Control | What it does |
 |---|---|
-| Move large tool results to a resource | On: results over the limit are moved. Off (the default): results stay in the conversation, except the safety case below. |
-| Automatic (based on the model) | The default size. A result may use an eighth of the model's context window. That is about 98 KB for a 200,000-token model, 500,000 bytes for a 1-million-token model, never less than 16 KB. |
+| Move large tool results to a resource | On (the default): results over the limit are moved. Off: results stay in the conversation, except the safety case below. |
+| Automatic (based on the model) | The default size. A result may use a fiftieth of the model's context window, never less than 16 KB and never more than 64 KB. That is 16 KB for a 200,000-token model and 64 KB for a 1-million-token model. |
 | Custom size | Your own limit in whole kilobytes, from 1 to 102,400 (100 MB). |
 | Line limit | Results with more lines are moved too. 0 means no line limit. Default: 10,000. |
 
@@ -34,7 +36,7 @@ output** → **Tool result size limit**:
 | Choice | What it does |
 |---|---|
 | Use the workspace setting (Settings → Advanced) | The default. The step follows Settings → Advanced. |
-| Automatic (based on the model) | An eighth of the step model's context window, even when the workspace switch is off. |
+| Automatic (based on the model) | The automatic size for the step model's context window (16 KB to 64 KB), even when the workspace switch is off. |
 | Custom size | **Size limit for this step (KB)**, whole kilobytes from 1 to 102,400. "Save changes" stays off until the number is valid. |
 | Keep results in full | Results stay in the conversation, even when the workspace limit is on. The safety net below still applies. |
 
@@ -52,11 +54,29 @@ with a "context too long" error. The same ceiling lowers a custom limit that is
 larger than the model can take.
 
 When a model does not state its context window, FLUJO assumes 128,000 tokens.
-Then the safety ceiling is 256 KB and the automatic limit is 64 KB. Set the
+Then the safety ceiling is 256 KB and the automatic limit is 16 KB. Set the
 context window on the model in **AI Setup** to get numbers that fit the model.
 
 FLUJO counts four characters per token here, the same estimate it uses for
 the rest of its context checks.
+
+## Why the history is not shortened later
+
+A provider such as Anthropic caches the start of every request. A call that
+sends the same start as the one before pays about a tenth of the normal price
+for it; a call whose start changed pays a surcharge to write it again. FLUJO
+bounds a tool result **once**, when it is produced, and then sends the history
+append-only: each request begins with exactly the bytes of the previous one.
+Shortening old messages on every turn (the older "keep the last N messages"
+behaviour) moved the start on each turn and made long agent runs several times
+more expensive. That behaviour is now opt-in: set `historyKeepRecentMessages`
+under `experimental` in the settings to turn it back on. A conversation that
+really outgrows the context window is still handled by summarizing or by the
+overflow refit, once, when it happens.
+
+`__tests__/model/wireHistoryAppendOnly.test.ts` drives several tool rounds
+through the model handler and fails when a request does not start with the
+exact bytes of the one before it.
 
 ## Which runs it covers
 

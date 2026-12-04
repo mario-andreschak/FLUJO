@@ -16,31 +16,45 @@ import {
 } from '@/shared/toolResultLimit';
 import { DEFAULT_RUN_RESOURCE_SETTINGS, type RunResourceSettings } from '@/shared/types/runResources';
 
+const offSettings: RunResourceSettings = { ...DEFAULT_RUN_RESOURCE_SETTINGS, toolResultTruncationEnabled: false };
+
 const on = (extra: Partial<RunResourceSettings> = {}): RunResourceSettings => ({
   ...DEFAULT_RUN_RESOURCE_SETTINGS, toolResultTruncationEnabled: true, ...extra,
 });
 
 describe('resolveToolResultBound', () => {
-  it('is off by default and then only applies the safety ceiling (half the window, no line limit)', () => {
-    expect(DEFAULT_RUN_RESOURCE_SETTINGS.toolResultTruncationEnabled).toBe(false);
+  it('is on by default, so a large result is moved once instead of riding along on every later call', () => {
+    expect(DEFAULT_RUN_RESOURCE_SETTINGS.toolResultTruncationEnabled).toBe(true);
     expect(resolveToolResultBound(DEFAULT_RUN_RESOURCE_SETTINGS, 200_000)).toEqual({
+      maxBytes: 16 * 1024, maxLines: 10_000, reason: 'limit', safetyBytes: 400_000, contextWindow: 200_000, contextWindowKnown: true,
+    });
+    expect(resolveToolResultBound(undefined, 200_000)).toMatchObject({ maxBytes: 16 * 1024, reason: 'limit' });
+    expect(resolveToolResultBound({}, 200_000)).toMatchObject({ maxBytes: 16 * 1024, reason: 'limit' });
+  });
+
+  it('switched off, only applies the safety ceiling (half the window, no line limit)', () => {
+    expect(resolveToolResultBound(offSettings, 200_000)).toEqual({
       maxBytes: 400_000, maxLines: 0, reason: 'safety', safetyBytes: 400_000, contextWindow: 200_000, contextWindowKnown: true,
     });
+    expect(resolveToolResultBound({ toolResultTruncationEnabled: false }, 200_000)).toMatchObject({ reason: 'safety' });
   });
 
   it('assumes a 128K-token window when the model does not state one', () => {
     for (const window of [undefined, 0, -5, Number.NaN, Number.POSITIVE_INFINITY]) {
-      const bound = resolveToolResultBound(DEFAULT_RUN_RESOURCE_SETTINGS, window);
-      expect(bound).toMatchObject({ maxBytes: 256 * 1024, contextWindow: 131_072, contextWindowKnown: false });
+      expect(resolveToolResultBound(offSettings, window))
+        .toMatchObject({ maxBytes: 256 * 1024, contextWindow: 131_072, contextWindowKnown: false });
+      expect(resolveToolResultBound(DEFAULT_RUN_RESOURCE_SETTINGS, window))
+        .toMatchObject({ maxBytes: 16 * 1024, contextWindow: 131_072, contextWindowKnown: false });
     }
   });
 
-  it('automatic: an eighth of the window, at least 16 KiB, scaling with the model', () => {
+  it('automatic: a fiftieth of the window, from 16 KiB to 64 KiB, scaling with the model', () => {
     expect(resolveToolResultBound(on({ toolResultLimitMode: 'auto' }), 200_000))
-      .toMatchObject({ maxBytes: 100_000, maxLines: 10_000, reason: 'limit' });
-    expect(resolveToolResultBound(on({ toolResultLimitMode: 'auto' }), 1_000_000).maxBytes).toBe(500_000);
-    expect(resolveToolResultBound(on({ toolResultLimitMode: 'auto' })).maxBytes).toBe(64 * 1024);
-    // A 32K window would give 16,000 bytes; the floor keeps results useful.
+      .toMatchObject({ maxBytes: 16 * 1024, maxLines: 10_000, reason: 'limit' });
+    expect(resolveToolResultBound(on({ toolResultLimitMode: 'auto' }), 500_000).maxBytes).toBe(40_000);
+    expect(resolveToolResultBound(on({ toolResultLimitMode: 'auto' }), 1_000_000).maxBytes).toBe(64 * 1024);
+    expect(resolveToolResultBound(on({ toolResultLimitMode: 'auto' })).maxBytes).toBe(16 * 1024);
+    // A 32K window would give 2,560 bytes; the floor keeps results useful.
     expect(autoToolResultBytes(32_000)).toBe(16 * 1024);
   });
 
@@ -67,7 +81,7 @@ describe('resolveToolResultBound', () => {
   it('treats settings written before #1226 (no mode, bytes set) as custom', () => {
     expect(resolveToolResultBound({ toolResultTruncationEnabled: true, toolResultMaxBytes: 50_000 }, 200_000))
       .toMatchObject({ maxBytes: 50_000, reason: 'limit' });
-    expect(resolveToolResultBound({ toolResultTruncationEnabled: true }, 200_000).maxBytes).toBe(100_000);
+    expect(resolveToolResultBound({ toolResultTruncationEnabled: true }, 200_000).maxBytes).toBe(16 * 1024);
   });
 });
 
@@ -128,11 +142,17 @@ describe('normalizeRunResourceSettings', () => {
       toolResultTruncationEnabled: 'true', toolResultMaxBytes: 'big', toolResultMaxLines: -4, autoCaptureEnabled: false,
     });
     expect(settings).toMatchObject({
-      toolResultTruncationEnabled: false, toolResultLimitMode: 'auto',
+      toolResultTruncationEnabled: true, toolResultLimitMode: 'auto',
       toolResultMaxBytes: DEFAULT_RUN_RESOURCE_SETTINGS.toolResultMaxBytes,
       toolResultMaxLines: DEFAULT_RUN_RESOURCE_SETTINGS.toolResultMaxLines,
       autoCaptureEnabled: false,
     });
+  });
+
+  it('keeps an explicit off and falls back to on for a missing or broken switch', () => {
+    expect(normalizeRunResourceSettings({ toolResultTruncationEnabled: false }).toolResultTruncationEnabled).toBe(false);
+    expect(normalizeRunResourceSettings({}).toolResultTruncationEnabled).toBe(true);
+    expect(normalizeRunResourceSettings({ toolResultTruncationEnabled: 1 }).toolResultTruncationEnabled).toBe(true);
   });
 
   it('gives the Settings page exactly its four fields', () => {
@@ -146,8 +166,10 @@ describe('the limit an AI step sets for itself', () => {
   it('wins over the workspace setting in both directions and keeps the workspace line limit', () => {
     expect(resolveToolResultBound(DEFAULT_RUN_RESOURCE_SETTINGS, 200_000, { mode: 'custom', maxBytes: 2048 }))
       .toMatchObject({ maxBytes: 2048, maxLines: 10_000, reason: 'limit' });
+    expect(resolveToolResultBound(offSettings, 1_000_000, { mode: 'auto' }))
+      .toMatchObject({ maxBytes: 64 * 1024, maxLines: 10_000, reason: 'limit' });
     expect(resolveToolResultBound(on({ toolResultMaxLines: 50 }), 200_000, { mode: 'auto' }))
-      .toMatchObject({ maxBytes: 100_000, maxLines: 50, reason: 'limit' });
+      .toMatchObject({ maxBytes: 16 * 1024, maxLines: 50, reason: 'limit' });
     expect(resolveToolResultBound(on({ toolResultLimitMode: 'custom', toolResultMaxBytes: 1024 }), 200_000, { mode: 'off' }))
       .toMatchObject({ maxBytes: 400_000, maxLines: 0, reason: 'safety' });
   });
@@ -163,7 +185,7 @@ describe('the limit an AI step sets for itself', () => {
     for (const broken of [undefined, null, 'auto', [], { mode: 'custom' }, { mode: 'custom', maxBytes: 0 }, { mode: 'huge' }]) {
       expect(normalizeStepToolResultLimit(broken)).toBeUndefined();
     }
-    expect(resolveToolResultBound(on(), 200_000, { mode: 'custom', maxBytes: -5 } as never)).toMatchObject({ maxBytes: 100_000 });
+    expect(resolveToolResultBound(on(), 200_000, { mode: 'custom', maxBytes: -5 } as never)).toMatchObject({ maxBytes: 16 * 1024 });
   });
 });
 
