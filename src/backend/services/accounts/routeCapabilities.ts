@@ -225,6 +225,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/meetings/[meetingId]/resume': 'workspace',
   '/v1/meetings/[meetingId]/start': 'workspace',
   '/v1/models': 'workspace',
+  '/v1/responses': 'workspace',
   '/v1/persona-drafts': 'workspace',
   '/v1/persona-drafts/[draftId]': 'workspace',
   '/v1/personas': 'workspace',

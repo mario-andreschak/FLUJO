@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 251.
+Route files: 252.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -251,6 +251,7 @@ Route files: 251.
 | `/v1/personas/{personaId}/work-items/{workItemId}/control` | POST | [source](../../src/app/v1/personas/[personaId]/work-items/[workItemId]/control/route.ts) |
 | `/v1/personas/{personaId}/work-items/{workItemId}/runtime` | GET | [source](../../src/app/v1/personas/[personaId]/work-items/[workItemId]/runtime/route.ts) |
 | `/v1/personas/{personaId}/work-items/{workItemId}/source` | GET | [source](../../src/app/v1/personas/[personaId]/work-items/[workItemId]/source/route.ts) |
+| `/v1/responses` | OPTIONS, POST | [source](../../src/app/v1/responses/route.ts) |
 | `/v1/roles` | GET, POST | [source](../../src/app/v1/roles/route.ts) |
 | `/v1/roles/{roleId}` | DELETE, GET, PATCH, PUT | [source](../../src/app/v1/roles/[roleId]/route.ts) |
 | `/v1/roles/{roleId}/duplicate` | POST | [source](../../src/app/v1/roles/[roleId]/duplicate/route.ts) |

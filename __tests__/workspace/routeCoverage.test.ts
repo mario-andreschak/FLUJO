@@ -108,10 +108,10 @@ describe('workspace route coverage', () => {
         expect(wrapper).toContain('withWorkspaceRoute(');
         continue;
       }
-      if (pathname === '/v1/chat/completions') {
+      if (pathname === '/v1/chat/completions' || pathname === '/v1/responses') {
         // Input admission precedes query decoding. This exact decorator still
         // delegates every method to the ordinary authority/workspace wrapper.
-        expect(methods.sort()).toEqual(['GET', 'OPTIONS', 'POST']);
+        expect(methods.sort()).toEqual(pathname === '/v1/responses' ? ['OPTIONS', 'POST'] : ['GET', 'OPTIONS', 'POST']);
         expect(source).toContain("from '@/app/api/_workspace'");
         expect(source).toContain('const inWorkspace = withWorkspaceRoute(handler)');
         expect(source).toContain('ingress = await acquireChatIngressWhenAvailable(request)');
