@@ -7,6 +7,11 @@ type ChatFunctionTool = OpenAI.ChatCompletionFunctionTool;
 type ChatUserPart = OpenAI.ChatCompletionContentPart;
 type JsonObject = Record<string, unknown>;
 
+/** Images from a run of tool outputs wait here until the run ends, then follow it as one user turn. */
+interface ToolImages {
+  parts: ChatUserPart[];
+}
+
 export interface TranslatedResponsesRequest {
   chat: {
     model: string;
@@ -137,12 +142,18 @@ function appendToolCall(messages: ChatMessage[], id: string, name: string, args:
   messages.push({ role: 'assistant', content: null, tool_calls: [call] });
 }
 
-function appendToolResult(messages: ChatMessage[], callId: string, output: unknown, param: string): void {
+function appendToolResult(messages: ChatMessage[], pending: ToolImages, callId: string, output: unknown, param: string): void {
   const result = toolOutput(output, `${param}.output`);
   messages.push({ role: 'tool', tool_call_id: callId, content: result.text.length > 0 || result.images.length === 0 ? result.text : '(image)' });
   if (result.images.length > 0) {
-    messages.push({ role: 'user', content: [{ type: 'text', text: `Image returned by tool call ${callId}:` }, ...result.images] });
+    pending.parts.push({ type: 'text', text: `Image returned by tool call ${callId}:` }, ...result.images);
   }
+}
+
+function flushToolImages(messages: ChatMessage[], pending: ToolImages): void {
+  if (pending.parts.length === 0) return;
+  messages.push({ role: 'user', content: pending.parts });
+  pending.parts = [];
 }
 
 function appendMessage(messages: ChatMessage[], item: JsonObject, param: string): void {
@@ -158,9 +169,17 @@ function appendMessage(messages: ChatMessage[], item: JsonObject, param: string)
   }
 }
 
-function appendInputItem(messages: ChatMessage[], item: unknown, bindings: ToolBindings, sink: ToolSink | undefined, param: string): void {
+function appendInputItem(
+  messages: ChatMessage[], pending: ToolImages, item: unknown, bindings: ToolBindings, sink: ToolSink | undefined, param: string,
+): void {
   if (!isObject(item)) throw invalid(param, 'Each input item must be an object.');
   const type = text(item.type) ?? (item.role === undefined ? undefined : 'message');
+  if (type === 'function_call_output' || type === 'custom_tool_call_output') {
+    appendToolResult(messages, pending, callIdOf(item, param), item.output, param);
+    return;
+  }
+  if (type && SKIPPED_HISTORY_ITEMS.has(type)) return;
+  flushToolImages(messages, pending);
   switch (type) {
     case 'message':
       appendMessage(messages, item, param);
@@ -175,12 +194,7 @@ function appendInputItem(messages: ChatMessage[], item: unknown, bindings: ToolB
     case 'tool_search_output':
       if (sink) convertTools(item.tools, bindings, sink, `${param}.tools`);
       return;
-    case 'function_call_output':
-    case 'custom_tool_call_output':
-      appendToolResult(messages, callIdOf(item, param), item.output, param);
-      return;
     default:
-      if (type && SKIPPED_HISTORY_ITEMS.has(type)) return;
       throw new ResponsesRequestError('unsupported_input_item',
         `Input item type "${type ?? 'unknown'}" is not supported. FLUJO accepts messages, function calls, custom tool calls and their outputs.`, param);
   }
@@ -307,7 +321,9 @@ export function translateResponsesRequest(body: JsonObject): TranslatedResponses
   if (typeof body.input === 'string') {
     messages.push({ role: 'user', content: body.input });
   } else if (Array.isArray(body.input)) {
-    body.input.forEach((item, index) => appendInputItem(messages, item, bindings, sink, `input[${index}]`));
+    const pending: ToolImages = { parts: [] };
+    body.input.forEach((item, index) => appendInputItem(messages, pending, item, bindings, sink, `input[${index}]`));
+    flushToolImages(messages, pending);
   }
   if (messages.length === 0) throw invalid('input', 'input produced no messages.');
 

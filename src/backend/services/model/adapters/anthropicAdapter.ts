@@ -203,6 +203,15 @@ export function toAnthropicMessages(
   const out: Anthropic.MessageParam[] = [];
   let compaction: { record: AnthropicCompactionRecord; merged: boolean } | undefined;
 
+  const isToolResultTurn = (message: Anthropic.MessageParam | undefined): message is Anthropic.MessageParam & { content: Anthropic.ContentBlockParam[] } =>
+    message?.role === 'user' &&
+    Array.isArray(message.content) &&
+    message.content.every(b => (b as { type?: string }).type === 'tool_result');
+  const callsTool = (message: Anthropic.MessageParam | undefined, toolUseId: string): boolean =>
+    message?.role === 'assistant' &&
+    Array.isArray(message.content) &&
+    message.content.some(b => b.type === 'tool_use' && b.id === toolUseId);
+
   const pushToolResult = (toolUseId: string, content: string) => {
     const block: Anthropic.ToolResultBlockParam = {
       type: 'tool_result',
@@ -210,16 +219,19 @@ export function toAnthropicMessages(
       content,
     };
     const last = out[out.length - 1];
-    if (
-      last &&
-      last.role === 'user' &&
-      Array.isArray(last.content) &&
-      last.content.every(b => (b as { type?: string }).type === 'tool_result')
-    ) {
-      (last.content as Anthropic.ContentBlockParam[]).push(block);
-    } else {
-      out.push({ role: 'user', content: [block] });
+    if (isToolResultTurn(last)) {
+      last.content.push(block);
+      return;
     }
+    let call = out.length - 1;
+    while (call >= 0 && out[call].role === 'user') call--;
+    if (!callsTool(out[call], toolUseId)) {
+      out.push({ role: 'user', content: [block] });
+      return;
+    }
+    const answers = out[call + 1];
+    if (isToolResultTurn(answers)) answers.content.push(block);
+    else out.splice(call + 1, 0, { role: 'user', content: [block] });
   };
 
   for (const msg of messages) {

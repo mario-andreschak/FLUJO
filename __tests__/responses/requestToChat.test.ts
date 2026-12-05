@@ -111,6 +111,44 @@ describe('translateResponsesRequest', () => {
     expect(chat.messages[2]).toMatchObject({ role: 'user', content: [{ type: 'text' }, { type: 'image_url', image_url: { url: 'https://example.com/a.png' } }] });
   });
 
+  it('keeps the outputs of parallel calls together and sends their images after the last one', () => {
+    const ids = ['a', 'b', 'c', 'd'];
+    const { chat } = translateResponsesRequest({
+      model: 'model-Test',
+      input: [
+        { type: 'message', role: 'user', content: 'Look at these' },
+        ...ids.map(id => ({ type: 'function_call', call_id: id, name: 'view_image', arguments: '{}' })),
+        ...ids.map(id => ({ type: 'function_call_output', call_id: id, output: [{ type: 'input_image', image_url: `https://example.com/${id}.png`, detail: 'high' }] })),
+        { type: 'reasoning', summary: [] },
+        { type: 'message', role: 'user', content: 'What is wrong?' },
+      ],
+    });
+    expect(chat.messages.map(message => message.role)).toEqual(['user', 'assistant', 'tool', 'tool', 'tool', 'tool', 'user', 'user']);
+    expect(chat.messages.slice(2, 6)).toEqual(ids.map(id => ({ role: 'tool', tool_call_id: id, content: '(image)' })));
+    expect(chat.messages[6]).toEqual({
+      role: 'user',
+      content: ids.flatMap(id => [
+        { type: 'text', text: `Image returned by tool call ${id}:` },
+        { type: 'image_url', image_url: { url: `https://example.com/${id}.png`, detail: 'high' } },
+      ]),
+    });
+    expect(chat.messages[7]).toEqual({ role: 'user', content: 'What is wrong?' });
+  });
+
+  it('sends images owed by tool outputs before the next tool call', () => {
+    const { chat } = translateResponsesRequest({
+      model: 'model-Test',
+      input: [
+        { type: 'function_call', call_id: 'a', name: 'shot', arguments: '{}' },
+        { type: 'function_call_output', call_id: 'a', output: [{ type: 'input_text', text: 'saved' }, { type: 'input_image', image_url: 'https://example.com/a.png' }] },
+        { type: 'function_call', call_id: 'b', name: 'run', arguments: '{}' },
+        { type: 'function_call_output', call_id: 'b', output: 'ok' },
+      ],
+    });
+    expect(chat.messages.map(message => message.role)).toEqual(['assistant', 'tool', 'user', 'assistant', 'tool']);
+    expect(chat.messages[1]).toEqual({ role: 'tool', tool_call_id: 'a', content: 'saved' });
+  });
+
   it('maps a custom tool to a function with a single input string and back in history', () => {
     const { chat, bindings } = translateResponsesRequest({
       model: 'model-Test',

@@ -1073,6 +1073,16 @@ class ModelService {
         };
       }
 
+      const provider = ModelService.providerHttpError(error);
+      if (provider) {
+        const sanitized = ModelService.sanitizeProviderError(provider.body, provider.body ? undefined : `The provider refused the request (HTTP ${provider.status}).`);
+        return {
+          success: false,
+          error: { message: sanitized.message, type: sanitized.type, code: sanitized.code, param: sanitized.param ?? null },
+          statusCode: provider.status,
+        };
+      }
+
       return {
         success: false,
         error: {
@@ -1084,6 +1094,22 @@ class ModelService {
         statusCode: 500,
       };
     }
+  }
+
+  /**
+   * An HTTP error from a provider SDK other than OpenAI's (Anthropic, Gemini):
+   * it carries the response status and headers. Its 4xx must reach the client
+   * as a 4xx: as a 500 the client retries the same rejected request forever.
+   */
+  private static providerHttpError(
+    error: unknown,
+  ): { status: number; body: Record<string, unknown> | undefined } | undefined {
+    if (!(error instanceof Error) || !isRecord(error) || !isRecord(error.headers)) return undefined;
+    const status = error.status;
+    if (typeof status !== 'number' || !Number.isInteger(status) || status < 400 || status > 599) return undefined;
+    const payload = isRecord(error.error) ? error.error : undefined;
+    const body = payload && isRecord(payload.error) ? payload.error : payload;
+    return { status, body: body && typeof body.message === 'string' && body.message ? body : undefined };
   }
 
   /**

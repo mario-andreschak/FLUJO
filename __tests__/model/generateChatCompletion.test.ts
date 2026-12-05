@@ -19,6 +19,7 @@ afterEach(async () => { await privateFixture?.restore(); });
  *  - claude-cli + client tools is rejected instead of silently diverging.
  */
 import type { Model } from '@/shared/types/model';
+import Anthropic from '@anthropic-ai/sdk';
 
 // In-memory storage so the backend service never touches disk.
 const store: Record<string, unknown> = {};
@@ -622,6 +623,27 @@ describe('ModelService.generateChatCompletion — responses & errors', () => {
       expect(result.error.code).toBe('internal_error');
       expect(JSON.stringify(result)).not.toContain(SECRET);
     }
+  });
+
+  it('keeps the status of a refusal from the Anthropic SDK so the client does not retry it forever', async () => {
+    const body = { type: 'error', error: { type: 'invalid_request_error', message: 'messages.142: `tool_use` ids were found without `tool_result` blocks' } };
+    mockCreateCompletion.mockRejectedValue(new Anthropic.BadRequestError(400, body, undefined, new Headers({ 'request-id': 'req_1' })));
+
+    const result = await modelService.generateChatCompletion({ caller: 'outside-app', modelIdentifier: 'GPT Test', messages });
+
+    expect(result).toEqual({
+      success: false,
+      statusCode: 400,
+      error: { message: body.error.message, type: 'invalid_request_error', code: 'provider_error', param: null },
+    });
+  });
+
+  it('keeps the status of a provider refusal that has no readable body', async () => {
+    mockCreateCompletion.mockRejectedValue(new Anthropic.RateLimitError(429, undefined, undefined, new Headers()));
+
+    const result = await modelService.generateChatCompletion({ caller: 'outside-app', modelIdentifier: 'GPT Test', messages });
+
+    expect(result).toMatchObject({ success: false, statusCode: 429, error: { message: 'The provider refused the request (HTTP 429).', code: 'provider_error' } });
   });
 
   it('rejects a completion without choices as an invalid provider response', async () => {

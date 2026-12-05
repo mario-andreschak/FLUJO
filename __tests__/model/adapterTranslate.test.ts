@@ -102,6 +102,43 @@ describe('anthropic translation', () => {
     expect(toolResult[0]).toMatchObject({ type: 'tool_result', tool_use_id: 'call_1' });
   });
 
+  it('keeps every tool_result right after its tool_use when image turns sit between the tool results', () => {
+    const ids = ['toolu_a', 'toolu_b', 'toolu_c'];
+    const image = (id: string): OpenAI.ChatCompletionMessageParam => ({
+      role: 'user',
+      content: [{ type: 'text', text: `Image returned by tool call ${id}:` }, { type: 'image_url', image_url: { url: PNG_DATA_URL } }],
+    });
+    const { messages } = toAnthropicMessages([
+      { role: 'user', content: 'Look at these' },
+      {
+        role: 'assistant',
+        content: null,
+        tool_calls: ids.map(id => ({ id, type: 'function' as const, function: { name: 'view_image', arguments: '{}' } })),
+      },
+      ...ids.flatMap(id => [{ role: 'tool' as const, tool_call_id: id, content: '(image)' }, image(id)]),
+    ]);
+
+    expect(messages.map(m => m.role)).toEqual(['user', 'assistant', 'user', 'user', 'user', 'user']);
+    expect(messages[2].content).toEqual(ids.map(id => ({ type: 'tool_result', tool_use_id: id, content: '(image)' })));
+    for (const [index, id] of ids.entries()) {
+      expect((messages[3 + index].content as Array<{ type: string; text?: string }>)[0]).toEqual({ type: 'text', text: `Image returned by tool call ${id}:` });
+    }
+  });
+
+  it('leaves a tool result for an unknown call in its own turn', () => {
+    const { messages } = toAnthropicMessages([
+      { role: 'user', content: 'Hi' },
+      { role: 'assistant', content: null, tool_calls: [{ id: 'toolu_a', type: 'function', function: { name: 'run', arguments: '{}' } }] },
+      { role: 'tool', tool_call_id: 'toolu_a', content: 'ok' },
+      { role: 'user', content: 'Next' },
+      { role: 'tool', tool_call_id: 'toolu_other', content: 'late' },
+    ]);
+
+    expect(messages.map(m => m.role)).toEqual(['user', 'assistant', 'user', 'user', 'user']);
+    expect(messages[2].content).toEqual([{ type: 'tool_result', tool_use_id: 'toolu_a', content: 'ok' }]);
+    expect(messages[4].content).toEqual([{ type: 'tool_result', tool_use_id: 'toolu_other', content: 'late' }]);
+  });
+
   it('maps a multipart user turn to text + base64 image blocks', () => {
     const { messages } = toAnthropicMessages(MULTIMODAL_CONVERSATION);
     expect(messages).toHaveLength(1);
