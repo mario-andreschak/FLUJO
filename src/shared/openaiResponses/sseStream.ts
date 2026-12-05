@@ -1,7 +1,20 @@
-import type { ChatStreamChunk, ResponsesEvent, ResponsesStreamBuilder } from './streamBuilder';
+import type { ChatStreamChunk, ResponsesEvent } from './streamBuilder';
 
 const KEEPALIVE_MS = 15_000;
 const KEEPALIVE_FRAME = ': keepalive\n\n';
+
+export interface SseBuilder {
+  readonly isTerminal: boolean;
+  begin(): ResponsesEvent[];
+  accept(chunk: ChatStreamChunk): ResponsesEvent[];
+  finish(): ResponsesEvent[];
+  fail(failure: { code: string; message: string }): ResponsesEvent[];
+}
+
+export interface SseOptions {
+  keepaliveMs?: number;
+  keepaliveFrame?: string;
+}
 
 function parseChunk(block: string): ChatStreamChunk | undefined {
   const payload = block
@@ -22,10 +35,10 @@ function failureMessage(error: unknown): string {
   return error instanceof Error && error.message ? error.message : 'The model stream was interrupted.';
 }
 
-export function toResponsesSse(
+export function toSse(
   source: ReadableStream<Uint8Array>,
-  builder: ResponsesStreamBuilder,
-  keepaliveMs = KEEPALIVE_MS,
+  builder: SseBuilder,
+  { keepaliveMs = KEEPALIVE_MS, keepaliveFrame = KEEPALIVE_FRAME }: SseOptions = {},
 ): ReadableStream<Uint8Array> {
   const reader = source.getReader();
   const decoder = new TextDecoder();
@@ -70,7 +83,7 @@ export function toResponsesSse(
         for (;;) {
           const result = await readOrKeepalive();
           if (!result) {
-            controller.enqueue(encoder.encode(KEEPALIVE_FRAME));
+            controller.enqueue(encoder.encode(keepaliveFrame));
             return;
           }
           if (result.done) {
@@ -98,4 +111,12 @@ export function toResponsesSse(
       await reader.cancel(reason).catch(() => undefined);
     },
   });
+}
+
+export function toResponsesSse(
+  source: ReadableStream<Uint8Array>,
+  builder: SseBuilder,
+  keepaliveMs = KEEPALIVE_MS,
+): ReadableStream<Uint8Array> {
+  return toSse(source, builder, { keepaliveMs });
 }

@@ -1,0 +1,133 @@
+import { completionToMessage } from '@/shared/anthropicMessages/completionToMessage';
+import { MESSAGES_PING_FRAME, MessagesStreamBuilder } from '@/shared/anthropicMessages/streamBuilder';
+import { usageFromChat } from '@/shared/anthropicMessages/wire';
+import { toSse } from '@/shared/openaiResponses/sseStream';
+import type { ChatStreamChunk, ResponsesEvent } from '@/shared/openaiResponses/streamBuilder';
+import { ToolBindings } from '@/shared/openaiResponses/toolBindings';
+
+function bindings() {
+  const bound = new ToolBindings();
+  bound.register({ kind: 'function', name: 'Read' });
+  return bound;
+}
+
+function run(chunks: ChatStreamChunk[], expose = true): ResponsesEvent[] {
+  const builder = new MessagesStreamBuilder('model-Test', bindings(), expose);
+  const events = builder.begin();
+  for (const chunk of chunks) events.push(...builder.accept(chunk));
+  events.push(...builder.finish());
+  return events;
+}
+
+const text = (content: string): ChatStreamChunk => ({ choices: [{ delta: { content } }] });
+const tool = (index: number, id: string | undefined, name: string | undefined, args: string): ChatStreamChunk =>
+  ({ choices: [{ delta: { tool_calls: [{ index, ...(id ? { id } : {}), function: { ...(name ? { name } : {}), arguments: args } }] } }] });
+const finish = (reason: string, usage?: ChatStreamChunk['usage']): ChatStreamChunk =>
+  ({ choices: [{ delta: {}, finish_reason: reason }], ...(usage ? { usage } : {}) });
+const types = (events: ResponsesEvent[]) => events.map(event => event.event);
+
+describe('usageFromChat', () => {
+  it('splits cached input out of the prompt count without counting it twice', () => {
+    expect(usageFromChat({ prompt_tokens: 100, completion_tokens: 7, prompt_tokens_details: { cached_tokens: 60, cache_write_tokens: 30 } }))
+      .toEqual({ input_tokens: 10, output_tokens: 7, cache_read_input_tokens: 60, cache_creation_input_tokens: 30 });
+    expect(usageFromChat(undefined)).toEqual({ input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 });
+  });
+});
+
+describe('completionToMessage', () => {
+  it('builds a Message with text and tool_use blocks', () => {
+    const message = completionToMessage({
+      choices: [{ message: { content: 'Reading.', tool_calls: [{ id: 'toolu_1', function: { name: 'Read', arguments: '{"path":"a.txt"}' } }] }, finish_reason: 'tool_calls' }],
+      usage: { prompt_tokens: 4, completion_tokens: 6 },
+    }, 'model-Test', bindings(), true);
+    expect(message).toMatchObject({
+      type: 'message', role: 'assistant', model: 'model-Test', stop_reason: 'tool_use', stop_sequence: null,
+      content: [{ type: 'text', text: 'Reading.' }, { type: 'tool_use', id: 'toolu_1', name: 'Read', input: { path: 'a.txt' } }],
+      usage: { input_tokens: 4, output_tokens: 6 },
+    });
+    expect(message.id).toMatch(/^msg_/);
+  });
+
+  it('reports max_tokens and hides tool calls a flow ran itself', () => {
+    const message = completionToMessage({
+      choices: [{ message: { content: 'Cut', tool_calls: [{ id: 'call_1', function: { name: 'internal', arguments: '{}' } }] }, finish_reason: 'length' }],
+    }, 'flow-Helper', bindings(), false);
+    expect(message.content).toEqual([{ type: 'text', text: 'Cut' }]);
+    expect(message.stop_reason).toBe('max_tokens');
+  });
+});
+
+describe('MessagesStreamBuilder', () => {
+  it('streams text then a tool call in the Anthropic event order', () => {
+    const events = run([
+      text('Rea'), text('ding.'),
+      tool(0, 'toolu_1', 'Read', '{"pa'), tool(0, undefined, undefined, 'th":"a.txt"}'),
+      finish('tool_calls', { prompt_tokens: 9, completion_tokens: 3 }),
+    ]);
+    expect(types(events)).toEqual([
+      'message_start',
+      'content_block_start', 'content_block_delta', 'content_block_delta', 'content_block_stop',
+      'content_block_start', 'content_block_delta', 'content_block_stop',
+      'message_delta', 'message_stop',
+    ]);
+    expect(events[0].data).toMatchObject({ type: 'message_start', message: { role: 'assistant', model: 'model-Test', content: [], stop_reason: null } });
+    expect(events[1].data).toEqual({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
+    expect(events[2].data).toEqual({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Rea' } });
+    expect(events[5].data).toEqual({ type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'toolu_1', name: 'Read', input: {} } });
+    expect(events[6].data).toEqual({ type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: '{"path":"a.txt"}' } });
+    expect(events[8].data).toEqual({
+      type: 'message_delta', delta: { stop_reason: 'tool_use', stop_sequence: null },
+      usage: { input_tokens: 9, output_tokens: 3, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
+    });
+  });
+
+  it('keeps flow-internal tool calls out of the stream', () => {
+    const events = run([text('Done'), tool(0, 'call_1', 'internal', '{}'), finish('stop')], false);
+    expect(types(events)).toEqual(['message_start', 'content_block_start', 'content_block_delta', 'content_block_stop', 'message_delta', 'message_stop']);
+    expect(events.at(-2)?.data).toMatchObject({ delta: { stop_reason: 'end_turn' } });
+  });
+
+  it('sends an error event when the model fails or the stream stops early', () => {
+    expect(types(run([text('x'), { error: { message: 'boom', code: 'model_stream_failed' } }]))).toEqual([
+      'message_start', 'content_block_start', 'content_block_delta', 'error',
+    ]);
+    const early = run([text('x')]);
+    expect(early.at(-1)?.data).toEqual({ type: 'error', error: { type: 'api_error', message: 'The model stream ended before it finished.' } });
+  });
+});
+
+describe('toSse with the Messages builder', () => {
+  async function readAll(stream: ReadableStream<Uint8Array>): Promise<string> {
+    const reader = stream.getReader();
+    const decoder = new TextDecoder();
+    let out = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return out;
+      out += decoder.decode(value);
+    }
+  }
+
+  it('sends Anthropic ping frames while the model is quiet', async () => {
+    const encoder = new TextEncoder();
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    const parts = [`data: ${JSON.stringify(text('a'))}\n\n`, `data: ${JSON.stringify(finish('stop'))}\n\ndata: [DONE]\n\n`];
+    const source = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        const next = parts.shift();
+        if (next === undefined) { controller.close(); return; }
+        if (parts.length === 0) await hold;
+        controller.enqueue(encoder.encode(next));
+      },
+    });
+    const builder = new MessagesStreamBuilder('model-Test', bindings(), true);
+    const out = readAll(toSse(source, builder, { keepaliveMs: 10, keepaliveFrame: MESSAGES_PING_FRAME }));
+    await new Promise(resolve => setTimeout(resolve, 40));
+    release();
+    const body = await out;
+    expect(body).toContain(MESSAGES_PING_FRAME);
+    expect(body).not.toContain(': keepalive');
+    expect(body.trim().endsWith('data: {"type":"message_stop"}')).toBe(true);
+  });
+});
