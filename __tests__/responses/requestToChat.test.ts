@@ -145,6 +145,40 @@ describe('translateResponsesRequest', () => {
     expect(failure({ model: 'model-Test', input: 'x', tools: [{ type: 'teleport' }] }).code).toBe('unsupported_tool_type');
   });
 
+  it('offers tools that arrive as additional_tools or tool_search_output input items', () => {
+    const { chat, bindings } = translateResponsesRequest({
+      model: 'model-Test',
+      tools: [weather],
+      input: [
+        { type: 'message', role: 'user', content: 'hi' },
+        { type: 'additional_tools', role: 'developer', tools: [
+          { type: 'function', name: 'late_tool', parameters: { type: 'object', properties: {} } },
+          { type: 'web_search' },
+        ] },
+        { type: 'tool_search_call', call_id: 'ts_1', arguments: {} },
+        { type: 'tool_search_output', call_id: 'ts_1', tools: [
+          { type: 'namespace', name: 'mcp__srv__', tools: [{ type: 'function', name: 'inner' }] },
+        ] },
+      ],
+    });
+    expect(chat.tools?.map(tool => tool.function.name)).toEqual(['get_weather', 'late_tool', 'mcp__srv__inner']);
+    expect(bindings.chatNameFor({ name: 'inner', namespace: 'mcp__srv__' })).toBe('mcp__srv__inner');
+    expect(chat.messages).toEqual([{ role: 'user', content: 'hi' }]);
+  });
+
+  it('drops additional_tools when tool_choice is none', () => {
+    const { chat } = translateResponsesRequest({
+      model: 'model-Test', tool_choice: 'none',
+      input: [{ type: 'additional_tools', role: 'developer', tools: [weather] }, { type: 'message', role: 'user', content: 'hi' }],
+    });
+    expect(chat.tools).toBeUndefined();
+  });
+
+  it('names the failing additional_tools entry', () => {
+    expect(failure({ model: 'm', input: [{ type: 'additional_tools', role: 'developer', tools: [{ type: 'teleport' }] }] }))
+      .toMatchObject({ code: 'unsupported_tool_type', param: 'input[0].tools[0]' });
+  });
+
   it('explains what it cannot accept', () => {
     expect(failure({ input: 'x' })).toMatchObject({ code: 'invalid_request', param: 'model' });
     expect(failure({ model: 'm' })).toMatchObject({ code: 'invalid_request', param: 'input' });

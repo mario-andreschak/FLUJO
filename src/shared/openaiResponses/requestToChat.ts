@@ -25,7 +25,7 @@ export interface TranslatedResponsesRequest {
 }
 
 const SKIPPED_HISTORY_ITEMS = new Set([
-  'reasoning', 'compaction', 'web_search_call', 'file_search_call', 'image_generation_call', 'code_interpreter_call',
+  'reasoning', 'compaction', 'tool_search_call', 'web_search_call', 'file_search_call', 'image_generation_call', 'code_interpreter_call',
 ]);
 const HOSTED_TOOL_TYPES = new Set([
   'web_search', 'web_search_preview', 'web_search_2025_08_26', 'file_search', 'code_interpreter', 'image_generation',
@@ -158,7 +158,7 @@ function appendMessage(messages: ChatMessage[], item: JsonObject, param: string)
   }
 }
 
-function appendInputItem(messages: ChatMessage[], item: unknown, bindings: ToolBindings, param: string): void {
+function appendInputItem(messages: ChatMessage[], item: unknown, bindings: ToolBindings, sink: ToolSink | undefined, param: string): void {
   if (!isObject(item)) throw invalid(param, 'Each input item must be an object.');
   const type = text(item.type) ?? (item.role === undefined ? undefined : 'message');
   switch (type) {
@@ -170,6 +170,10 @@ function appendInputItem(messages: ChatMessage[], item: unknown, bindings: ToolB
       return;
     case 'custom_tool_call':
       appendToolCall(messages, callIdOf(item, param), toolCallName(item, bindings, param), customToolArguments(text(item.input) ?? ''));
+      return;
+    case 'additional_tools':
+    case 'tool_search_output':
+      if (sink) convertTools(item.tools, bindings, sink, `${param}.tools`);
       return;
     case 'function_call_output':
     case 'custom_tool_call_output':
@@ -221,13 +225,18 @@ function registerTool(tool: JsonObject, namespace: string | undefined, bindings:
   });
 }
 
-function convertTools(tools: unknown, bindings: ToolBindings): { tools: ChatFunctionTool[]; ignored: string[] } {
-  const out: ChatFunctionTool[] = [];
-  const ignored: string[] = [];
-  if (tools === undefined || tools === null) return { tools: out, ignored };
-  if (!Array.isArray(tools)) throw invalid('tools', 'tools must be an array.');
+interface ToolSink {
+  tools: ChatFunctionTool[];
+  ignored: string[];
+}
+
+function convertTools(tools: unknown, bindings: ToolBindings, sink: ToolSink, listParam: string): void {
+  const out = sink.tools;
+  const ignored = sink.ignored;
+  if (tools === undefined || tools === null) return;
+  if (!Array.isArray(tools)) throw invalid(listParam, `${listParam} must be an array.`);
   tools.forEach((tool, index) => {
-    const param = `tools[${index}]`;
+    const param = `${listParam}[${index}]`;
     if (!isObject(tool)) throw invalid(param, 'Each tool must be an object.');
     const type = text(tool.type);
     if (type === 'function' || type === 'custom') {
@@ -248,7 +257,6 @@ function convertTools(tools: unknown, bindings: ToolBindings): { tools: ChatFunc
       throw new ResponsesRequestError('unsupported_tool_type', `Tool type "${type ?? 'unknown'}" is not supported by FLUJO.`, param);
     }
   });
-  return { tools: out, ignored };
 }
 
 function echoOf(body: JsonObject, instructions: string | undefined): ResponseEcho {
@@ -290,14 +298,16 @@ export function translateResponsesRequest(body: JsonObject): TranslatedResponses
   }
 
   const bindings = new ToolBindings();
-  const converted = body.tool_choice === 'none' ? { tools: [], ignored: [] } : convertTools(body.tools, bindings);
+  const converted: ToolSink = { tools: [], ignored: [] };
+  const sink = body.tool_choice === 'none' ? undefined : converted;
+  if (sink) convertTools(body.tools, bindings, sink, 'tools');
 
   const messages: ChatMessage[] = [];
   if (instructions) messages.push({ role: 'system', content: instructions });
   if (typeof body.input === 'string') {
     messages.push({ role: 'user', content: body.input });
   } else if (Array.isArray(body.input)) {
-    body.input.forEach((item, index) => appendInputItem(messages, item, bindings, `input[${index}]`));
+    body.input.forEach((item, index) => appendInputItem(messages, item, bindings, sink, `input[${index}]`));
   }
   if (messages.length === 0) throw invalid('input', 'input produced no messages.');
 

@@ -146,7 +146,7 @@ const CURATED_GROUPS: ApiGroup[] = [
           { name: 'model', type: 'string', required: true, description: 'flow-<NAME>, model-<NAME> or policy/<NAME>, as listed by /v1/models.' },
           { name: 'input', type: 'string | InputItem[]', required: true, description: 'Text, or messages, function_call, function_call_output, custom_tool_call and custom_tool_call_output items. Reasoning items are skipped.' },
           { name: 'instructions', type: 'string', description: 'System prompt placed first.' },
-          { name: 'tools', type: 'Tool[]', description: 'function, custom and namespace tools. The model\'s calls come back as function_call / custom_tool_call items for the client to run. Only model- and policy/ ids expose them: a flow runs its own tools. Hosted tools such as web_search are ignored.' },
+          { name: 'tools', type: 'Tool[]', description: 'function, custom and namespace tools, also when they arrive as additional_tools or tool_search_output input items. The model\'s calls come back as function_call / custom_tool_call items for the client to run. Only model- and policy/ ids expose them: a flow runs its own tools. Hosted tools such as web_search are ignored.' },
           { name: 'tool_choice', type: 'string | object', description: '"none" offers no tools; other values are ignored and the model decides.' },
           { name: 'stream', type: 'boolean', description: 'Stream response.* events as SSE.' },
           { name: 'temperature, top_p, max_output_tokens', type: 'number', description: 'Passed to the model. Reaching max_output_tokens ends the response as incomplete.' },
