@@ -1,6 +1,6 @@
 {
   "name": "flujo-ai",
-  "version": "3.48.12",
+  "version": "3.48.13",
   "license": "SEE LICENSE IN LICENSE",
   "homepage": "https://flujo.com.co/",
   "repository": {
@@ -137,10 +137,10 @@
     "@google/genai": "^3.6.1",
     "@hyzyla/pdfium": "3.0.0",
     "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
-    "@mario.andreschak/mcp-bash": "3.48.12",
-    "@mario.andreschak/mcp-browser": "3.48.12",
-    "@mario.andreschak/mcp-filesystem": "3.48.12",
-    "@mario.andreschak/mcp-flujo": "3.48.12",
+    "@mario.andreschak/mcp-bash": "3.48.13",
+    "@mario.andreschak/mcp-browser": "3.48.13",
+    "@mario.andreschak/mcp-filesystem": "3.48.13",
+    "@mario.andreschak/mcp-flujo": "3.48.13",
     "@modelcontextprotocol/client": "^2.4.0",
     "@modelcontextprotocol/core": "^2.4.0",
     "@modelcontextprotocol/ext-apps": "^2.0.4",
