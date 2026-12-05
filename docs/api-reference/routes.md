@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 252.
+Route files: 254.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -210,6 +210,8 @@ Route files: 252.
 | `/v1/meetings/{meetingId}/private-notes` | POST | [source](../../src/app/v1/meetings/[meetingId]/private-notes/route.ts) |
 | `/v1/meetings/{meetingId}/resume` | POST | [source](../../src/app/v1/meetings/[meetingId]/resume/route.ts) |
 | `/v1/meetings/{meetingId}/start` | POST | [source](../../src/app/v1/meetings/[meetingId]/start/route.ts) |
+| `/v1/messages` | OPTIONS, POST | [source](../../src/app/v1/messages/route.ts) |
+| `/v1/messages/count_tokens` | OPTIONS, POST | [source](../../src/app/v1/messages/count_tokens/route.ts) |
 | `/v1/models` | GET | [source](../../src/app/v1/models/route.ts) |
 | `/v1/persona-drafts` | GET, POST | [source](../../src/app/v1/persona-drafts/route.ts) |
 | `/v1/persona-drafts/{draftId}` | DELETE, GET, PATCH | [source](../../src/app/v1/persona-drafts/[draftId]/route.ts) |

@@ -157,6 +157,28 @@ const CURATED_GROUPS: ApiGroup[] = [
         ],
         response: 'A Response object, or an SSE stream of response.created, response.output_item.added, response.output_text.delta, response.function_call_arguments.delta, response.completed and related events when stream=true.',
       },
+      {
+        method: 'POST',
+        alsoMethods: ['OPTIONS'],
+        path: '/v1/messages',
+        summary:
+          'Anthropic Messages API, for clients such as Claude Code and the Anthropic SDKs (set ANTHROPIC_BASE_URL to this instance, without /v1). Runs a flow (flow-<NAME>) or answers directly from a configured model of any provider (model-<NAME>, policy/<NAME>). Supports streaming with the Messages event stream, tool_use and tool_result blocks, images, PDF documents and usage. CORS-enabled; rate-limited like chat completions.',
+        paramsLabel: 'Body',
+        params: [
+          { name: 'model', type: 'string', required: true, description: 'flow-<NAME>, model-<NAME> or policy/<NAME>, as listed by /v1/models.' },
+          { name: 'messages', type: 'Message[]', required: true, description: 'user, assistant and system messages with text, image, document, tool_use and tool_result blocks. Thinking blocks are skipped.' },
+          { name: 'system', type: 'string | TextBlock[]', description: 'System prompt placed first.' },
+          { name: 'tools', type: 'Tool[]', description: 'Client tools with an input_schema. The model\'s calls come back as tool_use blocks for the client to run. Only model- and policy/ ids expose them: a flow runs its own tools. Anthropic server tools such as web_search are ignored.' },
+          { name: 'tool_choice', type: 'object', description: '{ type: "none" } offers no tools; other values are ignored and the model decides.' },
+          { name: 'stream', type: 'boolean', description: 'Stream message_start, content_block_*, message_delta and message_stop events as SSE.' },
+          { name: 'max_tokens, temperature, top_p', type: 'number', description: 'Passed to the model. Reaching max_tokens ends the message with stop_reason max_tokens.' },
+        ],
+        notes: [
+          'POST /v1/messages/count_tokens takes the same body and answers { input_tokens } with an estimate.',
+          'thinking, stop_sequences, top_k, cache_control and beta headers are accepted and ignored. Errors use the Anthropic shape { type: "error", error: { type, message } }.',
+        ],
+        response: 'A Message object, or an SSE stream of message_start, content_block_start, content_block_delta, content_block_stop, message_delta and message_stop events when stream=true.',
+      },
     ],
   },
   {

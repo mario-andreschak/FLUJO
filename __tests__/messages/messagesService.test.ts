@@ -1,0 +1,151 @@
+jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
+  FlowExecutor: { conversationStates: new Map() },
+}));
+
+jest.mock('@/backend/execution/flow/runFlow', () => ({
+  runFlow: jest.fn(),
+}));
+
+jest.mock('@/backend/services/model', () => ({
+  modelService: { generateChatCompletion: jest.fn() },
+}));
+
+import { NextRequest } from 'next/server';
+import { handleCountTokensRequest, handleMessagesRequest } from '@/app/v1/messages/messagesService';
+import { modelService } from '@/backend/services/model';
+import { acquireChatIngress, getChatIngressDiagnostics } from '@/utils/http/chatIngress';
+
+const generateChatCompletion = modelService.generateChatCompletion as jest.Mock;
+
+const completion = (message: Record<string, unknown>, finishReason = 'stop') => ({
+  success: true,
+  completion: {
+    id: 'chatcmpl-1', object: 'chat.completion', created: 1_700_000_000, model: 'upstream-model',
+    choices: [{ index: 0, message: { role: 'assistant', ...message }, finish_reason: finishReason }],
+    usage: { prompt_tokens: 4, completion_tokens: 6, total_tokens: 10 },
+  },
+});
+
+async function call(handler: typeof handleMessagesRequest, path: string, body: unknown) {
+  const request = new NextRequest(`http://localhost${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01', 'x-api-key': 'placeholder' },
+    body: JSON.stringify(body),
+  });
+  const ingress = acquireChatIngress(request);
+  try { return await handler(request, ingress); }
+  finally { ingress.release(); }
+}
+
+const post = (body: unknown) => call(handleMessagesRequest, '/v1/messages', body);
+
+function parseSse(text: string): Array<{ event: string; data: any }> {
+  return text.trim().split('\n\n').filter(block => block.startsWith('event:')).map(block => {
+    const [event, data] = block.split('\n');
+    return { event: event.slice(7), data: JSON.parse(data.slice(6)) };
+  });
+}
+
+const readTool = { name: 'Read', description: 'Read a file', input_schema: { type: 'object', properties: { path: { type: 'string' } } } };
+
+beforeEach(() => generateChatCompletion.mockReset());
+
+describe('POST /v1/messages', () => {
+  it('answers a direct model request with an Anthropic Message', async () => {
+    generateChatCompletion.mockResolvedValue(completion({ content: 'Hello' }));
+    const response = await post({ model: 'model-Test', system: 'Be kind', max_tokens: 1024, messages: [{ role: 'user', content: 'Hi' }] });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('access-control-allow-origin')).toBe('*');
+    expect(await response.json()).toMatchObject({
+      type: 'message', role: 'assistant', model: 'model-Test', stop_reason: 'end_turn',
+      content: [{ type: 'text', text: 'Hello' }],
+      usage: { input_tokens: 4, output_tokens: 6 },
+    });
+    expect(generateChatCompletion).toHaveBeenCalledWith(expect.objectContaining({
+      modelIdentifier: 'Test', maxTokens: 1024,
+      messages: [{ role: 'system', content: 'Be kind' }, { role: 'user', content: 'Hi' }],
+    }));
+    expect(getChatIngressDiagnostics().active).toBe(0);
+  });
+
+  it('forwards client tools and returns the model call as a tool_use block', async () => {
+    generateChatCompletion.mockResolvedValue(completion({
+      content: null, tool_calls: [{ id: 'toolu_9', type: 'function', function: { name: 'Read', arguments: '{"path":"a.txt"}' } }],
+    }, 'tool_calls'));
+    const response = await post({ model: 'model-Test', max_tokens: 100, messages: [{ role: 'user', content: 'Read a.txt' }], tools: [readTool] });
+    expect(generateChatCompletion).toHaveBeenCalledWith(expect.objectContaining({
+      tools: [{ type: 'function', function: { name: 'Read', description: 'Read a file', parameters: readTool.input_schema } }],
+    }));
+    expect(await response.json()).toMatchObject({
+      stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'toolu_9', name: 'Read', input: { path: 'a.txt' } }],
+    });
+  });
+
+  it('sends the tool result of a follow-up turn back to the model', async () => {
+    generateChatCompletion.mockResolvedValue(completion({ content: 'It says hello.' }));
+    await post({
+      model: 'model-Test', max_tokens: 100, tools: [readTool],
+      messages: [
+        { role: 'user', content: 'Read a.txt' },
+        { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_9', name: 'Read', input: { path: 'a.txt' } }] },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_9', content: 'hello' }] },
+      ],
+    });
+    expect(generateChatCompletion.mock.calls[0][0].messages).toEqual([
+      { role: 'user', content: 'Read a.txt' },
+      { role: 'assistant', content: null, tool_calls: [{ id: 'toolu_9', type: 'function', function: { name: 'Read', arguments: '{"path":"a.txt"}' } }] },
+      { role: 'tool', tool_call_id: 'toolu_9', content: 'hello' },
+    ]);
+  });
+
+  it('streams Anthropic events for a direct model', async () => {
+    generateChatCompletion.mockResolvedValue(completion({
+      content: 'Checking.', tool_calls: [{ id: 'toolu_1', type: 'function', function: { name: 'Read', arguments: '{"path":"a.txt"}' } }],
+    }, 'tool_calls'));
+    const response = await post({ model: 'model-Test', max_tokens: 100, stream: true, messages: [{ role: 'user', content: 'Read' }], tools: [readTool] });
+    expect(response.headers.get('content-type')).toBe('text/event-stream');
+    const events = parseSse(await response.text());
+    expect(events.map(event => event.event)).toEqual([
+      'message_start',
+      'content_block_start', 'content_block_delta', 'content_block_stop',
+      'content_block_start', 'content_block_delta', 'content_block_stop',
+      'message_delta', 'message_stop',
+    ]);
+    expect(events[4].data.content_block).toEqual({ type: 'tool_use', id: 'toolu_1', name: 'Read', input: {} });
+    expect(events[7].data).toMatchObject({ delta: { stop_reason: 'tool_use' }, usage: { input_tokens: 4, output_tokens: 6 } });
+    expect(getChatIngressDiagnostics().active).toBe(0);
+  });
+
+  it('turns provider errors into the Anthropic error shape', async () => {
+    generateChatCompletion.mockResolvedValue({
+      success: false, statusCode: 404, error: { message: 'Model not found', type: 'invalid_request_error', code: 'model_not_found' },
+    });
+    const response = await post({ model: 'model-Missing', max_tokens: 10, messages: [{ role: 'user', content: 'Hi' }] });
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ type: 'error', error: { type: 'not_found_error', message: 'Model not found' } });
+  });
+
+  it('rejects bodies it cannot read with an invalid_request_error', async () => {
+    for (const body of [[1, 2], { messages: [{ role: 'user', content: 'x' }] }]) {
+      const response = await post(body);
+      expect(response.status).toBe(400);
+      expect((await response.json()).error.type).toBe('invalid_request_error');
+    }
+    expect(generateChatCompletion).not.toHaveBeenCalled();
+    expect(getChatIngressDiagnostics().active).toBe(0);
+  });
+});
+
+describe('POST /v1/messages/count_tokens', () => {
+  it('estimates input tokens without calling the model', async () => {
+    const response = await call(handleCountTokensRequest, '/v1/messages/count_tokens', {
+      model: 'model-Test', system: 'Be kind', tools: [readTool], messages: [{ role: 'user', content: 'Hello there' }],
+    });
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(Object.keys(body)).toEqual(['input_tokens']);
+    expect(body.input_tokens).toBeGreaterThan(0);
+    expect(generateChatCompletion).not.toHaveBeenCalled();
+    expect(getChatIngressDiagnostics().active).toBe(0);
+  });
+});

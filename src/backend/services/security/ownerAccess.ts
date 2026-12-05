@@ -37,6 +37,7 @@ export function requiredOwnerScopes(request: Request): readonly OwnerScope[] {
   if (pathname === '/v1/models' && request.method === 'GET') return ['openai:read'];
   if (pathname === '/v1/chat/completions' && ['GET', 'POST'].includes(request.method)) return ['openai:execute'];
   if (pathname === '/v1/responses' && request.method === 'POST') return ['openai:execute'];
+  if ((pathname === '/v1/messages' || pathname === '/v1/messages/count_tokens') && request.method === 'POST') return ['openai:execute'];
   if (/^\/api\/avatar\/remote\/native-(?:turn|input|observe|played|reset|result|result-receipt)$/.test(pathname)
       && request.method === 'POST') return ['avatar:voice'];
   if (pathname === '/api/avatar/remote/availability' && request.method === 'GET') return ['avatar:voice'];

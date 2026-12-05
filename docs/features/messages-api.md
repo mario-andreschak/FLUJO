@@ -1,0 +1,57 @@
+# Use FLUJO from Claude Code and other Anthropic Messages API clients
+
+`POST /v1/messages` speaks the Anthropic Messages API, the protocol Claude Code and the Anthropic SDKs use. Point such a client at FLUJO and it can talk to a flow or to any model you configured, whatever provider that model uses.
+
+## Set up Claude Code
+
+Set these before starting `claude`:
+
+| Variable | Value |
+|---|---|
+| `ANTHROPIC_BASE_URL` | `http://localhost:4200` (no `/v1`: Claude Code adds `/v1/messages` itself) |
+| `ANTHROPIC_API_KEY` | Any value when owner sign-in is off. With owner sign-in on, set `ANTHROPIC_AUTH_TOKEN` to your `flo_v1_…` credential instead. |
+| `ANTHROPIC_MODEL` | An id from `GET /v1/models`, such as `model-My Model` |
+| `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` | The same id, or another one, so the model menu and background tasks stay on FLUJO |
+| `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | `1` (optional, keeps Claude Code from calling Anthropic for anything else) |
+
+PowerShell example:
+
+```powershell
+$env:ANTHROPIC_BASE_URL = 'http://localhost:4200'
+$env:ANTHROPIC_API_KEY = 'flujo'
+$env:ANTHROPIC_MODEL = 'model-My Model'
+$env:ANTHROPIC_DEFAULT_HAIKU_MODEL = 'model-My Model'
+claude
+```
+
+The `model` is an id from `GET /v1/models`:
+
+| Id | What answers |
+|---|---|
+| `model-<display name>` | The configured model itself, one provider call per request. |
+| `policy/<name>` | A fallback policy. |
+| `flow-<name>` | The flow, with its own tools and checks. |
+
+Direct models and policies need **Allow direct model calls** (Settings > Model access), the same as `/v1/chat/completions` and `/v1/responses`.
+
+## What works
+
+- **Streaming.** With `stream: true` FLUJO sends the Messages event stream: `message_start`, `content_block_start`, `content_block_delta` (`text_delta` and `input_json_delta`), `content_block_stop`, `message_delta` and `message_stop`. A pause of more than 15 seconds is bridged with a `ping` event so the client does not time out. A failure after the stream has started arrives as an `error` event.
+- **Tool calls for the client.** Tools with an `input_schema` (and `type` left out or `custom`) are offered to the model. The model's calls come back as `tool_use` blocks with `stop_reason: "tool_use"`. The client runs them and sends the results back as `tool_result` blocks, including `is_error` results and images.
+- **Images and documents.** `image` blocks (base64 or url), PDF `document` blocks (base64 or url) and plain-text documents.
+- **System prompt** as a string or an array of text blocks. System notes a client places inside the conversation (`role: "system"` messages, as Claude Code sends them) are kept where they appear.
+- **Limits and sampling.** `max_tokens`, `temperature` and `top_p` are passed to the model. Reaching `max_tokens` ends the message with `stop_reason: "max_tokens"`.
+- **Usage** is reported when the provider reports it, with cached tokens in `cache_read_input_tokens` and `cache_creation_input_tokens`.
+- **Token counting.** `POST /v1/messages/count_tokens` takes the same body and returns an estimate as `{ "input_tokens": n }`.
+
+## What is different
+
+- **Flows run their own tools.** A `flow-` model uses the tools its flow has. The tools a client offers are ignored and none of the flow's internal tool calls reach the client, so a coding agent such as Claude Code should use a `model-` or `policy/` id.
+- **Every request stands alone.** Send the whole conversation in `messages`, as Anthropic clients already do.
+- **`tool_choice`.** `{"type": "none"}` offers no tools. Other values are ignored and the model decides.
+- **Anthropic server tools** such as `web_search`, `web_fetch`, `code_execution`, `bash`, `text_editor` and `computer` (any tool with a versioned `type`) are left out of the request.
+- **Thinking.** `thinking` settings are ignored, thinking blocks in the history are skipped and no thinking blocks are sent back.
+- **Ignored fields.** `stop_sequences`, `top_k`, `cache_control`, `context_management`, `output_config`, `service_tier` and beta headers are accepted and ignored. Claude Code may warn that it does not recognise the model name; the warning is harmless.
+- A provider that cannot take tools (the Claude and Codex subscription adapters) refuses a request that offers them.
+
+Errors use the Anthropic shape, `{ "type": "error", "error": { "type", "message" } }`, with `invalid_request_error`, `authentication_error`, `permission_error`, `not_found_error`, `rate_limit_error`, `overloaded_error` or `api_error`.
