@@ -678,6 +678,22 @@ export function assertContainerSmoke(workflows) {
 }
 
 /**
+ * Microsoft's WinGet setup asks GitHub for its latest release. Anonymous, it shares the hosted
+ * worker's address limit and failed the 3.48.13 release (#1517); the workflow's read-only token lifts it.
+ */
+export function assertSignedInWinGetSetup(workflows) {
+  for (const [file, workflow] of Object.entries(workflows)) {
+    for (const [id, job] of Object.entries(workflow?.jobs ?? {})) {
+      for (const step of job?.steps ?? []) {
+        if (step.run?.includes('./scripts/prepare-windows-installer-runner.ps1') && step.env?.GH_TOKEN !== '${{ github.token }}') {
+          throw new Error(`${file}/${id} must give the WinGet setup step GH_TOKEN: \${{ github.token }} so Microsoft's setup asks GitHub signed in instead of hitting the shared anonymous limit.`);
+        }
+      }
+    }
+  }
+}
+
+/**
  * The Codex a shipped FLUJO runs is checked where it is installed: the Windows
  * installer's fresh install runs one conversation, a restart and a cancel with
  * its own Codex, and release safety runs the same checks on both systems.
@@ -760,6 +776,7 @@ export function assertReleaseSweepRunsByDefault(workflow) {
 
 export function assertFullWorkflowContract(workflows, { mainIntegration = false } = {}) {
   assertInstallerProvenance(workflows['installer.yml']);
+  assertSignedInWinGetSetup(workflows);
   assertReleaseSweepReportsOnly(workflows['release-sweep.yml']);
   assertReleaseSweepRunsByDefault(workflows['release-sweep.yml']);
   assertReleaseVerificationGates(workflows);

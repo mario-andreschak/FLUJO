@@ -297,6 +297,14 @@ for (const [label, change] of [
   });
 }
 
+for (const [file, job] of [['installer.yml', 'installer-acceptance'], ['installer.yml', 'clean-windows'], ['verify.yml', 'installed-windows-acceptance']]) {
+  test(`workflow validation refuses an anonymous WinGet setup in ${file}/${job}`, () => {
+    const files = readWorkflows();
+    delete files[file].jobs[job].steps.find(step => step.run?.includes('prepare-windows-installer-runner.ps1')).env;
+    assert.throws(() => assertFullWorkflowContract(files), /WinGet setup/);
+  });
+}
+
 test('real selected-source guard accepts trusted workflow and ancestor checkouts', (t) => {
   const f = journeyGitFixture(t);
   for (const selected of [f.workflowSha, f.ancestor]) {
