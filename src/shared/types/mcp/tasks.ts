@@ -159,7 +159,8 @@ export function isValidTaskToolResult(value: unknown): value is Record<string, u
 export function parseModernTask(value: unknown, creation = false): McpTaskParseResult {
   const invalid = (reason: string): McpTaskParseResult => ({ ok: false, reason });
   if (!isPlainObject(value) || !isBoundedTaskJson(value)) return invalid('unbounded or invalid modern task');
-  if (!(creation ? CreateTaskResultV2Schema : GetTaskResultV2Schema).safeParse(value).success) return invalid('invalid official modern task schema');
+  const official = creation ? CreateTaskResultV2Schema.safeParse(value).success : GetTaskResultV2Schema.safeParse(value).success;
+  if (!official) return invalid('invalid official modern task schema');
   if (value.resultType !== (creation ? 'task' : 'complete') || 'task' in value || 'ttl' in value || 'pollInterval' in value) return invalid('invalid modern discriminator or mixed generation');
   if (creation && ('content' in value || 'structuredContent' in value)) return invalid('invalid creation payload');
   if (!(value.ttlMs === null || (Number.isSafeInteger(value.ttlMs) && Number(value.ttlMs) >= 0))) return invalid('invalid ttlMs');
