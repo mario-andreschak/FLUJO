@@ -10,6 +10,10 @@
  * does not reach that traversal. Give only those two bundled modules a pruned
  * filesystem view. Application code and other build tools keep the real fs.
  * next.config.mjs also excludes workspaces from the final output traces.
+ *
+ * The same view hides git metadata and every checkout nested in the project
+ * (agent worktrees under .claude/worktrees, for example). A busy machine keeps
+ * dozens of full checkouts there, and walking them exhausted the default heap.
  */
 const path = require('node:path');
 const Module = require('node:module');
@@ -50,17 +54,32 @@ function directoryPath(candidate) {
   return candidate instanceof URL ? fileURLToPath(candidate) : String(candidate);
 }
 
-function isInsideWorkspaces(candidate) {
-  const target = path.resolve(directoryPath(candidate));
-  const inside = (root, value) => {
-    const relative = path.relative(root, value);
-    return relative === '' || (
+function inside(root, value) {
+  const relative = path.relative(root, value);
+  return relative === '' || (
     relative !== '..'
     && !relative.startsWith(`..${path.sep}`)
     && !path.isAbsolute(relative)
-    );
-  };
+  );
+}
+
+const nestedCheckouts = new Map();
+
+function isGitDataOrNestedCheckout(target) {
+  if (target === PROJECT_ROOT || !inside(PROJECT_ROOT, target)) return false;
+  if (path.basename(target) === '.git') return true;
+  let nested = nestedCheckouts.get(target);
+  if (nested === undefined) {
+    nested = fs.existsSync(path.join(target, '.git'));
+    nestedCheckouts.set(target, nested);
+  }
+  return nested;
+}
+
+function isInsideWorkspaces(candidate) {
+  const target = path.resolve(directoryPath(candidate));
   if (inside(WORKSPACES_ROOT, target)) return true;
+  if (isGitDataOrNestedCheckout(target)) return true;
   if (LOCAL_DATA_ROOTS.some((root) => inside(root, target))) return true;
   // Managed checkouts can live under ~/.codex/worktrees. Preserve the project
   // and the directory chain leading to it, while pruning private siblings.
