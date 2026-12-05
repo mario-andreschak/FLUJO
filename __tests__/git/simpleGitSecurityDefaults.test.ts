@@ -24,9 +24,14 @@ describe('simple-git security defaults', () => {
     await expect(simpleGit(directory).raw(args as string[])).rejects.toThrow(message as RegExp);
   });
 
-  it('keeps the editor guard when an editor variable is allowlisted', async () => {
-    const git = simpleGit({ baseDir: directory, allowEnvironment: ['VISUAL'] })
-      .env('VISUAL', 'missing-inert-editor');
+  it('rejects an editor variable on the default client', async () => {
+    await expect(simpleGit(directory).env('VISUAL', 'missing-inert-editor').status())
+      .rejects.toThrow(/allowUnsafeEditor/);
+  });
+
+  it.each(['VISUAL', 'GIT_EDITOR'])('keeps the %s guard on the snapshot repository-selector client', async (variable) => {
+    const git = simpleGit({ baseDir: directory, allowEnvironment: ['GIT_DIR'] })
+      .env({ GIT_DIR: path.join(directory, '.git'), [variable]: 'missing-inert-editor' });
     await expect(git.status()).rejects.toThrow(/allowUnsafeEditor/);
   });
 
