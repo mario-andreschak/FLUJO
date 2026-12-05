@@ -280,6 +280,8 @@ jobs:
           merge-multiple: true
       - name: Prepare real App Installer
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: ./scripts/prepare-windows-installer-runner.ps1
       - name: Install, rerun and launch the original executable
         shell: pwsh
@@ -366,6 +368,8 @@ jobs:
         run: node scripts/verify-ci-node.mjs 22.23.4 --record
       - name: Provision App Installer on the hosted Windows Server image
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: ./scripts/prepare-windows-installer-runner.ps1
       - name: Reproduce the released failure and verify native command handling
         shell: pwsh

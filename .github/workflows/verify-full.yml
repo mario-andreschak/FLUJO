@@ -380,6 +380,8 @@ jobs:
           }
       - name: Prepare real App Installer
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: ./scripts/prepare-windows-installer-runner.ps1
       - name: Install, rerun and launch the compiled installer
         shell: pwsh
