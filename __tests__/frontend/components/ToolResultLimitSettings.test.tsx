@@ -36,11 +36,11 @@ describe('ToolResultLimitSettings', () => {
     .filter(([, init]) => init?.method === 'PATCH')
     .map(([, init]) => JSON.parse(String(init.body)));
 
-  it('is off by default and explains the automatic size with real numbers', async () => {
+  it('shows a switched-off setting and explains the automatic size with real numbers', async () => {
     render(<ToolResultLimitSettings />);
     const toggle = await screen.findByRole('switch', { name: 'Move large tool results to a resource' });
     expect(toggle).not.toBeChecked();
-    expect(screen.getByText(/about 98 KB for a 200,000-token model, and 64 KB when the model does not state its window/)).toBeInTheDocument();
+    expect(screen.getByText(/about 16 KB for a 200,000-token model, and 16 KB when the model does not state its window/)).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Automatic (based on the model)' })).toBeDisabled();
     expect(screen.getByRole('spinbutton', { name: 'Size limit (KB)' })).toBeDisabled();
   });

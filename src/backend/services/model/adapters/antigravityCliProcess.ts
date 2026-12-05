@@ -4,6 +4,7 @@ import * as nodeModule from 'node:module';
 import path from 'node:path';
 import { AntigravityCliEventDecoder, type AntigravityCliEvent } from './antigravityCliEvents';
 import { ANTIGRAVITY_CLI_TIMEOUT_MS, ANTIGRAVITY_LOGIN_INSTRUCTIONS, type AntigravityCliRuntime } from './antigravityCliRuntime';
+import { antigravitySuspension, assertAntigravitySignInUse } from './antigravitySignIn';
 import { isAntigravityEffort, type AntigravityEffort } from '@/shared/types/model/antigravityEffort';
 
 function nativeRuntime(): {
@@ -131,6 +132,7 @@ export async function readAntigravityCliCommand(
 ): Promise<string> {
   if (signal?.aborted) throw antigravityCliAbortError();
   await assertHostAccess('command-line-model');
+  if (runtime.account) await assertAntigravitySignInUse();
   const binary = await resolveAntigravityCliEntry();
   const args = command === 'version' ? ['--version'] : ['models'];
   if (signal?.aborted) throw antigravityCliAbortError();
@@ -163,9 +165,12 @@ export async function readAntigravityCliCommand(
     child.on('close', async code => {
       clearTimeout(deadline); signal?.removeEventListener('abort', abort);
       await stopped;
-      if (failure) reject(failure);
+      // Only fixed text and Google's own suspension words leave this function;
+      // other native text may hold account details.
+      const suspended = antigravitySuspension(stderr, runtime.account);
+      if (suspended) reject(suspended);
+      else if (failure) reject(failure);
       else if (code !== 0) {
-        // Only the fixed hint leaves this function; native text may hold account details.
         const hint = antigravityCliFailureHint(stderr);
         reject(Object.assign(new Error(`Antigravity model discovery failed. Check the connection authentication and runtime.${hint}`), { transient: !hint }));
       } else {
@@ -187,6 +192,7 @@ export async function runAntigravityCli(options: {
 }): Promise<void> {
   if (options.signal.aborted) throw antigravityCliAbortError();
   await assertHostAccess('command-line-model');
+  if (options.runtime.account) await assertAntigravitySignInUse();
   const resumeId = options.resumeConversationId;
   if (resumeId !== undefined && !/^[A-Za-z0-9][A-Za-z0-9-]{0,127}$/.test(resumeId)) throw new AntigravityResumeMissError();
   if (options.effort !== undefined && !isAntigravityEffort(options.effort)) throw new Error('Unsupported Antigravity effort level.');
@@ -209,6 +215,7 @@ export async function runAntigravityCli(options: {
     let error: unknown;
     let stderr = '';
     let resultDiagnostic = '';
+    let stepDiagnostic = '';
     let finished = false;
     let killTimer: NodeJS.Timeout | undefined;
     let treeKill: Promise<void> | undefined;
@@ -237,6 +244,9 @@ export async function runAntigravityCli(options: {
     const deadline = setTimeout(() => fail(new Error('Antigravity CLI execution deadline exceeded.')), timeoutMs);
     deadline.unref();
     const decoder = new AntigravityCliEventDecoder(event => {
+      if (event.event === 'step_update' && event.step_update.step_type === 'error_message') {
+        stepDiagnostic = (stepDiagnostic + JSON.stringify(event.step_update)).slice(-8192);
+      }
       if (event.event === 'result' && typeof event.result.error === 'string') {
         resultDiagnostic = event.result.error.slice(0, 4096);
         const selection = event.result.status === 'SUCCESS' ? undefined : antigravityModelSelectionError(resultDiagnostic);
@@ -283,6 +293,10 @@ export async function runAntigravityCli(options: {
       await acknowledgement;
       if (!error) { try { decoder.finish(); } catch (failure) { error ??= failure; } }
       if (!error && resumeId && !inputSent) error = new AntigravityResumeMissError();
+      // Google suspending the account comes first, whatever else happened, so
+      // FLUJO always learns of it and stops using an account sign-in.
+      const suspended = antigravitySuspension(`${stderr}\n${resultDiagnostic}\n${stepDiagnostic}`, options.runtime.account);
+      if (suspended) { reject(suspended); return; }
       if (error) { reject(error); return; }
       if (code !== 0) reject(new Error(`Antigravity CLI exited with code ${code ?? 'unknown'}.${antigravityCliFailureHint(`${stderr}\n${resultDiagnostic}`)}`));
       else resolve();

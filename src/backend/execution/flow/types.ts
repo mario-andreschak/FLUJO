@@ -29,6 +29,7 @@ import type { FlujoSystemPromptSectionId } from '@/shared/utils/flujoSystemPromp
 import type { ConversationCompactionState } from './compaction/types';
 import type { ManualCompactionRequest } from './compaction/manualRequest';
 import type { ResponsesSessionState } from '@/backend/services/model/adapters/responsesSessionState';
+import type { ModelCaller } from '@/backend/services/model/adapters/types';
 import type {
   Persona,
   PersonaActivity,
@@ -1209,6 +1210,11 @@ export interface SharedState extends DebuggerStateView {
     offeredToolNames?: string[];
     /** The models this run may use: its flow's list narrowed by its parent run's. */
     allowedModels?: string[];
+    /**
+     * `outside-app` while another app uses this flow as its model through /v1,
+     * inherited by the runs it starts. Set on every entry by the pre-run checks.
+     */
+    modelCaller?: ModelCaller;
     /** Who wrote each run variable, for conditions that demand a source. */
     variableSources?: Record<string, RecordedVariableSource>;
     /** The connected tools model steps may use, from the latest decision. */

@@ -5,6 +5,7 @@ import { createLogger } from '@/utils/logger';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { ChatCompletionRequest } from './requestParser';
+import { streamDirectModelCompletion, type DirectModelStreamHooks } from './directModelStream';
 import OpenAI from 'openai';
 import { TOOL_CALL_ACTION, FINAL_RESPONSE_ACTION, STAY_ON_NODE_ACTION } from '@/backend/execution/flow/types';
 import { FlujoChatMessage } from '@/shared/types/chat'; // Import FlujoChatMessage from shared types
@@ -18,7 +19,7 @@ import type { ConversationSequenceSafetyError } from '@/backend/execution/flow/c
 import { isConversationDurabilityError, type ConversationPublicationError } from '@/backend/execution/flow/conversationPublicationError';
 import { ExecutionEvent } from '@/shared/types/execution/events';
 import { executionStreamAdmission } from '@/backend/execution/flow/engine/executionStream';
-import { modelService } from '@/backend/services/model';
+import { modelService, type DirectCompletionResult } from '@/backend/services/model';
 import { DIRECT_MODEL_CALLS_DISABLED_CODE, DIRECT_MODEL_CALLS_DISABLED_MESSAGE, isDirectModelCallsEnabled } from '@/backend/services/workspace/modelAccess';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
@@ -828,14 +829,23 @@ async function processDirectModelCompletion(data: ChatCompletionRequest) {
     hasTools: Boolean(data.tools && data.tools.length > 0),
   });
 
-  const result = await modelService.generateChatCompletion({
+  const generate = (hooks?: DirectModelStreamHooks) => modelService.generateChatCompletion({
+    caller: 'outside-app',
     modelIdentifier: identifier,
     messages: data.messages,
     temperature: data.temperature,
     maxTokens: data.max_tokens,
     tools: data.tools,
+    ...hooks,
   });
 
+  if (data.stream === true) {
+    return streamDirectModelCompletion(data.model, generate, result => directModelResultResponse(data, result));
+  }
+  return directModelResultResponse(data, await generate());
+}
+
+function directModelResultResponse(data: ChatCompletionRequest, result: DirectCompletionResult): Response {
   if (!result.success) {
     log.warn('Direct model completion failed', {
       modelCharacters: data.model.length,
@@ -920,7 +930,7 @@ function createDirectModelStreamingResponse(
       }
 
       // Standard OpenAI empty-delta terminator chunk, then [DONE].
-      send(baseChunk({}, finishReason));
+      send({ ...baseChunk({}, finishReason), ...(completion.usage ? { usage: completion.usage } : {}) });
       controller.enqueue(encoder.encode('data: [DONE]\n\n'));
       controller.close();
     },

@@ -1,4 +1,4 @@
-// Pre-run checks: flow validation, allowed models, the Quick Chat switch and entry conditions.
+// Pre-run checks: who the run serves, flow validation, allowed models, the Quick Chat switch and entry conditions.
 import { effectiveAllowedToolNames } from '@/utils/shared/decisionRules';
 import { createLogger } from '@/utils/logger';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
@@ -12,6 +12,9 @@ import { intersectAllowedModels } from '@/utils/shared/flowModelBoundary';
 import { isQuickChatEnabled, QUICK_CHAT_DISABLED_CODE, QUICK_CHAT_DISABLED_MESSAGE } from '@/backend/services/workspace/modelAccess';
 import type { FlowRunInput } from './runFlowContract';
 import type { RunStateSource } from './runStateLoading';
+import { setFlowRunCaller, withFlowRunCaller } from '@/backend/services/model/adapters/modelCaller';
+
+export { withFlowRunCaller };
 
 const log = createLogger('backend/execution/flow/runPreflight');
 
@@ -25,7 +28,8 @@ export type RunPreflight = {
 };
 
 /**
- * Checks a run may start before any node runs: the pinned flow validates,
+ * Notes who the run serves (see `SharedState.modelCaller`), then checks a
+ * run may start before any node runs: the pinned flow validates,
  * the allowed models can be read (and only narrow), the Quick Chat switch is
  * on, and a flow with an entry condition re-enters at its Start node. A
  * failed check sets the state's error response and returns true; the run
@@ -34,6 +38,15 @@ export type RunPreflight = {
 export async function runPreflightChecks(preflight: RunPreflight): Promise<boolean> {
   const { sharedState, input, effectiveConvId, userTurn, stateSource } = preflight;
   let preflightError = false;
+  // --- Who the run serves ---
+  // `flujo: false` is another app using this flow as its model through /v1.
+  // Runs it starts (sub-flows, detached workers) serve that app too; a child
+  // keeps its own record when its parent is no longer loaded.
+  const parentCaller = input.parentRunId
+    ? FlowExecutor.conversationStates.get(input.parentRunId)?.modelCaller ?? sharedState.modelCaller
+    : undefined;
+  sharedState.modelCaller = input.flujo === false ? 'outside-app' : parentCaller;
+  setFlowRunCaller(sharedState.modelCaller);
   // --- Pre-run consistency check (blocking) ---
   // Only at the start of a run: a genuine new user turn or a brand-new
   // conversation (which covers subflow child runs — this lives in the keystone

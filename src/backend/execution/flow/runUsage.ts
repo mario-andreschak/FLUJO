@@ -3,17 +3,45 @@ import { EmitFn, UsageTotals } from '@/shared/types/execution/events';
 import { SharedState } from '@/backend/execution/flow/types';
 import { FlujoChatMessage } from '@/shared/types/chat';
 
+/** Adds the tokens of discarded (retried) attempts to the run's totals; the context meter never sees them. */
+const addDiscardedUsage = (totals: UsageTotals, emit: EmitFn, msg: FlujoChatMessage) => {
+  const discarded = msg.discardedUsage;
+  if (!discarded) return;
+  const nodeKey = msg.processNodeId || 'unknown';
+  const node = totals.byNode[nodeKey] ?? { promptTokens: 0, completionTokens: 0, totalTokens: 0, costUsd: 0 };
+  for (const target of [totals, node]) {
+    target.promptTokens += discarded.promptTokens;
+    target.completionTokens += discarded.completionTokens;
+    target.totalTokens += discarded.totalTokens;
+    if (discarded.cacheReadTokens) target.cacheReadTokens = (target.cacheReadTokens ?? 0) + discarded.cacheReadTokens;
+    if (discarded.cacheWriteTokens) target.cacheWriteTokens = (target.cacheWriteTokens ?? 0) + discarded.cacheWriteTokens;
+  }
+  totals.byNode[nodeKey] = node;
+  emit({
+    type: 'usage',
+    node: msg.processNodeId ? { nodeId: msg.processNodeId } : undefined,
+    promptTokens: discarded.promptTokens,
+    completionTokens: discarded.completionTokens,
+    totalTokens: discarded.totalTokens,
+    costUsd: 0,
+    ...(discarded.cacheReadTokens ? { cacheReadTokens: discarded.cacheReadTokens } : {}),
+    ...(discarded.cacheWriteTokens ? { cacheWriteTokens: discarded.cacheWriteTokens } : {}),
+  });
+};
+
 /**
  * Adds one message's reported usage to the run's totals (overall and per
  * node) and emits the usage event. A call that reported no usage is counted,
  * so a total of 0 reads as "not reported" rather than "nothing used".
  */
 export const accumulateUsage = (sharedState: SharedState, emit: EmitFn, msg: FlujoChatMessage) => {
-  if (!msg.usage && !msg.usageNotReported) return;
+  if (!msg.usage && !msg.usageNotReported && !msg.discardedUsage) return;
   const totals: UsageTotals = sharedState.usage ?? {
     promptTokens: 0, completionTokens: 0, totalTokens: 0, costUsd: 0, byNode: {},
   };
   sharedState.usage = totals;
+  if (msg.discardedUsage) addDiscardedUsage(totals, emit, msg);
+  if (!msg.usage && !msg.usageNotReported) return;
   if (!msg.usage) {
     // Count the call, so a total of 0 reads as "not reported" rather than "nothing used".
     const nodeKey = msg.processNodeId || 'unknown';

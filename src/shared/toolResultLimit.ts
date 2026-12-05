@@ -21,12 +21,17 @@ export const TOOL_RESULT_BYTES_PER_TOKEN = 4;
  * ceiling is exactly the old fixed default limit (256 KiB).
  */
 export const TOOL_RESULT_FALLBACK_CONTEXT_TOKENS = 128 * 1024;
-/** 'auto' gives one result an eighth of the window (Claude Code: 25,000 of 200,000 tokens). */
-export const TOOL_RESULT_AUTO_WINDOW_DIVISOR = 8;
+/** 'auto' gives one result a fiftieth of the window, between the minimum and maximum below. */
+export const TOOL_RESULT_AUTO_WINDOW_DIVISOR = 50;
 /** One result may never take more than half of the window, whatever the setting. */
 export const TOOL_RESULT_SAFETY_WINDOW_DIVISOR = 2;
 /** 'auto' never goes below this, so small models still see useful results. */
 export const TOOL_RESULT_MIN_AUTO_BYTES = 16 * 1024;
+/**
+ * 'auto' never goes above this: every result stays in the cached history of
+ * every later call, so a large one is paid for again on each tool round.
+ */
+export const TOOL_RESULT_MAX_AUTO_BYTES = 64 * 1024;
 /** The safety ceiling never goes below this, even for a tiny window. */
 export const TOOL_RESULT_MIN_SAFETY_BYTES = 4 * 1024;
 /** A custom limit is whole kilobytes (1 KB = 1024 bytes) in this range. */
@@ -78,11 +83,12 @@ export function toolResultSafetyBytes(contextWindow?: number): number {
   );
 }
 
-/** The 'auto' limit: an eighth of the window, at least 16 KiB, never above the safety ceiling. */
+/** The 'auto' limit: a fiftieth of the window, from 16 KiB to 64 KiB, never above the safety ceiling. */
 export function autoToolResultBytes(contextWindow?: number): number {
   const { tokens } = toolResultContextWindow(contextWindow);
   const share = Math.floor(tokens / TOOL_RESULT_AUTO_WINDOW_DIVISOR) * TOOL_RESULT_BYTES_PER_TOKEN;
-  return Math.min(toolResultSafetyBytes(contextWindow), Math.max(TOOL_RESULT_MIN_AUTO_BYTES, share));
+  const bounded = Math.min(TOOL_RESULT_MAX_AUTO_BYTES, Math.max(TOOL_RESULT_MIN_AUTO_BYTES, share));
+  return Math.min(toolResultSafetyBytes(contextWindow), bounded);
 }
 
 /**
@@ -107,11 +113,12 @@ export function resolveToolResultBound(
   contextWindow?: number,
   step?: StepToolResultLimit,
 ): ToolResultBound {
-  const settings = withStepToolResultLimit(workspaceSettings, step);
+  const settings = withStepToolResultLimit(workspaceSettings, step) ?? {};
   const window = toolResultContextWindow(contextWindow);
   const safetyBytes = toolResultSafetyBytes(contextWindow);
   const base = { safetyBytes, contextWindow: window.tokens, contextWindowKnown: window.known };
-  if (settings?.toolResultTruncationEnabled !== true) {
+  const enabled = settings.toolResultTruncationEnabled ?? DEFAULT_RUN_RESOURCE_SETTINGS.toolResultTruncationEnabled;
+  if (!enabled) {
     return { ...base, maxBytes: safetyBytes, maxLines: 0, reason: 'safety' };
   }
   const maxLines = nonNegativeInteger(settings.toolResultMaxLines) ?? DEFAULT_TOOL_RESULT_MAX_LINES;
@@ -131,7 +138,7 @@ export function resolveToolResultBound(
  * An AI step's own tool result size limit, saved with the agent as the step's
  * `toolResultLimit` property. Without one the workspace setting decides.
  *  - 'off': results stay in the conversation; the safety ceiling still applies.
- *  - 'auto': an eighth of the step model's context window.
+ *  - 'auto': a fiftieth of the step model's context window, from 16 KiB to 64 KiB.
  *  - 'custom': `maxBytes`, whole kilobytes from 1 KB to 100 MB.
  */
 export type StepToolResultLimit =
@@ -260,7 +267,9 @@ export function normalizeRunResourceSettings(stored: unknown): RunResourceSettin
     ? stored as Partial<RunResourceSettings>
     : {};
   const merged: RunResourceSettings = { ...DEFAULT_RUN_RESOURCE_SETTINGS, ...raw };
-  merged.toolResultTruncationEnabled = raw.toolResultTruncationEnabled === true;
+  merged.toolResultTruncationEnabled = typeof raw.toolResultTruncationEnabled === 'boolean'
+    ? raw.toolResultTruncationEnabled
+    : DEFAULT_RUN_RESOURCE_SETTINGS.toolResultTruncationEnabled;
   merged.toolResultLimitMode = toolResultLimitMode(raw);
   if (raw.toolResultMaxBytes !== undefined && nonNegativeInteger(raw.toolResultMaxBytes) === undefined) {
     merged.toolResultMaxBytes = DEFAULT_RUN_RESOURCE_SETTINGS.toolResultMaxBytes;

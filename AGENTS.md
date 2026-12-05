@@ -23,8 +23,10 @@ one closes, open a replacement and update `docs/contributing/starter-backlog.md`
 
 # Corrections become checks
 
-When a mistake comes back, or a reviewer corrects one, fix it where it cannot
-return. Take the first of these that works:
+When a mistake comes back, a reviewer corrects one, or you learn something the
+next run must remember, fix it where it cannot return. A memory note, a PR
+comment or a "next time" line is not a fix: it only helps an agent that happens
+to read it. Take the first of these that works:
 
 1. Code: change the API, types or folder layout so the wrong code cannot be
    written.

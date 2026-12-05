@@ -8,16 +8,22 @@ This section provides detailed documentation for Flujo's features.
 
 - **[Tool result size limit](./tool-result-size-limit.md)**: Move very large tool results to a run resource, automatically sized to the model or with your own limit, with a safety net that keeps runs going.
 
+- **[Codex and the Responses API](./responses-api.md)**: Use a flow or a configured model from Codex, ChatGPT Desktop and other Responses API clients through `POST /v1/responses`, with streaming and tool calls.
+
+- **[Claude Code and the Anthropic Messages API](./messages-api.md)**: Use a flow or a configured model from Claude Code and other Anthropic Messages API clients through `POST /v1/messages`, with streaming and tool calls.
+
 ## Reach a model without a flow
 
 Direct model calls on the `/v1` API and Quick Chat let a person talk to a model without a saved flow, so a flow's checks do not apply to them. A workspace can switch off either one under **Settings > Model access**. Both are on by default.
 
 | Switch | When it is off |
 |---|---|
-| Allow direct model calls | `/v1/chat/completions` answers `model-<name>` and `policy/<name>` with status 403 (`direct_model_calls_disabled`), and `/v1/models` lists flows only. |
+| Allow direct model calls | `/v1/chat/completions`, `/v1/responses` and `/v1/messages` answer `model-<name>` and `policy/<name>` with status 403 (`direct_model_calls_disabled`), and `/v1/models` lists flows only. |
 | Allow Quick Chat | New and existing Quick Chat conversations stop with status 403 (`quick_chat_disabled`). Ask FLUJO and the Flow Generator are built on Quick Chat and stop too. |
 
 These switches keep people on flows. They do not stop someone who can open the Settings page or edit flows, because that person can change the switch or build a flow. To rule that out, do not give them access to the FLUJO interface.
+
+An Antigravity model without an API key is never reachable from other apps, whatever these switches say: it runs on the Google sign-in of the computer running FLUJO, and Google's terms do not allow that. `/v1/models` does not list it, and a `model-<name>`, `policy/<name>` or `flow-<name>` request from another app that reaches it answers status 403 (`antigravity_sign_in_not_for_outside_apps`). See [Staying within Google's terms](models/antigravity-runtime.md#staying-within-googles-terms).
 
 Saved flows, automations and FLUJO's own internal model use, such as the bug report helper, are not affected.
 

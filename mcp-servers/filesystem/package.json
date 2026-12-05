@@ -1,6 +1,6 @@
 {
   "name": "@mario.andreschak/mcp-filesystem",
-  "version": "3.48.10",
+  "version": "3.48.12",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
@@ -19,8 +19,8 @@
     "dist/**/*"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json && node ../embed-shared.mjs filesystem && node ../embed-runtime.mjs filesystem",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "node ../../node_modules/typescript7/bin/tsc -p tsconfig.json && node ../embed-shared.mjs filesystem && node ../embed-runtime.mjs filesystem",
+    "typecheck": "node ../../node_modules/typescript7/bin/tsc -p tsconfig.json --noEmit",
     "test": "node --test"
   },
   "engines": {
@@ -32,6 +32,6 @@
   "devDependencies": {
     "@flujo-ai/mcp-shared": "0.1.0",
     "@types/node": "^22.20.5",
-    "typescript": "^6.0.3"
+    "typescript7": "npm:typescript@7.0.2"
   }
 }

@@ -12,8 +12,8 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "node ../../node_modules/typescript7/bin/tsc -p tsconfig.json",
+    "typecheck": "node ../../node_modules/typescript7/bin/tsc -p tsconfig.json --noEmit",
     "test": "node --test"
   },
   "engines": {
@@ -21,6 +21,6 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.5",
-    "typescript": "^6.0.3"
+    "typescript7": "npm:typescript@7.0.2"
   }
 }

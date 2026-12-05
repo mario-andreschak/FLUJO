@@ -41,8 +41,10 @@ async function GET_handler(_request: Request) {
     let modelEntries: { id: string; object: string }[] = [];
     try {
       // A switched-off workspace does not advertise what it would refuse. An
-      // unreadable setting takes the catch below, which lists flows only.
-      const models = await isDirectModelCallsEnabled() ? await modelService.loadModels() : [];
+      // unreadable setting takes the catch below, which lists flows only. Models
+      // outside apps may not use (Antigravity on the computer's Google sign-in)
+      // are not advertised either.
+      const models = await isDirectModelCallsEnabled() ? await modelService.loadModelsFor('outside-app') : [];
       const seen = new Set<string>();
       for (const m of models) {
         const identifier = (m.fallbackPolicy ? m.name : m.displayName?.trim() || m.name || '').trim();

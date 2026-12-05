@@ -870,6 +870,7 @@ export async function deriveSecretsForSelection(
     deriveOptions.model = {
       modelIdentifier: options.modelIdentifier,
       completion: (params) => modelService.generateChatCompletion({
+        caller: 'flujo',
         modelIdentifier: params.modelIdentifier,
         messages: params.messages,
         temperature: params.temperature,

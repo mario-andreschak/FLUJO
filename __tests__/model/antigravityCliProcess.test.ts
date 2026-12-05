@@ -5,6 +5,11 @@ import type { AntigravityCliRuntime } from '@/backend/services/model/adapters/an
 const mockSpawn = jest.fn();
 jest.mock('node:child_process', () => ({ spawn: (...args: unknown[]) => mockSpawn(...args) }));
 import { runAntigravityCli, resolveAntigravityCliEntry, prepareAntigravityCliPrompt, readAntigravityCliCommand, parseAntigravityModels } from '@/backend/services/model/adapters/antigravityCliProcess';
+import { _resetAntigravitySignInForTests } from '@/backend/services/model/adapters/antigravitySignIn';
+import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
+import { mutateAccounts } from '@/backend/services/accounts/store';
+import { passwordHash } from '../accounts/fixtures';
+import { useTemporaryDataDir } from '../accounts/helpers';
 jest.mock('node:module', () => ({ createRequire: () => () => ({ findBinary: () => '/official/agy', resolveBinary: async () => '/official/agy', supportedVersion: () => true }) }));
 
 class FakeChild extends EventEmitter {
@@ -18,7 +23,7 @@ class FakeChild extends EventEmitter {
     return true;
   });
 }
-const runtime: AntigravityCliRuntime = { home: 'private', workingDirectory: 'neutral', env: { GEMINI_API_KEY: 'private-key' }, cleanup: async () => {} };
+const runtime: AntigravityCliRuntime = { home: 'private', workingDirectory: 'neutral', env: { GEMINI_API_KEY: 'private-key' }, account: false, cleanup: async () => {} };
 let child: FakeChild;
 /** Waits until the CLI runs and FLUJO listens for it to end, however long a busy machine takes to get there. */
 async function started(): Promise<void> {
@@ -230,6 +235,59 @@ test('a chosen effort reaches the CLI next to the model, and an unknown level ne
   await expect(runAntigravityCli({ runtime, model: 'gemini-3.1-pro', effort: '--dangerously-skip-permissions' as 'low', prompt: 'x', signal: new AbortController().signal, onEvent: () => {} }))
     .rejects.toThrow('Unsupported Antigravity effort level.');
   expect(mockSpawn).not.toHaveBeenCalled();
+});
+
+describe('runs on the computer\'s Google sign-in (#1478)', () => {
+  const account: AntigravityCliRuntime = { ...runtime, env: {}, account: true };
+  const google = 'This service has been disabled in this account for violation of Terms of Service. Please submit an appeal to continue using this product.';
+  const suspendedRun = (status: 'ERROR' | 'SUCCESS', exitCode: number) => child.stdin.on('finish', () => {
+    child.stdout.write(`${JSON.stringify({ event: 'result', result: { conversation_id: 'id', status, response: '',
+      error: `generating and executing: PERMISSION_DENIED (code 403): ${google} secret-token person@example.com` } })}\n`);
+    setImmediate(() => child.emit('close', exitCode));
+  });
+  let restore: () => Promise<void>;
+  beforeEach(async () => { _resetAntigravitySignInForTests(); ({ restore } = await useTemporaryDataDir()); });
+  afterEach(async () => restore());
+
+  test.each([['an error exit', 1], ['a clean exit', 0]])('Google\'s suspension after %s is shown in Google\'s words and stops the next account run before the CLI starts', async (_label, exitCode) => {
+    suspendedRun('ERROR', exitCode);
+    const failure = await runAntigravityCli({ runtime: account, model: 'default', prompt: 'x', signal: new AbortController().signal, onEvent: () => {} })
+      .catch((error: Error) => error);
+    expect(failure).toMatchObject({ code: 'antigravity_sign_in_suspended', message: expect.stringContaining(`Google says: "${google}"`) });
+    expect((failure as Error).message).not.toMatch(/secret-token|person@example/);
+    mockSpawn.mockClear();
+    await expect(runAntigravityCli({ runtime: account, model: 'default', prompt: 'x', signal: new AbortController().signal, onEvent: () => {} }))
+      .rejects.toMatchObject({ code: 'antigravity_sign_in_suspended' });
+    await expect(readAntigravityCliCommand(account, 'models')).rejects.toMatchObject({ code: 'antigravity_sign_in_suspended' });
+    expect(mockSpawn).not.toHaveBeenCalled();
+  });
+
+  test('a suspension seen by an API-key run is reported but stops nothing', async () => {
+    suspendedRun('ERROR', 1);
+    await expect(runAntigravityCli({ runtime, model: 'default', prompt: 'x', signal: new AbortController().signal, onEvent: () => {} }))
+      .rejects.toMatchObject({ code: 'antigravity_sign_in_suspended' });
+    child = new FakeChild();
+    child.stdin.on('finish', () => {
+      child.stdout.write('{"event":"result","result":{"conversation_id":"id","status":"SUCCESS","response":"done"}}\n');
+      setImmediate(() => child.emit('close', 0));
+    });
+    await expect(runAntigravityCli({ runtime: account, model: 'default', prompt: 'x', signal: new AbortController().signal, onEvent: () => {} })).resolves.toBeUndefined();
+  });
+
+  test('with several people on FLUJO, someone the sign-in does not belong to is refused before the CLI starts', async () => {
+    const created = Date.now() - 1000;
+    const admin = (id: string, name: string, createdAt: number) => ({ id, name, displayName: name, passwordHash: passwordHash(),
+      role: 'admin' as const, hostAccess: true, disabled: false, generation: 1, createdAt });
+    await mutateAccounts(() => ({ schemaVersion: 1, enabled: true, revision: 0, teams: [], apiTokens: [], workspaces: {},
+      users: [admin('u_owner0000000000000', 'owner', created), admin('u_second000000000000', 'second', created + 1)] }));
+    const asSecond = <T>(task: () => Promise<T>) => runWithAccountPrincipal({ kind: 'session', userId: 'u_second000000000000', sessionId: 's_second', generation: 1 }, task);
+    await expect(asSecond(() => runAntigravityCli({ runtime: account, model: 'default', prompt: 'x', signal: new AbortController().signal, onEvent: () => {} })))
+      .rejects.toMatchObject({ code: 'antigravity_sign_in_one_person' });
+    await expect(asSecond(() => readAntigravityCliCommand(account, 'models'))).rejects.toMatchObject({ code: 'antigravity_sign_in_one_person' });
+    expect(mockSpawn).not.toHaveBeenCalled();
+    child.stdin.on('finish', () => { child.stdout.write('1.5.13\n'); setImmediate(() => child.emit('close', 0)); });
+    await expect(asSecond(() => readAntigravityCliCommand(runtime, 'version'))).resolves.toContain('1.5.13');
+  });
 });
 
 // Refusals printed by the official CLI 1.4.8 before it starts a conversation.

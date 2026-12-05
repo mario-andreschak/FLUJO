@@ -19,6 +19,15 @@ custom base URL refuses the new version, FLUJO retries with the older
 `2023-06-01` and keeps using it for that server. See Anthropic's
 [migration guide](https://platform.claude.com/docs/en/api/migration-2026-10-21).
 
+Claude counts its thinking inside **Max output tokens**. When you leave the
+limit empty, FLUJO sends one that fits the thinking level (up to 64,000 for
+xhigh and max). If a reply still ends at the limit before any answer, FLUJO
+retries with a larger limit, up to that maximum. When you set the limit
+yourself, FLUJO keeps it and retries with less thinking for those requests
+only, instead of repeating the same request. The saved Effort does not change.
+If the reply is still empty, the run stops with a message that names both
+settings.
+
 After changing an endpoint, credential, or model name, use **Test model** on the saved model card. Then open dependent agents and confirm their model binding still exists. Replacing or deleting a model can leave an existing step unable to run.
 
 **Gemini (Native)** uses Google's Interactions API with the same API key and

@@ -102,7 +102,7 @@ export interface Model {
      * Optional per-model default upper bound on tokens the provider may generate
      * for a single completion. Precedence: an explicit request `max_tokens`
      * overrides this; when neither is set the adapter decides (OpenAI/Gemini send
-     * no cap, Anthropic uses its documented 8192 fallback). Unset = no per-model
+     * no cap, Anthropic uses 8192, or more when a thinking level is set). Unset = no per-model
      * default.
      */
     maxTokens?: number;

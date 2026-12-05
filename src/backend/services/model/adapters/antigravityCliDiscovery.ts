@@ -6,6 +6,7 @@ import type { NormalizedModel } from '@/shared/types/model/response';
 import { groupAntigravityEfforts } from '@/shared/types/model/antigravityEffort';
 import { hasExecutionExtensionContext, ExecutionExtensionError } from '@/backend/execution/extensions';
 import { ANTIGRAVITY_CLI_VERSION, prepareAntigravityCliRuntime } from './antigravityCliRuntime';
+import { assertAntigravitySignInUse } from './antigravitySignIn';
 import {
   readAntigravityCliCommand, isAntigravityCliInstalled, isSupportedAntigravityVersion, antigravityVersionError, isTransientAntigravityFailure,
 } from './antigravityCliProcess';
@@ -94,6 +95,8 @@ async function readCatalog(runtime: Awaited<ReturnType<typeof prepareAntigravity
 
 export async function fetchAntigravityCliModels(apiKey: string): Promise<NormalizedModel[]> {
   if (hasExecutionExtensionContext()) throw new ExecutionExtensionError('execution_model_adapter_forbidden');
+  // Without a key the list comes from the computer's Google sign-in: check before preparing it.
+  if (!apiKey) await assertAntigravitySignInUse();
   const runtime = await prepareAntigravityCliRuntime({ model: 'default', maxTurns: 1, apiKey });
   try {
     // Verification precedes cached results. A changed runtime cannot keep an

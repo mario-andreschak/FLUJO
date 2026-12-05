@@ -398,7 +398,7 @@ describe('ClaudeSubscriptionAdapter — built-in tool suppression (#166)', () =>
       CLAUDE_CONFIG_DIR: 'C:\\flujo\\db\\claude-runtime',
       CLAUDE_SECURESTORAGE_CONFIG_DIR: 'C:\\flujo\\db\\claude-runtime',
       CLAUDE_CODE_OAUTH_TOKEN: 'oauth-token',
-      MAX_MCP_OUTPUT_TOKENS: String(256 * 1024),
+      MAX_MCP_OUTPUT_TOKENS: String(64 * 1024),
     });
     expect((options.env as Record<string, unknown>).ANTHROPIC_API_KEY).toBeUndefined();
   });
@@ -424,8 +424,8 @@ describe('ClaudeSubscriptionAdapter — built-in tool suppression (#166)', () =>
   it.each([
     // Off: FLUJO still moves results over half the window, so the valve sits there (#1226).
     ['off', { toolResultTruncationEnabled: false }, '400000'],
-    // Automatic: an eighth of a 200,000-token window is 100,000 bytes; the valve never goes below 64K.
-    ['automatic', { toolResultTruncationEnabled: true, toolResultLimitMode: 'auto' }, '100000'],
+    // Automatic: a 200,000-token window gives 16 KiB, below the 64K floor the valve never goes under.
+    ['automatic', { toolResultTruncationEnabled: true, toolResultLimitMode: 'auto' }, '65536'],
   ])('sizes the SDK persistence limit from the model window when the limit is %s', async (_label, settings, expected) => {
     const { getRunResourceSettings } = jest.requireMock('@/backend/services/runResources') as {
       getRunResourceSettings: jest.Mock;

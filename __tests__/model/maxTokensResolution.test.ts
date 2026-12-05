@@ -40,3 +40,17 @@ describe('resolveEffectiveMaxTokens (issue #189)', () => {
     expect(resolveEffectiveMaxTokens(undefined, 512.4)).toBe(512);
   });
 });
+
+describe('resolveEffectiveMaxTokens provider default (issues #1495, #1501)', () => {
+  it('uses the provider default when nothing is configured', () => {
+    expect(resolveEffectiveMaxTokens(undefined, undefined, undefined, 64_000)).toBe(64_000);
+  });
+  it('never overrides a configured cap', () => {
+    expect(resolveEffectiveMaxTokens(2_000, undefined, undefined, 64_000)).toBe(2_000);
+    expect(resolveEffectiveMaxTokens(undefined, 4_096, undefined, 64_000)).toBe(4_096);
+  });
+  it('keeps the default to a quarter of a known window so input keeps room', () => {
+    expect(resolveEffectiveMaxTokens(undefined, undefined, 200_000, 64_000)).toBe(50_000);
+    expect(resolveEffectiveMaxTokens(undefined, undefined, 1_000_000, 64_000)).toBe(64_000);
+  });
+});

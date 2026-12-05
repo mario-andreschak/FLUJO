@@ -64,6 +64,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. A fresh instanc
 - Each flujo-drive command is a fresh browser. Open a chat by its `?conversation=<id>` link, or do the whole thing in one `steps` run.
 - File chips need no AI model; only the reply to a message with files does. The hidden file field behind "Attach files" has `data-testid="chat-attach-input"`.
 - Replies stream in over time. Wait for text from the reply (expect-text) rather than taking a screenshot right after sending.
+- An Antigravity model without an API key runs at most four replies at once on the computer's Google sign-in. A fifth waits, and the chat shows "Waiting for a free Antigravity run on this Google account" until one ends; Stop ends the wait.
 - To see the cut-off note, set a very small "Max output tokens" on the model (for example 20) and ask for a long answer. The note appears once the run has finished, under the reply (role `note`).
 - The guided tour starts on its own only on the home page `/`, so opening `/chat` directly avoids it.
 - `/compact` never changes the saved chat. It only shortens what the next replies send to the AI, so the visible conversation looks the same afterwards. A Persona chat does not offer it.

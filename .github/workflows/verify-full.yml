@@ -92,7 +92,7 @@ jobs:
       - name: Verify tracing against a populated runtime directory
         if: steps.application-change.outputs.changed == 'true'
         run: node --test scripts/exclude-workspaces-from-next-glob.test.mjs
-      - name: Build with the ordinary command and default Node heap
+      - name: Build with the ordinary command and memory-scaled Node heap
         if: steps.application-change.outputs.changed == 'true'
         run: npm run build
       # The production qualification jobs below pack and install exactly this
@@ -645,6 +645,7 @@ jobs:
         run: npm run check:hotspots && npm run check:boundaries
       - run: npm run check:repo-hygiene
       - run: npm run check:feature-map
+      - run: npm run check:dependency-engines
       # Model-checks docs/formal with the pinned official TLA+ tools; the runner image has Java 17.
       - name: Check that conversation saves always heal (TLA+ model)
         run: npm run check:formal

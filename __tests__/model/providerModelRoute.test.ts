@@ -21,6 +21,7 @@ jest.mock('@/utils/logger', () => ({
 }));
 
 import { POST } from '@/app/api/model/provider/route';
+import { AntigravitySignInError } from '@/backend/services/model/adapters/antigravitySignIn';
 
 const mockAssertUnlocked =
   (jest.requireMock('@/utils/encryption/lockGate') as { assertUnlocked: jest.Mock })
@@ -93,5 +94,13 @@ describe('provider model discovery route', () => {
 
     expect(response.status).toBe(400);
     expect(mockFetchProviderModels).not.toHaveBeenCalled();
+  });
+
+  it('answers with FLUJO\'s reason when it may not use the computer\'s Antigravity sign-in (#1478)', async () => {
+    mockFetchProviderModels.mockRejectedValue(new AntigravitySignInError('antigravity_sign_in_suspended', 'Google has suspended Antigravity.'));
+    const response = await invoke({ baseUrl: '', profileId: 'antigravity-cli' });
+
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toEqual({ error: 'Google has suspended Antigravity.', code: 'antigravity_sign_in_suspended' });
   });
 });

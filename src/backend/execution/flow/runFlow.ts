@@ -84,7 +84,7 @@ import { assertLoadedStateMayRun, loadRunState } from './runStateLoading';
 import { createRunStatistics, resolveRunFlowRevision } from './runStatistics';
 import { admitTurnMessages } from './runTurnAdmission';
 import { routeTurnStart } from './runTurnRouting';
-import { runPreflightChecks } from './runPreflight';
+import { runPreflightChecks, withFlowRunCaller } from './runPreflight';
 import { installRunInputs, openRunState } from './runStateSetup';
 import {
   consumeAttachRequest, hasAttachRequest, latestModelInput, matchedToolBreakpointName, pauseForAttachAtSafePoint,
@@ -118,7 +118,7 @@ export async function runFlow(input: FlowRunInput): Promise<FlowRunResult> {
     abortSignal: getHarnessExecution()!.signal };
   const admission = claimFlowRunAdmission(input);
   try {
-    return await runFlowAdmitted(input, admission);
+    return await withFlowRunCaller(() => runFlowAdmitted(input, admission));
   } finally {
     admission.release();
   }

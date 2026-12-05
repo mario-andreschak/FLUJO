@@ -87,7 +87,10 @@ export function isPublicApiPath(pathname: string): boolean {
  */
 export const PUBLIC_OPENAI_EXACT_PATHS: readonly string[] = [
   '/v1/chat/completions',
+  '/v1/messages',
+  '/v1/messages/count_tokens',
   '/v1/models',
+  '/v1/responses',
 ];
 
 /**

@@ -19,7 +19,10 @@ const CHECKED: Readonly<Record<string, RegExp>> = {
   'src/backend/services/mcp/connection.ts': /if \(!isolation\) attachHostAccessCheck\(transport\)/,
   'src/backend/services/mcp/githubInstall.ts': /await assertHostAccess\('github-install'\)/,
   'src/backend/services/mcp/systemScreenshot.ts': /await assertHostAccess\('system-screenshot'\)/,
-  'src/backend/services/model/adapters/antigravityCliProcess.ts': /await assertHostAccess\('command-line-model'\)[\s\S]*await assertHostAccess\('command-line-model'\)/,
+  // A run on the computer's Google sign-in also needs the one person it belongs to (#1478).
+  'src/backend/services/model/adapters/antigravityCliProcess.ts': new RegExp(
+    String.raw`await assertHostAccess\('command-line-model'\);\s*if \(runtime\.account\) await assertAntigravitySignInUse\(\);`
+    + String.raw`[\s\S]*await assertHostAccess\('command-line-model'\);\s*if \(options\.runtime\.account\) await assertAntigravitySignInUse\(\);`),
   'src/backend/services/model/adapters/codexAppServerProcess.ts': /await assertHostAccess\('command-line-model'\)/,
   'src/backend/services/originalOwner/nativeToolEffects.ts': /await assertHostAccess\('owner-native-tool'\)/,
 };

@@ -10,6 +10,7 @@ import OpenAI from 'openai';
 import {
   CodexInputLimitError,
 } from '@/backend/services/model/adapters/codexInputCompaction';
+import { isAntigravitySignInError } from '@/backend/services/model/adapters/antigravitySignIn';
 import {
   rethrowFlowExecutionAuthorityError,
 } from '@/backend/execution/flow/executionAuthority';
@@ -158,6 +159,10 @@ export function shapeCompletionError(
   if (error instanceof CodexInputLimitError) {
     return { success: false, error: createModelError(error.code, error.message, modelId,
       undefined, { inputCharacters: error.inputCharacters }) };
+  }
+  if (isAntigravitySignInError(error)) {
+    return { success: false, error: createModelError(error.code, error.message, modelId,
+      undefined, { status: error.status, type: 'permission_error', param: 'model' }) };
   }
 
   // Error diagnostics are deliberately metadata-only. Provider bodies,

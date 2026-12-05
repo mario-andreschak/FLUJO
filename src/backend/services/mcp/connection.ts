@@ -455,7 +455,7 @@ export function createNewClient(config: MCPServerConfig): Client {
   if (isProtectedExecutionServer(config.name)) {
     assertExecutionServerConfig(config);
     // The configured private integration accepts only synchronous tool calls.
-    const client = new CompleteToolDiscoveryClient({ name: `flujo-${config.name}-client`, version: '3.48.10' }, { capabilities: {} });
+    const client = new CompleteToolDiscoveryClient({ name: `flujo-${config.name}-client`, version: '3.48.12' }, { capabilities: {} });
     markClient(client, { __flujoCapKey: capabilityKey(config) });
     rememberConnectedTransport(client);
     Object.defineProperty(client, '__flujoProtectedConfigFingerprint', {
@@ -487,7 +487,7 @@ export function createNewClient(config: MCPServerConfig): Client {
   const client = new CompleteToolDiscoveryClient(
     {
       name: `flujo-${config.name}-client`,
-      version: "3.48.10",
+      version: "3.48.12",
     },
     {
       capabilities: {

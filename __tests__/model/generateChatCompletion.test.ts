@@ -53,6 +53,7 @@ jest.mock('@/backend/services/model/adapters', () => ({
 jest.mock('@/backend/services/model/testConnection', () => ({ testModelConnection: jest.fn() }));
 
 import { modelService } from '@/backend/services/model';
+import { outsideAppSignInError } from '@/backend/services/model/adapters/antigravitySignIn';
 import { resolveAndDecryptApiKey } from '@/backend/services/model/encryption';
 import { getCompletionAdapter } from '@/backend/services/model/adapters';
 import { testModelConnection } from '@/backend/services/model/testConnection';
@@ -143,7 +144,7 @@ describe('fallback policy lifecycle', () => {
     (store[StorageKey.MODELS] as Model[]).push(modelFixture({ id: 'collision', displayName: 'policy/prod' }));
     const routing = { policyId: 'policy', selectedModelId: 'm2', attempts: [] };
     mockCreateCompletion.mockResolvedValue({ completion: completionFixture({ model: 'actual-backup' }), routing });
-    const result = await modelService.generateChatCompletion({ modelIdentifier: 'policy/prod', messages: [] });
+    const result = await modelService.generateChatCompletion({ caller: 'outside-app', modelIdentifier: 'policy/prod', messages: [] });
     expect(result.success).toBe(true);
     if (result.success) expect(result.completion).toMatchObject({ model: 'actual-backup', flujo_routing: routing });
     expect(mockCreateCompletion.mock.calls[0][0]).toMatchObject({ model: { id: 'policy' }, apiKey: '' });
@@ -192,6 +193,22 @@ describe('/v1/models listing', () => {
     expect(body.data).toEqual([
       { id: 'model-gpt-test', object: 'model' },
       { id: 'model-Other', object: 'model' },
+    ]);
+  });
+
+  it('hides Antigravity models on the computer\'s Google sign-in, and policies made only of them', async () => {
+    store[StorageKey.FLOWS] = [];
+    store[StorageKey.MODELS] = [
+      modelFixture({ id: 'signed-in', displayName: 'Agy account', provider: 'antigravity-cli', adapter: 'antigravity-cli', ApiKey: '' }),
+      modelFixture({ id: 'provider-only', displayName: 'Agy default', provider: 'antigravity-cli', adapter: undefined, ApiKey: '' }),
+      modelFixture({ id: 'keyed', displayName: 'Agy keyed', provider: 'antigravity-cli', adapter: 'antigravity-cli' }),
+      { id: 'p1', name: 'policy/agy-only', ApiKey: '', fallbackPolicy: { modelIds: ['signed-in', 'provider-only'] } },
+      { id: 'p2', name: 'policy/mixed', ApiKey: '', fallbackPolicy: { modelIds: ['signed-in', 'keyed'] } },
+    ];
+    const body = await (await listModels()).json();
+    expect(body.data).toEqual([
+      { id: 'model-Agy keyed', object: 'model' },
+      { id: 'policy/mixed', object: 'model' },
     ]);
   });
 
@@ -268,7 +285,7 @@ describe('ModelService.generateChatCompletion — resolution', () => {
     store[StorageKey.MODELS] = [modelFixture()];
     mockCreateCompletion.mockResolvedValue({ completion: completionFixture() });
 
-    const result = await modelService.generateChatCompletion({
+    const result = await modelService.generateChatCompletion({ caller: 'outside-app',
       modelIdentifier: 'gpt test'.toUpperCase(), // "GPT TEST" → matches "GPT Test"
       messages,
     });
@@ -285,7 +302,7 @@ describe('ModelService.generateChatCompletion — resolution', () => {
 
   it('refuses an owner-bound model before any direct adapter call', async () => {
     store[StorageKey.MODELS] = [modelFixture({ ApiKey: '', ownerCredentialBinding: ownerBinding })];
-    const result = await modelService.generateChatCompletion({ modelIdentifier: 'GPT Test', messages });
+    const result = await modelService.generateChatCompletion({ caller: 'outside-app', modelIdentifier: 'GPT Test', messages });
     expect(result).toMatchObject({ success: false, statusCode: 403,
       error: { code: 'owner_model_step_required' } });
     expect(mockCreateCompletion).not.toHaveBeenCalled();
@@ -297,7 +314,7 @@ describe('ModelService.generateChatCompletion — resolution', () => {
     store[StorageKey.MODELS] = boundFirst ? [bound, ordinary] : [ordinary, bound];
     (resolveAndDecryptApiKey as jest.Mock).mockClear();
 
-    const result = await modelService.generateChatCompletion({ modelIdentifier: 'gpt-test', messages });
+    const result = await modelService.generateChatCompletion({ caller: 'outside-app', modelIdentifier: 'gpt-test', messages });
 
     expect(result).toMatchObject({ success: false, statusCode: 403,
       error: { code: 'owner_model_step_required' } });
@@ -312,7 +329,7 @@ describe('ModelService.generateChatCompletion — resolution', () => {
     ];
     mockCreateCompletion.mockResolvedValue({ completion: completionFixture() });
 
-    const result = await modelService.generateChatCompletion({ modelIdentifier: 'Ordinary', messages });
+    const result = await modelService.generateChatCompletion({ caller: 'outside-app', modelIdentifier: 'Ordinary', messages });
 
     expect(result.success).toBe(true);
     expect(mockCreateCompletion).toHaveBeenCalledWith(expect.objectContaining({
@@ -326,7 +343,7 @@ describe('ModelService.generateChatCompletion — resolution', () => {
       modelFixture({ id: 'm2', displayName: 'Backup' }),
       { id: 'policy', name: 'policy/prod', ApiKey: '', fallbackPolicy: { modelIds: ['m1', 'm2'] } },
     ];
-    const result = await modelService.generateChatCompletion({ modelIdentifier: 'policy/prod', messages });
+    const result = await modelService.generateChatCompletion({ caller: 'outside-app', modelIdentifier: 'policy/prod', messages });
     expect(result).toMatchObject({ success: false, statusCode: 403,
       error: { code: 'owner_model_step_required' } });
     expect(mockCreateCompletion).not.toHaveBeenCalled();
@@ -336,7 +353,7 @@ describe('ModelService.generateChatCompletion — resolution', () => {
     store[StorageKey.MODELS] = [modelFixture({ displayName: 'Something Else' })];
     mockCreateCompletion.mockResolvedValue({ completion: completionFixture() });
 
-    const result = await modelService.generateChatCompletion({
+    const result = await modelService.generateChatCompletion({ caller: 'outside-app',
       modelIdentifier: 'gpt-test',
       messages,
       temperature: 0.9,
@@ -349,7 +366,7 @@ describe('ModelService.generateChatCompletion — resolution', () => {
   it('returns 404 model_not_found for an unknown identifier', async () => {
     store[StorageKey.MODELS] = [modelFixture()];
 
-    const result = await modelService.generateChatCompletion({
+    const result = await modelService.generateChatCompletion({ caller: 'outside-app',
       modelIdentifier: 'nope',
       messages,
     });
@@ -368,7 +385,7 @@ describe('ModelService.generateChatCompletion — resolution', () => {
       modelFixture({ id: 'm2', name: 'openrouter/auto', displayName: 'B' }),
     ];
 
-    const result = await modelService.generateChatCompletion({
+    const result = await modelService.generateChatCompletion({ caller: 'outside-app',
       modelIdentifier: 'openrouter/auto',
       messages,
     });
@@ -384,7 +401,7 @@ describe('ModelService.generateChatCompletion — resolution', () => {
   it('rejects client tools for the claude-cli adapter instead of silently diverging', async () => {
     store[StorageKey.MODELS] = [modelFixture({ adapter: 'claude-cli' } as Partial<Model>)];
 
-    const result = await modelService.generateChatCompletion({
+    const result = await modelService.generateChatCompletion({ caller: 'outside-app',
       modelIdentifier: 'GPT Test',
       messages,
       tools: [{ type: 'function', function: { name: 't', parameters: {} } }],
@@ -398,27 +415,77 @@ describe('ModelService.generateChatCompletion — resolution', () => {
     expect(mockCreateCompletion).not.toHaveBeenCalled();
   });
 
-  it('runs an empty-key Antigravity CLI connection using local Google authentication', async () => {
+  it('runs an empty-key Antigravity CLI connection on local Google authentication for FLUJO itself', async () => {
     store[StorageKey.MODELS] = [modelFixture({ name: 'flash', provider: 'antigravity-cli', adapter: 'antigravity-cli', ApiKey: '' })];
     mockCreateCompletion.mockResolvedValue({ completion: completionFixture() });
-    const result = await modelService.generateChatCompletion({ modelIdentifier: 'GPT Test', messages });
+    const result = await modelService.generateChatCompletion({ caller: 'flujo', modelIdentifier: 'GPT Test', messages });
     expect(result.success).toBe(true);
-    expect(mockCreateCompletion).toHaveBeenCalledWith(expect.objectContaining({ apiKey: '', model: expect.objectContaining({ adapter: 'antigravity-cli' }) }));
+    expect(mockCreateCompletion).toHaveBeenCalledWith(expect.objectContaining({
+      caller: 'flujo', apiKey: '', model: expect.objectContaining({ adapter: 'antigravity-cli' }),
+    }));
   });
 
-  it('runs a provider-only Antigravity CLI connection with its default local-auth adapter', async () => {
+  it('runs a provider-only Antigravity CLI connection with its default local-auth adapter for FLUJO itself', async () => {
     store[StorageKey.MODELS] = [modelFixture({ name: 'flash', provider: 'antigravity-cli', adapter: undefined, ApiKey: '' })];
     mockCreateCompletion.mockResolvedValue({ completion: completionFixture() });
-    const result = await modelService.generateChatCompletion({ modelIdentifier: 'GPT Test', messages });
+    const result = await modelService.generateChatCompletion({ caller: 'flujo', modelIdentifier: 'GPT Test', messages });
     expect(result.success).toBe(true);
     expect(mockCreateCompletion).toHaveBeenCalledWith(expect.objectContaining({
       apiKey: '', model: expect.objectContaining({ provider: 'antigravity-cli' }),
     }));
   });
 
+  it.each([
+    ['saved adapter', 'antigravity-cli' as const],
+    ['provider only', undefined],
+  ])('refuses an outside app an Antigravity model on the computer\'s Google sign-in (%s)', async (_label, adapter) => {
+    store[StorageKey.MODELS] = [modelFixture({ name: 'flash', provider: 'antigravity-cli', adapter, ApiKey: '  ' })];
+    const result = await modelService.generateChatCompletion({ caller: 'outside-app', modelIdentifier: 'GPT Test', messages });
+    expect(result).toMatchObject({ success: false, statusCode: 403, error: {
+      type: 'permission_error', code: 'antigravity_sign_in_not_for_outside_apps', param: 'model',
+      message: expect.stringMatching(/Google sign-in of the computer running FLUJO[\s\S]*add a Gemini API key to the model in FLUJO, or choose another model/),
+    } });
+    expect(mockCreateCompletion).not.toHaveBeenCalled();
+  });
+
+  it('lets an outside app use an Antigravity model that has its own Gemini API key', async () => {
+    store[StorageKey.MODELS] = [modelFixture({ name: 'flash', provider: 'antigravity-cli', adapter: 'antigravity-cli' })];
+    mockCreateCompletion.mockResolvedValue({ completion: completionFixture() });
+    const result = await modelService.generateChatCompletion({ caller: 'outside-app', modelIdentifier: 'GPT Test', messages });
+    expect(result.success).toBe(true);
+    expect(mockCreateCompletion).toHaveBeenCalledWith(expect.objectContaining({ caller: 'outside-app', apiKey: SECRET }));
+  });
+
+  it('refuses an outside app a policy whose members all run on the computer\'s Google sign-in', async () => {
+    store[StorageKey.MODELS] = [
+      modelFixture({ id: 'a', displayName: 'Agy A', provider: 'antigravity-cli', adapter: 'antigravity-cli', ApiKey: '' }),
+      modelFixture({ id: 'b', displayName: 'Agy B', provider: 'antigravity-cli', adapter: 'antigravity-cli', ApiKey: '' }),
+      { id: 'p', name: 'policy/agy', ApiKey: '', fallbackPolicy: { modelIds: ['a', 'b'] } },
+    ];
+    const refused = await modelService.generateChatCompletion({ caller: 'outside-app', modelIdentifier: 'policy/agy', messages });
+    expect(refused).toMatchObject({ success: false, statusCode: 403, error: { code: 'antigravity_sign_in_not_for_outside_apps',
+      message: expect.stringMatching(/^Every model in this fallback policy[\s\S]*add a Gemini API key to one of its models/) } });
+    expect(mockCreateCompletion).not.toHaveBeenCalled();
+
+    (store[StorageKey.MODELS] as Model[])[1] = modelFixture({ id: 'b', displayName: 'Keyed B', provider: 'antigravity-cli', adapter: 'antigravity-cli' });
+    mockCreateCompletion.mockResolvedValue({ completion: completionFixture() });
+    const allowed = await modelService.generateChatCompletion({ caller: 'outside-app', modelIdentifier: 'policy/agy', messages });
+    expect(allowed.success).toBe(true);
+    // The policy itself skips the sign-in member for this caller.
+    expect(mockCreateCompletion).toHaveBeenCalledWith(expect.objectContaining({ caller: 'outside-app', model: expect.objectContaining({ id: 'p' }) }));
+  });
+
+  it('answers the refusal of a sign-in run that reaches the adapter in the same plain words', async () => {
+    store[StorageKey.MODELS] = [modelFixture()];
+    mockCreateCompletion.mockRejectedValue(outsideAppSignInError());
+    const result = await modelService.generateChatCompletion({ caller: 'outside-app', modelIdentifier: 'GPT Test', messages });
+    expect(result).toMatchObject({ success: false, statusCode: 403, error: {
+      type: 'permission_error', code: 'antigravity_sign_in_not_for_outside_apps', param: 'model' } });
+  });
+
   it('rejects caller-owned tools for a provider-only Antigravity CLI connection before dispatch', async () => {
     store[StorageKey.MODELS] = [modelFixture({ provider: 'antigravity-cli', adapter: undefined })];
-    const result = await modelService.generateChatCompletion({
+    const result = await modelService.generateChatCompletion({ caller: 'outside-app',
       modelIdentifier: 'GPT Test', messages,
       tools: [{ type: 'function', function: { name: 'outside', parameters: {} } }],
     });
@@ -429,7 +496,7 @@ describe('ModelService.generateChatCompletion — resolution', () => {
 
   it('rejects caller-owned tools for Antigravity CLI, whose tool loop runs in FLUJO', async () => {
     store[StorageKey.MODELS] = [modelFixture({ provider: 'antigravity-cli', adapter: 'antigravity-cli', ApiKey: '' })];
-    const result = await modelService.generateChatCompletion({
+    const result = await modelService.generateChatCompletion({ caller: 'flujo',
       modelIdentifier: 'GPT Test', messages,
       tools: [{ type: 'function', function: { name: 'outside', parameters: {} } }],
     });
@@ -441,14 +508,14 @@ describe('ModelService.generateChatCompletion — resolution', () => {
   it('does not switch a failed Antigravity CLI key binding to the local Google account', async () => {
     store[StorageKey.MODELS] = [modelFixture({ provider: 'antigravity-cli', adapter: 'antigravity-cli', ApiKey: '${env:MISSING_KEY}' })];
     jest.mocked(resolveAndDecryptApiKey).mockResolvedValueOnce(null);
-    const result = await modelService.generateChatCompletion({ modelIdentifier: 'GPT Test', messages });
+    const result = await modelService.generateChatCompletion({ caller: 'outside-app', modelIdentifier: 'GPT Test', messages });
     expect(result.success).toBe(false);
     expect(mockCreateCompletion).not.toHaveBeenCalled();
   });
 
   it('still requires an API key for native Gemini', async () => {
     store[StorageKey.MODELS] = [modelFixture({ provider: 'gemini', adapter: 'gemini', ApiKey: '' })];
-    const result = await modelService.generateChatCompletion({ modelIdentifier: 'GPT Test', messages });
+    const result = await modelService.generateChatCompletion({ caller: 'outside-app', modelIdentifier: 'GPT Test', messages });
     expect(result.success).toBe(false);
     expect(mockCreateCompletion).not.toHaveBeenCalled();
   });
@@ -464,7 +531,7 @@ describe('ModelService.generateChatCompletion — responses & errors', () => {
   it('returns the OpenAI-shaped completion with the public model- id', async () => {
     mockCreateCompletion.mockResolvedValue({ completion: completionFixture() });
 
-    const result = await modelService.generateChatCompletion({
+    const result = await modelService.generateChatCompletion({ caller: 'outside-app',
       modelIdentifier: 'GPT Test',
       messages,
     });
@@ -493,7 +560,7 @@ describe('ModelService.generateChatCompletion — responses & errors', () => {
     });
 
     const tools = [{ type: 'function' as const, function: { name: 'get_weather', parameters: {} } }];
-    const result = await modelService.generateChatCompletion({
+    const result = await modelService.generateChatCompletion({ caller: 'outside-app',
       modelIdentifier: 'GPT Test',
       messages,
       tools,
@@ -522,7 +589,7 @@ describe('ModelService.generateChatCompletion — responses & errors', () => {
       },
     });
 
-    const result = await modelService.generateChatCompletion({
+    const result = await modelService.generateChatCompletion({ caller: 'outside-app',
       modelIdentifier: 'GPT Test',
       messages,
     });
@@ -544,7 +611,7 @@ describe('ModelService.generateChatCompletion — responses & errors', () => {
   it('maps a thrown error to a 500 without leaking internals', async () => {
     mockCreateCompletion.mockRejectedValue(new Error('socket hang up'));
 
-    const result = await modelService.generateChatCompletion({
+    const result = await modelService.generateChatCompletion({ caller: 'outside-app',
       modelIdentifier: 'GPT Test',
       messages,
     });
@@ -560,7 +627,7 @@ describe('ModelService.generateChatCompletion — responses & errors', () => {
   it('rejects a completion without choices as an invalid provider response', async () => {
     mockCreateCompletion.mockResolvedValue({ completion: { id: 'x', choices: [] } });
 
-    const result = await modelService.generateChatCompletion({
+    const result = await modelService.generateChatCompletion({ caller: 'outside-app',
       modelIdentifier: 'GPT Test',
       messages,
     });

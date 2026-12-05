@@ -37,7 +37,7 @@ import {
 } from '@/backend/services/runResources';
 import { parseDataUrl } from '@/backend/services/model/adapters/messageUtils';
 import { commitFlowDurableMutation } from '@/backend/execution/flow/executionAuthority';
-import { historyKeepRecentMessages, toolDescriptionCap } from './modelHandlerSettings';
+import { historyWireAging, toolDescriptionCap } from './modelHandlerSettings';
 import {
   captureOversizedToolResultsForRefit,
   ensureReadResourceArmed,
@@ -150,17 +150,17 @@ export async function prepareProviderWire(
     }
   }
 
-  // Wire-only history compaction for request/response adapters. Agentic loops
-  // re-send the whole growing history every turn; a single fat tool result
-  // then rides along on every subsequent request and dominates fresh (non-
-  // cached) prompt tokens. compactForWire shrinks oversized OLD tool results
-  // and old assistant prose while keeping the recent tail verbatim and never
-  // dropping a message (tool-pair integrity + prefix-cache stability). It
-  // runs for every adapter; self-orchestrating adapters flatten this safer
-  // generic wire afterward and still benefit from the bounded content.
-  const keepRecentMessages = await historyKeepRecentMessages();
+  // Opt-in wire-only history shortening. Every call re-sends the whole history,
+  // and a provider caches it as a prefix: shortening a message that was already
+  // sent changes everything after it and re-bills the tail at the cache-write
+  // price on every turn. Tool results are therefore bounded once, when they are
+  // produced (boundToolResult), and the history stays append-only unless the
+  // user set historyKeepRecentMessages. compactForWire then shortens oversized
+  // OLD tool results and old assistant prose, keeping the recent tail verbatim
+  // and never dropping a message.
+  const { keepRecentMessages, routine: routineHistoryAging } = await historyWireAging();
   const codexMayResume = model.adapter === 'codex-cli' && opts?.sessionResume && opts.codexSession;
-  if (!codexMayResume && !nativeCompaction && !opts?.executionExtensionContext && couldCompact(apiMessages, { keepRecentMessages })) {
+  if (routineHistoryAging && !codexMayResume && !nativeCompaction && !opts?.executionExtensionContext && couldCompact(apiMessages, { keepRecentMessages })) {
     const beforeLosslessRefit = apiMessages;
     const compactedMessages = compactForWire(apiMessages, {
       keepRecentMessages,

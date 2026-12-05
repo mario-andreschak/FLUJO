@@ -14,7 +14,7 @@ Select a workspace explicitly with `x-flujo-workspace` or the supported `workspa
 
 | Surface | Purpose | Contract |
 | --- | --- | --- |
-| `/v1/models`, `/v1/chat/completions` | OpenAI-compatible model discovery and execution | Curated in-app docs describe supported fields; not every OpenAI feature is implemented |
+| `/v1/models`, `/v1/chat/completions`, `/v1/responses`, `/v1/messages` | Model discovery and execution: OpenAI Chat Completions and Responses, and the Anthropic Messages API | Curated in-app docs describe supported fields; not every OpenAI feature is implemented |
 | `/api/model`, `/api/flow`, `/api/mcp` | Manage model, agent, and app configuration | Internal administration; use current schemas and do not forward these endpoints publicly |
 | `/api/workspaces` | GET list; POST create; PATCH rename/roots; DELETE remove | Installation-wide; names and roots are validated; removal affects stored data |
 | `/api/tickets` | Query/create tickets and delete by IDs | Workspace-scoped, local/unlocked; child routes manage individual tickets |

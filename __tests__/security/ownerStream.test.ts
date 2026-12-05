@@ -111,7 +111,8 @@ test('logout revokes an already established cookie-authenticated stream', async 
   expect((await DELETE(new Request(`${origin}/api/owner/session`, { method: 'DELETE', headers: {
     host: 'localhost:4200', origin, cookie,
   } }))).status).toBe(200);
-  producer.enqueue(encode('data: private\n\n'));
+  const revokedByIdlePoll = cancel.mock.calls.length > 0;
+  if (!revokedByIdlePoll) producer.enqueue(encode('data: private\n\n'));
   await expect(response.body!.getReader().read()).rejects.toThrow('Stream authorization ended.');
   expect(cancel).toHaveBeenCalledTimes(1);
 });

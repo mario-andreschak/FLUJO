@@ -14,6 +14,7 @@ import type { OpenRouterMediaKind } from './adapters';
 import { fromResponse } from './adapters/openaiResponsesAdapter';
 import { testModelToolConnection } from './testToolConnection';
 import { inspectAntigravityRuntime } from './adapters/antigravityCliDiscovery';
+import { runAntigravityRecheck } from './adapters/antigravitySignIn';
 import { isRecord } from '@/shared/utils/records';
 
 const log = createLogger('backend/services/model/testConnection');
@@ -413,8 +414,17 @@ interface ModelTestParams {
   model?: Model;
 }
 
-/** Test the model's transport, then its production tool conversion and result loop. */
+/**
+ * Test the model's transport, then its production tool conversion and result
+ * loop. The person asked for this test, so it also runs while Google has
+ * suspended the computer's Antigravity sign-in, and when it works FLUJO uses
+ * that sign-in again.
+ */
 export async function testModelConnection(params: ModelTestParams): Promise<ModelTestResult> {
+  return runAntigravityRecheck(() => testModelConnectionNow(params));
+}
+
+async function testModelConnectionNow(params: ModelTestParams): Promise<ModelTestResult> {
   if (params.model?.ownerCredentialBinding !== undefined) {
     throw new Error('Owner-bound models require an authorized model-step transport.');
   }

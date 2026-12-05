@@ -118,6 +118,7 @@ describe('model- routing on /v1/chat/completions', () => {
     await expect(res.json()).resolves.toEqual(completionFixture());
 
     expect(generateChatCompletion).toHaveBeenCalledWith({
+      caller: 'outside-app',
       modelIdentifier: 'GPT Test',
       messages: [{ role: 'user', content: 'Hi' }],
       temperature: 0.3,

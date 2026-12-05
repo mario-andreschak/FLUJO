@@ -4,6 +4,7 @@ jest.mock('@/utils/workspace', () => ({ workspaceCacheKey: (...parts: string[]) 
 
 import { loadItem } from '@/utils/storage/backend';
 import { FallbackAdapter, FallbackRoutingError, fallbackReason } from '@/backend/services/model/adapters/fallbackAdapter';
+import { antigravitySuspension, _resetAntigravitySignInForTests } from '@/backend/services/model/adapters/antigravitySignIn';
 import { materializeFallbackPolicy, validateFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import type { Model } from '@/shared/types/model';
 import type { CompletionInput, CompletionResult } from '@/backend/services/model/adapters/types';
@@ -189,6 +190,27 @@ it('skips a text-only member without dropping image input', async () => {
   const receipt = await new FallbackAdapter(() => ({ createCompletion: call })).createCompletion(input({ messages }));
   expect(receipt.routing?.selectedModelId).toBe('b');
   expect(call.mock.calls[0][0].messages).toEqual(messages);
+});
+
+it('skips a member on the computer\'s Antigravity sign-in for an outside app and while Google suspends it (#1478)', async () => {
+  const agy: Model = { id: 'agy', name: 'default', ApiKey: '', provider: 'antigravity-cli', adapter: 'antigravity-cli' };
+  const agyPolicy: Model = { id: 'pa', name: 'policy/agy', ApiKey: '', fallbackPolicy: { modelIds: ['agy', 'b'], cooldownSeconds: 0 } };
+  (loadItem as jest.Mock).mockResolvedValue([a, b, agy, agyPolicy]);
+  const call = jest.fn().mockResolvedValue(result);
+  const adapter = new FallbackAdapter(() => ({ createCompletion: call }));
+  try {
+    const outside = await adapter.createCompletion(input({ model: agyPolicy, caller: 'outside-app' }));
+    expect(call.mock.calls.map(([value]) => [value.model.id, value.caller])).toEqual([['b', 'outside-app']]);
+    expect(outside.routing?.attempts).toEqual([{ modelId: 'agy', outcome: 'needs_api_key' }, { modelId: 'b', outcome: 'completed' }]);
+    call.mockClear();
+    await adapter.createCompletion(input({ model: agyPolicy }));
+    expect(call.mock.calls.map(([value]) => value.model.id)).toEqual(['agy']);
+    call.mockClear();
+    antigravitySuspension('PERMISSION_DENIED (code 403): reason TOS_VIOLATION', true);
+    const stopped = await adapter.createCompletion(input({ model: agyPolicy }));
+    expect(stopped.routing?.attempts[0]).toEqual({ modelId: 'agy', outcome: 'suspended' });
+    expect(call.mock.calls.map(([value]) => value.model.id)).toEqual(['b']);
+  } finally { _resetAntigravitySignInForTests(); }
 });
 
 describe('policy validation and metadata', () => {

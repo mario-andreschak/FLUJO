@@ -43,23 +43,34 @@ export async function toolDescriptionCap(): Promise<number> {
   }
 }
 
+const DEFAULT_HISTORY_KEEP_RECENT_MESSAGES = 6;
+
+export interface HistoryWireAging {
+  /** Messages kept verbatim at the end when old content is shortened. Always >= 2. */
+  keepRecentMessages: number;
+  /**
+   * True only when the user set `historyKeepRecentMessages`. Without it the
+   * history sent to the provider is append-only: every request starts with the
+   * exact bytes of the previous one, so the provider's prompt cache keeps
+   * hitting. Overflow handling does not depend on this switch.
+   */
+  routine: boolean;
+}
+
 /**
- * Read the opt-in `historyKeepRecentMessages` compaction window from persisted
- * Settings (issue #286). Missing/invalid reads as 12 (the historical
- * `compactForWire` default), so behaviour is unchanged unless the user lowers
- * it to let short-but-tool-heavy conversations be compacted. Clamped to >= 2 so
- * a tail can never be too small to hold a tool_calls/tool pair verbatim.
+ * Read the opt-in `historyKeepRecentMessages` window from persisted Settings
+ * (issue #286). Clamped to >= 2 so a tail can never be too small to hold a
+ * tool_calls/tool pair verbatim.
  */
-export async function historyKeepRecentMessages(): Promise<number> {
+export async function historyWireAging(): Promise<HistoryWireAging> {
   try {
     const settings = await loadItem<Settings | undefined>(StorageKey.SPEECH_SETTINGS, undefined);
     const keep = settings?.experimental?.historyKeepRecentMessages;
     if (typeof keep === 'number' && Number.isFinite(keep)) {
-      return Math.max(2, Math.floor(keep));
+      return { keepRecentMessages: Math.max(2, Math.floor(keep)), routine: true };
     }
-    return 6;  // Reduced from 12 to 6 to enable wire compaction for short-but-tool-heavy conversations
   } catch (err) {
-    log.warn('Failed to read historyKeepRecentMessages setting; using default 6', { err });
-    return 6;
+    log.warn('Failed to read historyKeepRecentMessages setting; history stays append-only', { err });
   }
+  return { keepRecentMessages: DEFAULT_HISTORY_KEEP_RECENT_MESSAGES, routine: false };
 }

@@ -10,6 +10,8 @@ const log = createLogger('backend/services/model/provider');
 interface ProviderModelRecord {
   id: string;
   name?: string;
+  /** Anthropic's Models API carries the human-readable label here, not in `name`. */
+  display_name?: string;
   description?: string;
   owned_by?: string;
   supported_parameters?: unknown;
@@ -314,6 +316,19 @@ export async function fetchOpenAIModels(apiKey: string | null, baseUrl: string,
             id: model.id,
             name: model.id,
             description: `OpenAI ${model.id}`
+          }));
+      }
+      
+      // Anthropic's Models API records carry no `name`/`description`; the label
+      // lives in `display_name`. Read it so the picker reflects the live
+      // catalogue instead of falling back to a stale snapshot.
+      if (provider === 'anthropic') {
+        return (data.data as unknown[])
+          .filter(isProviderModelRecord)
+          .map((model) => ({
+            id: model.id,
+            name: model.display_name || model.id,
+            description: `Anthropic ${model.display_name || model.id}`,
           }));
       }
       

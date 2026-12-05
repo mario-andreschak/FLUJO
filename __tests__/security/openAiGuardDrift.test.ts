@@ -62,7 +62,7 @@ describe('/v1 openai guard drift (#143)', () => {
   // The reviewed set of intentionally-public /v1 (OpenAI-compatible) routes.
   // Changing this array is a deliberate security decision that must show up in
   // the diff/review.
-  const EXPECTED_PUBLIC_OPENAI_ROUTES = ['/v1/chat/completions', '/v1/models'].sort();
+  const EXPECTED_PUBLIC_OPENAI_ROUTES = ['/v1/chat/completions', '/v1/messages', '/v1/messages/count_tokens', '/v1/models', '/v1/responses'].sort();
 
   it('the set of public /v1 routes equals the reviewed snapshot', () => {
     const actualPublic = routePathnames.filter((p) => isPublicOpenAiPath(p)).sort();

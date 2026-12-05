@@ -1,0 +1,289 @@
+import type OpenAI from 'openai';
+import { ToolBindings } from '../openaiResponses/toolBindings';
+import { MessagesRequestError } from './wire';
+
+type ChatMessage = OpenAI.ChatCompletionMessageParam;
+type ChatFunctionTool = OpenAI.ChatCompletionFunctionTool;
+type ChatUserPart = OpenAI.ChatCompletionContentPart;
+type ChatToolCall = OpenAI.ChatCompletionMessageFunctionToolCall;
+type JsonObject = Record<string, unknown>;
+
+export interface TranslatedMessagesRequest {
+  chat: {
+    model: string;
+    messages: ChatMessage[];
+    stream: boolean;
+    max_tokens?: number;
+    temperature?: number;
+    top_p?: number;
+    user?: string;
+    tools?: ChatFunctionTool[];
+  };
+  bindings: ToolBindings;
+  exposesClientTools: boolean;
+  ignoredTools: string[];
+}
+
+interface ConvertedBlocks {
+  texts: string[];
+  media: ChatUserPart[];
+}
+
+const SKIPPED_BLOCKS = new Set([
+  'thinking', 'redacted_thinking', 'server_tool_use', 'mcp_tool_use', 'mcp_tool_result', 'container_upload',
+  'web_search_tool_result', 'web_fetch_tool_result', 'code_execution_tool_result', 'bash_code_execution_tool_result',
+  'text_editor_code_execution_tool_result', 'tool_search_tool_result',
+]);
+const EMPTY_OBJECT_SCHEMA = { type: 'object', properties: {} };
+const TEXT_JOINER = '\n\n';
+
+function isObject(value: unknown): value is JsonObject {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
+function positiveInteger(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined;
+}
+
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function blocksOf(content: unknown, param: string): unknown[] {
+  if (typeof content === 'string') return [{ type: 'text', text: content }];
+  if (Array.isArray(content)) return content;
+  throw new MessagesRequestError(`${param}: content must be a string or an array of content blocks.`, param);
+}
+
+function imagePart(block: JsonObject, param: string): ChatUserPart {
+  const source = isObject(block.source) ? block.source : undefined;
+  if (source?.type === 'base64' && typeof source.data === 'string') {
+    const mediaType = text(source.media_type) ?? 'image/png';
+    return { type: 'image_url', image_url: { url: `data:${mediaType};base64,${source.data}` } };
+  }
+  if (source?.type === 'url' && typeof source.url === 'string') {
+    return { type: 'image_url', image_url: { url: source.url } };
+  }
+  throw new MessagesRequestError(`${param}: FLUJO reads images sent as base64 or url sources only.`, param);
+}
+
+function documentPart(block: JsonObject, param: string, converted: ConvertedBlocks): void {
+  const source = isObject(block.source) ? block.source : undefined;
+  const title = text(block.title);
+  const mediaType = text(source?.media_type);
+  if (source?.type === 'base64' && typeof source.data === 'string' && mediaType === 'application/pdf') {
+    converted.media.push({
+      type: 'file',
+      file: { file_data: `data:application/pdf;base64,${source.data}`, ...(title ? { filename: title } : {}) },
+    });
+    return;
+  }
+  if (source?.type === 'base64' && typeof source.data === 'string' && mediaType?.startsWith('text/')) {
+    converted.texts.push(new TextDecoder().decode(Uint8Array.from(atob(source.data), char => char.charCodeAt(0))));
+    return;
+  }
+  if (source?.type === 'url' && typeof source.url === 'string') {
+    converted.media.push({ type: 'file', file: { file_data: source.url, filename: title ?? 'document.pdf' } });
+    return;
+  }
+  if (source?.type === 'text' && typeof source.data === 'string') {
+    converted.texts.push(title ? `${title}\n${source.data}` : source.data);
+    return;
+  }
+  if (source?.type === 'content') {
+    const inner = convertBlocks(source.content, `${param}.source.content`);
+    converted.texts.push(...inner.texts);
+    converted.media.push(...inner.media);
+    return;
+  }
+  throw new MessagesRequestError(`${param}: FLUJO reads documents sent as base64 PDF, PDF url, text or content sources.`, param);
+}
+
+function convertBlocks(content: unknown, param: string): ConvertedBlocks {
+  const converted: ConvertedBlocks = { texts: [], media: [] };
+  blocksOf(content, param).forEach((block, index) => {
+    const where = `${param}[${index}]`;
+    if (!isObject(block)) throw new MessagesRequestError(`${where}: each content block must be an object.`, where);
+    switch (block.type) {
+      case 'text':
+        converted.texts.push(text(block.text) ?? '');
+        return;
+      case 'image':
+        converted.media.push(imagePart(block, where));
+        return;
+      case 'document':
+        documentPart(block, where, converted);
+        return;
+      case 'search_result': {
+        const inner = convertBlocks(block.content, `${where}.content`);
+        const heading = [text(block.title), text(block.source)].filter(Boolean).join(' - ');
+        converted.texts.push([heading, ...inner.texts].filter(Boolean).join('\n'));
+        return;
+      }
+      default:
+        return;
+    }
+  });
+  return converted;
+}
+
+function userContent(converted: ConvertedBlocks): string | ChatUserPart[] {
+  const joined = converted.texts.filter(value => value.length > 0).join(TEXT_JOINER);
+  if (converted.media.length === 0) return joined;
+  return [...(joined ? [{ type: 'text' as const, text: joined }] : []), ...converted.media];
+}
+
+function toolResultText(block: JsonObject, param: string): { text: string; media: ChatUserPart[] } {
+  const content = block.content;
+  const converted = content === undefined || content === null ? { texts: [], media: [] } : convertBlocks(content, `${param}.content`);
+  const body = converted.texts.join(TEXT_JOINER);
+  const value = body.length > 0 || converted.media.length === 0 ? body : '(image)';
+  return { text: block.is_error === true ? `[tool error] ${value}` : value, media: converted.media };
+}
+
+function appendUser(messages: ChatMessage[], content: unknown, param: string): void {
+  const pending: ConvertedBlocks = { texts: [], media: [] };
+  const ownBlocks: unknown[] = [];
+  blocksOf(content, param).forEach((block, index) => {
+    const where = `${param}[${index}]`;
+    if (!isObject(block) || block.type !== 'tool_result') {
+      ownBlocks.push(block);
+      return;
+    }
+    const toolUseId = text(block.tool_use_id);
+    if (!toolUseId) throw new MessagesRequestError(`${where}.tool_use_id: a tool_result block needs a tool_use_id.`, `${where}.tool_use_id`);
+    const result = toolResultText(block, where);
+    messages.push({ role: 'tool', tool_call_id: toolUseId, content: result.text });
+    if (result.media.length > 0) {
+      pending.texts.push(`Content returned by tool call ${toolUseId}:`);
+      pending.media.push(...result.media);
+    }
+  });
+  const own = convertBlocks(ownBlocks, param);
+  const combined: ConvertedBlocks = { texts: [...pending.texts, ...own.texts], media: [...pending.media, ...own.media] };
+  if (combined.media.length === 0 && combined.texts.every(value => value.length === 0)) return;
+  messages.push({ role: 'user', content: userContent(combined) });
+}
+
+function appendAssistant(messages: ChatMessage[], content: unknown, bindings: ToolBindings, param: string): void {
+  const texts: string[] = [];
+  const toolCalls: ChatToolCall[] = [];
+  blocksOf(content, param).forEach((block, index) => {
+    const where = `${param}[${index}]`;
+    if (!isObject(block)) throw new MessagesRequestError(`${where}: each content block must be an object.`, where);
+    if (block.type === 'text') {
+      texts.push(text(block.text) ?? '');
+    } else if (block.type === 'tool_use') {
+      const id = text(block.id);
+      const name = text(block.name);
+      if (!id || !name) throw new MessagesRequestError(`${where}: a tool_use block needs an id and a name.`, where);
+      toolCalls.push({
+        id,
+        type: 'function',
+        function: { name: bindings.chatNameFor({ name }), arguments: JSON.stringify(isObject(block.input) ? block.input : {}) },
+      });
+    } else if (typeof block.type === 'string' && SKIPPED_BLOCKS.has(block.type)) {
+      return;
+    }
+  });
+  const joined = texts.filter(value => value.length > 0).join(TEXT_JOINER);
+  if (toolCalls.length > 0) {
+    messages.push({ role: 'assistant', content: joined || null, tool_calls: toolCalls });
+  } else if (joined) {
+    messages.push({ role: 'assistant', content: joined });
+  }
+}
+
+function appendSystem(messages: ChatMessage[], content: unknown, param: string): void {
+  const joined = convertBlocks(content, param).texts.filter(value => value.length > 0).join(TEXT_JOINER);
+  if (joined) messages.push({ role: 'system', content: joined });
+}
+
+function systemText(system: unknown): string {
+  if (system === undefined || system === null) return '';
+  if (typeof system === 'string') return system;
+  if (Array.isArray(system)) return convertBlocks(system, 'system').texts.filter(value => value.length > 0).join(TEXT_JOINER);
+  throw new MessagesRequestError('system: must be a string or an array of text blocks.', 'system');
+}
+
+function convertTools(tools: unknown, bindings: ToolBindings): { tools: ChatFunctionTool[]; ignored: string[] } {
+  const out: ChatFunctionTool[] = [];
+  const ignored: string[] = [];
+  if (tools === undefined || tools === null) return { tools: out, ignored };
+  if (!Array.isArray(tools)) throw new MessagesRequestError('tools: must be an array.', 'tools');
+  tools.forEach((tool, index) => {
+    const param = `tools[${index}]`;
+    if (!isObject(tool)) throw new MessagesRequestError(`${param}: each tool must be an object.`, param);
+    const type = text(tool.type);
+    if (type !== undefined && type !== 'custom') {
+      ignored.push(type);
+      return;
+    }
+    const name = text(tool.name);
+    if (!name) throw new MessagesRequestError(`${param}.name: a tool needs a name.`, `${param}.name`);
+    const description = text(tool.description);
+    out.push({
+      type: 'function',
+      function: {
+        name: bindings.register({ kind: 'function', name }),
+        ...(description ? { description } : {}),
+        parameters: isObject(tool.input_schema) ? tool.input_schema : EMPTY_OBJECT_SCHEMA,
+      },
+    });
+  });
+  return { tools: out, ignored };
+}
+
+function toolsDisabled(toolChoice: unknown): boolean {
+  return isObject(toolChoice) && toolChoice.type === 'none';
+}
+
+export function translateMessagesRequest(body: JsonObject): TranslatedMessagesRequest {
+  const model = text(body.model)?.trim();
+  if (!model) {
+    throw new MessagesRequestError('model: is required. Use flow-<name>, model-<name> or policy/<name>, as listed by GET /v1/models.', 'model');
+  }
+  if (!Array.isArray(body.messages)) throw new MessagesRequestError('messages: must be an array of messages.', 'messages');
+
+  const bindings = new ToolBindings();
+  const converted = toolsDisabled(body.tool_choice) ? { tools: [], ignored: [] } : convertTools(body.tools, bindings);
+
+  const messages: ChatMessage[] = [];
+  const system = systemText(body.system);
+  if (system) messages.push({ role: 'system', content: system });
+  body.messages.forEach((message, index) => {
+    const param = `messages[${index}]`;
+    if (!isObject(message)) throw new MessagesRequestError(`${param}: each message must be an object.`, param);
+    if (message.role === 'user') appendUser(messages, message.content, `${param}.content`);
+    else if (message.role === 'assistant') appendAssistant(messages, message.content, bindings, `${param}.content`);
+    else if (message.role === 'system') appendSystem(messages, message.content, `${param}.content`);
+    else throw new MessagesRequestError(`${param}.role: must be user, assistant or system.`, `${param}.role`);
+  });
+  if (!messages.some(message => message.role !== 'system')) {
+    throw new MessagesRequestError('messages: at least one user message with content is required.', 'messages');
+  }
+
+  const maxTokens = positiveInteger(body.max_tokens);
+  const temperature = finiteNumber(body.temperature);
+  const topP = finiteNumber(body.top_p);
+  const user = isObject(body.metadata) ? text(body.metadata.user_id) : undefined;
+  return {
+    chat: {
+      model,
+      messages,
+      stream: body.stream === true,
+      ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
+      ...(temperature !== undefined ? { temperature } : {}),
+      ...(topP !== undefined ? { top_p: topP } : {}),
+      ...(user ? { user } : {}),
+      ...(converted.tools.length > 0 ? { tools: converted.tools } : {}),
+    },
+    bindings,
+    exposesClientTools: model.startsWith('model-') || model.startsWith('policy/'),
+    ignoredTools: converted.ignored,
+  };
+}
