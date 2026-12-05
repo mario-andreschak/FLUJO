@@ -144,7 +144,7 @@
     "@modelcontextprotocol/client": "^2.4.0",
     "@modelcontextprotocol/core": "^2.4.0",
     "@modelcontextprotocol/ext-apps": "^2.0.4",
-    "@modelcontextprotocol/ext-tasks": "0.2.2",
+    "@modelcontextprotocol/ext-tasks": "0.2.3",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@modelcontextprotocol/server": "2.4.0",
     "@mui/icons-material": "^9.6.0",
