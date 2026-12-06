@@ -169,7 +169,7 @@
     "react-window": "^2.5.4",
     "remark-gfm": "^4.0.1",
     "simple-git": "^4.1.0",
-    "slate": "^0.147.4",
+    "slate": "^0.147.7",
     "slate-dom": "^0.147.3",
     "slate-history": "^0.144.0",
     "slate-react": "^0.147.6",
