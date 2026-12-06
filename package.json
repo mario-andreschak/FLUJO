@@ -131,7 +131,7 @@
   "dependencies": {
     "@flujo-ai/avatar-sdk": "file:packages/avatar-sdk",
     "@anthropic-ai/claude-agent-sdk": "^0.3.332",
-    "@anthropic-ai/sdk": "^1.14.0",
+    "@anthropic-ai/sdk": "^1.16.0",
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.1",
     "@google/genai": "^3.6.1",
