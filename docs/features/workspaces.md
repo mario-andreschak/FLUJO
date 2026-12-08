@@ -19,6 +19,18 @@ roots remain additive. Editing the list does not rewrite server configuration or
 restart processes: connected servers receive `notifications/roots/list_changed`
 and the next roots request resolves the current workspace list.
 
+Whether these folders also limit what tool servers may touch is the
+**Settings → Folder access** choice (#1492): "Off" gives every server the whole
+computer, "Always" limits every chat to the folders, and "Auto" (the default)
+limits a chat that belongs to a project and leaves a chat without a project
+free. One server connection serves every chat, so under "Auto" `roots/list`
+cannot answer per chat: the shipped `bash` and `filesystem` servers get the
+whole computer there and FLUJO sends the folders with each call of a project
+chat (`_meta.flujo.roots`, which can only narrow the server's roots); every
+other server gets the folders whenever the workspace has a project. A call that
+names no working folder starts in the chat's project folder, else in FLUJO's
+data folder when it is allowed, else in the first allowed folder (#1494).
+
 ## On-disk layout
 
 ```text

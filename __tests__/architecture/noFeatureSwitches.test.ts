@@ -24,10 +24,9 @@ const SETTINGS_SWITCHES: Record<string, string> = {
   'TelemetrySettings.notifyDaily': 'Privacy: the user decides whether to see each daily report.',
   'NetworkSettings.allowAllMcpAppContent': 'Security: the owner widens what MCP Apps may load.',
   'ExperimentalSettings.requireMcpAppLaunchClick': 'Security: the user wants every MCP App to wait for a click.',
-  'ExperimentalSettings.restrictMcpFilesystemToRoots': 'Security: the user confines tool servers to chosen folders.',
   'ModelAccessSettings.directModelCalls': 'Security: the owner can close direct model calls on the API.',
   'ModelAccessSettings.quickChat': 'Security: the owner can close Quick Chat and what is built on it.',
-  'McpStartupSettings.lazyStart': 'The user trades start-up time for first-use time.',
+  'McpSettings.lazyStart': 'The user trades start-up time for first-use time.',
 };
 
 function sourceFiles(directory: string): string[] {

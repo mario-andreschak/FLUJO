@@ -68,7 +68,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. A fresh instanc
 - To see the cut-off note, set a very small "Max output tokens" on the model (for example 20) and ask for a long answer. The note appears once the run has finished, under the reply (role `note`).
 - The guided tour starts on its own only on the home page `/`, so opening `/chat` directly avoids it.
 - `/compact` never changes the saved chat. It only shortens what the next replies send to the AI, so the visible conversation looks the same afterwards. A Persona chat does not offer it.
-- Choosing a worktree outside your projects is refused while "Restrict MCP filesystem access to configured roots" is on; the menu shows the reason in red. Worktrees FLUJO creates sit in `<repo>.worktrees` and are always allowed.
+- Choosing a worktree outside your projects is refused unless Settings → "Folder access" is "Off" (the default "Auto" limits a chat with a project to your project folders); the menu shows the reason in red. Worktrees FLUJO creates sit in `<repo>.worktrees` and are always allowed.
 - The command list only opens while the message is a `/` and one word. Once a space follows, Enter runs the command with that text.
 - A goal turn shows up in the open chat a few seconds after FLUJO starts it, and the goal bar reads the goal again every 4 seconds while it is active. Wait for the bar's text rather than for a message.
 - Goals are for agent chats. A Persona chat keeps the Persona's own goals, and `/goal pause`, `/goal resume` or `/goal clear` there points to the Persona's page instead of making a goal.

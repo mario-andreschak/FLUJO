@@ -26,6 +26,7 @@ import DataObjectRoundedIcon from '@mui/icons-material/DataObjectRounded';
 import DnsRoundedIcon from '@mui/icons-material/DnsRounded';
 import GroupRoundedIcon from '@mui/icons-material/GroupRounded';
 import LockRoundedIcon from '@mui/icons-material/LockRounded';
+import FolderSharedRoundedIcon from '@mui/icons-material/FolderSharedRounded';
 import LanguageRoundedIcon from '@mui/icons-material/LanguageRounded';
 import MicRoundedIcon from '@mui/icons-material/MicRounded';
 import PaletteRoundedIcon from '@mui/icons-material/PaletteRounded';
@@ -50,6 +51,7 @@ import LanguageSettings from './LanguageSettings';
 import NetworkExposureSettings from './NetworkExposureSettings';
 import RuntimeEnvironmentSettings from './RuntimeEnvironmentSettings';
 import McpStartupSettings from './McpStartupSettings';
+import FolderAccessSettings from './FolderAccessSettings';
 import ChatFilesSettings from './ChatFilesSettings';
 import UserAccountsSettings from './UserAccountsSettings';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -59,6 +61,7 @@ type SettingsSectionId =
   | 'network'
   | 'users'
   | 'modelAccess'
+  | 'folderAccess'
   | 'runtimeEnv'
   | 'mcpStartup'
   | 'globalEnv'
@@ -123,6 +126,13 @@ const SETTINGS_SECTIONS: SettingsSection[] = [
     descriptionKey: 'settings.section.runtimeEnvDescription',
     icon: DnsRoundedIcon,
     component: RuntimeEnvironmentSettings,
+  },
+  {
+    id: 'folderAccess',
+    titleKey: 'settings.section.folderAccess',
+    descriptionKey: 'settings.section.folderAccessDescription',
+    icon: FolderSharedRoundedIcon,
+    component: FolderAccessSettings,
   },
   {
     id: 'mcpStartup',
@@ -208,7 +218,7 @@ const SETTINGS_CATEGORIES: SettingsCategory[] = [
     id: 'security',
     titleKey: 'settings.category.security',
     descriptionKey: 'settings.category.securityDescription',
-    sectionIds: ['network', 'users', 'modelAccess', 'runtimeEnv', 'globalEnv', 'encryption', 'backup'],
+    sectionIds: ['network', 'users', 'modelAccess', 'folderAccess', 'runtimeEnv', 'globalEnv', 'encryption', 'backup'],
   },
   {
     id: 'experience',

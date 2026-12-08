@@ -1,3 +1,5 @@
+import { withMigratedFolderAccess } from './mcpFolderAccess';
+
 /**
  * Switches that #1449 removed from Settings. Their features are on for
  * everyone and fall back by themselves, so a stored value is dropped when the
@@ -30,10 +32,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Return settings without retired switches; anything that is not a settings object passes through. */
+/**
+ * Return settings without retired switches, with replaced switches carried
+ * over to their successors; anything that is not a settings object passes through.
+ */
 export function withoutRetiredSettings<T>(settings: T): T {
-  if (!isRecord(settings)) return settings;
-  const experimental = isRecord(settings.experimental) ? { ...settings.experimental } : {};
+  const migrated = withMigratedFolderAccess(settings);
+  if (!isRecord(migrated)) return migrated;
+  const experimental = isRecord(migrated.experimental) ? { ...migrated.experimental } : {};
   for (const name of RETIRED_EXPERIMENTAL_SETTINGS) delete experimental[name];
-  return { ...settings, experimental } as T;
+  return { ...migrated, experimental } as T;
 }

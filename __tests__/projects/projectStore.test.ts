@@ -14,7 +14,7 @@ import {
   getChatProject,
   loadProjectState,
   loadWorkspaceProjectRoots,
-  projectDirForToolCall,
+  isProjectAwareServer,
   removeProject,
   resolveConversationProjectDir,
   setActiveProject,
@@ -228,11 +228,10 @@ describe('workspace projects', () => {
     const shipped = (internalPackage: string, extra: Partial<MCPServerConfig> = {}) => ({
       name: 'x', transport: 'stdio', command: 'node', args: [], env: {}, internalPackage, ...extra,
     }) as unknown as MCPServerConfig;
-    await expect(inWorkspace(() => projectDirForToolCall(shipped('@mario.andreschak/mcp-bash'), 'c'))).resolves.toBe(one);
-    await expect(inWorkspace(() => projectDirForToolCall(shipped('@mario.andreschak/mcp-flujo'), 'c'))).resolves.toBeUndefined();
-    await expect(inWorkspace(() => projectDirForToolCall(
-      shipped('@mario.andreschak/mcp-bash', { isolation: {} } as Partial<MCPServerConfig>), 'c',
-    ))).resolves.toBeUndefined();
-    await expect(inWorkspace(() => projectDirForToolCall(null, 'c'))).resolves.toBeUndefined();
+    expect(isProjectAwareServer(shipped('@mario.andreschak/mcp-bash'))).toBe(true);
+    await expect(inWorkspace(() => resolveConversationProjectDir('c'))).resolves.toBe(one);
+    expect(isProjectAwareServer(shipped('@mario.andreschak/mcp-flujo'))).toBe(false);
+    expect(isProjectAwareServer(shipped('@mario.andreschak/mcp-bash', { isolation: {} } as Partial<MCPServerConfig>))).toBe(false);
+    expect(isProjectAwareServer(null)).toBe(false);
   });
 });

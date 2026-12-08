@@ -31,7 +31,7 @@ function supportsFileTranscription(model: Model): boolean {
 }
 
 export default function SpeechRecognitionSettings() {
-  const { settings, updateSettings } = useStorage();
+  const { settings, settingsHydrated, updateSettings } = useStorage();
   const { t } = useI18n();
   const [models, setModels] = useState<Model[]>([]);
   const [modelsLoading, setModelsLoading] = useState(true);
@@ -64,7 +64,9 @@ export default function SpeechRecognitionSettings() {
   }, []);
 
   useEffect(() => {
-    if (models.length === 0 || !settings) return;
+    // Until the saved settings arrive, `settings` holds the defaults, and
+    // saving them would wipe every other choice.
+    if (models.length === 0 || !settings || !settingsHydrated) return;
 
     const selectedModelExists = models.some(
       (model) => model.id === speechSettings.transcriptionModelId,
@@ -81,6 +83,7 @@ export default function SpeechRecognitionSettings() {
   }, [
     models,
     settings,
+    settingsHydrated,
     speechSettings,
     updateSettings,
   ]);

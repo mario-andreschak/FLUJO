@@ -457,9 +457,8 @@ export class StaticNode extends BaseNode<
                         combineAbortSignals(sharedState.abortSignal,
                           (await import('@/backend/execution/extensions')).executionExtensionSignal(extensionContext)),
                         'host', undefined, undefined, extensionContext))
-                    : deliverResult(() => sharedState.abortSignal
-                      ? mcpService.callTool(...callArguments, sharedState.abortSignal)
-                      : mcpService.callTool(...callArguments));
+                    : deliverResult(() => mcpService.callTool(...callArguments, sharedState.abortSignal, 'host', undefined,
+                      sharedState.conversationId ? { conversationId: sharedState.conversationId } : undefined));
                 })();
             resultValue = callResult.success ? callResult.data ?? null : { success: false, error: callResult.error, errorType: callResult.errorType };
             resultDelivered = callResult.success;

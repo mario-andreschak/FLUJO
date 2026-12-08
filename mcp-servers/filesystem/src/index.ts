@@ -9,7 +9,7 @@ import {
   ListToolsRequestSchema,
   ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
-import { configureRootsProvider, projectDirOf, runWithProjectDir } from '@flujo-ai/mcp-shared';
+import { callFoldersOf, configureRootsProvider, runWithCallFolders } from '@flujo-ai/mcp-shared';
 import {
   filesystemCallTool,
   filesystemToolDefinitions,
@@ -49,8 +49,8 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
 
 server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
   const progressToken = request.params._meta?.progressToken;
-  // The calling chat's project folder is the base for this call only.
-  const result = await runWithProjectDir(projectDirOf(request.params._meta), () => filesystemCallTool(
+  // The calling chat's project folder and folder limits apply to this call only.
+  const result = await runWithCallFolders(callFoldersOf(request.params._meta), () => filesystemCallTool(
     request.params.name,
     request.params.arguments ?? {},
     callerNodeIdOf(request.params._meta),

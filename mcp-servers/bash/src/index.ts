@@ -9,7 +9,7 @@ import {
   ListToolsRequestSchema,
   ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
-import { configureRootsProvider, projectDirOf, runWithProjectDir } from '@flujo-ai/mcp-shared';
+import { callFoldersOf, configureRootsProvider, runWithCallFolders } from '@flujo-ai/mcp-shared';
 import { bashCallTool, bashToolDefinitions, shutdownBashSessions } from './tools.js';
 import { bashListResources, bashReadResource, isBashAppUri } from './resources.js';
 
@@ -51,8 +51,8 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: bashToolD
 server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
   const meta = flujoMetaOf(request.params._meta);
   const progressToken = request.params._meta?.progressToken;
-  // The calling chat's project folder is the base for this call only.
-  const result = await runWithProjectDir(projectDirOf(request.params._meta), () => bashCallTool(
+  // The calling chat's project folder and folder limits apply to this call only.
+  const result = await runWithCallFolders(callFoldersOf(request.params._meta), () => bashCallTool(
     request.params.name,
     request.params.arguments ?? {},
     meta.callerNodeId,

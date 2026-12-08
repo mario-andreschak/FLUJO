@@ -41,39 +41,107 @@ export function getDataDir(): string {
   return path.resolve(process.env.FLUJO_DATA_DIR?.trim() || process.cwd());
 }
 
-const projectDirContext = new AsyncLocalStorage<string | undefined>();
+/**
+ * What FLUJO sends with one tool call as `_meta.flujo`: the calling chat's
+ * project folder (`cwd`) and, when folder access is "Auto" and the chat has a
+ * project, the folders the call is limited to (`roots`).
+ */
+export interface CallFolders {
+  projectDir?: string;
+  roots?: string[];
+}
+
+const callFoldersContext = new AsyncLocalStorage<CallFolders>();
+
+function absolutePathOf(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() && path.isAbsolute(value.trim()) ? path.resolve(value.trim()) : undefined;
+}
+
+function flujoMetaOf(meta: unknown): Record<string, unknown> | undefined {
+  if (!meta || typeof meta !== 'object') return undefined;
+  const flujo = (meta as Record<string, unknown>).flujo;
+  return flujo && typeof flujo === 'object' ? flujo as Record<string, unknown> : undefined;
+}
 
 /**
  * The calling chat's project folder, sent by FLUJO as `_meta.flujo.cwd`. Only
  * absolute paths are accepted; anything else means "no project".
  */
 export function projectDirOf(meta: unknown): string | undefined {
-  if (!meta || typeof meta !== 'object') return undefined;
-  const flujo = (meta as Record<string, unknown>).flujo;
-  if (!flujo || typeof flujo !== 'object') return undefined;
-  const cwd = (flujo as Record<string, unknown>).cwd;
-  return typeof cwd === 'string' && cwd.trim() && path.isAbsolute(cwd.trim()) ? path.resolve(cwd.trim()) : undefined;
+  return absolutePathOf(flujoMetaOf(meta)?.cwd);
+}
+
+/**
+ * The folders one call is limited to, sent by FLUJO as `_meta.flujo.roots`.
+ * They can only narrow the roots the server already has (see
+ * `narrowToCallRoots`). Relative or blank entries are dropped; a list with no
+ * usable entry means "no per-call limit".
+ */
+export function callRootsOf(meta: unknown): string[] | undefined {
+  const raw = flujoMetaOf(meta)?.roots;
+  if (!Array.isArray(raw)) return undefined;
+  const roots = Array.from(new Set(raw.map(absolutePathOf).filter((root): root is string => root !== undefined)));
+  return roots.length > 0 ? roots : undefined;
+}
+
+/** The project folder and per-call roots FLUJO sent with a tool call. */
+export function callFoldersOf(meta: unknown): CallFolders {
+  return { projectDir: projectDirOf(meta), roots: callRootsOf(meta) };
+}
+
+/** Run one tool call with the folders FLUJO sent for it. */
+export function runWithCallFolders<T>(folders: CallFolders, fn: () => T): T {
+  return callFoldersContext.run(folders, fn);
 }
 
 /** Run one tool call with the chat's project folder as its working base. */
 export function runWithProjectDir<T>(projectDir: string | undefined, fn: () => T): T {
-  return projectDirContext.run(projectDir, fn);
+  return runWithCallFolders({ projectDir }, fn);
 }
 
 /** The project folder of the tool call in progress, if FLUJO sent one. */
 export function currentProjectDir(): string | undefined {
-  return projectDirContext.getStore();
+  return callFoldersContext.getStore()?.projectDir;
+}
+
+/**
+ * Limit `roots` to the folders the call in progress was given: the overlap of
+ * both lists, so a per-call folder can never widen access. With no overlap
+ * the call gets `fallback`: the operator ceiling when one is set (what the
+ * same folders would give as configured roots), else nothing at all.
+ */
+export function narrowToCallRoots(roots: readonly string[], fallback: readonly string[] = []): string[] {
+  const callRoots = callFoldersContext.getStore()?.roots;
+  if (!callRoots) return [...roots];
+  const overlap = [
+    ...callRoots.filter((candidate) => roots.some((root) => isInside(root, candidate))),
+    ...roots.filter((root) => callRoots.some((candidate) => isInside(candidate, root))),
+  ];
+  const narrowed = Array.from(new Set(overlap));
+  return narrowed.length > 0 ? narrowed : [...fallback];
+}
+
+/** What a tool says when the chat's folder lies outside the folders it may use. */
+export function projectDirOutsideRootsMessage(projectDir: string, roots: readonly string[]): string {
+  return `This chat's folder "${projectDir}" is outside the folders this server may use `
+    + `(${roots.join(', ') || 'none'}). Pass an absolute path inside them, or ask the user to pick `
+    + 'another folder with the project button under the chat input or to change Settings → Folder access.';
 }
 
 /**
  * Where a tool call starts and resolves relative paths: the calling chat's
- * project folder when it lies inside the effective roots, else the data dir.
- * Confinement is unchanged — this only picks the base inside it.
+ * folder, else the data dir when it lies inside the roots, else the first
+ * root. A chat folder outside the roots is refused rather than swapped for
+ * another folder, so a command never runs in a checkout the chat did not pick.
  */
-export function workingBaseDir(roots: readonly string[]): string {
+export function workingBaseDir(roots: readonly string[], dataDir: string = getDataDir()): string {
   const projectDir = currentProjectDir();
-  if (projectDir && roots.some((root) => isInside(root, projectDir))) return projectDir;
-  return getDataDir();
+  if (projectDir) {
+    if (roots.some((root) => isInside(root, projectDir))) return projectDir;
+    throw new Error(projectDirOutsideRootsMessage(projectDir, roots));
+  }
+  if (roots.length === 0 || roots.some((root) => isInside(root, dataDir))) return dataDir;
+  return roots[0];
 }
 
 /** What a tool says when the chat's project folder is gone. */
@@ -156,9 +224,9 @@ export async function loadEffectiveRoots(
   const dataDir = getDataDir();
   const ceiling = envRoots(envVarNames);
   const configured = await clientRoots(dataDir);
-  if (!ceiling) return configured.length > 0 ? configured : [dataDir];
+  if (!ceiling) return narrowToCallRoots(configured.length > 0 ? configured : [dataDir]);
   const confined = configured.filter((candidate) => ceiling.some((root) => isInside(root, candidate)));
-  return confined.length > 0 ? confined : ceiling;
+  return narrowToCallRoots(confined.length > 0 ? confined : ceiling, ceiling);
 }
 
 export function killProcessTree(child: ChildProcess, graceMs = 2000): () => void {

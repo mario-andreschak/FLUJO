@@ -5,6 +5,7 @@ import { StorageKey } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
 import { v4 as uuidv4 } from 'uuid';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { mcpFolderAccessOf } from '@/shared/config/mcpFolderAccess';
 
 const log = createLogger('app/api/storage/route');
 
@@ -75,9 +76,23 @@ async function POST_handler(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid storage key' }, { status: 400 });
     }
 
+    const settingsSave = key === StorageKey.SPEECH_SETTINGS;
+    // A damaged settings file must stay repairable by saving over it.
+    const folderAccessBefore = settingsSave
+      ? await loadItem(key, null).then(mcpFolderAccessOf, () => undefined)
+      : undefined;
     log.debug(`Saving item with key: ${key} [${requestId}]`);
     await saveItem(key as StorageKey, value);
     log.info(`Successfully saved item with key: ${key} [${requestId}]`);
+    if (settingsSave && folderAccessBefore !== mcpFolderAccessOf(value)) {
+      // Connected servers ask for their folders again (Settings → Folder access).
+      try {
+        const { mcpService } = await import('@/backend/services/mcp');
+        mcpService.notifyAllRootsChanged();
+      } catch (error) {
+        log.warn(`Saved, but could not tell tool servers that folder access changed [${requestId}]`, error);
+      }
+    }
     return NextResponse.json({ success: true });
   } catch (error) {
     log.error(`Failed to save data [${requestId}]`, error);

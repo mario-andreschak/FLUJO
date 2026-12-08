@@ -7,7 +7,8 @@
  *  - literal find/replace edits AND real unified-diff (`@@`) patch apply,
  *  - directory listing/tree and name/content search.
  *
- * Relative paths resolve against the FLUJO data directory; absolute paths are
+ * Relative paths resolve against the chat's project folder, else the FLUJO data
+ * directory (or the first root when that is outside the roots); absolute paths are
  * honored as-is (same host-access posture as the legacy `terminal` tool). Two
  * layers of confinement can narrow that:
  *  - the FLUJO_FS_ROOTS env (path-list separated by the OS path delimiter) acts
@@ -240,8 +241,8 @@ export function _normalizeSlashDrivePathForTests(
 }
 
 /**
- * Resolve a user-supplied path against the chat's project folder or the data
- * dir (for relative paths) and
+ * Resolve a user-supplied path against the chat's project folder, else the data
+ * dir or the first root (for relative paths; see workingBaseDir) and
  * enforce the effective confinement roots. An empty roots array blocks all access.
  * Throws on a confinement violation so callers surface a precise error.
  */
@@ -250,17 +251,15 @@ async function resolvePath(input: unknown, roots: string[]): Promise<string> {
   if (!raw) throw new Error('Provide "path".');
   const normalized = _normalizeSlashDrivePathForTests(raw);
   if (!path.isAbsolute(normalized)) await assertProjectDirAvailable();
-  // The chat's project folder when FLUJO sent one inside the roots, else the data dir.
-  const base = workingBaseDir(roots);
   const resolved = path.isAbsolute(normalized)
     ? path.resolve(normalized)
-    : path.resolve(base, normalized);
+    : path.resolve(workingBaseDir(roots), normalized);
 
   return confineFilesystemPath(resolved, roots);
 }
 
 export function filesystemToolDefinitions(): Tool[] {
-  const pathProp = { type: 'string', description: 'File or directory path. Relative paths start at the chat project folder (else the FLUJO data directory).' };
+  const pathProp = { type: 'string', description: 'File or directory path inside the allowed folders (get_allowed_directories). Relative paths start at the chat project folder.' };
   return [
     {
       name: 'read_file',
@@ -427,7 +426,7 @@ export function filesystemToolDefinitions(): Tool[] {
       inputSchema: {
         type: 'object',
         properties: {
-          path: { ...pathProp, description: 'Optional starting directory for the browser (defaults to the FLUJO data directory).' },
+          path: { ...pathProp, description: 'Optional starting directory for the browser (defaults to the same folder relative paths start at).' },
         },
         required: [],
       },

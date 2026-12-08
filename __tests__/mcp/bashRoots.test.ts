@@ -136,10 +136,10 @@ describe('bash per-chat project folder', () => {
     expect(await normalize((JSON.parse(text(relative)) as { output: string }).output)).toBe(await normalize(path.join(project, 'src')));
   });
 
-  it('ignores a project folder outside the roots instead of widening them', async () => {
+  it('refuses a project folder outside the roots instead of widening them or running elsewhere', async () => {
     const r = await runWithProjectDir(os.tmpdir(), () => bashCallTool('run', { command: 'echo nope' }));
     expect(r.isError).toBe(true);
-    expect(text(r)).toMatch(/outside/i);
+    expect(text(r)).toMatch(/outside the folders this server may use/);
   });
 });
 

@@ -214,7 +214,7 @@ export default function ExperimentalFeaturesSettings() {
   const { t } = useI18n();
   const experimental: ExperimentalSettings = settings?.experimental ?? {};
 
-  const setChoice = (name: 'requireMcpAppLaunchClick' | 'restrictMcpFilesystemToRoots') => (
+  const setChoice = (name: 'requireMcpAppLaunchClick') => (
     event: React.ChangeEvent<HTMLInputElement>,
   ) => {
     log.debug(`${name} toggled: ${event.target.checked}`);
@@ -241,13 +241,6 @@ export default function ExperimentalFeaturesSettings() {
           id="mcp-and-apps"
           title={t('settings.experimental.group.mcpAndApps')}
         >
-          <ExperimentalToggle
-            checked={experimental.restrictMcpFilesystemToRoots ?? false}
-            description={t('settings.experimental.restrictMcpFilesystemToRootsDescription')}
-            label={t('settings.experimental.restrictMcpFilesystemToRoots')}
-            name="restrictMcpFilesystemToRoots"
-            onChange={setChoice('restrictMcpFilesystemToRoots')}
-          />
           <Box>
             <ExperimentalToggle
               checked={experimental.requireMcpAppLaunchClick ?? false}
