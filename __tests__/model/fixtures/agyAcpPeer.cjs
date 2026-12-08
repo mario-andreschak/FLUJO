@@ -164,7 +164,7 @@ async function handle(message) {
       const session = openSession(params.sessionId, params);
       reply(id, sessionShape(session));
       announce(session);
-      if (scenario.autoRunAfterResume) setTimeout(() => update(session.id, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Resuming on my own.' } }), 50);
+      if (scenario.autoRunAfterResume) update(session.id, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Resuming on my own.' } });
       return;
     }
     case 'session/load': {

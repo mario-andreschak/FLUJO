@@ -172,7 +172,8 @@ export class AntigravityAcpTurn {
 
   /** `session/cancel`; if the prompt does not end in time the session is closed, and if needed agy restarted. */
   cancel(): void {
-    if (this.cancelling || !this.queue.length) { this.cancelling ||= this.running; return; }
+    // Before the first prompt nothing runs in agy; `run` sees the failure and sends nothing.
+    if (this.cancelling || !this.running) return;
     this.cancelling = true;
     void this.options.lease.cancel();
     this.graceTimer = setTimeout(() => {
@@ -207,6 +208,7 @@ export class AntigravityAcpTurn {
 
   /** Send the prompt and wait until the turn's last prompt, steering included, ended. */
   async run(text: string): Promise<AntigravityTurnOutcome> {
+    if (this.failureValue) throw this.failureValue;
     this.running = true;
     const usage: Usage[] = [];
     let usageComplete = true;

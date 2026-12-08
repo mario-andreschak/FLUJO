@@ -11,7 +11,7 @@ import {
   agyLaunch, prepareAntigravityProfile, resolveAgyRuntime, type AgyPurpose, type AntigravityProfile,
 } from './antigravityAcpProfile';
 import {
-  antigravityAbortError, antigravityProblem, authenticateProblem, isAntigravityProblem, requestProblem,
+  antigravityAbortError, antigravityProblem, authenticateProblem, isAntigravityProblem, requestProblem, rpcError,
   ANTIGRAVITY_MINIMUM_VERSION, type AntigravityFailure, type AntigravityProblem,
 } from './antigravityAcpErrors';
 
@@ -23,6 +23,7 @@ const log = createLogger('backend/services/model/adapters/antigravityAcpConnecti
 export const FLUJO_CLIENT_VERSION = '3.48.13';
 export const AGY_REQUEST_TIMEOUT_MS = 90_000;
 const STOP_GRACE_MS = 5_000;
+const LOST_CONNECTION_EXIT_WAIT_MS = 2_000;
 const MAX_ACP_LINE_BYTES = 64 * 1024 * 1024;
 const MAX_TEXT_LINE_BYTES = 8 * 1024;
 
@@ -310,6 +311,14 @@ export async function checkAgentInfo(reply: InitializeResponse, profile: Antigra
   return version;
 }
 
+function waitBounded(promise: Promise<unknown>, ms: number): Promise<void> {
+  return new Promise<void>(resolve => {
+    const timer = setTimeout(resolve, ms);
+    timer.unref?.();
+    void promise.then(() => { clearTimeout(timer); resolve(); });
+  });
+}
+
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, onTimeout: () => Error): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(onTimeout()), timeoutMs);
@@ -404,11 +413,12 @@ export async function openAgyConnection(profile: AntigravityProfile, purpose: Ag
     const ended = exited.then(() => { throw stopped(); });
     ended.catch(() => {});
     try {
-      return await withTimeout(Promise.race([sent, ended]), timeoutMs,
-        () => Object.assign(antigravityProblem('agy_start_failed'), { timedOut: true }));
+      return await withTimeout(Promise.race([sent, ended]), timeoutMs, () => antigravityProblem('agy_start_failed'));
     } catch (error) {
-      if (!alive && !isAntigravityProblem(error)) throw stopped();
-      throw error;
+      if (isAntigravityProblem(error) || rpcError(error)) throw error;
+      // The library ends open requests as soon as agy's output closes, just before agy's exit is seen.
+      await waitBounded(exited, LOST_CONNECTION_EXIT_WAIT_MS);
+      throw stopped();
     }
   };
   const stop = async () => {
