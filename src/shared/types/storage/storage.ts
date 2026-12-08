@@ -1,4 +1,5 @@
 import type { ChatAttachmentSettings } from '@/shared/chatAttachments/limits';
+import type { McpFolderAccess } from '@/shared/config/mcpFolderAccess';
 
 /**
  * Enum for storage keys used in the application
@@ -264,13 +265,6 @@ export interface ExperimentalSettings {
    */
   requireMcpAppLaunchClick?: boolean;
   /**
-   * Constrain MCP servers (including the shipped filesystem and bash packages)
-   * to configured server/node roots. This is opt-in; when missing/false the
-   * host advertises every filesystem root so trusted tools work everywhere.
-   * Operator environment ceilings remain authoritative either way.
-   */
-  restrictMcpFilesystemToRoots?: boolean;
-  /**
    * Cap, in characters, on each tool DESCRIPTION sent to the model. 0 / undefined
    * disables capping.
    *
@@ -326,9 +320,16 @@ export interface ModelAccessSettings {
   quickChat?: boolean;
 }
 
-export interface McpStartupSettings {
+export interface McpSettings {
   /** Start tool servers on first use instead of with FLUJO. Off when missing. */
   lazyStart?: boolean;
+  /**
+   * Which folders tool servers may use (#1492): `off`, `auto` (missing: limited
+   * only in chats that belong to a project) or `always`. Replaces the old
+   * `experimental.restrictMcpFilesystemToRoots` switch; see
+   * `src/shared/config/mcpFolderAccess.ts`.
+   */
+  folderAccess?: McpFolderAccess;
 }
 
 export interface Settings {
@@ -343,7 +344,7 @@ export interface Settings {
    */
   experimental?: ExperimentalSettings;
   modelAccess?: ModelAccessSettings;
-  mcp?: McpStartupSettings;
+  mcp?: McpSettings;
   /** Size limits for files added to a chat (#1224). Missing values use defaults. */
   chatAttachments?: ChatAttachmentSettings;
 }

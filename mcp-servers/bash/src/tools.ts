@@ -873,19 +873,20 @@ function textResult(payload: unknown, isError = false): CallToolResult {
 const BASH_ROOT_ENV_VARS = ['FLUJO_BASH_ROOTS', 'FLUJO_FS_ROOTS'];
 
 /**
- * Resolve the working directory against the FLUJO data dir (for relative paths)
- * and enforce the effective confinement roots when present. Throws on a
+ * Resolve the working directory against the call's default folder (the chat's
+ * project folder, else the data dir or the first root; see workingBaseDir) and
+ * enforce the effective confinement roots when present. Throws on a
  * confinement violation so callers surface a precise error (issue #175).
  */
 async function resolveCwd(input: unknown, roots: string[]): Promise<string> {
   const raw = typeof input === 'string' ? input.trim() : '';
   if (!raw || !path.isAbsolute(raw)) await assertProjectDirAvailable();
-  // The chat's project folder when FLUJO sent one inside the roots, else the data dir.
+  // The chat's project folder inside the roots, else the data dir or first root.
   const base = workingBaseDir(roots);
   const resolved = raw ? (path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(base, raw)) : base;
 
   if (roots.length === 0 || !roots.some((root) => isInside(root, resolved))) {
-    throw new Error(`cwd "${resolved}" is outside the configured bash roots.`);
+    throw new Error(`cwd "${resolved}" is outside the configured bash roots. Allowed folders: ${roots.join(', ') || 'none'}.`);
   }
   if (await folderIsMissing(resolved)) {
     throw new Error(`The working folder "${resolved}" does not exist.`);
@@ -1748,7 +1749,7 @@ export function bashToolDefinitions(): Tool[] {
     enum: ['default', 'pwsh', 'powershell', 'bash', 'cmd'],
     description: 'Command parser. "default" uses PowerShell on Windows and /bin/sh elsewhere. Explicit "bash" launches FLUJO\'s absolute resolved Git Bash path on Windows (WSL relay launchers are rejected). Explicit "pwsh" may report a compatibility substitution to Windows PowerShell 5.1; other unavailable explicit shells return an error.',
   };
-  const cwdProp = { type: 'string', description: 'Working directory. Defaults to the chat project folder (else the FLUJO data directory), which relative paths also resolve from; configured roots still apply.' };
+  const cwdProp = { type: 'string', description: 'Working directory, inside the folders this server may use. Defaults to the chat project folder; without one, the FLUJO data directory when it is allowed, else the first allowed folder. Relative paths resolve from that default.' };
   const envProp = {
     type: 'object',
     additionalProperties: { type: 'string' },

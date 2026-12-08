@@ -24,7 +24,7 @@ import {
 import {
   normalizeRootUri,
   resolveServerRoots,
-  mcpRootsRestrictionEnabled,
+  rootsListIsRestricted,
   unrestrictedHostRoots,
   _resetNodeRootsForTests,
 } from '@/backend/services/mcp/roots';
@@ -100,13 +100,24 @@ describe('resolveServerRoots', () => {
   });
 });
 
-describe('opt-in roots confinement', () => {
-  it('is unrestricted by default and enables confinement only explicitly', () => {
-    expect(mcpRootsRestrictionEnabled(undefined)).toBe(false);
-    expect(mcpRootsRestrictionEnabled({ experimental: { enabled: false } } as any)).toBe(false);
-    expect(mcpRootsRestrictionEnabled({
-      experimental: { enabled: false, restrictMcpFilesystemToRoots: true },
-    } as any)).toBe(true);
+describe('folder access (#1492)', () => {
+  const shippedBash = {
+    name: 'bash', transport: 'stdio', command: 'node', args: [],
+    source: { type: 'marketplace', id: '@mario.andreschak/mcp-bash' },
+  } as any;
+
+  it('answers roots/list with the configured roots only as the setting says', () => {
+    const projects = ['/code/app'];
+    expect(rootsListIsRestricted('off', cfg(), projects)).toBe(false);
+    expect(rootsListIsRestricted('always', cfg(), [])).toBe(true);
+    // Other servers cannot tell chats apart: auto limits them once the workspace has a project.
+    expect(rootsListIsRestricted('auto', cfg(), projects)).toBe(true);
+    expect(rootsListIsRestricted('auto', cfg(), [])).toBe(false);
+  });
+
+  it('leaves the shipped bash server unrestricted under auto, because FLUJO limits each project chat call', () => {
+    expect(rootsListIsRestricted('auto', shippedBash, ['/code/app'])).toBe(false);
+    expect(rootsListIsRestricted('always', shippedBash, ['/code/app'])).toBe(true);
   });
 
   it('advertises at least one absolute host filesystem root when unrestricted', async () => {

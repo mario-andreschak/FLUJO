@@ -2,15 +2,17 @@
 // module paths. Standalone subprocess tests load @flujo-ai/mcp-shared from its
 // compiled workspace package and therefore do not pass through this adapter.
 import { getDataDir } from '@/utils/paths';
-import { isInside } from '@/backend/services/mcp/internal/confinement';
-import { currentProjectDir } from '../../mcp-servers/shared/src/index';
+import { loadEffectiveRoots as loadBackendEffectiveRoots } from '@/backend/services/mcp/internal/confinement';
+import {
+  narrowToCallRoots,
+  workingBaseDir as packageWorkingBaseDir,
+} from '../../mcp-servers/shared/src/index';
 
 export { createLogger } from '@/utils/logger';
 export { getDataDir };
 export {
   envRoots,
   isInside,
-  loadEffectiveRoots,
 } from '@/backend/services/mcp/internal/confinement';
 export { killProcessTree } from '@/utils/process/killProcessTree';
 // Bash waits for the standalone package's close-event contract, which differs
@@ -22,17 +24,30 @@ export {
 
 export {
   assertProjectDirAvailable,
+  callFoldersOf,
+  callRootsOf,
   currentProjectDir,
   missingProjectDirMessage,
+  narrowToCallRoots,
   projectDirOf,
+  runWithCallFolders,
   runWithProjectDir,
+  type CallFolders,
 } from '../../mcp-servers/shared/src/index';
 
-// Same choice as the package helper, with the backend data dir used above.
+// The package's roots, read through the backend's persisted-roots adapter, then
+// limited to the call's own folders exactly as the package does.
+export async function loadEffectiveRoots(
+  serverName: string,
+  envVarNames: string | string[],
+  callerNodeId?: string,
+): Promise<string[]> {
+  return narrowToCallRoots(await loadBackendEffectiveRoots(serverName, envVarNames, callerNodeId));
+}
+
+// The package's choice, with the backend data dir used above.
 export function workingBaseDir(roots: readonly string[]): string {
-  const projectDir = currentProjectDir();
-  if (projectDir && roots.some(root => isInside(root, projectDir))) return projectDir;
-  return getDataDir();
+  return packageWorkingBaseDir(roots, getDataDir());
 }
 
 export type RootsProvider = () => Promise<Array<{ uri: string }>>;

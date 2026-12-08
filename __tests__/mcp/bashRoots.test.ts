@@ -136,10 +136,10 @@ describe('bash per-chat project folder', () => {
     expect(await normalize((JSON.parse(text(relative)) as { output: string }).output)).toBe(await normalize(path.join(project, 'src')));
   });
 
-  it('ignores a project folder outside the roots instead of widening them', async () => {
-    const r = await runWithProjectDir(os.tmpdir(), () => bashCallTool('run', { command: 'echo nope' }));
-    expect(r.isError).toBe(true);
-    expect(text(r)).toMatch(/outside/i);
+  itWithRealShell('ignores a project folder outside the roots instead of widening them', async () => {
+    const r = await runWithProjectDir(os.tmpdir(), () => bashCallTool('run', { command: PRINT_CWD }));
+    // Neither the project folder nor the data dir is inside the roots: the call starts in the first root.
+    expect(await normalize((JSON.parse(text(r)) as { output: string }).output)).toBe(await normalize(dir));
   });
 });
 
