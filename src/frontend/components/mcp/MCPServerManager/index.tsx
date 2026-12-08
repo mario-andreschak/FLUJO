@@ -1095,7 +1095,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
         mb: 2,
         px: 3
       }}>
-        <Typography variant="body2" color="textSecondary">
+        <Typography variant="body2" color="textSecondary" sx={{ minWidth: 0 }}>
           {tp('mcp.server.count', servers.length, {
             shown: formatNumber(filteredAndSortedServers.length),
             total: formatNumber(servers.length),

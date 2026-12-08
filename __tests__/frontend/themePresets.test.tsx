@@ -97,6 +97,16 @@ describe('four visual theme presets', () => {
     expect(getThemeOptions('dark', 'legacy').palette.background.default).toBe(legacyThemeColors.dark.background);
   });
 
+  it.each([
+    ['modern', 'light'],
+    ['modern', 'dark'],
+    ['legacy', 'light'],
+    ['legacy', 'dark'],
+  ] as const)('breaks a word too long for its line in the %s %s theme (#1509)', (style, mode) => {
+    const overrides = getThemeOptions(mode, style).components!.MuiCssBaseline!.styleOverrides as Record<string, CSSObject>;
+    expect(overrides.body.overflowWrap).toBe('break-word');
+  });
+
   it('keeps the public modern builder and the dedicated legacy builder distinct', () => {
     expect(createAppTheme('light').palette.primary.main).toBe('#6355E8');
     expect(createLegacyAppTheme('light').palette.primary.main).toBe('#0069d9');
