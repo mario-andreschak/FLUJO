@@ -343,7 +343,14 @@ async function POST_handler(req: NextRequest) {
         // because agents and apps may still point at it; the person removes it when nothing does.
         const oldKey = renamedFrom.get(varKey);
         if (oldKey && isPlaceholder(stringValue)) {
-          if (envVars[oldKey]) varsToStore[varKey] = { ...envVars[oldKey], metadata: { isSecret } };
+          const original = envVars[oldKey];
+          if (!original) {
+            return NextResponse.json({
+              error: `"${oldKey}" is no longer stored, so "${varKey}" has no value to keep. Type the value again.`,
+            }, { status: 409 });
+          }
+          const stillSecret = isSecret || original.metadata?.isSecret === true || original.value.startsWith('encrypted');
+          varsToStore[varKey] = { ...original, metadata: { isSecret: stillSecret } };
           continue;
         }
 

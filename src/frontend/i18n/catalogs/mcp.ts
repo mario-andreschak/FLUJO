@@ -889,6 +889,15 @@ export const mcpMessageRows = {
     "Apenas letras, números e sublinhados são permitidos",
     "仅允许字母、数字和下划线",
   ],
+  "mcp.env.renameKept": [
+    "The old name {names} is still stored, so anything that uses it keeps working. Remove it once nothing needs it.",
+    "El nombre anterior {names} sigue guardado, así que lo que lo usa sigue funcionando. Quítalo cuando ya nada lo necesite.",
+    "Der alte Name {names} bleibt gespeichert, damit alles, was ihn nutzt, weiter funktioniert. Entferne ihn, sobald ihn nichts mehr braucht.",
+    "L’ancien nom {names} reste enregistré, pour que tout ce qui l’utilise continue de fonctionner. Supprimez-le quand plus rien n’en a besoin.",
+    "Il vecchio nome {names} resta salvato, così ciò che lo usa continua a funzionare. Rimuovilo quando non serve più.",
+    "O nome antigo {names} continua salvo, então o que o usa continua funcionando. Remova-o quando nada mais precisar dele.",
+    "旧名称 {names} 仍会保留，使用它的地方可以继续正常工作。不再需要时请将其删除。",
+  ],
   "mcp.env.duplicateName": [
     "This name is used twice. Give each variable its own name.",
     "Este nombre aparece dos veces. Da a cada variable su propio nombre.",

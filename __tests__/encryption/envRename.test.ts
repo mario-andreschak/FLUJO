@@ -38,6 +38,17 @@ describe('renaming and removing global variables (#1509)', () => {
     expect(store.get(StorageKey.GLOBAL_ENV_VARS)).toEqual({ ...stored, API_TOKEN: stored.API_KEY });
   });
 
+  it('keeps a renamed secret marked secret when the new name does not look secret', async () => {
+    await setAll({ OPENAI: { value: '********', metadata: { isSecret: false } } }, { renames: { OPENAI: 'API_KEY' } });
+    expect((store.get(StorageKey.GLOBAL_ENV_VARS) as Record<string, unknown>).OPENAI).toEqual(stored.API_KEY);
+  });
+
+  it('refuses a masked rename whose stored name is gone instead of saving nothing', async () => {
+    const response = await setAll({ API_TOKEN: { value: '********', metadata: { isSecret: true } } }, { renames: { API_TOKEN: 'DELETED_ELSEWHERE' } });
+    expect(response.status).toBe(409);
+    expect(store.get(StorageKey.GLOBAL_ENV_VARS)).toEqual(stored);
+  });
+
   it('removes listed names in the same write, unless the request saves them again', async () => {
     await setAll({ LABEL: { value: 'again', metadata: { isSecret: false } } }, { remove: ['API_KEY', 'LABEL', 42] });
     expect(store.get(StorageKey.GLOBAL_ENV_VARS)).toEqual({ LABEL: { value: 'again', metadata: { isSecret: false } } });

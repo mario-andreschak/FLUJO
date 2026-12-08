@@ -16,8 +16,8 @@ const SUCCESS_MESSAGE_MS = 3000;
 
 export default function GlobalEnvSettings() {
   const { globalEnvVars, setGlobalEnvVars } = useStorage();
-  const { t } = useI18n();
-  const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const { t, formatList } = useI18n();
+  const [message, setMessage] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
   useTimeout(() => setMessage(null), message?.type === 'success' ? SUCCESS_MESSAGE_MS : null, message);
 
   const handleSave = async (vars: Record<string, { value: string, metadata: { isSecret: boolean } } | string>, changes: EnvChanges = { removed: [], renames: {} }) => {
@@ -31,10 +31,10 @@ export default function GlobalEnvSettings() {
       );
 
       await setGlobalEnvVars(filteredVars, changes);
-      setMessage({
-        type: 'success',
-        text: t('settings.globalEnv.success'),
-      });
+      const keptNames = Object.values(changes.renames);
+      setMessage(keptNames.length > 0
+        ? { type: 'info', text: `${t('settings.globalEnv.success')} ${t('mcp.env.renameKept', { names: formatList(keptNames) })}` }
+        : { type: 'success', text: t('settings.globalEnv.success') });
     } catch (error) {
       setMessage({
         type: 'error',

@@ -12,8 +12,11 @@ jest.mock('@/frontend/contexts/StorageContext', () => ({
 }));
 jest.mock('@/frontend/components/mcp/MCPEnvManager/EnvEditor', () => ({
   __esModule: true,
-  default: ({ onSave }: { onSave: (env: Record<string, string>) => Promise<void> }) => (
-    <button type="button" onClick={() => void onSave({ API_URL: 'https://example.test' }).catch(() => undefined)}>Save variables</button>
+  default: ({ onSave }: { onSave: (env: Record<string, string>, changes?: unknown) => Promise<void> }) => (
+    <>
+      <button type="button" onClick={() => void onSave({ API_URL: 'https://example.test' }).catch(() => undefined)}>Save variables</button>
+      <button type="button" onClick={() => void onSave({ NEW: 'x' }, { removed: [], renames: { NEW: 'OLD' } }).catch(() => undefined)}>Save rename</button>
+    </>
   ),
 }));
 
@@ -78,4 +81,14 @@ it('keeps an error message until the next save, even when it follows a success',
   advance(10_000);
   expect(screen.getByText(FAILED)).toBeInTheDocument();
   expect(jest.getTimerCount()).toBe(0);
+});
+
+it('says the old name of a renamed variable is kept, and leaves the note up (#1509)', async () => {
+  render(<GlobalEnvSettings />);
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Save rename' }));
+  });
+  expect(screen.getByText(/The old name OLD is still stored/)).toBeInTheDocument();
+  advance(10_000);
+  expect(screen.getByText(/The old name OLD is still stored/)).toBeInTheDocument();
 });
