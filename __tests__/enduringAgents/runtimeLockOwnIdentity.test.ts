@@ -259,20 +259,48 @@ describe('Persona runtime own-process birth identity', () => {
     expect(runner.mock.calls.map(call => call[2].timeout)).toEqual([10_000, 30_000]);
   });
 
-  it('starts again with the learned limit after an exhausted own-process sequence', async () => {
+  it('keeps a whole round of own-process tries inside two minutes, round after round (#1452)', async () => {
     Object.defineProperty(process, 'platform', { ...platformDescriptor, value: 'win32' });
     const runner = jest.fn(async (_executable: string, _args: string[], options: { timeout: number }) => {
-      if (options.timeout < 400_000) throw Object.assign(new Error('timeout'), { killed: true });
+      elapsed += options.timeout;
+      throw Object.assign(new Error('timeout'), { killed: true });
+    });
+    _setPersonaRuntimeLockProcessBirthProbeRunnerForTests(runner);
+    const round = async () => {
+      runner.mockClear();
+      const startedAt = elapsed;
+      await expect(initializePersonaRuntimeLockProcessIdentity()).rejects.toThrow('process birth probe timed out');
+      expect(global.__flujo_enduring_agent_process_birth_marker_v2).toBeUndefined();
+      return { timeouts: runner.mock.calls.map(call => call[2].timeout), spent: elapsed - startedAt };
+    };
+
+    const first = await round();
+    expect(first.timeouts).toEqual([10_000, 30_000, 79_800]);
+    expect(first.spent).toBeLessThanOrEqual(120_000);
+    for (let later = 0; later < 3; later += 1) {
+      const next = await round();
+      expect(next.timeouts).toEqual([120_000]);
+      expect(next.spent).toBeLessThanOrEqual(120_100);
+    }
+  });
+
+  it('still waits for a slow answer inside a later round', async () => {
+    Object.defineProperty(process, 'platform', { ...platformDescriptor, value: 'win32' });
+    let answersAfterMs = Number.POSITIVE_INFINITY;
+    const runner = jest.fn(async (_executable: string, _args: string[], options: { timeout: number }) => {
+      if (options.timeout < answersAfterMs) {
+        elapsed += options.timeout;
+        throw Object.assign(new Error('timeout'), { killed: true });
+      }
+      elapsed += answersAfterMs;
       return { stdout: '638927322190000000' };
     });
     _setPersonaRuntimeLockProcessBirthProbeRunnerForTests(runner);
     await expect(initializePersonaRuntimeLockProcessIdentity()).rejects.toThrow('process birth probe timed out');
-    expect(runner.mock.calls.map(call => call[2].timeout)).toEqual([10_000, 30_000, 90_000]);
-    expect(global.__flujo_enduring_agent_process_birth_marker_v2).toBeUndefined();
 
-    runner.mockClear();
-    await expect(initializePersonaRuntimeLockProcessIdentity()).rejects.toThrow('process birth probe timed out');
-    expect(runner.mock.calls.map(call => call[2].timeout)).toEqual([270_000, 300_000, 300_000]);
+    answersAfterMs = 100_000;
+    await expect(initializePersonaRuntimeLockProcessIdentity()).resolves.toBeUndefined();
+    await expect(_getPersonaRuntimeLockProcessBirthMarkerForTests(process.pid)).resolves.toBe(marker);
   });
 
   it('lets a slow foreign probe answer on the next look, then falls back after quick answers (#1452)', async () => {

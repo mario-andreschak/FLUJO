@@ -9,6 +9,7 @@ Enforced by:
 - `__tests__/workspace/layoutReadiness.test.ts`
 - `__tests__/workspace/migrationRecovery.test.ts`
 - `__tests__/workspace/workspaceListRoute.test.ts`
+- `__tests__/workspace/workspaceDiscoveryRetry.test.ts`
 - `waitForWorkspaceLayoutRetry` in `src/backend/services/workspace/layoutReadiness.ts`
 
 Verified by:

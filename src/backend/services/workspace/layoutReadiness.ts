@@ -148,6 +148,11 @@ function restartFailedPreparation(): Promise<unknown> | undefined {
   return getWorkspaceLayoutPreparation();
 }
 
+/** True from the first failure until a preparation succeeds or the gate is reset. */
+export function isWorkspaceLayoutRetrying(): boolean {
+  return retryState().failures > 0;
+}
+
 /**
  * Wait until the next attempt of a failed preparation has succeeded or failed
  * again, starting it as soon as it is due. Ends at the deadline even while the

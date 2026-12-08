@@ -25,6 +25,7 @@ jest.mock('@/backend/services/workspace/layoutReadiness', () => ({
   getWorkspaceLayoutStatus: jest.fn(() => 'ready'),
   waitForWorkspaceLayoutReady: () => mockEnsureWorkspaceLayoutReady(),
   waitForWorkspaceLayoutRetry: () => mockWaitForWorkspaceLayoutRetry(),
+  isWorkspaceLayoutRetrying: () => false,
 }));
 
 jest.mock('@/backend/services/mcp', () => ({
