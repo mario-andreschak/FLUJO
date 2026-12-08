@@ -10,6 +10,7 @@ import { unknownWorkspaceResponse } from '@/backend/services/accounts/requestAcc
 import { currentSharedEditor } from '@/backend/services/sharedItems/guard';
 import { isSharedItemId, isSharedItemKind } from '@/backend/services/sharedItems/kinds';
 import { TeamCopyError, copySharedItem } from '@/backend/services/sharedItems/teamCopy';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/team-copy/route');
 
@@ -74,7 +75,9 @@ async function POST_handler(request: NextRequest): Promise<Response> {
   try {
     let body: Record<string, unknown> | null = null;
     try {
-      const parsed: unknown = await request.json();
+      const jsonBody = await readJsonBody(request);
+      if (!jsonBody.ok) return jsonBody.response;
+      const parsed: unknown = jsonBody.value;
       body = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
     } catch { /* not JSON */ }
     if (!body || !isSharedItemKind(body.kind) || !isSharedItemId(body.id)

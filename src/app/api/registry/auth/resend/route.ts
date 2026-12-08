@@ -11,6 +11,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { resendConfirmation } from '@/backend/services/registry';
 import { createLogger } from '@/utils/logger';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/registry/auth/resend/route');
 
@@ -21,11 +22,9 @@ async function POST_handler(request: NextRequest) {
   if (notLocal) return notLocal;
 
   let body: unknown = {};
-  try {
-    body = await request.json();
-  } catch {
-    // Empty/invalid body is fine — fall back to the stored address.
-  }
+  const jsonBody = await readJsonBody(request);
+  if (!jsonBody.ok) return jsonBody.response;
+  body = jsonBody.value;
   const email = typeof (body as Record<string, unknown>)?.email === 'string'
     ? ((body as Record<string, unknown>).email as string).trim()
     : undefined;

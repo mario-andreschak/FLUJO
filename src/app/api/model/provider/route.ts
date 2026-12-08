@@ -5,6 +5,7 @@ import { createLogger } from '@/utils/logger';
 import { getProviderProfileById } from '@/shared/types/model/provider';
 import { fetchProviderModels } from '../backend-provider-adapter';
 import { isAntigravitySignInError } from '@/backend/services/model/adapters/antigravitySignIn';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/model/provider/route');
 
@@ -13,7 +14,9 @@ async function POST_handler(request: NextRequest) {
   if (_lock) return _lock;
 
   try {
-    const rawBody: unknown = await request.json();
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const rawBody: unknown = jsonBody.value;
     if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
       return new Response(JSON.stringify({ error: 'Invalid request body' }), {
         status: 400,

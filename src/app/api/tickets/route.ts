@@ -5,6 +5,7 @@ import { assertLocalRequest } from '@/utils/http/localRequest';
 import { ticketService } from '@/backend/services/ticket';
 import { CreateTicketInputSchema } from '@/backend/services/ticket/schema';
 import { json } from './_helpers';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 async function GET_handler(request: NextRequest) {
   const notLocal = assertLocalRequest(request); if (notLocal) return notLocal;
@@ -28,7 +29,7 @@ async function GET_handler(request: NextRequest) {
 async function POST_handler(request: NextRequest) {
   const notLocal = assertLocalRequest(request); if (notLocal) return notLocal;
   const lock = await assertUnlocked(); if (lock) return lock;
-  const body = await request.json().catch(() => null);
+  const body = await readJsonBodyOr(request, null);
   const parsed = CreateTicketInputSchema.safeParse(body);
   if (!parsed.success) return json({ error: 'Invalid ticket input.' }, 400);
   const result = await ticketService.createTicket(parsed.data);
@@ -38,7 +39,7 @@ async function POST_handler(request: NextRequest) {
 async function DELETE_handler(request: NextRequest) {
   const notLocal = assertLocalRequest(request); if (notLocal) return notLocal;
   const lock = await assertUnlocked(); if (lock) return lock;
-  const body = await request.json().catch(() => null);
+  const body = await readJsonBodyOr(request, null);
   if (!body || !Array.isArray(body.ids) || body.ids.length > 500 || !body.ids.every((id: unknown) => typeof id === 'string')) {
     return json({ error: 'Expected up to 500 ticket ids.' }, 400);
   }

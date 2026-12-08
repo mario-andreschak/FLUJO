@@ -174,6 +174,13 @@ export default defineConfig([
     },
   },
   {
+    files: ['src/app/**/*.{js,ts}', 'src/backend/**/*.{js,ts}', 'src/utils/**/*.{js,ts}'],
+    rules: {
+      'flujo/json-body-through-helper': 'error',
+      'flujo/content-disposition-through-helper': 'error',
+    },
+  },
+  {
     files: ['src/frontend/**/*.tsx', 'src/app/**/*.tsx', 'src/frontend/**/hooks/**/*.ts'],
     ignores: ['src/frontend/hooks/timing.ts'],
     rules: {

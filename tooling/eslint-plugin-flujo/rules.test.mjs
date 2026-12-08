@@ -261,6 +261,36 @@ tester.run('mcp-feature-defaults', rules['mcp-feature-defaults'], {
   ],
 });
 
+tester.run('json-body-through-helper', rules['json-body-through-helper'], {
+  valid: [
+    'export async function POST(request: Request) { const body = await readJsonBody(request); return body; }',
+    'export async function POST(request: Request) { return readJsonBodyOr(request, null); }',
+    'async function load() { const response = await fetch("/x"); return response.json(); }',
+    'export async function GET() { return Response.json({ ok: true }); }',
+  ],
+  invalid: [
+    { code: 'export async function POST(request: Request) { return await request.json(); }', errors: [{ messageId: 'rawJson' }] },
+    { code: 'export async function PUT(req: Request) { return req.json().catch(() => null); }', errors: [{ messageId: 'rawJson' }] },
+    { code: 'export async function PATCH(incoming: Request) { return incoming.json(); }', errors: [{ messageId: 'rawJson' }] },
+    { code: 'export const DELETE = async (event: Request) => event.json();', errors: [{ messageId: 'rawJson' }] },
+    { code: 'async function parse(request: Request) { return request.json(); }', errors: [{ messageId: 'rawJson' }] },
+  ],
+});
+
+tester.run('content-disposition-through-helper', rules['content-disposition-through-helper'], {
+  valid: [
+    "const headers = { 'Content-Disposition': contentDisposition('inline', name) };",
+    "headers.set('Content-Disposition', contentDisposition('attachment', 'a.zip'));",
+    "const headers = { 'Content-Type': 'application/zip' };",
+    "const value = response.headers.get('Content-Disposition');",
+  ],
+  invalid: [
+    { code: "const headers = { 'Content-Disposition': `inline; filename=\"${name}\"` };", errors: [{ messageId: 'rawDisposition' }] },
+    { code: "const headers = { 'content-disposition': 'attachment; filename=a.zip' };", errors: [{ messageId: 'rawDisposition' }] },
+    { code: "headers.set('Content-Disposition', `attachment; filename=\"${name}\"`);", errors: [{ messageId: 'rawDisposition' }] },
+  ],
+});
+
 tester.run('route-request-required', rules['route-request-required'], {
   valid: [
     'export async function GET(request: Request) { return request; }',

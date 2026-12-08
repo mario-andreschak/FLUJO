@@ -7,6 +7,7 @@ import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/v1/roles/[roleId]/restore/route');
 export const dynamic = 'force-dynamic';
@@ -20,7 +21,7 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
   if (!EnduringAgentIdSchema.safeParse(roleId).success) {
     return NextResponse.json({ error: 'Role not found.' }, { status: 404 });
   }
-  const body = await request.json().catch(() => null);
+  const body = await readJsonBodyOr(request, null);
   try {
     return NextResponse.json(await restorePublicRole(roleId, body), { status: 200 });
   } catch (error) {

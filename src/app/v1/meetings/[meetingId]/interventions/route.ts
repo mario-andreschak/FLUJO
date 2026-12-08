@@ -5,6 +5,7 @@ import { meetingEngine } from '@/backend/execution/meeting';
 import { getMeeting, isPersonaScopedMeeting } from '@/backend/services/meetings/store';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +23,9 @@ async function POST_handler(
       const notLocal = assertLocalRequest(request, { strictLoopback: true });
       if (notLocal) return notLocal;
     }
-    const body = await request.json() as { content?: unknown };
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const body = jsonBody.value as { content?: unknown };
     const content = typeof body.content === 'string' ? body.content.trim() : '';
     if (!content || content.length > 12_000) {
       return NextResponse.json({ error: 'Participant message must contain between 1 and 12,000 characters.' }, { status: 400 });

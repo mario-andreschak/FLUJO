@@ -7,6 +7,7 @@ import fs from 'fs/promises';
 import { execSync, ExecSyncOptionsWithStringEncoding, spawn } from 'child_process';
 import { createLogger } from '@/utils/logger';
 import { getInstallMode } from '@/utils/paths';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 // FLUJO_INSTALLATION_WIDE_ROUTE: updates the FLUJO installation itself.
 
@@ -189,7 +190,9 @@ export async function POST(request: NextRequest) {
 
   let action: string | undefined;
   try {
-    const body = await request.json();
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const body = jsonBody.value;
     action = body.action;
   } catch {
     // No/invalid body - treat as default action below.

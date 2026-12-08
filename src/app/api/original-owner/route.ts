@@ -5,6 +5,7 @@ import { resolveOwnerRequest } from '@/backend/services/security/ownerAccess';
 import { createOriginalOwnerAccount, enrollOriginalOwnerTask,
   listOriginalOwnerRecords, revokeOriginalOwnerRecord } from '@/backend/services/originalOwner/administration';
 import { OriginalOwnerError } from '@/backend/services/originalOwner/types';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 export const runtime = 'nodejs';
 const response = (body: unknown, status = 200) => Response.json(body, {
@@ -34,7 +35,7 @@ export const POST = withWorkspaceRoute((request: Request) => admitted(request, a
     z.object({ operation: z.literal('account'), settings: z.unknown() }).strict(),
     z.object({ operation: z.literal('enroll'), settings: z.unknown() }).strict(),
     z.object({ operation: z.literal('revoke'), id: z.string() }).strict(),
-  ]).parse(await request.json());
+  ]).parse(await readJsonBodyOr(request, undefined));
   if (input.operation === 'account') return createOriginalOwnerAccount(request, input.settings);
   if (input.operation === 'enroll') return enrollOriginalOwnerTask(request, input.settings);
   return revokeOriginalOwnerRecord(request, input.id);

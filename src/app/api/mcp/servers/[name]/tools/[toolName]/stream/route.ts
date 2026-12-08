@@ -7,6 +7,7 @@ import type { ToolCallProgress } from '@/backend/services/mcp/tools';
 import { formatErrorResponse } from '@/utils/mcp/utils';
 import { json } from '@/app/api/mcp/_helpers';
 import { streamJsonChunks } from './streamJson';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/mcp/servers/[name]/tools/[toolName]/stream');
 
@@ -76,7 +77,9 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
 
   try {
     const { name, toolName } = await params;
-    const body = await request.json();
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const body = jsonBody.value;
     const args = body?.args;
     const timeout = body?.timeout;
     const source = body?.source === 'app' ? 'app' : 'host';

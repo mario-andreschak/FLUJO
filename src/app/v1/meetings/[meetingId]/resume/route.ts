@@ -9,6 +9,7 @@ import {
 } from '@/backend/services/meetings/store';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,7 +30,9 @@ async function POST_handler(
 
     let direction: string | undefined;
     try {
-      const body = await request.json() as { direction?: unknown };
+      const jsonBody = await readJsonBody(request);
+      if (!jsonBody.ok) return jsonBody.response;
+      const body = jsonBody.value as { direction?: unknown };
       if (typeof body.direction === 'string' && body.direction.trim()) {
         direction = body.direction.trim();
       }

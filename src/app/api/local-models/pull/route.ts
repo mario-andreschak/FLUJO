@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { createNdjsonStreamResponse } from '@/backend/utils/ndjsonStream';
 import { pull, formatPullProgress } from '@/backend/services/ollama';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/local-models/pull/route');
 
@@ -29,7 +30,9 @@ const MODEL_RE = /^[a-zA-Z0-9._:\/-]{1,200}$/;
 async function POST_handler(request: NextRequest) {
   let model: string;
   try {
-    const body = (await request.json()) as { model?: unknown };
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const body = jsonBody.value as { model?: unknown };
     model = typeof body.model === 'string' ? body.model.trim() : '';
   } catch (error) {
     log.error('Failed to parse request body', error);

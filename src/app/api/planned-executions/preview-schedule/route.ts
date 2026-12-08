@@ -4,6 +4,7 @@ import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { validateSchedule, scheduleNextRuns } from '@/backend/services/scheduler/triggers/schedule';
 import { json } from '../_helpers';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/planned-executions/preview-schedule/route');
 
@@ -18,7 +19,9 @@ async function POST_handler(request: NextRequest) {
   if (_lock) return _lock;
 
   try {
-    const body = await request.json();
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const body = jsonBody.value;
     const cron = typeof body?.cron === 'string' ? body.cron : '';
     const timezone = typeof body?.timezone === 'string' && body.timezone ? body.timezone : undefined;
     if (!cron.trim()) {

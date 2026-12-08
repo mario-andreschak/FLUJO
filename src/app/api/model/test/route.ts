@@ -3,6 +3,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { modelService } from '@/backend/services/model';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/model/test/route');
 
@@ -20,7 +21,9 @@ async function POST_handler(request: NextRequest) {
   if (_lock) return _lock;
 
   try {
-    const { modelId, name, baseUrl, apiKey, provider } = await request.json();
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const { modelId, name, baseUrl, apiKey, provider } = jsonBody.value;
 
     if (!modelId && !name) {
       return new Response(

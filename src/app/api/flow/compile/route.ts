@@ -4,6 +4,7 @@ import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { compileSpec } from '@/backend/services/flow/compileFlow';
 import { json } from '../_helpers';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/flow/compile/route');
 
@@ -25,7 +26,7 @@ async function POST_handler(request: NextRequest) {
   if (_lock) return _lock;
 
   try {
-    const body = (await request.json().catch(() => null)) as {
+    const body = (await readJsonBodyOr(request, null)) as {
       spec?: unknown;
       save?: boolean;
       keepPills?: boolean;

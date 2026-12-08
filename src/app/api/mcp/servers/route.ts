@@ -11,6 +11,7 @@ import { currentSharedEditor, recordChange } from '@/backend/services/sharedItem
 import { loadSharedItem } from '@/backend/services/sharedItems/load';
 import { json, validateServerName } from '../_helpers';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/mcp/servers/route');
 
@@ -71,7 +72,9 @@ async function POST_handler(request: NextRequest) {
 
   log.debug('Entering POST method');
   try {
-    const config = (await request.json()) as MCPServerConfig;
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const config = jsonBody.value as MCPServerConfig;
 
     if (!config || typeof config !== 'object') {
       return json({ error: 'A server config is required' }, 400);

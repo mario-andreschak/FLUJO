@@ -24,6 +24,7 @@ import type {
   NodeChangedFilesEvent,
   RawExecutionEvent,
 } from '@/shared/types/execution/events';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 const MAX_DIFF_CHARS = 120_000;
 const SAFE_PATH = /^(?![A-Za-z]:)(?![\\/])(?!.*(?:^|[\\/])\.\.(?:[\\/]|$)).+/;
@@ -267,7 +268,7 @@ async function POST_handler(
     );
   }
   if (state.status && ACTIVE_STATUSES.has(state.status)) return runningConflict();
-  const body = await request.json().catch(() => ({})) as {
+  const body = await readJsonBodyOr(request, ({})) as {
     messageId?: string;
     previewId?: string;
     operationId?: string;

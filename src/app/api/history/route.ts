@@ -7,6 +7,7 @@ import { getHistoryEntry, listHistory, summarize } from '@/backend/services/shar
 import { isSharedItemId, isSharedItemKind, type SharedItemKind } from '@/backend/services/sharedItems/kinds';
 import { loadSharedItem } from '@/backend/services/sharedItems/load';
 import { RestoreError, restoreHistoryEntry } from '@/backend/services/sharedItems/restore';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/history/route');
 
@@ -68,7 +69,9 @@ async function POST_handler(request: NextRequest): Promise<Response> {
   try {
     let body: Record<string, unknown> = {};
     try {
-      const parsed: unknown = await request.json();
+      const jsonBody = await readJsonBody(request);
+      if (!jsonBody.ok) return jsonBody.response;
+      const parsed: unknown = jsonBody.value;
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) body = parsed as Record<string, unknown>;
     } catch { /* answered below */ }
     const item = itemFrom(body.kind, body.id);

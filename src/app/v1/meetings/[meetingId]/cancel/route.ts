@@ -9,6 +9,7 @@ import {
 } from '@/backend/services/meetings/store';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,7 +34,9 @@ async function POST_handler(
   }
   let reason: string | undefined;
   try {
-    const body = await request.json() as { reason?: unknown };
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const body = jsonBody.value as { reason?: unknown };
     if (typeof body.reason === 'string' && body.reason.trim()) reason = body.reason.trim();
   } catch {
     // An empty request body is valid for cancellation.

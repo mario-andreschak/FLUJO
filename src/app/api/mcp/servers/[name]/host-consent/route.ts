@@ -8,6 +8,7 @@ import { resolveOwnerRequest } from '@/backend/services/security/ownerAccess';
 import { approveBundledHostConsent, BundledConsentError, previewBundledHostConsent, revokeBundledHostConsent } from '@/backend/services/security/bundledMcpConsent';
 import { consentDiagnosticCode } from '@/backend/services/security/bundledConsentDiagnostic';
 import { trustedHostMcpPolicySchema } from '@/backend/services/security/trustedHostMcp';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 type RouteContext = { params: Promise<{ name: string }> };
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -43,7 +44,9 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
   if (!owner.ok) return owner.response;
   const locked = await assertUnlocked(); if (locked) return locked;
   try {
-    const body: unknown = await request.json();
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const body: unknown = jsonBody.value;
     if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'Invalid consent request.' }, 400);
     const { runtimeHome, reviewedDigest, expiresAt } = body as Record<string, unknown>;
     if ((runtimeHome !== 'host' && runtimeHome !== 'isolated') || typeof reviewedDigest !== 'string' || typeof expiresAt !== 'number') return json({ error: 'Invalid consent request.' }, 400);

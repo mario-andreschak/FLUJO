@@ -8,6 +8,7 @@ import { json } from './_helpers';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { isPersonaControlledPlannedExecution } from '@/shared/types/plannedExecution';
 import { withAutomationStarter } from '@/backend/services/accounts/automationStarter';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/planned-executions/route');
 
@@ -66,7 +67,9 @@ async function POST_handler(request: NextRequest) {
   if (_lock) return _lock;
 
   try {
-    const body = await request.json();
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const body = jsonBody.value;
     if (isPersonaControlledPlannedExecution(body)) {
       const notLocal = assertLocalRequest(request, { strictLoopback: true });
       if (notLocal) return notLocal;
@@ -96,7 +99,9 @@ async function PATCH_handler(request: NextRequest) {
   if (_lock) return _lock;
 
   try {
-    const body = await request.json();
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const body = jsonBody.value;
     if (typeof body?.paused !== 'boolean') {
       return json({ error: '"paused" (boolean) is required' }, 400);
     }

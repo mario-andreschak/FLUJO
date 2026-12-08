@@ -7,6 +7,7 @@ import { MCPStreamableConfig } from '@/shared/types/mcp';
 import { createOAuthClientProvider, startOAuthAuthorization } from '@/backend/services/mcp/oauth';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { requestOrigin } from '@/utils/http/requestOrigin';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('api/oauth/initiate');
 
@@ -23,7 +24,9 @@ async function POST_handler(request: NextRequest) {
   if (_lock) return _lock;
 
   try {
-    const { serverName } = await request.json();
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const { serverName } = jsonBody.value;
 
     if (!serverName) {
       return NextResponse.json(
