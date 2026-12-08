@@ -9,7 +9,7 @@ import {
 } from '@/backend/services/meetings/store';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
-import { readJsonBody } from '@/utils/http/jsonBody';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,17 +28,8 @@ async function POST_handler(
       if (notLocal) return notLocal;
     }
 
-    let direction: string | undefined;
-    try {
-      const jsonBody = await readJsonBody(request);
-      if (!jsonBody.ok) return jsonBody.response;
-      const body = jsonBody.value as { direction?: unknown };
-      if (typeof body.direction === 'string' && body.direction.trim()) {
-        direction = body.direction.trim();
-      }
-    } catch {
-      // An empty body is valid for a directionless continuation.
-    }
+    const body = (await readJsonBodyOr(request, {})) as { direction?: unknown } | null;
+    const direction = typeof body?.direction === 'string' && body.direction.trim() ? body.direction.trim() : undefined;
     if (direction && direction.length > 12_000) {
       return NextResponse.json(
         { error: 'Continuation prompt must be at most 12,000 characters.' },

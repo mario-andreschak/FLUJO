@@ -4,7 +4,7 @@ import { assertUnlocked } from "@/utils/encryption/lockGate";
 import { mcpService } from "@/backend/services/mcp";
 import { createLogger } from "@/utils/logger";
 import { json } from "../../../../_helpers";
-import { readJsonBody } from '@/utils/http/jsonBody';
+import { readJsonBody, readJsonBodyOr } from '@/utils/http/jsonBody';
 
 const log = createLogger("app/api/mcp/servers/[name]/stdio-oauth/start/route");
 type RouteContext = { params: Promise<{ name: string }> };
@@ -54,20 +54,9 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
   if (locked) return locked;
 
   const { name } = await params;
-  let sessionId: string | undefined;
-  let action: "cancel" | "decline" = "cancel";
-  try {
-    const jsonBody = await readJsonBody(request);
-    if (!jsonBody.ok) return jsonBody.response;
-    const body = jsonBody.value as {
-      sessionId?: unknown;
-      action?: unknown;
-    };
-    if (typeof body.sessionId === "string") sessionId = body.sessionId;
-    if (body.action === "decline") action = "decline";
-  } catch {
-    // An empty body cancels the newest pending session for this server.
-  }
+  const body = (await readJsonBodyOr(request, {})) as { sessionId?: unknown; action?: unknown } | null;
+  const sessionId = typeof body?.sessionId === "string" ? body.sessionId : undefined;
+  const action: "cancel" | "decline" = body?.action === "decline" ? "decline" : "cancel";
 
   if (action === "decline") {
     if (!sessionId)

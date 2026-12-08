@@ -267,6 +267,7 @@ tester.run('json-body-through-helper', rules['json-body-through-helper'], {
     'export async function POST(request: Request) { return readJsonBodyOr(request, null); }',
     'async function load() { const response = await fetch("/x"); return response.json(); }',
     'export async function GET() { return Response.json({ ok: true }); }',
+    'export async function POST(request: Request) { try { const body = await readJsonBody(request); if (!body.ok) return body.response; } catch (error) { return fail(error); } }',
   ],
   invalid: [
     { code: 'export async function POST(request: Request) { return await request.json(); }', errors: [{ messageId: 'rawJson' }] },
@@ -274,6 +275,7 @@ tester.run('json-body-through-helper', rules['json-body-through-helper'], {
     { code: 'export async function PATCH(incoming: Request) { return incoming.json(); }', errors: [{ messageId: 'rawJson' }] },
     { code: 'export const DELETE = async (event: Request) => event.json();', errors: [{ messageId: 'rawJson' }] },
     { code: 'async function parse(request: Request) { return request.json(); }', errors: [{ messageId: 'rawJson' }] },
+    { code: 'export async function POST(request: Request) { try { const body = await readJsonBody(request); if (!body.ok) return body.response; } catch { /* empty body is fine */ } }', errors: [{ messageId: 'lenientCatch' }] },
   ],
 });
 

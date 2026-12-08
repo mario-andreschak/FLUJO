@@ -448,15 +448,33 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
     onServerModalToggle?.(true);
   };
 
+  // The app this open dialog already saved: a sign-in that stopped keeps the dialog open,
+  // and trying again must update that app instead of adding it a second time.
+  const savedFromDialog = useRef<string | null>(null);
+  const closeServerModal = () => {
+    savedFromDialog.current = null;
+    setShowAddModal(false);
+    setEditingServer(null);
+    onServerModalToggle?.(false);
+  };
+
+  const saveNewServer = async (config: MCPServerConfig): Promise<AddServerResult> => {
+    const savedName = savedFromDialog.current;
+    if (savedName) {
+      if (!(await updateServer(config, savedName))) return { ok: false, nameTaken: false };
+      savedFromDialog.current = config.name;
+      return { ok: true };
+    }
+    const added = await addServer(config);
+    if (added.ok) savedFromDialog.current = config.name;
+    return added;
+  };
+
   // The dialog stays open with what the user typed until the server is saved.
   const handleAddServer = async (config: MCPServerConfig): Promise<AddServerResult> => {
     log.debug(`Adding server: ${config.name}`);
-    const result = await addServer(config);
-    if (result.ok) {
-      setShowAddModal(false);
-      setEditingServer(null);
-      onServerModalToggle?.(false);
-    }
+    const result = await saveNewServer(config);
+    if (result.ok) closeServerModal();
     return result;
   };
 
@@ -470,9 +488,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
         (originalName && originalName !== config.name ? ` -> ${config.name}` : '')
     );
     await updateServer(config, originalName);
-    setShowAddModal(false);
-    setEditingServer(null);
-    onServerModalToggle?.(false);
+    closeServerModal();
   };
 
   // "Save & Authenticate" from the Add/Edit modal (remote OAuth servers). Persist the
@@ -483,11 +499,6 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
   // user to the form instead of a half-configured card.
   const handleSaveAndAuthenticate = async (config: MCPServerConfig): Promise<SaveAndAuthenticateResult> => {
     log.debug(`Save & Authenticate for server: ${config.name}`);
-    const closeModal = () => {
-      setShowAddModal(false);
-      setEditingServer(null);
-      onServerModalToggle?.(false);
-    };
 
     let popup: Window | undefined;
     try {
@@ -496,7 +507,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
       if (editingServer) {
         await updateServer(config, editingServer.name);
       } else {
-        const added = await addServer(config);
+        const added = await saveNewServer(config);
         if (!added.ok) return { status: 'error', error: addServerMessage(added, config.name, t) };
       }
 
@@ -517,7 +528,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
 
       if (data.alreadyAuthorized || !data.authorizationUrl) {
         // A stored (or refreshed) token was still valid — no popup needed.
-        closeModal();
+        closeServerModal();
         await retryServer(config.name);
         return { status: 'authorized' };
       }
@@ -529,7 +540,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
       });
       // Resolved only when the callback returned oauth_success. Reconnect so the server
       // picks up the freshly stored tokens (mirrors the card banner's post-auth restart).
-      closeModal();
+      closeServerModal();
       await retryServer(config.name);
       return { status: 'authorized' };
     } catch (error) {
@@ -1312,11 +1323,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
       <ServerModal
         isOpen={showAddModal}
         onAdd={handleAddServer}
-        onClose={() => {
-          setShowAddModal(false);
-          setEditingServer(null);
-          onServerModalToggle?.(false);
-        }}
+        onClose={closeServerModal}
         initialConfig={editingServer}
         initialTab={initialSetupTab}
         onUpdate={handleUpdateServer}

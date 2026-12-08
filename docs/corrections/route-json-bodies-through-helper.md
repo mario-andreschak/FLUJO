@@ -5,7 +5,9 @@ broken body with 500 (`PUT /api/flow/{id}`, `/api/model/{id}`, tool calls), and
 the routes that did catch it each wrote their own message (#1556). Read the body
 with `readJsonBody(request)` from `@/utils/http/jsonBody` and return its
 `response` when `ok` is false; where a missing or broken body means "no body",
-use `readJsonBodyOr(request, fallback)`.
+use `readJsonBodyOr(request, fallback)`. Never put `readJsonBody` in a try whose
+catch lets the body through: its 400 comes first, so cancelling a meeting with no
+body failed until it used `readJsonBodyOr`.
 
 Enforced by:
 - `flujo/json-body-through-helper`
@@ -13,3 +15,4 @@ Enforced by:
 - `__tests__/flow/flowRestApi.test.ts`
 - `__tests__/model/modelRestApi.test.ts`
 - `__tests__/mcp/mcpRestApi.test.ts`
+- `__tests__/meetings/personaMeetingActionRoutes.test.ts`

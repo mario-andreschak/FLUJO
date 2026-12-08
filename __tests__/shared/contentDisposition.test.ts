@@ -25,4 +25,10 @@ describe('Content-Disposition for any file name', () => {
     expect(contentDispositionFilename('attachment; filename=flujo-backup.zip')).toBe('flujo-backup.zip');
     expect(contentDispositionFilename(null)).toBeUndefined();
   });
+
+  it('still names a file whose name holds half of a broken character', () => {
+    const header = contentDisposition('inline', 'notes-\uD83D.txt');
+    expect(() => new Headers({ 'Content-Disposition': header })).not.toThrow();
+    expect(contentDispositionFilename(header)).toBe('notes-�.txt');
+  });
 });

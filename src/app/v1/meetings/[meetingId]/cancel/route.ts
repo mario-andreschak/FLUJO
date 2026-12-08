@@ -9,7 +9,7 @@ import {
 } from '@/backend/services/meetings/store';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
-import { readJsonBody } from '@/utils/http/jsonBody';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,15 +32,8 @@ async function POST_handler(
     const status = /unsafe|invalid/i.test(message) ? 400 : 500;
     return NextResponse.json({ error: status === 400 ? message : 'Failed to load meeting.' }, { status });
   }
-  let reason: string | undefined;
-  try {
-    const jsonBody = await readJsonBody(request);
-    if (!jsonBody.ok) return jsonBody.response;
-    const body = jsonBody.value as { reason?: unknown };
-    if (typeof body.reason === 'string' && body.reason.trim()) reason = body.reason.trim();
-  } catch {
-    // An empty request body is valid for cancellation.
-  }
+  const body = (await readJsonBodyOr(request, {})) as { reason?: unknown } | null;
+  const reason = typeof body?.reason === 'string' && body.reason.trim() ? body.reason.trim() : undefined;
   try {
     const meeting = await meetingEngine.cancel(meetingId, reason);
     return NextResponse.json({ meeting: sanitizeMeetingForApi(meeting) });
