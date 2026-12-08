@@ -52,7 +52,7 @@ for (const [label, mutate] of [
   });
 }
 
-function githubFixture({ previous = [], next = [], details = releaseRun(), main = SHA, workflowState = 'active' } = {}) {
+function githubFixture({ previous = [], next = [], details = releaseRun(), main = SHA, workflowState = 'active', tag = null, compare = 'ahead' } = {}) {
   const commands = [];
   let dispatched = false;
   const run = (command, args) => {
@@ -68,6 +68,11 @@ function githubFixture({ previous = [], next = [], details = releaseRun(), main 
         return JSON.stringify({ workflow_runs: dispatched ? next : previous });
       }
       if (args[1].includes('/actions/runs/')) return JSON.stringify(details);
+      if (args[1].includes('/git/ref/tags/')) {
+        if (tag) return JSON.stringify({ object: { type: 'commit', sha: tag } });
+        throw Object.assign(new Error('gh: Not Found (HTTP 404)'), { stderr: 'gh: Not Found (HTTP 404)' });
+      }
+      if (args[1].includes('/compare/')) return compare;
       assert.ok(args[1].endsWith('/git/ref/heads/main'));
       return main;
     }
@@ -457,4 +462,23 @@ test('once the release commit is tagged, merges into main no longer stop the wat
   assert.equal((await watching).sha, SHA);
   assert.deepEqual(github.cancelled, []);
   assert.deepEqual(github.dispatched, []);
+});
+
+test('resume reruns a release that failed after its tag, even when main and the checkout moved on (#1600)', () => {
+  const failed = { ...releaseRun(), conclusion: 'failure' };
+  const later = 'b'.repeat(40);
+  const github = githubFixture({ details: failed, main: later, tag: SHA });
+  assert.equal(resumeRelease({ run: github.run, runId: '123', checkoutSha: later, checkoutVersion: '3.40.2' }).sha, SHA);
+  const rerun = github.commands.find(({ args }) => args[0] === 'run' && args[1] === 'rerun');
+  assert.deepEqual(rerun?.args, ['run', 'rerun', '123', '--repo', 'mario-andreschak/FLUJO', '--failed']);
+
+  for (const [options, message] of [
+    [{ main: later }, /moved away from the selected release before it was tagged.*git pull --ff-only and npm run release/],
+    [{ main: later, tag: later }, /names bbbbbbbb, not this release's aaaaaaaa/],
+    [{ main: later, tag: SHA, compare: 'diverged' }, /Main no longer contains aaaaaaaa/],
+  ]) {
+    const refused = githubFixture({ details: failed, ...options });
+    assert.throws(() => resumeRelease({ run: refused.run, runId: '123', checkoutSha: SHA, checkoutVersion: VERSION }), message);
+    assert.equal(refused.commands.some(({ args }) => args[0] === 'run' && args[1] === 'rerun'), false);
+  }
 });
