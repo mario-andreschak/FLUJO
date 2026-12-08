@@ -51,6 +51,7 @@ import type {
   PersonaCreationReadiness,
   PersonaFlowReadiness,
 } from '@/shared/types/enduringAgent';
+import { LINK_MAX_LENGTH, LONG_TEXT_MAX_LENGTH, NAME_MAX_LENGTH } from '@/shared/types/enduringAgent';
 
 import RoleVersionCard from './RoleVersionCard';
 
@@ -660,11 +661,11 @@ export default function PersonaCreationWizard({
                     {name.trim().slice(0, 1).toUpperCase()}
                   </Avatar>
                   <Stack spacing={2} sx={{ flex: 1 }}>
-                    <TextField autoFocus required label={t('personas.create.name')} value={name} onChange={(event) => setName(event.target.value)} />
-                    <TextField label={t('personas.create.picture')} helperText={avatarValid ? t('personas.create.pictureHelp') : t('personas.create.pictureInvalid')} error={!avatarValid} value={avatarUrl} onChange={(event) => setAvatarUrl(event.target.value)} />
+                    <TextField autoFocus required label={t('personas.create.name')} value={name} slotProps={{ htmlInput: { maxLength: NAME_MAX_LENGTH } }} onChange={(event) => setName(event.target.value)} />
+                    <TextField label={t('personas.create.picture')} helperText={avatarValid ? t('personas.create.pictureHelp') : t('personas.create.pictureInvalid')} error={!avatarValid} value={avatarUrl} slotProps={{ htmlInput: { maxLength: LINK_MAX_LENGTH } }} onChange={(event) => setAvatarUrl(event.target.value)} />
                   </Stack>
                 </Stack>
-                <TextField label={t('personas.create.purpose')} helperText={t('personas.create.purposeHelp')} value={mission} onChange={(event) => setMission(event.target.value)} multiline minRows={2} />
+                <TextField label={t('personas.create.purpose')} helperText={t('personas.create.purposeHelp')} value={mission} slotProps={{ htmlInput: { maxLength: LONG_TEXT_MAX_LENGTH } }} onChange={(event) => setMission(event.target.value)} multiline minRows={2} />
               </Stack>
             )}
 
