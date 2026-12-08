@@ -13,7 +13,3 @@ export const ANTIGRAVITY_PROBLEM_CODES = [
 ] as const;
 
 export type AntigravityProblemCode = typeof ANTIGRAVITY_PROBLEM_CODES[number];
-
-export function isAntigravityProblemCode(value: unknown): value is AntigravityProblemCode {
-  return typeof value === 'string' && (ANTIGRAVITY_PROBLEM_CODES as readonly string[]).includes(value);
-}
