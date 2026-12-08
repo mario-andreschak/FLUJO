@@ -123,14 +123,13 @@ async function sliderText(page) {
 }
 
 /**
- * Moves the slider with the keyboard, as a person can: Home is "Off", each arrow is one stop up.
+ * Moves the slider up with the keyboard, as a person can: each arrow is one stop and saves.
  * Waits until the server has the choice, so a reload right after cannot beat the save.
  */
-async function chooseStop(page, stepsFromOff, wanted, stored) {
+async function chooseStop(page, stepsUp, wanted, stored) {
   const slider = visible(page.getByRole('slider', { name: SLIDER }));
   await slider.focus();
-  await page.keyboard.press('Home');
-  for (let step = 0; step < stepsFromOff; step++) await page.keyboard.press('ArrowRight');
+  for (let step = 0; step < stepsUp; step++) await page.keyboard.press('ArrowRight');
   await page.waitForFunction(async (want) => {
     const response = await fetch('/api/tool-result-limit');
     const { settings } = await response.json();
@@ -205,7 +204,7 @@ export const STAGES = [
       await openSettingsAdvanced(page, baseUrl, log);
       await chooseStop(page, 1, 'Automatic (based on the model)', { toolResultTruncationEnabled: true, toolResultLimitMode: 'auto' });
       await seeText(page, 'Between 16 KB and 64 KB');
-      await chooseStop(page, 2, '32 KB', { toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 32 * 1024 });
+      await chooseStop(page, 1, '32 KB', { toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 32 * 1024 });
       await seeText(page, 'Results larger than 32 KB are moved to a resource.');
       await openSettingsAdvanced(page, baseUrl, log);
       const kept = await sliderText(page);

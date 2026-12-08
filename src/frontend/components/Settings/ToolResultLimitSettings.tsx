@@ -53,9 +53,15 @@ export default function ToolResultLimitSettings() {
   const [lines, setLines] = useState('');
   const [status, setStatus] = useState<Status>('loading');
   const latestSave = useRef(0);
+  const latestSliderSave = useRef(0);
+  const confirmed = useRef<ToolResultLimitValues | null>(null);
+  const saveQueue = useRef<Promise<void>>(Promise.resolve());
+  const requestedChoice = useRef<ToolResultLimitChoice | null>(null);
 
   const showValues = useCallback((values: ToolResultLimitValues) => {
     const choice = toolResultLimitChoice(values);
+    confirmed.current = values;
+    requestedChoice.current = null;
     setSaved(values);
     setPosition(Math.max(0, toolResultLimitChoices(choice).findIndex((stop) => sameToolResultLimitChoice(stop, choice))));
     setLines(String(values.toolResultMaxLines));
@@ -81,9 +87,7 @@ export default function ToolResultLimitSettings() {
     return () => { cancelled = true; };
   }, [showValues]);
 
-  const save = async (patch: ToolResultLimitPatch) => {
-    const attempt = ++latestSave.current;
-    setStatus('saving');
+  const send = async (patch: ToolResultLimitPatch, attempt: number) => {
     try {
       const response = await fetch(ENDPOINT, {
         method: 'PATCH',
@@ -93,14 +97,26 @@ export default function ToolResultLimitSettings() {
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = await response.json() as { settings?: ToolResultLimitValues };
       if (!data.settings) throw new Error('No settings in the answer');
-      if (attempt !== latestSave.current) return;
+      if (attempt !== latestSave.current) {
+        confirmed.current = data.settings;
+        return;
+      }
       showValues(data.settings);
       setStatus('saved');
     } catch {
       if (attempt !== latestSave.current) return;
-      if (saved) showValues(saved);
+      if (confirmed.current) showValues(confirmed.current);
       setStatus('save-failed');
     }
+  };
+
+  const save = (patch: ToolResultLimitPatch, fromSlider = false) => {
+    const attempt = ++latestSave.current;
+    const sliderAttempt = fromSlider ? ++latestSliderSave.current : 0;
+    setStatus('saving');
+    saveQueue.current = saveQueue.current.then(() => (
+      fromSlider && sliderAttempt !== latestSliderSave.current ? undefined : send(patch, attempt)
+    ));
   };
 
   if (status === 'loading') {
@@ -170,7 +186,10 @@ export default function ToolResultLimitSettings() {
           onChange={(_event, value) => setPosition(Array.isArray(value) ? value[0] : value)}
           onChangeCommitted={(_event, value) => {
             const choice = choices[Array.isArray(value) ? value[0] : value];
-            if (choice && !sameToolResultLimitChoice(choice, savedChoice)) void save(toolResultLimitChoicePatch(choice));
+            if (choice && !sameToolResultLimitChoice(choice, requestedChoice.current ?? savedChoice)) {
+              requestedChoice.current = choice;
+              save(toolResultLimitChoicePatch(choice), true);
+            }
           }}
         />
       </Box>
@@ -200,7 +219,7 @@ export default function ToolResultLimitSettings() {
           <Button
             variant="outlined"
             disabled={!enabled || busy || !linesChanged}
-            onClick={() => { if (lineCount !== null) void save({ toolResultMaxLines: lineCount }); }}
+            onClick={() => { if (lineCount !== null) save({ toolResultMaxLines: lineCount }); }}
           >
             {t('settings.experimental.toolResultLimitSave')}
           </Button>

@@ -76,6 +76,32 @@ describe('ToolResultLimitSettings', () => {
     await waitFor(() => expect(slider).toHaveAttribute('aria-valuetext', 'Off'));
   });
 
+  it('sends quick moves one after another and skips the ones a newer move replaced', async () => {
+    render(<ToolResultLimitSettings />);
+    const slider = await screen.findByRole('slider', { name: NAME });
+    const answers: Array<() => void> = [];
+    fetchMock.mockImplementation(async (_input: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      await new Promise<void>((resolve) => answers.push(resolve));
+      current = { ...current, ...body };
+      return { ok: true, json: async () => ({ settings: current }) };
+    });
+    fireEvent.change(slider, { target: { value: '2' } });
+    await waitFor(() => expect(answers).toHaveLength(1));
+    // While 32 KB is on its way, three more moves wait; only the last one is sent.
+    fireEvent.change(slider, { target: { value: '3' } });
+    fireEvent.change(slider, { target: { value: '0' } });
+    fireEvent.change(slider, { target: { value: '4' } });
+    expect(patches()).toEqual([{ toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 32 * 1024 }]);
+    answers[0]();
+    await waitFor(() => expect(answers).toHaveLength(2));
+    expect(patches().at(-1)).toEqual({ toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 128 * 1024 });
+    answers[1]();
+    expect(await screen.findByText('Saved. The next tool call uses the new setting.')).toBeInTheDocument();
+    expect(patches()).toHaveLength(2);
+    expect(slider).toHaveAttribute('aria-valuetext', '128 KB');
+  });
+
   it('keeps a saved size that is none of the stops on a stop of its own', async () => {
     current = { ...current, toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 50 * 1024 };
     render(<ToolResultLimitSettings />);

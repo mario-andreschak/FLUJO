@@ -186,6 +186,13 @@ describe('normalizeRunResourceSettings', () => {
     // A custom size picked while #1500 had the limit on by default: saved without the switch.
     expect(normalizeRunResourceSettings({ toolResultLimitMode: 'custom', toolResultMaxBytes: 32 * 1024 }))
       .toMatchObject({ toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 32 * 1024 });
+    // "Custom size" chosen then, with the size field left at its default: only the mode was saved.
+    expect(normalizeRunResourceSettings({ toolResultLimitMode: 'custom' }))
+      .toMatchObject({ toolResultTruncationEnabled: true, toolResultMaxBytes: 256 * 1024 });
+    // The tool boundary reads raw settings the same way.
+    expect(resolveToolResultBound({ toolResultLimitMode: 'custom', toolResultMaxBytes: 32 * 1024 }, 200_000))
+      .toMatchObject({ maxBytes: 32 * 1024, reason: 'limit' });
+    expect(resolveToolResultBound({ toolResultLimitMode: 'auto' }, 200_000)).toMatchObject({ reason: 'safety' });
     // Switched off by hand stays off whatever size is saved.
     expect(normalizeRunResourceSettings({ toolResultTruncationEnabled: false, toolResultLimitMode: 'custom', toolResultMaxBytes: 32 * 1024 }))
       .toMatchObject({ toolResultTruncationEnabled: false });

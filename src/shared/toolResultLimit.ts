@@ -123,8 +123,7 @@ export function resolveToolResultBound(
   const window = toolResultContextWindow(contextWindow);
   const safetyBytes = toolResultSafetyBytes(contextWindow);
   const base = { safetyBytes, contextWindow: window.tokens, contextWindowKnown: window.known };
-  const enabled = settings.toolResultTruncationEnabled ?? DEFAULT_RUN_RESOURCE_SETTINGS.toolResultTruncationEnabled;
-  if (!enabled) {
+  if (!storedToolResultLimitEnabled(settings)) {
     return { ...base, maxBytes: safetyBytes, maxLines: 0, reason: 'safety' };
   }
   const maxLines = nonNegativeInteger(settings.toolResultMaxLines) ?? DEFAULT_TOOL_RESULT_MAX_LINES;
@@ -264,14 +263,17 @@ export function validateToolResultLimitPatch(body: unknown): ToolResultLimitVali
 }
 
 /**
- * Whether a stored settings file switches the limit on. Without a saved switch
- * it is off (the default since #1491), except for a custom size someone picked
- * while #1500 had the limit on by default: that build saved the size but not
- * the switch, and a size chosen on purpose keeps working.
+ * Whether stored settings switch the limit on. Without a saved switch it is
+ * off (the default since #1491), except for "Custom size" chosen while #1500
+ * had the limit on by default: that build saved the mode and the size, or the
+ * mode alone (the default size then applied), but never the switch. A choice
+ * made on purpose keeps working.
  */
 function storedToolResultLimitEnabled(raw: Partial<RunResourceSettings>): boolean {
   if (typeof raw.toolResultTruncationEnabled === 'boolean') return raw.toolResultTruncationEnabled;
-  return raw.toolResultLimitMode === 'custom' && isValidCustomToolResultBytes(raw.toolResultMaxBytes);
+  const customChosen = raw.toolResultLimitMode === 'custom'
+    && (raw.toolResultMaxBytes === undefined || isValidCustomToolResultBytes(raw.toolResultMaxBytes));
+  return customChosen || DEFAULT_RUN_RESOURCE_SETTINGS.toolResultTruncationEnabled;
 }
 
 /**
