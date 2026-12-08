@@ -65,7 +65,7 @@ run says nothing about FLUJO.
 
 ```
 npm run build:mcp                                  # once per checkout
-npm run drive -- launch                            # a throwaway FLUJO for this checkout
+npm run drive -- launch --mode start               # a throwaway FLUJO from the production build (builds it if needed)
 npm run release:sweep -- --only settings,help      # leave out --only to walk every page
 npm run drive -- stop
 ```

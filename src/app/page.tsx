@@ -336,7 +336,7 @@ export default function HomePage() {
             >
               {updating
                 ? t('home.updateProgress')
-                : tp('home.updateReady', updateInfo.behindBy, { branch: updateInfo.branch })}
+                : tp('home.updateReady', updateInfo.behindBy)}
             </Alert>
           )}
 

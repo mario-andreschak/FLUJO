@@ -13,6 +13,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { getSettings, saveSettings } from '@/backend/services/registry';
 import { createLogger } from '@/utils/logger';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/registry/settings/route');
 
@@ -33,12 +34,9 @@ async function POST_handler(request: NextRequest) {
   const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-  }
+  const jsonBody = await readJsonBody(request);
+  if (!jsonBody.ok) return jsonBody.response;
+  const body: unknown = jsonBody.value;
   const baseUrl = typeof (body as Record<string, unknown>)?.baseUrl === 'string'
     ? ((body as Record<string, unknown>).baseUrl as string)
     : '';

@@ -31,6 +31,7 @@ import {
 } from '@/backend/services/accounts/access';
 import { recordWorkspaceCreated, recordWorkspaceRenamed } from '@/backend/services/accounts/admin';
 import { AccountsDamagedError } from '@/backend/services/accounts/store';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 // FLUJO_INSTALLATION_WIDE_ROUTE: discovers and manages workspace namespaces.
 
@@ -106,14 +107,10 @@ function mutationErrorResponse(error: unknown, action: string): NextResponse {
 }
 
 async function requestBody(request: Request): Promise<Record<string, unknown> | null> {
-  try {
-    const body = await request.json();
-    return body && typeof body === 'object' && !Array.isArray(body)
-      ? body as Record<string, unknown>
-      : null;
-  } catch {
-    return null;
-  }
+  const body = await readJsonBodyOr(request, null);
+  return body && typeof body === 'object' && !Array.isArray(body)
+    ? body as Record<string, unknown>
+    : null;
 }
 
 type SignedIn = AccountRequestUser & { user: NonNullable<AccountRequestUser['user']> };

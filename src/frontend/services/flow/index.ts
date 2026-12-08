@@ -2,6 +2,7 @@
 
 import { v4 as uuidv4 } from 'uuid';
 import { Flow, FlowNode, HistoryEntry } from '@/shared/types/flow';
+import type { FlowLabelsChange } from '@/shared/types/flow/flowLabels';
 import { Edge } from '@xyflow/react';
 import { createLogger } from '@/utils/logger';
 import { baseRevisionHeaders, editConflictFrom, flowRevision, type EditConflict } from '@/frontend/services/sharedItems';
@@ -590,6 +591,31 @@ class FlowService {
         success: false,
         error: error instanceof Error ? error.message : 'Failed to update flow'
       };
+    }
+  }
+
+  /**
+   * Star or file a flow without sending the rest of it (#1555): the server
+   * applies only these marks to the flow as saved now, so edits saved in
+   * another tab stay. Returns the flow as saved.
+   */
+  async setFlowLabels(flowId: string, change: FlowLabelsChange): Promise<{ success: true; flow: Flow } | { success: false; error?: string }> {
+    try {
+      const response = await fetch(`/api/flow/${encodeURIComponent(flowId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(change),
+      });
+      const body = await response.json().catch(() => null) as (Flow & { error?: string }) | null;
+      if (!response.ok || !body) return { success: false, error: body?.error };
+      if (this.flowsCache) {
+        const index = this.flowsCache.findIndex(f => f.id === flowId);
+        if (index >= 0) this.flowsCache[index] = body;
+      }
+      return { success: true, flow: body };
+    } catch (error) {
+      log.warn('setFlowLabels: Failed to update flow:', error);
+      return { success: false, error: error instanceof Error ? error.message : undefined };
     }
   }
 

@@ -15,7 +15,7 @@ import type { MCPStdioConfig } from '@/shared/types/mcp';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { ensureShippedWorkspacePackages } from '@/backend/services/mcp/shippedWorkspacePackages';
 import { createShippedServerConfig, SHIPPED_MCP_SERVERS } from '@/backend/services/mcp/shippedServers';
-import { saveConfig } from '@/backend/services/mcp/config';
+import { replaceServerConfigs } from '@/backend/services/mcp/config';
 import { previewBundledHostConsent, approveBundledHostConsent } from '@/backend/services/security/bundledMcpConsent';
 
 const store = new Map<string, unknown>();
@@ -127,7 +127,7 @@ describe('Real Bash Static scheduled process result (#537/#538)', () => {
     const config: MCPStdioConfig = { ...createShippedServerConfig(SHIPPED_MCP_SERVERS.find(item => item.packageDirectory === 'bash')!),
       name: 'bash', disabled: false, roots: [scratch], env: { FLUJO_BASH_ROOTS: scratch, FLUJO_FS_ROOTS: scratch } };
     phase('config-enter');
-    expect((await saveConfig(new Map([['bash', config]]))).success).toBe(true);
+    expect((await replaceServerConfigs(new Map([['bash', config]]))).success).toBe(true);
     phase('config-ready');
     await approveBash();
     phase('connection-enter');

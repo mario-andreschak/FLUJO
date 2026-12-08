@@ -24,7 +24,9 @@ import {
   OnInit,
   OnBeforeDelete,
   useReactFlow,
-  useStoreApi,
+  useReactFlowStoreApi,
+  type NodeChangeset,
+  type EdgeChangeset,
   OnConnectEnd
 } from '@xyflow/react';
 import { alpha, styled, useTheme } from '@mui/material/styles';
@@ -368,7 +370,7 @@ export const Canvas = forwardRef<HTMLDivElement, CanvasProps>((props, ref) => {
   } = useCanvasEvents(nodes);
 
   const { deleteElements } = useReactFlow();
-  const storeApi = useStoreApi<FlowNode, Edge>();
+  const storeApi = useReactFlowStoreApi<FlowNode, Edge>();
 
   const flowContainerRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useForkRef(ref, flowContainerRef);
@@ -386,6 +388,16 @@ export const Canvas = forwardRef<HTMLDivElement, CanvasProps>((props, ref) => {
     position: { x: number; y: number } | null;
   }>({ open: false, position: null });
 
+  // xyflow hands over a changeset; the builder works with plain change lists.
+  const handleFlowNodesChange = useCallback(
+    (changes: NodeChangeset<FlowNode>) => onNodesChange(changes.toArray()),
+    [onNodesChange],
+  );
+  const handleFlowEdgesChange = useCallback(
+    (changes: EdgeChangeset<Edge>) => onEdgesChange(changes.toArray()),
+    [onEdgesChange],
+  );
+
   // Changes that add a node: deselect the current selection, then add the new
   // node selected.
   const buildAddNodeChanges = useCallback(
@@ -393,7 +405,7 @@ export const Canvas = forwardRef<HTMLDivElement, CanvasProps>((props, ref) => {
       ...nodes
         .filter(n => n.selected)
         .map(n => ({ type: 'select' as const, id: n.id, selected: false })),
-      { type: 'add' as const, item: { ...newNode, selected: true } },
+      { type: 'add' as const, id: newNode.id, item: { ...newNode, selected: true } },
     ],
     [nodes]
   );
@@ -448,7 +460,7 @@ export const Canvas = forwardRef<HTMLDivElement, CanvasProps>((props, ref) => {
         const replaced = getReplacedEdgeIds(edge, edges);
         onEdgesChange([
           ...replaced.map(id => ({ type: 'remove' as const, id })),
-          { type: 'add' as const, item: edge },
+          { type: 'add' as const, id: edge.id, item: edge },
         ]);
 
         log.debug(`insertConnectedNode: Edge created with id ${edge.id}`);
@@ -612,7 +624,7 @@ export const Canvas = forwardRef<HTMLDivElement, CanvasProps>((props, ref) => {
       // only after the connect callbacks have run), so read it to tell the
       // two gestures apart.
       const draggedFromTargetHandle =
-        storeApi.getState().connection.fromHandle?.type === 'target';
+        storeApi.connectionStore.getState().connection.fromHandle?.type === 'target';
 
       // Validate the connection
       if (!validateConnection(params, nodes, edges)) {
@@ -688,7 +700,7 @@ export const Canvas = forwardRef<HTMLDivElement, CanvasProps>((props, ref) => {
 
       onEdgesChange([
         ...replaced.map(id => ({ type: 'remove' as const, id })),
-        { type: 'add' as const, item: edge },
+        { type: 'add' as const, id: edge.id, item: edge },
       ]);
     },
     [nodes, edges, onEdgesChange, storeApi, theme.palette.text.secondary]
@@ -1006,10 +1018,10 @@ export const Canvas = forwardRef<HTMLDivElement, CanvasProps>((props, ref) => {
       ...nodes
         .filter(n => n.selected)
         .map(n => ({ type: 'select' as const, id: n.id, selected: false })),
-      ...newNodes.map(n => ({ type: 'add' as const, item: n })),
+      ...newNodes.map(n => ({ type: 'add' as const, id: n.id, item: n })),
     ]);
     if (newEdges.length > 0) {
-      onEdgesChange(newEdges.map(e => ({ type: 'add' as const, item: e })) as EdgeChange[]);
+      onEdgesChange(newEdges.map(e => ({ type: 'add' as const, id: e.id, item: e })) as EdgeChange[]);
     }
 
     log.info(`Pasted ${newNodes.length} node(s) and ${newEdges.length} edge(s)`);
@@ -1120,8 +1132,8 @@ export const Canvas = forwardRef<HTMLDivElement, CanvasProps>((props, ref) => {
         connectionMode={ConnectionMode.Loose}
         connectionRadius={isCompactCanvas ? 44 : 30}
         isValidConnection={isValidConnection}
-        onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
+        onNodesChange={handleFlowNodesChange}
+        onEdgesChange={handleFlowEdgesChange}
         onConnect={onConnect}
         onBeforeDelete={onBeforeDelete}
         deleteKeyCode={['Backspace', 'Delete']}

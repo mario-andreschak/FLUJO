@@ -78,7 +78,7 @@ import * as conversationLog from '@/backend/execution/flow/conversationLog';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { mcpService } from '@/backend/services/mcp';
-import { saveConfig } from '@/backend/services/mcp/config';
+import { replaceServerConfigs } from '@/backend/services/mcp/config';
 import { installTrustedHostProfile } from '../mcp/fixtures/trustedHostProfile';
 import { trustedHostMcpApprovalAsync } from '@/backend/services/security/trustedHostMcp';
 import { fingerprintTrustedHostExecutable, fingerprintTrustedHostSource } from '../mcp/fixtures/trustedHostFingerprint';
@@ -169,7 +169,7 @@ async function stageToolConfig() {
     sourceDigest: fingerprintTrustedHostSource(policy.sourceRoot),
     executableDigest: fingerprintTrustedHostExecutable(process.execPath) });
   toolProfile.approve();
-  expect(await saveConfig(new Map([[config.name, config]]))).toMatchObject({ success: true });
+  expect(await replaceServerConfigs(new Map([[config.name, config]]))).toMatchObject({ success: true });
   expect(await mcpService.connectServer(config.name)).toMatchObject({ success: true });
   record('ordering-fixture', 'fixture:stage:done');
 }

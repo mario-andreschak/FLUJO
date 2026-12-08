@@ -2,6 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ConfigureTab from '@/frontend/components/mcp/MCPServerManager/Modals/ServerModal/tabs/ConfigureTab';
 import type { MCPServerConfig } from '@/shared/types/mcp/mcp';
+import type { AddServerResult } from '@/frontend/hooks/useServerStatus';
 
 const handleSubmitMock = jest.fn();
 const handleInstallMock = jest.fn();
@@ -172,17 +173,34 @@ describe('ConfigureTab run, save and troubleshooting behavior', () => {
       handleSubmitMock.mockImplementation(handleSubmit);
     });
 
-    it('labels a prefilled draft as Add and creates it through the real submit handler', () => {
-      const onAdd = jest.fn();
+    it('labels a prefilled draft as Add and creates it through the real submit handler', async () => {
+      const onAdd = jest.fn().mockResolvedValue({ ok: true });
       const onClose = jest.fn();
       render(<ConfigureTab initialConfig={initialConfig} onAdd={onAdd} onClose={onClose} />);
 
       expect(screen.queryByRole('button', { name: 'mcp.local.updateServer' })).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'mcp.local.addServer' }));
 
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
       expect(onAdd).toHaveBeenCalledTimes(1);
       expect(onAdd).toHaveBeenCalledWith(expect.objectContaining(initialConfig));
-      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('stays open with the reason when the name is already taken (#1551)', async () => {
+      let refuse: (result: { ok: false; nameTaken: boolean }) => void = () => undefined;
+      const onAdd = jest.fn(() => new Promise<AddServerResult>((resolve) => { refuse = resolve; }));
+      const onClose = jest.fn();
+      render(<ConfigureTab initialConfig={initialConfig} onAdd={onAdd} onClose={onClose} />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'mcp.local.addServer' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'mcp.local.addServer' })).toBeDisabled());
+      fireEvent.click(screen.getByRole('button', { name: 'mcp.local.addServer' }));
+      refuse({ ok: false, nameTaken: true });
+
+      expect(await screen.findByText('mcp.server.nameTaken')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'mcp.local.addServer' })).toBeEnabled();
+      expect(onAdd).toHaveBeenCalledTimes(1);
+      expect(onClose).not.toHaveBeenCalled();
     });
 
     it('labels an existing server as Update and updates it through the real submit handler', () => {

@@ -2,6 +2,7 @@
 
 import { mcpElicitationEnabled } from '@/shared/utils/mcpClientFeatures';
 import React, { useEffect, useRef, useState } from 'react';
+import AdvancedSection from '@/frontend/components/shared/AdvancedSection';
 import { TabProps, MessageState } from '../../types';
 import { MCPServerConfig, MCPStdioConfig, MCPSSEConfig, MCPStreamableConfig } from '@/shared/types/mcp/mcp';
 import ConsoleOutput from './ConsoleOutput';
@@ -154,6 +155,7 @@ const ConfigureTab: React.FC<TabProps> = ({
   const [installError, setInstallError] = useState<string | null>(null);
   const [buildError, setBuildError] = useState<string | null>(null);
   const [testRunError, setTestRunError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   // A new handoff/configuration must not inherit failures from the server that
   // previously occupied this tab (including repeat Marketplace installs).
@@ -171,22 +173,29 @@ const ConfigureTab: React.FC<TabProps> = ({
   };
 
   // Event handlers that use the form handlers utility functions
-  const onSubmit = (e: React.FormEvent) => {
+  const onSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSaving) return;
     setFormError(null);
-    handleSubmit(
-      e,
-      localConfig,
-      websocketUrl,
-      serverUrl,
-      buildCommand,
-      installCommand,
-      setFormOperationMessage,
-      onAdd,
-      onUpdate,
-      initialConfig,
-      onClose,
-      t
-    );
+    setIsSaving(true);
+    try {
+      await handleSubmit(
+        e,
+        localConfig,
+        websocketUrl,
+        serverUrl,
+        buildCommand,
+        installCommand,
+        setFormOperationMessage,
+        onAdd,
+        onUpdate,
+        initialConfig,
+        onClose,
+        t
+      );
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const onRootPathSelect = async () => {
@@ -823,53 +832,57 @@ const ConfigureTab: React.FC<TabProps> = ({
                     />
                   </Box>
 
-                  {localConfig.transport === 'stdio' && (
-                    <Box>
-                      <RuntimeHomeManager
-                        mode={localConfig.runtimeHomeMode}
-                        onChange={(runtimeHomeMode) => setLocalConfig(prev => ({
-                          ...prev,
-                          runtimeHomeMode,
-                        }))}
-                      />
-                    </Box>
-                  )}
+                  <AdvancedSection id="mcp-server-configure">
+                    <Stack spacing={4}>
+                      {localConfig.transport === 'stdio' && (
+                        <Box>
+                          <RuntimeHomeManager
+                            mode={localConfig.runtimeHomeMode}
+                            onChange={(runtimeHomeMode) => setLocalConfig(prev => ({
+                              ...prev,
+                              runtimeHomeMode,
+                            }))}
+                          />
+                        </Box>
+                      )}
 
-                  <Box>
-                    <RootsManager
-                      roots={localConfig.roots || []}
-                      onChange={(roots) => setLocalConfig(prev => ({ ...prev, roots }))}
-                    />
-                  </Box>
+                      <Box>
+                        <RootsManager
+                          roots={localConfig.roots || []}
+                          onChange={(roots) => setLocalConfig(prev => ({ ...prev, roots }))}
+                        />
+                      </Box>
 
-                  <Box>
-                    {isLoadingPresetTools ? (
-                      <Typography variant="body2" color="text.secondary">Loading tool parameters…</Typography>
-                    ) : (
-                      <ToolParameterPresetsEditor
-                        tools={presetTools}
-                        value={localConfig.toolParameterPresets}
-                        onChange={(toolParameterPresets) => setLocalConfig((previous) => ({ ...previous, toolParameterPresets }))}
-                        workspaceRoots={localConfig.roots?.length ? localConfig.roots : [localConfig.rootPath]}
-                        title="Server-wide tool parameters"
-                        description="These fixed values apply everywhere this server is used. An MCP node can override individual parameters."
-                      />
-                    )}
-                  </Box>
+                      <Box>
+                        {isLoadingPresetTools ? (
+                          <Typography variant="body2" color="text.secondary">Loading tool parameters…</Typography>
+                        ) : (
+                          <ToolParameterPresetsEditor
+                            tools={presetTools}
+                            value={localConfig.toolParameterPresets}
+                            onChange={(toolParameterPresets) => setLocalConfig((previous) => ({ ...previous, toolParameterPresets }))}
+                            workspaceRoots={localConfig.roots?.length ? localConfig.roots : [localConfig.rootPath]}
+                            title="Server-wide tool parameters"
+                            description="These fixed values apply everywhere this server is used. An MCP node can override individual parameters."
+                          />
+                        )}
+                      </Box>
 
-                  <Box>
-                    <SamplingManager
-                      policy={localConfig.sampling}
-                      onChange={(sampling) => setLocalConfig(prev => ({ ...prev, sampling }))}
-                    />
-                  </Box>
+                      <Box>
+                        <SamplingManager
+                          policy={localConfig.sampling}
+                          onChange={(sampling) => setLocalConfig(prev => ({ ...prev, sampling }))}
+                        />
+                      </Box>
 
-                  <Box>
-                    <ElicitationManager
-                      enabled={mcpElicitationEnabled(localConfig)}
-                      onChange={(elicitation) => setLocalConfig(prev => ({ ...prev, elicitation }))}
-                    />
-                  </Box>
+                      <Box>
+                        <ElicitationManager
+                          enabled={mcpElicitationEnabled(localConfig)}
+                          onChange={(elicitation) => setLocalConfig(prev => ({ ...prev, elicitation }))}
+                        />
+                      </Box>
+                    </Stack>
+                  </AdvancedSection>
                 </Stack>
               </AccordionDetails>
             </Accordion>
@@ -913,6 +926,7 @@ const ConfigureTab: React.FC<TabProps> = ({
           type="submit"
           variant="contained"
           color="primary"
+          disabled={isSaving}
         >
           {initialConfig && onUpdate ? t('mcp.local.updateServer') : t('mcp.local.addServer')}
         </Button>

@@ -19,7 +19,6 @@ import {
   ListItemText,
   Button,
   useTheme,
-  useMediaQuery
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import SortIcon from '@mui/icons-material/Sort';
@@ -205,16 +204,10 @@ const FlowDashboard = ({
   }, [flows, validationContext]);
   
   const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
-  const isTablet = useMediaQuery(theme.breakpoints.down('md'));
-  
-  // Determine columns based on screen size and view mode
-  const getGridColumns = () => {
-    if (viewMode === 'compact') return 1;
-    if (isMobile) return 1;
-    if (isTablet) return 2;
-    return 3;
-  };
+  // Compact cards drop the preview, so more of them fit side by side.
+  const cardSize = viewMode === 'compact'
+    ? { xs: 12, sm: 6, md: 4, lg: 3 }
+    : { xs: 12, sm: 6, md: 4 };
   
   // Sort menu
   const handleSortMenuOpen = (event: React.MouseEvent<HTMLElement>) => {
@@ -327,7 +320,7 @@ const FlowDashboard = ({
   // Generate loading skeletons
   const renderSkeletons = () => {
     return Array(6).fill(0).map((_, index) => (
-      <Grid size={{ xs: 12, sm: viewMode === 'compact' ? 12 : 6, md: viewMode === 'compact' ? 12 : 4 }} key={`skeleton-${index}`}>
+      <Grid size={cardSize} key={`skeleton-${index}`}>
         <FlowCardSkeleton />
       </Grid>
     ));
@@ -337,10 +330,7 @@ const FlowDashboard = ({
   const renderFlowGrid = (items: Flow[]) => (
     <Grid container spacing={2.5}>
       {items.map(flow => (
-        <Grid 
-          size={{ xs: 12, sm: viewMode === 'compact' ? 12 : 6, md: viewMode === 'compact' ? 12 : getGridColumns() === 3 ? 4 : 6 }}
-          key={flow.id}
-        >
+        <Grid size={cardSize} key={flow.id}>
           <FlowCard
             flow={flow}
             selected={modelSelectionMode ? selectedForModelChange.has(flow.id) : selectedFlow === flow.id}
@@ -355,6 +345,7 @@ const FlowDashboard = ({
             validation={validationByFlow[flow.id]}
             subflowUsedBy={subflowUsedBy[flow.id] ?? []}
             selectionMode={modelSelectionMode}
+            compact={viewMode === 'compact'}
           />
         </Grid>
       ))}

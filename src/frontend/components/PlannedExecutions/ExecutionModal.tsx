@@ -73,6 +73,7 @@ import FlowEventPanel from './FlowEventPanel';
 import FlowSelector from '@/frontend/components/Chat/FlowSelector';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDebouncedCallback } from '@/frontend/hooks/timing';
+import { useUiPreference } from '@/frontend/hooks/useUiPreference';
 
 const log = createLogger('frontend/components/PlannedExecutions/ExecutionModal');
 
@@ -168,6 +169,13 @@ const ExecutionModal = ({ open, execution, onClose, onSaved }: ExecutionModalPro
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<ExecutionSection>('when');
+  const [restrictionsOpen, setRestrictionsOpen] = useUiPreference('flujo-ui:advanced:automation-restrictions', false);
+  const restrictionsChanged = startRestriction !== 'unrestricted' || superExclusive || emergency
+    || overlapStrategy !== 'skip' || nonExclusiveBehavior !== 'queue';
+  const showRestrictions = restrictionsOpen || restrictionsChanged;
+  const visibleSections = showRestrictions
+    ? EXECUTION_SECTIONS
+    : EXECUTION_SECTIONS.filter((section) => section !== 'restrictions');
   // Dialog mounts its portal after the first render. Track the actual element
   // so observer setup also runs when that delayed content becomes available.
   const [scrollContainer, setScrollContainer] = useState<HTMLDivElement | null>(null);
@@ -353,7 +361,7 @@ const ExecutionModal = ({ open, execution, onClose, onSaved }: ExecutionModalPro
       if (ref.current) observer.observe(ref.current);
     });
     return () => observer.disconnect();
-  }, [open, execution, scrollContainer]);
+  }, [open, execution, scrollContainer, showRestrictions]);
 
   // A smooth scroll settles within this time; the observer follows the user again after it.
   const releaseAfterSmoothScroll = useDebouncedCallback(() => {
@@ -514,15 +522,16 @@ const ExecutionModal = ({ open, execution, onClose, onSaved }: ExecutionModalPro
           minHeight: 0,
         }}
       >
-        <Box sx={{ borderBottom: 1, borderColor: 'divider', px: { xs: 0, sm: 2 } }}>
+        <Box sx={{ borderBottom: 1, borderColor: 'divider', px: { xs: 0, sm: 2 }, display: 'flex', alignItems: 'center', gap: 1 }}>
           <Tabs
             value={activeSection}
             onChange={(_, value: ExecutionSection) => handleSectionClick(value)}
             variant="scrollable"
             scrollButtons="auto"
             aria-label={t('automations.modal.sectionsAria')}
+            sx={{ flex: 1, minWidth: 0 }}
           >
-            {EXECUTION_SECTIONS.map((section) => (
+            {visibleSections.map((section) => (
               <Tab
                 key={section}
                 id={sectionTabId(section)}
@@ -532,6 +541,16 @@ const ExecutionModal = ({ open, execution, onClose, onSaved }: ExecutionModalPro
               />
             ))}
           </Tabs>
+          {!restrictionsChanged && (
+            <Button
+              size="small"
+              onClick={() => setRestrictionsOpen(!restrictionsOpen)}
+              aria-expanded={restrictionsOpen}
+              sx={{ textTransform: 'none', flexShrink: 0, mr: { xs: 1, sm: 0 } }}
+            >
+              {t(restrictionsOpen ? 'common.advanced.hide' : 'common.advanced.show')}
+            </Button>
+          )}
         </Box>
         <Box
           ref={attachScrollContainer}
@@ -919,258 +938,260 @@ const ExecutionModal = ({ open, execution, onClose, onSaved }: ExecutionModalPro
         />
           </Box>
 
-          <Box
-            ref={restrictionsRef}
-            id={sectionRegionId('restrictions')}
-            data-section="restrictions"
-            role="region"
-            aria-labelledby={sectionTabId('restrictions')}
-            sx={{ minHeight: 'calc(100% - 8px)', scrollSnapAlign: 'start', pb: 4 }}
-          >
-            <Typography variant="h6" sx={{ mb: 0.5, fontWeight: 600 }}>
-              {t('automations.modal.section.restrictions')}
-            </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-              {t('automations.modal.restrictionsHelp')}
-            </Typography>
-
+          {showRestrictions && (
             <Box
-              role="radiogroup"
-              aria-label={t('automations.modal.restrictionGroupAria')}
-              sx={{
-                display: 'grid',
-                gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' },
-                gap: 1.5,
-              }}
+              ref={restrictionsRef}
+              id={sectionRegionId('restrictions')}
+              data-section="restrictions"
+              role="region"
+              aria-labelledby={sectionTabId('restrictions')}
+              sx={{ minHeight: 'calc(100% - 8px)', scrollSnapAlign: 'start', pb: 4 }}
             >
-              {START_RESTRICTIONS.map((restriction, index) => {
-                const selected = startRestriction === restriction;
-                const titleId = `automation-restriction-${restriction}-title`;
-                const descriptionId = `automation-restriction-${restriction}-description`;
-                return (
-                  <Box
-                    key={restriction}
-                    component="button"
-                    type="button"
-                    ref={(element: HTMLButtonElement | null) => {
-                      restrictionCardRefs.current[index] = element;
-                    }}
-                    role="radio"
-                    aria-checked={selected}
-                    aria-labelledby={titleId}
-                    aria-describedby={descriptionId}
-                    tabIndex={selected ? 0 : -1}
-                    onClick={() => selectStartRestriction(restriction)}
-                    onKeyDown={(event: React.KeyboardEvent<HTMLButtonElement>) =>
-                      handleRestrictionKeyDown(event, index)}
-                    sx={{
-                      appearance: 'none',
-                      position: 'relative',
-                      textAlign: 'left',
-                      font: 'inherit',
-                      color: 'text.primary',
-                      bgcolor: selected ? 'action.selected' : 'background.paper',
-                      border: 2,
-                      borderColor: selected ? 'primary.main' : 'divider',
-                      borderRadius: 2,
-                      p: 2,
-                      minHeight: 132,
-                      cursor: 'pointer',
-                      '&:focus-visible': {
-                        outline: '3px solid',
-                        outlineColor: 'primary.light',
-                        outlineOffset: 2,
-                      },
-                    }}
-                  >
-                    {selected && (
-                      <CheckCircleIcon
-                        data-testid="restriction-selected-icon"
-                        color="primary"
-                        fontSize="small"
-                        aria-hidden="true"
-                        sx={{ position: 'absolute', top: 8, right: 8 }}
-                      />
-                    )}
-                    <Typography
-                      id={titleId}
-                      variant="subtitle2"
-                      sx={{ fontWeight: 700, mb: 0.75, pr: 3 }}
+              <Typography variant="h6" sx={{ mb: 0.5, fontWeight: 600 }}>
+                {t('automations.modal.section.restrictions')}
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                {t('automations.modal.restrictionsHelp')}
+              </Typography>
+
+              <Box
+                role="radiogroup"
+                aria-label={t('automations.modal.restrictionGroupAria')}
+                sx={{
+                  display: 'grid',
+                  gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' },
+                  gap: 1.5,
+                }}
+              >
+                {START_RESTRICTIONS.map((restriction, index) => {
+                  const selected = startRestriction === restriction;
+                  const titleId = `automation-restriction-${restriction}-title`;
+                  const descriptionId = `automation-restriction-${restriction}-description`;
+                  return (
+                    <Box
+                      key={restriction}
+                      component="button"
+                      type="button"
+                      ref={(element: HTMLButtonElement | null) => {
+                        restrictionCardRefs.current[index] = element;
+                      }}
+                      role="radio"
+                      aria-checked={selected}
+                      aria-labelledby={titleId}
+                      aria-describedby={descriptionId}
+                      tabIndex={selected ? 0 : -1}
+                      onClick={() => selectStartRestriction(restriction)}
+                      onKeyDown={(event: React.KeyboardEvent<HTMLButtonElement>) =>
+                        handleRestrictionKeyDown(event, index)}
+                      sx={{
+                        appearance: 'none',
+                        position: 'relative',
+                        textAlign: 'left',
+                        font: 'inherit',
+                        color: 'text.primary',
+                        bgcolor: selected ? 'action.selected' : 'background.paper',
+                        border: 2,
+                        borderColor: selected ? 'primary.main' : 'divider',
+                        borderRadius: 2,
+                        p: 2,
+                        minHeight: 132,
+                        cursor: 'pointer',
+                        '&:focus-visible': {
+                          outline: '3px solid',
+                          outlineColor: 'primary.light',
+                          outlineOffset: 2,
+                        },
+                      }}
                     >
-                      {t(`automations.modal.restriction.${restriction}.title`)}
-                    </Typography>
-                    <Typography id={descriptionId} variant="body2" color="text.secondary">
-                      {t(`automations.modal.restriction.${restriction}.description`)}
-                    </Typography>
-                  </Box>
-                );
-              })}
-            </Box>
-
-            <FormControl fullWidth margin="normal">
-              <InputLabel id="overlap-strategy-label">
-                {t('automations.modal.alreadyRunning')}
-              </InputLabel>
-              <Select
-                labelId="overlap-strategy-label"
-                label={t('automations.modal.alreadyRunning')}
-                value={overlapStrategy}
-                onChange={(event) => setOverlapStrategy(event.target.value as OverlapStrategy)}
-              >
-                <MenuItem value="skip">{t('automations.modal.overlapSkip')}</MenuItem>
-                <MenuItem value="queue">{t('automations.modal.overlapQueue')}</MenuItem>
-                <MenuItem value="parallel" disabled={startRestriction === 'singleton'}>
-                  {t('automations.modal.overlapParallel')}
-                </MenuItem>
-                <MenuItem value="error">{t('automations.modal.overlapError')}</MenuItem>
-              </Select>
-              <FormHelperText>
-                {startRestriction === 'singleton'
-                  ? t('automations.modal.singletonOverlapHelp')
-                  : overlapStrategy === 'parallel'
-                    && (trigger.type === 'url-watch' || trigger.type === 'mcp-poll')
-                    ? t('automations.modal.parallelWarning')
-                    : overlapStrategy === 'queue'
-                      ? t('automations.modal.queueHelp')
-                      : t('automations.modal.overlapHelp')}
-              </FormHelperText>
-            </FormControl>
-
-            <Typography variant="subtitle1" sx={{ mt: 2, mb: 1, fontWeight: 600 }}>
-              {t('automations.modal.overrides')}
-            </Typography>
-            <Box sx={{ display: 'grid', gap: 1.5 }}>
-              <Box
-                role="switch"
-                aria-checked={superExclusive}
-                aria-labelledby="automation-super-exclusive-title"
-                aria-describedby="automation-super-exclusive-description"
-                tabIndex={0}
-                onClick={() => setSuperExclusive((value) => !value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    setSuperExclusive((value) => !value);
-                  }
-                }}
-                sx={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 2,
-                  border: 2,
-                  borderColor: superExclusive ? 'primary.main' : 'divider',
-                  borderRadius: 2,
-                  p: 2,
-                  cursor: 'pointer',
-                  '&:focus-visible': {
-                    outline: '3px solid',
-                    outlineColor: 'primary.light',
-                    outlineOffset: 2,
-                  },
-                }}
-              >
-                <Switch
-                  checked={superExclusive}
-                  onClick={(event) => event.stopPropagation()}
-                  onChange={(event) => setSuperExclusive(event.target.checked)}
-                  slotProps={{ input: { 'aria-hidden': true, tabIndex: -1 } }}
-                />
-                <Box>
-                  <Typography
-                    id="automation-super-exclusive-title"
-                    variant="subtitle2"
-                    sx={{ fontWeight: 700 }}
-                  >
-                    {t('automations.modal.superExclusiveTitle')}
-                  </Typography>
-                  <Typography
-                    id="automation-super-exclusive-description"
-                    variant="body2"
-                    color="text.secondary"
-                  >
-                    {t('automations.modal.superExclusiveDescription')}
-                  </Typography>
-                </Box>
+                      {selected && (
+                        <CheckCircleIcon
+                          data-testid="restriction-selected-icon"
+                          color="primary"
+                          fontSize="small"
+                          aria-hidden="true"
+                          sx={{ position: 'absolute', top: 8, right: 8 }}
+                        />
+                      )}
+                      <Typography
+                        id={titleId}
+                        variant="subtitle2"
+                        sx={{ fontWeight: 700, mb: 0.75, pr: 3 }}
+                      >
+                        {t(`automations.modal.restriction.${restriction}.title`)}
+                      </Typography>
+                      <Typography id={descriptionId} variant="body2" color="text.secondary">
+                        {t(`automations.modal.restriction.${restriction}.description`)}
+                      </Typography>
+                    </Box>
+                  );
+                })}
               </Box>
 
-              <Box
-                role="switch"
-                aria-checked={emergency}
-                aria-labelledby="automation-emergency-title"
-                aria-describedby="automation-emergency-description"
-                tabIndex={0}
-                onClick={() => setEmergency((value) => !value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    setEmergency((value) => !value);
-                  }
-                }}
-                sx={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 2,
-                  border: 2,
-                  borderColor: emergency ? 'error.main' : 'divider',
-                  bgcolor: emergency ? 'action.hover' : 'background.paper',
-                  borderRadius: 2,
-                  p: 2,
-                  cursor: 'pointer',
-                  '&:focus-visible': {
-                    outline: '3px solid',
-                    outlineColor: 'error.light',
-                    outlineOffset: 2,
-                  },
-                }}
-              >
-                <Switch
-                  color="error"
-                  checked={emergency}
-                  onClick={(event) => event.stopPropagation()}
-                  onChange={(event) => setEmergency(event.target.checked)}
-                  slotProps={{ input: { 'aria-hidden': true, tabIndex: -1 } }}
-                />
-                <Box>
-                  <Typography
-                    id="automation-emergency-title"
-                    variant="subtitle2"
-                    color="error.main"
-                    sx={{ fontWeight: 800 }}
-                  >
-                    {t('automations.modal.emergencyTitle')}
-                  </Typography>
-                  <Typography
-                    id="automation-emergency-description"
-                    variant="body2"
-                    color="text.secondary"
-                  >
-                    {t('automations.modal.emergencyDescription')}
-                  </Typography>
-                </Box>
-              </Box>
-            </Box>
-
-            {superExclusive && (
               <FormControl fullWidth margin="normal">
-                <InputLabel id="non-exclusive-behavior-label">
-                  {t('automations.modal.otherTriggers')}
+                <InputLabel id="overlap-strategy-label">
+                  {t('automations.modal.alreadyRunning')}
                 </InputLabel>
                 <Select
-                  labelId="non-exclusive-behavior-label"
-                  label={t('automations.modal.otherTriggers')}
-                  value={nonExclusiveBehavior}
-                  onChange={(event) =>
-                    setNonExclusiveBehavior(event.target.value as 'queue' | 'skip' | 'error')
-                  }
+                  labelId="overlap-strategy-label"
+                  label={t('automations.modal.alreadyRunning')}
+                  value={overlapStrategy}
+                  onChange={(event) => setOverlapStrategy(event.target.value as OverlapStrategy)}
                 >
-                  <MenuItem value="queue">{t('automations.modal.othersQueue')}</MenuItem>
-                  <MenuItem value="skip">{t('automations.modal.othersSkip')}</MenuItem>
-                  <MenuItem value="error">{t('automations.modal.othersError')}</MenuItem>
+                  <MenuItem value="skip">{t('automations.modal.overlapSkip')}</MenuItem>
+                  <MenuItem value="queue">{t('automations.modal.overlapQueue')}</MenuItem>
+                  <MenuItem value="parallel" disabled={startRestriction === 'singleton'}>
+                    {t('automations.modal.overlapParallel')}
+                  </MenuItem>
+                  <MenuItem value="error">{t('automations.modal.overlapError')}</MenuItem>
                 </Select>
-                <FormHelperText>{t('automations.modal.superExclusiveBehaviorHelp')}</FormHelperText>
+                <FormHelperText>
+                  {startRestriction === 'singleton'
+                    ? t('automations.modal.singletonOverlapHelp')
+                    : overlapStrategy === 'parallel'
+                      && (trigger.type === 'url-watch' || trigger.type === 'mcp-poll')
+                      ? t('automations.modal.parallelWarning')
+                      : overlapStrategy === 'queue'
+                        ? t('automations.modal.queueHelp')
+                        : t('automations.modal.overlapHelp')}
+                </FormHelperText>
               </FormControl>
-            )}
-          </Box>
+
+              <Typography variant="subtitle1" sx={{ mt: 2, mb: 1, fontWeight: 600 }}>
+                {t('automations.modal.overrides')}
+              </Typography>
+              <Box sx={{ display: 'grid', gap: 1.5 }}>
+                <Box
+                  role="switch"
+                  aria-checked={superExclusive}
+                  aria-labelledby="automation-super-exclusive-title"
+                  aria-describedby="automation-super-exclusive-description"
+                  tabIndex={0}
+                  onClick={() => setSuperExclusive((value) => !value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      setSuperExclusive((value) => !value);
+                    }
+                  }}
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 2,
+                    border: 2,
+                    borderColor: superExclusive ? 'primary.main' : 'divider',
+                    borderRadius: 2,
+                    p: 2,
+                    cursor: 'pointer',
+                    '&:focus-visible': {
+                      outline: '3px solid',
+                      outlineColor: 'primary.light',
+                      outlineOffset: 2,
+                    },
+                  }}
+                >
+                  <Switch
+                    checked={superExclusive}
+                    onClick={(event) => event.stopPropagation()}
+                    onChange={(event) => setSuperExclusive(event.target.checked)}
+                    slotProps={{ input: { 'aria-hidden': true, tabIndex: -1 } }}
+                  />
+                  <Box>
+                    <Typography
+                      id="automation-super-exclusive-title"
+                      variant="subtitle2"
+                      sx={{ fontWeight: 700 }}
+                    >
+                      {t('automations.modal.superExclusiveTitle')}
+                    </Typography>
+                    <Typography
+                      id="automation-super-exclusive-description"
+                      variant="body2"
+                      color="text.secondary"
+                    >
+                      {t('automations.modal.superExclusiveDescription')}
+                    </Typography>
+                  </Box>
+                </Box>
+
+                <Box
+                  role="switch"
+                  aria-checked={emergency}
+                  aria-labelledby="automation-emergency-title"
+                  aria-describedby="automation-emergency-description"
+                  tabIndex={0}
+                  onClick={() => setEmergency((value) => !value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      setEmergency((value) => !value);
+                    }
+                  }}
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 2,
+                    border: 2,
+                    borderColor: emergency ? 'error.main' : 'divider',
+                    bgcolor: emergency ? 'action.hover' : 'background.paper',
+                    borderRadius: 2,
+                    p: 2,
+                    cursor: 'pointer',
+                    '&:focus-visible': {
+                      outline: '3px solid',
+                      outlineColor: 'error.light',
+                      outlineOffset: 2,
+                    },
+                  }}
+                >
+                  <Switch
+                    color="error"
+                    checked={emergency}
+                    onClick={(event) => event.stopPropagation()}
+                    onChange={(event) => setEmergency(event.target.checked)}
+                    slotProps={{ input: { 'aria-hidden': true, tabIndex: -1 } }}
+                  />
+                  <Box>
+                    <Typography
+                      id="automation-emergency-title"
+                      variant="subtitle2"
+                      color="error.main"
+                      sx={{ fontWeight: 800 }}
+                    >
+                      {t('automations.modal.emergencyTitle')}
+                    </Typography>
+                    <Typography
+                      id="automation-emergency-description"
+                      variant="body2"
+                      color="text.secondary"
+                    >
+                      {t('automations.modal.emergencyDescription')}
+                    </Typography>
+                  </Box>
+                </Box>
+              </Box>
+
+              {superExclusive && (
+                <FormControl fullWidth margin="normal">
+                  <InputLabel id="non-exclusive-behavior-label">
+                    {t('automations.modal.otherTriggers')}
+                  </InputLabel>
+                  <Select
+                    labelId="non-exclusive-behavior-label"
+                    label={t('automations.modal.otherTriggers')}
+                    value={nonExclusiveBehavior}
+                    onChange={(event) =>
+                      setNonExclusiveBehavior(event.target.value as 'queue' | 'skip' | 'error')
+                    }
+                  >
+                    <MenuItem value="queue">{t('automations.modal.othersQueue')}</MenuItem>
+                    <MenuItem value="skip">{t('automations.modal.othersSkip')}</MenuItem>
+                    <MenuItem value="error">{t('automations.modal.othersError')}</MenuItem>
+                  </Select>
+                  <FormHelperText>{t('automations.modal.superExclusiveBehaviorHelp')}</FormHelperText>
+                </FormControl>
+              )}
+            </Box>
+          )}
         </Box>
 
         {saveError && (

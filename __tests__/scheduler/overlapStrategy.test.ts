@@ -343,6 +343,29 @@ describe('SchedulerService overlap strategy (#121)', () => {
     expect(record?.status).toBe('completed');
   });
 
+  it('refuses a second "Run now" while the first is still going, and allows it after (#1553)', async () => {
+    blockRunFlow();
+    const { execution } = await scheduler.create(input({ overlapStrategy: 'parallel' }));
+
+    const first = scheduler.runNow(execution!.id);
+    await runsStarted(1);
+    expect(scheduler.getStatus(execution!).manualRunning).toBe(true);
+
+    const second = await scheduler.runNow(execution!.id);
+    expect(second).toMatchObject({ busy: true, error: expect.stringContaining('already running') });
+    await flush();
+    expect(runFlowMock).toHaveBeenCalledTimes(1);
+
+    pendingRuns[0](completedResult);
+    expect((await first).record?.status).toBe('completed');
+    expect(scheduler.getStatus(execution!).manualRunning).toBe(false);
+
+    const third = scheduler.runNow(execution!.id);
+    await runsStarted(2);
+    pendingRuns[1](completedResult);
+    expect((await third).record?.status).toBe('completed');
+  });
+
   it('the encryption-locked guard takes precedence over the overlap strategy', async () => {
     const { execution } = await scheduler.create(input({ overlapStrategy: 'error' }));
     locked = true;

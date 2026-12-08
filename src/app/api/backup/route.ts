@@ -11,6 +11,8 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { v4 as uuidv4 } from 'uuid';
 import { WORKSPACE_LAYOUT_VERSION } from '@/backend/services/workspace/layoutVersion';
 import { ordinaryBackupData, ORDINARY_BACKUP_SELECTIONS } from '@/backend/services/workspace/backupExport';
+import { readJsonBody } from '@/utils/http/jsonBody';
+import { contentDisposition } from '@/shared/contentDisposition';
 
 const log = createLogger('app/api/backup/route');
 
@@ -43,7 +45,9 @@ async function POST_handler(request: NextRequest) {
   log.info(`Handling backup request [RequestID: ${requestId}]`);
 
   try {
-    const { selections: requestedSelections } = await request.json();
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const { selections: requestedSelections } = jsonBody.value;
     const selections = Array.isArray(requestedSelections)
       ? [...new Set(requestedSelections.filter((selection): selection is string =>
         typeof selection === 'string' && (ORDINARY_BACKUP_SELECTIONS as readonly string[]).includes(selection)))]
@@ -207,7 +211,7 @@ async function POST_handler(request: NextRequest) {
         'Content-Type': 'application/zip',
         'X-Flujo-Backup-Status': status,
         'Cache-Control': 'no-store',
-        'Content-Disposition': 'attachment; filename=flujo-backup.zip'
+        'Content-Disposition': contentDisposition('attachment', 'flujo-backup.zip'),
       }
     });
   } catch {

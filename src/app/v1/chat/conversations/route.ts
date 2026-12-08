@@ -51,6 +51,7 @@ import {
 import { SESSION_KEY_MAX_LENGTH } from '@/backend/execution/flow/sessionManagement';
 // Use frontend type for response structure, maybe rename for clarity?
 import { ConversationListItem as FrontendConversationListItem } from '@/frontend/components/Chat';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/v1/chat/conversations/route');
 
@@ -639,7 +640,9 @@ async function POST_handler(req: NextRequest) {
 
   let payload: CreateConversationPayload;
   try {
-    payload = await req.json();
+    const jsonBody = await readJsonBody(req);
+    if (!jsonBody.ok) return jsonBody.response;
+    payload = jsonBody.value;
     log.debug('Received payload', { requestId, payload: JSON.stringify(payload) }); // Use JSON.stringify for verbose logging
   } catch (error) {
     log.warn('Invalid JSON in request body', { requestId, error });
@@ -902,9 +905,9 @@ async function DELETE_handler(req: NextRequest) {
   const requestId = `conv-bulk-delete-${Date.now()}`;
   log.info('Handling bulk DELETE request', { requestId });
 
-  let body: { ids?: unknown };
-  try { body = await req.json(); }
-  catch { return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 }); }
+  const jsonBody = await readJsonBody(req);
+  if (!jsonBody.ok) return jsonBody.response;
+  const body: { ids?: unknown } = jsonBody.value;
 
   if (!Array.isArray(body?.ids) || body.ids.length === 0) {
     return NextResponse.json({ error: 'Body must be { ids: string[] } with at least one id' }, { status: 400 });

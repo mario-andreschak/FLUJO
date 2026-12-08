@@ -573,15 +573,15 @@ const FlowsPage = () => {
       return;
     }
     // Empty/undefined folder means "Ungrouped".
-    const updated: Flow = { ...flow, folder: folder && folder.trim() ? folder.trim() : undefined };
     try {
-      const result = await flowService.updateFlow(updated);
+      const result = await flowService.setFlowLabels(flowId, { folder: folder?.trim() || null });
       if (!result.success) {
         showSnackbar(result.error || t('flows.page.moveFailed'), 'error');
         return;
       }
-      setFlows(prev => prev.map(f => (f.id === flowId ? updated : f)));
-      showSnackbar(updated.folder ? t('flows.page.moved', { folder: updated.folder }) : t('flows.page.removedFolder'), 'success');
+      const saved = result.flow;
+      setFlows(prev => prev.map(f => (f.id === flowId ? saved : f)));
+      showSnackbar(saved.folder ? t('flows.page.moved', { folder: saved.folder }) : t('flows.page.removedFolder'), 'success');
     } catch (error) {
       log.error('Error setting flow folder', error);
       showSnackbar(t('flows.page.moveFailed'), 'error');
@@ -595,17 +595,15 @@ const FlowsPage = () => {
       log.warn('Flow to favorite not found', { flowId });
       return;
     }
-    // Persist the flipped flag via the same seam folders use (#71). Missing/false
-    // reads as "not a favorite"; toggling clears it back to that.
     const nextFavorite = !flow.favorite;
-    const updated: Flow = { ...flow, favorite: nextFavorite || undefined };
     try {
-      const result = await flowService.updateFlow(updated);
+      const result = await flowService.setFlowLabels(flowId, { favorite: nextFavorite });
       if (!result.success) {
         showSnackbar(result.error || t('flows.page.favoriteFailed'), 'error');
         return;
       }
-      setFlows(prev => prev.map(f => (f.id === flowId ? updated : f)));
+      const saved = result.flow;
+      setFlows(prev => prev.map(f => (f.id === flowId ? saved : f)));
       showSnackbar(nextFavorite ? t('flows.page.favoriteAdded') : t('flows.page.favoriteRemoved'), 'success');
     } catch (error) {
       log.error('Error toggling flow favorite', error);

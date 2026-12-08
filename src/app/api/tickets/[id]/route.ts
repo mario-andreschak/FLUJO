@@ -5,6 +5,7 @@ import { assertLocalRequest } from '@/utils/http/localRequest';
 import { ticketService } from '@/backend/services/ticket';
 import { TicketPatchSchema } from '@/backend/services/ticket/schema';
 import { json } from '../_helpers';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -17,7 +18,7 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
 async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
   const notLocal = assertLocalRequest(request); if (notLocal) return notLocal;
   const lock = await assertUnlocked(); if (lock) return lock;
-  const body = await request.json().catch(() => null);
+  const body = await readJsonBodyOr(request, null);
   const parsed = TicketPatchSchema.safeParse(body);
   if (!parsed.success) return json({ error: 'Invalid ticket update.' }, 400);
   const result = await ticketService.updateTicket((await params).id, parsed.data);

@@ -7,6 +7,7 @@ import { getHistoryEntry, listHistory, summarize } from '@/backend/services/shar
 import { isSharedItemId, isSharedItemKind, type SharedItemKind } from '@/backend/services/sharedItems/kinds';
 import { loadSharedItem } from '@/backend/services/sharedItems/load';
 import { RestoreError, restoreHistoryEntry } from '@/backend/services/sharedItems/restore';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/history/route');
 
@@ -66,11 +67,10 @@ async function POST_handler(request: NextRequest): Promise<Response> {
   const _lock = await assertUnlocked();
   if (_lock) return _lock;
   try {
-    let body: Record<string, unknown> = {};
-    try {
-      const parsed: unknown = await request.json();
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) body = parsed as Record<string, unknown>;
-    } catch { /* answered below */ }
+    const parsed: unknown = await readJsonBodyOr(request, {});
+    const body: Record<string, unknown> = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : {};
     const item = itemFrom(body.kind, body.id);
     if (item instanceof Response) return item;
     if (typeof body.entryId !== 'string' || !body.entryId) return json({ error: 'Say which version to restore.' }, 400);

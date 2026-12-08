@@ -75,6 +75,16 @@ test('a signed build record that names another commit is a contradiction', async
   assert.match(renderEvidencePage(evidence), /Does not match/);
 });
 
+test('an image signed on its own release tag is fine; one signed on another tag is a contradiction (#1600)', async () => {
+  const signedOn = (ref) => collect(answersWith((answers) => {
+    for (const statement of answers[`attestations("${IMAGE_DIGEST}")`].value) if (statement.workflow) statement.workflow.ref = ref;
+  }));
+  assert.equal(check(await signedOn('refs/tags/v3.48.10'), 'image-provenance').status, 'ok');
+  const other = check(await signedOn('refs/tags/v3.48.9'), 'image-provenance');
+  assert.equal(other.status, 'mismatch');
+  assert.match(other.detail, /built from refs\/tags\/v3\.48\.9/);
+});
+
 test('a build record from another workflow or a branch build is a contradiction', async () => {
   const evidence = await collect(answersWith((answers) => {
     const [key] = keysStarting(answers, 'npmAttestations("https://registry.npmjs.org/-/npm/v1/attestations/flujo-ai@');

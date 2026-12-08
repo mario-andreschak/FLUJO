@@ -9,7 +9,7 @@ import path from 'node:path';
 import { NextRequest } from 'next/server';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { MCPStreamableConfig } from '@/shared/types/mcp';
-import { loadServerConfigs, saveConfig } from '@/backend/services/mcp/config';
+import { loadServerConfigs, replaceServerConfigs } from '@/backend/services/mcp/config';
 import { createNewClient, createTransport } from '@/backend/services/mcp/connection';
 import { createBetaTransport, createNewBetaClient } from '@/backend/services/mcp/betaClient';
 import { GET as callbackGET } from '@/app/api/oauth/callback/route';
@@ -76,7 +76,7 @@ export async function storeConfig(config: MCPStreamableConfig): Promise<void> {
   if (!Array.isArray(configs)) throw new Error('MCP storage is unavailable');
   const map = new Map(configs.map((item) => [item.name, item]));
   map.set(config.name, config);
-  const saved = await saveConfig(map);
+  const saved = await replaceServerConfigs(map);
   if (!saved.success) throw new Error(`Could not store ${config.name}: ${saved.error}`);
 }
 

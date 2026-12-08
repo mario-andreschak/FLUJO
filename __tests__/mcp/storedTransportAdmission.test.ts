@@ -7,7 +7,7 @@ jest.mock('simple-git', () => ({ __esModule: true, simpleGit: jest.fn() }));
 
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { simpleGit } from 'simple-git';
-import { loadServerConfigs, saveConfig } from '@/backend/services/mcp/config';
+import { loadServerConfigs, replaceServerConfigs } from '@/backend/services/mcp/config';
 import { resolveRuntimeHomeIsolation } from '@/backend/services/mcp/runtimeHomeIsolation';
 import { MCP_TRANSPORT_INVALID } from '@/backend/services/mcp/transportAdmission';
 import type { MCPServerConfig } from '@/shared/types/mcp';
@@ -40,6 +40,6 @@ it('refuses the complete save before writing any record if one transport is inva
     ['good', { transport: 'stdio', command: 'node' } as MCPServerConfig],
     ['bad', { transport: 'unknown-secret', command: 'node' } as unknown as MCPServerConfig],
   ]);
-  expect(await saveConfig(configs)).toEqual({ success: false, error: MCP_TRANSPORT_INVALID, statusCode: 400 });
+  expect(await replaceServerConfigs(configs)).toEqual({ success: false, error: MCP_TRANSPORT_INVALID, statusCode: 400 });
   expect(saveItem).not.toHaveBeenCalled();
 });

@@ -7,6 +7,7 @@ import { json } from '../_helpers';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { isPersonaControlledPlannedExecution } from '@/shared/types/plannedExecution';
 import { withAutomationStarter } from '@/backend/services/accounts/automationStarter';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/planned-executions/[id]/route');
 
@@ -51,7 +52,9 @@ async function PATCH_handler(
 
   try {
     const { id } = await params;
-    const patch = await request.json();
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const patch = jsonBody.value;
     // JSON has no representation for undefined. Accept an explicit null from
     // the editor as "remove this Persona route" and hand the scheduler the
     // undefined value it already canonicalizes by deleting the stored field.

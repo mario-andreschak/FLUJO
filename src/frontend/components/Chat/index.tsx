@@ -5916,9 +5916,11 @@ const Chat: React.FC = () => {
                     }
                   >
                     <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                      {detailedConversation.recovery.currentCheckpoint?.nodeId
-                        ? t('chat.page.recoveryAtNode', { node: detailedConversation.recovery.currentCheckpoint.nodeId })
-                        : t('chat.page.recovery')}
+                      {(() => {
+                        const stoppedAt = detailedConversation.recovery.currentCheckpoint?.nodeId;
+                        const step = availableNodes.find(node => node.id === stoppedAt && node.label !== node.id);
+                        return step ? t('chat.page.recoveryAtStep', { step: step.label }) : t('chat.page.recovery');
+                      })()}
                     </Typography>
                     {detailedConversation.recovery.sideEffectWarning && (
                       <Typography variant="caption" component="div">

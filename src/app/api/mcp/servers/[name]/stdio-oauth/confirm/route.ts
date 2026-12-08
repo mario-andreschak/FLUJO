@@ -4,6 +4,7 @@ import { assertUnlocked } from "@/utils/encryption/lockGate";
 import { mcpService } from "@/backend/services/mcp";
 import { createLogger } from "@/utils/logger";
 import { json } from "../../../../_helpers";
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger(
   "app/api/mcp/servers/[name]/stdio-oauth/confirm/route",
@@ -16,7 +17,9 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
 
   try {
     const { name } = await params;
-    const body = (await request.json()) as { sessionId?: unknown };
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const body = jsonBody.value as { sessionId?: unknown };
     if (typeof body.sessionId !== "string" || !body.sessionId) {
       return json({ error: "sessionId is required." }, 400);
     }

@@ -85,17 +85,16 @@ const FlowSelector: React.FC<FlowSelectorProps> = ({
     setPickerOpen(false);
   };
 
-  // Toggle favorite directly from the picker (#120): persist via the same seam
-  // the dashboard uses, then reflect it locally so the ordering updates live.
+  // Toggle favorite directly from the picker (#120). Only the star is sent, so
+  // changes saved elsewhere since this list loaded are kept (#1555).
   const handleToggleFavorite = async (flowId: string) => {
     const flow = flows.find(f => f.id === flowId);
     if (!flow) return;
-    const nextFavorite = !flow.favorite;
-    const updated: Flow = { ...flow, favorite: nextFavorite || undefined };
     try {
-      const result = await flowService.updateFlow(updated);
+      const result = await flowService.setFlowLabels(flowId, { favorite: !flow.favorite });
       if (result.success) {
-        setFlows(prev => prev.map(f => (f.id === flowId ? updated : f)));
+        const saved = result.flow;
+        setFlows(prev => prev.map(f => (f.id === flowId ? saved : f)));
       }
     } catch (err) {
       console.error('Error toggling flow favorite:', err);

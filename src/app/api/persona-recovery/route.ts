@@ -11,6 +11,7 @@ import { planPersonaRecoveryRestore } from '@/backend/services/enduringAgents/pe
 import { restorePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryRestore';
 import { PERSONA_RECOVERY_ZIP_LIMITS } from '@/backend/services/enduringAgents/personaRecoveryZip';
 import type { PersonaRecoveryBackupSummary } from '@/shared/types/personaRecovery';
+import { contentDisposition } from '@/shared/contentDisposition';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -62,7 +63,7 @@ async function POST_handler(request: NextRequest) {
       };
       return new NextResponse(new Uint8Array(result.bytes), { headers: {
         ...headers, 'Content-Type': 'application/zip',
-        'Content-Disposition': `attachment; filename="flujo-persona-recovery-${result.manifest.captureId}.zip"`,
+        'Content-Disposition': contentDisposition('attachment', `flujo-persona-recovery-${result.manifest.captureId}.zip`),
         'X-Flujo-Persona-Recovery-Summary': encodeURIComponent(JSON.stringify(summary)),
       } });
     }

@@ -54,6 +54,21 @@ export function assertCurrentMain(run, sha) {
   }
 }
 
+/** The commit the release tag names on GitHub (an annotated tag is followed), or null when there is no tag. */
+export function releaseTagCommit(run, version) {
+  let object;
+  try {
+    object = JSON.parse(run('gh', ['api', `repos/${REPOSITORY}/git/ref/tags/v${version}`])).object;
+  } catch (error) {
+    // Only GitHub's own answer counts as "no tag"; the command line may carry 404 inside a version.
+    if (/HTTP 404/.test(`${error.stderr ?? ''} ${error.message}`)) return null;
+    throw error;
+  }
+  if (object?.type === 'tag') object = JSON.parse(run('gh', ['api', `repos/${REPOSITORY}/git/tags/${object.sha}`])).object;
+  if (object?.type !== 'commit' || !SHA.test(object.sha ?? '')) throw new Error(`Release tag v${version} does not name a commit.`);
+  return object.sha;
+}
+
 export function readPublishedIntegrity(run, name, version) {
   try {
     // Revalidate even a fresh pre-publication packument. Explicitly disable
@@ -198,21 +213,20 @@ export async function finalizeCandidate({ run, directory, sha, version }) {
   for (const item of manifest.packages) {
     if (readPublishedIntegrity(run, item.name, version) !== item.integrity) throw new Error(`Cannot tag before ${item.name}@${version} matches the tested artifact.`);
   }
-  assertCurrentMain(run, sha);
   const tag = `v${version}`;
-  let existing;
-  try { existing = JSON.parse(run('gh', ['api', `repos/${REPOSITORY}/git/ref/tags/${tag}`])).object; } catch (error) {
-    if (!/HTTP 404/.test(String(error.stderr))) throw error;
+  const tagged = releaseTagCommit(run, version);
+  if (tagged && tagged !== sha) throw new Error('Release tag already identifies a different revision.');
+  // Main must still name the release only to create the tag; a resumed run with the tag in place finishes from it (#1600).
+  if (!tagged) {
+    assertCurrentMain(run, sha);
+    run('gh', ['api', `repos/${REPOSITORY}/git/refs`, '--method', 'POST', '-f', `ref=refs/tags/${tag}`, '-f', `sha=${sha}`]);
   }
-  if (existing?.type === 'tag') existing = JSON.parse(run('gh', ['api', `repos/${REPOSITORY}/git/tags/${existing.sha}`])).object;
-  if (existing && (existing.type !== 'commit' || existing.sha !== sha)) throw new Error('Release tag already identifies a different revision.');
-  if (!existing) run('gh', ['api', `repos/${REPOSITORY}/git/refs`, '--method', 'POST', '-f', `ref=refs/tags/${tag}`, '-f', `sha=${sha}`]);
   // GITHUB_TOKEN-created tags do not trigger push workflows. Explicit manual
-  // runs preserve the installer tag gates without another GitHub secret.
-  assertCurrentMain(run, sha);
+  // runs preserve the tag gates without another GitHub secret. Both run on the
+  // tag and check it themselves, so main may move on from here (#1600).
   const runs = await Promise.all([
     dispatchAndFind(run, 'installer.yml', tag, sha),
-    dispatchAndFind(run, 'publish-image.yml', 'main', sha, ['-f', `expected_sha=${sha}`, '-f', `expected_version=${version}`]),
+    dispatchAndFind(run, 'publish-image.yml', tag, sha, ['-f', `expected_sha=${sha}`, '-f', `expected_version=${version}`]),
   ]);
   for (const id of runs) run('gh', ['run', 'watch', String(id), '--repo', REPOSITORY, '--exit-status', '--interval', '15'], { stdio: 'inherit', timeout: 5 * 60 * 60_000 });
   // The installer run creates the GitHub release. Attach the dependency list
@@ -229,7 +243,7 @@ async function main() {
   const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
   const sha = env.RELEASE_SHA;
   assertReleaseContext({ env, run: exec, version });
-  assertCurrentMain(exec, sha);
+  if (phase !== 'finalize') assertCurrentMain(exec, sha);
   if (phase === 'check') return;
   const directory = env.RELEASE_ARTIFACT_DIR;
   if (!directory || !path.isAbsolute(directory)) throw new Error('An absolute release artifact directory is required.');

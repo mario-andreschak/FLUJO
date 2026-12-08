@@ -4,6 +4,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { createLogger } from '@/utils/logger';
 import { NextRequest } from 'next/server';
 import { json } from '../_helpers';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/flow/model-agent/route');
 
@@ -27,7 +28,7 @@ async function POST_handler(request: NextRequest) {
   if (_lock) return _lock;
 
   try {
-    const body = (await request.json().catch(() => null)) as ModelAgentBody | null;
+    const body = (await readJsonBodyOr(request, null)) as ModelAgentBody | null;
     if (!body || typeof body !== 'object') {
       return json({ error: 'Request body must be a JSON object.' }, 400);
     }

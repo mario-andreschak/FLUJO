@@ -7,6 +7,7 @@ import fs from 'fs/promises';
 import { execSync, ExecSyncOptionsWithStringEncoding, spawn } from 'child_process';
 import { createLogger } from '@/utils/logger';
 import { getInstallMode } from '@/utils/paths';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 // FLUJO_INSTALLATION_WIDE_ROUTE: updates the FLUJO installation itself.
 
@@ -187,16 +188,11 @@ export async function POST(request: NextRequest) {
   const _lock = await assertUnlocked();
   if (_lock) return _lock;
 
-  let action: string | undefined;
-  try {
-    const body = await request.json();
-    action = body.action;
-  } catch {
-    // No/invalid body - treat as default action below.
-  }
+  const body = (await readJsonBodyOr(request, {})) as { action?: unknown } | null;
+  const action = body?.action;
 
   if (action && action !== 'apply') {
-    return NextResponse.json({ error: `Unknown action: ${action}` }, { status: 400 });
+    return NextResponse.json({ error: `Unknown action: ${String(action)}` }, { status: 400 });
   }
 
   // Packaged installs (Docker/npm) must never attempt an in-place git update:

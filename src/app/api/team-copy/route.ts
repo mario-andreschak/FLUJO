@@ -10,6 +10,7 @@ import { unknownWorkspaceResponse } from '@/backend/services/accounts/requestAcc
 import { currentSharedEditor } from '@/backend/services/sharedItems/guard';
 import { isSharedItemId, isSharedItemKind } from '@/backend/services/sharedItems/kinds';
 import { TeamCopyError, copySharedItem } from '@/backend/services/sharedItems/teamCopy';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/team-copy/route');
 
@@ -72,11 +73,8 @@ async function POST_handler(request: NextRequest): Promise<Response> {
   const _lock = await assertUnlocked();
   if (_lock) return _lock;
   try {
-    let body: Record<string, unknown> | null = null;
-    try {
-      const parsed: unknown = await request.json();
-      body = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
-    } catch { /* not JSON */ }
+    const parsed: unknown = await readJsonBodyOr(request, null);
+    const body = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
     if (!body || !isSharedItemKind(body.kind) || !isSharedItemId(body.id)
         || typeof body.targetWorkspace !== 'string' || !WORKSPACE_NAME_PATTERN.test(body.targetWorkspace)) {
       return json({ error: 'Say what to copy (kind and id) and into which workspace (targetWorkspace).' }, 400);

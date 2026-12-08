@@ -16,6 +16,7 @@ import {
   prepareCandidate,
   publishCandidate,
   readPublishedIntegrity,
+  releaseTagCommit,
   runReleaseCommand,
   validateCandidate,
 } from './npm-release.mjs';
@@ -613,7 +614,7 @@ test('candidate checksum failure never reaches a registry write', async (t) => {
   assert.equal(registry.commands.length, 0);
 });
 
-function finalizationRunner(manifest, { missing = false, tag = null, existingRuns = {} } = {}) {
+function finalizationRunner(manifest, { missing = false, tag = null, existingRuns = {}, main = SHA } = {}) {
   const commands = [];
   const dispatched = new Map();
   let nextRunId = 123;
@@ -628,7 +629,7 @@ function finalizationRunner(manifest, { missing = false, tag = null, existingRun
     }
     assert.equal(command, 'gh');
     if (args[0] === 'api') {
-      if (args[1].endsWith('/git/ref/heads/main')) return SHA;
+      if (args[1].endsWith('/git/ref/heads/main')) return main;
       if (args[1].includes('/git/ref/tags/')) {
         if (tag) return JSON.stringify({ object: tag });
         throw Object.assign(new Error('tag not found'), { stderr: 'HTTP 404' });
@@ -643,7 +644,7 @@ function finalizationRunner(manifest, { missing = false, tag = null, existingRun
     if (args[0] === 'run' && args[1] === 'list') {
       const workflow = args[args.indexOf('--workflow') + 1];
       const id = dispatched.get(workflow);
-      const headBranch = workflow === 'installer.yml' ? `v${VERSION}` : 'main';
+      const headBranch = `v${VERSION}`;
       return JSON.stringify(id ? [{ databaseId: id, headSha: SHA, headBranch, event: 'workflow_dispatch' }] : (existingRuns[workflow] ?? []));
     }
     if (args[0] === 'release' && args[1] === 'upload') return '';
@@ -665,7 +666,7 @@ test('GitHub tags, installer and image runs begin only after all registry artifa
   const installer = dispatches.find(({ args }) => args[2] === 'installer.yml').args;
   assert.equal(installer[installer.indexOf('--ref') + 1], `v${VERSION}`);
   const image = dispatches.find(({ args }) => args[2] === 'publish-image.yml').args;
-  assert.equal(image[image.indexOf('--ref') + 1], 'main');
+  assert.equal(image[image.indexOf('--ref') + 1], `v${VERSION}`, 'the image builds on the tag, so merges into main after it cannot stop it (#1600)');
   assert.ok(image.includes(`expected_sha=${SHA}`) && image.includes(`expected_version=${VERSION}`));
   assert.equal(github.commands.filter(({ args }) => args[0] === 'run' && args[1] === 'watch').length, 2);
   const firstWatch = github.commands.findIndex(({ args }) => args[0] === 'run' && args[1] === 'watch');
@@ -732,7 +733,7 @@ test('resumed finalization watches the original exact-source child runs without 
   const candidate = fixture(t);
   const existingRuns = {
     'installer.yml': [{ databaseId: 101, headSha: SHA, headBranch: `v${VERSION}`, event: 'workflow_dispatch' }],
-    'publish-image.yml': [{ databaseId: 102, headSha: SHA, headBranch: 'main', event: 'workflow_dispatch' }],
+    'publish-image.yml': [{ databaseId: 102, headSha: SHA, headBranch: `v${VERSION}`, event: 'workflow_dispatch' }],
   };
   const github = finalizationRunner(candidate.manifest, { tag: { type: 'commit', sha: SHA }, existingRuns });
   await finalizeCandidate({ run: github.run, directory: candidate.directory, sha: SHA, version: VERSION });
@@ -743,10 +744,10 @@ test('resumed finalization watches the original exact-source child runs without 
 test('child reuse rejects another source, ref or event', async (t) => {
   const candidate = fixture(t);
   const existingRuns = Object.fromEntries(['installer.yml', 'publish-image.yml'].map((workflow) => {
-    const ref = workflow === 'installer.yml' ? `v${VERSION}` : 'main';
+    const ref = `v${VERSION}`;
     return [workflow, [
       { databaseId: 201, headSha: 'b'.repeat(40), headBranch: ref, event: 'workflow_dispatch' },
-      { databaseId: 202, headSha: SHA, headBranch: 'unrelated-ref', event: 'workflow_dispatch' },
+      { databaseId: 202, headSha: SHA, headBranch: 'main', event: 'workflow_dispatch' },
       { databaseId: 203, headSha: SHA, headBranch: ref, event: 'push' },
     ]];
   }));
@@ -760,7 +761,7 @@ test('an existing failed child remains a release failure instead of triggering a
   const candidate = fixture(t);
   const existingRuns = {
     'installer.yml': [{ databaseId: 101, headSha: SHA, headBranch: `v${VERSION}`, event: 'workflow_dispatch' }],
-    'publish-image.yml': [{ databaseId: 102, headSha: SHA, headBranch: 'main', event: 'workflow_dispatch' }],
+    'publish-image.yml': [{ databaseId: 102, headSha: SHA, headBranch: `v${VERSION}`, event: 'workflow_dispatch' }],
   };
   const github = finalizationRunner(candidate.manifest, { tag: { type: 'commit', sha: SHA }, existingRuns });
   await assert.rejects(finalizeCandidate({ directory: candidate.directory, sha: SHA, version: VERSION, run: (command, args) => {
@@ -836,4 +837,29 @@ test('both release-safety runners install pinned dependencies before the workflo
   const install = job.steps.findIndex(({ run }) => run === 'npm ci --include=dev');
   const tests = job.steps.findIndex(({ run }) => run?.startsWith('node --test ') && run.includes('scripts/npm-release.test.mjs'));
   assert.ok(install >= 0 && tests > install, 'YAML-dependent checks need a clean lockfile installation first');
+});
+
+test('a resumed finalization with the tag in place finishes after main moved on; without the tag it still refuses (#1600)', async (t) => {
+  const candidate = fixture(t);
+  const moved = 'b'.repeat(40);
+  const tagged = finalizationRunner(candidate.manifest, { tag: { type: 'commit', sha: SHA }, main: moved });
+  await finalizeCandidate({ run: tagged.run, directory: candidate.directory, sha: SHA, version: VERSION });
+  assert.equal(tagged.commands.some(({ args }) => args[1]?.endsWith?.('/git/ref/heads/main')), false);
+  assert.equal(tagged.commands.filter(({ args }) => args[0] === 'workflow' && args[1] === 'run').length, 2);
+  assert.equal(tagged.commands.filter(({ args }) => args[0] === 'release' && args[1] === 'upload').length, 1);
+
+  const untagged = finalizationRunner(candidate.manifest, { main: moved });
+  await assert.rejects(finalizeCandidate({ run: untagged.run, directory: candidate.directory, sha: SHA, version: VERSION }), /main moved away/i);
+  assert.equal(untagged.commands.some(({ args }) => args.includes('POST') || args[0] === 'workflow'), false);
+
+  const elsewhere = finalizationRunner(candidate.manifest, { tag: { type: 'commit', sha: moved } });
+  await assert.rejects(finalizeCandidate({ run: elsewhere.run, directory: candidate.directory, sha: SHA, version: VERSION }), /different revision/);
+  assert.equal(elsewhere.commands.some(({ args }) => args.includes('POST') || args[0] === 'workflow'), false);
+});
+
+test('only GitHub answering "not found" means no tag, even when the version itself contains 404', () => {
+  const failing = (fields) => () => { throw Object.assign(new Error('Release command gh api failed: Command failed: gh api repos/mario-andreschak/FLUJO/git/ref/tags/v3.404.0'), fields); };
+  assert.equal(releaseTagCommit(failing({ stderr: 'gh: Not Found (HTTP 404)' }), '3.404.0'), null);
+  assert.throws(() => releaseTagCommit(failing({ stderr: 'gh: connection reset' }), '3.404.0'), /connection reset|Command failed/);
+  assert.throws(() => releaseTagCommit(() => JSON.stringify({ object: { type: 'tree', sha: SHA } }), VERSION), /does not name a commit/);
 });

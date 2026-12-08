@@ -19,6 +19,8 @@ const log = createLogger('app/api/planned-executions/[id]/run/route');
  * (issue #171): it starts right away rather than waiting for the scheduler to
  * idle, and it does not itself claim the lock. This keeps "Run now" a
  * predictable hard override that can never hang behind an exclusive queue.
+ * A second "Run now" while the first is still going answers 409
+ * `ALREADY_RUNNING` (#1553).
  */
 async function POST_handler(
   request: NextRequest,
@@ -36,8 +38,11 @@ async function POST_handler(
       if (notLocal) return notLocal;
     }
     const result = await scheduler.runNow(id);
+    if (result.busy) {
+      return json({ error: result.error, code: 'ALREADY_RUNNING' }, 409);
+    }
     if (result.error || !result.record) {
-      return json({ error: result.error ?? 'Failed to run' }, 404);
+      return json({ error: result.error ?? 'Failed to run' }, execution ? 400 : 404);
     }
     return json({ record: result.record }, 200);
   } catch (error) {

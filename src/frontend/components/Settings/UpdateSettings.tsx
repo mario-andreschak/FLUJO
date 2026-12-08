@@ -81,7 +81,7 @@ export default function UpdateSettings() {
         setUpdateAvailable(true);
         setStatus({
           severity: 'warning',
-          message: tp('settings.update.available', data.behindBy, { branch: data.branch }),
+          message: tp('settings.update.available', data.behindBy),
         });
       } else {
         setStatus({ severity: 'success', message: t('settings.update.current', { version: data.currentVersion }) });

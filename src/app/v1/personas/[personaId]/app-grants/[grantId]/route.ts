@@ -10,6 +10,7 @@ import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/v1/personas/[personaId]/app-grants/[grantId]/route');
 export const dynamic = 'force-dynamic';
@@ -24,7 +25,9 @@ async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
     || !EnduringAgentIdSchema.safeParse(grantId).success
   ) return NextResponse.json({ error: 'Persona App not found.' }, { status: 404 });
   try {
-    const grant = await replacePersonaAppAccess(personaId, grantId, await request.json());
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const grant = await replacePersonaAppAccess(personaId, grantId, jsonBody.value);
     return NextResponse.json(grant);
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;

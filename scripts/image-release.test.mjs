@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import YAML from 'yaml';
-import { IMAGE, IMAGE_EVIDENCE, IMAGE_SBOM, assertImageContext, inspectTestedImage, remoteImageConfig,
+import { IMAGE, IMAGE_EVIDENCE, IMAGE_SBOM, assertImageContext, assertNpmRelease, assertReleaseTag, checkRelease, inspectTestedImage, remoteImageConfig, retryReads,
   selectImageCandidate, prepareImageEvidence, validateImageEvidence, promoteTestedImage } from './image-release.mjs';
+import { PUBLIC_PACKAGES } from './release-packages.mjs';
 
 const sha = 'a'.repeat(40);
 const imageId = `sha256:${'b'.repeat(64)}`;
@@ -13,8 +15,8 @@ const digest = `sha256:${'c'.repeat(64)}`;
 const otherId = `sha256:${'d'.repeat(64)}`;
 const version = '3.46.2';
 const sourceLock = Buffer.from('{"synthetic":"source lock"}');
-const env = { GITHUB_REPOSITORY: 'mario-andreschak/FLUJO', GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch',
-  GITHUB_WORKFLOW_REF: 'mario-andreschak/FLUJO/.github/workflows/publish-image.yml@refs/heads/main', GITHUB_WORKFLOW_SHA: sha };
+const env = { GITHUB_REPOSITORY: 'mario-andreschak/FLUJO', GITHUB_REF: `refs/tags/v${version}`, GITHUB_EVENT_NAME: 'workflow_dispatch',
+  GITHUB_WORKFLOW_REF: `mario-andreschak/FLUJO/.github/workflows/publish-image.yml@refs/tags/v${version}`, GITHUB_WORKFLOW_SHA: sha };
 const labels = { 'io.flujo.application.version': version, 'org.opencontainers.image.version': version,
   'org.opencontainers.image.revision': sha, 'org.opencontainers.image.source': 'https://github.com/mario-andreschak/FLUJO',
   'io.flujo.snapshot.format': '2', 'io.flujo.workspace.layout': '2', 'io.flujo.worker.protocol': '1',
@@ -27,9 +29,18 @@ function runner(options = {}) {
   const run = (command, args) => {
     calls.push({ command, args });
     if (command === 'gh') {
-      if (args[0] === 'api') return sha;
+      if (args[0] === 'api' && args[1].endsWith(`/git/ref/tags/v${version}`)) {
+        if (options.tagMissing) throw Object.assign(new Error('gh: Not Found (HTTP 404)'), { stderr: 'gh: Not Found (HTTP 404)' });
+        return JSON.stringify({ object: { type: 'commit', sha: options.tagSha ?? sha } });
+      }
+      if (args[0] === 'api' && args[1].includes('/compare/')) return options.compare ?? 'ahead';
+      assert.notEqual(args[0], 'api', `unexpected GitHub API call ${args[1]}`);
       if (options.signatureFailure) throw new Error('signature refused');
       return '';
+    }
+    if (command === 'npm') {
+      assert.deepEqual(args.slice(0, 3), ['view', 'flujo-ai', 'dist-tags.latest']);
+      return JSON.stringify(options.latest ?? version);
     }
     assert.equal(command, 'docker');
     if (args[0] === 'manifest') {
@@ -65,7 +76,9 @@ function fixture(t, options) {
 test('image source context refuses forks, other refs, workflows, revisions and requested versions', () => {
   assertImageContext(env, sha, version);
   for (const changes of [{ GITHUB_REPOSITORY: 'other/FLUJO' }, { GITHUB_REF: 'refs/heads/feature' },
-    { GITHUB_EVENT_NAME: 'push' }, { GITHUB_WORKFLOW_SHA: 'd'.repeat(40) }, { RELEASE_SHA: 'd'.repeat(40) }, { RELEASE_VERSION: '3.46.3' }]) {
+    { GITHUB_EVENT_NAME: 'push' }, { GITHUB_WORKFLOW_SHA: 'd'.repeat(40) }, { RELEASE_SHA: 'd'.repeat(40) }, { RELEASE_VERSION: '3.46.3' },
+    { GITHUB_REF: 'refs/heads/main', GITHUB_WORKFLOW_REF: 'mario-andreschak/FLUJO/.github/workflows/publish-image.yml@refs/heads/main' },
+    { GITHUB_REF: 'refs/tags/v3.46.1', GITHUB_WORKFLOW_REF: 'mario-andreschak/FLUJO/.github/workflows/publish-image.yml@refs/tags/v3.46.1' }]) {
     assert.throws(() => assertImageContext({ ...env, ...changes }, sha, version));
   }
 });
@@ -117,7 +130,8 @@ test('same-version images without the snapshot-source capability cannot acquire 
 
 test('an unsigned or ambiguous existing revision cannot acquire provenance through reuse', () => {
   const remote = [[`${IMAGE}:sha-${sha}`, imageId]];
-  assert.throws(() => selectImageCandidate({ ...runner({ remote, signatureFailure: true }), sha, version }), /signature refused/);
+  assert.throws(() => selectImageCandidate({ ...runner({ remote, signatureFailure: true }), sha, version }),
+    /earlier image run, and its signature could not be confirmed \(signature refused\)\. A new run cannot reuse an unsigned image: .*rerun the failed jobs of that earlier run/);
   assert.throws(() => selectImageCandidate({ ...runner({ remote, repoDigests: [] }), sha, version }), /unambiguous registry digest/);
 });
 
@@ -182,9 +196,9 @@ test('promotion verifies every signature before mutation and every alias retains
   for (const { args } of signatures) {
     assert.equal(args[args.indexOf('--source-digest') + 1], sha);
     assert.equal(args[args.indexOf('--signer-digest') + 1], sha);
-    assert.equal(args[args.indexOf('--source-ref') + 1], 'refs/heads/main');
+    assert.equal(args[args.indexOf('--source-ref') + 1], `refs/tags/v${version}`);
     assert.deepEqual(args.filter(arg => ['--cert-identity', '--cert-identity-regex', '--signer-repo', '--signer-workflow'].includes(arg)), ['--cert-identity']);
-    assert.equal(args[args.indexOf('--cert-identity') + 1], 'https://github.com/mario-andreschak/FLUJO/.github/workflows/publish-image.yml@refs/heads/main');
+    assert.equal(args[args.indexOf('--cert-identity') + 1], `https://github.com/mario-andreschak/FLUJO/.github/workflows/publish-image.yml@refs/tags/v${version}`);
     assert.equal(args[args.indexOf('--cert-oidc-issuer') + 1], 'https://token.actions.githubusercontent.com');
     assert.ok(args.includes('--deny-self-hosted-runners'));
   }
@@ -247,12 +261,131 @@ test('all immutable aliases are checked before latest can advance', (t) => {
   assert.equal(f.calls.some(({ args }) => args[0] === 'tag' || args[0] === 'push'), false);
 });
 
-test('a moved main or altered promoted manifest fails closed', (t) => {
+test('main moving on after the npm release does not stop the image; a moved tag or rewritten main does (#1600)', (t) => {
+  // The fake GitHub never names main's head: only the tag and "main contains the commit" decide.
   const f = fixture(t);
   prepareImageEvidence(f);
+  promoteTestedImage({ ...f, expectedDigest: digest });
+  assert.deepEqual(f.calls.filter(({ args }) => args[0] === 'push').map(({ args }) => args[1]),
+    [`${IMAGE}:sha-${sha}`, `${IMAGE}:${version}`, `${IMAGE}:sha-${sha.slice(0, 7)}`, `${IMAGE}:latest`]);
+  for (const options of [{ tagSha: 'e'.repeat(40) }, { tagMissing: true }, { compare: 'diverged' }]) {
+    const moved = fixture(t, options);
+    assert.throws(() => prepareImageEvidence(moved), /publication refused/);
+    assert.equal(moved.calls.some(({ args }) => args[0] === 'push'), false);
+    const tested = fixture(t);
+    prepareImageEvidence(tested);
+    const later = runner({ ...options, remote: [...tested.remote] });
+    assert.throws(() => promoteTestedImage({ ...tested, run: later.run }), /publication refused/);
+    assert.equal(later.calls.some(({ args }) => args[0] === 'push'), false);
+  }
+});
+
+test('an older version published late leaves latest with the newer one npm calls latest', (t) => {
+  const f = fixture(t, { latest: '3.47.0' });
+  prepareImageEvidence(f);
   f.calls.length = 0;
-  assert.throws(() => promoteTestedImage({ ...f, assertCurrent: () => { throw new Error('main moved'); } }), /main moved/);
-  assert.equal(f.calls.some(({ args }) => args[0] === 'push'), false);
+  promoteTestedImage(f);
+  assert.deepEqual(f.calls.filter(({ args }) => args[0] === 'push').map(({ args }) => args[1]), [`${IMAGE}:${version}`, `${IMAGE}:sha-${sha.slice(0, 7)}`]);
+});
+
+test('a tag that only points at an annotated tag object is followed to its commit', () => {
+  const run = (command, args) => {
+    if (args[1].endsWith(`/git/ref/tags/v${version}`)) return JSON.stringify({ object: { type: 'tag', sha: 'f'.repeat(40) } });
+    if (args[1].endsWith(`/git/tags/${'f'.repeat(40)}`)) return JSON.stringify({ object: { type: 'commit', sha } });
+    return 'identical';
+  };
+  assertReleaseTag(run, sha, version);
+});
+
+function npmRegistry(directory, { changedBytes = [], unsigned = [], missing = [], signedAt = sha, tagSha = sha } = {}) {
+  const calls = [];
+  const bytes = (name) => Buffer.from(`tested tarball of ${name}@${version}`);
+  const integrity = (buffer) => `sha512-${createHash('sha512').update(buffer).digest('base64')}`;
+  const run = (command, args) => {
+    calls.push({ command, args });
+    const name = args[1]?.replace(/@[^@]*$/, '');
+    if (command === 'npm' && args[0] === 'view') {
+      if (missing.includes(name)) throw Object.assign(new Error('E404'), { stdout: JSON.stringify({ error: { code: 'E404' } }) });
+      return JSON.stringify(integrity(bytes(name)));
+    }
+    if (command === 'npm' && args[0] === 'pack') {
+      const filename = `${name.replace('@', '').replace('/', '-')}-${version}.tgz`;
+      writeFileSync(path.join(directory, filename), changedBytes.includes(name) ? Buffer.from('other bytes') : bytes(name));
+      return JSON.stringify([{ filename }]);
+    }
+    if (command === 'gh' && args[0] === 'api') return args[1].includes('/compare/') ? 'ahead' : JSON.stringify({ object: { type: 'commit', sha: tagSha } });
+    assert.deepEqual([command, args[0], args[1]], ['gh', 'attestation', 'verify']);
+    if (unsigned.some((item) => args[2].includes(item.replace('@', '').replace('/', '-')))) throw new Error('no signed record from the npm release');
+    if (args[args.indexOf('--source-digest') + 1] !== signedAt) throw new Error(`the npm release signed ${signedAt}, not this commit`);
+    return '';
+  };
+  return { run, calls };
+}
+
+test('the image only follows npm bytes the official npm release signed at exactly this commit (#1600)', (t) => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'flujo-image-npm-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const registry = npmRegistry(directory);
+  assertNpmRelease({ run: registry.run, sha, version, directory });
+  const verified = registry.calls.filter(({ command }) => command === 'gh');
+  assert.equal(verified.length, PUBLIC_PACKAGES.length);
+  for (const { args } of verified) {
+    assert.equal(args[args.indexOf('--cert-identity') + 1], 'https://github.com/mario-andreschak/FLUJO/.github/workflows/publish-npm.yml@refs/heads/main');
+    assert.equal(args[args.indexOf('--source-digest') + 1], sha);
+    assert.equal(args[args.indexOf('--signer-digest') + 1], sha);
+    assert.equal(args[args.indexOf('--source-ref') + 1], 'refs/heads/main');
+    assert.ok(args.includes('--deny-self-hosted-runners'));
+  }
+  for (const [options, message] of [[{ missing: ['flujo-ai'] }, /not on npm/], [{ changedBytes: ['@mario.andreschak/mcp-bash'] }, /differs from the registry/],
+    [{ unsigned: ['flujo-ai'] }, /no signed record/]]) {
+    assert.throws(() => assertNpmRelease({ run: npmRegistry(directory, options).run, sha, version, directory }), message);
+  }
+  // The tag moved to a later main commit that kept the version: npm signed the release commit, not that one.
+  const later = 'e'.repeat(40);
+  assert.throws(() => assertNpmRelease({ run: npmRegistry(directory, { tagSha: later }).run, sha: later, version, directory }), /signed a{40}, not this commit/);
+});
+
+test('the npm bytes are checked where the image is chosen and where it is promoted, the tag in every phase', (t) => {
+  for (const mode of ['select', 'candidate', 'validate', 'promote']) {
+    const directory = mkdtempSync(path.join(os.tmpdir(), 'flujo-image-npm-'));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const registry = npmRegistry(directory);
+    checkRelease({ mode, run: registry.run, sha, version, temporary: () => directory });
+    assert.ok(registry.calls.some(({ args }) => args[1]?.endsWith(`/git/ref/tags/v${version}`)), `${mode} checks the tag`);
+    assert.equal(registry.calls.some(({ args }) => args[0] === 'pack'), ['select', 'promote'].includes(mode), `${mode} npm check`);
+  }
+});
+
+test('reads from GitHub and npm are asked again after a hiccup; settled answers and writes are not', () => {
+  const flaky = (failures, error) => {
+    let calls = 0;
+    return { run: () => { calls += 1; if (calls <= failures) throw error; return 'answer'; }, calls: () => calls };
+  };
+  const hiccup = flaky(2, Object.assign(new Error('Command failed'), { stderr: 'gh: connection reset by peer' }));
+  assert.equal(retryReads(hiccup.run, { wait: () => {} })('gh', ['api', 'repos/x']), 'answer');
+  assert.equal(hiccup.calls(), 3);
+  const signature = flaky(1, Object.assign(new Error('Command failed'), { stderr: 'gh: rate limit exceeded' }));
+  assert.equal(retryReads(signature.run, { wait: () => {} })('gh', ['attestation', 'verify', 'oci://x']), 'answer');
+  assert.equal(signature.calls(), 2);
+  for (const stderr of ['gh: Not Found (HTTP 404)', 'gh: Bad credentials (HTTP 401)']) {
+    const settled = flaky(1, Object.assign(new Error('Command failed'), { stderr }));
+    assert.throws(() => retryReads(settled.run, { wait: () => {} })('gh', ['api', 'repos/x']));
+    assert.equal(settled.calls(), 1);
+  }
+  const missing = flaky(1, Object.assign(new Error('Command failed'), { stdout: '{"error":{"code":"E404"}}' }));
+  assert.throws(() => retryReads(missing.run, { wait: () => {} })('npm', ['view', 'flujo-ai@9.9.9']));
+  assert.equal(missing.calls(), 1);
+  const push = flaky(1, new Error('push failed'));
+  assert.throws(() => retryReads(push.run, { wait: () => {} })('docker', ['push', 'x']));
+  assert.equal(push.calls(), 1);
+  const down = flaky(10, new Error('registry down'));
+  assert.throws(() => retryReads(down.run, { wait: () => {}, attempts: 4 })('npm', ['pack', 'flujo-ai@1.0.0']), /registry down/);
+  assert.equal(down.calls(), 4);
+});
+
+test('an altered promoted manifest fails closed', (t) => {
+  const f = fixture(t);
+  prepareImageEvidence(f);
   const changed = runner({ pushOutput: `digest: ${otherId}` });
   assert.throws(() => promoteTestedImage({ ...f, run: changed.run }), /signed tested digest/);
   assert.equal(changed.calls.filter(({ args }) => args[0] === 'push').length, 1);

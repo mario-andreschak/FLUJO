@@ -7,6 +7,7 @@ import { adoptFirstModelForDefaultAgent } from '@/backend/services/flow/defaultA
 import { currentSharedEditor, recordChange } from '@/backend/services/sharedItems/guard';
 import { loadSharedItem } from '@/backend/services/sharedItems/load';
 import * as modelAdapter from './frontend-model-adapter';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/model/route');
 
@@ -61,7 +62,9 @@ async function POST_handler(request: NextRequest) {
   if (_lock) return _lock;
 
   try {
-    const model = (await request.json()) as Model;
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const model = jsonBody.value as Model;
 
     if (!model || typeof model !== 'object') {
       return new Response(JSON.stringify({ error: 'Model is required' }), {

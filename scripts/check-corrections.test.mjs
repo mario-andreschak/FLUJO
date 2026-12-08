@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  adoptAgentsTable, agentsTableRows, checkAgents, checkCorrections, ciCommands, parseCorrection, run, runsFile, slugFor,
+  adoptAgentsTable, agentsTableRows, checkAgents, checkCorrections, ciCommands, parseCorrection, repoFacts, run, runsFile, slugFor,
 } from './check-corrections.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -201,6 +201,12 @@ test('file names come from the rule, short and without small words at the ends',
   assert.equal(slugFor('A store read that fails never becomes a write of an empty store', taken), 'store-read-that-fails-never-becomes-a-write.md');
   assert.equal(slugFor("FLUJO's own system prompt", taken), 'flujos-own-system-prompt.md');
   assert.equal(slugFor("FLUJO's own system prompt", taken), 'flujos-own-system-prompt-2.md');
+});
+
+test('a path inside git\'s own folder is not a repository file, so a rule naming one passes the same everywhere', () => {
+  const facts = repoFacts(ROOT);
+  assert.ok(facts.topLevel.has('scripts'));
+  assert.ok(!facts.topLevel.has('.git'));
 });
 
 test('every rule in this repository names checks that exist and that CI runs', () => {
