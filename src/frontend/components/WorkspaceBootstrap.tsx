@@ -4,13 +4,29 @@ import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   getSelectedWorkspace,
+  getStoredWorkspacePreference,
   initializeWorkspaceSelection,
   readWorkspacePageRequest,
   setSelectedWorkspace,
+  workspaceLinkRecoveryUrl,
   workspacePageUrl,
+  type WorkspacePageRequest,
 } from '@/frontend/utils/workspaceSelection';
+import { useI18n } from '@/frontend/contexts/I18nContext';
 import { migrateLegacyBrowserWorkspaceContent } from '@/frontend/utils/workspaceContentKeys';
 import { discoverWorkspaces, fallbackWorkspace } from '@/frontend/utils/workspaceDiscovery';
+
+/** A link named a workspace this person cannot open; `open` is where to go instead. */
+interface LinkNotFound {
+  name: string | null;
+  open: string;
+}
+
+function linkWorkspaceName(request: WorkspacePageRequest): string | null {
+  if (request.kind === 'valid') return request.workspace;
+  if (request.kind === 'invalid' && request.raw && !request.raw.includes(',')) return request.raw;
+  return null;
+}
 
 interface WorkspaceBootstrapProps {
   children: React.ReactNode;
@@ -28,10 +44,12 @@ interface WorkspaceBootstrapProps {
 export default function WorkspaceBootstrap({ children, fallback = null }: WorkspaceBootstrapProps) {
   initializeWorkspaceSelection();
   migrateLegacyBrowserWorkspaceContent();
+  const { t } = useI18n();
   const pageRequestOnMount = useRef(readWorkspacePageRequest());
   const [status, setStatus] = useState<
-    'loading' | 'slow' | 'migrating' | 'ready' | 'error' | 'owner-auth' | 'account-sign-in' | 'no-workspace'
+    'loading' | 'slow' | 'migrating' | 'ready' | 'error' | 'owner-auth' | 'account-sign-in' | 'no-workspace' | 'link-not-found'
   >('loading');
+  const [linkNotFound, setLinkNotFound] = useState<LinkNotFound | null>(null);
   const [errorMessage, setErrorMessage] = useState('FLUJO did not answer for a minute. Check that it is still running, then retry.');
 
   useEffect(() => {
@@ -64,23 +82,18 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
       }
 
       const pageRequest = pageRequestOnMount.current;
-      if (pageRequest.kind === 'invalid') {
-        setErrorMessage('The workspace in this link is invalid.');
-        setStatus('error');
-        return;
-      }
-
       const requested = pageRequest.kind === 'valid' ? pageRequest.workspace : getSelectedWorkspace();
-      if (!outcome.names.has(requested)) {
-        if (pageRequest.kind === 'valid') {
-          setErrorMessage(`Unknown workspace: ${requested}`);
-          setStatus('error');
-          return;
-        }
+      if (pageRequest.kind === 'invalid' || !outcome.names.has(requested)) {
+        const lastUsed = getStoredWorkspacePreference();
         // In multi-user mode a person may lack the default workspace, or have none.
-        const nextWorkspace = fallbackWorkspace(outcome.names);
+        const nextWorkspace = lastUsed && outcome.names.has(lastUsed) ? lastUsed : fallbackWorkspace(outcome.names);
         if (!nextWorkspace) {
           setStatus('no-workspace');
+          return;
+        }
+        if (pageRequest.kind !== 'none') {
+          setLinkNotFound({ name: linkWorkspaceName(pageRequest), open: nextWorkspace });
+          setStatus('link-not-found');
           return;
         }
         setSelectedWorkspace(nextWorkspace);
@@ -141,6 +154,25 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
         <Link href="/owner/login">Sign in as someone else</Link>
       </div>
     </div>;
+  }
+  if (status === 'link-not-found' && linkNotFound) {
+    const { name, open } = linkNotFound;
+    return (
+      <div className="app-loading" role="alert">
+        <div className="app-loading__content">
+          <span>{name ? t('shell.workspaceNotFound.named', { name }) : t('shell.workspaceNotFound.unnamed')}</span>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedWorkspace(open);
+              window.location.assign(workspaceLinkRecoveryUrl(open));
+            }}
+          >
+            {t('shell.workspaceNotFound.open', { name: open })}
+          </button>
+        </div>
+      </div>
+    );
   }
   if (status === 'error') {
     return (

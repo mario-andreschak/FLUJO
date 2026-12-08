@@ -119,6 +119,33 @@ export function workspacePageUrl(
   return url.toString();
 }
 
+/** The workspace the next page load opens, ignoring the one this tab is frozen on. */
+export function getStoredWorkspacePreference(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(WORKSPACE_STORAGE_KEY);
+    return isValidWorkspaceName(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * This page without the link's workspace. The parameter is kept, set to
+ * `workspace`, only when the browser could not remember that choice.
+ */
+export function workspaceLinkRecoveryUrl(
+  workspace: string,
+  href: string = typeof window !== 'undefined' ? window.location.href : 'http://localhost/',
+): string {
+  const url = new URL(href, 'http://localhost');
+  url.searchParams.delete(WORKSPACE_QUERY_PARAM);
+  if (getStoredWorkspacePreference() !== workspace) {
+    url.searchParams.set(WORKSPACE_QUERY_PARAM, isValidWorkspaceName(workspace) ? workspace : DEFAULT_WORKSPACE);
+  }
+  return url.toString();
+}
+
 /** Workspace-specific browser-storage key for content or secret state. */
 export function workspaceStorageKey(key: string): string {
   return `${key}:${getSelectedWorkspace()}`;

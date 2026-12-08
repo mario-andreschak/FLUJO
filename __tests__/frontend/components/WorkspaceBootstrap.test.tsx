@@ -132,6 +132,43 @@ describe('WorkspaceBootstrap deep links', () => {
     expect(window.location.search).toContain('workspace=team-b');
   });
 
+  it.each([
+    ['an unknown workspace', '/chat?conversation=c1&workspace=does-not-exist', 'does-not-exist'],
+    ['a malformed name', '/chat?workspace=bad%20name!', 'bad name!'],
+    ['the parameter twice', '/chat?workspace=team-a&workspace=team-b', null],
+  ])('offers the last used workspace when a link names %s (#1557)', async (_case, path, shown) => {
+    window.history.replaceState({}, '', path);
+    window.localStorage.setItem(WORKSPACE_STORAGE_KEY, 'team-a');
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true, status: 200, json: async () => ({ workspaces: [{ name: 'default-workspace' }, { name: 'team-a' }] }),
+    });
+    Object.defineProperty(window, 'fetch', { configurable: true, writable: true, value: fetchMock });
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    render(<WorkspaceBootstrap><div>never mounted</div></WorkspaceBootstrap>);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('was not found');
+    if (shown) expect(alert).toHaveTextContent(`“${shown}”`);
+    const open = screen.getByRole('button', { name: 'Open “team-a”' });
+    expect(screen.queryByText('never mounted')).not.toBeInTheDocument();
+    act(() => { open.click(); });
+    expect(window.localStorage.getItem(WORKSPACE_STORAGE_KEY)).toBe('team-a');
+  });
+
+  it('offers the default workspace when the last used one is gone too (#1557)', async () => {
+    window.history.replaceState({}, '', '/flows?workspace=deleted-team');
+    window.localStorage.setItem(WORKSPACE_STORAGE_KEY, 'deleted-team');
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true, status: 200, json: async () => ({ workspaces: [{ name: 'team-a' }, { name: 'default-workspace' }] }),
+    });
+    Object.defineProperty(window, 'fetch', { configurable: true, writable: true, value: fetchMock });
+
+    render(<WorkspaceBootstrap><div>never mounted</div></WorkspaceBootstrap>);
+
+    expect(await screen.findByRole('button', { name: 'Open “default-workspace”' })).toBeInTheDocument();
+  });
+
   it('uses a validated URL workspace when localStorage is unavailable without reloading', async () => {
     window.history.replaceState({}, '', '/chat?workspace=team-b');
     jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
