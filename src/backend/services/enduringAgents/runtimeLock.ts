@@ -50,11 +50,15 @@ const FOREIGN_PROBE_CEILING_MS = LOCK_ACQUIRE_TIMEOUT_MS / 3;
 // so they may wait much longer for a cold PowerShell on a busy Windows host.
 const WINDOWS_OWNED_PROBE_FLOOR_MS = 10_000;
 const DARWIN_PROBE_FLOOR_MS = 3_000;
-// All tries of one round for our own or an owned child's identity share this
-// budget, so a hung PowerShell holds lock callers for at most this long. The
-// next lock attempt starts a new round, so nothing waits for a restart.
-const OWNED_PROBE_ROUND_BUDGET_MS = 120_000;
-const OWNED_PROBE_MIN_TRY_MS = 1_000;
+// All tries of one round for our own or an owned child's identity share one
+// budget, so a hung PowerShell holds lock callers for a bounded time. It starts
+// at two minutes and grows by half after a round that only timed out, up to
+// five minutes, so a machine that is merely slow still gets its answer; an
+// answer shrinks it again. The next lock attempt starts a new round, so
+// nothing waits for a restart.
+const OWNED_PROBE_FIRST_ROUND_BUDGET_MS = 120_000;
+const OWNED_PROBE_LONGEST_ROUND_BUDGET_MS = 5 * 60_000;
+const OWNED_PROBE_ROUND_GROWTH = 1.5;
 const OWN_PROCESS_BIRTH_PROBE_ATTEMPTS = 3;
 const OWN_PROCESS_BIRTH_PROBE_RETRY_MS = 100;
 const PROCESS_BIRTH_MARKER_SUPPORTED = ['darwin', 'linux', 'win32'].includes(process.platform);
@@ -453,7 +457,19 @@ async function getLinuxBootId(): Promise<string | null> {
   return bootId;
 }
 
-function processBirthProbeTimeoutMs(owned: boolean, floorMs: number, ownedLimitMs = OWNED_PROBE_ROUND_BUDGET_MS): number {
+function ownedProbeRoundBudgetMs(): number {
+  const learned = (global.__flujo_process_birth_probe_observed_ms ?? 0) * OWNED_PROBE_ROUND_GROWTH;
+  return Math.min(Math.max(OWNED_PROBE_FIRST_ROUND_BUDGET_MS, learned), OWNED_PROBE_LONGEST_ROUND_BUDGET_MS);
+}
+
+/** A try shorter than the platform's own minimum cannot answer, so it is not started. */
+function ownedProbeShortestTryMs(): number {
+  if (process.platform === 'win32') return WINDOWS_OWNED_PROBE_FLOOR_MS;
+  if (process.platform === 'darwin') return DARWIN_PROBE_FLOOR_MS;
+  return 1_000;
+}
+
+function processBirthProbeTimeoutMs(owned: boolean, floorMs: number, ownedLimitMs = ownedProbeRoundBudgetMs()): number {
   const learned = (global.__flujo_process_birth_probe_observed_ms ?? 0) * PROBE_LIMIT_MULTIPLIER;
   return Math.round(Math.min(Math.max(floorMs, learned), owned ? ownedLimitMs : FOREIGN_PROBE_CEILING_MS));
 }
@@ -612,12 +628,13 @@ interface OwnedBirthRound {
 
 /** Up to three tries for an owned identity, together inside one round budget. */
 async function observeOwnedBirthRound(pid: number, clock: PersonaRuntimeClock): Promise<OwnedBirthRound> {
-  const endsAt = clock.monotonicNow() + OWNED_PROBE_ROUND_BUDGET_MS;
+  const endsAt = clock.monotonicNow() + ownedProbeRoundBudgetMs();
+  const shortestTry = ownedProbeShortestTryMs();
   let failure = 'probe returned no valid birth identity';
   let attempts = 0;
   for (;;) {
     const remaining = endsAt - clock.monotonicNow();
-    if (attempts >= OWN_PROCESS_BIRTH_PROBE_ATTEMPTS || remaining < OWNED_PROBE_MIN_TRY_MS) {
+    if (attempts >= OWN_PROCESS_BIRTH_PROBE_ATTEMPTS || remaining < shortestTry) {
       return { failure, attempts };
     }
     attempts += 1;
@@ -627,7 +644,7 @@ async function observeOwnedBirthRound(pid: number, clock: PersonaRuntimeClock): 
     }
     failure = observation.failure ?? 'probe returned an invalid birth identity';
     const leftAfterPause = endsAt - clock.monotonicNow() - OWN_PROCESS_BIRTH_PROBE_RETRY_MS;
-    if (attempts >= OWN_PROCESS_BIRTH_PROBE_ATTEMPTS || leftAfterPause < OWNED_PROBE_MIN_TRY_MS) {
+    if (attempts >= OWN_PROCESS_BIRTH_PROBE_ATTEMPTS || leftAfterPause < shortestTry) {
       return { failure, attempts };
     }
     await clock.sleep(OWN_PROCESS_BIRTH_PROBE_RETRY_MS);

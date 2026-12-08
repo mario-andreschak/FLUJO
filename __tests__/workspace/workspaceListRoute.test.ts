@@ -1,5 +1,7 @@
 const mockEnsureWorkspaceLayoutReady = jest.fn(async () => undefined);
 const mockWaitForWorkspaceLayoutRetry = jest.fn(async () => undefined);
+const mockRetrying = jest.fn(() => false);
+const mockFailedRepeatedly = jest.fn(() => false);
 const mockListWorkspaces = jest.fn(async () => [
   { name: 'default-workspace', color: '#6656E8', isDefault: true },
 ]);
@@ -25,8 +27,8 @@ jest.mock('@/backend/services/workspace/layoutReadiness', () => ({
   getWorkspaceLayoutStatus: jest.fn(() => 'ready'),
   waitForWorkspaceLayoutReady: () => mockEnsureWorkspaceLayoutReady(),
   waitForWorkspaceLayoutRetry: () => mockWaitForWorkspaceLayoutRetry(),
-  isWorkspaceLayoutRetrying: () => false,
-  hasWorkspaceLayoutFailedRepeatedly: () => false,
+  isWorkspaceLayoutRetrying: () => mockRetrying(),
+  hasWorkspaceLayoutFailedRepeatedly: () => mockFailedRepeatedly(),
 }));
 
 jest.mock('@/backend/services/mcp', () => ({
@@ -63,6 +65,8 @@ describe('installation-wide workspace discovery route', () => {
     jest.clearAllMocks();
     mockGetWorkspaceLayoutStatus.mockReturnValue('ready');
     mockEnsureWorkspaceLayoutReady.mockResolvedValue(undefined);
+    mockRetrying.mockReturnValue(false);
+    mockFailedRepeatedly.mockReturnValue(false);
   });
 
   it('waits for the layout before enumerating workspaces', async () => {
@@ -120,6 +124,28 @@ describe('installation-wide workspace discovery route', () => {
     expect(response.status).toBe(503);
     await expect(response.json()).resolves.toMatchObject({ code: 'WORKSPACE_LAYOUT_UNAVAILABLE' });
     expect(mockListWorkspaces).not.toHaveBeenCalled();
+  });
+
+  it('waits for a running retry and keeps answering migrating after a single failure', async () => {
+    mockRetrying.mockReturnValue(true);
+    mockGetWorkspaceLayoutStatus.mockReturnValue('preparing');
+
+    const response = await GET();
+
+    expect(mockWaitForWorkspaceLayoutRetry).toHaveBeenCalledTimes(1);
+    await expect(response.json()).resolves.toMatchObject({ code: 'WORKSPACE_LAYOUT_PREPARING' });
+  });
+
+  it('answers unavailable while a retry runs once two attempts in a row have failed', async () => {
+    mockRetrying.mockReturnValue(true);
+    mockFailedRepeatedly.mockReturnValue(true);
+    mockGetWorkspaceLayoutStatus.mockReturnValue('preparing');
+
+    const response = await GET();
+
+    expect(mockWaitForWorkspaceLayoutRetry).toHaveBeenCalledTimes(1);
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({ code: 'WORKSPACE_LAYOUT_UNAVAILABLE' });
   });
 
   it('creates a workspace and returns the authoritative list', async () => {

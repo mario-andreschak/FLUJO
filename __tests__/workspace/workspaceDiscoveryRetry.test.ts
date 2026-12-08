@@ -85,7 +85,7 @@ it('ends on the unavailable screen, never on endless migrating, when the prepara
   await jest.advanceTimersByTimeAsync(250);
   const codes: unknown[] = [];
 
-  await expect(settle(discover(codes), 15 * 60_000)).resolves.toEqual({ kind: 'unavailable' });
+  await expect(settle(discover(codes), 15 * 60_000)).resolves.toEqual({ kind: 'unavailable', storage: true });
   expect(codes).not.toContain('WORKSPACE_LAYOUT_PREPARING');
   expect(codes).toContain('WORKSPACE_LAYOUT_UNAVAILABLE');
 });

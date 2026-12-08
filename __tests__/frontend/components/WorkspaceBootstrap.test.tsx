@@ -74,6 +74,25 @@ describe('WorkspaceBootstrap deep links', () => {
     expect(screen.queryByText('never mounted')).not.toBeInTheDocument();
   });
 
+  it('says the workspace folders are not ready, not that FLUJO is silent, when storage stays unavailable (#1452)', async () => {
+    jest.useFakeTimers();
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 503,
+      json: async () => ({ code: 'WORKSPACE_LAYOUT_UNAVAILABLE' }),
+    });
+    Object.defineProperty(window, 'fetch', { configurable: true, writable: true, value: fetchMock });
+
+    render(<WorkspaceBootstrap><div>never mounted</div></WorkspaceBootstrap>);
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(70_000);
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('cannot open its workspace folders yet');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('did not answer');
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
   it('validates and persists a top-level workspace before mounting providers', async () => {
     window.history.replaceState(
       {},

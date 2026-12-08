@@ -259,7 +259,7 @@ describe('Persona runtime own-process birth identity', () => {
     expect(runner.mock.calls.map(call => call[2].timeout)).toEqual([10_000, 30_000]);
   });
 
-  it('keeps a whole round of own-process tries inside two minutes, round after round (#1452)', async () => {
+  it('keeps each round of own-process tries inside a budget that grows slowly and stops at five minutes (#1452)', async () => {
     Object.defineProperty(process, 'platform', { ...platformDescriptor, value: 'win32' });
     const runner = jest.fn(async (_executable: string, _args: string[], options: { timeout: number }) => {
       elapsed += options.timeout;
@@ -277,11 +277,32 @@ describe('Persona runtime own-process birth identity', () => {
     const first = await round();
     expect(first.timeouts).toEqual([10_000, 30_000, 79_800]);
     expect(first.spent).toBeLessThanOrEqual(120_000);
-    for (let later = 0; later < 3; later += 1) {
+    for (const budget of [120_000, 180_000, 270_000, 300_000, 300_000]) {
       const next = await round();
-      expect(next.timeouts).toEqual([120_000]);
-      expect(next.spent).toBeLessThanOrEqual(120_000);
+      expect(next.timeouts).toEqual([budget]);
+      expect(next.spent).toBeLessThanOrEqual(budget);
     }
+  });
+
+  it('gets the answer of a machine slower than the first budget in a later round', async () => {
+    Object.defineProperty(process, 'platform', { ...platformDescriptor, value: 'win32' });
+    const answersAfterMs = 200_000;
+    const runner = jest.fn(async (_executable: string, _args: string[], options: { timeout: number }) => {
+      if (options.timeout < answersAfterMs) {
+        elapsed += options.timeout;
+        throw Object.assign(new Error('timeout'), { killed: true });
+      }
+      elapsed += answersAfterMs;
+      return { stdout: '638927322190000000' };
+    });
+    _setPersonaRuntimeLockProcessBirthProbeRunnerForTests(runner);
+
+    let failedRounds = 0;
+    while (failedRounds < 10 && !(await initializePersonaRuntimeLockProcessIdentity().then(() => true, () => false))) {
+      failedRounds += 1;
+    }
+    expect(failedRounds).toBe(3);
+    await expect(_getPersonaRuntimeLockProcessBirthMarkerForTests(process.pid)).resolves.toBe(marker);
   });
 
   it('still waits for a slow answer inside a later round', async () => {
