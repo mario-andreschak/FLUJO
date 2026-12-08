@@ -1,5 +1,5 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { readFactoryObservatorySnapshot } from '@/backend/services/factory/observatorySnapshot';
+import { factoryObservatoryConfigured, readFactoryObservatorySnapshot } from '@/backend/services/factory/observatorySnapshot';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 
@@ -9,6 +9,9 @@ async function GET_handler(request: Request): Promise<Response> {
   if (notLocal) return notLocal;
   const locked = await assertUnlocked();
   if (locked) return locked;
+  if (new URL(request.url).searchParams.has('status')) {
+    return Response.json({ configured: factoryObservatoryConfigured() }, { headers: { 'Cache-Control': 'no-store' } });
+  }
   try {
     const snapshot = await readFactoryObservatorySnapshot();
     return Response.json(snapshot, { headers: { 'Cache-Control': 'no-store' } });

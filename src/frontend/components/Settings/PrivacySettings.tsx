@@ -23,7 +23,7 @@ export default function PrivacySettings() {
   const [countUnavailable, setCountUnavailable] = useState(false);
   const telemetry = {
     enabled: settings.telemetry?.enabled !== false,
-    notifyDaily: settings.telemetry?.notifyDaily === true,
+    dailyNotice: settings.telemetry?.dailyNotice === true,
   };
 
   const updateTelemetry = (patch: Partial<typeof telemetry>) =>
@@ -81,10 +81,10 @@ export default function PrivacySettings() {
         <FormControlLabel
           control={
             <Switch
-              checked={telemetry.enabled && telemetry.notifyDaily}
+              checked={telemetry.enabled && telemetry.dailyNotice}
               disabled={!telemetry.enabled}
               onChange={event =>
-                updateTelemetry({ notifyDaily: event.target.checked })
+                updateTelemetry({ dailyNotice: event.target.checked })
               }
               name="dailyTelemetryNotice"
             />

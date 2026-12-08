@@ -100,7 +100,7 @@ describe('anonymous daily activity telemetry', () => {
   it('performs no network request after the user opts out', async () => {
     store.set(StorageKey.SPEECH_SETTINGS, {
       speech: { enabled: true },
-      telemetry: { enabled: false, notifyDaily: true },
+      telemetry: { enabled: false, dailyNotice: true },
     });
 
     await expect(
@@ -122,7 +122,7 @@ describe('anonymous daily activity telemetry', () => {
 
     store.set(StorageKey.SPEECH_SETTINGS, {
       speech: { enabled: true },
-      telemetry: { enabled: true, notifyDaily: true },
+      telemetry: { enabled: true, dailyNotice: true },
     });
     const daily: boolean[] = [];
     for (const day of ['2026-08-01T12:00:00.000Z', '2026-08-02T12:00:00.000Z']) {
@@ -131,10 +131,22 @@ describe('anonymous daily activity telemetry', () => {
     expect(daily).toEqual([true, true]);
   });
 
+  it('ignores the daily-notice value older versions saved without asking (#1569)', async () => {
+    store.set(StorageKey.SPEECH_SETTINGS, {
+      speech: { enabled: true },
+      telemetry: { enabled: true, notifyDaily: true },
+    });
+    const shown: boolean[] = [];
+    for (const day of ['2026-07-29T12:00:00.000Z', '2026-07-30T12:00:00.000Z']) {
+      shown.push((await checkDailyActivity(new Date(day))).shouldNotify);
+    }
+    expect(shown).toEqual([true, false]);
+  });
+
   it('keeps sharing while honoring "don’t notify again"', async () => {
     store.set(StorageKey.SPEECH_SETTINGS, {
       speech: { enabled: true },
-      telemetry: { enabled: true, notifyDaily: false },
+      telemetry: { enabled: true, dailyNotice: false },
     });
 
     const result = await checkDailyActivity(

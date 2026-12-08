@@ -28,7 +28,6 @@ const REQUEST_TIMEOUT_MS = 30_000;
 
 export const DEFAULT_TELEMETRY_SETTINGS: TelemetrySettings = {
   enabled: true,
-  notifyDaily: false,
 };
 
 interface TelemetryState {
@@ -101,7 +100,7 @@ export async function fetchDailyActivityCount(
 function normalizeSettings(settings: Settings): TelemetrySettings {
   return {
     enabled: settings.telemetry?.enabled !== false,
-    notifyDaily: settings.telemetry?.notifyDaily === true,
+    dailyNotice: settings.telemetry?.dailyNotice,
   };
 }
 
@@ -118,10 +117,9 @@ async function runDailyCheck(now: Date): Promise<DailyTelemetryResult> {
   }
 
   const state = await loadItem<TelemetryState>(StorageKey.TELEMETRY_STATE, {});
-  // Unset means "tell me once": the first notice explains the pulse, Settings can turn on a daily one.
-  const shouldNotify = telemetry.notifyDaily
+  const shouldNotify = telemetry.dailyNotice === true
     ? state.lastNotificationDate !== date
-    : settings.telemetry?.notifyDaily === undefined && !state.lastNotificationDate;
+    : telemetry.dailyNotice === undefined && !state.lastNotificationDate;
   const alreadyAttempted = state.lastAttemptDate === date;
 
   if (shouldNotify) {
