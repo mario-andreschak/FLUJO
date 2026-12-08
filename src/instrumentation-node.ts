@@ -9,6 +9,7 @@
  */
 import { createLogger } from '@/utils/logger';
 import { ensureWorkspaceLayoutReady } from '@/backend/services/workspace/migration';
+import { waitForWorkspaceLayoutReady } from '@/backend/services/workspace/layoutReadiness';
 import { assertOwnerStartup } from '@/backend/services/security/ownerStartup';
 
 const log = createLogger('instrumentation');
@@ -27,9 +28,11 @@ export async function initializeNodeRuntime(): Promise<void> {
   // been hashed. The shell and the installation-wide readiness endpoint may be
   // served during migration; every data-bearing route still awaits this exact
   // promise through withWorkspaceContext().
-  const layoutPreparation = ensureWorkspaceLayoutReady();
+  void ensureWorkspaceLayoutReady().catch(() => undefined);
 
-  void layoutPreparation.then(async () => {
+  // A failed preparation is tried again on its own (#1452); the startup sweep
+  // waits for the attempt that succeeds instead of giving up with the first.
+  void waitForWorkspaceLayoutReady({ deadline: Number.POSITIVE_INFINITY }).then(async () => {
     // MCP Apps (#97): bring up the separate-origin sandbox proxy listener only
     // after the storage barrier. If its port is unavailable, the main app stays
     // usable and reports the sandbox error normally.

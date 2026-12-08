@@ -87,7 +87,7 @@ describe('Persona runtime own-process birth identity', () => {
       .mockResolvedValueOnce({ stdout: '638927322190000000\r\n' });
     _setPersonaRuntimeLockProcessBirthProbeRunnerForTests(runner);
     await expect(captureRuntimeChildIdentity(childPid)).resolves.toMatchObject({ pid: childPid, processBirthMarkerV2: marker });
-    expect(runner.mock.calls.map(call => call[2].timeout)).toEqual([10_000, 10_000]);
+    expect(runner.mock.calls.map(call => call[2].timeout)).toEqual([10_000, 30_000]);
     runner.mockReset().mockResolvedValue({ stdout: 'invalid observation' });
     await expect(captureRuntimeChildIdentity(childPid)).rejects.toThrow('Child process birth identity is unavailable.');
     expect(runner).toHaveBeenCalledTimes(3);
@@ -243,6 +243,67 @@ describe('Persona runtime own-process birth identity', () => {
     await expect(_queryWindowsProcessBirthMarkerForTests(process.pid + 1)).resolves.toBe(marker);
     expect(runner.mock.calls[0][2]).toMatchObject({ timeout: 10_000, windowsHide: true });
     expect(runner.mock.calls[1][2]).toMatchObject({ timeout: 900, windowsHide: true });
+  });
+
+  it('waits for a late own-process answer by raising the limit after each timeout (#1452)', async () => {
+    Object.defineProperty(process, 'platform', { ...platformDescriptor, value: 'win32' });
+    const answersAfterMs = 25_000;
+    const runner = jest.fn(async (_executable: string, _args: string[], options: { timeout: number }) => {
+      if (options.timeout < answersAfterMs) throw Object.assign(new Error('timeout'), { killed: true });
+      return { stdout: '638927322190000000' };
+    });
+    _setPersonaRuntimeLockProcessBirthProbeRunnerForTests(runner);
+
+    await expect(initializePersonaRuntimeLockProcessIdentity()).resolves.toBeUndefined();
+    await expect(_getPersonaRuntimeLockProcessBirthMarkerForTests(process.pid)).resolves.toBe(marker);
+    expect(runner.mock.calls.map(call => call[2].timeout)).toEqual([10_000, 30_000]);
+  });
+
+  it('starts again with the learned limit after an exhausted own-process sequence', async () => {
+    Object.defineProperty(process, 'platform', { ...platformDescriptor, value: 'win32' });
+    const runner = jest.fn(async (_executable: string, _args: string[], options: { timeout: number }) => {
+      if (options.timeout < 400_000) throw Object.assign(new Error('timeout'), { killed: true });
+      return { stdout: '638927322190000000' };
+    });
+    _setPersonaRuntimeLockProcessBirthProbeRunnerForTests(runner);
+    await expect(initializePersonaRuntimeLockProcessIdentity()).rejects.toThrow('process birth probe timed out');
+    expect(runner.mock.calls.map(call => call[2].timeout)).toEqual([10_000, 30_000, 90_000]);
+    expect(global.__flujo_enduring_agent_process_birth_marker_v2).toBeUndefined();
+
+    runner.mockClear();
+    await expect(initializePersonaRuntimeLockProcessIdentity()).rejects.toThrow('process birth probe timed out');
+    expect(runner.mock.calls.map(call => call[2].timeout)).toEqual([270_000, 300_000, 300_000]);
+  });
+
+  it('lets a slow foreign probe answer on the next look, then falls back after quick answers (#1452)', async () => {
+    let answersAfterMs = 2_000;
+    const runner = jest.fn(async (_executable: string, _args: string[], options: { timeout: number }) => {
+      if (options.timeout < answersAfterMs) throw Object.assign(new Error('timeout'), { killed: true });
+      return { stdout: '638927322190000000' };
+    });
+    _setPersonaRuntimeLockProcessBirthProbeRunnerForTests(runner);
+    const foreign = process.pid + 1;
+
+    await expect(_queryWindowsProcessBirthMarkerForTests(foreign)).resolves.toBeNull();
+    await expect(_queryWindowsProcessBirthMarkerForTests(foreign)).resolves.toBe(marker);
+    answersAfterMs = 0;
+    await expect(_queryWindowsProcessBirthMarkerForTests(foreign)).resolves.toBe(marker);
+    await expect(_queryWindowsProcessBirthMarkerForTests(foreign)).resolves.toBe(marker);
+    const timeouts = runner.mock.calls.map(call => call[2].timeout);
+    expect(timeouts.slice(0, 2)).toEqual([900, 2_700]);
+    expect(timeouts[2]).toBeLessThan(timeouts[1]);
+    expect(timeouts[3]).toBeLessThan(timeouts[2]);
+  });
+
+  it('keeps a foreign probe inside the lock acquisition budget however slow the machine is', async () => {
+    const runner = jest.fn(async (_executable: string, _args: string[], _options: { timeout: number }): Promise<{ stdout: string }> => {
+      throw Object.assign(new Error('timeout'), { killed: true });
+    });
+    _setPersonaRuntimeLockProcessBirthProbeRunnerForTests(runner);
+    for (let look = 0; look < 4; look += 1) {
+      await expect(_queryWindowsProcessBirthMarkerForTests(process.pid + 1)).resolves.toBeNull();
+    }
+    expect(runner.mock.calls.map(call => call[2].timeout)).toEqual([900, 2_700, 5_000, 5_000]);
   });
 
   it('establishes a valid identity after a cold Windows startup longer than three seconds', async () => {

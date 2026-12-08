@@ -70,6 +70,20 @@ describe('interrupted workspace migration recovery', () => {
     await expect(fs.lstat(source)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
+  it('tries a failed migration again on its own, so a waiting request succeeds without a restart (#1452)', async () => {
+    const source = await write('userdata/same.txt', 'legacy-wins');
+    const target = await write('workspaces/default-workspace/userdata/same.txt', 'old-target');
+    const fault = faultRename(target);
+    await expect(migrateWorkspaceLayout()).rejects.toMatchObject({ code: 'WORKSPACE_MIGRATION_INCOMPLETE' });
+    expect(getWorkspaceLayoutStatus()).toBe('failed');
+    fault.mockRestore();
+
+    await expect(waitForWorkspaceLayoutReady({ deadline: Date.now() + 30_000 })).resolves.toBeUndefined();
+    expect(getWorkspaceLayoutStatus()).toBe('ready');
+    await expect(fs.readFile(target, 'utf8')).resolves.toBe('legacy-wins');
+    await expect(fs.lstat(source)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
   it('preserves incompatible file/directory collision payloads for an operator decision', async () => {
     const source = await write('userdata/same', 'legacy-file');
     const nested = await write('workspaces/default-workspace/userdata/same/retained.txt', 'destination-tree');
