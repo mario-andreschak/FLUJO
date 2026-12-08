@@ -78,6 +78,8 @@ describe('browser workspace propagation', () => {
       .toEqual({ kind: 'valid', workspace: 'team-b' });
     expect(readWorkspacePageRequest('http://localhost/chat?workspace=team-a&workspace=team-b'))
       .toEqual({ kind: 'invalid', raw: 'team-a,team-b' });
+    expect(readWorkspacePageRequest('http://localhost/chat?workspace=team-b&workspace=team-b'))
+      .toEqual({ kind: 'valid', workspace: 'team-b' });
 
     const switched = workspacePageUrl(
       'team-b',

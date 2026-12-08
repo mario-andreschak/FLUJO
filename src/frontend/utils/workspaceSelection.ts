@@ -99,7 +99,8 @@ export function readWorkspacePageRequest(
   try {
     const values = new URL(href, 'http://localhost').searchParams.getAll(WORKSPACE_QUERY_PARAM);
     if (values.length === 0) return { kind: 'none' };
-    if (values.length !== 1 || !isValidWorkspaceName(values[0])) {
+    // The same name twice (a link pasted together) still names one workspace.
+    if (new Set(values).size !== 1 || !isValidWorkspaceName(values[0])) {
       return { kind: 'invalid', raw: values.join(',') };
     }
     return { kind: 'valid', workspace: values[0] };
@@ -116,6 +117,33 @@ export function workspacePageUrl(
   const safeWorkspace = isValidWorkspaceName(workspace) ? workspace : DEFAULT_WORKSPACE;
   const url = new URL(href, 'http://localhost');
   url.searchParams.set(WORKSPACE_QUERY_PARAM, safeWorkspace);
+  return url.toString();
+}
+
+/** The workspace the next page load opens, ignoring the one this tab is frozen on. */
+export function getStoredWorkspacePreference(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(WORKSPACE_STORAGE_KEY);
+    return isValidWorkspaceName(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * This page without the link's workspace. The parameter is kept, set to
+ * `workspace`, only when the browser could not remember that choice.
+ */
+export function workspaceLinkRecoveryUrl(
+  workspace: string,
+  href: string = typeof window !== 'undefined' ? window.location.href : 'http://localhost/',
+): string {
+  const url = new URL(href, 'http://localhost');
+  url.searchParams.delete(WORKSPACE_QUERY_PARAM);
+  if (getStoredWorkspacePreference() !== workspace) {
+    url.searchParams.set(WORKSPACE_QUERY_PARAM, isValidWorkspaceName(workspace) ? workspace : DEFAULT_WORKSPACE);
+  }
   return url.toString();
 }
 
