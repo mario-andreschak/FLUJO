@@ -18,7 +18,7 @@ function setCompactNavigation(compact: boolean) {
     configurable: true,
     writable: true,
     value: jest.fn().mockImplementation((query: string) => ({
-      matches: query === '(max-width:1535px)' ? compact : false,
+      matches: query === COMPACT_NAVIGATION_QUERY ? compact : false,
       media: query,
       onchange: null,
       addListener: jest.fn(),
@@ -65,7 +65,7 @@ jest.mock('@/frontend/contexts/AskFlujoContext', () => ({
   useAskFlujoPage: jest.fn(() => null),
 }));
 
-import Navigation from '@/frontend/components/Navigation';
+import Navigation, { COMPACT_NAVIGATION_QUERY } from '@/frontend/components/Navigation';
 import ExperimentalFeaturesSettings from '@/frontend/components/Settings/ExperimentalFeaturesSettings';
 
 describe('setup-first navigation (#184, #325, #1449)', () => {
@@ -212,6 +212,12 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
       'href',
       '/roles',
     );
+    // The drawer has no Help menu: it names the developer page and offers the tutorials first (#1510).
+    const tutorials = within(drawer as HTMLElement).getByRole('button', { name: 'Tutorials' });
+    const apiReference = within(drawer as HTMLElement).getByRole('link', { name: 'API reference' });
+    expect(apiReference).toHaveAttribute('href', '/docs');
+    expect(tutorials.compareDocumentPosition(apiReference) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(drawer as HTMLElement).queryByRole('link', { name: 'Help' })).not.toBeInTheDocument();
   });
 });
 

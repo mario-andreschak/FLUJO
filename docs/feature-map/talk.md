@@ -28,7 +28,7 @@ Here a user chats. They can talk to one of their saved agents, or start a Quick 
 
 ## How to get to it (user POV)
 
-- Choose `Talk` in the top navigation (`data-tour="nav-chat"`). Below 1536 px wide, first choose `Open navigation menu`.
+- Choose `Talk` in the top navigation (`data-tour="nav-chat"`). Below 1200 px wide, first choose `Open navigation menu`.
 - Open `http://127.0.0.1:<port>/chat`.
 - Choose `Use` on an agent card in Agents, or "Try it" / "Try my agent" in the agent editor.
 - Follow a chat link (`/chat?conversation=<id>`).

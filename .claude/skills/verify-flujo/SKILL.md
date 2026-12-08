@@ -124,8 +124,8 @@ as a failure of your change.
 
 Things that trip up a run:
 
-- Below 1536 px wide (including the default 1280 x 720) the top navigation is
-  behind "Open navigation menu". Pass `--viewport 1600x900` to see the full bar.
+- Below 1200 px wide the top navigation is behind "Open navigation menu". The
+  default 1280 x 720 shows the full bar (link icons are hidden below 1440 px).
 - On a fresh instance the guided tour opens by itself on the home page and its
   popup blocks clicks. Start journeys on another page, or click "Close tour"
   first.

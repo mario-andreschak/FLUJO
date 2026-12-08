@@ -16,7 +16,7 @@ Statistics shows how the user's agents have been behaving: how many runs there w
 ## How to get to it (user POV)
 
 - From any page in the More group (Automations, Meetings, Settings), choose the `Experimental` section tab, then `Activity` in that menu (`data-tour="nav-statistics"`).
-- On a window 1535 px wide or narrower, choose "Open navigation menu", then `Activity` under the "Experimental" heading.
+- On a window 1199 px wide or narrower, choose "Open navigation menu", then `Activity` under the "Experimental" heading.
 - Open `http://127.0.0.1:<port>/statistics` directly.
 
 ## Driving it with flujo-drive

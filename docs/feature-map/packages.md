@@ -15,7 +15,7 @@ Packages bundle a FLUJO setup (agents, models, tool servers by reference, and pl
 ## How to get to it (user POV)
 
 - On a wide window, choose "More" in the top navigation, then the "Experimental" tab in the row below, then "Extensions" (`data-tour="nav-packages"`).
-- On a window 1535 px wide or narrower, choose "Open navigation menu", then "Extensions" under the "Experimental" heading.
+- On a window 1199 px wide or narrower, choose "Open navigation menu", then "Extensions" under the "Experimental" heading.
 - On the World page (`/world`): "Explore my world", then "Riverside Market", then "View all" opens this page in a panel inside the World.
 - Open `http://127.0.0.1:<port>/packages`.
 

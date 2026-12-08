@@ -26,7 +26,7 @@ Here a user builds and manages AI agents (called "flows" inside the app). The li
 
 ## How to get to it (user POV)
 
-- Choose `Agents` in the top navigation (`data-tour="nav-flows"`). Below 1536 px wide, first choose `Open navigation menu`.
+- Choose `Agents` in the top navigation (`data-tour="nav-flows"`). Below 1200 px wide, first choose `Open navigation menu`.
 - Open `http://127.0.0.1:<port>/flows`.
 - Choose `Use` / `Edit` from elsewhere, or follow a copied agent link (`/flows?flow=<id>&mode=edit`).
 - The setup journey's `/flows?create=assistant` link opens a new Easy-view draft at once.
