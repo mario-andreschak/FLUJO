@@ -94,6 +94,7 @@ export default function InstallPackageCard({ onInstalled }: { onInstalled?: () =
         if (!isLatest()) return;
         log.warn('Failed to search package registry', err);
         setSearchError(err instanceof Error ? err.message : String(err));
+        setSearched(false);
         setResults([]);
       })
       .finally(() => {
@@ -126,14 +127,14 @@ export default function InstallPackageCard({ onInstalled }: { onInstalled?: () =
       }
       setResults((current) => current.filter((pkg) => pkg.id !== deleteTarget.id));
       setDeleteTarget(null);
-      await runSearch(query);
+      await runSearch(searchedFor);
     } catch (err) {
       log.warn('Package deletion failed', err);
       setDeleteError(err instanceof Error ? err.message : String(err));
     } finally {
       setDeleting(false);
     }
-  }, [deleteTarget, query, runSearch, t]);
+  }, [deleteTarget, searchedFor, runSearch, t]);
 
   return (
     <Box sx={{ maxWidth: { xs: '100%', md: 1100 }, mx: 'auto', mt: 3 }}>

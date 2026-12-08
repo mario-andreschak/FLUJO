@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { mockUseAskFlujo, mockUseAskFlujoPage } from '@/frontend/__tests__/mocks/askFlujoContext';
 
 jest.mock('@/frontend/contexts/AskFlujoContext', () => ({
@@ -178,8 +178,23 @@ describe('InstallPackageCard', () => {
     await act(async () => answers.get('zzz')!({ items: [] }));
     await act(async () => answers.get('alpha')!(pkg('Alpha package')));
     expect(screen.queryByText('Alpha package')).not.toBeInTheDocument();
-    expect(screen.getByText(/zzz/)).toBeInTheDocument();
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    fireEvent.change(box, { target: { value: 'other' } });
+    expect(screen.getByText(/zzz/)).toBeInTheDocument();
+    expect(screen.queryByText(/other/)).not.toBeInTheDocument();
+  });
+
+  it('hides the empty-results line after a failed search and its error are closed (#1509)', async () => {
+    render(<InstallPackageCard />);
+    await screen.findByText('Example package');
+    searchRegistryMock.mockRejectedValueOnce(new Error('Registry is down'));
+    const box = screen.getByPlaceholderText(/search published packages/i);
+    fireEvent.change(box, { target: { value: 'beta' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    const alert = await screen.findByRole('alert');
+    fireEvent.click(within(alert).getByRole('button'));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(screen.queryByText(/No packages match/)).not.toBeInTheDocument();
   });
 
   it('does not show delete controls on another publisher’s package', async () => {
