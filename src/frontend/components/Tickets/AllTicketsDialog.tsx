@@ -31,6 +31,7 @@ import type { Ticket, TicketStatus } from '@/shared/types/ticket';
 
 import { TicketCard } from './TicketCard';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
+import { useLatest } from '@/frontend/hooks/useLatest';
 
 const log = createLogger('frontend/components/Tickets/AllTicketsDialog');
 
@@ -53,15 +54,19 @@ export function AllTicketsDialog({ open, onClose, onChanged }: AllTicketsDialogP
   const [error, setError] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<string[] | null>(null);
 
-  // Only the newest request may fill the list: fast typing starts one request
-  // per key press, and an older answer can arrive last (#1554).
+  // Only the newest request may fill the list, and every request reads the
+  // filters as they are now: fast typing starts one request per key press, an
+  // older answer can arrive last, and a reload after a status change or delete
+  // must not bring back an earlier search (#1554).
+  const filters = useLatest({ status, search, label, t });
   const latestLoad = useRef(0);
   const load = useCallback(() => {
     const request = ++latestLoad.current;
+    const query = filters.current;
     return ticketService.listTickets({
-      ...(status === 'all' ? {} : { status }),
-      ...(search.trim() ? { search: search.trim() } : {}),
-      ...(label ? { label } : {}),
+      ...(query.status === 'all' ? {} : { status: query.status }),
+      ...(query.search.trim() ? { search: query.search.trim() } : {}),
+      ...(query.label ? { label: query.label } : {}),
       limit: 100,
     }).then((page) => {
       if (request !== latestLoad.current) return;
@@ -78,15 +83,14 @@ export function AllTicketsDialog({ open, onClose, onChanged }: AllTicketsDialogP
       if (request !== latestLoad.current) return;
       log.warn('Failed to load tickets', loadError);
       setItems([]);
-      setSelected([]);
-      setError(t('tickets.toast.loadFailed'));
+      setError(query.t('tickets.toast.loadFailed'));
     });
-  }, [label, search, status, t]);
+  }, [filters]);
 
   useEffect(() => {
     if (!open) return;
     void load();
-  }, [open, load]);
+  }, [open, load, status, search, label]);
 
   useResetOnChange(open, (isOpen) => {
     if (isOpen) return;
@@ -101,7 +105,9 @@ export function AllTicketsDialog({ open, onClose, onChanged }: AllTicketsDialogP
   );
 
   const confirmDelete = async () => {
-    const ids = pendingDelete ?? [];
+    // A search answer may have hidden some of them since Delete was pressed.
+    const shown = new Set(items.map((ticket) => ticket.id));
+    const ids = (pendingDelete ?? []).filter((id) => shown.has(id));
     setPendingDelete(null);
     if (!ids.length) return;
     try {

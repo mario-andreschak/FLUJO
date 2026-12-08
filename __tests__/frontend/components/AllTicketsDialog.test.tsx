@@ -123,6 +123,41 @@ describe('AllTicketsDialog', () => {
     expect(screen.queryByText('restart the worker')).not.toBeInTheDocument();
   });
 
+  it('a reload after a status change keeps the newest search (#1554)', async () => {
+    listTickets.mockImplementation(async ({ search }: { search?: string }) => (
+      search === 'header'
+        ? { items: [tickets[1]], total: 1, hasMore: false }
+        : { items: tickets, total: 2, hasMore: false }));
+    let finishUpdate!: () => void;
+    updateTicket.mockReturnValue(new Promise<void>((resolve) => { finishUpdate = resolve; }));
+    render(<AllTicketsDialog open onClose={jest.fn()} onChanged={jest.fn()} />);
+    await waitFor(() => expect(screen.getByText('restart the worker')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByLabelText('tickets.action.markDone'));
+    fireEvent.change(screen.getByLabelText('tickets.search.placeholder'), { target: { value: 'header' } });
+    await waitFor(() => expect(screen.queryByText('restart the worker')).not.toBeInTheDocument());
+
+    await act(async () => { finishUpdate(); });
+    await waitFor(() => expect(listTickets).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'header' })));
+    expect(screen.queryByText('restart the worker')).not.toBeInTheDocument();
+  });
+
+  it('does not delete a ticket that a search answer hid after Delete was pressed (#1554)', async () => {
+    render(<AllTicketsDialog open onClose={jest.fn()} onChanged={jest.fn()} />);
+    await waitFor(() => expect(screen.getByText('restart the worker')).toBeInTheDocument());
+    const checkboxes = screen.getAllByLabelText('tickets.action.select');
+    fireEvent.click(checkboxes[0]);
+    fireEvent.click(checkboxes[1]);
+    fireEvent.click(screen.getByText('tickets.bulk.deleteSelected'));
+
+    listTickets.mockResolvedValue({ items: [tickets[1]], total: 1, hasMore: false });
+    fireEvent.change(screen.getByLabelText('tickets.search.placeholder'), { target: { value: 'header' } });
+    await waitFor(() => expect(screen.queryByText('restart the worker')).not.toBeInTheDocument());
+
+    fireEvent.click(screen.getByText('tickets.confirm.deleteAction'));
+    await waitFor(() => expect(deleteTickets).toHaveBeenCalledWith(['b']));
+  });
+
   it('keeps the bulk delete disabled until something is selected', async () => {
     render(<AllTicketsDialog open onClose={jest.fn()} onChanged={jest.fn()} />);
     await waitFor(() => expect(screen.getByText('restart the worker')).toBeInTheDocument());
