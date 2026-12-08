@@ -28,8 +28,8 @@ A slider with these stops:
 
 Below the slider, **Line limit** moves results with more lines too (0 means no
 line limit, default 10,000). It applies whenever a size limit does: the
-workspace slider, or an AI step's own limit. So it stays editable at Off,
-where it applies only to AI steps set to Automatic or a custom size.
+workspace slider, or an AI step set to Automatic or a custom size. So it stays
+editable at Off, where only those AI steps use it.
 
 The slider saves when you let go of it (or with each arrow key). The line limit
 saves with **Save line limit**. The next tool call uses the new setting; runs
