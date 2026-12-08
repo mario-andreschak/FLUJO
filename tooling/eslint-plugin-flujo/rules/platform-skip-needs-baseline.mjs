@@ -3,7 +3,7 @@
 // so a test that runs only on Windows passes on a Windows PC and turns main red after the merge
 // (#1590: release 3.49.0 stopped on the shared-folder tests). This rule finds tests a platform check
 // skips on Linux and asks for their entry before the merge.
-import { readFileSync, statSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { ISOLATED_TEST_FILES } from '../../../jest.testMatch.mjs';
 
@@ -33,21 +33,25 @@ export function stageOf(suite) {
 
 /** The `intentionalSkips` entries of one stage, read again when the file changes. */
 function readSkips(file, stage) {
-  let mtime;
+  let fd;
   try {
-    mtime = statSync(file).mtimeMs;
+    fd = openSync(file, 'r');
   } catch {
     return [];
   }
-  const cached = baselineCache.get(file);
-  if (cached?.mtime !== mtime) {
-    let stages = {};
-    try {
-      stages = JSON.parse(readFileSync(file, 'utf8')).stages ?? {};
-    } catch {
-      stages = {};
+  try {
+    const { mtimeMs } = fstatSync(fd);
+    if (baselineCache.get(file)?.mtime !== mtimeMs) {
+      let stages = {};
+      try {
+        stages = JSON.parse(readFileSync(fd, 'utf8')).stages ?? {};
+      } catch {
+        stages = {};
+      }
+      baselineCache.set(file, { mtime: mtimeMs, stages });
     }
-    baselineCache.set(file, { mtime, stages });
+  } finally {
+    closeSync(fd);
   }
   return baselineCache.get(file).stages[stage]?.intentionalSkips ?? [];
 }
