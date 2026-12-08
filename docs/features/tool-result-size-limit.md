@@ -1,31 +1,48 @@
 # Tool result size limit
 
 Some tools answer with a lot of text: a long log, a big web page, a whole
-file. Sending all of it to the model costs money, slows the run and can fill
-the model's memory for the conversation (its *context window*). Every later
-model call sends the whole history again, so one large result is paid for on
-each tool round. FLUJO therefore stores such a result as a **run resource**
-instead, **by default**. The model then sees the
-beginning and the end of the result, plus a link (`flujo://run/...`). It reads
-the rest with the `read_resource` tool, in parts if needed (`max_chars` and
-`start_char`), or finds the part it needs with `search_text`, which returns
-short excerpts of a stored result with their line numbers and character ranges.
+file. By default FLUJO hands every tool result to the model **whole**, so the
+model sees exactly what the tool said.
+
+Sending a lot of text costs money and slows the run, and every later model
+call sends the whole history again, so one large result is paid for on each
+tool round. If that matters to you, pick a size: a result larger than it is
+stored as a **run resource** instead. The model then sees the beginning and the
+end of the result, plus a link (`flujo://run/...`). It reads the rest with the
+`read_resource` tool, in parts if needed (`max_chars` and `start_char`), or
+finds the part it needs with `search_text`, which returns short excerpts of a
+stored result with their line numbers and character ranges.
 
 ## Where to find it
 
 **Settings → Advanced → Context management → Move large tool
 results to a resource.**
 
-| Control | What it does |
-|---|---|
-| Move large tool results to a resource | On (the default): results over the limit are moved. Off: results stay in the conversation, except the safety case below. |
-| Automatic (based on the model) | The default size. A result may use a fiftieth of the model's context window, never less than 16 KB and never more than 64 KB. That is 16 KB for a 200,000-token model and 64 KB for a 1-million-token model. |
-| Custom size | Your own limit in whole kilobytes, from 1 to 102,400 (100 MB). |
-| Line limit | Results with more lines are moved too. 0 means no line limit. Default: 10,000. |
+A slider with these stops:
 
-The switch and the size choice save at once. The two numbers save with **Save
-limits**. The next tool call uses the new setting; runs already waiting for a
-tool are not changed.
+| Stop | What it does |
+|---|---|
+| Off | The default. Every result goes to the model whole, except the safety case below. |
+| Automatic (based on the model) | A result may use a fiftieth of the model's context window, never less than 16 KB and never more than 64 KB. That is 16 KB for a 200,000-token model and 64 KB for a 1-million-token model. |
+| 32 KB, 64 KB, 128 KB, 256 KB, 512 KB, 1 MB | Results larger than this are moved. |
+
+Below the slider, **Line limit** moves results with more lines too (0 means no
+line limit, default 10,000); it applies only when the slider is not at Off.
+
+The slider saves when you let go of it (or with each arrow key). The line limit
+saves with **Save line limit**. The next tool call uses the new setting; runs
+already waiting for a tool are not changed. A size set through the API that is
+none of the stops (any whole number of kilobytes from 1 to 102,400) gets a stop
+of its own, so opening Settings never changes it.
+
+### Settings saved by an older version
+
+The versions released in early December 2026 had the limit on by default,
+with the automatic size. A workspace that never changed the switch is now at
+**Off**. A choice made on
+purpose stays: a switch turned on by hand, and a custom size picked while the
+limit was on by default. From the next save on, FLUJO writes the switch down,
+so a later change of the default cannot flip it.
 
 ## An agent's own limit
 
@@ -37,25 +54,31 @@ output** → **Tool result size limit**:
 | Choice | What it does |
 |---|---|
 | Use the workspace setting (Settings → Advanced) | The default. The step follows Settings → Advanced. |
-| Automatic (based on the model) | The automatic size for the step model's context window (16 KB to 64 KB), even when the workspace switch is off. |
+| Automatic (based on the model) | The automatic size for the step model's context window (16 KB to 64 KB), even when the workspace slider is at Off. |
 | Custom size | **Size limit for this step (KB)**, whole kilobytes from 1 to 102,400. "Save changes" stays off until the number is valid. |
-| Keep results in full | Results stay in the conversation, even when the workspace limit is on. The safety net below still applies. |
+| Keep results in full | Results stay in the conversation, even when the workspace slider is set to a size. The safety net below still applies. |
 
 The choice is saved with the agent (the step's `toolResultLimit`), so it
 travels with copies, packages and exports. The line limit always comes from
 Settings → Advanced. In an agent description (FlowSpec) the same choice is
 `"toolResultLimit": "auto"`, `"off"` or a whole number of kilobytes.
 
-## Safety net, even when the switch is off
+## Safety net, even at Off
 
 A single result may never take more than **half of the model's context
-window**. A bigger result is still moved, with a note telling the model it was
-too large for its context window. This keeps a run going instead of failing
-with a "context too long" error. The same ceiling lowers a custom limit that is
-larger than the model can take.
+window**: it would leave no room for the rest of the conversation and the
+answer. A bigger result is still moved, with a note telling the model it was
+too large for its context window. The model keeps as much of the beginning and
+the end as fits in that half and can read the rest through the link. Without
+this, the provider would refuse the request ("context too long") and the run
+would have to shrink the history to recover. The same ceiling lowers a size
+that is larger than the model can take (for example 1 MB on a 200,000-token
+model, whose half is about 400 KB).
 
 When a model does not state its context window, FLUJO assumes 128,000 tokens.
-Then the safety ceiling is 256 KB and the automatic limit is 16 KB. Set the
+Then the safety ceiling is 256 KB and the automatic limit is 16 KB. With a
+known window a 200 KB result (for example a long command output) reaches a
+200,000-token model whole. Set the
 context window on the model in **AI Setup** to get numbers that fit the model.
 
 FLUJO counts four characters per token here, the same estimate it uses for
@@ -70,7 +93,9 @@ bounds a tool result **once**, when it is produced, and then sends the history
 append-only: each request begins with exactly the bytes of the previous one.
 Shortening old messages on every turn (the older "keep the last N messages"
 behaviour) moved the start on each turn and made long agent runs several times
-more expensive. That behaviour is now opt-in: set `historyKeepRecentMessages`
+more expensive. Moving large results to a resource keeps that history small;
+it is off by default because a result the model only sees in part surprised
+people more than the cost of sending it whole. That behaviour is now opt-in: set `historyKeepRecentMessages`
 under `experimental` in the settings to turn it back on. A conversation that
 really outgrows the context window is still handled by summarizing or by the
 overflow refit, once, when it happens.
@@ -116,17 +141,25 @@ Where a moved result is kept:
 - `__tests__/architecture/toolResultBoundSingleRule.test.ts` fails when a place
   that sizes tool results skips the step's own limit.
 - `npm run check:tool-result-limit` (`scripts/tool-result-limit-check.mjs`)
-  drives a throwaway FLUJO in a browser with a local stand-in model: it sets the
-  limit in Settings, checks the error for `0` KB, runs an agent whose tool
-  returns about 43 KB and sees the `flujo://run/` link, then sets the agent's
-  step to "Keep results in full" and sees the full result instead. The
+  drives a throwaway FLUJO in a browser with a local stand-in model: a new
+  workspace shows the slider at Off and an agent whose tool returns about 43 KB
+  gets all of it; then it moves the slider to 32 KB, runs the agent again and
+  sees the `flujo://run/` link, checks the error for `0` KB on the agent's step,
+  sets the step to "Keep results in full" and sees the full result instead. The
   `First-use journey` job of `verify-full.yml` runs it on the production build.
+- `__tests__/flow/toolResultLimit.test.ts` covers the default, the move of old
+  settings and the slider's stops; `__tests__/flow/boundToolResult.test.ts`
+  sends a 200 KB result whole with the defaults and moves one larger than the
+  whole context window.
 
 ## For administrators
 
 The setting is stored per workspace in `run_resource_settings` (fields
 `toolResultTruncationEnabled`, `toolResultLimitMode`, `toolResultMaxBytes`,
 `toolResultMaxLines`). `GET` and `PATCH /api/tool-result-limit` read and change
-it; `PATCH` refuses unknown fields and values outside the ranges above. A
-settings file written before this setting existed that sets
-`toolResultMaxBytes` by hand keeps that number as a custom limit.
+it; `PATCH` refuses unknown fields and values outside the ranges above. Without
+`toolResultTruncationEnabled` the limit is off, unless the file has
+`toolResultLimitMode: "custom"` with a valid `toolResultMaxBytes` (a size picked
+while the limit was on by default). A settings file written before this setting
+existed that sets `toolResultMaxBytes` by hand keeps that number as the size
+used when the limit is switched on.

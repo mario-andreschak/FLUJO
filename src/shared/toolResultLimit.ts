@@ -6,8 +6,8 @@ import {
 } from '@/shared/types/runResources';
 
 /**
- * Tool result size limit (issue #1226): which results are moved to a run
- * resource, shared by every place FLUJO hands a tool result to a model (its
+ * Tool result size limit (issues #1226 and #1491): which results are moved to
+ * a run resource, shared by every place FLUJO hands a tool result to a model (its
  * own tool loop, the Claude, Codex and Antigravity adapters, the native broker
  * and history reload) and by the Settings page that explains the numbers.
  *
@@ -39,6 +39,12 @@ export const TOOL_RESULT_CUSTOM_MIN_KB = 1;
 export const TOOL_RESULT_CUSTOM_MAX_KB = 100 * 1024;
 /** Largest accepted line limit; 0 means "no line limit". */
 export const TOOL_RESULT_MAX_LINES_LIMIT = 10_000_000;
+/**
+ * The sizes the Settings slider offers after "Off" and "Automatic", in
+ * kilobytes. 1 MB is about 256,000 tokens; anything larger than half of a
+ * model's window is lowered to that half anyway.
+ */
+export const TOOL_RESULT_SLIDER_KB = [32, 64, 128, 256, 512, 1024] as const;
 
 const KB = 1024;
 
@@ -258,6 +264,17 @@ export function validateToolResultLimitPatch(body: unknown): ToolResultLimitVali
 }
 
 /**
+ * Whether a stored settings file switches the limit on. Without a saved switch
+ * it is off (the default since #1491), except for a custom size someone picked
+ * while #1500 had the limit on by default: that build saved the size but not
+ * the switch, and a size chosen on purpose keeps working.
+ */
+function storedToolResultLimitEnabled(raw: Partial<RunResourceSettings>): boolean {
+  if (typeof raw.toolResultTruncationEnabled === 'boolean') return raw.toolResultTruncationEnabled;
+  return raw.toolResultLimitMode === 'custom' && isValidCustomToolResultBytes(raw.toolResultMaxBytes);
+}
+
+/**
  * Read a stored settings file safely: missing or broken values fall back to
  * the defaults instead of breaking tool calls, and a file written before
  * #1226 with a hand-set byte limit keeps that limit ('custom').
@@ -267,9 +284,7 @@ export function normalizeRunResourceSettings(stored: unknown): RunResourceSettin
     ? stored as Partial<RunResourceSettings>
     : {};
   const merged: RunResourceSettings = { ...DEFAULT_RUN_RESOURCE_SETTINGS, ...raw };
-  merged.toolResultTruncationEnabled = typeof raw.toolResultTruncationEnabled === 'boolean'
-    ? raw.toolResultTruncationEnabled
-    : DEFAULT_RUN_RESOURCE_SETTINGS.toolResultTruncationEnabled;
+  merged.toolResultTruncationEnabled = storedToolResultLimitEnabled(raw);
   merged.toolResultLimitMode = toolResultLimitMode(raw);
   if (raw.toolResultMaxBytes !== undefined && nonNegativeInteger(raw.toolResultMaxBytes) === undefined) {
     merged.toolResultMaxBytes = DEFAULT_RUN_RESOURCE_SETTINGS.toolResultMaxBytes;
@@ -279,6 +294,24 @@ export function normalizeRunResourceSettings(stored: unknown): RunResourceSettin
     merged.toolResultMaxLines = DEFAULT_RUN_RESOURCE_SETTINGS.toolResultMaxLines;
   }
   return merged;
+}
+
+/**
+ * The settings file to store after a change from the Settings page. The switch
+ * and the mode are written out, so a later change of the defaults cannot flip
+ * what the person sees today.
+ */
+export function toolResultLimitUpdate(
+  stored: Partial<RunResourceSettings>,
+  patch: ToolResultLimitPatch,
+): Partial<RunResourceSettings> {
+  const normalized = normalizeRunResourceSettings(stored);
+  return {
+    ...stored,
+    toolResultTruncationEnabled: normalized.toolResultTruncationEnabled,
+    toolResultLimitMode: normalized.toolResultLimitMode,
+    ...patch,
+  };
 }
 
 /** The Settings page's view of the stored settings. */
@@ -303,4 +336,46 @@ export function kilobytesToToolResultBytes(text: string): number | null {
 /** Bytes shown as whole kilobytes (rounded up, so a limit is never understated as 0 KB). */
 export function toolResultBytesToKilobytes(bytes: number): number {
   return Math.max(0, Math.ceil(bytes / KB));
+}
+
+// --- Settings slider -----------------------------------------------------------
+
+/** One stop of the Settings slider. */
+export type ToolResultLimitChoice =
+  | { kind: 'off' }
+  | { kind: 'auto' }
+  | { kind: 'size'; bytes: number };
+
+/** The stop that shows the saved settings. */
+export function toolResultLimitChoice(settings: ToolResultLimitSettings): ToolResultLimitChoice {
+  if (!settings.toolResultTruncationEnabled) return { kind: 'off' };
+  if (settings.toolResultLimitMode === 'auto') return { kind: 'auto' };
+  return { kind: 'size', bytes: settings.toolResultMaxBytes };
+}
+
+/**
+ * The slider's stops, smallest change first: Off, Automatic, then the sizes.
+ * A saved size that is not one of them (set through the API or an older
+ * version) gets a stop of its own, so opening Settings never changes it.
+ */
+export function toolResultLimitChoices(saved: ToolResultLimitChoice): ToolResultLimitChoice[] {
+  const sizes = new Set<number>(TOOL_RESULT_SLIDER_KB.map((kb) => kb * KB));
+  if (saved.kind === 'size') sizes.add(saved.bytes);
+  return [
+    { kind: 'off' },
+    { kind: 'auto' },
+    ...[...sizes].sort((a, b) => a - b).map((bytes): ToolResultLimitChoice => ({ kind: 'size', bytes })),
+  ];
+}
+
+export function sameToolResultLimitChoice(a: ToolResultLimitChoice, b: ToolResultLimitChoice): boolean {
+  if (a.kind === 'size' && b.kind === 'size') return a.bytes === b.bytes;
+  return a.kind === b.kind;
+}
+
+/** The change the Settings page sends when a stop is chosen. */
+export function toolResultLimitChoicePatch(choice: ToolResultLimitChoice): ToolResultLimitPatch {
+  if (choice.kind === 'off') return { toolResultTruncationEnabled: false };
+  if (choice.kind === 'auto') return { toolResultTruncationEnabled: true, toolResultLimitMode: 'auto' };
+  return { toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: choice.bytes };
 }

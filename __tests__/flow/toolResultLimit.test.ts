@@ -1,5 +1,5 @@
 /**
- * Tool result size limit (issue #1226): the one rule every tool-result path
+ * Tool result size limit (issues #1226 and #1491): the one rule every tool-result path
  * uses to decide what moves to a run resource, plus the checks the Settings
  * page and its API apply to what a person types.
  */
@@ -9,8 +9,13 @@ import {
   normalizeRunResourceSettings,
   normalizeStepToolResultLimit,
   resolveToolResultBound,
+  sameToolResultLimitChoice,
   toolResultBytesToKilobytes,
+  toolResultLimitChoice,
+  toolResultLimitChoicePatch,
+  toolResultLimitChoices,
   toolResultLimitSettings,
+  toolResultLimitUpdate,
   toolResultSafetyBytes,
   validateToolResultLimitPatch,
 } from '@/shared/toolResultLimit';
@@ -23,13 +28,22 @@ const on = (extra: Partial<RunResourceSettings> = {}): RunResourceSettings => ({
 });
 
 describe('resolveToolResultBound', () => {
-  it('is on by default, so a large result is moved once instead of riding along on every later call', () => {
-    expect(DEFAULT_RUN_RESOURCE_SETTINGS.toolResultTruncationEnabled).toBe(true);
+  it('is off by default (#1491): results reach the model whole, only the safety ceiling stays', () => {
+    expect(DEFAULT_RUN_RESOURCE_SETTINGS.toolResultTruncationEnabled).toBe(false);
     expect(resolveToolResultBound(DEFAULT_RUN_RESOURCE_SETTINGS, 200_000)).toEqual({
-      maxBytes: 16 * 1024, maxLines: 10_000, reason: 'limit', safetyBytes: 400_000, contextWindow: 200_000, contextWindowKnown: true,
+      maxBytes: 400_000, maxLines: 0, reason: 'safety', safetyBytes: 400_000, contextWindow: 200_000, contextWindowKnown: true,
     });
-    expect(resolveToolResultBound(undefined, 200_000)).toMatchObject({ maxBytes: 16 * 1024, reason: 'limit' });
-    expect(resolveToolResultBound({}, 200_000)).toMatchObject({ maxBytes: 16 * 1024, reason: 'limit' });
+    expect(resolveToolResultBound(undefined, 200_000)).toMatchObject({ maxBytes: 400_000, maxLines: 0, reason: 'safety' });
+    expect(resolveToolResultBound({}, 200_000)).toMatchObject({ maxBytes: 400_000, maxLines: 0, reason: 'safety' });
+    // A 200 KB bash output fits a 200,000-token model whole.
+    expect(200 * 1024).toBeLessThan(resolveToolResultBound(DEFAULT_RUN_RESOURCE_SETTINGS, 200_000).maxBytes);
+  });
+
+  it('keeps a last-resort guard for a result larger than the whole context window', () => {
+    // 1 MB against a 128K-token model (about 512 KB): moved, not sent.
+    const bound = resolveToolResultBound(DEFAULT_RUN_RESOURCE_SETTINGS, 128_000);
+    expect(bound).toMatchObject({ reason: 'safety', maxBytes: 256_000 });
+    expect(1024 * 1024).toBeGreaterThan(bound.maxBytes);
   });
 
   it('switched off, only applies the safety ceiling (half the window, no line limit)', () => {
@@ -43,7 +57,7 @@ describe('resolveToolResultBound', () => {
     for (const window of [undefined, 0, -5, Number.NaN, Number.POSITIVE_INFINITY]) {
       expect(resolveToolResultBound(offSettings, window))
         .toMatchObject({ maxBytes: 256 * 1024, contextWindow: 131_072, contextWindowKnown: false });
-      expect(resolveToolResultBound(DEFAULT_RUN_RESOURCE_SETTINGS, window))
+      expect(resolveToolResultBound(on(), window))
         .toMatchObject({ maxBytes: 16 * 1024, contextWindow: 131_072, contextWindowKnown: false });
     }
   });
@@ -142,17 +156,47 @@ describe('normalizeRunResourceSettings', () => {
       toolResultTruncationEnabled: 'true', toolResultMaxBytes: 'big', toolResultMaxLines: -4, autoCaptureEnabled: false,
     });
     expect(settings).toMatchObject({
-      toolResultTruncationEnabled: true, toolResultLimitMode: 'auto',
+      toolResultTruncationEnabled: false, toolResultLimitMode: 'auto',
       toolResultMaxBytes: DEFAULT_RUN_RESOURCE_SETTINGS.toolResultMaxBytes,
       toolResultMaxLines: DEFAULT_RUN_RESOURCE_SETTINGS.toolResultMaxLines,
       autoCaptureEnabled: false,
     });
   });
 
-  it('keeps an explicit off and falls back to on for a missing or broken switch', () => {
+  it('keeps an explicit switch and falls back to off for a missing or broken one', () => {
     expect(normalizeRunResourceSettings({ toolResultTruncationEnabled: false }).toolResultTruncationEnabled).toBe(false);
-    expect(normalizeRunResourceSettings({}).toolResultTruncationEnabled).toBe(true);
-    expect(normalizeRunResourceSettings({ toolResultTruncationEnabled: 1 }).toolResultTruncationEnabled).toBe(true);
+    expect(normalizeRunResourceSettings({ toolResultTruncationEnabled: true }).toolResultTruncationEnabled).toBe(true);
+    expect(normalizeRunResourceSettings({}).toolResultTruncationEnabled).toBe(false);
+    expect(normalizeRunResourceSettings({ toolResultTruncationEnabled: 1 }).toolResultTruncationEnabled).toBe(false);
+  });
+
+  it('moves a workspace on the old automatic default to off (#1491)', () => {
+    // What #1500 saved after someone changed only the line limit: the mode, never the switch.
+    expect(normalizeRunResourceSettings({ toolResultLimitMode: 'auto', toolResultMaxLines: 500 }))
+      .toMatchObject({ toolResultTruncationEnabled: false, toolResultMaxLines: 500 });
+    // A file written before #1226 with a hand-set size was off until #1500 made the limit default on.
+    expect(normalizeRunResourceSettings({ toolResultMaxBytes: 50_000 }))
+      .toMatchObject({ toolResultTruncationEnabled: false, toolResultLimitMode: 'custom', toolResultMaxBytes: 50_000 });
+  });
+
+  it('keeps a limit someone chose on purpose (#1491)', () => {
+    // Switched on by hand, with the automatic size.
+    expect(normalizeRunResourceSettings({ toolResultTruncationEnabled: true, toolResultLimitMode: 'auto' }))
+      .toMatchObject({ toolResultTruncationEnabled: true, toolResultLimitMode: 'auto' });
+    // A custom size picked while #1500 had the limit on by default: saved without the switch.
+    expect(normalizeRunResourceSettings({ toolResultLimitMode: 'custom', toolResultMaxBytes: 32 * 1024 }))
+      .toMatchObject({ toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 32 * 1024 });
+    // Switched off by hand stays off whatever size is saved.
+    expect(normalizeRunResourceSettings({ toolResultTruncationEnabled: false, toolResultLimitMode: 'custom', toolResultMaxBytes: 32 * 1024 }))
+      .toMatchObject({ toolResultTruncationEnabled: false });
+  });
+
+  it('writes the switch and the mode out on every save, so a later default cannot flip them', () => {
+    expect(toolResultLimitUpdate({ textThresholdChars: 4096 }, { toolResultMaxLines: 9 })).toEqual({
+      textThresholdChars: 4096, toolResultTruncationEnabled: false, toolResultLimitMode: 'auto', toolResultMaxLines: 9,
+    });
+    expect(toolResultLimitUpdate({ toolResultLimitMode: 'custom', toolResultMaxBytes: 32 * 1024 }, { toolResultMaxLines: 9 }))
+      .toMatchObject({ toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 32 * 1024 });
   });
 
   it('gives the Settings page exactly its four fields', () => {
@@ -215,5 +259,47 @@ describe('the step limit in an agent description (FlowSpec)', () => {
       expect(stepOf(compiled).data.properties?.toolResultLimit).toBeUndefined();
       expect(compiled.issues.map((issue) => issue.code)).toContain('invalid-tool-result-limit');
     }
+  });
+});
+
+describe('the Settings slider', () => {
+  const values = (extra: Partial<ReturnType<typeof toolResultLimitSettings>> = {}) => ({
+    toolResultTruncationEnabled: true, toolResultLimitMode: 'custom' as const,
+    toolResultMaxBytes: 256 * 1024, toolResultMaxLines: 10_000, ...extra,
+  });
+  const labels = (choices: ReturnType<typeof toolResultLimitChoices>) => choices
+    .map((choice) => (choice.kind === 'size' ? choice.bytes / 1024 : choice.kind));
+
+  it('goes from off over automatic to 1 MB', () => {
+    expect(labels(toolResultLimitChoices({ kind: 'off' }))).toEqual(['off', 'auto', 32, 64, 128, 256, 512, 1024]);
+  });
+
+  it('shows the saved settings on the right stop', () => {
+    expect(toolResultLimitChoice(values({ toolResultTruncationEnabled: false }))).toEqual({ kind: 'off' });
+    expect(toolResultLimitChoice(values({ toolResultLimitMode: 'auto' }))).toEqual({ kind: 'auto' });
+    expect(toolResultLimitChoice(values())).toEqual({ kind: 'size', bytes: 256 * 1024 });
+  });
+
+  it('gives a saved size that is no stop a stop of its own, in order', () => {
+    expect(labels(toolResultLimitChoices({ kind: 'size', bytes: 50 * 1024 }))).toEqual(['off', 'auto', 32, 50, 64, 128, 256, 512, 1024]);
+    expect(labels(toolResultLimitChoices({ kind: 'size', bytes: 4 * 1024 * 1024 })).at(-1)).toBe(4096);
+    expect(labels(toolResultLimitChoices({ kind: 'size', bytes: 64 * 1024 }))).toHaveLength(8);
+  });
+
+  it('turns a stop into the change the API accepts', () => {
+    for (const choice of toolResultLimitChoices({ kind: 'off' })) {
+      expect(validateToolResultLimitPatch(toolResultLimitChoicePatch(choice)).ok).toBe(true);
+    }
+    expect(toolResultLimitChoicePatch({ kind: 'off' })).toEqual({ toolResultTruncationEnabled: false });
+    expect(toolResultLimitChoicePatch({ kind: 'auto' })).toEqual({ toolResultTruncationEnabled: true, toolResultLimitMode: 'auto' });
+    expect(toolResultLimitChoicePatch({ kind: 'size', bytes: 1024 * 1024 }))
+      .toEqual({ toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 1024 * 1024 });
+  });
+
+  it('compares stops by kind and size', () => {
+    expect(sameToolResultLimitChoice({ kind: 'size', bytes: 1 }, { kind: 'size', bytes: 1 })).toBe(true);
+    expect(sameToolResultLimitChoice({ kind: 'size', bytes: 1 }, { kind: 'size', bytes: 2 })).toBe(false);
+    expect(sameToolResultLimitChoice({ kind: 'off' }, { kind: 'auto' })).toBe(false);
+    expect(sameToolResultLimitChoice({ kind: 'auto' }, { kind: 'auto' })).toBe(true);
   });
 });

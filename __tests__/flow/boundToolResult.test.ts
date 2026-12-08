@@ -128,6 +128,21 @@ describe('boundToolResult FLUJO boundary', () => {
     expect(writeRunResourceMock).not.toHaveBeenCalled();
   });
 
+  it('with the default settings sends a 200 KB result whole and moves one larger than the whole window (#1491)', async () => {
+    const defaults = { ...baseInput(''), settings: DEFAULT_RUN_RESOURCE_SETTINGS, contextWindow: 200_000 };
+    const bashOutput = Array.from({ length: 5_000 }, (_, index) => `line ${index} ${'y'.repeat(40)}`).join('\n');
+    expect(Buffer.byteLength(bashOutput, 'utf8')).toBeGreaterThan(200 * 1024);
+    expect(await boundToolResult({ ...defaults, content: bashOutput })).toEqual({ content: bashOutput, spilled: false });
+    expect(writeRunResourceMock).not.toHaveBeenCalled();
+
+    // 200,000 tokens are about 800,000 bytes; this result cannot fit at all.
+    const huge = `START${'z'.repeat(1_000_000)}END`;
+    const outcome = await boundToolResult({ ...defaults, content: huge });
+    expect(outcome).toMatchObject({ spilled: true, reason: 'safety', uri: 'flujo://run/conv-1/res-1' });
+    expect(outcome.content).toContain("too large for the model's context window (200000 tokens)");
+    expect(Buffer.byteLength(outcome.content, 'utf8')).toBeLessThanOrEqual(400_000 + 1_024);
+  });
+
   it.each(['stored', 'refused'])('still moves a result too big for the model when the limit is off (%s spill)', async (spill) => {
     // Unknown window ⇒ 128K tokens ⇒ a 262,144-byte safety ceiling.
     const content = `START${'x'.repeat(300_000)}END`;

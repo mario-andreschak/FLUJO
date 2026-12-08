@@ -1,6 +1,7 @@
 /**
- * Settings → Experimental features → Context management → "Move large tool
- * results to a resource" (issue #1226).
+ * Settings → Advanced → Context management → "Move large tool results to a
+ * resource" (issues #1226 and #1491): one slider from Off over Automatic to
+ * 1 MB, plus a line limit.
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ToolResultLimitSettings from '@/frontend/components/Settings/ToolResultLimitSettings';
@@ -11,6 +12,8 @@ type Values = {
   toolResultMaxBytes: number;
   toolResultMaxLines: number;
 };
+
+const NAME = 'Move large tool results to a resource';
 
 describe('ToolResultLimitSettings', () => {
   const originalFetch = global.fetch;
@@ -36,54 +39,76 @@ describe('ToolResultLimitSettings', () => {
     .filter(([, init]) => init?.method === 'PATCH')
     .map(([, init]) => JSON.parse(String(init.body)));
 
-  it('shows a switched-off setting and explains the automatic size with real numbers', async () => {
+  it('starts at Off, says results go to the model whole and explains the safety net', async () => {
     render(<ToolResultLimitSettings />);
-    const toggle = await screen.findByRole('switch', { name: 'Move large tool results to a resource' });
-    expect(toggle).not.toBeChecked();
-    expect(screen.getByText(/about 16 KB for a 200,000-token model, and 16 KB when the model does not state its window/)).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: 'Automatic (based on the model)' })).toBeDisabled();
-    expect(screen.getByRole('spinbutton', { name: 'Size limit (KB)' })).toBeDisabled();
+    const slider = await screen.findByRole('slider', { name: NAME });
+    expect(slider).toHaveAttribute('aria-valuetext', 'Off');
+    expect(slider).toHaveAttribute('aria-valuemax', '7');
+    expect(screen.getByText('Off: every tool result goes to the model whole.')).toBeInTheDocument();
+    expect(screen.getByText(/Safety net, always on: a single result larger than half of the model’s context window/)).toBeInTheDocument();
+    expect(screen.getByText('1 MB')).toBeInTheDocument();
+    expect(screen.getByRole('spinbutton', { name: 'Line limit' })).toBeDisabled();
   });
 
-  it('turns the limit on, switches to a custom size and saves it in bytes', async () => {
+  it('saves the size the slider is moved to, in bytes, and shows it', async () => {
     render(<ToolResultLimitSettings />);
-    fireEvent.click(await screen.findByRole('switch', { name: 'Move large tool results to a resource' }));
-    await waitFor(() => expect(patches()).toEqual([{ toolResultTruncationEnabled: true }]));
+    const slider = await screen.findByRole('slider', { name: NAME });
+    fireEvent.change(slider, { target: { value: '5' } });
+    await waitFor(() => expect(patches()).toEqual([
+      { toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 256 * 1024 },
+    ]));
     expect(await screen.findByText('Saved. The next tool call uses the new setting.')).toBeInTheDocument();
+    expect(slider).toHaveAttribute('aria-valuetext', '256 KB');
+    expect(screen.getByText('Results larger than 256 KB are moved to a resource.')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('radio', { name: 'Custom size' }));
-    await waitFor(() => expect(patches()).toContainEqual({ toolResultLimitMode: 'custom' }));
+    fireEvent.change(slider, { target: { value: '7' } });
+    await waitFor(() => expect(patches()).toContainEqual(
+      { toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 1024 * 1024 },
+    ));
+    await waitFor(() => expect(slider).toHaveAttribute('aria-valuetext', '1 MB'));
 
-    const size = await screen.findByRole('spinbutton', { name: 'Size limit (KB)' });
-    await waitFor(() => expect(size).toBeEnabled());
-    fireEvent.change(size, { target: { value: '32' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save limits' }));
-    await waitFor(() => expect(patches()).toContainEqual({ toolResultMaxBytes: 32 * 1024, toolResultMaxLines: 10_000 }));
+    fireEvent.change(slider, { target: { value: '1' } });
+    await waitFor(() => expect(patches()).toContainEqual({ toolResultTruncationEnabled: true, toolResultLimitMode: 'auto' }));
+    expect(await screen.findByText(/Between 16 KB and 64 KB, growing with the model’s context window/)).toBeInTheDocument();
+
+    fireEvent.change(slider, { target: { value: '0' } });
+    await waitFor(() => expect(patches().at(-1)).toEqual({ toolResultTruncationEnabled: false }));
+    await waitFor(() => expect(slider).toHaveAttribute('aria-valuetext', 'Off'));
   });
 
-  it('refuses a size outside 1 to 102,400 KB before anything is sent', async () => {
-    current = { ...current, toolResultTruncationEnabled: true, toolResultLimitMode: 'custom' };
+  it('keeps a saved size that is none of the stops on a stop of its own', async () => {
+    current = { ...current, toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 50 * 1024 };
     render(<ToolResultLimitSettings />);
-    const size = await screen.findByRole('spinbutton', { name: 'Size limit (KB)' });
-    fireEvent.change(size, { target: { value: '0' } });
-    expect(screen.getByText('Enter a whole number of kilobytes from 1 to 102,400.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save limits' })).toBeDisabled();
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Line limit' }), { target: { value: '-1' } });
-    expect(screen.getByText('Enter a whole number from 0 to 10,000,000.')).toBeInTheDocument();
+    const slider = await screen.findByRole('slider', { name: NAME });
+    expect(slider).toHaveAttribute('aria-valuetext', '50 KB');
+    expect(slider).toHaveAttribute('aria-valuemax', '8');
     expect(patches()).toEqual([]);
   });
 
-  it('says so when the setting cannot be loaded or saved', async () => {
+  it('saves the line limit while the limit is on and refuses a bad one', async () => {
+    current = { ...current, toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 64 * 1024 };
+    render(<ToolResultLimitSettings />);
+    const lines = await screen.findByRole('spinbutton', { name: 'Line limit' });
+    expect(lines).toBeEnabled();
+    fireEvent.change(lines, { target: { value: '-1' } });
+    expect(screen.getByText('Enter a whole number from 0 to 10,000,000.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save line limit' })).toBeDisabled();
+    fireEvent.change(lines, { target: { value: '500' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save line limit' }));
+    await waitFor(() => expect(patches()).toEqual([{ toolResultMaxLines: 500 }]));
+  });
+
+  it('says so when the setting cannot be loaded or saved, and shows what is still saved', async () => {
     fetchMock.mockImplementationOnce(async () => ({ ok: false, json: async () => ({}) }));
     const { unmount } = render(<ToolResultLimitSettings />);
     expect(await screen.findByText('Could not load the tool result size limit.')).toBeInTheDocument();
     unmount();
 
     render(<ToolResultLimitSettings />);
-    const toggle = await screen.findByRole('switch', { name: 'Move large tool results to a resource' });
+    const slider = await screen.findByRole('slider', { name: NAME });
     fetchMock.mockImplementationOnce(async () => ({ ok: false, json: async () => ({ error: 'save-failed' }) }));
-    fireEvent.click(toggle);
+    fireEvent.change(slider, { target: { value: '3' } });
     expect(await screen.findByText('Could not save the tool result size limit. Try again.')).toBeInTheDocument();
-    expect(toggle).not.toBeChecked();
+    expect(slider).toHaveAttribute('aria-valuetext', 'Off');
   });
 });
