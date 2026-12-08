@@ -86,6 +86,7 @@ const KEY = 'synthetic-local-key';
 const usageMetadata = { promptTokenCount: 12, candidatesTokenCount: 5, totalTokenCount: 17 };
 const declarations = (body: GenAiRequest) => (body.tools ?? []).flatMap(tool => tool.functionDeclarations?.map(entry => entry.name) ?? []);
 const texts = (body: GenAiRequest) => (body.contents ?? []).flatMap(content => (content.parts ?? []).map(part => part.text ?? ''));
+const newestAsk = (body: GenAiRequest) => texts(body).filter(text => text.includes('<flujo_request>')).at(-1) ?? '';
 const responses = (body: GenAiRequest) => (body.contents ?? []).flatMap(content => content.parts ?? []).filter(part => part.functionResponse);
 
 function respond(res: ServerResponse, streaming: boolean, parts: object[]): void {
@@ -413,7 +414,7 @@ async function useCheckedAgy(source: string): Promise<string> {
   it('continues one ACP session over turns and a FLUJO restart, sending only new messages and counting each turn once', async () => {
     const standIn = await startStandIn((body, res, streaming) => {
       const said = JSON.stringify(body.contents ?? []);
-      const asked = texts(body).filter(text => text.includes('<flujo_request>')).at(-1) ?? '';
+      const asked = newestAsk(body);
       const answer = asked.includes('Which word') ? said.includes('the word pear') ? 'pear' : said.includes('the word apple') ? 'apple' : 'unknown'
         : asked.includes('Which number') ? said.includes('the number 7') ? '7' : 'unknown' : 'Noted.';
       respond(res, streaming, [{ text: answer }]);
@@ -432,7 +433,8 @@ async function useCheckedAgy(source: string): Promise<string> {
       const before = standIn.mainRequests.length;
       const messages = [...history, { role: 'user', content: text }] as Messages;
       const result = await adapter.createCompletion(input({ conversationId: 'flujo-conversation', nodeId: 'process-node', sessionResume: true, messages }));
-      const request = standIn.mainRequests.slice(before).find(sent => JSON.stringify(sent.contents ?? []).includes(text));
+      // The turn's own request: its newest FLUJO request carries this text, the way the stand-in reads it.
+      const request = standIn.mainRequests.slice(before).find(sent => newestAsk(sent).includes(text));
       const sent = request ? texts(request) : [];
       const seen = (needle: string) => sent.filter(each => each.includes(needle)).length;
       return { reply: String(result.completion.choices[0].message.content).trim(), total: result.completion.usage?.total_tokens,

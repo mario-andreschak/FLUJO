@@ -145,13 +145,14 @@ describe('reloading CLI model lists while the editor is open', () => {
     const suspended = 'Google has suspended Antigravity for the Google account signed in on this computer. Google says: "…"';
     mockDiscover.mockRejectedValueOnce(Object.assign(new Error(suspended), { status: 403, data: { error: suspended, code: 'antigravity_sign_in_suspended' } }));
     openEditor({ ...model, provider: 'antigravity-cli', adapter: 'antigravity-cli', name: 'default' });
-    expect(await screen.findByText(suspended)).toBeInTheDocument();
+    expect(await screen.findByText(/Google has suspended Antigravity for the Google account signed in on this computer, for a violation of its terms/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'https://forms.gle/hGzM9MEUv2azZsrb9' })).toBeInTheDocument();
     expect(screen.queryByText(/Could not load Antigravity models/)).not.toBeInTheDocument();
 
     mockDiscover.mockRejectedValueOnce(new Error('Provider catalogue request failed'));
     fireEvent.click(screen.getByRole('button', { name: 'Reload models' }));
     expect(await screen.findByText(/Could not load Antigravity models/)).toBeInTheDocument();
-    expect(screen.queryByText(suspended)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Google has suspended Antigravity/)).not.toBeInTheDocument();
   });
 });
 
