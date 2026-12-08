@@ -47,7 +47,8 @@ async function GET_handler(_request: NextRequest, { params }: RouteContext) {
 /**
  * PUT /api/flow/{id}
  * Update an existing flow. The path ID is authoritative and overrides any ID in the
- * body. Returns 404 when the flow does not exist (use POST /api/flow to create).
+ * body. The stored star and folder are kept; change them with PATCH. Returns 404
+ * when the flow does not exist (use POST /api/flow to create).
  */
 async function PUT_handler(request: NextRequest, { params }: RouteContext) {
   const _lock = await assertUnlocked();
@@ -73,9 +74,13 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
     if (conflict) return conflict;
 
     // The path segment is the source of truth for which flow is being updated.
+    // The star and folder change only through PATCH, so a page holding an
+    // older copy cannot undo one set elsewhere (#1555).
     const flow: Flow = {
       ...body,
       id,
+      favorite: existing.favorite,
+      folder: existing.folder,
       // Ownership is server-authored and cannot be forged or removed by Builder saves.
       ...(existing.personaOwnership
         ? { personaOwnership: existing.personaOwnership }
@@ -121,7 +126,7 @@ async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
     }
     const outcome = await setFlowLabels(id, change, await currentSharedEditor());
     if (outcome.status === 'not-found') return json({ error: `Flow "${id}" not found` }, 404);
-    if (outcome.status === 'failed') return json({ error: outcome.error }, outcome.busy ? 409 : 400);
+    if (outcome.status === 'failed') return json({ error: outcome.error }, 400);
     return json(outcome.flow, 200);
   } catch (error) {
     log.error('Error handling PATCH request', error);

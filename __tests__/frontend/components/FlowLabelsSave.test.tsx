@@ -38,6 +38,7 @@ jest.mock('@/frontend/components/Flow/FlowDashboard', () => ({
           {`${flow.name} | ${flow.description ?? ''} | ${flow.favorite ? 'starred' : 'plain'} | ${flow.folder ?? 'no folder'}`}
           <button type="button" onClick={() => onToggleFavorite(flow.id)}>Star {flow.name}</button>
           <button type="button" onClick={() => onSetFolder(flow.id, ' Work ')}>File {flow.name}</button>
+          <button type="button" onClick={() => onSetFolder(flow.id, '  ')}>Unfile {flow.name}</button>
         </li>
       ))}
     </ul>
@@ -86,6 +87,11 @@ describe('starring or filing an agent on the Agents page (#1555)', () => {
 
     await waitFor(() => expect(screen.getByTestId('card-writer')).toHaveTextContent('saved in another tab | plain | Work'));
     expect(mockSetFlowLabels).toHaveBeenCalledWith('writer', { folder: 'Work' });
+
+    mockSetFlowLabels.mockResolvedValue({ success: true, flow: { ...savedElsewhere, updatedAt: 4 } });
+    fireEvent.click(screen.getByRole('button', { name: 'Unfile Writer' }));
+    await waitFor(() => expect(screen.getByTestId('card-writer')).toHaveTextContent('no folder'));
+    expect(mockSetFlowLabels).toHaveBeenLastCalledWith('writer', { folder: null });
     expect(mockUpdateFlow).not.toHaveBeenCalled();
   });
 });

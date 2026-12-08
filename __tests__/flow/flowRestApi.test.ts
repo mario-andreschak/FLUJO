@@ -196,12 +196,12 @@ describe('Flow REST API', () => {
 describe('PATCH /api/flow/{id} stars or files a flow without sending it back (#1555)', () => {
   it('keeps changes saved elsewhere since the page loaded', async () => {
     await createFlow(req(flowFixture()));
-    const newer = flowFixture({ name: 'Renamed in another tab', folder: 'Old' });
+    const newer = flowFixture({ name: 'Renamed in another tab' });
     expect((await putFlow(req(newer), ctx('f1'))).status).toBe(200);
 
     const starred = await patchFlow(req({ favorite: true }), ctx('f1'));
     expect(starred.status).toBe(200);
-    await expect(starred.json()).resolves.toMatchObject({ name: 'Renamed in another tab', folder: 'Old', favorite: true });
+    await expect(starred.json()).resolves.toMatchObject({ name: 'Renamed in another tab', favorite: true });
 
     const filed = await patchFlow(req({ folder: '  Work  ' }), ctx('f1'));
     await expect(filed.json()).resolves.toMatchObject({ name: 'Renamed in another tab', folder: 'Work', favorite: true });
@@ -227,5 +227,21 @@ describe('PATCH /api/flow/{id} stars or files a flow without sending it back (#1
 
   it('answers 404 for a flow that does not exist', async () => {
     expect((await patchFlow(req({ favorite: true }), ctx('missing'))).status).toBe(404);
+  });
+
+  it('stars a flow saved before save times were stored', async () => {
+    (collections.flows ??= {}).legacy = flowFixture({ id: 'legacy', name: 'Legacy' });
+    await listFlows();
+    const res = await patchFlow(req({ favorite: true }), ctx('legacy'));
+    expect(res.status).toBe(200);
+    expect(collections.flows.legacy).toMatchObject({ name: 'Legacy', favorite: true });
+  });
+
+  it('a whole-flow save from an older copy keeps the star and folder set since', async () => {
+    await createFlow(req(flowFixture()));
+    await patchFlow(req({ favorite: true, folder: 'Work' }), ctx('f1'));
+    const res = await putFlow(req(flowFixture({ name: 'Edited in the builder' })), ctx('f1'));
+    expect(res.status).toBe(200);
+    expect(collections.flows.f1).toMatchObject({ name: 'Edited in the builder', favorite: true, folder: 'Work' });
   });
 });
