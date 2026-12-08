@@ -110,14 +110,138 @@ export async function landVersionCommit({ git, gh, version, localSha, baseSha, w
   return merged;
 }
 
-export function watchRelease({ run, identity }) {
-  try {
-    run('gh', ['run', 'watch', String(identity.runId), '--repo', RELEASE_REPOSITORY, '--exit-status', '--interval', '15'], { stdio: 'inherit', timeout: 6 * 60 * 60_000 });
-  } catch (error) {
-    throw new Error(`Release ${identity.version} failed or stopped waiting. Resume the same tested artifacts with npm run release -- --resume ${identity.runId}. https://github.com/${RELEASE_REPOSITORY}/actions/runs/${identity.runId}`, { cause: error });
-  }
-  const details = JSON.parse(run('gh', ['api', `repos/${RELEASE_REPOSITORY}/actions/runs/${identity.runId}`]));
+const WATCH_TIMEOUT_MS = 6 * 60 * 60_000;
+const WATCH_POLL_MS = 30_000;
+/** Jobs of publish-npm.yml that write to npm or tags; once one has started, the run's revision is fixed. */
+const WRITING_JOBS = new Set(['publish', 'finalize']);
+/** Assumed length of one verify.yml run when GitHub lists none that finished. */
+const ASSUMED_CHECK_MS = 60 * 60_000;
+const api = (run, endpoint) => JSON.parse(run('gh', ['api', `repos/${RELEASE_REPOSITORY}/${endpoint}`]));
+
+function confirmRelease(run, identity, details) {
   const confirmed = validateReleaseRun(details, readReleaseWorkflow(run).id);
   if (confirmed.sha !== identity.sha || confirmed.version !== identity.version
       || details.status !== 'completed' || details.conclusion !== 'success') throw new Error('Release did not confirm exact-revision success.');
+}
+
+/**
+ * Whether a release may move to the commit main moved on to (#1591): only while main still carries
+ * the same version, the released commit is one of its ancestors, the version has no tag yet and the
+ * run has not started writing to npm. Returns { action: 'stay' | 'follow' | 'refuse', reason }.
+ */
+export function followDecision({ identity, main, mainVersion, isAncestor, tagExists, writing }) {
+  if (main === identity.sha) return { action: 'stay' };
+  const moved = `main moved from ${identity.sha.slice(0, 8)} to ${main.slice(0, 8)}`;
+  if (mainVersion !== identity.version) {
+    return { action: 'refuse', reason: `${moved}, and main now carries version ${mainVersion} instead of ${identity.version}. That is another release; nothing more was published for ${identity.version}.` };
+  }
+  if (tagExists) return { action: 'refuse', reason: `${moved}, but the tag v${identity.version} already exists, so this version is already released from another commit.` };
+  if (!isAncestor) return { action: 'refuse', reason: `${moved}, and the version commit ${identity.sha.slice(0, 8)} is no longer part of main's history (main was rewritten).` };
+  if (writing) return { action: 'refuse', reason: `${moved} after run ${identity.runId} started publishing, so it cannot move to the new commit. Let the run finish or fail, then decide.` };
+  return { action: 'follow', reason: `${moved} with the same version ${identity.version} and no tag yet` };
+}
+
+/** What followDecision needs, read from GitHub. */
+export function readMainFacts({ run, identity }) {
+  const main = run('gh', ['api', `repos/${RELEASE_REPOSITORY}/git/ref/heads/main`, '--jq', '.object.sha']);
+  if (main === identity.sha) return { identity, main };
+  const manifest = api(run, `contents/package.json?ref=${main}`);
+  const mainVersion = JSON.parse(Buffer.from(manifest.content ?? '', 'base64').toString('utf8')).version;
+  // Only the status: the full comparison carries every patch and can outgrow the command's output.
+  const comparison = run('gh', ['api', `repos/${RELEASE_REPOSITORY}/compare/${identity.sha}...${main}`, '--jq', '.status']);
+  let tagExists = true;
+  try { api(run, `git/ref/tags/v${identity.version}`); } catch (error) {
+    if (!/404|Not Found/i.test(String(error.message))) throw error;
+    tagExists = false;
+  }
+  // Every attempt: a resumed run's earlier attempt may already have published some packages.
+  const jobs = identity.runId ? api(run, `actions/runs/${identity.runId}/jobs?filter=all&per_page=100`).jobs ?? [] : [];
+  const writing = jobs.some((job) => WRITING_JOBS.has(job.name) && job.conclusion !== 'skipped'
+    && job.status !== 'queued' && job.status !== 'waiting' && job.started_at);
+  return { identity, main, mainVersion, isAncestor: ['ahead', 'identical'].includes(comparison), tagExists, writing };
+}
+
+/**
+ * How many times one release may follow main: as many check runs as fit in the time the release
+ * is watched, so a slower check run allows fewer moves and a faster one more.
+ */
+export function followBudget({ run, windowMs = WATCH_TIMEOUT_MS }) {
+  let durations = [];
+  try {
+    durations = (api(run, 'actions/workflows/verify.yml/runs?branch=main&event=push&status=success&per_page=10').workflow_runs ?? [])
+      .map((item) => Date.parse(item.updated_at) - Date.parse(item.run_started_at)).filter((ms) => Number.isFinite(ms) && ms > 0)
+      .sort((a, b) => a - b);
+  } catch { /* fall back to the assumed length */ }
+  const checkMs = durations.length ? durations[Math.floor(durations.length / 2)] : ASSUMED_CHECK_MS;
+  return { moves: Math.max(1, Math.floor(windowMs / checkMs)), checkMinutes: Math.round(checkMs / 60_000) };
+}
+
+/** Cancels a release run; one that already finished counts as cancelled. Throws when it is still running. */
+export function cancelRun(run, runId) {
+  try {
+    run('gh', ['run', 'cancel', String(runId), '--repo', RELEASE_REPOSITORY]);
+  } catch (error) {
+    if (api(run, `actions/runs/${runId}`).status !== 'completed') {
+      throw new Error(`Could not cancel release run ${runId}, so no run was started for the new main commit: ${error.message}`, { cause: error });
+    }
+  }
+}
+
+/**
+ * Waits for the release run to finish. When main moves on while it runs, it follows main within
+ * followDecision's rules: cancels the old run, starts one for the new commit (which waits for that
+ * commit's verify.yml run) and calls onFollow with the new identity. Returns the identity released.
+ */
+export async function watchRelease({ run, identity, onFollow = () => {}, log = console.log, wait = setTimeout, now = () => Date.now(),
+  pollMs = WATCH_POLL_MS, timeoutMs = WATCH_TIMEOUT_MS, budget = () => followBudget({ run, windowMs: timeoutMs }) }) {
+  const resume = (current) => `Resume the same tested artifacts with npm run release -- --resume ${current.runId}. https://github.com/${RELEASE_REPOSITORY}/actions/runs/${current.runId}`;
+  const deadline = now() + timeoutMs;
+  let current = identity;
+  let limit;
+  let moves = 0;
+  let lastStatus;
+  let unanswered = 0;
+  for (;;) {
+    let details;
+    let facts;
+    try {
+      details = api(run, `actions/runs/${current.runId}`);
+      if (!(details.status === 'completed' && details.conclusion === 'success')) facts = readMainFacts({ run, identity: current });
+      unanswered = 0;
+    } catch (error) {
+      // GitHub or the network may fail for a moment; keep watching until the deadline.
+      if (now() >= deadline) throw new Error(`Release ${current.version} stopped: GitHub did not answer (${error.message}). ${resume(current)}`, { cause: error });
+      if (++unanswered === 1) log(`GitHub did not answer (${error.message}); trying again.`);
+      await wait(pollMs);
+      continue;
+    }
+    if (!facts) {
+      confirmRelease(run, current, details);
+      return current;
+    }
+    const decision = followDecision(facts);
+    if (decision.action === 'refuse') throw new Error(`Release ${current.version} stopped: ${decision.reason}`);
+    if (decision.action === 'follow') {
+      limit ??= budget();
+      if (moves >= limit.moves) {
+        throw new Error(`Release ${current.version} stopped: main moved ${moves + 1} times during it, more than the ${limit.moves} moves that fit in `
+          + `${Math.round(timeoutMs / 60_000)} minutes of ${limit.checkMinutes}-minute check runs. Nothing was published. When merges into main have paused, `
+          + `run git pull --ff-only and npm run release again: it continues version ${current.version} at the newest main commit.`);
+      }
+      cancelRun(run, current.runId);
+      const next = await dispatchRelease({ run, sha: facts.main, version: current.version, wait });
+      moves += 1;
+      log(`\nMain moved on during the release: ${decision.reason}. So the release follows it: run ${current.runId} was cancelled `
+        + `and run ${next.runId} releases ${facts.main.slice(0, 8)} once that commit's checks pass (move ${moves} of at most ${limit.moves}).`
+        + `\nRelease run: https://github.com/${RELEASE_REPOSITORY}/actions/runs/${next.runId}`);
+      current = next;
+      await onFollow(current);
+      continue;
+    }
+    if (details.status === 'completed') throw new Error(`Release ${current.version} failed (${details.conclusion}). ${resume(current)}`);
+    if (details.status !== lastStatus) log(`Release run ${current.runId}: ${details.status}.`);
+    lastStatus = details.status;
+    if (now() >= deadline) throw new Error(`Release ${current.version} stopped waiting after ${Math.round(timeoutMs / 60_000)} minutes. ${resume(current)}`);
+    await wait(pollMs);
+  }
 }
