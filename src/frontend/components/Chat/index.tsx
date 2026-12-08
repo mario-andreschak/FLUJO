@@ -6109,6 +6109,11 @@ const Chat: React.FC = () => {
                   ? t('chat.page.selectOrCreate')
                   : t('chat.page.createToStart')}
               </Typography>
+              {settings?.modelAccess?.quickChat !== false && (
+                <Button variant="contained" startIcon={<BoltIcon />} onClick={sidebarOpenQuickChat} sx={{ borderRadius: 999, px: 2.5 }}>
+                  {t('chat.page.quickChat')}
+                </Button>
+              )}
               <ChatTargetSelector
                 onPersonaNamesLoaded={setPersonaNames}
                 selectedFlowId={null}

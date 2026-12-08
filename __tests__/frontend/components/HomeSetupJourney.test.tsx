@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const mockTryLoadModels = jest.fn();
 const mockLoadFlows = jest.fn();
@@ -276,6 +276,23 @@ describe('setup-first home journey', () => {
     expect(screen.getByRole('button', { name: dismissLabels.ai })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: dismissLabels.talk })).not.toBeInTheDocument();
     expect(screen.queryByText('Connected Apps are optional')).not.toBeInTheDocument();
+  });
+
+  it('lets the person close the optional password hint, and it stays closed (#1510)', async () => {
+    window.localStorage.clear();
+    (globalThis.fetch as jest.Mock).mockImplementation(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const payload = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
+      if (payload.action === 'status') return okJson({ initialized: true, locked: false, protection: 'machine' }) as Response;
+      return okJson({}) as Response;
+    });
+    const first = await renderCompletedDashboard();
+    const hint = await screen.findByText(/Protect stored credentials/);
+    fireEvent.click(within(hint.closest('[role="alert"]') as HTMLElement).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByText(/Protect stored credentials/)).not.toBeInTheDocument();
+    first.unmount();
+    await renderCompletedDashboard();
+    expect(screen.queryByText(/Protect stored credentials/)).not.toBeInTheDocument();
+    window.localStorage.clear();
   });
 
   it('renders no empty setup grid once every setup card is dismissed', async () => {

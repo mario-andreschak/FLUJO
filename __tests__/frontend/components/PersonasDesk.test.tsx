@@ -642,7 +642,7 @@ it('starts ongoing ownership by default without issuing a competing assignment',
   fireEvent.click(screen.getByRole('button', { name: 'Start working' }));
   await waitFor(() => expect(createWorkItemMock).toHaveBeenCalledWith('jim', expect.objectContaining({
     id: expect.stringMatching(/^work_/),
-    goal: { successCriteria: expect.stringContaining('Completing one task does not complete'), completionPolicy: 'until_stopped', continuationIntervalMs: 60_000 },
+    goal: { successCriteria: expect.stringContaining('Completing one task does not complete'), completionPolicy: 'until_stopped', continuationIntervalMs: 900_000, maxRoundsPerDay: 48 },
   })));
   expect(await screen.findByText(/Goal saved\. This Persona will keep working/)).toBeInTheDocument();
   expect(assignWorkItemMock).not.toHaveBeenCalled();
