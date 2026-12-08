@@ -281,6 +281,42 @@ describe('workspace copies of shipped application packages', () => {
     await expect(fs.stat(lock)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
+  it('takes over a lock nobody refreshed, even while its process number is in use again', async () => {
+    await createWorkspace('reused-pid');
+    await release('3.49.0');
+    await write('mcp-servers/bash/src/index.ts', 'new application version');
+    const lock = path.join(getWorkspaceDir('reused-pid'), 'mcp-servers', '.flujo-lock-bash');
+    await fs.mkdir(lock);
+    await fs.writeFile(path.join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, at: Date.now() - 60_000 }));
+    const started = Date.now();
+    await ensureShippedWorkspacePackages(getWorkspaceDir('reused-pid'));
+    expect(Date.now() - started).toBeLessThan(10_000);
+    await expect(fs.readFile(copied('reused-pid', 'bash/src/index.ts'), 'utf8')).resolves.toBe('new application version');
+    await expect(fs.stat(lock)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('runs a copy a newer FLUJO updated with that FLUJO’s dependencies when an older one starts it', async () => {
+    await release('3.49.0');
+    await createWorkspace('newer-code');
+    const newer = path.join(fixture, 'newer-installation');
+    await fs.cp(application, newer, { recursive: true });
+    await fs.writeFile(path.join(newer, 'package.json'), JSON.stringify({ name: 'flujo-ai', version: '3.50.0' }));
+    await fs.writeFile(path.join(newer, 'mcp-servers/bash/dist/index.js'), 'export const value = "newer build";');
+    const links = copied('newer-code', 'bash/node_modules');
+
+    await ensureShippedWorkspacePackages(getWorkspaceDir('newer-code'), newer, ['bash']);
+    expect(await fs.realpath(links)).toBe(await fs.realpath(path.join(newer, 'node_modules')));
+    await ensureShippedWorkspacePackages(getWorkspaceDir('newer-code'), application, ['bash']);
+    await expect(fs.readFile(copied('newer-code', 'bash/dist/index.js'), 'utf8')).resolves.toBe('export const value = "newer build";');
+    expect(await fs.realpath(links)).toBe(await fs.realpath(path.join(newer, 'node_modules')));
+
+    // Once the newer installation is gone, the older one takes the copy back with its own dependencies.
+    await fs.rm(newer, { recursive: true });
+    await ensureShippedWorkspacePackages(getWorkspaceDir('newer-code'), application, ['bash']);
+    await expect(fs.readFile(copied('newer-code', 'bash/dist/index.js'), 'utf8')).resolves.toBe('export { value } from "fixture-dependency";');
+    expect(await fs.realpath(links)).toBe(await fs.realpath(path.join(application, 'node_modules')));
+  });
+
   it('lets two servers starting together update the shared copy once', async () => {
     await createWorkspace('together');
     await release('3.49.0');

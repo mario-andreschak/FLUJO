@@ -581,15 +581,22 @@ function processIsAlive(pid: number): boolean {
   }
 }
 
-const UPDATE_LOCK_STALE_MS = 10 * 60_000;
+/** The holder refreshes its lock this often, so a lock left by a crash goes stale even when its process number lives on. */
+const UPDATE_LOCK_REFRESH_MS = 5_000;
+const UPDATE_LOCK_STALE_MS = 30_000;
 const UPDATE_LOCK_WAIT_MS = 2 * 60_000;
+
+const writeLockOwner = (lock: string) => fs.writeFile(path.join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, at: Date.now() }));
 
 /** One attempt at the cross-process lock; a stale lock is moved aside first, so only one process can take it over. */
 async function tryUpdateLock(lock: string): Promise<boolean> {
   try {
     await fs.mkdir(lock);
   } catch (error) {
-    if (fileErrorCode(error) !== 'EEXIST') throw error;
+    const code = fileErrorCode(error);
+    // Windows refuses the folder for a moment while another process still deletes it.
+    if (code === 'EPERM' || code === 'EACCES') return false;
+    if (code !== 'EEXIST') throw error;
     const owner = await readJsonFile<{ pid?: number; at?: number }>(path.join(lock, 'owner.json'));
     const since = owner?.at ?? (await optionalStat(lock))?.mtimeMs ?? 0;
     const held = Date.now() - since < UPDATE_LOCK_STALE_MS && (owner?.pid === undefined || processIsAlive(owner.pid));
@@ -599,8 +606,23 @@ async function tryUpdateLock(lock: string): Promise<boolean> {
     await fs.rm(stale, { recursive: true, force: true });
     return false;
   }
-  await fs.writeFile(path.join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, at: Date.now() }));
+  await writeLockOwner(lock);
   return true;
+}
+
+/** Keep a held lock fresh until `stop()` resolves; then nothing writes to it any more. */
+function refreshUpdateLock(lock: string): { stop(): Promise<void> } {
+  let writing: Promise<unknown> = Promise.resolve();
+  const timer = setInterval(() => {
+    writing = writing.then(() => writeLockOwner(lock)).catch(() => undefined);
+  }, UPDATE_LOCK_REFRESH_MS);
+  timer.unref?.();
+  return {
+    async stop() {
+      clearInterval(timer);
+      await writing;
+    },
+  };
 }
 
 /** Wait, within a time limit, while another process updates the copy. */
@@ -630,6 +652,7 @@ function maintainCopy(destination: string, source: string, appRoot: string, name
       log.warn(`Another FLUJO has been updating the built-in ${name} server in ${destination} for a while; starting it as it is.`);
       return;
     }
+    const refresh = refreshUpdateLock(lock);
     try {
       const journalPath = path.join(parent, `.flujo-journal-${name}.json`);
       await settleUpdate(destination, name, journalPath);
@@ -638,7 +661,8 @@ function maintainCopy(destination: string, source: string, appRoot: string, name
       }
       await refreshUnchangedCopy(destination, source, appRoot, name, journalPath);
     } finally {
-      await fs.rm(lock, { recursive: true, force: true });
+      await refresh.stop();
+      await fs.rm(lock, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   }).catch(error => {
     log.warn(`Could not update the built-in ${name} server in ${destination}; it keeps its current version until the next start`, error);
@@ -646,6 +670,21 @@ function maintainCopy(destination: string, source: string, appRoot: string, name
   copyQueues.set(key, run);
   void run.then(() => { if (copyQueues.get(key) === run) copyQueues.delete(key); });
   return run;
+}
+
+/**
+ * The installation whose dependencies a copy runs with: the one whose code it holds. A newer
+ * FLUJO sharing the data folder may have updated the copy, and an older one leaves it so;
+ * running that newer code with the older installation's dependencies could fail to start.
+ */
+async function dependencyOwner(destination: string, appRoot: string, name: string): Promise<string> {
+  const marker = await readJsonFile<TemplateMarker>(path.join(destination, TEMPLATE_MARKER));
+  const owner = marker?.installRoot;
+  const [appVersion, copyVersion] = [await installedAppVersion(appRoot), marker?.appVersion];
+  if (typeof owner !== 'string' || samePath(owner, appRoot) || !appVersion || typeof copyVersion !== 'string'
+    || compareAppVersions(appVersion, copyVersion) >= 0) return appRoot;
+  if (!(await optionalStat(path.join(owner, 'mcp-servers', name, 'package.json')))?.isFile()) return appRoot;
+  return fs.realpath(owner).catch(() => appRoot);
 }
 
 async function clonePackage(root: string, appRoot: string, name: string): Promise<void> {
@@ -657,7 +696,7 @@ async function clonePackage(root: string, appRoot: string, name: string): Promis
     await realDirectory(destination);
     await maintainCopy(destination, source, appRoot, name);
     await validatePackage(destination, name, 'workspace');
-    await ensureDependencies(destination, appRoot, name);
+    await ensureDependencies(destination, await dependencyOwner(destination, appRoot, name), name);
     return;
   }
 
