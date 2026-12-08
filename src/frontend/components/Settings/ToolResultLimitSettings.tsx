@@ -58,13 +58,13 @@ export default function ToolResultLimitSettings() {
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
   const requestedChoice = useRef<ToolResultLimitChoice | null>(null);
 
-  const showValues = useCallback((values: ToolResultLimitValues) => {
+  const showValues = useCallback((values: ToolResultLimitValues, resetLines = true) => {
     const choice = toolResultLimitChoice(values);
     confirmed.current = values;
     requestedChoice.current = null;
     setSaved(values);
     setPosition(Math.max(0, toolResultLimitChoices(choice).findIndex((stop) => sameToolResultLimitChoice(stop, choice))));
-    setLines(String(values.toolResultMaxLines));
+    if (resetLines) setLines(String(values.toolResultMaxLines));
   }, []);
 
   useEffect(() => {
@@ -88,6 +88,7 @@ export default function ToolResultLimitSettings() {
   }, [showValues]);
 
   const send = async (patch: ToolResultLimitPatch, attempt: number) => {
+    const savesLines = patch.toolResultMaxLines !== undefined;
     try {
       const response = await fetch(ENDPOINT, {
         method: 'PATCH',
@@ -101,11 +102,11 @@ export default function ToolResultLimitSettings() {
         confirmed.current = data.settings;
         return;
       }
-      showValues(data.settings);
+      showValues(data.settings, savesLines);
       setStatus('saved');
     } catch {
       if (attempt !== latestSave.current) return;
-      if (confirmed.current) showValues(confirmed.current);
+      if (confirmed.current) showValues(confirmed.current, savesLines);
       setStatus('save-failed');
     }
   };
@@ -129,7 +130,7 @@ export default function ToolResultLimitSettings() {
   const savedChoice = toolResultLimitChoice(saved);
   const choices = toolResultLimitChoices(savedChoice);
   const shown = choices[Math.min(position, choices.length - 1)] ?? choices[0];
-  const enabled = savedChoice.kind !== 'off';
+  const off = savedChoice.kind === 'off';
   const busy = status === 'saving';
   const lineCount = parseLines(lines);
   const linesError = lineCount === null;
@@ -206,11 +207,11 @@ export default function ToolResultLimitSettings() {
           name="toolResultMaxLines"
           type="number"
           value={lines}
-          disabled={!enabled || busy}
-          error={enabled && linesError}
+          disabled={busy}
+          error={linesError}
           helperText={t(linesError
             ? 'settings.experimental.toolResultLimitLinesInvalid'
-            : 'settings.experimental.toolResultLimitLinesHelp', { max: formatNumber(TOOL_RESULT_MAX_LINES_LIMIT) })}
+            : off ? 'settings.experimental.toolResultLimitLinesHelpOff' : 'settings.experimental.toolResultLimitLinesHelp', { max: formatNumber(TOOL_RESULT_MAX_LINES_LIMIT) })}
           slotProps={{ htmlInput: { min: 0, max: TOOL_RESULT_MAX_LINES_LIMIT, step: 1 } }}
           onChange={(event) => setLines(event.target.value)}
           fullWidth
@@ -218,7 +219,7 @@ export default function ToolResultLimitSettings() {
         <Box sx={{ pt: 1, flexShrink: 0 }}>
           <Button
             variant="outlined"
-            disabled={!enabled || busy || !linesChanged}
+            disabled={busy || !linesChanged}
             onClick={() => { if (lineCount !== null) save({ toolResultMaxLines: lineCount }); }}
           >
             {t('settings.experimental.toolResultLimitSave')}
