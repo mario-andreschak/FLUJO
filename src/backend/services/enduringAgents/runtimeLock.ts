@@ -50,8 +50,15 @@ const FOREIGN_PROBE_CEILING_MS = LOCK_ACQUIRE_TIMEOUT_MS / 3;
 // so they may wait much longer for a cold PowerShell on a busy Windows host.
 const WINDOWS_OWNED_PROBE_FLOOR_MS = 10_000;
 const DARWIN_PROBE_FLOOR_MS = 3_000;
-// Only a hung probe gets this far; the next lock attempt probes again.
-const OWNED_PROBE_CEILING_MS = 5 * 60_000;
+// All tries of one round for our own or an owned child's identity share one
+// budget, so a hung PowerShell holds lock callers for a bounded time. It starts
+// at two minutes and grows by half after a round that only timed out, up to
+// five minutes, so a machine that is merely slow still gets its answer; an
+// answer shrinks it again. The next lock attempt starts a new round, so
+// nothing waits for a restart.
+const OWNED_PROBE_FIRST_ROUND_BUDGET_MS = 120_000;
+const OWNED_PROBE_LONGEST_ROUND_BUDGET_MS = 5 * 60_000;
+const OWNED_PROBE_ROUND_GROWTH = 1.5;
 const OWN_PROCESS_BIRTH_PROBE_ATTEMPTS = 3;
 const OWN_PROCESS_BIRTH_PROBE_RETRY_MS = 100;
 const PROCESS_BIRTH_MARKER_SUPPORTED = ['darwin', 'linux', 'win32'].includes(process.platform);
@@ -450,9 +457,21 @@ async function getLinuxBootId(): Promise<string | null> {
   return bootId;
 }
 
-function processBirthProbeTimeoutMs(owned: boolean, floorMs: number): number {
+function ownedProbeRoundBudgetMs(): number {
+  const learned = (global.__flujo_process_birth_probe_observed_ms ?? 0) * OWNED_PROBE_ROUND_GROWTH;
+  return Math.min(Math.max(OWNED_PROBE_FIRST_ROUND_BUDGET_MS, learned), OWNED_PROBE_LONGEST_ROUND_BUDGET_MS);
+}
+
+/** A try shorter than the platform's own minimum cannot answer, so it is not started. */
+function ownedProbeShortestTryMs(): number {
+  if (process.platform === 'win32') return WINDOWS_OWNED_PROBE_FLOOR_MS;
+  if (process.platform === 'darwin') return DARWIN_PROBE_FLOOR_MS;
+  return 1_000;
+}
+
+function processBirthProbeTimeoutMs(owned: boolean, floorMs: number, ownedLimitMs = ownedProbeRoundBudgetMs()): number {
   const learned = (global.__flujo_process_birth_probe_observed_ms ?? 0) * PROBE_LIMIT_MULTIPLIER;
-  return Math.round(Math.min(Math.max(floorMs, learned), owned ? OWNED_PROBE_CEILING_MS : FOREIGN_PROBE_CEILING_MS));
+  return Math.round(Math.min(Math.max(floorMs, learned), owned ? ownedLimitMs : FOREIGN_PROBE_CEILING_MS));
 }
 
 function isProbeTimeout(error: unknown): boolean {
@@ -489,6 +508,7 @@ async function runProcessBirthProbe(
 async function queryWindowsProcessBirthMarker(
   pid: number,
   owned = pid === process.pid,
+  ownedLimitMs?: number,
 ): Promise<string | null> {
   const systemRoot = process.env.SystemRoot ?? process.env.WINDIR;
   if (!systemRoot || !path.win32.isAbsolute(systemRoot)) return null;
@@ -508,7 +528,11 @@ async function queryWindowsProcessBirthMarker(
     `[System.Diagnostics.Process]::GetProcessById(${pid}).StartTime.ToUniversalTime().Ticks`,
   ], {
     encoding: 'utf8',
-    timeout: processBirthProbeTimeoutMs(owned, owned ? WINDOWS_OWNED_PROBE_FLOOR_MS : WINDOWS_FOREIGN_PROBE_FLOOR_MS),
+    timeout: processBirthProbeTimeoutMs(
+      owned,
+      owned ? WINDOWS_OWNED_PROBE_FLOOR_MS : WINDOWS_FOREIGN_PROBE_FLOOR_MS,
+      ownedLimitMs,
+    ),
     windowsHide: true,
   });
   const value = stdout.trim();
@@ -520,6 +544,7 @@ async function queryWindowsProcessBirthMarker(
 async function queryPlatformProcessBirthMarker(
   pid: number,
   owned = pid === process.pid,
+  ownedLimitMs?: number,
 ): Promise<string | null> {
   if (process.platform === 'linux') {
     const [stat, bootId] = await Promise.all([
@@ -536,7 +561,7 @@ async function queryPlatformProcessBirthMarker(
     return startTime ? `linux-v2:${bootId}:${startTime}` : null;
   }
   if (process.platform === 'win32') {
-    return queryWindowsProcessBirthMarker(pid, owned);
+    return queryWindowsProcessBirthMarker(pid, owned, ownedLimitMs);
   }
   if (process.platform === 'darwin') {
     const { stdout } = await runProcessBirthProbe('/bin/ps', [
@@ -548,7 +573,7 @@ async function queryPlatformProcessBirthMarker(
       String(pid),
     ], {
       encoding: 'utf8',
-      timeout: processBirthProbeTimeoutMs(owned, DARWIN_PROBE_FLOOR_MS),
+      timeout: processBirthProbeTimeoutMs(owned, DARWIN_PROBE_FLOOR_MS, ownedLimitMs),
       env: { ...process.env, LANG: 'C', LC_ALL: 'C', TZ: 'UTC' },
     });
     const value = stdout.trim();
@@ -567,10 +592,14 @@ interface ProcessBirthObservation {
   failure?: string;
 }
 
-async function observeProcessBirthMarker(pid: number, ownedStartup = false): Promise<ProcessBirthObservation> {
+async function observeProcessBirthMarker(
+  pid: number,
+  ownedStartup = false,
+  ownedLimitMs?: number,
+): Promise<ProcessBirthObservation> {
   try {
     const marker = ownedStartup && processBirthMarkerProbe === queryPlatformProcessBirthMarker
-      ? await queryPlatformProcessBirthMarker(pid, true)
+      ? await queryPlatformProcessBirthMarker(pid, true, ownedLimitMs)
       : await processBirthMarkerProbe(pid);
     return marker ? { marker } : { marker: null, failure: 'probe returned no valid birth identity' };
   } catch (error) {
@@ -591,20 +620,44 @@ async function queryProcessBirthMarker(pid: number, ownedStartup = false): Promi
   return (await observeProcessBirthMarker(pid, ownedStartup)).marker;
 }
 
+interface OwnedBirthRound {
+  marker?: string;
+  failure: string;
+  attempts: number;
+}
+
+/** Up to three tries for an owned identity, together inside one round budget. */
+async function observeOwnedBirthRound(pid: number, clock: PersonaRuntimeClock): Promise<OwnedBirthRound> {
+  const endsAt = clock.monotonicNow() + ownedProbeRoundBudgetMs();
+  const shortestTry = ownedProbeShortestTryMs();
+  let failure = 'probe returned no valid birth identity';
+  let attempts = 0;
+  for (;;) {
+    const remaining = endsAt - clock.monotonicNow();
+    if (attempts >= OWN_PROCESS_BIRTH_PROBE_ATTEMPTS || remaining < shortestTry) {
+      return { failure, attempts };
+    }
+    attempts += 1;
+    const observation = await observeProcessBirthMarker(pid, true, remaining);
+    if (observation.marker && birthMarkerVersion(observation.marker)) {
+      return { marker: observation.marker, failure, attempts };
+    }
+    failure = observation.failure ?? 'probe returned an invalid birth identity';
+    const leftAfterPause = endsAt - clock.monotonicNow() - OWN_PROCESS_BIRTH_PROBE_RETRY_MS;
+    if (attempts >= OWN_PROCESS_BIRTH_PROBE_ATTEMPTS || leftAfterPause < shortestTry) {
+      return { failure, attempts };
+    }
+    await clock.sleep(OWN_PROCESS_BIRTH_PROBE_RETRY_MS);
+  }
+}
+
 async function establishOwnProcessBirthMarkerV2(): Promise<string | null> {
   if (!PROCESS_BIRTH_MARKER_SUPPORTED) return queryProcessBirthMarker(process.pid);
-  let failure = 'probe returned no valid birth identity';
-  for (let attempt = 0; attempt < OWN_PROCESS_BIRTH_PROBE_ATTEMPTS; attempt += 1) {
-    const observation = await observeProcessBirthMarker(process.pid);
-    if (observation.marker && birthMarkerVersion(observation.marker)) return observation.marker;
-    failure = observation.failure ?? 'probe returned an invalid birth identity';
-    if (attempt + 1 < OWN_PROCESS_BIRTH_PROBE_ATTEMPTS) {
-      await delay(OWN_PROCESS_BIRTH_PROBE_RETRY_MS);
-    }
-  }
+  const round = await observeOwnedBirthRound(process.pid, clockForLock());
+  if (round.marker) return round.marker;
   throw new Error(
     'Unable to establish this process birth identity for Persona locking. '
-    + `Failed after ${OWN_PROCESS_BIRTH_PROBE_ATTEMPTS} attempts: ${failure}.`,
+    + `Failed after ${round.attempts} attempt${round.attempts === 1 ? '' : 's'}: ${round.failure}.`,
   );
 }
 
@@ -805,14 +858,9 @@ export async function captureRuntimeChildIdentity(pid: number): Promise<RuntimeP
   // Fresh owned-child admission must establish a real incarnation before any
   // protocol traffic. Retry transient startup uncertainty within the existing
   // bounded warmup; foreign contention probes retain their short deadline.
-  let birth: string | null = null;
-  for (let attempt = 0; attempt < OWN_PROCESS_BIRTH_PROBE_ATTEMPTS; attempt += 1) {
-    birth = await queryProcessBirthMarker(pid, true);
-    if (birth && birthMarkerVersion(birth)) break;
-    if (attempt + 1 < OWN_PROCESS_BIRTH_PROBE_ATTEMPTS) await systemClock.sleep(OWN_PROCESS_BIRTH_PROBE_RETRY_MS);
-  }
-  if (!birth || !birthMarkerVersion(birth)) throw new Error('Child process birth identity is unavailable.');
-  return { pid, processInstanceId: randomUUID(), processBirthMarkerV2: birth };
+  const { marker } = await observeOwnedBirthRound(pid, systemClock);
+  if (!marker) throw new Error('Child process birth identity is unavailable.');
+  return { pid, processInstanceId: randomUUID(), processBirthMarkerV2: marker };
 }
 
 /** Positive admission evidence, distinct from conservatively retaining an

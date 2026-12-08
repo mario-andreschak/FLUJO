@@ -19,7 +19,8 @@ export type DiscoveryOutcome =
   | { kind: 'account-sign-in' }
   /** Multi-user mode is on but the accounts file on the server is damaged; `message` is the server's plain answer. */
   | { kind: 'accounts-damaged'; message: string }
-  | { kind: 'unavailable' }
+  /** `storage`: FLUJO answered, but it could not prepare its workspace folders yet. */
+  | { kind: 'unavailable'; storage?: true }
   | { kind: 'cancelled' };
 
 export interface DiscoveryOptions {
@@ -77,6 +78,7 @@ export async function discoverWorkspaces({
   let failures = 0;
   let failingSince: number | undefined;
   while (!isCancelled()) {
+    let storageUnavailable = false;
     try {
       const response = await request();
       if (response.status === 401) {
@@ -99,6 +101,7 @@ export async function discoverWorkspaces({
         await wait(retryAfterMs(response));
         continue;
       }
+      storageUnavailable = response.status === 503 && payload?.code === 'WORKSPACE_LAYOUT_UNAVAILABLE';
       if (!response.ok || !payload) throw new Error(`Workspace discovery failed (${response.status})`);
       const names = (Array.isArray(payload.workspaces) ? payload.workspaces : [])
         .map((item) => item?.name)
@@ -107,7 +110,9 @@ export async function discoverWorkspaces({
     } catch {
       failures += 1;
       failingSince ??= now();
-      if (now() - failingSince >= patienceMs) return { kind: 'unavailable' };
+      if (now() - failingSince >= patienceMs) {
+        return storageUnavailable ? { kind: 'unavailable', storage: true } : { kind: 'unavailable' };
+      }
       onSlow?.();
       await wait(pauseAfterFailure(failures));
     }

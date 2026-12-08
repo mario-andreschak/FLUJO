@@ -15,6 +15,8 @@ import {
 import { mcpService } from '@/backend/services/mcp';
 import {
   getWorkspaceLayoutStatus,
+  hasWorkspaceLayoutFailedRepeatedly,
+  isWorkspaceLayoutRetrying,
   waitForWorkspaceLayoutReady,
   waitForWorkspaceLayoutRetry,
   type WorkspaceLayoutStatus,
@@ -34,9 +36,14 @@ import { AccountsDamagedError } from '@/backend/services/accounts/store';
 
 const log = createLogger('app/api/workspaces');
 
+/**
+ * "Being migrated" resets the page's patience, so it stops once two attempts
+ * in a row have failed. From then until one succeeds, anything but ready is
+ * "unavailable", and a preparation that never heals ends on that screen.
+ */
 function layoutUnavailableResponse(layoutStatus: WorkspaceLayoutStatus): NextResponse | null {
   if (layoutStatus !== 'ready') {
-    const preparing = layoutStatus === 'preparing';
+    const preparing = layoutStatus === 'preparing' && !hasWorkspaceLayoutFailedRepeatedly();
     return NextResponse.json(
       {
         error: preparing
@@ -52,9 +59,8 @@ function layoutUnavailableResponse(layoutStatus: WorkspaceLayoutStatus): NextRes
 
 async function waitForLayout(request: Request): Promise<NextResponse | null> {
   let layoutStatus = getWorkspaceLayoutStatus();
-  if (layoutStatus === 'failed') {
-    // A failed preparation is tried again (#1452): wait for that attempt. If it
-    // fails too, the answer stays "unavailable" so the page's patience runs out.
+  if (layoutStatus === 'failed' || (layoutStatus === 'preparing' && isWorkspaceLayoutRetrying())) {
+    // A failed preparation is tried again (#1452): wait for that attempt.
     await waitForWorkspaceLayoutRetry(startupWaitFor(request));
     layoutStatus = getWorkspaceLayoutStatus();
   }
