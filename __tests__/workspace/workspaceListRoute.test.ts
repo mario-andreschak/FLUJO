@@ -1,4 +1,5 @@
 const mockEnsureWorkspaceLayoutReady = jest.fn(async () => undefined);
+const mockWaitForWorkspaceLayoutRetry = jest.fn(async () => undefined);
 const mockListWorkspaces = jest.fn(async () => [
   { name: 'default-workspace', color: '#6656E8', isDefault: true },
 ]);
@@ -23,6 +24,7 @@ const mockUpdateWorkspaceRoots = jest.fn(async (name: string, roots: unknown) =>
 jest.mock('@/backend/services/workspace/layoutReadiness', () => ({
   getWorkspaceLayoutStatus: jest.fn(() => 'ready'),
   waitForWorkspaceLayoutReady: () => mockEnsureWorkspaceLayoutReady(),
+  waitForWorkspaceLayoutRetry: () => mockWaitForWorkspaceLayoutRetry(),
 }));
 
 jest.mock('@/backend/services/mcp', () => ({
@@ -95,6 +97,16 @@ describe('installation-wide workspace discovery route', () => {
       error: 'Workspace data is being verified and migrated.',
       code: 'WORKSPACE_LAYOUT_PREPARING',
     });
+  });
+
+  it('waits for the next attempt of a failed preparation instead of refusing at once (#1452)', async () => {
+    mockGetWorkspaceLayoutStatus.mockReturnValueOnce('failed').mockReturnValueOnce('ready');
+
+    const response = await GET();
+
+    expect(mockWaitForWorkspaceLayoutRetry).toHaveBeenCalledTimes(1);
+    expect(response.status).toBe(200);
+    expect(mockListWorkspaces).toHaveBeenCalledTimes(1);
   });
 
   it('creates a workspace and returns the authoritative list', async () => {

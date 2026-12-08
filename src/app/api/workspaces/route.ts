@@ -16,7 +16,10 @@ import { mcpService } from '@/backend/services/mcp';
 import {
   getWorkspaceLayoutStatus,
   waitForWorkspaceLayoutReady,
+  waitForWorkspaceLayoutRetry,
+  type WorkspaceLayoutStatus,
 } from '@/backend/services/workspace/layoutReadiness';
+import { startupWaitFor } from '@/backend/services/workspace/startupWait';
 import { deleteWorkspace } from '@/backend/services/workspace/workspaceDeletion';
 import {
   accountRequestUser, accountsDamagedResponse, denialResponse, unknownWorkspaceResponse, type AccountRequestUser,
@@ -31,8 +34,7 @@ import { AccountsDamagedError } from '@/backend/services/accounts/store';
 
 const log = createLogger('app/api/workspaces');
 
-function layoutUnavailableResponse(): NextResponse | null {
-  const layoutStatus = getWorkspaceLayoutStatus();
+function layoutUnavailableResponse(layoutStatus: WorkspaceLayoutStatus): NextResponse | null {
   if (layoutStatus !== 'ready') {
     const preparing = layoutStatus === 'preparing';
     return NextResponse.json(
@@ -48,8 +50,14 @@ function layoutUnavailableResponse(): NextResponse | null {
   return null;
 }
 
-async function waitForLayout(): Promise<NextResponse | null> {
-  const unavailable = layoutUnavailableResponse();
+async function waitForLayout(request: Request): Promise<NextResponse | null> {
+  let layoutStatus = getWorkspaceLayoutStatus();
+  if (layoutStatus === 'failed') {
+    // A failed preparation is tried again (#1452): wait for that attempt to begin.
+    await waitForWorkspaceLayoutRetry(startupWaitFor(request));
+    layoutStatus = getWorkspaceLayoutStatus();
+  }
+  const unavailable = layoutUnavailableResponse(layoutStatus);
   if (unavailable) return unavailable;
   try {
     await waitForWorkspaceLayoutReady();
@@ -145,7 +153,7 @@ function workspaceChangeRefused(person: SignedIn | null, name: unknown, changesR
 export function GET(): Promise<Response>;
 export function GET(request: Request): Promise<Response>;
 export async function GET(request: Request = new Request('http://localhost/api/workspaces')) {
-  const unavailable = await waitForLayout();
+  const unavailable = await waitForLayout(request);
   if (unavailable) return unavailable;
 
   try {
@@ -168,7 +176,7 @@ export async function GET(request: Request = new Request('http://localhost/api/w
 }
 
 export async function POST(request: Request) {
-  const unavailable = await waitForLayout();
+  const unavailable = await waitForLayout(request);
   if (unavailable) return unavailable;
   const body = await requestBody(request);
   if (!body) {
@@ -195,7 +203,7 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  const unavailable = await waitForLayout();
+  const unavailable = await waitForLayout(request);
   if (unavailable) return unavailable;
   const body = await requestBody(request);
   if (!body) {
@@ -235,7 +243,7 @@ export async function PATCH(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const unavailable = await waitForLayout();
+  const unavailable = await waitForLayout(request);
   if (unavailable) return unavailable;
   const body = await requestBody(request);
   if (!body) {

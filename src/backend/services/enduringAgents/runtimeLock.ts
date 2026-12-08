@@ -35,16 +35,23 @@ const LOCK_RETRY_MS = 25;
 /** Nineteen short waits for a lock file another owner is retiring: about 0.5 s. */
 const LOCK_FILE_RETRY_DELAYS_MS: readonly number[] = Object.freeze(Array.from({ length: 19 }, () => LOCK_RETRY_MS));
 const PROCESS_BIRTH_CACHE_TTL_MS = 1_000;
-// Keep the Windows OS lookup well inside the 15-second acquisition budget.
-// A timeout is uncertainty and must never be treated as stale-owner evidence.
-const WINDOWS_PROCESS_BIRTH_PROBE_TIMEOUT_MS = 900;
-// Establishing our own identity happens once, before lock acquisition begins.
-// Allow cold Windows PowerShell startup more time without slowing foreign-PID
-// observations in the contention loop. All supported platforms share a bounded
-// retry sequence; only the Windows per-probe timeout changes for our own PID.
-// A cold shell can take more than three seconds on a busy Windows host. This
-// one-time bootstrap remains bounded and must still produce a valid identity.
-const OWN_WINDOWS_PROCESS_BIRTH_PROBE_TIMEOUT_MS = 10_000;
+/*
+ * Process start-time probes run an OS command whose speed depends on the
+ * machine (#1452). Each limit starts at a floor and follows how long probes
+ * really take here: a timeout raises the next limit to three times the time
+ * already spent, and each answer lets it fall back towards the real duration.
+ * A timeout is uncertainty and must never be treated as stale-owner evidence.
+ */
+const PROBE_LIMIT_MULTIPLIER = 3;
+// Foreign-PID probes run inside the 15-second lock acquisition budget.
+const WINDOWS_FOREIGN_PROBE_FLOOR_MS = 900;
+const FOREIGN_PROBE_CEILING_MS = LOCK_ACQUIRE_TIMEOUT_MS / 3;
+// Our own and owned-child identities are established before lock acquisition,
+// so they may wait much longer for a cold PowerShell on a busy Windows host.
+const WINDOWS_OWNED_PROBE_FLOOR_MS = 10_000;
+const DARWIN_PROBE_FLOOR_MS = 3_000;
+// Only a hung probe gets this far; the next lock attempt probes again.
+const OWNED_PROBE_CEILING_MS = 5 * 60_000;
 const OWN_PROCESS_BIRTH_PROBE_ATTEMPTS = 3;
 const OWN_PROCESS_BIRTH_PROBE_RETRY_MS = 100;
 const PROCESS_BIRTH_MARKER_SUPPORTED = ['darwin', 'linux', 'win32'].includes(process.platform);
@@ -83,6 +90,8 @@ declare global {
   var __flujo_enduring_agent_process_birth_marker: Promise<string | null> | undefined;
   var __flujo_enduring_agent_process_birth_marker_v2: Promise<string | null> | undefined;
   var __flujo_enduring_agent_linux_boot_id: Promise<string | null> | undefined;
+  // Shared by every bundle: the machine is as slow for all of them.
+  var __flujo_process_birth_probe_observed_ms: number | undefined;
   var __flujo_enduring_agent_active_lock_owners: Set<string> | undefined;
   var __flujo_enduring_agent_issued_runtime_lock_scopes_v2: WeakMap<
     object,
@@ -441,13 +450,45 @@ async function getLinuxBootId(): Promise<string | null> {
   return bootId;
 }
 
+function processBirthProbeTimeoutMs(owned: boolean, floorMs: number): number {
+  const learned = (global.__flujo_process_birth_probe_observed_ms ?? 0) * PROBE_LIMIT_MULTIPLIER;
+  return Math.round(Math.min(Math.max(floorMs, learned), owned ? OWNED_PROBE_CEILING_MS : FOREIGN_PROBE_CEILING_MS));
+}
+
+function isProbeTimeout(error: unknown): boolean {
+  const details = error as { code?: unknown; killed?: unknown } | null;
+  return details?.killed === true || details?.code === 'ETIMEDOUT';
+}
+
+async function runProcessBirthProbe(
+  executable: string,
+  args: string[],
+  options: ProcessBirthProbeOptions,
+): Promise<{ stdout: string }> {
+  const startedAt = systemClock.monotonicNow();
+  try {
+    const result = await processBirthProbeRunner(executable, args, options);
+    const observed = global.__flujo_process_birth_probe_observed_ms ?? 0;
+    global.__flujo_process_birth_probe_observed_ms = Math.max(systemClock.monotonicNow() - startedAt, observed / 2);
+    return result;
+  } catch (error) {
+    if (isProbeTimeout(error)) {
+      global.__flujo_process_birth_probe_observed_ms = Math.max(
+        global.__flujo_process_birth_probe_observed_ms ?? 0,
+        options.timeout,
+      );
+    }
+    throw error;
+  }
+}
+
 /**
  * Asks .NET directly: `Get-Process` first loads PowerShell modules, which took
- * 23-30 s on a fresh Windows Server 2025 profile, longer than the probe may wait.
+ * 23-30 s on a fresh Windows Server 2025 profile.
  */
 async function queryWindowsProcessBirthMarker(
   pid: number,
-  timeoutMs = pid === process.pid ? OWN_WINDOWS_PROCESS_BIRTH_PROBE_TIMEOUT_MS : WINDOWS_PROCESS_BIRTH_PROBE_TIMEOUT_MS,
+  owned = pid === process.pid,
 ): Promise<string | null> {
   const systemRoot = process.env.SystemRoot ?? process.env.WINDIR;
   if (!systemRoot || !path.win32.isAbsolute(systemRoot)) return null;
@@ -460,14 +501,14 @@ async function queryWindowsProcessBirthMarker(
     'v1.0',
     'powershell.exe',
   );
-  const { stdout } = await processBirthProbeRunner(powershellPath, [
+  const { stdout } = await runProcessBirthProbe(powershellPath, [
     '-NoProfile',
     '-NonInteractive',
     '-Command',
     `[System.Diagnostics.Process]::GetProcessById(${pid}).StartTime.ToUniversalTime().Ticks`,
   ], {
     encoding: 'utf8',
-    timeout: timeoutMs,
+    timeout: processBirthProbeTimeoutMs(owned, owned ? WINDOWS_OWNED_PROBE_FLOOR_MS : WINDOWS_FOREIGN_PROBE_FLOOR_MS),
     windowsHide: true,
   });
   const value = stdout.trim();
@@ -476,7 +517,10 @@ async function queryWindowsProcessBirthMarker(
   return /^[1-9]\d*$/.test(value) ? `win32-v2:${value}` : null;
 }
 
-async function queryPlatformProcessBirthMarker(pid: number): Promise<string | null> {
+async function queryPlatformProcessBirthMarker(
+  pid: number,
+  owned = pid === process.pid,
+): Promise<string | null> {
   if (process.platform === 'linux') {
     const [stat, bootId] = await Promise.all([
       fs.readFile(`/proc/${pid}/stat`, 'utf8'),
@@ -492,10 +536,10 @@ async function queryPlatformProcessBirthMarker(pid: number): Promise<string | nu
     return startTime ? `linux-v2:${bootId}:${startTime}` : null;
   }
   if (process.platform === 'win32') {
-    return queryWindowsProcessBirthMarker(pid);
+    return queryWindowsProcessBirthMarker(pid, owned);
   }
   if (process.platform === 'darwin') {
-    const { stdout } = await processBirthProbeRunner('/bin/ps', [
+    const { stdout } = await runProcessBirthProbe('/bin/ps', [
       '-o',
       'state=',
       '-o',
@@ -504,7 +548,7 @@ async function queryPlatformProcessBirthMarker(pid: number): Promise<string | nu
       String(pid),
     ], {
       encoding: 'utf8',
-      timeout: 3_000,
+      timeout: processBirthProbeTimeoutMs(owned, DARWIN_PROBE_FLOOR_MS),
       env: { ...process.env, LANG: 'C', LC_ALL: 'C', TZ: 'UTC' },
     });
     const value = stdout.trim();
@@ -525,18 +569,18 @@ interface ProcessBirthObservation {
 
 async function observeProcessBirthMarker(pid: number, ownedStartup = false): Promise<ProcessBirthObservation> {
   try {
-    const marker = ownedStartup && process.platform === 'win32' && processBirthMarkerProbe === queryPlatformProcessBirthMarker
-      ? await queryWindowsProcessBirthMarker(pid, OWN_WINDOWS_PROCESS_BIRTH_PROBE_TIMEOUT_MS)
+    const marker = ownedStartup && processBirthMarkerProbe === queryPlatformProcessBirthMarker
+      ? await queryPlatformProcessBirthMarker(pid, true)
       : await processBirthMarkerProbe(pid);
     return marker ? { marker } : { marker: null, failure: 'probe returned no valid birth identity' };
   } catch (error) {
     // Probe failures and timeouts are uncertainty. Callers must remain fail
     // closed and may only recover a lock from explicit stale-owner evidence.
-    const details = error as { code?: unknown; killed?: unknown } | null;
+    const details = error as { code?: unknown } | null;
     const code = typeof details?.code === 'string' && /^[A-Z0-9_]{1,32}$/.test(details.code)
       ? details.code
       : undefined;
-    const failure = details?.killed === true || code === 'ETIMEDOUT'
+    const failure = isProbeTimeout(error)
       ? 'process birth probe timed out'
       : `process birth probe failed${code ? ` (${code})` : ''}`;
     return { marker: null, failure };
@@ -640,6 +684,7 @@ export function _setPersonaRuntimeLockProcessBirthProbeRunnerForTests(
   runner?: ProcessBirthProbeRunner,
 ): void {
   processBirthProbeRunner = runner ?? defaultProcessBirthProbeRunner;
+  global.__flujo_process_birth_probe_observed_ms = undefined;
 }
 
 export async function _getPersonaRuntimeLockProcessBirthMarkerForTests(

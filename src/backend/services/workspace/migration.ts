@@ -1000,7 +1000,7 @@ export function migrateWorkspaceLayout(): Promise<WorkspaceLayoutMarker> {
     });
     printCompletionSummary(marker, elapsed);
   }, () => undefined);
-  setWorkspaceLayoutPreparation(promise);
+  setWorkspaceLayoutPreparation(promise, migrateWorkspaceLayout);
   return promise;
 }
 
