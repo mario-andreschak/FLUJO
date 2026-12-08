@@ -11,24 +11,26 @@ import { rolesService } from '@/frontend/services/roles';
 import { localizeRoleBehavior } from '@/frontend/utils/roleBehaviorLabels';
 import RoleActionMenu from './RoleActionMenu';
 import RoleVersionHistory from './RoleVersionHistory';
+import RoleLoadProblem, { roleLoadProblemKind, type RoleLoadProblemKind } from './RoleLoadProblem';
 
 export default function RoleDetail({ roleId }: { roleId: string }) {
   const { t } = useI18n();
   const router = useRouter();
   const [role, setRole] = useState<PublicRole | null>(null);
   const [impact, setImpact] = useState<RoleImpactPreview | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [loadProblem, setLoadProblem] = useState<RoleLoadProblemKind | null>(null);
 
   const load = useCallback(() => Promise.all([rolesService.get(roleId), rolesService.impact(roleId)])
     .then(([nextRole, nextImpact]) => {
       setRole(nextRole);
       setImpact(nextImpact);
+      setLoadProblem(null);
     })
-    .catch(() => setError(t('roles.loadFailed'))), [roleId, t]);
+    .catch((caught: unknown) => setLoadProblem(roleLoadProblemKind(caught))), [roleId]);
 
   useEffect(() => { void load(); }, [load]);
 
-  if (error) return <Alert severity="error" sx={{ m: 4 }}>{error}</Alert>;
+  if (loadProblem) return <RoleLoadProblem kind={loadProblem} onRetry={() => { setLoadProblem(null); void load(); }} />;
   if (!role || !impact) return <Stack sx={{ alignItems: "center",  p: 6 }}><CircularProgress /></Stack>;
 
   return (
