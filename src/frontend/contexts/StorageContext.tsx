@@ -23,7 +23,14 @@ interface StorageContextType {
   verifyKey: (key: string) => Promise<boolean>;
   isEncryptionInitialized: () => Promise<boolean>;
   globalEnvVars: Record<string, { value: string, metadata: { isSecret: boolean } }>;
-  setGlobalEnvVars: (vars: Record<string, { value: string, metadata: { isSecret: boolean } } | string>) => Promise<void>;
+  /**
+   * Saves `vars` and removes `changes.removed` in one write. `changes.renames` maps a new name to the
+   * name it was stored under, so a masked secret keeps its stored value; the old name stays stored.
+   */
+  setGlobalEnvVars: (
+    vars: Record<string, { value: string, metadata: { isSecret: boolean } } | string>,
+    changes?: { removed?: string[]; renames?: Record<string, string> },
+  ) => Promise<void>;
   deleteGlobalEnvVar: (key: string) => Promise<void>;
   encryptValue: (value: string, password?: string) => Promise<string | null>;
   decryptValue: (encryptedValue: string, password?: string) => Promise<string | null>;
@@ -402,7 +409,10 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, []);
 
-  const setGlobalEnvVars = useCallback(async (vars: Record<string, { value: string, metadata: { isSecret: boolean } } | string>) => {
+  const setGlobalEnvVars = useCallback(async (
+    vars: Record<string, { value: string, metadata: { isSecret: boolean } } | string>,
+    { removed = [], renames = {} }: { removed?: string[]; renames?: Record<string, string> } = {},
+  ) => {
     log.debug('setGlobalEnvVars: Entering method');
     try {
       // First ensure encryption is initialized
@@ -428,18 +438,19 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
         },
         body: JSON.stringify({
           action: 'setAll',
-          variables: vars
+          variables: vars,
+          remove: removed,
+          renames,
         }),
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
+        const errorData = await response.json().catch(() => ({}));
         log.error('setGlobalEnvVars: Failed to set environment variables:', errorData.error);
-        return;
+        throw new Error(errorData.error || `Saving global variables failed (${response.status})`);
       }
 
-      // Update the local state with the unencrypted values for UI display
-      // For secret values, we'll display asterisks
+      // Secrets show as asterisks. Variables left out of `vars` (unchanged secrets) stay as they were.
       const displayVars: Record<string, { value: string, metadata: { isSecret: boolean } }> = {};
       for (const [key, varData] of Object.entries(vars)) {
         // Handle both string values (old format) and object values (new format)
@@ -458,9 +469,17 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
         }
       }
       
-      setGlobalEnvVarsState(displayVars);
+      setGlobalEnvVarsState((previous) => {
+        const next = { ...previous };
+        for (const key of removed) if (!(key in vars)) delete next[key];
+        for (const [newKey, oldKey] of Object.entries(renames)) {
+          if (previous[oldKey]) next[newKey] = previous[oldKey];
+        }
+        return { ...next, ...displayVars };
+      });
     } catch (error) {
       log.error('setGlobalEnvVars: Error setting environment variables:', error);
+      throw error;
     }
   }, [isEncryptionInitialized]);
 
@@ -480,9 +499,9 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
+        const errorData = await response.json().catch(() => ({}));
         log.error('deleteGlobalEnvVar: Failed to delete environment variable:', errorData.error);
-        return;
+        throw new Error(errorData.error || `Deleting the global variable failed (${response.status})`);
       }
 
       // Update the local state by removing the variable
@@ -493,6 +512,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
       });
     } catch (error) {
       log.error('deleteGlobalEnvVar: Error deleting environment variable:', error);
+      throw error;
     }
   }, []);
   

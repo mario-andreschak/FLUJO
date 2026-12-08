@@ -138,8 +138,8 @@ export async function resolveGlobalVars(
         }
         
         log.debug(`Resolved global variable: ${globalVarKey}`);
-        // Replace the match with the resolved value
-        result = result.replace(match, value);
+        // A replacer function keeps `$&`, `$$` and the like in the value as typed.
+        result = result.replace(match, () => value);
       } else {
         log.warn(`Global variable not found: ${globalVarKey}`);
         // Keep original if not found (no replacement needed)
