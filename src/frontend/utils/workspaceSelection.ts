@@ -99,7 +99,8 @@ export function readWorkspacePageRequest(
   try {
     const values = new URL(href, 'http://localhost').searchParams.getAll(WORKSPACE_QUERY_PARAM);
     if (values.length === 0) return { kind: 'none' };
-    if (values.length !== 1 || !isValidWorkspaceName(values[0])) {
+    // The same name twice (a link pasted together) still names one workspace.
+    if (new Set(values).size !== 1 || !isValidWorkspaceName(values[0])) {
       return { kind: 'invalid', raw: values.join(',') };
     }
     return { kind: 'valid', workspace: values[0] };

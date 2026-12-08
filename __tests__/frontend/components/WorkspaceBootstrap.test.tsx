@@ -156,6 +156,19 @@ describe('WorkspaceBootstrap deep links', () => {
     expect(window.localStorage.getItem(WORKSPACE_STORAGE_KEY)).toBe('team-a');
   });
 
+  it('opens a workspace that a link names twice (#1557)', async () => {
+    window.history.replaceState({}, '', '/chat?workspace=team-a&workspace=team-a');
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true, status: 200, json: async () => ({ workspaces: [{ name: 'default-workspace' }, { name: 'team-a' }] }),
+    });
+    Object.defineProperty(window, 'fetch', { configurable: true, writable: true, value: fetchMock });
+
+    render(<WorkspaceBootstrap><div>team-a opened</div></WorkspaceBootstrap>);
+
+    expect(await screen.findByText('team-a opened')).toBeInTheDocument();
+    expect(getSelectedWorkspace()).toBe('team-a');
+  });
+
   it('offers the default workspace when the last used one is gone too (#1557)', async () => {
     window.history.replaceState({}, '', '/flows?workspace=deleted-team');
     window.localStorage.setItem(WORKSPACE_STORAGE_KEY, 'deleted-team');

@@ -22,9 +22,14 @@ interface LinkNotFound {
   open: string;
 }
 
+/** Workspace names are at most 64 characters; a longer value from a link is cut there. */
+const SHOWN_NAME_LENGTH = 64;
+
 function linkWorkspaceName(request: WorkspacePageRequest): string | null {
   if (request.kind === 'valid') return request.workspace;
-  if (request.kind === 'invalid' && request.raw && !request.raw.includes(',')) return request.raw;
+  if (request.kind === 'invalid' && request.raw && !request.raw.includes(',')) {
+    return request.raw.length > SHOWN_NAME_LENGTH ? `${request.raw.slice(0, SHOWN_NAME_LENGTH)}…` : request.raw;
+  }
   return null;
 }
 
