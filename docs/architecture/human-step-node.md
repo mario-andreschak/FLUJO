@@ -211,6 +211,6 @@ from this computer.
   dispatcher, all through runFlow and saved state.
 - `__tests__/api/humanTasksRoute.test.ts`: the answer API.
 - `scripts/human-step-journey/run.mjs` (`npm run journey:human-step`): a browser
-  check on a throwaway FLUJO with a local stand-in model: Easy view, Expert canvas,
+  check on a throwaway FLUJO with a local stand-in model: Simple view, Expert canvas,
   Draft → Review and edit → Send in the chat, and a Fill-in step at phone width with a
   wrong answer first and the conversation opened again afterwards.

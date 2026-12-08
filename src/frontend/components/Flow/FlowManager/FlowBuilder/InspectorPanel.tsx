@@ -634,7 +634,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     onChange={(event) => onAuthoringModeChange(event.target.checked ? 'advanced' : 'guided')}
                   />
                 }
-                label={authoringMode === 'advanced' ? t('flows.inspector.advanced') : t('flows.inspector.guided')}
+                label={authoringMode === 'advanced' ? t('flows.builder.expert') : t('flows.builder.easy')}
               />
               <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
                 {authoringMode === 'advanced'

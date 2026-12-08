@@ -135,7 +135,7 @@ const navItems: NavItem[] = [
       },
       {
         type: 'link',
-        label: 'nav.extensions',
+        label: 'nav.packages',
         path: '/packages',
         tour: 'nav-packages',
         icon: Inventory2Rounded,

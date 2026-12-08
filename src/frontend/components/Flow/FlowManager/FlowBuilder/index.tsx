@@ -2849,7 +2849,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
       <Dialog open={dialogOpen} onClose={handleDialogClose}>
         <DialogTitle>
           {dialogType === 'duplicate' 
-            ? t('flows.builder.copyAgent')
+            ? t('flows.builder.duplicateAgent')
             : dialogType === 'rename' 
               ? t('flows.builder.renameAgent')
               : t('flows.builder.unsavedChanges')}

@@ -122,14 +122,14 @@ describe('Statistics dashboard', () => {
     expect(within(cacheHitRateCard).getByText('50%')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Providers & Keys' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Flows' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Agents' }));
     fireEvent.click(screen.getByText('Demo flow'));
 
     await waitFor(() => {
       const lastUrl = mockFetch.mock.calls[mockFetch.mock.calls.length - 1]?.[0] as string;
       expect(lastUrl).toContain('flowId=flow-1');
     });
-    expect(screen.getByText('Flow: flow-1')).toBeInTheDocument();
+    expect(screen.getByText('Agent: flow-1')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
     await waitFor(() => {

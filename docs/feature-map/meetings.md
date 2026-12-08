@@ -8,7 +8,7 @@ Meetings ("Agent Meetings") put several agents in one room to discuss a question
 
 - `meetings-list`: "Recent meetings" with one card per meeting; an empty page shows "Put your best agents in one room".
 - `meetings-wizard`: "New meeting" opens "Set up a meeting" with four steps: "Topic", "Participants", "Facilitation", "Review".
-- `meetings-participants`: "What are you adding?" choice between "A Persona" (default, "Recommended") and "A Flow"; at least two are needed.
+- `meetings-participants`: "What are you adding?" choice between "A Persona" (default, "Recommended") and "An agent"; at least two are needed.
 - `meetings-facilitation`: "Open room", "Host opens & closes", "Actively facilitated" (with "Choose the moderator"), plus "Discussion rounds", "Agents at once", "Finish vote" and "If one agent fails".
 - `meetings-run`: "Create & start meeting" creates and starts at once; the meeting page shows status, "Live updates", phases and the "Conversation".
 - `meetings-controls`: "Message the room" box with "Private note", "Propose motion" (dialog "Propose a motion") and send buttons; "Stop meeting" asks "Stop this meeting?".
@@ -29,13 +29,13 @@ Preconditions: a throwaway instance from the verify-flujo skill. A fresh instanc
 - **See the empty page**: `node scripts/flujo-drive.mjs text /meetings` → "Agent Meetings", "Put your best agents in one room" and "New meeting".
 - **Open the wizard**: `node scripts/flujo-drive.mjs click /meetings --role button --name "New meeting" --then-aria meeting-wizard.aria.txt` → "Set up a meeting" on the "Topic" step with "Meeting name" and "Opening brief".
 - **Fill the topic and reach Participants**: use `steps`: click button "New meeting", fill label "Meeting name" (3+ characters), fill label "Opening brief" (10+ characters), click button "Next", then aria → "Who belongs in the room?".
-- **Pick flows and start** (needs two flows and a model): continue the same `steps` file: click radio "A Flow", choose two flow cards, click button "Next" twice, click button "Create & start meeting", expect-text "Conversation".
+- **Pick agents and start** (needs two agents and a model): continue the same `steps` file: click radio "An agent", choose two agent cards, click button "Next" twice, click button "Create & start meeting", expect-text "Conversation".
 - **Proof**: an ARIA snapshot and a screenshot of the running or finished meeting page.
 
 ## Gotchas
 
 - "Next" stays disabled until the step is valid: name of 3+ characters and a brief of 10+ characters; two or more participants with unique names; a moderator when the format needs one.
-- The wizard starts on "A Persona". With no Personas it shows "Create a Persona before adding one to the room."; switch to "A Flow" for a plain test.
+- The wizard starts on "A Persona". With no Personas it shows "Create a Persona before adding one to the room."; switch to "An agent" for a plain test.
 - "Create & start meeting" starts the agents right away and spends model tokens. There is no separate save-as-draft step.
 - "Create meeting log" downloads a file; it is not needed as proof.
 - A running meeting updates live; wait for text such as "The meeting reached a conclusion" before the final screenshot.

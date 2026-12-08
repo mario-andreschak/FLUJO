@@ -8,7 +8,7 @@ Connect your models and tools once, build an agent around a job, and see how it 
 
 **Bring the right tools.** Connect a server from GitHub, the MCP Registry, a remote address or a local command. Test its tools before giving an agent access. Compatible servers can also supply reference material, reusable prompts and interactive interfaces. MCP is the shared connection standard behind these apps. [Connected Apps](../features/mcp/overview.md).
 
-**Build at your own pace.** Start in the Easy editor with plain-language steps. Use the Expert graph when you need branches, loops, handoffs or reusable subflows. AI can help draft a flow; review its steps and tool access before running it. [Agent building](../features/flows/README.md).
+**Build at your own pace.** Start in the Simple editor with plain-language steps. Use the Expert graph when you need branches, loops, handoffs or reusable subflows. AI can help draft a flow; review its steps and tool access before running it. [Agent building](../features/flows/README.md).
 
 ## Keep the work visible
 
@@ -38,7 +38,7 @@ Connect your models and tools once, build an agent around a job, and see how it 
 
 | Scope | Status and boundary |
 | --- | --- |
-| Model connections, chat, Easy/Expert agents, debugging | Available; model and tool compatibility still matters |
+| Model connections, chat, Simple/Expert agents, debugging | Available; model and tool compatibility still matters |
 | MCP tools, resources, prompts and interactive Apps | Available; depends on the server and enabled permissions |
 | Workspaces, backups and integration endpoints | Available within their documented local/transfer boundaries |
 | Schedules and triggers | Available while the server runs; successful execution must be checked |

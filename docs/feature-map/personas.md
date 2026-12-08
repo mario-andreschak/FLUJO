@@ -28,7 +28,7 @@ Preconditions: a throwaway instance from the verify-flujo skill with a working m
 
 - **Open the gallery**: `node scripts/flujo-drive.mjs open /personas` → heading "Persona desks"; on a fresh instance "No Personas yet".
 - **Start the wizard**: `node scripts/flujo-drive.mjs click /personas --role button --name "Create Persona" --then-shot personas-wizard.png` → the "Create a Persona" dialog on step "About".
-- **Create one**: use `steps /personas --file <steps.json>`: click button "Create Persona", fill label "Name", click button "Next", click the Role card (role `radio`, name = the Role's name), `expect-text` "Core and Behavior Flows are configured", click "Next" through "Apps" and "Supplemental behaviors" (they read "Skip"), then click the last "Create Persona" → the new desk opens on "Overview".
+- **Create one**: use `steps /personas --file <steps.json>`: click button "Create Persona", fill label "Name", click button "Next", click the Role card (role `radio`, name = the Role's name), `expect-text` "The main agent and behaviors are configured", click "Next" through "Apps" and "Supplemental behaviors" (they read "Skip"), then click the last "Create Persona" → the new desk opens on "Overview".
 - **Look at a desk tab**: `node scripts/flujo-drive.mjs click /personas/<id> --role tab --name "Tasks" --then-aria personas-tasks.aria.txt` → "Saved Tasks" with "New Task".
 - **Proof**: an ARIA snapshot and a screenshot of the new Persona's desk on "Overview".
 

@@ -37,7 +37,7 @@ describe('Static Builder capture and failure settings (#537/#538)', () => {
     expect(screen.getByRole('combobox', { name: 'When the real tool call fails' })).toHaveTextContent('Fail the run');
     fireEvent.change(screen.getByLabelText('Capture result in variable'), { target: { value: 'probe' } });
     fireEvent.click(screen.getByRole('button', { name: /Node settings/ }));
-    fireEvent.change(screen.getByLabelText('Flow output template'), { target: { value: 'Observed: ${var:probe}' } });
+    fireEvent.change(screen.getByLabelText('Agent output template'), { target: { value: 'Observed: ${var:probe}' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(onSave).toHaveBeenCalledWith('static', expect.objectContaining({ properties: expect.objectContaining({
       outputTemplate: 'Observed: ${var:probe}',
@@ -46,7 +46,7 @@ describe('Static Builder capture and failure settings (#537/#538)', () => {
     const reopened = { ...node, data: onSave.mock.calls[0][1] };
     rerender(<StaticNodePropertiesModal open node={reopened} onSave={onSave} onClose={() => {}} />);
     await waitFor(() => expect(screen.getByLabelText('Capture result in variable')).toHaveValue('probe'));
-    expect(screen.getByLabelText('Flow output template')).toHaveValue('Observed: ${var:probe}');
+    expect(screen.getByLabelText('Agent output template')).toHaveValue('Observed: ${var:probe}');
   });
 
   it('blocks invalid capture names and clears an incompatible fail policy when switching to mock', () => {

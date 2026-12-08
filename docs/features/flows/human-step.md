@@ -28,7 +28,7 @@ If the person says no, the flow stops with a short message and nothing is sent.
 
 ## Add a Human step
 
-**Simple builder (Easy view):** choose **Add human step** under your steps. The step
+**Simple builder (Simple view):** choose **Add human step** under your steps. The step
 is added at the end, before the final answer, and its settings open at once. It
 starts as **Approve** with a ready-made question you can change.
 

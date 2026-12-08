@@ -20,7 +20,7 @@ Connecting a server and getting a successful tool result are separate checks. At
 
 ## Build, talk and inspect
 
-Open **Agents → Start simple** for the **Easy** editor. Add a goal step, choose an AI for it, and add the connected tools it needs. Name the agent, choose **Save**, then **Try it** in the toolbar to open a conversation. The initial setup may also offer **Try my agent**. Use **Talk → New** to return to a saved agent later.
+Open **Agents → Start simple** for the **Simple** editor. Add a goal step, choose an AI for it, and add the connected tools it needs. Name the agent, choose **Save**, then **Try it** in the toolbar to open a conversation. The initial setup may also offer **Try my agent**. Use **Talk → New** to return to a saved agent later.
 
 The **Expert** graph gives you branching, loops, handoffs and reusable subflows. In chat, optional tool approvals and the debugger help you see what is happening. You can inspect steps and model usage, edit messages, branch conversations, and add supported file or audio inputs. Experimental Meetings bring multiple agents into a shared conversation.
 
@@ -28,7 +28,7 @@ The **Expert** graph gives you branching, loops, handoffs and reusable subflows.
 
 ## Schedule work after a manual run succeeds
 
-Open **More → Automations**, then choose **Add trigger** on the **Triggers** page. Select a schedule, webhook, file change, connected-tool poll or website change. Pick the agent, configure the trigger and review its run history.
+Open **More → Automations**, then choose **New automation** on the **Automations** page. Select a schedule, webhook, file change, connected-tool poll or website change. Pick the agent, configure the trigger and review its run history.
 
 The FLUJO server must stay running. A browser tab does not have to stay open. Credentials, provider limits, failures or approval requests can still need your attention. Scheduled occurrence records help explain missed or failed runs; a schedule is not a guarantee that a task succeeded.
 

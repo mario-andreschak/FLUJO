@@ -38,13 +38,13 @@ function describeMapTrigger(execution: AutomationMapExecution, t: Translator): s
     case 'webhook':
       return t('automations.trigger.webhook');
     case 'file-watch':
-      return t('waves.kind.fileWatch');
+      return t('automations.modal.fileTitle');
     case 'mcp-poll':
       return t('automations.trigger.watchingTool', { server: trigger.serverName, tool: trigger.toolName });
     case 'mcp-event':
       return t('automations.trigger.onServerEvent', { server: trigger.serverName, event: trigger.eventName });
     case 'url-watch':
-      return t('waves.kind.urlWatch');
+      return t('automations.modal.urlTitle');
     case 'flow-event':
       if (trigger.source.topic) return t('automations.trigger.onSignal', { topic: trigger.source.topic });
       return t('automations.trigger.flowOutcome', {
