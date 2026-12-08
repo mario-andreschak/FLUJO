@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
-  dispatchRelease, followBudget, followDecision, landVersionCommit, readReleaseWorkflow, resumeRelease, validateReleaseRun, watchRelease,
+  dispatchRelease, followBudget, followDecision, jobStartedWriting, landVersionCommit, readReleaseWorkflow, resumeRelease, validateReleaseRun, watchRelease,
 } from './release-github.mjs';
 
 const SHA = 'a'.repeat(40);
@@ -249,7 +249,7 @@ const B = 'b'.repeat(40);
 const C = 'c'.repeat(40);
 const D = 'd'.repeat(40);
 
-function followGitHub({ mainAfterPolls = [], versions = {}, diverged = [], tag = false, writingJobs = false, jobs, succeedSha, verifyMinutes = [], blips = 0, cancelFails = false }) {
+function followGitHub({ mainAfterPolls = [], versions = {}, diverged = [], tag = false, writingJobs = false, jobs, succeedSha, verifyMinutes = [], blips = 0, cancelFails = false, dispatchFails = 0, loginFails = false }) {
   const runs = new Map([[123, { ...releaseRun(), status: 'in_progress', conclusion: null }]]);
   const cancelled = [];
   const dispatched = [];
@@ -264,6 +264,7 @@ function followGitHub({ mainAfterPolls = [], versions = {}, diverged = [], tag =
   const run = (command, args) => {
     assert.equal(command, 'gh');
     if (blipsLeft > 0) { blipsLeft -= 1; throw new Error('gh: connection reset'); }
+    if (loginFails) throw new Error('gh: Bad credentials (HTTP 401)');
     if (args[0] === 'run' && args[1] === 'cancel') {
       if (cancelFails) throw new Error('gh: HTTP 401 Bad credentials');
       cancelled.push(Number(args[2]));
@@ -271,6 +272,7 @@ function followGitHub({ mainAfterPolls = [], versions = {}, diverged = [], tag =
       return '';
     }
     if (args[0] === 'workflow') {
+      if (dispatchFails > 0) { dispatchFails -= 1; throw new Error('gh: HTTP 502 Bad Gateway'); }
       const sha = args[args.indexOf('-f') + 1].split('=')[1];
       const version = args[args.lastIndexOf('-f') + 1].split('=')[1];
       const id = nextId++;
@@ -400,4 +402,30 @@ test('GitHub that stays silent past the deadline ends the watch with resume guid
   const github = followGitHub({ blips: 1_000 });
   await assert.rejects(quietWatch(github, { now: () => clock, wait: async (ms) => { clock += ms; }, timeoutMs: 120_000 }).watching,
     /GitHub did not answer \(gh: connection reset\)\. Resume the same tested artifacts with npm run release -- --resume 123/);
+});
+
+test('only a publish or finalize step that started counts as publishing, in any attempt of the run', () => {
+  const at = '2026-12-08T10:00:00Z';
+  assert.equal(jobStartedWriting({ name: 'publish', status: 'completed', conclusion: 'cancelled', started_at: at,
+    steps: [{ name: 'Verify exact official Node runtime', started_at: at, conclusion: 'success' }, { name: 'Run node scripts/npm-release.mjs publish', started_at: null, conclusion: 'cancelled' }] }), false);
+  assert.equal(jobStartedWriting({ name: 'publish', status: 'completed', conclusion: 'failure', started_at: at,
+    steps: [{ name: 'Run node scripts/npm-release.mjs publish', started_at: at, conclusion: 'failure' }] }), true);
+  assert.equal(jobStartedWriting({ name: 'finalize', status: 'in_progress', started_at: at,
+    steps: [{ name: 'Confirm all npm bytes, tag, then dispatch and await image and installer', started_at: at, conclusion: null }] }), true);
+  assert.equal(jobStartedWriting({ name: 'publish', status: 'in_progress', started_at: at }), true, 'no steps listed: assume it writes');
+  assert.equal(jobStartedWriting({ name: 'publish', status: 'completed', conclusion: 'skipped', started_at: at }), false);
+  assert.equal(jobStartedWriting({ name: 'verify-main', status: 'in_progress', started_at: at, steps: [] }), false);
+});
+
+test('a run that fails to start for the new commit is tried again instead of leaving the release stuck', async () => {
+  const github = followGitHub({ mainAfterPolls: [[0, B]], succeedSha: B, dispatchFails: 2 });
+  const { watching, logs } = quietWatch(github);
+  assert.equal((await watching).sha, B);
+  assert.deepEqual(github.dispatched, [B]);
+  assert.equal(logs.filter((line) => line.startsWith('Could not start the release run')).length, 1);
+});
+
+test('a GitHub login that stopped working ends the watch at once with what to do', async () => {
+  const github = followGitHub({ loginFails: true });
+  await assert.rejects(quietWatch(github).watching, /GitHub refused the login .*Run gh auth login, then: Resume the same tested artifacts/);
 });
