@@ -1,0 +1,9 @@
+[
+  { "do": "click", "role": "button", "name": "Delete server", "within": { "role": "article", "name": "browser", "exact": true } },
+  { "do": "expect-text", "text": "This can’t be undone.", "within": { "role": "dialog", "name": "Delete “browser”?" } },
+  { "do": "shot", "out": "connected-apps/delete-ask.png" },
+  { "do": "aria", "out": "connected-apps/delete-ask.yml" },
+  { "do": "click", "role": "button", "name": "Cancel", "exact": true, "within": { "role": "dialog", "name": "Delete “browser”?" } },
+  { "do": "expect-no-text", "text": "This can’t be undone." },
+  { "do": "wait-for", "role": "article", "name": "browser", "exact": true }
+]

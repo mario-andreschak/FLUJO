@@ -48,6 +48,7 @@ import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { navigateWorkspaceRoute } from '@/frontend/utils/workspaceNavigation';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import FallbackPolicyDialog from '@/frontend/components/models/FallbackPolicyDialog';
+import ConfirmDeleteDialog from '@/frontend/components/shared/ConfirmDeleteDialog';
 import { useHydrated } from '@/frontend/hooks/useBrowserValue';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 
@@ -75,6 +76,7 @@ export default function ModelClient() {
   const searchParams = useSearchParams();
   const [models, setModels] = useState<Model[]>([]);
   const [modelsLoaded, setModelsLoaded] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   // #372: caret placed automatically; this page scrolls the document, so the
   // search toolbar also needs to stay pinned while scrolling (see wrapper below).
@@ -341,6 +343,9 @@ export default function ModelClient() {
     }
   };
 
+  const confirmDeleteModel = models.find(model => model.id === confirmDeleteId);
+  const requestDelete = async (modelId: string) => { setConfirmDeleteId(modelId); };
+
   const handleDelete = async (modelId: string) => {
     log.info('Deleting model', { modelId });
     setIsLoading(true);
@@ -579,7 +584,7 @@ export default function ModelClient() {
         isLoading={isLoading}
         onAdd={handleAdd}
         onUpdate={handleEdit}
-        onDelete={handleDelete}
+        onDelete={requestDelete}
         onDuplicate={handleDuplicate}
         usage={usage}
         onConvertToAgent={handleOpenConversion}
@@ -639,6 +644,12 @@ export default function ModelClient() {
           />
         ) : null
       }
+      <ConfirmDeleteDialog
+        name={confirmDeleteModel ? confirmDeleteModel.displayName || confirmDeleteModel.name : null}
+        confirmLabel={t('models.card.deleteAria')}
+        onCancel={() => setConfirmDeleteId(null)}
+        onConfirm={() => { if (confirmDeleteId) void handleDelete(confirmDeleteId); setConfirmDeleteId(null); }}
+      />
     </>
   );
 }

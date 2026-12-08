@@ -43,6 +43,7 @@ import { flowService } from '@/frontend/services/flow';
 import { setEditBase, type EditConflict } from '@/frontend/services/sharedItems';
 import EditConflictDialog from '@/frontend/components/shared/sharedEditing/EditConflictDialog';
 import FlowDeleteDialog from '@/frontend/components/Flow/FlowDashboard/FlowDeleteDialog';
+import ConfirmDeleteDialog from '@/frontend/components/shared/ConfirmDeleteDialog';
 import type { FlowDeletePlan, FlowDeleteSummary, FlowUsage } from '@/shared/types/flow/flowUsage';
 import {
   remapFlowModelBindings,
@@ -510,6 +511,10 @@ const FlowsPage = () => {
       : t('flows.page.deleted'), 'success');
   };
 
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const confirmDeleteFlow = flows.find(flow => flow.id === confirmDeleteId);
+  const requestDeleteFlow = (flowId: string) => setConfirmDeleteId(flowId);
+
   const handleDeleteFlow = async (flowId: string) => {
     log.info('Deleting flow', { flowId });
     try {
@@ -870,7 +875,7 @@ const FlowsPage = () => {
               initialFlow={selectedFlowData}
               initialAuthoringMode={builderEntryMode ?? requestedAuthoringMode}
               onSave={handleSaveFlow}
-              onDelete={handleDeleteFlow}
+              onDelete={requestDeleteFlow}
               onConversionCommitted={handleConversionCommitted}
               allFlows={[
                 ...flows.filter(flow => !draftDescendants.some(draft => draft.id === flow.id)),
@@ -905,7 +910,7 @@ const FlowsPage = () => {
             flows={flows}
             selectedFlow={selectedFlow}
             onSelectFlow={handleSelectFlow}
-            onDeleteFlow={handleDeleteFlow}
+            onDeleteFlow={requestDeleteFlow}
             onCopyFlow={handleCopyFlow}
             onCreateFlow={() => createNewFlow('guided')}
             onSetFolder={handleSetFlowFolder}
@@ -1058,6 +1063,12 @@ const FlowsPage = () => {
         onGenerated={handleGenerated}
       />
 
+      <ConfirmDeleteDialog
+        name={confirmDeleteFlow ? confirmDeleteFlow.name : null}
+        confirmLabel={t('flows.card.delete')}
+        onCancel={() => setConfirmDeleteId(null)}
+        onConfirm={() => { if (confirmDeleteId) void handleDeleteFlow(confirmDeleteId); setConfirmDeleteId(null); }}
+      />
       <FlowDeleteDialog
         usage={pendingDelete?.usage ?? null}
         flows={flows}
