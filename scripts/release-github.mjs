@@ -1,4 +1,5 @@
 import { setTimeout } from 'node:timers/promises';
+import { releaseTagCommit } from './npm-release.mjs';
 
 export const RELEASE_REPOSITORY = 'mario-andreschak/FLUJO';
 export const RELEASE_WORKFLOW = 'publish-npm.yml';
@@ -166,14 +167,7 @@ export function readMainFacts({ run, identity }) {
   const mainVersion = JSON.parse(Buffer.from(manifest.content ?? '', 'base64').toString('utf8')).version;
   // Only the status: the full comparison carries every patch and can outgrow the command's output.
   const comparison = run('gh', ['api', `repos/${RELEASE_REPOSITORY}/compare/${identity.sha}...${main}`, '--jq', '.status']);
-  let tagCommit = null;
-  try {
-    let tag = api(run, `git/ref/tags/v${identity.version}`).object;
-    if (tag?.type === 'tag') tag = api(run, `git/tags/${tag.sha}`).object;
-    tagCommit = tag?.sha ?? null;
-  } catch (error) {
-    if (!/404|Not Found/i.test(String(error.message))) throw error;
-  }
+  const tagCommit = releaseTagCommit(run, identity.version);
   // Every attempt: a resumed run's earlier attempt may already have published some packages.
   const jobs = identity.runId ? api(run, `actions/runs/${identity.runId}/jobs?filter=all&per_page=100`).jobs ?? [] : [];
   const writing = jobs.some(jobStartedWriting);

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import YAML from 'yaml';
-import { IMAGE, IMAGE_EVIDENCE, IMAGE_SBOM, assertImageContext, assertNpmRelease, assertReleaseTag, inspectTestedImage, remoteImageConfig,
+import { IMAGE, IMAGE_EVIDENCE, IMAGE_SBOM, assertImageContext, assertNpmRelease, assertReleaseTag, checkRelease, inspectTestedImage, remoteImageConfig, retryReads,
   selectImageCandidate, prepareImageEvidence, validateImageEvidence, promoteTestedImage } from './image-release.mjs';
 import { PUBLIC_PACKAGES } from './release-packages.mjs';
 
@@ -296,7 +296,7 @@ test('a tag that only points at an annotated tag object is followed to its commi
   assertReleaseTag(run, sha, version);
 });
 
-function npmRegistry(directory, { changedBytes = [], unsigned = [], missing = [] } = {}) {
+function npmRegistry(directory, { changedBytes = [], unsigned = [], missing = [], signedAt = sha, tagSha = sha } = {}) {
   const calls = [];
   const bytes = (name) => Buffer.from(`tested tarball of ${name}@${version}`);
   const integrity = (buffer) => `sha512-${createHash('sha512').update(buffer).digest('base64')}`;
@@ -312,8 +312,10 @@ function npmRegistry(directory, { changedBytes = [], unsigned = [], missing = []
       writeFileSync(path.join(directory, filename), changedBytes.includes(name) ? Buffer.from('other bytes') : bytes(name));
       return JSON.stringify([{ filename }]);
     }
+    if (command === 'gh' && args[0] === 'api') return args[1].includes('/compare/') ? 'ahead' : JSON.stringify({ object: { type: 'commit', sha: tagSha } });
     assert.deepEqual([command, args[0], args[1]], ['gh', 'attestation', 'verify']);
     if (unsigned.some((item) => args[2].includes(item.replace('@', '').replace('/', '-')))) throw new Error('no signed record from the npm release');
+    if (args[args.indexOf('--source-digest') + 1] !== signedAt) throw new Error(`the npm release signed ${signedAt}, not this commit`);
     return '';
   };
   return { run, calls };
@@ -330,12 +332,51 @@ test('the image only follows npm bytes the official npm release signed at exactl
     assert.equal(args[args.indexOf('--cert-identity') + 1], 'https://github.com/mario-andreschak/FLUJO/.github/workflows/publish-npm.yml@refs/heads/main');
     assert.equal(args[args.indexOf('--source-digest') + 1], sha);
     assert.equal(args[args.indexOf('--signer-digest') + 1], sha);
+    assert.equal(args[args.indexOf('--source-ref') + 1], 'refs/heads/main');
     assert.ok(args.includes('--deny-self-hosted-runners'));
   }
   for (const [options, message] of [[{ missing: ['flujo-ai'] }, /not on npm/], [{ changedBytes: ['@mario.andreschak/mcp-bash'] }, /differs from the registry/],
     [{ unsigned: ['flujo-ai'] }, /no signed record/]]) {
     assert.throws(() => assertNpmRelease({ run: npmRegistry(directory, options).run, sha, version, directory }), message);
   }
+  // The tag moved to a later main commit that kept the version: npm signed the release commit, not that one.
+  const later = 'e'.repeat(40);
+  assert.throws(() => assertNpmRelease({ run: npmRegistry(directory, { tagSha: later }).run, sha: later, version, directory }), /signed a{40}, not this commit/);
+});
+
+test('the npm bytes are checked where the image is chosen and where it is promoted, the tag in every phase', (t) => {
+  for (const mode of ['select', 'candidate', 'validate', 'promote']) {
+    const directory = mkdtempSync(path.join(os.tmpdir(), 'flujo-image-npm-'));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const registry = npmRegistry(directory);
+    checkRelease({ mode, run: registry.run, sha, version, temporary: () => directory });
+    assert.ok(registry.calls.some(({ args }) => args[1]?.endsWith(`/git/ref/tags/v${version}`)), `${mode} checks the tag`);
+    assert.equal(registry.calls.some(({ args }) => args[0] === 'pack'), ['select', 'promote'].includes(mode), `${mode} npm check`);
+  }
+});
+
+test('reads from GitHub and npm are asked again after a hiccup; settled answers and writes are not', () => {
+  const flaky = (failures, error) => {
+    let calls = 0;
+    return { run: () => { calls += 1; if (calls <= failures) throw error; return 'answer'; }, calls: () => calls };
+  };
+  const hiccup = flaky(2, Object.assign(new Error('Command failed'), { stderr: 'gh: connection reset by peer' }));
+  assert.equal(retryReads(hiccup.run, { wait: () => {} })('gh', ['api', 'repos/x']), 'answer');
+  assert.equal(hiccup.calls(), 3);
+  for (const stderr of ['gh: Not Found (HTTP 404)', 'gh: Bad credentials (HTTP 401)']) {
+    const settled = flaky(1, Object.assign(new Error('Command failed'), { stderr }));
+    assert.throws(() => retryReads(settled.run, { wait: () => {} })('gh', ['api', 'repos/x']));
+    assert.equal(settled.calls(), 1);
+  }
+  const missing = flaky(1, Object.assign(new Error('Command failed'), { stdout: '{"error":{"code":"E404"}}' }));
+  assert.throws(() => retryReads(missing.run, { wait: () => {} })('npm', ['view', 'flujo-ai@9.9.9']));
+  assert.equal(missing.calls(), 1);
+  const push = flaky(1, new Error('push failed'));
+  assert.throws(() => retryReads(push.run, { wait: () => {} })('docker', ['push', 'x']));
+  assert.equal(push.calls(), 1);
+  const down = flaky(10, new Error('registry down'));
+  assert.throws(() => retryReads(down.run, { wait: () => {}, attempts: 4 })('npm', ['pack', 'flujo-ai@1.0.0']), /registry down/);
+  assert.equal(down.calls(), 4);
 });
 
 test('an altered promoted manifest fails closed', (t) => {

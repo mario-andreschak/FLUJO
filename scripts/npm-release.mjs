@@ -60,7 +60,8 @@ export function releaseTagCommit(run, version) {
   try {
     object = JSON.parse(run('gh', ['api', `repos/${REPOSITORY}/git/ref/tags/v${version}`])).object;
   } catch (error) {
-    if (/HTTP 404/.test(String(error.stderr))) return null;
+    // Only GitHub's own answer counts as "no tag"; the command line may carry 404 inside a version.
+    if (/HTTP 404/.test(`${error.stderr ?? ''} ${error.message}`)) return null;
     throw error;
   }
   if (object?.type === 'tag') object = JSON.parse(run('gh', ['api', `repos/${REPOSITORY}/git/tags/${object.sha}`])).object;

@@ -16,6 +16,7 @@ import {
   prepareCandidate,
   publishCandidate,
   readPublishedIntegrity,
+  releaseTagCommit,
   runReleaseCommand,
   validateCandidate,
 } from './npm-release.mjs';
@@ -854,4 +855,11 @@ test('a resumed finalization with the tag in place finishes after main moved on;
   const elsewhere = finalizationRunner(candidate.manifest, { tag: { type: 'commit', sha: moved } });
   await assert.rejects(finalizeCandidate({ run: elsewhere.run, directory: candidate.directory, sha: SHA, version: VERSION }), /different revision/);
   assert.equal(elsewhere.commands.some(({ args }) => args.includes('POST') || args[0] === 'workflow'), false);
+});
+
+test('only GitHub answering "not found" means no tag, even when the version itself contains 404', () => {
+  const failing = (fields) => () => { throw Object.assign(new Error('Release command gh api failed: Command failed: gh api repos/mario-andreschak/FLUJO/git/ref/tags/v3.404.0'), fields); };
+  assert.equal(releaseTagCommit(failing({ stderr: 'gh: Not Found (HTTP 404)' }), '3.404.0'), null);
+  assert.throws(() => releaseTagCommit(failing({ stderr: 'gh: connection reset' }), '3.404.0'), /connection reset|Command failed/);
+  assert.throws(() => releaseTagCommit(() => JSON.stringify({ object: { type: 'tree', sha: SHA } }), VERSION), /does not name a commit/);
 });

@@ -51,11 +51,12 @@ trusted source.
 Take `<source-SHA>` from the npm release, never from the tag alone. A git tag is
 not protected the way main is, so a tag only says which commit someone named.
 The commit must be the one npm's signed record for `flujo-ai@<version>` names
-(signed by `publish-npm.yml` on `refs/heads/main`), and main must contain it:
+(signed by `publish-npm.yml` on `refs/heads/main`), and main must contain it (the second command must print `ahead` or `identical`):
 
 ```text
 npm pack flujo-ai@<version>
 gh attestation verify flujo-ai-<version>.tgz --repo mario-andreschak/FLUJO --predicate-type https://slsa.dev/provenance/v1 --cert-identity https://github.com/mario-andreschak/FLUJO/.github/workflows/publish-npm.yml@refs/heads/main --cert-oidc-issuer https://token.actions.githubusercontent.com --source-digest <source-SHA> --signer-digest <source-SHA> --source-ref refs/heads/main --deny-self-hosted-runners
+gh api repos/mario-andreschak/FLUJO/compare/<source-SHA>...main --jq .status
 ```
 
 For the image itself, use the fully qualified digest:

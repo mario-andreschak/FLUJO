@@ -229,10 +229,40 @@ export function promoteTestedImage({ run, directory, sha, version, sourceLock, e
   return evidence;
 }
 
-const execute = (command, args, options = {}) => {
+const pause = (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
+// GitHub's and npm's own "missing" or "who are you" answers do not change by asking again.
+const SETTLED_ANSWER = /HTTP 40[14]|\bE40[14]\b|Bad credentials/;
+
+/**
+ * Reads from GitHub and npm are asked again a few times when they fail for a moment, so a short
+ * registry hiccup does not fail a run that took hours. Writes and settled answers pass straight through.
+ */
+export function retryReads(run, { attempts = 4, wait = pause, delayMs = 5_000 } = {}) {
+  return (command, args, options) => {
+    const read = (command === 'gh' && args[0] === 'api') || (command === 'npm' && ['view', 'pack'].includes(args[0]));
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return run(command, args, options);
+      } catch (error) {
+        if (!read || attempt >= attempts || SETTLED_ANSWER.test(`${error.stderr ?? ''} ${error.stdout ?? ''} ${error.message}`)) throw error;
+        wait(delayMs * attempt);
+      }
+    }
+  };
+}
+
+/** The release checks every phase runs first; the npm bytes are checked where the image is chosen and where it is promoted. */
+export function checkRelease({ mode, run, sha, version, temporary = () => mkdtempSync(path.join(os.tmpdir(), 'flujo-image-npm-')) }) {
+  assertReleaseTag(run, sha, version);
+  if (!['select', 'promote'].includes(mode)) return;
+  const downloads = temporary();
+  try { assertNpmRelease({ run, sha, version, directory: downloads }); } finally { rmSync(downloads, { recursive: true, force: true }); }
+}
+
+const execute = retryReads((command, args, options = {}) => {
   const output = execFileSync(command, args, { encoding: 'utf8', windowsHide: true, timeout: 60_000, maxBuffer: 16 * 1024 * 1024, ...options });
   return typeof output === 'string' ? output.trim() : '';
-};
+});
 
 function main() {
   const mode = process.argv[2];
@@ -242,11 +272,7 @@ function main() {
   assertImageContext(env, sha, version);
   if (execute('git', ['rev-parse', 'HEAD']) !== sha) throw new Error('Image workflow checkout differs from its source.');
   if (execute('git', ['status', '--porcelain']) !== '') throw new Error('Image workflow source checkout is dirty.');
-  assertReleaseTag(execute, sha, version);
-  if (['select', 'promote'].includes(mode)) {
-    const downloads = mkdtempSync(path.join(os.tmpdir(), 'flujo-image-npm-'));
-    try { assertNpmRelease({ run: execute, sha, version, directory: downloads }); } finally { rmSync(downloads, { recursive: true, force: true }); }
-  }
+  checkRelease({ mode, run: execute, sha, version });
   if (mode === 'select') {
     const selected = selectImageCandidate({ run: execute, sha, version });
     appendFileSync(env.GITHUB_OUTPUT, `existing=${selected.existing}\nimage_id=${selected.imageId}\n`);
