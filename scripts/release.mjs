@@ -105,7 +105,7 @@ async function main() {
     }
     // A merge landing as the run starts moves the release to main's new head, within followDecision's rules (#1616).
     moves = followMoves({ version: state.version, budget: () => followBudget({ run: gh }) });
-    identity = await startReleaseRun({ run: gh, identity: { sha: state.sha, version: state.version }, retryFailures: false, spendMove: moves.spend });
+    identity = await startReleaseRun({ run: gh, identity: { sha: state.sha, version: state.version }, retryFailures: false, readMainFirst: true, spendMove: moves.spend });
     if (identity.sha === state.sha) writeReleaseState(statePath, { ...state, runId: identity.runId });
     else onFollow(identity);
   }

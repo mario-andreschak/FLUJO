@@ -249,46 +249,59 @@ export function followMoves({ version, budget, timeoutMs = WATCH_TIMEOUT_MS }) {
  * (#1616). Each such move calls spendMove. A run that appeared after an attempt seemed to fail is taken over instead
  * of starting a second one. With retryFailures off, only a move is followed and any other failure is thrown as is.
  */
-export async function startReleaseRun({ run, identity, sha = identity.sha, spendMove, retryFailures = true, wait = setTimeout,
+export async function startReleaseRun({ run, identity, sha = identity.sha, spendMove, retryFailures = true, readMainFirst = false, wait = setTimeout,
   now = () => Date.now(), deadline = now() + WATCH_TIMEOUT_MS, pollMs = WATCH_POLL_MS, log = console.log }) {
   const gaveUp = (target, error) => new Error(`${identity.runId ? 'The old release run was cancelled, but no' : 'No'} run could be started for `
     + `${target.slice(0, 8)} (${error.message}). Run git pull --ff-only and npm run release again: it continues version ${identity.version} at the newest main commit.`, { cause: error });
-  let target = sha;
+  const stopped = (reason) => new Error(`Release ${identity.version} stopped: ${reason}`);
+  // Commits a run proved main had left: GitHub may name one as main's head for a moment longer.
+  const left = new Set();
+  const followMain = async (target) => {
+    let facts;
+    for (;;) {
+      try {
+        facts = readMainFacts({ run, identity });
+        if (!left.has(facts.main)) break;
+        if (now() >= deadline) throw new Error(`GitHub still names ${facts.main.slice(0, 8)} as main's head, though a run showed main had moved on`);
+      } catch (error) {
+        if (isLoginError(error.message) || now() >= deadline) throw gaveUp(target, error);
+      }
+      await wait(pollMs);
+    }
+    const decision = followDecision(facts);
+    if (decision.action === 'refuse') throw stopped(decision.reason);
+    if (identity.runId && facts.main === identity.sha) {
+      throw stopped(`main went back to ${identity.sha.slice(0, 8)}, whose run ${identity.runId} was cancelled. Run git pull --ff-only and npm run release again.`);
+    }
+    if (decision.action === 'stay' && facts.main !== identity.sha) {
+      throw stopped(`v${identity.version} is already tagged at ${identity.sha.slice(0, 8)}, so no run is started for ${facts.main.slice(0, 8)}.`);
+    }
+    if (facts.main === target) return target;
+    spendMove(decision.reason);
+    log(`Main moved before the run for ${target.slice(0, 8)} started: ${decision.reason}. Starting it for ${facts.main.slice(0, 8)} instead.`);
+    return facts.main;
+  };
+  let target = readMainFirst ? await followMain(sha) : sha;
   let told = false;
   for (;;) {
     try {
       return await dispatchRelease({ run, sha: target, version: identity.version, wait });
     } catch (error) {
-      if (!(error instanceof MainMovedError)) {
-        if (!retryFailures) throw error;
+      if (error instanceof MainMovedError) {
+        left.add(target);
+        if (now() >= deadline) throw gaveUp(target, error);
+      } else {
         const existing = /already has release run (\d+)/.exec(error.message);
-        if (existing) return validateReleaseRun(api(run, `actions/runs/${existing[1]}`), readReleaseWorkflow(run).id);
+        // After a move the run for main's head is this release's own, even when the first dispatch takes no retries.
+        if (existing && (retryFailures || target !== sha)) return validateReleaseRun(api(run, `actions/runs/${existing[1]}`), readReleaseWorkflow(run).id);
+        if (!retryFailures) throw error;
         if (isLoginError(error.message) || now() >= deadline) throw gaveUp(target, error);
         if (!told) log(`Could not start the release run for ${target.slice(0, 8)} yet (${error.message}); trying again.`);
         told = true;
         await wait(pollMs);
-      } else if (now() >= deadline) throw gaveUp(target, error);
-    }
-    let facts;
-    for (;;) {
-      try {
-        facts = readMainFacts({ run, identity });
-        break;
-      } catch (error) {
-        if (isLoginError(error.message) || now() >= deadline) throw gaveUp(target, error);
-        await wait(pollMs);
       }
     }
-    const decision = followDecision(facts);
-    if (decision.action === 'refuse') throw new Error(`Release ${identity.version} stopped: ${decision.reason}`);
-    if (decision.action === 'stay' && facts.main !== identity.sha) {
-      throw new Error(`Release ${identity.version} stopped: v${identity.version} is already tagged at ${identity.sha.slice(0, 8)}, so no run is started for ${facts.main.slice(0, 8)}.`);
-    }
-    if (facts.main !== target) {
-      spendMove(decision.reason);
-      log(`Main moved before the run for ${target.slice(0, 8)} started: ${decision.reason}. Starting it for ${facts.main.slice(0, 8)} instead.`);
-      target = facts.main;
-    }
+    target = await followMain(target);
   }
 }
 
