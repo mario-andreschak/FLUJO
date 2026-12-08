@@ -14,6 +14,12 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const WORKFLOW = '.github/workflows/verify.yml';
 export const JOBS = ['lint', 'workflow-contract'];
 const LINTED = /^(?:src|__tests__|scripts)\/.+\.(?:[cm]?[jt]sx?)$/;
+const LINT_SETUP = /^(?:eslint\.config\.mjs|eslint-suppressions\.json|package-lock\.json|tooling\/eslint-plugin-flujo\/)/;
+/** Past this many files one command line gets too long for Windows, and linting everything takes about as long. */
+export const MAX_LINTED_FILES = 300;
+/** Step settings and shell syntax this script cannot follow, so CI might run such a command differently than it would. */
+const STEP_SETTINGS = ['working-directory', 'shell', 'env', 'if', 'continue-on-error'];
+const SHELL_SYNTAX = /\$\{\{|[|;]|\\$|^cd\s|^[A-Za-z_]\w*=/;
 
 /** CI commands in those jobs that do not run before merging, each with the reason. Matched by how the command starts. */
 export const LEFT_OUT = [
@@ -27,12 +33,15 @@ export const LEFT_OUT = [
 export const NARROWED = [
   {
     command: 'npm run lint:all',
-    label: 'ESLint on the changed files',
-    narrow: (paths) => {
-      const files = paths.filter((file) => LINTED.test(file));
+    label: 'ESLint on the changed files and their importers',
+    narrow: (paths, { removed = [], importers = [] } = {}) => {
+      if (paths.some((file) => LINT_SETUP.test(file))) return { all: 'the lint setup changed' };
+      if (removed.length) return { all: 'files were deleted or renamed, so their importers may break' };
+      const files = [...new Set([...paths, ...importers])].filter((file) => LINTED.test(file));
       if (!files.length) return null;
+      if (files.length > MAX_LINTED_FILES) return { all: `${files.length} files changed or import a changed file` };
       return {
-        command: `npx eslint --max-warnings=0 --no-warn-ignored <${files.length} changed file(s)>`,
+        command: `npx eslint --max-warnings=0 --no-warn-ignored <${files.length} file(s)>`,
         argv: [process.execPath, path.join(ROOT, 'node_modules', 'eslint', 'bin', 'eslint.js'), '--max-warnings=0', '--no-warn-ignored', ...files],
       };
     },
@@ -70,9 +79,13 @@ export function workflowCommands(workflowText, jobs = JOBS) {
     if (!job) throw new Error(`${WORKFLOW} has no "${name}" job any more. Update JOBS in scripts/repository-checks.mjs to the jobs that run its quick checks.`);
     for (const step of job.steps ?? []) {
       if (typeof step?.run !== 'string') continue;
+      const setting = STEP_SETTINGS.find((key) => key in step);
+      if (setting) throw new Error(`The "${name}" job's step "${step.name ?? step.run}" uses "${setting}", which scripts/repository-checks.mjs cannot follow. Move that into an npm script, or teach the script to handle it.`);
       for (const line of step.run.split(/\r?\n|&&/)) {
         const command = line.trim();
-        if (command && !command.startsWith('#')) commands.push(command);
+        if (!command || command.startsWith('#')) continue;
+        if (SHELL_SYNTAX.test(command)) throw new Error(`The "${name}" job runs \`${command}\`, whose shell syntax scripts/repository-checks.mjs cannot run the same way on every machine. Move it into an npm script, or teach the script to handle it.`);
+        commands.push(command);
       }
     }
   }
@@ -86,16 +99,18 @@ const leftOut = (command) => LEFT_OUT.find((entry) => command === entry.command 
  * and the WHEN_CHANGED ones whose files changed. A command CI gains later runs here too unless LEFT_OUT names it.
  * @param {string} workflowText
  * @param {string[]} paths files changed on this branch, from the repository root
+ * @param {{ removed?: string[], importers?: string[] }} [lint] files the branch deleted or renamed away, and files importing a changed one
  * @returns {{ label: string, command: string, argv?: string[], fix: string }[]}
  */
-export function plannedChecks(workflowText, paths) {
+export function plannedChecks(workflowText, paths, lint = {}) {
   const checks = [];
   for (const command of workflowCommands(workflowText)) {
     if (leftOut(command)) continue;
     const narrowed = NARROWED.find((entry) => entry.command === command);
     if (narrowed) {
-      const local = narrowed.narrow(paths);
-      if (local) checks.push({ label: narrowed.label, ...local, fix: narrowed.fix });
+      const local = narrowed.narrow(paths, lint);
+      if (local?.all) checks.push({ label: `${command} (${local.all})`, command, fix: narrowed.fix });
+      else if (local) checks.push({ label: narrowed.label, ...local, fix: narrowed.fix });
       continue;
     }
     const suites = command.startsWith('node --test ') ? command.split(/\s+/).slice(2).length : 0;
@@ -123,7 +138,7 @@ export function describeFailures(failed, untracked = []) {
     `${failed.length} repository check(s) CI runs on every pull request failed. Fix them before merging, or main turns red:`,
     ...failed.flatMap(({ label, fix }) => [`- ${label}`, `  ${fix}`]),
     ...(untracked.length
-      ? [`${untracked.length} new file(s) are not added to git yet (${untracked.slice(0, 3).join(', ')}${untracked.length > 3 ? ', ...' : ''}); checks that read git's file list miss them. Run \`git add\` on them, then run this again.`]
+      ? [`${untracked.length} new file(s) are not added to git yet (${untracked.slice(0, 3).join(', ')}${untracked.length > 3 ? ', ...' : ''}), and checks that read git's file list miss them. Run \`git add\` on the ones that belong to this change and delete scratch files, then run this again.`]
       : []),
   ];
 }
@@ -163,22 +178,29 @@ export async function runChecks(checks, { env = process.env, log = console.log, 
 }
 
 /** Runs the checks for these changed paths; the lint ratchet compares with the same merge base the tests use. */
-export async function repositoryChecks({ paths, mergeBase, log = console.log }) {
-  const checks = plannedChecks(readFileSync(path.join(ROOT, WORKFLOW), 'utf8'), paths);
+export async function repositoryChecks({ paths, mergeBase, removed = [], importers = [], log = console.log }) {
+  const checks = plannedChecks(readFileSync(path.join(ROOT, WORKFLOW), 'utf8'), paths, { removed, importers });
   const untracked = execFileSync('git', ['ls-files', '--others', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 })
     .split(/\r?\n/).filter(Boolean);
   log(`Running ${checks.length} quick repository check(s) that CI runs on every pull request (from ${WORKFLOW}).`);
-  return runChecks(checks, { env: { ...process.env, LINT_RATCHET_BASE: mergeBase }, log, untracked });
+  return runChecks(checks, { env: { ...withThisNode(process.env), LINT_RATCHET_BASE: mergeBase }, log, untracked });
+}
+
+/** Puts the Node running this script first on PATH, so `npm run` checks use it rather than another installed version. */
+export function withThisNode(env, execPath = process.execPath) {
+  const key = Object.keys(env).find((name) => name.toUpperCase() === 'PATH') ?? 'PATH';
+  return { ...env, [key]: [path.dirname(execPath), env[key]].filter(Boolean).join(path.delimiter) };
 }
 
 async function main(argv = process.argv.slice(2)) {
   const at = argv.indexOf('--base');
   const base = at === -1 ? 'origin/main' : argv[at + 1];
   if (!base) throw new Error('--base needs a git ref, such as origin/main.');
-  const { changedPaths } = await import('./test-related.mjs');
+  const { changedPaths, lintScope } = await import('./test-related.mjs');
   const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
   const mergeBase = git(['merge-base', base, 'HEAD']).trim();
-  return (await repositoryChecks({ paths: changedPaths({ base, git }), mergeBase })) ? 1 : 0;
+  const paths = changedPaths({ base, git });
+  return (await repositoryChecks({ paths, mergeBase, ...lintScope({ mergeBase, paths, git }) })) ? 1 : 0;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

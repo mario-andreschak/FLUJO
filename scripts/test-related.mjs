@@ -119,6 +119,15 @@ export function directTests(files, git) {
   return [...new Set([...changedTests, ...lines(importers)])];
 }
 
+/** What the narrowed ESLint run needs: files deleted or renamed away since the merge base, and files importing a changed one. */
+export function lintScope({ mergeBase, paths, git }) {
+  const removed = lines(git(['diff', '--name-only', '--no-renames', '--diff-filter=D', mergeBase]));
+  const sources = paths.filter((file) => CODE.test(file));
+  if (!sources.length) return { removed, importers: [] };
+  const patterns = [...new Set(sources.map(importName))].flatMap((name) => ['-e', importPattern(name)]);
+  return { removed, importers: grepFiles(git, ['--untracked', '-l', '-E', ...patterns], ['src', '__tests__', 'scripts']) };
+}
+
 export function testFiles(listing) {
   return [...new Set(lines(listing).filter((line) => TEST_FILE.test(line)))];
 }
@@ -160,7 +169,8 @@ async function main(argv = process.argv.slice(2)) {
   const { base, transitive, jestArgs } = parseArgs(argv);
   const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
   const paths = changedPaths({ base, git });
-  const checksFailed = await repositoryChecks({ paths, mergeBase: git(['merge-base', base, 'HEAD']).trim() });
+  const mergeBase = git(['merge-base', base, 'HEAD']).trim();
+  const checksFailed = await repositoryChecks({ paths, mergeBase, ...lintScope({ mergeBase, paths, git }) });
   const files = paths.filter((file) => CODE.test(file));
   const suites = nodeTests(paths, git);
   if (!files.length && !suites.length) {

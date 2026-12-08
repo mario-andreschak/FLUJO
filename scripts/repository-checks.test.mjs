@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  JOBS, LEFT_OUT, NARROWED, WHEN_CHANGED, WORKFLOW, describeFailures, plannedChecks, runChecks, workflowCommands,
+  JOBS, LEFT_OUT, MAX_LINTED_FILES, NARROWED, WHEN_CHANGED, WORKFLOW, describeFailures, plannedChecks, runChecks, withThisNode,
+  workflowCommands,
 } from './repository-checks.mjs';
+import { lintScope } from './test-related.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const workflow = readFileSync(`${ROOT}${WORKFLOW}`, 'utf8');
@@ -41,11 +44,49 @@ test('a check CI gains later runs before merging too, and slow jobs are left out
   assert.deepEqual(planned, ['npm run check:hotspots', 'npm run check:boundaries', 'npm run check:new-thing', 'node --test scripts/a.test.mjs']);
 });
 
-test('ESLint runs on the changed files only, and not at all when none can be linted', () => {
-  const [lint] = plannedChecks(FAKE, ['src/a.ts', 'docs/b.md', 'scripts/c.mjs', '__tests__/d.test.tsx']);
-  assert.equal(lint.label, 'ESLint on the changed files');
-  assert.deepEqual(lint.argv.slice(2), ['--max-warnings=0', '--no-warn-ignored', 'src/a.ts', 'scripts/c.mjs', '__tests__/d.test.tsx']);
-  assert.ok(!commandsOf(plannedChecks(FAKE, ['docs/b.md'])).some((command) => command.includes('eslint')));
+test('ESLint runs on the changed files and their importers only, and not at all when none can be linted', () => {
+  const [lint] = plannedChecks(FAKE, ['src/a.ts', 'docs/b.md', 'scripts/c.mjs', '__tests__/d.test.tsx'], { importers: ['src/uses-a.ts', 'src/a.ts'] });
+  assert.equal(lint.label, 'ESLint on the changed files and their importers');
+  assert.deepEqual(lint.argv.slice(2), ['--max-warnings=0', '--no-warn-ignored', 'src/a.ts', 'scripts/c.mjs', '__tests__/d.test.tsx', 'src/uses-a.ts']);
+  assert.ok(!commandsOf(plannedChecks(FAKE, ['docs/b.md'])).some((command) => command.includes('eslint') || command.includes('lint:all')));
+});
+
+test('the whole repository is linted, as CI does, when a narrow run could miss what CI catches', () => {
+  const whole = (paths, lint) => plannedChecks(FAKE, paths, lint).find((check) => check.command === 'npm run lint:all')?.label;
+  assert.match(whole(['eslint.config.mjs']), /lint setup changed/);
+  assert.match(whole(['tooling/eslint-plugin-flujo/rules/x.mjs']), /lint setup changed/);
+  assert.match(whole(['package-lock.json']), /lint setup changed/);
+  assert.match(whole(['src/new.ts'], { removed: ['src/old.ts'] }), /deleted or renamed/);
+  assert.match(whole(Array.from({ length: MAX_LINTED_FILES + 1 }, (_, index) => `src/f${index}.ts`)), /301 files/);
+  assert.equal(whole(['src/a.ts', 'package.json']), undefined);
+});
+
+test('a step this script cannot run the way CI does stops it with what to change', () => {
+  const job = (step) => `jobs:\n  lint:\n    steps:\n${step}\n  workflow-contract:\n    steps: []\n`;
+  assert.throws(() => workflowCommands(job('      - run: npm test\n        working-directory: app')), /uses "working-directory".*npm script/);
+  assert.throws(() => workflowCommands(job('      - run: npm test\n        env:\n          A: b')), /uses "env"/);
+  for (const command of ['FOO=1 npm run x', 'cd app', 'npm run a || true', 'npm run a | tee log', 'npm run a; npm run b', 'npm run ${{ matrix.check }}']) {
+    assert.throws(() => workflowCommands(job(`      - run: ${JSON.stringify(command)}`)), /shell syntax/, command);
+  }
+});
+
+test('npm run checks use the Node running this script, whatever the PATH key is called', () => {
+  const execPath = path.join(path.sep, 'node22', 'node');
+  assert.equal(withThisNode({ Path: 'x' }, execPath).Path, `${path.dirname(execPath)}${path.delimiter}x`);
+  assert.equal(withThisNode({}, execPath).PATH, path.dirname(execPath));
+});
+
+test('the lint scope lists deleted files and the files importing a changed one', () => {
+  const calls = [];
+  const git = (args) => {
+    calls.push(args);
+    if (args[0] === 'diff') return 'src/old.ts\n';
+    return 'src/uses-a.ts\n';
+  };
+  assert.deepEqual(lintScope({ mergeBase: 'abc', paths: ['src/lib/a.ts', 'docs/x.md'], git }), { removed: ['src/old.ts'], importers: ['src/uses-a.ts'] });
+  assert.deepEqual(calls[0], ['diff', '--name-only', '--no-renames', '--diff-filter=D', 'abc']);
+  assert.ok(calls[1].includes('src') && calls[1].join(' ').includes('lib/a'));
+  assert.deepEqual(lintScope({ mergeBase: 'abc', paths: ['docs/x.md'], git: () => '' }), { removed: [], importers: [] });
 });
 
 test('the route check runs only when an API route or its inventory changed', () => {
