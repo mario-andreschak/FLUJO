@@ -800,9 +800,10 @@ jobs:
           path: jest-results-isolated.json
           if-no-files-found: warn
 
-  # The official Antigravity CLI against a local stand-in model on the desktop
-  # systems the main test job does not run (it covers Linux): tool isolation,
-  # multi-turn continuity across a restart, and effort levels from `agy models`.
+  # The official Antigravity CLI, spoken to over ACP (`agy acp`), against a local
+  # stand-in model on the desktop systems the main test job does not run (it
+  # covers Linux): tool isolation, continuity across a restart, crash safety,
+  # steering, and effort levels from the model list agy sends over ACP.
   antigravity-cli:
     name: Antigravity CLI (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -824,6 +825,8 @@ jobs:
       - run: npm ci --include=dev
       - name: Install the official Antigravity CLI the way FLUJO does
         run: node -e "require('./bin/antigravity-runtime.cjs').resolveBinary().then(binary => console.log(binary))"
+      - name: Show the Antigravity CLI version under test
+        run: node -e "require('./bin/antigravity-runtime.cjs').resolveRuntime().then(runtime => console.log('agy', runtime.version))"
       - name: Run the official Antigravity CLI against the local stand-in model
         run: node scripts/run-local-jest.cjs --ci --selectProjects node --runInBand --runTestsByPath __tests__/model/antigravityCliIntegration.test.ts
 

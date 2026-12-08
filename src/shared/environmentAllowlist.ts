@@ -135,7 +135,6 @@ export const ENVIRONMENT_ALLOWLIST: Readonly<Record<string, EnvironmentEntry>> =
     OPENAI_API_KEY: 'Standard key of the OpenAI tools FLUJO starts.',
     OPENAI_BASE_URL: 'Standard endpoint of the OpenAI tools FLUJO starts.',
     OPENROUTER_API_KEY: 'Standard OpenRouter key.',
-    GEMINI_API_KEY: 'Standard key of the Gemini CLI FLUJO starts.',
     CODEX_API_KEY: 'Standard key of the Codex CLI FLUJO starts.',
   }),
   ...entries('test', {
