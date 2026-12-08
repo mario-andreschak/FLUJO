@@ -388,9 +388,12 @@ export default function MeetingTranscript({ meeting, events }: MeetingTranscript
     return scrollLater.cancel;
   }, [live, measuredHeights, measurementWidth, rows, scrollLater]);
 
+  const lastScrollTopRef = useRef(0);
   const pauseWhenReaderScrollsUp = useCallback((event: UIEvent<HTMLDivElement>) => {
     const list = event.currentTarget;
-    if (live && list.scrollHeight - list.scrollTop - list.clientHeight > FOLLOW_SLACK_PX) setLive(false);
+    const movedUp = list.scrollTop < lastScrollTopRef.current;
+    lastScrollTopRef.current = list.scrollTop;
+    if (live && movedUp && list.scrollHeight - list.scrollTop - list.clientHeight > FOLLOW_SLACK_PX) setLive(false);
   }, [live]);
 
   const newest = [...rows].reverse().find((row): row is Extract<TranscriptRow, { kind: 'event' }> => row.kind === 'event');

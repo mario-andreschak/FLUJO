@@ -451,6 +451,22 @@ describe('MeetingTranscript with react-window v2', () => {
     expect(list.scrollTop).toBe(0);
   });
 
+  it('keeps following when a new line lands before its own follow scroll is reported (#1509)', () => {
+    const events = Array.from({ length: 12 }, (_, index) => intervention(`update-${index}`, `Launch update ${index + 1}.`));
+    const { rerender } = render(<MeetingTranscript meeting={meeting} events={events} />);
+    flushAnimationFrames();
+    const list = screen.getByRole('list');
+    const bottom = list.scrollTop;
+    expect(bottom).toBeGreaterThan(0);
+
+    rerender(<MeetingTranscript meeting={meeting} events={[...events, intervention('update-12', 'Launch update 13.')]} />);
+    expect(list.scrollHeight - list.scrollTop - list.clientHeight).toBeGreaterThan(48);
+    act(() => { fireEvent.scroll(list); });
+    expect(screen.getByRole('button', { name: 'Live' })).toBeInTheDocument();
+    flushAnimationFrames();
+    expect(list.scrollTop).toBeGreaterThan(bottom);
+  });
+
   it('follows new events in Live mode and preserves the reader position while paused', () => {
     const events = Array.from({ length: 12 }, (_, index) => intervention(`update-${index}`, `Launch update ${index + 1}.`));
     const { rerender } = render(<MeetingTranscript meeting={meeting} events={events} />);
