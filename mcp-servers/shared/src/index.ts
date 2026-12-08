@@ -42,6 +42,15 @@ export function getDataDir(): string {
 }
 
 /**
+ * Declared under `capabilities.experimental` by a server that honours the
+ * folders FLUJO sends with each call. FLUJO gives only such a server the whole
+ * computer under "Auto"; an older or hand-edited copy is limited like any
+ * other server.
+ */
+export const CALL_FOLDERS_CAPABILITY = 'io.flujo/call-folders';
+export const CALL_FOLDERS_CAPABILITIES = { [CALL_FOLDERS_CAPABILITY]: { version: 1 } };
+
+/**
  * What FLUJO sends with one tool call as `_meta.flujo`: the calling chat's
  * project folder (`cwd`) and, when folder access is "Auto" and the chat has a
  * project, the folders the call is limited to (`roots`).

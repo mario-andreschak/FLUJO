@@ -9,7 +9,7 @@ import {
   ListToolsRequestSchema,
   ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
-import { callFoldersOf, configureRootsProvider, runWithCallFolders } from '@flujo-ai/mcp-shared';
+import { CALL_FOLDERS_CAPABILITIES, callFoldersOf, configureRootsProvider, runWithCallFolders } from '@flujo-ai/mcp-shared';
 import { bashCallTool, bashToolDefinitions, shutdownBashSessions } from './tools.js';
 import { bashListResources, bashReadResource, isBashAppUri } from './resources.js';
 
@@ -22,6 +22,7 @@ const server = new Server(
     capabilities: {
       tools: {},
       resources: {},
+      experimental: CALL_FOLDERS_CAPABILITIES,
       extensions: {
         'io.modelcontextprotocol/ui': {
           mimeTypes: ['text/html;profile=mcp-app'],
