@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The tool result size limit (#1226, #1491) checked the way a person uses it, in a browser on a
 // throwaway FLUJO from the production build with a local stand-in model: a new workspace sends an
-// agent's 43 KB tool result whole, the Settings slider moves to 32 KB and stays there, the same run
+// agent's 200 KB tool result whole, the Settings slider moves to 32 KB and stays there, the same run
 // then gets the result behind a flujo://run/ link, and the agent's AI step with its own "Keep results
 // in full" gets the whole result again. Screenshots, page snapshots and report.json are saved per stage.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -29,9 +29,12 @@ export const NAMES = Object.freeze({
   goal: `Use the connected app to read ${BIG_FILE} and say how it ends.`,
   question: `Read ${BIG_FILE} with read_file and tell me how it ends.`,
 });
-/** About 43 KB: over the 32 KB the check sets, far under half of any model's context window. */
+/**
+ * About 200 KB, like a long command output: far over the 32 KB the check sets, and still under the
+ * 256 KB safety net of a model that does not state its context window, so the default sends it whole.
+ */
 export function bigLog() {
-  const lines = Array.from({ length: 1000 }, (_, index) => `log line ${String(index).padStart(4, '0')}: everything is fine so far`);
+  const lines = Array.from({ length: 5000 }, (_, index) => `log line ${String(index).padStart(4, '0')}: everything is fine so far`);
   return `${lines.join('\n')}\n${END_MARKER}\n`;
 }
 export const MOVED_REPLY = 'The result was moved to';
@@ -176,7 +179,7 @@ export const STAGES = [
   },
   {
     id: 'big-result-whole-by-default',
-    title: 'Run an agent whose tool returns about 43 KB: with the default the model gets all of it',
+    title: 'Run an agent whose tool returns about 200 KB: with the default the model gets all of it',
     async run({ page, baseUrl, log }) {
       await gotoWithRetry(page, routeUrl(baseUrl, 'flows'), log);
       await settle(page, log);
@@ -211,7 +214,7 @@ export const STAGES = [
   },
   {
     id: 'big-result-moved',
-    title: 'Run the agent again: the model now gets a flujo://run/ link instead of the 43 KB',
+    title: 'Run the agent again: the model now gets a flujo://run/ link instead of the 200 KB',
     async run({ page, baseUrl, log }) {
       await gotoWithRetry(page, routeUrl(baseUrl, 'flows'), log);
       await settle(page, log);

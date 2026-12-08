@@ -7,9 +7,10 @@ const tool = (name) => ({ type: 'function', function: { name, parameters: { type
 const tools = [tool('filesystem__get_allowed_directories'), tool('filesystem__read_text_file'), tool('filesystem__write_file')];
 const question = { role: 'user', content: `Read ${BIG_FILE} with read_file and tell me how it ends.` };
 
-test('the big log is over the 32 KB the check sets once it is JSON text in a tool message', () => {
+test('the big log is about 200 KB: over the 32 KB the check sets, under the 256 KB safety net', () => {
   const asToolMessage = JSON.stringify({ content: [{ type: 'text', text: bigLog() }] });
-  assert.ok(Buffer.byteLength(asToolMessage) > 40 * 1024);
+  assert.ok(Buffer.byteLength(bigLog()) > 200 * 1024);
+  assert.ok(Buffer.byteLength(asToolMessage) < 240 * 1024);
   assert.ok(bigLog().trimEnd().endsWith(END_MARKER));
 });
 
