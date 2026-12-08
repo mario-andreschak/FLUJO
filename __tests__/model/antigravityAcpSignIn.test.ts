@@ -359,6 +359,28 @@ describe('signing in through agy --login', () => {
     expect(reopenAntigravityProfile).toHaveBeenCalledTimes(2);
   });
 
+  it('opens the profile again when agy does not stop', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+    const stuck: AgyChild = {
+      write: async () => undefined,
+      lines: (async function* () {
+        yield { stream: 'stdout' as const, text: googleLink() };
+        await new Promise(() => undefined);
+      })(),
+      exit: new Promise(() => undefined),
+      stop: async () => undefined,
+    };
+    jest.mocked(spawnAgy).mockResolvedValueOnce(stuck);
+    const started = await startAntigravitySignIn();
+    const cancelled = cancelAntigravitySignIn(started.state === 'link' ? started.attemptId : '');
+    await jest.advanceTimersByTimeAsync(14_999);
+    expect(reopenAntigravityProfile).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(2_001);
+    await expect(cancelled).resolves.toEqual({ state: 'cancelled' });
+    expect(reopenAntigravityProfile).toHaveBeenCalledTimes(1);
+    await expect(startAntigravitySignIn()).resolves.toMatchObject({ state: 'link' });
+  });
+
   it('opens the profile again when agy cannot start', async () => {
     jest.mocked(spawnAgy).mockRejectedValue(antigravityProblem('agy_missing'));
     expect((await rejection(startAntigravitySignIn())).code).toBe('agy_missing');

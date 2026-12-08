@@ -44,6 +44,8 @@ const LINK_WAIT_MS = 90_000;
 const FINISH_WAIT_MS = 60_000;
 /** agy's last lines can still arrive just after it exited. */
 const OUTPUT_DRAIN_MS = 2_000;
+/** A stopped agy exits within this long; otherwise the attempt ends without waiting for it. */
+const STOP_WAIT_MS = 15_000;
 /** What FLUJO keeps of agy's output, only to recognise why a sign-in failed. */
 const OUTPUT_KEPT_CHARS = 16 * 1024;
 const LINE_KEPT_CHARS = 8 * 1024;
@@ -180,6 +182,7 @@ function within<T>(promise: Promise<T>, ms: number): Promise<T | typeof TIMED_OU
 /** agy's output, read to its end so its pipes never fill. Kept bounded, never logged. */
 class LoginOutput {
   private kept = '';
+  private keeping = true;
   private reportLink: (link: GoogleLink | 'malformed' | undefined) => void = () => undefined;
   /** The first Google link agy printed, or `undefined` once its output ended without one. */
   readonly link = new Promise<GoogleLink | 'malformed' | undefined>(resolve => { this.reportLink = resolve; });
@@ -193,10 +196,16 @@ class LoginOutput {
     return this.kept;
   }
 
+  /** Once the attempt has its outcome, nothing agy printed stays in memory. */
+  forget(): void {
+    this.keeping = false;
+    this.kept = '';
+  }
+
   private async read(child: AgyChild): Promise<void> {
     try {
       for await (const line of child.lines) {
-        this.kept = `${this.kept}\n${line.text.slice(0, LINE_KEPT_CHARS)}`.slice(-OUTPUT_KEPT_CHARS);
+        if (this.keeping) this.kept = `${this.kept}\n${line.text.slice(0, LINE_KEPT_CHARS)}`.slice(-OUTPUT_KEPT_CHARS);
         const link = googleLinkIn(line.text);
         if (link) this.reportLink(link);
       }
@@ -234,6 +243,9 @@ class SignInAttempt {
   codeSent = false;
   private ending?: Ending;
   private exited = false;
+  private giveUp: () => void = () => undefined;
+  /** Resolves when agy did not exit after being stopped: the attempt then ends without it. */
+  private readonly givenUp = new Promise<{ code: null }>(resolve => { this.giveUp = () => resolve({ code: null }); });
   /** Settles once agy has exited and the profile is released: `undefined` when the sign-in worked. */
   readonly outcome: Promise<Error | undefined>;
 
@@ -247,7 +259,12 @@ class SignInAttempt {
   /** Stops agy unless it already exited, and resolves with how the attempt ended. */
   async end(ending: Ending): Promise<Error | undefined> {
     this.ending ??= ending;
-    await this.child.stop().catch(() => undefined);
+    if (this.exited) return this.outcome;
+    const stopped = Promise.all([this.child.stop().catch(() => undefined), this.child.exit.catch(() => undefined)]);
+    if (await within(stopped, STOP_WAIT_MS) === TIMED_OUT) {
+      log.warn('An Antigravity sign-in did not stop in time; Antigravity runs go on without waiting for it.');
+      this.giveUp();
+    }
     return this.outcome;
   }
 
@@ -271,10 +288,11 @@ class SignInAttempt {
   }
 
   private async settle(): Promise<Error | undefined> {
-    const exit = await this.child.exit.catch(() => ({ code: null }));
+    const exit = await Promise.race([this.child.exit.catch(() => ({ code: null })), this.givenUp]);
     this.exited = true;
     await within(this.output.ended, OUTPUT_DRAIN_MS);
     const failure = exit.code === 0 ? undefined : loginFailure(this.output.text, this.ending, this.codeSent);
+    this.output.forget();
     if (this.ending === 'superseded') await removeLoginLog(this.profile);
     else await releaseProfile(this.profile, failure !== undefined);
     if (failure) log.info(`An Antigravity sign-in ended without signing in (${String(propertyOf(failure, 'code') ?? 'unknown')}).`);
