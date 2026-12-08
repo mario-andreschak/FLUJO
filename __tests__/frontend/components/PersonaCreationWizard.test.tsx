@@ -256,6 +256,11 @@ describe('PersonaCreationWizard', () => {
     expect(LONG_TEXT_MAX_LENGTH).toBe(20_000);
     expect(LINK_MAX_LENGTH).toBe(2_048);
     expect(CreatePersonaInputSchema.shape.name.safeParse('x'.repeat(NAME_MAX_LENGTH + 1)).success).toBe(false);
+    expect(CreatePersonaInputSchema.shape.mission.safeParse('x'.repeat(LONG_TEXT_MAX_LENGTH + 1)).success).toBe(false);
+    expect(CreatePersonaInputSchema.shape.presentation.safeParse({ avatarUrl: 'x'.repeat(LINK_MAX_LENGTH + 1) }).success).toBe(false);
+    expect(CreatePersonaInputSchema.shape.presentation.safeParse({ avatarUrl: 'x'.repeat(LINK_MAX_LENGTH) }).success).toBe(true);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'x'.repeat(NAME_MAX_LENGTH) } });
+    expect(screen.getByText(`${NAME_MAX_LENGTH} / ${NAME_MAX_LENGTH}`)).toBeInTheDocument();
     for (const field of [...document.querySelectorAll('input, textarea')]) {
       if (field.getAttribute('type') === 'file' || field.getAttribute('aria-hidden') === 'true') continue;
       expect(field).toHaveAttribute('maxlength');

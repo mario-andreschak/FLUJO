@@ -163,7 +163,7 @@ export const PersonaInstructionContextSchema = z.object({
   rootFlowId: z.string().min(1).max(256),
   roleVersionId: EnduringAgentIdSchema,
   personaName: NonEmptyText(NAME_MAX_LENGTH),
-  personaMission: z.string().trim().min(1).max(20_000).optional(),
+  personaMission: z.string().trim().min(1).max(LONG_TEXT_MAX_LENGTH).optional(),
   roleName: NonEmptyText(NAME_MAX_LENGTH),
   roleMission: NonEmptyText(20_000),
   coreMemoryItemIds: UniqueIdsSchema.optional(),
@@ -172,13 +172,13 @@ export const PersonaInstructionContextSchema = z.object({
 }).strict();
 
 export const PersonaPresentationSchema = z.object({
-  avatarUrl: z.string().trim().max(2048).optional(),
+  avatarUrl: z.string().trim().max(LINK_MAX_LENGTH).optional(),
   voice: z.string().trim().max(128).optional(),
   language: z.string().trim().max(64).optional(),
 }).strict();
 
 const EditablePersonaPresentationSchema = z.object({
-  avatarUrl: z.string().trim().max(2048).optional(),
+  avatarUrl: z.string().trim().max(LINK_MAX_LENGTH).optional(),
   language: z.string().trim().max(64).optional(),
 }).strict();
 
@@ -435,7 +435,7 @@ export const PersonaSchema = z.object({
   name: NonEmptyText(NAME_MAX_LENGTH),
   roleVersionId: EnduringAgentIdSchema,
   lifecycleState: z.enum(PERSONA_LIFECYCLE_STATES),
-  mission: z.string().trim().max(20_000).optional(),
+  mission: z.string().trim().max(LONG_TEXT_MAX_LENGTH).optional(),
   presentation: PersonaPresentationSchema.optional(),
   autonomyLevel: z.enum(PERSONA_AUTONOMY_LEVELS),
   interruptionPolicy: z.enum(PERSONA_INTERRUPTION_POLICIES),
@@ -563,9 +563,9 @@ export const DeletePersonaCreationDraftInputSchema = z.object({
 export const UpdatePersonaInputSchema = z.object({
   name: NonEmptyText(NAME_MAX_LENGTH).optional(),
   roleVersionId: EnduringAgentIdSchema.optional(),
-  mission: z.string().trim().max(20_000).nullable().optional(),
+  mission: z.string().trim().max(LONG_TEXT_MAX_LENGTH).nullable().optional(),
   presentation: z.object({
-    avatarUrl: z.string().trim().max(2048).nullable().optional(),
+    avatarUrl: z.string().trim().max(LINK_MAX_LENGTH).nullable().optional(),
     language: z.string().trim().max(64).nullable().optional(),
   }).strict().optional(),
   autonomyLevel: z.enum(PERSONA_AUTONOMY_LEVELS).optional(),
