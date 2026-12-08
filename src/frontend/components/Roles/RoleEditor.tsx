@@ -10,6 +10,7 @@ import CardPickerDialog from '@/frontend/components/shared/CardPickerDialog';
 import { useMcpAppsDiscovery } from '@/frontend/components/mcp/useMcpAppsDiscovery';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { RolesApiError, rolesService } from '@/frontend/services/roles';
+import RoleLoadProblem, { roleLoadProblemKind, type RoleLoadProblemKind } from './RoleLoadProblem';
 
 export default function RoleEditor({ mode, roleId }: { mode: 'create' | 'edit'; roleId?: string }) {
   const { t } = useI18n();
@@ -22,7 +23,9 @@ export default function RoleEditor({ mode, roleId }: { mode: 'create' | 'edit'; 
   const [loading, setLoading] = useState(mode === 'edit');
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const [error, setError] = useState<'roles.loadFailed' | 'roles.saveFailed' | 'roles.changed' | null>(null);
+  const [error, setError] = useState<'roles.saveFailed' | 'roles.changed' | null>(null);
+  const [loadProblem, setLoadProblem] = useState<RoleLoadProblemKind | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const discovery = useMcpAppsDiscovery({ active: pickerOpen, includeAllServers: true });
 
   useEffect(() => {
@@ -32,10 +35,11 @@ export default function RoleEditor({ mode, roleId }: { mode: 'create' | 'edit'; 
       setPrompt(role.prompt);
       setCurrentVersionId(role.currentVersionId);
       setSelectedApps(role.suggestedApps.map((app) => app.mcpServerName));
-    }).catch(() => {
-      setError('roles.loadFailed');
+      setLoadProblem(null);
+    }).catch((caught: unknown) => {
+      setLoadProblem(roleLoadProblemKind(caught));
     }).finally(() => setLoading(false));
-  }, [mode, roleId]);
+  }, [mode, roleId, loadAttempt]);
 
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
@@ -98,6 +102,9 @@ export default function RoleEditor({ mode, roleId }: { mode: 'create' | 'edit'; 
   }
 
   if (loading) return <Stack sx={{ alignItems: "center",  p: 6 }}><CircularProgress aria-label={t('roles.loading')} /></Stack>;
+  if (loadProblem) {
+    return <RoleLoadProblem kind={loadProblem} onRetry={() => { setLoading(true); setLoadAttempt((attempt) => attempt + 1); }} />;
+  }
 
   return (
     <Box sx={{
