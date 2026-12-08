@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Box, Button, Chip, FormControlLabel, MenuItem, Paper, Stack, Switch, TextField, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useLatest } from '@/frontend/hooks/useLatest';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { HarnessPolicySchema, type HarnessPolicy, type HarnessProfile, type HarnessTarget, type HarnessVersion } from '@/shared/types/harnessIntegration';
 
@@ -23,6 +24,7 @@ export default function TargetVersions({ workspace, enabled, models, onSelect, o
   onSelect: (option: TargetOption | undefined) => void; onExperiment: (id: string) => void;
 }) {
   const { t } = useI18n();
+  const tRef = useLatest(t);
   const [targets, setTargets] = useState<TargetOption[]>([]);
   const [profiles, setProfiles] = useState<ProfileView[]>([]);
   const [selected, setSelected] = useState('');
@@ -50,7 +52,7 @@ export default function TargetVersions({ workspace, enabled, models, onSelect, o
         setPolicyRevision(data.profiles.find(item => item.id === match.id)?.updatedAt);
         onSelect(match);
       }
-    }).catch(cause => { if (!controller.signal.aborted) setError(cause.message || t('harness.loadTargetsFailed')); });
+    }).catch(cause => { if (!controller.signal.aborted) setError(cause.message || tRef.current('harness.loadTargetsFailed')); });
     return () => controller.abort();
   }, [refresh, onSelect]);
   async function mutate(body: unknown) {

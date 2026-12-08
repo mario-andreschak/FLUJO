@@ -85,7 +85,7 @@ export const meetingsMessageRows = {
   'meetings.participants.createFlow': m('Create an agent', 'Crear un agente', 'Agenten erstellen', 'Créer un agent', 'Crea un agente', 'Criar um agente', '创建智能体'),
   'meetings.participants.searchPersonas': m('Search Personas…', 'Buscar Personas…', 'Personas suchen…', 'Rechercher des Personas…', 'Cerca Persona…', 'Buscar Personas…', '搜索 Personas…'),
   'meetings.participants.searchFlows': m('Search agents…', 'Buscar agentes…', 'Agenten suchen…', 'Rechercher des agents…', 'Cerca agenti…', 'Buscar agentes…', '搜索智能体…'),
-  'meetings.participants.persona': m('Persona', 'Persona', 'Persona', 'Persona', 'Persona', 'Persona', '角色'),
+  'meetings.participants.persona': m('Persona', 'Persona', 'Persona', 'Persona', 'Persona', 'Persona', 'Persona'),
   'meetings.participants.personaUnavailable': m('Not ready', 'No disponible', 'Nicht bereit', 'Non disponible', 'Non pronta', 'Não disponível', '尚未就绪'),
   'meetings.participants.behavior': m('How should {name} join?', '¿Cómo debe participar {name}?', 'Wie soll {name} teilnehmen?', 'Comment {name} doit-il participer ?', 'Come deve partecipare {name}?', 'Como {name} deve participar?', '{name} 应以什么方式加入？'),
   'meetings.participants.mainRole': m('Main role', 'Rol principal', 'Hauptrolle', 'Rôle principal', 'Ruolo principale', 'Função principal', '主要角色'),
@@ -181,7 +181,7 @@ export const meetingsMessageRows = {
   'meetings.participant.error': m('Error', 'Error', 'Fehler', 'Erreur', 'Errore', 'Erro', '错误'),
   'meetings.participant.thinking': m('Thinking now…', 'Pensando…', 'Denkt gerade nach…', 'Réflexion en cours…', 'Sta pensando…', 'Pensando…', '正在思考…'),
   'meetings.participant.personaMainRole': m('Persona · Main role', 'Persona · Rol principal', 'Persona · Hauptrolle', 'Persona · Rôle principal', 'Persona · Ruolo principale', 'Persona · Função principal', 'Persona · 主要角色'),
-  'meetings.participant.personaBehavior': m('Persona · {behavior}', 'Persona · {behavior}', 'Persona · {behavior}', 'Persona · {behavior}', 'Persona · {behavior}', 'Persona · {behavior}', '角色 · {behavior}'),
+  'meetings.participant.personaBehavior': m('Persona · {behavior}', 'Persona · {behavior}', 'Persona · {behavior}', 'Persona · {behavior}', 'Persona · {behavior}', 'Persona · {behavior}', 'Persona · {behavior}'),
   'meetings.participant.formerPersona': m('Former Persona', 'Persona anterior', 'Frühere Persona', 'Ancienne Persona', 'Persona precedente', 'Persona anterior', '原 Persona'),
   'meetings.participant.flow': m('Agent', 'Agente', 'Agent', 'Agent', 'Agente', 'Agente', '智能体'),
 

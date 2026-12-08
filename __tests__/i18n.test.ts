@@ -72,6 +72,7 @@ describe('i18n core', () => {
 });
 
 describe('screens that used to be English-only (#1563)', () => {
+  const withoutNames = (text: string) => text.replace(/\{\w+\}|\bPersonas?\b/g, '');
   const catalogsToCheck = {
     askFlujo: askFlujoMessageRows,
     meetings: meetingsMessageRows,
@@ -82,7 +83,7 @@ describe('screens that used to be English-only (#1563)', () => {
 
   it.each(Object.entries(catalogsToCheck))('%s has no row that copies English into every language', (_name, rows) => {
     const copied = Object.entries(rows)
-      .filter(([, [english, ...others]]) => /[a-z]{3}/i.test(english) && others.every(text => text === english))
+      .filter(([, [english, ...others]]) => /[a-z]{3}/i.test(withoutNames(english)) && others.every(text => text === english))
       .map(([key]) => key);
     expect(copied).toEqual([]);
   });

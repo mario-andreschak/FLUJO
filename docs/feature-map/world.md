@@ -7,11 +7,11 @@ The World is a full-screen, playful front door to FLUJO. An animated companion g
 ## Sub-features
 
 - `world-welcome`: the companion with the heading "A world waiting to wake." (no AI connected yet) or "What shall we do today?" (ready).
-- `world-connect`: "Find my AI" opens the "Connect your AI" dialog: it scans this machine ("Finding connections…"), lists choices plus "More AI options", and tests the chosen one with "Connect and verify"; "Search again" rescans.
+- `world-connect`: "Find my AI" opens the "Connect your AI" dialog: it scans this machine ("Looking for connections…"), lists choices plus "More AI options", and tests the chosen one with "Connect and verify"; "Search again" rescans.
 - `world-composer`: a text box labelled "Talk to me or write here…", "Send", and a microphone button "Talk" (only when voice is available); "Stop work" while it works; "See details" opens the conversation.
 - `world-map`: "Explore my world" toggles the map with the landmarks "Headwater Springs", "Connector Harbor", "Flowwright Workshop", "Homes", "The Lockworks", "Gathering place", "Riverside Market", "Archive" and "Control House".
 - `world-place`: a landmark opens a side sheet listing its items, "Talk · <name>" for agents and Personas that can chat, and "View all", which opens the real page in an "Open in Flujo" panel.
-- `world-options`: the "Options" button opens settings: the AI in use (change it), "Language / Idioma" (EN, ES, PT), the companion style (Moss, Orbit, Spark), "Hear the companion" when voice is available, and "Open in Flujo" and "New conversation" once a conversation exists.
+- `world-options`: the "Options" button opens settings: the AI in use (change it), "Language" (the seven app languages), the companion style (Moss, Orbit, Spark), "Hear the companion" when voice is available, and "Open in Flujo" and "New conversation" once a conversation exists.
 
 ## How to get to it (user POV)
 
@@ -31,7 +31,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. With no model i
 ## Gotchas
 
 - The World hides FLUJO's usual navigation bar, so menu-based steps do not work here.
-- The World's language setting also changes the language of the whole app, and the World only offers English, Spanish and Portuguese.
+- The World follows the app language, and its language setting changes the language of the whole app.
 - "Connect and verify" saves a model and runs a real test against the provider. A Claude choice asks for a token; never paste a real one in a test run.
 - Sending text before any AI is connected opens the connect dialog instead of sending (or starts voice, when voice is available).
 - Choosing "Headwater Springs" on the map opens the connect dialog, not a list.

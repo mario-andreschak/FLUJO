@@ -935,14 +935,14 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
           ) : activeCompletion.items.map((item, index) => {
             const groupKey = item.category || item.kind;
             const previousGroupKey = activeCompletion.items[index - 1]?.category || activeCompletion.items[index - 1]?.kind;
-            const groupLabel = item.category === 'conversation' ? 'Conversations'
-              : item.category === 'flow' ? 'Flows'
-              : item.category === 'node' ? 'Nodes in this flow'
-              : item.category === 'model' ? 'Models'
-                  : item.category === 'mcpserver' ? 'MCP servers'
-                    : item.category === 'app' ? 'Apps'
-                    : item.category === 'file' || item.category === 'folder' ? 'Files & folders'
-                      : item.category === 'builtin' ? 'Current context'
+            const groupLabel = item.category === 'conversation' ? t('references.group.conversations')
+              : item.category === 'flow' ? t('references.group.agents')
+              : item.category === 'node' ? t('references.group.steps')
+              : item.category === 'model' ? t('references.group.models')
+                  : item.category === 'mcpserver' ? t('references.group.mcpServers')
+                    : item.category === 'app' ? t('references.group.apps')
+                    : item.category === 'file' || item.category === 'folder' ? t('references.group.files')
+                      : item.category === 'builtin' ? t('references.group.currentContext')
                         : item.kind === 'tool'
               ? t('references.tools')
               : item.kind === 'resource'

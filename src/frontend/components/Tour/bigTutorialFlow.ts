@@ -1,7 +1,7 @@
 import type { Edge } from '@xyflow/react';
 import type { Flow, FlowNode } from '@/shared/types/flow';
 import type { TranslationKey } from '@/frontend/i18n/messages';
-import { translate } from '@/frontend/i18n/core';
+import { translate, type TranslationValues } from '@/frontend/i18n/core';
 import { DEFAULT_LOCALE } from '@/frontend/i18n/locales';
 
 export const TUTORIAL_CHAT_NAME = 'Chat';
@@ -14,8 +14,8 @@ export interface TutorialChatFlowResult {
 }
 
 export class BigTutorialError extends Error {
-  constructor(readonly key: TranslationKey) {
-    super(translate(DEFAULT_LOCALE, key));
+  constructor(readonly key: TranslationKey, readonly values?: TranslationValues) {
+    super(translate(DEFAULT_LOCALE, key, values));
   }
 }
 

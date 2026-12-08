@@ -205,7 +205,7 @@ function AskFlujoDockContent() {
     setError(setupError instanceof Error ? setupError.message : t('askFlujo.setupFailed'));
   }).finally(() => {
     setLoadingSetup(false);
-  }), []);
+  }), [t]);
 
   const reloadSetup = () => {
     setLoadingSetup(true);
@@ -271,7 +271,7 @@ function AskFlujoDockContent() {
     });
     conversationIdRef.current = conversationId;
     return conversationId;
-  }, [enabledServers, modelId]);
+  }, [enabledServers, modelId, t]);
 
   const runAction = useCallback(async (action: AskFlujoUiAction, scopeId: string) => {
     if (getPageContext().scopeId !== scopeId) {
@@ -280,7 +280,7 @@ function AskFlujoDockContent() {
     }
     const result = await applyPageAction(action);
     setActionStatus(current => ({ ...current, [action.id]: result.message }));
-  }, [applyPageAction, getPageContext]);
+  }, [applyPageAction, getPageContext, t]);
 
   const send = useCallback(async () => {
     const request = draft.trim();

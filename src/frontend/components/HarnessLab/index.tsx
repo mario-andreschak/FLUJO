@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, Chip, CircularProgress, FormControlLabel, LinearProgress, MenuItem, Paper, Stack, Switch, TextField, Typography } from '@mui/material';
 import { ScienceRounded } from '@mui/icons-material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useLatest } from '@/frontend/hooks/useLatest';
 import { getSelectedWorkspace, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { HarnessInputSchema, harnessCallLimit, type HarnessCase, type HarnessRun } from '@/shared/types/harness';
 import type { Flow } from '@/shared/types/flow';
@@ -34,6 +35,7 @@ const sampleCases = (t: Translate): HarnessCase[] => [
 
 export default function HarnessLab() {
   const { t } = useI18n();
+  const tRef = useLatest(t);
   const [workspace] = useState(getSelectedWorkspace);
   const [models, setModels] = useState<ModelOption[]>([]);
   const [history, setHistory] = useState<RunSummary[]>([]);
@@ -70,7 +72,7 @@ export default function HarnessLab() {
       ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}), signal,
     });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || t('harness.requestFailedStatus', { status: response.status }));
+    if (!response.ok) throw new Error(data.error || tRef.current('harness.requestFailedStatus', { status: response.status }));
     return data as T;
   }, [workspace]);
 

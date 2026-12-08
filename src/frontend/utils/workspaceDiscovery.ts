@@ -18,7 +18,7 @@ export type DiscoveryOutcome =
   /** Multi-user mode is on and this browser is not signed in. */
   | { kind: 'account-sign-in' }
   /** Multi-user mode is on but the accounts file on the server is damaged; `message` is the server's plain answer. */
-  | { kind: 'accounts-damaged'; message: string }
+  | { kind: 'accounts-damaged'; message?: string }
   /** `storage`: FLUJO answered, but it could not prepare its workspace folders yet. */
   | { kind: 'unavailable'; storage?: true }
   | { kind: 'cancelled' };
@@ -89,9 +89,7 @@ export async function discoverWorkspaces({
       if (response.status === 503 && payload?.code === 'ACCOUNTS_DAMAGED') {
         return {
           kind: 'accounts-damaged',
-          message: typeof payload.error === 'string' && payload.error
-            ? payload.error
-            : 'Sign-in is unavailable because the accounts file on the server is damaged. An admin must fix it on the server.',
+          ...(typeof payload.error === 'string' && payload.error ? { message: payload.error } : {}),
         };
       }
       if (response.status === 503 && payload?.code === 'WORKSPACE_LAYOUT_PREPARING') {

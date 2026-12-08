@@ -56,7 +56,7 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
         return;
       }
       if (outcome.kind === 'accounts-damaged') {
-        setError({ text: outcome.message });
+        setError(outcome.message ? { text: outcome.message } : { key: 'signIn.owner.account.damaged' });
         setStatus('error');
         return;
       }

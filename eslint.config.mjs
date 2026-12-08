@@ -193,6 +193,9 @@ export default defineConfig([
       'src/frontend/components/Settings/SnapshotStorageSettings.tsx',
       'src/frontend/components/Settings/UserAccountsSettings.tsx',
       'src/frontend/components/WorkspaceBootstrap.tsx',
+      'src/app/owner/login/**/*.tsx',
+      'src/frontend/components/FirstOwnerPairing.tsx',
+      'src/frontend/components/Settings/OnboardingSettings.tsx',
     ],
     rules: {
       'react/jsx-no-literals': ['error', { noStrings: false, allowedStrings: ['·', '—', '–', '/', '(', ')', ':', '.', '…', '×', '%', '% ·', '+', '-', '|', '•', '→', '←', '✓', 's', 's ·', 'v', 'F', '/ 4', 'SHA-256:', 'KB ·', '↗', '↻', '↑', '↓', '↩', '· ↩', '＋', '◌', '◈', '···', 'FLUJO', 'flujo', 'Ollama · OpenRouter · API'] }],

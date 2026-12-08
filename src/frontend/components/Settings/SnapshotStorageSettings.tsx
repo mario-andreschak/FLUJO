@@ -45,7 +45,7 @@ async function readSnapshotStatus(): Promise<SnapshotStatus> {
 
 /** Management surface for derived filesystem snapshot history. */
 export default function SnapshotStorageSettings() {
-  const { t } = useI18n();
+  const { t, formatDate } = useI18n();
   const [status, setStatus] = useState<SnapshotStatus | null>(null);
   const [draft, setDraft] = useState<SnapshotRetentionPolicy | null>(null);
   const [loading, setLoading] = useState(true);
@@ -200,9 +200,9 @@ export default function SnapshotStorageSettings() {
           </Typography>
           {(oldestCaptureAt || newestCaptureAt) && (
             <Typography variant="caption" color="text.secondary">
-              {oldestCaptureAt ? t('settings.snapshots.oldest', { date: new Date(oldestCaptureAt).toLocaleString() }) : ''}
+              {oldestCaptureAt ? t('settings.snapshots.oldest', { date: formatDate(oldestCaptureAt, { dateStyle: 'medium', timeStyle: 'short' }) }) : ''}
               {oldestCaptureAt && newestCaptureAt ? ' · ' : ''}
-              {newestCaptureAt ? t('settings.snapshots.newest', { date: new Date(newestCaptureAt).toLocaleString() }) : ''}
+              {newestCaptureAt ? t('settings.snapshots.newest', { date: formatDate(newestCaptureAt, { dateStyle: 'medium', timeStyle: 'short' }) }) : ''}
             </Typography>
           )}
           {status.localFolderAccessSupported && (

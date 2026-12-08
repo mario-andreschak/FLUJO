@@ -264,7 +264,7 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
           } : node),
         };
         const result = await flowService.updateFlow(repaired);
-        if (!result.success) throw new Error(result.error || 'I could not connect the AI to the Chat agent.');
+        if (!result.success) throw result.error ? new Error(result.error) : new BigTutorialError('tour.big.error.connectAiFailed');
       }
       const taskPrompt = typeof processNode?.data.properties?.promptTemplate === 'string'
         ? processNode.data.properties.promptTemplate
@@ -286,7 +286,7 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const created = buildTutorialChatFlow(preferredModel.id, uuidv4);
     const result = await flowService.addFlow(created.flow);
-    if (!result.success) throw new Error(result.error || 'I could not create the Chat agent.');
+    if (!result.success) throw result.error ? new Error(result.error) : new BigTutorialError('tour.big.error.createAgentFailed');
     const nextProgress = {
       ...currentProgress,
       flowId: created.flow.id,
@@ -301,7 +301,7 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (error instanceof TutorialModelRequiredError) {
       await commitBigProgress({ ...bigProgressRef.current, stepId: 'connect-ai', status: 'active' });
     }
-    setBigTutorialError(error instanceof BigTutorialError ? t(error.key) : error instanceof Error ? error.message : String(error));
+    setBigTutorialError(error instanceof BigTutorialError ? t(error.key, error.values) : error instanceof Error ? error.message : String(error));
   }, [commitBigProgress, t]);
 
   const startBigTutorial = useCallback(async () => {
@@ -357,7 +357,7 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!flow || !progress.processNodeId) throw new BigTutorialError('tour.big.error.agentMissing');
 
     const rawConfigs = await mcpService.loadServerConfigs();
-    if (!Array.isArray(rawConfigs)) throw new Error(rawConfigs?.error || 'I could not read your installed apps.');
+    if (!Array.isArray(rawConfigs)) throw rawConfigs?.error ? new Error(rawConfigs.error) : new BigTutorialError('tour.big.error.readAppsFailed');
     const configs = rawConfigs as MCPServerConfig[];
     const enabledConfigs = configs.filter(config => !config.disabled);
     const toolCatalog = await Promise.all(enabledConfigs.map(async config => {
@@ -438,7 +438,7 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const startingCandidate = enabledConfigs.find(config => webCapabilityScore(`${config.name} ${config.rootPath ?? ''}`) > 0);
     if (startingCandidate) {
-      throw new Error(`${startingCandidate.name} is installed but is not ready yet. Give it a moment, then check again.`);
+      throw new BigTutorialError('tour.big.error.appStarting', { app: startingCandidate.name });
     }
 
     await commitBigProgress({

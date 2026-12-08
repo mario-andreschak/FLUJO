@@ -34,7 +34,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. A real sign-in 
 - Multi-user sign-in is on only after someone turns it on in Settings → "Users and sign-in". Then the owner credential form is not shown, and every page needs a signed-in person. Turn it off again there before ending a throwaway run, or throw the instance away.
 - Owner sign-in is enforced only when the operator configured it before starting FLUJO. A default install that listens only on this computer ("Localhost" in Settings → Network access) never asks for it.
 - If the instance is set to "Local Network" or "Public" without owner sign-in configured, the app's data requests are refused as "Owner authentication is unavailable"; this page cannot fix that.
-- The page is English only, looks plain and has no top navigation, by design: it loads before the rest of the app so it can work before sign-in.
+- The page follows the app language, looks plain and has no top navigation, by design: it loads before the rest of the app so it can work before sign-in.
 - "Pair owner" stays disabled until a correctly shaped pairing code is pasted and the checkbox is ticked. Pairing works only on a local address and only while no owner exists yet.
 - Never paste a real owner credential into a run; the field is cleared after each request, but test values must stay test values.
 - After pairing, the new owner credential is shown once and not stored in the browser. If pairing fails after it was saved on the server, the page points to offline recovery instead of trying again.

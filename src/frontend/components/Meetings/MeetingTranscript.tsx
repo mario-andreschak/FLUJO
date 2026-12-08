@@ -111,7 +111,7 @@ function SystemEvent({ event }: { event: MeetingEvent }) {
     case 'participant:left': text = t('meetings.transcript.left', { name: event.participantName }); color = 'warning'; break;
     case 'participant:error': text = t('meetings.transcript.agentError', { name: event.participantName, error: event.error }); color = 'error'; break;
     case 'motion:opened': text = event.motion.proposal || event.motion.reason || t('meetings.transcript.motion', { kind: t(MOTION_KIND_KEYS[event.motion.kind]) }); icon = <HowToVoteRounded fontSize="small" />; color = 'secondary'; break;
-    case 'vote:cast': text = t('meetings.transcript.voteCast', { choice: event.choice }); icon = <HowToVoteRounded fontSize="small" />; color = 'secondary'; break;
+    case 'vote:cast': text = t('meetings.transcript.voteCast', { choice: t(`meetings.motion.${event.choice}`) }); icon = <HowToVoteRounded fontSize="small" />; color = 'secondary'; break;
     case 'motion:resolved': text = t('meetings.transcript.motionResult', { outcome: t(`meetings.motion.outcome.${event.outcome}`) }); icon = <HowToVoteRounded fontSize="small" />; color = event.outcome === 'accepted' ? 'success' : 'warning'; break;
     case 'breakout:queued': text = t('meetings.transcript.breakoutQueued', { topic: event.topic }); color = 'secondary'; break;
     case 'breakout:started': text = t('meetings.transcript.breakoutStarted', { topic: event.topic }); color = 'secondary'; break;
