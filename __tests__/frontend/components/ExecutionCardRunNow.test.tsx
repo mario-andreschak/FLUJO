@@ -67,6 +67,13 @@ describe('Run now on an automation card (#1553)', () => {
     expect(onRanNow).toHaveBeenCalled();
   });
 
+  it('says the run may still be going when the answer never came back', async () => {
+    mockRunNow.mockResolvedValue({ success: false, error: 'Failed to fetch', lostContact: true });
+    mount(entry());
+    fireEvent.click(runNowButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent(translate('en', 'automations.card.runNowLostContact'));
+  });
+
   it('says the automation is still running when the server refuses a second run', async () => {
     mockRunNow.mockResolvedValue({ success: false, error: 'already running', alreadyRunning: true });
     mount(entry());

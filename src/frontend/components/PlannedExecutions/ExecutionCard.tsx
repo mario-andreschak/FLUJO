@@ -210,7 +210,9 @@ const ExecutionCard = ({
     if (!result.success) {
       setRunError(result.alreadyRunning
         ? t('automations.card.alreadyRunning')
-        : t('automations.card.runNowFailed', { error: result.error ?? '' }));
+        : result.lostContact
+          ? t('automations.card.runNowLostContact')
+          : t('automations.card.runNowFailed', { error: result.error ?? '' }));
     }
     if (expanded) {
       void loadRuns();
