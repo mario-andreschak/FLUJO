@@ -554,11 +554,12 @@ describe('Talk conversation Agent switch terminology', () => {
     fireEvent.click(screen.getByRole('option', { name: /1\. Node 1/ }));
 
     expect(chatButton).toHaveAttribute('aria-pressed', 'true');
-    // History now pages the original canonical archive through the actual
-    // inspector. The selected boundary contains one user message and no
-    // assistant response; Live still renders all four current messages above.
-    const archive = await screen.findByText(/First question/, { selector: 'pre' });
-    expect(JSON.parse(archive.textContent ?? '[]').filter((message: { role: string }) => message.role !== 'system')).toHaveLength(1);
+    // History shows the original canonical archive as chat bubbles through the
+    // actual inspector. The selected boundary contains one user message and no
+    // assistant response; the system prompt sits apart from the bubbles.
+    const archive = await screen.findByTestId('model-turn-canonical-bubbles');
+    await waitFor(() => expect(within(archive).getByTestId('rendered-message-count')).toHaveTextContent('1'));
+    expect(within(archive).getByTestId('last-message-text')).toHaveTextContent('First question');
     expect(archive).not.toHaveTextContent('First answer');
     expect(archive).not.toHaveTextContent('Second question');
 

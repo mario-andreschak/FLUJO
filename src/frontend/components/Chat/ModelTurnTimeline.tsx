@@ -52,8 +52,8 @@ export default function ModelTurnTimeline({
   const selectIndex = useCallback((index: number) => {
     const safeIndex = Math.max(0, Math.min(turns.length - 1, index));
     const turn = turns[safeIndex];
-    if (turn) onSelect(turn, safeIndex === turns.length - 1);
-  }, [onSelect, turns]);
+    if (turn && turn.id !== selectedId) onSelect(turn, safeIndex === turns.length - 1);
+  }, [onSelect, selectedId, turns]);
 
   const revealedRef = useRef(false);
   useEffect(() => {
