@@ -583,7 +583,7 @@ const PlannedExecutionsManager = () => {
               px: 1,
             }}
           >
-            <Typography variant="body2" color="text.secondary">
+            <Typography variant="body2" color="text.secondary" sx={{ minWidth: 0 }}>
               {tp('automations.list.count', entries.length, {
                 shown: formatNumber(filteredEntries.length),
                 total: formatNumber(entries.length),

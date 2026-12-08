@@ -5510,6 +5510,7 @@ const Chat: React.FC = () => {
                   followLive={modelTurnFollowLive}
                   unseenCount={unseenModelTurnCount}
                   onSelect={(turn, atEnd) => {
+                    if (turn.id === selectedModelTurnId) return;
                     setSelectedModelTurnId(turn.id);
                     setSelectedPreviewNodeId(null);
                     setWirePreview(null);
@@ -6108,6 +6109,11 @@ const Chat: React.FC = () => {
                   ? t('chat.page.selectOrCreate')
                   : t('chat.page.createToStart')}
               </Typography>
+              {settings?.modelAccess?.quickChat !== false && (
+                <Button variant="contained" startIcon={<BoltIcon />} onClick={sidebarOpenQuickChat} sx={{ borderRadius: 999, px: 2.5 }}>
+                  {t('chat.page.quickChat')}
+                </Button>
+              )}
               <ChatTargetSelector
                 onPersonaNamesLoaded={setPersonaNames}
                 selectedFlowId={null}

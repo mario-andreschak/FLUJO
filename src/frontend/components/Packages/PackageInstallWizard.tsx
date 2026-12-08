@@ -1164,7 +1164,7 @@ export default function PackageInstallWizard({
         sx: {
           width: 'min(1200px, calc(100vw - 32px))',
           maxWidth: 'none',
-          minHeight: { xs: 'calc(100vh - 32px)', md: 700 },
+          minHeight: { xs: 'calc(100vh - 32px)', md: 'min(700px, calc(100vh - 32px))' },
           maxHeight: 'calc(100vh - 32px)',
           borderRadius: { xs: 2, md: 3 },
         },

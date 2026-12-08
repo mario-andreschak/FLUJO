@@ -17,7 +17,7 @@ Harness Lab improves an agent's instructions by experiment. The user starts from
 ## How to get to it (user POV)
 
 - On a wide window, choose "More" in the top navigation, then the "Experimental" tab in the row below, then "Harness Lab" (`data-tour="nav-harness"`).
-- On a window 1535 px wide or narrower, choose "Open navigation menu", then "Harness Lab" under the "Experimental" heading.
+- On a window 1199 px wide or narrower, choose "Open navigation menu", then "Harness Lab" under the "Experimental" heading.
 - Under "More" → "Help" → "FLUJO help", "Harness Lab" opens its online guide (not this page).
 - Open `http://127.0.0.1:<port>/harness` directly.
 

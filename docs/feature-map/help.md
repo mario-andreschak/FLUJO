@@ -17,7 +17,7 @@ Help gathers FLUJO's built-in help. The "Help" entry opens a small menu: "API re
 ## How to get to it (user POV)
 
 - On a wide window, choose "More" in the top navigation, then the "Help" tab in the row below it (`data-tour="nav-docs"`); the tab opens the menu, then choose "API reference".
-- On a window 1535 px wide or narrower, choose "Open navigation menu", then "Help" under "More" (goes straight to the page), or "Tutorials" just below it.
+- On a window 1199 px wide or narrower, choose "Open navigation menu", then "API reference" under "More" (goes straight to the page); "Tutorials" sits just above it.
 - Open `http://127.0.0.1:<port>/docs` directly.
 
 ## Driving it with flujo-drive
@@ -32,8 +32,8 @@ Preconditions: a throwaway instance from the verify-flujo skill. Nothing else ne
 
 ## Gotchas
 
-- The row with the "Help" tab only appears while a page from the "More" group is open (for example `/automation/triggers`) and the window is at least 900 px wide. Below 1536 px the top bar itself collapses into "Open navigation menu", but that row stays.
-- In the navigation drawer "Help" is a plain link to `/docs`, not a menu.
+- The row with the "Help" tab only appears while a page from the "More" group is open (for example `/automation/triggers`) and the window is at least 900 px wide. Below 1200 px the top bar itself collapses into "Open navigation menu", but that row stays.
+- The navigation drawer has no "Help" menu: its "API reference" entry is a plain link to `/docs`.
 - The search box has placeholder text but no field label, so `fill --label` cannot find it.
 - "Download OpenAPI 3.1 (JSON)" starts a browser download; a screenshot will not show it.
 - "FLUJO help" entries are links to the project on GitHub and need internet.

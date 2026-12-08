@@ -91,6 +91,15 @@ function chooseForJim(option: string) {
   fireEvent.click(screen.getByRole('option', { name: option }));
 }
 
+/** Card delete, then "Delete agent" in the question that always comes first (#1510). */
+async function startDelete() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete Bound flow' }));
+  const question = await screen.findByRole('dialog', { name: 'Delete “Bound flow”?' });
+  expect(within(question).getByText('This can’t be undone.')).toBeInTheDocument();
+  fireEvent.click(within(question).getByRole('button', { name: 'Delete agent' }));
+  await waitFor(() => expect(screen.queryByText('This can’t be undone.')).not.toBeInTheDocument());
+}
+
 describe('deleting a flow from the flow list', () => {
   beforeEach(() => {
     mockLoadFlows.mockReset().mockResolvedValue([flow, replacement]);
@@ -104,7 +113,7 @@ describe('deleting a flow from the flow list', () => {
     mockDeleteFlow.mockResolvedValue({ success: false, error: reason });
     render(<FlowsPage />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete Bound flow' }));
+    await startDelete();
 
     expect(await screen.findByRole('alert')).toHaveTextContent(reason);
     expect(screen.getByRole('button', { name: 'Delete Bound flow' })).toBeInTheDocument();
@@ -116,7 +125,7 @@ describe('deleting a flow from the flow list', () => {
       .mockResolvedValueOnce({ success: true, summary: { personas: ['Jim'], pausedPersonas: [], automations: [], turnedOffAutomations: [], flows: [] } });
     render(<FlowsPage />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete Bound flow' }));
+    await startDelete();
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Jim')).toBeInTheDocument();
     // The open dialog hides the list from assistive tech; the flow is still in it.
@@ -140,7 +149,7 @@ describe('deleting a flow from the flow list', () => {
       .mockResolvedValueOnce({ success: true, summary: { personas: ['Jim'], pausedPersonas: ['Jim'], automations: [], turnedOffAutomations: [], flows: [] } });
     render(<FlowsPage />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete Bound flow' }));
+    await startDelete();
     await screen.findByRole('dialog');
     chooseForJim('Remove it and pause Jim');
     fireEvent.click(screen.getByRole('button', { name: 'Delete agent' }));
@@ -154,7 +163,7 @@ describe('deleting a flow from the flow list', () => {
       .mockResolvedValueOnce({ success: false, error: 'Persona "Jim" is working right now. The flow was not deleted.' });
     render(<FlowsPage />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete Bound flow' }));
+    await startDelete();
     const dialog = await screen.findByRole('dialog');
     chooseForJim('New flow');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete agent' }));
@@ -171,10 +180,23 @@ describe('deleting a flow from the flow list', () => {
     mockDeleteFlow.mockResolvedValue({ success: true });
     render(<FlowsPage />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete Bound flow' }));
+    await startDelete();
 
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: 'Delete Bound flow' })).not.toBeInTheDocument();
     });
+  });
+
+  it('asks before deleting an unused agent, and Cancel keeps it (#1510)', async () => {
+    render(<FlowsPage />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Bound flow' }));
+    const question = await screen.findByRole('dialog', { name: 'Delete “Bound flow”?' });
+    expect(within(question).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(mockDeleteFlow).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Delete Bound flow' })).toBeInTheDocument();
   });
 });

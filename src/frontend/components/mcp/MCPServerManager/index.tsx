@@ -14,6 +14,7 @@ import McpConnectionWizard from './McpConnectionWizard';
 import ServerDetailsModal from './ServerDetailsModal';
 import McpAgentJourney from './McpAgentJourney';
 import McpServerDeleteDialog from './McpServerDeleteDialog';
+import ConfirmDeleteDialog from '@/frontend/components/shared/ConfirmDeleteDialog';
 import type { DeletePlan } from '@/shared/types/deletePlan';
 import type { McpServerUsage } from '@/shared/types/mcp/serverUsage';
 import { useMcpBundleInstaller } from './McpBundleInstaller';
@@ -162,6 +163,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
     notice: string | null;
   } | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const deletingServersRef = useRef(new Set<string>());
   const [isImporting, setIsImporting] = useState(false);
   const [importFormat, setImportFormat] = useState<McpFormatId>('claude');
   const [exportMenuAnchor, setExportMenuAnchor] = useState<null | HTMLElement>(null);
@@ -412,6 +414,8 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
   };
 
   const runServerDelete = async (serverName: string, plan?: DeletePlan) => {
+    if (deletingServersRef.current.has(serverName)) return;
+    deletingServersRef.current.add(serverName);
     log.debug(`Deleting server: ${serverName}`);
     setDeleteBusy(true);
     try {
@@ -428,11 +432,13 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
         }));
       }
     } finally {
+      deletingServersRef.current.delete(serverName);
       setDeleteBusy(false);
     }
   };
 
-  const handleServerDelete = (serverName: string) => runServerDelete(serverName);
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const handleServerDelete = (serverName: string) => setConfirmDelete(serverName);
 
   const handleEditServer = (server: MCPServerConfig) => {
     log.debug(`Editing server: ${server.name}`);
@@ -1095,7 +1101,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
         mb: 2,
         px: 3
       }}>
-        <Typography variant="body2" color="textSecondary">
+        <Typography variant="body2" color="textSecondary" sx={{ minWidth: 0 }}>
           {tp('mcp.server.count', servers.length, {
             shown: formatNumber(filteredAndSortedServers.length),
             total: formatNumber(servers.length),
@@ -1310,6 +1316,12 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
       />
       {/* Multi-user mode (#575): "someone else saved this server first". */}
       <EditConflictHost kind="mcp-server" onReload={loadServers} />
+      <ConfirmDeleteDialog
+        name={confirmDelete}
+        confirmLabel={t('mcp.delete.confirm')}
+        onCancel={() => setConfirmDelete(null)}
+        onConfirm={() => { if (confirmDelete) void runServerDelete(confirmDelete); setConfirmDelete(null); }}
+      />
       <McpServerDeleteDialog
         usage={pendingDelete?.usage ?? null}
         servers={servers.map((server) => ({ name: server.name, disabled: server.disabled === true }))}

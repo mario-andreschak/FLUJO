@@ -15,7 +15,7 @@ explains how to launch a throwaway FLUJO and drive these steps.
   Roles or Personas. Each entry's Preconditions line says what it needs first.
 - Run `node scripts/flujo-drive.mjs warm` once after `launch`, so dev mode has
   compiled every page before you time anything.
-- Below 1536 px wide the top navigation sits behind "Open navigation menu", and
+- Below 1200 px wide the top navigation sits behind "Open navigation menu", and
   on a fresh instance the guided tour opens on the home page and blocks clicks
   until "Close tour".
 

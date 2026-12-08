@@ -47,7 +47,18 @@ describe('ToolResultLimitSettings', () => {
     expect(screen.getByText('Off: every tool result goes to the model whole.')).toBeInTheDocument();
     expect(screen.getByText(/Safety net, always on: a single result larger than half of the model’s context window/)).toBeInTheDocument();
     expect(screen.getByText('1 MB')).toBeInTheDocument();
-    expect(screen.getByRole('spinbutton', { name: 'Line limit' })).toBeDisabled();
+    expect(screen.getByRole('spinbutton', { name: 'Line limit' })).toBeEnabled();
+  });
+
+  it('saves the line limit at Off too, because AI steps with their own size limit still use it', async () => {
+    render(<ToolResultLimitSettings />);
+    const lines = await screen.findByRole('spinbutton', { name: 'Line limit' });
+    expect(screen.getByText(/While the slider is at Off, the line limit applies only to AI steps set to Automatic or a custom size/)).toBeInTheDocument();
+    fireEvent.change(lines, { target: { value: '50000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save line limit' }));
+    await waitFor(() => expect(patches()).toEqual([{ toolResultMaxLines: 50_000 }]));
+    expect(await screen.findByText('Saved. The next tool call uses the new setting.')).toBeInTheDocument();
+    expect(screen.getByRole('slider', { name: NAME })).toHaveAttribute('aria-valuetext', 'Off');
   });
 
   it('saves the size the slider is moved to, in bytes, and shows it', async () => {
@@ -109,6 +120,19 @@ describe('ToolResultLimitSettings', () => {
     expect(slider).toHaveAttribute('aria-valuetext', '50 KB');
     expect(slider).toHaveAttribute('aria-valuemax', '8');
     expect(patches()).toEqual([]);
+  });
+
+  it('keeps a line limit typed but not saved yet when the slider is moved', async () => {
+    render(<ToolResultLimitSettings />);
+    const lines = await screen.findByRole('spinbutton', { name: 'Line limit' });
+    fireEvent.change(lines, { target: { value: '50000' } });
+    fireEvent.change(screen.getByRole('slider', { name: NAME }), { target: { value: '2' } });
+    await waitFor(() => expect(patches()).toEqual([
+      { toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 32 * 1024 },
+    ]));
+    expect(await screen.findByText('Saved. The next tool call uses the new setting.')).toBeInTheDocument();
+    expect(screen.getByRole('spinbutton', { name: 'Line limit' })).toHaveValue(50_000);
+    expect(screen.getByRole('button', { name: 'Save line limit' })).toBeEnabled();
   });
 
   it('saves the line limit while the limit is on and refuses a bad one', async () => {

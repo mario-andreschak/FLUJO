@@ -27,7 +27,13 @@ free. One server connection serves every chat, so under "Auto" `roots/list`
 cannot answer per chat: the shipped `bash` and `filesystem` servers get the
 whole computer there and FLUJO sends the folders with each call of a project
 chat (`_meta.flujo.roots`, which can only narrow the server's roots); every
-other server gets the folders whenever the workspace has a project. A call that
+other server gets the folders whenever the workspace has a project. Only a copy
+that declares `capabilities.experimental["io.flujo/call-folders"]` counts as
+shipped here, so a copy from an older FLUJO (or one whose edit removed that
+declaration) is limited like any other server. On Windows "the whole computer"
+also includes the share of every configured, project or chat folder on a
+network share or in WSL (`\\wsl.localhost\Ubuntu\`), for every server, so
+"Off" is never narrower than "Auto". A call that
 names no working folder starts in the chat's project folder, else in FLUJO's
 data folder when it is allowed, else in the first allowed folder (#1494).
 
@@ -83,9 +89,16 @@ This resolves ESM imports even when `FLUJO_DATA_DIR` is outside the repository,
 without a background npm install or browser download. It does not create a
 process or dependency security boundary.
 
-Startup preserves existing workspace package files, including edits and older
-versions. Updating the application changes the templates for future copies;
-it does not silently overwrite workspace edits. Shipped launch records use
+Startup brings a copy nobody edited up to date when the installation is a
+newer FLUJO version, so application updates reach the built-in servers of
+existing workspaces. Only the shipped files are swapped, one by one; files
+someone added to the copy's folder stay. A copy whose shipped files were
+changed by hand keeps its own code. Installations of the same or an older
+version that share the data folder leave the copy alone, so they never swap
+it back and forth. One process updates a copy at a time
+(`.flujo-lock-<package>`), and each swap is recorded first
+(`.flujo-journal-<package>.json`), so a swap that stops part-way is finished
+or undone at the next start. Shipped launch records use
 workspace-relative paths so renaming a workspace does not leave its servers
 pointing at the old directory. User-owned configurations keep their own paths.
 
@@ -125,6 +138,15 @@ instead of hanging on an accepted TCP connection. Workspace-sensitive requests
 share the readiness promise; workspace discovery returns a retryable `503` with
 `WORKSPACE_LAYOUT_PREPARING` and the shell polls it until completion, so no data
 request can race the old layout.
+
+A failed preparation is tried again by itself after a pause that starts at one
+second and doubles up to one minute, so FLUJO never needs a restart to recover
+(#1452). A request that meets a failed preparation waits for the next attempt.
+After one failure the page keeps showing the migration status; once two
+attempts in a row have failed, discovery answers `WORKSPACE_LAYOUT_UNAVAILABLE`
+until one succeeds, so a preparation that does not heal ends on the page's
+screen saying FLUJO cannot open its workspace folders yet, instead of a
+migration message that never ends. Retry opens the page once an attempt succeeds.
 
 Migration progress is always visible in the server console in runtime builds.
 A color-capable interactive terminal at least 56 columns by 18 rows opens the

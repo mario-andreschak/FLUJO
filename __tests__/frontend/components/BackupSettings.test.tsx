@@ -59,3 +59,20 @@ it.each(['network', 'non-JSON'])('retains the upload after a %s error and allows
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Restore' }));
   expect(await screen.findByText(/Restore completed successfully/)).toBeInTheDocument();
 });
+
+it('restores once when the confirm button is clicked twice (#1509)', async () => {
+  let finish!: () => void;
+  global.fetch = jest.fn(() => new Promise((resolve) => {
+    finish = () => resolve({ ok: true, json: async () => ({ success: true, status: 'complete' }) });
+  })) as unknown as typeof fetch;
+  const { container } = render(<BackupSettings />);
+  const file = new File(['archive'], 'my-backup.zip', { type: 'application/zip' });
+  fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [file] } });
+  fireEvent.click(screen.getByRole('button', { name: 'Restore from backup' }));
+  const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: 'Restore' });
+  fireEvent.click(confirm);
+  fireEvent.click(confirm);
+  finish();
+  expect(await screen.findByText(/Restore completed successfully/)).toBeInTheDocument();
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+});

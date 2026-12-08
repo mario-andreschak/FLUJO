@@ -3,7 +3,7 @@
 An agent is a saved flow. **Start simple** opens the editor's **Easy** view, which presents steps in plain language; **Expert** view exposes the graph and advanced routing. Every AI step must bind to an existing model, and every tool step must refer to an available connection/tool.
 
 1. Open **Agents** and edit the agent. In **Easy** view, select an AI step and use **Choose an AI** in its settings panel to inspect or replace the model. Check its connected apps as well.
-2. For graph validation, turn on **Expert** view and choose **Check flow**; resolve blocking errors. In Easy view, **Check setup with AI** is an optional separate check available when AI help is on, and may use provider quota.
+2. For graph validation, turn on **Expert** view and choose **Check agent**; resolve blocking errors. In Easy view, **Check setup with AI** is an optional separate check available when AI help is on, and may use provider quota.
 3. Save, then return to **Easy** view and choose **Try it** or **Try my agent**. These actions also save pending changes before opening chat. Alternatively, open **Talk → New** and select the saved agent.
 4. Send a small request and observe the assistant answer and execution status.
 

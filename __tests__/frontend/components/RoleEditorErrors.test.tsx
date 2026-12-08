@@ -86,3 +86,24 @@ it.each(locales)('localizes a real version-conflict response in %s without chang
   expect(rolesService.update).toHaveBeenCalledWith(role.id, { expectedCurrentVersionId: role.currentVersionId, name: 'Preserved authored name', prompt: 'Preserved authored instructions', suggestedApps: [] });
   expect(mockPush).not.toHaveBeenCalled();
 });
+
+it.each(locales)('says a Role that does not exist is gone, offers the way back and no form to save in %s (#1509)', async (locale) => {
+  window.localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+  jest.mocked(rolesService.get).mockRejectedValue(new RolesApiError(404, 'Role "missing" was not found.'));
+  render(<I18nProvider><RoleEditor mode="edit" roleId="missing" /></I18nProvider>);
+  expect(await screen.findByText(catalogs[locale]['roles.notFound'])).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: catalogs[locale]['roles.back'] })).toHaveAttribute('href', '/roles');
+  expect(screen.queryByRole('textbox', { name: catalogs[locale]['roles.name'] })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: catalogs[locale]['roles.save'] })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: catalogs[locale]['roles.retry'] })).not.toBeInTheDocument();
+});
+
+it('offers Retry when a Role could not be loaded and shows it once it loads (#1509)', async () => {
+  jest.mocked(rolesService.get).mockRejectedValueOnce(new RolesApiError(503, 'Busy')).mockResolvedValue(role);
+  render(<I18nProvider><RoleEditor mode="edit" roleId={role.id} /></I18nProvider>);
+  expect(await screen.findByText(catalogs.en['roles.loadFailed'])).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: catalogs.en['roles.save'] })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: catalogs.en['roles.retry'] }));
+  expect(await screen.findByRole('textbox', { name: catalogs.en['roles.name'] })).toHaveValue(role.name);
+  expect(rolesService.get).toHaveBeenCalledTimes(2);
+});

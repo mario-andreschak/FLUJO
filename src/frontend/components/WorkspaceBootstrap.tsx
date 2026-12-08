@@ -56,6 +56,9 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
       // Data providers stay unmounted until discovery succeeds, so they never
       // fall back to a guessed workspace or fire a storm of 404s.
       if (outcome.kind === 'unavailable') {
+        if (outcome.storage) {
+          setErrorMessage('FLUJO cannot open its workspace folders yet. It keeps trying by itself, so retry in a minute. If this stays, check the FLUJO server log.');
+        }
         setStatus('error');
         return;
       }

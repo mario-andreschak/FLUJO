@@ -46,8 +46,10 @@ import {
 } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
 import { useReloadWhenServerReturns } from '@/frontend/hooks/useReloadWhenServerReturns';
+import { useUiPreference } from '@/frontend/hooks/useUiPreference';
 
 const log = createLogger('app/page');
+const HOME_PASSWORD_HINT_DISMISSED_KEY = 'flujo-ui:home:password-hint-dismissed';
 
 interface SetupStep {
   id: Exclude<DashboardCardId, 'connectedApps'>;
@@ -76,6 +78,7 @@ interface WorkspaceStatus {
 export default function HomePage() {
   const theme = useTheme();
   const { t, tp } = useI18n();
+  const [passwordHintDismissed, setPasswordHintDismissed] = useUiPreference(HOME_PASSWORD_HINT_DISMISSED_KEY, false);
   const { settings } = useStorage();
   const { startTour, canStartTour, saveDashboardDismissals, isActive: tourActive = false, dashboardRestoreId = 0 } = useTour();
   const [encryptionKeySet, setEncryptionKeySet] = useState(true);
@@ -344,15 +347,15 @@ export default function HomePage() {
               {t('home.passwordRequired')}{' '}
               <Link href="/settings" style={{ fontWeight: 700 }}>{t('common.settings')}</Link>.
             </Alert>
-          ) : !isUserEncryption ? (
-            <Alert severity="info" icon={<LockRounded />}>
+          ) : !isUserEncryption && !passwordHintDismissed ? (
+            <Alert severity="info" icon={<LockRounded />} onClose={() => setPasswordHintDismissed(true)} closeText={t('common.close')}>
               {t('home.passwordOptional')}{' '}
               <Link href="/settings" style={{ fontWeight: 700 }}>{t('common.settings')}</Link>.
             </Alert>
           ) : null}
         </Stack>
 
-        <Box component="section" sx={{ pt: { xs: 5, md: 7 }, pb: { xs: 4, md: 5 } }}>
+        <Box component="section" sx={{ pt: { xs: 3, md: 4 }, pb: 3 }}>
           <Stack
             direction={{ xs: 'column', md: 'row' }}
             sx={{ justifyContent: "space-between", alignItems: { xs: 'flex-start', md: 'flex-end' } }}
@@ -398,7 +401,7 @@ export default function HomePage() {
                 sx={{
                   position: 'relative',
                   display: 'flex',
-                  minHeight: { xs: 250, lg: 310 },
+                  minHeight: { xs: 220, lg: 260 },
                   p: { xs: 2.5, sm: 3 },
                   overflow: 'hidden',
                   flexDirection: 'column',

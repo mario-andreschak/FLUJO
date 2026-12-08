@@ -9,7 +9,7 @@ import {
   ListToolsRequestSchema,
   ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
-import { callFoldersOf, configureRootsProvider, runWithCallFolders } from '@flujo-ai/mcp-shared';
+import { CALL_FOLDERS_CAPABILITIES, callFoldersOf, configureRootsProvider, runWithCallFolders } from '@flujo-ai/mcp-shared';
 import {
   filesystemCallTool,
   filesystemToolDefinitions,
@@ -28,7 +28,7 @@ export * from './resources.js';
 
 const server = new Server(
   { name: '@mario.andreschak/mcp-filesystem', version: '0.1.0' },
-  { capabilities: { tools: {}, resources: {} } },
+  { capabilities: { tools: {}, resources: {}, experimental: CALL_FOLDERS_CAPABILITIES } },
 );
 
 configureRootsProvider(async () => (await server.listRoots()).roots);

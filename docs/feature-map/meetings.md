@@ -18,7 +18,7 @@ Meetings ("Agent Meetings") put several agents in one room to discuss a question
 ## How to get to it (user POV)
 
 - From any page in the More group, choose the `Meetings` section tab (`data-tour="nav-meetings"`). It is not behind the experimental switch.
-- On a window 1535 px wide or narrower, choose "Open navigation menu", then `Meetings` under the "More" heading.
+- On a window 1199 px wide or narrower, choose "Open navigation menu", then `Meetings` under the "More" heading.
 - Choose "Meet" on a Persona's page (Personas are under the Experimental menu).
 - Open `http://127.0.0.1:<port>/meetings` directly, or `/meetings?meeting=<id>` for one meeting.
 

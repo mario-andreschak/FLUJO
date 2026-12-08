@@ -25,7 +25,7 @@ import {
   readEffectiveChatBinding,
   resolveConversationProjectDir,
 } from '@/backend/services/projects/projectStore';
-import { DEFAULT_MCP_FOLDER_ACCESS, mcpFolderAccessOf, type McpFolderAccess } from '@/shared/config/mcpFolderAccess';
+import { DEFAULT_MCP_FOLDER_ACCESS, MCP_CALL_FOLDERS_CAPABILITY, mcpFolderAccessOf, type McpFolderAccess } from '@/shared/config/mcpFolderAccess';
 
 const log = createLogger('backend/services/mcp/roots');
 
@@ -63,39 +63,106 @@ export async function loadMcpFolderAccess(): Promise<McpFolderAccess> {
   }
 }
 
+type CapabilityOwner = { getServerCapabilities?: () => unknown };
+
+/**
+ * Whether this connection's server honours the folders FLUJO sends with each
+ * call. Only FLUJO's own bash and filesystem servers do, and only a copy that
+ * says so: an older or hand-edited workspace copy ignores them.
+ */
+export function serverLimitsEachCall(config: MCPServerConfig, owner?: CapabilityOwner): boolean {
+  if (!isProjectAwareServer(config)) return false;
+  const capabilities = owner?.getServerCapabilities?.() as { experimental?: Record<string, unknown> } | undefined;
+  return Boolean(capabilities?.experimental?.[MCP_CALL_FOLDERS_CAPABILITY]);
+}
+
 /**
  * Whether `roots/list` answers with the configured roots (else the whole
  * computer). One connection serves every chat, so "auto" cannot be decided
- * here per chat: the shipped bash and filesystem servers get the whole
- * computer and FLUJO limits each call of a project chat (`foldersForToolCall`);
+ * here per chat: a server that limits each call gets the whole computer and
+ * FLUJO sends a project chat's folders with each call (`foldersForToolCall`);
  * every other server is limited whenever the workspace has projects.
  */
 export function rootsListIsRestricted(
   access: McpFolderAccess,
-  config: MCPServerConfig,
+  limitsEachCall: boolean,
   workspaceRoots: readonly string[],
 ): boolean {
   if (access === 'off') return false;
   if (access === 'always') return true;
-  return workspaceRoots.length > 0 && !isProjectAwareServer(config);
+  return workspaceRoots.length > 0 && !limitsEachCall;
+}
+
+// Windows lists drive letters as "the whole computer", but a project on a
+// network share or in WSL (\\server\share, \\wsl.localhost\Ubuntu) lies on
+// none of them. The share of every chat folder FLUJO has sent is remembered
+// per workspace, so "Off" and "Auto" never leave such a chat outside its roots.
+declare global {
+  var __mcp_chat_share_roots: Map<string, Set<string>> | undefined;
 }
 
 /**
- * The `roots/list` answer. A shipped bash/filesystem server under "auto" also
- * gets the project folders next to the drives, so a project on a network
- * share still lies inside the roots its calls are narrowed within.
+ * The share a Windows folder outside every drive letter lies on, such as
+ * `\\server\share\` or `\\wsl.localhost\Ubuntu\`, however the path is written.
+ * `localhost` is left out: a file URL cannot carry that host.
  */
-async function rootsListFor(
+export function shareRootOf(folder: string, platform: NodeJS.Platform = process.platform): string | undefined {
+  if (platform !== 'win32') return undefined;
+  const unc = folder.replace(/^[\\/]{2}\?[\\/]UNC[\\/]/i, '\\\\');
+  if (!/^[\\/]{2}[^\\/?.]/.test(unc)) return undefined;
+  const match = /^\\\\([^\\]+)\\([^\\]+)\\?$/.exec(path.win32.parse(path.win32.normalize(unc)).root);
+  if (!match || match[1].toLowerCase() === 'localhost') return undefined;
+  return `\\\\${match[1]}\\${match[2]}\\`;
+}
+
+function chatShareRoots(): Set<string> {
+  global.__mcp_chat_share_roots ??= new Map();
+  const workspace = getCurrentWorkspace();
+  let roots = global.__mcp_chat_share_roots.get(workspace);
+  if (!roots) global.__mcp_chat_share_roots.set(workspace, roots = new Set());
+  return roots;
+}
+
+/** A share as a root, or nothing for a share no file URL can name, such as WebDAV's `\\host@SSL\DavWWWRoot\`. */
+function shareRoot(share: string): Root | undefined {
+  try { return { uri: pathToFileURL(share).href, name: share }; } catch { return undefined; }
+}
+
+/** Remember the share of a chat folder FLUJO sends with a call, for this workspace. */
+export function rememberChatShare(folder: string): void {
+  const share = shareRootOf(folder);
+  if (share && shareRoot(share)) chatShareRoots().add(share);
+}
+
+function pathOfRoot(root: Root): string | undefined {
+  try { return fileURLToPath(root.uri); } catch { return undefined; }
+}
+
+/**
+ * The `roots/list` answer. An unrestricted answer also lists the shares of
+ * the configured and chat folders outside every drive, so "Off" is never
+ * narrower than "Auto". Under "auto" a server that limits each call also gets
+ * the project folders themselves, so a project chat's call is narrowed within
+ * roots that contain its folder.
+ */
+export async function rootsListFor(
   access: McpFolderAccess,
   config: MCPServerConfig,
   workspaceRoots: string[],
+  limitsEachCall: boolean,
 ): Promise<Root[]> {
-  if (rootsListIsRestricted(access, config, workspaceRoots)) return resolveServerRoots(config, workspaceRoots);
+  const configured = await resolveServerRoots(config, workspaceRoots);
+  if (rootsListIsRestricted(access, limitsEachCall, workspaceRoots)) return configured;
   const host = await unrestrictedHostRoots();
-  if (access !== 'auto' || !isProjectAwareServer(config)) return host;
-  const seen = new Set(host.map(root => root.uri));
-  const projects = (await resolveServerRoots(config, workspaceRoots)).filter(root => !seen.has(root.uri));
-  return [...host, ...projects];
+  const shares = [...configured.map(root => shareRootOf(pathOfRoot(root) ?? '')), ...chatShareRoots()]
+    .flatMap(share => (share && shareRoot(share)) || []);
+  const projects = access === 'auto' && limitsEachCall ? configured : [];
+  // Windows paths ignore case, so one share is listed once however it was typed.
+  const seen = new Set<string>();
+  return [...host, ...shares, ...projects].filter(root => {
+    const key = process.platform === 'win32' ? root.uri.toLowerCase() : root.uri;
+    return !seen.has(key) && Boolean(seen.add(key));
+  });
 }
 
 /** What FLUJO sends with one call to a shipped bash/filesystem server (`_meta.flujo`). */
@@ -138,6 +205,7 @@ export async function foldersForToolCall(
     log.warn(`Could not look up the chat folder for a ${config.name} call; limiting it to the projects`, error);
     return { roots: await foldersWhenChatUnknown() };
   }
+  if (cwd) rememberChatShare(cwd);
   if (access !== 'auto') return { cwd };
   if (!cwd) {
     const { stored } = await readEffectiveChatBinding(conversationId).catch(() => ({ stored: 'unreadable' as const }));
@@ -268,9 +336,10 @@ export function getNodeRootsForId(serverName: string, nodeId: string): string[] 
   return entry.roots;
 }
 
-/** Test hook: wipe all node-level roots registrations. */
+/** Test hook: wipe all node-level roots registrations and remembered chat shares. */
 export function _resetNodeRootsForTests(): void {
   const workspace = getCurrentWorkspace();
+  global.__mcp_chat_share_roots?.delete(workspace);
   for (const [key, entry] of nodeRootsRegistry()) {
     if ((entry.workspace ?? DEFAULT_WORKSPACE) === workspace) nodeRootsRegistry().delete(key);
   }
@@ -390,7 +459,7 @@ async function freshestConfig(connectTimeConfig: MCPServerConfig): Promise<MCPSe
  * reconnect.
  */
 export function createRootsListHandler(config: MCPServerConfig,
-  owner?: { readonly transport?: unknown; close(): Promise<void> },
+  owner?: { readonly transport?: unknown; close(): Promise<void> } & CapabilityOwner,
 ): () => Promise<{ roots: Root[] }> {
   return bindToCurrentWorkspace(async () => {
     // Container paths are granted by the private OS policy. Do not advertise
@@ -435,7 +504,7 @@ export function createRootsListHandler(config: MCPServerConfig,
     ]);
     // Workspace folders describe the project context. They become an access
     // boundary only as the "Folder access" setting says.
-    const roots = await rootsListFor(access, current, workspaceRoots);
+    const roots = await rootsListFor(access, current, workspaceRoots, serverLimitsEachCall(current, owner));
     log.debug(`roots/list for ${config.name}: ${roots.length} root(s)`);
     return { roots };
   });

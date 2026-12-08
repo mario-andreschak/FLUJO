@@ -10,7 +10,7 @@ Personas are long-lived AI teammates. Each one is built from a Role, remembers c
 - `personas-create`: "Create Persona" opens the "Create a Persona" wizard with the steps "About", "Role", "Apps", "Supplemental behaviors" and "Review"; buttons "Next" (or "Skip"), "Back", "Save draft", "Cancel" and, at the end, "Create Persona".
 - `personas-drafts`: "Saved Persona drafts" above the gallery, each with "Resume" and "Discard draft".
 - `personas-desk-tabs`: a desk has the tabs "Overview", "Setup", "Behaviors", "Apps", "Memory", "Conversations", "Tasks", "Activity history", "Improvements" and "Settings".
-- `personas-goal`: on "Overview", "Give this Persona a goal"; also "Working now", "Up next", "What this Persona can do" with "Change setup".
+- `personas-goal`: on "Overview", "Give this Persona a goal" (an ongoing goal starts with "Seconds between work sessions" 900 and "Work sessions per day (optional)" 48); also "Working now", "Up next", "What this Persona can do" with "Change setup".
 - `personas-chat`: "Chat" (desk header) or "Start conversation" (Conversations tab) opens a new conversation in Talk; "Meet" starts a meeting.
 - `personas-tasks`: "Saved Tasks" with "New Task", then per task "Edit Task", "Pause", "Stop", "Move earlier", "Move later" and "Delete" (shown depending on the task's state).
 - `personas-apps`: "Apps" tab lists granted tool servers, with "Manage MCP configs" leading to Connected Apps.
@@ -19,7 +19,7 @@ Personas are long-lived AI teammates. Each one is built from a Role, remembers c
 ## How to get to it (user POV)
 
 - On a wide window, choose "More" in the top navigation, then the "Experimental" tab in the row below, then "Personas" (`data-tour="nav-personas"`).
-- On a window 1535 px wide or narrower, choose "Open navigation menu", then "Personas" under the "Experimental" heading.
+- On a window 1199 px wide or narrower, choose "Open navigation menu", then "Personas" under the "Experimental" heading.
 - Open `http://127.0.0.1:<port>/personas`, or `/personas/<id>?area=tasks` to land on one desk tab (`area` is one of `overview`, `setup`, `behaviors`, `apps`, `memory`, `conversations`, `tasks`, `history`, `improvements`, `settings`).
 
 ## Driving it with flujo-drive

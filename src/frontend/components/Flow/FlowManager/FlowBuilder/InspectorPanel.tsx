@@ -288,7 +288,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     <InspectorSurface
       data-tour="flow-inspector"
       elevation={0}
-      aria-label={beginnerMode && selectedNode ? t('flows.inspector.stepSettings') : beginnerMode ? t('flows.inspector.agentSettings') : t('flows.inspector.flowInspector')}
+      aria-label={beginnerMode && selectedNode ? t('flows.inspector.stepSettings') : t('flows.inspector.agentSettings')}
     >
       <Box sx={{ px: 1.5, pt: 1.25 }}>
         <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", gap: 1 }}>
@@ -576,7 +576,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <SettingsSuggestRoundedIcon color="primary" fontSize="small" />
               <Box>
                 <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
-                  {beginnerMode ? t('flows.inspector.aboutAgent') : t('flows.inspector.flowDetails')}
+                  {t('flows.inspector.aboutAgent')}
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
                   {beginnerMode
@@ -588,7 +588,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
             <TextField
               size="small"
-              label={beginnerMode ? t('flows.inspector.agentName') : t('flows.inspector.flowName')}
+              label={t('flows.inspector.agentName')}
               value={flowName}
               onChange={(event) => onFlowNameChange(event.target.value)}
               error={!!flowNameError}

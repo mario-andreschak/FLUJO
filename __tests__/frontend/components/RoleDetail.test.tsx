@@ -10,6 +10,7 @@ jest.mock('next/navigation', () => ({
 }));
 
 jest.mock('@/frontend/services/roles', () => ({
+  RolesApiError: jest.requireActual('@/frontend/services/roles').RolesApiError,
   rolesService: {
     get: (...args: unknown[]) => getMock(...args),
     impact: (...args: unknown[]) => impactMock(...args),
@@ -20,6 +21,7 @@ jest.mock('@/frontend/components/Roles/RoleActionMenu', () => () => null);
 jest.mock('@/frontend/components/Roles/RoleVersionHistory', () => () => null);
 
 import RoleDetail from '@/frontend/components/Roles/RoleDetail';
+import { RolesApiError } from '@/frontend/services/roles';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { LOCALE_STORAGE_KEY } from '@/frontend/i18n/locales';
 import { buildDefaultRoleBehaviorSlots } from '@/backend/services/enduringAgents/roleBehaviorDefaults';
@@ -89,5 +91,15 @@ describe('RoleDetail', () => {
     expect(screen.getByText('Maintain memory')).toBeInTheDocument();
     expect(screen.getByText('Propose trustworthy memories after an Activity.'))
       .toBeInTheDocument();
+  });
+});
+
+describe('RoleDetail for a Role that cannot be shown (#1509)', () => {
+  it('says the Role does not exist and links back to all Roles', async () => {
+    getMock.mockRejectedValue(new RolesApiError(404, 'Role "missing" was not found.'));
+    impactMock.mockRejectedValue(new RolesApiError(404, 'Role "missing" was not found.'));
+    render(<I18nProvider><RoleDetail roleId="missing" /></I18nProvider>);
+    expect(await screen.findByText(/This Role does not exist/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'All Roles' })).toHaveAttribute('href', '/roles');
   });
 });

@@ -145,7 +145,7 @@ export const STAGES = [
       await dialog.waitFor({ state: 'hidden', timeout: WAIT });
       await seeText(page, 'Review and edit');
       await visible(page.getByLabel('Agent name')).fill(NAMES.easyAgent);
-      await button(page, 'Save flow', true).click();
+      await button(page, 'Save agent', true).click();
       await seeText(page, 'Agent saved.');
       const flows = await json(await fetch(routeUrl(baseUrl, 'api/flow')));
       const saved = (Array.isArray(flows) ? flows : flows.flows ?? []).find((flow) => flow.name === NAMES.easyAgent);

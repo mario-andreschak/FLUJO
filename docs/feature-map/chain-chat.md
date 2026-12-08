@@ -17,7 +17,7 @@ Chain Chat is an experimental, read-only map of a conversation family. One main 
 
 ## How to get to it (user POV)
 
-- On a wide screen (1536 px or more), choose `More` in the top navigation, then the `Experimental` tab, then `Chain Chat` (`data-tour="nav-chain-chat"`).
+- On a window 1200 px wide or wider, choose `More` in the top navigation, then the `Experimental` tab, then `Chain Chat` (`data-tour="nav-chain-chat"`).
 - On narrower screens, choose `Open navigation menu`, then `Chain Chat` under the "Experimental" heading.
 - Open `http://127.0.0.1:<port>/chain-chat`.
 

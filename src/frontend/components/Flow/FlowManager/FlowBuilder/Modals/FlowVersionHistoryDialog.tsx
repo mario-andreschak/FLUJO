@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -48,6 +48,7 @@ const FlowVersionHistoryDialog: React.FC<FlowVersionHistoryDialogProps> = ({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [previewFlow, setPreviewFlow] = useState<Flow | null>(null);
+  const wantedVersionRef = useRef<string | null>(null);
 
   // Load the version list whenever the dialog opens for a saved flow.
   const listKey = open && flowId ? flowId : null;
@@ -59,9 +60,11 @@ const FlowVersionHistoryDialog: React.FC<FlowVersionHistoryDialogProps> = ({
       setVersions([]);
       setSelectedId(null);
       setPreviewFlow(null);
+      setLoadingPreview(false);
     }
   }
   useEffect(() => {
+    wantedVersionRef.current = null;
     if (!open || !flowId) return;
     let cancelled = false;
     flowService
@@ -82,19 +85,23 @@ const FlowVersionHistoryDialog: React.FC<FlowVersionHistoryDialogProps> = ({
   const handleSelect = useCallback(
     (versionId: string) => {
       if (!flowId) return;
+      wantedVersionRef.current = versionId;
       setSelectedId(versionId);
       setLoadingPreview(true);
       setPreviewFlow(null);
       flowService
         .getFlowVersion(flowId, versionId)
         .then((record) => {
+          if (wantedVersionRef.current !== versionId) return;
           if (record) {
             setPreviewFlow(record.flow);
           } else {
             log.warn(`Version ${versionId} could not be loaded (pruned?)`);
           }
         })
-        .finally(() => setLoadingPreview(false));
+        .finally(() => {
+          if (wantedVersionRef.current === versionId) setLoadingPreview(false);
+        });
     },
     [flowId]
   );
@@ -109,9 +116,17 @@ const FlowVersionHistoryDialog: React.FC<FlowVersionHistoryDialogProps> = ({
     <Dialog open={open} onClose={onClose} maxWidth="lg" fullWidth>
       <DialogHeaderActions title={t('flows.history.title')} onClose={onClose} />
       <DialogContent dividers sx={{ p: 0 }}>
-        <Box sx={{ display: 'flex', height: '65vh' }}>
+        <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, height: '65vh' }}>
           {/* Version list */}
-          <Box sx={{ width: 300, borderRight: 1, borderColor: 'divider', overflowY: 'auto' }}>
+          <Box sx={{
+            width: { xs: '100%', sm: 300 },
+            maxHeight: { xs: '40%', sm: 'none' },
+            flexShrink: 0,
+            borderRight: { xs: 0, sm: 1 },
+            borderBottom: { xs: 1, sm: 0 },
+            borderColor: 'divider',
+            overflowY: 'auto',
+          }}>
             {loadingList ? (
               <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}>
                 <CircularProgress size={28} />
@@ -150,7 +165,7 @@ const FlowVersionHistoryDialog: React.FC<FlowVersionHistoryDialogProps> = ({
           </Box>
 
           {/* Preview */}
-          <Box sx={{ flex: 1, position: 'relative', minWidth: 0 }}>
+          <Box sx={{ flex: 1, position: 'relative', minWidth: 0, minHeight: 0 }}>
             {loadingPreview ? (
               <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%' }}>
                 <CircularProgress size={32} />

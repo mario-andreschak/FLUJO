@@ -1,5 +1,7 @@
 [
-  { "do": "click", "role": "button", "name": "Delete server", "within": { "role": "article", "name": "notes-app", "exact": true } },
+  { "do": "click", "role": "button", "name": "Delete app", "within": { "role": "article", "name": "notes-app", "exact": true } },
+  { "do": "expect-text", "text": "This can’t be undone.", "within": { "role": "dialog", "name": "Delete “notes-app”?" } },
+  { "do": "click", "role": "button", "name": "Delete app", "within": { "role": "dialog", "name": "Delete “notes-app”?" } },
   { "do": "wait-for", "role": "dialog", "name": "Delete “notes-app”?" },
   { "do": "wait-for", "role": "group", "name": "Notes helper: Agent with 1 step that uses this app" },
   { "do": "wait-for", "role": "group", "name": "Notes reader: Agent with 1 step that uses this app" },

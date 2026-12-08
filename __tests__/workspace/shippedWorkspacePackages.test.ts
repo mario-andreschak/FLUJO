@@ -137,13 +137,21 @@ describe('workspace copies of shipped application packages', () => {
       await fs.writeFile(path.join(fixture, 'testSetting.mjs'), ts.transpileModule(settingSource, {
         compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
       }).outputText);
+      const retrySource = await fs.readFile(path.join(process.cwd(), 'src/utils/transientFileRetry.ts'), 'utf8');
+      await fs.writeFile(path.join(fixture, 'transientFileRetry.mjs'), ts.transpileModule(retrySource, {
+        compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+      }).outputText);
+      await fs.writeFile(path.join(fixture, 'logger.mjs'),
+        'export function createLogger() { const quiet = () => {}; return { debug: quiet, info: quiet, warn: quiet, error: quiet }; }');
       await fs.writeFile(path.join(fixture, 'shippedServers.mjs'),
         'export const SHIPPED_MCP_SERVERS = ' + ${JSON.stringify(JSON.stringify(SHIPPED_MCP_SERVERS))} + '; export function shippedMcpAppRoot(){ return process.env.FLUJO_APP_ROOT; }');
       const compiler = webpack({ mode: 'production', target: 'node', optimization: { minimize: false },
         entry: path.join(fixture, 'helper.mjs'), resolve: { extensions: ['.mjs', '.js'], fullySpecified: false,
           alias: { '../security/bundledMcpDependencyGraph': path.join(fixture, 'bundledMcpDependencyGraph.mjs'),
             '../security/bundledConsentDiagnostic': path.join(fixture, 'bundledConsentDiagnostic.mjs'),
-            '@/shared/testSetting': path.join(fixture, 'testSetting.mjs') } },
+            '@/shared/testSetting': path.join(fixture, 'testSetting.mjs'),
+            '@/utils/logger': path.join(fixture, 'logger.mjs'),
+            '@/utils/transientFileRetry': path.join(fixture, 'transientFileRetry.mjs') } },
         module: { rules: [{ test: /\\.mjs$/, type: 'javascript/auto', parser: { createRequire: true }, resolve: { fullySpecified: false } }] },
         output: { path: path.join(fixture, 'bundle'), filename: 'helper.cjs', library: { type: 'commonjs2' } },
       });
@@ -173,8 +181,10 @@ describe('workspace copies of shipped application packages', () => {
   }, 35_000);
 
   it('preserves existing edits across repeated startup and application updates; future copies use the new template', async () => {
+    await release('3.48.0');
     await createWorkspace('edited');
     await fs.writeFile(copied('edited', 'bash/src/index.ts'), 'my edit');
+    await release('3.49.0');
     await write('mcp-servers/bash/src/index.ts', 'new application version');
     await ensureShippedWorkspacePackages(getWorkspaceDir('edited'));
     await ensureShippedWorkspacePackages(getWorkspaceDir('edited'));
@@ -182,6 +192,143 @@ describe('workspace copies of shipped application packages', () => {
 
     await expect(fs.readFile(copied('edited', 'bash/src/index.ts'), 'utf8')).resolves.toBe('my edit');
     await expect(fs.readFile(copied('new-version', 'bash/src/index.ts'), 'utf8')).resolves.toBe('new application version');
+  });
+
+  const release = (version: string) => write('package.json', JSON.stringify({ name: 'flujo-ai', version }));
+  const leftovers = async (workspace: string) => (await fs.readdir(path.join(getWorkspaceDir(workspace), 'mcp-servers')))
+    .filter(name => name.startsWith('.flujo-'));
+  const failMove = (matches: (from: string, to: string) => boolean) => {
+    const rename = fs.rename;
+    return jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+      if (matches(String(from), String(to))) throw Object.assign(new Error('stopped'), { code: 'EIO' });
+      return rename(from, to);
+    });
+  };
+
+  it('brings a copy nobody edited up to date with a newer installation and keeps files added next to it', async () => {
+    await release('3.48.0');
+    await createWorkspace('older');
+    await fs.writeFile(copied('older', 'bash/notes.txt'), 'my notes');
+    await release('3.49.0');
+    await write('mcp-servers/bash/src/index.ts', 'new application version');
+    await write('mcp-servers/bash/dist/index.js', 'export const value = "new build";');
+    await ensureShippedWorkspacePackages(getWorkspaceDir('older'));
+
+    await expect(fs.readFile(copied('older', 'bash/src/index.ts'), 'utf8')).resolves.toBe('new application version');
+    await expect(fs.readFile(copied('older', 'bash/dist/index.js'), 'utf8')).resolves.toBe('export const value = "new build";');
+    await expect(fs.readFile(copied('older', 'bash/notes.txt'), 'utf8')).resolves.toBe('my notes');
+    expect(await fs.realpath(copied('older', 'bash/node_modules'))).toBe(await fs.realpath(path.join(application, 'node_modules')));
+    // The new provenance describes the new code, so a later hand edit is still noticed.
+    await fs.rm(copied('older', 'bash/notes.txt'));
+    await expect(shippedWorkspacePackageRuntimeDigest(copied('older', 'bash'))).resolves.toMatch(/^[0-9a-f]{64}$/);
+    expect(await leftovers('older')).toEqual([]);
+  });
+
+  it('updates a copy an older FLUJO made before copies recorded their version', async () => {
+    await createWorkspace('unversioned');
+    const marker = copied('unversioned', 'bash/.flujo-template.json');
+    const { appVersion: _dropped, ...older } = JSON.parse(await fs.readFile(marker, 'utf8'));
+    await fs.writeFile(marker, JSON.stringify(older));
+    await release('3.49.0');
+    await write('mcp-servers/bash/dist/index.js', 'export const value = "new build";');
+    await ensureShippedWorkspacePackages(getWorkspaceDir('unversioned'));
+    await expect(fs.readFile(copied('unversioned', 'bash/dist/index.js'), 'utf8')).resolves.toBe('export const value = "new build";');
+  });
+
+  it('never swaps a copy between installations of the same or an older version that share the data folder', async () => {
+    await release('3.50.0');
+    await createWorkspace('shared-newer');
+    const older = path.join(fixture, 'older-installation');
+    await fs.cp(application, older, { recursive: true });
+    await fs.writeFile(path.join(older, 'package.json'), JSON.stringify({ name: 'flujo-ai', version: '3.50.0-beta.2' }));
+    await fs.writeFile(path.join(older, 'mcp-servers/bash/src/index.ts'), 'pre-release version');
+    await ensureShippedWorkspacePackages(getWorkspaceDir('shared-newer'), older, ['bash']);
+    await write('mcp-servers/bash/src/index.ts', 'same version, other build');
+    await ensureShippedWorkspacePackages(getWorkspaceDir('shared-newer'));
+    await expect(fs.readFile(copied('shared-newer', 'bash/src/index.ts'), 'utf8')).resolves.toBe('original source');
+  });
+
+  it('follows the installation that made the copy back to an older version', async () => {
+    await release('3.50.0');
+    await createWorkspace('rolled-back');
+    await release('3.49.0');
+    await write('mcp-servers/bash/src/index.ts', 'rolled back version');
+    await ensureShippedWorkspacePackages(getWorkspaceDir('rolled-back'));
+    await expect(fs.readFile(copied('rolled-back', 'bash/src/index.ts'), 'utf8')).resolves.toBe('rolled back version');
+  });
+
+  it('keeps an update record it cannot trust, and the files next to it, instead of guessing', async () => {
+    await createWorkspace('foreign-record');
+    await release('3.49.0');
+    await write('mcp-servers/bash/src/index.ts', 'new application version');
+    const parent = path.join(getWorkspaceDir('foreign-record'), 'mcp-servers');
+    const record = path.join(parent, '.flujo-journal-bash.json');
+    await fs.writeFile(record, JSON.stringify({ previous: path.join(fixture, 'elsewhere'), stage: 'x', oldAssets: [], newAssetSha256: 'x' }));
+    await ensureShippedWorkspacePackages(getWorkspaceDir('foreign-record'));
+    await expect(fs.readFile(record, 'utf8')).resolves.toContain('elsewhere');
+    await expect(fs.readFile(copied('foreign-record', 'bash/src/index.ts'), 'utf8')).resolves.toBe('original source');
+  });
+
+  it('takes over an update lock whose process is gone', async () => {
+    await createWorkspace('stale-lock');
+    await release('3.49.0');
+    await write('mcp-servers/bash/src/index.ts', 'new application version');
+    const lock = path.join(getWorkspaceDir('stale-lock'), 'mcp-servers', '.flujo-lock-bash');
+    await fs.mkdir(lock);
+    await fs.writeFile(path.join(lock, 'owner.json'), JSON.stringify({ pid: 2 ** 22 + 7, at: Date.now() }));
+    await ensureShippedWorkspacePackages(getWorkspaceDir('stale-lock'));
+    await expect(fs.readFile(copied('stale-lock', 'bash/src/index.ts'), 'utf8')).resolves.toBe('new application version');
+    await expect(fs.stat(lock)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('lets two servers starting together update the shared copy once', async () => {
+    await createWorkspace('together');
+    await release('3.49.0');
+    await write('mcp-servers/shared/src/index.ts', 'new shared source');
+    await Promise.all([
+      ensureShippedWorkspacePackages(getWorkspaceDir('together'), application, ['bash']),
+      ensureShippedWorkspacePackages(getWorkspaceDir('together'), application, ['filesystem']),
+    ]);
+    await expect(fs.readFile(copied('together', 'shared/src/index.ts'), 'utf8')).resolves.toBe('new shared source');
+    await expect(fs.readFile(copied('together', 'shared/package.json'), 'utf8')).resolves.toContain('@flujo-ai/mcp-shared');
+    expect(await leftovers('together')).toEqual([]);
+  });
+
+  it('puts the old files back when an update cannot finish and tries again at the next start', async () => {
+    await createWorkspace('busy');
+    await release('3.49.0');
+    await write('mcp-servers/bash/dist/index.js', 'export const value = "new build";');
+    const spy = failMove((from, to) => from.includes('.flujo-update-') && to.endsWith(path.join('bash', 'dist')));
+    try {
+      await ensureShippedWorkspacePackages(getWorkspaceDir('busy'));
+    } finally {
+      spy.mockRestore();
+    }
+    await expect(fs.readFile(copied('busy', 'bash/dist/index.js'), 'utf8')).resolves.toBe('export { value } from "fixture-dependency";');
+    await expect(fs.readFile(copied('busy', 'bash/src/index.ts'), 'utf8')).resolves.toBe('original source');
+    expect(await leftovers('busy')).toEqual([]);
+
+    await ensureShippedWorkspacePackages(getWorkspaceDir('busy'));
+    await expect(fs.readFile(copied('busy', 'bash/dist/index.js'), 'utf8')).resolves.toBe('export const value = "new build";');
+  });
+
+  it('heals an update that stopped half way at the next start instead of calling the copy edited', async () => {
+    await createWorkspace('stopped');
+    await release('3.49.0');
+    await write('mcp-servers/bash/dist/index.js', 'export const value = "new build";');
+    // The move of the new build fails, and so does putting the old build back: a crash in between.
+    const spy = failMove((from, to) => (from.includes('.flujo-update-') && to.endsWith(path.join('bash', 'dist')))
+      || (from.includes('.flujo-previous-') && from.endsWith('dist')));
+    try {
+      await ensureShippedWorkspacePackages(getWorkspaceDir('stopped')).catch(() => undefined);
+    } finally {
+      spy.mockRestore();
+    }
+    await expect(fs.stat(copied('stopped', 'bash/dist/index.js'))).rejects.toMatchObject({ code: 'ENOENT' });
+
+    await ensureShippedWorkspacePackages(getWorkspaceDir('stopped'));
+    await expect(fs.readFile(copied('stopped', 'bash/dist/index.js'), 'utf8')).resolves.toBe('export const value = "new build";');
+    expect(await leftovers('stopped')).toEqual([]);
   });
 
   it('clones distributed artifacts when a packaged application has no source tree or shared build helper', async () => {

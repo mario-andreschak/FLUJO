@@ -20,7 +20,7 @@ On the Triggers page a user makes a flow run by itself, without opening chat: on
 
 ## How to get to it (user POV)
 
-- On a wide window (wider than 1535 px), choose `More` in the top navigation; it opens Automations first. Both the `More` link and the `Automations` section tab carry `data-tour="nav-executions"`.
+- On a window 1200 px wide or wider, choose `More` in the top navigation; it opens Automations first. Both the `More` link and the `Automations` section tab carry `data-tour="nav-executions"`.
 - On a narrower window, choose "Open navigation menu", then `Automations` under the "More" heading.
 - From any other page in the More group (Meetings, Settings), choose the `Automations` tab in the row of section tabs.
 - Open `http://127.0.0.1:<port>/automation/triggers` directly.
