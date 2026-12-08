@@ -21,6 +21,8 @@ export const DEFAULT_WORKSPACE = 'default-workspace';
 export const WORKSPACE_STORAGE_KEY = 'flujo-ui:workspace';
 export const WORKSPACE_CHANGED_EVENT = 'flujo:workspace-changed';
 export const WORKSPACE_QUERY_PARAM = 'workspace';
+/** Per-tab (sessionStorage) workspace of a tab that stayed put while another tab switched. */
+export const TAB_WORKSPACE_STORAGE_KEY = 'flujo-ui:tab-workspace';
 
 const WORKSPACE_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const WINDOWS_RESERVED_WORKSPACE_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
@@ -35,6 +37,34 @@ const WINDOWS_RESERVED_WORKSPACE_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$
  * before any data-bearing provider mounts and a real navigation replaces it.
  */
 let activeWorkspace: string | null = null;
+
+/** The workspace another tab switched to while this one stays on its own, until the person decides. */
+let switchedElsewhere: string | null = null;
+const switchedElsewhereListeners = new Set<() => void>();
+
+function announceSwitchedElsewhere(workspace: string | null): void {
+  if (switchedElsewhere === workspace) return;
+  switchedElsewhere = workspace;
+  for (const listener of switchedElsewhereListeners) listener();
+}
+
+function readTabWorkspace(): string | null {
+  try {
+    const raw = window.sessionStorage.getItem(TAB_WORKSPACE_STORAGE_KEY);
+    return isValidWorkspaceName(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeTabWorkspace(workspace: string | null): void {
+  try {
+    if (workspace) window.sessionStorage.setItem(TAB_WORKSPACE_STORAGE_KEY, workspace);
+    else window.sessionStorage.removeItem(TAB_WORKSPACE_STORAGE_KEY);
+  } catch {
+    /* without sessionStorage the tab still stays put until it reloads */
+  }
+}
 
 /** Mirrors the server-side allowlist so a corrupted preference can't be sent. */
 export function isValidWorkspaceName(value: unknown): value is string {
@@ -167,6 +197,8 @@ export function workspacePrefixedStorageKey(key: string): string {
  */
 export function setSelectedWorkspace(workspace: string): void {
   if (typeof window === 'undefined' || !isValidWorkspaceName(workspace)) return;
+  writeTabWorkspace(null);
+  announceSwitchedElsewhere(null);
   try {
     window.localStorage.setItem(WORKSPACE_STORAGE_KEY, workspace);
   } catch {
@@ -293,9 +325,9 @@ export function installWorkspaceInterceptor(): void {
 }
 
 /**
- * Resolve where a tab should navigate after another tab changes the persisted
- * preference. The active workspace is passed explicitly for deterministic
- * tests; in production it is the frozen workspace of the currently mounted UI.
+ * Where this tab goes when the person follows another tab's switch: the same
+ * page in the new workspace. The active workspace is passed explicitly for
+ * deterministic tests; in production it is the frozen workspace of this tab.
  */
 export function workspaceStorageNavigationUrl(
   storedValue: string | null,
@@ -315,8 +347,8 @@ export function workspaceStorageNavigationUrl(
  * The URL wins for a deep link and is frozen as this tab's active request
  * workspace. Corrupt localStorage is repaired synchronously when there is no
  * URL override. A native `storage` event is emitted only in *other* tabs; those
- * tabs navigate to a URL that agrees with the new preference while their old
- * UI keeps routing requests to its frozen workspace until unload.
+ * tabs keep their frozen workspace (also for their own reloads) and offer to
+ * follow the switch, so nothing typed there is lost (#1552).
  */
 export function initializeWorkspaceSelection(): { repaired: boolean } {
   if (typeof window === 'undefined') return { repaired: false };
@@ -338,7 +370,7 @@ export function initializeWorkspaceSelection(): { repaired: boolean } {
   if (activeWorkspace === null) {
     activeWorkspace = pageRequest.kind === 'valid'
       ? pageRequest.workspace
-      : storedWorkspace;
+      : readTabWorkspace() ?? storedWorkspace;
   }
 
   installWorkspaceInterceptor();
@@ -346,6 +378,8 @@ export function initializeWorkspaceSelection(): { repaired: boolean } {
     storageListenerInstalled = true;
     workspaceStorageListener = (event: StorageEvent) => {
       if (event.key !== WORKSPACE_STORAGE_KEY || event.oldValue === event.newValue) return;
+      // The phone host and frames inside a tab follow their own admission or their parent.
+      if (phoneHostMode || window.self !== window.top) return;
       if (event.storageArea) {
         try {
           if (event.storageArea !== window.localStorage) return;
@@ -355,8 +389,12 @@ export function initializeWorkspaceSelection(): { repaired: boolean } {
           return;
         }
       }
-      const destination = workspaceStorageNavigationUrl(event.newValue);
-      if (destination) window.location.assign(destination);
+      // Never reload this tab from under the person (#1552): it keeps working
+      // in its own workspace, remembers it for its own reloads, and offers the switch.
+      const current = getSelectedWorkspace();
+      const next = isValidWorkspaceName(event.newValue) ? event.newValue : DEFAULT_WORKSPACE;
+      writeTabWorkspace(next === current ? null : current);
+      announceSwitchedElsewhere(next === current ? null : next);
     };
     window.addEventListener('storage', workspaceStorageListener);
   }
@@ -366,10 +404,56 @@ export function initializeWorkspaceSelection(): { repaired: boolean } {
   return { repaired };
 }
 
+/** True while this tab deliberately stays on its own workspace after another tab switched. */
+export function isTabApartFromSharedWorkspace(): boolean {
+  return typeof window !== 'undefined' && readTabWorkspace() !== null;
+}
+
+/**
+ * Make a confirmed link workspace the next-load choice. A tab that stays on its
+ * own workspace, or a frame inside a tab, keeps the other tabs' choice instead
+ * of announcing a switch nobody made.
+ */
+export function rememberLinkWorkspace(workspace: string): void {
+  if (typeof window === 'undefined') return;
+  if (window.self !== window.top || readTabWorkspace() === workspace) return;
+  setSelectedWorkspace(workspace);
+}
+
+/** The workspace another tab switched to, while this tab stays on its own; null when they agree. */
+export function getWorkspaceSwitchedElsewhere(): string | null {
+  return switchedElsewhere;
+}
+
+export function onWorkspaceSwitchedElsewhere(listener: () => void): () => void {
+  switchedElsewhereListeners.add(listener);
+  return () => switchedElsewhereListeners.delete(listener);
+}
+
+/** The person chose to keep this tab where it is; ask again only on the next switch. */
+export function dismissWorkspaceSwitchedElsewhere(): void {
+  announceSwitchedElsewhere(null);
+}
+
+/** Follow the other tab into the workspace it switched to. */
+export function followWorkspaceSwitchedElsewhere(): void {
+  const next = switchedElsewhere;
+  if (!next || typeof window === 'undefined') return;
+  const destination = workspaceStorageNavigationUrl(next);
+  if (!destination) {
+    announceSwitchedElsewhere(null);
+    return;
+  }
+  writeTabWorkspace(null);
+  window.location.assign(destination);
+}
+
 /** Test seam for the module-level browsing-context guards. */
 export function __resetWorkspaceSelectionForTests(): void {
   phoneHostMode = false; phoneHostScope = undefined;
   activeWorkspace = null;
+  switchedElsewhere = null;
+  switchedElsewhereListeners.clear();
   repairedCorruptSelection = false;
   if (typeof window === 'undefined') return;
   if (workspaceStorageListener) {

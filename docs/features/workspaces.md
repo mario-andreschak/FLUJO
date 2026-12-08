@@ -237,6 +237,13 @@ under `flujo-ui:workspace` and is attached automatically to every same-origin
 from the previous workspace can survive the switch. If a persisted workspace no
 longer exists, the UI falls back visibly to `default-workspace`.
 
+Only the tab where you switch reloads. Every other open FLUJO tab keeps its own
+workspace, so a half-written message there is not lost, and shows "This tab is
+still on workspace … Another tab switched to …" with **Switch this tab** and
+**Stay here** (#1552). Its requests keep naming its own workspace, and it stays
+there after its own reloads too (remembered per tab in `sessionStorage` under
+`flujo-ui:tab-workspace`) until you switch it.
+
 ## Creating and removing workspaces
 
 Use the **Workspaces** menu to create, edit or delete a workspace. The API supports

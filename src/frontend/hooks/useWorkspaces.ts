@@ -5,6 +5,8 @@ import {
   DEFAULT_WORKSPACE,
   WorkspaceInfo,
   getSelectedWorkspace,
+  getStoredWorkspacePreference,
+  isTabApartFromSharedWorkspace,
   isValidWorkspaceName,
   onWorkspaceChanged,
   readWorkspacePageRequest,
@@ -56,8 +58,11 @@ export function useWorkspaces(): {
         // defensive recovery here for an out-of-band deletion after startup.
         const current = getSelectedWorkspace();
         if (!valid.some(w => w.name === current)) {
-          setSelectedWorkspace(DEFAULT_WORKSPACE);
-          window.location.assign(workspacePageUrl(DEFAULT_WORKSPACE));
+          // Prefer the workspace the other tabs use, so they see no switch.
+          const shared = getStoredWorkspacePreference();
+          const next = shared && valid.some(w => w.name === shared) ? shared : DEFAULT_WORKSPACE;
+          setSelectedWorkspace(next);
+          window.location.assign(workspacePageUrl(next));
           return;
         }
         setSelected(current);
@@ -83,7 +88,11 @@ export function useWorkspaces(): {
       workspace === current
       && (pageRequest.kind === 'none'
         || (pageRequest.kind === 'valid' && pageRequest.workspace === workspace))
-    ) return;
+    ) {
+      // A tab that stayed apart claims its own workspace back for every tab, without a reload.
+      if (isTabApartFromSharedWorkspace()) setSelectedWorkspace(workspace);
+      return;
+    }
     setSelectedWorkspace(workspace);
     setSelected(workspace);
     // Every cached list, store and in-flight query belongs to the PREVIOUS
