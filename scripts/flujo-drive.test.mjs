@@ -6,8 +6,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  SHARING_NOTICE_TEXT, closeSharingNoticeWhenShown, defaultDriveHome, evidencePath, isOwnedDataDir, main, parseArgs, parseViewport, routeUrl, startupProblem, stateFileFor, stopPlan, validateSteps, waitForExit,
+  SHARING_NOTICE_TEXT, closeSharingNoticeWhenShown, defaultDriveHome, evidencePath, isOwnedDataDir, launchMode, main, nextArgs, parseArgs, parseViewport, routeUrl, startupProblem, stateFileFor, stopPlan, validateSteps, waitForExit,
 } from './flujo-drive.mjs';
+import { MEMORY_SHARE, buildFreshness, memoryReport, parseCimProcesses, parsePs, processTreeBytes } from './flujo-drive-instance.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./flujo-drive.mjs', import.meta.url));
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -180,6 +181,70 @@ test('stop in one checkout leaves an instance started from another checkout alon
     assert.match(result.stdout, /Nothing to stop/);
     assert.equal(existsSync(shared), true);
     assert.equal(existsSync(theirs), true);
+  } finally {
+    rmSync(sandbox, { recursive: true, force: true });
+  }
+});
+
+test('launch runs dev mode unless --mode start asks for the production build (#1562)', () => {
+  assert.equal(launchMode({}), 'dev');
+  assert.equal(launchMode({ mode: 'start' }), 'start');
+  assert.throws(() => launchMode({ mode: 'prod' }), /--mode must be dev or start/);
+  assert.deepEqual(nextArgs('dev', 5000), ['dev', '--webpack', '-p', '5000', '-H', '127.0.0.1']);
+  assert.deepEqual(nextArgs('start', 5000), ['start', '-p', '5000', '-H', '127.0.0.1']);
+});
+
+test('the production build is reused only while nothing it is built from changed since (#1562)', async () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'flujo-drive-test-'));
+  try {
+    const times = new Map([[path.join(root, '.next', 'BUILD_ID'), 1_000], [path.join(root, 'src', 'a.ts'), 900]]);
+    const mtimeOf = async (file) => times.get(file);
+    assert.deepEqual(await buildFreshness(root, { files: ['src/a.ts'], mtimeOf }), { kind: 'missing' });
+    mkdirSync(path.join(root, '.next'));
+    writeFileSync(path.join(root, '.next', 'BUILD_ID'), 'abc');
+    assert.deepEqual(await buildFreshness(root, { files: ['src/a.ts', 'src/deleted.ts'], mtimeOf }), { kind: 'current' });
+    times.set(path.join(root, 'src', 'b.tsx'), 2_000);
+    assert.deepEqual(await buildFreshness(root, { files: ['src/a.ts', 'src/b.tsx'], mtimeOf }), { kind: 'stale', newer: 'src/b.tsx' });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the memory of an instance is the sum of its whole process tree, read on every platform (#1562)', () => {
+  const rows = [
+    { pid: 10, ppid: 1, bytes: 100 }, { pid: 11, ppid: 10, bytes: 1_000 }, { pid: 12, ppid: 11, bytes: 10_000 },
+    { pid: 20, ppid: 1, bytes: 5 }, { pid: 13, ppid: 13, bytes: 1 },
+  ];
+  assert.equal(processTreeBytes(rows, 10), 11_100);
+  assert.equal(processTreeBytes(rows, 13), 1);
+  assert.equal(processTreeBytes(rows, 99), undefined);
+  assert.deepEqual(parsePs('  10     1  2048\n 11 10 4\nnot a row\n'), [{ pid: 10, ppid: 1, bytes: 2048 * 1024 }, { pid: 11, ppid: 10, bytes: 4096 }]);
+  assert.deepEqual(parseCimProcesses('{"ProcessId":4,"ParentProcessId":0,"WorkingSetSize":512}'), [{ pid: 4, ppid: 0, bytes: 512 }]);
+  assert.deepEqual(parseCimProcesses('[{"ProcessId":4,"ParentProcessId":0,"WorkingSetSize":512},{"ProcessId":null}]'), [{ pid: 4, ppid: 0, bytes: 512 }]);
+});
+
+test('doctor notes a dev instance past a share of the machine that grows with the machine (#1562)', () => {
+  const gb = 1024 ** 3;
+  const small = memoryReport({ bytes: 2 * gb, mode: 'dev', total: 32 * gb, free: 10 * gb });
+  assert.match(small.line, /^Memory: 2\.0 GB \(dev mode; this computer has 32\.0 GB, 10\.0 GB free\)$/);
+  assert.equal(small.note, undefined);
+  const grown = memoryReport({ bytes: 9 * gb, mode: 'dev', total: 32 * gb, free: 1 * gb });
+  assert.match(grown.note, /28% of this computer's memory.*launch --mode start/);
+  assert.equal(memoryReport({ bytes: 9 * gb, mode: 'dev', total: 64 * gb, free: 30 * gb }).note, undefined);
+  assert.equal(memoryReport({ bytes: 32 * MEMORY_SHARE * gb + 1, mode: 'dev', total: 32 * gb, free: gb }).note !== undefined, true);
+  assert.match(memoryReport({ bytes: 9 * gb, mode: 'start', total: 32 * gb, free: gb }).note, /production|launch --mode start/);
+  assert.match(memoryReport({ bytes: undefined }).line, /would not say/);
+});
+
+test('warm says it is not needed for an instance running the production build (#1562)', () => {
+  const sandbox = mkdtempSync(path.join(os.tmpdir(), 'flujo-drive-test-'));
+  try {
+    const home = path.join(sandbox, 'home');
+    mkdirSync(home);
+    writeFileSync(stateFileFor(ROOT, home), JSON.stringify({ pid: 1, baseUrl: 'http://127.0.0.1:9/', mode: 'start', root: ROOT }));
+    const result = spawnSync(process.execPath, [SCRIPT, 'warm'], { env: { ...process.env, FLUJO_DRIVE_HOME: home }, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Not needed: this instance runs the production build/);
   } finally {
     rmSync(sandbox, { recursive: true, force: true });
   }
