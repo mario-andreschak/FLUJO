@@ -231,7 +231,7 @@ test('two launches never build the same checkout at once; an abandoned lock is t
     const log = (line) => logs.push(line);
     writeFileSync(lock, '999999 old');
     await withBuildLock(lock, async () => { order.push('dead holder taken over'); }, { isAlive: () => false, log });
-    assert.equal(existsSync(lock), false);
+    assert.throws(() => readFileSync(lock), { code: 'ENOENT' });
 
     writeFileSync(lock, '4242 live');
     let alive = true;
