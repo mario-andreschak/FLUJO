@@ -68,6 +68,7 @@ export default function BackupSettings() {
   const [message, setMessage] = useState<{ type: 'success' | 'error' | 'info' | 'warning'; text: string; scope?: 'restore' } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [showRestoreConfirm, setShowRestoreConfirm] = useState(false);
+  const restoringRef = useRef(false);
   const restoreMessageRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (message?.scope === 'restore') restoreMessageRef.current?.focus();
@@ -199,6 +200,8 @@ export default function BackupSettings() {
   
   // Confirm restore
   const confirmRestore = async () => {
+    if (restoringRef.current) return;
+    restoringRef.current = true;
     log.debug('Restoring from backup with selections:', restoreSelections);
     setIsLoading(true);
     setMessage(null);
@@ -258,6 +261,7 @@ export default function BackupSettings() {
         scope: 'restore',
       });
     } finally {
+      restoringRef.current = false;
       setIsLoading(false);
     }
   };
