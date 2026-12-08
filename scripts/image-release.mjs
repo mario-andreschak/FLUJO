@@ -123,7 +123,12 @@ export function selectImageCandidate({ run, sha, version }) {
   if (digests.length !== 1 || !DIGEST.test(digests[0])) throw new Error('Original revision image has no unambiguous registry digest.');
   // Labels do not prove that an earlier registry image was built from this
   // source. An unsigned partial candidate cannot acquire provenance by reuse.
-  verifySignature(run, `oci://${IMAGE}@${digests[0]}`, sha, version, SLSA);
+  try {
+    verifySignature(run, `oci://${IMAGE}@${digests[0]}`, sha, version, SLSA);
+  } catch (error) {
+    throw new Error(`${reference} was pushed by an earlier image run that has no signature for it (${error.message}). A new run cannot reuse an unsigned image: `
+      + `rerun the failed jobs of that earlier run instead (gh run list --repo ${REPOSITORY} --workflow publish-image.yml --branch v${version}, then gh run rerun <id> --repo ${REPOSITORY} --failed).`, { cause: error });
+  }
   return { existing: true, imageId };
 }
 

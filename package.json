@@ -59,7 +59,7 @@
     "users": "node scripts/accounts-cli.mjs",
     "turbo": "node scripts/launch-next.mjs dev --turbopack",
     "build": "npm run build:mcp && node scripts/run-next-build.mjs",
-    "dockerbuild": "gh workflow run publish-image.yml -R mario-andreschak/FLUJO --ref main",
+    "dockerbuild": "gh workflow run publish-image.yml -R mario-andreschak/FLUJO --ref",
     "build:mcp": "npm run build -w @flujo-ai/mcp-shared && npm run build -w @mario.andreschak/mcp-filesystem && npm run build -w @mario.andreschak/mcp-bash && npm run build -w @mario.andreschak/mcp-browser && npm run build -w @mario.andreschak/mcp-flujo",
     "typecheck": "next typegen && node node_modules/typescript7/bin/tsc --noEmit -p tsconfig.json",
     "verify:avatar-sdk": "node scripts/verify-avatar-sdk.mjs",

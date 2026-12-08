@@ -130,7 +130,8 @@ test('same-version images without the snapshot-source capability cannot acquire 
 
 test('an unsigned or ambiguous existing revision cannot acquire provenance through reuse', () => {
   const remote = [[`${IMAGE}:sha-${sha}`, imageId]];
-  assert.throws(() => selectImageCandidate({ ...runner({ remote, signatureFailure: true }), sha, version }), /signature refused/);
+  assert.throws(() => selectImageCandidate({ ...runner({ remote, signatureFailure: true }), sha, version }),
+    /earlier image run that has no signature for it \(signature refused\)\. A new run cannot reuse an unsigned image: rerun the failed jobs of that earlier run/);
   assert.throws(() => selectImageCandidate({ ...runner({ remote, repoDigests: [] }), sha, version }), /unambiguous registry digest/);
 });
 
