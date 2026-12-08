@@ -12,6 +12,8 @@ import {
 } from '@/backend/services/flow/flowDeletion';
 import { checkBaseRevision, currentSharedEditor, recordChange } from '@/backend/services/sharedItems/guard';
 import { parseFlowDeletePlan } from '@/shared/types/flow/flowUsage';
+import { parseFlowLabelsChange } from '@/shared/types/flow/flowLabels';
+import { setFlowLabels } from '@/backend/services/flow/flowLabels';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { json } from '../_helpers';
 
@@ -45,7 +47,8 @@ async function GET_handler(_request: NextRequest, { params }: RouteContext) {
 /**
  * PUT /api/flow/{id}
  * Update an existing flow. The path ID is authoritative and overrides any ID in the
- * body. Returns 404 when the flow does not exist (use POST /api/flow to create).
+ * body. The stored star and folder are kept; change them with PATCH. Returns 404
+ * when the flow does not exist (use POST /api/flow to create).
  */
 async function PUT_handler(request: NextRequest, { params }: RouteContext) {
   const _lock = await assertUnlocked();
@@ -71,9 +74,13 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
     if (conflict) return conflict;
 
     // The path segment is the source of truth for which flow is being updated.
+    // The star and folder change only through PATCH, so a page holding an
+    // older copy cannot undo one set elsewhere (#1555).
     const flow: Flow = {
       ...body,
       id,
+      favorite: existing.favorite,
+      folder: existing.folder,
       // Ownership is server-authored and cannot be forged or removed by Builder saves.
       ...(existing.personaOwnership
         ? { personaOwnership: existing.personaOwnership }
@@ -97,6 +104,32 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
     return json(flow, 200);
   } catch (error) {
     log.error('Error handling PUT request', error);
+    return json({ error: 'Internal server error' }, 500);
+  }
+}
+
+/**
+ * PATCH /api/flow/{id}
+ * Star or file a flow: body `{ favorite?: boolean, folder?: string | null }`.
+ * Only those marks change, on the flow as saved now, so edits saved elsewhere
+ * since the page loaded are kept (#1555). Returns the saved flow.
+ */
+async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
+  const _lock = await assertUnlocked();
+  if (_lock) return _lock;
+
+  try {
+    const { id } = await params;
+    const change = parseFlowLabelsChange(await request.json().catch(() => null));
+    if (!change) {
+      return json({ error: 'Send favorite (true or false) and/or folder (a name, or null for no folder).' }, 400);
+    }
+    const outcome = await setFlowLabels(id, change, await currentSharedEditor());
+    if (outcome.status === 'not-found') return json({ error: `Flow "${id}" not found` }, 404);
+    if (outcome.status === 'failed') return json({ error: outcome.error }, 400);
+    return json(outcome.flow, 200);
+  } catch (error) {
+    log.error('Error handling PATCH request', error);
     return json({ error: 'Internal server error' }, 500);
   }
 }
@@ -155,4 +188,5 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
 
 export const GET = withWorkspaceRoute(GET_handler);
 export const PUT = withWorkspaceRoute(PUT_handler);
+export const PATCH = withWorkspaceRoute(PATCH_handler);
 export const DELETE = withWorkspaceRoute(DELETE_handler);
