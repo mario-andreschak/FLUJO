@@ -112,6 +112,11 @@ A check that has to keep running belongs in a step file in
 `npm run journey:feature-steps` and the release sweep run it, and CI runs it
 on every broad qualification. Never leave steps for a person in an issue.
 
+Changed a feature map entry? Run `npm run release:sweep -- --only <entry>`
+on your launched instance before you push. A fresh FLUJO has no runs, chats or
+triggers, so a bullet that clicks something only data makes appear fails there:
+mark it `(needs …)` right after its bold label (#1533, #1534).
+
 Every command waits until FLUJO's "Opening your workspace" screen is gone, and
 stops with the on-screen message if FLUJO shows an error or sign-in screen
 instead. It prints page errors and console errors at the end; treat a new one
