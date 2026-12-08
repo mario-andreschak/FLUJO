@@ -12,6 +12,8 @@ import { personasService } from '@/frontend/services/personas';
 import { PERSONA_PRIORITIES, type CreatePersonaWorkItemInput, type PersonaPriority, type PersonaWorkItem } from '@/shared/types/enduringAgent';
 
 type GoalInput = Omit<CreatePersonaWorkItemInput, 'id' | 'personaId'>;
+const DEFAULT_INTERVAL_SECONDS = '900';
+const DEFAULT_DAILY_LIMIT = '48';
 
 function creationDefinitelyRejected(cause: unknown): boolean {
   const status = cause && typeof cause === 'object' && 'status' in cause ? cause.status : undefined;
@@ -33,9 +35,9 @@ export default function PersonaGoalDialog({ open, personaId, busy, mutate, onClo
   const [priority, setPriority] = useState<PersonaPriority>('normal');
   const [ongoing, setOngoing] = useState(true);
   const [criteria, setCriteria] = useState('');
-  const [intervalSeconds, setIntervalSeconds] = useState('60');
+  const [intervalSeconds, setIntervalSeconds] = useState(DEFAULT_INTERVAL_SECONDS);
   const [maxRounds, setMaxRounds] = useState('');
-  const [dailyLimit, setDailyLimit] = useState('');
+  const [dailyLimit, setDailyLimit] = useState(DEFAULT_DAILY_LIMIT);
   const [saved, setSaved] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -57,7 +59,7 @@ export default function PersonaGoalDialog({ open, personaId, busy, mutate, onClo
       return;
     }
     setTitle(''); setContext(''); setPriority('normal'); setOngoing(true);
-    setCriteria(''); setIntervalSeconds('60'); setMaxRounds(''); setDailyLimit(''); setSaved(false);
+    setCriteria(''); setIntervalSeconds(DEFAULT_INTERVAL_SECONDS); setMaxRounds(''); setDailyLimit(DEFAULT_DAILY_LIMIT); setSaved(false);
     setUncertain(false); setSubmitError(null);
     attempt.current = null;
     onClose();
@@ -132,7 +134,7 @@ export default function PersonaGoalDialog({ open, personaId, busy, mutate, onClo
     if (succeeded) {
       // mutate has finished, but the parent's busy prop can lag one render.
       setTitle(''); setContext(''); setPriority('normal'); setOngoing(true);
-      setCriteria(''); setIntervalSeconds('60'); setMaxRounds(''); setDailyLimit(''); setSaved(false);
+      setCriteria(''); setIntervalSeconds(DEFAULT_INTERVAL_SECONDS); setMaxRounds(''); setDailyLimit(DEFAULT_DAILY_LIMIT); setSaved(false);
       setUncertain(false); setSubmitError(null);
       attempt.current = null;
       onClose();
