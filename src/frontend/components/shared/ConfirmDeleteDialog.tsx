@@ -1,6 +1,6 @@
 "use client";
 
-import React from 'react';
+import React, { useId, useState } from 'react';
 import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 
@@ -19,9 +19,13 @@ export interface ConfirmDeleteDialogProps {
  */
 export default function ConfirmDeleteDialog({ name, confirmLabel, onCancel, onConfirm }: ConfirmDeleteDialogProps) {
   const { t } = useI18n();
+  const titleId = useId();
+  // Keep the last name while the dialog fades out, so the title never reads 'Delete “”?'.
+  const [shownName, setShownName] = useState(name ?? '');
+  if (name !== null && name !== shownName) setShownName(name);
   return (
-    <Dialog open={name !== null} onClose={onCancel} maxWidth="xs" fullWidth aria-labelledby="confirm-delete-title">
-      <DialogTitle id="confirm-delete-title">{t('common.deleteConfirm.title', { name: name ?? '' })}</DialogTitle>
+    <Dialog open={name !== null} onClose={onCancel} maxWidth="xs" fullWidth aria-labelledby={titleId}>
+      <DialogTitle id={titleId}>{t('common.deleteConfirm.title', { name: shownName })}</DialogTitle>
       <DialogContent>
         <DialogContentText>{t('common.deleteConfirm.body')}</DialogContentText>
       </DialogContent>
