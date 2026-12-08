@@ -123,7 +123,7 @@ async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
 
   try {
     const { id } = await params;
-    const change = parseFlowLabelsChange(await request.json().catch(() => null));
+    const change = parseFlowLabelsChange(await readJsonBodyOr(request, null));
     if (!change) {
       return json({ error: 'Send favorite (true or false) and/or folder (a name, or null for no folder).' }, 400);
     }
