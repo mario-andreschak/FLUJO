@@ -123,6 +123,9 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/model': 'workspace',
   '/api/model/[id]': 'workspace',
   '/api/model/allowance': 'workspace',
+  '/api/model/antigravity/sign-in': 'host', // starts agy on the server to sign it in to Google
+  '/api/model/antigravity/sign-in/[attemptId]': 'host', // hands the pasted Google code to that agy, or stops it
+  '/api/model/antigravity/sign-out': 'host', // starts agy on the server to sign it out of Google
   '/api/model/provider': 'workspace',
   '/api/model/test': 'workspace',
   '/api/network-exposure': 'admin', // who may reach this installation

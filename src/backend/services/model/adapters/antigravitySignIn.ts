@@ -184,9 +184,17 @@ function stoppedBySuspension(): string | undefined {
   return state.rechecks.getStore() ? undefined : state.suspensions.get(antigravitySignInKey());
 }
 
+/**
+ * The sign-in belongs to this person. Signing it in or out needs only this: it
+ * is the person's own action, so a suspension stop does not block it.
+ */
+export async function assertAntigravitySignInHolder(): Promise<void> {
+  if (!(await mayUseComputerSignIn())) throw new AntigravitySignInError('antigravity_sign_in_one_person', ONE_PERSON_MESSAGE);
+}
+
 /** Right before an account run starts: this person may use the sign-in, and Google has not suspended it. */
 export async function assertAntigravitySignInUse(): Promise<void> {
-  if (!(await mayUseComputerSignIn())) throw new AntigravitySignInError('antigravity_sign_in_one_person', ONE_PERSON_MESSAGE);
+  await assertAntigravitySignInHolder();
   const stopped = stoppedBySuspension();
   if (stopped) throw new AntigravitySignInError('antigravity_sign_in_suspended', stopped);
 }
