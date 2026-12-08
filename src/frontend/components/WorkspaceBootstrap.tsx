@@ -11,6 +11,12 @@ import {
 } from '@/frontend/utils/workspaceSelection';
 import { migrateLegacyBrowserWorkspaceContent } from '@/frontend/utils/workspaceContentKeys';
 import { discoverWorkspaces, fallbackWorkspace } from '@/frontend/utils/workspaceDiscovery';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { TranslationKey } from '@/frontend/i18n/messages';
+
+type BootstrapError =
+  | { key: TranslationKey; values?: Record<string, string> }
+  | { text: string };
 
 interface WorkspaceBootstrapProps {
   children: React.ReactNode;
@@ -26,13 +32,14 @@ interface WorkspaceBootstrapProps {
  * in a stale tab selection even when browser storage is unavailable.
  */
 export default function WorkspaceBootstrap({ children, fallback = null }: WorkspaceBootstrapProps) {
+  const { t } = useI18n();
   initializeWorkspaceSelection();
   migrateLegacyBrowserWorkspaceContent();
   const pageRequestOnMount = useRef(readWorkspacePageRequest());
   const [status, setStatus] = useState<
     'loading' | 'slow' | 'migrating' | 'ready' | 'error' | 'owner-auth' | 'account-sign-in' | 'no-workspace'
   >('loading');
-  const [errorMessage, setErrorMessage] = useState('FLUJO did not answer for a minute. Check that it is still running, then retry.');
+  const [error, setError] = useState<BootstrapError>({ key: 'shell.bootstrap.noAnswer' });
 
   useEffect(() => {
     let cancelled = false;
@@ -49,7 +56,7 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
         return;
       }
       if (outcome.kind === 'accounts-damaged') {
-        setErrorMessage(outcome.message);
+        setError({ text: outcome.message });
         setStatus('error');
         return;
       }
@@ -57,7 +64,7 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
       // fall back to a guessed workspace or fire a storm of 404s.
       if (outcome.kind === 'unavailable') {
         if (outcome.storage) {
-          setErrorMessage('FLUJO cannot open its workspace folders yet. It keeps trying by itself, so retry in a minute. If this stays, check the FLUJO server log.');
+          setError({ key: 'shell.bootstrap.storage' });
         }
         setStatus('error');
         return;
@@ -65,7 +72,7 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
 
       const pageRequest = pageRequestOnMount.current;
       if (pageRequest.kind === 'invalid') {
-        setErrorMessage('The workspace in this link is invalid.');
+        setError({ key: 'shell.bootstrap.invalidLink' });
         setStatus('error');
         return;
       }
@@ -73,7 +80,7 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
       const requested = pageRequest.kind === 'valid' ? pageRequest.workspace : getSelectedWorkspace();
       if (!outcome.names.has(requested)) {
         if (pageRequest.kind === 'valid') {
-          setErrorMessage(`Unknown workspace: ${requested}`);
+          setError({ key: 'shell.bootstrap.unknownWorkspace', values: { workspace: requested } });
           setStatus('error');
           return;
         }
@@ -109,7 +116,7 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
       <div className="app-loading" role="status" aria-live="polite">
         <div className="app-loading__content">
           <div className="app-loading__mark" aria-hidden="true"><span>F</span></div>
-          <span>FLUJO is taking longer than usual to answer. Still trying…</span>
+          <span>{t('shell.bootstrap.slow')}</span>
         </div>
       </div>
     );
@@ -119,7 +126,7 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
       <div className="app-loading" role="status" aria-live="polite">
         <div className="app-loading__content">
           <div className="app-loading__mark" aria-hidden="true"><span>F</span></div>
-          <span>Verifying and migrating workspace data. Your files are safe; the first upgrade can take a while.</span>
+          <span>{t('shell.bootstrap.migrating')}</span>
         </div>
       </div>
     );
@@ -129,16 +136,16 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
     const owner = status === 'owner-auth';
     return <div className="app-loading" role="alert">
       <div className="app-loading__content">
-        <span>{owner ? 'Sign in as the owner to open this workspace.' : 'Sign in to open FLUJO.'}</span>
-        <Link href={`/owner/login?returnTo=${encodeURIComponent(returnTo)}`}>{owner ? 'Owner sign in' : 'Sign in'}</Link>
+        <span>{t(owner ? 'shell.bootstrap.ownerSignIn' : 'shell.bootstrap.accountSignIn')}</span>
+        <Link href={`/owner/login?returnTo=${encodeURIComponent(returnTo)}`}>{t(owner ? 'shell.bootstrap.ownerSignInLink' : 'shell.bootstrap.signInLink')}</Link>
       </div>
     </div>;
   }
   if (status === 'no-workspace') {
     return <div className="app-loading" role="alert">
       <div className="app-loading__content">
-        <span>You do not have a workspace yet. Ask an admin to give you one.</span>
-        <Link href="/owner/login">Sign in as someone else</Link>
+        <span>{t('shell.bootstrap.noWorkspace')}</span>
+        <Link href="/owner/login">{t('shell.bootstrap.otherPerson')}</Link>
       </div>
     </div>;
   }
@@ -146,8 +153,8 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
     return (
       <div className="app-loading" role="alert">
         <div className="app-loading__content">
-          <span>{errorMessage}</span>
-          <button type="button" onClick={() => window.location.reload()}>Retry</button>
+          <span>{'text' in error ? error.text : t(error.key, error.values)}</span>
+          <button type="button" onClick={() => window.location.reload()}>{t('shell.bootstrap.retry')}</button>
         </div>
       </div>
     );

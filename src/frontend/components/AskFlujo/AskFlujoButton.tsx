@@ -6,8 +6,10 @@ import { Button, IconButton, Tooltip, useMediaQuery } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { useAskFlujo } from '@/frontend/contexts/AskFlujoContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
+import { useI18n } from '@/frontend/contexts/I18nContext';
 
 export default function AskFlujoButton() {
+  const { t } = useI18n();
   const { open, toggleDock } = useAskFlujo();
   const { settings } = useStorage();
   const theme = useTheme();
@@ -18,11 +20,11 @@ export default function AskFlujoButton() {
 
   if (compact) {
     return (
-      <Tooltip title="Ask FLUJO">
+      <Tooltip title={t('askFlujo.name')}>
         <IconButton
           color={open ? 'primary' : 'inherit'}
           onClick={toggleDock}
-          aria-label="Ask FLUJO"
+          aria-label={t('askFlujo.name')}
           aria-expanded={open}
           sx={{ border: 1, borderColor: open ? 'primary.main' : 'divider' }}
         >
@@ -41,7 +43,7 @@ export default function AskFlujoButton() {
       aria-expanded={open}
       sx={{ height: 36, whiteSpace: 'nowrap', borderRadius: 2.5 }}
     >
-      Ask FLUJO
+      {t('askFlujo.name')}
     </Button>
   );
 }

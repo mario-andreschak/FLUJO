@@ -1,7 +1,6 @@
 'use client';
 import type { AvatarWorldSnapshot, AvatarWorldObject } from '@/shared/types/avatar';
-import type { WorldLocale } from './copy';
-import { worldCopy } from './copy';
+import { useI18n } from '@/frontend/contexts/I18nContext';
 import styles from './world.module.css';
 
 export type WorldPlace = 'models' | 'apps' | 'flows' | 'personas' | 'automations' | 'meetings' | 'packages' | 'archive' | 'settings';
@@ -12,10 +11,16 @@ export const LANDMARK_POSITIONS: Record<WorldPlace, [number, number]> = {
 };
 export const PLACE_KINDS: Partial<Record<WorldPlace, AvatarWorldObject['kind']>> = { apps: 'app', flows: 'flow', personas: 'persona', automations: 'automation', meetings: 'meeting', archive: 'artifact', packages: 'package' };
 
-export default function Watershed({ snapshot, locale, selected, onSelect }: { snapshot: AvatarWorldSnapshot | null; locale: WorldLocale; selected: WorldPlace | null; onSelect: (place: WorldPlace) => void }) {
-  const c = worldCopy(locale);
-  const labels: Record<WorldPlace, string> = { models: c.springs, apps: c.harbor, flows: c.workshop, personas: c.residents, automations: c.routines, meetings: c.gathering, packages: c.market, archive: c.archive, settings: c.control };
-  return <div className={styles.watershed} data-ready={Boolean(snapshot?.workModel?.ready)} aria-label={c.world}>
+export function usePlaceLabels(): Record<WorldPlace, string> {
+  const { t } = useI18n();
+  return { models: t('world.place.springs'), apps: t('world.place.harbor'), flows: t('world.place.workshop'), personas: t('world.place.residents'), automations: t('world.place.routines'),
+    meetings: t('world.place.gathering'), packages: t('world.place.market'), archive: t('world.place.archive'), settings: t('world.place.control') };
+}
+
+export default function Watershed({ snapshot, selected, onSelect }: { snapshot: AvatarWorldSnapshot | null; selected: WorldPlace | null; onSelect: (place: WorldPlace) => void }) {
+  const { t } = useI18n();
+  const labels = usePlaceLabels();
+  return <div className={styles.watershed} data-ready={Boolean(snapshot?.workModel?.ready)} aria-label={t('world.world')}>
     {(Object.keys(LANDMARK_POSITIONS) as WorldPlace[]).map(place => {
       const count = snapshot?.objects.filter(o => o.kind === PLACE_KINDS[place]).length ?? 0;
       const active = place === 'models' ? snapshot?.workModel?.ready : count > 0;

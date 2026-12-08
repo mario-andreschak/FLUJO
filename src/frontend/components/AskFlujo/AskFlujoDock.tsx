@@ -36,6 +36,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 import { useAskFlujo } from '@/frontend/contexts/AskFlujoContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
+import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ToolCallTimeline } from '@/frontend/components/Chat/ChatMessages';
 import type { ChatMessage } from '@/frontend/components/Chat';
 import type { ToolCallPair } from '@/frontend/components/Chat/toolCallPairing';
@@ -155,6 +156,7 @@ export default function AskFlujoDock() {
 }
 
 function AskFlujoDockContent() {
+  const { t, tp } = useI18n();
   const theme = useTheme();
   const { open, closeDock, getPageContext, applyPageAction } = useAskFlujo();
   const [models, setModels] = useState<Model[]>([]);
@@ -200,7 +202,7 @@ function AskFlujoDockContent() {
       };
     }));
   }).catch((setupError) => {
-    setError(setupError instanceof Error ? setupError.message : 'Could not load models and tools.');
+    setError(setupError instanceof Error ? setupError.message : t('askFlujo.setupFailed'));
   }).finally(() => {
     setLoadingSetup(false);
   }), []);
@@ -250,7 +252,7 @@ function AskFlujoDockContent() {
 
   const ensureConversation = useCallback(async () => {
     if (conversationIdRef.current) return conversationIdRef.current;
-    if (!modelId) throw new Error('Connect a tool-capable model before using Ask FLUJO.');
+    if (!modelId) throw new Error(t('askFlujo.needsModel'));
     const conversationId = uuidv4();
     const { flow } = await chatService.synthesizeQuickChat({
       conversationId,
@@ -273,7 +275,7 @@ function AskFlujoDockContent() {
 
   const runAction = useCallback(async (action: AskFlujoUiAction, scopeId: string) => {
     if (getPageContext().scopeId !== scopeId) {
-      setActionStatus(current => ({ ...current, [action.id]: 'Open the original page before applying this action.' }));
+      setActionStatus(current => ({ ...current, [action.id]: t('askFlujo.wrongPage') }));
       return;
     }
     const result = await applyPageAction(action);
@@ -356,7 +358,7 @@ function AskFlujoDockContent() {
         group => groupedToolCalls.pairsByAnchorId.get(group.anchorId) ?? [],
       );
       if (!raw && actions.length === 0) {
-        throw new Error('The model completed without an assistant message.');
+        throw new Error(t('askFlujo.noAnswer'));
       }
       const assistantMessage: DockMessage = {
         id: uuidv4(),
@@ -410,17 +412,17 @@ function AskFlujoDockContent() {
               <AutoAwesomeRounded fontSize="small" />
             </Box>
             <Box sx={{ minWidth: 0, flex: 1 }}>
-              <Typography sx={{ fontWeight: 800 }}>Ask FLUJO</Typography>
+              <Typography sx={{ fontWeight: 800 }}>{t('askFlujo.name')}</Typography>
               <Typography variant="caption" color="text.secondary" noWrap>
-                {pageContext ? `${pageContext.pageType} · ${pageContext.title}` : 'Current page context'}
+                {pageContext ? `${pageContext.pageType} · ${pageContext.title}` : t('askFlujo.currentPage')}
               </Typography>
             </Box>
-            <Tooltip title="New Ask FLUJO conversation">
-              <IconButton size="small" onClick={() => void resetConversation()} aria-label="New Ask FLUJO conversation">
+            <Tooltip title={t('askFlujo.newConversation')}>
+              <IconButton size="small" onClick={() => void resetConversation()} aria-label={t('askFlujo.newConversation')}>
                 <DeleteOutlineRounded fontSize="small" />
               </IconButton>
             </Tooltip>
-            <IconButton size="small" onClick={closeDock} aria-label="Close Ask FLUJO">
+            <IconButton size="small" onClick={closeDock} aria-label={t('askFlujo.close')}>
               <CloseRounded />
             </IconButton>
           </Stack>
@@ -429,10 +431,10 @@ function AskFlujoDockContent() {
         <Box sx={{ px: 2, py: 1.25, borderBottom: 1, borderColor: 'divider' }}>
           <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
             <FormControl size="small" fullWidth disabled={loadingSetup || models.length === 0}>
-              <InputLabel id="ask-flujo-model-label">Model</InputLabel>
+              <InputLabel id="ask-flujo-model-label">{t('askFlujo.model')}</InputLabel>
               <Select
                 labelId="ask-flujo-model-label"
-                label="Model"
+                label={t('askFlujo.model')}
                 value={modelId}
                 onChange={event => void handleModelChange(event.target.value)}
                 MenuProps={{
@@ -452,25 +454,25 @@ function AskFlujoDockContent() {
                 ))}
               </Select>
             </FormControl>
-            <Tooltip title="Reload models and MCP connections">
-              <IconButton onClick={reloadSetup} disabled={loadingSetup} aria-label="Reload Ask FLUJO setup">
+            <Tooltip title={t('askFlujo.reload')}>
+              <IconButton onClick={reloadSetup} disabled={loadingSetup} aria-label={t('askFlujo.reloadSetup')}>
                 {loadingSetup ? <CircularProgress size={18} /> : <SyncRounded fontSize="small" />}
               </IconButton>
             </Tooltip>
           </Stack>
           <Stack direction="row" spacing={0.6} useFlexGap sx={{ flexWrap: "wrap",  mt: 1 }}>
             {tools.map(tool => (
-              <Tooltip key={tool.key} title={tool.enabled ? `Connected as ${tool.serverName}` : tool.configured ? 'Configured but disabled' : 'Not configured'}>
+              <Tooltip key={tool.key} title={tool.enabled ? t('askFlujo.toolConnected', { server: tool.serverName ?? tool.label }) : t(tool.configured ? 'askFlujo.toolDisabled' : 'askFlujo.toolMissing')}>
                 <Chip size="small" color={tool.enabled ? 'success' : 'default'} variant={tool.enabled ? 'filled' : 'outlined'} label={tool.label} />
               </Tooltip>
             ))}
           </Stack>
           {models.length === 0 && !loadingSetup && (
-            <Alert severity="warning" sx={{ mt: 1 }}>Connect a tool-capable model on the AI Setup page.</Alert>
+            <Alert severity="warning" sx={{ mt: 1 }}>{t('askFlujo.noModel')}</Alert>
           )}
           {unavailableTools.length > 0 && !loadingSetup && (
             <Alert severity="info" sx={{ mt: 1 }}>
-              {unavailableTools.map(tool => tool.label).join(', ')} {unavailableTools.length === 1 ? 'is' : 'are'} unavailable. Enable shipped tools under Connected Apps to add them to this chat.
+              {tp('askFlujo.toolsUnavailable', unavailableTools.length, { tools: unavailableTools.map(tool => tool.label).join(', ') })}
             </Alert>
           )}
         </Box>
@@ -478,9 +480,9 @@ function AskFlujoDockContent() {
         <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', px: 2, py: 2 }}>
           {messages.length === 0 && (
             <Paper variant="outlined" sx={{ p: 2, borderStyle: 'dashed', bgcolor: alpha(theme.palette.primary.main, 0.035) }}>
-              <Typography variant="subtitle2">This chat can see the page you’re on.</Typography>
+              <Typography variant="subtitle2">{t('askFlujo.introTitle')}</Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mt: 0.6 }}>
-                Ask about the open configuration, request evidence highlights, or propose a field change. The live page context is refreshed on every turn.
+                {t('askFlujo.introBody')}
               </Typography>
             </Paper>
           )}
@@ -547,12 +549,12 @@ function AskFlujoDockContent() {
                         <Stack direction="row" spacing={1} sx={{ alignItems: "flex-start" }}>
                           {action.type === 'highlight' ? <HighlightAltRounded color="secondary" fontSize="small" /> : <EditRounded color="primary" fontSize="small" />}
                           <Box sx={{ minWidth: 0, flex: 1 }}>
-                            <Typography variant="caption" sx={{ fontWeight: 750 }}>{action.label || (action.type === 'highlight' ? 'Show evidence' : 'Proposed change')}</Typography>
+                            <Typography variant="caption" sx={{ fontWeight: 750 }}>{action.label || t(action.type === 'highlight' ? 'askFlujo.showEvidence' : 'askFlujo.proposedChange')}</Typography>
                             {action.evidence && <Typography sx={{ display: "block" }} variant="caption" color="text.secondary">{action.evidence}</Typography>}
                             {actionStatus[action.id] && <Typography variant="caption" color="text.secondary" sx={{ display: "block",  mt: 0.4 }}>{actionStatus[action.id]}</Typography>}
                           </Box>
                           <Button size="small" variant={action.type === 'set_value' ? 'contained' : 'text'} onClick={() => void runAction(action, message.scopeId)}>
-                            {action.type === 'set_value' ? 'Apply' : 'Show'}
+                            {t(action.type === 'set_value' ? 'askFlujo.apply' : 'askFlujo.show')}
                           </Button>
                         </Stack>
                       </Paper>
@@ -564,7 +566,7 @@ function AskFlujoDockContent() {
             {sending && (
               <Stack direction="row" spacing={1} sx={{ alignItems: "center", color: "text.secondary" }}>
                 <CircularProgress size={16} />
-                <Typography variant="caption">Reading the page and running tools…</Typography>
+                <Typography variant="caption">{t('askFlujo.working')}</Typography>
               </Stack>
             )}
             <div ref={messagesEndRef} />
@@ -582,7 +584,7 @@ function AskFlujoDockContent() {
               maxRows={6}
               value={draft}
               disabled={sending || !modelId}
-              placeholder="Ask about this page…"
+              placeholder={t('askFlujo.placeholder')}
               onChange={event => setDraft(event.target.value)}
               onKeyDown={event => {
                 if (event.key === 'Enter' && !event.shiftKey) {
@@ -591,12 +593,12 @@ function AskFlujoDockContent() {
                 }
               }}
             />
-            <IconButton color="primary" onClick={() => void send()} disabled={!draft.trim() || sending || !modelId} aria-label="Send to Ask FLUJO" sx={{ mb: 0.25, border: 1, borderColor: 'divider' }}>
+            <IconButton color="primary" onClick={() => void send()} disabled={!draft.trim() || sending || !modelId} aria-label={t('askFlujo.send')} sx={{ mb: 0.25, border: 1, borderColor: 'divider' }}>
               <SendRounded />
             </IconButton>
           </Stack>
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.7 }}>
-            Enter sends · Shift+Enter adds a line · screen edits always require Apply
+            {t('askFlujo.hint')}
           </Typography>
         </Box>
       </Box>

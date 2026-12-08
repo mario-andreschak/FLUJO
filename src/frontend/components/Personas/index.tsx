@@ -572,9 +572,9 @@ function NowArea({ detail, busy, mutate }: { detail: PersonaDetail; busy: boolea
               </Typography>
               <Typography variant="body2">
                 {t('personas.now.reconciliation', {
-                  attempted: runtime.reconciliation.attempted ? 'yes' : 'no',
-                  changed: runtime.reconciliation.changed ? 'yes' : 'no',
-                  remaining: runtime.reconciliation.remainingStuck ? 'yes' : 'no',
+                  attempted: t(runtime.reconciliation.attempted ? 'common.yes' : 'common.no'),
+                  changed: t(runtime.reconciliation.changed ? 'common.yes' : 'common.no'),
+                  remaining: t(runtime.reconciliation.remainingStuck ? 'common.yes' : 'common.no'),
                 })}
               </Typography>
             </Box>

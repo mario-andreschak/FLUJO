@@ -1,7 +1,13 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ConnectionSetup from '@/frontend/components/AvatarWorld/ConnectionSetup';
+import { I18nProvider } from '@/frontend/contexts/I18nContext';
+import { LOCALE_STORAGE_KEY, type SupportedLocale } from '@/frontend/i18n/locales';
 import type { AvatarConnectionCandidate } from '@/shared/types/avatar';
 const saved: AvatarConnectionCandidate = { id: 'saved:model', kind: 'saved-model', modelId: 'model', label: 'My work model', host: 'flujo-server', runtime: 'available', authentication: 'configured', verification: 'untested', nextAction: 'use-and-test', modelChoices: [{ id: 'sonnet', label: 'sonnet', source: 'saved' }] };
+function renderSetup(locale: SupportedLocale, props: Partial<Parameters<typeof ConnectionSetup>[0]> = {}) {
+  window.localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+  return render(<I18nProvider><ConnectionSetup onClose={jest.fn()} onVerified={jest.fn()} onOther={jest.fn()} {...props} /></I18nProvider>);
+}
 describe('avatar setup connects through Flujo', () => {
   let fetchMock: jest.Mock;
   beforeEach(() => {
@@ -10,7 +16,7 @@ describe('avatar setup connects through Flujo', () => {
   });
   it('does not test providers during discovery and leaves a failed test editable', async () => {
     const verified = jest.fn(async () => {}), close = jest.fn();
-    render(<ConnectionSetup locale="es" onClose={close} onVerified={verified} onOther={jest.fn()} />);
+    renderSetup('es', { onClose: close, onVerified: verified });
     fireEvent.click(await screen.findByRole('button', { name: /My work model/ }));
     expect(fetchMock).toHaveBeenCalledTimes(1);
     fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ ready: false, test: { ok: false, diagnosis: 'No tool roundtrip' } }) });
@@ -23,7 +29,7 @@ describe('avatar setup connects through Flujo', () => {
   });
   it('waits for the verified backend preference before entering the world', async () => {
     const verified = jest.fn(async () => {}), close = jest.fn();
-    render(<ConnectionSetup locale="pt" onClose={close} onVerified={verified} onOther={jest.fn()} />);
+    renderSetup('pt', { onClose: close, onVerified: verified });
     fireEvent.click(await screen.findByRole('button', { name: /My work model/ }));
     fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ ready: true, test: { ok: true } }) });
     fireEvent.click(screen.getByRole('button', { name: 'Conectar e verificar' }));
@@ -32,7 +38,7 @@ describe('avatar setup connects through Flujo', () => {
   });
   it('uses a password field for Claude tokens and keeps them out of the visible guidance', async () => {
     fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ candidates: [{ ...saved, id: 'claude-subscription', kind: 'claude-subscription', modelId: undefined, label: 'Claude', authentication: 'needs-connection', nextAction: 'connect-token', modelChoices: [{ id: 'sonnet', label: 'sonnet', source: 'fallback' }] }] }) });
-    render(<ConnectionSetup locale="es" onClose={jest.fn()} onVerified={jest.fn()} onOther={jest.fn()} />);
+    renderSetup('es');
     fireEvent.click(await screen.findByRole('button', { name: /Claude/ }));
     const token = screen.getByLabelText('Token de Claude');
     expect(token).toHaveAttribute('type', 'password');
@@ -42,12 +48,17 @@ describe('avatar setup connects through Flujo', () => {
   });
   it('never preselects an unverified subscription model hint', async () => {
     fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ candidates: [{ ...saved, id: 'codex-subscription', kind: 'codex-subscription', modelId: undefined, label: 'Codex', authentication: 'login-detected', modelChoices: [{ id: 'unverified-hint', label: 'unverified-hint', source: 'host-cache', updatedAt: Date.now() }] }] }) });
-    render(<ConnectionSetup locale="en" onClose={jest.fn()} onVerified={jest.fn()} onOther={jest.fn()} />);
+    renderSetup('en');
     fireEvent.click(await screen.findByRole('button', { name: /Codex/ }));
     expect(screen.getByLabelText('Model for thinking and working')).toHaveValue('');
     expect(screen.getByRole('button', { name: 'Connect and verify' })).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Model for thinking and working'), { target: { value: 'my-model' } });
     expect(screen.getByRole('button', { name: 'Connect and verify' })).toBeEnabled();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  it('speaks the app language, including languages the old world copy lacked', async () => {
+    renderSetup('de');
+    expect(await screen.findByRole('heading', { name: 'Verbinde deine KI' })).toBeInTheDocument();
+    expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('de');
   });
 });

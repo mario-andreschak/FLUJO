@@ -19,6 +19,7 @@ const mockTranslations: Record<string, string> = {
   'meetings.transcript.agentError': '{name}: {error}',
   'meetings.transcript.voteCast': 'Vote: {choice}',
   'meetings.transcript.motionResult': 'Motion {outcome}',
+  'meetings.motion.outcome.accepted': 'accepted',
   'meetings.transcript.you': 'You',
   'meetings.transcript.waitingTitle': 'Waiting for the conversation',
   'meetings.transcript.waiting': 'Messages will appear when someone speaks.',

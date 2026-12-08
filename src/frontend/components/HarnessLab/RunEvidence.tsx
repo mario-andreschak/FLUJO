@@ -22,7 +22,7 @@ function CandidateContrast({ parent, candidate }: { parent: HarnessCandidate; ca
           <Typography variant="subtitle2">{t(index ? 'harness.candidate' : 'harness.parent')}</Typography>
           <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{result.output}</Typography>
           <Typography variant="body2">{result.explanation}</Typography>
-          <Typography variant="caption">{pair.tokens[index] ?? '—'} tokens · {(pair.durationMs[index] / 1000).toFixed(1)} s</Typography>
+          <Typography variant="caption">{t('harness.tokenCount', { count: pair.tokens[index] ?? '—' })} · {(pair.durationMs[index] / 1000).toFixed(1)} s</Typography>
         </Box>)}
       </Stack>
     </Box>)}
@@ -68,7 +68,7 @@ export default function RunEvidence({ run, busy, enabled, workspace, onPromote }
             <Stack spacing={1}>
               <Typography variant="subtitle2">{probe.caseId} · {t(probe.split === 'train' ? 'harness.train' : 'harness.holdout')}</Typography>
               <Typography variant="body2">{t('harness.requiredScore')}: {Math.round(probe.quality * 100)}% · {t('harness.forbiddenScore')}: {Math.round(probe.compliance * 100)}%</Typography>
-              <Typography variant="caption">{(probe.durationMs / 1000).toFixed(1)} s · {probe.tokens ?? '—'} tokens</Typography>
+              <Typography variant="caption">{(probe.durationMs / 1000).toFixed(1)} s · {t('harness.tokenCount', { count: probe.tokens ?? '—' })}</Typography>
               <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{run.input.cases.find(item => item.id === probe.caseId)?.input}</Typography>
               {(probe.missing.length > 0 || probe.violations.length > 0) && <Alert severity="warning">
                 {probe.missing.length > 0 && <Box>{t('harness.requiredScore')}: {probe.missing.join(' · ')}</Box>}

@@ -32,7 +32,7 @@ import {
 } from '@mui/icons-material';
 import { List, type ListImperativeAPI, type RowComponentProps } from 'react-window';
 import type { ModelMediaPart } from '@/shared/types/model/media';
-import type { MeetingEvent, MeetingRecord } from '@/shared/types/meeting';
+import type { MeetingEvent, MeetingMotionKind, MeetingRecord } from '@/shared/types/meeting';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isTranscriptVisibleEvent } from './meetingTranscriptProjection';
 import { ChatMarkdownContent } from '@/frontend/components/Chat/ChatMarkdown';
@@ -40,6 +40,11 @@ import { useLater } from '@/frontend/hooks/timing';
 
 /** How far above the newest row a reader may scroll before Live mode stops following. */
 const FOLLOW_SLACK_PX = 48;
+const MOTION_KIND_KEYS = {
+  followup: 'meetings.control.motionFollowup',
+  finish: 'meetings.control.motionFinish',
+  cancel: 'meetings.control.motionCancel',
+} as const satisfies Record<MeetingMotionKind, string>;
 
 interface MeetingTranscriptProps {
   meeting: MeetingRecord;
@@ -105,9 +110,9 @@ function SystemEvent({ event }: { event: MeetingEvent }) {
     case 'participant:silent': text = event.reason ? t('meetings.transcript.silentReason', { name: event.participantName, reason: event.reason }) : t('meetings.transcript.silent', { name: event.participantName }); break;
     case 'participant:left': text = t('meetings.transcript.left', { name: event.participantName }); color = 'warning'; break;
     case 'participant:error': text = t('meetings.transcript.agentError', { name: event.participantName, error: event.error }); color = 'error'; break;
-    case 'motion:opened': text = event.motion.proposal || event.motion.reason || t('meetings.transcript.motion', { kind: event.motion.kind }); icon = <HowToVoteRounded fontSize="small" />; color = 'secondary'; break;
+    case 'motion:opened': text = event.motion.proposal || event.motion.reason || t('meetings.transcript.motion', { kind: t(MOTION_KIND_KEYS[event.motion.kind]) }); icon = <HowToVoteRounded fontSize="small" />; color = 'secondary'; break;
     case 'vote:cast': text = t('meetings.transcript.voteCast', { choice: event.choice }); icon = <HowToVoteRounded fontSize="small" />; color = 'secondary'; break;
-    case 'motion:resolved': text = t('meetings.transcript.motionResult', { outcome: event.outcome }); icon = <HowToVoteRounded fontSize="small" />; color = event.outcome === 'accepted' ? 'success' : 'warning'; break;
+    case 'motion:resolved': text = t('meetings.transcript.motionResult', { outcome: t(`meetings.motion.outcome.${event.outcome}`) }); icon = <HowToVoteRounded fontSize="small" />; color = event.outcome === 'accepted' ? 'success' : 'warning'; break;
     case 'breakout:queued': text = t('meetings.transcript.breakoutQueued', { topic: event.topic }); color = 'secondary'; break;
     case 'breakout:started': text = t('meetings.transcript.breakoutStarted', { topic: event.topic }); color = 'secondary'; break;
     case 'breakout:completed': text = t('meetings.transcript.breakoutCompleted', { summary: event.summary }); color = 'secondary'; break;

@@ -15,6 +15,12 @@ import {
   Typography,
 } from '@mui/material';
 import type { SnapshotRetentionPolicy, SnapshotStatus } from '@/shared/types/snapshot';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { TranslationKey } from '@/frontend/i18n/messages';
+import type { TranslationValues } from '@/frontend/i18n/core';
+
+type Notice = { key: TranslationKey; values?: TranslationValues } | { text: string };
+const DELETE_PHRASE = 'DELETE SNAPSHOTS';
 
 const GIB = 1024 * 1024 * 1024;
 const DAY = 24 * 60 * 60 * 1000;
@@ -33,19 +39,20 @@ function formatBytes(bytes: number) {
 
 async function readSnapshotStatus(): Promise<SnapshotStatus> {
   const response = await fetch('/api/snapshots');
-  if (!response.ok) throw new Error('Unable to load snapshot storage');
+  if (!response.ok) throw new Error(`Snapshot storage answered ${response.status}`);
   return await response.json() as SnapshotStatus;
 }
 
 /** Management surface for derived filesystem snapshot history. */
 export default function SnapshotStorageSettings() {
+  const { t } = useI18n();
   const [status, setStatus] = useState<SnapshotStatus | null>(null);
   const [draft, setDraft] = useState<SnapshotRetentionPolicy | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [openingFolder, setOpeningFolder] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<Notice | null>(null);
+  const [message, setMessage] = useState<Notice | null>(null);
   const [showRepositories, setShowRepositories] = useState(false);
   const [confirmation, setConfirmation] = useState('');
 
@@ -56,7 +63,7 @@ export default function SnapshotStorageSettings() {
       setDraft(next.policy);
       setError(null);
     })
-    .catch(() => setError('Unable to load filesystem snapshot storage.'))
+    .catch(() => setError({ key: 'settings.snapshots.loadFailed' }))
     .finally(() => setLoading(false)), []);
 
   const refresh = useCallback(() => {
@@ -78,10 +85,10 @@ export default function SnapshotStorageSettings() {
       if (!response.ok) throw new Error();
       const result = await response.json() as { policy: SnapshotRetentionPolicy };
       setDraft(result.policy);
-      setMessage('Retention policy saved. Existing history was not deleted.');
+      setMessage({ key: 'settings.snapshots.saved' });
       await refresh();
     } catch {
-      setError('Unable to save the retention policy.');
+      setError({ key: 'settings.snapshots.saveFailed' });
     } finally {
       setBusy(false);
     }
@@ -99,12 +106,18 @@ export default function SnapshotStorageSettings() {
         }),
       });
       const result = await response.json() as { error?: string; reclaimedBytes?: number };
-      if (!response.ok) throw new Error(result.error || 'Unable to clean history');
+      if (!response.ok) {
+        setError(result.error ? { text: result.error } : { key: 'settings.snapshots.cleanFailed' });
+        return;
+      }
       setConfirmation('');
-      setMessage(`${action === 'delete-all' ? 'Deleted all snapshot history' : 'Cleaned old snapshots'}; reclaimed ${formatBytes(result.reclaimedBytes || 0)}.`);
+      setMessage({
+        key: action === 'delete-all' ? 'settings.snapshots.deletedAll' : 'settings.snapshots.cleanedOld',
+        values: { size: formatBytes(result.reclaimedBytes || 0) },
+      });
       await refresh();
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Unable to clean snapshot history.');
+    } catch {
+      setError({ key: 'settings.snapshots.cleanFailed' });
     } finally {
       setBusy(false);
     }
@@ -118,12 +131,12 @@ export default function SnapshotStorageSettings() {
     try {
       const response = await fetch('/api/snapshots/open-folder', { method: 'POST' });
       if (!response.ok) throw new Error();
-      setMessage('Snapshot folder opened.');
+      setMessage({ key: 'settings.snapshots.folderOpened' });
     } catch {
       failed = true;
     } finally {
       await refresh();
-      if (failed) setError('Unable to open the snapshot folder.');
+      if (failed) setError({ key: 'settings.snapshots.folderFailed' });
       setOpeningFolder(false);
     }
   };
@@ -156,33 +169,40 @@ export default function SnapshotStorageSettings() {
     || status?.activity.migration,
   );
 
+  const show = (notice: Notice) => ('text' in notice ? notice.text : t(notice.key, notice.values));
+
   return (
     <Box sx={{ p: 2 }}>
-      <Typography variant="h6">Filesystem snapshots</Typography>
+      <Typography variant="h6">{t('settings.snapshots.title')}</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 2 }}>
-        Snapshot history supports Diff and Revert. It is derived data: cleanup never deletes project files or your project&apos;s .git directory.
+        {t('settings.snapshots.description')}
       </Typography>
       {loading && <CircularProgress size={20} />}
-      {error && <Alert severity="error" sx={{ mb: 1 }}>{error}</Alert>}
-      {message && <Alert severity="success" sx={{ mb: 1 }}>{message}</Alert>}
+      {error && <Alert severity="error" sx={{ mb: 1 }}>{show(error)}</Alert>}
+      {message && <Alert severity="success" sx={{ mb: 1 }}>{show(message)}</Alert>}
       {status && draft && (
         <Stack spacing={2}>
           {status.overBudget && (
             <Alert severity="warning">
-              Snapshot storage is over its configured limit. New captures pause until cleanup reclaims enough space.
+              {t('settings.snapshots.overBudget')}
             </Alert>
           )}
           {storageBusy && (
-            <Alert severity="info">Snapshot storage is busy; destructive actions are temporarily locked.</Alert>
+            <Alert severity="info">{t('settings.snapshots.busy')}</Alert>
           )}
           <Typography variant="body2">
-            {formatBytes(status.usage.onDiskBytes)} on disk · {formatBytes(status.usage.logicalBytes)} Git objects · {status.usage.repositoryCount} repositories · {captureCount} captures
+            {t('settings.snapshots.usage', {
+              onDisk: formatBytes(status.usage.onDiskBytes),
+              gitObjects: formatBytes(status.usage.logicalBytes),
+              repositories: status.usage.repositoryCount,
+              captures: captureCount,
+            })}
           </Typography>
           {(oldestCaptureAt || newestCaptureAt) && (
             <Typography variant="caption" color="text.secondary">
-              {oldestCaptureAt ? `Oldest ${new Date(oldestCaptureAt).toLocaleString()}` : ''}
+              {oldestCaptureAt ? t('settings.snapshots.oldest', { date: new Date(oldestCaptureAt).toLocaleString() }) : ''}
               {oldestCaptureAt && newestCaptureAt ? ' · ' : ''}
-              {newestCaptureAt ? `Newest ${new Date(newestCaptureAt).toLocaleString()}` : ''}
+              {newestCaptureAt ? t('settings.snapshots.newest', { date: new Date(newestCaptureAt).toLocaleString() }) : ''}
             </Typography>
           )}
           {status.localFolderAccessSupported && (
@@ -192,15 +212,15 @@ export default function SnapshotStorageSettings() {
               disabled={openingFolder || status.activity.localFolderAccess}
             >
               {openingFolder || status.activity.localFolderAccess
-                ? 'Opening snapshot folder…'
-                : 'Open snapshot folder'}
+                ? t('settings.snapshots.openingFolder')
+                : t('settings.snapshots.openFolder')}
             </Button>
           )}
           <Divider />
-          <Typography variant="subtitle2">Retention</Typography>
+          <Typography variant="subtitle2">{t('settings.snapshots.retention')}</Typography>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
             <TextField
-              label="Workspace limit (GiB)"
+              label={t('settings.snapshots.maxSize')}
               type="number"
               value={draft.maxBytes / GIB}
               slotProps={{ htmlInput: { min: 0, step: 0.1 } }}
@@ -208,7 +228,7 @@ export default function SnapshotStorageSettings() {
               fullWidth
             />
             <TextField
-              label="Maximum age (days)"
+              label={t('settings.snapshots.maxAge')}
               type="number"
               value={draft.maxAgeMs / DAY}
               slotProps={{ htmlInput: { min: 0, step: 1 } }}
@@ -216,7 +236,7 @@ export default function SnapshotStorageSettings() {
               fullWidth
             />
             <TextField
-              label="Captures per root"
+              label={t('settings.snapshots.maxCaptures')}
               type="number"
               value={draft.maxCapturesPerRoot}
               slotProps={{ htmlInput: { min: 0, step: 1 } }}
@@ -226,46 +246,46 @@ export default function SnapshotStorageSettings() {
           </Stack>
           <FormControlLabel
             control={<Switch checked={draft.enabled} onChange={(event) => setDraft({ ...draft, enabled: event.target.checked })} />}
-            label="Apply retention limits"
+            label={t('settings.snapshots.applyLimits')}
           />
           <FormControlLabel
             control={<Switch checked={draft.automaticCleanup} onChange={(event) => setDraft({ ...draft, automaticCleanup: event.target.checked })} />}
-            label="Clean after capture when limits are exceeded"
+            label={t('settings.snapshots.autoClean')}
           />
           <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
-            <Button variant="outlined" onClick={() => { void savePolicy(); }} disabled={busy}>Save retention</Button>
+            <Button variant="outlined" onClick={() => { void savePolicy(); }} disabled={busy}>{t('settings.snapshots.saveRetention')}</Button>
             <Button color="warning" variant="outlined" onClick={() => { void cleanup('clean-old'); }} disabled={busy || storageBusy}>
-              Clean old snapshots
+              {t('settings.snapshots.cleanOld')}
             </Button>
           </Stack>
           <Button size="small" onClick={() => setShowRepositories((shown) => !shown)}>
-            {showRepositories ? 'Hide' : 'Show'} repository details
+            {t(showRepositories ? 'settings.snapshots.hideRepositories' : 'settings.snapshots.showRepositories')}
           </Button>
           <Collapse in={showRepositories}>
             <Stack spacing={1}>
               {repositorySummaries.length === 0 ? (
                 <Typography variant="body2" color="text.secondary">
-                  No snapshot repositories yet
+                  {t('settings.snapshots.noRepositories')}
                 </Typography>
               ) : repositorySummaries.map((repository) => (
                 <Box key={repository.id} sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 1 }}>
                   <Typography variant="body2">{repository.label} · {repository.health}</Typography>
                   <Typography variant="caption" color="text.secondary">
-                    {formatBytes(repository.onDiskBytes)} on disk · {repository.commitCount} captures
+                    {t('settings.snapshots.repositoryUsage', { onDisk: formatBytes(repository.onDiskBytes), captures: repository.commitCount })}
                   </Typography>
                 </Box>
               ))}
             </Stack>
           </Collapse>
           <Divider />
-          <Typography variant="subtitle2">Delete all snapshot history</Typography>
+          <Typography variant="subtitle2">{t('settings.snapshots.deleteAllTitle')}</Typography>
           <Typography variant="body2" color="text.secondary">
-            This removes stored Diff and Revert history, not project files or your project&apos;s .git directory. Type DELETE SNAPSHOTS to continue.
+            {t('settings.snapshots.deleteAllHelp', { phrase: DELETE_PHRASE })}
           </Typography>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-            <TextField value={confirmation} onChange={(event) => setConfirmation(event.target.value)} label="Confirmation" />
-            <Button color="error" variant="contained" disabled={busy || storageBusy || confirmation !== 'DELETE SNAPSHOTS'} onClick={() => { void cleanup('delete-all'); }}>
-              Delete all history
+            <TextField value={confirmation} onChange={(event) => setConfirmation(event.target.value)} label={t('settings.snapshots.confirmation')} />
+            <Button color="error" variant="contained" disabled={busy || storageBusy || confirmation !== DELETE_PHRASE} onClick={() => { void cleanup('delete-all'); }}>
+              {t('settings.snapshots.deleteAll')}
             </Button>
           </Stack>
         </Stack>

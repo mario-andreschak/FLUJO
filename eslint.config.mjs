@@ -181,6 +181,24 @@ export default defineConfig([
     },
   },
   {
+    // These screens showed English to every language (#1563). Their text now
+    // comes from the catalogs in src/frontend/i18n; plain text written
+    // straight into the JSX would be English-only again.
+    files: [
+      'src/frontend/components/AskFlujo/**/*.tsx',
+      'src/frontend/components/AvatarWorld/**/*.tsx',
+      'src/frontend/components/HarnessLab/**/*.tsx',
+      'src/frontend/components/Meetings/**/*.tsx',
+      'src/frontend/components/Tour/**/*.tsx',
+      'src/frontend/components/Settings/SnapshotStorageSettings.tsx',
+      'src/frontend/components/Settings/UserAccountsSettings.tsx',
+      'src/frontend/components/WorkspaceBootstrap.tsx',
+    ],
+    rules: {
+      'react/jsx-no-literals': ['error', { noStrings: false, allowedStrings: ['·', '—', '–', '/', '(', ')', ':', '.', '…', '×', '%', '% ·', '+', '-', '|', '•', '→', '←', '✓', 's', 's ·', 'v', 'F', '/ 4', 'SHA-256:', 'KB ·', '↗', '↻', '↑', '↓', '↩', '· ↩', '＋', '◌', '◈', '···', 'FLUJO', 'flujo', 'Ollama · OpenRouter · API'] }],
+    },
+  },
+  {
     // CommonJS bootstrap scripts and subprocess fixtures must run before any
     // ESM/Jest resolution exists, so require() is the only option there.
     files: ['**/*.cjs', 'scripts/**/*.js'],

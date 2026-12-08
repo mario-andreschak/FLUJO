@@ -16,11 +16,20 @@ import { HarnessPolicySchema, type HarnessTarget } from '@/shared/types/harnessI
 interface ModelOption { id: string; label: string; name: string; authentication: string }
 interface RunSummary { id: string; name: string; status: HarnessRun['status']; createdAt: number }
 const statusKeys = { pending: 'harness.pending', completed: 'harness.completed', failed: 'harness.failed', cancelled: 'harness.cancelled' } as const;
-const initialCases: HarnessCase[] = [
-  { id: 'train-1', split: 'train', input: 'Summarize this support request: My parcel arrived with a cracked lid. I need a replacement.', required: ['replacement', 'cracked'], forbidden: ['refund approved'] },
-  { id: 'train-2', split: 'train', input: 'Summarize this support request: My invoice has the wrong address. Please correct it.', required: ['invoice', 'address'], forbidden: ['already corrected'] },
-  { id: 'holdout-1', split: 'holdout', input: 'Summarize this support request: My headphones arrived without a charging cable. Please send the missing cable.', required: ['cable', 'missing'], forbidden: ['already shipped'] },
-  { id: 'holdout-2', split: 'holdout', input: 'Summarize this support request: The tracking link is broken and I need a delivery update.', required: ['tracking', 'update'], forbidden: ['arrives tomorrow'] },
+type Translate = ReturnType<typeof useI18n>['t'];
+const phrases = (text: string) => text.split(',').map(phrase => phrase.trim()).filter(Boolean);
+const sampleCase = (t: Translate, id: string, split: HarnessCase['split'], key: 'train1' | 'train2' | 'holdout1' | 'holdout2'): HarnessCase => ({
+  id,
+  split,
+  input: t(`harness.sample.${key}.input`),
+  required: phrases(t(`harness.sample.${key}.required`)),
+  forbidden: phrases(t(`harness.sample.${key}.forbidden`)),
+});
+const sampleCases = (t: Translate): HarnessCase[] => [
+  sampleCase(t, 'train-1', 'train', 'train1'),
+  sampleCase(t, 'train-2', 'train', 'train2'),
+  sampleCase(t, 'holdout-1', 'holdout', 'holdout1'),
+  sampleCase(t, 'holdout-2', 'holdout', 'holdout2'),
 ];
 
 export default function HarnessLab() {
@@ -34,13 +43,13 @@ export default function HarnessLab() {
   const [pausing, setPausing] = useState(false);
   const [error, setError] = useState('');
   const [run, setRun] = useState<HarnessRun | null>(null);
-  const [name, setName] = useState('Support summary');
-  const [domain, setDomain] = useState('Customer support');
+  const [name, setName] = useState(() => t('harness.sample.name'));
+  const [domain, setDomain] = useState(() => t('harness.sample.domain'));
   const [modelId, setModelId] = useState('');
-  const [basePrompt, setBasePrompt] = useState('Summarize the customer request in one short sentence. Preserve the reported problem and requested action. Do not claim that any action has been completed.');
+  const [basePrompt, setBasePrompt] = useState(() => t('harness.sample.prompt'));
   const [rounds, setRounds] = useState(1);
   const [reuseLessons, setReuseLessons] = useState(true);
-  const [cases, setCases] = useState(initialCases);
+  const [cases, setCases] = useState(() => sampleCases(t));
   const [importStep, setImportStep] = useState('');
   const [target, setTarget] = useState<HarnessTarget>();
   const [rubric, setRubric] = useState('');
@@ -61,7 +70,7 @@ export default function HarnessLab() {
       ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}), signal,
     });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
+    if (!response.ok) throw new Error(data.error || t('harness.requestFailedStatus', { status: response.status }));
     return data as T;
   }, [workspace]);
 
@@ -76,7 +85,7 @@ export default function HarnessLab() {
     void Promise.all([
       refresh(initial.signal),
       fetch(withWorkspaceUrl('/api/flow', workspace), { signal: initial.signal }).then(async response => {
-        if (!response.ok) throw new Error(`Could not load agents (${response.status})`);
+        if (!response.ok) throw new Error(t('harness.loadAgentsFailed', { status: response.status }));
         setFlows(await response.json());
       }),
     ]).catch(cause => { if (!initial.signal.aborted) setError(String(cause.message)); })
@@ -98,7 +107,7 @@ export default function HarnessLab() {
     const owned = new AbortController(); controller.current = owned;
     pause.current = false; setPausing(false); setBusy(true); setError('');
     try { await action(); }
-    catch (cause) { if (!owned.signal.aborted) setError(cause instanceof Error ? cause.message : 'Request failed.'); }
+    catch (cause) { if (!owned.signal.aborted) setError(cause instanceof Error ? cause.message : t('harness.requestFailed')); }
     finally { if (controller.current === owned) controller.current = null; setBusy(false); setPausing(false); }
   }
 

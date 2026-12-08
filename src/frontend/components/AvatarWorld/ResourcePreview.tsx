@@ -3,11 +3,12 @@ import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import type { AvatarWorldObject } from '@/shared/types/avatar';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
-import { worldCopy, type WorldLocale } from './copy';
+import { useI18n } from '@/frontend/contexts/I18nContext';
 import styles from './world.module.css';
-export default function ResourcePreview({ object, locale, onClose, onConversation }: { object: AvatarWorldObject; locale: WorldLocale; onClose: () => void; onConversation: () => void }) {
+export default function ResourcePreview({ object, onClose, onConversation }: { object: AvatarWorldObject; onClose: () => void; onConversation: () => void }) {
+  const { t, formatDate } = useI18n();
   const [text, setText] = useState<string | null>(null), [error, setError] = useState(false);
-  const resource = object.resource!, c = worldCopy(locale);
+  const resource = object.resource!;
   const url = `/v1/chat/conversations/${encodeURIComponent(resource.conversationId)}/resources/${encodeURIComponent(resource.id)}/content?workspace=${encodeURIComponent(getSelectedWorkspace())}`;
   useEffect(() => {
     if (resource.kind !== 'text') return;
@@ -34,12 +35,12 @@ export default function ResourcePreview({ object, locale, onClose, onConversatio
     return () => controller.abort();
   }, [url, resource.kind]);
   return <aside className={styles.resourceSheet} aria-label={object.name}>
-    <div className={styles.sheetHead}><span className={styles.eyebrow}>{c.resources}</span><button onClick={onClose} aria-label={c.close}>×</button></div>
-    <h2>{object.name}</h2><small>{resource.kind} · {Math.round(resource.size / 1024)} KB · {new Date(resource.createdAt).toLocaleString(locale)}</small>
-    {error && <p role="alert">{c.unavailable}</p>}
-    {resource.kind === 'text' && <pre>{text ?? c.loading}</pre>}
+    <div className={styles.sheetHead}><span className={styles.eyebrow}>{t('world.resources')}</span><button onClick={onClose} aria-label={t('world.close')}>×</button></div>
+    <h2>{object.name}</h2><small>{resource.kind} · {Math.round(resource.size / 1024)} KB · {formatDate(resource.createdAt, { dateStyle: 'medium', timeStyle: 'short' })}</small>
+    {error && <p role="alert">{t('world.unavailable')}</p>}
+    {resource.kind === 'text' && <pre>{text ?? t('world.loading')}</pre>}
     {resource.kind === 'image' && /^image\/(png|jpeg|gif|webp|avif)$/.test(resource.mimeType ?? '') && <Image unoptimized src={url} alt={object.name} width={1280} height={960} style={{ width: 'auto', height: 'auto' }} onError={() => setError(true)} />}
     {resource.kind === 'audio' && <audio src={url} controls onError={() => setError(true)} />}
-    <div className={styles.resourceActions}><button onClick={onConversation}>{c.history} ↗</button>{resource.kind !== 'link' && <a href={url} download={object.name}>↓ {object.name}</a>}</div>
+    <div className={styles.resourceActions}><button onClick={onConversation}>{t('world.history')} ↗</button>{resource.kind !== 'link' && <a href={url} download={object.name}>↓ {object.name}</a>}</div>
   </aside>;
 }

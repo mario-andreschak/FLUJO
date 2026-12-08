@@ -14,8 +14,8 @@ jest.mock('@/frontend/components/WorkspaceBootstrap', () => ({
   __esModule: true, default: jest.fn(() => <div data-testid="workspace-bootstrap" />),
 }));
 jest.mock('@/frontend/contexts/I18nContext', () => ({
+  ...jest.requireActual('@/frontend/contexts/I18nContext'),
   I18nProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  useI18n: () => ({ t: (key: string) => key }),
 }));
 jest.mock('@/frontend/components/AmbientWorld/LivingWorldGate', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/AvatarWorld/AvatarPanelBridge', () => ({ __esModule: true, default: () => null }));

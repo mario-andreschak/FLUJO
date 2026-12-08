@@ -1,7 +1,9 @@
 import {
   BIG_TUTORIAL_STEPS,
   BIG_TUTORIAL_STEP_BY_ID,
+  resolveBigTutorialText,
 } from '@/frontend/components/Tour/bigTutorialSteps';
+import { translate } from '@/frontend/i18n/core';
 import {
   buildTutorialChatFlow,
   findTutorialChatFlow,
@@ -43,6 +45,22 @@ describe('big tutorial — Stage 1', () => {
     expect(BIG_TUTORIAL_STEP_BY_ID.get('install-app-search')?.onEnter).toBe('open-app-marketplace');
     expect(BIG_TUTORIAL_STEP_BY_ID.get('flow-picker-explain')?.route?.(progress)).toBe('/chat?conversation=conversation-1');
     expect(BIG_TUTORIAL_STEP_BY_ID.get('agents-navigation')?.route?.(progress)).toBe('/chat?conversation=conversation-1');
+  });
+
+  it('shows steps in the chosen language with the saved progress filled in', () => {
+    const progress = { status: 'active' as const, stepId: 'connect-app', recommendedServerName: 'Brave Search' };
+    const text = (stepId: string, part: 'title' | 'body', locale: 'en' | 'de') => {
+      const step = BIG_TUTORIAL_STEP_BY_ID.get(stepId);
+      if (!step) throw new Error(`missing step ${stepId}`);
+      const resolved = resolveBigTutorialText(step[part], progress);
+      return translate(locale, resolved.key, resolved.values);
+    };
+    expect(text('connect-app', 'title', 'en')).toBe('Use Brave Search');
+    expect(text('connect-app', 'title', 'de')).toBe('Nutze Brave Search');
+    expect(text('enable-app', 'title', 'en')).toBe('Turn on Brave Search');
+    expect(text('send-first-question', 'body', 'en')).toBe(`I’ll ask: “${TUTORIAL_WEB_QUESTION}”`);
+    expect(text('task-prompt', 'body', 'en')).toBe(`Right now it says: “${TUTORIAL_CHAT_PROMPT}” You can rewrite this in everyday language.`);
+    expect(text('intro', 'title', 'de')).toBe('Gib einem Chat-Agenten Zugang zum Internet');
   });
 });
 

@@ -6,6 +6,11 @@ import type { Conversation } from '@/frontend/components/Chat';
 import type { EventStreamHandlers } from '@/frontend/services/chat';
 jest.mock('@/frontend/services/chat', () => ({ chatService: { getConversation: jest.fn(), createConversation: jest.fn(), synthesizeQuickChat: jest.fn(), subscribeToEvents: jest.fn(), cancel: jest.fn() } }));
 jest.mock('@/frontend/services/mcp', () => ({ mcpService: { loadServerConfigs: jest.fn() } }));
+jest.mock('@/frontend/contexts/I18nContext', () => {
+  const { translate } = jest.requireActual('@/frontend/i18n/core');
+  const t = (key: string, values?: Record<string, string | number>) => translate('es', key, values);
+  return { useI18n: () => ({ t }) };
+});
 const context = async () => ({ scopeId: 'panel:model:m', pageType: 'model' as const, route: '/models', title: 'Model', data: { name: 'Unsaved name' } });
 const canonical = (status: Conversation['status'] = 'completed'): Conversation => ({ id: 'conversation', title: 'World', messages: [], flowId: 'quickchat-conversation', createdAt: 1, updatedAt: 2, status });
 describe('avatar work uses the existing runtime', () => {
@@ -30,7 +35,7 @@ describe('avatar work uses the existing runtime', () => {
       const { workspaceLocalStorageKey } = await import('@/frontend/utils/workspaceSelection');
       window.localStorage.setItem(workspaceLocalStorageKey('flujo-avatar:conversation'), 'recover');
       jest.mocked(chatService.getConversation).mockResolvedValue({ ...canonical('running'), id: 'recover' });
-      const { result, unmount } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', locale: 'en', context }));
+      const { result, unmount } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', context }));
       await act(async () => { await Promise.resolve(); });
       const original = handlers;
       let complete!: (value: Conversation) => void;
@@ -55,7 +60,7 @@ describe('avatar work uses the existing runtime', () => {
       const { workspaceLocalStorageKey } = await import('@/frontend/utils/workspaceSelection');
       window.localStorage.setItem(workspaceLocalStorageKey('flujo-avatar:conversation'), 'retired');
       jest.mocked(chatService.getConversation).mockResolvedValue({ ...canonical(), id: 'retired' });
-      const { result, unmount } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', locale: 'en', context }));
+      const { result, unmount } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', context }));
       await act(async () => { await Promise.resolve(); });
       const original = handlers;
       act(() => { result.current.newChat({ kind: 'flow', id: 'other', name: 'Other' }); });
@@ -68,7 +73,7 @@ describe('avatar work uses the existing runtime', () => {
     } finally { jest.useRealTimers(); }
   });
   it('binds the chosen work model only to a new snapshot and uses renamed shipped connections', async () => {
-    const { result } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', locale: 'es', context }));
+    const { result } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', context }));
     await act(() => result.current.send('Build me an agent'));
     expect(chatService.synthesizeQuickChat).toHaveBeenCalledWith(expect.objectContaining({ modelId: 'chosen-brain', servers: [{ name: 'My renamed Flujo', enabledTools: ['propose_ui_action'] }], runArtifactName: 'world-result' }));
     expect(chatService.createConversation).toHaveBeenCalledTimes(1);
@@ -81,7 +86,7 @@ describe('avatar work uses the existing runtime', () => {
     expect(chatService.createConversation).toHaveBeenCalledTimes(1);
   });
   it('never turns an uncertain steering delivery into duplicate normal execution', async () => {
-    const { result } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', locale: 'es', context }));
+    const { result } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', context }));
     await act(() => result.current.send('Work'));
     jest.mocked(chatService.getConversation).mockResolvedValue(canonical('running'));
     act(() => handlers.onEvent({ type: 'run:start', seq: 1, timestamp: 1, conversationId: result.current.conversation!.id, flowId: 'quickchat-conversation' }));
@@ -94,7 +99,7 @@ describe('avatar work uses the existing runtime', () => {
     expect(result.current.error).toContain('confirmar');
   });
   it('ignores duplicate and child-lane terminal events when presenting root work', async () => {
-    const { result } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', locale: 'es', context }));
+    const { result } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', context }));
     await act(() => result.current.send('Work'));
     const id = jest.mocked(chatService.createConversation).mock.calls[0][0].id;
     act(() => handlers.onEvent({ type: 'run:start', seq: 10, timestamp: 1, conversationId: id, flowId: 'root' }));
@@ -111,7 +116,7 @@ describe('avatar work uses the existing runtime', () => {
     const { workspaceLocalStorageKey } = await import('@/frontend/utils/workspaceSelection');
     window.localStorage.setItem(workspaceLocalStorageKey('flujo-avatar:conversation'), 'existing');
     jest.mocked(chatService.getConversation).mockResolvedValue({ ...canonical('awaiting_tool_approval'), id: 'existing', messages: [{ id: 'answer', timestamp: 1, role: 'assistant', content: 'Waiting for your approval' }] });
-    const { result } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', locale: 'es', context }));
+    const { result } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', context }));
     await waitFor(() => expect(result.current.phase).toBe('waiting'));
     expect(result.current.messages[0].text).toContain('approval');
     expect(chatService.createConversation).not.toHaveBeenCalled();
@@ -119,7 +124,7 @@ describe('avatar work uses the existing runtime', () => {
   });
   it('addresses an authored Flow without replacing its graph or requiring a workspace default', async () => {
     jest.mocked(chatService.getConversation).mockResolvedValue({ ...canonical(), flowId: 'authored-flow', title: 'Researcher' });
-    const { result } = renderHook(() => useAvatarWork({ modelId: null, locale: 'es', context }));
+    const { result } = renderHook(() => useAvatarWork({ modelId: null, context }));
     act(() => { result.current.newChat({ kind: 'flow', id: 'authored-flow', name: 'Researcher' }); });
     await act(() => result.current.send('Use your existing configuration'));
     expect(chatService.createConversation).toHaveBeenCalledWith(expect.objectContaining({ flowId: 'authored-flow', title: 'Researcher' }));
@@ -136,7 +141,7 @@ describe('avatar work uses the existing runtime', () => {
       { id: 'request', timestamp: 1, role: 'user', content: `<current-page-context encoding="json">\n${JSON.stringify(await context())}\n</current-page-context>\n<user-request>\nHighlight the name\n</user-request>` },
       { id: 'proposal', timestamp: 2, role: 'assistant', content: 'Review this highlight. <flujo-ui-actions>{"actions":[{"id":"highlight","type":"highlight","target":{"kind":"model-field","field":"displayName"}}]}</flujo-ui-actions>' },
     ] });
-    const { result } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', locale: 'es', context }));
+    const { result } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', context }));
     await waitFor(() => expect(result.current.messages).toHaveLength(2));
     expect(result.current.messages[1]).toMatchObject({ scopeId: 'panel:model:m', actions: [{ id: 'highlight' }] });
     expect(fetchMock).not.toHaveBeenCalled();
@@ -149,7 +154,7 @@ describe('avatar work uses the existing runtime', () => {
       { id: 'tool', timestamp: 2, role: 'assistant', depth: 1, content: '', tool_calls: [{ id: 'proposal-tool', type: 'function', function: { name: 'flujo__propose_ui_action', arguments: '{"type":"highlight","target":{"kind":"model-field","field":"displayName"}}' } }] },
       { id: 'reply', timestamp: 3, role: 'assistant', content: 'You can review this highlight.' },
     ] });
-    const { result } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', locale: 'es', context }));
+    const { result } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', context }));
     await waitFor(() => expect(result.current.messages).toHaveLength(2));
     expect(result.current.messages[1]).toMatchObject({ scopeId: 'panel:model:m', actions: [{ id: 'proposal-tool' }] });
   });
@@ -161,14 +166,14 @@ describe('avatar work uses the existing runtime', () => {
       { id: 'new', timestamp: 2, role: 'user', content: 'An ordinary request without a panel context' },
       { id: 'reply', timestamp: 3, role: 'assistant', content: '<flujo-ui-actions>{"actions":[{"id":"highlight","type":"highlight","target":{"kind":"model-field","field":"displayName"}}]}</flujo-ui-actions>' },
     ] });
-    const { result } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', locale: 'es', context }));
+    const { result } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', context }));
     await waitFor(() => expect(result.current.messages).toHaveLength(3));
     expect(result.current.messages[2].scopeId).toBeUndefined();
     expect(result.current.messages[2].actions).toHaveLength(1);
   });
   it('creates a Persona draft without Flow authority and uses canonical dispatcher routing', async () => {
     jest.mocked(chatService.getConversation).mockResolvedValue({ ...canonical(), flowId: null, personaId: 'resident', personaBehaviorSlotKey: 'primary', title: 'Resident' });
-    const { result } = renderHook(() => useAvatarWork({ modelId: 'unrelated-default', locale: 'pt', context }));
+    const { result } = renderHook(() => useAvatarWork({ modelId: 'unrelated-default', context }));
     act(() => { result.current.newChat({ kind: 'persona', id: 'resident', name: 'Resident' }); });
     await act(() => result.current.send('What is your mission?'));
     expect(chatService.createConversation).toHaveBeenCalledWith(expect.objectContaining({ flowId: null, personaTargetId: 'resident', personaBehaviorSlotKey: 'primary' }));
@@ -182,7 +187,7 @@ describe('avatar work uses the existing runtime', () => {
     const { workspaceLocalStorageKey } = await import('@/frontend/utils/workspaceSelection');
     window.localStorage.setItem(workspaceLocalStorageKey('flujo-avatar:conversation'), 'resident-chat');
     jest.mocked(chatService.getConversation).mockResolvedValue({ ...canonical(), id: 'resident-chat', flowId: 'server-owned-revision', personaId: 'resident', personaBehaviorSlotKey: 'research', title: 'Resident' });
-    const { result } = renderHook(() => useAvatarWork({ modelId: null, locale: 'en', context }));
+    const { result } = renderHook(() => useAvatarWork({ modelId: null, context }));
     await waitFor(() => expect(result.current.target).toMatchObject({ kind: 'persona', id: 'resident' }));
     await act(() => result.current.send('Continue your research'));
     expect(JSON.parse(fetchMock.mock.calls[0][1].body).metadata).toMatchObject({ personaId: 'resident', behaviorSlotKey: 'research' });
@@ -198,7 +203,7 @@ describe('avatar work uses the existing runtime', () => {
     const pendingResponse = new Promise(resolve => { finish = resolve; });
     fetchMock.mockImplementation(async url => url.endsWith('/inject') ? { ok: status === 200, status } : pendingResponse);
     jest.mocked(chatService.getConversation).mockResolvedValue(canonical('running'));
-    const { result } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', locale: 'es', context }));
+    const { result } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', context }));
     let original!: Promise<boolean>;
     act(() => { original = result.current.send('Work'); });
     await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => url === '/v1/chat/completions')).toHaveLength(1));
@@ -217,7 +222,7 @@ describe('avatar work uses the existing runtime', () => {
       jest.mocked(chatService.getConversation).mockResolvedValue({ ...canonical('error'), messages: [{ id: request.id, role: 'user', content: request.content, timestamp: 1 }] });
       return { ok: false, status: 503, json: async () => ({ error: { message: 'Work failed after acceptance' } }) };
     });
-    const { result } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', locale: 'es', context }));
+    const { result } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', context }));
     let delivered = false;
     await act(async () => { delivered = await result.current.send('Run once'); });
     expect(delivered).toBe(true);
@@ -226,7 +231,7 @@ describe('avatar work uses the existing runtime', () => {
   });
   it('honors the durable tool-approval preference from the real conversation panel', async () => {
     jest.mocked(chatService.getConversation).mockResolvedValue({ ...canonical(), requireApproval: true });
-    const { result } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', locale: 'es', context }));
+    const { result } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', context }));
     await act(() => result.current.send('Use the tool'));
     expect(JSON.parse(fetchMock.mock.calls[0][1].body).metadata.requireApproval).toBe('true');
   });
@@ -234,7 +239,7 @@ describe('avatar work uses the existing runtime', () => {
     const { workspaceLocalStorageKey } = await import('@/frontend/utils/workspaceSelection');
     window.localStorage.setItem(workspaceLocalStorageKey('flujo-avatar:conversation'), 'parked');
     jest.mocked(chatService.getConversation).mockResolvedValue({ ...canonical('awaiting_tool_approval'), id: 'parked' });
-    const { result } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', locale: 'es', context }));
+    const { result } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', context }));
     await waitFor(() => expect(result.current.phase).toBe('waiting'));
     fetchMock.mockResolvedValueOnce({ ok: false, status: 409 });
     let delivered = true;
@@ -248,7 +253,7 @@ describe('avatar work uses the existing runtime', () => {
     const pending = new Promise(resolve => { finish = resolve; });
     fetchMock.mockImplementation(async url => url.endsWith('/inject') ? { ok: true, status: 200 } : pending);
     jest.mocked(chatService.getConversation).mockResolvedValue(canonical('running'));
-    const { result } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', locale: 'es', context }));
+    const { result } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', context }));
     let original!: Promise<boolean>;
     act(() => { original = result.current.send('Work'); });
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
@@ -261,7 +266,7 @@ describe('avatar work uses the existing runtime', () => {
     expect(result.current.busy).toBe(false);
   });
   it('preserves a subscription approval pause across a running transcript refresh', async () => {
-    const { result } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', locale: 'es', context }));
+    const { result } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', context }));
     await act(() => result.current.send('Work'));
     const id = jest.mocked(chatService.createConversation).mock.calls[0][0].id;
     jest.mocked(chatService.getConversation).mockResolvedValue(canonical('running'));
