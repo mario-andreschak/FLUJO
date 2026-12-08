@@ -18,6 +18,7 @@ jest.mock('@/backend/services/model/adapters/antigravityAcpSignIn', () => ({
   signOutAntigravity: jest.fn(),
 }));
 
+import { NextResponse } from 'next/server';
 import { hasExecutionExtensionContext } from '@/backend/execution/extensions';
 import { HostAccessRequiredError } from '@/backend/services/accounts/hostAccess';
 import { routeCapabilityFor } from '@/backend/services/accounts/routeCapabilities';
@@ -92,7 +93,7 @@ describe('POST /api/model/antigravity/sign-in', () => {
   });
 
   it('starts nothing while FLUJO is locked or inside automatic work', async () => {
-    jest.mocked(assertUnlocked).mockResolvedValueOnce(new Response('{"error":"locked"}', { status: 423 }));
+    jest.mocked(assertUnlocked).mockResolvedValueOnce(NextResponse.json({ error: 'locked' }, { status: 423 }));
     expect((await call(startRoute, post(`${BASE}/sign-in`))).status).toBe(423);
     jest.mocked(hasExecutionExtensionContext).mockReturnValue(true);
     const refused = await reply(await call(startRoute, post(`${BASE}/sign-in`)));
@@ -147,7 +148,7 @@ describe('DELETE /api/model/antigravity/sign-in/<attemptId>', () => {
   });
 
   it('needs an unlocked FLUJO', async () => {
-    jest.mocked(assertUnlocked).mockResolvedValueOnce(new Response('{"error":"locked"}', { status: 423 }));
+    jest.mocked(assertUnlocked).mockResolvedValueOnce(NextResponse.json({ error: 'locked' }, { status: 423 }));
     expect((await call(cancelRoute, new Request(`${BASE}/sign-in/${ATTEMPT}`, { method: 'DELETE' }))).status).toBe(423);
     expect(cancelAntigravitySignIn).not.toHaveBeenCalled();
   });

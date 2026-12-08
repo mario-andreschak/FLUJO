@@ -31,7 +31,8 @@ import { useStorage } from '@/frontend/contexts/StorageContext';
 import PromptBuilder, { PromptBuilderRef } from '@/frontend/components/shared/PromptBuilder';
 import { Model } from '@/shared/types';
 import { NormalizedModel } from '@/shared/types/model/response';
-import { antigravitySignInRefusal } from '@/shared/types/model/antigravitySignIn';
+import { antigravityProblemReply } from '@/shared/types/model/antigravitySignInFlow';
+import AntigravitySignInPanel, { type AntigravityAccountStatus } from '@/frontend/components/models/AntigravitySignInPanel';
 import {
   ModelProvider,
   ModelAdapter,
@@ -127,8 +128,8 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
   const [openRouterModels, setOpenRouterModels] = useState<NormalizedModel[]>([]);
   const [isLoadingModels, setIsLoadingModels] = useState(false);
   const [catalogUnavailable, setCatalogUnavailable] = useState(false);
-  /** FLUJO's reason for not loading the Antigravity list with the computer's sign-in. */
-  const [catalogRefusal, setCatalogRefusal] = useState<string>();
+  /** Why the Antigravity list did not load; FLUJO's reason tells "not signed in" from other failures. */
+  const [catalogError, setCatalogError] = useState<unknown>();
   const promptBuilderRef = useRef<PromptBuilderRef>(null);
   const discoveryRequestIdRef = useRef(0);
   const currentProfile = getProviderProfile(formState.provider, formState.adapter);
@@ -242,7 +243,7 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
       apiKey: apiKeyForFetch ? "present" : "not present",
     });
     setIsLoadingModels(true);
-    setCatalogRefusal(undefined);
+    setCatalogError(undefined);
     setErrors({});
     try {
       // Pass the current key directly so unsaved models can discover without
@@ -287,7 +288,7 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
       if (requestId !== discoveryRequestIdRef.current) return;
       log.warn("Error fetching models", { baseUrl, searchTerm, error });
       setCatalogUnavailable(true);
-      setCatalogRefusal(antigravitySignInRefusal(error));
+      setCatalogError(error);
       setOpenRouterModels([]);
     } finally {
       if (requestId === discoveryRequestIdRef.current) {
@@ -312,6 +313,7 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
     setIsLoadingModels(false);
     setOpenRouterModels([]);
     setCatalogUnavailable(false);
+    setCatalogError(undefined);
   });
   useLayoutEffect(() => {
     discoveryRequestIdRef.current += 1;
@@ -347,6 +349,13 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
     () => fetchModels('', undefined, currentProfile.id, discoveryCredential),
     open && currentProfile.id === 'codex' ? 60_000 : null,
   );
+  const reloadAntigravityModels = () => void fetchModels('', undefined, currentProfile.id, discoveryCredential);
+  // Without a key the model runs on the Google sign-in of Antigravity on the
+  // computer running FLUJO; its model list says whether that sign-in works.
+  const usesAccountSignIn = currentProfile.adapter === 'antigravity-cli' && !isApiKeyBound && !formState.ApiKey?.trim();
+  const accountStatus: AntigravityAccountStatus = isLoadingModels ? { kind: 'loading' }
+    : catalogUnavailable ? { kind: 'failed', error: catalogError }
+      : openRouterModels.length ? { kind: 'signed_in' } : { kind: 'loading' };
 
   // Reset form when modal opens/closes or model changes
   const resetForm = () => {
@@ -807,12 +816,16 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
 
                 {currentProfile.adapter === 'antigravity-cli' && (
                   <Box sx={{ my: 1 }}>
-                    <Alert severity={catalogUnavailable ? 'warning' : 'info'}>
-                      {isLoadingModels ? t('models.modal.antigravityCli.loading')
-                        : catalogUnavailable ? catalogRefusal ?? t('models.modal.antigravityCli.unavailable')
-                          : t('models.modal.antigravityCli.catalogHelp')}
-                    </Alert>
-                    <Button disabled={isLoadingModels} onClick={() => void fetchModels('', undefined, currentProfile.id, discoveryCredential)}>
+                    {usesAccountSignIn ? (
+                      <AntigravitySignInPanel status={accountStatus} onChanged={reloadAntigravityModels} />
+                    ) : (
+                      <Alert severity={catalogUnavailable ? 'warning' : 'info'}>
+                        {isLoadingModels ? t('models.modal.antigravityCli.loading')
+                          : catalogUnavailable ? antigravityProblemReply(catalogError)?.message ?? t('models.modal.antigravityCli.unavailable')
+                            : t('models.modal.antigravityCli.catalogHelp')}
+                      </Alert>
+                    )}
+                    <Button disabled={isLoadingModels} onClick={reloadAntigravityModels}>
                       {t('models.modal.antigravityCli.refresh')}
                     </Button>
                   </Box>
