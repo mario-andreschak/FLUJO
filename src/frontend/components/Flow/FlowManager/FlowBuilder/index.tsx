@@ -2814,7 +2814,6 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
           open={changeHistoryOpen}
           kind="flow"
           itemId={savedFlowId}
-          itemLabel="flow"
           onClose={() => setChangeHistoryOpen(false)}
           onRestored={(item) => {
             setChangeHistoryOpen(false);

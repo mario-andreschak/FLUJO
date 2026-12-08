@@ -1259,7 +1259,6 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
           open={changeHistoryOpen}
           kind="model"
           itemId={model.id}
-          itemLabel="model"
           onClose={() => setChangeHistoryOpen(false)}
           onRestored={() => { void onReload?.(); }}
         />
