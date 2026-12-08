@@ -20,7 +20,7 @@ test('the locked graph has only the reviewed Next lint consumer of the private a
     .filter(([, metadata]) => metadata.dependencies?.['fast-glob'])
     .map(([location]) => location);
   assert.deepEqual(consumers, ['node_modules/@next/eslint-plugin-next']);
-  assert.equal(lock.packages[consumers[0]].version, '16.4.6');
+  assert.equal(lock.packages[consumers[0]].version, '16.5.0');
 });
 
 function fixture(t) {
@@ -87,4 +87,26 @@ test('the real Next lint rule still catches internal page navigation through glo
   assert.equal(errors[0].ruleId, 'next/no-html-link-for-pages');
   assert.match(errors[0].message, /dashboard/);
   assert.deepEqual(linter.verify('<Link href="/dashboard">Dashboard</Link>', configuration, { filename }), []);
+});
+
+test('Next 16.5 resolves constant and mapped hrefs against the globbed roots', t => {
+  const { root } = fixture(t);
+  const linter = new Linter({ cwd: root });
+  const configuration = [{
+    files: ['**/*.jsx'],
+    plugins: { next: nextPlugin },
+    settings: { next: { rootDir: path.join(root, 'apps', '*') } },
+    languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } },
+    rules: { 'next/no-html-link-for-pages': 'error' },
+  }];
+  const filename = path.join(root, 'navigation.jsx');
+  const source = [
+    'const home = "/dashboard";',
+    'const links = [{ to: "/dashboard" }, { to: "https://example.invalid/" }];',
+    'export const Nav = () => <><a href={home}>Home</a>{links.map(link => <a href={link.to}>Go</a>)}</>;',
+  ].join('\n');
+  const errors = linter.verify(source, [...configuration, { languageOptions: { sourceType: 'module' } }], { filename });
+  assert.deepEqual(errors.map(error => error.ruleId), ['next/no-html-link-for-pages', 'next/no-html-link-for-pages']);
+  assert.match(errors[0].message, /dashboard/);
+  assert.match(errors[1].message, /dashboard/);
 });
