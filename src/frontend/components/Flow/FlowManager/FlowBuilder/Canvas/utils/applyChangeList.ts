@@ -13,7 +13,8 @@ type Change = { type: string; id: string };
  * Apply a list of changes in the order written. One xyflow changeset lets a
  * remove win over an add of the same id, but the builder removes an edge and
  * adds its redrawn twin under the same id in one list, so the list is split
- * wherever a removed id is added again.
+ * wherever a removed id is added again. Like any changeset, an add whose id
+ * is already present without a remove first is dropped, and `index` is ignored.
  */
 function applyInOrder<Element, C extends Change>(
   changes: C[],

@@ -1,6 +1,11 @@
 /* XYFlow is part of FLUJO's product surface, so its base styles live with the shell. */
 @import '@xyflow/react/dist/style.css';
 
+/* Canvases follow FLUJO's light/dark choice, not the computer's, unless one forces a mode. */
+.react-flow:not(.dark):not(.light) {
+  color-scheme: inherit;
+}
+
 :root {
   color-scheme: light;
   --background: #f5f7ff;
