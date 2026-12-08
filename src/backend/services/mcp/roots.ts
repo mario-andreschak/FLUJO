@@ -101,11 +101,18 @@ declare global {
   var __mcp_chat_share_roots: Map<string, Set<string>> | undefined;
 }
 
-/** The share a Windows folder outside every drive letter lies on, such as `\\server\share\`. */
+/**
+ * The share a Windows folder outside every drive letter lies on, such as
+ * `\\server\share\` or `\\wsl.localhost\Ubuntu\`, however the path is written.
+ * `localhost` is left out: a file URL cannot carry that host.
+ */
 export function shareRootOf(folder: string, platform: NodeJS.Platform = process.platform): string | undefined {
-  if (platform !== 'win32' || /^[a-z]:[\\/]/i.test(folder)) return undefined;
-  const root = path.win32.parse(folder).root;
-  return /^\\\\[^\\?.][^\\]*\\[^\\]+\\$/.test(root) ? root : undefined;
+  if (platform !== 'win32') return undefined;
+  const unc = folder.replace(/^[\\/]{2}\?[\\/]UNC[\\/]/i, '\\\\');
+  if (!/^[\\/]{2}[^\\/?.]/.test(unc)) return undefined;
+  const match = /^\\\\([^\\]+)\\([^\\]+)\\?$/.exec(path.win32.parse(path.win32.normalize(unc)).root);
+  if (!match || match[1].toLowerCase() === 'localhost') return undefined;
+  return `\\\\${match[1]}\\${match[2]}\\`;
 }
 
 function chatShareRoots(): Set<string> {
@@ -116,14 +123,20 @@ function chatShareRoots(): Set<string> {
   return roots;
 }
 
-function rememberChatShare(folder: string): void {
+/** Remember the share of a chat folder FLUJO sends with a call, for this workspace. */
+export function rememberChatShare(folder: string): void {
   const share = shareRootOf(folder);
   if (share) chatShareRoots().add(share);
 }
 
+function pathOfRoot(root: Root): string | undefined {
+  try { return fileURLToPath(root.uri); } catch { return undefined; }
+}
+
 /**
- * The `roots/list` answer. A server that limits each call also gets the
- * shares of project and chat folders outside every drive, and under "auto"
+ * The `roots/list` answer. An unrestricted answer also lists the shares of
+ * the configured and chat folders outside every drive, so "Off" is never
+ * narrower than "Auto". Under "auto" a server that limits each call also gets
  * the project folders themselves, so a project chat's call is narrowed within
  * roots that contain its folder.
  */
@@ -133,13 +146,13 @@ export async function rootsListFor(
   workspaceRoots: string[],
   limitsEachCall: boolean,
 ): Promise<Root[]> {
-  if (rootsListIsRestricted(access, limitsEachCall, workspaceRoots)) return resolveServerRoots(config, workspaceRoots);
+  const configured = await resolveServerRoots(config, workspaceRoots);
+  if (rootsListIsRestricted(access, limitsEachCall, workspaceRoots)) return configured;
   const host = await unrestrictedHostRoots();
-  if (!limitsEachCall) return host;
-  const shares = [...workspaceRoots.map(root => shareRootOf(root)), ...chatShareRoots()]
+  const shares = [...configured.map(root => shareRootOf(pathOfRoot(root) ?? '')), ...chatShareRoots()]
     .filter((share): share is string => Boolean(share))
     .map(share => ({ uri: pathToFileURL(share).href, name: share }));
-  const projects = access === 'auto' ? await resolveServerRoots(config, workspaceRoots) : [];
+  const projects = access === 'auto' && limitsEachCall ? configured : [];
   // Windows paths ignore case, so one share is listed once however it was typed.
   const seen = new Set<string>();
   return [...host, ...shares, ...projects].filter(root => {
