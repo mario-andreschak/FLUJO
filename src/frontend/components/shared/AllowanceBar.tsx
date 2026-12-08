@@ -6,10 +6,12 @@ import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
 import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded';
 import { useAllowance } from '@/frontend/contexts/AllowanceContext';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useUiPreference } from '@/frontend/hooks/useUiPreference';
 import { ALLOWANCE_MAX_AGE_MS, allowanceLevel, isSubscriptionAllowance, modelAllowancePercent, type ModelAllowance } from '@/shared/types/model/allowance';
 
 /** Accounts shown in the page overview before "Show all". */
 const OVERVIEW_ACCOUNTS = 4;
+export const ALLOWANCE_OVERVIEW_COLLAPSED_KEY = 'flujo-ui:models:allowance-collapsed';
 const PROVIDER_NAMES: Record<string, string> = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
 const LEVEL_COLOURS = { ok: 'success', low: 'warning', critical: 'error' } as const;
 
@@ -51,8 +53,10 @@ export default function AllowanceBar({ modelIds, provider, entity, overview = fa
 }) {
   const { snapshot, loading, failed, now, refresh, observe, ensureFresh } = useAllowance();
   const { t, formatNumber, formatDate, locale } = useI18n();
-  const [expanded, setExpanded] = useState(false);
+  const [openAccount, setOpenAccount] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const [collapsed, setCollapsed] = useUiPreference(ALLOWANCE_OVERVIEW_COLLAPSED_KEY, false);
+  const panelId = useId();
   const detailsId = useId();
   const catalogue = snapshot?.models ?? [];
   const selectedIds = (entity ? snapshot?.entities?.[entity.kind]?.[entity.id] : undefined) ?? modelIds ?? (entity ? [] : undefined);
@@ -88,14 +92,26 @@ export default function AllowanceBar({ modelIds, provider, entity, overview = fa
     const days = duration % 1440 === 0;
     return prefix + formatNumber(days ? duration / 1440 : duration / 60) + ' ' + t(days ? 'models.allowance.days' : 'models.allowance.hours');
   };
-  const toggle = (event: MouseEvent) => { event.stopPropagation(); setExpanded(value => !value); };
+  const percentOf = (row: ModelAllowance) => row.windows.some(window => window.remainingPercent === null) ? null : modelAllowancePercent(row);
+  const hidden = overview && collapsed;
+  const collapsedSummary = accounts.map(row => {
+    const percent = percentOf(row);
+    return accountName(row) + ' ' + (percent === null ? t('models.allowance.unknown') : t('models.allowance.remaining', { percent: formatNumber(percent, { maximumFractionDigits: 0 }) }));
+  }).join(' · ');
+  const toggle = (key: string) => (event: MouseEvent) => { event.stopPropagation(); setOpenAccount(value => value === key ? null : key); };
+  const openRow = accounts.find(row => accountKey(row) === openAccount);
+  const openModels = detailRows.filter(row => !isSubscriptionAllowance(row) || accountKey(row) === openAccount);
   const check = (event: MouseEvent) => { event.stopPropagation(); void refresh(rows.filter(isSubscriptionAllowance).map(row => row.modelId)); };
   return <Box data-testid={overview ? 'allowance-overview' : 'allowance-summary'}
     sx={{ minWidth: 0, ...(overview ? { mb: 2.5, bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: 3, overflow: 'hidden' } : { px: 1.5, py: 1.25, borderTop: 1, borderColor: 'divider' }) }}
     onClick={event => event.stopPropagation()} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); }}>
-    {overview && <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', px: 2, pt: 1.75, pb: 1.25 }}>
-      <Box sx={{ flex: 1, minWidth: 0 }}><Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{t('models.allowance.title')}</Typography>
-        <Typography variant="body2" color="text.secondary">{t('models.allowance.accountsNote')}</Typography></Box>
+    {overview && <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', px: 2, pt: 1.75, pb: hidden ? 1.75 : 1.25 }}>
+      <Button onClick={() => setCollapsed(value => !value)} aria-expanded={!collapsed} aria-controls={panelId}
+        endIcon={<ExpandMoreRoundedIcon sx={{ transform: collapsed ? undefined : 'rotate(180deg)', transition: 'transform 150ms' }} />}
+        sx={{ flex: 1, minWidth: 0, p: 0, justifyContent: 'flex-start', textAlign: 'left', color: 'text.primary', textTransform: 'none', '& .MuiButton-endIcon': { ml: 'auto', pl: 1 }, '&:hover': { bgcolor: 'transparent' } }}>
+        <Box sx={{ minWidth: 0 }}><Typography variant="subtitle2" component="span" sx={{ display: 'block', fontWeight: 700 }}>{t('models.allowance.title')}</Typography>
+          <Typography variant="body2" component="span" color="text.secondary" sx={{ display: 'block', ...(collapsed ? { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } : {}) }}>{collapsed ? collapsedSummary : t('models.allowance.accountsNote')}</Typography></Box>
+      </Button>
       <Button size="small" onClick={check} disabled={loading || paused} aria-label={t(loading ? 'models.allowance.checking' : 'models.allowance.refresh')} startIcon={<RefreshRoundedIcon />}
         sx={{ flexShrink: 0, minWidth: { xs: 36, sm: 64 }, textTransform: 'none', '& .MuiButton-startIcon': { mr: { xs: 0, sm: 1 }, ml: { xs: 0, sm: -0.5 } } }}>
         <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>{t(loading ? 'models.allowance.checking' : 'models.allowance.refresh')}</Box>
@@ -103,12 +119,13 @@ export default function AllowanceBar({ modelIds, provider, entity, overview = fa
     </Stack>}
     {/* Overview: a dense grid that shows the first few accounts; many
         subscriptions no longer stretch into pages of large columns (#1278). */}
+    {!hidden && <Box id={panelId}>
     <Box sx={overview
       ? { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', columnGap: 1, rowGap: 0.5 }
       : { display: 'flex', flexWrap: 'wrap' }} aria-label={t('models.allowance.accounts')}>
       {(overview && !showAll ? accounts.slice(0, OVERVIEW_ACCOUNTS) : accounts).map(row => {
         const incomplete = row.windows.some(window => window.remainingPercent === null);
-        const percent = incomplete ? null : modelAllowancePercent(row);
+        const percent = percentOf(row);
         const limiting = percent === null ? undefined : row.windows.find(window => window.remainingPercent === percent);
         const sharing = catalogue.filter(model => !model.policyModelIds && model.accountGroup && model.accountGroup === row.accountGroup && model.provider === row.provider).length;
         const level = percent === null ? undefined : LEVEL_COLOURS[allowanceLevel(percent)];
@@ -121,14 +138,14 @@ export default function AllowanceBar({ modelIds, provider, entity, overview = fa
         const outdated = percent === null && !loading && row.status === 'stale' && row.observedAt;
         return <Box key={accountKey(row)} sx={{ minWidth: 0, ...(overview ? { px: 2, pb: 1 } : { flex: '1 1 240px' }) }}>
           <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-            <Button onClick={toggle} aria-expanded={expanded} aria-controls={detailsId} aria-label={accountName(row) + ' · ' + t('models.allowance.title')}
+            <Button onClick={toggle(accountKey(row))} aria-expanded={openAccount === accountKey(row)} aria-controls={detailsId} aria-label={accountName(row) + ' · ' + t('models.allowance.title')}
               sx={{ flex: 1, minWidth: 0, p: 0, justifyContent: 'space-between', color: 'text.primary', textTransform: 'none', gap: 1, '&:hover': { bgcolor: 'action.hover' } }}>
               <Typography variant="body2" sx={{ textAlign: 'left', fontWeight: 700 }}>{accountName(row)}</Typography>
               <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-                <Typography component="span" sx={{ fontSize: overview ? '1rem' : '0.875rem', fontWeight: percent === null ? 500 : 750 }}>
+                <Typography component="span" sx={{ fontSize: overview ? '1rem' : '0.875rem', fontWeight: percent === null ? 500 : 750, ...(level === 'error' ? { color: 'error.main' } : {}) }}>
                   {percent === null ? (loading ? t('models.allowance.checking') : state) : t('models.allowance.remaining', { percent: formatNumber(percent, { maximumFractionDigits: 0 }) })}
                 </Typography>
-                <ExpandMoreRoundedIcon fontSize="small" sx={{ transform: expanded ? 'rotate(180deg)' : undefined }} />
+                <ExpandMoreRoundedIcon fontSize="small" sx={{ transform: openAccount === accountKey(row) ? 'rotate(180deg)' : undefined }} />
               </Stack>
             </Button>
             {!overview && <Tooltip title={t('models.allowance.refresh')}><span><IconButton size="small" aria-label={t('models.allowance.refresh')} onClick={check} disabled={loading || paused}><RefreshRoundedIcon fontSize="small" /></IconButton></span></Tooltip>}
@@ -137,8 +154,8 @@ export default function AllowanceBar({ modelIds, provider, entity, overview = fa
             aria-label={accountName(row) + ': ' + t('models.allowance.remaining', { percent: formatNumber(percent) })}
             sx={{ height: overview ? 8 : 6, borderRadius: 4, my: 0.75, bgcolor: 'action.hover', '& .MuiLinearProgress-bar': { backgroundImage: 'none', bgcolor: level + '.main' } }} />}
           {outdated && <Typography variant="caption" component="div" color="text.secondary" title={formatDate(outdated, { dateStyle: 'medium', timeStyle: 'short' })}>{t('models.allowance.lastChecked', { time: relativeTime(outdated) })}</Typography>}
-          {limiting && <Typography variant="caption" component="div" color="text.secondary">{windowName(limiting.label)}{limiting.resetAt ? ' · ' + t('models.allowance.resetIn', { time: relativeTime(limiting.resetAt) }) : ''}</Typography>}
-          {sharing > 1 && <Typography variant="caption" component="div" color="text.secondary">{t('models.allowance.shared', { count: sharing })}</Typography>}
+          {limiting && (overview || level !== 'success') && <Typography variant="caption" component="div" color="text.secondary">{windowName(limiting.label)}{limiting.resetAt ? ' · ' + t('models.allowance.resetIn', { time: relativeTime(limiting.resetAt) }) : ''}</Typography>}
+          {overview && sharing > 1 && <Typography variant="caption" component="div" color="text.secondary">{t('models.allowance.shared', { count: sharing })}</Typography>}
           {rateLimited(row) && <Typography variant="caption" component="div" color="text.secondary">{t('models.allowance.retryIn', { time: relativeTime(row.retryAt!) })}</Typography>}
           {row.provider === 'claude' && (row.reason === 'usage-permission' || row.reason === 'rate-limited') && <Button component="a" href="https://claude.ai/settings/usage" target="_blank" rel="noopener noreferrer" size="small" endIcon={<OpenInNewRoundedIcon fontSize="small" />} sx={{ p: 0, mt: 0.5, textTransform: 'none' }}>{t('models.allowance.providerUsage')}</Button>}
         </Box>;
@@ -150,10 +167,10 @@ export default function AllowanceBar({ modelIds, provider, entity, overview = fa
       </Button>
     )}
     {failed && <Typography role="status" color="error" variant="body2" sx={{ px: overview ? 2 : 0, pb: 1 }}>{t('models.allowance.failed')}</Typography>}
-    <Collapse in={expanded} id={detailsId} unmountOnExit>
+    <Collapse in={!!openRow} id={detailsId} unmountOnExit>
       <Stack spacing={1.5} sx={{ p: overview ? 2 : 0, pt: 1.5, mt: 1, borderTop: 1, borderColor: 'divider' }}>
         <Typography variant="caption" color="text.secondary">{t('models.allowance.summaryNote')}</Typography>
-        {accounts.map(row => <Box key={accountKey(row)}>
+        {openRow && [openRow].map(row => <Box key={accountKey(row)}>
           <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'baseline', gap: 1, flexWrap: 'wrap' }}>
             <Typography variant="body2" sx={{ fontWeight: 700 }}>{accountName(row)}</Typography>
             {row.observedAt && <Typography variant="caption" color="text.secondary" title={formatDate(row.observedAt, { dateStyle: 'medium', timeStyle: 'short' })}>{t('models.allowance.lastChecked', { time: relativeTime(row.observedAt) })}</Typography>}
@@ -169,10 +186,11 @@ export default function AllowanceBar({ modelIds, provider, entity, overview = fa
               {window.resetAt && <Typography variant="caption" color="text.secondary" title={formatDate(window.resetAt, { dateStyle: 'medium', timeStyle: 'short' })}>{t('models.allowance.resetIn', { time: relativeTime(window.resetAt) })}</Typography>}</Box>
           </Stack>)}
         </Box>)}
-        <Box component="ol" sx={{ pl: 2.5, m: 0 }}>{detailRows.map(row => <Typography component="li" variant="body2" key={row.modelId} sx={{ py: 0.25 }}>
+        <Box component="ol" sx={{ pl: 2.5, m: 0 }}>{openModels.map(row => <Typography component="li" variant="body2" key={row.modelId} sx={{ py: 0.25 }}>
           {row.modelName ?? row.modelId} · {!row.provider ? t('models.allowance.connectionMissing') : isSubscriptionAllowance(row) ? accountName(row) : t(row.billing === 'local' ? 'models.allowance.localInference' : 'models.allowance.apiBilling')}
         </Typography>)}</Box>
       </Stack>
     </Collapse>
+    </Box>}
   </Box>;
 }
