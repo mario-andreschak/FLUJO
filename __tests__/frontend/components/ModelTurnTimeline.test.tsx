@@ -43,6 +43,10 @@ describe('ModelTurnTimeline', () => {
       configurable: true,
       value: jest.fn(),
     });
+    Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
+      configurable: true,
+      value: jest.fn(),
+    });
   });
 
   it('steps by keyboard and automatically follows live at the final marker', () => {
@@ -64,10 +68,21 @@ describe('ModelTurnTimeline', () => {
 
     expect(fireEvent.wheel(timeline, { deltaY: 120 })).toBe(false);
     expect(screen.getByRole('option', { name: /2\. Node 2/ })).toHaveAttribute('aria-current', 'step');
-    expect(fireEvent.wheel(timeline, { deltaX: -40, deltaY: 0 })).toBe(false);
+    expect(fireEvent.wheel(timeline, { deltaX: -60, deltaY: 0 })).toBe(false);
     expect(screen.getByRole('option', { name: /1\. Node 1/ })).toHaveAttribute('aria-current', 'step');
     expect(timeline).toHaveStyle({ overflowY: 'hidden' });
     expect(HTMLElement.prototype.scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it('moves one turn per swipe-length of trackpad travel and leaves pinch zoom to the browser', () => {
+    render(<Harness />);
+    const timeline = screen.getByRole('listbox', { name: 'Model turn timeline' });
+
+    for (let tick = 0; tick < 5; tick++) fireEvent.wheel(timeline, { deltaX: 12 });
+    expect(screen.getByRole('option', { name: /2\. Node 2/ })).toHaveAttribute('aria-current', 'step');
+
+    expect(fireEvent.wheel(timeline, { deltaY: 120, ctrlKey: true })).toBe(true);
+    expect(screen.getByRole('option', { name: /2\. Node 2/ })).toHaveAttribute('aria-current', 'step');
   });
 });
 

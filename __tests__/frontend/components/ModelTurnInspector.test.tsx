@@ -2,7 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import ModelTurnInspector, { invocationView } from '@/frontend/components/Chat/ModelTurnInspector';
 import type { ModelTurnSnapshot } from '@/shared/types/modelTurn';
-import { claudeModelTurn } from '../../fixtures/claudeModelTurn';
+import { claudeModelTurn, claudeToolText } from '../../fixtures/claudeModelTurn';
 
 jest.mock('react-markdown', () => ({
   __esModule: true,
@@ -114,5 +114,23 @@ describe('ModelTurnInspector request detail', () => {
     expect(bubbles.textContent).not.toContain('\\"');
     expect(bubbles).not.toHaveTextContent('Invalid date');
     expect(screen.queryByText(/"role":/)).not.toBeInTheDocument();
+
+    // The tool replied with a JSON document; it must appear exactly as the tool wrote it.
+    fireEvent.click(screen.getByText('read_file'));
+    const shown = bubbles.textContent ?? '';
+    for (const line of claudeToolText.split('\n')) expect(shown).toContain(line.trim());
+    expect(shown).not.toContain(JSON.stringify(claudeToolText).slice(1, 40));
+    expect(shown).not.toContain('\\\\\\\\');
+  });
+
+  it('keeps the annotated full history that marks messages not sent to the model', () => {
+    const snapshot = {
+      ...claudeModelTurn,
+      provenance: [{ id: 'old', role: 'user', status: 'folded', preview: 'an older question' }],
+    } as ModelTurnSnapshot;
+    render(<ModelTurnInspector snapshot={snapshot} conversationId="conversation-claude" tab="wire" onTabChange={() => undefined} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Full history (annotated)' }));
+    expect(screen.getByTestId('model-turn-wire-bubbles')).toHaveTextContent('an older question');
   });
 });

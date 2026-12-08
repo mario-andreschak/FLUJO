@@ -12,17 +12,21 @@ interface ModelTurnTimelineProps {
   onSelect: (turn: ModelTurnIndexEntry, atEnd: boolean) => void;
 }
 
-/** Scroll only the rail sideways; scrollIntoView would also move every
- * vertically scrollable ancestor and leave the header half out of view. */
-function revealHorizontally(rail: HTMLElement, item: HTMLElement): void {
+/** Pixels of wheel or trackpad travel that move the selection by one turn. */
+const WHEEL_STEP_PIXELS = 50;
+/** A pause this long starts a new gesture, so leftover travel never carries over. */
+const WHEEL_GESTURE_GAP_MS = 150;
+
+function revealHorizontally(rail: HTMLElement, item: HTMLElement, behavior: ScrollBehavior): void {
   const railBox = rail.getBoundingClientRect();
   const itemBox = item.getBoundingClientRect();
   const margin = 12;
-  if (itemBox.left < railBox.left + margin) {
-    rail.scrollLeft += itemBox.left - railBox.left - margin;
-  } else if (itemBox.right > railBox.right - margin) {
-    rail.scrollLeft += itemBox.right - railBox.right + margin;
-  }
+  const shift = itemBox.left < railBox.left + margin
+    ? itemBox.left - railBox.left - margin
+    : itemBox.right > railBox.right - margin
+      ? itemBox.right - railBox.right + margin
+      : 0;
+  if (shift !== 0) rail.scrollTo({ left: rail.scrollLeft + shift, behavior });
 }
 
 const outcomeColor = (outcome: ModelTurnIndexEntry['outcome']): string => {
@@ -51,21 +55,32 @@ export default function ModelTurnTimeline({
     if (turn) onSelect(turn, safeIndex === turns.length - 1);
   }, [onSelect, turns]);
 
+  const revealedRef = useRef(false);
   useEffect(() => {
     const rail = railRef.current;
     const selected = rail?.querySelector<HTMLElement>('[aria-current="step"]');
-    if (rail && selected) revealHorizontally(rail, selected);
+    if (!rail || !selected) return;
+    revealHorizontally(rail, selected, revealedRef.current ? 'smooth' : 'auto');
+    revealedRef.current = true;
   }, [selectedId, turns.length]);
 
-  // React registers wheel handlers as passive, so preventDefault would be
-  // ignored and the browser would also scroll the rail itself.
+  const wheelRef = useRef({ travel: 0, at: 0 });
   useEffect(() => {
     const rail = railRef.current;
     if (!rail) return undefined;
     const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey) return;
       event.preventDefault();
       const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
-      if (delta !== 0) selectIndex(selectedIndex + (delta > 0 ? 1 : -1));
+      if (delta === 0) return;
+      const pixels = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? delta : Math.sign(delta) * WHEEL_STEP_PIXELS;
+      const wheel = wheelRef.current;
+      if (event.timeStamp - wheel.at > WHEEL_GESTURE_GAP_MS || Math.sign(wheel.travel) !== Math.sign(pixels)) wheel.travel = 0;
+      wheel.at = event.timeStamp;
+      wheel.travel += pixels;
+      if (Math.abs(wheel.travel) < WHEEL_STEP_PIXELS) return;
+      wheel.travel = 0;
+      selectIndex(selectedIndex + (pixels > 0 ? 1 : -1));
     };
     rail.addEventListener('wheel', onWheel, { passive: false });
     return () => rail.removeEventListener('wheel', onWheel);
@@ -123,7 +138,6 @@ export default function ModelTurnTimeline({
           overflowX: 'auto',
           overflowY: 'hidden',
           overscrollBehavior: 'contain',
-          scrollBehavior: 'smooth',
           scrollbarWidth: 'none',
           borderRadius: 999,
           bgcolor: 'action.hover',

@@ -19,7 +19,8 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
 import ModelTurnJsonPreview from './ModelTurnJsonPreview';
 import ChatMessages from './ChatMessages';
-import { modelTurnChatMessages } from './modelTurnChatMessages';
+import { modelTurnChatMessages, type ModelTurnChat } from './modelTurnChatMessages';
+import { AnnotatedHistory } from './DebuggerModelInput';
 import { useKeyedState } from './hooks/useKeyedState';
 import { ArchivedModelTurnValue, isModelTurnInspection, type ModelTurnView } from '@/frontend/services/chat/modelTurnInspection';
 
@@ -217,6 +218,26 @@ function RequestCodeCanvas({ snapshot }: { snapshot: ModelTurnView }) {
 
 const noop = () => undefined;
 
+/** Parsed messages per loaded turn, so switching tabs never parses a large archive again. */
+const parsedChats = new WeakMap<object, ModelTurnChat | null>();
+
+function readChat(
+  source: ArchivedModelTurnValue | ReadonlyArray<unknown> | undefined,
+  turn: { id: string; timestamp: number },
+  conversationId: string,
+): ModelTurnChat | undefined {
+  const cached = source ? parsedChats.get(source) : undefined;
+  if (cached !== undefined) return cached ?? undefined;
+  let chat: ModelTurnChat | undefined;
+  try {
+    chat = modelTurnChatMessages(source, turn, mediaId => chatService.modelTurnMediaUrl(conversationId, turn.id, mediaId));
+  } catch {
+    chat = undefined;
+  }
+  if (source) parsedChats.set(source, chat ?? null);
+  return chat;
+}
+
 /** Archived messages in the same read-only chat bubbles the live chat uses. */
 function ModelTurnBubbles({
   source,
@@ -230,18 +251,13 @@ function ModelTurnBubbles({
   view: 'canonical' | 'wire';
 }) {
   const { t } = useI18n();
+  const [display, setDisplay] = useState<'bubbles' | 'annotated'>('bubbles');
   const { id: dispatchId, timestamp } = snapshot.entry;
-  const chat = useMemo(() => {
-    try {
-      return modelTurnChatMessages(
-        source,
-        { id: dispatchId, timestamp },
-        mediaId => chatService.modelTurnMediaUrl(conversationId, dispatchId, mediaId),
-      );
-    } catch {
-      return undefined;
-    }
-  }, [conversationId, dispatchId, source, timestamp]);
+  const chat = useMemo(
+    () => readChat(source, { id: dispatchId, timestamp }, conversationId),
+    [conversationId, dispatchId, source, timestamp],
+  );
+  const provenance = view === 'wire' ? snapshot.provenance ?? [] : [];
 
   if (!chat) return <ModelTurnJsonPreview value={source} />;
 
@@ -259,7 +275,21 @@ function ModelTurnBubbles({
           </AccordionDetails>
         </Accordion>
       )}
-      {chat.messages.length === 0 ? (
+      {provenance.length > 0 && (
+        <ToggleButtonGroup
+          size="small"
+          exclusive
+          value={display}
+          onChange={(_event, value: 'bubbles' | 'annotated' | null) => { if (value) setDisplay(value); }}
+          sx={{ mb: 1 }}
+        >
+          <ToggleButton value="bubbles">{t('chat.debug.modelView')}</ToggleButton>
+          <ToggleButton value="annotated">{t('chat.debug.fullHistory')}</ToggleButton>
+        </ToggleButtonGroup>
+      )}
+      {provenance.length > 0 && display === 'annotated' ? (
+        <AnnotatedHistory provenance={provenance} />
+      ) : chat.messages.length === 0 ? (
         <Typography variant="body2" color="text.secondary" sx={{ p: 1 }}>
           {t('chat.debug.noConversation')}
         </Typography>

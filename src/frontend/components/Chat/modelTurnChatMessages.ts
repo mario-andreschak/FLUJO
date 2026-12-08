@@ -20,32 +20,50 @@ function contentText(content: unknown): string {
   return content.map(part => isRecord(part) && typeof part.text === 'string' ? part.text : '').filter(Boolean).join('\n');
 }
 
-/** Put the archive's media links back where the archive left placeholders, so images show as images. */
+/**
+ * Put the archive's media links back where the archive left placeholders, so
+ * images show as images. Values without placeholders are returned as they are.
+ */
 function restoreMedia(value: unknown, mediaUrl: (mediaId: string) => string): unknown {
-  if (Array.isArray(value)) return value.map(item => restoreMedia(item, mediaUrl));
-  if (!isRecord(value)) return value;
-  if (isArchivedMedia(value)) {
-    const media = value.__flujoArchivedMedia;
-    return media.encoding === 'data-url' || media.encoding === 'file' ? mediaUrl(media.id) : value;
+  if (Array.isArray(value)) {
+    const items = value.map(item => restoreMedia(item, mediaUrl));
+    return items.some((item, index) => item !== value[index]) ? items : value;
   }
-  const result: Record<string, unknown> = {};
-  for (const [key, child] of Object.entries(value)) result[key] = restoreMedia(child, mediaUrl);
-  return result;
+  if (!isRecord(value)) return value;
+  if (isArchivedMedia(value)) return mediaUrl(value.__flujoArchivedMedia.id);
+  let result: Record<string, unknown> | undefined;
+  for (const [key, child] of Object.entries(value)) {
+    // A media part keeps raw base64 in `data`; its stored copy is a link, so it goes in `url`.
+    if (key === 'data' && isRecord(child) && isArchivedMedia(child) && child.__flujoArchivedMedia.encoding === 'base64') {
+      result ??= { ...value };
+      delete result.data;
+      result.url = mediaUrl(child.__flujoArchivedMedia.id);
+      continue;
+    }
+    const restored = restoreMedia(child, mediaUrl);
+    if (restored !== child) {
+      result ??= { ...value };
+      result[key] = restored;
+    }
+  }
+  return result ?? value;
 }
 
 /**
  * Turn the messages stored with a model turn into the messages the chat renders.
  * Every message is parsed once from its archived JSON and its text is shown as
- * written: nothing is stringified again on the way to the screen.
+ * written: nothing is stringified again on the way to the screen. Returns
+ * undefined when the stored value is not a list of messages.
  */
 export function modelTurnChatMessages(
   source: ArchivedModelTurnValue | ReadonlyArray<unknown> | undefined,
   turn: Pick<ModelTurnIndexEntry, 'id' | 'timestamp'>,
   mediaUrl: (mediaId: string) => string,
-): ModelTurnChat {
+): ModelTurnChat | undefined {
   const items = source instanceof ArchivedModelTurnValue
-    ? (source.isArray ? source.items() : [])
-    : source ?? [];
+    ? (source.isArray ? source.items() : undefined)
+    : source === undefined ? [] : Array.isArray(source) ? source : undefined;
+  if (!items) return undefined;
   const system: string[] = [];
   const messages: ChatMessage[] = [];
   let index = 0;
@@ -57,7 +75,6 @@ export function modelTurnChatMessages(
       if (text.trim()) system.push(text);
       continue;
     }
-    // Provider wire messages carry no id or time; the bubbles need both.
     const message = restoreMedia(item, mediaUrl) as ChatMessage;
     messages.push({
       ...message,
