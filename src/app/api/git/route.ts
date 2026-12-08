@@ -19,6 +19,7 @@ import { assertMcpHostInstallationAllowed, createMcpInstallerEnvironment, McpHos
 import { loadItem } from '@/utils/storage/backend';
 import { realpath } from '@/utils/realpath';
 import { StorageKey } from '@/shared/types/storage';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/git/route');
 
@@ -520,7 +521,9 @@ async function POST_handler(request: NextRequest) {
   log.info(`Received new request [RequestID: ${requestId}]`);
   
   try {
-    const requestBody = await request.json();
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const requestBody = jsonBody.value;
     const { action, repoUrl, savePath, branch, buildCommand, installCommand, runCommand, env} = requestBody;
     
     log.debug(`Request parameters [${requestId}]`, { 

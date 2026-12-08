@@ -38,18 +38,35 @@ the signed digest, then checks every immutable alias before writing channels.
 Version, short-source and latest tags must all publish the same signed digest;
 latest is written last. An existing version or short-source alias with different
 bytes is refused, requiring the appropriate new version or original candidate.
-Main must still identify the release source before each write.
+Before each write, the release tag `v<version>` must still name the release source, main must still contain it, and the npm packages of that version must carry the bytes the npm release run signed at that commit. `latest` moves only when npm's `latest` is the same version.
 
 ## Consumer evidence
 
 Retain the image workflow run, source SHA, exact evidence artifact and registry
 digest. Verify provenance for each retained JSON file, requiring the official
-repository/workflow, main ref, exact source and workflow SHA, and hosted runners.
+repository/workflow, the release tag ref (`refs/tags/v<version>`; releases up to 3.49.0 were signed on `refs/heads/main`), exact source and workflow SHA, and hosted runners.
 Compare the source-lock and SBOM SHA-256 values with the evidence from that
-trusted source. For the image itself, use the fully qualified digest:
+trusted source.
+
+Take `<source-SHA>` from the npm release, never from the tag alone. A git tag is
+not protected the way main is, so a tag only says which commit someone named.
+The commit must be the one npm's signed record for `flujo-ai@<version>` names
+(signed by `publish-npm.yml` on `refs/heads/main`), and main must contain it.
+The second command prints that commit: use its output as `<source-SHA>`. Do not
+use `npm view ... gitHead`, which nobody signs. The third command checks the
+same record against that commit, and the last must print `ahead` or `identical`:
 
 ```text
-gh attestation verify oci://ghcr.io/mario-andreschak/flujo@sha256:<manifest-digest> --repo mario-andreschak/FLUJO --predicate-type https://slsa.dev/provenance/v1 --signer-workflow mario-andreschak/FLUJO/.github/workflows/publish-image.yml --source-digest <source-SHA> --signer-digest <source-SHA> --source-ref refs/heads/main --deny-self-hosted-runners
+npm pack flujo-ai@<version>
+gh attestation verify flujo-ai-<version>.tgz --repo mario-andreschak/FLUJO --predicate-type https://slsa.dev/provenance/v1 --cert-identity https://github.com/mario-andreschak/FLUJO/.github/workflows/publish-npm.yml@refs/heads/main --cert-oidc-issuer https://token.actions.githubusercontent.com --source-ref refs/heads/main --deny-self-hosted-runners --format json --jq '.[0].verificationResult.signature.certificate.sourceRepositoryDigest'
+gh attestation verify flujo-ai-<version>.tgz --repo mario-andreschak/FLUJO --predicate-type https://slsa.dev/provenance/v1 --cert-identity https://github.com/mario-andreschak/FLUJO/.github/workflows/publish-npm.yml@refs/heads/main --cert-oidc-issuer https://token.actions.githubusercontent.com --source-digest <source-SHA> --signer-digest <source-SHA> --source-ref refs/heads/main --deny-self-hosted-runners
+gh api repos/mario-andreschak/FLUJO/compare/<source-SHA>...main --jq .status
+```
+
+For the image itself, use the fully qualified digest:
+
+```text
+gh attestation verify oci://ghcr.io/mario-andreschak/flujo@sha256:<manifest-digest> --repo mario-andreschak/FLUJO --predicate-type https://slsa.dev/provenance/v1 --signer-workflow mario-andreschak/FLUJO/.github/workflows/publish-image.yml --source-digest <source-SHA> --signer-digest <source-SHA> --source-ref refs/tags/v<version> --deny-self-hosted-runners
 ```
 
 Repeat with `--predicate-type https://cyclonedx.org/bom` for its SBOM. Pull that

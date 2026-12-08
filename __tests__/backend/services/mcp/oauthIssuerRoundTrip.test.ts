@@ -8,7 +8,7 @@ jest.mock('@/utils/storage/backend', () => ({
 }));
 jest.mock('simple-git', () => ({ __esModule: true, simpleGit: jest.fn(() => ({ getRemotes: jest.fn(async () => []) })) }));
 
-import { loadServerConfigs, saveConfig } from '@/backend/services/mcp/config';
+import { loadServerConfigs, replaceServerConfigs } from '@/backend/services/mcp/config';
 import { MCPOAuthClientProvider } from '@/backend/services/mcp/oauth';
 import { StorageKey } from '@/shared/types/storage';
 import type { MCPStreamableConfig } from '@/shared/types/mcp';
@@ -30,7 +30,7 @@ it('round-trips operator issuer, exact SDK credential stamps and issued_at throu
     rootPath: '', env: {}, disabled: true, source: { type: 'remote' },
     _buildCommand: '', _installCommand: '',
     oauthClientId: 'synthetic-manual-client', oauthIssuer: issuer };
-  await saveConfig(new Map([[config.name, config]]));
+  await replaceServerConfigs(new Map([[config.name, config]]));
   const provider = new MCPOAuthClientProvider(await loaded(), 'http://127.0.0.1:4200/api/oauth/callback');
   await provider.saveClientInformation({ client_id: 'synthetic-registered-client', issuer,
     redirect_uris: ['http://127.0.0.1:4200/api/oauth/callback'] });
@@ -40,7 +40,7 @@ it('round-trips operator issuer, exact SDK credential stamps and issued_at throu
   await expect(provider.clientInformation()).resolves.toMatchObject({ issuer });
   await expect(provider.tokens()).resolves.toMatchObject({ issuer, issued_at: expect.any(Number) });
   const before = JSON.stringify(mockStore[StorageKey.MCP_SERVERS]);
-  await saveConfig(new Map([[first.name, first]]));
+  await replaceServerConfigs(new Map([[first.name, first]]));
   expect(JSON.stringify(mockStore[StorageKey.MCP_SERVERS])).toBe(before);
   const reloadedProvider = new MCPOAuthClientProvider(await loaded(), 'http://127.0.0.1:4200/api/oauth/callback');
   await expect(reloadedProvider.clientInformation()).resolves.toMatchObject({ client_id: 'synthetic-registered-client', issuer });

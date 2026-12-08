@@ -225,7 +225,6 @@ const ServerModal: React.FC<ServerModalProps> = ({
           open={changeHistoryOpen}
           kind="mcp-server"
           itemId={initialConfig.name}
-          itemLabel="MCP server"
           onClose={() => setChangeHistoryOpen(false)}
           onRestored={() => {
             // The open form still shows the replaced settings; close it and show the list again.

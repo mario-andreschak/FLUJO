@@ -18,6 +18,7 @@ import { resolveRunVars } from '@/utils/shared/resolveRunVars';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { NextRequest, NextResponse } from 'next/server';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 type RouteContext = { params: Promise<{ conversationId: string }> };
 
@@ -162,12 +163,9 @@ async function POST_handler(
   if (notLocal) return notLocal;
 
   const { conversationId } = await params;
-  let body: { nodeId?: unknown; targetConversationId?: unknown };
-  try {
-    body = await request.json();
-  } catch {
-    return jsonNoStore({ error: 'Invalid JSON body' }, 400);
-  }
+  const jsonBody = await readJsonBody(request);
+  if (!jsonBody.ok) return jsonBody.response;
+  const body: { nodeId?: unknown; targetConversationId?: unknown } = jsonBody.value;
 
   const nodeId = typeof body.nodeId === 'string' ? body.nodeId.trim() : '';
   const targetConversationId =

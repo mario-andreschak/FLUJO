@@ -3,6 +3,7 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { advanceHarnessRun, cancelHarnessRun, getHarnessRun, promoteHarnessRun } from '@/backend/services/harness/service';
 import { harnessBody, harnessErrorResponse } from '../_helpers';
+import { contentDisposition } from '@/shared/contentDisposition';
 
 export const runtime = 'nodejs';
 export const maxDuration = 200;
@@ -15,7 +16,7 @@ export const GET = withWorkspaceRoute(async (request: Request, context: Context)
     const id = z.uuid().parse((await context.params).id);
     const run = await getHarnessRun(id);
     return Response.json(run, { headers: { 'Cache-Control': 'no-store',
-      ...(new URL(request.url).searchParams.has('download') ? { 'Content-Disposition': `attachment; filename="harness-${id}.json"` } : {}),
+      ...(new URL(request.url).searchParams.has('download') ? { 'Content-Disposition': contentDisposition('attachment', `harness-${id}.json`) } : {}),
     } });
   } catch (error) { return harnessErrorResponse(error); }
 });

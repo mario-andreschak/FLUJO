@@ -12,6 +12,7 @@ import { submitFeedback } from '@/backend/utils/packageRegistryClient';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/registry/feedback/route');
 
@@ -38,12 +39,9 @@ async function POST_handler(request: NextRequest) {
   const locked = await assertUnlocked();
   if (locked) return locked;
 
-  let json: unknown;
-  try {
-    json = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-  }
+  const jsonBody = await readJsonBody(request);
+  if (!jsonBody.ok) return jsonBody.response;
+  const json: unknown = jsonBody.value;
 
   const parsed = feedbackSchema.safeParse(json);
   if (!parsed.success) {

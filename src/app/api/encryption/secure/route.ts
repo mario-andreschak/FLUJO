@@ -21,6 +21,7 @@ import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
 import { workspaceAdminStepRefused } from '@/backend/services/accounts/workspaceAdminStep';
 import { v4 as uuidv4 } from 'uuid';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/encryption/secure/route');
 
@@ -36,7 +37,9 @@ async function POST_handler(req: NextRequest) {
   if (notLocal) return notLocal;
 
   try {
-    const { action, password, oldPassword, newPassword, data, token } = await req.json();
+    const jsonBody = await readJsonBody(req);
+    if (!jsonBody.ok) return jsonBody.response;
+    const { action, password, oldPassword, newPassword, data, token } = jsonBody.value;
 
     if (!action) {
       log.error(`Missing action parameter`, { requestId });

@@ -7,7 +7,7 @@ import type { MCPStdioConfig } from '@/shared/types/mcp';
 import { createStdioTransport, resolveStdioLaunch } from '@/backend/services/mcp/connection';
 import { createBetaTransport, createNewBetaClient } from '@/backend/services/mcp/betaClient';
 import { getManagedTrustedHost } from '@/backend/services/mcp/trustedHost';
-import { saveConfig } from '@/backend/services/mcp/config';
+import { replaceServerConfigs } from '@/backend/services/mcp/config';
 import { resolveRuntimeHomeIsolation } from '@/backend/services/mcp/runtimeHomeIsolation';
 import { approveBundledHostConsent, previewBundledHostConsent } from '@/backend/services/security/bundledMcpConsent';
 import { installBundledFixtureOwner } from './fixtures/bundledFixtureOwner';
@@ -106,7 +106,7 @@ beforeAll(() => {
 beforeEach(async () => {
   if (ownedCases.size) throw new Error('A prior owned package-runner case has not finished cleanup.');
   approve();
-  expect(await saveConfig(new Map([[config.name, config]]))).toMatchObject({ success: true });
+  expect(await replaceServerConfigs(new Map([[config.name, config]]))).toMatchObject({ success: true });
 });
 afterAll(() => {
   if (ownedCases.size) throw new Error('Cannot mutate package-runner fixture settings or files while an owned case is active.');
@@ -158,7 +158,7 @@ test.each(['v1', 'beta'])('%s honors a genuinely approved package-runner host-ho
     env: { ...config.env, HOME: home, USERPROFILE: home, NPM_CONFIG_CACHE: path.join(home, '.npm') },
     trustedHost: { ...policy, runtimeHome: 'host' as const } };
   approve(host);
-  expect(await saveConfig(new Map([[host.name, host]]))).toMatchObject({ success: true });
+  expect(await replaceServerConfigs(new Map([[host.name, host]]))).toMatchObject({ success: true });
   const transport = era === 'v1' ? await createStdioTransport(host, { isolateRuntimeHome: false })
     : await createBetaTransport(host, { isolateRuntimeHome: false });
   const client = era === 'v1' ? new Client({ name: 'synthetic-host-probe', version: '1.0.0' }) : createNewBetaClient(host);
@@ -276,7 +276,7 @@ test.each(['isolated', 'host'] as const)('a %s approval cannot survive a runtime
     trustedHost: { ...policy, runtimeHome: initialMode,
       environmentNames: [...policy.environmentNames, 'SYNTHETIC_STARTUP_MARKER'] } };
   approve(current);
-  expect(await saveConfig(new Map([[current.name, current]]))).toMatchObject({ success: true });
+  expect(await replaceServerConfigs(new Map([[current.name, current]]))).toMatchObject({ success: true });
   const transport = await createStdioTransport(current, { isolateRuntimeHome: initialMode === 'isolated' });
   const source = path.join(policy.packageRunner!.packageDirectory, 'node_modules', 'owned-probe', 'server.cjs');
   const actualOpen = fs.promises.open.bind(fs.promises);
@@ -286,7 +286,7 @@ test.each(['isolated', 'host'] as const)('a %s approval cannot survive a runtime
     const handle = await actualOpen(filename, flags, mode);
     if (String(filename) === source && !flipped) {
       flipped = true;
-      expect(await saveConfig(new Map([[current.name, { ...current, runtimeHomeMode: other }]]))).toMatchObject({ success: true });
+      expect(await replaceServerConfigs(new Map([[current.name, { ...current, runtimeHomeMode: other }]]))).toMatchObject({ success: true });
     }
     return handle;
   });

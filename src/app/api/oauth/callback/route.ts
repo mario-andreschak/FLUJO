@@ -3,6 +3,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { NextRequest, NextResponse } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { loadServerConfigs, saveConfig } from '@/backend/services/mcp/config';
+import { withServerConfigTurn, type ServerConfigTurn } from '@/backend/services/mcp/serverConfigTurn';
 import { MCPStreamableConfig } from '@/shared/types/mcp';
 import { auth } from '@modelcontextprotocol/sdk/client/auth.js';
 import { createOAuthClientProvider, matchesOAuthState, oauthStateWorkspace } from '@/backend/services/mcp/oauth';
@@ -112,6 +113,25 @@ async function handleWorkspaceCallback(
   const lock = await assertUnlocked();
   if (lock) return lock as NextResponse;
 
+  const consumed = await withServerConfigTurn(turn => consumeState(request, params, workspace, turn));
+  if (consumed instanceof NextResponse) return consumed;
+  const { serverConfig, discovery } = consumed;
+
+  return handleCallback(request, params, {
+    serverName: serverConfig.name,
+    workspace,
+    config: serverConfig,
+    discovery,
+  });
+}
+
+/** Find the server this callback's state belongs to and consume the state, in one app list turn. */
+async function consumeState(
+  request: NextRequest,
+  params: CallbackParams,
+  workspace: string,
+  turn: ServerConfigTurn,
+): Promise<NextResponse | { serverConfig: MCPStreamableConfig; discovery: NonNullable<MCPStreamableConfig['oauthStateDiscovery']> }> {
   const configsResult = await loadServerConfigs();
   if (!Array.isArray(configsResult)) {
     log.error('Failed to load MCP server configs while validating OAuth state', configsResult);
@@ -153,7 +173,7 @@ async function handleWorkspaceCallback(
   serverConfig.oauthStateWorkspace = undefined;
   serverConfig.oauthStateCreatedAt = undefined;
   serverConfig.oauthStateDiscovery = undefined;
-  const saveResult = await saveConfig(new Map(configsResult.map(config => [config.name, config])));
+  const saveResult = await saveConfig(new Map(configsResult.map(config => [config.name, config])), turn);
   if (!saveResult.success) {
     log.error('Failed to consume OAuth callback state', saveResult);
     return redirectToMcp(request, workspace, {
@@ -161,13 +181,7 @@ async function handleWorkspaceCallback(
       error_description: 'Failed to consume OAuth state',
     });
   }
-
-  return handleCallback(request, params, {
-    serverName: serverConfig.name,
-    workspace,
-    config: serverConfig,
-    discovery: discovery!,
-  });
+  return { serverConfig, discovery: discovery! };
 }
 
 /** Select only an existing workspace; validation inside the route remains authoritative. */

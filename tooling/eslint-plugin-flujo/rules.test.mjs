@@ -1,4 +1,7 @@
-import { describe, it } from 'node:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, describe, it } from 'node:test';
 import tsParser from '@typescript-eslint/parser';
 import { RuleTester } from 'eslint';
 import plugin from './index.mjs';
@@ -276,6 +279,38 @@ tester.run('mcp-feature-defaults', rules['mcp-feature-defaults'], {
   ],
 });
 
+tester.run('json-body-through-helper', rules['json-body-through-helper'], {
+  valid: [
+    'export async function POST(request: Request) { const body = await readJsonBody(request); return body; }',
+    'export async function POST(request: Request) { return readJsonBodyOr(request, null); }',
+    'async function load() { const response = await fetch("/x"); return response.json(); }',
+    'export async function GET() { return Response.json({ ok: true }); }',
+    'export async function POST(request: Request) { try { const body = await readJsonBody(request); if (!body.ok) return body.response; } catch (error) { return fail(error); } }',
+  ],
+  invalid: [
+    { code: 'export async function POST(request: Request) { return await request.json(); }', errors: [{ messageId: 'rawJson' }] },
+    { code: 'export async function PUT(req: Request) { return req.json().catch(() => null); }', errors: [{ messageId: 'rawJson' }] },
+    { code: 'export async function PATCH(incoming: Request) { return incoming.json(); }', errors: [{ messageId: 'rawJson' }] },
+    { code: 'export const DELETE = async (event: Request) => event.json();', errors: [{ messageId: 'rawJson' }] },
+    { code: 'async function parse(request: Request) { return request.json(); }', errors: [{ messageId: 'rawJson' }] },
+    { code: 'export async function POST(request: Request) { try { const body = await readJsonBody(request); if (!body.ok) return body.response; } catch { /* empty body is fine */ } }', errors: [{ messageId: 'lenientCatch' }] },
+  ],
+});
+
+tester.run('content-disposition-through-helper', rules['content-disposition-through-helper'], {
+  valid: [
+    "const headers = { 'Content-Disposition': contentDisposition('inline', name) };",
+    "headers.set('Content-Disposition', contentDisposition('attachment', 'a.zip'));",
+    "const headers = { 'Content-Type': 'application/zip' };",
+    "const value = response.headers.get('Content-Disposition');",
+  ],
+  invalid: [
+    { code: "const headers = { 'Content-Disposition': `inline; filename=\"${name}\"` };", errors: [{ messageId: 'rawDisposition' }] },
+    { code: "const headers = { 'content-disposition': 'attachment; filename=a.zip' };", errors: [{ messageId: 'rawDisposition' }] },
+    { code: "headers.set('Content-Disposition', `attachment; filename=\"${name}\"`);", errors: [{ messageId: 'rawDisposition' }] },
+  ],
+});
+
 tester.run('route-request-required', rules['route-request-required'], {
   valid: [
     'export async function GET(request: Request) { return request; }',
@@ -301,5 +336,50 @@ tester.run('route-request-required', rules['route-request-required'], {
       ].join('\n'),
       errors: [{ messageId: 'optionalRequest' }],
     },
+  ],
+});
+
+// A test skipped on Linux, where the full run checks test-baseline.json, needs its entry there (#1590).
+const skipBaselineDir = mkdtempSync(path.join(os.tmpdir(), 'flujo-skip-baseline-'));
+after(() => rmSync(skipBaselineDir, { recursive: true, force: true }));
+const skipBaselineFile = path.join(skipBaselineDir, 'test-baseline.json');
+writeFileSync(skipBaselineFile, JSON.stringify({
+  stages: {
+    ci: {
+      intentionalSkips: [
+        { suite: '__tests__/mcp/shares.test.ts', name: 'shared folders opens a share', reason: 'Windows shares only exist on Windows.', platforms: ['linux', 'darwin'] },
+        { suite: '__tests__/mcp/shares.test.ts', name: 'no reason given', reason: ' ' },
+      ],
+    },
+    isolated: { intentionalSkips: [{ suite: '__tests__/mcp/shares.test.ts', name: 'listed in the wrong stage', reason: 'Windows only.' }] },
+  },
+}));
+const skipCase = (code, extra = {}) => ({
+  code, filename: path.join(process.cwd(), '__tests__', 'mcp', 'shares.test.ts'), options: [{ baselineFile: skipBaselineFile }], ...extra,
+});
+
+tester.run('platform-skip-needs-baseline', rules['platform-skip-needs-baseline'], {
+  valid: [
+    skipCase("const onWindows = process.platform === 'win32' ? it : it.skip;\ndescribe('shared folders', () => { onWindows('opens a share', () => {}); });"),
+    skipCase("describe('shared folders', () => { (process.platform === 'win32' ? it : it.skip)('opens a share', () => {}); });"),
+    skipCase("const posix = process.platform === 'win32' ? it.skip : it;\nposix('reads a fifo', () => {});"),
+    skipCase("const live = process.env.LIVE === '1' ? it : it.skip;\nlive('talks to the provider', () => {});"),
+    skipCase("it('runs everywhere', () => {});\nit.skip('skipped everywhere is the baseline check\\'s own business', () => {});"),
+    skipCase("const isWindows = process.platform === 'win32';\nconst onWindows = isWindows ? describe : describe.skip;\nonWindows('shared folders', () => { it('opens a share', () => {}); });"),
+  ],
+  invalid: [
+    skipCase("const onWindows = process.platform === 'win32' ? it : it.skip;\nonWindows('opens a share', () => {});", {
+      errors: [{ messageId: 'missing', data: { platforms: 'linux', suite: '__tests__/mcp/shares.test.ts', name: 'opens a share', stage: 'ci', platformList: '"linux", "darwin"' } }],
+    }),
+    skipCase("const onWindows = process.platform === 'win32' ? describe : describe.skip;\nonWindows('shared folders', () => { it('opens a share', () => {}); it('closes a share', () => {}); });", {
+      errors: [{ messageId: 'missing', data: { platforms: 'linux', suite: '__tests__/mcp/shares.test.ts', name: 'shared folders closes a share', stage: 'ci', platformList: '"linux", "darwin"' } }],
+    }),
+    // The full run checks a suite only against its own stage's entries.
+    skipCase("(process.platform === 'win32' ? it : it.skip)('listed in the wrong stage', () => {});", { errors: [{ messageId: 'missing' }] }),
+    skipCase("describe('x', () => { (os.platform() !== 'linux' ? test : test.skip)('not on linux', () => {}); });", { errors: [{ messageId: 'missing' }] }),
+    skipCase("it.skipIf(process.platform === 'linux')('skips on linux', () => {});", { errors: [{ messageId: 'missing' }] }),
+    skipCase("test.runIf(['win32', 'darwin'].includes(process.platform))('runs off linux', () => {});", { errors: [{ messageId: 'missing' }] }),
+    skipCase("const onWindows = process.platform === 'win32' && process.env.CI !== '1' ? it : it.skip;\nonWindows('no reason given', () => {});", { errors: [{ messageId: 'missing' }] }),
+    skipCase("const onWindows = process.platform === 'win32' ? it : it.skip;\nconst title = 'opens';\nonWindows(`${title} a share`, () => {});", { errors: [{ messageId: 'unnamed' }] }),
   ],
 });

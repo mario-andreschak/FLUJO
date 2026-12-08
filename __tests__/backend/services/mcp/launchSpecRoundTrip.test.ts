@@ -19,7 +19,7 @@ jest.mock('simple-git', () => ({
   simpleGit: jest.fn(() => ({ getRemotes: jest.fn(async () => []) })),
 }));
 
-import { loadServerConfigs, saveConfig } from '@/backend/services/mcp/config';
+import { loadServerConfigs, replaceServerConfigs } from '@/backend/services/mcp/config';
 import { StorageKey } from '@/shared/types/storage';
 import type { MCPServerConfig, MCPStreamableConfig } from '@/shared/types/mcp';
 
@@ -44,7 +44,7 @@ beforeEach(() => {
 });
 
 const roundTrip = async (config: MCPServerConfig): Promise<MCPServerConfig> => {
-  await saveConfig(new Map([[config.name, config]]));
+  await replaceServerConfigs(new Map([[config.name, config]]));
   const loaded = await loadServerConfigs();
   if (!Array.isArray(loaded)) throw new Error('expected configs');
   return loaded[0];

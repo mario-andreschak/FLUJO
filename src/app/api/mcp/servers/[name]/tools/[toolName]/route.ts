@@ -5,6 +5,7 @@ import { createLogger } from '@/utils/logger';
 import { mcpService } from '@/backend/services/mcp';
 import { formatErrorResponse } from '@/utils/mcp/utils';
 import { json } from '../../../../_helpers';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/mcp/servers/[name]/tools/[toolName]/route');
 
@@ -27,7 +28,9 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
 
   try {
     const { name, toolName } = await params;
-    const body = await request.json();
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const body = jsonBody.value;
     const args = body?.args;
     const timeout = body?.timeout;
     const source = body?.source;

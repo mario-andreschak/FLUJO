@@ -3,6 +3,7 @@ import { OAuthClientMetadata, OAuthClientInformation, OAuthTokens, OAuthClientIn
 import { createLogger } from '@/utils/logger';
 import { MCPStreamableConfig } from '@/shared/types/mcp';
 import { loadServerConfigs, saveConfig } from './config';
+import { withServerConfigTurn, type ServerConfigTurn } from './serverConfigTurn';
 import { resolveAndDecryptApiKey } from '@/backend/utils/resolveGlobalVars';
 import { getCurrentWorkspace, getWorkspaceDataDir, normalizeWorkspaceName } from '@/utils/workspace';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -445,10 +446,10 @@ export class MCPOAuthClientProvider implements OAuthClientProvider {
    * "invalid refresh_token" failure that no amount of retrying can fix.
    */
   private async persist(update: Partial<MCPStreamableConfig>): Promise<void> {
-    await withAuthorizationLock(() => this.persistWithinLock(update));
+    await withAuthorizationLock(() => withServerConfigTurn(turn => this.persistWithinLock(update, turn)));
   }
 
-  private async persistWithinLock(update: Partial<MCPStreamableConfig>): Promise<void> {
+  private async persistWithinLock(update: Partial<MCPStreamableConfig>, turn: ServerConfigTurn): Promise<void> {
     try {
       const configs = await loadServerConfigs();
       if (!Array.isArray(configs)) throw new Error('OAuth storage unavailable');
@@ -459,9 +460,9 @@ export class MCPOAuthClientProvider implements OAuthClientProvider {
       // Merge only this write into the latest record so refresh/registration
       // cannot roll back another request's pending nonce, verifier or tokens.
       const current = configMap.get(this.config.name);
-      if (current && current.transport !== 'streamable') throw new Error('OAuth server configuration changed');
-      configMap.set(this.config.name, { ...(current ?? this.config), ...update });
-      const result = await saveConfig(configMap);
+      if (current?.transport !== 'streamable') throw new Error('OAuth server configuration changed');
+      configMap.set(this.config.name, { ...current, ...update });
+      const result = await saveConfig(configMap, turn);
       if (!result.success) throw new Error('OAuth storage unavailable');
       Object.assign(this.config, update);
     } catch {
@@ -596,14 +597,14 @@ export class MCPOAuthClientProvider implements OAuthClientProvider {
     
     // Persist the URL with its nonce/verifier, so another reconnect can reuse the
     // pending sign-in instead of invalidating a consent page already open.
-    await withAuthorizationLock(async () => {
+    await withAuthorizationLock(() => withServerConfigTurn(async (turn) => {
       const configs = await loadServerConfigs();
       const current = Array.isArray(configs) ? configs.find(config => config.name === this.config.name) as MCPStreamableConfig | undefined : undefined;
       if (this.config.oauthState && current?.oauthState !== this.config.oauthState) {
         throw new Error('Sign-in was restarted or cancelled. Select Authenticate again.');
       }
-      await this.persistWithinLock({ authorizationUrl: authorizationUrl.toString() });
-    });
+      await this.persistWithinLock({ authorizationUrl: authorizationUrl.toString() }, turn);
+    }));
     
     // Throw a specific error that indicates OAuth authentication is required
     // This will be caught by the connection logic and handled appropriately
@@ -614,7 +615,7 @@ export class MCPOAuthClientProvider implements OAuthClientProvider {
 
   async saveCodeVerifier(codeVerifier: string): Promise<void> {
     log.debug(`Saving code verifier for ${this.config.name}`);
-    await withAuthorizationLock(async () => {
+    await withAuthorizationLock(() => withServerConfigTurn(async (turn) => {
       const configs = await loadServerConfigs();
       const pending = Array.isArray(configs) ? configs.find(config => config.name === this.config.name) as MCPStreamableConfig | undefined : undefined;
       if (pending?.oauthState && pending.oauthState !== this.config.oauthState
@@ -639,8 +640,8 @@ export class MCPOAuthClientProvider implements OAuthClientProvider {
         oauthStateCreatedAt: this.config.oauthStateCreatedAt,
         oauthStateDiscovery: this.config.oauthStateDiscovery,
         authorizationUrl: undefined,
-      });
-    });
+      }, turn);
+    }));
     log.debug(`Code verifier saved for ${this.config.name}`);
   }
 

@@ -9,6 +9,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findPages, pageRoutes } from './check-feature-map.mjs';
+import {
+  MODES, buildFreshness, buildInProgress, buildInputFiles, fileStat, inputFingerprint, memoryReport, processTreeBytes, readProcessTable, recordBuild, withBuildLock,
+} from './flujo-drive-instance.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA_DIR_PREFIX = 'flujo-drive-data-';
@@ -49,12 +52,18 @@ const STATES = new Set(['checked', 'unchecked', 'disabled', 'enabled', 'filled',
 export const USAGE = `Usage: node scripts/flujo-drive.mjs <command> [options]
 
 Instance (one per checkout, never the instance on port 4200):
-  launch [--port N] [--data-dir DIR] [--timeout SECONDS]
+  launch [--mode dev|start] [--port N] [--data-dir DIR] [--timeout SECONDS]
                       Start a throwaway FLUJO with an empty data folder; returns once a page renders
                       (waits up to 30 minutes by default, and stops early if it keeps running out of memory).
-  doctor              Read-only: is the instance this tool started alive, on its port, and serving pages?
+                      --mode dev (default) compiles each page on its first visit and keeps it in memory: for a
+                      quick look at the page you are changing. --mode start runs the production build, which
+                      stays small however many pages you open: for checks that walk many pages. It reuses
+                      .next when nothing it is built from changed since, and runs "npm run build" otherwise.
+  doctor              Read-only: is the instance this tool started alive, on its port, and serving pages,
+                      and how much memory does it hold?
   warm [ROUTE...]     Load every page once (default: all pages without [params]) so dev mode compiles them
                       before you drive; the first compile of a large page takes up to a few minutes.
+                      Not needed with --mode start.
   stop                Stop only the instance this tool started and delete the data folder it created.
                       Evidence is kept.
 
@@ -229,20 +238,71 @@ export function tail(file, lines = 25) {
   }
 }
 
+export function launchMode(options) {
+  const mode = options.mode ?? 'dev';
+  if (!MODES.includes(mode)) throw new Error(`--mode must be ${MODES.join(' or ')}, not "${mode}".`);
+  return mode;
+}
+
+/** The arguments for scripts/launch-next.mjs in each mode. */
+export function nextArgs(mode, port) {
+  return [mode, ...(mode === 'dev' ? ['--webpack'] : []), '-p', String(port), '-H', '127.0.0.1'];
+}
+
+/** Runs "npm run build" into the log, saying every minute that it is still going. */
+async function build(logFile, log) {
+  const out = openSync(logFile, 'w');
+  const child = spawn('npm run build', { cwd: ROOT, shell: true, stdio: ['ignore', out, out], windowsHide: true });
+  closeSync(out);
+  const started = Date.now();
+  const ticker = setInterval(() => log(`Still building (${Math.round((Date.now() - started) / 60_000)} min so far).`), 60_000);
+  const code = await new Promise((resolve) => { child.once('exit', resolve); child.once('error', () => resolve(1)); });
+  clearInterval(ticker);
+  if (code !== 0) throw new Error(`"npm run build" failed (exit ${code}). Last log lines:\n${tail(logFile)}`);
+}
+
+/**
+ * Reuses the production build when nothing it is built from changed since; builds it otherwise.
+ * The fingerprint is taken before the build starts, so an edit made while it runs makes it stale.
+ */
+async function ensureProductionBuild(log) {
+  const key = path.basename(STATE_FILE, '.json');
+  await withBuildLock(path.join(HOME, `build-${key}.lock`), async () => {
+    for (let told = false; await buildInProgress(ROOT, { statOf: fileStat, now: Date.now() }); told = true) {
+      if (!told) log('A build started outside flujo-drive is still writing the build folder; waiting until it is done.');
+      await new Promise((resolve) => { setTimeout(resolve, 10_000); });
+    }
+    const files = await buildInputFiles(ROOT);
+    const freshness = await buildFreshness(ROOT, { files, statOf: fileStat });
+    if (freshness.kind === 'current') {
+      log('Reusing the production build: nothing it is built from changed since.');
+      return;
+    }
+    const logFile = path.join(HOME, `build-${key}.log`);
+    const why = { missing: 'There is no production build yet', stale: 'Files the production build is made from changed since' }[freshness.kind];
+    log(`${freshness.newer ? `${freshness.newer} changed after the last production build` : why}, so running "npm run build" first (log: ${logFile}).`);
+    const fingerprint = await inputFingerprint(ROOT, files, fileStat);
+    await build(logFile, log);
+    recordBuild(ROOT, fingerprint);
+  }, { isAlive, log });
+}
+
 async function launch(options, log) {
   const existing = readState();
   if (existing && isAlive(existing.pid)) {
     throw new Error(`An instance from this tool is already running at ${existing.baseUrl} (pid ${existing.pid}). Run "stop" first.`);
   }
+  const mode = launchMode(options);
   const port = options.port ? Number(options.port) : await freePort();
   if (!Number.isInteger(port) || RESERVED_PORTS.has(port)) throw new Error(`Port ${options.port} is reserved or invalid; 4200 belongs to the everyday FLUJO.`);
   mkdirSync(HOME, { recursive: true, mode: 0o700 });
+  if (mode === 'start') await ensureProductionBuild(log);
   const ownsDataDir = !options['data-dir'];
   const dataDir = path.resolve(options['data-dir'] || mkdtempSync(path.join(os.tmpdir(), DATA_DIR_PREFIX)));
   mkdirSync(dataDir, { recursive: true });
   const logFile = path.join(HOME, `instance-${port}.log`);
   const out = openSync(logFile, 'w');
-  const child = spawn(process.execPath, ['scripts/launch-next.mjs', 'dev', '--webpack', '-p', String(port), '-H', '127.0.0.1'], {
+  const child = spawn(process.execPath, ['scripts/launch-next.mjs', ...nextArgs(mode, port)], {
     cwd: ROOT,
     env: { ...process.env, FLUJO_DATA_DIR: dataDir, FLUJO_PORT: String(port) },
     detached: true,
@@ -252,9 +312,11 @@ async function launch(options, log) {
   closeSync(out);
   child.unref();
   const baseUrl = `http://127.0.0.1:${port}/`;
-  const state = { pid: child.pid, port, baseUrl, dataDir, ownsDataDir, logFile, root: ROOT, startedAt: new Date().toISOString() };
+  const state = { pid: child.pid, port, baseUrl, mode, dataDir, ownsDataDir, logFile, root: ROOT, startedAt: new Date().toISOString() };
   writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), { mode: 0o600 });
-  log(`Starting FLUJO at ${baseUrl} (pid ${child.pid}, data ${dataDir}). The first page compile can take ten minutes or more.`);
+  log(mode === 'dev'
+    ? `Starting FLUJO in dev mode at ${baseUrl} (pid ${child.pid}, data ${dataDir}). The first page compile can take ten minutes or more.`
+    : `Starting FLUJO from the production build at ${baseUrl} (pid ${child.pid}, data ${dataDir}).`);
   const started = Date.now();
   const deadline = started + Number(options.timeout || 1800) * 1000;
   let minutes = 0;
@@ -267,7 +329,7 @@ async function launch(options, log) {
       log(`Ready: ${baseUrl}\nLog: ${logFile}`);
       return 0;
     }
-    if (Date.now() - started >= (minutes + 1) * 60_000) log(`Still compiling (${++minutes} min so far).`);
+    if (Date.now() - started >= (minutes + 1) * 60_000) log(`Still ${mode === 'dev' ? 'compiling' : 'starting'} (${++minutes} min so far).`);
     await new Promise((resolve) => { setTimeout(resolve, 2_000); });
   }
   throw new Error(`FLUJO did not become ready in time. It is still running; use "doctor" or "stop". Last log lines:\n${tail(logFile)}`);
@@ -289,13 +351,24 @@ async function doctor(log) {
     [path.resolve(state.root) === ROOT, `started from this checkout (${state.root})`],
   ];
   for (const [ok, label] of checks) log(`${ok ? '✓' : '✗'} ${label}`);
+  if (alive) {
+    const rows = await readProcessTable();
+    const { line, note } = memoryReport({ bytes: rows && processTreeBytes(rows, state.pid), mode: state.mode ?? 'dev' });
+    log(line);
+    if (note) log(`! ${note}`);
+  }
   log(`Log: ${state.logFile}`);
   return checks.every(([ok]) => ok) ? 0 : 1;
 }
 
 async function warm(routes, options, log) {
-  const baseUrl = options['base-url'] || readState()?.baseUrl;
+  const state = options['base-url'] ? undefined : readState();
+  const baseUrl = options['base-url'] || state?.baseUrl;
   if (!baseUrl) throw new Error('No instance to warm. Run "launch" first, or pass --base-url.');
+  if (state?.mode === 'start') {
+    log('Not needed: this instance runs the production build, which has every page compiled already.');
+    return 0;
+  }
   const targets = routes.length ? routes : pageRoutes(findPages(path.join(ROOT, 'src/app'))).filter((route) => !route.includes('['));
   let failed = 0;
   for (const route of targets) {

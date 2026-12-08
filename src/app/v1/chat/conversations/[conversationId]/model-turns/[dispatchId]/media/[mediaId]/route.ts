@@ -5,6 +5,7 @@ import { MODEL_TURN_ARCHIVE_READ_LIMITS, ModelTurnArchiveReadError } from '@/bac
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { NextRequest, NextResponse } from 'next/server';
+import { contentDisposition } from '@/shared/contentDisposition';
 
 async function GET_handler(
   request: NextRequest,
@@ -38,7 +39,7 @@ async function GET_handler(
       'Cache-Control': 'private, max-age=31536000, immutable',
       'X-Content-Type-Options': 'nosniff',
       ...(media.descriptor.filename
-        ? { 'Content-Disposition': `inline; filename="${media.descriptor.filename.replace(/["\r\n]/g, '_')}"` }
+        ? { 'Content-Disposition': contentDisposition('inline', media.descriptor.filename) }
         : {}),
     },
   });

@@ -2,13 +2,14 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { modelService } from '@/backend/services/model';
 import { selectVerifiedAvatarWorkModel } from '@/backend/services/avatar/workModel';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 export const runtime = 'nodejs';
 
 async function POST_handler(request: Request) {
   const locked = await assertUnlocked();
   if (locked) return locked;
-  const body = await request.json().catch(() => null);
+  const body = await readJsonBodyOr(request, null);
   if (typeof body?.modelId !== 'string' || !body.modelId || body.modelId.length > 256) {
     return Response.json({ error: 'Choose a saved model.' }, { status: 400 });
   }

@@ -78,3 +78,11 @@ it('does not overwrite a simultaneous authorization whose URL is still being sav
   expect(results[1]).toMatchObject({ status: 'rejected', reason: { name: 'OAuthAuthorizationInProgress' } });
   expect(stored.oauthState).toBe(state);
 });
+
+it('never brings back an app that was deleted while its sign-in data waited to be saved (#1577)', async () => {
+  const connectionCopy = structuredClone(stored);
+  mockLoad.mockImplementation(async () => []);
+  await expect(new MCPOAuthClientProvider(connectionCopy, callback).saveTokens({ issuer, access_token: 'late', token_type: 'bearer' }))
+    .rejects.toThrow('OAuth credential persistence failed');
+  expect(mockSave).not.toHaveBeenCalled();
+});

@@ -60,6 +60,11 @@ childProcess.spawnSync = (command, args) => {
     if (args[1] === 'repos/mario-andreschak/FLUJO/git/ref/heads/main') {
       return { status: 0, stdout: process.env.RELEASE_TEST_MAIN_HEAD ?? 'a'.repeat(40) };
     }
+    if (args[1].startsWith('repos/mario-andreschak/FLUJO/git/ref/tags/')) {
+      if (!process.env.RELEASE_TEST_TAG) return { status: 1, stdout: '', stderr: 'gh: Not Found (HTTP 404)' };
+      return { status: 0, stdout: JSON.stringify({ object: { type: 'commit', sha: process.env.RELEASE_TEST_TAG } }) };
+    }
+    if (args[1].startsWith('repos/mario-andreschak/FLUJO/compare/')) return { status: 0, stdout: process.env.RELEASE_TEST_COMPARE ?? 'ahead' };
   }
   if (command === 'gh' && args[0] === 'run' && args[1] === 'rerun') return { status: 0, stdout: '' };
   if (command === 'gh' && args[0] === 'run' && args[1] === 'watch' && process.env.RELEASE_TEST_RUN_CONCLUSION === 'success') return { status: 0, stdout: '' };

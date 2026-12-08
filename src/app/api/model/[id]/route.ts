@@ -6,6 +6,7 @@ import { Model } from '@/shared/types';
 import { checkBaseRevision, currentSharedEditor, recordChange } from '@/backend/services/sharedItems/guard';
 import { loadSharedItem } from '@/backend/services/sharedItems/load';
 import * as modelAdapter from '../frontend-model-adapter';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/model/[id]/route');
 
@@ -53,7 +54,9 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
 
   try {
     const { id } = await params;
-    const body = (await request.json()) as Model;
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const body = jsonBody.value as Model;
 
     if (!body || typeof body !== 'object') {
       return new Response(JSON.stringify({ error: 'Model is required' }), {

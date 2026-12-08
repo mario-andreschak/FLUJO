@@ -5,6 +5,7 @@ import { createLogger } from '@/utils/logger';
 import { mcpService } from '@/backend/services/mcp';
 import { formatErrorResponse } from '@/utils/mcp/utils';
 import { json } from '../../../../_helpers';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/mcp/servers/[name]/prompts/get/route');
 
@@ -24,7 +25,7 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
 
   try {
     const { name: serverName } = await params;
-    const body = await request.json().catch(() => ({}));
+    const body = await readJsonBodyOr(request, ({}));
     const promptName = body?.name;
     if (!promptName || typeof promptName !== 'string') {
       return json({ success: false, error: 'A prompt "name" is required in the request body' }, 400);

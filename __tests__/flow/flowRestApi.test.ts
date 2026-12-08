@@ -159,6 +159,12 @@ describe('Flow REST API', () => {
     expect(missing.status).toBe(404);
   });
 
+  it('PUT /api/flow/{id} answers a broken body with 400, not 500 (#1556)', async () => {
+    const res = await putFlow({ json: async () => JSON.parse('{') } as never, ctx('f1'));
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toMatchObject({ error: 'The request body is not valid JSON.' });
+  });
+
   it('PUT /api/flow/{id} returns 404 for an unknown flow', async () => {
     const res = await putFlow(req(flowFixture({ id: 'ghost', name: 'Created via PUT' })), ctx('ghost'));
     expect(res.status).toBe(404);

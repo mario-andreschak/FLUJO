@@ -25,6 +25,8 @@
 export interface LocalRequestOptions {
   /** JSON body returned by `request.json()`. */
   body?: unknown;
+  /** The body as sent, parsed by `request.json()` like a real request does (so `'{'` throws). */
+  rawBody?: string;
   /** Request URL (defaults to a localhost API URL). */
   url?: string;
   /** Host header value (defaults to a localhost host). Pass a non-local host to test the guard rejecting it. */
@@ -41,6 +43,7 @@ export interface LocalRequestOptions {
 export function makeLocalRequest(options: LocalRequestOptions = {}): any {
   const {
     body,
+    rawBody,
     url = 'http://localhost:4200/',
     host = 'localhost:4200',
     origin = null,
@@ -62,6 +65,6 @@ export function makeLocalRequest(options: LocalRequestOptions = {}): any {
         return key in headerMap ? headerMap[key] : null;
       },
     },
-    json: async () => body,
+    json: async () => (rawBody === undefined ? body : JSON.parse(rawBody)),
   };
 }

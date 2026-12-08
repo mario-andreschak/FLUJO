@@ -62,6 +62,10 @@ const esmOnlyTestPackages = [
   "unpdf",
   // The Antigravity CLI's ACP client library (ESM only).
   "@agentclientprotocol/sdk",
+  // The agent builder's flow canvas: xyflow 13 and the d3 modules it uses.
+  "@xyflow/react",
+  "@xyflow/system",
+  "d3-[^/]+",
 ];
 
 function allowEsmOnlyPackages(patterns = []) {

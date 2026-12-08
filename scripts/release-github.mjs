@@ -1,4 +1,5 @@
 import { setTimeout } from 'node:timers/promises';
+import { releaseTagCommit } from './npm-release.mjs';
 
 export const RELEASE_REPOSITORY = 'mario-andreschak/FLUJO';
 export const RELEASE_WORKFLOW = 'publish-npm.yml';
@@ -49,9 +50,17 @@ export function resumeRelease({ run, runId, checkoutSha, checkoutVersion }) {
   const workflow = readReleaseWorkflow(run);
   const details = JSON.parse(run('gh', ['api', `repos/${RELEASE_REPOSITORY}/actions/runs/${runId}`]));
   const identity = validateReleaseRun(details, workflow.id);
-  if (checkoutSha !== identity.sha || checkoutVersion !== identity.version) throw new Error('The checkout must match the selected release SHA and version to resume.');
-  const main = run('gh', ['api', `repos/${RELEASE_REPOSITORY}/git/ref/heads/main`, '--jq', '.object.sha']);
-  if (main !== identity.sha) throw new Error('Official main moved away from the selected release.');
+  const tagged = releaseTagCommit(run, identity.version);
+  if (tagged && tagged !== identity.sha) throw new Error(`The tag v${identity.version} names ${tagged.slice(0, 8)}, not this release's ${identity.sha.slice(0, 8)}; there is nothing to resume.`);
+  if (tagged) {
+    // npm is out and the rest runs from the tag, so main may have moved on as long as it still holds the release (#1600).
+    const status = run('gh', ['api', `repos/${RELEASE_REPOSITORY}/compare/${identity.sha}...main`, '--jq', '.status']);
+    if (!['ahead', 'identical'].includes(status)) throw new Error(`Main no longer contains ${identity.sha.slice(0, 8)} (compare status ${status}); the release cannot be resumed.`);
+  } else {
+    if (checkoutSha !== identity.sha || checkoutVersion !== identity.version) throw new Error('The checkout must match the selected release SHA and version to resume.');
+    const main = run('gh', ['api', `repos/${RELEASE_REPOSITORY}/git/ref/heads/main`, '--jq', '.object.sha']);
+    if (main !== identity.sha) throw new Error('Official main moved away from the selected release before it was tagged, so it cannot be resumed. Run git pull --ff-only and npm run release: it continues the same version at the newest main commit.');
+  }
   if (details.status === 'completed' && details.conclusion !== 'success') {
     run('gh', ['run', 'rerun', String(identity.runId), '--repo', RELEASE_REPOSITORY, '--failed']);
   }
@@ -144,13 +153,15 @@ function confirmRelease(run, identity, details) {
  * the same version, the released commit is one of its ancestors, the version has no tag yet and the
  * run has not started writing to npm. Returns { action: 'stay' | 'follow' | 'refuse', reason }.
  */
-export function followDecision({ identity, main, mainVersion, isAncestor, tagExists, writing }) {
+export function followDecision({ identity, main, mainVersion, isAncestor, tagCommit, writing }) {
   if (main === identity.sha) return { action: 'stay' };
+  // Once this commit is tagged the npm packages are out, and the image and installer build from the tag (#1600).
+  if (tagCommit === identity.sha) return { action: 'stay' };
   const moved = `main moved from ${identity.sha.slice(0, 8)} to ${main.slice(0, 8)}`;
   if (mainVersion !== identity.version) {
     return { action: 'refuse', reason: `${moved}, and main now carries version ${mainVersion} instead of ${identity.version}. That is another release; nothing more was published for ${identity.version}.` };
   }
-  if (tagExists) return { action: 'refuse', reason: `${moved}, but the tag v${identity.version} already exists, so this version is already released from another commit.` };
+  if (tagCommit) return { action: 'refuse', reason: `${moved}, but the tag v${identity.version} already names ${tagCommit.slice(0, 8)}, so this version is already released from another commit.` };
   if (!isAncestor) return { action: 'refuse', reason: `${moved}, and the version commit ${identity.sha.slice(0, 8)} is no longer part of main's history (main was rewritten).` };
   if (writing) return { action: 'refuse', reason: `${moved} after run ${identity.runId} started publishing, so it cannot move to the new commit. Let the run finish or fail, then decide.` };
   return { action: 'follow', reason: `${moved} with the same version ${identity.version} and no tag yet` };
@@ -160,19 +171,16 @@ export function followDecision({ identity, main, mainVersion, isAncestor, tagExi
 export function readMainFacts({ run, identity }) {
   const main = run('gh', ['api', `repos/${RELEASE_REPOSITORY}/git/ref/heads/main`, '--jq', '.object.sha']);
   if (main === identity.sha) return { identity, main };
+  const tagCommit = releaseTagCommit(run, identity.version);
+  if (tagCommit === identity.sha) return { identity, main, tagCommit };
   const manifest = api(run, `contents/package.json?ref=${main}`);
   const mainVersion = JSON.parse(Buffer.from(manifest.content ?? '', 'base64').toString('utf8')).version;
   // Only the status: the full comparison carries every patch and can outgrow the command's output.
   const comparison = run('gh', ['api', `repos/${RELEASE_REPOSITORY}/compare/${identity.sha}...${main}`, '--jq', '.status']);
-  let tagExists = true;
-  try { api(run, `git/ref/tags/v${identity.version}`); } catch (error) {
-    if (!/404|Not Found/i.test(String(error.message))) throw error;
-    tagExists = false;
-  }
   // Every attempt: a resumed run's earlier attempt may already have published some packages.
   const jobs = identity.runId ? api(run, `actions/runs/${identity.runId}/jobs?filter=all&per_page=100`).jobs ?? [] : [];
   const writing = jobs.some(jobStartedWriting);
-  return { identity, main, mainVersion, isAncestor: ['ahead', 'identical'].includes(comparison), tagExists, writing };
+  return { identity, main, mainVersion, isAncestor: ['ahead', 'identical'].includes(comparison), tagCommit, writing };
 }
 
 /**

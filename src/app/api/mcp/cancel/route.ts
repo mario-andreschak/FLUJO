@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { mcpService } from '@/backend/services/mcp';
 import { createLogger } from '@/utils/logger';
 import { assertLocalRequest } from '@/utils/http/localRequest';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/mcp/cancel/route');
 
@@ -41,7 +42,9 @@ async function POST_handler(request: NextRequest) {
     }
     
     // Parse the request body to get the reason
-    const body = await request.json();
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const body = jsonBody.value;
     const reason = body.reason || 'User cancelled operation';
     
     if (token) {

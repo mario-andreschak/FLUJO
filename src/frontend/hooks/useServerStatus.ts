@@ -41,6 +41,11 @@ type WithServerState<T extends MCPServerConfig> = T extends MCPServerConfig ? Om
 
 export type ServerState = WithServerState<MCPServerConfig>;
 
+/** How adding a server ended; `nameTaken` when another server already has that name. */
+export type AddServerResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly nameTaken: boolean; readonly error?: string };
+
 /**
  * Custom hook for managing server status
  * 
@@ -192,113 +197,56 @@ export function useServerStatus() {
   }, []);
 
   /**
-   * Add a new server
+   * Add a new server. It is saved first and shown only once saved, so a
+   * refused save (a name already in use, a broken config) never leaves a card
+   * behind or touches the server that already has that name.
    */
-  const addServer = useCallback(async (config: MCPServerConfig) => {
+  const addServer = useCallback(async (config: MCPServerConfig): Promise<AddServerResult> => {
     log.debug('Adding server:', config);
+    const created = await mcpService.createServerConfig(config);
+    if (!created.success) {
+      log.warn(`Could not add server ${config.name}:`, created.error);
+      return { ok: false, nameTaken: created.nameTaken === true, error: created.error };
+    }
+    log.info(`Successfully added server ${config.name}`);
+    setServers((prev) => [...prev, {
+      ...config,
+      path: getServerPath(config),
+      status: 'connecting' as const,
+      tools: [],
+      env: config.env || {},
+    }]);
+    setConnectingServers(prev => new Set(prev).add(config.name));
+    // The status is read separately: the server is added even when it cannot connect yet.
     try {
-      // First add the server with a connecting status
-      // Get the path based on the server type
-      const path = getServerPath(config);
-        
-      const newServer = {
-        ...config,
-        path,
-        status: 'connecting' as const,
-        tools: [],
-        env: config.env || {},
-      };
-      
-      setServers((prev) => [...prev, newServer]);
-      
-      // Mark this server as connecting
-      setConnectingServers(prev => new Set(prev).add(config.name));
-      
-      // Update the server config in the backend
-      const updateResult = await mcpService.updateServerConfig(config.name, config);
-      if (updateResult.error) {
-        log.warn('Failed to update server config:', updateResult.error);
-        // Update the server with error status
-        setServers((prev) =>
-          prev.map((s) =>
-            s.name === config.name
-              ? { ...s, status: 'error', error: updateResult.error }
-              : s
-          )
-        );
-        
-        // Remove from connecting servers
-        setConnectingServers(prev => {
-          const newSet = new Set(prev);
-          newSet.delete(config.name);
-          return newSet;
-        });
-        
-        return false;
-      }
-      
-      // Config update was successful, update the UI
-      log.info(`Successfully added server ${config.name}`);
-      
-      // Get the server status separately - this doesn't affect add success
-      try {
-        const statusData = await mcpService.getServerStatus(config.name);
-        const status = typeof statusData === 'string' ? statusData : statusData.status;
-        const errorMessage = typeof statusData === 'object' && statusData.message ? statusData.message : undefined;
-        const stderrOutput = typeof statusData === 'object' && statusData.stderrOutput ? statusData.stderrOutput : undefined;
-        const stdioOAuth = typeof statusData === 'object' ? statusData.stdioOAuth : undefined;
-        
-        // Update the server with the latest status
-        setServers((prev) =>
-          prev.map((s) =>
-            s.name === config.name
-              ? { 
-                  ...s, 
-                  status: status as 'connected' | 'disconnected' | 'error' | 'connecting' | 'starting', 
-                  error: errorMessage,
-                  stderrOutput,
-                  stdioOAuth,
-                }
-              : s
-          )
-        );
-      } catch (statusError) {
-        // Even if getting status fails, the server add was still successful
-        log.warn(`Failed to get status for server ${config.name} after adding:`, statusError);
-      }
-      
-      // Remove from connecting servers
-      setConnectingServers(prev => {
-        const newSet = new Set(prev);
-        newSet.delete(config.name);
-        return newSet;
-      });
-      
-      return true;
-    } catch (error) {
-      log.warn('Failed to add server:', error);
-      // Update the server with error status if it exists in the list
+      const statusData = await mcpService.getServerStatus(config.name);
+      const status = typeof statusData === 'string' ? statusData : statusData.status;
+      const errorMessage = typeof statusData === 'object' && statusData.message ? statusData.message : undefined;
+      const stderrOutput = typeof statusData === 'object' && statusData.stderrOutput ? statusData.stderrOutput : undefined;
+      const stdioOAuth = typeof statusData === 'object' ? statusData.stdioOAuth : undefined;
       setServers((prev) =>
         prev.map((s) =>
           s.name === config.name
-            ? { 
-                ...s, 
-                status: 'error', 
-                error: error instanceof Error ? error.message : 'Unknown error during server addition'
+            ? {
+                ...s,
+                status: status as 'connected' | 'disconnected' | 'error' | 'connecting' | 'starting',
+                error: errorMessage,
+                stderrOutput,
+                stdioOAuth,
               }
             : s
         )
       );
-      
-      // Remove from connecting servers
+    } catch (statusError) {
+      log.warn(`Failed to get status for server ${config.name} after adding:`, statusError);
+    } finally {
       setConnectingServers(prev => {
-        const newSet = new Set(prev);
-        newSet.delete(config.name);
-        return newSet;
+        const next = new Set(prev);
+        next.delete(config.name);
+        return next;
       });
-      
-      return false;
     }
+    return { ok: true };
   }, []);
 
   /**
@@ -487,7 +435,7 @@ export function useServerStatus() {
 
   // Load servers when the hook is first used
   useEffect(() => {
-    loadServers();
+    void Promise.resolve().then(loadServers);
   }, [loadServers]);
 
   /**

@@ -52,7 +52,7 @@ for (const [label, mutate] of [
   });
 }
 
-function githubFixture({ previous = [], next = [], details = releaseRun(), main = SHA, workflowState = 'active' } = {}) {
+function githubFixture({ previous = [], next = [], details = releaseRun(), main = SHA, workflowState = 'active', tag = null, compare = 'ahead' } = {}) {
   const commands = [];
   let dispatched = false;
   const run = (command, args) => {
@@ -68,6 +68,11 @@ function githubFixture({ previous = [], next = [], details = releaseRun(), main 
         return JSON.stringify({ workflow_runs: dispatched ? next : previous });
       }
       if (args[1].includes('/actions/runs/')) return JSON.stringify(details);
+      if (args[1].includes('/git/ref/tags/')) {
+        if (tag) return JSON.stringify({ object: { type: 'commit', sha: tag } });
+        throw Object.assign(new Error('gh: Not Found (HTTP 404)'), { stderr: 'gh: Not Found (HTTP 404)' });
+      }
+      if (args[1].includes('/compare/')) return compare;
       assert.ok(args[1].endsWith('/git/ref/heads/main'));
       return main;
     }
@@ -312,7 +317,7 @@ function followGitHub({ mainAfterPolls = [], versions = {}, diverged = [], tag =
       return diverged.includes(compare[2]) ? 'diverged' : 'ahead';
     }
     if (endpoint === `git/ref/tags/v${VERSION}`) {
-      if (tag) return JSON.stringify({ object: { sha: SHA, type: 'commit' } });
+      if (tag) return JSON.stringify({ object: { sha: tag === true ? SHA : tag, type: 'commit' } });
       throw new Error('gh: Not Found (HTTP 404)');
     }
     throw new Error(`Unexpected endpoint ${endpoint}`);
@@ -347,7 +352,7 @@ test('a merge during the release moves it to the new main commit with the same v
 test('a release never follows main to another version, a tagged version, rewritten history or a run that started publishing', async () => {
   const cases = [
     [{ mainAfterPolls: [[0, B]], versions: { [B]: '3.40.2' } }, /main now carries version 3\.40\.2 instead of 3\.40\.1/],
-    [{ mainAfterPolls: [[0, B]], tag: true }, /tag v3\.40\.1 already exists/],
+    [{ mainAfterPolls: [[0, B]], tag: C }, /tag v3\.40\.1 already names cccccccc/],
     [{ mainAfterPolls: [[0, B]], diverged: [B] }, /no longer part of main's history/],
     [{ mainAfterPolls: [[0, B]], writingJobs: true }, /after run 123 started publishing/],
   ];
@@ -448,4 +453,32 @@ test('a cancel that fails for a moment is tried again before the release moves o
   assert.deepEqual(github.cancelled, [123]);
   assert.deepEqual(github.dispatched, [B]);
   assert.equal(logs.filter((line) => line.startsWith('Could not cancel release run 123')).length, 2);
+});
+
+test('once the release commit is tagged, merges into main no longer stop the watch (#1600)', async () => {
+  const github = followGitHub({ mainAfterPolls: [[0, B]], tag: true, writingJobs: true, versions: { [B]: '3.40.2' } });
+  let polls = 0;
+  const { watching } = quietWatch(github, { wait: async () => { polls += 1; if (polls === 2) Object.assign(github.runs.get(123), { status: 'completed', conclusion: 'success' }); } });
+  assert.equal((await watching).sha, SHA);
+  assert.deepEqual(github.cancelled, []);
+  assert.deepEqual(github.dispatched, []);
+});
+
+test('resume reruns a release that failed after its tag, even when main and the checkout moved on (#1600)', () => {
+  const failed = { ...releaseRun(), conclusion: 'failure' };
+  const later = 'b'.repeat(40);
+  const github = githubFixture({ details: failed, main: later, tag: SHA });
+  assert.equal(resumeRelease({ run: github.run, runId: '123', checkoutSha: later, checkoutVersion: '3.40.2' }).sha, SHA);
+  const rerun = github.commands.find(({ args }) => args[0] === 'run' && args[1] === 'rerun');
+  assert.deepEqual(rerun?.args, ['run', 'rerun', '123', '--repo', 'mario-andreschak/FLUJO', '--failed']);
+
+  for (const [options, message] of [
+    [{ main: later }, /moved away from the selected release before it was tagged.*git pull --ff-only and npm run release/],
+    [{ main: later, tag: later }, /names bbbbbbbb, not this release's aaaaaaaa/],
+    [{ main: later, tag: SHA, compare: 'diverged' }, /Main no longer contains aaaaaaaa/],
+  ]) {
+    const refused = githubFixture({ details: failed, ...options });
+    assert.throws(() => resumeRelease({ run: refused.run, runId: '123', checkoutSha: SHA, checkoutVersion: VERSION }), message);
+    assert.equal(refused.commands.some(({ args }) => args[0] === 'run' && args[1] === 'rerun'), false);
+  }
 });

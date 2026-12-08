@@ -17,6 +17,7 @@ import {
 import type { SecretProposal } from '@/shared/types/package/secretProposal';
 import type { PackageGlobal } from '@/shared/types/package/package';
 import { createLogger } from '@/utils/logger';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/packages/build/route');
 
@@ -26,12 +27,9 @@ async function POST_handler(request: NextRequest) {
   const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-  }
+  const jsonBody = await readJsonBody(request);
+  if (!jsonBody.ok) return jsonBody.response;
+  const body: unknown = jsonBody.value;
 
   const raw = (body ?? {}) as Record<string, unknown>;
   if (!raw.selection || typeof raw.selection !== 'object') {

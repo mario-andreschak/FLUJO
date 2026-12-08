@@ -19,9 +19,25 @@ checkout's own `npm ci`.
 
 ```
 npm run build:mcp                          # optional: launch builds missing built-in tool servers itself the first time
-node scripts/flujo-drive.mjs launch        # free port, new empty data folder
+node scripts/flujo-drive.mjs launch        # free port, new empty data folder (dev mode)
 node scripts/flujo-drive.mjs warm          # compile every page once (dev mode); takes several minutes
+node scripts/flujo-drive.mjs launch --mode start   # or: the production build, for long checks
 ```
+
+Pick the mode by how much you will walk:
+
+- **Many pages, a journey, a sweep, or anything that runs a long time:**
+  `node scripts/flujo-drive.mjs launch --mode start`. It runs the production
+  build, which stays small however many pages you open. It reuses `.next` when
+  nothing it is built from changed since and runs `npm run build` first
+  otherwise (it says which). `warm` is not needed.
+- **A quick look at the one page you are changing:** plain `launch` (dev
+  mode). Pages compile on their first visit and update as you edit, but dev
+  mode keeps every page it compiled, so an instance that walks many pages
+  grows to 8–10 GB and slows a shared machine for everyone (#1562).
+
+`doctor` shows the instance's memory and says when it has grown past a fifth
+of this computer's memory; restart it then, or switch to `--mode start`.
 
 `launch` returns only once `/api/cwd` answers and the home page renders. On
 failure it prints the end of the server log. One instance per checkout, so
