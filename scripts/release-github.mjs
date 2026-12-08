@@ -24,22 +24,35 @@ export function readReleaseWorkflow(run) {
   return workflow;
 }
 
+/** A release run that GitHub started at main's newer head instead of the commit asked for; the run refuses to release. */
+export class MainMovedError extends Error {
+  constructor({ sha, main, runId }) {
+    super(`Main moved from ${sha.slice(0, 8)} to ${main.slice(0, 8)} before release run ${runId} started, so that run releases nothing: `
+      + 'GitHub starts a run at main\'s newest commit, and the release refuses any commit other than the one asked for.');
+    Object.assign(this, { name: 'MainMovedError', sha, main, runId });
+  }
+}
+
 export async function dispatchRelease({ run, sha, version, wait = setTimeout }) {
   if (!SHA.test(sha) || !VERSION.test(version)) throw new Error('Invalid release version or revision.');
   const workflow = readReleaseWorkflow(run);
-  const list = () => JSON.parse(run('gh', ['api', `repos/${RELEASE_REPOSITORY}/actions/workflows/${workflow.id}/runs?head_sha=${sha}&event=workflow_dispatch&branch=main&per_page=30`])).workflow_runs;
-  const previous = list();
+  const list = (filter) => JSON.parse(run('gh', ['api', `repos/${RELEASE_REPOSITORY}/actions/workflows/${workflow.id}/runs?${filter}event=workflow_dispatch&branch=main&per_page=30`])).workflow_runs;
   const title = `Release FLUJO ${version} at ${sha}`;
-  const pending = previous.filter((item) => item.display_title === title).sort((a, b) => b.id - a.id)[0];
+  const pending = list(`head_sha=${sha}&`).filter((item) => item.display_title === title).sort((a, b) => b.id - a.id)[0];
   if (pending) {
     const identity = validateReleaseRun(pending, workflow.id);
     throw new Error(`This version already has release run ${identity.runId}. Use npm run release -- --resume ${identity.runId}.`);
   }
-  const seen = new Set(previous.map((item) => item.id));
+  // Listed by title, not by commit: a merge landing now starts the run at main's newer head (#1616).
+  const seen = new Set(list('').map((item) => item.id));
   run('gh', ['workflow', 'run', RELEASE_WORKFLOW, '--repo', RELEASE_REPOSITORY, '--ref', 'main',
     '-f', `expected_sha=${sha}`, '-f', `version=${version}`]);
   for (let attempt = 0; attempt < 36; attempt++) {
-    const candidate = list().filter((item) => item.display_title === title && !seen.has(item.id)).sort((a, b) => b.id - a.id)[0];
+    const candidate = list('').filter((item) => item.display_title === title && !seen.has(item.id)).sort((a, b) => b.id - a.id)[0];
+    if (candidate && candidate.head_sha !== sha && SHA.test(candidate.head_sha ?? '')) {
+      validateReleaseRun({ ...candidate, head_sha: sha }, workflow.id);
+      throw new MainMovedError({ sha, main: candidate.head_sha, runId: candidate.id });
+    }
     if (candidate) return validateReleaseRun(candidate, workflow.id);
     await wait(5000);
   }
@@ -209,25 +222,72 @@ export function cancelRun(run, runId) {
   }
 }
 
+/** Counts the times one release follows main against followBudget, from its first dispatch to the end of the watch. */
+export function followMoves({ version, budget, timeoutMs = WATCH_TIMEOUT_MS }) {
+  let limit;
+  let moves = 0;
+  const check = () => {
+    limit ??= budget();
+    if (moves >= limit.moves) {
+      throw new Error(`Release ${version} stopped: main moved ${moves + 1} times during it, more than the ${limit.moves} moves that fit in `
+        + `${Math.round(timeoutMs / 60_000)} minutes of ${limit.checkMinutes}-minute check runs. Nothing was published. When merges into main have paused, `
+        + `run git pull --ff-only and npm run release again: it continues version ${version} at the newest main commit.`);
+    }
+  };
+  return {
+    check,
+    spend() { check(); moves += 1; },
+    get moves() { return moves; },
+    get limit() { return limit?.moves; },
+  };
+}
+
 /**
- * Starts the run for the commit main moved to, retrying until `deadline`. A run that appeared after
- * an attempt seemed to fail is taken over instead of starting a second one.
+ * Starts the release run for `sha`, the commit main is at after `identity` (the release so far). GitHub starts a run
+ * at main's newest commit, so before every retry, and whenever a merge landed as the run started, it reads main again
+ * and, within followDecision's rules, starts the run for main's new head: never again for a commit main has left
+ * (#1616). Each such move calls spendMove. A run that appeared after an attempt seemed to fail is taken over instead
+ * of starting a second one. With retryFailures off, only a move is followed and any other failure is thrown as is.
  */
-async function startFollowRun({ run, sha, version, wait, now, deadline, pollMs, log }) {
+export async function startReleaseRun({ run, identity, sha = identity.sha, spendMove, retryFailures = true, wait = setTimeout,
+  now = () => Date.now(), deadline = now() + WATCH_TIMEOUT_MS, pollMs = WATCH_POLL_MS, log = console.log }) {
+  const gaveUp = (target, error) => new Error(`${identity.runId ? 'The old release run was cancelled, but no' : 'No'} run could be started for `
+    + `${target.slice(0, 8)} (${error.message}). Run git pull --ff-only and npm run release again: it continues version ${identity.version} at the newest main commit.`, { cause: error });
+  let target = sha;
   let told = false;
   for (;;) {
     try {
-      return await dispatchRelease({ run, sha, version, wait });
+      return await dispatchRelease({ run, sha: target, version: identity.version, wait });
     } catch (error) {
-      const existing = /already has release run (\d+)/.exec(error.message);
-      if (existing) return validateReleaseRun(api(run, `actions/runs/${existing[1]}`), readReleaseWorkflow(run).id);
-      if (isLoginError(error.message) || now() >= deadline) {
-        throw new Error(`The old release run was cancelled, but no run could be started for ${sha.slice(0, 8)} (${error.message}). `
-          + `Run git pull --ff-only and npm run release again: it continues version ${version} at the newest main commit.`, { cause: error });
+      if (!(error instanceof MainMovedError)) {
+        if (!retryFailures) throw error;
+        const existing = /already has release run (\d+)/.exec(error.message);
+        if (existing) return validateReleaseRun(api(run, `actions/runs/${existing[1]}`), readReleaseWorkflow(run).id);
+        if (isLoginError(error.message) || now() >= deadline) throw gaveUp(target, error);
+        if (!told) log(`Could not start the release run for ${target.slice(0, 8)} yet (${error.message}); trying again.`);
+        told = true;
+        await wait(pollMs);
+      } else if (now() >= deadline) throw gaveUp(target, error);
+    }
+    let facts;
+    for (;;) {
+      try {
+        facts = readMainFacts({ run, identity });
+        break;
+      } catch (error) {
+        if (isLoginError(error.message) || now() >= deadline) throw gaveUp(target, error);
+        await wait(pollMs);
       }
-      if (!told) log(`Could not start the release run for ${sha.slice(0, 8)} yet (${error.message}); trying again.`);
-      told = true;
-      await wait(pollMs);
+    }
+    const decision = followDecision(facts);
+    if (decision.action === 'refuse') throw new Error(`Release ${identity.version} stopped: ${decision.reason}`);
+    if (decision.action === 'stay' && facts.main !== identity.sha) {
+      throw new Error(`Release ${identity.version} stopped: v${identity.version} is already tagged at ${identity.sha.slice(0, 8)}, so no run is started for ${facts.main.slice(0, 8)}.`);
+    }
+    if (facts.main !== target) {
+      spendMove(decision.reason);
+      log(`Main moved before the run for ${target.slice(0, 8)} started: ${decision.reason}. Starting it for ${facts.main.slice(0, 8)} instead.`);
+      target = facts.main;
     }
   }
 }
@@ -238,12 +298,11 @@ async function startFollowRun({ run, sha, version, wait, now, deadline, pollMs, 
  * commit's verify.yml run) and calls onFollow with the new identity. Returns the identity released.
  */
 export async function watchRelease({ run, identity, onFollow = () => {}, log = console.log, wait = setTimeout, now = () => Date.now(),
-  pollMs = WATCH_POLL_MS, timeoutMs = WATCH_TIMEOUT_MS, budget = () => followBudget({ run, windowMs: timeoutMs }) }) {
+  pollMs = WATCH_POLL_MS, timeoutMs = WATCH_TIMEOUT_MS, budget = () => followBudget({ run, windowMs: timeoutMs }),
+  moves = followMoves({ version: identity.version, budget, timeoutMs }) }) {
   const resume = (current) => `Resume the same tested artifacts with npm run release -- --resume ${current.runId}. https://github.com/${RELEASE_REPOSITORY}/actions/runs/${current.runId}`;
   const deadline = now() + timeoutMs;
   let current = identity;
-  let limit;
-  let moves = 0;
   let lastStatus;
   let unanswered = 0;
   for (;;) {
@@ -268,12 +327,7 @@ export async function watchRelease({ run, identity, onFollow = () => {}, log = c
     const decision = followDecision(facts);
     if (decision.action === 'refuse') throw new Error(`Release ${current.version} stopped: ${decision.reason}`);
     if (decision.action === 'follow') {
-      limit ??= budget();
-      if (moves >= limit.moves) {
-        throw new Error(`Release ${current.version} stopped: main moved ${moves + 1} times during it, more than the ${limit.moves} moves that fit in `
-          + `${Math.round(timeoutMs / 60_000)} minutes of ${limit.checkMinutes}-minute check runs. Nothing was published. When merges into main have paused, `
-          + `run git pull --ff-only and npm run release again: it continues version ${current.version} at the newest main commit.`);
-      }
+      moves.check();
       try {
         cancelRun(run, current.runId);
       } catch (error) {
@@ -283,10 +337,10 @@ export async function watchRelease({ run, identity, onFollow = () => {}, log = c
         await wait(pollMs);
         continue;
       }
-      const next = await startFollowRun({ run, sha: facts.main, version: current.version, wait, now, deadline, pollMs, log });
-      moves += 1;
+      moves.spend();
+      const next = await startReleaseRun({ run, identity: current, sha: facts.main, spendMove: moves.spend, wait, now, deadline, pollMs, log });
       log(`\nMain moved on during the release: ${decision.reason}. So the release follows it: run ${current.runId} was cancelled `
-        + `and run ${next.runId} releases ${facts.main.slice(0, 8)} once that commit's checks pass (move ${moves} of at most ${limit.moves}).`
+        + `and run ${next.runId} releases ${next.sha.slice(0, 8)} once that commit's checks pass (move ${moves.moves} of at most ${moves.limit}).`
         + `\nRelease run: https://github.com/${RELEASE_REPOSITORY}/actions/runs/${next.runId}`);
       current = next;
       await onFollow(current);
