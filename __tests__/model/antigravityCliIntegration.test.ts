@@ -456,6 +456,8 @@ describe('the official Antigravity CLI over ACP', () => {
       requestsAtNextStart = standIn.requests.length;
       const next = await run([...first, { role: 'user', content: 'Answer this instead.' }]);
       expect(next.completion.choices[0].message.content).toContain('Fresh answer.');
+      // agy resumes a cut turn in every new worker and calls the model for it by itself: give a late call time to show.
+      await new Promise(resolve => setTimeout(resolve, 3_000));
       const after = standIn.requests.slice(requestsAtNextStart);
       // A new session: agy's title call plus exactly one model call, which carries the whole conversation.
       expect(after.filter(body => !isTitleCall(body))).toHaveLength(1);
@@ -463,6 +465,11 @@ describe('the official Antigravity CLI over ACP', () => {
       expect(texts(main).some(text => text.includes('Crash while answering this.'))).toBe(true);
       expect(JSON.stringify(after)).not.toContain('background tasks have been stopped');
       expect(mockAgyChildren).toHaveLength(2);
+      // Only the new turn's conversation is left; the cut one was deleted before agy started again.
+      const [profileId] = await fs.readdir(path.join(mockFixtureRoot, 'antigravity')).then(names => names.filter(name => name.startsWith('key-')));
+      const profileRoot = path.join(mockFixtureRoot, 'antigravity', profileId);
+      const conversations = await fs.readdir(path.join(profileRoot, 'gemini', 'antigravity-cli', 'conversations'));
+      expect(conversations.filter(name => name.endsWith('.db'))).toHaveLength(1);
     } finally {
       await standIn.close();
     }

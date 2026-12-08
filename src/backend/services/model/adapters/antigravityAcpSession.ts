@@ -5,6 +5,7 @@ import type OpenAI from 'openai';
 import { createLogger } from '@/utils/logger';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { readStableFile } from '@/utils/readStableFile';
+import { processAlive } from '@/utils/process/processAlive';
 import { computeHistoryHash } from './claudeSessionStore';
 import { sessionValueHash } from './claudeSessionPersistence';
 import { MESSAGE_NORMALIZATION_POLICY_VERSION } from './messageNormalization';
@@ -127,13 +128,6 @@ async function writeAtomically(file: string, text: string): Promise<void> {
     await fs.rename(temporary, file);
   } finally {
     await fs.rm(temporary, { force: true });
-  }
-}
-
-function processAlive(pid: unknown): boolean {
-  if (!Number.isSafeInteger(pid) || (pid as number) <= 0) return false;
-  try { process.kill(pid as number, 0); return true; } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
   }
 }
 

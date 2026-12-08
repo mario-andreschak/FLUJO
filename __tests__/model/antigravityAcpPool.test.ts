@@ -244,7 +244,68 @@ describe('agy ending', () => {
     expect(mockSpawns).toBe(2);
     await next.release(false);
   });
+
+  test('a crash deletes the conversation of the cut turn before agy starts again, and keeps the one that ended cleanly', async () => {
+    mockScenario = { prompts: [{ steps: [{ text: 'done' }] }, { steps: [{ text: 'half' }, { exit: 9 }] }] };
+    const clean = bound(await lease());
+    const cut = bound(await lease());
+    const profile = clean.profile;
+    for (const id of [clean.sessionId, cut.sessionId]) await writeConversation(profile.geminiDir, id);
+    await clean.prompt('first', 10_000);
+    await clean.release(true);
+    expect(await fs.readdir(path.join(profile.root, 'running-turns'))).toEqual([]);
+    const crashed = cut.prompt('second', 10_000);
+    await expect(crashed).rejects.toMatchObject({ code: 'agy_stopped' });
+    await cut.release(false);
+    mockScenario = {};
+    const next = await lease();
+    expect(mockSpawns).toBe(2);
+    expect(await conversationExists(profile.geminiDir, cut.sessionId)).toBe(false);
+    expect(await conversationExists(profile.geminiDir, clean.sessionId)).toBe(true);
+    expect(await fs.readdir(path.join(profile.root, 'running-turns'))).toEqual([]);
+    await next.release(false);
+  });
+
+  test('closing a parked conversation keeps it for the next turn; a conversation FLUJO will not continue is deleted', async () => {
+    mockScenario = { prompts: [{ steps: [{ text: 'one' }] }, { steps: [{ text: 'two' }] }] };
+    _setAntigravityMemoryForTests({ usable: () => 2 * GiB, available: () => 16 * GiB });
+    const parked = bound(await lease());
+    const discarded = bound(await lease());
+    const profile = parked.profile;
+    for (const id of [parked.sessionId, discarded.sessionId]) await writeConversation(profile.geminiDir, id);
+    await parked.prompt('first', 10_000);
+    await parked.release(true);
+    await discarded.prompt('second', 10_000);
+    await discarded.release(false);
+    expect(await conversationExists(profile.geminiDir, discarded.sessionId)).toBe(false);
+    // One parked session fits this memory: a third one closes the oldest parked worker, but not its conversation.
+    const third = await lease();
+    await third.release(true);
+    await waitFor(() => !antigravityPoolSnapshot().sessions.some(session => session.id === parked.sessionId));
+    expect(await conversationExists(profile.geminiDir, parked.sessionId)).toBe(true);
+  });
 });
+
+/** A turn holds the session, as the adapter's turn does. */
+function bound(held: AntigravityLease): AntigravityLease {
+  held.bind({ update: () => {}, permission: async () => ({ outcome: { outcome: 'cancelled' } }), tools: new Map() }, () => {});
+  return held;
+}
+
+async function writeConversation(geminiDir: string, id: string): Promise<void> {
+  const file = path.join(geminiDir, 'antigravity-cli', 'conversations', `${id}.db`);
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, 'conversation');
+}
+
+const conversationExists = (geminiDir: string, id: string) =>
+  fs.stat(path.join(geminiDir, 'antigravity-cli', 'conversations', `${id}.db`)).then(() => true, () => false);
+
+async function waitFor(condition: () => boolean, timeoutMs = 5_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!condition() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
+  expect(condition()).toBe(true);
+}
 
 describe('the computer\'s Google sign-in', () => {
   const account = () => leaseAntigravitySession({ profile: antigravityAccountProfile(), apiKey: '', tools: [], model: 'default', deadlineAt: Date.now() + 20_000 });

@@ -13,7 +13,8 @@ import {
   type AntigravityConnection,
 } from './antigravityAcpConnection';
 import {
-  antigravityProfileById, removeAgySessionFiles, scheduleAntigravityProfileSweep, type AntigravityProfile,
+  antigravityProfileById, forgetAgyTurn, markAgyTurnRunning, removeAgySessionFiles, scheduleAntigravityProfileSweep, settleAgyTurn,
+  type AntigravityProfile,
 } from './antigravityAcpProfile';
 import {
   antigravityAbortError, antigravityProblem, isAntigravityProblem, requestProblem, rpcError, selectionProblem,
@@ -86,6 +87,8 @@ interface OpenSession {
   cancelTurn?: () => void;
   /** agy acted in the session before any turn held it (a resumed turn it continued on its own). */
   tainted?: boolean;
+  /** A prompt was sent and the turn has not ended cleanly: agy would finish it by itself after a restart. */
+  turnRunning?: boolean;
 }
 
 interface Gate {
@@ -152,7 +155,7 @@ async function admitWorker(signal: AbortSignal | undefined, deadlineAt: number):
   const tryAdmit = () => {
     if (availableMemory() >= 2 * ANTIGRAVITY_WORKER_BYTES) return;
     const oldest = parked()[0];
-    if (oldest) void closeSession(oldest);
+    if (oldest) void closeSession(oldest, true);
     throw new MemoryRefusal();
   };
   try {
@@ -178,9 +181,19 @@ function scheduleFrontIdle(front: Front): void {
 function frontGone(front: Front): void {
   clearTimeout(front.idleTimer);
   if (state.fronts.get(front.profile.id) === front) state.fronts.delete(front.profile.id);
-  for (const session of front.sessions) forgetSession(session);
+  for (const session of front.sessions) {
+    if (session.turnRunning) removeCutTurn(front.profile, session.id);
+    forgetSession(session);
+  }
   front.sessions.clear();
   state.admission.wake();
+}
+
+/** The next agy on this profile would finish a cut turn by itself: its conversation goes now. */
+function removeCutTurn(profile: AntigravityProfile, sessionId: string): void {
+  forgetAgyTurn(profile, sessionId);
+  void removeAgySessionFiles(profile, sessionId)
+    .catch(() => log.warn('A stopped Antigravity conversation could not be deleted yet; FLUJO deletes it before agy starts again.'));
 }
 
 async function stopFront(front: Front, reason: string): Promise<void> {
@@ -257,8 +270,11 @@ function forgetSession(session: OpenSession): void {
   void session.bridge?.close();
 }
 
-/** Close a session FLUJO will not resume: its worker ends and its files are deleted. */
-async function closeSession(session: OpenSession): Promise<void> {
+/**
+ * End a session's worker. A parked session that ended cleanly keeps its files, so the next turn resumes it
+ * in a new worker; any other session is one FLUJO will not resume, and its files are deleted.
+ */
+async function closeSession(session: OpenSession, keepConversation = false): Promise<void> {
   if (session.state === 'closing' || session.state === 'gone') return;
   session.state = 'closing';
   clearTimeout(session.idleTimer);
@@ -274,7 +290,11 @@ async function closeSession(session: OpenSession): Promise<void> {
   forgetSession(session);
   scheduleFrontIdle(session.front);
   state.admission.wake();
-  await removeAgySessionFiles(session.front.profile, session.id).catch(() => {});
+  if (session.turnRunning || !keepConversation) {
+    forgetAgyTurn(session.front.profile, session.id);
+    await removeAgySessionFiles(session.front.profile, session.id)
+      .catch(() => log.warn('A closed Antigravity conversation could not be deleted yet; FLUJO tries again later.'));
+  }
   // agy did not answer: start it afresh next time instead of keeping a stuck process.
   if (!answered) await stopFront(session.front, 'close-unanswered');
 }
@@ -305,10 +325,10 @@ function park(session: OpenSession): void {
   session.cancelTurn = undefined;
   session.parkedAt = Date.now();
   clearTimeout(session.idleTimer);
-  session.idleTimer = setTimeout(() => { if (session.state === 'idle') void closeSession(session); }, IDLE_MS);
+  session.idleTimer = setTimeout(() => { if (session.state === 'idle') void closeSession(session, true); }, IDLE_MS);
   session.idleTimer.unref?.();
   const all = parked();
-  for (const extra of all.slice(0, Math.max(0, all.length - maxParkedAntigravitySessions()))) void closeSession(extra);
+  for (const extra of all.slice(0, Math.max(0, all.length - maxParkedAntigravitySessions()))) void closeSession(extra, true);
   state.admission.wake();
 }
 
@@ -429,9 +449,14 @@ function leaseOf(session: OpenSession, connection: AgyConnection, continued: boo
   return {
     sessionId: session.id, profile: session.front.profile, continued, models, agentVersion: connection.agentVersion, toolNames,
     bind: (binding, cancelTurn) => { session.bound = binding; session.cancelTurn = cancelTurn; },
-    prompt: (text, timeoutMs) => connection.request<PromptResponse>('session/prompt', {
-      sessionId: session.id, prompt: [{ type: 'text', text }],
-    }, timeoutMs),
+    prompt: async (text, timeoutMs) => {
+      if (!session.turnRunning) {
+        session.turnRunning = true;
+        await markAgyTurnRunning(session.front.profile, session.id)
+          .catch(() => log.warn('FLUJO could not note a running Antigravity turn; if agy stops during it, the turn may continue on its own.'));
+      }
+      return connection.request<PromptResponse>('session/prompt', { sessionId: session.id, prompt: [{ type: 'text', text }] }, timeoutMs);
+    },
     cancel: () => connection.notify('session/cancel', { sessionId: session.id }).catch(() => {}),
     release: async keep => {
       if (released) return;
@@ -439,7 +464,13 @@ function leaseOf(session: OpenSession, connection: AgyConnection, continued: boo
       session.bound = undefined;
       session.cancelTurn = undefined;
       const gate = state.gates.get(session.front.profile.id);
-      if (keep && session.state === 'busy' && connection.alive && !gate?.closed) park(session);
+      const parkable = () => keep && session.state === 'busy' && connection.alive && !gate?.closed;
+      if (parkable()) {
+        // The turn ended cleanly: the conversation may be continued, also after a restart.
+        session.turnRunning = false;
+        await settleAgyTurn(session.front.profile, session.id).catch(() => {});
+      }
+      if (parkable()) park(session);
       else await closeSession(session);
       for (const settled of [...gate?.settled ?? []]) settled();
     },
@@ -479,7 +510,7 @@ export async function leaseAntigravitySession(options: OpenAntigravitySessionOpt
     clearTimeout(kept.idleTimer);
     return leaseOf(kept, kept.front.connection, true, state.catalogs.get(profile.id)?.models, toolNames);
   }
-  if (kept && kept.state === 'idle') await closeSession(kept);
+  if (kept && kept.state === 'idle') await closeSession(kept, true);
 
   const { front, connection } = await frontFor(profile, options.apiKey, signal);
   await admitWorker(signal, deadlineAt);
@@ -653,7 +684,7 @@ function gateOf(profileId: string): Gate {
 }
 
 async function quiet(front: Front): Promise<void> {
-  for (const session of [...front.sessions]) if (session.state === 'idle') await closeSession(session);
+  for (const session of [...front.sessions]) if (session.state === 'idle') await closeSession(session, true);
   const running = () => [...front.sessions].filter(session => session.state === 'busy' || session.state === 'opening');
   const deadline = Date.now() + RESET_TURN_GRACE_MS;
   while (running().length && Date.now() < deadline && front.connection?.alive !== false) {

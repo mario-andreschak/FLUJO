@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,7 +9,8 @@ jest.mock('@/utils/workspace', () => ({ ...jest.requireActual('@/utils/workspace
 
 import {
   ANTIGRAVITY_AGENT_FILE, ANTIGRAVITY_SETTINGS, agyArguments, agyEnvironment, antigravityAccountProfile, antigravityProfileFor,
-  prepareAntigravityProfile, removeAgySessionFiles, sweepAntigravityProfiles, _resetAntigravityProfileSweepForTests,
+  forgetAgyTurn, markAgyTurnRunning, prepareAntigravityProfile, removeAgySessionFiles, settleAgyTurn, sweepAntigravityProfiles,
+  _resetAntigravityProfileSweepForTests,
 } from '@/backend/services/model/adapters/antigravityAcpProfile';
 import { antigravitySignInKey } from '@/backend/services/model/adapters/antigravitySignIn';
 
@@ -146,6 +148,36 @@ describe('disk hygiene', () => {
     for (const file of sessionFiles(profile, OTHER)) expect(await exists(file)).toBe(true);
     await removeAgySessionFiles(profile, '../../escape');
     for (const file of sessionFiles(profile, OTHER)) expect(await exists(file)).toBe(true);
+  });
+
+  test('before agy starts, a cut turn loses its conversation, because every new agy worker would finish it on its own', async () => {
+    const profile = await antigravityProfileFor('synthetic-key');
+    const ids = {
+      endedProcess: '22222222-2222-4222-8222-222222222222', stoppedHere: '33333333-3333-4333-8333-333333333333',
+      runningHere: '44444444-4444-4444-8444-444444444444', otherFlujo: '55555555-5555-4555-8555-555555555555',
+      settled: '66666666-6666-4666-8666-666666666666', unmarked: OTHER,
+    };
+    for (const id of Object.values(ids)) for (const file of sessionFiles(profile, id)) await touch(file);
+    const marks = path.join(profile.root, 'running-turns');
+    const ended = spawnSync(process.execPath, ['-e', '']).pid;
+    await touch(path.join(marks, ids.endedProcess), JSON.stringify({ pid: ended }));
+    await touch(path.join(marks, ids.otherFlujo), JSON.stringify({ pid: process.ppid }));
+    for (const id of [ids.stoppedHere, ids.runningHere, ids.settled]) await markAgyTurnRunning(profile, id);
+    forgetAgyTurn(profile, ids.stoppedHere);
+    await settleAgyTurn(profile, ids.settled);
+
+    await prepareAntigravityProfile(profile);
+
+    for (const id of [ids.endedProcess, ids.stoppedHere]) {
+      for (const file of sessionFiles(profile, id)) expect(await exists(file)).toBe(false);
+      expect(await exists(path.join(marks, id))).toBe(false);
+    }
+    for (const id of [ids.runningHere, ids.otherFlujo, ids.settled, ids.unmarked]) {
+      for (const file of sessionFiles(profile, id)) expect(await exists(file)).toBe(true);
+    }
+    expect((await fs.readdir(marks)).sort()).toEqual([ids.runningHere, ids.otherFlujo].sort());
+    await removeAgySessionFiles(profile, ids.runningHere);
+    expect(await fs.readdir(marks)).toEqual([ids.otherFlujo]);
   });
 
   test('sweeps old conversations, old logs, unused key profiles and the old print-mode tree, and never reads a sign-in file', async () => {

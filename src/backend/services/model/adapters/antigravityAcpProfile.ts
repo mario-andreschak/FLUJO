@@ -5,6 +5,7 @@ import { promises as fs } from 'node:fs';
 import { createLogger } from '@/utils/logger';
 import { getDataDir } from '@/utils/paths';
 import { getWorkspaceDataDir } from '@/utils/workspace';
+import { processAlive } from '@/utils/process/processAlive';
 import { antigravityProblem, runtimeProblem } from './antigravityAcpErrors';
 
 /**
@@ -173,6 +174,8 @@ async function prepareNow(profile: AntigravityProfile): Promise<void> {
   ].map(directory => fs.mkdir(directory, { recursive: true, mode: 0o700 })));
   // An agent file in the session folder would win over the profile's.
   await fs.rm(path.join(profile.workDir, '.agents'), { recursive: true, force: true });
+  // agy would finish a cut turn by itself in its first new worker.
+  await removeCutAgyTurns(profile);
   const files = ownedFiles(profile);
   for (const [file, content] of files) {
     if (await readOwned(file) !== content) await writeAtomically(file, content);
@@ -289,7 +292,11 @@ const LOG_AGE_MS = 24 * 60 * 60 * 1000;
 const KEY_PROFILE_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const SWEEP_INTERVAL_MS = 10 * 60 * 1000;
 
-/** Delete one closed conversation's own files by their exact names. Nothing is opened or read. */
+/**
+ * Delete one closed conversation's own files by their exact names, then its
+ * running-turn mark. Nothing is opened or read. A worker that is still exiting
+ * can hold a file for a moment, so a busy file is tried again.
+ */
 export async function removeAgySessionFiles(profile: AntigravityProfile, sessionId: string): Promise<void> {
   if (!SESSION_ID.test(sessionId)) return;
   const data = path.join(profile.geminiDir, 'antigravity-cli');
@@ -297,7 +304,66 @@ export async function removeAgySessionFiles(profile: AntigravityProfile, session
     path.join(data, 'conversations', `${sessionId}.db`), path.join(data, 'conversations', `${sessionId}.db-wal`),
     path.join(data, 'conversations', `${sessionId}.db-shm`), path.join(data, 'brain', sessionId),
     path.join(data, 'annotations', `${sessionId}.pbtxt`),
-  ].map(entry => fs.rm(entry, { recursive: true, force: true })));
+  ].map(entry => fs.rm(entry, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })));
+  await settleAgyTurn(profile, sessionId);
+}
+
+// ---------------------------------------------------------------------------
+// Turns agy would finish by itself
+// ---------------------------------------------------------------------------
+
+/**
+ * Every new agy worker on a profile resumes the conversations whose turn was
+ * cut when their worker stopped ("interrupted by server restart") and calls
+ * the model for them on its own. A running turn is therefore marked on disk
+ * until it ends, and a cut turn's conversation is deleted before agy starts
+ * on that profile again: by the pool as soon as its agy ends, and before every
+ * start for a turn whose FLUJO process ended in the middle of it.
+ */
+const runtimeTurns = globalThis as typeof globalThis & { __flujoAntigravityLiveTurns?: Set<string> };
+const liveTurns = runtimeTurns.__flujoAntigravityLiveTurns ??= new Set<string>();
+const turnKey = (profile: AntigravityProfile, sessionId: string) => `${profile.root}\0${sessionId}`;
+/** A mark is written in one call; an unreadable one younger than this may still be on its way. */
+const MARK_WRITE_GRACE_MS = 60_000;
+
+function runningTurnsFolder(profile: AntigravityProfile): string {
+  return path.join(profile.root, 'running-turns');
+}
+
+export async function markAgyTurnRunning(profile: AntigravityProfile, sessionId: string): Promise<void> {
+  if (!SESSION_ID.test(sessionId)) return;
+  liveTurns.add(turnKey(profile, sessionId));
+  await fs.mkdir(runningTurnsFolder(profile), { recursive: true, mode: 0o700 });
+  await fs.writeFile(path.join(runningTurnsFolder(profile), sessionId), JSON.stringify({ pid: process.pid }), { mode: 0o600 });
+}
+
+/** The turn ended cleanly, so its conversation may be continued. */
+export async function settleAgyTurn(profile: AntigravityProfile, sessionId: string): Promise<void> {
+  if (!SESSION_ID.test(sessionId)) return;
+  liveTurns.delete(turnKey(profile, sessionId));
+  await fs.rm(path.join(runningTurnsFolder(profile), sessionId), { force: true });
+}
+
+/** The agy running this turn is gone: the mark stays until the conversation's files are deleted. */
+export function forgetAgyTurn(profile: AntigravityProfile, sessionId: string): void {
+  liveTurns.delete(turnKey(profile, sessionId));
+}
+
+async function markOwner(file: string): Promise<{ pid?: unknown } | undefined> {
+  return fs.readFile(file, 'utf8').then(text => JSON.parse(text) as { pid?: unknown }, () => undefined);
+}
+
+/** Cut turns lose their conversation. A turn that runs in this process or in another running FLUJO stays. */
+async function removeCutAgyTurns(profile: AntigravityProfile, now = Date.now()): Promise<void> {
+  const folder = runningTurnsFolder(profile);
+  for (const name of await fs.readdir(folder).catch(() => [])) {
+    if (!SESSION_ID.test(name)) continue;
+    const file = path.join(folder, name);
+    const owner = await markOwner(file);
+    if (owner?.pid === process.pid ? liveTurns.has(turnKey(profile, name)) : processAlive(owner?.pid)) continue;
+    if (!owner && !await olderThan(file, MARK_WRITE_GRACE_MS, now)) continue;
+    await removeAgySessionFiles(profile, name).catch(() => { throw antigravityProblem('agy_start_failed'); });
+  }
 }
 
 async function olderThan(file: string, age: number, now: number): Promise<boolean> {
@@ -367,4 +433,5 @@ export async function _resetAntigravityProfileSweepForTests(): Promise<void> {
   await sweeping;
   lastSweep = 0;
   secrets.clear();
+  liveTurns.clear();
 }
