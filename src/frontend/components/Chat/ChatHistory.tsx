@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo } from 'react';
+import { isRepeatClick } from '@/frontend/utils/repeatClick';
 import {
   Box,
   List,
@@ -849,6 +850,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
                 disabled={deleteLookupId === conversation.id}
                 onClick={(e) => {
                   e.stopPropagation();
+                  if (isRepeatClick(e)) return;
                   void requestDeleteConversation(conversation);
                 }}
               >
@@ -1241,7 +1243,9 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
           color="primary"
           data-tour="chat-new-conversation"
           startIcon={<AddIcon />}
-          onClick={onNewConversation}
+          onClick={(event) => {
+            if (!isRepeatClick(event)) onNewConversation();
+          }}
           size="small"
         >
           {t('chat.history.new')}

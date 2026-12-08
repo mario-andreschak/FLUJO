@@ -1,5 +1,6 @@
 "use client";
 import { cancelPendingElicitation, clearPendingQuestion, shouldHydratePendingInputs } from './elicitationState';
+import { isRepeatClick } from '@/frontend/utils/repeatClick';
 
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
@@ -6071,7 +6072,9 @@ const Chat: React.FC = () => {
                   variant="contained"
                   size="large"
                   startIcon={<AddCommentOutlinedIcon />}
-                  onClick={() => createNewConversation()}
+                  onClick={(event) => {
+                    if (!isRepeatClick(event)) void createNewConversation();
+                  }}
                   sx={{ minHeight: 48, borderRadius: 999, px: 2.5 }}
                 >
                   {t('chat.page.newTitle')}

@@ -241,6 +241,42 @@ describe('ChatHistory', () => {
     expect(onSelectConversation).not.toHaveBeenCalled();
   });
 
+  it('deletes one conversation and starts one chat when its button is double-clicked (#1509)', () => {
+    const onDeleteConversation = jest.fn();
+    const onNewConversation = jest.fn();
+    const rows: ConversationListItem[] = ['first', 'second', 'third'].map((id, index) => ({
+      id, title: `Chat ${id}`, flowId: null, createdAt: index, updatedAt: index,
+    }));
+    render(
+      <ThemeProvider theme={createTheme()}>
+        <ChatHistory
+          conversations={rows}
+          currentConversationId={null}
+          onSelectConversation={jest.fn()}
+          onDeleteConversation={onDeleteConversation}
+          onBulkDelete={jest.fn(async () => undefined)}
+          onNewConversation={onNewConversation}
+        />
+      </ThemeProvider>,
+    );
+
+    const [firstDelete, secondDelete] = screen.getAllByRole('button', { name: 'Delete conversation' });
+    fireEvent.click(firstDelete, { detail: 1 });
+    // The second click of the double-click lands on the row that moved up under the pointer.
+    fireEvent.click(secondDelete, { detail: 2 });
+    expect(onDeleteConversation).toHaveBeenCalledTimes(1);
+    expect(onDeleteConversation).toHaveBeenCalledWith(firstDelete.closest('[data-conversation-id]')?.getAttribute('data-conversation-id'));
+
+    const newButton = screen.getByRole('button', { name: 'New' });
+    fireEvent.click(newButton, { detail: 1 });
+    fireEvent.click(newButton, { detail: 2 });
+    fireEvent.click(newButton, { detail: 3 });
+    expect(onNewConversation).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(newButton, { detail: 0 });
+    expect(onNewConversation).toHaveBeenCalledTimes(2);
+  });
+
   it('shows only the resolved session key on keyed conversation rows', () => {
     render(
       <ThemeProvider theme={createTheme()}>
