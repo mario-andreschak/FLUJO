@@ -126,8 +126,8 @@ export function selectImageCandidate({ run, sha, version }) {
   try {
     verifySignature(run, `oci://${IMAGE}@${digests[0]}`, sha, version, SLSA);
   } catch (error) {
-    throw new Error(`${reference} was pushed by an earlier image run that has no signature for it (${error.message}). A new run cannot reuse an unsigned image: `
-      + `rerun the failed jobs of that earlier run instead (gh run list --repo ${REPOSITORY} --workflow publish-image.yml --branch v${version}, then gh run rerun <id> --repo ${REPOSITORY} --failed).`, { cause: error });
+    throw new Error(`${reference} was pushed by an earlier image run, and its signature could not be confirmed (${error.message}). A new run cannot reuse an unsigned image: `
+      + `if GitHub was only briefly unreachable, run this again; otherwise rerun the failed jobs of that earlier run (gh run list --repo ${REPOSITORY} --workflow publish-image.yml --branch v${version}, then gh run rerun <id> --repo ${REPOSITORY} --failed).`, { cause: error });
   }
   return { existing: true, imageId };
 }
@@ -244,7 +244,8 @@ const SETTLED_ANSWER = /HTTP 40[14]|\bE40[14]\b|Bad credentials/;
  */
 export function retryReads(run, { attempts = 4, wait = pause, delayMs = 5_000 } = {}) {
   return (command, args, options) => {
-    const read = (command === 'gh' && args[0] === 'api') || (command === 'npm' && ['view', 'pack'].includes(args[0]));
+    const read = (command === 'gh' && (args[0] === 'api' || (args[0] === 'attestation' && args[1] === 'verify')))
+      || (command === 'npm' && ['view', 'pack'].includes(args[0]));
     for (let attempt = 1; ; attempt++) {
       try {
         return run(command, args, options);

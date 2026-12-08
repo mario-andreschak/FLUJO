@@ -131,7 +131,7 @@ test('same-version images without the snapshot-source capability cannot acquire 
 test('an unsigned or ambiguous existing revision cannot acquire provenance through reuse', () => {
   const remote = [[`${IMAGE}:sha-${sha}`, imageId]];
   assert.throws(() => selectImageCandidate({ ...runner({ remote, signatureFailure: true }), sha, version }),
-    /earlier image run that has no signature for it \(signature refused\)\. A new run cannot reuse an unsigned image: rerun the failed jobs of that earlier run/);
+    /earlier image run, and its signature could not be confirmed \(signature refused\)\. A new run cannot reuse an unsigned image: .*rerun the failed jobs of that earlier run/);
   assert.throws(() => selectImageCandidate({ ...runner({ remote, repoDigests: [] }), sha, version }), /unambiguous registry digest/);
 });
 
@@ -364,6 +364,9 @@ test('reads from GitHub and npm are asked again after a hiccup; settled answers 
   const hiccup = flaky(2, Object.assign(new Error('Command failed'), { stderr: 'gh: connection reset by peer' }));
   assert.equal(retryReads(hiccup.run, { wait: () => {} })('gh', ['api', 'repos/x']), 'answer');
   assert.equal(hiccup.calls(), 3);
+  const signature = flaky(1, Object.assign(new Error('Command failed'), { stderr: 'gh: rate limit exceeded' }));
+  assert.equal(retryReads(signature.run, { wait: () => {} })('gh', ['attestation', 'verify', 'oci://x']), 'answer');
+  assert.equal(signature.calls(), 2);
   for (const stderr of ['gh: Not Found (HTTP 404)', 'gh: Bad credentials (HTTP 401)']) {
     const settled = flaky(1, Object.assign(new Error('Command failed'), { stderr }));
     assert.throws(() => retryReads(settled.run, { wait: () => {} })('gh', ['api', 'repos/x']));
