@@ -117,6 +117,15 @@ test('an older 1.x that stays old after the installer is refused, and the instal
   assert.equal(installs(calls).length, 1);
 });
 
+test('with install turned off, Google\'s installer never runs: a missing or older CLI is reported instead', async () => {
+  const missing = runtime({ present: false });
+  await assert.rejects(missing.native.resolveRuntime({ install: false }), { code: 'AGY_MISSING', message: /is not installed/ });
+  const older = runtime({ version: '1.4.8', versionAfterInstall: '1.5.26' });
+  await assert.rejects(older.native.resolveRuntime({ install: false }), { code: 'AGY_OUTDATED', version: '1.4.8' });
+  assert.equal(installs(missing.calls).length + installs(older.calls).length, 0);
+  assert.deepEqual({ ...await runtime().native.resolveRuntime({ install: false }) }, { binary: BINARY, version: '1.5.22' });
+});
+
 test('installer failures are sanitized and retryable; incompatible CLIs are never used', async () => {
   const { native, calls } = runtime({ present: false, failInstall: true });
   for (let attempt = 0; attempt < 2; attempt++) {

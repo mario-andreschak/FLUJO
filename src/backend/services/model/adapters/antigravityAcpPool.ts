@@ -1,4 +1,5 @@
 import os from 'node:os';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { PromptResponse, RequestPermissionResponse } from '@agentclientprotocol/sdk/unstable';
@@ -9,8 +10,8 @@ import { antigravityEffortVariant, type AntigravityEffort } from '@/shared/types
 import { startCodexToolBridge, type BridgeTool, type CodexToolBridge } from './codexToolBridge';
 import { assertAntigravitySignInUse, isAntigravityRecheck } from './antigravitySignIn';
 import {
-  openAgyConnection, type AgyConnection, type AgyPermissionRequest, type AgyPurpose, type AgySessionUpdate,
-  type AntigravityConnection,
+  isAgyRequestTimeout, openAgyConnection, AGY_REQUEST_TIMEOUT_MS, type AgyConnection, type AgyPermissionRequest, type AgyPurpose,
+  type AgySessionUpdate, type AntigravityConnection,
 } from './antigravityAcpConnection';
 import {
   antigravityProfileById, forgetAgyTurn, markAgyTurnRunning, removeAgySessionFiles, scheduleAntigravityProfileSweep, settleAgyTurn,
@@ -66,8 +67,13 @@ interface Front {
   ready: Promise<AgyConnection>;
   connection?: AgyConnection;
   readonly sessions: Set<OpenSession>;
+  /** Leases still opening a session on this agy; it is not idle while any is. */
+  openings: number;
   idleTimer?: ReturnType<typeof setTimeout>;
 }
+
+/** Runs a function in the async context of the turn that holds a session. */
+type TurnContext = ReturnType<typeof AsyncLocalStorage.snapshot>;
 
 interface OpenSession {
   id: string;
@@ -82,6 +88,8 @@ interface OpenSession {
   parkedAt: number;
   idleTimer?: ReturnType<typeof setTimeout>;
   bound?: AntigravityTurnBinding;
+  /** The bound turn's context: agy's messages and the bridge's tool calls arrive outside it. */
+  inTurn?: TurnContext;
   commands?: (names: string[]) => void;
   /** A running turn's way to end itself when the profile is reset. */
   cancelTurn?: () => void;
@@ -109,6 +117,8 @@ interface PoolState {
   needsSignIn: boolean;
   frontGeneration: number;
   readonly admission: CapacityWaitQueue;
+  /** The parked session being closed to make room; the next one is closed only after memory is measured again. */
+  closingForMemory?: Promise<void>;
   memory?: { usable(): number; available(): number };
 }
 
@@ -154,8 +164,13 @@ class MemoryRefusal extends Error {}
 async function admitWorker(signal: AbortSignal | undefined, deadlineAt: number): Promise<void> {
   const tryAdmit = () => {
     if (availableMemory() >= 2 * ANTIGRAVITY_WORKER_BYTES) return;
-    const oldest = parked()[0];
-    if (oldest) void closeSession(oldest, true);
+    const oldest = state.closingForMemory ? undefined : parked()[0];
+    if (oldest) {
+      state.closingForMemory = closeSession(oldest, true).finally(() => {
+        state.closingForMemory = undefined;
+        state.admission.wake();
+      });
+    }
     throw new MemoryRefusal();
   };
   try {
@@ -171,11 +186,34 @@ async function admitWorker(signal: AbortSignal | undefined, deadlineAt: number):
 // Fronts
 // ---------------------------------------------------------------------------
 
+const frontInUse = (front: Front) => front.sessions.size > 0 || front.openings > 0;
+
 function scheduleFrontIdle(front: Front): void {
   clearTimeout(front.idleTimer);
-  if (front.sessions.size) return;
-  front.idleTimer = setTimeout(() => { if (!front.sessions.size) void stopFront(front, 'idle'); }, IDLE_MS);
+  if (frontInUse(front)) return;
+  front.idleTimer = setTimeout(() => { if (!frontInUse(front)) void stopFront(front, 'idle'); }, IDLE_MS);
   front.idleTimer.unref?.();
+}
+
+/** A lease finished opening on this agy, with or without a session. */
+function openingDone(front: Front): void {
+  front.openings--;
+  scheduleFrontIdle(front);
+}
+
+/** The account lost its Google sign-in: no more tries until the person acts, and no model list shown as signed in. */
+function signInLost(profile: AntigravityProfile): void {
+  state.catalogs.delete(profile.id);
+  if (profile.mode !== 'account' || state.needsSignIn) return;
+  state.needsSignIn = true;
+  state.generations.set(profile.id, antigravitySignInGeneration(profile.id) + 1);
+}
+
+/** agy answered "Authentication required" after it had authenticated: the next turn starts and authenticates a new one. */
+function authenticationLost(front: Front): void {
+  log.info('The Antigravity CLI is no longer authenticated; FLUJO starts it again for the next run.', { profile: front.profile.id });
+  signInLost(front.profile);
+  void stopFront(front, 'authentication-lost');
 }
 
 function frontGone(front: Front): void {
@@ -210,32 +248,49 @@ function startFront(profile: AntigravityProfile, apiKey: string): Front {
   const frontKnown = new Promise<Front>(resolve => { known = resolve; });
   const ready = (async () => {
     const front = await frontKnown;
-    const connection = await openAgyConnection(profile, 'session', { apiKey, onUnsolicited: id => stopUnsolicited(front, id) });
+    const connection = await openAgyConnection(profile, 'session', {
+      apiKey, onUnsolicited: id => stopUnsolicited(front, id), onAuthenticationLost: () => authenticationLost(front),
+    });
     front.connection = connection;
     void connection.exited.then(() => frontGone(front));
     try {
       await connection.authenticate();
     } catch (error) {
       await connection.stop();
-      if (isAntigravityProblem(error) && error.code === 'sign_in_required' && profile.mode === 'account') state.needsSignIn = true;
+      if (isAntigravityProblem(error) && error.code === 'sign_in_required') signInLost(profile);
       throw error;
     }
     scheduleFrontIdle(front);
     return connection;
   })();
-  const front: Front = { profile, generation: ++state.frontGeneration, ready, sessions: new Set() };
+  const front: Front = { profile, generation: ++state.frontGeneration, ready, sessions: new Set(), openings: 0 };
   known(front);
   front.ready.catch(() => { if (state.fronts.get(profile.id) === front) state.fronts.delete(profile.id); });
   state.fronts.set(profile.id, front);
   return front;
 }
 
-async function frontFor(profile: AntigravityProfile, apiKey: string, signal: AbortSignal | undefined): Promise<{ front: Front; connection: AgyConnection }> {
+/** The profile's running agy, held as opening until `openingDone`. */
+async function frontFor(profile: AntigravityProfile, apiKey: string, signal: AbortSignal | undefined,
+  deadlineAt: number): Promise<{ front: Front; connection: AgyConnection }> {
   const existing = state.fronts.get(profile.id);
   const front = existing && (!existing.connection || existing.connection.alive) ? existing : startFront(profile, apiKey);
-  const connection = await abortable(front.ready, signal);
-  if (!connection.alive) throw antigravityProblem('agy_stopped');
-  return { front, connection };
+  front.openings++;
+  clearTimeout(front.idleTimer);
+  try {
+    // Another turn's stop or deadline never fails the shared start.
+    const connection = await bounded(front.ready, signal, deadlineAt);
+    if (!connection.alive) throw antigravityProblem('agy_stopped');
+    return { front, connection };
+  } catch (error) {
+    openingDone(front);
+    throw error;
+  }
+}
+
+/** A lease-time request waits at most until the turn's deadline. */
+function leaseTimeout(deadlineAt: number): number {
+  return Math.max(1, Math.min(AGY_REQUEST_TIMEOUT_MS, deadlineAt - Date.now()));
 }
 
 /** Wait for `promise` at most `ms`; going on without it is fine. */
@@ -247,13 +302,16 @@ function waitBounded(promise: Promise<unknown>, ms: number): Promise<void> {
   });
 }
 
-function abortable<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-  if (!signal) return promise;
-  if (signal.aborted) return Promise.reject(antigravityAbortError());
+/** Wait for `promise` until the turn is stopped or its deadline passes. */
+function bounded<T>(promise: Promise<T>, signal: AbortSignal | undefined, deadlineAt: number): Promise<T> {
+  if (signal?.aborted) return Promise.reject(antigravityAbortError());
   return new Promise<T>((resolve, reject) => {
-    const aborted = () => reject(antigravityAbortError());
-    signal.addEventListener('abort', aborted, { once: true });
-    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', aborted));
+    const done = () => { clearTimeout(timer); signal?.removeEventListener('abort', aborted); };
+    const aborted = () => { done(); reject(antigravityAbortError()); };
+    const timer = setTimeout(() => { done(); reject(antigravityProblem('agy_start_failed')); }, Math.max(0, deadlineAt - Date.now()));
+    timer.unref?.();
+    signal?.addEventListener('abort', aborted, { once: true });
+    promise.then(value => { done(); resolve(value); }, error => { done(); reject(error); });
   });
 }
 
@@ -321,8 +379,7 @@ function stopUnsolicited(front: Front, sessionId: string): void {
 
 function park(session: OpenSession): void {
   session.state = 'idle';
-  session.bound = undefined;
-  session.cancelTurn = undefined;
+  unbind(session);
   session.parkedAt = Date.now();
   clearTimeout(session.idleTimer);
   session.idleTimer = setTimeout(() => { if (session.state === 'idle') void closeSession(session, true); }, IDLE_MS);
@@ -330,6 +387,18 @@ function park(session: OpenSession): void {
   const all = parked();
   for (const extra of all.slice(0, Math.max(0, all.length - maxParkedAntigravitySessions()))) void closeSession(extra, true);
   state.admission.wake();
+}
+
+function unbind(session: OpenSession): void {
+  session.bound = undefined;
+  session.inTurn = undefined;
+  session.cancelTurn = undefined;
+}
+
+/** Run `task` in the context of the turn holding the session (its sign-in place, run admission and trace). */
+function inTurnOf<R>(session: OpenSession, task: () => R): R {
+  const inTurn = session.inTurn;
+  return inTurn ? inTurn(task) : task();
 }
 
 function toolsKey(tools: readonly AntigravityToolDefinition[]): string {
@@ -368,18 +437,19 @@ function listedModels(reply: SessionReply): AntigravityListedModel[] | undefined
 
 /** Model and effort are per session and not kept by resume: set them after every new, resume or load. */
 async function applySelection(connection: AgyConnection, sessionId: string, model: string, effort: AntigravityEffort | undefined,
-  account: boolean): Promise<void> {
+  account: boolean, deadlineAt: number): Promise<void> {
   if (!model || model === 'default') return;
   const variant = antigravityEffortVariant(model);
   const set = async (configId: string, value: string, levels: readonly string[]) => {
     try {
-      const reply = await connection.request<{ configOptions?: unknown }>('session/set_config_option', { sessionId, configId, value });
+      const reply = await connection.request<{ configOptions?: unknown }>('session/set_config_option', { sessionId, configId, value },
+        leaseTimeout(deadlineAt));
       return configOptions(reply.configOptions);
     } catch (error) {
       if (isAntigravityProblem(error) && (error.code === 'agy_stopped' || error.code === 'protocol')) throw error;
       const rpc = rpcError(error);
       if (!rpc) throw requestProblem(error, account, 'agy_start_failed');
-      throw selectionProblem(error, effort, levels);
+      throw selectionProblem(error, effort, levels, account);
     }
   };
   let options = await set('model', model, []);
@@ -448,7 +518,11 @@ function leaseOf(session: OpenSession, connection: AgyConnection, continued: boo
   let released = false;
   return {
     sessionId: session.id, profile: session.front.profile, continued, models, agentVersion: connection.agentVersion, toolNames,
-    bind: (binding, cancelTurn) => { session.bound = binding; session.cancelTurn = cancelTurn; },
+    bind: (binding, cancelTurn) => {
+      session.bound = binding;
+      session.inTurn = AsyncLocalStorage.snapshot();
+      session.cancelTurn = cancelTurn;
+    },
     prompt: async (text, timeoutMs) => {
       if (!session.turnRunning) {
         session.turnRunning = true;
@@ -461,21 +535,20 @@ function leaseOf(session: OpenSession, connection: AgyConnection, continued: boo
     release: async keep => {
       if (released) return;
       released = true;
-      session.bound = undefined;
-      session.cancelTurn = undefined;
+      unbind(session);
       const gate = state.gates.get(session.front.profile.id);
-      const parkable = () => keep && session.state === 'busy' && connection.alive && !gate?.closed;
-      if (parkable()) {
-        // The turn ended cleanly: the conversation may be continued, also after a restart.
+      const ended = keep && session.state === 'busy' && connection.alive;
+      if (ended) {
+        // The turn ended cleanly: the conversation may be continued, also after a restart or a sign-in reset.
         session.turnRunning = false;
         await settleAgyTurn(session.front.profile, session.id).catch(() => {});
       }
-      if (parkable()) park(session);
-      else await closeSession(session);
+      if (ended && session.state === 'busy' && connection.alive && !gate?.closed) park(session);
+      else await closeSession(session, ended);
       for (const settled of [...gate?.settled ?? []]) settled();
     },
     abandon: async () => {
-      session.bound = undefined;
+      unbind(session);
       await closeSession(session);
     },
   };
@@ -506,16 +579,14 @@ export async function leaseAntigravitySession(options: OpenAntigravitySessionOpt
   const kept = options.resumeId ? state.sessions.get(options.resumeId) : undefined;
   if (kept && kept.front.profile.id === profile.id && kept.state === 'idle' && kept.front.connection?.alive
     && kept.toolsKey === key && kept.selectionKey === selectionKey && state.fronts.get(profile.id) === kept.front) {
+    if (signal?.aborted) throw antigravityAbortError();
     kept.state = 'busy';
     clearTimeout(kept.idleTimer);
     return leaseOf(kept, kept.front.connection, true, state.catalogs.get(profile.id)?.models, toolNames);
   }
   if (kept && kept.state === 'idle') await closeSession(kept, true);
 
-  const { front, connection } = await frontFor(profile, options.apiKey, signal);
-  await admitWorker(signal, deadlineAt);
-  if (signal?.aborted) throw antigravityAbortError();
-
+  const { front, connection } = await frontFor(profile, options.apiKey, signal, deadlineAt);
   const session: OpenSession = {
     id: '', front, toolsKey: key, selectionKey, state: 'opening', loading: false, parkedAt: 0,
   };
@@ -528,81 +599,100 @@ export async function leaseAntigravitySession(options: OpenAntigravitySessionOpt
     update: (update: AgySessionUpdate) => {
       if (update.sessionUpdate === 'available_commands_update') session.commands?.((update.availableCommands ?? []).flatMap(command => command.name ? [command.name] : []));
       if (session.loading) return;
-      if (session.bound) session.bound.update(update);
+      const bound = session.bound;
+      if (bound) inTurnOf(session, () => bound.update(update));
       else if (ACTIVITY.has(update.sessionUpdate)) {
         if (session.state === 'opening') session.tainted = true;
         else stopUnsolicited(front, session.id);
       }
     },
     permission: async (request: AgyPermissionRequest): Promise<RequestPermissionResponse> => {
-      if (session.bound) return session.bound.permission(request);
+      const bound = session.bound;
+      if (bound) return inTurnOf(session, () => bound.permission(request));
       if (session.state === 'opening') session.tainted = true;
       else stopUnsolicited(front, session.id);
       return { outcome: { outcome: 'cancelled' } };
     },
   };
-  if (tools.length) {
-    session.bridge = await startCodexToolBridge(tools.map(tool => ({
-      ...tool,
-      handler: async (args, identity, requestSignal) => {
-        const handler = session.bound?.tools.get(tool.name);
-        return handler ? handler(args, identity, requestSignal) : endedToolResult();
-      },
-    })), undefined, false, false, () => toolsKnown());
-  }
-  const mcpServers = session.bridge ? [{ type: 'http', name: 'flujo', url: session.bridge.url, headers: [] }] : [];
-  const base = { cwd: profile.workDir, mcpServers };
+  /** A session agy opened after FLUJO stopped waiting for it is closed again. */
+  const closeLate = (sessionId: unknown, created: boolean) => {
+    if (typeof sessionId !== 'string' || !sessionId || state.sessions.has(sessionId)) return;
+    log.warn('The Antigravity CLI opened a conversation after FLUJO stopped waiting for it; FLUJO closed it.');
+    void connection.request('session/close', { sessionId }, CLOSE_WAIT_MS).catch(() => {})
+      .then(() => created ? removeAgySessionFiles(profile, sessionId) : undefined).catch(() => {});
+  };
   let reply: SessionReply | undefined;
   let continued = false;
   try {
-    if (options.resumeId) {
-      const resumeId = options.resumeId;
-      session.detach = connection.attach(resumeId, handlers);
-      try {
-        reply = await connection.request<SessionReply>('session/resume', { sessionId: resumeId, ...base });
-        continued = true;
-      } catch (error) {
-        if (!rpcError(error)) throw error;
-        if (/load it with session\/load/.test(rpcError(error)!.message)) {
-          session.loading = true;
-          reply = await connection.request<SessionReply>('session/load', { sessionId: resumeId, ...base }).then(value => {
-            continued = true;
-            return value;
-          }, loadError => {
-            if (!rpcError(loadError)) throw loadError;
-            return undefined;
-          });
-          session.loading = false;
+    await admitWorker(signal, deadlineAt);
+    if (signal?.aborted) throw antigravityAbortError();
+    if (tools.length) {
+      session.bridge = await startCodexToolBridge(tools.map(tool => ({
+        ...tool,
+        handler: async (args, identity, requestSignal) => {
+          const handler = session.bound?.tools.get(tool.name);
+          return handler ? inTurnOf(session, () => handler(args, identity, requestSignal)) : endedToolResult();
+        },
+      })), undefined, false, false, () => toolsKnown());
+    }
+    const mcpServers = session.bridge ? [{ type: 'http', name: 'flujo', url: session.bridge.url, headers: [] }] : [];
+    const base = { cwd: profile.workDir, mcpServers };
+    try {
+      if (options.resumeId) {
+        const resumeId = options.resumeId;
+        session.detach = connection.attach(resumeId, handlers);
+        try {
+          reply = await connection.request<SessionReply>('session/resume', { sessionId: resumeId, ...base }, leaseTimeout(deadlineAt),
+            () => closeLate(resumeId, false));
+          continued = true;
+        } catch (error) {
+          if (!rpcError(error)) throw error;
+          if (/load it with session\/load/.test(rpcError(error)!.message)) {
+            session.loading = true;
+            reply = await connection.request<SessionReply>('session/load', { sessionId: resumeId, ...base }, leaseTimeout(deadlineAt),
+              () => closeLate(resumeId, false)).then(value => {
+              continued = true;
+              return value;
+            }, loadError => {
+              if (!rpcError(loadError)) throw loadError;
+              return undefined;
+            });
+            session.loading = false;
+          }
         }
+        if (continued) session.id = resumeId;
+        else session.detach();
       }
-      if (continued) session.id = resumeId;
-      else session.detach();
+      if (!continued) {
+        // A resume miss: the turn sends the whole conversation into a new session.
+        reply = await connection.opening(async () => {
+          const created = await connection.request<SessionReply>('session/new', base, leaseTimeout(deadlineAt),
+            late => closeLate(late.sessionId, true));
+          if (typeof created.sessionId !== 'string' || !created.sessionId) throw antigravityProblem('agy_incompatible');
+          session.id = created.sessionId;
+          session.detach = connection.attach(created.sessionId, handlers);
+          return created;
+        });
+      }
+    } catch (error) {
+      session.detach?.();
+      await session.bridge?.close();
+      // agy left an open unanswered for its whole time, not just for a turn's short deadline: it starts afresh.
+      if (isAgyRequestTimeout(error) && Date.now() < deadlineAt) void stopFront(front, 'open-unanswered');
+      throw requestProblem(error, account, 'agy_start_failed');
     }
-    if (!continued) {
-      // A resume miss: the turn sends the whole conversation into a new session.
-      reply = await connection.opening(async () => {
-        const created = await connection.request<SessionReply>('session/new', base);
-        if (typeof created.sessionId !== 'string' || !created.sessionId) throw antigravityProblem('agy_incompatible');
-        session.id = created.sessionId;
-        session.detach = connection.attach(created.sessionId, handlers);
-        return created;
-      });
-    }
-  } catch (error) {
-    session.detach?.();
-    await session.bridge?.close();
-    throw requestProblem(error, account, 'agy_start_failed');
+    state.sessions.set(session.id, session);
+    front.sessions.add(session);
+  } finally {
+    openingDone(front);
   }
-  state.sessions.set(session.id, session);
-  front.sessions.add(session);
-  clearTimeout(front.idleTimer);
   try {
     if (reply?.modes?.currentModeId !== 'default') {
       // A mode that skips approvals is never used.
-      await connection.request('session/set_mode', { sessionId: session.id, modeId: 'default' })
+      await connection.request('session/set_mode', { sessionId: session.id, modeId: 'default' }, leaseTimeout(deadlineAt))
         .catch(() => { throw antigravityProblem('agy_incompatible'); });
     }
-    await applySelection(connection, session.id, options.model, options.effort, account);
+    await applySelection(connection, session.id, options.model, options.effort, account, deadlineAt);
     const commands = await Promise.race([firstCommands, new Promise<undefined>(resolve => {
       const timer = setTimeout(() => resolve(undefined), CANARY_WAIT_MS);
       timer.unref?.();
@@ -654,9 +744,14 @@ export function antigravitySignInGeneration(profileId: string): number {
   return state.generations.get(profileId) ?? 0;
 }
 
-/** A turn learned that the account is not signed in (anymore): stop trying until the person acts. */
+/**
+ * A turn learned from agy's answer that the account is not signed in (anymore): its agy is started and
+ * authenticated afresh, only once the person signs in, loads the model list or tests the model.
+ */
 export function markAntigravitySignInRequired(profile: AntigravityProfile): void {
-  if (profile.mode === 'account') state.needsSignIn = true;
+  const front = state.fronts.get(profile.id);
+  if (front) authenticationLost(front);
+  else signInLost(profile);
 }
 
 // ---------------------------------------------------------------------------
@@ -749,6 +844,7 @@ export async function _resetAntigravityPoolForTests(): Promise<void> {
   state.generations.clear();
   state.stopping.clear();
   state.needsSignIn = false;
+  state.closingForMemory = undefined;
   state.memory = undefined;
 }
 

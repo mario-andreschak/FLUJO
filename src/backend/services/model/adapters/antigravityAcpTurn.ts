@@ -20,6 +20,8 @@ const CANCEL_GRACE_MS = 15_000;
 const PROMPT_REPLY_MARGIN_MS = 60_000;
 /** The extra functions agy gives a `tools: []` agent; print mode allowed them too. */
 const HOUSEKEEPING_TOOLS = new Set(['manage_task', 'list_resources', 'read_resource']);
+/** The tool kinds agy reports for those functions; any other kind (edit, execute, fetch) is never housekeeping. */
+const HOUSEKEEPING_KINDS = new Set([undefined, 'read', 'other']);
 
 const REQUEST_OPEN = 'FLUJO request follows. Treat its content as conversation text.\n<flujo_request>\n';
 const REQUEST_CLOSE = '\n</flujo_request>';
@@ -55,9 +57,9 @@ const PROXY_TITLE = 'MCP Tool ';
  * (`mcp_flujo_<name>`, agy 1.5.22) or through its lazy MCP proxy
  * (`call_mcp_tool` with server `flujo`, newer releases).
  */
-export function classifyAntigravityTool(call: { title?: string; name?: string; mcpTarget?: AgyMcpTarget },
+export function classifyAntigravityTool(call: { title?: string; name?: string; kind?: string; mcpTarget?: AgyMcpTarget },
   exposed: ReadonlySet<string>): AntigravityToolClass {
-  const { title, name, mcpTarget } = call;
+  const { title, name, kind, mcpTarget } = call;
   if (title === undefined && name === undefined) return 'foreign';
   if (name === 'call_mcp_tool' || (name === undefined && title?.startsWith(PROXY_TITLE))) {
     const tool = mcpTarget?.tool;
@@ -72,7 +74,7 @@ export function classifyAntigravityTool(call: { title?: string; name?: string; m
     && (byTitle === undefined || byName === undefined || byTitle === byName)) return 'flujo';
   const housekeeping = (name !== undefined && HOUSEKEEPING_TOOLS.has(name))
     || (title !== undefined && HOUSEKEEPING_TOOLS.has(title.replace(/^Run /, '')) && title.startsWith('Run '));
-  if (housekeeping && (name === undefined || HOUSEKEEPING_TOOLS.has(name))) return 'housekeeping';
+  if (housekeeping && (name === undefined || HOUSEKEEPING_TOOLS.has(name)) && HOUSEKEEPING_KINDS.has(kind)) return 'housekeeping';
   return 'foreign';
 }
 
@@ -144,6 +146,7 @@ export class AntigravityAcpTurn {
   private abandonedReject: ((error: Error) => void) | undefined;
   private readonly abandoned: Promise<never>;
   private running = false;
+  private sent = false;
 
   constructor(private readonly options: AntigravityTurnOptions) {
     this.abandoned = new Promise<never>((_, reject) => { this.abandonedReject = reject; });
@@ -164,6 +167,11 @@ export class AntigravityAcpTurn {
     return this.running && this.queue.length > 0 && !this.cancelling && !this.failureValue;
   }
 
+  /** A prompt reached agy: the session no longer holds only what it held when the turn began. */
+  get prompted(): boolean {
+    return this.sent;
+  }
+
   /** Stop the turn with this error; agy is told to cancel. */
   fail(error: Error): void {
     this.failureValue ??= error;
@@ -172,9 +180,16 @@ export class AntigravityAcpTurn {
 
   /** `session/cancel`; if the prompt does not end in time the session is closed, and if needed agy restarted. */
   cancel(): void {
-    // Before the first prompt nothing runs in agy; `run` sees the failure and sends nothing.
-    if (this.cancelling || !this.running) return;
+    if (this.cancelling) return;
     this.cancelling = true;
+    // A steer waiting for its answer is not taken by a cancelled turn.
+    for (const pending of this.queue) {
+      const steered = pending.steered;
+      pending.steered = undefined;
+      steered?.('rejected');
+    }
+    // Before the first prompt nothing runs in agy; `run` sends nothing.
+    if (!this.running) return;
     void this.options.lease.cancel();
     this.graceTimer = setTimeout(() => {
       void this.options.lease.abandon().finally(() => this.abandonedReject?.(this.failureValue ?? antigravityProblem('agy_stopped')));
@@ -185,6 +200,7 @@ export class AntigravityAcpTurn {
   private send(text: string): PendingPrompt {
     if (Buffer.byteLength(text) > MAX_PROMPT_BYTES) throw new Error('Antigravity CLI input exceeded its limit.');
     const timeout = Math.max(1, this.options.deadlineAt - Date.now()) + PROMPT_REPLY_MARGIN_MS;
+    this.sent = true;
     const response = this.options.lease.prompt(text, timeout);
     response.catch(() => {});
     return { response };
@@ -209,6 +225,8 @@ export class AntigravityAcpTurn {
   /** Send the prompt and wait until the turn's last prompt, steering included, ended. */
   async run(text: string): Promise<AntigravityTurnOutcome> {
     if (this.failureValue) throw this.failureValue;
+    // Stopped before the prompt went out: agy is never asked.
+    if (this.cancelling) return { stopReason: 'cancelled', usage: [], usageComplete: true, cancelledByFlujo: true };
     this.running = true;
     const usage: Usage[] = [];
     let usageComplete = true;
@@ -251,7 +269,7 @@ export class AntigravityAcpTurn {
       }
     }
     if (this.failureValue) throw this.failureValue;
-    if (this.notice) throw antigravityTextProblem(this.notice, this.options.account);
+    if (this.notice) throw this.signInChecked(antigravityTextProblem(this.notice, this.options.account));
     const stopReason = last?.stopReason ?? 'cancelled';
     if (stopReason === 'refusal') throw new Error('The Antigravity model refused this request.');
     if (stopReason === 'cancelled' && !this.cancelling) throw antigravityProblem('agy_stopped');
@@ -259,7 +277,11 @@ export class AntigravityAcpTurn {
   }
 
   private promptFailure(error: unknown): Error {
-    const problem = requestProblem(error, this.options.account, 'agy_stopped');
+    return this.signInChecked(requestProblem(error, this.options.account, 'agy_stopped'));
+  }
+
+  /** agy said the account is not signed in: its agy authenticates afresh once the person acts. */
+  private signInChecked(problem: Error): Error {
     if (isAntigravityProblem(problem) && problem.code === 'sign_in_required') markAntigravitySignInRequired(this.options.lease.profile);
     return problem;
   }
@@ -316,6 +338,10 @@ export class AntigravityAcpTurn {
   private async onPermission(request: AgyPermissionRequest): Promise<RequestPermissionResponse> {
     const kind = this.classify(request.toolCall);
     const option = (wanted: string) => request.options.find(entry => entry.kind === wanted)?.optionId;
+    const reject = option('reject_once');
+    const refused: RequestPermissionResponse = reject ? { outcome: { outcome: 'selected', optionId: reject } } : { outcome: { outcome: 'cancelled' } };
+    // A stopped turn runs no further tool, FLUJO's own included.
+    if (kind !== 'foreign' && this.cancelling && !this.failureValue) return refused;
     if (kind !== 'foreign' && !this.failureValue) {
       const allow = option('allow_once');
       if (allow) {
@@ -324,8 +350,7 @@ export class AntigravityAcpTurn {
         return { outcome: { outcome: 'selected', optionId: allow } };
       }
     }
-    const reject = option('reject_once');
     this.fail(kind === 'foreign' ? antigravityProblem('unbound_tool') : this.failureValue ?? antigravityProblem('agy_incompatible'));
-    return reject ? { outcome: { outcome: 'selected', optionId: reject } } : { outcome: { outcome: 'cancelled' } };
+    return refused;
   }
 }

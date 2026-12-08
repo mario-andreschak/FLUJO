@@ -26,7 +26,7 @@ const STATUS: Partial<Record<AntigravityProblemCode, number>> = {
   sign_in_required: 401,
   agy_missing: RUNTIME_STATUS, agy_outdated: RUNTIME_STATUS, agy_unsupported_major: RUNTIME_STATUS,
   agy_incompatible: RUNTIME_STATUS, agy_start_failed: RUNTIME_STATUS, agy_stopped: RUNTIME_STATUS,
-  model_unavailable: 400, effort_unavailable: 400,
+  model_unavailable: 400, effort_unavailable: 400, request_rejected: 400, access_denied: 403,
   quota_exhausted: 429, rate_limited: 429,
 };
 const TRANSIENT: ReadonlySet<AntigravityProblemCode> = new Set<AntigravityProblemCode>([
@@ -49,7 +49,7 @@ function problemText(code: AntigravityProblemCode, detail: AntigravityProblemDet
     case 'sign_in_not_approved': return 'Google sign-in was not approved. Start sign-in again.';
     case 'sign_in_expired': return 'The sign-in took too long. Start sign-in again.';
     case 'subscription_required': return 'Google requires an eligible Antigravity plan for this account. See https://antigravity.google/docs/plans/';
-    case 'verification_required': return 'Google asks to verify this account or its eligibility for Antigravity. Complete Google account eligibility or verification in the official Antigravity CLI, then retry.';
+    case 'verification_required': return 'Google asks to verify this account or its eligibility for Antigravity. Complete that with Google, then sign in again.';
     case 'api_key_missing': return 'Could not resolve the selected Antigravity API key.';
     case 'api_key_rejected': return 'Google rejected this model\'s Gemini API key.';
     case 'model_unavailable': return detail.unknownModel
@@ -61,6 +61,9 @@ function problemText(code: AntigravityProblemCode, detail: AntigravityProblemDet
     case 'quota_exhausted': return 'Google reports the Antigravity quota for this account or key is used up for now.';
     case 'rate_limited': return 'Google kept refusing for too many requests; try again later.';
     case 'google_unavailable': return 'Google\'s Antigravity service had a problem. Try again.';
+    case 'request_rejected': return 'Google refused this request as invalid, for example a tool name or tool description it does not accept. Trying again will not help; change the tools or the message.';
+    case 'access_denied': return 'Google refused access for this account or key, for example because the Gemini API is turned off for the key\'s Google Cloud project. Check the account or key with Google, then retry.';
+    case 'google_refused': return 'Google\'s Antigravity service refused this request. Trying again may not help; check the account or key with Google.';
     case 'network': return 'Antigravity could not reach Google. Check the internet connection.';
     case 'protocol': return 'The Antigravity CLI sent something FLUJO could not read; it was restarted.';
     case 'agent_not_applied': return 'The Antigravity CLI did not apply FLUJO\'s private agent, so FLUJO stopped before sending anything. Update FLUJO.';
@@ -112,12 +115,30 @@ export function runtimeProblem(error: unknown): AntigravityProblem {
 
 const VERIFICATION = /\bverify\b|verification|eligib|\bphone\b|device.?qr/i;
 
+/** A Google sign-in address anywhere in `text`, told by its parsed host name. */
+export function mentionsGoogleSignIn(text: string): boolean {
+  for (const candidate of text.match(/https:\/\/[^\s"'<>]+/g) ?? []) {
+    try {
+      if (new URL(candidate).hostname === 'accounts.google.com') return true;
+    } catch {
+      // Not an address.
+    }
+  }
+  return false;
+}
+
+/** A key profile never signs in: lost authentication there means the key did not reach agy or was refused. */
+function notAuthenticated(account: boolean, keyCode: AntigravityProblemCode): AntigravityProblem {
+  return antigravityProblem(account ? 'sign_in_required' : keyCode);
+}
+
 /**
  * A text the CLI wrote (an agent notice in the answer stream, an error
  * message, sign-in output), as a problem. Google suspending the account comes
- * first, so FLUJO always learns of it.
+ * first, so FLUJO always learns of it. Only an outage of Google's service
+ * counts as temporary; a notice FLUJO does not know is `fallback`.
  */
-export function antigravityTextProblem(text: string, account: boolean, fallback: AntigravityProblemCode = 'google_unavailable'): AntigravityFailure {
+export function antigravityTextProblem(text: string, account: boolean, fallback: AntigravityProblemCode = 'google_refused'): AntigravityFailure {
   const suspended = antigravitySuspension(text, account);
   if (suspended) return suspended;
   if (/\bAPI_KEY_INVALID\b|API key not valid/i.test(text)) return antigravityProblem('api_key_rejected');
@@ -125,9 +146,12 @@ export function antigravityTextProblem(text: string, account: boolean, fallback:
   if (/\bQUOTA_EXHAUSTED\b|exceeded your current quota/i.test(text)) return antigravityProblem('quota_exhausted');
   if (/\bRATE_LIMIT_EXCEEDED\b|\bError 429\b|RESOURCE_EXHAUSTED/.test(text)) return antigravityProblem('rate_limited');
   if (/\bError 404\b|\bNOT_FOUND\b/.test(text)) return antigravityProblem('model_unavailable');
-  if (/\bAuthentication required\b|No browser is available here/i.test(text)) return antigravityProblem('sign_in_required');
+  if (/\bAuthentication required\b|No browser is available here/i.test(text)) return notAuthenticated(account, 'api_key_missing');
+  if (/\bError 401\b|\bUNAUTHENTICATED\b/.test(text)) return notAuthenticated(account, 'api_key_rejected');
   if (VERIFICATION.test(text)) return antigravityProblem('verification_required');
-  if (/\bError 5\d\d\b|\bUNAVAILABLE\b|\bINTERNAL\b/.test(text)) return antigravityProblem('google_unavailable');
+  if (/\bError 400\b|\bINVALID_ARGUMENT\b|\bFAILED_PRECONDITION\b/.test(text)) return antigravityProblem('request_rejected');
+  if (/\bError 403\b|\bPERMISSION_DENIED\b|\bSERVICE_DISABLED\b/.test(text)) return antigravityProblem('access_denied');
+  if (/\bError 5\d\d\b|\bUNAVAILABLE\b|\bINTERNAL\b|\bDEADLINE_EXCEEDED\b/.test(text)) return antigravityProblem('google_unavailable');
   if (/network issue connecting to the server/i.test(text)) return antigravityProblem('network');
   if (/failed to construct executor/i.test(text)) return antigravityProblem('agy_incompatible');
   return antigravityProblem(fallback);
@@ -150,20 +174,20 @@ export function rpcError(error: unknown): RpcErrorLike | undefined {
 export function authenticateProblem(error: unknown, account: boolean): AntigravityFailure {
   const rpc = rpcError(error);
   if (!rpc) return antigravityProblem('agy_start_failed');
-  if (account && (rpc.code === -32000 || /^No browser is available here/.test(rpc.message) || /accounts\.google\.com/.test(rpc.message))) {
+  if (account && (rpc.code === -32000 || /^No browser is available here/.test(rpc.message) || mentionsGoogleSignIn(rpc.message))) {
     const suspended = antigravitySuspension(rpc.message, true);
     return suspended ?? antigravityProblem('sign_in_required');
   }
-  if (!account && /GEMINI_API_KEY is not set/.test(rpc.message)) return antigravityProblem('api_key_missing');
+  if (!account && (rpc.code === -32000 || /GEMINI_API_KEY is not set/.test(rpc.message))) return antigravityProblem('api_key_missing');
   return antigravityTextProblem(rpc.message, account, 'agy_start_failed');
 }
 
 /** `session/set_config_option` refused a model or an effort level. */
-export function selectionProblem(error: unknown, effort: string | undefined, levels: readonly string[]): AntigravityFailure {
+export function selectionProblem(error: unknown, effort: string | undefined, levels: readonly string[], account: boolean): AntigravityFailure {
   const rpc = rpcError(error);
   if (rpc && /^Unknown model ID\b/.test(rpc.message)) return antigravityProblem('model_unavailable', { unknownModel: true });
   if (rpc && /^Thinking level\b.*\bis not offered\b/.test(rpc.message)) return antigravityProblem('effort_unavailable', { effort, levels });
-  return rpc && rpc.code === -32000 ? antigravityProblem('sign_in_required') : antigravityProblem('agy_incompatible');
+  return rpc && rpc.code === -32000 ? notAuthenticated(account, 'agy_stopped') : antigravityProblem('agy_incompatible');
 }
 
 /** Any other request failed: sign-in loss and suspension are told as such; the rest is FLUJO's `fallback`. */
@@ -171,6 +195,7 @@ export function requestProblem(error: unknown, account: boolean, fallback: Antig
   if (isAntigravityProblem(error)) return error;
   const rpc = rpcError(error);
   if (!rpc) return antigravityProblem(fallback);
-  if (rpc.code === -32000 && /Authentication required/i.test(rpc.message)) return antigravityProblem('sign_in_required');
+  // A key profile's agy lost the key it started with: FLUJO starts it again for the next turn.
+  if (rpc.code === -32000 && /Authentication required/i.test(rpc.message)) return notAuthenticated(account, 'agy_stopped');
   return antigravitySuspension(rpc.message, account) ?? antigravityProblem(fallback);
 }

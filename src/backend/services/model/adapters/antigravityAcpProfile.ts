@@ -1,10 +1,10 @@
 import path from 'node:path';
 import * as nodeModule from 'node:module';
-import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID, scrypt } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { createLogger } from '@/utils/logger';
 import { getDataDir } from '@/utils/paths';
-import { getWorkspaceDataDir } from '@/utils/workspace';
+import { getWorkspaceDbDir, getWorkspacesDir, isValidWorkspaceName } from '@/utils/workspace';
 import { processAlive } from '@/utils/process/processAlive';
 import { antigravityProblem, runtimeProblem } from './antigravityAcpErrors';
 
@@ -90,6 +90,17 @@ async function profileSecret(file: string): Promise<Buffer> {
   }
 }
 
+/** Profile ids of recently used keys; a key that dropped out is derived again. */
+const derivedIds = new Map<string, Promise<AntigravityProfile['id']>>();
+const DERIVED_IDS_KEPT = 64;
+
+function deriveKeyProfileId(apiKey: string, secret: Buffer): Promise<AntigravityProfile['id']> {
+  return new Promise((resolve, reject) => {
+    // A password hash keyed with this installation's secret: the id tells nothing about the key.
+    scrypt(apiKey, secret, 12, (error, derived) => error ? reject(error) : resolve(`key-${derived.toString('hex')}`));
+  });
+}
+
 /** The profile of one Gemini API key. The key itself never reaches a file or folder name. */
 export async function antigravityProfileFor(apiKey: string): Promise<AntigravityProfile> {
   if (!apiKey) return antigravityAccountProfile();
@@ -100,8 +111,16 @@ export async function antigravityProfileFor(apiKey: string): Promise<Antigravity
     secrets.set(file, pending);
     pending.catch(() => secrets.delete(file));
   }
-  const digest = createHmac('sha256', await pending).update(apiKey).digest('hex').slice(0, 24);
-  return profileAt(`key-${digest}`);
+  const secret = await pending;
+  const cacheKey = `${file}\0${apiKey}`;
+  let id = derivedIds.get(cacheKey);
+  if (!id) {
+    id = deriveKeyProfileId(apiKey, secret);
+    id.catch(() => derivedIds.delete(cacheKey));
+  } else derivedIds.delete(cacheKey);
+  derivedIds.set(cacheKey, id);
+  while (derivedIds.size > DERIVED_IDS_KEPT) derivedIds.delete(derivedIds.keys().next().value!);
+  return profileAt(await id);
 }
 
 // ---------------------------------------------------------------------------
@@ -248,7 +267,7 @@ export interface AgyLaunch {
 
 interface NativeRuntime {
   findBinary(): string | undefined;
-  resolveRuntime(): Promise<{ binary: string; version: string }>;
+  resolveRuntime(options: { install: boolean }): Promise<{ binary: string; version: string }>;
   forgetRuntime(): void;
 }
 
@@ -261,12 +280,15 @@ export function isAntigravityCliInstalled(): boolean {
   return Boolean(nativeRuntime().findBinary());
 }
 
-/** The checked official binary and its version; a refusal comes as a fixed FLUJO problem. */
-export async function resolveAgyRuntime(options: { recheck?: boolean } = {}): Promise<{ binary: string; version: string }> {
+/**
+ * The checked official binary and its version; a refusal comes as a fixed FLUJO problem.
+ * `install: false` never runs Google's installer (tests use it so they never change this computer's agy).
+ */
+export async function resolveAgyRuntime(options: { recheck?: boolean; install?: boolean } = {}): Promise<{ binary: string; version: string }> {
   const native = nativeRuntime();
   if (options.recheck) native.forgetRuntime();
   try {
-    return await native.resolveRuntime();
+    return await native.resolveRuntime({ install: options.install ?? true });
   } catch (error) {
     throw runtimeProblem(error);
   }
@@ -325,6 +347,11 @@ const liveTurns = runtimeTurns.__flujoAntigravityLiveTurns ??= new Set<string>()
 const turnKey = (profile: AntigravityProfile, sessionId: string) => `${profile.root}\0${sessionId}`;
 /** A mark is written in one call; an unreadable one younger than this may still be on its way. */
 const MARK_WRITE_GRACE_MS = 60_000;
+/**
+ * A turn ends within its five-minute deadline and the grace after it, as a checkpoint lock does.
+ * An older mark belongs to a FLUJO that stopped, even when the system gave its process id to another program.
+ */
+const RUNNING_TURN_MARK_MS = 15 * 60_000;
 
 function runningTurnsFolder(profile: AntigravityProfile): string {
   return path.join(profile.root, 'running-turns');
@@ -334,7 +361,7 @@ export async function markAgyTurnRunning(profile: AntigravityProfile, sessionId:
   if (!SESSION_ID.test(sessionId)) return;
   liveTurns.add(turnKey(profile, sessionId));
   await fs.mkdir(runningTurnsFolder(profile), { recursive: true, mode: 0o700 });
-  await fs.writeFile(path.join(runningTurnsFolder(profile), sessionId), JSON.stringify({ pid: process.pid }), { mode: 0o600 });
+  await fs.writeFile(path.join(runningTurnsFolder(profile), sessionId), JSON.stringify({ pid: process.pid, at: Date.now() }), { mode: 0o600 });
 }
 
 /** The turn ended cleanly, so its conversation may be continued. */
@@ -349,8 +376,15 @@ export function forgetAgyTurn(profile: AntigravityProfile, sessionId: string): v
   liveTurns.delete(turnKey(profile, sessionId));
 }
 
-async function markOwner(file: string): Promise<{ pid?: unknown } | undefined> {
-  return fs.readFile(file, 'utf8').then(text => JSON.parse(text) as { pid?: unknown }, () => undefined);
+async function markOwner(file: string): Promise<{ pid?: unknown; at?: unknown } | undefined> {
+  return fs.readFile(file, 'utf8').then(text => JSON.parse(text) as { pid?: unknown; at?: unknown }, () => undefined);
+}
+
+/** A turn still running in another FLUJO: its process is alive and the mark is younger than any turn. */
+async function runsElsewhere(owner: { pid?: unknown; at?: unknown }, file: string, now: number): Promise<boolean> {
+  if (!processAlive(owner.pid)) return false;
+  if (typeof owner.at === 'number' && Number.isFinite(owner.at)) return now - owner.at <= RUNNING_TURN_MARK_MS;
+  return !await olderThan(file, RUNNING_TURN_MARK_MS, now);
 }
 
 /** Cut turns lose their conversation. A turn that runs in this process or in another running FLUJO stays. */
@@ -360,7 +394,7 @@ async function removeCutAgyTurns(profile: AntigravityProfile, now = Date.now()):
     if (!SESSION_ID.test(name)) continue;
     const file = path.join(folder, name);
     const owner = await markOwner(file);
-    if (owner?.pid === process.pid ? liveTurns.has(turnKey(profile, name)) : processAlive(owner?.pid)) continue;
+    if (owner && (owner.pid === process.pid ? liveTurns.has(turnKey(profile, name)) : await runsElsewhere(owner, file, now))) continue;
     if (!owner && !await olderThan(file, MARK_WRITE_GRACE_MS, now)) continue;
     await removeAgySessionFiles(profile, name).catch(() => { throw antigravityProblem('agy_start_failed'); });
   }
@@ -385,12 +419,18 @@ async function sweepProfile(profile: AntigravityProfile, openSessions: ReadonlyS
   }
 }
 
-/** The print-mode tree of a workspace can still hold a sign-in file copied by a run that crashed. */
-async function removePrintModeTree(): Promise<void> {
-  const db = path.resolve(getWorkspaceDataDir(), 'db');
-  const tree = path.resolve(db, 'antigravity-cli-runtime');
-  if (path.dirname(tree) !== db) return;
-  await fs.rm(tree, { recursive: true, force: true });
+/**
+ * The print-mode tree of any workspace can still hold a sign-in file copied by a run that crashed.
+ * Removed at startup and on use, by its exact path in every workspace.
+ */
+export async function removePrintModeAntigravityTrees(): Promise<void> {
+  for (const entry of await fs.readdir(getWorkspacesDir(), { withFileTypes: true }).catch(() => [])) {
+    if (!entry.isDirectory() || !isValidWorkspaceName(entry.name)) continue;
+    const db = path.resolve(getWorkspaceDbDir(entry.name));
+    const tree = path.resolve(db, 'antigravity-cli-runtime');
+    if (path.dirname(tree) !== db) continue;
+    await fs.rm(tree, { recursive: true, force: true });
+  }
 }
 
 export interface AntigravitySweepScope {
@@ -401,7 +441,7 @@ export interface AntigravitySweepScope {
 }
 
 export async function sweepAntigravityProfiles(scope: AntigravitySweepScope, now = Date.now()): Promise<void> {
-  await removePrintModeTree();
+  await removePrintModeAntigravityTrees();
   const root = antigravityProfilesRoot();
   for (const name of await fs.readdir(root).catch(() => [])) {
     if (!isAntigravityProfileId(name)) continue;
@@ -433,5 +473,6 @@ export async function _resetAntigravityProfileSweepForTests(): Promise<void> {
   await sweeping;
   lastSweep = 0;
   secrets.clear();
+  derivedIds.clear();
   liveTurns.clear();
 }

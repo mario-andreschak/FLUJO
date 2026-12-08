@@ -89,9 +89,31 @@ describe('a plain turn', () => {
   });
 
   test('a prompt agy refuses for a missing sign-in stops further attempts until the person acts', async () => {
-    const { turn, lease } = setup(async () => { throw Object.assign(new Error('Authentication required'), { code: -32000 }); });
+    const { turn, lease } = setup(async () => { throw Object.assign(new Error('Authentication required'), { code: -32000 }); }, { account: true });
     await expect(turn.run('x')).rejects.toMatchObject({ code: 'sign_in_required' });
     expect(markAntigravitySignInRequired).toHaveBeenCalledWith(lease.profile);
+    // A key profile never signs in: its agy is started again for the next turn.
+    const keyed = setup(async () => { throw Object.assign(new Error('Authentication required'), { code: -32000 }); });
+    await expect(keyed.turn.run('x')).rejects.toMatchObject({ code: 'agy_stopped' });
+    expect(markAntigravitySignInRequired).toHaveBeenCalledTimes(1);
+  });
+
+  test('an answer saying the sign-in expired is a missing sign-in too', async () => {
+    const { turn, lease } = setup(async ({ binding }) => {
+      binding.update(chunk('\n⚠ agent executor error: Error 401, Message: Request had invalid authentication credentials., Status: UNAUTHENTICATED\n'));
+      return end();
+    }, { account: true });
+    await expect(turn.run('x')).rejects.toMatchObject({ code: 'sign_in_required' });
+    expect(markAntigravitySignInRequired).toHaveBeenCalledWith(lease.profile);
+  });
+
+  test('a Stop before the prompt went out sends nothing to agy', async () => {
+    const { turn, lease } = setup(async () => end());
+    turn.cancel();
+    await expect(turn.run('x')).resolves.toEqual({ stopReason: 'cancelled', usage: [], usageComplete: true, cancelledByFlujo: true });
+    expect(lease.prompt).not.toHaveBeenCalled();
+    expect(lease.cancel).not.toHaveBeenCalled();
+    expect(turn.prompted).toBe(false);
   });
 
   test('prompts above 32 MiB are refused before sending', async () => {
@@ -148,6 +170,11 @@ describe('tools', () => {
     expect(classifyAntigravityTool({ title: 'Run list_resources' }, exposed)).toBe('housekeeping');
     expect(classifyAntigravityTool({ name: 'read_file', title: 'Run manage_task' }, exposed)).toBe('foreign');
     expect(classifyAntigravityTool({ name: 'update_steps', title: 'Run update_steps' }, exposed)).toBe('foreign');
+    // Housekeeping keeps to the kinds agy reports for it.
+    expect(classifyAntigravityTool({ name: 'read_resource', title: 'Resource flujo://x', kind: 'read' }, exposed)).toBe('housekeeping');
+    expect(classifyAntigravityTool({ name: 'manage_task', title: 'Run manage_task', kind: 'other' }, exposed)).toBe('housekeeping');
+    expect(classifyAntigravityTool({ name: 'manage_task', title: 'Run manage_task', kind: 'execute' }, exposed)).toBe('foreign');
+    expect(classifyAntigravityTool({ name: 'read_resource', title: 'Run read_resource', kind: 'edit' }, exposed)).toBe('foreign');
     expect(classifyAntigravityTool({}, exposed)).toBe('foreign');
   });
 
@@ -177,6 +204,21 @@ describe('tools', () => {
       return { stopReason: 'cancelled' };
     });
     await expect(turn.run('x')).rejects.toMatchObject({ code: 'agy_incompatible' });
+  });
+
+  test('after a Stop, even FLUJO\'s own tool is refused, and the Stop stays a Stop', async () => {
+    let reply: unknown;
+    const { turn } = setup(async ({ binding, cancelled }) => {
+      await cancelled;
+      reply = await binding.permission({ toolCall: { toolCallId: 't', name: 'mcp_flujo_srv__lookup', title: 'Run mcp_flujo_srv__lookup' },
+        options: [{ optionId: 'allow', kind: 'allow_once' }, { optionId: 'deny', kind: 'reject_once' }] });
+      return { stopReason: 'cancelled' };
+    });
+    const running = turn.run('x');
+    await new Promise(resolve => setImmediate(resolve));
+    turn.cancel();
+    await expect(running).resolves.toMatchObject({ stopReason: 'cancelled', cancelledByFlujo: true });
+    expect(reply).toEqual({ outcome: { outcome: 'selected', optionId: 'deny' } });
   });
 
   test('a mode change away from default stops the turn', async () => {
@@ -247,6 +289,22 @@ describe('steering, cancel and deadline', () => {
       await running.catch(() => undefined);
       expect(results).toEqual([expected]);
     }
+  });
+
+  test('a cancel answers a waiting steer at once, before agy ends the prompt', async () => {
+    let releaseFirst!: (value: PromptResponse) => void;
+    const results: string[] = [];
+    const { turn } = setup(({ index, cancelled }) => index === 0
+      ? new Promise(resolve => { releaseFirst = resolve; })
+      : cancelled.then(() => new Promise<PromptResponse>(resolve => setTimeout(() => resolve({ stopReason: 'cancelled' }), 50))));
+    const running = turn.run('first');
+    await new Promise(resolve => setImmediate(resolve));
+    turn.steer('second', result => results.push(result));
+    turn.cancel();
+    expect(results).toEqual(['rejected']);
+    releaseFirst({ stopReason: 'cancelled' });
+    await expect(running).resolves.toMatchObject({ stopReason: 'cancelled', cancelledByFlujo: true });
+    expect(results).toEqual(['rejected']);
   });
 
   test('FLUJO\'s cancel ends the turn as cancelled with incomplete usage', async () => {

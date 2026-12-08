@@ -156,19 +156,24 @@ describe('disk hygiene', () => {
       endedProcess: '22222222-2222-4222-8222-222222222222', stoppedHere: '33333333-3333-4333-8333-333333333333',
       runningHere: '44444444-4444-4444-8444-444444444444', otherFlujo: '55555555-5555-4555-8555-555555555555',
       settled: '66666666-6666-4666-8666-666666666666', unmarked: OTHER,
+      reusedPid: '77777777-7777-4777-8777-777777777777', reusedPidUnstamped: '88888888-8888-4888-8888-888888888888',
     };
     for (const id of Object.values(ids)) for (const file of sessionFiles(profile, id)) await touch(file);
     const marks = path.join(profile.root, 'running-turns');
     const ended = spawnSync(process.execPath, ['-e', '']).pid;
+    const day = 24 * 60 * 60 * 1000;
     await touch(path.join(marks, ids.endedProcess), JSON.stringify({ pid: ended }));
-    await touch(path.join(marks, ids.otherFlujo), JSON.stringify({ pid: process.ppid }));
+    await touch(path.join(marks, ids.otherFlujo), JSON.stringify({ pid: process.ppid, at: Date.now() }));
+    // A FLUJO that stopped days ago, whose process id the system has given to a running program since.
+    await touch(path.join(marks, ids.reusedPid), JSON.stringify({ pid: process.ppid, at: Date.now() - 3 * day }));
+    await touch(path.join(marks, ids.reusedPidUnstamped), JSON.stringify({ pid: process.ppid }), 3 * day);
     for (const id of [ids.stoppedHere, ids.runningHere, ids.settled]) await markAgyTurnRunning(profile, id);
     forgetAgyTurn(profile, ids.stoppedHere);
     await settleAgyTurn(profile, ids.settled);
 
     await prepareAntigravityProfile(profile);
 
-    for (const id of [ids.endedProcess, ids.stoppedHere]) {
+    for (const id of [ids.endedProcess, ids.stoppedHere, ids.reusedPid, ids.reusedPidUnstamped]) {
       for (const file of sessionFiles(profile, id)) expect(await exists(file)).toBe(false);
       expect(await exists(path.join(marks, id))).toBe(false);
     }
@@ -194,8 +199,13 @@ describe('disk hygiene', () => {
     await touch(path.join(account.logDir, 'acp.log'), 'new');
     const token = path.join(account.geminiDir, 'antigravity-cli', 'antigravity-oauth-token');
     await touch(token, '{"token":{}}');
-    const oldTree = path.join(mockRoot, 'workspace', 'db', 'antigravity-cli-runtime');
-    await touch(path.join(oldTree, 'invocation-1', '.gemini', 'antigravity-cli', 'antigravity-oauth-token'), '{"token":{}}');
+    // Every workspace's print-mode tree goes, not only the open workspace's.
+    const oldTrees = ['default-workspace', 'second'].map(name => path.join(mockRoot, 'workspaces', name, 'db', 'antigravity-cli-runtime'));
+    for (const oldTree of oldTrees) {
+      await touch(path.join(oldTree, 'invocation-1', '.gemini', 'antigravity-cli', 'antigravity-oauth-token'), '{"token":{}}');
+    }
+    const keptBeside = path.join(mockRoot, 'workspaces', 'second', 'db', 'antigravity-acp', 'sessions', 'kept.json');
+    await touch(keptBeside, '{}');
 
     const spies = (['open', 'readFile', 'copyFile', 'cp', 'rename', 'writeFile'] as const).map(name => jest.spyOn(fs, name));
     await sweepAntigravityProfiles({ openSessions: new Set([OTHER]), runningProfiles: new Set([running.id]) });
@@ -212,6 +222,7 @@ describe('disk hygiene', () => {
     // The account profile may hold agy's own stored sign-in: never removed, and its files never opened.
     expect(await exists(account.root)).toBe(true);
     expect(await exists(token)).toBe(true);
-    expect(await exists(oldTree)).toBe(false);
+    for (const oldTree of oldTrees) expect(await exists(oldTree)).toBe(false);
+    expect(await exists(keptBeside)).toBe(true);
   });
 });

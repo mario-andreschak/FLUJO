@@ -111,8 +111,13 @@ function startFailed(error) {
   return runtimeError('AGY_START_FAILED', 'The official Antigravity CLI could not start. Repair its installation and retry.');
 }
 
-async function resolveRuntime() {
+/**
+ * The checked official binary and its version. With `install: false` Google's
+ * installer never runs: a missing or older agy is reported instead.
+ */
+async function resolveRuntime({ install = true } = {}) {
   let binary = findBinary();
+  if (!binary && !install) throw runtimeError('AGY_MISSING', 'Antigravity CLI is not installed for the operating-system user running FLUJO. Install it from https://antigravity.google/cli, then retry.');
   if (!binary) {
     try { await installOnce(); } catch {
       throw runtimeError('AGY_MISSING', 'Could not install the official Antigravity CLI. Check internet access and installation permissions, then retry, or install it from https://antigravity.google/cli.');
@@ -125,7 +130,7 @@ async function resolveRuntime() {
     return { binary, version };
   } catch (error) {
     // An older 1.x cannot speak to FLUJO; Google's installer brings it to the latest release, once.
-    if (error?.code !== 'AGY_OUTDATED' || !olderRelease(error.version) || updatedFrom === error.identity) throw startFailed(error);
+    if (!install || error?.code !== 'AGY_OUTDATED' || !olderRelease(error.version) || updatedFrom === error.identity) throw startFailed(error);
     updatedFrom = error.identity;
     await installOnce().catch(() => {});
     const updated = findBinary();

@@ -39,6 +39,7 @@ const update = (sessionId, value) => send({ method: 'session/update', params: { 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 let authenticated = false;
+let sessionsOpened = 0;
 const sessions = new Map();
 let nextRequest = 1;
 const pending = new Map();
@@ -143,6 +144,8 @@ async function handle(message) {
     case 'authenticate':
       if (scenario.authenticate?.error) { fail(id, scenario.authenticate.error.code, scenario.authenticate.error.message); return; }
       if (scenario.authenticate?.printLink) process.stdout.write('Visit https://accounts.google.com/o/oauth2/auth?state=x to sign in\n');
+      // agy waits for a sign-in in the browser and does not answer meanwhile.
+      if (scenario.authenticate?.wait) return;
       authenticated = true;
       reply(id, {});
       return;
@@ -154,8 +157,15 @@ async function handle(message) {
       if (!authenticated) { fail(id, -32000, 'Authentication required'); return; }
       const session = openSession(randomUUID(), params);
       if (scenario.commandsBeforeReply) announce(session);
+      if (scenario.strayDuringNew) {
+        // A worker of a session nobody opened goes on with a cut turn while this one opens.
+        update(scenario.strayDuringNew, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Resuming on my own.' } });
+        await sleep(50);
+      }
       reply(id, sessionShape(session));
       if (!scenario.commandsBeforeReply) announce(session);
+      // Signed out elsewhere: from now on this agy answers "Authentication required".
+      if (scenario.signedOutAfterSessions !== undefined && ++sessionsOpened >= scenario.signedOutAfterSessions) authenticated = false;
       return;
     }
     case 'session/resume': {

@@ -694,8 +694,6 @@ export class AntigravityCliAdapter implements CompletionAdapter {
         if (!opened) return undefined;
         let found = findAntigravityResume(opened.record, { prefixHash, profileId: profile.id, messages, leadingSystemMessageCount });
         if (found && !normalizeMessageInput(found.delta, runResourceMarkers).text.trim()) found = undefined;
-        // Forget before prompting: a turn cut by a crash must never be resumed.
-        await opened.forget();
         return { session: opened, ...(found ? { resume: found } : {}) };
       } catch {
         await opened?.release().catch(() => {});
@@ -733,7 +731,14 @@ export class AntigravityCliAdapter implements CompletionAdapter {
             request: { model: model.name, ...(effort ? { effort } : {}), prompt, toolDispatchBudget: maxTurns, stepBudget: maxTurns * 8 + 16,
               conversation: lease.continued ? 'resumed' : 'new', tools: toolDefinitions },
             wireMessages: [...wireMessages],
-          }, () => turn.run(prompt));
+          }, async () => {
+            if (abortController.signal.aborted) turn.cancel();
+            // Forget right before prompting: a turn cut by a crash is never resumed, and a turn that never started keeps it.
+            if (session && !abortController.signal.aborted) {
+              await session.forget().catch(() => log.warn('Antigravity session checkpoint could not be cleared; a cut turn is still never resumed'));
+            }
+            return turn.run(prompt);
+          });
           if (activeToolCount) throw new Error('Antigravity CLI ended before pending FLUJO tools completed.');
           if (fatalError) throw fatalError;
           if (abortController.signal.aborted) throw antigravityAbortError();
@@ -780,7 +785,9 @@ export class AntigravityCliAdapter implements CompletionAdapter {
       steering?.requeue();
       flushText();
       settlePendingTools('tool cancelled');
-      try { await lease?.release(keepLease); } finally { await session?.release(); }
+      // A continued session that never got this turn's prompt still holds exactly the saved conversation.
+      const untouched = Boolean(lease?.continued) && !activeTurn?.prompted;
+      try { await lease?.release(keepLease || untouched); } finally { await session?.release(); }
     }
     if (fatalError) throw fatalError;
     if (abortController.signal.aborted) throw antigravityAbortError();

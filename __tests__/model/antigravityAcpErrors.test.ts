@@ -4,7 +4,7 @@ import configOptions from './fixtures/agyAcp/config-options.json';
 import { ANTIGRAVITY_PROBLEM_CODES } from '@/shared/types/model/antigravityProblems';
 import {
   AntigravityProblem, antigravityProblem, antigravityTextProblem, authenticateProblem, isAgentNotice, isAntigravityProblem,
-  requestProblem, runtimeProblem, selectionProblem,
+  mentionsGoogleSignIn, requestProblem, runtimeProblem, selectionProblem,
 } from '@/backend/services/model/adapters/antigravityAcpErrors';
 import { antigravitySignInRunCount, assertAntigravitySignInUse, _resetAntigravitySignInForTests } from '@/backend/services/model/adapters/antigravitySignIn';
 
@@ -48,6 +48,26 @@ test.each([
   expect(problem.message).not.toMatch(/Error \d{3}|Details|googleapis|INVALID_ARGUMENT/);
 });
 
+const unauthenticated = '\n⚠ agent executor error: Error 401, Message: Request had invalid authentication credentials., Status: UNAUTHENTICATED\n';
+test.each([
+  ['an expired or revoked sign-in', unauthenticated, true, 'sign_in_required'],
+  ['a key that stopped working', unauthenticated, false, 'api_key_rejected'],
+  ['a tool schema Google refuses', '\n⚠ agent executor error: Error 400, Message: Invalid JSON payload received. Unknown name "x" at function_declarations[0].parameters, Status: INVALID_ARGUMENT\n', false, 'request_rejected'],
+  ['a tool name that is too long', '\n⚠ agent executor error: Error 400, Message: function_declarations[3].name: Invalid function name. Must be at most 64 characters, Status: INVALID_ARGUMENT\n', true, 'request_rejected'],
+  ['the Gemini API turned off for the key\'s project', '\n⚠ agent executor error: Error 403, Message: Generative Language API has not been used in project 123 before or it is disabled., Status: PERMISSION_DENIED, Details: [reason:SERVICE_DISABLED]\n', false, 'access_denied'],
+  ['a notice FLUJO does not know', '\n⚠ agent executor error: something new went wrong\n', true, 'google_refused'],
+])('%s is told as such, not as a passing outage', (_name, text, account, code) => {
+  const problem = antigravityTextProblem(text, account);
+  expect(problem).toMatchObject({ code, transient: false });
+  expect(problem.message).not.toMatch(/project 123|function_declarations|Error \d{3}/);
+});
+
+test('a Google sign-in address is told by its parsed host name', () => {
+  expect(mentionsGoogleSignIn('Open https://accounts.google.com/o/oauth2/auth?client_id=x to sign in')).toBe(true);
+  expect(mentionsGoogleSignIn('Open https://accounts.google.com.example.net/o/oauth2 to sign in')).toBe(false);
+  expect(mentionsGoogleSignIn('See http://accounts.google.com/ or https://example.net/accounts.google.com/')).toBe(false);
+});
+
 test('the two recorded 429 notices are told apart: quota used up, or too many requests', () => {
   const [quota, rate] = notices.notices.filter(text => text.includes('Error 429'));
   expect(antigravityTextProblem(quota, false)).toMatchObject({ code: 'quota_exhausted' });
@@ -79,20 +99,25 @@ test('authenticate refusals: not signed in, missing key, anything else', () => {
   expect(authenticateProblem({ code: -32603, message: 'No browser is available here. Open https://accounts.google.com/o/oauth2/auth?x on another device.' }, true))
     .toMatchObject({ code: 'sign_in_required' });
   expect(authenticateProblem(authenticate.missingKey.reply.error, false)).toMatchObject({ code: 'api_key_missing' });
+  // A key profile never signs in to Google: "Authentication required" there is about the key.
+  expect(authenticateProblem(before, false)).toMatchObject({ code: 'api_key_missing' });
   const unknown = authenticate.authenticate.find(entry => 'error' in entry.reply)!.reply as { error: { code: number; message: string } };
   expect(authenticateProblem(unknown.error, false)).toMatchObject({ code: 'agy_start_failed' });
   expect(authenticateProblem(new Error('socket closed'), false)).toMatchObject({ code: 'agy_start_failed' });
 });
 
 test('model and effort refusals from session/set_config_option', () => {
-  expect(selectionProblem(configOptions.unknownModel.reply.error, undefined, [])).toMatchObject({ code: 'model_unavailable',
+  expect(selectionProblem(configOptions.unknownModel.reply.error, undefined, [], true)).toMatchObject({ code: 'model_unavailable',
     message: 'The Antigravity CLI does not know this model. Reload the model list and choose a listed model.' });
-  expect(selectionProblem(configOptions.unofferedLevel.reply.error, 'max', ['low', 'high'])).toMatchObject({ code: 'effort_unavailable',
+  expect(selectionProblem(configOptions.unofferedLevel.reply.error, 'max', ['low', 'high'], false)).toMatchObject({ code: 'effort_unavailable',
     message: 'This Antigravity model has no "max" effort level. It offers low, high. Choose one of them in the model settings.' });
+  expect(selectionProblem({ code: -32000, message: 'Authentication required' }, undefined, [], true)).toMatchObject({ code: 'sign_in_required' });
+  expect(selectionProblem({ code: -32000, message: 'Authentication required' }, undefined, [], false)).toMatchObject({ code: 'agy_stopped' });
 });
 
 test('other request failures: signed out elsewhere, suspension, or FLUJO\'s fallback', () => {
   expect(requestProblem({ code: -32000, message: 'Authentication required' }, true, 'agy_stopped')).toMatchObject({ code: 'sign_in_required' });
+  expect(requestProblem({ code: -32000, message: 'Authentication required' }, false, 'agy_start_failed')).toMatchObject({ code: 'agy_stopped' });
   expect(requestProblem({ code: -32603, message: 'violation of Terms of Service' }, false, 'agy_stopped')).toMatchObject({ code: 'antigravity_sign_in_suspended' });
   expect(requestProblem({ code: -32603, message: 'Internal error: something about user@example.com' }, true, 'agy_stopped'))
     .toMatchObject({ code: 'agy_stopped', message: expect.not.stringContaining('example.com') });

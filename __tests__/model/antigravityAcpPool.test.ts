@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -196,6 +197,93 @@ test('the bridge routes tool calls to the turn holding the session, and to nobod
   expect(server).toEqual([{ type: 'http', name: 'flujo', url: 'http://127.0.0.1:1/mcp/1', headers: [] }]);
 });
 
+test('agy\'s messages and tool calls run in the context of the turn holding the session, not the one that opened it', async () => {
+  const turn = new AsyncLocalStorage<string>();
+  mockScenario = { prompts: [{ steps: [{ text: 'hello' }] }] };
+  const opened = await turn.run('first turn', () => lease({ tools: [{ name: 'srv__lookup', description: 'Looks up.', inputSchema: undefined }] }));
+  const [tool] = mockBridgeTools[0];
+  const seen: string[] = [];
+  turn.run('second turn', () => opened.bind({
+    update: () => { seen.push(`update in ${turn.getStore()}`); }, permission: async () => ({ outcome: { outcome: 'cancelled' } }),
+    tools: new Map([['srv__lookup', async () => ({ content: [{ type: 'text' as const, text: `tool in ${turn.getStore()}` }] })]]),
+  }, () => {}));
+  await expect(turn.run('the bridge server', () => tool.handler({}))).resolves.toEqual({ content: [{ type: 'text', text: 'tool in second turn' }] });
+  await turn.run('a third turn', () => opened.prompt('x', 10_000));
+  expect(seen).toContain('update in second turn');
+  await opened.release(false);
+});
+
+test('two keys get two agy processes, each with only its own key; the account\'s agy gets none', async () => {
+  const first = await lease();
+  const second = await lease({ profile: await antigravityProfileFor('other-key'), apiKey: 'other-key' });
+  const signedIn = await leaseAntigravitySession({ profile: antigravityAccountProfile(), apiKey: '', tools: [], model: 'default', deadlineAt: Date.now() + 20_000 });
+  expect(first.profile.id).not.toBe(second.profile.id);
+  expect(mockSpawns).toBe(3);
+  const keys = (await peerLog()).filter(entry => entry.event === 'start').map(entry => (entry as { env?: { GEMINI_API_KEY: string | null } }).env?.GEMINI_API_KEY);
+  expect(keys.sort()).toEqual(['other-key', 'synthetic-key', null].sort());
+  for (const held of [first, second, signedIn]) await held.release(false);
+});
+
+test('a session nobody opened that acts while another opens is cancelled and closed', async () => {
+  const stray = '44444444-4444-4444-8444-444444444444';
+  mockScenario = { strayDuringNew: stray };
+  const opened = await lease();
+  await waitForAsync(async () => (await peerLog()).some(entry => entry.message?.method === 'session/close' && entry.message.params?.sessionId === stray));
+  const forStray = (await peerLog()).filter(entry => entry.message?.params?.sessionId === stray).map(entry => entry.message?.method);
+  expect(forStray).toEqual(['session/cancel', 'session/close']);
+  await opened.release(false);
+});
+
+describe('waiting is bounded by the turn', () => {
+  test('a turn that is stopped while agy starts stops waiting at once; agy\'s start goes on for the next turn', async () => {
+    mockScenario = { delays: { authenticate: 1_500 } };
+    const controller = new AbortController();
+    const started = Date.now();
+    const stopped = lease({ signal: controller.signal });
+    setTimeout(() => controller.abort(), 100);
+    await expect(stopped).rejects.toMatchObject({ name: 'AbortError' });
+    expect(Date.now() - started).toBeLessThan(1_000);
+    const next = await lease();
+    expect(mockSpawns).toBe(1);
+    await next.release(false);
+  });
+
+  test('a session agy opens after the turn stopped waiting is closed again', async () => {
+    mockScenario = { delays: { 'session/new': 800 } };
+    const first = await lease();
+    await first.release(false);
+    await expect(lease({ deadlineAt: Date.now() + 300 })).rejects.toMatchObject({ code: 'agy_start_failed' });
+    await waitForAsync(async () => (await count('session/close')) === 2);
+    expect(antigravityPoolSnapshot().sessions).toEqual([]);
+    expect(antigravityPoolSnapshot().fronts).toHaveLength(1);
+  });
+
+  test('an agy idle for almost ten minutes is not stopped under a turn that is still opening', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask', 'hrtime', 'performance'] });
+    try {
+      let available = 8 * GiB;
+      _setAntigravityMemoryForTests({ usable: () => 8 * GiB, available: () => available });
+      const first = await lease({ deadlineAt: Date.now() + 30 * 60_000 });
+      await first.release(false);
+      await jest.advanceTimersByTimeAsync(10 * 60_000 - 2_000);
+      available = 0;
+      const opening = lease({ deadlineAt: Date.now() + 30 * 60_000 });
+      // Let the turn reach its wait for memory.
+      for (let spin = 0; spin < 200; spin++) await new Promise(resolve => setImmediate(resolve));
+      await jest.advanceTimersByTimeAsync(3_000);
+      expect(antigravityPoolSnapshot().fronts).toHaveLength(1);
+      available = 8 * GiB;
+      await jest.advanceTimersByTimeAsync(500);
+      jest.useRealTimers();
+      const opened = await opening;
+      expect(mockSpawns).toBe(1);
+      await opened.release(false);
+    } finally {
+      jest.useRealTimers();
+    }
+  }, 30_000);
+});
+
 describe('memory', () => {
   test('parked sessions scale with the memory this process may use', () => {
     expect(maxParkedAntigravitySessions(1 * GiB)).toBe(1);
@@ -228,6 +316,22 @@ describe('memory', () => {
     await admitted.release(false);
     available = 0;
     await expect(lease({ deadlineAt: Date.now() + 600 })).rejects.toMatchObject({ code: 'memory_wait_expired', transient: true });
+  });
+
+  test('short on memory, parked sessions are closed one at a time, each after the one before has ended', async () => {
+    let available = 16 * GiB;
+    _setAntigravityMemoryForTests({ usable: () => 16 * GiB, available: () => available });
+    // agy takes its time to end a worker.
+    mockScenario = { delays: { 'session/close': 2_000 } };
+    const held = [await lease(), await lease(), await lease()];
+    for (const each of held) await each.release(true);
+    available = 0;
+    const waiting = lease({ deadlineAt: Date.now() + 20_000 });
+    await new Promise(resolve => setTimeout(resolve, 1_000));
+    expect(await count('session/close')).toBe(1);
+    available = 16 * GiB;
+    const admitted = await waiting;
+    await admitted.release(false);
   });
 });
 
@@ -307,6 +411,12 @@ async function waitFor(condition: () => boolean, timeoutMs = 5_000): Promise<voi
   expect(condition()).toBe(true);
 }
 
+async function waitForAsync(condition: () => Promise<boolean>, timeoutMs = 5_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!await condition() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
+  expect(await condition()).toBe(true);
+}
+
 describe('the computer\'s Google sign-in', () => {
   const account = () => leaseAntigravitySession({ profile: antigravityAccountProfile(), apiKey: '', tools: [], model: 'default', deadlineAt: Date.now() + 20_000 });
 
@@ -320,6 +430,53 @@ describe('the computer\'s Google sign-in', () => {
     mockScenario = {};
     await expect(runAntigravityRecheck(() => account())).resolves.toBeDefined();
     expect(mockSpawns).toBe(3);
+  });
+
+  test('agy losing the sign-in while it runs is stopped; the model list stops showing it, and loading the list authenticates a new agy', async () => {
+    mockScenario = { signedOutAfterSessions: 1 };
+    const first = await account();
+    await first.release(false);
+    const generation = antigravitySignInGeneration('account');
+    await expect(account()).rejects.toMatchObject({ code: 'sign_in_required' });
+    expect(antigravitySignInGeneration('account')).toBe(generation + 1);
+    await waitFor(() => antigravityPoolSnapshot().fronts.length === 0);
+    await expect(account()).rejects.toMatchObject({ code: 'sign_in_required' });
+    expect(mockSpawns).toBe(1);
+    mockScenario = {};
+    await expect(listAntigravityModels(antigravityAccountProfile(), '', { retrySignIn: true })).resolves.toMatchObject({ agentVersion: '1.5.22' });
+    expect(mockSpawns).toBe(2);
+    expect(await count('authenticate')).toBe(2);
+  });
+
+  test('a key profile\'s agy that loses its key is started again for the next turn', async () => {
+    mockScenario = { signedOutAfterSessions: 1 };
+    const first = await lease();
+    await first.release(false);
+    await expect(lease()).rejects.toMatchObject({ code: 'agy_stopped' });
+    mockScenario = {};
+    const next = await lease();
+    expect(mockSpawns).toBe(2);
+    await next.release(false);
+  });
+
+  test('a sign-in reset keeps the conversation of a turn that ended cleanly while it waited', async () => {
+    mockScenario = { prompts: [{ steps: [{ text: 'done' }] }] };
+    const running = bound(await account());
+    await writeConversation(running.profile.geminiDir, running.sessionId);
+    const reset = resetAntigravityProfile('account');
+    await running.prompt('x', 10_000);
+    await running.release(true);
+    await reset;
+    expect(await conversationExists(running.profile.geminiDir, running.sessionId)).toBe(true);
+    await resetAntigravityProfile('account', 'signed-in');
+  });
+
+  test('agy showing a Google sign-in link instead of answering is told as not signed in at once, and stopped', async () => {
+    mockScenario = { authenticate: { printLink: true, wait: true } };
+    const started = Date.now();
+    await expect(account()).rejects.toMatchObject({ code: 'sign_in_required' });
+    expect(Date.now() - started).toBeLessThan(5_000);
+    await waitForAsync(async () => (await peerLog()).some(entry => entry.event === 'stdin-end'));
   });
 
   test('host access and PR 1\'s rules are checked for every turn, also on a running agy', async () => {

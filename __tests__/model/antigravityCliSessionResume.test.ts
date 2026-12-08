@@ -123,6 +123,22 @@ test('a failed or cancelled turn forgets the checkpoint, so a cut turn is never 
   expect(mockLeases[2].prompts[0]).toContain('Remember the word apple.');
 });
 
+test('a turn that could not open its session, or was stopped before its prompt, keeps the saved conversation', async () => {
+  const secondTurn = await completeFirstTurn();
+  mockLease.mockRejectedValueOnce(Object.assign(new Error('short on memory'), { code: 'memory_wait_expired' }));
+  await expect(new AntigravityCliAdapter().createCompletion(input(secondTurn))).rejects.toMatchObject({ code: 'memory_wait_expired' });
+  const controller = new AbortController();
+  await expect(new AntigravityCliAdapter().createCompletion(input(secondTurn, { signal: controller.signal, onSdkRequest: async () => { controller.abort(); } })))
+    .rejects.toMatchObject({ name: 'AbortError' });
+  // The stopped turn sent nothing: its session is kept for the next one.
+  expect(mockLeases[1].prompts).toEqual([]);
+  expect(mockLeases[1].releases).toEqual([true]);
+  mockScript.mockImplementationOnce(reply('apple'));
+  await new AntigravityCliAdapter().createCompletion(input(secondTurn));
+  expect(mockLeases[2].options.resumeId).toBe(mockLeases[0].lease.sessionId);
+  expect(mockLeases[2].prompts[0]).not.toContain('Remember the word apple.');
+});
+
 test('a conversation node already in use gets a one-off session with the whole conversation', async () => {
   const secondTurn = await completeFirstTurn();
   const held = await openAntigravitySession('conversation-1', 'node-1');

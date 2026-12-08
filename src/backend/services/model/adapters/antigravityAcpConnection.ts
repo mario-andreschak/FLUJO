@@ -11,7 +11,7 @@ import {
   agyLaunch, prepareAntigravityProfile, resolveAgyRuntime, type AgyPurpose, type AntigravityProfile,
 } from './antigravityAcpProfile';
 import {
-  antigravityAbortError, antigravityProblem, authenticateProblem, isAntigravityProblem, requestProblem, rpcError,
+  antigravityAbortError, antigravityProblem, authenticateProblem, isAntigravityProblem, mentionsGoogleSignIn, requestProblem, rpcError,
   ANTIGRAVITY_MINIMUM_VERSION, type AntigravityFailure, type AntigravityProblem,
 } from './antigravityAcpErrors';
 
@@ -222,7 +222,8 @@ export interface AgyConnection extends AntigravityConnection {
   readonly alive: boolean;
   /** Why the connection ended on FLUJO's side (unreadable output), if it did. */
   readonly failure: AntigravityProblem | undefined;
-  request<T>(method: string, params: Record<string, unknown>, timeoutMs?: number): Promise<T>;
+  /** `late` gets a reply that came after the request had timed out. */
+  request<T>(method: string, params: Record<string, unknown>, timeoutMs?: number, late?: (reply: T) => void): Promise<T>;
   notify(method: string, params: Record<string, unknown>): Promise<void>;
   /** Route one session's updates and permission requests. Returns the detach function. */
   attach(sessionId: string, handlers: AgySessionHandlers): () => void;
@@ -236,10 +237,26 @@ export interface AgyConnectionOptions {
   signal?: AbortSignal;
   /** agy acted in a session nobody attached (a prompt, a tool, a permission request). */
   onUnsolicited?: (sessionId: string) => void;
+  /** After a successful `authenticate`, agy answered a request with "Authentication required". */
+  onAuthenticationLost?: () => void;
 }
 
 const ACTIVITY = new Set(['agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update']);
 const EARLY_UPDATES_PER_SESSION = 64;
+
+/** Problems this module created because agy did not answer a request in time. */
+const timeouts = new WeakSet<object>();
+
+/** agy did not answer the request in time; it may still act on it later. */
+export function isAgyRequestTimeout(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && timeouts.has(error);
+}
+
+function requestTimedOut(): AntigravityProblem {
+  const problem = antigravityProblem('agy_start_failed');
+  timeouts.add(problem);
+  return problem;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -319,11 +336,16 @@ function waitBounded(promise: Promise<unknown>, ms: number): Promise<void> {
   });
 }
 
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number, onTimeout: () => Error): Promise<T> {
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, late?: (value: T) => void): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(onTimeout()), timeoutMs);
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; reject(requestTimedOut()); }, timeoutMs);
     timer.unref?.();
-    promise.then(value => { clearTimeout(timer); resolve(value); }, error => { clearTimeout(timer); reject(error); });
+    promise.then(value => {
+      clearTimeout(timer);
+      if (timedOut) late?.(value);
+      else resolve(value);
+    }, error => { clearTimeout(timer); reject(error); });
   });
 }
 
@@ -339,15 +361,20 @@ export async function openAgyConnection(profile: AntigravityProfile, purpose: Ag
   let failure: AntigravityProblem | undefined;
   let watchingForSignInLink = false;
   let sawSignInLink = false;
+  let signInLinkSeen: () => void = () => {};
+  let authenticated = false;
   const attached = new Map<string, AgySessionHandlers>();
   const early = new Map<string, AgySessionUpdate[]>();
+  const activeEarly = new Set<string>();
   let openingCount = 0;
 
   let messages!: ReadableStreamDefaultController<AnyMessage>;
   const readable = new ReadableStream<AnyMessage>({ start(controller) { messages = controller; } });
   const decoder = new TextDecoder('utf-8', { fatal: true });
   const strayLine = (text: string) => {
-    if (watchingForSignInLink && /https:\/\/accounts\.google\.com\//.test(text)) sawSignInLink = true;
+    if (!watchingForSignInLink || !mentionsGoogleSignIn(text)) return;
+    sawSignInLink = true;
+    signInLinkSeen();
   };
   const fail = (problem: AntigravityProblem) => {
     if (!failure) log.warn('The Antigravity CLI sent output FLUJO could not read; FLUJO stops it', { profile: profile.id });
@@ -383,6 +410,7 @@ export async function openAgyConnection(profile: AntigravityProfile, purpose: Ag
       const kept = early.get(sessionId) ?? [];
       if (kept.length < EARLY_UPDATES_PER_SESSION) kept.push(update);
       early.set(sessionId, kept);
+      if (ACTIVITY.has(update.sessionUpdate)) activeEarly.add(sessionId);
       return;
     }
     if (ACTIVITY.has(update.sessionUpdate)) options.onUnsolicited?.(sessionId);
@@ -407,14 +435,18 @@ export async function openAgyConnection(profile: AntigravityProfile, purpose: Ag
   void exited.then(() => connection.close());
 
   const stopped = (): AntigravityProblem => failure ?? antigravityProblem('agy_stopped');
-  const request = async <T>(method: string, params: Record<string, unknown>, timeoutMs = AGY_REQUEST_TIMEOUT_MS): Promise<T> => {
+  const request = async <T>(method: string, params: Record<string, unknown>, timeoutMs = AGY_REQUEST_TIMEOUT_MS,
+    late?: (reply: T) => void): Promise<T> => {
     if (!alive) throw stopped();
     const sent = connection.agent.request<T, Record<string, unknown>>(method, params);
     const ended = exited.then(() => { throw stopped(); });
     ended.catch(() => {});
     try {
-      return await withTimeout(Promise.race([sent, ended]), timeoutMs, () => antigravityProblem('agy_start_failed'));
+      return await withTimeout(Promise.race([sent, ended]), timeoutMs, late);
     } catch (error) {
+      if (authenticated && rpcError(error)?.code === -32000 && /Authentication required/i.test(rpcError(error)!.message)) {
+        options.onAuthenticationLost?.();
+      }
       if (isAntigravityProblem(error) || rpcError(error)) throw error;
       // The library ends open requests as soon as agy's output closes, just before agy's exit is seen.
       await waitBounded(exited, LOST_CONNECTION_EXIT_WAIT_MS);
@@ -464,21 +496,30 @@ export async function openAgyConnection(profile: AntigravityProfile, purpose: Ag
     opening: async task => {
       openingCount++;
       try { return await task(); } finally {
-        if (--openingCount === 0) early.clear();
+        if (--openingCount === 0) {
+          // A session nobody opened acted meanwhile (a worker going on with a cut turn): it is stopped like any other.
+          for (const sessionId of activeEarly) if (!attached.has(sessionId)) options.onUnsolicited?.(sessionId);
+          activeEarly.clear();
+          early.clear();
+        }
       }
     },
     authenticate: async () => {
       watchingForSignInLink = account;
+      sawSignInLink = false;
+      const linkShown = new Promise<'link'>(resolve => { signInLinkSeen = () => resolve('link'); });
       try {
-        await request('authenticate', account ? { methodId: 'oauth-personal' }
-          : { methodId: 'gemini-api-key' });
+        const sent = request('authenticate', account ? { methodId: 'oauth-personal' } : { methodId: 'gemini-api-key' });
+        // agy printed a Google link instead of using a stored sign-in: nobody is signed in, and agy waits for nobody.
+        if (await Promise.race([sent.then(() => 'answered' as const), linkShown]) === 'link') throw antigravityProblem('sign_in_required');
       } catch (error) {
         throw sawSignInLink ? antigravityProblem('sign_in_required') : asFailure(error, account);
       } finally {
         watchingForSignInLink = false;
+        signInLinkSeen = () => {};
       }
-      // agy printed a Google link instead of using a stored sign-in: nobody is signed in.
       if (sawSignInLink) throw antigravityProblem('sign_in_required');
+      authenticated = true;
     },
     logout: async () => {
       try { await request('logout', {}); } catch (error) { throw requestProblem(error, account, 'agy_incompatible'); }
