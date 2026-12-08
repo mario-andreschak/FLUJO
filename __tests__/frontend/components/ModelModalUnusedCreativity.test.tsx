@@ -52,3 +52,23 @@ it('keeps the Creativity field for the OpenAI-format Anthropic profile', () => {
   expect(screen.getByLabelText('Creativity')).toHaveValue(0.7);
   expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
 });
+
+it('saves once when Save is clicked again while the first save is still running (#1509)', async () => {
+  let finish!: () => void;
+  const onSave = jest.fn((saved: Model) => new Promise<{ success: true; model: Model }>((resolve) => {
+    finish = () => resolve({ success: true, model: saved });
+  }));
+  const model: Model = {
+    id: 'claude-fixture', provider: 'anthropic', adapter: 'anthropic', name: 'claude-sonnet-4-6',
+    displayName: 'Claude fixture', ApiKey: 'sk-fixture', baseUrl: '', promptTemplate: '',
+  };
+  render(<ThemeProvider theme={createTheme()}><ModelModal open model={model} onSave={onSave} onClose={jest.fn()} /></ThemeProvider>);
+  const save = screen.getByRole('button', { name: /^Save$/ });
+  fireEvent.click(save);
+  fireEvent.submit(save.closest('form')!);
+  await waitFor(() => expect(save).toBeDisabled());
+  fireEvent.submit(save.closest('form')!);
+  finish();
+  await waitFor(() => expect(save).toBeEnabled());
+  expect(onSave).toHaveBeenCalledTimes(1);
+});

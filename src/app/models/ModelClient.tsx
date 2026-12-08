@@ -82,6 +82,7 @@ export default function ModelClient() {
   // search toolbar also needs to stay pinned while scrolling (see wrapper below).
   const searchInputRef = useAutoFocusSearch();
   const [error, setError] = useState<string | null>(null);
+  const deletingModelIdsRef = useRef(new Set<string>());
   const [isLoading, setIsLoading] = useState(false);
   // The model service lives in the browser: it is ready once this page has hydrated.
   const serviceReady = useHydrated();
@@ -347,20 +348,21 @@ export default function ModelClient() {
   const requestDelete = async (modelId: string) => { setConfirmDeleteId(modelId); };
 
   const handleDelete = async (modelId: string) => {
+    if (deletingModelIdsRef.current.has(modelId)) return;
+    deletingModelIdsRef.current.add(modelId);
     log.info('Deleting model', { modelId });
     setIsLoading(true);
     try {
       const service = getModelService();
-      await service.deleteModel(modelId);
-      
-      // Refresh models list
+      const result = await service.deleteModel(modelId);
       const updatedModels = await service.loadModels();
       setModels(updatedModels);
-      
+      if (!result.success && updatedModels.some((model) => model.id === modelId)) setError(t('models.deleteFailed'));
     } catch (error) {
       log.error('Failed to delete model', error);
       setError(t('models.deleteFailed'));
     } finally {
+      deletingModelIdsRef.current.delete(modelId);
       setIsLoading(false);
     }
   };

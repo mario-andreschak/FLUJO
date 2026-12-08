@@ -163,6 +163,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
     notice: string | null;
   } | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const deletingServersRef = useRef(new Set<string>());
   const [isImporting, setIsImporting] = useState(false);
   const [importFormat, setImportFormat] = useState<McpFormatId>('claude');
   const [exportMenuAnchor, setExportMenuAnchor] = useState<null | HTMLElement>(null);
@@ -413,6 +414,8 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
   };
 
   const runServerDelete = async (serverName: string, plan?: DeletePlan) => {
+    if (deletingServersRef.current.has(serverName)) return;
+    deletingServersRef.current.add(serverName);
     log.debug(`Deleting server: ${serverName}`);
     setDeleteBusy(true);
     try {
@@ -429,6 +432,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
         }));
       }
     } finally {
+      deletingServersRef.current.delete(serverName);
       setDeleteBusy(false);
     }
   };

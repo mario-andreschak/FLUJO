@@ -118,6 +118,8 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
   const editLease = useEditLease('model', model.id, open && Boolean(model.name));
   const [editConflict, setEditConflict] = useState<{ conflict: EditConflict; mine: Model } | null>(null);
   const [conflictBusy, setConflictBusy] = useState(false);
+  const savingRef = useRef(false);
+  const [saving, setSaving] = useState(false);
   const [changeHistoryOpen, setChangeHistoryOpen] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [info, setInfo] = useState<string | null>(null);
@@ -453,6 +455,7 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingRef.current) return;
     const newErrors: Record<string, string> = {};
 
     // Validation
@@ -502,6 +505,8 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
       return;
     }
 
+    savingRef.current = true;
+    setSaving(true);
     try {
       // The frontend never holds the real key. When it wasn't edited this session,
       // formState.ApiKey is the masked placeholder, which the backend interprets as
@@ -564,6 +569,9 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
       setErrors({
         submit: error instanceof Error ? error.message : t('models.saveFailed'),
       });
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   };
 
@@ -1233,7 +1241,7 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
             </Box>
           )}
           <Button onClick={onClose}>{t('common.cancel')}</Button>
-          <Button type="submit" variant="contained" color="primary">
+          <Button type="submit" variant="contained" color="primary" disabled={saving}>
             {t('models.modal.save')}
           </Button>
         </DialogActions>
