@@ -40,9 +40,8 @@ import {
   NodeChange, 
   EdgeChange, 
   ReactFlowInstance, 
-  applyNodeChanges,
-  applyEdgeChanges
 } from '@xyflow/react';
+import { applyEdgeChangeList, applyNodeChangeList } from './Canvas/utils/applyChangeList';
 import { v4 as uuidv4 } from 'uuid';
 import { Flow, FlowNode, HistoryEntry, NodeType } from '@/shared/types/flow';
 import { flowService } from '@/frontend/services/flow';
@@ -1168,7 +1167,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
         isDraggingRef.current = change.dragging === true;
       }
     }
-    setNodes((nds) => applyNodeChanges(changes, nds) as FlowNode[]);
+    setNodes((nds) => applyNodeChangeList(changes as NodeChange<FlowNode>[], nds));
   }, []);
 
   // Persist a Tier 2b routing condition edited in the EdgePropertiesModal.
@@ -1203,7 +1202,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
       }
     });
     
-    setEdges((eds) => applyEdgeChanges(changes, eds));
+    setEdges((eds) => applyEdgeChangeList(changes, eds));
   }, []);
 
   const reactFlowWrapper = useRef<HTMLDivElement>(null);

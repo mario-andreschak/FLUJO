@@ -195,7 +195,7 @@ function PlaygroundCanvasInner({
         selectionOnDrag={false}
         deleteKeyCode={null}
         proOptions={{ hideAttribution: true }}
-        colorMode={theme.palette.mode}
+        forceColorMode={theme.palette.mode}
         defaultEdgeOptions={{
           type: 'smoothstep',
           animated: !reducedMotion,
