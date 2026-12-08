@@ -443,7 +443,6 @@ const Chat: React.FC = () => {
     return subscribeMcpSkillSession(sync);
   }, [currentConversationId]);
   const personaCreationPendingRef = useRef(false);
-  const conversationCreationPendingRef = useRef(false);
   const [capturedResourcesByToolCall, setCapturedResourcesByToolCall] = useKeyedState<
     Record<string, CapturedToolResource>
   >(currentConversationId, {});
@@ -1702,19 +1701,8 @@ const Chat: React.FC = () => {
     setDetailsError(null);
   };
 
-  // Create a new Flow conversation (legacy/default behavior). The ref turns a second request while
-  // the first is still being created into a no-op, like createPersonaConversation below.
+  // Create a new Flow conversation (legacy/default behavior).
   const createNewConversation = async (explicitFlowId?: string) => {
-    if (conversationCreationPendingRef.current) return;
-    conversationCreationPendingRef.current = true;
-    try {
-      await createFlowConversation(explicitFlowId);
-    } finally {
-      conversationCreationPendingRef.current = false;
-    }
-  };
-
-  const createFlowConversation = async (explicitFlowId?: string) => {
     log.debug('Attempting to create new conversation');
     setError(null); // Clear previous errors
     setErrorInfo(null); // Issue #383: keep errorInfo in sync with error
