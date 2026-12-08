@@ -32,11 +32,11 @@ beforeEach(() => {
 });
 
 describe('/api/tool-result-limit', () => {
-  it('shows the defaults: on, automatic, 256 KB custom value, 10,000 lines', async () => {
+  it('shows the defaults: off, automatic, 256 KB custom value, 10,000 lines', async () => {
     const response = await GET(makeLocalRequest({ url: 'http://localhost/api/tool-result-limit' }));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ settings: {
-      toolResultTruncationEnabled: true, toolResultLimitMode: 'auto',
+      toolResultTruncationEnabled: false, toolResultLimitMode: 'auto',
       toolResultMaxBytes: 256 * 1024, toolResultMaxLines: 10_000,
     } });
   });
@@ -44,22 +44,22 @@ describe('/api/tool-result-limit', () => {
   it('saves a change, keeps other stored settings and applies it to the next tool call at once', async () => {
     stored.set(KEY, { textThresholdChars: 4096 });
     // Warm the 30-second settings cache with the old value.
-    expect((await getRunResourceSettings()).toolResultTruncationEnabled).toBe(true);
+    expect((await getRunResourceSettings()).toolResultTruncationEnabled).toBe(false);
 
     const response = await PATCH(makeLocalRequest({ body: {
-      toolResultTruncationEnabled: false, toolResultLimitMode: 'custom', toolResultMaxBytes: 32 * 1024, toolResultMaxLines: 500,
+      toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 32 * 1024, toolResultMaxLines: 500,
     } }));
 
     expect(response.status).toBe(200);
     expect((await response.json()).settings).toEqual({
-      toolResultTruncationEnabled: false, toolResultLimitMode: 'custom', toolResultMaxBytes: 32 * 1024, toolResultMaxLines: 500,
+      toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 32 * 1024, toolResultMaxLines: 500,
     });
     expect(stored.get(KEY)).toEqual({
-      textThresholdChars: 4096, toolResultTruncationEnabled: false, toolResultLimitMode: 'custom',
+      textThresholdChars: 4096, toolResultTruncationEnabled: true, toolResultLimitMode: 'custom',
       toolResultMaxBytes: 32 * 1024, toolResultMaxLines: 500,
     });
     expect(await getRunResourceSettings()).toMatchObject({
-      textThresholdChars: 4096, toolResultTruncationEnabled: false, toolResultMaxBytes: 32 * 1024,
+      textThresholdChars: 4096, toolResultTruncationEnabled: true, toolResultMaxBytes: 32 * 1024,
     });
   });
 
@@ -68,6 +68,24 @@ describe('/api/tool-result-limit', () => {
     const response = await PATCH(makeLocalRequest({ body: { toolResultTruncationEnabled: true } }));
     expect((await response.json()).settings).toMatchObject({ toolResultLimitMode: 'custom', toolResultMaxBytes: 50_000 });
     expect(stored.get(KEY)).toMatchObject({ toolResultLimitMode: 'custom' });
+  });
+
+  it('moves a workspace on the old automatic default to off and writes that down on the next save (#1491)', async () => {
+    stored.set(KEY, { toolResultLimitMode: 'auto', toolResultMaxLines: 500 });
+    const shown = await GET(makeLocalRequest({ url: 'http://localhost/api/tool-result-limit' }));
+    expect((await shown.json()).settings).toMatchObject({ toolResultTruncationEnabled: false, toolResultMaxLines: 500 });
+
+    await PATCH(makeLocalRequest({ body: { toolResultMaxLines: 600 } }));
+    expect(stored.get(KEY)).toEqual({ toolResultTruncationEnabled: false, toolResultLimitMode: 'auto', toolResultMaxLines: 600 });
+  });
+
+  it('keeps a custom size someone picked while the limit was on by default (#1491)', async () => {
+    stored.set(KEY, { toolResultLimitMode: 'custom', toolResultMaxBytes: 128 * 1024 });
+    const shown = await GET(makeLocalRequest({ url: 'http://localhost/api/tool-result-limit' }));
+    expect((await shown.json()).settings).toMatchObject({
+      toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 128 * 1024,
+    });
+    expect(await getRunResourceSettings()).toMatchObject({ toolResultTruncationEnabled: true, toolResultMaxBytes: 128 * 1024 });
   });
 
   it.each([
