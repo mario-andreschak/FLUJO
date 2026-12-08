@@ -61,6 +61,28 @@ onWindows('remembers the share of a chat folder for this workspace only', async 
   expect((await rootsListFor('off', bash, [], true)).map(root => fileURLToPath(root.uri))).not.toContain('\\\\nas\\team\\');
 });
 
+onWindows('a chat folder on a share no file URL can name (WebDAV) leaves every other folder listed', async () => {
+  for (const unnamable of ['\\\\sp.contoso.com@SSL\\DavWWWRoot\\repo', '\\\\host name\\s\\repo', '\\\\a%b\\s\\repo']) {
+    rememberChatShare(unnamable);
+  }
+  rememberChatShare('\\\\nas\\team\\notes');
+  const other = { name: 'other', transport: 'stdio', command: 'node', args: [] } as unknown as MCPServerConfig;
+  for (const server of [bash, other]) {
+    const roots = (await rootsListFor('off', server, ['\\\\sp.contoso.com@SSL\\DavWWWRoot\\repo'], true)).map(root => fileURLToPath(root.uri));
+    expect(roots).toContain('\\\\nas\\team\\');
+    expect(roots.some(root => /^[A-Z]:\\$/i.test(root))).toBe(true);
+  }
+});
+
+onWindows('a remembered share no file URL can name, such as one an older build kept over a reload, is left out', async () => {
+  rememberChatShare('\\\\nas\\team\\notes');
+  const remembered = [...(global.__mcp_chat_share_roots?.values() ?? [])].find(shares => shares.has('\\\\nas\\team\\'));
+  remembered!.add('\\\\sp.contoso.com@SSL\\DavWWWRoot\\');
+  const roots = (await rootsListFor('off', bash, [], true)).map(root => fileURLToPath(root.uri));
+  expect(roots).toContain('\\\\nas\\team\\');
+  expect(roots.some(root => /^[A-Z]:\\$/i.test(root))).toBe(true);
+});
+
 onWindows('gives FLUJO\'s own tools the share of a network or WSL project under "Off" and "Auto"', async () => {
   for (const access of ['off', 'auto'] as const) {
     const roots = (await rootsListFor(access, bash, [wslProject, shareProject], true)).map(root => fileURLToPath(root.uri));

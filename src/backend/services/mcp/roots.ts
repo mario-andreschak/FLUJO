@@ -123,10 +123,15 @@ function chatShareRoots(): Set<string> {
   return roots;
 }
 
+/** A share as a root, or nothing for a share no file URL can name, such as WebDAV's `\\host@SSL\DavWWWRoot\`. */
+function shareRoot(share: string): Root | undefined {
+  try { return { uri: pathToFileURL(share).href, name: share }; } catch { return undefined; }
+}
+
 /** Remember the share of a chat folder FLUJO sends with a call, for this workspace. */
 export function rememberChatShare(folder: string): void {
   const share = shareRootOf(folder);
-  if (share) chatShareRoots().add(share);
+  if (share && shareRoot(share)) chatShareRoots().add(share);
 }
 
 function pathOfRoot(root: Root): string | undefined {
@@ -150,8 +155,7 @@ export async function rootsListFor(
   if (rootsListIsRestricted(access, limitsEachCall, workspaceRoots)) return configured;
   const host = await unrestrictedHostRoots();
   const shares = [...configured.map(root => shareRootOf(pathOfRoot(root) ?? '')), ...chatShareRoots()]
-    .filter((share): share is string => Boolean(share))
-    .map(share => ({ uri: pathToFileURL(share).href, name: share }));
+    .flatMap(share => (share && shareRoot(share)) || []);
   const projects = access === 'auto' && limitsEachCall ? configured : [];
   // Windows paths ignore case, so one share is listed once however it was typed.
   const seen = new Set<string>();
