@@ -49,7 +49,7 @@ Route files: 257.
 | `/api/flow/prompt-renderer` | POST | [source](../../src/app/api/flow/prompt-renderer/route.ts) |
 | `/api/flow/quick-chat` | POST | [source](../../src/app/api/flow/quick-chat/route.ts) |
 | `/api/flow/repair` | POST | [source](../../src/app/api/flow/repair/route.ts) |
-| `/api/flow/{id}` | DELETE, GET, PUT | [source](../../src/app/api/flow/[id]/route.ts) |
+| `/api/flow/{id}` | DELETE, GET, PATCH, PUT | [source](../../src/app/api/flow/[id]/route.ts) |
 | `/api/flow/{id}/convert-process-to-subflow` | POST | [source](../../src/app/api/flow/[id]/convert-process-to-subflow/route.ts) |
 | `/api/flow/{id}/models` | GET | [source](../../src/app/api/flow/[id]/models/route.ts) |
 | `/api/flow/{id}/versions` | GET | [source](../../src/app/api/flow/[id]/versions/route.ts) |

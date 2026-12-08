@@ -298,6 +298,8 @@ export class SchedulerService {
    * getStatus() — issue #50.
    */
   private running = new Map<string, Map<string, string>>();
+  /** Executions with a "Run now" still going; a second one is refused (#1553). */
+  private manualRuns = new Set<string>();
   /**
    * Fires deferred by the 'queue' overlap strategy (issue #121), FIFO per
    * execution id. Drained one at a time as each run finishes; bounded by
@@ -2197,6 +2199,7 @@ export class SchedulerService {
       lastTriggerError: this.lastTriggerErrors.get(execution.id),
       running: runningSince !== undefined,
       runningSince,
+      manualRunning: this.manualRuns.has(execution.id),
       exclusiveHolderId,
       blockedByExclusive,
     };
@@ -2208,9 +2211,11 @@ export class SchedulerService {
    * Manual "Run now" — works even when disabled or globally paused. It also
    * bypasses the overlap policy (issue #121): a manual run is an explicit user
    * action, so it always starts immediately rather than being skipped, queued,
-   * or rejected by an in-flight run. It is still tracked in `running`.
+   * or rejected by an in-flight scheduled run. It is still tracked in `running`.
+   * Only one "Run now" of the same execution runs at a time: a second one
+   * while the first is going is refused with `busy` (#1553).
    */
-  async runNow(id: string): Promise<{ record?: RunRecord; error?: string }> {
+  async runNow(id: string): Promise<{ record?: RunRecord; error?: string; busy?: true }> {
     const execution = await this.get(id);
     if (!execution) {
       return { error: `No planned execution with id "${id}"` };
@@ -2218,14 +2223,22 @@ export class SchedulerService {
     if (execution.personaRetired || execution.personaArchived) {
       return { error: 'A retired Persona planned execution cannot be run' };
     }
-    const runId = uuidv4();
-    await assertBundledFlujoWorkloadEffectCurrent();
-    const record = await this.fire(execution, {
-      kind: 'manual',
-      summary: 'Manual run',
-      ...(execution.personaId ? { deliveryId: `manual-${runId}` } : {}),
-    }, runId, true);
-    return { record };
+    if (this.manualRuns.has(id)) {
+      return { error: 'This automation is already running from "Run now". Wait for it to finish.', busy: true };
+    }
+    this.manualRuns.add(id);
+    try {
+      const runId = uuidv4();
+      await assertBundledFlujoWorkloadEffectCurrent();
+      const record = await this.fire(execution, {
+        kind: 'manual',
+        summary: 'Manual run',
+        ...(execution.personaId ? { deliveryId: `manual-${runId}` } : {}),
+      }, runId, true);
+      return { record };
+    } finally {
+      this.manualRuns.delete(id);
+    }
   }
 
   /** Terminalize a yielded Persona run through the same durable event outbox. */

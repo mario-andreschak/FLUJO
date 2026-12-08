@@ -9,6 +9,11 @@ describe('the full-screen error page', () => {
     expect(screen.getByRole('button', { name: 'Reload workspace' })).toBeInTheDocument();
   });
 
+  it('is announced as an alert, so screen readers and test drivers do not take it for the loading screen (#1578)', () => {
+    render(<AppErrorFallback healing={false} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('The workspace hit a snag');
+  });
+
   it('asks for a reload when nothing heals by itself', () => {
     render(<AppErrorFallback healing={false} />);
     expect(screen.getByText(/Reload FLUJO to reconnect/)).toBeInTheDocument();

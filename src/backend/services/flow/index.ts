@@ -406,6 +406,37 @@ export class FlowService { // Add export keyword here
     }
   }
 
+  /**
+   * Change one saved flow as it is in its file, under the same lock as every
+   * save, so nothing saved in between is lost (#1555). `rewrite` gets a copy of
+   * the stored flow. `found` is false when no such flow is saved.
+   */
+  async updateStoredFlow(
+    flowId: string,
+    rewrite: (flow: Flow) => Flow,
+  ): Promise<FlowServiceResponse & { found: boolean; before?: Flow; flow?: Flow }> {
+    try {
+      return await withWorkspaceMutation(() => withFlowMutationLock(async () => {
+        await ensureFlowsMigrated();
+        let stored: Flow | null = null;
+        try {
+          stored = await loadCollectionItem<Flow | null>(FLOWS_COLLECTION, flowId, null);
+        } catch (error) {
+          if (error instanceof BundledFlujoWorkloadError) throw error;
+          log.debug(`updateStoredFlow: could not load flow ${flowId}`, error);
+        }
+        if (!stored) return { success: false, found: false };
+        const before = canonicalizeFlow(stored);
+        const next = rewrite(structuredClone(before));
+        const result = await this.saveFlowWithinMutation(next);
+        return { ...result, found: true, before, flow: next };
+      }));
+    } catch (error) {
+      if (error instanceof BundledFlujoWorkloadError) throw error;
+      return { success: false, found: true, error: error instanceof Error ? error.message : 'Failed to save flow' };
+    }
+  }
+
   private async saveFlowWithinMutation(
     flow: Flow,
     options: { expectedUpdatedAt?: number } = {},

@@ -61,7 +61,7 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
 }));
 
 import { GET as listFlows, POST as createFlow } from '@/app/api/flow/route';
-import { GET as getFlow, PUT as putFlow, DELETE as deleteFlow } from '@/app/api/flow/[id]/route';
+import { GET as getFlow, PUT as putFlow, PATCH as patchFlow, DELETE as deleteFlow } from '@/app/api/flow/[id]/route';
 import { flowService } from '@/backend/services/flow';
 
 // The handlers only call request.json(); a minimal stub stands in for NextRequest.
@@ -190,5 +190,58 @@ describe('Flow REST API', () => {
 
     const delAgain = await deleteFlow(req(), ctx('f1'));
     expect(delAgain.status).toBe(404);
+  });
+});
+
+describe('PATCH /api/flow/{id} stars or files a flow without sending it back (#1555)', () => {
+  it('keeps changes saved elsewhere since the page loaded', async () => {
+    await createFlow(req(flowFixture()));
+    const newer = flowFixture({ name: 'Renamed in another tab' });
+    expect((await putFlow(req(newer), ctx('f1'))).status).toBe(200);
+
+    const starred = await patchFlow(req({ favorite: true }), ctx('f1'));
+    expect(starred.status).toBe(200);
+    await expect(starred.json()).resolves.toMatchObject({ name: 'Renamed in another tab', favorite: true });
+
+    const filed = await patchFlow(req({ folder: '  Work  ' }), ctx('f1'));
+    await expect(filed.json()).resolves.toMatchObject({ name: 'Renamed in another tab', folder: 'Work', favorite: true });
+
+    expect((await patchFlow(req({ favorite: false, folder: null }), ctx('f1'))).status).toBe(200);
+    expect(collections.flows.f1).toMatchObject({ name: 'Renamed in another tab' });
+    expect((collections.flows.f1 as Flow).favorite).toBeUndefined();
+    expect((collections.flows.f1 as Flow).folder).toBeUndefined();
+  });
+
+  it.each([
+    [{}],
+    [{ favorite: 'yes' }],
+    [{ folder: 7 }],
+    [{ favorite: true, name: 'Sneaky' }],
+    [null],
+  ])('refuses %p with a plain 400', async (body) => {
+    await createFlow(req(flowFixture()));
+    const res = await patchFlow(req(body), ctx('f1'));
+    expect(res.status).toBe(400);
+    expect(collections.flows.f1).toMatchObject({ name: 'My Flow' });
+  });
+
+  it('answers 404 for a flow that does not exist', async () => {
+    expect((await patchFlow(req({ favorite: true }), ctx('missing'))).status).toBe(404);
+  });
+
+  it('stars a flow saved before save times were stored', async () => {
+    (collections.flows ??= {}).legacy = flowFixture({ id: 'legacy', name: 'Legacy' });
+    await listFlows();
+    const res = await patchFlow(req({ favorite: true }), ctx('legacy'));
+    expect(res.status).toBe(200);
+    expect(collections.flows.legacy).toMatchObject({ name: 'Legacy', favorite: true });
+  });
+
+  it('a whole-flow save from an older copy keeps the star and folder set since', async () => {
+    await createFlow(req(flowFixture()));
+    await patchFlow(req({ favorite: true, folder: 'Work' }), ctx('f1'));
+    const res = await putFlow(req(flowFixture({ name: 'Edited in the builder' })), ctx('f1'));
+    expect(res.status).toBe(200);
+    expect(collections.flows.f1).toMatchObject({ name: 'Edited in the builder', favorite: true, folder: 'Work' });
   });
 });
