@@ -22,8 +22,8 @@ const stored = {
   LABEL: { value: 'hello', metadata: { isSecret: false } },
 };
 
-function setAll(variables: Record<string, unknown>, renames?: Record<string, string>) {
-  return POST(makeLocalRequest({ url: 'http://localhost:4200/api/env', body: { action: 'setAll', variables, renames } }));
+function setAll(variables: Record<string, unknown>, extra: { renames?: Record<string, string>; remove?: unknown } = {}) {
+  return POST(makeLocalRequest({ url: 'http://localhost:4200/api/env', body: { action: 'setAll', variables, ...extra } }));
 }
 
 beforeEach(() => {
@@ -31,29 +31,20 @@ beforeEach(() => {
   store.set(StorageKey.GLOBAL_ENV_VARS, structuredClone(stored));
 });
 
-describe('renaming global variables (#1509)', () => {
-  it.each(['********', MASKED_STRING])('moves a masked secret (%s) to its new name and removes the old one', async (mask) => {
-    const response = await setAll({ API_TOKEN: { value: mask, metadata: { isSecret: true } } }, { API_TOKEN: 'API_KEY' });
+describe('renaming and removing global variables (#1509)', () => {
+  it.each(['********', MASKED_STRING])('gives a renamed masked secret (%s) its stored value and keeps the old name', async (mask) => {
+    const response = await setAll({ API_TOKEN: { value: mask, metadata: { isSecret: true } } }, { renames: { API_TOKEN: 'API_KEY' } });
     expect(response.status).toBe(200);
-    expect(store.get(StorageKey.GLOBAL_ENV_VARS)).toEqual({
-      API_TOKEN: stored.API_KEY,
-      LABEL: stored.LABEL,
-    });
+    expect(store.get(StorageKey.GLOBAL_ENV_VARS)).toEqual({ ...stored, API_TOKEN: stored.API_KEY });
   });
 
-  it('stores a renamed variable with its new value and removes the old name', async () => {
-    await setAll({ GREETING: { value: 'hi', metadata: { isSecret: false } } }, { GREETING: 'LABEL' });
-    expect(store.get(StorageKey.GLOBAL_ENV_VARS)).toEqual({
-      API_KEY: stored.API_KEY,
-      GREETING: { value: 'hi', metadata: { isSecret: false } },
-    });
+  it('removes listed names in the same write, unless the request saves them again', async () => {
+    await setAll({ LABEL: { value: 'again', metadata: { isSecret: false } } }, { remove: ['API_KEY', 'LABEL', 42] });
+    expect(store.get(StorageKey.GLOBAL_ENV_VARS)).toEqual({ LABEL: { value: 'again', metadata: { isSecret: false } } });
   });
 
-  it('keeps the old name when the request also saves it, and ignores renames of names it does not save', async () => {
-    await setAll(
-      { LABEL: { value: 'hello', metadata: { isSecret: false } }, COPY: { value: 'x', metadata: { isSecret: false } } },
-      { COPY: 'LABEL', ELSEWHERE: 'API_KEY' },
-    );
+  it('ignores renames of names it does not save', async () => {
+    await setAll({ COPY: { value: 'x', metadata: { isSecret: false } } }, { renames: { ELSEWHERE: 'API_KEY' } });
     expect(Object.keys(store.get(StorageKey.GLOBAL_ENV_VARS) as object).sort()).toEqual(['API_KEY', 'COPY', 'LABEL']);
   });
 });

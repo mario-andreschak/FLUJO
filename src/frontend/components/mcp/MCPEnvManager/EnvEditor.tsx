@@ -50,8 +50,12 @@ interface EnvVariable {
 }
 
 type EnvMap = Record<string, { value: string, metadata: { isSecret: boolean } } | string>;
-/** New name → name it was stored under, for rows renamed since loading. */
-export type EnvRenames = Record<string, string>;
+/** What a save changes besides the values: stored names whose rows were removed, and renamed rows
+ * (new name → name it was stored under) so a secret that is only shown masked keeps its value. */
+export interface EnvChanges {
+  removed: string[];
+  renames: Record<string, string>;
+}
 
 type RowProblem = 'mcp.env.invalidName' | 'mcp.env.nameNeeded' | 'mcp.env.duplicateName';
 
@@ -67,9 +71,7 @@ function rowProblem(variables: readonly EnvVariable[], index: number): RowProble
 interface EnvEditorProps {
   serverName: string;
   initialEnv: EnvMap;
-  onSave: (env: EnvMap, renames: EnvRenames) => Promise<void>;
-  /** Deletes a stored variable at once. Given only for the global variables, which are stored one by one. */
-  onDelete?: (key: string) => Promise<void>;
+  onSave: (env: EnvMap, changes: EnvChanges) => Promise<void>;
   onServerRestart?: (serverName: string) => Promise<void>;
 }
 
@@ -122,7 +124,6 @@ const EnvEditor: React.FC<EnvEditorProps> = ({
   serverName,
   initialEnv,
   onSave,
-  onDelete,
   onServerRestart,
 }) => {
   const { t } = useI18n();
@@ -133,9 +134,12 @@ const EnvEditor: React.FC<EnvEditorProps> = ({
   const [showBindModal, setShowBindModal] = useState(false);
   const [selectedVarIndex, setSelectedVarIndex] = useState<number | null>(null);
 
+  const [removedKeys, setRemovedKeys] = useState<string[]>([]);
+
   useResetOnChange(initialEnv, (env) => {
     log.debug(`Initializing environment variables for server: ${serverName}`, { variableCount: Object.keys(env).length });
     setVariables(variablesFromEnv(env));
+    setRemovedKeys([]);
   });
   const rowProblems = variables.map((_, index) => rowProblem(variables, index));
   const hasRowProblem = rowProblems.some((problem) => problem !== null);
@@ -150,19 +154,10 @@ const EnvEditor: React.FC<EnvEditorProps> = ({
     log.debug(`Removing environment variable at index: ${index}`);
     const variable = variables[index];
     
-    // If this is a global environment variable and we have an onDelete handler
-    if (onDelete && variable.storedKey) {
-      try {
-        await onDelete(variable.storedKey);
-        setVariables(variables.filter((_, i) => i !== index));
-      } catch (error) {
-        log.error(`Failed to delete environment variable: ${variable.storedKey}`, error);
-      }
-    } else {
-      // For non-global variables or if no onDelete handler, just update local state
-      setVariables(variables.filter((_, i) => i !== index));
-      setIsEditing(true);
-    }
+    // Removing a row is an edit like any other: it reaches storage with the next Save.
+    if (variable.storedKey) setRemovedKeys((keys) => [...keys, variable.storedKey!]);
+    setVariables(variables.filter((_, i) => i !== index));
+    setIsEditing(true);
   };
 
   // Validate that a variable name contains only alphanumeric characters and underscores
@@ -309,10 +304,11 @@ const EnvEditor: React.FC<EnvEditorProps> = ({
         {} as Record<string, { value: string, metadata: { isSecret: boolean } }>
       );
 
-      const renames: EnvRenames = Object.fromEntries(variables
+      const renames = Object.fromEntries(variables
         .filter((variable) => variable.storedKey && variable.key && variable.key !== variable.storedKey)
         .map((variable) => [variable.key, variable.storedKey!]));
-      await onSave(envObject, renames);
+      await onSave(envObject, { removed: removedKeys.filter((key) => !(key in envObject)), renames });
+      setRemovedKeys([]);
       setIsEditing(false);
 
       if (onServerRestart) {

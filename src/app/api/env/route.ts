@@ -257,7 +257,7 @@ async function POST_handler(req: NextRequest) {
   log.debug(`Handling POST request [${requestId}]`);
   
   try {
-    const { action, key, value, metadata, variables, renames } = await req.json();
+    const { action, key, value, metadata, variables, renames, remove } = await req.json();
     
     // Load current environment variables
     const rawEnvVars = await loadItem<Record<string, string> | Record<string, EnvVarWithMetadata>>(
@@ -339,7 +339,8 @@ async function POST_handler(req: NextRequest) {
           : isSecretEnvVar(varKey);
         const stringValue = String(varValue || '');
         
-        // A renamed secret arrives masked: move its stored value to the new name.
+        // A renamed secret arrives masked: copy its stored value to the new name. The old name stays,
+        // because agents and apps may still point at it; the person removes it when nothing does.
         const oldKey = renamedFrom.get(varKey);
         if (oldKey && isPlaceholder(stringValue)) {
           if (envVars[oldKey]) varsToStore[varKey] = { ...envVars[oldKey], metadata: { isSecret } };
@@ -368,8 +369,8 @@ async function POST_handler(req: NextRequest) {
         }
       }
       
-      for (const oldKey of renamedFrom.values()) {
-        if (!Object.hasOwn(variables, oldKey)) delete varsToStore[oldKey];
+      for (const removedKey of Array.isArray(remove) ? remove : []) {
+        if (typeof removedKey === 'string' && !Object.hasOwn(variables, removedKey)) delete varsToStore[removedKey];
       }
 
       // Save the updated environment variables

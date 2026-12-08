@@ -23,8 +23,14 @@ interface StorageContextType {
   verifyKey: (key: string) => Promise<boolean>;
   isEncryptionInitialized: () => Promise<boolean>;
   globalEnvVars: Record<string, { value: string, metadata: { isSecret: boolean } }>;
-  /** `renames` maps a new name to the name it was stored under; the server moves the stored value. */
-  setGlobalEnvVars: (vars: Record<string, { value: string, metadata: { isSecret: boolean } } | string>, renames?: Record<string, string>) => Promise<void>;
+  /**
+   * Saves `vars` and removes `changes.removed` in one write. `changes.renames` maps a new name to the
+   * name it was stored under, so a masked secret keeps its stored value; the old name stays stored.
+   */
+  setGlobalEnvVars: (
+    vars: Record<string, { value: string, metadata: { isSecret: boolean } } | string>,
+    changes?: { removed?: string[]; renames?: Record<string, string> },
+  ) => Promise<void>;
   deleteGlobalEnvVar: (key: string) => Promise<void>;
   encryptValue: (value: string, password?: string) => Promise<string | null>;
   decryptValue: (encryptedValue: string, password?: string) => Promise<string | null>;
@@ -405,7 +411,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const setGlobalEnvVars = useCallback(async (
     vars: Record<string, { value: string, metadata: { isSecret: boolean } } | string>,
-    renames: Record<string, string> = {},
+    { removed = [], renames = {} }: { removed?: string[]; renames?: Record<string, string> } = {},
   ) => {
     log.debug('setGlobalEnvVars: Entering method');
     try {
@@ -433,6 +439,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
         body: JSON.stringify({
           action: 'setAll',
           variables: vars,
+          remove: removed,
           renames,
         }),
       });
@@ -464,9 +471,9 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
       
       setGlobalEnvVarsState((previous) => {
         const next = { ...previous };
+        for (const key of removed) if (!(key in vars)) delete next[key];
         for (const [newKey, oldKey] of Object.entries(renames)) {
           if (previous[oldKey]) next[newKey] = previous[oldKey];
-          if (!(oldKey in vars)) delete next[oldKey];
         }
         return { ...next, ...displayVars };
       });

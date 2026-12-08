@@ -47,7 +47,7 @@ describe('global variable saves that succeed (#1509)', () => {
     storage = null;
   });
 
-  it('keep unchanged secrets on screen and show a renamed one under its new name', async () => {
+  it('keep unchanged secrets on screen and show a renamed one under both names until the old one is removed', async () => {
     const loaded = {
       KEEP_SECRET: { value: '********', metadata: { isSecret: true } },
       OLD_NAME: { value: '********', metadata: { isSecret: true } },
@@ -66,7 +66,12 @@ describe('global variable saves that succeed (#1509)', () => {
     await waitFor(() => expect(Object.keys(storage?.globalEnvVars ?? {})).toHaveLength(2));
 
     await act(async () => {
-      await storage!.setGlobalEnvVars({ NEW_NAME: { value: 'masked:********', metadata: { isSecret: true } } }, { NEW_NAME: 'OLD_NAME' });
+      await storage!.setGlobalEnvVars({ NEW_NAME: { value: 'masked:********', metadata: { isSecret: true } } }, { renames: { NEW_NAME: 'OLD_NAME' } });
+    });
+    expect(Object.keys(storage!.globalEnvVars).sort()).toEqual(['KEEP_SECRET', 'NEW_NAME', 'OLD_NAME']);
+
+    await act(async () => {
+      await storage!.setGlobalEnvVars({}, { removed: ['OLD_NAME'] });
     });
     expect(Object.keys(storage!.globalEnvVars).sort()).toEqual(['KEEP_SECRET', 'NEW_NAME']);
   });

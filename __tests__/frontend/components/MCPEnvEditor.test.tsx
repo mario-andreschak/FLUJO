@@ -18,7 +18,7 @@ it('includes an unchanged secret mask in the replacement env map when another fi
   await waitFor(() => expect(onSave).toHaveBeenCalledWith({
     GITHUB_TOKEN: { value: MASKED_STRING, metadata: { isSecret: true } },
     COUNT: { value: '1', metadata: { isSecret: false } },
-  }, {}));
+  }, { removed: [], renames: {} }));
 });
 
 it('omits a deleted secret row so the backend can remove it', async () => {
@@ -26,7 +26,7 @@ it('omits a deleted secret row so the backend can remove it', async () => {
   render(<EnvEditor serverName="github-test" initialEnv={initialEnv} onSave={onSave} />);
   fireEvent.click(screen.getAllByTitle('mcp.env.remove')[0]);
   fireEvent.click(screen.getByRole('button', { name: 'mcp.env.save' }));
-  await waitFor(() => expect(onSave).toHaveBeenCalledWith({ COUNT: initialEnv.COUNT }, {}));
+  await waitFor(() => expect(onSave).toHaveBeenCalledWith({ COUNT: initialEnv.COUNT }, { removed: ['GITHUB_TOKEN'], renames: {} }));
 });
 
 describe('global variables (#1509)', () => {
@@ -35,33 +35,43 @@ describe('global variables (#1509)', () => {
     BAR: { value: '2', metadata: { isSecret: false } },
   };
 
-  it('deletes a stored variable whatever the translated title is', async () => {
-    const onDelete = jest.fn().mockResolvedValue(undefined);
-    render(<EnvEditor serverName="Globale" initialEnv={stored} onSave={jest.fn()} onDelete={onDelete} />);
+  it('saves a removed row as removed and keeps the other unsaved edits on screen', async () => {
+    const onSave = jest.fn().mockResolvedValue(undefined);
+    render(<EnvEditor serverName="Globale" initialEnv={stored} onSave={onSave} />);
+    fireEvent.change(screen.getByDisplayValue('2'), { target: { value: 'changed' } });
     fireEvent.click(screen.getAllByTitle('mcp.env.remove')[0]);
-    await waitFor(() => expect(onDelete).toHaveBeenCalledWith('FOO'));
+    expect(screen.getByDisplayValue('changed')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'mcp.env.save' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(
+      { BAR: { value: 'changed', metadata: { isSecret: false } } },
+      { removed: ['FOO'], renames: {} },
+    ));
   });
 
   it('sends a renamed row with the name it was stored under', async () => {
     const onSave = jest.fn().mockResolvedValue(undefined);
     const secret = { API_KEY: { value: 'encrypted:x', metadata: { isSecret: true } } };
-    render(<EnvEditor serverName="全局" initialEnv={secret} onSave={onSave} onDelete={jest.fn()} />);
+    render(<EnvEditor serverName="全局" initialEnv={secret} onSave={onSave} />);
     fireEvent.change(screen.getByDisplayValue('API_KEY'), { target: { value: 'API_TOKEN' } });
     fireEvent.click(screen.getByRole('button', { name: 'mcp.env.save' }));
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(
       { API_TOKEN: { value: MASKED_STRING, metadata: { isSecret: true } } },
-      { API_TOKEN: 'API_KEY' },
+      { removed: [], renames: { API_TOKEN: 'API_KEY' } },
     ));
   });
 
-  it('removing a new row that repeats a stored name leaves the stored one alone', async () => {
-    const onDelete = jest.fn().mockResolvedValue(undefined);
-    render(<EnvEditor serverName="Global" initialEnv={stored} onSave={jest.fn()} onDelete={onDelete} />);
+  it('removing the stored row of a repeated name saves the new row instead of deleting the name', async () => {
+    const onSave = jest.fn().mockResolvedValue(undefined);
+    render(<EnvEditor serverName="Global" initialEnv={stored} onSave={onSave} />);
     fireEvent.click(screen.getByRole('button', { name: 'mcp.env.add' }));
     fireEvent.change(screen.getAllByPlaceholderText('mcp.env.name')[2], { target: { value: 'FOO' } });
-    fireEvent.click(screen.getAllByTitle('mcp.env.remove')[2]);
-    expect(screen.getAllByPlaceholderText('mcp.env.name')).toHaveLength(2);
-    expect(onDelete).not.toHaveBeenCalled();
+    fireEvent.change(screen.getAllByPlaceholderText('mcp.env.value')[2], { target: { value: 'new' } });
+    fireEvent.click(screen.getAllByTitle('mcp.env.remove')[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'mcp.env.save' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(
+      { BAR: stored.BAR, FOO: { value: 'new', metadata: { isSecret: false } } },
+      { removed: [], renames: {} },
+    ));
   });
 
   it('will not save two rows with the same name', () => {
