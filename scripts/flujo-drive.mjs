@@ -9,7 +9,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findPages, pageRoutes } from './check-feature-map.mjs';
-import { MODES, buildFreshness, buildInputFiles, memoryReport, mtimeMs, processTreeBytes, readProcessTable } from './flujo-drive-instance.mjs';
+import {
+  MODES, buildFreshness, buildInputFiles, fileStat, inputFingerprint, memoryReport, processTreeBytes, readProcessTable, recordBuild, withBuildLock,
+} from './flujo-drive-instance.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA_DIR_PREFIX = 'flujo-drive-data-';
@@ -259,18 +261,26 @@ async function build(logFile, log) {
   if (code !== 0) throw new Error(`"npm run build" failed (exit ${code}). Last log lines:\n${tail(logFile)}`);
 }
 
-/** Reuses the production build when nothing it is made from changed since; builds it otherwise. */
+/**
+ * Reuses the production build when nothing it is built from changed since; builds it otherwise.
+ * The fingerprint is taken before the build starts, so an edit made while it runs makes it stale.
+ */
 async function ensureProductionBuild(log) {
-  const freshness = await buildFreshness(ROOT, { files: await buildInputFiles(ROOT), mtimeOf: mtimeMs });
-  if (freshness.kind === 'current') {
-    log('Reusing the production build in .next: nothing it is built from changed since.');
-    return;
-  }
-  const logFile = path.join(HOME, `build-${path.basename(STATE_FILE, '.json')}.log`);
-  log(freshness.kind === 'missing'
-    ? `No production build in .next yet, so running "npm run build" first (log: ${logFile}).`
-    : `${freshness.newer} changed after the last production build, so running "npm run build" first (log: ${logFile}).`);
-  await build(logFile, log);
+  const key = path.basename(STATE_FILE, '.json');
+  await withBuildLock(path.join(HOME, `build-${key}.lock`), async () => {
+    const files = await buildInputFiles(ROOT);
+    const freshness = await buildFreshness(ROOT, { files, statOf: fileStat });
+    if (freshness.kind === 'current') {
+      log('Reusing the production build: nothing it is built from changed since.');
+      return;
+    }
+    const logFile = path.join(HOME, `build-${key}.log`);
+    const why = { missing: 'There is no production build yet', stale: 'Files the production build is made from changed since' }[freshness.kind];
+    log(`${freshness.newer ? `${freshness.newer} changed after the last production build` : why}, so running "npm run build" first (log: ${logFile}).`);
+    const fingerprint = await inputFingerprint(ROOT, files, fileStat);
+    await build(logFile, log);
+    recordBuild(ROOT, fingerprint);
+  }, { isAlive, log });
 }
 
 async function launch(options, log) {

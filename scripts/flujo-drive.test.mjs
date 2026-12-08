@@ -8,7 +8,9 @@ import { fileURLToPath } from 'node:url';
 import {
   SHARING_NOTICE_TEXT, closeSharingNoticeWhenShown, defaultDriveHome, evidencePath, isOwnedDataDir, launchMode, main, nextArgs, parseArgs, parseViewport, routeUrl, startupProblem, stateFileFor, stopPlan, validateSteps, waitForExit,
 } from './flujo-drive.mjs';
-import { MEMORY_SHARE, buildFreshness, memoryReport, parseCimProcesses, parsePs, processTreeBytes } from './flujo-drive-instance.mjs';
+import {
+  MEMORY_SHARE, buildFreshness, distDir, inputFingerprint, memoryReport, parseCimProcesses, parsePs, processTreeBytes, recordBuild, withBuildLock,
+} from './flujo-drive-instance.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./flujo-drive.mjs', import.meta.url));
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -197,16 +199,47 @@ test('launch runs dev mode unless --mode start asks for the production build (#1
 test('the production build is reused only while nothing it is built from changed since (#1562)', async () => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'flujo-drive-test-'));
   try {
-    const times = new Map([[path.join(root, '.next', 'BUILD_ID'), 1_000], [path.join(root, 'src', 'a.ts'), 900]]);
-    const mtimeOf = async (file) => times.get(file);
-    assert.deepEqual(await buildFreshness(root, { files: ['src/a.ts'], mtimeOf }), { kind: 'missing' });
+    const stats = new Map([[path.join(root, '.next', 'BUILD_ID'), { mtimeMs: 1_000, size: 3 }], [path.join(root, 'src', 'a.ts'), { mtimeMs: 900, size: 10 }]]);
+    const statOf = async (file) => stats.get(file);
+    const files = ['src/a.ts'];
+    assert.deepEqual(await buildFreshness(root, { files, statOf, env: {} }), { kind: 'missing' });
     mkdirSync(path.join(root, '.next'));
     writeFileSync(path.join(root, '.next', 'BUILD_ID'), 'abc');
-    assert.deepEqual(await buildFreshness(root, { files: ['src/a.ts', 'src/deleted.ts'], mtimeOf }), { kind: 'current' });
-    times.set(path.join(root, 'src', 'b.tsx'), 2_000);
-    assert.deepEqual(await buildFreshness(root, { files: ['src/a.ts', 'src/b.tsx'], mtimeOf }), { kind: 'stale', newer: 'src/b.tsx' });
+    // Built by hand: only the time of BUILD_ID tells.
+    assert.deepEqual(await buildFreshness(root, { files: ['src/a.ts', 'src/deleted.ts'], statOf, env: {} }), { kind: 'current' });
+    stats.set(path.join(root, 'src', 'b.tsx'), { mtimeMs: 2_000, size: 1 });
+    assert.deepEqual(await buildFreshness(root, { files: ['src/a.ts', 'src/b.tsx'], statOf, env: {} }), { kind: 'stale', newer: 'src/b.tsx' });
+    // Built by flujo-drive: the fingerprint from before the build decides, even for an edit older than BUILD_ID.
+    recordBuild(root, await inputFingerprint(root, files, statOf), {});
+    assert.deepEqual(await buildFreshness(root, { files, statOf, env: {} }), { kind: 'current' });
+    stats.set(path.join(root, 'src', 'a.ts'), { mtimeMs: 950, size: 11 });
+    assert.deepEqual(await buildFreshness(root, { files, statOf, env: {} }), { kind: 'stale' });
+    recordBuild(root, await inputFingerprint(root, ['src/a.ts', 'src/gone.ts'], statOf), {});
+    assert.deepEqual(await buildFreshness(root, { files, statOf, env: {} }), { kind: 'stale' }, 'a deleted input makes it stale');
+    assert.equal(distDir(root, { FLUJO_NEXT_DIST_DIR: '.next-other' }), path.join(root, '.next-other'));
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('two launches never build the same checkout at once; a lock left by a finished process is taken over (#1562)', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'flujo-drive-test-'));
+  try {
+    const lock = path.join(dir, 'build.lock');
+    const logs = [];
+    const order = [];
+    writeFileSync(lock, '999999');
+    await withBuildLock(lock, async () => { order.push('stale lock taken over'); }, { isAlive: () => false, log: (line) => logs.push(line) });
+    assert.equal(existsSync(lock), false);
+    writeFileSync(lock, '4242');
+    let alive = true;
+    await withBuildLock(lock, async () => { order.push('second build'); }, {
+      isAlive: () => alive, log: (line) => logs.push(line), wait: async () => { alive = false; },
+    });
+    assert.deepEqual(order, ['stale lock taken over', 'second build']);
+    assert.match(logs.join('\n'), /Another launch is building this checkout \(pid 4242\); waiting/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -219,8 +252,8 @@ test('the memory of an instance is the sum of its whole process tree, read on ev
   assert.equal(processTreeBytes(rows, 13), 1);
   assert.equal(processTreeBytes(rows, 99), undefined);
   assert.deepEqual(parsePs('  10     1  2048\n 11 10 4\nnot a row\n'), [{ pid: 10, ppid: 1, bytes: 2048 * 1024 }, { pid: 11, ppid: 10, bytes: 4096 }]);
-  assert.deepEqual(parseCimProcesses('{"ProcessId":4,"ParentProcessId":0,"WorkingSetSize":512}'), [{ pid: 4, ppid: 0, bytes: 512 }]);
-  assert.deepEqual(parseCimProcesses('[{"ProcessId":4,"ParentProcessId":0,"WorkingSetSize":512},{"ProcessId":null}]'), [{ pid: 4, ppid: 0, bytes: 512 }]);
+  assert.deepEqual(parseCimProcesses('{"ProcessId":4,"ParentProcessId":0,"PrivatePageCount":512}'), [{ pid: 4, ppid: 0, bytes: 512 }]);
+  assert.deepEqual(parseCimProcesses('[{"ProcessId":4,"ParentProcessId":0,"PrivatePageCount":512},{"ProcessId":null}]'), [{ pid: 4, ppid: 0, bytes: 512 }]);
 });
 
 test('doctor notes a dev instance past a share of the machine that grows with the machine (#1562)', () => {

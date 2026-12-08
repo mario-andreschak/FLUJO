@@ -1,7 +1,8 @@
 // What a throwaway FLUJO started by flujo-drive costs the machine: whether the production build can be
 // reused, and how much memory the instance's process tree holds (#1562).
 import { execFile } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,41 +11,91 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 
 export const MODES = ['dev', 'start'];
-/** Folders and files `npm run build` turns into `.next` and the built-in tool servers. */
+/** Folders and files `npm run build` turns into the build folder and the built-in tool servers. */
 export const BUILD_INPUTS = [
   'src', 'public', 'mcp-servers', 'packages',
-  'package.json', 'package-lock.json', 'next.config.mjs', 'tsconfig.json', 'postcss.config.mjs',
+  'package.json', 'package-lock.json', 'next.config.mjs', 'tsconfig.json', 'tsconfig.build.json', 'postcss.config.mjs',
 ];
 /** A dev instance holding more than this share of the machine's memory gets a note in doctor. */
 export const MEMORY_SHARE = 1 / 5;
+const BUILD_RECORD = 'flujo-drive-build.json';
 
-export function buildIdFile(root) {
-  return path.join(root, '.next', 'BUILD_ID');
+/** The folder Next.js builds into: next.config.mjs reads FLUJO_NEXT_DIST_DIR. */
+export function distDir(root, env = process.env) {
+  return path.resolve(root, env.FLUJO_NEXT_DIST_DIR || '.next');
 }
 
-function hasBuildId(root) {
+function readText(file) {
   try {
-    return readFileSync(buildIdFile(root), 'utf8').trim().length > 0;
+    return readFileSync(file, 'utf8');
   } catch {
-    return false;
+    return undefined;
   }
+}
+
+/** One hash over every build input's path, size and modification time; a deleted input changes it too. */
+export async function inputFingerprint(root, files, statOf) {
+  const hash = createHash('sha256');
+  for (const file of [...files].sort()) {
+    const info = await statOf(path.join(root, file));
+    hash.update(`${file}\0${info ? `${info.size}\0${info.mtimeMs}` : 'gone'}\n`);
+  }
+  return hash.digest('hex');
 }
 
 /**
- * Whether the production build in `root` can be reused: `missing` without `.next/BUILD_ID`,
- * `stale` when a build input changed after it (`newer` names one), else `current`.
- * `files` are the build inputs git knows about, tracked or new; `mtimeOf` returns a file's
- * modification time in milliseconds, or undefined for a file that is gone.
+ * Whether the production build can be reused: `missing` without BUILD_ID, `current` when the inputs
+ * still match the fingerprint taken just before flujo-drive built it, `stale` otherwise. A build
+ * made by hand has no fingerprint; then any input newer than its BUILD_ID makes it stale (`newer`).
  */
-export async function buildFreshness(root, { files, mtimeOf }) {
-  if (!hasBuildId(root)) return { kind: 'missing' };
-  const builtAt = await mtimeOf(buildIdFile(root));
-  if (builtAt === undefined) return { kind: 'missing' };
+export async function buildFreshness(root, { files, statOf, env = process.env }) {
+  const dist = distDir(root, env);
+  if (!readText(path.join(dist, 'BUILD_ID'))?.trim()) return { kind: 'missing' };
+  let recorded;
+  try { recorded = JSON.parse(readText(path.join(dist, BUILD_RECORD)) ?? 'null')?.fingerprint; } catch { recorded = undefined; }
+  if (typeof recorded === 'string') {
+    return recorded === await inputFingerprint(root, files, statOf) ? { kind: 'current' } : { kind: 'stale' };
+  }
+  const builtAt = (await statOf(path.join(dist, 'BUILD_ID')))?.mtimeMs;
   for (const file of files) {
-    const changedAt = await mtimeOf(path.join(root, file));
+    const changedAt = (await statOf(path.join(root, file)))?.mtimeMs;
     if (changedAt !== undefined && changedAt > builtAt) return { kind: 'stale', newer: file };
   }
   return { kind: 'current' };
+}
+
+/** Remembers the inputs a finished build was made from (their fingerprint from before it started). */
+export function recordBuild(root, fingerprint, env = process.env) {
+  writeFileSync(path.join(distDir(root, env), BUILD_RECORD), `${JSON.stringify({ fingerprint })}\n`);
+}
+
+/**
+ * Runs `fn` while holding the build lock of this checkout, so two launches never build into the same
+ * folder at once. A lock whose process is gone is taken over; a live one is waited for.
+ */
+export async function withBuildLock(lockFile, fn, { isAlive, log, wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }) }) {
+  let told = false;
+  for (;;) {
+    try {
+      writeFileSync(lockFile, String(process.pid), { flag: 'wx' });
+      break;
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      const holder = Number(readText(lockFile));
+      if (!Number.isInteger(holder) || holder <= 0 || !isAlive(holder)) {
+        try { unlinkSync(lockFile); } catch { /* another launch took it over first */ }
+        continue;
+      }
+      if (!told) log(`Another launch is building this checkout (pid ${holder}); waiting for it to finish.`);
+      told = true;
+      await wait(5_000);
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    try { unlinkSync(lockFile); } catch { /* already gone */ }
+  }
 }
 
 /** The build inputs in this checkout that git tracks or would track. */
@@ -55,9 +106,10 @@ export async function buildInputFiles(root) {
   return stdout.split('\0').filter(Boolean);
 }
 
-export async function mtimeMs(file) {
+export async function fileStat(file) {
   try {
-    return (await stat(file)).mtimeMs;
+    const info = await stat(file);
+    return { mtimeMs: info.mtimeMs, size: info.size };
   } catch {
     return undefined;
   }
@@ -92,11 +144,14 @@ export function parsePs(text) {
     .map(([pid, ppid, kib]) => ({ pid, ppid, bytes: kib * 1024 }));
 }
 
-/** Parses the JSON of `Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,WorkingSetSize`. */
+/**
+ * Parses the JSON of `Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,PrivatePageCount`: the memory
+ * each process holds on its own, which Windows does not trim under pressure the way it trims the working set.
+ */
 export function parseCimProcesses(text) {
   const parsed = JSON.parse(text || '[]');
   return (Array.isArray(parsed) ? parsed : [parsed])
-    .map((row) => ({ pid: Number(row.ProcessId), ppid: Number(row.ParentProcessId), bytes: Number(row.WorkingSetSize) }))
+    .map((row) => ({ pid: Number(row.ProcessId), ppid: Number(row.ParentProcessId), bytes: Number(row.PrivatePageCount) }))
     .filter((row) => Number.isFinite(row.pid) && Number.isFinite(row.ppid) && Number.isFinite(row.bytes));
 }
 
@@ -104,7 +159,7 @@ export function parseCimProcesses(text) {
 export async function readProcessTable(platform = process.platform) {
   try {
     if (platform === 'win32') {
-      const script = 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,WorkingSetSize | ConvertTo-Json -Compress';
+      const script = 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,PrivatePageCount | ConvertTo-Json -Compress';
       const { stdout } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
         maxBuffer: 64 * 1024 * 1024, windowsHide: true, timeout: 120_000,
       });
