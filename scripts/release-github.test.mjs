@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
-  dispatchRelease, followBudget, followDecision, jobStartedWriting, landVersionCommit, readReleaseWorkflow, resumeRelease, validateReleaseRun, watchRelease,
+  dispatchRelease, followBudget, followDecision, isLoginError, jobStartedWriting, landVersionCommit, readReleaseWorkflow, resumeRelease, validateReleaseRun, watchRelease,
 } from './release-github.mjs';
 
 const SHA = 'a'.repeat(40);
@@ -249,7 +249,7 @@ const B = 'b'.repeat(40);
 const C = 'c'.repeat(40);
 const D = 'd'.repeat(40);
 
-function followGitHub({ mainAfterPolls = [], versions = {}, diverged = [], tag = false, writingJobs = false, jobs, succeedSha, verifyMinutes = [], blips = 0, cancelFails = false, dispatchFails = 0, loginFails = false }) {
+function followGitHub({ mainAfterPolls = [], versions = {}, diverged = [], tag = false, writingJobs = false, jobs, succeedSha, verifyMinutes = [], blips = 0, cancelFails = false, dispatchFails = 0, loginFails = false, cancelBlips = 0, rateLimited = 0 }) {
   const runs = new Map([[123, { ...releaseRun(), status: 'in_progress', conclusion: null }]]);
   const cancelled = [];
   const dispatched = [];
@@ -265,8 +265,10 @@ function followGitHub({ mainAfterPolls = [], versions = {}, diverged = [], tag =
     assert.equal(command, 'gh');
     if (blipsLeft > 0) { blipsLeft -= 1; throw new Error('gh: connection reset'); }
     if (loginFails) throw new Error('gh: Bad credentials (HTTP 401)');
+    if (rateLimited > 0) { rateLimited -= 1; throw new Error('gh: API rate limit exceeded for user ID 1. (HTTP 403)'); }
     if (args[0] === 'run' && args[1] === 'cancel') {
       if (cancelFails) throw new Error('gh: HTTP 401 Bad credentials');
+      if (cancelBlips > 0) { cancelBlips -= 1; throw new Error('gh: HTTP 502 Bad Gateway'); }
       cancelled.push(Number(args[2]));
       Object.assign(runs.get(Number(args[2])), { status: 'completed', conclusion: 'cancelled' });
       return '';
@@ -428,4 +430,22 @@ test('a run that fails to start for the new commit is tried again instead of lea
 test('a GitHub login that stopped working ends the watch at once with what to do', async () => {
   const github = followGitHub({ loginFails: true });
   await assert.rejects(quietWatch(github).watching, /GitHub refused the login .*Run gh auth login, then: Resume the same tested artifacts/);
+});
+
+test('a rate limit from GitHub is waited out instead of read as a login problem', async () => {
+  const github = followGitHub({ mainAfterPolls: [[0, B]], succeedSha: B, rateLimited: 3 });
+  const { watching, logs } = quietWatch(github);
+  assert.equal((await watching).sha, B);
+  assert.match(logs.join('\n'), /GitHub did not answer \(gh: API rate limit exceeded/);
+  assert.equal(isLoginError('gh: API rate limit exceeded for user ID 1. (HTTP 403)'), false);
+  assert.equal(isLoginError('gh: Bad credentials (HTTP 401)'), true);
+});
+
+test('a cancel that fails for a moment is tried again before the release moves on', async () => {
+  const github = followGitHub({ mainAfterPolls: [[0, B]], succeedSha: B, cancelBlips: 2 });
+  const { watching, logs } = quietWatch(github);
+  assert.equal((await watching).sha, B);
+  assert.deepEqual(github.cancelled, [123]);
+  assert.deepEqual(github.dispatched, [B]);
+  assert.equal(logs.filter((line) => line.startsWith('Could not cancel release run 123')).length, 2);
 });

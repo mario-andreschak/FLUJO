@@ -115,8 +115,10 @@ const WATCH_POLL_MS = 30_000;
 /** Jobs of publish-npm.yml that write to npm or tags, and the steps in them that do the writing. */
 const WRITING_JOBS = new Set(['publish', 'finalize']);
 const WRITING_STEP = /npm-release\.mjs (?:publish|finalize)|Confirm all npm bytes/;
-/** GitHub refusing who we are does not heal by waiting. */
+/** GitHub refusing who we are does not heal by waiting; a rate limit (also a 403) does. */
 const LOGIN_ERROR = /HTTP 40[13]|Bad credentials|gh auth login|authentication/i;
+const RATE_LIMIT = /rate limit|abuse detection|retry-after/i;
+export const isLoginError = (message) => LOGIN_ERROR.test(message) && !RATE_LIMIT.test(message);
 
 /**
  * Whether a job has started writing to npm or tags. A job GitHub lists without steps counts as
@@ -211,7 +213,7 @@ async function startFollowRun({ run, sha, version, wait, now, deadline, pollMs, 
     } catch (error) {
       const existing = /already has release run (\d+)/.exec(error.message);
       if (existing) return validateReleaseRun(api(run, `actions/runs/${existing[1]}`), readReleaseWorkflow(run).id);
-      if (LOGIN_ERROR.test(error.message) || now() >= deadline) {
+      if (isLoginError(error.message) || now() >= deadline) {
         throw new Error(`The old release run was cancelled, but no run could be started for ${sha.slice(0, 8)} (${error.message}). `
           + `Run git pull --ff-only and npm run release again: it continues version ${version} at the newest main commit.`, { cause: error });
       }
@@ -245,7 +247,7 @@ export async function watchRelease({ run, identity, onFollow = () => {}, log = c
       unanswered = 0;
     } catch (error) {
       // GitHub or the network may fail for a moment; keep watching until the deadline.
-      if (LOGIN_ERROR.test(error.message)) throw new Error(`Release ${current.version} stopped: GitHub refused the login (${error.message}). Run gh auth login, then: ${resume(current)}`, { cause: error });
+      if (isLoginError(error.message)) throw new Error(`Release ${current.version} stopped: GitHub refused the login (${error.message}). Run gh auth login, then: ${resume(current)}`, { cause: error });
       if (now() >= deadline) throw new Error(`Release ${current.version} stopped: GitHub did not answer (${error.message}). ${resume(current)}`, { cause: error });
       if (++unanswered === 1) log(`GitHub did not answer (${error.message}); trying again.`);
       await wait(pollMs);
@@ -264,7 +266,15 @@ export async function watchRelease({ run, identity, onFollow = () => {}, log = c
           + `${Math.round(timeoutMs / 60_000)} minutes of ${limit.checkMinutes}-minute check runs. Nothing was published. When merges into main have paused, `
           + `run git pull --ff-only and npm run release again: it continues version ${current.version} at the newest main commit.`);
       }
-      cancelRun(run, current.runId);
+      try {
+        cancelRun(run, current.runId);
+      } catch (error) {
+        // Nothing changed yet: look again, and decide afresh, until the deadline.
+        if (isLoginError(error.message) || now() >= deadline) throw new Error(`Release ${current.version} stopped: ${error.message}. ${resume(current)}`, { cause: error });
+        log(`${error.message}; trying again.`);
+        await wait(pollMs);
+        continue;
+      }
       const next = await startFollowRun({ run, sha: facts.main, version: current.version, wait, now, deadline, pollMs, log });
       moves += 1;
       log(`\nMain moved on during the release: ${decision.reason}. So the release follows it: run ${current.runId} was cancelled `
