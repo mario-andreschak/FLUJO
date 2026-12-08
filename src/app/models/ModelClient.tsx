@@ -71,7 +71,7 @@ const blankModelDraft = (): Model => ({
 } as Model);
 
 export default function ModelClient() {
-  const { t } = useI18n();
+  const { t, formatList } = useI18n();
   const router = useRouter();
   const searchParams = useSearchParams();
   const [models, setModels] = useState<Model[]>([]);
@@ -82,6 +82,7 @@ export default function ModelClient() {
   // search toolbar also needs to stay pinned while scrolling (see wrapper below).
   const searchInputRef = useAutoFocusSearch();
   const [error, setError] = useState<string | null>(null);
+  const deletingModelIdsRef = useRef(new Set<string>());
   const [isLoading, setIsLoading] = useState(false);
   // The model service lives in the browser: it is ready once this page has hydrated.
   const serviceReady = useHydrated();
@@ -347,20 +348,30 @@ export default function ModelClient() {
   const requestDelete = async (modelId: string) => { setConfirmDeleteId(modelId); };
 
   const handleDelete = async (modelId: string) => {
+    if (deletingModelIdsRef.current.has(modelId)) return;
+    deletingModelIdsRef.current.add(modelId);
     log.info('Deleting model', { modelId });
     setIsLoading(true);
     try {
       const service = getModelService();
-      await service.deleteModel(modelId);
-      
-      // Refresh models list
-      const updatedModels = await service.loadModels();
-      setModels(updatedModels);
-      
+      const result = await service.deleteModel(modelId);
+      if (result.success) {
+        setModels(await service.loadModels());
+        return;
+      }
+      const reloaded = await service.tryLoadModels();
+      if (reloaded) setModels(reloaded);
+      const current = reloaded ?? models;
+      if (!current.some((model) => model.id === modelId)) return;
+      const policies = current.filter((model) => model.fallbackPolicy?.modelIds?.includes(modelId));
+      setError(policies.length > 0
+        ? t('models.deleteInPolicy', { policies: formatList(policies.map((policy) => policy.displayName || policy.name)) })
+        : t('models.deleteFailed'));
     } catch (error) {
       log.error('Failed to delete model', error);
       setError(t('models.deleteFailed'));
     } finally {
+      deletingModelIdsRef.current.delete(modelId);
       setIsLoading(false);
     }
   };

@@ -3,6 +3,7 @@
 import React, { useId, useState } from 'react';
 import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { isRepeatClick } from '@/frontend/utils/repeatClick';
 
 export interface ConfirmDeleteDialogProps {
   /** Name of the item to delete; `null` keeps the dialog closed. */
@@ -31,7 +32,7 @@ export default function ConfirmDeleteDialog({ name, confirmLabel, onCancel, onCo
       </DialogContent>
       <DialogActions>
         <Button onClick={onCancel} autoFocus>{t('common.cancel')}</Button>
-        <Button color="error" variant="contained" onClick={onConfirm}>{confirmLabel}</Button>
+        <Button color="error" variant="contained" onClick={(event) => { if (!isRepeatClick(event)) onConfirm(); }}>{confirmLabel}</Button>
       </DialogActions>
     </Dialog>
   );
