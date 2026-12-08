@@ -142,7 +142,7 @@ Where a moved result is kept:
   that sizes tool results skips the step's own limit.
 - `npm run check:tool-result-limit` (`scripts/tool-result-limit-check.mjs`)
   drives a throwaway FLUJO in a browser with a local stand-in model: a new
-  workspace shows the slider at Off and an agent whose tool returns about 200 KB
+  workspace shows the slider at Off and an agent whose tool returns about 220 KB
   gets all of it; then it moves the slider to 32 KB, runs the agent again and
   sees the `flujo://run/` link, checks the error for `0` KB on the agent's step,
   sets the step to "Keep results in full" and sees the full result instead. The

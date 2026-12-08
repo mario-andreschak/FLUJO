@@ -7,17 +7,19 @@ const tool = (name) => ({ type: 'function', function: { name, parameters: { type
 const tools = [tool('filesystem__get_allowed_directories'), tool('filesystem__read_text_file'), tool('filesystem__write_file')];
 const question = { role: 'user', content: `Read ${BIG_FILE} with read_file and tell me how it ends.` };
 
-test('the big log is about 200 KB: over the 32 KB the check sets, under the 256 KB safety net', () => {
-  const asToolMessage = JSON.stringify({ content: [{ type: 'text', text: bigLog() }] });
-  assert.ok(Buffer.byteLength(bigLog()) > 200 * 1024);
-  assert.ok(Buffer.byteLength(asToolMessage) < 240 * 1024);
+test('the big log arrives as a tool result of about 220 KB: over the 32 KB the check sets, under the 256 KB safety net', () => {
+  const read = { path: path.join('C:\\sandbox', BIG_FILE), from: 1, to: 2602, totalLines: 2602, truncated: false, content: bigLog(), contentHash: 'h'.repeat(64) };
+  const asToolResult = JSON.stringify({ content: [{ type: 'text', text: JSON.stringify(read, null, 2) }], structuredContent: read });
+  assert.ok(Buffer.byteLength(bigLog()) > 100_000, 'over the filesystem app\'s large-file threshold, so it needs pattern "*"');
+  assert.ok(Buffer.byteLength(asToolResult) > 200 * 1024);
+  assert.ok(Buffer.byteLength(asToolResult) < 240 * 1024);
   assert.ok(bigLog().trimEnd().endsWith(END_MARKER));
 });
 
 test('reads the big log in the folder the app may read, then says how the result arrived', () => {
   const first = planLimitCompletion({ tools, messages: [question] }, 'C:\\sandbox');
   assert.equal(first.tool_calls[0].function.name, 'filesystem__read_text_file');
-  assert.deepEqual(JSON.parse(first.tool_calls[0].function.arguments), { path: path.join('C:\\sandbox', BIG_FILE) });
+  assert.deepEqual(JSON.parse(first.tool_calls[0].function.arguments), { path: path.join('C:\\sandbox', BIG_FILE), pattern: '*' });
 
   const moved = planLimitCompletion({ tools, messages: [question, first, { role: 'tool', content: 'head\n…[stored as run resource flujo://run/conv-1/res-2]…\ntail' }] }, 'C:\\sandbox');
   assert.equal(moved.content, `${MOVED_REPLY} \`flujo://run/conv-1/res-2\``);

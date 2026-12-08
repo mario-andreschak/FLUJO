@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The tool result size limit (#1226, #1491) checked the way a person uses it, in a browser on a
 // throwaway FLUJO from the production build with a local stand-in model: a new workspace sends an
-// agent's 200 KB tool result whole, the Settings slider moves to 32 KB and stays there, the same run
+// agent's 220 KB tool result whole, the Settings slider moves to 32 KB and stays there, the same run
 // then gets the result behind a flujo://run/ link, and the agent's AI step with its own "Keep results
 // in full" gets the whole result again. Screenshots, page snapshots and report.json are saved per stage.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -30,14 +30,18 @@ export const NAMES = Object.freeze({
   question: `Read ${BIG_FILE} with read_file and tell me how it ends.`,
 });
 /**
- * About 200 KB, like a long command output: far over the 32 KB the check sets, and still under the
- * 256 KB safety net of a model that does not state its context window, so the default sends it whole.
+ * About 105 KB of text. The filesystem app answers with it twice (as text and as structured data), so
+ * the tool result the model gets is about 220 KB, like a long command output: far over the 32 KB the
+ * check sets, and under the 256 KB safety net of a model that does not state its context window, so
+ * the default sends it whole.
  */
 export function bigLog() {
-  const lines = Array.from({ length: 5000 }, (_, index) => `log line ${String(index).padStart(4, '0')}: everything is fine so far`);
+  const lines = Array.from({ length: 2600 },(_, index) => `log line ${String(index).padStart(4, '0')}: everything is fine so far`);
   return `${lines.join('\n')}\n${END_MARKER}\n`;
 }
 export const MOVED_REPLY = 'The result was moved to';
+/** The filesystem app reads a file over 100 KB whole only with this reserved pattern. */
+export const READ_WHOLE_FILE = '*';
 export const FULL_REPLY = 'The whole result arrived:';
 const WAIT = 120_000;
 
@@ -62,7 +66,7 @@ export function planLimitCompletion(body, folder) {
     return {
       role: 'assistant',
       content: null,
-      tool_calls: [{ id: `call_${Date.now()}`, type: 'function', function: { name: reader.name, arguments: JSON.stringify({ path: path.join(folder, BIG_FILE) }) } }],
+      tool_calls: [{ id: `call_${Date.now()}`, type: 'function', function: { name: reader.name, arguments: JSON.stringify({ path: path.join(folder, BIG_FILE), pattern: READ_WHOLE_FILE }) } }],
     };
   }
   const resultText = text(result?.content);
@@ -178,7 +182,7 @@ export const STAGES = [
   },
   {
     id: 'big-result-whole-by-default',
-    title: 'Run an agent whose tool returns about 200 KB: with the default the model gets all of it',
+    title: 'Run an agent whose tool returns about 220 KB: with the default the model gets all of it',
     async run({ page, baseUrl, log }) {
       await gotoWithRetry(page, routeUrl(baseUrl, 'flows'), log);
       await settle(page, log);
@@ -213,7 +217,7 @@ export const STAGES = [
   },
   {
     id: 'big-result-moved',
-    title: 'Run the agent again: the model now gets a flujo://run/ link instead of the 200 KB',
+    title: 'Run the agent again: the model now gets a flujo://run/ link instead of the 220 KB',
     async run({ page, baseUrl, log }) {
       await gotoWithRetry(page, routeUrl(baseUrl, 'flows'), log);
       await settle(page, log);
