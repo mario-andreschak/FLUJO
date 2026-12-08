@@ -53,5 +53,7 @@ export function fakeAntigravityLease(options: OpenAntigravitySessionOptions, scr
     release: async (keep: boolean) => { releases.push(keep); },
     abandon: async () => { releases.push(false); },
   } satisfies AntigravityLease;
-  return { lease, prompts, releases };
+  /** The turn's handlers once it bound the lease, so a test can act as agy before the prompt. */
+  const bound = () => binding;
+  return { lease, prompts, releases, bound };
 }

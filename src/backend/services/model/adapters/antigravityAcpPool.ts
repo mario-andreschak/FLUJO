@@ -293,12 +293,15 @@ function leaseTimeout(deadlineAt: number): number {
   return Math.max(1, Math.min(AGY_REQUEST_TIMEOUT_MS, deadlineAt - Date.now()));
 }
 
-/** Wait for `promise` at most `ms`; going on without it is fine. */
-function waitBounded(promise: Promise<unknown>, ms: number): Promise<void> {
+/** Wait for `promise` at most `ms`, or until the turn is stopped; going on without it is fine. */
+function waitBounded(promise: Promise<unknown>, ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise<void>(resolve => {
-    const timer = setTimeout(resolve, ms);
+    const done = () => { clearTimeout(timer); signal?.removeEventListener('abort', done); resolve(); };
+    const timer = setTimeout(done, ms);
     timer.unref?.();
-    void promise.then(() => { clearTimeout(timer); resolve(); });
+    signal?.addEventListener('abort', done, { once: true });
+    if (signal?.aborted) done();
+    void promise.then(done);
   });
 }
 
@@ -329,8 +332,9 @@ function forgetSession(session: OpenSession): void {
 }
 
 /**
- * End a session's worker. A parked session that ended cleanly keeps its files, so the next turn resumes it
- * in a new worker; any other session is one FLUJO will not resume, and its files are deleted.
+ * End a session's worker. With `keepConversation` (a turn ended cleanly in it, or a saved conversation was
+ * reopened and got no prompt) its files stay, so the next turn resumes it in a new worker; any other
+ * session is one FLUJO will not resume, and its files are deleted.
  */
 async function closeSession(session: OpenSession, keepConversation = false): Promise<void> {
   if (session.state === 'closing' || session.state === 'gone') return;
@@ -623,6 +627,9 @@ export async function leaseAntigravitySession(options: OpenAntigravitySessionOpt
   };
   let reply: SessionReply | undefined;
   let continued = false;
+  /** How long the latest open request (resume, load or new; they run one after another) was given. */
+  let openWait = 0;
+  const openTimeout = () => (openWait = leaseTimeout(deadlineAt));
   try {
     await admitWorker(signal, deadlineAt);
     if (signal?.aborted) throw antigravityAbortError();
@@ -642,14 +649,14 @@ export async function leaseAntigravitySession(options: OpenAntigravitySessionOpt
         const resumeId = options.resumeId;
         session.detach = connection.attach(resumeId, handlers);
         try {
-          reply = await connection.request<SessionReply>('session/resume', { sessionId: resumeId, ...base }, leaseTimeout(deadlineAt),
+          reply = await connection.request<SessionReply>('session/resume', { sessionId: resumeId, ...base }, openTimeout(),
             () => closeLate(resumeId, false));
           continued = true;
         } catch (error) {
           if (!rpcError(error)) throw error;
           if (/load it with session\/load/.test(rpcError(error)!.message)) {
             session.loading = true;
-            reply = await connection.request<SessionReply>('session/load', { sessionId: resumeId, ...base }, leaseTimeout(deadlineAt),
+            reply = await connection.request<SessionReply>('session/load', { sessionId: resumeId, ...base }, openTimeout(),
               () => closeLate(resumeId, false)).then(value => {
               continued = true;
               return value;
@@ -666,7 +673,7 @@ export async function leaseAntigravitySession(options: OpenAntigravitySessionOpt
       if (!continued) {
         // A resume miss: the turn sends the whole conversation into a new session.
         reply = await connection.opening(async () => {
-          const created = await connection.request<SessionReply>('session/new', base, leaseTimeout(deadlineAt),
+          const created = await connection.request<SessionReply>('session/new', base, openTimeout(),
             late => closeLate(late.sessionId, true));
           if (typeof created.sessionId !== 'string' || !created.sessionId) throw antigravityProblem('agy_incompatible');
           session.id = created.sessionId;
@@ -678,7 +685,7 @@ export async function leaseAntigravitySession(options: OpenAntigravitySessionOpt
       session.detach?.();
       await session.bridge?.close();
       // agy left an open unanswered for its whole time, not just for a turn's short deadline: it starts afresh.
-      if (isAgyRequestTimeout(error) && Date.now() < deadlineAt) void stopFront(front, 'open-unanswered');
+      if (isAgyRequestTimeout(error) && openWait === AGY_REQUEST_TIMEOUT_MS) void stopFront(front, 'open-unanswered');
       throw requestProblem(error, account, 'agy_start_failed');
     }
     state.sessions.set(session.id, session);
@@ -693,13 +700,10 @@ export async function leaseAntigravitySession(options: OpenAntigravitySessionOpt
         .catch(() => { throw antigravityProblem('agy_incompatible'); });
     }
     await applySelection(connection, session.id, options.model, options.effort, account, deadlineAt);
-    const commands = await Promise.race([firstCommands, new Promise<undefined>(resolve => {
-      const timer = setTimeout(() => resolve(undefined), CANARY_WAIT_MS);
-      timer.unref?.();
-    })]);
+    const commands = await Promise.race([firstCommands, waitBounded(firstCommands, CANARY_WAIT_MS, signal).then(() => undefined)]);
     if (commands?.some(command => DEFAULT_AGENT_COMMANDS.includes(command))) throw antigravityProblem('agent_not_applied');
     // agy adds a session's MCP server in the background: prompt once it has listed FLUJO's tools.
-    if (tools.length) await waitBounded(toolsListed, Math.min(TOOLS_READY_WAIT_MS, Math.max(0, deadlineAt - Date.now())));
+    if (tools.length) await waitBounded(toolsListed, Math.min(TOOLS_READY_WAIT_MS, Math.max(0, deadlineAt - Date.now())), signal);
     if (session.tainted) {
       // agy went on with the resumed conversation by itself: never use it, start a new one with the whole conversation.
       log.warn('Antigravity continued a resumed conversation on its own; FLUJO closed it and starts a new one.');
@@ -714,8 +718,9 @@ export async function leaseAntigravitySession(options: OpenAntigravitySessionOpt
     session.state = 'busy';
     return leaseOf(session, connection, continued, models ?? state.catalogs.get(profile.id)?.models, toolNames);
   } catch (error) {
-    session.state = 'busy';
-    await closeSession(session);
+    if (session.state === 'opening') session.state = 'busy';
+    // A reopened conversation that got no prompt still holds exactly what the turn's checkpoint saved.
+    await closeSession(session, continued && !session.tainted);
     throw error;
   }
 }

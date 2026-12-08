@@ -234,7 +234,7 @@ if (scenario.oversizedLineBytes) process.stdout.write(`${'x'.repeat(scenario.ove
 if (scenario.invalidUtf8) process.stdout.write(Buffer.from([0xff, 0xfe, 0x0a]));
 if (scenario.exitAtStart !== undefined) process.exit(scenario.exitAtStart);
 log({ event: 'start', argv: process.argv.slice(2), pid: process.pid, cwd: process.cwd(),
-  env: { GEMINI_API_KEY: process.env.GEMINI_API_KEY ?? null, NO_BROWSER: process.env.NO_BROWSER ?? null, AGY_CLI_DISABLE_AUTO_UPDATE: process.env.AGY_CLI_DISABLE_AUTO_UPDATE ?? null } });
+  env: { GEMINI_API_KEY: process.env.GEMINI_API_KEY ?? null, AGY_CLI_DISABLE_AUTO_UPDATE: process.env.AGY_CLI_DISABLE_AUTO_UPDATE ?? null } });
 
 let buffer = '';
 process.stdin.setEncoding('utf8');

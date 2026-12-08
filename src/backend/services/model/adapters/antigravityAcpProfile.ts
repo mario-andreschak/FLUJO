@@ -10,7 +10,8 @@ import { antigravityProblem, runtimeProblem } from './antigravityAcpErrors';
 
 /**
  * FLUJO's own agy profiles. One persistent profile holds the computer's Google
- * sign-in (`account`); each Gemini API key gets its own (`key-<hmac>`). agy owns
+ * sign-in (`account`); each Gemini API key gets its own (`key-<id>`, an scrypt
+ * hash of the key keyed with this installation's secret). agy owns
  * everything inside a profile's `gemini/` folder except the three files FLUJO
  * writes there (its agent, its settings and an empty MCP configuration). FLUJO
  * never reads a file agy wrote; it only deletes a closed conversation's own
@@ -222,13 +223,17 @@ export async function prepareAntigravityProfile(profile: AntigravityProfile): Pr
 // How agy starts
 // ---------------------------------------------------------------------------
 
-const STRIPPED_ENVIRONMENT = /^(?:GOOGLE_|GEMINI_|GCLOUD_|CLOUDSDK_|AGY_|ANTIGRAVITY_|JETSKI_|GIT_|OPENAI_|ANTHROPIC_|AZURE_|VERTEX_|NODE_OPTIONS$|NODE_PATH$|BROWSER$|NO_BROWSER$|OAUTH_CALLBACK_)/i;
+const STRIPPED_ENVIRONMENT = /^(?:GOOGLE_|GEMINI_|GCLOUD_|CLOUDSDK_|CLOUD_CODE_URL$|AGY_|ANTIGRAVITY_|JETSKI_|GIT_|OPENAI_|ANTHROPIC_|AZURE_|VERTEX_|NODE_OPTIONS$|NODE_PATH$|BROWSER$|NO_BROWSER$|OAUTH_CALLBACK_)/i;
 
 /**
  * FLUJO's own environment without credentials or settings meant for other
- * programs, plus agy's update switch, no browser and a private git config.
- * Home, app-data, temp and SSH variables pass through unchanged, so agy finds
- * the computer's credential store the way it does when the person runs it.
+ * programs (also none that would point agy at another Google address), plus
+ * agy's update switch and a private git config. Home, app-data, temp and SSH
+ * variables pass through unchanged, so agy finds the computer's credential
+ * store the way it does when the person runs it. agy has no setting that keeps
+ * it from opening a browser for a Google sign-in on a computer with a screen;
+ * `authenticate` on the account therefore waits only briefly (see
+ * antigravityAcpConnection.ts).
  *
  * A key profile's agy gets its one Gemini API key as `GEMINI_API_KEY`, agy's
  * documented variable. Its conversation workers inherit it; a key sent in
@@ -242,7 +247,7 @@ export function agyEnvironment(profile: AntigravityProfile, source: NodeJS.Proce
   }
   const gitConfig = gitConfigFile(profile);
   return {
-    ...env, AGY_CLI_DISABLE_AUTO_UPDATE: 'true', NO_BROWSER: 'true',
+    ...env, AGY_CLI_DISABLE_AUTO_UPDATE: 'true',
     GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_SYSTEM: gitConfig, GIT_CONFIG_GLOBAL: gitConfig, GIT_TERMINAL_PROMPT: '0',
     ...(profile.mode === 'api-key' && apiKey ? { GEMINI_API_KEY: apiKey } : {}),
   };
@@ -405,23 +410,35 @@ async function olderThan(file: string, age: number, now: number): Promise<boolea
   return Boolean(stat && now - stat.mtimeMs > age);
 }
 
+/** One cleanup step; a file another program still holds stays until the next sweep, and the others go on. */
+async function sweepStep(what: string, step: () => Promise<void>): Promise<void> {
+  try {
+    await step();
+  } catch (error) {
+    log.warn(`Antigravity cleanup left ${what} for the next sweep`, error);
+  }
+}
+
+const REMOVE_RETRIES = { recursive: true, force: true, maxRetries: 10, retryDelay: 200 } as const;
+
 async function sweepProfile(profile: AntigravityProfile, openSessions: ReadonlySet<string>, now: number): Promise<void> {
   const conversations = path.join(profile.geminiDir, 'antigravity-cli', 'conversations');
   for (const name of await fs.readdir(conversations).catch(() => [])) {
     const id = /^(.+)\.db$/.exec(name)?.[1];
     if (id && !openSessions.has(id) && await olderThan(path.join(conversations, name), SESSION_FILE_AGE_MS, now)) {
-      await removeAgySessionFiles(profile, id);
+      await sweepStep('an old conversation', () => removeAgySessionFiles(profile, id));
     }
   }
   for (const name of await fs.readdir(profile.logDir).catch(() => [])) {
     const file = path.join(profile.logDir, name);
-    if (await olderThan(file, LOG_AGE_MS, now)) await fs.rm(file, { force: true });
+    if (await olderThan(file, LOG_AGE_MS, now)) await sweepStep('an old log', () => fs.rm(file, REMOVE_RETRIES));
   }
 }
 
 /**
  * The print-mode tree of any workspace can still hold a sign-in file copied by a run that crashed.
- * Removed at startup and on use, by its exact path in every workspace.
+ * Removed at startup and on use, by its exact path in every workspace; one that cannot go yet never
+ * stops the others.
  */
 export async function removePrintModeAntigravityTrees(): Promise<void> {
   for (const entry of await fs.readdir(getWorkspacesDir(), { withFileTypes: true }).catch(() => [])) {
@@ -429,7 +446,7 @@ export async function removePrintModeAntigravityTrees(): Promise<void> {
     const db = path.resolve(getWorkspaceDbDir(entry.name));
     const tree = path.resolve(db, 'antigravity-cli-runtime');
     if (path.dirname(tree) !== db) continue;
-    await fs.rm(tree, { recursive: true, force: true });
+    await sweepStep(`the old Antigravity run folder of workspace ${entry.name}`, () => fs.rm(tree, REMOVE_RETRIES));
   }
 }
 
@@ -449,7 +466,7 @@ export async function sweepAntigravityProfiles(scope: AntigravitySweepScope, now
     // The account profile may hold agy's file-stored sign-in and is never removed.
     if (name !== 'account' && !scope.runningProfiles.has(name)
       && await olderThan(path.join(profile.root, 'last-used'), KEY_PROFILE_AGE_MS, now)) {
-      await fs.rm(profile.root, { recursive: true, force: true });
+      await sweepStep('an unused key profile', () => fs.rm(profile.root, REMOVE_RETRIES));
       continue;
     }
     await sweepProfile(profile, scope.openSessions, now);
@@ -464,7 +481,7 @@ export function scheduleAntigravityProfileSweep(scope: () => AntigravitySweepSco
   if (sweeping || now - lastSweep < SWEEP_INTERVAL_MS) return;
   lastSweep = now;
   sweeping = Promise.resolve().then(() => sweepAntigravityProfiles(scope(), now))
-    .catch(() => { log.warn('Antigravity profile cleanup will retry later'); lastSweep = 0; })
+    .catch(error => { log.warn('Antigravity profile cleanup will retry later', error); lastSweep = 0; })
     .finally(() => { sweeping = undefined; });
 }
 

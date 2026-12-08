@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
+import { chmod, copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -12,7 +14,7 @@ const source = readFileSync(new URL('../bin/antigravity-runtime.cjs', import.met
 const ACP_FLAGS = ['--gemini-dir', '--agent', '--process-per-session', '--disable-telemetry', '--log-file', '--login'];
 const BINARY = 'C:\\Users\\Owner\\AppData\\Local\\agy\\bin\\agy.exe';
 
-function runtime({ present = true, version = '1.5.22', versionAfterInstall, failInstall = false, flags = ACP_FLAGS, slowStarts = 0 } = {}) {
+function runtime({ present = true, version = '1.5.22', versionAfterInstall, failInstall = false, flags = ACP_FLAGS, slowStarts = 0, env = {} } = {}) {
   let installed = present;
   let current = version;
   let slow = slowStarts;
@@ -41,7 +43,7 @@ function runtime({ present = true, version = '1.5.22', versionAfterInstall, fail
         } } : require(name);
   const nativeModule = { exports: {} };
   vm.runInNewContext(`(function(require,module,process){${source}\n})`)(fakeRequire, nativeModule, {
-    platform: 'win32', env: { LOCALAPPDATA: 'C:\\Users\\Owner\\AppData\\Local', PATH: '.;relative;C:\\Tools', SystemRoot: 'C:\\Windows' },
+    platform: 'win32', env: { LOCALAPPDATA: 'C:\\Users\\Owner\\AppData\\Local', PATH: '.;relative;C:\\Tools', SystemRoot: 'C:\\Windows', ...env },
   });
   return { native: nativeModule.exports, calls };
 }
@@ -61,14 +63,56 @@ test('FLUJO starts the official CLI itself: no wrapper package, extra command or
   assert.equal(application.dependencies['@agentclientprotocol/sdk'], '2.12.0');
 });
 
-test('release pre-flight launches the installed official CLI with the required ACP flags', { timeout: 300000 }, async () => {
-  const native = require('../bin/antigravity-runtime.cjs');
-  const { binary: executable, version } = await native.resolveRuntime();
-  assert.ok(path.isAbsolute(executable));
-  assert.match(path.basename(executable), /^agy(?:\.exe)?$/);
-  assert.ok(native.supportedVersion(version));
-  const inside = path.relative(fileURLToPath(new URL('../', import.meta.url)), executable);
-  assert.ok(inside.startsWith('..') || path.isAbsolute(inside), 'FLUJO must start the installed official CLI, never a copy inside FLUJO');
+const { agyTestMode, AGY_TEST_SKIP_REASON } = require('./agy-test-mode.cjs');
+const PREFLIGHT_MODE = agyTestMode();
+/** Set only for the pre-flight: agy never offers a browser sign-in and has no way out but loopback. */
+const OFFLINE_AGY = { SSH_CONNECTION: '127.0.0.1 0 127.0.0.1 0', HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9',
+  NO_PROXY: '127.0.0.1,localhost', AGY_CLI_DISABLE_AUTO_UPDATE: 'true' };
+
+/** Copy the checked agy where FLUJO's lookup finds it first, inside a folder of this run. */
+async function useCheckedAgy(source, folder) {
+  assert.ok(path.isAbsolute(source), 'FLUJO_TEST_AGY must be the absolute path of a checked agy binary.');
+  const home = { HOME: folder, USERPROFILE: folder, ...(process.platform === 'win32' ? { LOCALAPPDATA: folder } : {}) };
+  const target = process.platform === 'win32' ? path.join(folder, 'agy', 'bin', 'agy.exe') : path.join(folder, '.local', 'bin', 'agy');
+  await mkdir(path.dirname(target), { recursive: true });
+  await copyFile(source, target);
+  await chmod(target, 0o755);
+  return { env: home, target };
+}
+
+test('release pre-flight launches the installed official CLI with the required ACP flags',
+  { timeout: 300000, skip: PREFLIGHT_MODE === 'skip' && AGY_TEST_SKIP_REASON }, async (t) => {
+    const native = require('../bin/antigravity-runtime.cjs');
+    let expected;
+    if (PREFLIGHT_MODE === 'local') {
+      const folder = await mkdtemp(path.join(tmpdir(), 'flujo-agy-preflight-'));
+      const saved = Object.fromEntries(['LOCALAPPDATA', 'HOME', 'USERPROFILE', ...Object.keys(OFFLINE_AGY)].map(key => [key, process.env[key]]));
+      t.after(async () => {
+        for (const [key, value] of Object.entries(saved)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+        await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      });
+      const checked = await useCheckedAgy(process.env.FLUJO_TEST_AGY, folder);
+      Object.assign(process.env, checked.env, OFFLINE_AGY);
+      expected = checked.target;
+      assert.equal(native.findBinary(), expected, 'only the checked copy may run here');
+    }
+    // A local run never installs or updates agy; a GitHub-hosted runner installs Google's newest release.
+    const { binary: executable, version } = await native.resolveRuntime({ install: PREFLIGHT_MODE === 'ci' });
+    if (expected) assert.equal(executable, expected);
+    assert.ok(path.isAbsolute(executable));
+    assert.match(path.basename(executable), /^agy(?:\.exe)?$/);
+    assert.ok(native.supportedVersion(version));
+    const inside = path.relative(fileURLToPath(new URL('../', import.meta.url)), executable);
+    assert.ok(inside.startsWith('..') || path.isAbsolute(inside), 'FLUJO must start the installed official CLI, never a copy inside FLUJO');
+  });
+
+test('the real agy runs only from a checked copy or on a GitHub-hosted runner, never because CI is set', () => {
+  assert.equal(agyTestMode({}), 'skip');
+  assert.equal(agyTestMode({ CI: '1' }), 'skip');
+  assert.equal(agyTestMode({ CI: 'true', GITHUB_ACTIONS: 'true' }), 'skip');
+  assert.equal(agyTestMode({ GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'self-hosted' }), 'skip');
+  assert.equal(agyTestMode({ GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted' }), 'ci');
+  assert.equal(agyTestMode({ FLUJO_TEST_AGY: '/checked/agy', GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted' }), 'local');
 });
 
 test('detects a newly installed Windows CLI without PATH refresh and checks its ACP flags', async () => {
@@ -115,6 +159,17 @@ test('an older 1.x that stays old after the installer is refused, and the instal
       { code: 'AGY_OUTDATED', version: '1.4.8', message: /Antigravity CLI 1\.4\.8 is too old for FLUJO\. Run "agy update" to get 1\.5\.22 or newer/ });
   }
   assert.equal(installs(calls).length, 1);
+});
+
+test('an agy the person pinned is never updated by FLUJO: an older one is reported, a missing one is still installed', async () => {
+  for (const pin of [{ AGY_CLI_DISABLE_AUTO_UPDATE: 'true' }, { FLUJO_ANTIGRAVITY_AUTO_UPDATE: '0' }]) {
+    const older = runtime({ version: '1.4.8', versionAfterInstall: '1.5.26', env: pin });
+    await assert.rejects(older.native.resolveRuntime(), { code: 'AGY_OUTDATED', version: '1.4.8' });
+    assert.equal(installs(older.calls).length, 0);
+    const missing = runtime({ present: false, env: pin });
+    assert.deepEqual({ ...await missing.native.resolveRuntime() }, { binary: BINARY, version: '1.5.22' });
+    assert.equal(installs(missing.calls).length, 1);
+  }
 });
 
 test('with install turned off, Google\'s installer never runs: a missing or older CLI is reported instead', async () => {

@@ -31,7 +31,7 @@ jest.mock('@/backend/services/model/adapters/antigravityAcpProfile', () => {
 
 import { assertHostAccess, mayUseComputerSignIn } from '@/backend/services/accounts/hostAccess';
 import {
-  FLUJO_CLIENT_VERSION, openAgyConnection, spawnAgy, type AgyConnection, type AgySessionUpdate,
+  FLUJO_CLIENT_VERSION, openAgyConnection, spawnAgy, _setAgyAccountAuthenticateTimeoutForTests, type AgyConnection, type AgySessionUpdate,
 } from '@/backend/services/model/adapters/antigravityAcpConnection';
 import { antigravityAccountProfile, antigravityProfileFor } from '@/backend/services/model/adapters/antigravityAcpProfile';
 import { antigravitySuspension, _resetAntigravitySignInForTests } from '@/backend/services/model/adapters/antigravitySignIn';
@@ -132,7 +132,7 @@ describe('authenticate', () => {
       // A key in authenticate would make agy start each worker before it knows the session's tools.
       expect(authenticate.params).toEqual({ methodId: 'gemini-api-key' });
       const start = (await peerLog()).find(entry => entry.event === 'start')!;
-      expect(start.env).toEqual({ GEMINI_API_KEY: 'synthetic-key', NO_BROWSER: 'true', AGY_CLI_DISABLE_AUTO_UPDATE: 'true' });
+      expect(start.env).toEqual({ GEMINI_API_KEY: 'synthetic-key', AGY_CLI_DISABLE_AUTO_UPDATE: 'true' });
       expect(JSON.stringify(start.argv)).not.toContain('synthetic-key');
       expect(JSON.stringify(await peerLog())).not.toContain('ambient-key-must-not-pass');
       await fs.rm(mockPeerLog, { force: true });
@@ -156,6 +156,20 @@ describe('authenticate', () => {
   ])('an account that is not signed in is told as sign_in_required (%s)', async (_case, error) => {
     const connection = await connect({ authenticate: { error } }, '');
     await expect(connection.authenticate()).rejects.toMatchObject({ code: 'sign_in_required', status: 401 });
+  });
+
+  test('an account agy that waits for a browser sign-in instead of answering is told as not signed in after a short wait', async () => {
+    _setAgyAccountAuthenticateTimeoutForTests(300);
+    try {
+      const connection = await connect({ authenticate: { wait: true } }, '');
+      const started = Date.now();
+      const failure = await connection.authenticate().catch((error: unknown) => error);
+      expect(failure).toMatchObject({ code: 'sign_in_required', transient: false });
+      expect((failure as Error).message).toContain('If a Google sign-in page opened in a browser on this computer by itself, close it.');
+      expect(Date.now() - started).toBeLessThan(5_000);
+    } finally {
+      _setAgyAccountAuthenticateTimeoutForTests(undefined);
+    }
   });
 
   test('a Google link agy prints instead of using a stored sign-in means nobody is signed in', async () => {

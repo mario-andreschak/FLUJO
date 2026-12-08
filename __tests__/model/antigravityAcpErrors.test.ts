@@ -56,10 +56,14 @@ test.each([
   ['a tool name that is too long', '\n⚠ agent executor error: Error 400, Message: function_declarations[3].name: Invalid function name. Must be at most 64 characters, Status: INVALID_ARGUMENT\n', true, 'request_rejected'],
   ['the Gemini API turned off for the key\'s project', '\n⚠ agent executor error: Error 403, Message: Generative Language API has not been used in project 123 before or it is disabled., Status: PERMISSION_DENIED, Details: [reason:SERVICE_DISABLED]\n', false, 'access_denied'],
   ['a notice FLUJO does not know', '\n⚠ agent executor error: something new went wrong\n', true, 'google_refused'],
+  ['Google not serving this country', '\n⚠ agent executor error: Error 400, Message: User location is not supported for the API use., Status: FAILED_PRECONDITION\n', false, 'google_refused'],
+  ['a free tier not offered here', '\n⚠ agent executor error: Error 400, Message: Gemini API free tier is not available in your country. Please enable billing on your project., Status: FAILED_PRECONDITION\n', true, 'google_refused'],
 ])('%s is told as such, not as a passing outage', (_name, text, account, code) => {
   const problem = antigravityTextProblem(text, account);
   expect(problem).toMatchObject({ code, transient: false });
-  expect(problem.message).not.toMatch(/project 123|function_declarations|Error \d{3}/);
+  expect(problem.message).not.toMatch(/project 123|function_declarations|Error \d{3}|User location|free tier/);
+  // Google refuses a country or a plan with FAILED_PRECONDITION: changing the tools would not help.
+  if (text.includes('FAILED_PRECONDITION')) expect(problem.message).not.toMatch(/change the tools/);
 });
 
 test('a Google sign-in address is told by its parsed host name', () => {
@@ -98,6 +102,10 @@ test('authenticate refusals: not signed in, missing key, anything else', () => {
   expect(authenticateProblem(before, true)).toMatchObject({ code: 'sign_in_required' });
   expect(authenticateProblem({ code: -32603, message: 'No browser is available here. Open https://accounts.google.com/o/oauth2/auth?x on another device.' }, true))
     .toMatchObject({ code: 'sign_in_required' });
+  // agy waited for a browser sign-in on this computer that never came.
+  for (const message of ['timed out waiting for authentication', 'Sign-in timed out. Try again.', 'couldn\'t open a web browser: exec: "xdg-open": not found']) {
+    expect(authenticateProblem({ code: -32603, message }, true)).toMatchObject({ code: 'sign_in_required', transient: false });
+  }
   expect(authenticateProblem(authenticate.missingKey.reply.error, false)).toMatchObject({ code: 'api_key_missing' });
   // A key profile never signs in to Google: "Authentication required" there is about the key.
   expect(authenticateProblem(before, false)).toMatchObject({ code: 'api_key_missing' });

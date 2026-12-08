@@ -47,7 +47,7 @@ and `eslint-suppressions.json`. One case is a bug, not a pattern: fix it and sto
 
 - A handful of hits: fix them in the same pull request.
 - Many hits: record them once with
-  `npx eslint src __tests__ scripts --suppress-rule <rule>`, commit
+  `npx eslint src bin __tests__ scripts --suppress-rule <rule>`, commit
   `eslint-suppressions.json`, and open an issue to work the list down.
   Never use `--suppress-all`.
 

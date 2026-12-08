@@ -9,10 +9,11 @@
 import path from 'node:path';
 
 const FORBIDDEN = [
-  { pattern: /antigravity-oauth-token/i, what: 'agy\'s stored Google sign-in' },
-  { pattern: /(?:^|[\\/])oauth-token(?:\.json)?$/i, what: 'agy\'s stored Google sign-in' },
-  { pattern: /cloudcode-pa|v1internal/i, what: 'Google\'s internal Antigravity endpoint' },
-  { pattern: /--override_user_agent_name|--cloud_code_endpoint/, what: 'a flag that changes how agy identifies itself or where it connects' },
+  // Every name agy builds for its stored sign-in: antigravity-, jetski-standalone- or any other prefix.
+  { pattern: /oauth-token(?:\.json)?$|(?:^|[\\/])acp_token\.json$/i, what: 'agy\'s stored Google sign-in' },
+  { pattern: /cloudcode-pa|v1internal|oauth2\.googleapis\.com\/token/i, what: 'Google\'s internal Antigravity endpoint or its sign-in service' },
+  { pattern: /--override_user_agent_name|--cloud_code_endpoint|--use_stubby_auth|--is_google_internal|--is_google3_workspace|^CLOUD_CODE_URL$/,
+    what: 'a switch that changes how agy identifies itself or where it connects' },
   { pattern: /^SSH_CONNECTION$/, what: 'a variable that makes agy believe it runs on another computer' },
   { pattern: /^AGY_ACP_FORCE_FILE_STORAGE$/, what: 'a switch that moves agy\'s sign-in into a file FLUJO could read' },
 ];

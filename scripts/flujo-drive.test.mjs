@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  SHARING_NOTICE_TEXT, closeSharingNoticeWhenShown, defaultDriveHome, evidencePath, isOwnedDataDir, launchMode, main, nextArgs, parseArgs, parseViewport, routeUrl, startupProblem, stateFileFor, stopPlan, validateSteps, waitForExit,
+  SHARING_NOTICE_TEXT, closeSharingNoticeWhenShown, defaultDriveHome, evidencePath, instanceEnv, isOwnedDataDir, launchMode, main, nextArgs, parseArgs, parseViewport, routeUrl, startupProblem, stateFileFor, stopPlan, validateSteps, waitForExit,
 } from './flujo-drive.mjs';
 import {
   MEMORY_SHARE, buildFreshness, buildInProgress, distDir, fileStat, inputFingerprint, memoryReport, parseCimProcesses, parsePs, processTreeBytes, recordBuild, withBuildLock,
@@ -194,6 +194,24 @@ test('launch runs dev mode unless --mode start asks for the production build (#1
   assert.throws(() => launchMode({ mode: 'prod' }), /--mode must be dev or start/);
   assert.deepEqual(nextArgs('dev', 5000), ['dev', '--webpack', '-p', '5000', '-H', '127.0.0.1']);
   assert.deepEqual(nextArgs('start', 5000), ['start', '-p', '5000', '-H', '127.0.0.1']);
+});
+
+test('a throwaway FLUJO runs Antigravity on stand-ins unless --real-agy asks for the real agy', () => {
+  const quiet = [];
+  const env = instanceEnv({ NODE_OPTIONS: '--max-old-space-size=8192', KEEP: 'yes' }, { dataDir: 'data', port: 5000 }, line => quiet.push(line));
+  assert.equal(env.FLUJO_DATA_DIR, 'data');
+  assert.equal(env.FLUJO_PORT, '5000');
+  assert.equal(env.KEEP, 'yes');
+  assert.match(env.NODE_OPTIONS, /^--max-old-space-size=8192 --require "[^"]+\/scripts\/agy-standin-preload\.cjs"$/);
+  assert.deepEqual(quiet, []);
+  const loaded = spawnSync(process.execPath, ['-e', 'console.log(require("node:child_process").spawn.name)'], {
+    encoding: 'utf8', timeout: 20_000, env: { ...process.env, ...instanceEnv({}, { dataDir: 'data', port: 5000 }), FLUJO_STANDIN_AGY: '' },
+  });
+  assert.equal(loaded.stdout.trim(), 'spawnWithStandIns');
+  const warned = [];
+  const real = instanceEnv({ NODE_OPTIONS: '--max-old-space-size=8192' }, { dataDir: 'data', port: 5000, realAgy: true }, line => warned.push(line));
+  assert.equal(real.NODE_OPTIONS, '--max-old-space-size=8192');
+  assert.match(warned.join(' '), /--real-agy starts the agy on this computer/);
 });
 
 test('the production build is reused only while nothing it is built from changed since (#1562)', async () => {

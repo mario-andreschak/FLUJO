@@ -641,7 +641,7 @@ describe('ModelConnectionWizard', () => {
     expect(screen.queryByText(/install\.ps1|install\.sh|agy\.exe/)).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Official installation instructions' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Install with WinGet' })).not.toBeInTheDocument();
-    expect(screen.getByText(/runs Google's official Antigravity CLI, unchanged, and installs it when needed.*FLUJO never copies or reads it.*Following Google's Antigravity terms, FLUJO uses that sign-in only for you: apps that use FLUJO as a model, and other people, need a Gemini API key/))
+    expect(screen.getByText(/runs Google's official Antigravity CLI, unchanged, installs it when needed and updates an older version, which is also the agy you use in a terminal.*FLUJO never copies or reads it.*Following Google's Antigravity terms, FLUJO uses that sign-in only for you: apps that use FLUJO as a model, and other people, need a Gemini API key/))
       .toBeInTheDocument();
   });
 

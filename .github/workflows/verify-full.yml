@@ -801,8 +801,8 @@ jobs:
           if-no-files-found: warn
 
   # The official Antigravity CLI, spoken to over ACP (`agy acp`), against a local
-  # stand-in model on the desktop systems the main test job does not run (it
-  # covers Linux): tool isolation, continuity across a restart, crash safety,
+  # stand-in model on macOS and Windows (the test-isolated job runs it on
+  # Linux): tool isolation, continuity across a restart, crash safety,
   # steering, and effort levels from the model list agy sends over ACP.
   antigravity-cli:
     name: Antigravity CLI (${{ matrix.os }})

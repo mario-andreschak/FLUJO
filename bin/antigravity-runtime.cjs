@@ -112,8 +112,18 @@ function startFailed(error) {
 }
 
 /**
+ * Whether FLUJO may bring an older agy up to date. The person keeps their own
+ * version with agy's switch `AGY_CLI_DISABLE_AUTO_UPDATE=true` (FLUJO only sets
+ * it for the agy it starts, never for itself) or with FLUJO_ANTIGRAVITY_AUTO_UPDATE=0.
+ */
+function updatesAllowed(env = process.env) {
+  return env.AGY_CLI_DISABLE_AUTO_UPDATE !== 'true' && env.FLUJO_ANTIGRAVITY_AUTO_UPDATE !== '0';
+}
+
+/**
  * The checked official binary and its version. With `install: false` Google's
- * installer never runs: a missing or older agy is reported instead.
+ * installer never runs: a missing or older agy is reported instead. An older
+ * agy the person pinned is reported too.
  */
 async function resolveRuntime({ install = true } = {}) {
   let binary = findBinary();
@@ -130,7 +140,9 @@ async function resolveRuntime({ install = true } = {}) {
     return { binary, version };
   } catch (error) {
     // An older 1.x cannot speak to FLUJO; Google's installer brings it to the latest release, once.
-    if (!install || error?.code !== 'AGY_OUTDATED' || !olderRelease(error.version) || updatedFrom === error.identity) throw startFailed(error);
+    if (!install || !updatesAllowed() || error?.code !== 'AGY_OUTDATED' || !olderRelease(error.version) || updatedFrom === error.identity) {
+      throw startFailed(error);
+    }
     updatedFrom = error.identity;
     await installOnce().catch(() => {});
     const updated = findBinary();

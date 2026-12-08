@@ -19,6 +19,8 @@ export interface AntigravityProblemDetail {
   effort?: string;
   /** `model_unavailable` because the CLI does not know the name at all. */
   unknownModel?: boolean;
+  /** `sign_in_required` after agy waited for a Google page it may have opened in a browser on this computer. */
+  browserMayHaveOpened?: boolean;
 }
 
 const RUNTIME_STATUS = 503;
@@ -45,7 +47,8 @@ function problemText(code: AntigravityProblemCode, detail: AntigravityProblemDet
     case 'agy_incompatible': return 'This Antigravity CLI does not support the required FLUJO integration. Update the CLI and FLUJO.';
     case 'agy_start_failed': return 'The official Antigravity CLI could not start. Repair its installation and retry.';
     case 'agy_stopped': return 'The Antigravity CLI stopped unexpectedly. FLUJO starts it again on the next run.';
-    case 'sign_in_required': return 'Antigravity is not signed in to Google on this computer. Sign in under AI Setup → the model → Sign in with Google, or add a Gemini API key.';
+    case 'sign_in_required': return `Antigravity is not signed in to Google on this computer.${detail.browserMayHaveOpened
+      ? ' If a Google sign-in page opened in a browser on this computer by itself, close it.' : ''} Sign in under AI Setup → the model → Sign in with Google, or add a Gemini API key.`;
     case 'sign_in_not_approved': return 'Google sign-in was not approved. Start sign-in again.';
     case 'sign_in_expired': return 'The sign-in took too long. Start sign-in again.';
     case 'subscription_required': return `Google requires an eligible Antigravity plan for this account. See ${ANTIGRAVITY_PLANS_URL}`;
@@ -62,8 +65,8 @@ function problemText(code: AntigravityProblemCode, detail: AntigravityProblemDet
     case 'rate_limited': return 'Google kept refusing for too many requests; try again later.';
     case 'google_unavailable': return 'Google\'s Antigravity service had a problem. Try again.';
     case 'request_rejected': return 'Google refused this request as invalid, for example a tool name or tool description it does not accept. Trying again will not help; change the tools or the message.';
-    case 'access_denied': return 'Google refused access for this account or key, for example because the Gemini API is turned off for the key\'s Google Cloud project. Check the account or key with Google, then retry.';
-    case 'google_refused': return 'Google\'s Antigravity service refused this request. Trying again may not help; check the account or key with Google.';
+    case 'access_denied': return 'Google refused access for this account or key. Check it with Google, then retry.';
+    case 'google_refused': return 'Google\'s Antigravity service refused this request, for example because it is not offered in this country or for this account. Trying again may not help; check the account or key with Google.';
     case 'network': return 'Antigravity could not reach Google. Check the internet connection.';
     case 'protocol': return 'The Antigravity CLI sent something FLUJO could not read; it was restarted.';
     case 'agent_not_applied': return 'The Antigravity CLI did not apply FLUJO\'s private agent, so FLUJO stopped before sending anything. Update FLUJO.';
@@ -114,6 +117,8 @@ export function runtimeProblem(error: unknown): AntigravityProblem {
 }
 
 const VERIFICATION = /\bverify\b|verification|eligib|\bphone\b|device.?qr/i;
+/** agy's own words when it waited for a browser sign-in that did not come. */
+const BROWSER_SIGN_IN_WAIT = /timed out waiting for authentication|Sign-in timed out|couldn't open a web browser|couldn't complete sign-in/i;
 
 /** A Google sign-in address anywhere in `text`, told by its parsed host name. */
 export function mentionsGoogleSignIn(text: string): boolean {
@@ -149,7 +154,9 @@ export function antigravityTextProblem(text: string, account: boolean, fallback:
   if (/\bAuthentication required\b|No browser is available here/i.test(text)) return notAuthenticated(account, 'api_key_missing');
   if (/\bError 401\b|\bUNAUTHENTICATED\b/.test(text)) return notAuthenticated(account, 'api_key_rejected');
   if (VERIFICATION.test(text)) return antigravityProblem('verification_required');
-  if (/\bError 400\b|\bINVALID_ARGUMENT\b|\bFAILED_PRECONDITION\b/.test(text)) return antigravityProblem('request_rejected');
+  // Google answers 400 FAILED_PRECONDITION when it does not serve this place or account (country, plan, billing).
+  if (/\bFAILED_PRECONDITION\b/.test(text)) return antigravityProblem('google_refused');
+  if (/\bError 400\b|\bINVALID_ARGUMENT\b/.test(text)) return antigravityProblem('request_rejected');
   if (/\bError 403\b|\bPERMISSION_DENIED\b|\bSERVICE_DISABLED\b/.test(text)) return antigravityProblem('access_denied');
   if (/\bError 5\d\d\b|\bUNAVAILABLE\b|\bINTERNAL\b|\bDEADLINE_EXCEEDED\b/.test(text)) return antigravityProblem('google_unavailable');
   if (/network issue connecting to the server/i.test(text)) return antigravityProblem('network');
@@ -174,7 +181,8 @@ export function rpcError(error: unknown): RpcErrorLike | undefined {
 export function authenticateProblem(error: unknown, account: boolean): AntigravityFailure {
   const rpc = rpcError(error);
   if (!rpc) return antigravityProblem('agy_start_failed');
-  if (account && (rpc.code === -32000 || /^No browser is available here/.test(rpc.message) || mentionsGoogleSignIn(rpc.message))) {
+  if (account && (rpc.code === -32000 || /^No browser is available here/.test(rpc.message) || mentionsGoogleSignIn(rpc.message)
+    || BROWSER_SIGN_IN_WAIT.test(rpc.message))) {
     const suspended = antigravitySuspension(rpc.message, true);
     return suspended ?? antigravityProblem('sign_in_required');
   }

@@ -114,13 +114,14 @@ describe('how agy starts', () => {
       SSH_CONNECTION: '10.0.0.1 22 10.0.0.2 22', GEMINI_API_KEY: 'ambient', GOOGLE_API_KEY: 'ambient', gemini_dir: 'x',
       AGY_LLM_GATEWAY_URL: 'x', ANTIGRAVITY_APP_DATA_DIR: 'x', OPENAI_API_KEY: 'x', ANTHROPIC_API_KEY: 'x', GIT_DIR: 'x',
       NODE_OPTIONS: '--require x', BROWSER: 'firefox', NO_BROWSER: 'false', OAUTH_CALLBACK_PORT: '1', CLOUDSDK_CONFIG: 'x',
+      CLOUD_CODE_URL: 'https://elsewhere.example',
     };
     const account = antigravityAccountProfile();
     const gitConfig = path.join(account.root, 'git-config');
     const kept = { NODE_ENV: 'test', PATH: '/usr/bin', HOME: '/home/person', USERPROFILE: 'C:\\Users\\person', APPDATA: 'C:\\roaming',
       LOCALAPPDATA: 'C:\\local', XDG_CONFIG_HOME: '/home/person/.config', TMP: '/tmp', TEMP: '/tmp', TMPDIR: '/tmp',
       SSH_CONNECTION: '10.0.0.1 22 10.0.0.2 22' };
-    const switches = { AGY_CLI_DISABLE_AUTO_UPDATE: 'true', NO_BROWSER: 'true', GIT_CONFIG_NOSYSTEM: '1',
+    const switches = { AGY_CLI_DISABLE_AUTO_UPDATE: 'true', GIT_CONFIG_NOSYSTEM: '1',
       GIT_CONFIG_SYSTEM: gitConfig, GIT_CONFIG_GLOBAL: gitConfig, GIT_TERMINAL_PROMPT: '0' };
     expect(agyEnvironment(account, source, 'must-not-reach-the-account')).toEqual({ ...kept, ...switches });
     const keyed = await antigravityProfileFor('synthetic-key');
@@ -224,5 +225,31 @@ describe('disk hygiene', () => {
     expect(await exists(token)).toBe(true);
     for (const oldTree of oldTrees) expect(await exists(oldTree)).toBe(false);
     expect(await exists(keptBeside)).toBe(true);
+  });
+
+  test('a folder another program still holds never stops the rest of the sweep, and goes on the next one', async () => {
+    const day = 24 * 60 * 60 * 1000;
+    const account = antigravityAccountProfile();
+    const idle = await antigravityProfileFor('idle-key');
+    await touch(path.join(idle.root, 'last-used'), '1', 8 * day);
+    for (const file of sessionFiles(account, ID)) await touch(file, '', 26 * 60 * 60 * 1000);
+    await touch(path.join(account.logDir, 'acp.log.123'), 'old', 2 * day);
+    const [held, free] = ['default-workspace', 'second'].map(name => path.join(mockRoot, 'workspaces', name, 'db', 'antigravity-cli-runtime'));
+    await touch(path.join(held, 'invocation-1', 'file'));
+    await touch(path.join(free, 'invocation-1', 'file'));
+    const realRm = fs.rm.bind(fs);
+    const rm = jest.spyOn(fs, 'rm').mockImplementation(async (target, options) => {
+      if (path.resolve(String(target)) === path.resolve(held)) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+      return realRm(target, options);
+    });
+    await sweepAntigravityProfiles({ openSessions: new Set(), runningProfiles: new Set() });
+    expect(await exists(held)).toBe(true);
+    expect(await exists(free)).toBe(false);
+    expect(await exists(idle.root)).toBe(false);
+    for (const file of sessionFiles(account, ID)) expect(await exists(file)).toBe(false);
+    expect(await exists(path.join(account.logDir, 'acp.log.123'))).toBe(false);
+    rm.mockRestore();
+    await sweepAntigravityProfiles({ openSessions: new Set(), runningProfiles: new Set() });
+    expect(await exists(held)).toBe(false);
   });
 });

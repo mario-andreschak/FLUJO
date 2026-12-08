@@ -5,12 +5,13 @@
  * process boundary stays real. A deny-all proxy in this test process records
  * any connection agy tries to make to anything but the loopback stand-ins.
  *
- * Which agy runs: in CI (`CI` set), Google's newest release, installed the way
- * FLUJO installs it. On a developer's computer only the checked copy named by
- * FLUJO_TEST_AGY (an absolute path), copied into this run's private folders;
+ * Which agy runs (scripts/agy-test-mode.cjs): with FLUJO_TEST_AGY, only that
+ * checked copy (an absolute path), copied into this run's private folders;
  * Google's installer never runs and the person's own agy is never started or
- * updated. Without either, the suite is skipped. See
- * docs/features/models/antigravity-runtime.md for the local recipe.
+ * updated. On a GitHub-hosted runner, Google's newest release, installed the
+ * way FLUJO installs it. Otherwise the suite is skipped: `CI=1` on a person's
+ * computer is not enough. See docs/features/models/antigravity-runtime.md for
+ * the local recipe.
  */
 import http, { type ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
@@ -235,9 +236,11 @@ function killTree(pid: number): void {
 /** Environment this suite changes for its run, restored afterwards. */
 const SAVED_KEYS = ['HTTPS_PROXY', 'HTTP_PROXY', 'https_proxy', 'http_proxy', 'NO_PROXY', 'no_proxy', 'SSH_CONNECTION', 'HOME'] as const;
 const LOCAL_AGY = process.env.FLUJO_TEST_AGY;
-const RUN_MODE: 'ci' | 'local' | 'skip' = process.env.CI ? 'ci' : LOCAL_AGY ? 'local' : 'skip';
+const outsideJest = createRequire(path.join(process.cwd(), 'package.json'));
+const { agyTestMode } = outsideJest('./scripts/agy-test-mode.cjs') as { agyTestMode(): 'ci' | 'local' | 'skip' };
+const RUN_MODE = agyTestMode();
 /** The runtime lookup FLUJO uses, loaded the way FLUJO loads it (outside Jest's module registry). */
-const runtime: { findBinary(): string | undefined } = createRequire(path.join(process.cwd(), 'package.json'))('./bin/antigravity-runtime.cjs');
+const runtime: { findBinary(): string | undefined } = outsideJest('./bin/antigravity-runtime.cjs');
 
 /**
  * Copy the checked agy into this run's own folders, where FLUJO's lookup finds it before anything on PATH.
@@ -563,7 +566,6 @@ async function useCheckedAgy(source: string): Promise<string> {
       const [launch] = mockLaunches;
       expect(launch.args).toEqual(expect.arrayContaining(['acp', '--process-per-session', '--agent', 'flujo', '--disable-telemetry']));
       expect(launch.env.AGY_CLI_DISABLE_AUTO_UPDATE).toBe('true');
-      expect(launch.env.NO_BROWSER).toBe('true');
       // The key reaches only this key's own agy, which hands it to its workers.
       expect(launch.env.GEMINI_API_KEY).toBe(KEY);
       expect(launch.args.join(' ')).not.toContain(KEY);

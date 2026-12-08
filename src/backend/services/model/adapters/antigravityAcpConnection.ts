@@ -23,6 +23,12 @@ const log = createLogger('backend/services/model/adapters/antigravityAcpConnecti
 /** FLUJO's release version; `scripts/sync-version.mjs` keeps it equal to package.json. */
 export const FLUJO_CLIENT_VERSION = '3.49.0';
 export const AGY_REQUEST_TIMEOUT_MS = 90_000;
+/**
+ * A stored Google sign-in answers `authenticate` within seconds. Without one, agy on a computer with a
+ * screen opens Google's sign-in page in a browser there and waits for it, and it has no setting against that.
+ */
+const ACCOUNT_AUTHENTICATE_TIMEOUT_MS = 30_000;
+let accountAuthenticateTimeoutMs = ACCOUNT_AUTHENTICATE_TIMEOUT_MS;
 const STOP_GRACE_MS = 5_000;
 const LOST_CONNECTION_EXIT_WAIT_MS = 2_000;
 const MAX_ACP_LINE_BYTES = 64 * 1024 * 1024;
@@ -510,11 +516,16 @@ export async function openAgyConnection(profile: AntigravityProfile, purpose: Ag
       sawSignInLink = false;
       const linkShown = new Promise<'link'>(resolve => { signInLinkSeen = () => resolve('link'); });
       try {
-        const sent = request('authenticate', account ? { methodId: 'oauth-personal' } : { methodId: 'gemini-api-key' });
+        const sent = account
+          ? request('authenticate', { methodId: 'oauth-personal' }, accountAuthenticateTimeoutMs)
+          : request('authenticate', { methodId: 'gemini-api-key' });
         // agy printed a Google link instead of using a stored sign-in: nobody is signed in, and agy waits for nobody.
         if (await Promise.race([sent.then(() => 'answered' as const), linkShown]) === 'link') throw antigravityProblem('sign_in_required');
       } catch (error) {
-        throw sawSignInLink ? antigravityProblem('sign_in_required') : asFailure(error, account);
+        if (sawSignInLink) throw antigravityProblem('sign_in_required');
+        // No stored sign-in answered: agy is waiting for a Google page it may have opened on this computer.
+        if (account && isAgyRequestTimeout(error)) throw antigravityProblem('sign_in_required', { browserMayHaveOpened: true });
+        throw asFailure(error, account);
       } finally {
         watchingForSignInLink = false;
         signInLinkSeen = () => {};
@@ -532,4 +543,9 @@ export async function openAgyConnection(profile: AntigravityProfile, purpose: Ag
 function asFailure(error: unknown, account: boolean): AntigravityFailure {
   if (isAntigravityProblem(error)) return error;
   return authenticateProblem(error, account);
+}
+
+/** Test-only: how long `authenticate` on the account waits; `undefined` restores FLUJO's wait. */
+export function _setAgyAccountAuthenticateTimeoutForTests(ms: number | undefined): void {
+  accountAuthenticateTimeoutMs = ms ?? ACCOUNT_AUTHENTICATE_TIMEOUT_MS;
 }

@@ -43,6 +43,7 @@ jest.mock('@/backend/services/model/adapters/antigravityAcpProfile', () => {
 });
 
 import { assertHostAccess } from '@/backend/services/accounts/hostAccess';
+import { _setAgyAccountAuthenticateTimeoutForTests } from '@/backend/services/model/adapters/antigravityAcpConnection';
 import {
   antigravityPoolSnapshot, antigravitySignInGeneration, leaseAntigravitySession, listAntigravityModels, maxParkedAntigravitySessions,
   resetAntigravityProfile, reopenAntigravityProfile, withAntigravityConnection, _resetAntigravityPoolForTests, _setAntigravityMemoryForTests,
@@ -258,6 +259,41 @@ describe('waiting is bounded by the turn', () => {
     expect(antigravityPoolSnapshot().fronts).toHaveLength(1);
   });
 
+  test('an open agy leaves unanswered for its whole wait starts that agy afresh', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask', 'hrtime', 'performance'] });
+    try {
+      _setAntigravityMemoryForTests({ usable: () => 8 * GiB, available: () => 8 * GiB });
+      mockScenario = { silent: ['session/new'] };
+      const opening = lease({ deadlineAt: Date.now() + 30 * 60_000 });
+      opening.catch(() => {});
+      while (!(await methods()).includes('session/new')) await new Promise(resolve => setImmediate(resolve));
+      await jest.advanceTimersByTimeAsync(90_001);
+      await expect(opening).rejects.toMatchObject({ code: 'agy_start_failed' });
+      while (antigravityPoolSnapshot().fronts.length) await new Promise(resolve => setImmediate(resolve));
+    } finally {
+      jest.useRealTimers();
+    }
+  }, 30_000);
+
+  test('a turn stopped after a saved conversation was reopened keeps that conversation for the next turn', async () => {
+    const id = '33333333-3333-4333-8333-333333333333';
+    const profile = await antigravityProfileFor('synthetic-key');
+    await writeConversation(profile.geminiDir, id);
+    mockScenario = { resume: 'ok', commandsDelayMs: 1_500 };
+    const controller = new AbortController();
+    const stopped = lease({ resumeId: id, signal: controller.signal });
+    await waitForAsync(async () => (await methods()).includes('session/resume'));
+    const started = Date.now();
+    controller.abort();
+    await expect(stopped).rejects.toMatchObject({ name: 'AbortError' });
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(await methods()).not.toContain('session/prompt');
+    expect(await conversationExists(profile.geminiDir, id)).toBe(true);
+    const next = await lease({ resumeId: id });
+    expect(next).toMatchObject({ continued: true, sessionId: id });
+    await next.release(false);
+  });
+
   test('an agy idle for almost ten minutes is not stopped under a turn that is still opening', async () => {
     jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask', 'hrtime', 'performance'] });
     try {
@@ -469,6 +505,21 @@ describe('the computer\'s Google sign-in', () => {
     await reset;
     expect(await conversationExists(running.profile.geminiDir, running.sessionId)).toBe(true);
     await resetAntigravityProfile('account', 'signed-in');
+  });
+
+  test('agy waiting for a browser sign-in on this computer is told as not signed in after a short wait, and not started again by the next turn', async () => {
+    _setAgyAccountAuthenticateTimeoutForTests(300);
+    try {
+      mockScenario = { authenticate: { wait: true } };
+      const started = Date.now();
+      await expect(account()).rejects.toMatchObject({ code: 'sign_in_required', transient: false });
+      expect(Date.now() - started).toBeLessThan(5_000);
+      await waitForAsync(async () => (await peerLog()).some(entry => entry.event === 'stdin-end'));
+      await expect(account()).rejects.toMatchObject({ code: 'sign_in_required' });
+      expect(mockSpawns).toBe(1);
+    } finally {
+      _setAgyAccountAuthenticateTimeoutForTests(undefined);
+    }
   });
 
   test('agy showing a Google sign-in link instead of answering is told as not signed in at once, and stopped', async () => {

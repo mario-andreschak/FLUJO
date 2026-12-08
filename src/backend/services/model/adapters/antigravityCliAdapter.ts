@@ -673,6 +673,8 @@ export class AntigravityCliAdapter implements CompletionAdapter {
 
     let lease: AntigravityLease | undefined;
     let keepLease = false;
+    /** The saved checkpoint still names the leased conversation: it was not cleared for this turn's prompt. */
+    let checkpointKept = true;
     let outcome: AntigravityTurnOutcome | undefined;
     const runMessages: OpenAI.ChatCompletionMessageParam[] = [...messages];
     // Session continuity keeps one ACP session per conversation node. Any
@@ -735,6 +737,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
             if (abortController.signal.aborted) turn.cancel();
             // Forget right before prompting: a turn cut by a crash is never resumed, and a turn that never started keeps it.
             if (session && !abortController.signal.aborted) {
+              checkpointKept = false;
               await session.forget().catch(() => log.warn('Antigravity session checkpoint could not be cleared; a cut turn is still never resumed'));
             }
             return turn.run(prompt);
@@ -785,8 +788,9 @@ export class AntigravityCliAdapter implements CompletionAdapter {
       steering?.requeue();
       flushText();
       settlePendingTools('tool cancelled');
-      // A continued session that never got this turn's prompt still holds exactly the saved conversation.
-      const untouched = Boolean(lease?.continued) && !activeTurn?.prompted;
+      // A continued session that never got this turn's prompt, and that agy left alone, still holds exactly the
+      // conversation its kept checkpoint names.
+      const untouched = Boolean(lease?.continued) && checkpointKept && !activeTurn?.prompted && !activeTurn?.failure && !fatalError;
       try { await lease?.release(keepLease || untouched); } finally { await session?.release(); }
     }
     if (fatalError) throw fatalError;

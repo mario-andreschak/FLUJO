@@ -139,6 +139,22 @@ test('a turn that could not open its session, or was stopped before its prompt, 
   expect(mockLeases[2].prompts[0]).not.toContain('Remember the word apple.');
 });
 
+test('a reopened conversation agy acted in on its own before the prompt is closed, not kept', async () => {
+  const secondTurn = await completeFirstTurn();
+  const onSdkRequest = async (): Promise<string | undefined> => {
+    mockLeases.at(-1)!.bound()!.update({ sessionUpdate: 'current_mode_update', currentModeId: 'always-proceed' });
+    return undefined;
+  };
+  await expect(new AntigravityCliAdapter().createCompletion(input(secondTurn, { onSdkRequest }))).rejects.toMatchObject({ code: 'agy_incompatible' });
+  expect(mockLeases[1].options.resumeId).toBe(mockLeases[0].lease.sessionId);
+  expect(mockLeases[1].prompts).toEqual([]);
+  expect(mockLeases[1].releases).toEqual([false]);
+  mockScript.mockImplementationOnce(reply('apple'));
+  await new AntigravityCliAdapter().createCompletion(input(secondTurn));
+  expect(mockLeases[2].options.resumeId).toBeUndefined();
+  expect(mockLeases[2].prompts[0]).toContain('Remember the word apple.');
+});
+
 test('a conversation node already in use gets a one-off session with the whole conversation', async () => {
   const secondTurn = await completeFirstTurn();
   const held = await openAntigravitySession('conversation-1', 'node-1');

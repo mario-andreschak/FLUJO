@@ -62,6 +62,7 @@ it('says it is checking while the model list loads, with nothing to click', () =
 it('signs in with Google\'s link and the pasted code, then reloads the models', async () => {
   const { onChanged } = show(NOT_SIGNED_IN);
   expect(screen.getByText('Antigravity is not signed in to Google on this computer.')).toBeInTheDocument();
+  expect(screen.getByText(/If a Google sign-in page opened by itself in a browser on the computer running FLUJO, close it/)).toBeInTheDocument();
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
@@ -228,6 +229,7 @@ it('shows the one-person rule without any button (PR 1)', () => {
   show({ kind: 'failed', error: refused('antigravity_sign_in_one_person', 'Only the first admin may use the computer\'s Antigravity sign-in.') });
   expect(screen.getByText(/only the first admin may use this computer's Google sign-in for Antigravity/)).toBeInTheDocument();
   expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  expect(screen.queryByText(/opened by itself in a browser/)).not.toBeInTheDocument();
 });
 
 it('points a suspended account to Google\'s appeal and to Test model, and offers only Sign out (PR 1)', async () => {

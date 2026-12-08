@@ -228,6 +228,9 @@ export default function AntigravitySignInPanel({ status, onChanged }: Antigravit
         <Alert severity={reason?.code === 'sign_in_required' ? 'info' : 'warning'} role="status">
           {reason ? <ProblemText problem={reason} /> : t('models.modal.antigravityCli.unavailable')}
         </Alert>
+        {reason?.code === 'sign_in_required'
+          ? <Typography variant="caption" color="text.secondary">{t('models.antigravitySignIn.strayBrowserNote')}</Typography>
+          : null}
         {confirmingSignOut && signOutHelps ? signOutConfirmation : (
           <Stack direction="row" spacing={1}>
             {signInHelps ? signInButton : null}
