@@ -25,7 +25,7 @@
   { "do": "expect-no-text", "text": "## FLUJO tools" },
   { "do": "expect-text", "text": "# GENERAL INFORMATION:" },
   { "do": "click", "role": "button", "name": "Save changes" },
-  { "do": "click", "role": "button", "name": "Save flow" },
+  { "do": "click", "role": "button", "name": "Save agent" },
   { "do": "expect-text", "text": "Agent saved." },
   { "do": "goto", "route": "/flows" },
   { "do": "click", "role": "button", "name": "Edit", "exact": true, "within": { "role": "article", "name": "FLUJO", "exact": true } },
@@ -50,6 +50,6 @@
   { "do": "check", "role": "checkbox", "name": "FLUJO tools" },
   { "do": "expect-text", "text": "## FLUJO tools" },
   { "do": "click", "role": "button", "name": "Save changes" },
-  { "do": "click", "role": "button", "name": "Save flow" },
+  { "do": "click", "role": "button", "name": "Save agent" },
   { "do": "expect-text", "text": "Agent saved." }
 ]

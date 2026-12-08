@@ -182,7 +182,7 @@ const ServerModal: React.FC<ServerModalProps> = ({
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mb: 2 }}>
               <EditingNotice others={editLease.others} />
               <Box>
-                <Button size="small" onClick={() => setChangeHistoryOpen(true)}>Who changed what</Button>
+                <Button size="small" onClick={() => setChangeHistoryOpen(true)}>{t('common.whoChangedWhat')}</Button>
               </Box>
             </Box>
           )}

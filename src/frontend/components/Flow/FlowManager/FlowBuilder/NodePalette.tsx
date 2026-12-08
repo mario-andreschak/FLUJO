@@ -345,7 +345,7 @@ export const NodePalette: React.FC<{
             role="button"
             tabIndex={0}
             aria-label={`${node.label}: ${node.description}`}
-            title={`${node.label} â€” ${node.description}`}
+            title={`${node.label} — ${node.description}`}
             onDragStart={(e) => onDragStart(e, node.type)}
             onDragEnd={(e) => onDragEnd(e, node.type)}
             onClick={() => addNodeFromPalette(node.type)}

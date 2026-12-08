@@ -5,6 +5,7 @@ export const sharedMessageRows = {
   'cardPicker.missing': ['This referenced item is no longer available.', 'Este elemento referenciado ya no está disponible.', 'Dieses referenzierte Element ist nicht mehr verfügbar.', 'Cet élément référencé n’est plus disponible.', 'Questo elemento di riferimento non è più disponibile.', 'Este item referenciado não está mais disponível.', '此引用项已不可用。'],
   'common.deleteConfirm.title': ['Delete “{name}”?', '¿Eliminar «{name}»?', '„{name}“ löschen?', 'Supprimer « {name} » ?', 'Eliminare “{name}”?', 'Excluir “{name}”?', '删除“{name}”？'],
   'common.deleteConfirm.body': ['This can’t be undone.', 'No se puede deshacer.', 'Das lässt sich nicht rückgängig machen.', 'Cette action est irréversible.', 'Questa azione non può essere annullata.', 'Isso não pode ser desfeito.', '此操作无法撤销。'],
+  'common.whoChangedWhat': ['Who changed what', 'Quién cambió qué', 'Wer hat was geändert', 'Qui a modifié quoi', 'Chi ha modificato cosa', 'Quem alterou o quê', '谁改了什么'],
   'common.close': ['Close', 'Cerrar', 'Schließen', 'Fermer', 'Chiudi', 'Fechar', '关闭'],
   'common.create': ['Create', 'Crear', 'Erstellen', 'Créer', 'Crea', 'Criar', '创建'],
   'common.loading': ['Loading…', 'Cargando…', 'Wird geladen…', 'Chargement…', 'Caricamento…', 'Carregando…', '正在加载…'],

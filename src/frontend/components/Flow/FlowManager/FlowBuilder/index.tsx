@@ -2325,7 +2325,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
               onClick={() => void handleSave()}
               startIcon={saveStatus === 'saving' ? <CircularProgress size={16} color="inherit" /> : <SaveIcon />}
               disabled={!!flowNameError || saveStatus === 'saving'}
-              aria-label={t('flows.builder.saveFlow')}
+              aria-label={t('flows.builder.saveAgent')}
             >
               {t('flows.builder.save')}
             </Button>
@@ -2417,7 +2417,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
                     setVersionHistoryOpen(true);
                   }}
                 >
-                  {authoringMode === 'guided' ? t('flows.builder.previousVersions') : t('flows.builder.history')}
+                  {t('flows.builder.previousVersions')}
                 </MenuItem>
               )}
               {initialFlow && !isDraft && editLease.enabled && (
@@ -2427,7 +2427,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
                     setChangeHistoryOpen(true);
                   }}
                 >
-                  Who changed what
+                  {t('common.whoChangedWhat')}
                 </MenuItem>
               )}
               {initialFlow && !isDraft && <MenuItem component="a" href={withWorkspaceUrl(`/harness?flowId=${encodeURIComponent(initialFlow.id)}`)}>{t('harness.versions')}</MenuItem>}
@@ -2440,7 +2440,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
                     setDialogOpen(true);
                   }}
                 >
-                  {authoringMode === 'guided' ? t('flows.builder.duplicateAgent') : t('flows.builder.duplicateFlow')}
+                  {t('flows.builder.duplicateAgent')}
                 </MenuItem>
               )}
               {initialFlow && !isDraft && (
@@ -2451,7 +2451,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
                     handleDelete();
                   }}
                 >
-                  {authoringMode === 'guided' ? t('flows.builder.deleteAgent') : t('flows.builder.deleteFlow')}
+                  {t('flows.builder.deleteAgent')}
                 </MenuItem>
               )}
                 </Menu>
@@ -2849,9 +2849,9 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
       <Dialog open={dialogOpen} onClose={handleDialogClose}>
         <DialogTitle>
           {dialogType === 'duplicate' 
-            ? authoringMode === 'guided' ? t('flows.builder.copyAgent') : t('flows.builder.copyFlow')
+            ? t('flows.builder.copyAgent')
             : dialogType === 'rename' 
-              ? authoringMode === 'guided' ? t('flows.builder.renameAgent') : t('flows.builder.renameFlow')
+              ? t('flows.builder.renameAgent')
               : t('flows.builder.unsavedChanges')}
         </DialogTitle>
         <DialogContent>
@@ -2869,7 +2869,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
               <TextField
                 autoFocus
                 margin="dense"
-                label={authoringMode === 'guided' ? t('flows.builder.agentName') : t('flows.builder.flowName')}
+                label={t('flows.builder.agentName')}
                 type="text"
                 fullWidth
                 value={newFlowName}

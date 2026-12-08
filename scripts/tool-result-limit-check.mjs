@@ -243,7 +243,7 @@ export const STAGES = [
       await limit.click();
       await visible(page.getByRole('option', { name: 'Keep results in full' })).click();
       await button(page, 'Save changes', true).click();
-      await button(page, 'Save flow', true).click();
+      await button(page, 'Save agent', true).click();
       await seeText(page, 'Agent saved.');
       await openStepSettings(page, baseUrl, log, notes);
       const shown = (await visible(page.getByRole('combobox', { name: 'Tool result size limit' })).innerText()).trim();

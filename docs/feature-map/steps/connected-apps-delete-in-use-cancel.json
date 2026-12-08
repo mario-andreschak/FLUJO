@@ -1,5 +1,5 @@
 [
-  { "do": "click", "role": "button", "name": "Delete server", "within": { "role": "article", "name": "bash", "exact": true } },
+  { "do": "click", "role": "button", "name": "Delete app", "within": { "role": "article", "name": "bash", "exact": true } },
   { "do": "expect-text", "text": "This can’t be undone.", "within": { "role": "dialog", "name": "Delete “bash”?" } },
   { "do": "click", "role": "button", "name": "Delete app", "within": { "role": "dialog", "name": "Delete “bash”?" } },
   { "do": "wait-for", "role": "dialog", "name": "Delete “bash”?" },
