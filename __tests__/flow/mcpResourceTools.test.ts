@@ -340,6 +340,8 @@ describe('executeNativeReadResource', () => {
       'mcp-filesystem',
       undefined,
       'model',
+      undefined,
+      { conversationId: 'conv-1' },
     );
     expect(mockReadResource).not.toHaveBeenCalled();
   });
@@ -372,6 +374,8 @@ describe('executeNativeReadResource', () => {
       'mcp-filesystem',
       undefined,
       'model',
+      undefined,
+      { conversationId: 'conv-1' },
     );
   });
 

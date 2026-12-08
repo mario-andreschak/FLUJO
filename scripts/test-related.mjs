@@ -67,7 +67,7 @@ export function testFiles(listing) {
 
 /** Keeps only the files Jest itself would run, as Jest names them. */
 export function jestOwn(candidates, jestList, root = ROOT, platform = process.platform) {
-  const key = (file) => (platform === 'win32' ? path.resolve(root, file).toLowerCase() : path.resolve(root, file));
+  const key = (file) => (platform === 'win32' ? path.win32.resolve(root, file).toLowerCase() : path.posix.resolve(root, file));
   const wanted = new Set(candidates.map(key));
   return jestList.filter((file) => wanted.has(key(file)));
 }

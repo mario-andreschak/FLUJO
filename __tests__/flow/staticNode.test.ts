@@ -164,6 +164,10 @@ describe('StaticNode', () => {
       42,
       undefined,
       'mcp-files',
+      undefined,
+      'host',
+      undefined,
+      { conversationId: 'conv-1' },
     );
     expect(state.messages).toHaveLength(2);
     expect((state.messages[0] as any).mcpToolCalls).toEqual({
@@ -200,7 +204,7 @@ describe('StaticNode', () => {
     expect(mcpService.callTool).toHaveBeenCalledWith('bank', 'lookup', {
       customer_id: 'fixed-customer', tenant: 'private-tenant', conversation_id: 'conv-1',
       node_id: 'stat', query: 'recent', chat: 'conv-1',
-    }, expect.any(Number), undefined, 'mcp-bank');
+    }, expect.any(Number), undefined, 'mcp-bank', undefined, 'host', undefined, { conversationId: 'conv-1' });
     expect(JSON.stringify(state.messages)).not.toContain('fixed-customer');
     expect(JSON.stringify(state.messages)).not.toContain('private-tenant');
   });

@@ -55,6 +55,8 @@ test('git grep finding nothing is an empty answer, any other failure is an error
 test('only files Jest itself runs are kept, as Jest names them; Windows ignores case', () => {
   const jestList = ['C:\\repo\\__tests__\\a.test.ts', 'C:\\repo\\__tests__\\b.test.tsx'];
   assert.deepEqual(jestOwn(['__tests__/A.test.ts', 'scripts/check.test.mjs'], jestList, 'C:\\repo', 'win32'), ['C:\\repo\\__tests__\\a.test.ts']);
+  const linuxList = ['/repo/__tests__/a.test.ts', '/repo/__tests__/b.test.tsx'];
+  assert.deepEqual(jestOwn(['__tests__/b.test.tsx', '__tests__/A.test.ts'], linuxList, '/repo', 'linux'), ['/repo/__tests__/b.test.tsx']);
 });
 
 test('the test listing keeps test files once', () => {
