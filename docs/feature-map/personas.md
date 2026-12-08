@@ -19,7 +19,7 @@ Personas are long-lived AI teammates. Each one is built from a Role, remembers c
 ## How to get to it (user POV)
 
 - On a wide window, choose "More" in the top navigation, then the "Experimental" tab in the row below, then "Personas" (`data-tour="nav-personas"`).
-- On a window 1535 px wide or narrower, choose "Open navigation menu", then "Personas" under the "Experimental" heading.
+- On a window 1199 px wide or narrower, choose "Open navigation menu", then "Personas" under the "Experimental" heading.
 - Open `http://127.0.0.1:<port>/personas`, or `/personas/<id>?area=tasks` to land on one desk tab (`area` is one of `overview`, `setup`, `behaviors`, `apps`, `memory`, `conversations`, `tasks`, `history`, `improvements`, `settings`).
 
 ## Driving it with flujo-drive

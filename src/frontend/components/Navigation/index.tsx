@@ -37,6 +37,7 @@ import {
   MemoryRounded,
   MenuBookRounded,
   MenuRounded,
+  MoreHorizRounded,
   OpenInNewRounded,
   PeopleAltRounded,
   SchoolRounded,
@@ -93,7 +94,7 @@ const navItems: NavItem[] = [
   {
     type: 'group',
     label: 'nav.more',
-    icon: MenuRounded,
+    icon: MoreHorizRounded,
     // Stable sections first (More opens on Automations); experimental ones are
     // grouped under one "Experimental" menu in the subnav and drawer (#1278).
     children: [
@@ -170,6 +171,10 @@ const navItems: NavItem[] = [
 ];
 
 const HELP_PATH = '/docs';
+/** Below this width the top links move into the menu drawer; a 1280 px laptop keeps them in view (#1510). */
+export const COMPACT_NAVIGATION_QUERY = '(max-width:1199px)';
+/** Between 1200 and 1439 px the links drop their icons so every language fits in one row. */
+const LAPTOP_LINK_SX = { '@media (max-width:1439px)': { px: 1, '& > .MuiSvgIcon-root': { display: 'none' } } };
 const EXPERIMENTAL_TAB = '__experimental';
 const DOCS_BASE = 'https://github.com/mario-andreschak/FLUJO/blob/main/';
 /** Per-page guides offered under Help → FLUJO help. */
@@ -285,6 +290,7 @@ function NavigationEntries({ items, pathname, mobile = false, onNavigate, onStar
           fontWeight: active ? 720 : 620,
           whiteSpace: 'nowrap',
           transition: 'all 170ms ease',
+          ...LAPTOP_LINK_SX,
           '&::after': active ? {
             position: 'absolute',
             right: 10,
@@ -323,13 +329,13 @@ function NavigationEntries({ items, pathname, mobile = false, onNavigate, onStar
               </ListSubheader>
               {item.children.filter((child) => !child.experimental).map((child) => (
                 <Fragment key={child.path}>
-                  {renderLink(child, true)}
                   {child.path === HELP_PATH && onStartTour && (
-                    <ListItemButton onClick={onStartTour} sx={{ mx: 1, mb: 0.5, pl: 5, minHeight: 40 }}>
+                    <ListItemButton onClick={onStartTour} sx={{ mx: 1, mb: 0.5, pl: 3, minHeight: 48 }}>
                       <ListItemIcon sx={{ minWidth: 38, color: 'text.secondary' }}><SchoolRounded fontSize="small" /></ListItemIcon>
                       <ListItemText primary={t('nav.helpTutorials')} />
                     </ListItemButton>
                   )}
+                  {renderLink(child.path === HELP_PATH ? { ...child, label: 'nav.helpApi' } : child, true)}
                 </Fragment>
               ))}
               {experimental.length > 0 && (
@@ -374,6 +380,7 @@ function NavigationEntries({ items, pathname, mobile = false, onNavigate, onStar
               fontWeight: active ? 720 : 620,
               whiteSpace: 'nowrap',
               transition: 'all 170ms ease',
+              ...LAPTOP_LINK_SX,
               '&::after': active ? {
                 position: 'absolute',
                 right: 10,
@@ -446,9 +453,7 @@ export default function Navigation() {
   const router = useRouter();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const drawerRef = useRef<HTMLDivElement>(null);
-  // Translated labels plus workspace/account controls need more room than the
-  // former 1280px desktop threshold. Use the existing drawer on smaller screens.
-  const isCompact = useMediaQuery('(max-width:1535px)');
+  const isCompact = useMediaQuery(COMPACT_NAVIGATION_QUERY);
 
   log.debug(`Rendering Navigation component with pathname: ${pathname}`);
 
@@ -594,7 +599,7 @@ export default function Navigation() {
           </Box>
           <Box
             data-app-brand-copy
-            sx={{ display: { xs: 'none', sm: 'block' }, lineHeight: 1 }}
+            sx={{ display: { xs: 'none', sm: 'block' }, lineHeight: 1, '@media (min-width:1200px) and (max-width:1439px)': { display: 'none' } }}
           >
             <Typography sx={{ fontSize: '0.98rem', fontWeight: 810, letterSpacing: '-0.045em' }}>
               FLUJO.COM.CO

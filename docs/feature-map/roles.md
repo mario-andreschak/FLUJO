@@ -17,7 +17,7 @@ Roles are reusable job descriptions for Personas: a name, instructions saying wh
 ## How to get to it (user POV)
 
 - On a wide window, choose "More" in the top navigation, then the "Experimental" tab in the row below, then "Roles" (`data-tour="nav-roles"`, indented under "Personas").
-- On a window 1535 px wide or narrower, choose "Open navigation menu", then "Roles" under the "Experimental" heading.
+- On a window 1199 px wide or narrower, choose "Open navigation menu", then "Roles" under the "Experimental" heading.
 - From the "Create a Persona" wizard, step "Role": "Create a simple Role" opens `/roles/new` in a new tab.
 - Open `http://127.0.0.1:<port>/roles` or `/roles/new` directly.
 
