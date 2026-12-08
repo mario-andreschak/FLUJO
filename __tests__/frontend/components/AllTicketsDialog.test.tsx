@@ -3,7 +3,7 @@
  * confirmed bulk delete. Also pins the same defensive contract as the dashboard
  * section — a malformed list payload must render an empty dialog, not throw.
  */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const listTickets = jest.fn();
 const deleteTickets = jest.fn();
@@ -88,6 +88,39 @@ describe('AllTicketsDialog', () => {
 
     await waitFor(() => expect(deleteTickets).toHaveBeenCalledWith(['a', 'b']));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  });
+
+  it('deletes only the selected tickets the filter still shows (#1554)', async () => {
+    render(<AllTicketsDialog open onClose={jest.fn()} onChanged={jest.fn()} />);
+    await waitFor(() => expect(screen.getByText('restart the worker')).toBeInTheDocument());
+    const checkboxes = screen.getAllByLabelText('tickets.action.select');
+    fireEvent.click(checkboxes[0]);
+    fireEvent.click(checkboxes[1]);
+
+    listTickets.mockResolvedValue({ items: [tickets[1]], total: 1, hasMore: false });
+    fireEvent.change(screen.getByLabelText('tickets.search.placeholder'), { target: { value: 'header' } });
+    await waitFor(() => expect(screen.queryByText('restart the worker')).not.toBeInTheDocument());
+
+    fireEvent.click(screen.getByText('tickets.bulk.deleteSelected'));
+    fireEvent.click(screen.getByText('tickets.confirm.deleteAction'));
+    await waitFor(() => expect(deleteTickets).toHaveBeenCalledWith(['b']));
+  });
+
+  it('keeps the list of the latest search when an older answer arrives last (#1554)', async () => {
+    const answers: Record<string, (page: unknown) => void> = {};
+    listTickets.mockImplementation(({ search }: { search?: string }) => new Promise((resolve) => { answers[search ?? ''] = resolve; }));
+    render(<AllTicketsDialog open onClose={jest.fn()} onChanged={jest.fn()} />);
+    const box = screen.getByLabelText('tickets.search.placeholder');
+    fireEvent.change(box, { target: { value: 'res' } });
+    fireEvent.change(box, { target: { value: 'header' } });
+    await waitFor(() => expect(answers.header).toBeDefined());
+
+    await act(async () => { answers.header({ items: [tickets[1]], total: 1, hasMore: false }); });
+    await act(async () => { answers.res({ items: [tickets[0]], total: 1, hasMore: false }); });
+    await act(async () => { answers['']?.({ items: tickets, total: 2, hasMore: false }); });
+
+    expect(screen.getByText('polish the header')).toBeInTheDocument();
+    expect(screen.queryByText('restart the worker')).not.toBeInTheDocument();
   });
 
   it('keeps the bulk delete disabled until something is selected', async () => {

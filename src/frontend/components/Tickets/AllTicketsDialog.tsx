@@ -22,7 +22,7 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ticketService } from '@/frontend/services/ticket';
@@ -53,21 +53,35 @@ export function AllTicketsDialog({ open, onClose, onChanged }: AllTicketsDialogP
   const [error, setError] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<string[] | null>(null);
 
-  const load = useCallback(() => ticketService.listTickets({
-    ...(status === 'all' ? {} : { status }),
-    ...(search.trim() ? { search: search.trim() } : {}),
-    ...(label ? { label } : {}),
-    limit: 100,
-  }).then((page) => {
-    // Defensive: a degraded/stubbed API may answer without a usable `items`
-    // array; the dialog must render empty rather than throw (#379).
-    setItems(Array.isArray(page?.items) ? page.items : []);
-    setError(null);
-  }).catch((loadError) => {
-    log.warn('Failed to load tickets', loadError);
-    setItems([]);
-    setError(t('tickets.toast.loadFailed'));
-  }), [label, search, status, t]);
+  // Only the newest request may fill the list: fast typing starts one request
+  // per key press, and an older answer can arrive last (#1554).
+  const latestLoad = useRef(0);
+  const load = useCallback(() => {
+    const request = ++latestLoad.current;
+    return ticketService.listTickets({
+      ...(status === 'all' ? {} : { status }),
+      ...(search.trim() ? { search: search.trim() } : {}),
+      ...(label ? { label } : {}),
+      limit: 100,
+    }).then((page) => {
+      if (request !== latestLoad.current) return;
+      // Defensive: a degraded/stubbed API may answer without a usable `items`
+      // array; the dialog must render empty rather than throw (#379).
+      const next = Array.isArray(page?.items) ? page.items : [];
+      setItems(next);
+      // A ticket the filter now hides is no longer selected, so it is never
+      // deleted unseen (#1554).
+      const shown = new Set(next.map((ticket) => ticket.id));
+      setSelected((current) => current.filter((id) => shown.has(id)));
+      setError(null);
+    }).catch((loadError) => {
+      if (request !== latestLoad.current) return;
+      log.warn('Failed to load tickets', loadError);
+      setItems([]);
+      setSelected([]);
+      setError(t('tickets.toast.loadFailed'));
+    });
+  }, [label, search, status, t]);
 
   useEffect(() => {
     if (!open) return;
@@ -112,7 +126,11 @@ export function AllTicketsDialog({ open, onClose, onChanged }: AllTicketsDialogP
     }
   };
 
-  const allSelected = items.length > 0 && selected.length === items.length;
+  const visibleSelected = useMemo(() => {
+    const shown = new Set(items.map((ticket) => ticket.id));
+    return selected.filter((id) => shown.has(id));
+  }, [items, selected]);
+  const allSelected = items.length > 0 && visibleSelected.length === items.length;
 
   return (
     <>
@@ -172,16 +190,16 @@ export function AllTicketsDialog({ open, onClose, onChanged }: AllTicketsDialogP
                   <Checkbox
                     size="small"
                     checked={allSelected}
-                    indeterminate={selected.length > 0 && !allSelected}
+                    indeterminate={visibleSelected.length > 0 && !allSelected}
                     onChange={(event) => setSelected(event.target.checked ? items.map((ticket) => ticket.id) : [])}
                   />
                 }
                 label={t('tickets.bulk.selectAll')}
               />
-              {selected.length > 0 && (
+              {visibleSelected.length > 0 && (
                 <>
                   <Typography variant="body2" color="text.secondary">
-                    {t('tickets.bulk.selected', { count: selected.length })}
+                    {t('tickets.bulk.selected', { count: visibleSelected.length })}
                   </Typography>
                   <Button size="small" onClick={() => setSelected([])}>{t('tickets.bulk.clear')}</Button>
                 </>
@@ -190,8 +208,8 @@ export function AllTicketsDialog({ open, onClose, onChanged }: AllTicketsDialogP
                 color="error"
                 size="small"
                 startIcon={<DeleteOutlineRounded />}
-                disabled={!selected.length}
-                onClick={() => setPendingDelete(selected)}
+                disabled={!visibleSelected.length}
+                onClick={() => setPendingDelete(visibleSelected)}
               >
                 {t('tickets.bulk.deleteSelected')}
               </Button>
