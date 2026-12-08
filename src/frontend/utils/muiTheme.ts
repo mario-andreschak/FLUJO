@@ -8,6 +8,13 @@ import { legacyThemeColors } from './paletteTokens';
 export type VisualThemeStyle = 'legacy' | 'modern';
 
 /**
+ * A word longer than its line (a pasted URL, a search for one long name) breaks
+ * onto the next line instead of pushing the page sideways. `break-word` leaves
+ * how tables and rows size themselves unchanged, unlike `anywhere`.
+ */
+export const LONG_WORDS_WRAP = 'break-word';
+
+/**
  * The pre-refresh MUI theme, reconstructed from the last legacy implementation.
  * This intentionally stays modest: compact radii, blue interaction color and
  * the original elevation treatment.
@@ -74,6 +81,7 @@ export function createLegacyAppTheme(mode: PaletteMode): Theme {
             // shade that contrasts with this mode's surfaces, overridable per
             // container for accent-filled surfaces like the user chat bubble.
             '--flujo-link-color': isDark ? '#6aa6f7' : '#0056b3',
+            overflowWrap: LONG_WORDS_WRAP,
           },
           'a:not([class])': {
             color: `var(--flujo-link-color, ${isDark ? '#6aa6f7' : '#0056b3'})`,
@@ -300,6 +308,7 @@ export function createAppTheme(mode: PaletteMode): Theme {
             // the current mode's surfaces is published as a variable. Any
             // container may re-point it (see markdownLinkVars).
             '--flujo-link-color': isDark ? primaryLight : primaryDark,
+            overflowWrap: LONG_WORDS_WRAP,
           },
           // Anchors we don't render through MUI (react-markdown output, raw HTML)
           // otherwise fall back to the UA's default blue/purple, which clashes

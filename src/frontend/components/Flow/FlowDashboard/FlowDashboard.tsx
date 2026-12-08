@@ -521,7 +521,7 @@ const FlowDashboard = ({
         mb: 2,
         px: 1
       }}>
-        <Typography variant="body2" color="textSecondary">
+        <Typography variant="body2" color="textSecondary" sx={{ minWidth: 0 }}>
           {tp('flows.dashboard.count', flows.length, {
             shown: formatNumber(filteredFlows.length),
             total: formatNumber(flows.length),
