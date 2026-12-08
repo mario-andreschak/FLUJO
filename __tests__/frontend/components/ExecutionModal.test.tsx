@@ -220,6 +220,8 @@ const personaExecution: PlannedExecution = {
 describe('ExecutionModal Persona targets', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    // These tests drive the start restrictions, which a new trigger keeps folded (#1567).
+    window.localStorage.setItem('flujo-ui:advanced:automation-restrictions', 'true');
     intersectionObservers = [];
     Object.defineProperty(global, 'IntersectionObserver', {
       configurable: true,
@@ -328,6 +330,21 @@ describe('ExecutionModal Persona targets', () => {
     fireEvent.click(screen.getByText('automations.gate.always'));
     fireEvent.click(screen.getByRole('button', { name: 'automations.modal.saveTrigger' }));
     await waitFor(() => expect(updateMock).toHaveBeenLastCalledWith(execution.id, expect.objectContaining({ aiGate: null })));
+  });
+
+  it('keeps start restrictions one click away for a new trigger and remembers the choice (#1567)', async () => {
+    window.localStorage.removeItem('flujo-ui:advanced:automation-restrictions');
+    const { unmount } = render(<ExecutionModal open execution={null} onClose={jest.fn()} onSaved={jest.fn()} />);
+    expect(screen.getAllByRole('tab')).toHaveLength(2);
+    expect(screen.queryByRole('region', { name: 'automations.modal.section.restrictions' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'common.advanced.show' }));
+    expect(screen.getAllByRole('tab')).toHaveLength(3);
+    expect(screen.getByRole('region', { name: 'automations.modal.section.restrictions' })).toBeInTheDocument();
+    unmount();
+
+    render(<ExecutionModal open execution={null} onClose={jest.fn()} onSaved={jest.fn()} />);
+    expect(screen.getAllByRole('tab')).toHaveLength(3);
   });
 
   it('renders three linked sections and persists canonical restriction controls', async () => {

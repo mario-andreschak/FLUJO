@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
+import AdvancedSection from '@/frontend/components/shared/AdvancedSection';
 import { createLogger } from "@/utils/logger";
 import { useThemeUtils } from "@/frontend/utils/theme";
 import { openOAuthPopup, reserveOAuthPopup } from "@/frontend/utils/oauth";
@@ -1002,188 +1003,192 @@ const ServerCard: React.FC<ServerCardProps> = ({
         )}
 
         {!pickerMode && (modern ? (
-          <Box
-            onClick={(e) => e.stopPropagation()}
-            sx={{
-              display: "grid",
-              gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" },
-              overflow: "hidden",
-              borderRadius: 3,
-              border: `1px solid ${alpha(muiTheme.palette.primary.main, 0.12)}`,
-              bgcolor: alpha(
-                muiTheme.palette.background.default,
-                muiTheme.palette.mode === "dark" ? 0.38 : 0.34,
-              ),
-            }}
-          >
-            <Tooltip title={t("mcp.card.exposeHelp")} placement="top">
+          <Box onClick={(e) => e.stopPropagation()}>
+            <AdvancedSection id={`mcp-server-card:${name}`} forceOpen={exposed}>
               <Box
+                onClick={(e) => e.stopPropagation()}
                 sx={{
-                  minWidth: 0,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 0.8,
-                  px: 1.15,
-                  py: 0.8,
-                  borderRight: { sm: `1px solid ${alpha(muiTheme.palette.divider, 0.75)}` },
+                  display: "grid",
+                  gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" },
+                  overflow: "hidden",
+                  borderRadius: 3,
+                  border: `1px solid ${alpha(muiTheme.palette.primary.main, 0.12)}`,
+                  bgcolor: alpha(
+                    muiTheme.palette.background.default,
+                    muiTheme.palette.mode === "dark" ? 0.38 : 0.34,
+                  ),
                 }}
               >
-                <Box
-                  sx={{
-                    width: 28,
-                    height: 28,
-                    borderRadius: 2,
-                    display: "grid",
-                    placeItems: "center",
-                    flexShrink: 0,
-                    color: exposed ? "primary.main" : "text.disabled",
-                    bgcolor: alpha(muiTheme.palette.primary.main, exposed ? 0.12 : 0.045),
-                  }}
-                >
-                  <PublicIcon sx={{ fontSize: 17 }} />
-                </Box>
-                <Typography
-                  variant="caption"
-                  noWrap
-                  sx={{ flex: 1, minWidth: 0, fontWeight: 650, color: exposed ? "text.primary" : "text.secondary" }}
-                >
-                  {t("mcp.card.expose")}
-                </Typography>
-                <Switch
-                  checked={exposed}
-                  onChange={(e) => handleToggleExpose(e.target.checked)}
-                  size="small"
-                  slotProps={{ input: { "aria-label": t("mcp.card.expose") } }}
-                />
-              </Box>
-            </Tooltip>
-
-            <Tooltip title={t("mcp.card.appsHelp")} placement="top">
-              <Box
-                sx={{
-                  minWidth: 0,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 0.8,
-                  px: 1.15,
-                  py: 0.8,
-                }}
-              >
-                <Box
-                  sx={{
-                    width: 28,
-                    height: 28,
-                    borderRadius: 2,
-                    display: "grid",
-                    placeItems: "center",
-                    flexShrink: 0,
-                    color: appsEnabled ? "secondary.main" : "text.disabled",
-                    bgcolor: alpha(muiTheme.palette.secondary.main, appsEnabled ? 0.12 : 0.045),
-                  }}
-                >
-                  <WidgetsIcon sx={{ fontSize: 17 }} />
-                </Box>
-                <Typography
-                  variant="caption"
-                  noWrap
-                  sx={{ flex: 1, minWidth: 0, fontWeight: 650, color: appsEnabled ? "text.primary" : "text.secondary" }}
-                >
-                  {t("mcp.card.apps")}
-                </Typography>
-                <Switch
-                  checked={appsEnabled}
-                  onChange={(e) => handleToggleApps(e.target.checked)}
-                  size="small"
-                  color="secondary"
-                  slotProps={{ input: { "aria-label": t("mcp.card.apps") } }}
-                />
-              </Box>
-            </Tooltip>
-
-            <Tooltip title={t("mcp.card.skillsHelp")} placement="top">
-              <Box
-                sx={{
-                  minWidth: 0,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 0.8,
-                  px: 1.15,
-                  py: 0.8,
-                }}
-              >
-                <Box
-                  sx={{
-                    width: 28,
-                    height: 28,
-                    borderRadius: 2,
-                    display: "grid",
-                    placeItems: "center",
-                    flexShrink: 0,
-                    color: skillsEnabled ? "warning.main" : "text.disabled",
-                    bgcolor: alpha(muiTheme.palette.warning.main, skillsEnabled ? 0.12 : 0.045),
-                  }}
-                >
-                  <AutoAwesomeIcon sx={{ fontSize: 17 }} />
-                </Box>
-                <Typography
-                  variant="caption"
-                  noWrap
-                  sx={{ flex: 1, minWidth: 0, fontWeight: 650, color: skillsEnabled ? "text.primary" : "text.secondary" }}
-                >
-                  {t("mcp.card.skills")}
-                </Typography>
-                <Switch
-                  checked={skillsEnabled}
-                  onChange={(e) => handleToggleSkills(e.target.checked)}
-                  size="small"
-                  color="warning"
-                  slotProps={{ input: { "aria-label": t("mcp.card.skills") } }}
-                />
-              </Box>
-            </Tooltip>
-
-            {exposed && (
-              <Box
-                sx={{
-                  gridColumn: "1 / -1",
-                  display: "flex",
-                  alignItems: "center",
-                  minWidth: 0,
-                  pl: 1.35,
-                  pr: 0.55,
-                  py: 0.45,
-                  borderTop: `1px solid ${alpha(muiTheme.palette.divider, 0.75)}`,
-                  bgcolor: alpha(muiTheme.palette.background.paper, 0.35),
-                }}
-              >
-                <Typography
-                  variant="caption"
-                  sx={{
-                    flex: 1,
-                    minWidth: 0,
-                    color: "text.secondary",
-                    fontFamily: "monospace",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                  }}
-                  title={proxyUrl}
-                >
-                  {proxyUrl}
-                </Typography>
-                <Tooltip title={t("mcp.card.copyEndpoint")}>
-                  <IconButton size="small" onClick={handleCopyProxyUrl} sx={{ color: "text.secondary" }}>
-                    <ContentCopyIcon fontSize="small" />
-                  </IconButton>
+                <Tooltip title={t("mcp.card.exposeHelp")} placement="top">
+                  <Box
+                    sx={{
+                      minWidth: 0,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 0.8,
+                      px: 1.15,
+                      py: 0.8,
+                      borderRight: { sm: `1px solid ${alpha(muiTheme.palette.divider, 0.75)}` },
+                    }}
+                  >
+                    <Box
+                      sx={{
+                        width: 28,
+                        height: 28,
+                        borderRadius: 2,
+                        display: "grid",
+                        placeItems: "center",
+                        flexShrink: 0,
+                        color: exposed ? "primary.main" : "text.disabled",
+                        bgcolor: alpha(muiTheme.palette.primary.main, exposed ? 0.12 : 0.045),
+                      }}
+                    >
+                      <PublicIcon sx={{ fontSize: 17 }} />
+                    </Box>
+                    <Typography
+                      variant="caption"
+                      noWrap
+                      sx={{ flex: 1, minWidth: 0, fontWeight: 650, color: exposed ? "text.primary" : "text.secondary" }}
+                    >
+                      {t("mcp.card.expose")}
+                    </Typography>
+                    <Switch
+                      checked={exposed}
+                      onChange={(e) => handleToggleExpose(e.target.checked)}
+                      size="small"
+                      slotProps={{ input: { "aria-label": t("mcp.card.expose") } }}
+                    />
+                  </Box>
                 </Tooltip>
-                <Tooltip title={t("mcp.card.copyJson")}>
-                  <IconButton size="small" onClick={handleCopyServerJson} sx={{ color: "text.secondary" }}>
-                    <DataObjectIcon fontSize="small" />
-                  </IconButton>
+
+                <Tooltip title={t("mcp.card.appsHelp")} placement="top">
+                  <Box
+                    sx={{
+                      minWidth: 0,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 0.8,
+                      px: 1.15,
+                      py: 0.8,
+                    }}
+                  >
+                    <Box
+                      sx={{
+                        width: 28,
+                        height: 28,
+                        borderRadius: 2,
+                        display: "grid",
+                        placeItems: "center",
+                        flexShrink: 0,
+                        color: appsEnabled ? "secondary.main" : "text.disabled",
+                        bgcolor: alpha(muiTheme.palette.secondary.main, appsEnabled ? 0.12 : 0.045),
+                      }}
+                    >
+                      <WidgetsIcon sx={{ fontSize: 17 }} />
+                    </Box>
+                    <Typography
+                      variant="caption"
+                      noWrap
+                      sx={{ flex: 1, minWidth: 0, fontWeight: 650, color: appsEnabled ? "text.primary" : "text.secondary" }}
+                    >
+                      {t("mcp.card.apps")}
+                    </Typography>
+                    <Switch
+                      checked={appsEnabled}
+                      onChange={(e) => handleToggleApps(e.target.checked)}
+                      size="small"
+                      color="secondary"
+                      slotProps={{ input: { "aria-label": t("mcp.card.apps") } }}
+                    />
+                  </Box>
                 </Tooltip>
-                <CopyLinkButton target={{ kind: "mcp-server", id: name }} sx={{ color: "text.secondary" }} />
+
+                <Tooltip title={t("mcp.card.skillsHelp")} placement="top">
+                  <Box
+                    sx={{
+                      minWidth: 0,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 0.8,
+                      px: 1.15,
+                      py: 0.8,
+                    }}
+                  >
+                    <Box
+                      sx={{
+                        width: 28,
+                        height: 28,
+                        borderRadius: 2,
+                        display: "grid",
+                        placeItems: "center",
+                        flexShrink: 0,
+                        color: skillsEnabled ? "warning.main" : "text.disabled",
+                        bgcolor: alpha(muiTheme.palette.warning.main, skillsEnabled ? 0.12 : 0.045),
+                      }}
+                    >
+                      <AutoAwesomeIcon sx={{ fontSize: 17 }} />
+                    </Box>
+                    <Typography
+                      variant="caption"
+                      noWrap
+                      sx={{ flex: 1, minWidth: 0, fontWeight: 650, color: skillsEnabled ? "text.primary" : "text.secondary" }}
+                    >
+                      {t("mcp.card.skills")}
+                    </Typography>
+                    <Switch
+                      checked={skillsEnabled}
+                      onChange={(e) => handleToggleSkills(e.target.checked)}
+                      size="small"
+                      color="warning"
+                      slotProps={{ input: { "aria-label": t("mcp.card.skills") } }}
+                    />
+                  </Box>
+                </Tooltip>
+
+                {exposed && (
+                  <Box
+                    sx={{
+                      gridColumn: "1 / -1",
+                      display: "flex",
+                      alignItems: "center",
+                      minWidth: 0,
+                      pl: 1.35,
+                      pr: 0.55,
+                      py: 0.45,
+                      borderTop: `1px solid ${alpha(muiTheme.palette.divider, 0.75)}`,
+                      bgcolor: alpha(muiTheme.palette.background.paper, 0.35),
+                    }}
+                  >
+                    <Typography
+                      variant="caption"
+                      sx={{
+                        flex: 1,
+                        minWidth: 0,
+                        color: "text.secondary",
+                        fontFamily: "monospace",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                      title={proxyUrl}
+                    >
+                      {proxyUrl}
+                    </Typography>
+                    <Tooltip title={t("mcp.card.copyEndpoint")}>
+                      <IconButton size="small" onClick={handleCopyProxyUrl} sx={{ color: "text.secondary" }}>
+                        <ContentCopyIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                    <Tooltip title={t("mcp.card.copyJson")}>
+                      <IconButton size="small" onClick={handleCopyServerJson} sx={{ color: "text.secondary" }}>
+                        <DataObjectIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                    <CopyLinkButton target={{ kind: "mcp-server", id: name }} sx={{ color: "text.secondary" }} />
+                  </Box>
+                )}
               </Box>
-            )}
+            </AdvancedSection>
           </Box>
         ) : (
           <>

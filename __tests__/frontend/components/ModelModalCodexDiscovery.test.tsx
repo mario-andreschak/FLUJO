@@ -15,7 +15,11 @@ import ModelModal from '@/frontend/components/models/modal';
 
 const model: Model = { id: 'subscription', provider: 'codex', adapter: 'codex-cli', name: 'saved-model', displayName: 'My Codex', ApiKey: '', baseUrl: '', promptTemplate: '' };
 
-beforeEach(() => { mockDiscover.mockReset(); });
+beforeEach(() => {
+  mockDiscover.mockReset();
+  // Effort and speed sit under the form's advanced options (#1567).
+  window.localStorage.setItem('flujo-ui:advanced:model-form', 'true');
+});
 
 it('clears another model output ceiling when selecting Free whose catalogue ceiling is unknown', async () => {
   mockDiscover.mockResolvedValue([
