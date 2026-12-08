@@ -49,7 +49,7 @@
     },
     {
       "file": "src/backend/services/mcp/index.ts",
-      "maxLines": 2441,
+      "maxLines": 2438,
       "modules": [
         "src/backend/services/mcp/serviceRegistries.ts",
         "src/backend/services/mcp/serverConfigSave.ts",
