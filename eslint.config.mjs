@@ -202,4 +202,13 @@ export default defineConfig([
       'react/display-name': 'off',
     },
   },
+  {
+    // test-baseline.json is checked on Linux only, so a test skipped there by a platform check
+    // needs its intentionalSkips entry before the merge (#1590).
+    files: ['__tests__/**/*.{js,jsx,ts,tsx}'],
+    plugins: { flujo },
+    rules: {
+      'flujo/platform-skip-needs-baseline': 'error',
+    },
+  },
 ]);
