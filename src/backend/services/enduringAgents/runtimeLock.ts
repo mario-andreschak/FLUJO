@@ -626,7 +626,11 @@ async function observeOwnedBirthRound(pid: number, clock: PersonaRuntimeClock): 
       return { marker: observation.marker, failure, attempts };
     }
     failure = observation.failure ?? 'probe returned an invalid birth identity';
-    if (attempts < OWN_PROCESS_BIRTH_PROBE_ATTEMPTS) await clock.sleep(OWN_PROCESS_BIRTH_PROBE_RETRY_MS);
+    const leftAfterPause = endsAt - clock.monotonicNow() - OWN_PROCESS_BIRTH_PROBE_RETRY_MS;
+    if (attempts >= OWN_PROCESS_BIRTH_PROBE_ATTEMPTS || leftAfterPause < OWNED_PROBE_MIN_TRY_MS) {
+      return { failure, attempts };
+    }
+    await clock.sleep(OWN_PROCESS_BIRTH_PROBE_RETRY_MS);
   }
 }
 

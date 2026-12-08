@@ -24,14 +24,15 @@ import {
 } from '@/backend/services/workspace/layoutReadiness';
 import { discoverWorkspaces, type DiscoveryOutcome } from '@/frontend/utils/workspaceDiscovery';
 
-const ATTEMPT_MS = 5_000;
+let attemptMs = 5_000;
 let heals = false;
 const restart = jest.fn((): Promise<unknown> => {
+  const willHeal = heals;
   const attempt = new Promise((resolve, reject) => {
     setTimeout(() => {
-      if (heals) resolve('ready');
+      if (willHeal) resolve('ready');
       else reject(new Error('Another FLUJO process is moving the workspace folders.'));
-    }, ATTEMPT_MS);
+    }, attemptMs);
   });
   setWorkspaceLayoutPreparation(attempt, restart);
   return attempt;
@@ -70,6 +71,7 @@ async function settle(outcome: Promise<DiscoveryOutcome>, limitMs: number): Prom
 
 beforeEach(() => {
   jest.useFakeTimers();
+  attemptMs = 5_000;
   heals = false;
   restart.mockClear();
 });
@@ -98,4 +100,18 @@ it('opens the workspace once a retried preparation succeeds', async () => {
   expect(outcome).toMatchObject({ kind: 'ready' });
   expect(codes).not.toContain('WORKSPACE_LAYOUT_PREPARING');
   expect(getWorkspaceLayoutStatus()).toBe('ready');
+});
+
+it('keeps showing progress when one quick failure is followed by a long, healthy move', async () => {
+  attemptMs = 200;
+  void restart();
+  attemptMs = 4 * 60_000;
+  heals = true;
+  const codes: unknown[] = [];
+
+  const outcome = await settle(discover(codes), 10 * 60_000);
+  expect(outcome).toMatchObject({ kind: 'ready' });
+  expect(codes).toContain('WORKSPACE_LAYOUT_PREPARING');
+  expect(codes).not.toContain('WORKSPACE_LAYOUT_UNAVAILABLE');
+  expect(restart).toHaveBeenCalledTimes(2);
 });

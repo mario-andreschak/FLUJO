@@ -15,6 +15,7 @@ import {
 import { mcpService } from '@/backend/services/mcp';
 import {
   getWorkspaceLayoutStatus,
+  hasWorkspaceLayoutFailedRepeatedly,
   isWorkspaceLayoutRetrying,
   waitForWorkspaceLayoutReady,
   waitForWorkspaceLayoutRetry,
@@ -36,13 +37,13 @@ import { AccountsDamagedError } from '@/backend/services/accounts/store';
 const log = createLogger('app/api/workspaces');
 
 /**
- * "Being migrated" resets the page's patience, so it is only for a preparation
- * that has not failed yet. Once one failed, anything but ready is
+ * "Being migrated" resets the page's patience, so it stops once two attempts
+ * in a row have failed. From then until one succeeds, anything but ready is
  * "unavailable", and a preparation that never heals ends on that screen.
  */
 function layoutUnavailableResponse(layoutStatus: WorkspaceLayoutStatus): NextResponse | null {
   if (layoutStatus !== 'ready') {
-    const preparing = layoutStatus === 'preparing' && !isWorkspaceLayoutRetrying();
+    const preparing = layoutStatus === 'preparing' && !hasWorkspaceLayoutFailedRepeatedly();
     return NextResponse.json(
       {
         error: preparing

@@ -154,6 +154,15 @@ export function isWorkspaceLayoutRetrying(): boolean {
 }
 
 /**
+ * True once two attempts in a row have failed. One quick failure (another
+ * FLUJO held the lock, a file was busy) is often followed by a long, healthy
+ * attempt; a second failure means it is not healing by itself yet.
+ */
+export function hasWorkspaceLayoutFailedRepeatedly(): boolean {
+  return retryState().failures >= 2;
+}
+
+/**
  * Wait until the next attempt of a failed preparation has succeeded or failed
  * again, starting it as soon as it is due. Ends at the deadline even while the
  * attempt still runs, so a caller can report progress on a long preparation.

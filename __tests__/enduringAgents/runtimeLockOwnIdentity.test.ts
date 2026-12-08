@@ -280,7 +280,7 @@ describe('Persona runtime own-process birth identity', () => {
     for (let later = 0; later < 3; later += 1) {
       const next = await round();
       expect(next.timeouts).toEqual([120_000]);
-      expect(next.spent).toBeLessThanOrEqual(120_100);
+      expect(next.spent).toBeLessThanOrEqual(120_000);
     }
   });
 
