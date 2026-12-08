@@ -172,7 +172,7 @@
     "slate": "^0.147.4",
     "slate-dom": "^0.147.3",
     "slate-history": "^0.144.0",
-    "slate-react": "^0.147.6",
+    "slate-react": "^0.147.7",
     "smol-toml": "1.9.1",
     "undici": "^8.14.0",
     "unpdf": "1.9.1",
