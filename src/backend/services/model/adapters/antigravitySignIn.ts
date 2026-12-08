@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import os from 'node:os';
 import path from 'node:path';
 import { createLogger } from '@/utils/logger';
+import { getDataDir } from '@/utils/paths';
 import { mayUseComputerSignIn } from '@/backend/services/accounts/hostAccess';
 import type { ModelCaller } from './types';
 
@@ -27,9 +27,9 @@ import type { ModelCaller } from './types';
 
 const log = createLogger('backend/services/model/adapters/antigravitySignIn');
 
-/** Which Google sign-in an account run uses: the one of the computer's Antigravity CLI. */
+/** Which Google sign-in an account run uses: the one in FLUJO's account profile of the Antigravity CLI. */
 export function antigravitySignInKey(): string {
-  return path.resolve(process.env.ANTIGRAVITY_CLI_HOME?.trim() || os.homedir());
+  return path.join(getDataDir(), 'antigravity', 'account');
 }
 
 export type AntigravitySignInRule =
@@ -173,6 +173,11 @@ export function runAntigravityRecheck<T>(task: () => Promise<T>): Promise<T> {
   return state.rechecks.run(true, task);
 }
 
+/** Inside the person's own Test model, where a sign-in that needs to be signed in again is tried once more. */
+export function isAntigravityRecheck(): boolean {
+  return state.rechecks.getStore() === true;
+}
+
 /** An account run completed. Only inside the person's own test does that lift a suspension stop. */
 export function antigravitySignInWorked(): void {
   if (state.rechecks.getStore() && state.suspensions.delete(antigravitySignInKey())) {
@@ -182,6 +187,11 @@ export function antigravitySignInWorked(): void {
 
 function stoppedBySuspension(): string | undefined {
   return state.rechecks.getStore() ? undefined : state.suspensions.get(antigravitySignInKey());
+}
+
+/** Signing in or out of the computer's sign-in: only the person it belongs to. Suspension does not block it. */
+export async function assertAntigravitySignInHolder(): Promise<void> {
+  if (!(await mayUseComputerSignIn())) throw new AntigravitySignInError('antigravity_sign_in_one_person', ONE_PERSON_MESSAGE);
 }
 
 /** Right before an account run starts: this person may use the sign-in, and Google has not suspended it. */

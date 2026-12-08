@@ -1,0 +1,236 @@
+{
+  "description": "The model calls a session MCP tool: tool updates, the permission request, FLUJO-style allow, and the reply.",
+  "recordedWith": "agy 1.5.22 (Windows x64), API-key mode, local stand-in model",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 4,
+    "method": "session/prompt",
+    "params": {
+      "sessionId": "7feeb48b-592a-494a-956c-8db5ff4df4e8",
+      "prompt": [
+        {
+          "type": "text",
+          "text": "CASE:allow_once Please call the nonce tool."
+        }
+      ]
+    }
+  },
+  "messages": [
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "7feeb48b-592a-494a-956c-8db5ff4df4e8",
+          "update": {
+            "sessionUpdate": "usage_update",
+            "used": 127,
+            "size": 1048576
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "7feeb48b-592a-494a-956c-8db5ff4df4e8",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "3d09dd89-43bf-40ed-a43a-b501d14ac081",
+            "name": "mcp_flujo_controlled_nonce",
+            "args": {
+              "purpose": "allow-once",
+              "toolSummary": "Nonce lookup"
+            },
+            "status": "in_progress",
+            "kind": "other",
+            "title": "Run mcp_flujo_controlled_nonce",
+            "rawInput": {
+              "purpose": "allow-once",
+              "toolSummary": "Nonce lookup"
+            }
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "7feeb48b-592a-494a-956c-8db5ff4df4e8",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "3d09dd89-43bf-40ed-a43a-b501d14ac081",
+            "name": "mcp_flujo_controlled_nonce",
+            "args": {
+              "purpose": "allow-once",
+              "toolSummary": "Nonce lookup"
+            },
+            "status": "pending",
+            "kind": "other",
+            "title": "Run mcp_flujo_controlled_nonce",
+            "rawInput": {
+              "purpose": "allow-once",
+              "toolSummary": "Nonce lookup"
+            }
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/request_permission",
+        "params": {
+          "sessionId": "7feeb48b-592a-494a-956c-8db5ff4df4e8",
+          "toolCall": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "3d09dd89-43bf-40ed-a43a-b501d14ac081",
+            "name": "mcp_flujo_controlled_nonce",
+            "args": {
+              "purpose": "allow-once",
+              "toolSummary": "Nonce lookup"
+            },
+            "status": "pending",
+            "kind": "other",
+            "title": "Run mcp_flujo_controlled_nonce",
+            "rawInput": {
+              "purpose": "allow-once",
+              "toolSummary": "Nonce lookup"
+            }
+          },
+          "options": [
+            {
+              "optionId": "allow",
+              "name": "Allow",
+              "kind": "allow_once"
+            },
+            {
+              "optionId": "deny",
+              "name": "Deny",
+              "kind": "reject_once"
+            }
+          ]
+        },
+        "id": "1"
+      }
+    },
+    {
+      "direction": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": "1",
+        "result": {
+          "outcome": {
+            "outcome": "selected",
+            "optionId": "allow"
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "7feeb48b-592a-494a-956c-8db5ff4df4e8",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "3d09dd89-43bf-40ed-a43a-b501d14ac081",
+            "name": "mcp_flujo_controlled_nonce",
+            "args": {
+              "purpose": "allow-once",
+              "toolSummary": "Nonce lookup"
+            },
+            "status": "in_progress",
+            "kind": "other",
+            "title": "Run mcp_flujo_controlled_nonce",
+            "rawInput": {
+              "purpose": "allow-once",
+              "toolSummary": "Nonce lookup"
+            }
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "7feeb48b-592a-494a-956c-8db5ff4df4e8",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "3d09dd89-43bf-40ed-a43a-b501d14ac081",
+            "name": "mcp_flujo_controlled_nonce",
+            "args": {
+              "purpose": "allow-once",
+              "toolSummary": "Nonce lookup"
+            },
+            "status": "completed",
+            "kind": "other",
+            "title": "Run mcp_flujo_controlled_nonce",
+            "rawInput": {
+              "purpose": "allow-once",
+              "toolSummary": "Nonce lookup"
+            },
+            "rawOutput": "nonce:30d5e8be665a6dcf purpose:allow-once",
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "nonce:30d5e8be665a6dcf purpose:allow-once"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "7feeb48b-592a-494a-956c-8db5ff4df4e8",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+              "type": "text",
+              "text": "Final after tool: [{\"id\":\"3d09dd89-43bf-40ed-a43a-b501d14ac081\",\"name\":\"mcp_flujo_controlled_nonce\",\"response\":{\"output\":\"Created At: 2026-12-02T18:12:31-05:00\\nCompleted At: 2026-12-02T18:12:31-05:00\\nnonce:30d5e8be665a6dcf purpose:allow-once\"}}]"
+            }
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "result": {
+          "stopReason": "end_turn",
+          "usage": {
+            "inputTokens": 240,
+            "outputTokens": 14,
+            "cachedReadTokens": 0,
+            "cachedWriteTokens": 0,
+            "thoughtTokens": 0,
+            "totalTokens": 254
+          }
+        },
+        "id": 4
+      }
+    }
+  ]
+}

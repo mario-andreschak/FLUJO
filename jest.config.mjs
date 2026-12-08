@@ -60,6 +60,8 @@ const esmOnlyTestPackages = [
   "pkce-challenge",
   "@modelcontextprotocol/ext-tasks",
   "unpdf",
+  // The Antigravity CLI's ACP client library (ESM only).
+  "@agentclientprotocol/sdk",
 ];
 
 function allowEsmOnlyPackages(patterns = []) {

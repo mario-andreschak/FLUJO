@@ -1,0 +1,128 @@
+{
+  "description": "One plain prompt: thoughts, title, answer chunks, usage update and the reply with usage.",
+  "recordedWith": "agy 1.5.22 (Windows x64), API-key mode, local stand-in model",
+  "request": {
+    "jsonrpc": "2.0",
+    "id": 4,
+    "method": "session/prompt",
+    "params": {
+      "sessionId": "285a77a2-9cd9-466e-87a6-d7ae148b7ec1",
+      "prompt": [
+        {
+          "type": "text",
+          "text": "Say hello to the world."
+        }
+      ]
+    }
+  },
+  "updates": [
+    {
+      "jsonrpc": "2.0",
+      "method": "session/update",
+      "params": {
+        "sessionId": "285a77a2-9cd9-466e-87a6-d7ae148b7ec1",
+        "update": {
+          "sessionUpdate": "agent_thought_chunk",
+          "content": {
+            "type": "text",
+            "text": "Considering the greeting."
+          }
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "session/update",
+      "params": {
+        "sessionId": "285a77a2-9cd9-466e-87a6-d7ae148b7ec1",
+        "update": {
+          "sessionUpdate": "agent_thought_chunk",
+          "content": {
+            "type": "text",
+            "text": "Planning a short answer."
+          }
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "session/update",
+      "params": {
+        "sessionId": "285a77a2-9cd9-466e-87a6-d7ae148b7ec1",
+        "update": {
+          "sessionUpdate": "session_info_update",
+          "title": "Greeting Probe Title"
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "session/update",
+      "params": {
+        "sessionId": "285a77a2-9cd9-466e-87a6-d7ae148b7ec1",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Hello"
+          }
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "session/update",
+      "params": {
+        "sessionId": "285a77a2-9cd9-466e-87a6-d7ae148b7ec1",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": ", world. "
+          }
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "session/update",
+      "params": {
+        "sessionId": "285a77a2-9cd9-466e-87a6-d7ae148b7ec1",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Second sentence."
+          }
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "session/update",
+      "params": {
+        "sessionId": "285a77a2-9cd9-466e-87a6-d7ae148b7ec1",
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 1050,
+          "size": 1048576
+        }
+      }
+    }
+  ],
+  "reply": {
+    "jsonrpc": "2.0",
+    "result": {
+      "stopReason": "end_turn",
+      "usage": {
+        "inputTokens": 600,
+        "outputTokens": 50,
+        "cachedReadTokens": 400,
+        "cachedWriteTokens": 0,
+        "thoughtTokens": 30,
+        "totalTokens": 1050
+      }
+    },
+    "id": 4
+  }
+}

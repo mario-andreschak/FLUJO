@@ -2,15 +2,19 @@
 
 // Resolve Google's official CLI, including a freshly installed Windows CLI
 // that is not yet visible in this process's inherited PATH. No FLUJO shim.
+// FLUJO talks to it through `agy acp`, so the CLI must offer the ACP flags.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const run = promisify(execFile);
-const minimumVersion = '1.3.3';
+const minimumVersion = '1.5.22';
+const requiredAcpFlags = ['--gemini-dir', '--agent', '--process-per-session', '--disable-telemetry', '--log-file', '--login'];
 let installation;
 let verified;
+/** The identity of an older 1.x binary Google's installer already ran for; it is not run again for it. */
+let updatedFrom;
 
 function candidates(env = process.env, platform = process.platform, home = os.homedir()) {
   const name = platform === 'win32' ? 'agy.exe' : 'agy';
@@ -25,10 +29,22 @@ function findBinary() {
   return candidates().find(file => { try { return fs.statSync(file).isFile(); } catch { return false; } });
 }
 
-function supportedVersion(version) {
+function parse(version) {
   const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
-  return Boolean(match && Number(match[1]) === 1
-    && (Number(match[2]) > 3 || (Number(match[2]) === 3 && Number(match[3]) >= 3)));
+  return match ? match.slice(1).map(Number) : undefined;
+}
+
+function supportedVersion(version) {
+  const parts = parse(version);
+  const minimum = parse(minimumVersion);
+  return Boolean(parts && parts[0] === 1
+    && (parts[1] > minimum[1] || (parts[1] === minimum[1] && parts[2] >= minimum[2])));
+}
+
+/** An older 1.x release FLUJO can bring up to date with Google's own installer. */
+function olderRelease(version) {
+  const parts = parse(version);
+  return Boolean(parts && parts[0] === 1 && !supportedVersion(version));
 }
 
 function runtimeError(code, message, version) {
@@ -36,17 +52,21 @@ function runtimeError(code, message, version) {
 }
 
 function versionError(version) {
-  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
-  if (!match) return runtimeError('AGY_OUTDATED', `Update the official Antigravity CLI to a supported version (${minimumVersion} or newer in the 1.x series). Run "agy update", then retry.`);
-  if (Number(match[1]) > 1) {
+  const parts = parse(version);
+  if (!parts) return runtimeError('AGY_OUTDATED', `Update the official Antigravity CLI to a supported version (${minimumVersion} or newer in the 1.x series). Run "agy update", then retry.`);
+  if (parts[0] > 1) {
     return runtimeError('AGY_UNSUPPORTED_MAJOR', `Antigravity CLI ${version} is newer than this FLUJO version supports (1.x from ${minimumVersion}). Update FLUJO, then retry.`, version);
   }
   return runtimeError('AGY_OUTDATED', `Antigravity CLI ${version} is too old for FLUJO. Run "agy update" to get ${minimumVersion} or newer in the 1.x series, then retry.`, version);
 }
 
-async function qualify(binary) {
+function identityOf(binary) {
   const stat = fs.statSync(binary, { bigint: true });
-  const identity = `${binary}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+  return `${binary}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+}
+
+async function qualify(binary) {
+  const identity = identityOf(binary);
   if (verified?.identity === identity) return verified;
   const options = { timeout: 15000, maxBuffer: 256 * 1024, windowsHide: true,
     env: { ...process.env, AGY_CLI_DISABLE_AUTO_UPDATE: 'true' } };
@@ -56,11 +76,11 @@ async function qualify(binary) {
     return run(binary, args, { ...options, timeout: 60000 });
   });
   const version = (await probe(['--version'])).stdout.trim();
-  if (!supportedVersion(version)) throw versionError(version);
-  const result = await probe(['--input-format', 'stream-json', '--output-format', 'stream-json',
-    '--agent', 'flujo', '--disable-slash-commands', '--print-timeout', '1m', '--help']);
+  if (!supportedVersion(version)) throw Object.assign(versionError(version), { identity });
+  // agy prints its help to stderr and exits 0.
+  const result = await probe(['acp', '--help']);
   const help = result.stdout + result.stderr;
-  for (const flag of ['--input-format', '--output-format', '--agent', '--disable-slash-commands', '--print-timeout']) {
+  for (const flag of requiredAcpFlags) {
     if (!help.includes(flag)) throw runtimeError('AGY_INCOMPATIBLE', 'This Antigravity CLI does not support the required FLUJO integration. Update the CLI and FLUJO.');
   }
   verified = { identity, binary, version };
@@ -80,21 +100,54 @@ async function install() {
   }
 }
 
-async function resolveBinary() {
+/** One vendor install at a time, shared by every caller. */
+function installOnce() {
+  if (!installation) installation = install().finally(() => { installation = undefined; });
+  return installation;
+}
+
+function startFailed(error) {
+  if (/^AGY_/.test(error?.code ?? '')) return error;
+  return runtimeError('AGY_START_FAILED', 'The official Antigravity CLI could not start. Repair its installation and retry.');
+}
+
+async function resolveRuntime() {
   let binary = findBinary();
   if (!binary) {
-    if (!installation) installation = install().finally(() => { installation = undefined; });
-    try { await installation; } catch {
+    try { await installOnce(); } catch {
       throw runtimeError('AGY_MISSING', 'Could not install the official Antigravity CLI. Check internet access and installation permissions, then retry, or install it from https://antigravity.google/cli.');
     }
     binary = findBinary();
   }
   if (!binary) throw runtimeError('AGY_MISSING', 'Antigravity CLI was not found after installation. Install agy for the operating-system user running FLUJO, then retry.');
-  try { await qualify(binary); } catch (error) {
-    if (/^AGY_/.test(error?.code ?? '')) throw error;
-    throw runtimeError('AGY_START_FAILED', 'The official Antigravity CLI could not start. Repair its installation and retry.');
+  try {
+    const { version } = await qualify(binary);
+    return { binary, version };
+  } catch (error) {
+    // An older 1.x cannot speak to FLUJO; Google's installer brings it to the latest release, once.
+    if (error?.code !== 'AGY_OUTDATED' || !olderRelease(error.version) || updatedFrom === error.identity) throw startFailed(error);
+    updatedFrom = error.identity;
+    await installOnce().catch(() => {});
+    const updated = findBinary();
+    if (!updated) throw versionError(error.version);
+    try {
+      const { version } = await qualify(updated);
+      return { binary: updated, version };
+    } catch (retry) {
+      throw startFailed(retry);
+    }
   }
-  return binary;
 }
 
-module.exports = { candidates, findBinary, resolveBinary, supportedVersion, minimumVersion, versionError };
+async function resolveBinary() {
+  return (await resolveRuntime()).binary;
+}
+
+/** Check the binary again on the next start, for example when agy reported a version other than the checked one. */
+function forgetRuntime() {
+  verified = undefined;
+}
+
+module.exports = {
+  candidates, findBinary, resolveBinary, resolveRuntime, forgetRuntime, supportedVersion, minimumVersion, requiredAcpFlags, versionError,
+};

@@ -1,0 +1,370 @@
+import path from 'node:path';
+import * as nodeModule from 'node:module';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { promises as fs } from 'node:fs';
+import { createLogger } from '@/utils/logger';
+import { getDataDir } from '@/utils/paths';
+import { getWorkspaceDataDir } from '@/utils/workspace';
+import { antigravityProblem, runtimeProblem } from './antigravityAcpErrors';
+
+/**
+ * FLUJO's own agy profiles. One persistent profile holds the computer's Google
+ * sign-in (`account`); each Gemini API key gets its own (`key-<hmac>`). agy owns
+ * everything inside a profile's `gemini/` folder except the three files FLUJO
+ * writes there (its agent, its settings and an empty MCP configuration). FLUJO
+ * never reads a file agy wrote; it only deletes a closed conversation's own
+ * files by their exact names.
+ */
+
+const log = createLogger('backend/services/model/adapters/antigravityAcpProfile');
+
+export const ANTIGRAVITY_CLI_VERSION = '1.5.22+ (1.x)';
+export const ANTIGRAVITY_CLI_TIMEOUT_MS = 5 * 60 * 1000;
+
+export interface AntigravityProfile {
+  readonly id: 'account' | `key-${string}`;
+  readonly mode: 'account' | 'api-key';
+  readonly root: string;
+  readonly geminiDir: string;
+  readonly workDir: string;
+  readonly logDir: string;
+}
+
+export type AgyPurpose = 'session' | 'sign-in';
+
+/** All profiles of this FLUJO installation; shared by every workspace and never part of a snapshot. */
+export function antigravityProfilesRoot(): string {
+  return path.join(getDataDir(), 'antigravity');
+}
+
+function profileAt(id: AntigravityProfile['id']): AntigravityProfile {
+  const root = path.join(antigravityProfilesRoot(), id);
+  return {
+    id, mode: id === 'account' ? 'account' : 'api-key', root,
+    geminiDir: path.join(root, 'gemini'), workDir: path.join(root, 'work'), logDir: path.join(root, 'logs'),
+  };
+}
+
+export function antigravityAccountProfile(): AntigravityProfile {
+  return profileAt('account');
+}
+
+const PROFILE_ID = /^(?:account|key-[a-f0-9]{24})$/;
+
+export function isAntigravityProfileId(value: string): value is AntigravityProfile['id'] {
+  return PROFILE_ID.test(value);
+}
+
+export function antigravityProfileById(id: AntigravityProfile['id']): AntigravityProfile {
+  if (!isAntigravityProfileId(id)) throw new Error('Invalid Antigravity profile.');
+  return profileAt(id);
+}
+
+/** The secret of each data folder, read once. */
+const secrets = new Map<string, Promise<Buffer>>();
+
+async function readSecret(file: string): Promise<Buffer | undefined> {
+  const existing = await fs.readFile(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return undefined;
+    throw error;
+  });
+  return existing?.length === 32 ? existing : undefined;
+}
+
+async function profileSecret(file: string): Promise<Buffer> {
+  await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+  const existing = await readSecret(file);
+  if (existing) return existing;
+  const fresh = randomBytes(32);
+  try {
+    await fs.writeFile(file, fresh, { mode: 0o600, flag: 'wx' });
+    return fresh;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    // Another FLUJO process wrote it first; a damaged secret only means new key profiles (their conversations replay once).
+    const written = await readSecret(file);
+    if (written) return written;
+    await writeAtomically(file, fresh);
+    return fresh;
+  }
+}
+
+/** The profile of one Gemini API key. The key itself never reaches a file or folder name. */
+export async function antigravityProfileFor(apiKey: string): Promise<AntigravityProfile> {
+  if (!apiKey) return antigravityAccountProfile();
+  const file = path.join(antigravityProfilesRoot(), 'profile-secret');
+  let pending = secrets.get(file);
+  if (!pending) {
+    pending = profileSecret(file);
+    secrets.set(file, pending);
+    pending.catch(() => secrets.delete(file));
+  }
+  const digest = createHmac('sha256', await pending).update(apiKey).digest('hex').slice(0, 24);
+  return profileAt(`key-${digest}`);
+}
+
+// ---------------------------------------------------------------------------
+// Files FLUJO owns inside a profile
+// ---------------------------------------------------------------------------
+
+/** FLUJO's private agent: no native tools, only the session's MCP tools (`--process-per-session`). */
+export const ANTIGRAVITY_AGENT_FILE = [
+  '---',
+  'name: flujo',
+  'description: Runs only the tools FLUJO grants for this conversation.',
+  'mainAgent: true',
+  'subagent: false',
+  'inheritCustomizations: false',
+  'tools: []',
+  'commandExecutionPolicy: off',
+  '---',
+  'You run inside FLUJO. Follow the system instructions given inside <system_instructions> in the conversation text.',
+  'Use only the tools FLUJO provides; their names start with mcp_flujo_. Do not read files, run commands,',
+  'browse, create subagents or start background tasks. FLUJO asks the person for approval when a tool needs it.',
+  '',
+].join('\n');
+
+/** Every tool asks before it runs, in agy's default mode. `always-proceed` is never written. */
+export const ANTIGRAVITY_SETTINGS = {
+  agentMode: 'default', toolPermission: 'request-review', artifactReviewPolicy: 'asks-for-review',
+  notifications: false, showTips: false, useG1Credits: false,
+  permissions: { allow: [], deny: ['read_file(*)', 'write_file(*)', 'command(*)', 'unsandboxed(*)', 'read_url(*)', 'execute_url(*)'], ask: [] },
+} as const;
+
+function ownedFiles(profile: AntigravityProfile): Array<[string, string]> {
+  return [
+    [path.join(profile.geminiDir, 'config', 'agents', 'flujo.md'), ANTIGRAVITY_AGENT_FILE],
+    [path.join(profile.geminiDir, 'config', 'mcp_config.json'), '{"mcpServers":{}}'],
+    [path.join(profile.geminiDir, 'antigravity-cli', 'settings.json'), JSON.stringify(ANTIGRAVITY_SETTINGS)],
+    // agy resolves customizations from the repository root of its working folder; FLUJO owns that boundary.
+    [path.join(profile.workDir, '.git', 'HEAD'), 'ref: refs/heads/flujo\n'],
+    [path.join(profile.workDir, '.git', 'config'), '[core]\nrepositoryformatversion = 0\nbare = false\n'],
+    [gitConfigFile(profile), ''],
+  ];
+}
+
+function gitConfigFile(profile: AntigravityProfile): string {
+  return path.join(profile.root, 'git-config');
+}
+
+async function writeAtomically(file: string, content: string | Buffer): Promise<void> {
+  const temporary = `${file}.${randomUUID()}.tmp`;
+  try {
+    await fs.writeFile(temporary, content, { mode: 0o600 });
+    await fs.rename(temporary, file);
+  } finally {
+    await fs.rm(temporary, { force: true });
+  }
+}
+
+async function readOwned(file: string): Promise<string | undefined> {
+  return fs.readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return undefined;
+    throw error;
+  });
+}
+
+const preparing = new Map<string, Promise<void>>();
+
+async function prepareNow(profile: AntigravityProfile): Promise<void> {
+  await Promise.all([
+    path.join(profile.geminiDir, 'config', 'agents'), path.join(profile.geminiDir, 'antigravity-cli'),
+    path.join(profile.workDir, '.git', 'objects'), path.join(profile.workDir, '.git', 'refs', 'heads'), profile.logDir,
+  ].map(directory => fs.mkdir(directory, { recursive: true, mode: 0o700 })));
+  // An agent file in the session folder would win over the profile's.
+  await fs.rm(path.join(profile.workDir, '.agents'), { recursive: true, force: true });
+  const files = ownedFiles(profile);
+  for (const [file, content] of files) {
+    if (await readOwned(file) !== content) await writeAtomically(file, content);
+  }
+  for (const [file, content] of files) {
+    if (await readOwned(file) !== content) throw antigravityProblem('agy_incompatible');
+  }
+  const marker = path.join(profile.root, 'last-used');
+  await fs.writeFile(marker, String(Date.now()), { mode: 0o600 });
+}
+
+/** Write FLUJO's files into the profile before every agy start, and check they are exactly FLUJO's. */
+export async function prepareAntigravityProfile(profile: AntigravityProfile): Promise<void> {
+  const previous = preparing.get(profile.root) ?? Promise.resolve();
+  const next = previous.catch(() => {}).then(() => prepareNow(profile));
+  preparing.set(profile.root, next);
+  try {
+    await next;
+  } finally {
+    if (preparing.get(profile.root) === next) preparing.delete(profile.root);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// How agy starts
+// ---------------------------------------------------------------------------
+
+const STRIPPED_ENVIRONMENT = /^(?:GOOGLE_|GEMINI_|GCLOUD_|CLOUDSDK_|AGY_|ANTIGRAVITY_|JETSKI_|GIT_|OPENAI_|ANTHROPIC_|AZURE_|VERTEX_|NODE_OPTIONS$|NODE_PATH$|BROWSER$|NO_BROWSER$|OAUTH_CALLBACK_)/i;
+
+/**
+ * FLUJO's own environment without credentials or settings meant for other
+ * programs, plus agy's update switch, no browser and a private git config.
+ * Home, app-data, temp and SSH variables pass through unchanged, so agy finds
+ * the computer's credential store the way it does when the person runs it.
+ *
+ * A key profile's agy gets its one Gemini API key as `GEMINI_API_KEY`, agy's
+ * documented variable. Its conversation workers inherit it; a key sent in
+ * `authenticate` instead makes agy start every worker before it knows the
+ * conversation, and the worker then leaves FLUJO's tools out.
+ */
+export function agyEnvironment(profile: AntigravityProfile, source: NodeJS.ProcessEnv = process.env, apiKey = ''): NodeJS.ProcessEnv {
+  const env = { ...source };
+  for (const [key, value] of Object.entries(env)) {
+    if (value === undefined || STRIPPED_ENVIRONMENT.test(key)) delete env[key];
+  }
+  const gitConfig = gitConfigFile(profile);
+  return {
+    ...env, AGY_CLI_DISABLE_AUTO_UPDATE: 'true', NO_BROWSER: 'true',
+    GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_SYSTEM: gitConfig, GIT_CONFIG_GLOBAL: gitConfig, GIT_TERMINAL_PROMPT: '0',
+    ...(profile.mode === 'api-key' && apiKey ? { GEMINI_API_KEY: apiKey } : {}),
+  };
+}
+
+/** `agy acp` with official flags only. A session front runs FLUJO's agent with one worker per conversation. */
+export function agyArguments(profile: AntigravityProfile, purpose: AgyPurpose, extraArgs: readonly string[] = []): string[] {
+  return purpose === 'session'
+    ? ['acp', '--gemini-dir', profile.geminiDir, '--process-per-session', '--agent', 'flujo', '--disable-telemetry',
+      '--log-file', path.join(profile.logDir, 'acp.log'), ...extraArgs]
+    : ['acp', '--gemini-dir', profile.geminiDir, '--disable-telemetry', '--log-file', path.join(profile.logDir, 'login.log'), ...extraArgs];
+}
+
+export interface AgyLaunch {
+  command: string;
+  args: string[];
+  cwd: string;
+  env: NodeJS.ProcessEnv;
+  /** The version `bin/antigravity-runtime.cjs` checked for this binary. */
+  version: string;
+}
+
+interface NativeRuntime {
+  findBinary(): string | undefined;
+  resolveRuntime(): Promise<{ binary: string; version: string }>;
+  forgetRuntime(): void;
+}
+
+function nativeRuntime(): NativeRuntime {
+  const nativeCreateRequire: typeof nodeModule.createRequire = Reflect.get(nodeModule, 'createRequire');
+  return nativeCreateRequire(path.join(process.cwd(), 'package.json'))('./bin/antigravity-runtime.cjs');
+}
+
+export function isAntigravityCliInstalled(): boolean {
+  return Boolean(nativeRuntime().findBinary());
+}
+
+/** The checked official binary and its version; a refusal comes as a fixed FLUJO problem. */
+export async function resolveAgyRuntime(options: { recheck?: boolean } = {}): Promise<{ binary: string; version: string }> {
+  const native = nativeRuntime();
+  if (options.recheck) native.forgetRuntime();
+  try {
+    return await native.resolveRuntime();
+  } catch (error) {
+    throw runtimeProblem(error);
+  }
+}
+
+/** Everything a start of agy needs. Tests wrap this one function to point agy at a stand-in model. */
+export async function agyLaunch(profile: AntigravityProfile, purpose: AgyPurpose, extraArgs: readonly string[] = [],
+  options: { recheck?: boolean; apiKey?: string } = {}): Promise<AgyLaunch> {
+  const { binary, version } = await resolveAgyRuntime(options);
+  return {
+    command: binary, args: agyArguments(profile, purpose, extraArgs), cwd: profile.workDir,
+    env: agyEnvironment(profile, process.env, options.apiKey), version,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Disk hygiene
+// ---------------------------------------------------------------------------
+
+const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9-]{7,127}$/;
+const SESSION_FILE_AGE_MS = 25 * 60 * 60 * 1000;
+const LOG_AGE_MS = 24 * 60 * 60 * 1000;
+const KEY_PROFILE_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const SWEEP_INTERVAL_MS = 10 * 60 * 1000;
+
+/** Delete one closed conversation's own files by their exact names. Nothing is opened or read. */
+export async function removeAgySessionFiles(profile: AntigravityProfile, sessionId: string): Promise<void> {
+  if (!SESSION_ID.test(sessionId)) return;
+  const data = path.join(profile.geminiDir, 'antigravity-cli');
+  await Promise.all([
+    path.join(data, 'conversations', `${sessionId}.db`), path.join(data, 'conversations', `${sessionId}.db-wal`),
+    path.join(data, 'conversations', `${sessionId}.db-shm`), path.join(data, 'brain', sessionId),
+    path.join(data, 'annotations', `${sessionId}.pbtxt`),
+  ].map(entry => fs.rm(entry, { recursive: true, force: true })));
+}
+
+async function olderThan(file: string, age: number, now: number): Promise<boolean> {
+  const stat = await fs.stat(file).catch(() => undefined);
+  return Boolean(stat && now - stat.mtimeMs > age);
+}
+
+async function sweepProfile(profile: AntigravityProfile, openSessions: ReadonlySet<string>, now: number): Promise<void> {
+  const conversations = path.join(profile.geminiDir, 'antigravity-cli', 'conversations');
+  for (const name of await fs.readdir(conversations).catch(() => [])) {
+    const id = /^(.+)\.db$/.exec(name)?.[1];
+    if (id && !openSessions.has(id) && await olderThan(path.join(conversations, name), SESSION_FILE_AGE_MS, now)) {
+      await removeAgySessionFiles(profile, id);
+    }
+  }
+  for (const name of await fs.readdir(profile.logDir).catch(() => [])) {
+    const file = path.join(profile.logDir, name);
+    if (await olderThan(file, LOG_AGE_MS, now)) await fs.rm(file, { force: true });
+  }
+}
+
+/** The print-mode tree of a workspace can still hold a sign-in file copied by a run that crashed. */
+async function removePrintModeTree(): Promise<void> {
+  const db = path.resolve(getWorkspaceDataDir(), 'db');
+  const tree = path.resolve(db, 'antigravity-cli-runtime');
+  if (path.dirname(tree) !== db) return;
+  await fs.rm(tree, { recursive: true, force: true });
+}
+
+export interface AntigravitySweepScope {
+  /** ACP sessions open in this FLUJO: their files stay. */
+  openSessions: ReadonlySet<string>;
+  /** Profiles with a running agy: they stay. */
+  runningProfiles: ReadonlySet<string>;
+}
+
+export async function sweepAntigravityProfiles(scope: AntigravitySweepScope, now = Date.now()): Promise<void> {
+  await removePrintModeTree();
+  const root = antigravityProfilesRoot();
+  for (const name of await fs.readdir(root).catch(() => [])) {
+    if (!isAntigravityProfileId(name)) continue;
+    const profile = profileAt(name);
+    // The account profile may hold agy's file-stored sign-in and is never removed.
+    if (name !== 'account' && !scope.runningProfiles.has(name)
+      && await olderThan(path.join(profile.root, 'last-used'), KEY_PROFILE_AGE_MS, now)) {
+      await fs.rm(profile.root, { recursive: true, force: true });
+      continue;
+    }
+    await sweepProfile(profile, scope.openSessions, now);
+  }
+}
+
+let lastSweep = 0;
+let sweeping: Promise<void> | undefined;
+
+/** Clean up on use, at most every ten minutes; a failed sweep retries on the next use. */
+export function scheduleAntigravityProfileSweep(scope: () => AntigravitySweepScope, now = Date.now()): void {
+  if (sweeping || now - lastSweep < SWEEP_INTERVAL_MS) return;
+  lastSweep = now;
+  sweeping = Promise.resolve().then(() => sweepAntigravityProfiles(scope(), now))
+    .catch(() => { log.warn('Antigravity profile cleanup will retry later'); lastSweep = 0; })
+    .finally(() => { sweeping = undefined; });
+}
+
+/** Test-only: let the next call sweep at once and wait for a running sweep. */
+export async function _resetAntigravityProfileSweepForTests(): Promise<void> {
+  await sweeping;
+  lastSweep = 0;
+  secrets.clear();
+}

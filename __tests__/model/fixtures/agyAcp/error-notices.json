@@ -1,0 +1,14 @@
+{
+  "description": "Upstream failures as agy reports them: an answer chunk that starts with a warning sign, then stopReason end_turn.",
+  "recordedWith": "agy 1.5.22 (Windows x64), API-key mode, local stand-in model",
+  "notices": [
+    "\n⚠ agent executor error: generating and executing: Error 403, Message: This service has been disabled in this account for violation of Terms of Service, Status: PERMISSION_DENIED, Details: [map[@type:type.googleapis.com/google.rpc.ErrorInfo domain:googleapis.com metadata:map[service:generativelanguage.googleapis.com] reason:TOS_VIOLATION]]\n",
+    "\n⚠ agent executor error: generating and executing: Error 500, Message: An internal error has occurred., Status: INTERNAL, Details: []\n",
+    "\n⚠ agent executor error: generating and executing: Error 404, Message: models/gemini-3.1-pro-preview is not found for API version v1beta, or is not supported for generateContent. Call ListModels to see the list of available models and their supported methods., Status: NOT_FOUND, Details: []\n",
+    "\n⚠ agent executor error: generating and executing: Error 429, Message: You exceeded your current quota, please check your plan and billing details., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.QuotaFailure violations:[map[quotaId:GenerateRequestsPerDayPerProjectPerModel-FreeTier quotaMetric:generativelanguage.googleapis.com/generate_content_free_tier_requests]]] map[@type:type.googleapis.com/google.rpc.ErrorInfo domain:googleapis.com metadata:map[quotaResetTimeStamp:2026-12-03T08:00:00Z] reason:QUOTA_EXHAUSTED] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:30s]]\n",
+    "\n⚠ agent executor error: generating and executing: Error 429, Message: Resource has been exhausted (e.g. check quota)., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.ErrorInfo domain:googleapis.com metadata:map[service:generativelanguage.googleapis.com] reason:RATE_LIMIT_EXCEEDED] map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:2s]]\n",
+    "\n⚠ agent executor error: generating and executing: Error 503, Message: The model is overloaded. Please try again later., Status: UNAVAILABLE, Details: []\n",
+    "\n⚠ agent executor error: generating and executing: Error 400, Message: API key not valid. Please pass a valid API key., Status: INVALID_ARGUMENT, Details: [map[@type:type.googleapis.com/google.rpc.ErrorInfo domain:googleapis.com metadata:map[service:generativelanguage.googleapis.com] reason:API_KEY_INVALID]]\n",
+    "\n⚠ There was a network issue connecting to the server, please try again.\n"
+  ]
+}

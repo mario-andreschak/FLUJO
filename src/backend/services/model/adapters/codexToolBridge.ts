@@ -50,6 +50,8 @@ export async function startCodexToolBridge(
   instructions?: string,
   requireStableToolIds = false,
   requireOwnedThread = false,
+  /** Told each time the client lists the tools, so a caller can wait until its tools are known. */
+  onListTools?: () => void,
 ): Promise<CodexToolBridge> {
   const token = randomBytes(16).toString('hex');
   const path = `/mcp/${token}`;
@@ -61,15 +63,18 @@ export async function startCodexToolBridge(
       { name: 'flujo', version: '1.0.0' },
       { capabilities: { tools: {} }, ...(instructions ? { instructions } : {}) },
     );
-    server.setRequestHandler(ListToolsRequestSchema, async () => ({
-      tools: tools.map(t => ({
-        name: t.name,
-        description: t.description,
-        // MCP requires an object schema; parameter-less tools get the minimal one.
-        inputSchema: (t.inputSchema ?? { type: 'object', properties: {} }) as { type: 'object' },
-        ...(t.annotations ? { annotations: t.annotations } : {}),
-      })),
-    }));
+    server.setRequestHandler(ListToolsRequestSchema, async () => {
+      onListTools?.();
+      return {
+        tools: tools.map(t => ({
+          name: t.name,
+          description: t.description,
+          // MCP requires an object schema; parameter-less tools get the minimal one.
+          inputSchema: (t.inputSchema ?? { type: 'object', properties: {} }) as { type: 'object' },
+          ...(t.annotations ? { annotations: t.annotations } : {}),
+        })),
+      };
+    });
     server.setRequestHandler(CallToolRequestSchema, async (req, extra): Promise<CallToolResult> => {
       const tool = tools.find(t => t.name === req.params.name);
       if (!tool) {
