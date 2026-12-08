@@ -60,6 +60,7 @@ const FlowVersionHistoryDialog: React.FC<FlowVersionHistoryDialogProps> = ({
       setVersions([]);
       setSelectedId(null);
       setPreviewFlow(null);
+      setLoadingPreview(false);
     }
   }
   useEffect(() => {

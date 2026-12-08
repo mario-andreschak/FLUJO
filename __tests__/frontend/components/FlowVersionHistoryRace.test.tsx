@@ -40,3 +40,17 @@ it('restores the version the user picked last, even when an earlier pick answers
   await waitFor(() => expect(onRestore).toHaveBeenCalledTimes(1));
   expect(onRestore.mock.calls[0][0].name).toBe('Newer');
 });
+
+it('shows the pick-a-version hint, not a spinner, after closing mid-load and reopening (#1509)', async () => {
+  const dialog = (open: boolean) => <I18nProvider><FlowVersionHistoryDialog open={open} flowId="f1" onClose={jest.fn()} onRestore={jest.fn()} /></I18nProvider>;
+  const { rerender } = render(dialog(true));
+  fireEvent.click((await screen.findAllByRole('button', { name: /connection|edge/i }))[0]);
+  expect(screen.getByRole('progressbar')).toBeInTheDocument();
+  rerender(dialog(false));
+  rerender(dialog(true));
+  await screen.findAllByRole('button', { name: /connection|edge/i });
+  await act(async () => pending.get('v-new')!({ flow: flowNamed('Late') }));
+  expect(screen.getByText('Select a version to preview it.')).toBeInTheDocument();
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+  expect(screen.queryByText('Preview of Late')).not.toBeInTheDocument();
+});
