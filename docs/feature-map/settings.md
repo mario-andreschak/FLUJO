@@ -2,11 +2,11 @@
 
 Routes: `/settings`
 
-One page for everything that shapes the whole installation. Sections are grouped into "Data & security" (who can reach FLUJO, users and sign-in, model access, folder access, variables, encryption password, backup), "Experience" (look, language, voice input, chat files, the guided tour) and "System" (when tool servers start, updates, privacy, advanced). The user picks a section on the left and changes it on the right. This is also where the few remaining advanced choices live (tool result limits, MCP App launch clicks, snapshot storage).
+One page for everything that shapes the whole installation. Sections are grouped so everyday choices come first: "Everyday" (language, look, voice input, chat files, the guided tour, updates, backup), "Privacy and safety" (encryption password, users and sign-in, who can reach FLUJO, privacy) and "Advanced" (model access, folder access, variables, when tool servers start, and the Advanced section itself). The page opens on "Language". The user picks a section on the left and changes it on the right. This is also where the few remaining advanced choices live (tool result limits, MCP App launch clicks, snapshot storage).
 
 ## Sub-features
 
-- `settings-network`: "Network access" with "Localhost", "Local Network" and "Public", plus "Allow all MCP app content (relax sandbox)". Changes apply after a restart.
+- `settings-network`: "Network access" with "Localhost", "Local Network" and "Public", plus "Allow all MCP app content (relax sandbox)". Changes apply after a restart. The warnings for "Local Network" and "Public" point to "Users and sign-in" for turning on sign-in.
 - `settings-users`: "Users and sign-in": turn on sign-in, for the owner alone or for several people ("Your sign-in name", suggested "owner", "Display name", "Password", "Repeat password", "Turn on sign-in"). Once on: "Signed in as …" with "Sign out", "Your API tokens" ("Token label", "Create token", "Revoke"; a new token is shown once), and for admins the "People" table ("Turn off"/"Turn on", "Make admin"/"Make member", "Allow host access"/"Remove host access", "Set new password"), "Add a person", "Workspaces" with each owner ("Team: <name>" for a team) or "Unassigned (admins only)" and "Give to" (a person or a team), and "Turn off sign-in for several people".
 - `settings-teams`: under "Users and sign-in", "Teams" for every signed-in person: each team ("Team <name>") with "Your role", its workspaces and the "Members of <name>" table (Owner, Member, Viewer in plain words; "Invited, has not answered yet"). An invitation shows "Accept" / "Decline". Team owners and admins also get "Role of <person> in <team>", "Remove" (then "Yes, remove"), "Person to add to <team>", "Role in <team>", "How to add to <team>" ("Add now" or "Invite (they accept first)"), "Add to team", "New workspace for <team>" → "Make team workspace" (then "Open <workspace>"), and "New name for <team>" → "Rename team". Admins also get "Make a team" ("Team name", "First owner (optional)", "Make team") and "Delete team" (refused while the team still owns workspaces).
 - `settings-model-access`: "Model access": whether people can reach a model without a flow.
@@ -37,7 +37,7 @@ One page for everything that shapes the whole installation. Sections are grouped
 
 Preconditions: a throwaway instance from the verify-flujo skill. Nothing else needs to exist.
 
-- **Open the page**: `node scripts/flujo-drive.mjs open /settings` → heading "Settings"; the "Network access" section is shown first.
+- **Open the page**: `node scripts/flujo-drive.mjs open /settings` → heading "Settings"; the "Language" section is shown first.
 - **Open a section from its address**: `node scripts/flujo-drive.mjs open "/settings?section=users"` → heading "Users and sign-in". Choosing a section writes `?section=<id>` into the address, so a reload (turning sign-in on or off reloads the page) stays on it.
 - **Several people and a team, end to end** (needs two browsers at once and a FLUJO whose sign-in can be turned on; `npm run journey:multi-user` runs it): Anna turns on "Users and sign-in" and stays in that section, adds Ben with "Add person", makes a team with "Make team", adds Ben with "Add to team" and makes a team workspace; Ben signs in on `/owner/login` and lands in his own workspace. Both edit the same agent: each sees "<name> is editing this too.", Anna gets "Someone else saved first" and chooses "Save mine anyway", and "Who changed what" names both and brings Ben's version back. Ben copies an agent into the team with "Copy to a team workspace", Anna removes him ("Remove … from …", "Yes, remove") and his next visit to the team workspace shows "Unknown workspace". Anna turns sign-in off again.
 - **Switch section**: `node scripts/flujo-drive.mjs click /settings --role button --name "Advanced" --then-aria settings-experimental.aria` → the Advanced groups, starting with "Context management".
@@ -49,7 +49,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. Nothing else ne
 
 ## Gotchas
 
-- The chosen section is not in the address; every fresh load starts on "Network access". Each driver command is a fresh session, so use `steps` to pick a section and act on it.
+- A load without `?section=` starts on "Language". Each driver command is a fresh session, so use `steps` (or the `?section=` address) to pick a section and act on it.
 - In narrow windows (under about 900 px wide, including `--viewport 360x800`) the left list is replaced by a "Settings section" drop-down, so the section buttons above are not there.
 - The tool result size limit is saved per workspace, not in the browser. The switch is on in a new workspace. The "Size limit (KB)" field stays greyed out until "Custom size" is chosen, and everything below the switch stays greyed out while the switch is off.
 - Choosing "Local Network" or "Public" takes effect after a restart. Without a configured owner sign-in, the app's own data requests are then refused ("Owner authentication is unavailable"). Leave a throwaway instance on "Localhost".
