@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -69,6 +69,7 @@ export default function InstallPackageCard({ onInstalled }: { onInstalled?: () =
   const [searching, setSearching] = useState(true);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searched, setSearched] = useState(false);
+  const [searchedFor, setSearchedFor] = useState('');
   const [publisherHandle, setPublisherHandle] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<RegistryPackageSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -78,17 +79,27 @@ export default function InstallPackageCard({ onInstalled }: { onInstalled?: () =
   const [selected, setSelected] = useState<RegistryPackageSummary | null>(null);
 
   /** Searches the registry; the caller shows the searching state first. */
-  const fetchSearch = useCallback((q: string) => packageService.searchRegistry({ q: q.trim() || undefined, pageSize: 24 })
-    .then((data) => {
-      setResults(data.items ?? []);
-      setSearched(true);
-    })
-    .catch((err) => {
-      log.warn('Failed to search package registry', err);
-      setSearchError(err instanceof Error ? err.message : String(err));
-      setResults([]);
-    })
-    .finally(() => setSearching(false)), []);
+  const latestSearchRef = useRef(0);
+  const fetchSearch = useCallback((q: string) => {
+    const search = ++latestSearchRef.current;
+    const isLatest = () => search === latestSearchRef.current;
+    return packageService.searchRegistry({ q: q.trim() || undefined, pageSize: 24 })
+      .then((data) => {
+        if (!isLatest()) return;
+        setResults(data.items ?? []);
+        setSearchedFor(q);
+        setSearched(true);
+      })
+      .catch((err) => {
+        if (!isLatest()) return;
+        log.warn('Failed to search package registry', err);
+        setSearchError(err instanceof Error ? err.message : String(err));
+        setResults([]);
+      })
+      .finally(() => {
+        if (isLatest()) setSearching(false);
+      });
+  }, []);
 
   const runSearch = useCallback((q: string) => {
     setSearching(true);
@@ -163,7 +174,7 @@ export default function InstallPackageCard({ onInstalled }: { onInstalled?: () =
 
       {searched && !searching && results.length === 0 && !searchError && (
         <Typography variant="body2" color="text.secondary">
-          {t('packages.browse.noMatches', { search: query })}
+          {t('packages.browse.noMatches', { search: searchedFor })}
         </Typography>
       )}
 

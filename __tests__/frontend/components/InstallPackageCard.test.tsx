@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { mockUseAskFlujo, mockUseAskFlujoPage } from '@/frontend/__tests__/mocks/askFlujoContext';
 
 jest.mock('@/frontend/contexts/AskFlujoContext', () => ({
@@ -162,6 +162,24 @@ describe('InstallPackageCard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete package' }));
 
     await waitFor(() => expect(deletePackageMock).toHaveBeenCalledWith('example-package'));
+  });
+
+  it('shows the results of the last search when an earlier one answers later (#1509)', async () => {
+    render(<InstallPackageCard />);
+    await screen.findByText('Example package');
+    const answers = new Map<string, (value: unknown) => void>();
+    searchRegistryMock.mockImplementation(({ q }: { q?: string }) => new Promise((resolve) => { answers.set(q ?? '', resolve); }));
+    const box = screen.getByPlaceholderText(/search published packages/i);
+    for (const q of ['alpha', 'zzz']) {
+      fireEvent.change(box, { target: { value: q } });
+      fireEvent.keyDown(box, { key: 'Enter' });
+    }
+    const pkg = (name: string) => ({ items: [{ id: name, name, handle: `@p/${name}`, latestVersion: '1.0.0', description: '', tags: [], downloads: 0 }] });
+    await act(async () => answers.get('zzz')!({ items: [] }));
+    await act(async () => answers.get('alpha')!(pkg('Alpha package')));
+    expect(screen.queryByText('Alpha package')).not.toBeInTheDocument();
+    expect(screen.getByText(/zzz/)).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   });
 
   it('does not show delete controls on another publisher’s package', async () => {
