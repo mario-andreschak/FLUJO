@@ -96,15 +96,12 @@ class ModelService {
           errorMessage = data || `HTTP error! status: ${response.status}`;
         }
         
-        log.error('Request failed', { 
-          url, 
-          method: options?.method || 'GET',
-          status: response.status,
-          error: errorMessage,
-          data 
-        });
-        
-        throw new ModelRequestError(errorMessage, response.status, data);
+        const failure = new ModelRequestError(errorMessage, response.status, data);
+        const details = { url, method: options?.method || 'GET', status: response.status, error: errorMessage, data };
+        // FLUJO's own reason about the Antigravity sign-in (not signed in, outdated agy) is an answer the screen shows, not a fault.
+        if (antigravityProblemReply(failure)) log.info('Request answered with an Antigravity reason', details);
+        else log.error('Request failed', details);
+        throw failure;
       }
       
       // Log success
@@ -472,9 +469,10 @@ class ModelService {
       
       return response.models || [];
     } catch (error) {
-      log.error('Failed to fetch provider models', { baseUrl, searchTerm, error });
       // FLUJO's reason for an Antigravity list it could not load (not signed in, refused, outdated) is not an empty list.
-      if (throwOnError || antigravityProblemReply(error)) throw error;
+      if (antigravityProblemReply(error)) throw error;
+      log.error('Failed to fetch provider models', { baseUrl, searchTerm, error });
+      if (throwOnError) throw error;
       return [];
     }
   }

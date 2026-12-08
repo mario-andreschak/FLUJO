@@ -13,3 +13,19 @@ export const ANTIGRAVITY_PROBLEM_CODES = [
 ] as const;
 
 export type AntigravityProblemCode = typeof ANTIGRAVITY_PROBLEM_CODES[number];
+
+/** The oldest agy FLUJO runs; newer 1.x releases work too. */
+export const ANTIGRAVITY_MINIMUM_VERSION = '1.5.22';
+
+/** Google's pages that FLUJO's texts point to. */
+export const ANTIGRAVITY_PLANS_URL = 'https://antigravity.google/docs/plans/';
+export const ANTIGRAVITY_CLI_URL = 'https://antigravity.google/cli';
+/** The appeal form Google names in its suspension answer and on the CLI's issue tracker. */
+export const ANTIGRAVITY_APPEAL_FORM = 'https://forms.gle/hGzM9MEUv2azZsrb9';
+
+const APPEAL_LINK = /https:\/\/forms\.gle\/[A-Za-z0-9]{8,40}\b/;
+
+/** The appeal address Google named in `text`, or its usual appeal form. */
+export function antigravityAppealLink(text: string): string {
+  return APPEAL_LINK.exec(text)?.[0] ?? ANTIGRAVITY_APPEAL_FORM;
+}

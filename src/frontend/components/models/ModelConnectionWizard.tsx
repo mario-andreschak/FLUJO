@@ -55,6 +55,9 @@ import {
   guidedBundleNames,
 } from './connectionWizardCatalog';
 import AntigravitySignInPanel, { type AntigravityAccountStatus } from './AntigravitySignInPanel';
+import { antigravityProblemSentence } from './antigravityProblemText';
+import { antigravityProblemReply } from '@/shared/types/model/antigravitySignInFlow';
+import type { Translator } from '@/frontend/i18n/core';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { useSetupStepFocus } from '@/frontend/hooks/useSetupStepFocus';
@@ -77,6 +80,15 @@ type AntigravityAccountCheck =
   | { state: 'idle' | 'loading' }
   | { state: 'listed'; models: NormalizedModel[] }
   | { state: 'failed'; error: unknown };
+
+/** Why the wizard cannot finish on the computer's Google sign-in yet, told from what the model list load found. */
+function antigravityAccountBlocker(t: Translator, check: AntigravityAccountCheck): string {
+  if (check.state === 'listed') return t('models.modal.antigravityCli.unavailable');
+  if (check.state !== 'failed') return t('models.antigravitySignIn.stillChecking');
+  const problem = antigravityProblemReply(check.error);
+  if (!problem) return t('models.modal.antigravityCli.unavailable');
+  return problem.code === 'sign_in_required' ? t('models.antigravitySignIn.signInFirst') : antigravityProblemSentence(t, problem);
+}
 
 interface SetupHost {
   platform: string;
@@ -568,7 +580,7 @@ export default function ModelConnectionWizard({
       if (antigravityAccount.state === 'listed' && antigravityAccount.models.length) {
         await finish(buildGuidedModels({ kind, antigravityModels: antigravityAccount.models }));
       } else {
-        setError(t('models.antigravitySignIn.signInFirst'));
+        setError(antigravityAccountBlocker(t, antigravityAccount));
       }
       return;
     }

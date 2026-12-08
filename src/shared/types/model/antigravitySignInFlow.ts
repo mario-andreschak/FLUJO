@@ -24,9 +24,12 @@ export const ANTIGRAVITY_SIGN_IN_FINISH_MAX_BYTES = 4096;
  */
 export type AntigravitySignInMode = 'code' | 'loopback';
 
-/** POST /api/model/antigravity/sign-in */
+/**
+ * POST /api/model/antigravity/sign-in. `expiresInMs` is the time the link has
+ * left when the answer leaves the server, so the browser's clock does not matter.
+ */
 export type AntigravitySignInStart =
-  | { state: 'link'; attemptId: string; url: string; mode: AntigravitySignInMode; expiresAt: number }
+  | { state: 'link'; attemptId: string; url: string; mode: AntigravitySignInMode; expiresInMs: number }
   | { state: 'signed_in' };
 
 /** POST /api/model/antigravity/sign-in/<attemptId> with `{ code? }` */

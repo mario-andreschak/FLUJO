@@ -1,6 +1,5 @@
 import type { Model } from './model';
 import { resolveModelAdapter } from './provider';
-import { propertyOf } from '@/shared/utils/records';
 
 /**
  * An Antigravity model without an API key runs on the Google sign-in of the
@@ -24,14 +23,3 @@ export function usesAntigravitySignIn(model: Pick<Model, 'provider' | 'adapter' 
  * its Google sign-in: state `waiting` while it waits, `started` once it runs.
  */
 export const ANTIGRAVITY_RUN_WAIT_STATUS = 'antigravity_run_wait';
-
-/**
- * FLUJO's reason for not using the computer's Antigravity sign-in, from a
- * failed request whose answer carries an `antigravity_sign_in_` code, or
- * `undefined` for any other failure.
- */
-export function antigravitySignInRefusal(error: unknown): string | undefined {
-  const code = propertyOf(propertyOf(error, 'data'), 'code') ?? propertyOf(error, 'code');
-  return typeof code === 'string' && code.startsWith('antigravity_sign_in_') && error instanceof Error && error.message
-    ? error.message : undefined;
-}

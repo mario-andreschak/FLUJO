@@ -169,8 +169,9 @@ describe('signing in through agy --login', () => {
   it('shows the checked Google link, hands the pasted code to agy once and never logs it', async () => {
     const started = await startAntigravitySignIn();
     expect(started).toEqual({ state: 'link', attemptId: expect.stringMatching(/^[0-9a-f-]{36}$/), url: googleLink(), mode: 'code',
-      expiresAt: expect.any(Number) });
-    expect(started.state === 'link' && started.expiresAt - Date.now()).toBeGreaterThan(4 * 60_000);
+      expiresInMs: expect.any(Number) });
+    expect(started.state === 'link' && started.expiresInMs).toBeGreaterThan(4 * 60_000);
+    expect(started.state === 'link' && started.expiresInMs).toBeLessThanOrEqual(5 * 60_000);
     expect(spawnAgy).toHaveBeenCalledWith(profile, ['--login'], 'sign-in');
     expect(resetAntigravityProfile).toHaveBeenCalledTimes(1);
     expect(resetAntigravityProfile).toHaveBeenCalledWith('account');
@@ -438,6 +439,18 @@ describe('signing out through ACP logout', () => {
     await expect(signOutAntigravity()).resolves.toEqual({ state: 'signed_out' });
     expect(fake.logout).not.toHaveBeenCalled();
     expect(resetAntigravityProfile).toHaveBeenLastCalledWith('account', 'signed-out');
+  });
+
+  it.each([
+    ['no plan', () => antigravityProblem('subscription_required')],
+    ['a verification', () => antigravityProblem('verification_required')],
+    ['a suspension', () => antigravitySuspension('TOS_VIOLATION', true) ?? new Error('no suspension')],
+  ])('still signs out when Google refuses the account for %s, so another account can sign in', async (_name, refusal) => {
+    const fake = connection(true, async () => { throw refusal(); });
+    await expect(signOutAntigravity()).resolves.toEqual({ state: 'signed_out' });
+    expect(fake.logout).toHaveBeenCalledTimes(1);
+    expect(resetAntigravityProfile).toHaveBeenLastCalledWith('account', 'signed-out');
+    expect(reopenAntigravityProfile).not.toHaveBeenCalled();
   });
 
   it('refuses an agy that does not offer logout and opens the profile again', async () => {

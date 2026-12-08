@@ -12,8 +12,9 @@ import {
 } from './antigravityAcpProfile';
 import {
   antigravityAbortError, antigravityProblem, authenticateProblem, isAntigravityProblem, mentionsGoogleSignIn, requestProblem, rpcError,
-  ANTIGRAVITY_MINIMUM_VERSION, type AntigravityFailure, type AntigravityProblem,
+  type AntigravityFailure, type AntigravityProblem,
 } from './antigravityAcpErrors';
+import { ANTIGRAVITY_MINIMUM_VERSION } from '@/shared/types/model/antigravityProblems';
 
 export type { AgyPurpose } from './antigravityAcpProfile';
 

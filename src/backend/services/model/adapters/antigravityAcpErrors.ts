@@ -1,4 +1,6 @@
-import type { AntigravityProblemCode } from '@/shared/types/model/antigravityProblems';
+import {
+  ANTIGRAVITY_CLI_URL, ANTIGRAVITY_MINIMUM_VERSION, ANTIGRAVITY_PLANS_URL, type AntigravityProblemCode,
+} from '@/shared/types/model/antigravityProblems';
 import { antigravitySuspension, type AntigravitySignInError } from './antigravitySignIn';
 
 /**
@@ -7,8 +9,6 @@ import { antigravitySuspension, type AntigravitySignInError } from './antigravit
  * so it is read to pick a code and then dropped. Google's suspension sentence
  * and appeal link are the one exception, through `antigravitySuspension`.
  */
-
-export const ANTIGRAVITY_MINIMUM_VERSION = '1.5.22';
 
 export interface AntigravityProblemDetail {
   /** The installed CLI version, for the outdated and newer-major texts. */
@@ -37,7 +37,7 @@ const UPDATE_RANGE = `${ANTIGRAVITY_MINIMUM_VERSION} or newer in the 1.x series`
 
 function problemText(code: AntigravityProblemCode, detail: AntigravityProblemDetail): string {
   switch (code) {
-    case 'agy_missing': return 'Could not install the official Antigravity CLI. Check internet access and installation permissions, then retry, or install it from https://antigravity.google/cli.';
+    case 'agy_missing': return `Could not install the official Antigravity CLI. Check internet access and installation permissions, then retry, or install it from ${ANTIGRAVITY_CLI_URL}.`;
     case 'agy_outdated': return detail.version
       ? `Antigravity CLI ${detail.version} is too old for FLUJO. Run "agy update" to get ${UPDATE_RANGE}, then retry.`
       : `Update the official Antigravity CLI to a supported version (${UPDATE_RANGE}). Run "agy update", then retry.`;
@@ -48,7 +48,7 @@ function problemText(code: AntigravityProblemCode, detail: AntigravityProblemDet
     case 'sign_in_required': return 'Antigravity is not signed in to Google on this computer. Sign in under AI Setup → the model → Sign in with Google, or add a Gemini API key.';
     case 'sign_in_not_approved': return 'Google sign-in was not approved. Start sign-in again.';
     case 'sign_in_expired': return 'The sign-in took too long. Start sign-in again.';
-    case 'subscription_required': return 'Google requires an eligible Antigravity plan for this account. See https://antigravity.google/docs/plans/';
+    case 'subscription_required': return `Google requires an eligible Antigravity plan for this account. See ${ANTIGRAVITY_PLANS_URL}`;
     case 'verification_required': return 'Google asks to verify this account or its eligibility for Antigravity. Complete that with Google, then sign in again.';
     case 'api_key_missing': return 'Could not resolve the selected Antigravity API key.';
     case 'api_key_rejected': return 'Google rejected this model\'s Gemini API key.';

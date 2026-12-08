@@ -52,7 +52,7 @@ async function reply(response: Response): Promise<{ status: number; body: unknow
 beforeEach(() => {
   jest.mocked(assertUnlocked).mockReset().mockResolvedValue(null);
   jest.mocked(hasExecutionExtensionContext).mockReset().mockReturnValue(false);
-  jest.mocked(startAntigravitySignIn).mockReset().mockResolvedValue({ state: 'link', attemptId: ATTEMPT, url: LINK, mode: 'code', expiresAt: 1_900_000_000_000 });
+  jest.mocked(startAntigravitySignIn).mockReset().mockResolvedValue({ state: 'link', attemptId: ATTEMPT, url: LINK, mode: 'code', expiresInMs: 300_000 });
   jest.mocked(finishAntigravitySignIn).mockReset().mockResolvedValue({ state: 'signed_in' });
   jest.mocked(cancelAntigravitySignIn).mockReset().mockResolvedValue({ state: 'cancelled' });
   jest.mocked(signOutAntigravity).mockReset().mockResolvedValue({ state: 'signed_out' });
@@ -63,7 +63,7 @@ describe('POST /api/model/antigravity/sign-in', () => {
     const request = post(`${BASE}/sign-in`, '{}');
     expect(await reply(await call(startRoute, request))).toEqual({
       status: 200, cache: 'private, no-store',
-      body: { state: 'link', attemptId: ATTEMPT, url: LINK, mode: 'code', expiresAt: 1_900_000_000_000 },
+      body: { state: 'link', attemptId: ATTEMPT, url: LINK, mode: 'code', expiresInMs: 300_000 },
     });
     expect(startAntigravitySignIn).toHaveBeenCalledWith(request.signal);
   });

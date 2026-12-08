@@ -42,7 +42,7 @@ function show(status: AntigravityAccountStatus, wrap: (panel: React.ReactElement
 
 beforeEach(() => {
   jest.mocked(modelService.startAntigravitySignIn).mockReset()
-    .mockImplementation(async () => ({ state: 'link', attemptId: ATTEMPT, url: CODE_LINK, mode: 'code', expiresAt: Date.now() + 5 * 60_000 }));
+    .mockImplementation(async () => ({ state: 'link', attemptId: ATTEMPT, url: CODE_LINK, mode: 'code', expiresInMs: 5 * 60_000 }));
   jest.mocked(modelService.finishAntigravitySignIn).mockReset().mockResolvedValue({ state: 'signed_in' });
   jest.mocked(modelService.cancelAntigravitySignIn).mockReset().mockResolvedValue({ state: 'cancelled' });
   jest.mocked(modelService.signOutAntigravity).mockReset().mockResolvedValue({ state: 'signed_out' });
@@ -81,7 +81,7 @@ it('signs in with Google\'s link and the pasted code, then reloads the models', 
 });
 
 it('asks for a browser on the computer running FLUJO for a loopback link, and finishes without a code', async () => {
-  jest.mocked(modelService.startAntigravitySignIn).mockResolvedValue({ state: 'link', attemptId: ATTEMPT, url: LOOPBACK_LINK, mode: 'loopback', expiresAt: Date.now() + 60_000 });
+  jest.mocked(modelService.startAntigravitySignIn).mockResolvedValue({ state: 'link', attemptId: ATTEMPT, url: LOOPBACK_LINK, mode: 'loopback', expiresInMs: 60_000 });
   const { onChanged } = show(NOT_SIGNED_IN);
   fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
   expect(await screen.findByText(/in a browser on the computer running FLUJO and sign in there/)).toBeInTheDocument();
@@ -134,17 +134,68 @@ it('reloads the models at once when agy was already signed in', async () => {
   await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
 });
 
-it('shows when the link expired, without asking the server', async () => {
+/** Starts a sign-in whose link has 30 seconds left, and lets them run out. */
+async function letLinkExpire() {
   jest.useFakeTimers();
-  jest.mocked(modelService.startAntigravitySignIn).mockImplementation(async () => ({ state: 'link', attemptId: ATTEMPT, url: CODE_LINK, mode: 'code', expiresAt: Date.now() + 30_000 }));
-  show(NOT_SIGNED_IN);
+  jest.mocked(modelService.startAntigravitySignIn).mockImplementationOnce(async () => ({ state: 'link', attemptId: ATTEMPT, url: CODE_LINK, mode: 'code', expiresInMs: 30_000 }));
+  const shown = show(NOT_SIGNED_IN);
   fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
   expect(await screen.findByRole('link', { name: 'Open Google sign-in' })).toBeInTheDocument();
   expect(screen.getByText(/^This sign-in link expires in 0:[23]\d\.$/)).toBeInTheDocument();
   await act(async () => { jest.advanceTimersByTime(30_000); });
+  return shown;
+}
+
+it('counts the link down from the server\'s time left, whatever this browser\'s clock says', async () => {
+  jest.useFakeTimers({ now: new Date('2001-01-01T00:00:00Z') });
+  show(NOT_SIGNED_IN);
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+  expect(await screen.findByText('This sign-in link expires in 5:00.')).toBeInTheDocument();
+  await act(async () => { jest.advanceTimersByTime(61_000); });
+  expect(screen.getByText('This sign-in link expires in 3:59.')).toBeInTheDocument();
+});
+
+it('drops a link that ran out, says so once and ends the attempt', async () => {
+  await letLinkExpire();
   expect(screen.getByText('The sign-in took too long. Start sign-in again.')).toBeInTheDocument();
   expect(screen.queryByRole('link', { name: 'Open Google sign-in' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeInTheDocument();
+  expect(modelService.cancelAntigravitySignIn).toHaveBeenCalledWith(ATTEMPT);
+});
+
+it('shows the real reason when a new sign-in after an expired link is refused', async () => {
+  await letLinkExpire();
+  jest.mocked(modelService.startAntigravitySignIn).mockRejectedValueOnce(refused('antigravity_sign_in_one_person', 'Only the first admin may use it.'));
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+  expect(await screen.findByText(/only the first admin may use this computer's Google sign-in for Antigravity/)).toBeInTheDocument();
+  expect(screen.queryByText('The sign-in took too long. Start sign-in again.')).not.toBeInTheDocument();
+});
+
+it('shows no expiry next to "Signed in" when agy was already signed in on the new try', async () => {
+  const { rerender } = await letLinkExpire();
+  jest.mocked(modelService.startAntigravitySignIn).mockResolvedValueOnce({ state: 'signed_in' });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+  await act(async () => { await Promise.resolve(); });
+  rerender(<ThemeProvider theme={createTheme()}><AntigravitySignInPanel status={{ kind: 'signed_in' }} onChanged={jest.fn()} /></ThemeProvider>);
+  expect(screen.getByText('Signed in to Google through Antigravity on this computer.')).toBeInTheDocument();
+  expect(screen.queryByText('The sign-in took too long. Start sign-in again.')).not.toBeInTheDocument();
+});
+
+it('lets a finish that is under way decide, even when the link runs out meanwhile', async () => {
+  jest.useFakeTimers();
+  jest.mocked(modelService.startAntigravitySignIn).mockImplementationOnce(async () => ({ state: 'link', attemptId: ATTEMPT, url: CODE_LINK, mode: 'code', expiresInMs: 5_000 }));
+  let settle: (value: { state: 'signed_in' }) => void = () => undefined;
+  jest.mocked(modelService.finishAntigravitySignIn).mockImplementationOnce(() => new Promise(resolve => { settle = resolve; }));
+  const { onChanged } = show(NOT_SIGNED_IN);
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+  await screen.findByRole('link', { name: 'Open Google sign-in' });
+  fireEvent.change(screen.getByLabelText('Code from the Antigravity page'), { target: { value: '4/0Abc' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Finish sign-in' }));
+  await act(async () => { jest.advanceTimersByTime(10_000); });
+  expect(screen.queryByText('The sign-in took too long. Start sign-in again.')).not.toBeInTheDocument();
+  await act(async () => { settle({ state: 'signed_in' }); });
+  expect(onChanged).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText('The sign-in took too long. Start sign-in again.')).not.toBeInTheDocument();
   expect(modelService.cancelAntigravitySignIn).not.toHaveBeenCalled();
 });
 
@@ -153,6 +204,7 @@ it('signs out only after the person confirms, and says what that also signs out'
   expect(screen.getByText('Signed in to Google through Antigravity on this computer.')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
   expect(screen.getByText(/your own agy in a terminal is signed out too/)).toBeInTheDocument();
+  expect(screen.getByText('Antigravity chats and flows that are still running on this sign-in are stopped first, within 2 minutes.')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Stay signed in' }));
   expect(modelService.signOutAntigravity).not.toHaveBeenCalled();
 
@@ -167,36 +219,70 @@ it('shows a failed sign-out in FLUJO\'s words and stays signed in', async () => 
   const { onChanged } = show({ kind: 'signed_in' });
   fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
   fireEvent.click(screen.getByRole('button', { name: 'Sign out of Google' }));
-  expect(await screen.findByText('This Antigravity CLI does not support the required FLUJO integration.')).toBeInTheDocument();
+  expect(await screen.findByText('This Antigravity CLI does not offer what FLUJO needs. Update the CLI and FLUJO.')).toBeInTheDocument();
   expect(screen.getByText('Signed in to Google through Antigravity on this computer.')).toBeInTheDocument();
   expect(onChanged).not.toHaveBeenCalled();
 });
 
 it('shows the one-person rule without any button (PR 1)', () => {
   show({ kind: 'failed', error: refused('antigravity_sign_in_one_person', 'Only the first admin may use the computer\'s Antigravity sign-in.') });
-  expect(screen.getByText('Only the first admin may use the computer\'s Antigravity sign-in.')).toBeInTheDocument();
+  expect(screen.getByText(/only the first admin may use this computer's Google sign-in for Antigravity/)).toBeInTheDocument();
   expect(screen.queryByRole('button')).not.toBeInTheDocument();
 });
 
-it('offers signing in again while Google\'s suspension stops runs (PR 1)', () => {
-  show({ kind: 'failed', error: refused('antigravity_sign_in_suspended', 'Google has suspended Antigravity for this account.') });
-  expect(screen.getByText('Google has suspended Antigravity for this account.')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeInTheDocument();
+it('points a suspended account to Google\'s appeal and to Test model, and offers only Sign out (PR 1)', async () => {
+  const appeal = 'https://forms.gle/AbCdEfGh12';
+  const { onChanged } = show({ kind: 'failed', error: refused('antigravity_sign_in_suspended', `Google has suspended Antigravity. To appeal, use ${appeal} while signed in.`) });
+  expect(screen.getByText(/Google has suspended Antigravity for the Google account signed in on this computer/)).toBeInTheDocument();
+  expect(screen.getByText(/choose Test model on the model to use the sign-in again/)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: appeal })).toHaveAttribute('href', appeal);
+  expect(screen.queryByRole('button', { name: 'Sign in with Google' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out of Google' }));
+  await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+  expect(modelService.signOutAntigravity).toHaveBeenCalledTimes(1);
 });
 
 it.each([
-  ['an outdated agy', refused('agy_outdated', 'Antigravity CLI 1.4.8 is too old for FLUJO. Run "agy update".', 503), 'Antigravity CLI 1.4.8 is too old for FLUJO. Run "agy update".'],
+  ['an outdated agy', refused('agy_outdated', 'Antigravity CLI 1.4.8 is too old for FLUJO. Run "agy update".', 503), 'The Antigravity CLI on this computer is too old for FLUJO. Run "agy update" to get 1.5.22 or newer in the 1.x series, then try again.'],
+  ['an agy that would not start', refused('agy_start_failed', 'The official Antigravity CLI could not start.', 503), 'The official Antigravity CLI could not start. Repair its installation, then try again.'],
+  ['missing host access', refused('HOST_ACCESS_REQUIRED', 'This AI runs as a command-line program on the server computer.'), 'With several people on this FLUJO, only admins and people an admin trusted with host access may start the Antigravity CLI on the computer running FLUJO. Ask an admin.'],
   ['an unknown failure', new Error('Unable to connect to the server.'), 'Could not load Antigravity models. Check the CLI installation and your API key or account sign-in, then retry. Saved model names are kept.'],
-])('shows %s without offering a sign-in', (_case, error, text) => {
+])('shows %s in FLUJO\'s words without offering a sign-in', (_case, error, text) => {
   show({ kind: 'failed', error });
   expect(screen.getByText(text)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Sign in with Google' })).not.toBeInTheDocument();
 });
 
-it('offers a new plan or account when Google requires a plan', () => {
-  show({ kind: 'failed', error: refused('subscription_required', 'Google requires an eligible Antigravity plan for this account.', 502) });
-  expect(screen.getByText(/Google requires an eligible Antigravity plan for this account\. See https:\/\/antigravity\.google\/docs\/plans\//)).toBeInTheDocument();
+it('links Google\'s install page when agy could not be installed', () => {
+  show({ kind: 'failed', error: refused('agy_missing', 'Could not install the official Antigravity CLI.', 503) });
+  expect(screen.getByRole('link', { name: 'https://antigravity.google/cli' })).toHaveAttribute('target', '_blank');
+});
+
+it.each([
+  ['requires a plan', 'subscription_required', /Google requires an eligible Antigravity plan for this account\. See/],
+  ['asks for a verification', 'verification_required', /Google asks to verify this account or its eligibility/],
+])('offers signing in again and signing out to switch accounts when Google %s', async (_case, code, text) => {
+  const { onChanged } = show({ kind: 'failed', error: refused(code, 'Google refused this account.', 502) });
+  expect(screen.getByText(text)).toBeInTheDocument();
+  if (code === 'subscription_required') {
+    expect(screen.getByRole('link', { name: 'https://antigravity.google/docs/plans/' })).toHaveAttribute('rel', 'noopener noreferrer');
+  }
   expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  expect(screen.getByText(/your own agy in a terminal is signed out too/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out of Google' }));
+  await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+});
+
+it('says that running chats stop first while it signs in', async () => {
+  let reply: (value: { state: 'signed_in' }) => void = () => undefined;
+  jest.mocked(modelService.startAntigravitySignIn).mockImplementationOnce(() => new Promise(resolve => { reply = resolve; }));
+  show(NOT_SIGNED_IN);
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+  expect(await screen.findByText('Starting Google sign-in…')).toBeInTheDocument();
+  expect(screen.getByText('Antigravity chats and flows that are still running on this sign-in are stopped first, within 2 minutes.')).toBeInTheDocument();
+  await act(async () => { reply({ state: 'signed_in' }); });
 });
 
 it('speaks the person\'s language', async () => {
@@ -204,4 +290,10 @@ it('speaks the person\'s language', async () => {
   show(NOT_SIGNED_IN, panel => <I18nProvider>{panel}</I18nProvider>);
   expect(await screen.findByText('Antigravity ist auf diesem Computer nicht bei Google angemeldet.')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Mit Google anmelden' })).toBeInTheDocument();
+});
+
+it('tells agy problems in the person\'s language too', async () => {
+  window.localStorage.setItem(LOCALE_STORAGE_KEY, 'de');
+  show({ kind: 'failed', error: refused('agy_outdated', 'Antigravity CLI 1.4.8 is too old for FLUJO.', 503) }, panel => <I18nProvider>{panel}</I18nProvider>);
+  expect(await screen.findByText(/Die Antigravity CLI auf diesem Computer ist zu alt für FLUJO\. Führe "agy update" aus, um 1\.5\.22/)).toBeInTheDocument();
 });

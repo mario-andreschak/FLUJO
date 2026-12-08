@@ -415,7 +415,7 @@ test('external cancellation cancels agy\'s turn and always releases the session'
 
 test('a Stop while the run record is written sends no prompt to agy', async () => {
   const controller = new AbortController();
-  const onSdkRequest = jest.fn(async () => { controller.abort(); });
+  const onSdkRequest = jest.fn(async (): Promise<string | undefined> => { controller.abort(); return undefined; });
   await expect(new AntigravityCliAdapter().createCompletion(input({ signal: controller.signal, onSdkRequest }))).rejects.toMatchObject({ name: 'AbortError' });
   expect(onSdkRequest).toHaveBeenCalledTimes(1);
   expect(mockScript).not.toHaveBeenCalled();

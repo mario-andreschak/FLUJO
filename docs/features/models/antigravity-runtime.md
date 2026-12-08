@@ -17,7 +17,11 @@ An Antigravity model works in one of two ways:
 
 - **With a Gemini API key.** Paste the key into the model. Nothing else is
   needed. The key stays on the computer running FLUJO and goes only to the agy
-  FLUJO starts for that key.
+  FLUJO starts for that key, as its `GEMINI_API_KEY` environment variable
+  (Google's documented way to give agy a key). Each key gets its own agy, never
+  shared with another key or with the Google account, so other programs of the
+  same operating-system user could read it there, as with any key in an
+  environment variable.
 - **With your Google account.** Leave the key empty and sign in to Google in
   AI Setup (see [Signing in](#signing-in-to-google)). agy keeps the sign-in
   itself.
@@ -25,8 +29,9 @@ An Antigravity model works in one of two ways:
 ## How FLUJO runs agy
 
 - FLUJO starts one long-running `agy acp` for the Google account, and one for
-  each Gemini API key in use. agy starts one small worker process for each
-  open conversation.
+  each Gemini API key in use. agy starts one worker process for each open
+  conversation. In FLUJO's tests on Windows each worker used about 140 to
+  160 MB of memory, and the long-running agy about 240 MB.
 - Each of these has its own private agy folder under FLUJO's data folder
   (`antigravity/account` and `antigravity/key-<id>`). The folder name for a
   key is a one-way code; the key itself is never written to disk by FLUJO.
@@ -73,8 +78,16 @@ key.
    with your Google account, copy the code the Antigravity page shows, paste it
    into **Code from the Antigravity page** and choose **Finish sign-in**. If a
    browser opened on the computer running FLUJO and you finished there, choose
-   **Finish sign-in** without a code. The link works for five minutes;
-   **Cancel**, closing the form or starting again ends it.
+   **Finish sign-in** without a code. The link works for five minutes,
+   counted down from the server's answer so a wrong clock in the browser does
+   not matter; **Cancel**, closing the form or starting again ends it. A link
+   that ran out disappears and the box says to start again.
+4. If Google wants a plan or a verification for the signed-in account, the box
+   says so, links Google's plans page where that helps, and offers both **Sign
+   in with Google** (to try again once that is done) and **Sign out** (to
+   switch to another Google account). After a suspension it shows Google's
+   appeal form, says to choose **Test model** once Google restored access, and
+   offers only **Sign out**.
 
 What FLUJO does and never does with the Google sign-in:
 
@@ -89,8 +102,10 @@ What FLUJO does and never does with the Google sign-in:
   out in FLUJO also signs your own `agy` in a terminal out.
 - With several people on FLUJO, only the person the sign-in belongs to (the
   first admin) may sign in or out. Everyone else uses a Gemini API key.
-- While a sign-in or sign-out runs, Antigravity runs without a key wait until
-  it is done.
+- A sign-in or sign-out first stops Antigravity chats and flows that still run
+  on the sign-in: they get up to 2 minutes to finish their turn, then they are
+  stopped. The box says so, and its spinner can last that long. Runs that start
+  meanwhile wait until the sign-in or sign-out is done.
 - When a run finds that nobody is signed in, FLUJO stops trying until you act:
   runs without a key say to sign in, and agy is not started again in the
   background. Opening the model list, Test model, a sign-in or a FLUJO restart
@@ -287,6 +302,23 @@ hostile settings in the home folder, steering, and Google's error answers. The
 main `test` job runs it on Linux; the `antigravity-cli` job of
 `verify-full.yml` runs it on macOS and Windows after installing the newest agy
 with FLUJO's own installer.
+
+On a developer's computer the suite is skipped unless `FLUJO_TEST_AGY` names
+a checked agy (1.5.22 or newer, from Google's own download, compared with the
+SHA-512 Google publishes). The test copies it into its run's private
+`LOCALAPPDATA` (Windows) or home folder (macOS, Linux) and refuses any other
+agy, so your own agy is never started or updated and Google's installer never
+runs. Put the agy you test with in a folder of its own, outside your PATH:
+
+```sh
+FLUJO_TEST_AGY=/absolute/path/to/checked/agy.exe \
+  node scripts/run-local-jest.cjs __tests__/model/antigravityCliIntegration.test.ts --runInBand
+```
+
+For throwaway FLUJO instances that should show the account sign-in without a
+real Google account, start the server with
+`NODE_OPTIONS=--require=<repo>/scripts/agy-standin-preload.cjs` (see
+[the feature map](../../feature-map/ai-setup.md)).
 
 The Google sign-in itself cannot be checked by machines: nobody may sign in to
 a real person's account in a test. Unit tests check the sign-in steps against a

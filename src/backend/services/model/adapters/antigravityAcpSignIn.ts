@@ -17,7 +17,7 @@ import { spawnAgy, type AgyChild } from './antigravityAcpConnection';
 import { antigravityProblem, isAntigravityProblem } from './antigravityAcpErrors';
 import { reopenAntigravityProfile, resetAntigravityProfile, withAntigravityConnection } from './antigravityAcpPool';
 import { antigravityAccountProfile, type AntigravityProfile } from './antigravityAcpProfile';
-import { antigravitySuspension, assertAntigravitySignInHolder } from './antigravitySignIn';
+import { antigravitySuspension, assertAntigravitySignInHolder, isAntigravitySignInError } from './antigravitySignIn';
 
 /**
  * Signing Antigravity on this computer in to Google, and out again (#1478).
@@ -357,7 +357,10 @@ export async function startAntigravitySignIn(signal?: AbortSignal): Promise<Anti
       attempt.link = opening;
       state.attempt = attempt;
       log.info('Antigravity sign-in started; FLUJO shows Google\'s link.');
-      return { state: 'link', attemptId: attempt.id, url: opening.url, mode: opening.mode, expiresAt: attempt.expiresAt };
+      return {
+        state: 'link', attemptId: attempt.id, url: opening.url, mode: opening.mode,
+        expiresInMs: Math.max(0, attempt.expiresAt - Date.now()),
+      };
     }
     const failure = opening === 'exited' ? await attempt.outcome : await attempt.end(opening);
     if (failure) throw failure;
@@ -396,6 +399,16 @@ export async function cancelAntigravitySignIn(attemptId: string): Promise<Antigr
 }
 
 /**
+ * Google kept the sign-in but refuses to serve it: no plan, a verification it
+ * asks for, or a suspension. Signing out is how the person moves to another
+ * Google account, so these do not stop the sign-out.
+ */
+function refusedButSignedIn(error: unknown): boolean {
+  if (isAntigravitySignInError(error)) return error.code === 'antigravity_sign_in_suspended';
+  return isAntigravityProblem(error) && (error.code === 'subscription_required' || error.code === 'verification_required');
+}
+
+/**
  * Signs Antigravity on this computer out of Google with agy's own ACP
  * `logout`. Already signed out counts as done.
  */
@@ -412,7 +425,7 @@ export async function signOutAntigravity(): Promise<AntigravitySignOut> {
           await connection.authenticate();
         } catch (error) {
           if (isAntigravityProblem(error) && error.code === 'sign_in_required') return;
-          throw error;
+          if (!refusedButSignedIn(error)) throw error;
         }
         await connection.logout();
       });

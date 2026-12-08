@@ -394,7 +394,7 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
   if (currentProfile.id === 'codex' && listedModel?.serviceTiers) {
     configurationCapabilities.priority = listedModel.serviceTiers.includes('priority');
   }
-  // `agy models` lists every level a model offers; the CLI refuses any other.
+  // agy's ACP model list names every effort level a model offers; agy refuses any other.
   if (currentProfile.adapter === 'antigravity-cli' && listedModel && configurationCapabilities.effortLevels) {
     const offered = configurationCapabilities.effortLevels.filter(level => discoveredEfforts?.includes(level));
     if (offered.length) configurationCapabilities.effortLevels = offered;

@@ -509,7 +509,7 @@ describe('ModelConnectionWizard', () => {
           : json({ error: 'Antigravity is not signed in to Google on this computer.', code: 'sign_in_required' }, 401);
       }
       if (url === '/api/model/antigravity/sign-in') {
-        return json({ state: 'link', attemptId: 'attempt-1', url: 'https://accounts.google.com/o/oauth2/auth?state=s', mode: 'code', expiresAt: Date.now() + 300_000 });
+        return json({ state: 'link', attemptId: 'attempt-1', url: 'https://accounts.google.com/o/oauth2/auth?state=s', mode: 'code', expiresInMs: 300_000 });
       }
       if (url === '/api/model/antigravity/sign-in/attempt-1' && init?.method === 'POST') {
         state.signedIn = true;
@@ -587,6 +587,30 @@ describe('ModelConnectionWizard', () => {
     expect(models.every(model => model.ApiKey === 'gemini-api-test' && model.adapter === 'antigravity-cli')).toBe(true);
   });
 
+  it.each([
+    ['the model list is still loading', undefined, 'FLUJO is still checking the Google sign-in. Wait until it is done, then try again.'],
+    ['agy is too old', { status: 503, body: { error: 'Antigravity CLI 1.4.8 is too old.', code: 'agy_outdated' } },
+      'The Antigravity CLI on this computer is too old for FLUJO. Run "agy update" to get 1.5.22 or newer in the 1.x series, then try again.'],
+    ['only the first admin may use the sign-in', { status: 403, body: { error: 'Only the first admin.', code: 'antigravity_sign_in_one_person' } },
+      /only the first admin may use this computer's Google sign-in for Antigravity/],
+    ['nobody is signed in', { status: 401, body: { error: 'Not signed in.', code: 'sign_in_required' } }, 'Sign in with Google below, or enter a Gemini API key.'],
+  ])('says why it cannot finish without a key when %s', async (_case, answer, text) => {
+    const json = (body: unknown, status: number) => ({ ok: status < 400, status, headers: new Headers({ 'content-type': 'application/json' }), json: async () => body });
+    (global.fetch as jest.Mock).mockImplementation((url: string) => {
+      if (url !== '/api/model/provider') return Promise.resolve(json({ platform: 'win32', installMode: 'git', oneClickInstall: true }, 200));
+      return answer ? Promise.resolve(json(answer.body, answer.status)) : new Promise(() => undefined);
+    });
+    const props = renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /no idea/i }));
+    fireEvent.click(screen.getByRole('button', { name: /I already subscribe/i }));
+    fireEvent.click(screen.getByRole('heading', { name: 'Antigravity CLI' }).closest('button')!);
+    if (answer) await waitFor(() => expect(screen.queryByText('Checking the Google sign-in of Antigravity on this computer…')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /connect Antigravity models/i }));
+    const shown = screen.getAllByRole('alert').map(alert => alert.textContent ?? '');
+    expect(shown.some(content => (typeof text === 'string' ? content.includes(text) : text.test(content)))).toBe(true);
+    expect(props.onCreateModels).not.toHaveBeenCalled();
+  });
+
   it('carries no Codex login confirmation over to Antigravity CLI', async () => {
     antigravityServer();
     renderWizard();
@@ -617,7 +641,7 @@ describe('ModelConnectionWizard', () => {
     expect(screen.queryByText(/install\.ps1|install\.sh|agy\.exe/)).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Official installation instructions' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Install with WinGet' })).not.toBeInTheDocument();
-    expect(screen.getByText(/runs Google's official Antigravity CLI, unchanged, and installs it when needed.*FLUJO never copies or reads it.*only for your own flows and chats in FLUJO: other apps and other people need a Gemini API key/))
+    expect(screen.getByText(/runs Google's official Antigravity CLI, unchanged, and installs it when needed.*FLUJO never copies or reads it.*Following Google's Antigravity terms, FLUJO uses that sign-in only for you: apps that use FLUJO as a model, and other people, need a Gemini API key/))
       .toBeInTheDocument();
   });
 
