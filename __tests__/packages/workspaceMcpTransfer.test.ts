@@ -8,7 +8,7 @@ import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
 import { StorageKey } from '@/shared/types/storage';
-import { loadServerConfigs, saveConfig } from '@/backend/services/mcp/config';
+import { loadServerConfigs, replaceServerConfigs } from '@/backend/services/mcp/config';
 import { installBundledFixtureOwner } from '../mcp/fixtures/bundledFixtureOwner';
 import { trustedHostMcpApprovalAsync } from '@/backend/services/security/trustedHostMcp';
 import { executionApprovalFailure } from '@/backend/services/mcp/executionApproval';
@@ -131,7 +131,7 @@ beforeEach(async () => {
   mockWorkspace = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-mcp-transfer-'));
   updateConfig.mockImplementation(async (name: string, config: MCPServerConfig) => {
     mockPreparedConfigs.set(name, config);
-    return saveConfig(mockPreparedConfigs);
+    return replaceServerConfigs(mockPreparedConfigs);
   });
   connect.mockResolvedValue({ success: true });
   prepareRegistry.mockResolvedValue({ config: { transport: 'stdio', command: 'npx', args: ['new-version'] } });
@@ -445,7 +445,7 @@ it('preserves genuine bundled approval on retry and refuses a revoked grant with
   await ensureShippedWorkspacePackages(mockWorkspace, undefined, [descriptor.packageDirectory]);
   const config = { ...createShippedServerConfig(descriptor), roots: [mockWorkspace], env: { FLUJO_FS_ROOTS: mockWorkspace } };
   const plan = buildWorkspaceMcpTransferPlan([{ ...config, disabled: false }], mockWorkspace);
-  await saveConfig(new Map([[config.name, { ...config, disabled: false }]]));
+  await replaceServerConfigs(new Map([[config.name, { ...config, disabled: false }]]));
   const owner = installBundledFixtureOwner();
   try {
     const { previewBundledHostConsent, approveBundledHostConsent, revokeBundledHostConsent } = await import('@/backend/services/security/bundledMcpConsent');

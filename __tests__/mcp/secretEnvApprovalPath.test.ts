@@ -79,7 +79,7 @@ async function storedServer(flujo: Flujo, name: string): Promise<MCPStdioConfig>
 }
 
 async function saveServer(flujo: Flujo, config: MCPServerConfig) {
-  expect(await flujo.config.saveConfig(new Map([[config.name, config]]))).toMatchObject({ success: true });
+  expect(await flujo.config.replaceServerConfigs(new Map([[config.name, config]]))).toMatchObject({ success: true });
 }
 
 function readLedger() {

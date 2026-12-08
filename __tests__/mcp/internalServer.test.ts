@@ -32,7 +32,7 @@ import { installTrustedHostProfile } from './fixtures/trustedHostProfile';
 import { installBundledFixtureOwner } from './fixtures/bundledFixtureOwner';
 import { ensureShippedWorkspacePackages } from '@/backend/services/mcp/shippedWorkspacePackages';
 import { approveBundledHostConsent, previewBundledHostConsent } from '@/backend/services/security/bundledMcpConsent';
-import { saveConfig } from '@/backend/services/mcp/config';
+import { replaceServerConfigs } from '@/backend/services/mcp/config';
 import { PRIVATE_READ_TEST_MS } from '../helpers/privateReadTime';
 
 jest.setTimeout(PRIVATE_READ_TEST_MS);
@@ -211,7 +211,7 @@ describe('normal stdio delivery', () => {
       loadItemMock.mockImplementation(async (key: StorageKey, fallback: unknown) => storage.has(key) ? copy(storage.get(key)) : fallback);
       saveItemMock.mockImplementation(async (key: StorageKey, value: unknown) => { storage.set(key, copy(value)); });
       phase('config-enter');
-      await saveConfig(new Map(SHIPPED_MCP_SERVERS.map(descriptor => [descriptor.defaultName,
+      await replaceServerConfigs(new Map(SHIPPED_MCP_SERVERS.map(descriptor => [descriptor.defaultName,
         { ...createShippedServerConfig(descriptor), disabled: false }])));
       phase('config-ready');
       for (const descriptor of SHIPPED_MCP_SERVERS) {

@@ -21,6 +21,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { restoreFolderFromZipLinkSafe } from '@/backend/services/workspace/backupRestoreFs';
 import { mergeRestoredVariables } from '@/backend/services/workspace/backupExport';
 import { withModelCatalogWriteLease } from '@/backend/services/model/catalogAdmission';
+import { withServerConfigTurn } from '@/backend/services/mcp/serverConfigTurn';
 import { ModelCatalogBusyError } from '@/backend/services/enduringAgents/runtimeLock';
 
 const log = createLogger('app/api/restore/route');
@@ -302,6 +303,9 @@ async function POST_handler(request: NextRequest) {
           }
         } else if (storageKey === StorageKey.MODELS) {
           await withModelCatalogWriteLease(() => saveItem(storageKey, data));
+          selectionResults[selection].restored++;
+        } else if (storageKey === StorageKey.MCP_SERVERS) {
+          await withServerConfigTurn(() => saveItem(storageKey, data));
           selectionResults[selection].restored++;
         } else if (storageKey === StorageKey.GLOBAL_ENV_VARS) {
           await saveItem(storageKey, mergeRestoredVariables(await loadItem(storageKey, {}), data));

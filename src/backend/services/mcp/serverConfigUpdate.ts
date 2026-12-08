@@ -6,6 +6,7 @@ import { createLogger } from "@/utils/logger";
 import { isMcpTransport, MCP_TRANSPORT_INVALID } from './transportAdmission';
 import { MCPServerConfig, MCPStreamableConfig, MCPSSEConfig, MCPServiceResponse } from "@/shared/types/mcp";
 import { saveConfig } from "./config";
+import { withServerConfigTurn, type ServerConfigTurn } from "./serverConfigTurn";
 import { pinServer, unpinServer } from "./mcpLeasePool";
 import { removeMcpbServerFiles } from "./mcpb/files";
 import {
@@ -37,6 +38,9 @@ export type ServerConfigUpdateHost = {
   handleConnectionStateChange(serverName: string, config: MCPServerConfig): Promise<void>;
 };
 
+/** `createOnly`: refuse a name already in use (409) instead of changing that server. */
+export type UpdateServerConfigOptions = { readonly createOnly?: boolean };
+
 /**
  * Update an MCP server configuration
  */
@@ -44,12 +48,109 @@ export async function updateServerConfig(
   host: ServerConfigUpdateHost,
   serverName: string,
   updates: Partial<MCPServerConfig>,
+  options: UpdateServerConfigOptions = {},
 ): Promise<MCPServerConfig | MCPServiceResponse> {
   if (Object.prototype.hasOwnProperty.call(updates, 'transport') && !isMcpTransport(updates.transport)) {
     return { success: false, error: MCP_TRANSPORT_INVALID, statusCode: 400 };
   }
   log.debug(`updateServerConfig: Entering method for server ${serverName}`);
 
+  const saved = await withServerConfigTurn(turn => saveUpdate(host, serverName, updates, options, turn));
+  if (!('updatedConfig' in saved)) return saved;
+  const { config, updatedConfig, isRename, effectiveRootsChanged } = saved;
+
+  // Remote and Registry package servers have no clone step, so create their
+  // managed root explicitly. A failure here must never block the config update.
+  await host.ensureManagedServerRootDir(updatedConfig);
+
+  if (isRename) {
+    // Flow nodes persist MCP bindings by server name (`properties.boundServer`).
+    // Once the config has been safely re-keyed, cascade the rename through every
+    // saved flow so those references do not become dangling. Keep this import lazy:
+    // the execution/flow layer already depends on MCPService, and a static import
+    // here would introduce a module-initialization cycle.
+    try {
+      const { flowService } = await import("@/backend/services/flow");
+      const migration = await flowService.migrateMcpServerReferences(
+        serverName,
+        updatedConfig.name,
+      );
+      if (!migration.success) {
+        log.warn(
+          `updateServerConfig: Server rename succeeded, but some flow references could not be migrated`,
+          migration,
+        );
+      } else if (migration.migratedReferences > 0) {
+        log.info(
+          `updateServerConfig: Migrated ${migration.migratedReferences} MCP reference(s) across ${migration.migratedFlows} flow(s)`,
+        );
+      }
+    } catch (error) {
+    if (error instanceof BundledFlujoWorkloadError || error instanceof McpRuntimeAuthorityRetirementError) throw error;
+      // The config rename is already durable at this point. Do not report the
+      // entire rename as failed (which would make a retry address the vanished old
+      // name), but retain a high-signal log if flow persistence was unavailable.
+      log.warn(
+        `updateServerConfig: Server rename succeeded, but flow-reference migration failed`,
+        error,
+      );
+    }
+  }
+
+  // Handle connection state based on config changes.
+  if (isRename) {
+    // The server now lives under a new name. Tear down everything still keyed by the
+    // OLD name — the live client (and its child process), retry timers, captured
+    // stderr and the last connection error — so the rename doesn't leak a dangling
+    // process or surface stale status under the old name. Then drive the connection
+    // under the NEW name.
+    if (host.clients().has(serverName)) {
+      const disconnected = await host.disconnectServer(serverName);
+      if (!disconnected.success && disconnected.errorType === 'mcp-authority-retirement') {
+        throw new McpRuntimeAuthorityRetirementError([], 'MCP authority retirement remains uncertain.');
+      }
+    } else {
+      host.clearRetryTimer(serverName);
+      host.connectionRetryAttempts().delete(serverName);
+    }
+    host.stderrLogs().delete(serverName);
+    host.lastConnectionError().delete(serverName);
+    host.approvalFailures().delete(serverName);
+
+    await host.handleConnectionStateChange(updatedConfig.name, updatedConfig);
+  } else {
+    await host.handleConnectionStateChange(serverName, updatedConfig);
+  }
+
+  if ((config.alwaysOn === true) !== (updatedConfig.alwaysOn === true)) {
+    if (updatedConfig.alwaysOn === true) {
+      pinServer(updatedConfig.name, "always-on");
+      if (!updatedConfig.disabled) void host.connectServer(updatedConfig.name);
+    } else {
+      unpinServer(updatedConfig.name, "always-on");
+    }
+  }
+
+  if (effectiveRootsChanged) {
+    host.notifyRootsChanged(updatedConfig.name);
+  }
+
+  log.info(
+    `updateServerConfig: Successfully updated config for ${serverName}${isRename ? ` (renamed to ${updatedConfig.name})` : ""}`,
+  );
+  return updatedConfig;
+}
+
+type SavedUpdate = { config: MCPServerConfig; updatedConfig: MCPServerConfig; isRename: boolean; effectiveRootsChanged: boolean };
+
+/** Read the app list, apply this update and save it, all in one turn so no other save is lost. */
+async function saveUpdate(
+  host: ServerConfigUpdateHost,
+  serverName: string,
+  updates: Partial<MCPServerConfig>,
+  options: UpdateServerConfigOptions,
+  turn: ServerConfigTurn,
+): Promise<SavedUpdate | MCPServiceResponse> {
   // Load all configs from storage
   const configsResult = await host.loadServerConfigs();
   if (!Array.isArray(configsResult)) {
@@ -57,11 +158,14 @@ export async function updateServerConfig(
       `updateServerConfig: Failed to load configs:`,
       configsResult.error,
     );
-    return configsResult;
+    return { ...configsResult, statusCode: configsResult.statusCode ?? 500 };
   }
 
   const configs = configsResult;
   let config = configs.find((c) => c.name === serverName);
+  if (options.createOnly && config) {
+    return { success: false, error: `Server "${serverName}" already exists`, statusCode: 409 };
+  }
 
   // A rename arrives as a PUT whose path is the CURRENT (old) name and whose body
   // carries a different `name`. Detect it up front: the storage swap below already
@@ -179,6 +283,7 @@ export async function updateServerConfig(
   await assertBundledFlujoWorkloadEffectCurrent();
   const saveResult = await saveConfig(
     new Map(configs.map((c) => [c.name, c])),
+    turn,
   );
   if (!saveResult.success) {
     log.warn(
@@ -188,86 +293,7 @@ export async function updateServerConfig(
     return saveResult;
   }
 
-  // Remote and Registry package servers have no clone step, so create their
-  // managed root explicitly. A failure here must never block the config update.
-  await host.ensureManagedServerRootDir(updatedConfig);
-
-  if (isRename) {
-    // Flow nodes persist MCP bindings by server name (`properties.boundServer`).
-    // Once the config has been safely re-keyed, cascade the rename through every
-    // saved flow so those references do not become dangling. Keep this import lazy:
-    // the execution/flow layer already depends on MCPService, and a static import
-    // here would introduce a module-initialization cycle.
-    try {
-      const { flowService } = await import("@/backend/services/flow");
-      const migration = await flowService.migrateMcpServerReferences(
-        serverName,
-        updatedConfig.name,
-      );
-      if (!migration.success) {
-        log.warn(
-          `updateServerConfig: Server rename succeeded, but some flow references could not be migrated`,
-          migration,
-        );
-      } else if (migration.migratedReferences > 0) {
-        log.info(
-          `updateServerConfig: Migrated ${migration.migratedReferences} MCP reference(s) across ${migration.migratedFlows} flow(s)`,
-        );
-      }
-    } catch (error) {
-    if (error instanceof BundledFlujoWorkloadError || error instanceof McpRuntimeAuthorityRetirementError) throw error;
-      // The config rename is already durable at this point. Do not report the
-      // entire rename as failed (which would make a retry address the vanished old
-      // name), but retain a high-signal log if flow persistence was unavailable.
-      log.warn(
-        `updateServerConfig: Server rename succeeded, but flow-reference migration failed`,
-        error,
-      );
-    }
-  }
-
-  // Handle connection state based on config changes.
-  if (isRename) {
-    // The server now lives under a new name. Tear down everything still keyed by the
-    // OLD name — the live client (and its child process), retry timers, captured
-    // stderr and the last connection error — so the rename doesn't leak a dangling
-    // process or surface stale status under the old name. Then drive the connection
-    // under the NEW name.
-    if (host.clients().has(serverName)) {
-      const disconnected = await host.disconnectServer(serverName);
-      if (!disconnected.success && disconnected.errorType === 'mcp-authority-retirement') {
-        throw new McpRuntimeAuthorityRetirementError([], 'MCP authority retirement remains uncertain.');
-      }
-    } else {
-      host.clearRetryTimer(serverName);
-      host.connectionRetryAttempts().delete(serverName);
-    }
-    host.stderrLogs().delete(serverName);
-    host.lastConnectionError().delete(serverName);
-    host.approvalFailures().delete(serverName);
-
-    await host.handleConnectionStateChange(updatedConfig.name, updatedConfig);
-  } else {
-    await host.handleConnectionStateChange(serverName, updatedConfig);
-  }
-
-  if ((config.alwaysOn === true) !== (updatedConfig.alwaysOn === true)) {
-    if (updatedConfig.alwaysOn === true) {
-      pinServer(updatedConfig.name, "always-on");
-      if (!updatedConfig.disabled) void host.connectServer(updatedConfig.name);
-    } else {
-      unpinServer(updatedConfig.name, "always-on");
-    }
-  }
-
-  if (effectiveRootsChanged) {
-    host.notifyRootsChanged(updatedConfig.name);
-  }
-
-  log.info(
-    `updateServerConfig: Successfully updated config for ${serverName}${isRename ? ` (renamed to ${updatedConfig.name})` : ""}`,
-  );
-  return updatedConfig;
+  return { config, updatedConfig, isRename, effectiveRootsChanged };
 }
 
 /**
@@ -359,36 +385,26 @@ export async function removeServerConfig(host: ServerConfigUpdateHost, serverNam
     if (!disconnected.success && disconnected.errorType === 'mcp-authority-retirement') return disconnected;
   }
 
-  // Load all configs from storage
-  const configsResult = await host.loadServerConfigs();
-  if (!Array.isArray(configsResult)) {
-    log.warn(
-      `deleteServerConfig: Failed to load configs:`,
-      configsResult.error,
-    );
-    return configsResult;
-  }
-
-  const configs = configsResult;
-
-  // Find the config to delete
-  const index = configs.findIndex((c) => c.name === serverName);
-  if (index === -1) {
-    log.warn(`deleteServerConfig: Server ${serverName} not found in configs`);
-    return { success: false, error: `Server ${serverName} not found` };
-  }
-
-  // Remove the config from the array
-  const [removed] = configs.splice(index, 1);
-
-  // Save updated configs
-  log.debug(
-    `deleteServerConfig: Saving updated configs after deleting ${serverName}`,
-  );
-  await assertBundledFlujoWorkloadEffectCurrent();
-  const saveResult = await saveConfig(
-    new Map(configs.map((c) => [c.name, c])),
-  );
+  const removal = await withServerConfigTurn(async (turn) => {
+    const configsResult = await host.loadServerConfigs();
+    if (!Array.isArray(configsResult)) {
+      log.warn(`deleteServerConfig: Failed to load configs:`, configsResult.error);
+      return { saveResult: configsResult, removed: undefined };
+    }
+    const configs = configsResult;
+    const index = configs.findIndex((c) => c.name === serverName);
+    if (index === -1) {
+      log.warn(`deleteServerConfig: Server ${serverName} not found in configs`);
+      return { saveResult: { success: false, error: `Server ${serverName} not found` }, removed: undefined };
+    }
+    const [removed] = configs.splice(index, 1);
+    log.debug(`deleteServerConfig: Saving updated configs after deleting ${serverName}`);
+    await assertBundledFlujoWorkloadEffectCurrent();
+    const saveResult = await saveConfig(new Map(configs.map((c) => [c.name, c])), turn);
+    return { saveResult, removed };
+  });
+  const { saveResult, removed } = removal;
+  if (!removed) return saveResult;
 
   if (saveResult.success) {
     log.info(`deleteServerConfig: Successfully deleted server ${serverName}`);

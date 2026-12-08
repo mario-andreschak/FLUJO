@@ -3,6 +3,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { NextRequest, NextResponse } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { loadServerConfigs, saveConfig } from '@/backend/services/mcp/config';
+import { withServerConfigTurn } from '@/backend/services/mcp/serverConfigTurn';
 import { MCPStreamableConfig } from '@/shared/types/mcp';
 import { mcpService } from '@/backend/services/mcp';
 import { revokeOAuthGrant } from '@/backend/services/mcp/oauth';
@@ -64,23 +65,25 @@ async function POST_handler(request: NextRequest) {
     // End the grant at the provider first, so the forgotten refresh token stays unusable.
     const revokedAtProvider = await revokeOAuthGrant(serverConfig);
 
-    // Clear OAuth tokens and related data
-    serverConfig.oauthTokens = undefined;
-    serverConfig.oauthCodeVerifier = undefined;
-    serverConfig.oauthState = undefined;
-    serverConfig.oauthStateWorkspace = undefined;
-    serverConfig.oauthStateCreatedAt = undefined;
-    serverConfig.oauthStateDiscovery = undefined;
-
-    // Optionally clear client information to force re-registration
-    // serverConfig.oauthClientInformation = undefined;
-    // serverConfig.oauthClientMetadata = undefined;
-
-    // Save updated configuration
-    const configMap = new Map(configsResult.map(config => [config.name, config]));
-    configMap.set(serverName, serverConfig);
-    
-    const saveResult = await saveConfig(configMap);
+    const saveResult = await withServerConfigTurn(async (turn) => {
+      const configs = await loadServerConfigs();
+      if (!Array.isArray(configs)) return configs;
+      const latest = configs.find(config => config.name === serverName);
+      if (!latest || latest.transport !== 'streamable') return { success: false, error: 'Server configuration not found or not streamable', statusCode: 404 };
+      const cleared: MCPStreamableConfig = {
+        ...latest,
+        oauthTokens: undefined,
+        oauthCodeVerifier: undefined,
+        oauthState: undefined,
+        oauthStateWorkspace: undefined,
+        oauthStateCreatedAt: undefined,
+        oauthStateDiscovery: undefined,
+      };
+      return saveConfig(new Map(configs.map(config => [config.name, config.name === serverName ? cleared : config])), turn);
+    });
+    if (saveResult.statusCode === 404) {
+      return NextResponse.json({ error: saveResult.error }, { status: 404 });
+    }
     if (!saveResult.success) {
       log.error('Failed to save updated configuration', saveResult);
       return NextResponse.json(
@@ -104,7 +107,7 @@ async function POST_handler(request: NextRequest) {
     }
 
     log.info(`Successfully reset OAuth tokens for server ${serverName}`);
-    
+
     return NextResponse.json({
       success: true,
       revokedAtProvider,

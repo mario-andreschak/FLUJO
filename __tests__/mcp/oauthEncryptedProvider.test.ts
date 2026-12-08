@@ -3,7 +3,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { installPrivateProfileFixture } from '../utils/privateProfileFixture';
 import { MCPOAuthClientProvider } from '@/backend/services/mcp/oauth';
-import { loadServerConfigs, saveConfig } from '@/backend/services/mcp/config';
+import { loadServerConfigs, replaceServerConfigs } from '@/backend/services/mcp/config';
 import { lockServer } from '@/utils/encryption/session';
 import { authenticate } from '@/utils/encryption/secure';
 import { encryptApiKey } from '@/backend/services/model/encryption';
@@ -26,7 +26,7 @@ beforeEach(async () => {
   fixture = await installPrivateProfileFixture();
   config = { name: 'encrypted-oauth', transport: 'streamable', serverUrl: 'https://mcp.invalid',
     env: {}, rootPath: '', disabled: true, _buildCommand: '', _installCommand: '' };
-  await saveConfig(new Map([[config.name, config]]));
+  await replaceServerConfigs(new Map([[config.name, config]]));
 });
 afterEach(async () => { await fixture?.restore(); });
 
