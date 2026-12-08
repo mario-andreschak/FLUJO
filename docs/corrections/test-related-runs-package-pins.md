@@ -5,7 +5,7 @@ reviewed pin in `scripts/next-lint-glob.test.mjs` still said 16.4.6, and
 `node scripts/test-related.mjs` ran only Jest, so nobody ran that pin before
 merging. It now also runs Node test-runner suites that changed or import a
 changed file, and, whenever `package.json` or `package-lock.json` changed,
-every suite CI runs that reads them.
+every suite an npm script runs that reads them (suites only workflows run need a build first).
 
 A pinned version is moved only after reviewing what changed in the package
 for the use the pin guards, never by just changing the number.

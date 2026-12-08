@@ -6,8 +6,8 @@
 //   node scripts/test-related.mjs [--base <ref>] [--transitive] [extra Jest options]
 //
 // Node test-runner suites (scripts/*.test.mjs and the like) run too when they changed or import a changed file,
-// and those CI runs that read package.json or the lockfile run whenever either changed, so a version bump
-// meets its pins before merging.
+// and those an npm script runs that read package.json or the lockfile run whenever either changed, so a
+// version bump meets its pins before merging.
 //
 // By default it runs the changed test files and every test that imports a changed file directly. A core
 // file can relate to most of the suite through its importers; --transitive runs all of those (Jest's
@@ -53,18 +53,33 @@ function grepFiles(git, args, pathspecs) {
   }
 }
 
+/** Node suites import their neighbours as `./name.mjs`, which the folder-qualified import name does not match. */
+export function neighbourTests(files, git) {
+  const byFolder = new Map();
+  for (const file of files.filter((candidate) => !TEST_FILE.test(candidate))) {
+    const parsed = path.posix.parse(file.replaceAll('\\', '/'));
+    byFolder.set(parsed.dir, [...(byFolder.get(parsed.dir) ?? []), parsed.name]);
+  }
+  return [...byFolder].flatMap(([folder, names]) => grepFiles(git,
+    ['--untracked', '-l', '-E', ...names.flatMap((name) => ['-e', `['"]\\./${escapeRegExp(name)}(\\.[cm]?[jt]sx?)?['"]`])],
+    NODE_TEST_PATHSPECS.map((spec) => `:(glob)${folder ? `${folder}/` : ''}${spec}`)));
+}
+
 /**
  * Suites for Node's own test runner, which Jest never runs: changed ones, ones that import a changed file and, when
- * package.json or the lockfile changed, the ones CI runs that read them (such as pins on reviewed package versions).
+ * package.json or the lockfile changed, the ones an npm script runs that read them (such as pins on reviewed
+ * package versions). Suites only workflows name are left out: they need a build or a packed install first.
+ * --transitive does not widen this selection.
  */
 export function nodeTests(paths, git) {
-  const suites = new Set(grepFiles(git, ['-l', '-E', NODE_TEST_IMPORT], NODE_TEST_PATHSPECS));
+  const suites = new Set(grepFiles(git, ['--untracked', '-l', '-E', NODE_TEST_IMPORT], NODE_TEST_PATHSPECS));
   if (!suites.size) return [];
-  const picked = new Set(directTests(paths.filter((file) => CODE.test(file)), git).filter((file) => suites.has(file)));
+  const code = paths.filter((file) => CODE.test(file));
+  const picked = new Set([...directTests(code, git), ...neighbourTests(code, git)].filter((file) => suites.has(file)));
   if (paths.some((file) => MANIFESTS.includes(file))) {
-    const ranByCi = new Set(grepFiles(git, ['-h', '-o', '-E', NODE_TEST_NAME], ['package.json', '.github']));
-    for (const file of grepFiles(git, ['-l', '-E', MANIFEST_READ], NODE_TEST_PATHSPECS)) {
-      if (suites.has(file) && ranByCi.has(file)) picked.add(file);
+    const scripted = new Set(grepFiles(git, ['-h', '-o', '-E', NODE_TEST_NAME], ['package.json']));
+    for (const file of grepFiles(git, ['--untracked', '-l', '-E', MANIFEST_READ], NODE_TEST_PATHSPECS)) {
+      if (suites.has(file) && scripted.has(file)) picked.add(file);
     }
   }
   return [...picked].sort();
