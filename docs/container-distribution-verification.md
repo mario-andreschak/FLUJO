@@ -46,7 +46,19 @@ Retain the image workflow run, source SHA, exact evidence artifact and registry
 digest. Verify provenance for each retained JSON file, requiring the official
 repository/workflow, the release tag ref (`refs/tags/v<version>`; releases up to 3.49.0 were signed on `refs/heads/main`), exact source and workflow SHA, and hosted runners.
 Compare the source-lock and SBOM SHA-256 values with the evidence from that
-trusted source. For the image itself, use the fully qualified digest:
+trusted source.
+
+Take `<source-SHA>` from the npm release, never from the tag alone. A git tag is
+not protected the way main is, so a tag only says which commit someone named.
+The commit must be the one npm's signed record for `flujo-ai@<version>` names
+(signed by `publish-npm.yml` on `refs/heads/main`), and main must contain it:
+
+```text
+npm pack flujo-ai@<version>
+gh attestation verify flujo-ai-<version>.tgz --repo mario-andreschak/FLUJO --predicate-type https://slsa.dev/provenance/v1 --cert-identity https://github.com/mario-andreschak/FLUJO/.github/workflows/publish-npm.yml@refs/heads/main --cert-oidc-issuer https://token.actions.githubusercontent.com --source-digest <source-SHA> --signer-digest <source-SHA> --source-ref refs/heads/main --deny-self-hosted-runners
+```
+
+For the image itself, use the fully qualified digest:
 
 ```text
 gh attestation verify oci://ghcr.io/mario-andreschak/flujo@sha256:<manifest-digest> --repo mario-andreschak/FLUJO --predicate-type https://slsa.dev/provenance/v1 --signer-workflow mario-andreschak/FLUJO/.github/workflows/publish-image.yml --source-digest <source-SHA> --signer-digest <source-SHA> --source-ref refs/tags/v<version> --deny-self-hosted-runners

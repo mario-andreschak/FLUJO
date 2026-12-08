@@ -613,7 +613,7 @@ test('candidate checksum failure never reaches a registry write', async (t) => {
   assert.equal(registry.commands.length, 0);
 });
 
-function finalizationRunner(manifest, { missing = false, tag = null, existingRuns = {} } = {}) {
+function finalizationRunner(manifest, { missing = false, tag = null, existingRuns = {}, main = SHA } = {}) {
   const commands = [];
   const dispatched = new Map();
   let nextRunId = 123;
@@ -628,7 +628,7 @@ function finalizationRunner(manifest, { missing = false, tag = null, existingRun
     }
     assert.equal(command, 'gh');
     if (args[0] === 'api') {
-      if (args[1].endsWith('/git/ref/heads/main')) return SHA;
+      if (args[1].endsWith('/git/ref/heads/main')) return main;
       if (args[1].includes('/git/ref/tags/')) {
         if (tag) return JSON.stringify({ object: tag });
         throw Object.assign(new Error('tag not found'), { stderr: 'HTTP 404' });
@@ -836,4 +836,22 @@ test('both release-safety runners install pinned dependencies before the workflo
   const install = job.steps.findIndex(({ run }) => run === 'npm ci --include=dev');
   const tests = job.steps.findIndex(({ run }) => run?.startsWith('node --test ') && run.includes('scripts/npm-release.test.mjs'));
   assert.ok(install >= 0 && tests > install, 'YAML-dependent checks need a clean lockfile installation first');
+});
+
+test('a resumed finalization with the tag in place finishes after main moved on; without the tag it still refuses (#1600)', async (t) => {
+  const candidate = fixture(t);
+  const moved = 'b'.repeat(40);
+  const tagged = finalizationRunner(candidate.manifest, { tag: { type: 'commit', sha: SHA }, main: moved });
+  await finalizeCandidate({ run: tagged.run, directory: candidate.directory, sha: SHA, version: VERSION });
+  assert.equal(tagged.commands.some(({ args }) => args[1]?.endsWith?.('/git/ref/heads/main')), false);
+  assert.equal(tagged.commands.filter(({ args }) => args[0] === 'workflow' && args[1] === 'run').length, 2);
+  assert.equal(tagged.commands.filter(({ args }) => args[0] === 'release' && args[1] === 'upload').length, 1);
+
+  const untagged = finalizationRunner(candidate.manifest, { main: moved });
+  await assert.rejects(finalizeCandidate({ run: untagged.run, directory: candidate.directory, sha: SHA, version: VERSION }), /main moved away/i);
+  assert.equal(untagged.commands.some(({ args }) => args.includes('POST') || args[0] === 'workflow'), false);
+
+  const elsewhere = finalizationRunner(candidate.manifest, { tag: { type: 'commit', sha: moved } });
+  await assert.rejects(finalizeCandidate({ run: elsewhere.run, directory: candidate.directory, sha: SHA, version: VERSION }), /different revision/);
+  assert.equal(elsewhere.commands.some(({ args }) => args.includes('POST') || args[0] === 'workflow'), false);
 });

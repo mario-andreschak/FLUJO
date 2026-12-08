@@ -13,4 +13,4 @@ moves only when npm's `latest` is the same version.
 Enforced by:
 - `scripts/image-release.test.mjs` (main moved on after npm and the image still publishes; a moved tag, rewritten main, missing or different npm bytes, or an unsigned npm tarball is refused before any push; an older version never takes `latest`)
 - `scripts/require-release-verification.test.mjs` (the image is accepted only on its matching release tag)
-- `scripts/npm-release.test.mjs` (the release dispatches the image on the tag)
+- `scripts/npm-release.test.mjs` (the release dispatches the image on the tag; a resumed last step with the tag in place finishes after main moved, and without the tag it still refuses)

@@ -4,7 +4,7 @@ import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { readPublishedIntegrity } from './npm-release.mjs';
+import { readPublishedIntegrity, releaseTagCommit } from './npm-release.mjs';
 import { PUBLIC_PACKAGES } from './release-packages.mjs';
 
 export const IMAGE = 'ghcr.io/mario-andreschak/flujo';
@@ -32,19 +32,6 @@ export function assertImageContext(env, sha, version) {
       || (env.RELEASE_SHA && env.RELEASE_SHA !== sha) || (env.RELEASE_VERSION && env.RELEASE_VERSION !== version)) {
     throw new Error(`Image publication requires the official workflow run on the release tag v${version} and its exact source/version.`);
   }
-}
-
-/** The commit the release tag names on GitHub; an annotated tag is followed to its commit. */
-export function releaseTagCommit(run, version) {
-  let object;
-  try {
-    object = JSON.parse(run('gh', ['api', `repos/${REPOSITORY}/git/ref/tags/v${version}`])).object;
-  } catch (error) {
-    if (/HTTP 404|Not Found/i.test(`${error.stderr ?? ''} ${error.message}`)) return null;
-    throw error;
-  }
-  if (object?.type === 'tag') object = JSON.parse(run('gh', ['api', `repos/${REPOSITORY}/git/tags/${object.sha}`])).object;
-  return object?.type === 'commit' && SHA.test(object.sha) ? object.sha : null;
 }
 
 /** Checked before every registry write: the release tag still names this commit, and main still contains it. */
