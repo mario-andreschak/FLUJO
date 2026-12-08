@@ -1,5 +1,7 @@
 [
   { "do": "click", "role": "button", "name": "Delete server", "within": { "role": "article", "name": "bash", "exact": true } },
+  { "do": "expect-text", "text": "This can’t be undone.", "within": { "role": "dialog", "name": "Delete “bash”?" } },
+  { "do": "click", "role": "button", "name": "Delete app", "within": { "role": "dialog", "name": "Delete “bash”?" } },
   { "do": "wait-for", "role": "dialog", "name": "Delete “bash”?" },
   { "do": "expect-text", "text": "This Connected App is still in use. Choose what happens in each place, then delete it.", "within": { "role": "dialog", "name": "Delete “bash”?" } },
   { "do": "wait-for", "role": "group", "name": "FLUJO: Agent with 1 step that uses this app" },

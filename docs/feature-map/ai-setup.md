@@ -11,7 +11,7 @@ Here the user connects the AI that every agent and conversation uses, and manage
 - `ai-setup-manual`: "More AI connection options" → "Manual creation" opens the full "Connect your AI" form (Display name, Provider, API key, Technical name and more), saved with "Save".
 - `ai-setup-test`: "Test model" on a card sends a small direct request and shows the answer.
 - `ai-setup-edit`: "Edit model" opens the "Edit AI connection" form.
-- `ai-setup-card-actions`: "Duplicate model", "Move model to folder", "Delete model" and a star for favourites. With sign-in for several people on, also "Copy to a team workspace: <name>".
+- `ai-setup-card-actions`: "Duplicate model", "Move model to folder", "Delete model" and a star for favourites. "Delete model" first asks "Delete “<name>”?" ("This can’t be undone.", "Cancel", "Delete model"). With sign-in for several people on, also "Copy to a team workspace: <name>".
 - `ai-setup-shared-editing`: with sign-in for several people on, "Edit AI connection" says "<name> is editing this too…", a save after someone else's opens "Someone else saved first" ("Compare", "Load their version", "Save mine anyway", "Keep editing"), and "Who changed what" lists every change with "Restore this version". A restore never changes the stored key.
 - `ai-setup-convert-to-agent`: "Convert <model> to an agent" opens "Convert model to agent" with "Agent name", optional connected apps and "Save and open".
 - `ai-setup-fallback-policy`: "Create fallback policy" opens the "Fallback policy" dialog.

@@ -33,6 +33,8 @@
   { "do": "expect-text", "text": "Leave empty to keep the saved value.", "within": { "role": "dialog", "name": "Update hello-bundle" } },
   { "do": "click", "role": "button", "name": "Close", "exact": true, "within": { "role": "dialog", "name": "Update hello-bundle" } },
   { "do": "click", "role": "button", "name": "Delete server", "within": { "role": "article", "name": "hello-bundle", "exact": true } },
+  { "do": "expect-text", "text": "This can’t be undone.", "within": { "role": "dialog", "name": "Delete “hello-bundle”?" } },
+  { "do": "click", "role": "button", "name": "Delete app", "within": { "role": "dialog", "name": "Delete “hello-bundle”?" } },
   { "do": "expect-no-text", "text": "hello-bundle" },
   { "do": "shot", "out": "connected-apps/bundle-install.png" },
   { "do": "aria", "out": "connected-apps/bundle-install.yml" }
