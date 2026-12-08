@@ -1,6 +1,6 @@
 "use client";
 
-import { PauseCircleOutlineRounded, StopCircleRounded } from '@mui/icons-material';
+import { PauseCircleOutlineRounded } from '@mui/icons-material';
 import { Alert, Box, Button, Checkbox, Chip, FormControlLabel, Paper, Stack, TextField, Typography } from '@mui/material';
 import { useState, type ReactNode } from 'react';
 
@@ -79,8 +79,8 @@ export default function PersonaGoalCard({ item, busy, mutate, children }: {
       </Stack>
       <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }} useFlexGap>
         {goal.state === 'active' && <Button disabled={busy} startIcon={<PauseCircleOutlineRounded />} onClick={() => void mutate(() => personasService.controlWorkItem(item.personaId, item.id, 'pause'), t('personas.tasks.paused'))}>{t('personas.tasks.pause')}</Button>}
-        {(goal.state === 'paused' || goal.state === 'needs_input') && <Button disabled={busy || dirty} startIcon={<ActionIcon.Retry />} onClick={() => void mutate(() => personasService.controlWorkItem(item.personaId, item.id, 'retry'), t('personas.tasks.restarted'))}>{t('personas.goal.continue')}</Button>}
-        {!terminal && <Button color="error" disabled={busy} startIcon={<StopCircleRounded />} onClick={() => void mutate(() => personasService.controlWorkItem(item.personaId, item.id, 'stop'), t('personas.tasks.stopped'))}>{t('personas.tasks.stop')}</Button>}
+        {(goal.state === 'paused' || goal.state === 'needs_input') && <Button disabled={busy || dirty} startIcon={<ActionIcon.Resume />} onClick={() => void mutate(() => personasService.controlWorkItem(item.personaId, item.id, 'retry'), t('personas.tasks.restarted'))}>{t('personas.goal.continue')}</Button>}
+        {!terminal && <Button color="error" disabled={busy} startIcon={<ActionIcon.Stop />} onClick={() => void mutate(() => personasService.controlWorkItem(item.personaId, item.id, 'stop'), t('personas.tasks.stopped'))}>{t('personas.tasks.stop')}</Button>}
       </Stack>
       {children}
       <Box component="details">

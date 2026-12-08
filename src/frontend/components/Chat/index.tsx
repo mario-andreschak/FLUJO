@@ -11,7 +11,6 @@ import { useChatScrollNav } from '@/frontend/components/Chat/hooks/useChatScroll
 import BoltIcon from '@mui/icons-material/Bolt';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutlined';
-import StopCircleIcon from '@mui/icons-material/StopCircle';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import ViewSidebarIcon from '@mui/icons-material/ViewSidebar';
@@ -5872,7 +5871,7 @@ const Chat: React.FC = () => {
               {!isLoading && !isDebugPaused && viewedConversationStopped && (
                 <Box sx={{ display: 'flex', justifyContent: 'center', my: 2 }}>
                   <Alert
-                    icon={<StopCircleIcon fontSize="inherit" />}
+                    icon={<ActionIcon.Stop fontSize="inherit" />}
                     severity="info"
                     variant="outlined"
                     sx={{ borderRadius: 2, py: 0.5, alignItems: 'center' }}
@@ -5880,7 +5879,7 @@ const Chat: React.FC = () => {
                       <Button
                         color="inherit"
                         size="small"
-                        startIcon={<ActionIcon.Retry />}
+                        startIcon={<ActionIcon.Resume />}
                         onClick={() => sendToChatCompletions(detailedConversation)}
                       >
                         {t('chat.page.resume')}

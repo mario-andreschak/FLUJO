@@ -7,11 +7,11 @@ import {
   FiberManualRecordRounded,
   PauseCircleOutlineRounded,
   ScheduleRounded,
-  StopCircleRounded,
 } from '@mui/icons-material';
 import type { MeetingStatus } from '@/shared/types/meeting';
 import type { TranslationKey } from '@/frontend/i18n';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const labels: Record<MeetingStatus, TranslationKey> = {
   draft: 'meetings.status.draft',
@@ -36,7 +36,7 @@ const icons: Record<MeetingStatus, React.ReactElement> = {
   running: <FiberManualRecordRounded />,
   paused: <PauseCircleOutlineRounded />,
   completed: <CheckCircleRounded />,
-  cancelled: <StopCircleRounded />,
+  cancelled: <ActionIcon.Stop />,
   error: <ErrorOutlineRounded />,
 };
 

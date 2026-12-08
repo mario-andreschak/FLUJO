@@ -7,7 +7,11 @@ const ACTION_BY_FAMILY = new Map([
   ['Edit', 'Edit'],
   ['ContentCopy', 'Copy'],
   ['PlayArrow', 'Run'],
+  ['PlayCircle', 'Resume'],
+  ['PlayCircleOutline', 'Resume'],
+  ['PlayCircleFilled', 'Resume'],
   ['Stop', 'Stop'],
+  ['StopCircle', 'Stop'],
   ['Refresh', 'Refresh'],
   ['Autorenew', 'Refresh'],
   ['Cached', 'Refresh'],
@@ -16,11 +20,13 @@ const ACTION_BY_FAMILY = new Map([
   ['SettingsBackupRestore', 'Reset'],
   ['ToggleOn', 'Enable'],
   ['ToggleOff', 'Disable'],
+  ['Unarchive', 'Reopen'],
 ]);
 
 const ICON_NAME = /^([A-Za-z]+?)(Outlined|Rounded|Sharp|TwoTone)?$/;
 const TABLE_FILE = /[\\/]src[\\/]frontend[\\/]components[\\/]shared[\\/]actionIcons\.ts$/;
-const PER_ICON_PATH =/^@mui\/icons-material\/([A-Za-z]+)$/;
+const BARREL = /^@mui\/icons-material(?:\/esm)?(?:\/index(?:\.js)?)?$/;
+const PER_ICON_PATH = /^@mui\/icons-material\/(?:esm\/)?([A-Za-z]+)(?:\.js)?$/;
 
 export function actionFor(iconName) {
   const match = ICON_NAME.exec(iconName);
@@ -31,12 +37,15 @@ const MESSAGE = 'The {{icon}} icon stands for an action. Use ActionIcon.{{action
   + '@/frontend/components/shared/actionIcons so the action looks the same on every page. '
   + 'If this button does something else, add that action to the table there and use it.';
 
+const NAMESPACE_MESSAGE = 'Import icons from @mui/icons-material by name, not as a namespace, so action icons '
+  + 'can be checked. Icons for actions come from ActionIcon in @/frontend/components/shared/actionIcons.';
+
 export default {
   meta: {
     type: 'suggestion',
-    docs: { description: 'Take icons for actions (delete, edit, copy, run, stop, refresh, reset, restart, retry, enable, disable) from the shared ActionIcon table' },
+    docs: { description: 'Take icons for actions (copy, delete, edit, enable, disable, refresh, reopen, reset, restart, resume, retry, run, stop) from the shared ActionIcon table' },
     schema: [],
-    messages: { useTable: MESSAGE },
+    messages: { useTable: MESSAGE, noNamespace: NAMESPACE_MESSAGE },
   },
   create(context) {
     if (TABLE_FILE.test(context.filename)) return {};
@@ -44,19 +53,31 @@ export default {
       const action = actionFor(icon);
       if (action) context.report({ node, messageId: 'useTable', data: { icon, action } });
     };
+    const checkModule = (node, specifiers, nameOf) => {
+      const source = node.source?.value;
+      if (typeof source !== 'string') return;
+      if (BARREL.test(source)) {
+        if (node.type === 'ExportAllDeclaration') context.report({ node, messageId: 'noNamespace' });
+        for (const specifier of specifiers) {
+          if (specifier.type === 'ImportNamespaceSpecifier') context.report({ node: specifier, messageId: 'noNamespace' });
+          const name = nameOf(specifier);
+          if (name) report(specifier, name);
+        }
+        return;
+      }
+      const perIcon = PER_ICON_PATH.exec(source);
+      if (perIcon) report(node, perIcon[1]);
+    };
+    const nodeName = (node) => node?.name ?? node?.value;
     return {
       ImportDeclaration(node) {
-        const source = node.source.value;
-        if (typeof source !== 'string') return;
-        const perIcon = PER_ICON_PATH.exec(source);
-        if (perIcon) {
-          report(node, perIcon[1]);
-          return;
-        }
-        if (source !== '@mui/icons-material') return;
-        for (const specifier of node.specifiers) {
-          if (specifier.type === 'ImportSpecifier') report(specifier, specifier.imported.name);
-        }
+        checkModule(node, node.specifiers, (s) => (s.type === 'ImportSpecifier' ? nodeName(s.imported) : undefined));
+      },
+      ExportNamedDeclaration(node) {
+        if (node.source) checkModule(node, node.specifiers, (s) => nodeName(s.local));
+      },
+      ExportAllDeclaration(node) {
+        checkModule(node, [], () => undefined);
       },
     };
   },

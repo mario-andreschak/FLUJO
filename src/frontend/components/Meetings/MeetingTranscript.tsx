@@ -98,7 +98,7 @@ function SystemEvent({ event }: { event: MeetingEvent }) {
 
   switch (event.type) {
     case 'meeting:started': text = t('meetings.transcript.started'); icon = <RecordVoiceOverRounded fontSize="small" />; break;
-    case 'meeting:resumed': text = event.direction || t('meetings.transcript.resumed'); icon = <ActionIcon.Retry fontSize="small" />; color = 'primary'; break;
+    case 'meeting:resumed': text = event.direction || t('meetings.transcript.resumed'); icon = <ActionIcon.Resume fontSize="small" />; color = 'primary'; break;
     case 'meeting:completed': text = event.reason || t('meetings.transcript.completed'); icon = <CheckCircleRounded fontSize="small" />; color = 'success'; break;
     case 'meeting:cancelled': text = event.reason || t('meetings.transcript.cancelled'); icon = <PauseCircleOutlineRounded fontSize="small" />; color = 'warning'; break;
     case 'meeting:error': text = event.error; icon = <ErrorOutlineRounded fontSize="small" />; color = 'error'; break;

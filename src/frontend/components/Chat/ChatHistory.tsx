@@ -30,7 +30,6 @@ import {
 import AddIcon from '@mui/icons-material/Add';
 import BoltIcon from '@mui/icons-material/Bolt';
 import ViewSidebarIcon from '@mui/icons-material/ViewSidebar';
-import StopCircleIcon from '@mui/icons-material/StopCircle';
 import SearchIcon from '@mui/icons-material/Search';
 import ClearIcon from '@mui/icons-material/Clear';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
@@ -837,7 +836,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
                     onStopConversation!(conversation.id);
                   }}
                 >
-                  <StopCircleIcon color="error" fontSize="small" />
+                  <ActionIcon.Stop color="error" fontSize="small" />
                 </IconButton>
               </Tooltip>
             )}

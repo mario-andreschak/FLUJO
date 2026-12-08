@@ -118,7 +118,7 @@ const ChatGoalBar: React.FC<ChatGoalBarProps> = ({ conversationId, refreshKey, o
         <Tooltip title={t('chat.goal.resume')}>
           <span>
             <IconButton size="small" aria-label={t('chat.goal.resume')} disabled={busy} onClick={() => void act('resume')}>
-              <ActionIcon.Run fontSize="small" />
+              <ActionIcon.Resume fontSize="small" />
             </IconButton>
           </span>
         </Tooltip>

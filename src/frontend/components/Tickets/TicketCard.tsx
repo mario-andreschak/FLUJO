@@ -184,7 +184,7 @@ export function TicketCard({
                   onClick={() => onToggleStatus(ticket)}
                 >
                   {ticket.status === 'done' ? (
-                    <ActionIcon.Retry fontSize="small" />
+                    <ActionIcon.Reopen fontSize="small" />
                   ) : (
                     <CheckCircleOutlineRounded fontSize="small" />
                   )}

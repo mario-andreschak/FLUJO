@@ -15,7 +15,6 @@ import {
   LightbulbOutlined,
   OpenInNewRounded,
   PauseCircleOutlineRounded,
-  StopCircleRounded,
   TuneRounded,
   WorkOutlineRounded,
 } from '@mui/icons-material';
@@ -645,7 +644,7 @@ function NowArea({ detail, busy, mutate }: { detail: PersonaDetail; busy: boolea
                   <Button
                     color="inherit"
                     disabled={busy}
-                    startIcon={<StopCircleRounded />}
+                    startIcon={<ActionIcon.Stop />}
                     onClick={() => void mutate(
                       () => personasService.controlWorkItem(detail.persona.id, activeWorkItem.id, 'stop'),
                       t('personas.tasks.stopped'),
@@ -1035,7 +1034,7 @@ function WorkArea({ detail, busy, mutate }: { detail: PersonaDetail; busy: boole
                       <Button
                         color="error"
                         disabled={busy}
-                        startIcon={<StopCircleRounded />}
+                        startIcon={<ActionIcon.Stop />}
                         onClick={() => void control(task, 'stop', 'personas.tasks.stopped')}
                       >
                         {t('personas.tasks.stop')}
