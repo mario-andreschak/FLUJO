@@ -13,6 +13,7 @@ import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/v1/persona-drafts/[draftId]/route');
 export const dynamic = 'force-dynamic';
@@ -69,7 +70,7 @@ async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
   const locked = await assertUnlocked({ openai: true }); if (locked) return locked;
   const { draftId } = await params;
   const invalid = invalidDraftId(draftId); if (invalid) return invalid;
-  const body = await request.json().catch(() => null);
+  const body = await readJsonBodyOr(request, null);
   try {
     return NextResponse.json(await updatePersonaCreationDraft(draftId, body));
   } catch (error) {
@@ -84,7 +85,7 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
   const locked = await assertUnlocked({ openai: true }); if (locked) return locked;
   const { draftId } = await params;
   const invalid = invalidDraftId(draftId); if (invalid) return invalid;
-  const body = await request.json().catch(() => null);
+  const body = await readJsonBodyOr(request, null);
   try {
     await deletePersonaCreationDraft(draftId, body);
     return new NextResponse(null, { status: 204 });

@@ -14,6 +14,7 @@ import {
   loadPersistedConversationState as loadPersistedState,
   personaRelatedAction,
 } from '@/backend/execution/flow/conversationSteeringTarget';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/inject/route');
 
@@ -59,12 +60,9 @@ async function POST_handler(
     return NextResponse.json({ error: 'Missing conversationId parameter' }, { status: 400 });
   }
 
-  let body: { content?: string; id?: string };
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-  }
+  const jsonBody = await readJsonBody(request);
+  if (!jsonBody.ok) return jsonBody.response;
+  const body: { content?: string; id?: string } = jsonBody.value;
 
   const content = typeof body.content === 'string' ? body.content : '';
   if (!content.trim()) {

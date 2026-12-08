@@ -11,6 +11,7 @@ import {
 import { json } from '@/app/api/mcp/_helpers';
 import { McpListSkillsResultSchema } from '@/shared/types/mcp';
 import { assertBundledFlujoWorkloadAction, BundledFlujoWorkloadError } from '@/backend/services/security/bundledFlujoWorkload';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const MAX_STANDALONE_SKILLS = 1024;
 const MAX_PAGES_PER_SERVER = 128;
@@ -81,12 +82,9 @@ async function POST_handler(request: NextRequest) {
   const lock = await assertUnlocked();
   if (lock) return lock;
 
-  let body: { uri?: unknown };
-  try {
-    body = (await request.json()) as { uri?: unknown };
-  } catch {
-    return json({ error: 'Request body must be valid JSON.' }, 400);
-  }
+  const jsonBody = await readJsonBody(request);
+  if (!jsonBody.ok) return jsonBody.response;
+  const body: { uri?: unknown } = jsonBody.value as { uri?: unknown };
 
   const uri = typeof body.uri === 'string' ? body.uri.trim() : '';
   if (!uri) return json({ error: 'A standalone Skill URI is required.' }, 400);

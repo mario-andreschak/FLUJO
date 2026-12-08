@@ -8,6 +8,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { getInstallMode } from '@/utils/paths';
 import { AI_CLI_PACKAGES, buildWingetArgs, type AiCliTool } from './winget';
 import { inspectBundledCodexSetup } from '@/backend/services/model/adapters/codexSetup';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/setup/ai-cli/route');
 
@@ -37,7 +38,9 @@ async function POST_handler(request: NextRequest) {
 
   let tool: AiCliTool;
   try {
-    const body = (await request.json()) as { tool?: unknown };
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const body = jsonBody.value as { tool?: unknown };
     if (typeof body.tool !== 'string' || !Object.hasOwn(AI_CLI_PACKAGES, body.tool)) {
       return Response.json({ error: 'Unknown AI tool' }, { status: 400 });
     }

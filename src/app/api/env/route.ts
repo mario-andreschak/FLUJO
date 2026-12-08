@@ -12,6 +12,7 @@ import { MASKED_STRING } from '@/shared/types/constants';
 import { createLogger } from '@/utils/logger';
 import { workspaceAdminStepRefused } from '@/backend/services/accounts/workspaceAdminStep';
 import { v4 } from 'uuid';
+import { readJsonBody } from '@/utils/http/jsonBody';
 const uuidv4 = v4;
 
 const log = createLogger('app/api/env/route');
@@ -257,7 +258,9 @@ async function POST_handler(req: NextRequest) {
   log.debug(`Handling POST request [${requestId}]`);
   
   try {
-    const { action, key, value, metadata, variables, renames, remove } = await req.json();
+    const jsonBody = await readJsonBody(req);
+    if (!jsonBody.ok) return jsonBody.response;
+    const { action, key, value, metadata, variables, renames, remove } = jsonBody.value;
     
     // Load current environment variables
     const rawEnvVars = await loadItem<Record<string, string> | Record<string, EnvVarWithMetadata>>(

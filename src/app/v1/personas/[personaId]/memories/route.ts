@@ -13,6 +13,7 @@ import {
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/v1/personas/[personaId]/memories/route');
 export const dynamic = 'force-dynamic';
@@ -74,7 +75,7 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
   if (!EnduringAgentIdSchema.safeParse(personaId).success) {
     return NextResponse.json({ error: 'Persona not found.' }, { status: 404 });
   }
-  const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+  const body = await readJsonBodyOr(request, null) as Record<string, unknown> | null;
   try {
     const { reviewed, ...payload } = body ?? {};
     return NextResponse.json(await rememberMemory(

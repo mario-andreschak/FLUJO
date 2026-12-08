@@ -9,21 +9,27 @@ import {
   getEditBase, loadHistory, loadHistoryEntry, restoreHistoryEntry,
   type HistoryAction, type HistoryEntry, type HistorySummary, type SharedItemKind,
 } from '@/frontend/services/sharedItems';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { TranslationKey } from '@/frontend/i18n';
 
-const ACTION_WORDS: Readonly<Record<HistoryAction, string>> = {
-  created: 'Created it',
-  saved: 'Saved a change',
-  restored: 'Brought back an older version',
-  deleted: 'Deleted it',
-  'copied-in': 'Copied it in from another workspace',
+const ACTION_WORDS: Readonly<Record<HistoryAction, TranslationKey>> = {
+  created: 'changeHistory.action.created',
+  saved: 'changeHistory.action.saved',
+  restored: 'changeHistory.action.restored',
+  deleted: 'changeHistory.action.deleted',
+  'copied-in': 'changeHistory.action.copiedIn',
+};
+
+const TITLES: Readonly<Record<SharedItemKind, TranslationKey>> = {
+  flow: 'changeHistory.title.flow',
+  model: 'changeHistory.title.model',
+  'mcp-server': 'changeHistory.title.mcpServer',
 };
 
 export interface ChangeHistoryDialogProps {
   readonly open: boolean;
   readonly kind: SharedItemKind;
   readonly itemId: string | null | undefined;
-  /** "flow", "model", "MCP server": used in the plain text. */
-  readonly itemLabel: string;
   readonly onClose: () => void;
   /** Called with the item as stored after a restore, so the page can show it. */
   readonly onRestored?: (item: unknown) => void;
@@ -36,14 +42,6 @@ type Listing =
   | { readonly state: 'failed'; readonly message: string }
   | { readonly state: 'ready'; readonly entries: readonly HistorySummary[] };
 
-function when(at: number): string {
-  try {
-    return new Date(at).toLocaleString();
-  } catch {
-    return '';
-  }
-}
-
 /**
  * Who changed this, when, and what it looked like (#575). Only reachable
  * while multi-user mode is on. Restoring an older version saves it as the
@@ -51,7 +49,15 @@ function when(at: number): string {
  * undone the same way. Stored keys never appear here and a restore never
  * changes them.
  */
-export default function ChangeHistoryDialog({ open, kind, itemId, itemLabel, onClose, onRestored, baseRevision }: ChangeHistoryDialogProps) {
+export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRestored, baseRevision }: ChangeHistoryDialogProps) {
+  const { t, formatDate } = useI18n();
+  const when = useCallback((at: number) => {
+    try {
+      return formatDate(at, { dateStyle: 'medium', timeStyle: 'short' });
+    } catch {
+      return '';
+    }
+  }, [formatDate]);
   const [listing, setListing] = useState<Listing>({ state: 'loading' });
   const [viewing, setViewing] = useState<HistoryEntry | null>(null);
   const [notice, setNotice] = useState<{ severity: 'error' | 'success'; text: string } | null>(null);
@@ -73,10 +79,10 @@ export default function ChangeHistoryDialog({ open, kind, itemId, itemLabel, onC
         else setListing({ state: 'ready', entries: result.entries });
       })
       .catch(() => {
-        if (!cancelled) setListing({ state: 'failed', message: 'Could not reach FLUJO. Try again.' });
+        if (!cancelled) setListing({ state: 'failed', message: t('changeHistory.unreachable') });
       });
     return () => { cancelled = true; };
-  }, [open, kind, itemId, reloadKey]);
+  }, [open, kind, itemId, reloadKey, t]);
 
   const close = () => {
     setViewing(null);
@@ -93,8 +99,8 @@ export default function ChangeHistoryDialog({ open, kind, itemId, itemLabel, onC
     if (!mounted.current) return;
     setBusy(false);
     if (result.entry) setViewing(result.entry);
-    else setNotice({ severity: 'error', text: result.error ?? 'Could not read that version.' });
-  }, [itemId, kind]);
+    else setNotice({ severity: 'error', text: result.error ?? t('changeHistory.readFailed') });
+  }, [itemId, kind, t]);
 
   const restore = useCallback(async (entry: HistorySummary) => {
     if (!itemId) return;
@@ -108,44 +114,42 @@ export default function ChangeHistoryDialog({ open, kind, itemId, itemLabel, onC
       return;
     }
     setViewing(null);
-    setNotice({ severity: 'success', text: `The version from ${when(entry.at)} is the newest version again.` });
+    setNotice({ severity: 'success', text: t('changeHistory.restored', { when: when(entry.at) }) });
     setReloadKey(value => value + 1);
     onRestored?.(result.item);
-  }, [baseRevision, itemId, kind, onRestored]);
+  }, [baseRevision, itemId, kind, onRestored, t, when]);
 
   const restorable = (entry: HistorySummary) => entry.action !== 'deleted';
+  const actionWords = (entry: HistorySummary) => (ACTION_WORDS[entry.action] ? t(ACTION_WORDS[entry.action]) : entry.action);
 
   return (
     <Dialog open={open} onClose={busy ? undefined : close} maxWidth="md" fullWidth aria-labelledby="change-history-title">
-      <DialogTitle id="change-history-title">Who changed this {itemLabel}</DialogTitle>
+      <DialogTitle id="change-history-title">{t(TITLES[kind])}</DialogTitle>
       <DialogContent>
         <Stack spacing={2}>
-          <Typography variant="body2" color="text.secondary">
-            Every change in this team workspace is listed with who made it. Bringing back an older version saves it as
-            the newest one; stored keys are never shown here and never changed by it.
-          </Typography>
+          <Typography variant="body2" color="text.secondary">{t('changeHistory.intro')}</Typography>
           {notice && <Alert severity={notice.severity} role={notice.severity === 'error' ? 'alert' : 'status'}>{notice.text}</Alert>}
-          {listing.state === 'loading' && <Typography role="status">Loading…</Typography>}
+          {listing.state === 'loading' && <Typography role="status">{t('common.loading')}</Typography>}
           {listing.state === 'failed' && <Alert severity="error">{listing.message}</Alert>}
           {listing.state === 'ready' && listing.entries.length === 0 && (
-            <Typography>No changes are recorded yet. Changes are recorded from now on.</Typography>
+            <Typography>{t('changeHistory.empty')}</Typography>
           )}
           {listing.state === 'ready' && listing.entries.length > 0 && (
-            <List dense aria-label="Changes, newest first">
+            <List dense aria-label={t('changeHistory.listLabel')}>
               {listing.entries.map((entry, index) => (
                 <ListItem key={entry.entryId} divider
                   secondaryAction={(
                     <Box sx={{ display: 'flex', gap: 1 }}>
-                      <Button size="small" disabled={busy} onClick={() => void view(entry)}>View</Button>
+                      <Button size="small" disabled={busy} onClick={() => void view(entry)}>{t('changeHistory.view')}</Button>
                       {index > 0 && restorable(entry) && (
                         <Button size="small" variant="outlined" disabled={busy} onClick={() => void restore(entry)}>
-                          Restore this version
+                          {t('changeHistory.restore')}
                         </Button>
                       )}
                     </Box>
                   )}>
                   <ListItemText
-                    primary={`${ACTION_WORDS[entry.action] ?? entry.action}${index === 0 ? ' (newest)' : ''}`}
+                    primary={index === 0 ? t('changeHistory.newest', { action: actionWords(entry) }) : actionWords(entry)}
                     secondary={`${entry.actor.name}, ${when(entry.at)}`}
                     sx={{ pr: 24 }}
                   />
@@ -156,7 +160,7 @@ export default function ChangeHistoryDialog({ open, kind, itemId, itemLabel, onC
           {viewing && (
             <Box>
               <Typography variant="subtitle2" component="h3">
-                What it looked like after {viewing.actor.name}&apos;s change on {when(viewing.at)}
+                {t('changeHistory.viewing', { name: viewing.actor.name, when: when(viewing.at) })}
               </Typography>
               <Box component="pre" sx={{ maxHeight: 320, overflow: 'auto', p: 1, bgcolor: 'action.hover', fontSize: 12 }}>
                 {JSON.stringify(viewing.snapshot, null, 2)}
@@ -166,7 +170,7 @@ export default function ChangeHistoryDialog({ open, kind, itemId, itemLabel, onC
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button disabled={busy} onClick={close}>Close</Button>
+        <Button disabled={busy} onClick={close}>{t('common.close')}</Button>
       </DialogActions>
     </Dialog>
   );

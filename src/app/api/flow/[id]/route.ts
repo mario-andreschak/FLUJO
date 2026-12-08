@@ -16,6 +16,7 @@ import { parseFlowLabelsChange } from '@/shared/types/flow/flowLabels';
 import { setFlowLabels } from '@/backend/services/flow/flowLabels';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { json } from '../_helpers';
+import { readJsonBody, readJsonBodyOr } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/flow/[id]/route');
 
@@ -56,7 +57,9 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
 
   try {
     const { id } = await params;
-    const body = (await request.json()) as Flow;
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const body = jsonBody.value as Flow;
 
     if (!body || typeof body !== 'object') {
       return json({ error: 'A flow is required' }, 400);
@@ -120,7 +123,7 @@ async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
 
   try {
     const { id } = await params;
-    const change = parseFlowLabelsChange(await request.json().catch(() => null));
+    const change = parseFlowLabelsChange(await readJsonBodyOr(request, null));
     if (!change) {
       return json({ error: 'Send favorite (true or false) and/or folder (a name, or null for no folder).' }, 400);
     }
@@ -147,7 +150,7 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
 
   try {
     const { id } = await params;
-    const plan = parseFlowDeletePlan(await request.json().catch(() => null));
+    const plan = parseFlowDeletePlan(await readJsonBodyOr(request, null));
     if (plan === 'invalid') {
       return json({ error: 'The choices for deleting this flow could not be read.' }, 400);
     }

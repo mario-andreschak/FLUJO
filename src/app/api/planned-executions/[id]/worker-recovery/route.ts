@@ -4,14 +4,16 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertSnapshotBearer } from '@/backend/services/workspace/snapshotControlAuth';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { getSchedulerService } from '@/backend/services/scheduler';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 type Context = { params: Promise<{ id: string }> };
 
 async function POST_handler(request: NextRequest, { params }: Context) {
   const locked = await assertUnlocked();
   if (locked) return locked;
-  let body: unknown;
-  try { body = await request.json(); } catch { return Response.json({ error: 'Invalid JSON body' }, { status: 400 }); }
+  const jsonBody = await readJsonBody(request);
+  if (!jsonBody.ok) return jsonBody.response;
+  const body: unknown = jsonBody.value;
   if (!body || typeof body !== 'object' || Array.isArray(body)) return Response.json({ error: 'Invalid recovery enrollment' }, { status: 400 });
   const input = body as Record<string, unknown>;
   if (Object.keys(input).some(key => !['enabled', 'expectedGenerationId', 'expectedDefinitionSha256'].includes(key))

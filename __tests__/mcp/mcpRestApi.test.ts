@@ -143,6 +143,17 @@ describe('MCP REST API', () => {
     expect(updated.disabled).toBe(true);
   });
 
+  it('answers a broken body with 400, not 500, on save and tool call (#1556)', async () => {
+    await createServer(req(serverFixture()));
+    for (const res of [
+      await updateServer(makeLocalRequest({ rawBody: '{' }), ctx('srv1')),
+      await callTool(makeLocalRequest({ rawBody: '' }), toolCtx('srv1', 'doThing')),
+    ]) {
+      expect(res.status).toBe(400);
+      await expect(res.json()).resolves.toMatchObject({ error: 'The request body is not valid JSON.' });
+    }
+  });
+
   it('PUT /api/mcp/servers/{name} returns 404 for an unknown server', async () => {
     const res = await updateServer(req({ disabled: false }), ctx('ghost'));
     expect(res.status).toBe(404);

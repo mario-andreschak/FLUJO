@@ -4,6 +4,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { hasExecutionExtensionContext } from '@/backend/execution/extensions';
 import { workspaceAllowance, refreshWorkspaceAllowance } from '@/backend/services/model/allowance';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'private, no-store' };
@@ -15,7 +16,7 @@ async function response(request: NextRequest, refresh: boolean) {
   try {
     let modelIds: string[] | undefined;
     if (refresh && request.headers.get('content-type')?.includes('application/json')) {
-      const body = await request.json().catch(() => null);
+      const body = await readJsonBodyOr(request, null);
       if (!body || !Array.isArray(body.modelIds) || body.modelIds.length > 512
         || !body.modelIds.every((id: unknown) => typeof id === 'string' && id.length > 0 && id.length <= 128)) {
         return NextResponse.json({ error: 'invalid_allowance_selection' }, { status: 400, headers });

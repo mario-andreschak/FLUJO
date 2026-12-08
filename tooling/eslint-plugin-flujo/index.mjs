@@ -1,6 +1,8 @@
 // FLUJO's own lint rules. Each one exists because agents (or people) made the
 // same mistake more than once. See "Corrections become checks" in AGENTS.md.
+import contentDispositionThroughHelper from './rules/content-disposition-through-helper.mjs';
 import disableNeedsReason from './rules/disable-needs-reason.mjs';
+import jsonBodyThroughHelper from './rules/json-body-through-helper.mjs';
 import lazyLoadNeedsBoundary from './rules/lazy-load-needs-boundary.mjs';
 import mcpFeatureDefaults from './rules/mcp-feature-defaults.mjs';
 import noAdhocStartupErrorMatch from './rules/no-adhoc-startup-error-match.mjs';
@@ -17,7 +19,9 @@ import singleToolApprovalGate from './rules/single-tool-approval-gate.mjs';
 export default {
   meta: { name: 'eslint-plugin-flujo' },
   rules: {
+    'content-disposition-through-helper': contentDispositionThroughHelper,
     'disable-needs-reason': disableNeedsReason,
+    'json-body-through-helper': jsonBodyThroughHelper,
     'lazy-load-needs-boundary': lazyLoadNeedsBoundary,
     'mcp-feature-defaults': mcpFeatureDefaults,
     'no-adhoc-startup-error-match': noAdhocStartupErrorMatch,

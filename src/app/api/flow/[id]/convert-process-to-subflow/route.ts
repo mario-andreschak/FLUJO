@@ -5,6 +5,7 @@ import { createLogger } from '@/utils/logger';
 import type { Flow } from '@/shared/types/flow';
 import { flowService } from '@/backend/services/flow';
 import { json } from '../../_helpers';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/flow/[id]/convert-process-to-subflow/route');
 type RouteContext = { params: Promise<{ id: string }> };
@@ -26,7 +27,9 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
 
   try {
     const { id } = await params;
-    const body = (await request.json()) as ConversionRequest;
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const body = jsonBody.value as ConversionRequest;
     if (!body?.processNodeId || !body.parentFlow || !body.childFlow) {
       return json({ error: 'processNodeId, parentFlow, and childFlow are required.' }, 400);
     }

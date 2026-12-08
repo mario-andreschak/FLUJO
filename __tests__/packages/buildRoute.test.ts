@@ -1,6 +1,7 @@
 /** Package wizard HTTP boundary: keep workspace selection and access guards real. */
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
+import { INVALID_JSON_BODY_MESSAGE } from '@/utils/http/jsonBody';
 
 const buildPackageManifestMock = jest.fn();
 jest.mock('@/backend/services/packages/buildPackage', () => ({
@@ -106,7 +107,7 @@ describe('POST /api/packages/build', () => {
   it('rejects malformed JSON before calling the builder', async () => {
     const response = await POST(request('{', { raw: true }));
     expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({ error: 'Invalid JSON body' });
+    expect(await response.json()).toEqual({ success: false, error: INVALID_JSON_BODY_MESSAGE });
     expect(buildPackageManifestMock).not.toHaveBeenCalled();
   });
 

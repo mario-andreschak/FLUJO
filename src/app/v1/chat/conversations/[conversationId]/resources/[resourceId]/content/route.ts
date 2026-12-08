@@ -10,6 +10,7 @@ import {
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { assertLocalRequest } from '@/utils/http/localRequest';
+import { contentDisposition } from '@/shared/contentDisposition';
 
 /**
  * Browser-facing payload endpoint for persisted model/tool media.
@@ -64,7 +65,6 @@ async function GET_handler(
           headers: { 'Content-Range': `bytes */${ranged.total}` },
         });
       }
-      const safeFilename = (ranged.entry.name ?? ranged.entry.id).replace(/["\r\n]/g, '_');
       return new NextResponse(Uint8Array.from(ranged.data), {
         status: 206,
         headers: {
@@ -73,7 +73,7 @@ async function GET_handler(
           'Content-Range': `bytes ${ranged.start}-${ranged.end}/${ranged.total}`,
           'Accept-Ranges': 'bytes',
           'Cache-Control': 'private, max-age=31536000, immutable',
-          'Content-Disposition': `inline; filename="${safeFilename}"`,
+          'Content-Disposition': contentDisposition('inline', ranged.entry.name ?? ranged.entry.id),
         },
       });
     }
@@ -93,14 +93,13 @@ async function GET_handler(
     const body = 'blob' in content && content.blob
       ? Buffer.from(content.blob, 'base64')
       : Buffer.from(('text' in content && content.text) || '', 'utf8');
-    const safeFilename = (read.entry.name ?? read.entry.id).replace(/["\r\n]/g, '_');
     return new NextResponse(body, {
       headers: {
         'Content-Type': content.mimeType ?? read.entry.mimeType ?? 'application/octet-stream',
         'Content-Length': String(body.byteLength),
         'Accept-Ranges': 'bytes',
         'Cache-Control': 'private, max-age=31536000, immutable',
-        'Content-Disposition': `inline; filename="${safeFilename}"`,
+        'Content-Disposition': contentDisposition('inline', read.entry.name ?? read.entry.id),
       },
     });
   } catch (error) {

@@ -29,6 +29,7 @@ import {
 import { currentSharedEditor } from '@/backend/services/sharedItems/guard';
 import { PACKAGE_IN_USE_CODE, parsePackageUninstallPlan } from '@/shared/types/package/uninstall';
 import { createLogger } from '@/utils/logger';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/packages/uninstall/route');
 
@@ -38,12 +39,9 @@ async function POST_handler(request: NextRequest) {
   const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-  }
+  const jsonBody = await readJsonBody(request);
+  if (!jsonBody.ok) return jsonBody.response;
+  const body: unknown = jsonBody.value;
 
   const { packageName } = (body ?? {}) as { packageName?: unknown };
   if (typeof packageName !== 'string' || packageName.trim() === '') {
