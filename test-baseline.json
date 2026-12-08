@@ -109,6 +109,60 @@
           "suite": "__tests__/model/conversationRecovery.live.test.ts",
           "name": "continues through an oversized tool result on openrouter",
           "reason": "Requires a private authenticated Codex subscription and OpenRouter Free configuration. npm run qualify:conversation-recovery executes both original live cases in the dedicated conversation-recovery-live stage, requires exact recovery receipts, and rejects every skip; hosted CI has neither private profile."
+        },
+        {
+          "suite": "__tests__/mcp/folderAccessShares.test.ts",
+          "name": "gives every server the share of a network project under \"Off\", as \"Auto\" would",
+          "reason": "Windows network shares (\\\\server\\share\\) and their file URLs exist only on Windows; on Linux and macOS Node reads such a path as an ordinary relative path. Finding the share of a folder is covered on every platform in this file.",
+          "platforms": [
+            "linux",
+            "darwin"
+          ]
+        },
+        {
+          "suite": "__tests__/mcp/folderAccessShares.test.ts",
+          "name": "remembers the share of a chat folder for this workspace only",
+          "reason": "Windows network shares (\\\\server\\share\\) and their file URLs exist only on Windows; on Linux and macOS Node reads such a path as an ordinary relative path. Finding the share of a folder is covered on every platform in this file.",
+          "platforms": [
+            "linux",
+            "darwin"
+          ]
+        },
+        {
+          "suite": "__tests__/mcp/folderAccessShares.test.ts",
+          "name": "a chat folder on a share no file URL can name (WebDAV) leaves every other folder listed",
+          "reason": "Windows network shares (\\\\server\\share\\) and their file URLs exist only on Windows; on Linux and macOS Node reads such a path as an ordinary relative path. Finding the share of a folder is covered on every platform in this file.",
+          "platforms": [
+            "linux",
+            "darwin"
+          ]
+        },
+        {
+          "suite": "__tests__/mcp/folderAccessShares.test.ts",
+          "name": "a remembered share no file URL can name, such as one an older build kept over a reload, is left out",
+          "reason": "Windows network shares (\\\\server\\share\\) and their file URLs exist only on Windows; on Linux and macOS Node reads such a path as an ordinary relative path. Finding the share of a folder is covered on every platform in this file.",
+          "platforms": [
+            "linux",
+            "darwin"
+          ]
+        },
+        {
+          "suite": "__tests__/mcp/folderAccessShares.test.ts",
+          "name": "gives FLUJO's own tools the share of a network or WSL project under \"Off\" and \"Auto\"",
+          "reason": "Windows network shares (\\\\server\\share\\) and their file URLs exist only on Windows; on Linux and macOS Node reads such a path as an ordinary relative path. Finding the share of a folder is covered on every platform in this file.",
+          "platforms": [
+            "linux",
+            "darwin"
+          ]
+        },
+        {
+          "suite": "__tests__/mcp/folderAccessShares.test.ts",
+          "name": "starts a bash call without cwd in a network share project under \"Off\"",
+          "reason": "Windows network shares (\\\\server\\share\\) and their file URLs exist only on Windows; on Linux and macOS Node reads such a path as an ordinary relative path. Finding the share of a folder is covered on every platform in this file.",
+          "platforms": [
+            "linux",
+            "darwin"
+          ]
         }
       ]
     },
