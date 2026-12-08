@@ -149,15 +149,18 @@ function restartFailedPreparation(): Promise<unknown> | undefined {
 }
 
 /**
- * Wait until a failed preparation has been tried again (or the wait ends),
- * starting the attempt as soon as it is due. Does not wait for the attempt to
- * finish, so a caller can report progress while a long preparation runs.
+ * Wait until the next attempt of a failed preparation has succeeded or failed
+ * again, starting it as soon as it is due. Ends at the deadline even while the
+ * attempt still runs, so a caller can report progress on a long preparation.
  */
 export async function waitForWorkspaceLayoutRetry(wait: StartupWait): Promise<void> {
-  await waitForStartup(
-    () => getWorkspaceLayoutStatus() !== 'failed' || restartFailedPreparation() !== undefined,
-    wait,
-  );
+  const failuresBefore = retryState().failures;
+  await waitForStartup(() => {
+    const status = getWorkspaceLayoutStatus();
+    if (status === 'ready' || status === 'not-started' || retryState().failures > failuresBefore) return true;
+    restartFailedPreparation();
+    return false;
+  }, wait);
 }
 
 function layoutFailure(): unknown {
@@ -181,11 +184,10 @@ export async function waitForWorkspaceLayoutReady(wait?: StartupWait): Promise<v
     const promise = getWorkspaceLayoutPreparation() ?? restartFailedPreparation();
     if (!promise) {
       if (getWorkspaceLayoutStatus() !== 'failed') throw new WorkspaceLayoutNotStartedError();
-      const failure = layoutFailure();
       const nextAttempt = () => getWorkspaceLayoutPreparation() !== undefined
         || getWorkspaceLayoutStatus() !== 'failed'
         || retryIsDue();
-      if (!wait || !retryState().restart || !(await waitForStartup(nextAttempt, wait))) throw failure;
+      if (!wait || !retryState().restart || !(await waitForStartup(nextAttempt, wait))) throw layoutFailure();
       continue;
     }
     try {

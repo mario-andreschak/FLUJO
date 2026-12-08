@@ -53,7 +53,8 @@ function layoutUnavailableResponse(layoutStatus: WorkspaceLayoutStatus): NextRes
 async function waitForLayout(request: Request): Promise<NextResponse | null> {
   let layoutStatus = getWorkspaceLayoutStatus();
   if (layoutStatus === 'failed') {
-    // A failed preparation is tried again (#1452): wait for that attempt to begin.
+    // A failed preparation is tried again (#1452): wait for that attempt. If it
+    // fails too, the answer stays "unavailable" so the page's patience runs out.
     await waitForWorkspaceLayoutRetry(startupWaitFor(request));
     layoutStatus = getWorkspaceLayoutStatus();
   }

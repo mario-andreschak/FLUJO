@@ -146,7 +146,7 @@ describe('a failed preparation heals without a restart (#1452)', () => {
     expect(restart).toHaveBeenCalledTimes(1);
   });
 
-  it('starts the next attempt for a caller that only waits for it to begin', async () => {
+  it('waits for the next attempt to settle, and only for as long as the caller waits', async () => {
     let finish!: () => void;
     const restart = jest.fn((): Promise<unknown> => {
       const attempt = new Promise<void>(resolve => { finish = resolve; });
@@ -156,12 +156,33 @@ describe('a failed preparation heals without a restart (#1452)', () => {
     setWorkspaceLayoutPreparation(failedAttempt(probeTimedOut()), restart);
     await expect(waitForWorkspaceLayoutReady()).rejects.toThrow();
 
-    const begun = waitForWorkspaceLayoutRetry({ deadline: Date.now() + 60_000 });
+    let settled = false;
+    const retried = waitForWorkspaceLayoutRetry({ deadline: Date.now() + 5_000 })
+      .finally(() => { settled = true; });
     await jest.advanceTimersByTimeAsync(1_000);
-    await expect(begun).resolves.toBeUndefined();
+    expect(restart).toHaveBeenCalledTimes(1);
     expect(getWorkspaceLayoutStatus()).toBe('preparing');
+    expect(settled).toBe(false);
+    await jest.advanceTimersByTimeAsync(4_000);
+    await expect(retried).resolves.toBeUndefined();
+    expect(getWorkspaceLayoutStatus()).toBe('preparing');
+
+    const again = waitForWorkspaceLayoutRetry({ deadline: Date.now() + 60_000 });
     finish();
-    await expect(waitForWorkspaceLayoutReady()).resolves.toBeUndefined();
+    await expect(again).resolves.toBeUndefined();
+    expect(getWorkspaceLayoutStatus()).toBe('ready');
+  });
+
+  it('reports a retry that fails again instead of calling it progress', async () => {
+    const restart = restartThatHeals(Number.POSITIVE_INFINITY);
+    setWorkspaceLayoutPreparation(failedAttempt(probeTimedOut()), restart);
+    await expect(waitForWorkspaceLayoutReady()).rejects.toThrow();
+
+    const retried = waitForWorkspaceLayoutRetry({ deadline: Date.now() + 60_000 });
+    await jest.advanceTimersByTimeAsync(1_000);
+    await expect(retried).resolves.toBeUndefined();
+    expect(restart).toHaveBeenCalledTimes(1);
+    expect(getWorkspaceLayoutStatus()).toBe('failed');
   });
 
   it('forgets a scheduled retry when the gate is reset', async () => {

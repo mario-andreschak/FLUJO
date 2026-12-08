@@ -678,6 +678,7 @@ export function _setPersonaRuntimeLockProcessBirthProbeForTests(
   processBirthMarkerProbe = probe ?? queryPlatformProcessBirthMarker;
   processBirthCache.clear();
   processBirthInFlight.clear();
+  global.__flujo_process_birth_probe_observed_ms = undefined;
 }
 
 export function _setPersonaRuntimeLockProcessBirthProbeRunnerForTests(

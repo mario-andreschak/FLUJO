@@ -109,6 +109,17 @@ describe('installation-wide workspace discovery route', () => {
     expect(mockListWorkspaces).toHaveBeenCalledTimes(1);
   });
 
+  it('answers unavailable, not migrating, when the next attempt fails too', async () => {
+    mockGetWorkspaceLayoutStatus.mockReturnValueOnce('failed').mockReturnValueOnce('failed');
+
+    const response = await GET();
+
+    expect(mockWaitForWorkspaceLayoutRetry).toHaveBeenCalledTimes(1);
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({ code: 'WORKSPACE_LAYOUT_UNAVAILABLE' });
+    expect(mockListWorkspaces).not.toHaveBeenCalled();
+  });
+
   it('creates a workspace and returns the authoritative list', async () => {
     const response = await POST(new Request('http://localhost/api/workspaces', {
       method: 'POST',
