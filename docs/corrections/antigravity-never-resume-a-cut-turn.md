@@ -6,17 +6,20 @@ such a conversation by itself at startup ("Resuming 1 conversation(s)
 interrupted by server restart" in agy's log), even when FLUJO never asks for
 it. So FLUJO:
 
-- drops a conversation node's checkpoint before the turn prompts and saves it
-  only after a clean end, so the next turn never resumes a cut one;
+- drops a conversation node's checkpoint right before the turn prompts and
+  saves it only after a clean end, so the next turn never resumes a cut one (a
+  turn that never sent its prompt keeps the checkpoint and its session);
 - marks a running turn on disk (`<profile>/running-turns/<session>`) before the
   first prompt and clears the mark when the turn ends cleanly;
 - deletes the conversation of a cut turn as soon as its agy ends, and before
   every agy start deletes the conversation of each marked turn whose FLUJO
-  process is gone (a turn another running FLUJO process holds stays);
+  process is gone or whose mark is older than 15 minutes (a turn another
+  running FLUJO process holds stays, and a reused process id cannot keep a
+  cut turn alive);
 - closes a resumed session in which agy acts before a turn holds it.
 
-A parked session that ended cleanly keeps its conversation when its worker
-closes, so the next turn still continues it.
+A session whose turn ended cleanly keeps its conversation when its worker
+closes, also during a sign-in reset, so the next turn still continues it.
 
 Enforced by:
 - `__tests__/model/antigravityCliSessionResume.test.ts`
