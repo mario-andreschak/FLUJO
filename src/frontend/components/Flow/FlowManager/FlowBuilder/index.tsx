@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { isRepeatClick } from '@/frontend/utils/repeatClick';
 import { styled, useTheme } from '@mui/material/styles';
 import {
   Box,
@@ -374,6 +375,8 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
   // Dialog states
   const [dialogOpen, setDialogOpen] = useState<boolean>(false);
   const [dialogType, setDialogType] = useState<DialogType>('none');
+  // A copy or rename still being saved: the dialog's buttons wait for it instead of saving twice.
+  const [dialogBusy, setDialogBusy] = useState(false);
   const [newFlowName, setNewFlowName] = useState<string>('');
   const [newFlowNameError, setNewFlowNameError] = useState<string | null>(null);
   
@@ -964,8 +967,36 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
     setNewFlowNameError(null);
   };
 
-  // Handle dialog confirm
   const handleDialogConfirm = async () => {
+    if (dialogBusy) return;
+    setDialogBusy(true);
+    try {
+      await confirmDialog();
+    } finally {
+      setDialogBusy(false);
+    }
+  };
+
+  const handleRenameDialogCopy = async () => {
+    if (dialogBusy) return;
+    const error = validateFlowName(newFlowName);
+    if (error) {
+      setNewFlowNameError(error);
+      return;
+    }
+    if (!initialFlow) {
+      handleDialogClose();
+      return;
+    }
+    setDialogBusy(true);
+    try {
+      if (await handleCopyFlow(initialFlow, newFlowName)) handleDialogClose();
+    } finally {
+      setDialogBusy(false);
+    }
+  };
+
+  const confirmDialog = async () => {
     // Validate new flow name
     const error = validateFlowName(newFlowName);
     if (error) {
@@ -2874,29 +2905,20 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
           {dialogType === 'rename' && (
             <>
               <Button 
-                onClick={() => {
-                  // Validate new flow name
-                  const error = validateFlowName(newFlowName);
-                  if (error) {
-                    setNewFlowNameError(error);
-                    return;
-                  }
-                  
-                  // Copy the flow with a new name
-                  if (initialFlow) {
-                    handleCopyFlow(initialFlow, newFlowName);
-                  }
-                  
-                  handleDialogClose();
+                onClick={(event) => {
+                  if (!isRepeatClick(event)) void handleRenameDialogCopy();
                 }}
+                disabled={dialogBusy}
               >
                 {t('flows.builder.copy')}
               </Button>
               <Button 
-                onClick={handleDialogConfirm} 
+                onClick={(event) => {
+                  if (!isRepeatClick(event)) void handleDialogConfirm();
+                }}
                 variant="contained" 
                 color="primary"
-                disabled={!!newFlowNameError}
+                disabled={!!newFlowNameError || dialogBusy}
               >
                 {t('flows.builder.rename')}
               </Button>
@@ -2905,10 +2927,12 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
           
           {dialogType === 'duplicate' && (
             <Button 
-              onClick={handleDialogConfirm} 
+              onClick={(event) => {
+                if (!isRepeatClick(event)) void handleDialogConfirm();
+              }}
               variant="contained" 
               color="primary"
-              disabled={!!newFlowNameError}
+              disabled={!!newFlowNameError || dialogBusy}
             >
               {t('flows.builder.copy')}
             </Button>

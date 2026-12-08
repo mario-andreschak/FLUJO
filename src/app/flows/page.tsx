@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef, Suspense } from 'react';
+import { isRepeatClick } from '@/frontend/utils/repeatClick';
+import { personaReturnPath } from '@/frontend/utils/personaReturnPath';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { 
   Box, 
@@ -80,13 +82,11 @@ const FlowsPage = () => {
     authoringModeParam === 'advanced' || authoringModeParam === 'guided'
       ? authoringModeParam
       : undefined;
-  const requestedReturnTo = searchParams.get('returnTo');
-  const returnTo = requestedReturnTo
-    && requestedReturnTo.startsWith('/personas/')
-    && !requestedReturnTo.startsWith('//')
-    ? requestedReturnTo
-    : null;
+  const returnTo = personaReturnPath(searchParams.get('returnTo'));
   const pushedByUsRef = useRef(false);
+  // Deletes still waiting for the server: a second request for the same agent would only fail.
+  const deletingFlowIdsRef = useRef(new Set<string>());
+  const [copying, setCopying] = useState(false);
   const flowBuilderRef = useRef<FlowBuilderHandle>(null);
 
   // Opens the editor for `flowId` as a real, back-able history entry.
@@ -462,7 +462,7 @@ const FlowsPage = () => {
     answerFlowConflict(false);
     if (theirs && typeof theirs === 'object') {
       showStoredFlow(theirs as Flow);
-      showSnackbar('Showing their version. Your changes were not saved.', 'info');
+      showSnackbar(t('flows.page.theirVersionShown'), 'info');
     }
   };
 
@@ -511,6 +511,8 @@ const FlowsPage = () => {
   };
 
   const handleDeleteFlow = async (flowId: string) => {
+    if (deletingFlowIdsRef.current.has(flowId)) return;
+    deletingFlowIdsRef.current.add(flowId);
     log.info('Deleting flow', { flowId });
     try {
       const result = await flowService.deleteFlow(flowId);
@@ -531,6 +533,8 @@ const FlowsPage = () => {
     } catch (error) {
       log.error('Error deleting flow', error);
       showSnackbar(t('flows.page.deleteFailed'), 'error');
+    } finally {
+      deletingFlowIdsRef.current.delete(flowId);
     }
   };
 
@@ -686,6 +690,7 @@ const FlowsPage = () => {
   };
   
   const handleCopyConfirm = async () => {
+    if (copying) return;
     log.info('Confirming flow copy');
     if (!flowToCopy) {
       log.warn('No flow to copy');
@@ -714,8 +719,8 @@ const FlowsPage = () => {
       favorite: flowToCopy.favorite,
     };
     
-    // Save the new flow
-    const saved = await handleSaveFlow(newFlow);
+    setCopying(true);
+    const saved = await handleSaveFlow(newFlow).finally(() => setCopying(false));
     if (!saved) return;
     
     // Close the dialog
@@ -883,7 +888,7 @@ const FlowsPage = () => {
               onNavigateToFlow={handleSelectFlow}
               onExternalSave={(stored) => {
                 showStoredFlow(stored);
-                showSnackbar('The older version is the newest version again.', 'success');
+                showSnackbar(t('flows.page.olderVersionRestored'), 'success');
               }}
             />
             <EditConflictDialog
@@ -1041,10 +1046,12 @@ const FlowsPage = () => {
         <DialogActions>
           <Button onClick={handleCopyDialogClose}>{t('common.cancel')}</Button>
           <Button 
-            onClick={handleCopyConfirm} 
+            onClick={(event) => {
+              if (!isRepeatClick(event)) void handleCopyConfirm();
+            }}
             variant="contained" 
             color="primary"
-            disabled={!!nameError}
+            disabled={!!nameError || copying}
           >
             {t('flows.page.copyAction')}
           </Button>

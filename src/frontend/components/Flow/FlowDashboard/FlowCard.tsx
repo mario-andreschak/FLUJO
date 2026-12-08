@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from 'react';
+import { isRepeatClick } from '@/frontend/utils/repeatClick';
 import { 
   Card, 
   CardActionArea, 
@@ -196,12 +197,12 @@ const FlowCard = ({
 
   const handleDeleteClick = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (onDelete) onDelete(flow.id);
+    if (onDelete && !isRepeatClick(e)) onDelete(flow.id);
   };
   
   const handleCopyClick = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (onCopy) onCopy(flow.id);
+    if (onCopy && !isRepeatClick(e)) onCopy(flow.id);
   };
   
   const handleEditClick = (e: React.MouseEvent) => {
