@@ -585,6 +585,12 @@ export interface PlannedExecutionStatus {
    * waiting for the run to finish — issue #50.
    */
   running: boolean;
+  /**
+   * True while a "Run now" of this execution is still going. A second
+   * "Run now" is refused until it ends (#1553), so the card keeps its button
+   * busy from this, not from its own memory.
+   */
+  manualRunning?: boolean;
   /** ISO time the in-flight run started, for a live elapsed timer. */
   runningSince?: string;
   /**

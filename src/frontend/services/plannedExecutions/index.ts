@@ -174,12 +174,16 @@ class PlannedExecutionsService {
     }
   }
 
-  async runNow(id: string): Promise<{ success: boolean; record?: RunRecord; error?: string }> {
+  async runNow(id: string): Promise<{ success: boolean; record?: RunRecord; error?: string; alreadyRunning?: boolean }> {
     try {
       const response = await fetch(`/api/planned-executions/${id}/run`, { method: 'POST' });
-      const body = await response.json();
+      const body = await response.json().catch(() => null);
       if (!response.ok) {
-        return { success: false, error: body?.error || `HTTP ${response.status}` };
+        return {
+          success: false,
+          error: body?.error || `HTTP ${response.status}`,
+          ...(body?.code === 'ALREADY_RUNNING' ? { alreadyRunning: true } : {}),
+        };
       }
       return { success: true, record: body.record };
     } catch (error) {
