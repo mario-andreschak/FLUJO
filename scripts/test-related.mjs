@@ -5,6 +5,10 @@
 //
 //   node scripts/test-related.mjs [--base <ref>] [--transitive] [extra Jest options]
 //
+// Node test-runner suites (scripts/*.test.mjs and the like) run too when they changed or import a changed file,
+// and those an npm script runs that read package.json or the lockfile run whenever either changed, so a
+// version bump meets its pins before merging.
+//
 // By default it runs the changed test files and every test that imports a changed file directly. A core
 // file can relate to most of the suite through its importers; --transitive runs all of those (Jest's
 // --findRelatedTests), for when the machine is not shared.
@@ -17,18 +21,68 @@ const RUNNER = path.join(ROOT, 'scripts', 'run-local-jest.cjs');
 const CODE = /\.(?:[cm]?[jt]sx?)$/;
 const TEST_FILE = /\.test\.(?:[cm]?[jt]s|[jt]sx)$/;
 const TEST_PATHSPECS = ['*.test.ts', '*.test.tsx', '*.test.js', '*.test.jsx', '*.test.mjs', '*.test.cjs'];
+const NODE_TEST_PATHSPECS = ['*.test.mjs', '*.test.cjs', '*.test.js'];
+const NODE_TEST_IMPORT = `['"]node:test['"]`;
+const NODE_TEST_NAME = '[A-Za-z0-9_./-]+\\.test\\.[cm]?js';
+const MANIFESTS = ['package.json', 'package-lock.json'];
+const MANIFEST_READ = 'package(-lock)?\\.json';
 const BATCH_SIZE = 100;
 
 const lines = (text) => String(text ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-export function changedFiles({ base = 'origin/main', git }) {
+export function changedPaths({ base = 'origin/main', git }) {
   const mergeBase = git(['merge-base', base, 'HEAD']).trim();
   const changed = [
     ...lines(git(['diff', '--name-only', '--diff-filter=ACMR', mergeBase])),
     ...lines(git(['ls-files', '--others', '--exclude-standard'])),
   ];
-  return [...new Set(changed)].filter((file) => CODE.test(file));
+  return [...new Set(changed)];
+}
+
+export function changedFiles(options) {
+  return changedPaths(options).filter((file) => CODE.test(file));
+}
+
+function grepFiles(git, args, pathspecs) {
+  try {
+    return lines(git(['grep', ...args, '--', ...pathspecs]));
+  } catch (error) {
+    if (error.status !== 1) throw error;
+    return [];
+  }
+}
+
+/** Node suites import their neighbours as `./name.mjs`, which the folder-qualified import name does not match. */
+export function neighbourTests(files, git) {
+  const byFolder = new Map();
+  for (const file of files.filter((candidate) => !TEST_FILE.test(candidate))) {
+    const parsed = path.posix.parse(file.replaceAll('\\', '/'));
+    byFolder.set(parsed.dir, [...(byFolder.get(parsed.dir) ?? []), parsed.name]);
+  }
+  return [...byFolder].flatMap(([folder, names]) => grepFiles(git,
+    ['--untracked', '-l', '-E', ...names.flatMap((name) => ['-e', `['"]\\./${escapeRegExp(name)}(\\.[cm]?[jt]sx?)?['"]`])],
+    NODE_TEST_PATHSPECS.map((spec) => `:(glob)${folder ? `${folder}/` : ''}${spec}`)));
+}
+
+/**
+ * Suites for Node's own test runner, which Jest never runs: changed ones, ones that import a changed file and, when
+ * package.json or the lockfile changed, the ones an npm script runs that read them (such as pins on reviewed
+ * package versions). Suites only workflows name are left out: they need a build or a packed install first.
+ * --transitive does not widen this selection.
+ */
+export function nodeTests(paths, git) {
+  const suites = new Set(grepFiles(git, ['--untracked', '-l', '-E', NODE_TEST_IMPORT], NODE_TEST_PATHSPECS));
+  if (!suites.size) return [];
+  const code = paths.filter((file) => CODE.test(file));
+  const picked = new Set([...directTests(code, git), ...neighbourTests(code, git)].filter((file) => suites.has(file)));
+  if (paths.some((file) => MANIFESTS.includes(file))) {
+    const scripted = new Set(grepFiles(git, ['-h', '-o', '-E', NODE_TEST_NAME], ['package.json']));
+    for (const file of grepFiles(git, ['--untracked', '-l', '-E', MANIFEST_READ], NODE_TEST_PATHSPECS)) {
+      if (suites.has(file) && scripted.has(file)) picked.add(file);
+    }
+  }
+  return [...picked].sort();
 }
 
 /**
@@ -101,17 +155,23 @@ function listTests(extra) {
 function main(argv = process.argv.slice(2)) {
   const { base, transitive, jestArgs } = parseArgs(argv);
   const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
-  const files = changedFiles({ base, git });
-  if (!files.length) {
+  const paths = changedPaths({ base, git });
+  const files = paths.filter((file) => CODE.test(file));
+  const suites = nodeTests(paths, git);
+  if (!files.length && !suites.length) {
     console.log(`No code changed since ${base}, so no test relates to this branch.`);
     return 0;
   }
-  const tests = transitive ? listTests(['--findRelatedTests', ...files]) : jestOwn(directTests(files, git), listTests([]));
-  console.log(`${files.length} changed code file(s) since ${base}; ${tests.length} ${transitive ? 'related' : 'directly covering'} test file(s).`);
-  if (!tests.length) return 0;
+  let tests = [];
+  if (files.length) tests = transitive ? listTests(['--findRelatedTests', ...files]) : jestOwn(directTests(files, git), listTests([]));
+  console.log(`${files.length} changed code file(s) since ${base}; ${tests.length} ${transitive ? 'related' : 'directly covering'} Jest file(s) and ${suites.length} Node test file(s).`);
   let failed = 0;
   for (const batch of batches(tests)) {
     const run = spawnSync(process.execPath, [RUNNER, ...jestArgs, ...batch], { cwd: ROOT, stdio: 'inherit', windowsHide: true });
+    if (run.status !== 0) failed += 1;
+  }
+  for (const batch of batches(suites)) {
+    const run = spawnSync(process.execPath, ['--test', ...batch], { cwd: ROOT, stdio: 'inherit', windowsHide: true });
     if (run.status !== 0) failed += 1;
   }
   return failed ? 1 : 0;
