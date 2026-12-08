@@ -295,6 +295,56 @@ describe('workspace copies of shipped application packages', () => {
     await expect(fs.stat(lock)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
+  it('waits for a lock its holder keeps fresh, then updates', async () => {
+    await createWorkspace('fresh-lock');
+    await release('3.49.0');
+    await write('mcp-servers/bash/src/index.ts', 'new application version');
+    const lock = path.join(getWorkspaceDir('fresh-lock'), 'mcp-servers', '.flujo-lock-bash');
+    await fs.mkdir(lock);
+    await fs.writeFile(path.join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, at: Date.now(), id: 'other' }));
+    let released = false;
+    const release1s = setTimeout(() => { released = true; void fs.rm(lock, { recursive: true, force: true }); }, 1_000);
+    try {
+      await ensureShippedWorkspacePackages(getWorkspaceDir('fresh-lock'));
+    } finally {
+      clearTimeout(release1s);
+    }
+    expect(released).toBe(true);
+    await expect(fs.readFile(copied('fresh-lock', 'bash/src/index.ts'), 'utf8')).resolves.toBe('new application version');
+  });
+
+  it('starts at once when the lock folder cannot be made at all', async () => {
+    await createWorkspace('read-only');
+    await release('3.49.0');
+    const mkdir = fs.mkdir;
+    const denied = jest.spyOn(fs, 'mkdir').mockImplementation(async (target, options) => {
+      if (String(target).endsWith('.flujo-lock-bash')) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+      return mkdir(target, options);
+    });
+    try {
+      const started = Date.now();
+      await ensureShippedWorkspacePackages(getWorkspaceDir('read-only'), application, ['bash']);
+      expect(Date.now() - started).toBeLessThan(10_000);
+    } finally {
+      denied.mockRestore();
+    }
+    await expect(fs.readFile(copied('read-only', 'bash/src/index.ts'), 'utf8')).resolves.toBe('original source');
+  });
+
+  it('uses its own dependencies when the newer FLUJO that updated the copy lost its own', async () => {
+    await release('3.49.0');
+    await createWorkspace('newer-broken');
+    const newer = path.join(fixture, 'newer-installation');
+    await fs.cp(application, newer, { recursive: true });
+    await fs.writeFile(path.join(newer, 'package.json'), JSON.stringify({ name: 'flujo-ai', version: '3.50.0' }));
+    await fs.writeFile(path.join(newer, 'mcp-servers/bash/dist/index.js'), 'export const value = "newer build";');
+    await ensureShippedWorkspacePackages(getWorkspaceDir('newer-broken'), newer, ['bash']);
+    await fs.rm(path.join(newer, 'node_modules'), { recursive: true });
+
+    await ensureShippedWorkspacePackages(getWorkspaceDir('newer-broken'), application, ['bash']);
+    expect(await fs.realpath(copied('newer-broken', 'bash/node_modules'))).toBe(await fs.realpath(path.join(application, 'node_modules')));
+  });
+
   it('runs a copy a newer FLUJO updated with that FLUJO’s dependencies when an older one starts it', async () => {
     await release('3.49.0');
     await createWorkspace('newer-code');

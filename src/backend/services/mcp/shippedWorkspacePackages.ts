@@ -586,35 +586,65 @@ const UPDATE_LOCK_REFRESH_MS = 5_000;
 const UPDATE_LOCK_STALE_MS = 30_000;
 const UPDATE_LOCK_WAIT_MS = 2 * 60_000;
 
-const writeLockOwner = (lock: string) => fs.writeFile(path.join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, at: Date.now() }));
+interface LockOwner { pid?: number; at?: number; id?: string }
 
-/** One attempt at the cross-process lock; a stale lock is moved aside first, so only one process can take it over. */
-async function tryUpdateLock(lock: string): Promise<boolean> {
+const lockOwnerFile = (lock: string) => path.join(lock, 'owner.json');
+
+/** Replace the owner file whole, so a waiter never reads half of it and mistakes a held lock for a stale one. */
+async function writeLockOwner(lock: string, id: string): Promise<void> {
+  const pending = path.join(lock, `.owner-${randomUUID()}.json`);
+  try {
+    await fs.writeFile(pending, JSON.stringify({ pid: process.pid, at: Date.now(), id } satisfies LockOwner), { flag: 'wx' });
+    await fs.rename(pending, lockOwnerFile(lock));
+  } finally {
+    await fs.rm(pending, { force: true });
+  }
+}
+
+const ownsLock = async (lock: string, id: string) => (await readJsonFile<LockOwner>(lockOwnerFile(lock)))?.id === id;
+
+/**
+ * One attempt at the cross-process lock; a stale lock is moved aside first, so only one process can
+ * take it over. Returns this holder's id, or undefined while someone else holds it.
+ */
+async function tryUpdateLock(lock: string): Promise<string | undefined> {
   try {
     await fs.mkdir(lock);
   } catch (error) {
     const code = fileErrorCode(error);
-    // Windows refuses the folder for a moment while another process still deletes it.
-    if (code === 'EPERM' || code === 'EACCES') return false;
+    if (code === 'EPERM' || code === 'EACCES') {
+      // Windows refuses the name for a moment while another process still deletes the old lock;
+      // with no lock there at all, the folder is simply not writable and waiting would not help.
+      const lockStillThere = await fs.lstat(lock).then(() => true, statError => fileErrorCode(statError) !== 'ENOENT');
+      if (lockStillThere) return undefined;
+      throw error;
+    }
     if (code !== 'EEXIST') throw error;
-    const owner = await readJsonFile<{ pid?: number; at?: number }>(path.join(lock, 'owner.json'));
-    const since = owner?.at ?? (await optionalStat(lock))?.mtimeMs ?? 0;
+    const owner = await readJsonFile<LockOwner>(lockOwnerFile(lock));
+    const since = owner?.at ?? (await optionalStat(lockOwnerFile(lock)))?.mtimeMs ?? (await optionalStat(lock))?.mtimeMs ?? 0;
     const held = Date.now() - since < UPDATE_LOCK_STALE_MS && (owner?.pid === undefined || processIsAlive(owner.pid));
-    if (held) return false;
+    if (held) return undefined;
     const stale = `${lock}-stale-${randomUUID()}`;
-    try { await fs.rename(lock, stale); } catch { return false; }
+    try { await fs.rename(lock, stale); } catch { return undefined; }
     await fs.rm(stale, { recursive: true, force: true });
-    return false;
+    return undefined;
   }
-  await writeLockOwner(lock);
-  return true;
+  const id = randomUUID();
+  await writeLockOwner(lock, id);
+  return id;
 }
 
-/** Keep a held lock fresh until `stop()` resolves; then nothing writes to it any more. */
-function refreshUpdateLock(lock: string): { stop(): Promise<void> } {
+/**
+ * Keep a held lock fresh until `stop()` resolves; then nothing writes to it any more. Once another
+ * process has taken the lock over, this holder stops touching it.
+ */
+function refreshUpdateLock(lock: string, id: string): { stop(): Promise<void> } {
   let writing: Promise<unknown> = Promise.resolve();
   const timer = setInterval(() => {
-    writing = writing.then(() => writeLockOwner(lock)).catch(() => undefined);
+    writing = writing.then(async () => {
+      if (await ownsLock(lock, id)) await writeLockOwner(lock, id);
+      else clearInterval(timer);
+    }).catch(() => undefined);
   }, UPDATE_LOCK_REFRESH_MS);
   timer.unref?.();
   return {
@@ -625,14 +655,21 @@ function refreshUpdateLock(lock: string): { stop(): Promise<void> } {
   };
 }
 
+/** Remove the lock only while it is still this holder's, never one another process took over. */
+async function releaseUpdateLock(lock: string, id: string): Promise<void> {
+  if (!(await ownsLock(lock, id))) return;
+  await fs.rm(lock, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+}
+
 /** Wait, within a time limit, while another process updates the copy. */
-async function takeUpdateLock(lock: string): Promise<boolean> {
+async function takeUpdateLock(lock: string): Promise<string | undefined> {
   const deadline = Date.now() + UPDATE_LOCK_WAIT_MS;
-  while (!(await tryUpdateLock(lock))) {
-    if (Date.now() > deadline) return false;
+  for (;;) {
+    const id = await tryUpdateLock(lock);
+    if (id) return id;
+    if (Date.now() > deadline) return undefined;
     await new Promise(resolve => { setTimeout(resolve, 200); });
   }
-  return true;
 }
 
 const copyQueues = new Map<string, Promise<void>>();
@@ -648,11 +685,12 @@ function maintainCopy(destination: string, source: string, appRoot: string, name
   const run = (copyQueues.get(key) ?? Promise.resolve()).then(async () => {
     const parent = path.dirname(destination);
     const lock = path.join(parent, `.flujo-lock-${name}`);
-    if (!(await takeUpdateLock(lock))) {
+    const lockId = await takeUpdateLock(lock);
+    if (!lockId) {
       log.warn(`Another FLUJO has been updating the built-in ${name} server in ${destination} for a while; starting it as it is.`);
       return;
     }
-    const refresh = refreshUpdateLock(lock);
+    const refresh = refreshUpdateLock(lock, lockId);
     try {
       const journalPath = path.join(parent, `.flujo-journal-${name}.json`);
       await settleUpdate(destination, name, journalPath);
@@ -662,7 +700,7 @@ function maintainCopy(destination: string, source: string, appRoot: string, name
       await refreshUnchangedCopy(destination, source, appRoot, name, journalPath);
     } finally {
       await refresh.stop();
-      await fs.rm(lock, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      await releaseUpdateLock(lock, lockId);
     }
   }).catch(error => {
     log.warn(`Could not update the built-in ${name} server in ${destination}; it keeps its current version until the next start`, error);
@@ -680,11 +718,18 @@ function maintainCopy(destination: string, source: string, appRoot: string, name
 async function dependencyOwner(destination: string, appRoot: string, name: string): Promise<string> {
   const marker = await readJsonFile<TemplateMarker>(path.join(destination, TEMPLATE_MARKER));
   const owner = marker?.installRoot;
-  const [appVersion, copyVersion] = [await installedAppVersion(appRoot), marker?.appVersion];
-  if (typeof owner !== 'string' || samePath(owner, appRoot) || !appVersion || typeof copyVersion !== 'string'
-    || compareAppVersions(appVersion, copyVersion) >= 0) return appRoot;
-  if (!(await optionalStat(path.join(owner, 'mcp-servers', name, 'package.json')))?.isFile()) return appRoot;
-  return fs.realpath(owner).catch(() => appRoot);
+  if (typeof owner !== 'string' || samePath(owner, appRoot) || typeof marker?.appVersion !== 'string') return appRoot;
+  const [appVersion, ownerVersion] = [await installedAppVersion(appRoot), await installedAppVersion(owner)];
+  // The owner must still be the version whose code the copy holds, and newer than this installation.
+  if (!appVersion || ownerVersion !== marker.appVersion || compareAppVersions(appVersion, ownerVersion) >= 0) return appRoot;
+  try {
+    const canonicalOwner = await fs.realpath(owner);
+    await dependencyLayout(canonicalOwner, name);
+    return canonicalOwner;
+  } catch (error) {
+    log.warn(`The FLUJO at ${owner} updated the built-in ${name} server but its dependencies cannot be used; running it with this installation's own.`, error);
+    return appRoot;
+  }
 }
 
 async function clonePackage(root: string, appRoot: string, name: string): Promise<void> {
@@ -720,7 +765,7 @@ async function clonePackage(root: string, appRoot: string, name: string): Promis
       if (!['EEXIST', 'ENOTEMPTY', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '')
         || !(await optionalStat(destination))) throw error;
       await validatePackage(destination, name, 'workspace');
-      await ensureDependencies(destination, appRoot, name);
+      await ensureDependencies(destination, await dependencyOwner(destination, appRoot, name), name);
     }
   } finally {
     // Stage is a UUID-named direct child created by this invocation. fs.rm
