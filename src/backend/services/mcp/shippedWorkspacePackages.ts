@@ -601,7 +601,16 @@ async function writeLockOwner(lock: string, id: string): Promise<void> {
   }
 }
 
-const ownsLock = async (lock: string, id: string) => (await readJsonFile<LockOwner>(lockOwnerFile(lock)))?.id === id;
+/** The lock's owner, or undefined when it has none yet or its file cannot be read even after retrying. */
+async function readLockOwner(lock: string): Promise<LockOwner | undefined> {
+  return readJsonStrict<LockOwner>(lockOwnerFile(lock)).catch(() => undefined);
+}
+
+/** Only a readable owner naming another holder means the lock was taken over. */
+const takenOver = async (lock: string, id: string) => {
+  const owner = await readLockOwner(lock);
+  return owner?.id !== undefined && owner.id !== id;
+};
 
 /**
  * One attempt at the cross-process lock; a stale lock is moved aside first, so only one process can
@@ -620,7 +629,7 @@ async function tryUpdateLock(lock: string): Promise<string | undefined> {
       throw error;
     }
     if (code !== 'EEXIST') throw error;
-    const owner = await readJsonFile<LockOwner>(lockOwnerFile(lock));
+    const owner = await readLockOwner(lock);
     const since = owner?.at ?? (await optionalStat(lockOwnerFile(lock)))?.mtimeMs ?? (await optionalStat(lock))?.mtimeMs ?? 0;
     const held = Date.now() - since < UPDATE_LOCK_STALE_MS && (owner?.pid === undefined || processIsAlive(owner.pid));
     if (held) return undefined;
@@ -642,8 +651,8 @@ function refreshUpdateLock(lock: string, id: string): { stop(): Promise<void> } 
   let writing: Promise<unknown> = Promise.resolve();
   const timer = setInterval(() => {
     writing = writing.then(async () => {
-      if (await ownsLock(lock, id)) await writeLockOwner(lock, id);
-      else clearInterval(timer);
+      if (await takenOver(lock, id)) clearInterval(timer);
+      else await writeLockOwner(lock, id);
     }).catch(() => undefined);
   }, UPDATE_LOCK_REFRESH_MS);
   timer.unref?.();
@@ -657,7 +666,7 @@ function refreshUpdateLock(lock: string, id: string): { stop(): Promise<void> } 
 
 /** Remove the lock only while it is still this holder's, never one another process took over. */
 async function releaseUpdateLock(lock: string, id: string): Promise<void> {
-  if (!(await ownsLock(lock, id))) return;
+  if (await takenOver(lock, id)) return;
   await fs.rm(lock, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }
 
