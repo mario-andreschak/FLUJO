@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import ModelTestDialog from '@/frontend/components/models/list/ModelTestDialog';
 import type { ModelTestResult } from '@/shared/types/model/response';
 
@@ -16,8 +16,14 @@ const baseResult: ModelTestResult = {
   diagnosis: 'Connected successfully.',
 };
 
-function showResult(result: ModelTestResult) {
+function showSummary(result: ModelTestResult) {
   render(<ModelTestDialog open modelLabel="Test model" loading={false} result={result} error={null} onClose={jest.fn()} onRetry={jest.fn()} />);
+}
+
+/** The technical checks sit behind "Show details". */
+function showResult(result: ModelTestResult) {
+  showSummary(result);
+  fireEvent.click(screen.getByRole('button', { name: 'Show details' }));
 }
 
 it('shows tool failure independently of successful SDK and axios checks', () => {
@@ -84,4 +90,32 @@ it('does not infer a transport when older results have no resolved route', () =>
   showResult({ ...baseResult, provider: 'codex', adapterRoute: undefined });
   expect(screen.getByText('Connection check')).toBeInTheDocument();
   expect(screen.queryByText('Codex SDK (used by flows)')).not.toBeInTheDocument();
+});
+
+describe('plain summary (#1566)', () => {
+  it('says the AI answered and shows its answer, with details folded away', () => {
+    showSummary(baseResult);
+    expect(screen.getByText('The AI answered.')).toBeInTheDocument();
+    expect(screen.getByText('Its answer: “pong”')).toBeInTheDocument();
+    expect(screen.queryByText('Second check (direct HTTP request)')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show details' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('says the AI did not answer and quotes the provider, without developer words', () => {
+    showSummary({
+      ...baseResult, ok: false,
+      diagnosis: 'Both the SDK and axios failed to reach the provider.',
+      sdk: { ok: false, durationMs: 5, error: { message: 'You have hit your usage limit.' } },
+      axios: { ok: false, durationMs: 5, error: { message: 'You have hit your usage limit.' } },
+    });
+    expect(screen.getByText('The AI did not answer.')).toBeInTheDocument();
+    expect(screen.getByText('The provider said: You have hit your usage limit.')).toBeInTheDocument();
+    expect(screen.queryByText(/axios|SDK/)).not.toBeInTheDocument();
+  });
+
+  it('shows the details on request', () => {
+    showResult(baseResult);
+    expect(screen.getByText('Second check (direct HTTP request)')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hide details' })).toHaveAttribute('aria-expanded', 'true');
+  });
 });

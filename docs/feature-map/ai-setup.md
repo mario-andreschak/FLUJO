@@ -9,7 +9,7 @@ Here the user connects the AI that every agent and conversation uses, and manage
 - `ai-setup-list`: the cards of saved AI connections, with "Search AI connections…", "Group cards" and "Sort models". Empty state: "Your AI is not connected yet".
 - `ai-setup-wizard`: "Connect AI" opens the "Let’s connect your AI!" wizard with "No idea", "I know a bit" and "I’m an expert".
 - `ai-setup-manual`: "More AI connection options" → "Manual creation" opens the full "Connect your AI" form (Display name, Provider, API key, Technical name and more), saved with "Save".
-- `ai-setup-test`: "Test model" on a card sends a small direct request and shows the answer.
+- `ai-setup-test`: "Test model" on a card asks the AI one short question. The window says "The AI answered." with its answer, or "The AI did not answer." with the provider's reason. The technical checks sit under "Show details".
 - `ai-setup-edit`: "Edit model" opens the "Edit AI connection" form.
 - `ai-setup-card-actions`: "Duplicate model", "Move model to folder", "Delete model" and a star for favourites. "Delete model" first asks "Delete “<name>”?" ("This can’t be undone.", "Cancel", "Delete model"). With sign-in for several people on, also "Copy to a team workspace: <name>".
 - `ai-setup-shared-editing`: with sign-in for several people on, "Edit AI connection" says "<name> is editing this too…", a save after someone else's opens "Someone else saved first" ("Compare", "Load their version", "Save mine anyway", "Keep editing"), and "Who changed what" lists every change with "Restore this version". A restore never changes the stored key.
@@ -35,7 +35,7 @@ Preconditions: a throwaway instance from the verify-flujo skill; a fresh instanc
 ## Gotchas
 
 - Every driver command is a new browser session, so a dialog opened by one `click` is gone in the next command. Use `steps` for anything that needs more than one click, or deep links such as `/models?add=1`.
-- "Saved" does not mean "works". The wizard says so too: run "Test model" before using a connection. A test sends a real request and may use provider credits.
+- "Saved" does not mean "works". The wizard says so too, and its last step offers "Test <model>" for the first saved connection. A test sends a real request and may use provider credits.
 - The search box has only a placeholder, no label, so `fill --label` will not find it.
 - "I’m an expert" in the wizard skips the questions and opens the manual form.
 - With Provider "Ollama" the manual form needs no API key ("Not needed for Ollama or another local server. Leave it empty."); it stores the same placeholder as the wizard. Any local OpenAI-compatible server works this way (LM Studio, vLLM, llama.cpp, the stub model of `npm run journey:first-use`): the provider list heads that group "On this computer: Ollama, LM Studio, vLLM, llama.cpp" and the Base URL help gives an LM Studio example address.
