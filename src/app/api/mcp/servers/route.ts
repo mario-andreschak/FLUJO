@@ -85,19 +85,11 @@ async function POST_handler(request: NextRequest) {
       return json({ error: nameError }, 400);
     }
 
-    // Reject duplicates so POST keeps create semantics (use PUT /api/mcp/servers/{name} to update).
-    const existing = await mcpService.loadServerConfigs();
-    if (!Array.isArray(existing)) {
-      return json({ error: existing.error || 'Failed to load server configs' }, 500);
-    }
-    if (existing.some((c) => c.name === config.name)) {
-      return json({ error: `Server "${config.name}" already exists` }, 409);
-    }
-
-    const result = await mcpService.updateServerConfig(config.name, config);
+    // POST keeps create semantics: a taken name is refused in the same turn as the save (use PUT to update).
+    const result = await mcpService.updateServerConfig(config.name, config, { createOnly: true });
     if ('error' in result) {
       log.warn(`Error creating config for ${config.name}:`, result.error);
-      return json({ error: result.error }, 400);
+      return json({ error: result.error }, result.statusCode === 409 ? 409 : 400);
     }
 
     // Multi-user mode (#575): the change history starts with who made it.

@@ -4,7 +4,7 @@ import type { OAuthClientInformationFull, OAuthTokens } from '@modelcontextproto
 import type { MCPStreamableConfig } from '@/shared/types/mcp';
 import { MCPOAuthClientProvider } from '@/backend/services/mcp/oauth';
 import { MCPService } from '@/backend/services/mcp';
-import { loadServerConfigs, saveConfig } from '@/backend/services/mcp/config';
+import { loadServerConfigs, replaceServerConfigs } from '@/backend/services/mcp/config';
 import { getServerDek, lockServer, unlockServer } from '@/utils/encryption/session';
 import { getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
 import { sealOAuthCredential } from '@/backend/services/mcp/oauthCredentialStorage';
@@ -37,7 +37,7 @@ beforeEach(async () => {
   privateFixture = await installPrivateProfileFixture();
   config = { name: 'private-oauth', transport: 'streamable', serverUrl: 'https://oauth.invalid/mcp',
     disabled: true, rootPath: '', env: {}, _buildCommand: '', _installCommand: '' };
-  await saveConfig(new Map([[config.name, config]]));
+  await replaceServerConfigs(new Map([[config.name, config]]));
   provider = new MCPOAuthClientProvider(config, redirect);
 });
 
@@ -87,7 +87,7 @@ test('legacy plaintext is readable without destructive automatic migration', asy
   config.oauthTokens = extended;
   config.oauthClientInformation = client;
   config.oauthCodeVerifier = 'synthetic-verifier-private';
-  await saveConfig(new Map([[config.name, config]]));
+  await replaceServerConfigs(new Map([[config.name, config]]));
   const before = await disk();
   await expect(provider.tokens()).resolves.toMatchObject(extended);
   await expect(provider.clientInformation()).resolves.toMatchObject(client);
@@ -99,7 +99,7 @@ test('legacy plaintext and manually registered client secrets cannot bypass a lo
   config.oauthTokens = tokens;
   config.oauthClientInformation = client;
   config.oauthCodeVerifier = 'synthetic-verifier-private';
-  await saveConfig(new Map([[config.name, config]]));
+  await replaceServerConfigs(new Map([[config.name, config]]));
   const before = await disk();
   lockServer();
   await expect(provider.tokens()).rejects.toThrow('Stored OAuth credentials are unavailable');
@@ -198,7 +198,7 @@ test('encrypted expired tokens retain refresh readiness through the real status 
   await provider.saveTokens({ ...tokens, expires_in: -1 });
   config.disabled = false;
   config.oauthScopes = ['read'];
-  await saveConfig(new Map([[config.name, config]]));
+  await replaceServerConfigs(new Map([[config.name, config]]));
   const status = await new MCPService().getServerStatus(config.name);
   expect(status.status).not.toBe('requires_authentication');
   await expect(provider.tokens()).resolves.toMatchObject({ access_token: tokens.access_token, refresh_token: tokens.refresh_token });

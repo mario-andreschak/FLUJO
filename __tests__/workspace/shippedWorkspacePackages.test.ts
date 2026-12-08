@@ -8,7 +8,7 @@ import { createWorkspace, getWorkspaceDir, renameWorkspace, runWithWorkspace } f
 import { createShippedServerConfig, SHIPPED_MCP_SERVERS } from '@/backend/services/mcp/shippedServers';
 import { ensureShippedWorkspacePackages, shippedWorkspacePackagePortableRuntimeDigest, shippedWorkspacePackageRuntimeDigest } from '@/backend/services/mcp/shippedWorkspacePackages';
 import { attachShippedWorkspaceReadiness, resolveStdioLaunch } from '@/backend/services/mcp/connection';
-import { saveConfig } from '@/backend/services/mcp/config';
+import { replaceServerConfigs } from '@/backend/services/mcp/config';
 import { previewBundledHostConsent, approveBundledHostConsent } from '@/backend/services/security/bundledMcpConsent';
 import { installBundledFixtureOwner } from '../mcp/fixtures/bundledFixtureOwner';
 
@@ -370,7 +370,7 @@ describe('workspace copies of shipped application packages', () => {
       const owner = installBundledFixtureOwner();
       try {
         await expect(resolveStdioLaunch(config)).rejects.toThrow('explicit owner consent');
-        expect((await saveConfig(new Map([[config.name, config]]))).success).toBe(true);
+        expect((await replaceServerConfigs(new Map([[config.name, config]]))).success).toBe(true);
         const preview = await previewBundledHostConsent(config.name, { runtimeHome: 'host' });
         const approved = await approveBundledHostConsent(owner.request(config.name), config.name, {
           runtimeHome: 'host', reviewedDigest: preview.policyDigest, expiresAt: owner.expiresAt,

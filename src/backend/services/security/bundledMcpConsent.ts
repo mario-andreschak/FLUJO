@@ -5,6 +5,7 @@ import type { MCPStdioConfig } from '@/shared/types/mcp';
 import { getCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
 import { getDataDir } from '@/utils/paths';
 import { loadServerConfigs, saveConfig } from '../mcp/config';
+import { withServerConfigTurn } from '../mcp/serverConfigTurn';
 import { shippedDescriptorForConfig, shippedMcpAppRoot } from '../mcp/shippedServers';
 import { inspectShippedWorkspaceProvenance } from '../mcp/shippedWorkspacePackages';
 import { stdioLaunchForm } from '../mcp/launchForm';
@@ -225,12 +226,14 @@ async function approveBundledHostConsentLocked(request: Request, serverName: str
       const latest = trustedHostApprovalsSchema.parse(await readPrivateApprovalAsync(filename, request.signal));
       if (JSON.stringify(latest) !== JSON.stringify(previous)) throw new Error('Approval ledger changed concurrently.');
       diagnostic = 'APPROVAL_CONFIG';
+      const result = await withServerConfigTurn(async (turn) => {
       const configs = await loadServerConfigs();
       if (!Array.isArray(configs)) throw new Error('Authoritative MCP configuration unavailable.');
       if (JSON.stringify(configs.find(item => item.name === serverName)) !== JSON.stringify(proposal.storedConfig)) throw new Error('Stored configuration changed before approval.');
       const beforeSave = await authorization.recheck(); if (beforeSave) throw new BundledConsentError(beforeSave);
       diagnostic = 'APPROVAL_SAVE';
-      const result = await saveConfig(new Map(configs.map(item => [item.name, item.name === serverName ? proposal.config : item])));
+      return saveConfig(new Map(configs.map(item => [item.name, item.name === serverName ? proposal.config : item])), turn);
+      });
       if (!result.success) throw new Error('Approved configuration could not be saved.');
       diagnostic = 'APPROVAL_PUBLICATION';
       const beforePublication = trustedHostApprovalsSchema.parse(await readPrivateApprovalAsync(filename, request.signal));

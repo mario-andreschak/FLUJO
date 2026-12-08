@@ -3,6 +3,7 @@ import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } fr
 import { createLogger } from "@/utils/logger";
 import { MCPServerConfig, MCPStreamableConfig, MCPSSEConfig, MCPServiceResponse } from "@/shared/types/mcp";
 import { saveConfig } from "./config";
+import { withServerConfigTurn, type ServerConfigTurn } from "./serverConfigTurn";
 import { normalizeHeaderValue } from "@/utils/mcp/headers";
 import { McpRuntimeAuthorityRetirementError } from "./connection";
 
@@ -54,6 +55,21 @@ export async function clearLegacyInferredOAuthScopesForHeaderAuth(
   serverName: string,
 ): Promise<void> {
   try {
+    await withServerConfigTurn(turn => clearInTurn(host, serverName, turn));
+  } catch (error) {
+    if (error instanceof BundledFlujoWorkloadError || error instanceof McpRuntimeAuthorityRetirementError) throw error;
+    // Cleanup is best-effort and must never turn a successful MCP connection into a failure.
+    log.warn(
+      `Failed to clean inferred OAuth scopes for ${serverName}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+async function clearInTurn(
+  host: { loadServerConfigs(): Promise<MCPServerConfig[] | MCPServiceResponse> },
+  serverName: string,
+  turn: ServerConfigTurn,
+): Promise<void> {
     const configs = await host.loadServerConfigs();
     if (!Array.isArray(configs)) return;
 
@@ -71,7 +87,7 @@ export async function clearLegacyInferredOAuthScopesForHeaderAuth(
 
     configs[index] = { ...stored, oauthScopes: undefined };
     await assertBundledFlujoWorkloadEffectCurrent();
-    const result = await saveConfig(new Map(configs.map((c) => [c.name, c])));
+    const result = await saveConfig(new Map(configs.map((c) => [c.name, c])), turn);
     if (result.success) {
       log.info(
         `Removed stale inferred OAuth scopes from header-authenticated server ${serverName}`,
@@ -81,11 +97,4 @@ export async function clearLegacyInferredOAuthScopesForHeaderAuth(
         `Failed to remove stale inferred OAuth scopes from ${serverName}: ${result.error}`,
       );
     }
-  } catch (error) {
-    if (error instanceof BundledFlujoWorkloadError || error instanceof McpRuntimeAuthorityRetirementError) throw error;
-    // Cleanup is best-effort and must never turn a successful MCP connection into a failure.
-    log.warn(
-      `Failed to clean inferred OAuth scopes for ${serverName}: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
 }

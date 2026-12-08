@@ -44,6 +44,7 @@ import {
 } from "@/shared/types/mcp";
 import { TestConnectionEvent } from "@/shared/types/streaming";
 import { loadServerConfigs, saveConfig } from "./config";
+import { withServerConfigTurn } from "./serverConfigTurn";
 import {
   beginConnect,
   beginTeardown,
@@ -1192,17 +1193,15 @@ export class MCPService {
                 ...streamableConfig,
                 oauthScopes: ["read"],
               };
-              const configs = await this.loadServerConfigs();
-              if (Array.isArray(configs)) {
-                const configIndex = configs.findIndex(
-                  (c) => c.name === config.name,
-                );
-                if (configIndex !== -1) {
-                  configs[configIndex] = updatedConfig;
-                  await saveConfig(new Map(configs.map((c) => [c.name, c])));
-                  log.info(`Updated config for ${config.name} to enable OAuth`);
-                }
-              }
+              await withServerConfigTurn(async (turn) => {
+                const configs = await this.loadServerConfigs();
+                if (!Array.isArray(configs)) return;
+                const configIndex = configs.findIndex((c) => c.name === config.name);
+                if (configIndex === -1) return;
+                configs[configIndex] = updatedConfig;
+                await saveConfig(new Map(configs.map((c) => [c.name, c])), turn);
+                log.info(`Updated config for ${config.name} to enable OAuth`);
+              });
             } catch (updateError) {
           if (updateError instanceof BundledFlujoWorkloadError) throw updateError;
               log.warn(
@@ -2357,8 +2356,9 @@ export class MCPService {
   async updateServerConfig(
     serverName: string,
     updates: Partial<MCPServerConfig>,
+    options?: serverConfigUpdate.UpdateServerConfigOptions,
   ): Promise<MCPServerConfig | MCPServiceResponse> {
-    return serverConfigUpdate.updateServerConfig(this.configUpdateHost(), serverName, updates);
+    return serverConfigUpdate.updateServerConfig(this.configUpdateHost(), serverName, updates, options);
   }
 
   async deleteServerConfig(serverName: string): Promise<MCPServiceResponse> {
