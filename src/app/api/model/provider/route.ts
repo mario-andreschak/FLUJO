@@ -5,6 +5,7 @@ import { createLogger } from '@/utils/logger';
 import { getProviderProfileById } from '@/shared/types/model/provider';
 import { fetchProviderModels } from '../backend-provider-adapter';
 import { isAntigravitySignInError } from '@/backend/services/model/adapters/antigravitySignIn';
+import { isAntigravityProblem } from '@/backend/services/model/adapters/antigravityAcpErrors';
 
 const log = createLogger('app/api/model/provider/route');
 
@@ -89,7 +90,8 @@ async function POST_handler(request: NextRequest) {
       headers: { 'Content-Type': 'application/json' },
     });
   } catch (error) {
-    if (isAntigravitySignInError(error)) {
+    // FLUJO's fixed text and code, so AI Setup can offer sign-in when agy is not signed in.
+    if (isAntigravitySignInError(error) || isAntigravityProblem(error)) {
       return new Response(JSON.stringify({ error: error.message, code: error.code }), {
         status: error.status,
         headers: { 'Content-Type': 'application/json' },
