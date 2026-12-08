@@ -4,12 +4,8 @@ import {
   AddRounded,
   ArrowDownwardRounded,
   ArrowUpwardRounded,
-  ContentCopyRounded,
-  EditRounded,
   HistoryRounded,
   OpenInNewRounded,
-  PlayArrowRounded,
-  RestartAltRounded,
 } from '@mui/icons-material';
 import {
   Alert,
@@ -62,6 +58,7 @@ import type {
   PersonaFlowCard,
   UpdatePersonaBehaviorComposition,
 } from '@/shared/types/enduringAgent';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 type PickerTarget =
   | { kind: 'core' }
@@ -328,7 +325,7 @@ export default function PersonaFlowsArea({
           <Button fullWidth disabled={busy || !!flow.personaOwnership} variant="contained" onClick={() => void applyFlow(flow)}>
             {t('personas.behaviors.useShared')}
           </Button>
-          <Button fullWidth disabled={busy} variant="outlined" startIcon={<ContentCopyRounded />} onClick={() => void copyFlow(flow)}>
+          <Button fullWidth disabled={busy} variant="outlined" startIcon={<ActionIcon.Copy />} onClick={() => void copyFlow(flow)}>
             {t('personas.behaviors.makeCopy')}
           </Button>
         </Stack>
@@ -446,11 +443,11 @@ export default function PersonaFlowsArea({
                     <Button component={Link} href={withWorkspaceUrl(`/harness?personaId=${encodeURIComponent(detail.persona.id)}&behaviorId=${encodeURIComponent(card.ref)}`)}>{t('harness.versions')}</Button>
                     <Button disabled={busy} onClick={() => setPicker({ kind: 'behavior', ref: card.ref })}>{card.flow ? t('personas.behaviors.change') : t('personas.behaviors.replace')}</Button>
                     <FlowLinks card={card} personaId={detail.persona.id} />
-                    <Button disabled={busy} startIcon={<EditRounded />} onClick={() => { setRename(card); setRenameValue(card.name); }}>{t('personas.behaviors.rename')}</Button>
+                    <Button disabled={busy} startIcon={<ActionIcon.Edit />} onClick={() => { setRename(card); setRenameValue(card.name); }}>{t('personas.behaviors.rename')}</Button>
                     <Button disabled={busy || index === 0} aria-label={t('personas.behaviors.moveUp')} onClick={() => move(card.ref, -1)}><ArrowUpwardRounded /></Button>
                     <Button disabled={busy || index === visibleCards.length - 1} aria-label={t('personas.behaviors.moveDown')} onClick={() => move(card.ref, 1)}><ArrowDownwardRounded /></Button>
                     {card.binding.mode === 'persona_copy' && card.binding.sharedFlowRef && (
-                      <Button disabled={busy} startIcon={<RestartAltRounded />} onClick={() => reset(card)}>{t('personas.behaviors.resetShared')}</Button>
+                      <Button disabled={busy} startIcon={<ActionIcon.Reset />} onClick={() => reset(card)}>{t('personas.behaviors.resetShared')}</Button>
                     )}
                     <Button color="error" disabled={busy} onClick={() => remove(card.ref)}>{t('personas.behaviors.remove')}</Button>
                   </CardActions>
@@ -616,7 +613,7 @@ function FlowSection({
         <Button disabled={busy} onClick={onChange}>{card?.flow ? t('personas.behaviors.change') : t('personas.behaviors.replace')}</Button>
         {card && <FlowLinks card={card} personaId={personaId} />}
         {onReset && (
-          <Button disabled={busy} startIcon={<RestartAltRounded />} onClick={onReset}>
+          <Button disabled={busy} startIcon={<ActionIcon.Reset />} onClick={onReset}>
             {t('personas.behaviors.resetShared')}
           </Button>
         )}
@@ -678,7 +675,7 @@ function FlowLinks({ card, personaId }: { card: PersonaFlowCard; personaId: stri
   return (
     <>
       <Button component={Link} href={builder} startIcon={<OpenInNewRounded />}>{t('personas.behaviors.openBuilder')}</Button>
-      <Button component={Link} href={withWorkspaceUrl(`/chat?flow=${encodeURIComponent(card.effectiveFlowRef)}`)} disabled={card.readiness.state !== 'ready'} startIcon={<PlayArrowRounded />}>{t('personas.behaviors.runTest')}</Button>
+      <Button component={Link} href={withWorkspaceUrl(`/chat?flow=${encodeURIComponent(card.effectiveFlowRef)}`)} disabled={card.readiness.state !== 'ready'} startIcon={<ActionIcon.Run />}>{t('personas.behaviors.runTest')}</Button>
     </>
   );
 }

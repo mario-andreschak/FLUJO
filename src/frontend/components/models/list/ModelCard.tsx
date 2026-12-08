@@ -16,11 +16,8 @@ import {
   alpha,
   useTheme,
 } from '@mui/material';
-import EditIcon from '@mui/icons-material/Edit';
-import DeleteIcon from '@mui/icons-material/Delete';
 import ScienceIcon from '@mui/icons-material/Science';
 import DriveFileMoveOutlinedIcon from '@mui/icons-material/DriveFileMoveOutlined';
-import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
 import { providerMark, providerGroupOf, PROVIDER_GROUP_COLORS } from '@/shared/types/model/providerGroups';
 import UsedByChip from '@/frontend/components/shared/UsedByChip';
 import type { WhereUsedRef } from '@/utils/shared/whereUsed';
@@ -43,6 +40,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useThemeUtils } from '@/frontend/utils/theme';
 import type { Theme } from '@mui/material/styles';
 import type { SystemStyleObject } from '@mui/system';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const log = createLogger('frontend/components/models/list/ModelCard');
 
@@ -526,7 +524,7 @@ export const ModelCard = ({
                   onClick={onDuplicate}
                   sx={{ color: 'text.secondary', '&:hover': { color: 'primary.main' } }}
                 >
-                  <ContentCopyRoundedIcon fontSize="small" />
+                  <ActionIcon.Copy fontSize="small" />
                 </IconButton>
               </Tooltip>
             )}
@@ -552,7 +550,7 @@ export const ModelCard = ({
                 onClick={onEdit}
                 sx={{ color: 'text.secondary', '&:hover': { color: 'primary.main' } }}
               >
-                <EditIcon fontSize="small" />
+                <ActionIcon.Edit fontSize="small" />
               </IconButton>
             </Tooltip>
             <Tooltip title={t('models.card.deleteAria')} arrow>
@@ -563,7 +561,7 @@ export const ModelCard = ({
                 onClick={onDelete}
                 sx={{ '&:hover': { bgcolor: alpha(theme.palette.error.main, 0.08) } }}
               >
-                <DeleteIcon fontSize="small" />
+                <ActionIcon.Delete fontSize="small" />
               </IconButton>
             </Tooltip>
           </Box>
@@ -588,7 +586,7 @@ export const ModelCard = ({
           <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center' }}>
           {onDuplicate && (
             <IconButton aria-label={t('models.card.duplicate')} onClick={onDuplicate}>
-              <ContentCopyRoundedIcon />
+              <ActionIcon.Copy />
             </IconButton>
           )}
           {onSetFolder && (
@@ -604,10 +602,10 @@ export const ModelCard = ({
           <CopyToTeamButton kind="model" itemId={model.id} itemName={model.displayName || model.name} size="medium" />
           <CopyLinkButton target={{ kind: 'model', id: model.id }} />
           <IconButton aria-label={t('models.card.editAria')} onClick={onEdit}>
-            <EditIcon />
+            <ActionIcon.Edit />
           </IconButton>
           <IconButton color="error" aria-label={t('models.card.deleteAria')} onClick={onDelete}>
-            <DeleteIcon />
+            <ActionIcon.Delete />
           </IconButton>
           </Box>
         </CardActions>

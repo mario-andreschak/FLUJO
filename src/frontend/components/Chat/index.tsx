@@ -9,14 +9,12 @@ import { useTheme } from '@mui/material/styles';
 import ScrollNavCluster from '@/frontend/components/shared/ScrollNavCluster';
 import { useChatScrollNav } from '@/frontend/components/Chat/hooks/useChatScrollNav';
 import BoltIcon from '@mui/icons-material/Bolt';
-import RefreshIcon from '@mui/icons-material/Refresh';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutlined';
 import StopCircleIcon from '@mui/icons-material/StopCircle';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import ViewSidebarIcon from '@mui/icons-material/ViewSidebar';
-import EditIcon from '@mui/icons-material/Edit';
 import AccountTreeIcon from '@mui/icons-material/AccountTree';
 import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
 import ScheduleIcon from '@mui/icons-material/Schedule';
@@ -171,6 +169,7 @@ import {
   readAutoOpenSuppressed,
   writeAutoOpenSuppressed,
 } from './mcpAppPreferences';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const log = createLogger('frontend/components/Chat/index');
 
@@ -5141,7 +5140,7 @@ const Chat: React.FC = () => {
       <Button
         color="inherit"
         size="small"
-        startIcon={subflowRecoveryScope === 'branch' ? <CircularProgress color="inherit" size={14} /> : <RefreshIcon />}
+        startIcon={subflowRecoveryScope === 'branch' ? <CircularProgress color="inherit" size={14} /> : <ActionIcon.Retry />}
         disabled={!!subflowRecoveryScope || !subflowRecoveryOptions.canRetryBranch}
         onClick={() => void handleSubflowRecovery('branch')}
       >
@@ -5417,7 +5416,7 @@ const Chat: React.FC = () => {
                   </Typography>
                   <Tooltip title={t('chat.page.rename')}>
                     <IconButton size="small" onClick={beginEditTitle} aria-label={t('chat.page.rename')}>
-                      <EditIcon fontSize="small" />
+                      <ActionIcon.Edit fontSize="small" />
                     </IconButton>
                   </Tooltip>
                   {/* Toggle the Executed-Steps path panel (issue #213). */}
@@ -5428,7 +5427,7 @@ const Chat: React.FC = () => {
                       onClick={() => setWorkflowPanelVisible(v => !v)}
                       aria-label={t('chat.page.toggleExecuted')}
                     >
-                      <AccountTreeOutlinedIcon fontSize="small" />
+                      <ActionIcon.ShowSteps fontSize="small" />
                     </IconButton>
                   </Tooltip>
                 </>
@@ -5881,7 +5880,7 @@ const Chat: React.FC = () => {
                       <Button
                         color="inherit"
                         size="small"
-                        startIcon={<RefreshIcon />}
+                        startIcon={<ActionIcon.Retry />}
                         onClick={() => sendToChatCompletions(detailedConversation)}
                       >
                         {t('chat.page.resume')}
@@ -5908,7 +5907,7 @@ const Chat: React.FC = () => {
                       <Button
                         color="inherit"
                         size="small"
-                        startIcon={<RefreshIcon />}
+                        startIcon={<ActionIcon.Retry />}
                         onClick={() => sendToChatCompletions(detailedConversation)}
                       >
                         {t('chat.page.restartTurn')}
@@ -5947,7 +5946,7 @@ const Chat: React.FC = () => {
                       <Button
                         color="inherit"
                         size="small"
-                        startIcon={<RefreshIcon />}
+                        startIcon={<ActionIcon.Retry />}
                         onClick={() => {
                           // Re-run the flow with the conversation as-is; the
                           // backend resumes from the last message's node.
@@ -6022,7 +6021,7 @@ const Chat: React.FC = () => {
                     <Button
                       color="inherit"
                       size="small"
-                      startIcon={<RefreshIcon />}
+                      startIcon={<ActionIcon.Retry />}
                       onClick={() => {
                         if (detailedConversation) { // Retry requires detailed conversation
                           sendToChatCompletions(detailedConversation);

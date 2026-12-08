@@ -29,7 +29,6 @@ import {
   useTheme,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
-import RefreshIcon from '@mui/icons-material/Refresh';
 import SearchIcon from '@mui/icons-material/Search';
 import SortIcon from '@mui/icons-material/Sort';
 import SortByAlphaIcon from '@mui/icons-material/SortByAlpha';
@@ -75,6 +74,7 @@ import { useThemeUtils } from '@/frontend/utils/theme';
 import ExecutionCard from './ExecutionCard';
 import ExecutionModal from './ExecutionModal';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const log = createLogger('frontend/components/PlannedExecutions');
 
@@ -395,7 +395,7 @@ const PlannedExecutionsManager = () => {
               disabled={refreshing || changingPause || deletePending}
               sx={{ width: 44, height: 44 }}
             >
-              <RefreshIcon />
+              <ActionIcon.Refresh />
             </IconButton>
             </span>
           </Tooltip>

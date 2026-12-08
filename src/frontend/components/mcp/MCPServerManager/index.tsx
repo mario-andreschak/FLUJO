@@ -66,8 +66,6 @@ import SortByAlphaIcon from '@mui/icons-material/SortByAlpha';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import CancelIcon from '@mui/icons-material/Cancel';
 import TerminalIcon from '@mui/icons-material/Terminal';
-import PlayArrowIcon from '@mui/icons-material/PlayArrow';
-import StopIcon from '@mui/icons-material/Stop';
 import SelectAllIcon from '@mui/icons-material/SelectAll';
 import LayersIcon from '@mui/icons-material/Layers';
 import LayersClearIcon from '@mui/icons-material/LayersClear';
@@ -92,6 +90,7 @@ import { useListScrollNav } from '@/frontend/hooks/useListScrollNav';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTheme as useAppTheme } from '@/frontend/contexts/ThemeContext';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const log = createLogger('frontend/components/mcp/MCPServerManager');
 const MCP_JOURNEY_DISMISSED_KEY = 'flujo.mcpAgentJourney.dismissed';
@@ -1053,7 +1052,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
                       variant="contained"
                       color="success"
                       onClick={() => setBulkActionDialog({open: true, action: 'enable'})}
-                      startIcon={<PlayArrowIcon />}
+                      startIcon={<ActionIcon.Enable />}
                     >
                       {t('mcp.server.enableCount', { count: formatNumber(selectedServers.size) })}
                     </Button>
@@ -1062,7 +1061,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
                       variant="contained"
                       color="error"
                       onClick={() => setBulkActionDialog({open: true, action: 'disable'})}
-                      startIcon={<StopIcon />}
+                      startIcon={<ActionIcon.Disable />}
                     >
                       {t('mcp.server.disableCount', { count: formatNumber(selectedServers.size) })}
                     </Button>

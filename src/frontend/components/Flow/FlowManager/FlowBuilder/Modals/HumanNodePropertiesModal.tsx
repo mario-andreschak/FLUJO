@@ -23,7 +23,6 @@ import {
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
-import DeleteIcon from '@mui/icons-material/Delete';
 import type { FlowNode } from '@/frontend/types/flow/flow';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { Translator } from '@/frontend/i18n/core';
@@ -43,6 +42,7 @@ import {
   type HumanStepMode,
   type HumanStepProperties,
 } from '@/utils/shared/humanStep';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 interface HumanNodePropertiesModalProps {
   open: boolean;
@@ -428,7 +428,7 @@ function HumanStepEditor({ node, onClose, onSave, authoringMode }: Omit<HumanNod
                               <ArrowDownwardIcon fontSize="small" />
                             </IconButton>
                             <IconButton size="small" aria-label={t('flows.human.removeField')} onClick={() => setRows((current) => current.filter((candidate) => candidate.key !== row.key))}>
-                              <DeleteIcon fontSize="small" />
+                              <ActionIcon.Delete fontSize="small" />
                             </IconButton>
                           </Box>
                         </Stack>

@@ -22,7 +22,6 @@ import ArrowDownwardRoundedIcon from '@mui/icons-material/ArrowDownwardRounded';
 import AutoAwesomeRoundedIcon from '@mui/icons-material/AutoAwesomeRounded';
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import FrontHandRoundedIcon from '@mui/icons-material/FrontHandRounded';
-import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
 import TuneRoundedIcon from '@mui/icons-material/TuneRounded';
 import type { Flow, FlowNode, NodeType } from '@/frontend/types/flow/flow';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -32,6 +31,7 @@ import InspectorMcpServers, {
   type InspectorMcpServerOption,
 } from './InspectorMcpServers';
 import GuidedAgentConnections, { type GuidedAgentConnection } from './GuidedAgentConnections';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 interface GuidedFlowComposerProps {
   nodes: FlowNode[];
@@ -585,7 +585,7 @@ export const GuidedFlowComposer: React.FC<GuidedFlowComposerProps> = ({
                     <Button
                       size="large"
                       variant="contained"
-                      startIcon={<PlayArrowRoundedIcon />}
+                      startIcon={<ActionIcon.Run />}
                       disabled={!canTry}
                       onClick={onTry}
                     >

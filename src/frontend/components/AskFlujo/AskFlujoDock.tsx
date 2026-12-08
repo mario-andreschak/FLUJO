@@ -24,8 +24,6 @@ import { alpha, useTheme } from '@mui/material/styles';
 import {
   AutoAwesomeRounded,
   CloseRounded,
-  DeleteOutlineRounded,
-  EditRounded,
   HighlightAltRounded,
   SendRounded,
   SyncRounded,
@@ -51,6 +49,7 @@ import {
 } from '@/frontend/utils/askFlujoActions';
 import { askFlujoModelStorageKey } from '@/frontend/utils/workspaceContentKeys';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const SHIPPED_TOOLS = [
   { key: 'flujo', label: 'FLUJO', packageId: '@mario.andreschak/mcp-flujo' },
@@ -417,7 +416,7 @@ function AskFlujoDockContent() {
             </Box>
             <Tooltip title="New Ask FLUJO conversation">
               <IconButton size="small" onClick={() => void resetConversation()} aria-label="New Ask FLUJO conversation">
-                <DeleteOutlineRounded fontSize="small" />
+                <ActionIcon.Delete fontSize="small" />
               </IconButton>
             </Tooltip>
             <IconButton size="small" onClick={closeDock} aria-label="Close Ask FLUJO">
@@ -545,7 +544,7 @@ function AskFlujoDockContent() {
                     {message.actions.map(action => (
                       <Paper key={action.id} variant="outlined" sx={{ p: 1.1, borderColor: alpha(theme.palette.secondary.main, 0.28) }}>
                         <Stack direction="row" spacing={1} sx={{ alignItems: "flex-start" }}>
-                          {action.type === 'highlight' ? <HighlightAltRounded color="secondary" fontSize="small" /> : <EditRounded color="primary" fontSize="small" />}
+                          {action.type === 'highlight' ? <HighlightAltRounded color="secondary" fontSize="small" /> : <ActionIcon.Edit color="primary" fontSize="small" />}
                           <Box sx={{ minWidth: 0, flex: 1 }}>
                             <Typography variant="caption" sx={{ fontWeight: 750 }}>{action.label || (action.type === 'highlight' ? 'Show evidence' : 'Proposed change')}</Typography>
                             {action.evidence && <Typography sx={{ display: "block" }} variant="caption" color="text.secondary">{action.evidence}</Typography>}

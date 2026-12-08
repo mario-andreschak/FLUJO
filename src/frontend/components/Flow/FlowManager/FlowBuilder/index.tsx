@@ -95,7 +95,6 @@ import { Collapse } from '@mui/material';
 import AutoAwesomeMotionRoundedIcon from '@mui/icons-material/AutoAwesomeMotionRounded';
 import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
 import CloudOffRoundedIcon from '@mui/icons-material/CloudOffRounded';
-import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import {
   flowUsesAdvancedFeatures,
@@ -123,6 +122,7 @@ import {
   highlightAskFlujoElement,
   setAskFlujoValueAtPath,
 } from '@/frontend/utils/askFlujoActions';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const FlowBuilderContainer = styled(Box)(({ theme }) => ({
   display: 'flex',
@@ -2334,7 +2334,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
                 variant="contained"
                 color="primary"
                 onClick={() => void handleTry()}
-                startIcon={<PlayArrowRoundedIcon />}
+                startIcon={<ActionIcon.Run />}
                 disabled={!canTryGuided}
               >
                 {t('flows.builder.try')}

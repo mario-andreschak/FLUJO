@@ -26,8 +26,6 @@ import {
   AddRounded,
   CallSplitRounded,
   CheckRounded,
-  ContentCopyRounded,
-  DeleteOutlineRounded,
   ExpandLessRounded,
   ExpandMoreRounded,
   FolderCopyOutlined,
@@ -39,6 +37,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { folderName, useProjects, type ProjectAction, type ProjectGitInfo } from '@/frontend/hooks/useProjects';
 import FolderPickerDialog from '@/frontend/components/shared/FolderPickerDialog';
 import BranchDialog, { type BranchDialogMode } from './BranchDialog';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 /** Display-level path equality (the server compares authoritatively). */
 export function samePath(a: string | null | undefined, b: string | null | undefined): boolean {
@@ -224,7 +223,7 @@ export function ChatProjectChip({ conversationId, large = false }: ChatProjectCh
             aria-label={t('projects.menu.removeWorktree', { name: folderName(worktree.path) })}
             onClick={event => { event.stopPropagation(); setRemoveTarget(worktree.path); }}
           >
-            <DeleteOutlineRounded fontSize="small" />
+            <ActionIcon.Delete fontSize="small" />
           </IconButton>
         </Tooltip>
       )}
@@ -333,7 +332,7 @@ export function ChatProjectChip({ conversationId, large = false }: ChatProjectCh
           </MenuItem>
         )}
         <MenuItem dense onClick={() => { void navigator.clipboard?.writeText(chat.path); setAnchorEl(null); }}>
-          <ListItemIcon><ContentCopyRounded fontSize="small" /></ListItemIcon>
+          <ListItemIcon><ActionIcon.Copy fontSize="small" /></ListItemIcon>
           <ListItemText primary={t('projects.menu.copyPath')} />
         </MenuItem>
       </Menu>

@@ -2,13 +2,11 @@
 
 import React from 'react';
 import { Menu, MenuItem, Divider, ListItemIcon, ListItemText } from '@mui/material';
-import DeleteIcon from '@mui/icons-material/Delete';
-import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import ContentPasteIcon from '@mui/icons-material/ContentPaste';
-import EditIcon from '@mui/icons-material/Edit';
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
 import AccountTreeIcon from '@mui/icons-material/AccountTree';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 interface ContextMenuProps {
   open: boolean;
@@ -92,7 +90,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     menuItems.push(
       <MenuItem key="edit" onClick={handleEditProperties}>
         <ListItemIcon>
-          <EditIcon fontSize="small" />
+          <ActionIcon.Edit fontSize="small" />
         </ListItemIcon>
         <ListItemText>{t('flows.context.editProperties')}</ListItemText>
       </MenuItem>
@@ -116,7 +114,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       menuItems.push(
         <MenuItem key="edge-edit" onClick={handleEditProperties}>
           <ListItemIcon>
-            <EditIcon fontSize="small" />
+            <ActionIcon.Edit fontSize="small" />
           </ListItemIcon>
           <ListItemText>{t('flows.context.editProperties')}</ListItemText>
         </MenuItem>
@@ -139,7 +137,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     menuItems.push(
       <MenuItem key="copy" onClick={handleCopy} disabled={!canCopy}>
         <ListItemIcon>
-          <ContentCopyIcon fontSize="small" />
+          <ActionIcon.Copy fontSize="small" />
         </ListItemIcon>
         <ListItemText>{t('flows.context.copy')}</ListItemText>
       </MenuItem>
@@ -165,7 +163,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       <Divider key="delete-divider" />,
       <MenuItem key="delete" onClick={handleDelete} sx={{ color: 'error.main' }}>
         <ListItemIcon sx={{ color: 'error.main' }}>
-          <DeleteIcon fontSize="small" />
+          <ActionIcon.Delete fontSize="small" />
         </ListItemIcon>
         <ListItemText>{t('flows.context.delete')}</ListItemText>
       </MenuItem>

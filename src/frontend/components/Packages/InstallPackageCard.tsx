@@ -25,13 +25,13 @@ import {
 import SearchIcon from '@mui/icons-material/Search';
 import CloudDownloadOutlinedIcon from '@mui/icons-material/CloudDownloadOutlined';
 import DownloadIcon from '@mui/icons-material/Download';
-import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import PackageInstallWizard from '@/frontend/components/Packages/PackageInstallWizard';
 import { packageService, type RegistryPackageSearchResult } from '@/frontend/services/packages';
 import { registryService } from '@/frontend/services/registry';
 import { createLogger } from '@/utils/logger';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import Trans from '@/frontend/components/shared/Trans';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const log = createLogger('frontend/components/Packages/InstallPackageCard');
 
@@ -217,7 +217,7 @@ export default function InstallPackageCard({ onInstalled }: { onInstalled?: () =
                       setDeleteTarget(pkg);
                     }}
                   >
-                    <DeleteOutlineIcon fontSize="small" />
+                    <ActionIcon.Delete fontSize="small" />
                   </IconButton>
                 </CardActions>
               )}
@@ -249,7 +249,7 @@ export default function InstallPackageCard({ onInstalled }: { onInstalled?: () =
             variant="contained"
             onClick={() => void confirmDelete()}
             disabled={deleting}
-            startIcon={deleting ? <CircularProgress size={16} color="inherit" /> : <DeleteOutlineIcon />}
+            startIcon={deleting ? <CircularProgress size={16} color="inherit" /> : <ActionIcon.Delete />}
           >
             {t('packages.browse.delete')}
           </Button>

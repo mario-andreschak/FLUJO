@@ -10,15 +10,11 @@ import {
   BoltRounded,
   ChatBubbleOutlineRounded,
   CheckCircleOutlineRounded,
-  DeleteOutlineRounded,
-  EditRounded,
   HistoryRounded,
   HubRounded,
   LightbulbOutlined,
   OpenInNewRounded,
   PauseCircleOutlineRounded,
-  RefreshRounded,
-  ReplayRounded,
   StopCircleRounded,
   TuneRounded,
   WorkOutlineRounded,
@@ -89,6 +85,7 @@ import {
   type PersonaTaskSummary,
   type PersonaWorkItem,
 } from '@/shared/types/enduringAgent';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const PERSONA_OUTCOME_KEYS = {
   queued: 'personas.outcome.queued',
@@ -367,7 +364,7 @@ export default function PersonasDesk({ initialPersonaId }: PersonasDeskProps) {
                     <Typography variant="h6" component="h2" sx={{ fontWeight: 760 }}>{t('personas.create.savedDrafts')}</Typography>
                     <Typography color="text.secondary">{t('personas.create.savedDraftsHelp')}</Typography>
                   </Box>
-                  <Button disabled={draftsLoading} startIcon={<RefreshRounded />} onClick={() => void loadDrafts()}>
+                  <Button disabled={draftsLoading} startIcon={<ActionIcon.Refresh />} onClick={() => void loadDrafts()}>
                     {t('personas.refresh')}
                   </Button>
                 </Stack>
@@ -391,7 +388,7 @@ export default function PersonasDesk({ initialPersonaId }: PersonasDeskProps) {
                       </Box>
                       <Stack direction="row" spacing={1}>
                         <Button
-                          startIcon={<EditRounded />}
+                          startIcon={<ActionIcon.Edit />}
                           onClick={() => {
                             setResumeDraft(item);
                             setCreateOpen(true);
@@ -401,7 +398,7 @@ export default function PersonasDesk({ initialPersonaId }: PersonasDeskProps) {
                         </Button>
                         <Button
                           color="error"
-                          startIcon={<DeleteOutlineRounded />}
+                          startIcon={<ActionIcon.Delete />}
                           disabled={busy}
                           onClick={() => void discardDraft(item)}
                         >
@@ -701,7 +698,7 @@ function NowArea({ detail, busy, mutate }: { detail: PersonaDetail; busy: boolea
                     <Button
                       size="small"
                       disabled={busy}
-                      startIcon={<ReplayRounded />}
+                      startIcon={<ActionIcon.Retry />}
                       onClick={() => void mutate(
                         () => personasService.controlWorkItem(detail.persona.id, task.id, 'retry'),
                         t('personas.tasks.restarted'),
@@ -1073,13 +1070,13 @@ function WorkArea({ detail, busy, mutate }: { detail: PersonaDetail; busy: boole
                     {task.state === 'blocked' && task.blockerTitles.length === 0 && item && (
                       <Button
                         disabled={busy}
-                        startIcon={<ReplayRounded />}
+                        startIcon={<ActionIcon.Retry />}
                         onClick={() => void control(task, 'retry', 'personas.tasks.restarted')}
                       >
                         {t('personas.tasks.resumeRetry')}
                       </Button>
                     )}
-                    {item && <Button startIcon={<EditRounded />} onClick={() => { setSaveError(null); setDraft(draftForWorkItem(item)); }}>{t('personas.tasks.edit')}</Button>}
+                    {item && <Button startIcon={<ActionIcon.Edit />} onClick={() => { setSaveError(null); setDraft(draftForWorkItem(item)); }}>{t('personas.tasks.edit')}</Button>}
                     {item && !active && item.status !== 'completed' && item.status !== 'cancelled' && <Button disabled={busy} startIcon={<CheckCircleOutlineRounded />} onClick={() => void mutate(() => personasService.updateWorkItem(detail.persona.id, item.id, { status: 'completed', expectedUpdatedAt: item.updatedAt }))}>{t('personas.tasks.complete')}</Button>}
                     {item && <Button color="error" disabled={busy || active} onClick={(event) => {
                       deleteTrigger.current = event.currentTarget;
@@ -1242,7 +1239,7 @@ function AppsArea({ detail, busy, mutate, mutationError }: {
             >
               {t('personas.apps.grant')}
             </Button>
-            <Button startIcon={<RefreshRounded />} disabled={loading || refreshing} onClick={refresh}>
+            <Button startIcon={<ActionIcon.Refresh />} disabled={loading || refreshing} onClick={refresh}>
               {t('personas.refresh')}
             </Button>
           </Stack>

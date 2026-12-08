@@ -20,7 +20,6 @@ import {
   BoltRounded,
   BuildRounded,
   ChevronRightRounded,
-  RefreshRounded,
 } from '@mui/icons-material';
 import { alpha, useTheme } from '@mui/material/styles';
 
@@ -38,6 +37,7 @@ import {
 } from '@/frontend/utils/quickActions';
 import { createLogger } from '@/utils/logger';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const log = createLogger('frontend/components/Navigation/QuickActionsMenu');
 
@@ -337,7 +337,7 @@ export default function QuickActionsMenu({
       <Divider key="refresh-divider" component="li" />,
       <MenuItem key="refresh" onClick={refresh} disabled={refreshing}>
         <ListItemIcon>
-          {refreshing ? <CircularProgress size={16} /> : <RefreshRounded fontSize="small" />}
+          {refreshing ? <CircularProgress size={16} /> : <ActionIcon.Refresh fontSize="small" />}
         </ListItemIcon>
         <ListItemText primary={t('nav.quickActions.refresh')} />
       </MenuItem>,

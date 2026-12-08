@@ -10,7 +10,6 @@ import {
   Typography,
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
-import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import SmartToyRoundedIcon from '@mui/icons-material/SmartToyRounded';
 import SwapHorizRoundedIcon from '@mui/icons-material/SwapHorizRounded';
 import CardPickerDialog from '@/frontend/components/shared/CardPickerDialog';
@@ -21,6 +20,7 @@ import { useCardPicker } from '@/frontend/hooks/useCardPicker';
 import type { CardGroup } from '@/utils/shared/cardGrouping';
 import type { Model } from '@/shared/types';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 interface InspectorModelBindingProps {
   models: Model[];
@@ -148,7 +148,7 @@ const InspectorModelBinding: React.FC<InspectorModelBindingProps> = ({
               aria-label={t('flows.inspector.removeModel', { model: selectedLabel ?? selectedModelId })}
               onClick={onRemove}
             >
-              <DeleteOutlineRoundedIcon fontSize="small" />
+              <ActionIcon.Delete fontSize="small" />
             </IconButton>
           </Tooltip>
         </Stack>

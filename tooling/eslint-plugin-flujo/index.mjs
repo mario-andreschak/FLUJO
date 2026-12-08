@@ -1,5 +1,6 @@
 // FLUJO's own lint rules. Each one exists because agents (or people) made the
 // same mistake more than once. See "Corrections become checks" in AGENTS.md.
+import actionIconsFromTable from './rules/action-icons-from-table.mjs';
 import contentDispositionThroughHelper from './rules/content-disposition-through-helper.mjs';
 import disableNeedsReason from './rules/disable-needs-reason.mjs';
 import jsonBodyThroughHelper from './rules/json-body-through-helper.mjs';
@@ -19,6 +20,7 @@ import singleToolApprovalGate from './rules/single-tool-approval-gate.mjs';
 export default {
   meta: { name: 'eslint-plugin-flujo' },
   rules: {
+    'action-icons-from-table': actionIconsFromTable,
     'content-disposition-through-helper': contentDispositionThroughHelper,
     'disable-needs-reason': disableNeedsReason,
     'json-body-through-helper': jsonBodyThroughHelper,

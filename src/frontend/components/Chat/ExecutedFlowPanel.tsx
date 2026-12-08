@@ -16,7 +16,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Box, Typography, CircularProgress, Alert, IconButton, Tooltip } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
-import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
 import { useTheme } from '@mui/material/styles';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ReactFlow, useNodesState, useEdgesState, Node, Edge, ReactFlowProvider } from '@xyflow/react';
@@ -28,6 +27,7 @@ import { CustomEdge, MCPEdge, ResourceEdge } from '@/frontend/components/Flow/Fl
 import { LiveActivity, LIVE_HIGHLIGHT_TTL_MS } from '@/utils/shared/liveActivity';
 import { useInterval } from '@/frontend/hooks/timing';
 import { useKeyedState } from './hooks/useKeyedState';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const log = createLogger('frontend/components/Chat/ExecutedFlowPanel');
 
@@ -201,7 +201,7 @@ const ExecutedFlowPanel: React.FC<ExecutedFlowPanelProps> = ({
           flexShrink: 0,
         }}
       >
-        <AccountTreeOutlinedIcon fontSize="small" color="action" />
+        <ActionIcon.ShowSteps fontSize="small" color="action" />
         <Typography variant="subtitle2" sx={{ flex: 1, minWidth: 0 }} noWrap>
           {t('chat.executed.title')}
         </Typography>

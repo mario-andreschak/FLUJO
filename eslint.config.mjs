@@ -119,6 +119,7 @@ export default defineConfig([
       'flujo/single-tool-approval-gate': 'error',
       'flujo/mcp-feature-defaults': 'error',
       'flujo/lazy-load-needs-boundary': 'error',
+      'flujo/action-icons-from-table': 'error',
       '@typescript-eslint/ban-ts-comment': ['error', {
         'ts-expect-error': 'allow-with-description',
         'ts-ignore': true,

@@ -27,7 +27,6 @@ import { alpha, useTheme } from '@mui/material/styles';
 import {
   AddRounded,
   CheckRounded,
-  DeleteOutlineRounded,
   DriveFileRenameOutlineRounded,
   ExpandMoreRounded,
   LockOutlined,
@@ -42,6 +41,7 @@ import {
   workspaceColor,
 } from '@/frontend/utils/workspaceSelection';
 import FolderPickerDialog from '@/frontend/components/shared/FolderPickerDialog';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 interface WorkspaceTabsProps {
   /** 'bar' = desktop navbar button, 'drawer' = compact/mobile full-width button. */
@@ -291,7 +291,7 @@ export function WorkspaceTabs({ variant = 'bar', onSwitch }: WorkspaceTabsProps)
                         setDeleteTarget(workspace.name);
                       }}
                     >
-                      <DeleteOutlineRounded fontSize="small" />
+                      <ActionIcon.Delete fontSize="small" />
                     </IconButton>
                   </Tooltip>}
                   {isDefault && <LockOutlined fontSize="small" color="disabled" sx={{ m: 0.75 }} />}
@@ -350,7 +350,7 @@ export function WorkspaceTabs({ variant = 'bar', onSwitch }: WorkspaceTabsProps)
                       {root === activeProject && <Chip size="small" variant="outlined" label={t('nav.workspaces.primaryFolder')} />}
                       <Tooltip title={t('nav.workspaces.removeFolder')}>
                         <IconButton size="small" aria-label={t('nav.workspaces.removeFolder')} onClick={() => setRoots(current => current.filter((_, i) => i !== index))}>
-                          <DeleteOutlineRounded fontSize="small" />
+                          <ActionIcon.Delete fontSize="small" />
                         </IconButton>
                       </Tooltip>
                     </Box>

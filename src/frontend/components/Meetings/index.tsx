@@ -10,7 +10,7 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { AddRounded, GroupsRounded, RefreshRounded } from '@mui/icons-material';
+import { AddRounded, GroupsRounded } from '@mui/icons-material';
 import type {
   CreateMeetingInput,
   MeetingEvent,
@@ -35,6 +35,7 @@ import {
 } from './meetingLaunchIntent';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useDebouncedCallback } from '@/frontend/hooks/timing';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const log = createLogger('frontend/components/Meetings');
 
@@ -321,7 +322,7 @@ export default function MeetingsManager() {
         actions={(
           <>
             {!selectedId && error && (
-              <Button variant="outlined" startIcon={<RefreshRounded />} onClick={() => void loadList()}>{t('common.tryAgain')}</Button>
+              <Button variant="outlined" startIcon={<ActionIcon.Retry />} onClick={() => void loadList()}>{t('common.tryAgain')}</Button>
             )}
             <Button variant="contained" startIcon={<AddRounded />} onClick={() => { setWizardSeed(null); setWizardError(null); setWizardOpen(true); }}>
               {t('meetings.new')}

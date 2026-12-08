@@ -27,7 +27,6 @@ import {
   DialogActions,
   CircularProgress,
 } from '@mui/material';
-import DeleteIcon from '@mui/icons-material/Delete';
 import AddIcon from '@mui/icons-material/Add';
 import BoltIcon from '@mui/icons-material/Bolt';
 import ViewSidebarIcon from '@mui/icons-material/ViewSidebar';
@@ -89,6 +88,7 @@ import ProjectsPanel from '@/frontend/components/Projects/ProjectsPanel';
 import { useAutoFocusSearch } from '@/frontend/hooks/useAutoFocusSearch';
 import { useKeyedState } from './hooks/useKeyedState';
 import { useAnimationFrame, useTimeout } from '@/frontend/hooks/timing';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 interface ChatHistoryProps {
   conversations: ConversationListItem[]; // Use ConversationListItem[]
@@ -856,7 +856,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
               >
                 {deleteLookupId === conversation.id
                   ? <CircularProgress size={16} />
-                  : <DeleteIcon fontSize="small" />}
+                  : <ActionIcon.Delete fontSize="small" />}
               </IconButton>
             </Tooltip>
           </Box>

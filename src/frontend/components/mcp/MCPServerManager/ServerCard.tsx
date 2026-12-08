@@ -9,16 +9,12 @@ const log = createLogger("frontend/components/mcp/MCPServerManager/ServerCard");
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import CancelIcon from "@mui/icons-material/Cancel";
 import ErrorIcon from "@mui/icons-material/Error";
-import RefreshIcon from "@mui/icons-material/Refresh";
-import EditIcon from "@mui/icons-material/Edit";
-import DeleteIcon from "@mui/icons-material/Delete";
 import LockIcon from "@mui/icons-material/Lock";
 import LoginIcon from "@mui/icons-material/Login";
 import KeyOffIcon from "@mui/icons-material/KeyOff";
 import PublicIcon from "@mui/icons-material/Public";
 import WidgetsIcon from "@mui/icons-material/Widgets";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import CopyLinkButton from "@/frontend/components/shared/CopyLinkButton";
 import CopyToTeamButton from "@/frontend/components/shared/CopyToTeamButton";
 import DataObjectIcon from "@mui/icons-material/DataObject";
@@ -61,6 +57,7 @@ import {
 import { useI18n } from "@/frontend/contexts/I18nContext";
 import { useResetOnChange, useStateFromProp } from "@/frontend/hooks/useResetOnChange";
 import { useInterval, useLater, useTimeout } from "@/frontend/hooks/timing";
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 interface ServerCardProps {
   name: string;
@@ -1173,7 +1170,7 @@ const ServerCard: React.FC<ServerCardProps> = ({
                 </Typography>
                 <Tooltip title={t("mcp.card.copyEndpoint")}>
                   <IconButton size="small" onClick={handleCopyProxyUrl} sx={{ color: "text.secondary" }}>
-                    <ContentCopyIcon fontSize="small" />
+                    <ActionIcon.Copy fontSize="small" />
                   </IconButton>
                 </Tooltip>
                 <Tooltip title={t("mcp.card.copyJson")}>
@@ -1233,7 +1230,7 @@ const ServerCard: React.FC<ServerCardProps> = ({
                   </Typography>
                   <Tooltip title={t("mcp.card.copyEndpoint")}>
                     <IconButton size="small" onClick={handleCopyProxyUrl}>
-                      <ContentCopyIcon fontSize="small" />
+                      <ActionIcon.Copy fontSize="small" />
                     </IconButton>
                   </Tooltip>
                   <Tooltip title={t("mcp.card.copyJson")}>
@@ -1493,7 +1490,7 @@ const ServerCard: React.FC<ServerCardProps> = ({
                   }}
                   sx={{ ml: 1 }}
                 >
-                  <RefreshIcon fontSize="small" />
+                  <ActionIcon.Restart fontSize="small" />
                 </IconButton>
               </Tooltip>
             )}
@@ -1511,7 +1508,7 @@ const ServerCard: React.FC<ServerCardProps> = ({
                   }}
                   sx={{ color: "text.secondary", "&:hover": { color: "primary.main" } }}
                 >
-                  <RefreshIcon fontSize="small" />
+                  <ActionIcon.Restart fontSize="small" />
                 </IconButton>
               </Tooltip>
             )}
@@ -1528,7 +1525,7 @@ const ServerCard: React.FC<ServerCardProps> = ({
                   {isPolling ? (
                     <Spinner size="small" color="primary" />
                   ) : (
-                    <RefreshIcon />
+                    <ActionIcon.Retry />
                   )}
                 </IconButton>
               </Tooltip>
@@ -1589,7 +1586,7 @@ const ServerCard: React.FC<ServerCardProps> = ({
                 size="small"
                 sx={modern ? { color: "text.secondary", "&:hover": { color: "primary.main" } } : undefined}
               >
-                <EditIcon />
+                <ActionIcon.Edit />
               </IconButton>
             </Tooltip>
 
@@ -1603,7 +1600,7 @@ const ServerCard: React.FC<ServerCardProps> = ({
                 size="small"
                 sx={modern ? { color: "text.secondary", "&:hover": { color: "error.main", bgcolor: alpha(muiTheme.palette.error.main, 0.08) } } : undefined}
               >
-                <DeleteIcon />
+                <ActionIcon.Delete />
               </IconButton>
             </Tooltip>
           </Box>
