@@ -25,6 +25,7 @@ import {
   normalizeRootUri,
   resolveServerRoots,
   rootsListIsRestricted,
+  serverLimitsEachCall,
   unrestrictedHostRoots,
   _resetNodeRootsForTests,
 } from '@/backend/services/mcp/roots';
@@ -108,16 +109,26 @@ describe('folder access (#1492)', () => {
 
   it('answers roots/list with the configured roots only as the setting says', () => {
     const projects = ['/code/app'];
-    expect(rootsListIsRestricted('off', cfg(), projects)).toBe(false);
-    expect(rootsListIsRestricted('always', cfg(), [])).toBe(true);
+    expect(rootsListIsRestricted('off', false, projects)).toBe(false);
+    expect(rootsListIsRestricted('always', false, [])).toBe(true);
     // Other servers cannot tell chats apart: auto limits them once the workspace has a project.
-    expect(rootsListIsRestricted('auto', cfg(), projects)).toBe(true);
-    expect(rootsListIsRestricted('auto', cfg(), [])).toBe(false);
+    expect(rootsListIsRestricted('auto', false, projects)).toBe(true);
+    expect(rootsListIsRestricted('auto', false, [])).toBe(false);
   });
 
-  it('leaves the shipped bash server unrestricted under auto, because FLUJO limits each project chat call', () => {
-    expect(rootsListIsRestricted('auto', shippedBash, ['/code/app'])).toBe(false);
-    expect(rootsListIsRestricted('always', shippedBash, ['/code/app'])).toBe(true);
+  it('leaves a server that limits each call unrestricted under auto, because FLUJO limits each project chat call', () => {
+    expect(rootsListIsRestricted('auto', true, ['/code/app'])).toBe(false);
+    expect(rootsListIsRestricted('always', true, ['/code/app'])).toBe(true);
+  });
+
+  it('trusts only a shipped bash or filesystem server that says it limits each call', () => {
+    const says = { getServerCapabilities: () => ({ experimental: { 'io.flujo/call-folders': { version: 1 } } }) };
+    const silent = { getServerCapabilities: () => ({ tools: {} }) };
+    expect(serverLimitsEachCall(shippedBash, says)).toBe(true);
+    // An older or hand-edited workspace copy ignores the folders sent with a call.
+    expect(serverLimitsEachCall(shippedBash, silent)).toBe(false);
+    expect(serverLimitsEachCall(shippedBash)).toBe(false);
+    expect(serverLimitsEachCall(cfg(), says)).toBe(false);
   });
 
   it('advertises at least one absolute host filesystem root when unrestricted', async () => {

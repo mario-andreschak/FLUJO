@@ -6,6 +6,9 @@ import * as nodeModule from 'node:module';
 import { SHIPPED_MCP_SERVERS, shippedMcpAppRoot } from './shippedServers';
 import { inspectBundledMcpDependencyGraph } from '../security/bundledMcpDependencyGraph';
 import { consentDiagnosticStage } from '../security/bundledConsentDiagnostic';
+import { createLogger } from '@/utils/logger';
+
+const log = createLogger('backend/services/mcp/shippedWorkspacePackages');
 
 // Application packages are templates. Copy only distributed code/build inputs,
 // never a developer's node_modules, Git checkout, profile, or runtime userdata.
@@ -344,42 +347,152 @@ async function validatedWorkspacePackageDigests(root: string) {
   return digests;
 }
 
+interface TemplateMarker {
+  version?: number;
+  assetSha256?: string;
+  dependencyPolicy?: string;
+  appVersion?: string;
+}
+
+async function readTemplateMarker(root: string): Promise<TemplateMarker | undefined> {
+  try {
+    const marker = JSON.parse(await fs.readFile(path.join(root, TEMPLATE_MARKER), 'utf8'));
+    return marker && typeof marker === 'object' ? marker : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The FLUJO version of an installation, so a copy is never replaced by an older one. */
+async function installedAppVersion(appRoot: string): Promise<string | undefined> {
+  try {
+    const manifest = JSON.parse(await fs.readFile(path.join(appRoot, 'package.json'), 'utf8'));
+    return typeof manifest?.version === 'string' ? manifest.version : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function isNewerVersion(candidate: string, than: string): boolean {
+  const parts = (version: string) => version.split(/[.+-]/).slice(0, 3).map(part => Number.parseInt(part, 10) || 0);
+  const [a, b] = [parts(candidate), parts(than)];
+  for (let index = 0; index < 3; index += 1) {
+    if (a[index] !== b[index]) return a[index] > b[index];
+  }
+  return false;
+}
+
+async function templateMarker(stage: string, source: string, name: string, version: string | undefined, appVersion: string | undefined) {
+  return JSON.stringify({
+    version: 1,
+    packageDirectory: name,
+    copiedAt: new Date().toISOString(),
+    sourcePackageVersion: version,
+    sourceManifestSha256: createHash('sha256').update(await fs.readFile(path.join(source, 'package.json'))).digest('hex'),
+    assetSha256: (await packageDigests(stage)).assetSha256,
+    dependencyPolicy: 'installation-resolution',
+    appVersion,
+  });
+}
+
+async function stagePackageAssets(source: string, stage: string): Promise<void> {
+  await fs.mkdir(stage);
+  for (const asset of PACKAGE_ASSETS) {
+    const input = path.join(source, asset);
+    if (await optionalStat(input)) await copyAsset(input, path.join(stage, asset));
+  }
+}
+
+/**
+ * Bring a workspace copy FLUJO made up to date with the installation, so
+ * FLUJO updates reach the built-in servers of existing workspaces. A copy whose
+ * shipped files were changed by hand is the owner's and stays as it is; files
+ * the owner added next to them stay too. A copy made by a newer FLUJO that
+ * shares this data folder is never downgraded. Any failure keeps the working
+ * copy and is tried again at the next start.
+ */
+async function refreshUnchangedCopy(destination: string, source: string, appRoot: string, name: string): Promise<void> {
+  if (!(await optionalStat(source))) return;
+  const marker = await readTemplateMarker(destination);
+  if (marker?.version !== 1 || marker.dependencyPolicy !== 'installation-resolution' || typeof marker.assetSha256 !== 'string') return;
+  const appVersion = await installedAppVersion(appRoot);
+  if (marker.appVersion && appVersion && isNewerVersion(marker.appVersion, appVersion)) return;
+  const [copied, installed] = await Promise.all([packageDigests(destination, true), packageDigests(source, true)]);
+  if (copied.assetSha256 === installed.assetSha256) return;
+  if (copied.assetSha256 !== marker.assetSha256) {
+    log.warn(`The built-in ${name} server in ${destination} was changed by hand, so it keeps its own code and does not get this FLUJO update. Remove that folder to get the current version (this discards the changes).`);
+    return;
+  }
+  const manifest = await validatePackage(source, name, 'installation');
+  const parent = path.dirname(destination);
+  const stage = path.join(parent, `.flujo-update-${name}-${randomUUID()}`);
+  const previous = path.join(parent, `.flujo-previous-${name}-${randomUUID()}`);
+  const movedOut: string[] = [];
+  const movedIn: string[] = [];
+  let keepPrevious = false;
+  try {
+    await stagePackageAssets(source, stage);
+    const nextMarker = await templateMarker(stage, source, name, manifest.version, appVersion);
+    await fs.mkdir(previous);
+    try {
+      for (const asset of PACKAGE_ASSETS) {
+        const current = path.join(destination, asset);
+        if (await optionalStat(current)) {
+          await fs.rename(current, path.join(previous, asset));
+          movedOut.push(asset);
+        }
+        const fresh = path.join(stage, asset);
+        if (await optionalStat(fresh)) {
+          await fs.rename(fresh, current);
+          movedIn.push(asset);
+        }
+      }
+      const pendingMarker = path.join(destination, `${TEMPLATE_MARKER}.${randomUUID()}`);
+      await fs.writeFile(pendingMarker, nextMarker, { flag: 'wx' });
+      await fs.rename(pendingMarker, path.join(destination, TEMPLATE_MARKER));
+    } catch (error) {
+      try {
+        for (const asset of movedIn.reverse()) await fs.rename(path.join(destination, asset), path.join(stage, asset));
+        for (const asset of movedOut.reverse()) await fs.rename(path.join(previous, asset), path.join(destination, asset));
+      } catch (rollback) {
+        keepPrevious = true;
+        log.error(`Could not put back the built-in ${name} server after a failed update; its previous files are in ${previous}`, rollback);
+      }
+      throw error;
+    }
+    log.info(`Updated the built-in ${name} server in ${destination} to this FLUJO version.`);
+  } catch (error) {
+    log.warn(`Could not update the built-in ${name} server in ${destination}; it keeps its current version until the next start`, error);
+  } finally {
+    await fs.rm(stage, { recursive: true, force: true });
+    if (!keepPrevious) await fs.rm(previous, { recursive: true, force: true });
+  }
+}
+
 async function clonePackage(root: string, appRoot: string, name: string): Promise<void> {
   if (!PACKAGE_NAMES.has(name)) throw new Error('Unknown shipped package directory.');
   const destination = path.join(root, name);
+  const source = path.join(appRoot, 'mcp-servers', name);
   const existing = await optionalStat(destination);
   if (existing) {
     await validatePackage(destination, name, 'workspace');
-    // This may contain user edits or an earlier version. Startup is not an
-    // update operation and must never overwrite or adopt its contents.
+    await refreshUnchangedCopy(destination, source, appRoot, name);
     await ensureDependencies(destination, appRoot, name);
     return;
   }
 
-  const source = path.join(appRoot, 'mcp-servers', name);
   if (name === 'shared' && !(await optionalStat(source))) return; // npm ships embedded shared.js instead.
   const manifest = await validatePackage(source, name, 'installation');
 
   const stage = path.join(root, `.flujo-copy-${name}-${randomUUID()}`);
-  await fs.mkdir(stage);
   try {
-    for (const asset of PACKAGE_ASSETS) {
-      const input = path.join(source, asset);
-      if (await optionalStat(input)) await copyAsset(input, path.join(stage, asset));
-    }
+    await stagePackageAssets(source, stage);
     // ESM resolves dependencies from the copied file, not its process cwd.
     // Dependency code is installation-owned and shared; package code is copied.
     // No npm install or browser download is needed, including external data roots.
     await ensureDependencies(stage, appRoot, name);
-    await fs.writeFile(path.join(stage, TEMPLATE_MARKER), JSON.stringify({
-      version: 1,
-      packageDirectory: name,
-      copiedAt: new Date().toISOString(),
-      sourcePackageVersion: manifest.version,
-      sourceManifestSha256: createHash('sha256').update(await fs.readFile(path.join(source, 'package.json'))).digest('hex'),
-      assetSha256: (await packageDigests(stage)).assetSha256,
-      dependencyPolicy: 'installation-resolution',
-    }), { flag: 'wx' });
+    await fs.writeFile(path.join(stage, TEMPLATE_MARKER),
+      await templateMarker(stage, source, name, manifest.version, await installedAppVersion(appRoot)), { flag: 'wx' });
     try {
       await fs.rename(stage, destination);
     } catch (error) {
@@ -398,8 +511,9 @@ async function clonePackage(root: string, appRoot: string, name: string): Promis
 }
 
 /**
- * Seed independent workspace copies without modifying application templates or
- * existing workspace packages. A packaged install copies its distributed assets;
+ * Seed independent workspace copies without modifying application templates,
+ * and bring copies nobody edited up to date with the installation (see
+ * `refreshUnchangedCopy`). A packaged install copies its distributed assets;
  * editable TS sources are available only when the application includes them.
  */
 export function ensureShippedWorkspacePackages(
