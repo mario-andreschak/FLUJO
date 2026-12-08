@@ -378,6 +378,8 @@ export function initializeWorkspaceSelection(): { repaired: boolean } {
     storageListenerInstalled = true;
     workspaceStorageListener = (event: StorageEvent) => {
       if (event.key !== WORKSPACE_STORAGE_KEY || event.oldValue === event.newValue) return;
+      // The phone host and frames inside a tab follow their own admission or their parent.
+      if (phoneHostMode || window.self !== window.top) return;
       if (event.storageArea) {
         try {
           if (event.storageArea !== window.localStorage) return;
@@ -400,6 +402,22 @@ export function initializeWorkspaceSelection(): { repaired: boolean } {
   const repaired = repairedCorruptSelection;
   repairedCorruptSelection = false;
   return { repaired };
+}
+
+/** True while this tab deliberately stays on its own workspace after another tab switched. */
+export function isTabApartFromSharedWorkspace(): boolean {
+  return typeof window !== 'undefined' && readTabWorkspace() !== null;
+}
+
+/**
+ * Make a confirmed link workspace the next-load choice. A tab that stays on its
+ * own workspace, or a frame inside a tab, keeps the other tabs' choice instead
+ * of announcing a switch nobody made.
+ */
+export function rememberLinkWorkspace(workspace: string): void {
+  if (typeof window === 'undefined') return;
+  if (window.self !== window.top || readTabWorkspace() === workspace) return;
+  setSelectedWorkspace(workspace);
 }
 
 /** The workspace another tab switched to, while this tab stays on its own; null when they agree. */

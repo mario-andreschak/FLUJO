@@ -7,6 +7,7 @@ import {
   getStoredWorkspacePreference,
   initializeWorkspaceSelection,
   readWorkspacePageRequest,
+  rememberLinkWorkspace,
   setSelectedWorkspace,
   workspaceLinkRecoveryUrl,
   workspacePageUrl,
@@ -111,7 +112,7 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
       // has now confirmed it exists, so persist it as the next-load/default
       // preference. No reload is needed (or safe when storage is blocked).
       if (pageRequest.kind === 'valid') {
-        setSelectedWorkspace(requested);
+        rememberLinkWorkspace(requested);
       }
       setStatus('ready');
     })();

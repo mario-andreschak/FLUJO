@@ -1,10 +1,13 @@
 import React from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import WorkspaceBootstrap from '@/frontend/components/WorkspaceBootstrap';
 import WorkspaceElsewhereNotice from '@/frontend/components/WorkspaceElsewhereNotice';
+import { useWorkspaces } from '@/frontend/hooks/useWorkspaces';
 import {
   TAB_WORKSPACE_STORAGE_KEY,
   WORKSPACE_STORAGE_KEY,
   __resetWorkspaceSelectionForTests,
+  bindPhoneHostRequests,
   getSelectedWorkspace,
   initializeWorkspaceSelection,
   setSelectedWorkspace,
@@ -102,6 +105,47 @@ describe('another tab switching workspace (#1552)', () => {
 
     expect(window.sessionStorage.getItem(TAB_WORKSPACE_STORAGE_KEY)).toBeNull();
     expect(navigationAttempts).toHaveLength(1);
+  });
+
+  it('does not announce a switch to other tabs when a tab that stayed reloads its own link', async () => {
+    otherTabSwitchesTo('team-b');
+    __resetWorkspaceSelectionForTests();
+    window.history.replaceState({}, '', '/chat?workspace=team-a');
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true, status: 200, json: async () => ({ workspaces: [{ name: 'team-a' }, { name: 'team-b' }] }),
+    });
+    Object.defineProperty(window, 'fetch', { configurable: true, writable: true, value: fetchMock });
+
+    render(<WorkspaceBootstrap><div>team-a page</div></WorkspaceBootstrap>);
+
+    expect(await screen.findByText('team-a page')).toBeInTheDocument();
+    expect(window.localStorage.getItem(WORKSPACE_STORAGE_KEY)).toBe('team-b');
+    expect(window.sessionStorage.getItem(TAB_WORKSPACE_STORAGE_KEY)).toBe('team-a');
+  });
+
+  it('lets a tab that stayed make its own workspace the choice for every tab again', async () => {
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true, status: 200, json: async () => ({ workspaces: [{ name: 'team-a', color: '#000', isDefault: false, roots: [] }, { name: 'team-b', color: '#111', isDefault: false, roots: [] }] }),
+    });
+    Object.defineProperty(window, 'fetch', { configurable: true, writable: true, value: fetchMock });
+    otherTabSwitchesTo('team-b');
+    const { result } = renderHook(() => useWorkspaces());
+
+    act(() => { result.current.select('team-a'); });
+
+    expect(window.localStorage.getItem(WORKSPACE_STORAGE_KEY)).toBe('team-a');
+    expect(window.sessionStorage.getItem(TAB_WORKSPACE_STORAGE_KEY)).toBeNull();
+    expect(navigationAttempts).toEqual([]);
+  });
+
+  it('leaves the phone view alone; it follows its own admitted workspace', () => {
+    bindPhoneHostRequests();
+    render(<TabOnTeamA />);
+
+    otherTabSwitchesTo('team-b');
+
+    expect(screen.queryByText(/This tab is still on workspace/)).not.toBeInTheDocument();
+    expect(window.sessionStorage.getItem(TAB_WORKSPACE_STORAGE_KEY)).toBeNull();
   });
 
   it('forgets the stay-put choice once this tab picks a workspace itself', () => {

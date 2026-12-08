@@ -5,6 +5,7 @@ import {
   DEFAULT_WORKSPACE,
   WorkspaceInfo,
   getSelectedWorkspace,
+  isTabApartFromSharedWorkspace,
   isValidWorkspaceName,
   onWorkspaceChanged,
   readWorkspacePageRequest,
@@ -83,7 +84,11 @@ export function useWorkspaces(): {
       workspace === current
       && (pageRequest.kind === 'none'
         || (pageRequest.kind === 'valid' && pageRequest.workspace === workspace))
-    ) return;
+    ) {
+      // A tab that stayed apart claims its own workspace back for every tab, without a reload.
+      if (isTabApartFromSharedWorkspace()) setSelectedWorkspace(workspace);
+      return;
+    }
     setSelectedWorkspace(workspace);
     setSelected(workspace);
     // Every cached list, store and in-flight query belongs to the PREVIOUS
