@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -9,7 +9,7 @@ import {
   SHARING_NOTICE_TEXT, closeSharingNoticeWhenShown, defaultDriveHome, evidencePath, isOwnedDataDir, launchMode, main, nextArgs, parseArgs, parseViewport, routeUrl, startupProblem, stateFileFor, stopPlan, validateSteps, waitForExit,
 } from './flujo-drive.mjs';
 import {
-  MEMORY_SHARE, buildFreshness, distDir, inputFingerprint, memoryReport, parseCimProcesses, parsePs, processTreeBytes, recordBuild, withBuildLock,
+  MEMORY_SHARE, buildFreshness, buildInProgress, distDir, inputFingerprint, memoryReport, parseCimProcesses, parsePs, processTreeBytes, recordBuild, withBuildLock,
 } from './flujo-drive-instance.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./flujo-drive.mjs', import.meta.url));
@@ -222,25 +222,46 @@ test('the production build is reused only while nothing it is built from changed
   }
 });
 
-test('two launches never build the same checkout at once; a lock left by a finished process is taken over (#1562)', async () => {
+test('two launches never build the same checkout at once; an abandoned lock is taken over, a live one waited for (#1562)', async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'flujo-drive-test-'));
   try {
     const lock = path.join(dir, 'build.lock');
     const logs = [];
     const order = [];
-    writeFileSync(lock, '999999');
-    await withBuildLock(lock, async () => { order.push('stale lock taken over'); }, { isAlive: () => false, log: (line) => logs.push(line) });
+    const log = (line) => logs.push(line);
+    writeFileSync(lock, '999999 old');
+    await withBuildLock(lock, async () => { order.push('dead holder taken over'); }, { isAlive: () => false, log });
     assert.equal(existsSync(lock), false);
-    writeFileSync(lock, '4242');
+
+    writeFileSync(lock, '4242 live');
     let alive = true;
-    await withBuildLock(lock, async () => { order.push('second build'); }, {
-      isAlive: () => alive, log: (line) => logs.push(line), wait: async () => { alive = false; },
-    });
-    assert.deepEqual(order, ['stale lock taken over', 'second build']);
+    await withBuildLock(lock, async () => { order.push('after the live holder'); }, { isAlive: () => alive, log, wait: async () => { alive = false; } });
     assert.match(logs.join('\n'), /Another launch is building this checkout \(pid 4242\); waiting/);
+
+    // A reused process id keeps a dead holder looking alive; a lock nobody touched for four heartbeats is taken over.
+    writeFileSync(lock, '4242 silent');
+    const later = Date.now() + 10 * 60_000;
+    await withBuildLock(lock, async () => { order.push('silent holder taken over'); }, { isAlive: () => true, log, now: () => later, heartbeatMs: 30_000 });
+    assert.deepEqual(order, ['dead holder taken over', 'after the live holder', 'silent holder taken over']);
+
+    // A launch removes only its own lock, never one another launch took over meanwhile.
+    await withBuildLock(lock, async () => { writeFileSync(lock, '7 someone else'); }, { isAlive: () => true, log });
+    assert.equal(readFileSync(lock, 'utf8'), '7 someone else');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a build started by hand is waited for while it still writes the build folder (#1562)', async () => {
+  const root = path.join(os.tmpdir(), 'flujo-drive-progress');
+  const dist = path.join(root, '.next');
+  const at = 1_000_000;
+  const stats = new Map([[path.join(dist, 'trace'), { mtimeMs: at - 30_000, size: 1 }]]);
+  const statOf = async (file) => stats.get(file);
+  assert.equal(await buildInProgress(root, { statOf, now: at, env: {} }), true);
+  assert.equal(await buildInProgress(root, { statOf, now: at + 10 * 60_000, env: {} }), false);
+  stats.set(path.join(dist, 'BUILD_ID'), { mtimeMs: at, size: 3 });
+  assert.equal(await buildInProgress(root, { statOf, now: at, env: {} }), false);
 });
 
 test('the memory of an instance is the sum of its whole process tree, read on every platform (#1562)', () => {

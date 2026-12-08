@@ -1,8 +1,8 @@
 // What a throwaway FLUJO started by flujo-drive costs the machine: whether the production build can be
 // reused, and how much memory the instance's process tree holds (#1562).
 import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { linkSync, readFileSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -69,21 +69,43 @@ export function recordBuild(root, fingerprint, env = process.env) {
   writeFileSync(path.join(distDir(root, env), BUILD_RECORD), `${JSON.stringify({ fingerprint })}\n`);
 }
 
+const LOCK_HEARTBEAT_MS = 30_000;
+
+/** Moves an abandoned lock out of the way; puts it back when it turns out someone just took it. */
+function takeOverLock(lockFile, seen) {
+  const aside = `${lockFile}.${process.pid}.${randomUUID()}`;
+  try {
+    renameSync(lockFile, aside);
+  } catch {
+    return;
+  }
+  if (readText(aside) !== seen) {
+    try { linkSync(aside, lockFile); } catch { /* the path was taken again meanwhile */ }
+  }
+  try { unlinkSync(aside); } catch { /* already gone */ }
+}
+
 /**
  * Runs `fn` while holding the build lock of this checkout, so two launches never build into the same
- * folder at once. A lock whose process is gone is taken over; a live one is waited for.
+ * folder at once. The holder touches the lock every heartbeat; a lock whose process is gone, or that
+ * has not been touched for four heartbeats (a reused process id), is taken over. A live one is waited for.
  */
-export async function withBuildLock(lockFile, fn, { isAlive, log, wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }) }) {
+export async function withBuildLock(lockFile, fn, { isAlive, log, wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }),
+  now = () => Date.now(), heartbeatMs = LOCK_HEARTBEAT_MS }) {
+  const token = `${process.pid} ${randomUUID()}`;
   let told = false;
   for (;;) {
     try {
-      writeFileSync(lockFile, String(process.pid), { flag: 'wx' });
+      writeFileSync(lockFile, token, { flag: 'wx' });
       break;
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
-      const holder = Number(readText(lockFile));
-      if (!Number.isInteger(holder) || holder <= 0 || !isAlive(holder)) {
-        try { unlinkSync(lockFile); } catch { /* another launch took it over first */ }
+      const seen = readText(lockFile);
+      let touchedAt;
+      try { touchedAt = statSync(lockFile).mtimeMs; } catch { continue; }
+      const holder = Number(seen?.split(' ')[0]);
+      if (!Number.isInteger(holder) || holder <= 0 || !isAlive(holder) || now() - touchedAt > heartbeatMs * 4) {
+        takeOverLock(lockFile, seen);
         continue;
       }
       if (!told) log(`Another launch is building this checkout (pid ${holder}); waiting for it to finish.`);
@@ -91,11 +113,32 @@ export async function withBuildLock(lockFile, fn, { isAlive, log, wait = (ms) =>
       await wait(5_000);
     }
   }
+  const heartbeat = setInterval(() => {
+    try { utimesSync(lockFile, new Date(), new Date()); } catch { /* released or taken over */ }
+  }, heartbeatMs);
+  heartbeat.unref();
   try {
     return await fn();
   } finally {
-    try { unlinkSync(lockFile); } catch { /* already gone */ }
+    clearInterval(heartbeat);
+    if (readText(lockFile) === token) {
+      try { unlinkSync(lockFile); } catch { /* already gone */ }
+    }
   }
+}
+
+/**
+ * Whether a build someone started by hand is still writing the build folder: no BUILD_ID yet, and
+ * something in the folder changed within the last `quietMs`.
+ */
+export async function buildInProgress(root, { statOf, now = Date.now(), quietMs = 2 * 60_000, env = process.env }) {
+  const dist = distDir(root, env);
+  if ((await statOf(path.join(dist, 'BUILD_ID'))) !== undefined) return false;
+  for (const entry of ['', 'trace', 'server', 'static', 'cache']) {
+    const changedAt = (await statOf(path.join(dist, entry)))?.mtimeMs;
+    if (changedAt !== undefined && now - changedAt < quietMs) return true;
+  }
+  return false;
 }
 
 /** The build inputs in this checkout that git tracks or would track. */

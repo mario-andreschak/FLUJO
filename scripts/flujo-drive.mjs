@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findPages, pageRoutes } from './check-feature-map.mjs';
 import {
-  MODES, buildFreshness, buildInputFiles, fileStat, inputFingerprint, memoryReport, processTreeBytes, readProcessTable, recordBuild, withBuildLock,
+  MODES, buildFreshness, buildInProgress, buildInputFiles, fileStat, inputFingerprint, memoryReport, processTreeBytes, readProcessTable, recordBuild, withBuildLock,
 } from './flujo-drive-instance.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -268,6 +268,10 @@ async function build(logFile, log) {
 async function ensureProductionBuild(log) {
   const key = path.basename(STATE_FILE, '.json');
   await withBuildLock(path.join(HOME, `build-${key}.lock`), async () => {
+    for (let told = false; await buildInProgress(ROOT, { statOf: fileStat, now: Date.now() }); told = true) {
+      if (!told) log('A build started outside flujo-drive is still writing the build folder; waiting until it is done.');
+      await new Promise((resolve) => { setTimeout(resolve, 10_000); });
+    }
     const files = await buildInputFiles(ROOT);
     const freshness = await buildFreshness(ROOT, { files, statOf: fileStat });
     if (freshness.kind === 'current') {
