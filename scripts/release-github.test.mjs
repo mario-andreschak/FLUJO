@@ -4,7 +4,9 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { dispatchRelease, landVersionCommit, readReleaseWorkflow, resumeRelease, validateReleaseRun, watchRelease } from './release-github.mjs';
+import {
+  dispatchRelease, followBudget, followDecision, isLoginError, jobStartedWriting, landVersionCommit, readReleaseWorkflow, resumeRelease, validateReleaseRun, watchRelease,
+} from './release-github.mjs';
 
 const SHA = 'a'.repeat(40);
 const VERSION = '3.40.1';
@@ -123,10 +125,9 @@ for (const status of ['queued', 'in_progress', 'success']) {
   });
 }
 
-test('a successful watch command still requires exact revision and successful GitHub run metadata', () => {
-  const github = githubFixture();
-  assert.throws(() => watchRelease({ run: github.run, identity: { sha: SHA, version: VERSION, runId: 123 } }), /exact-revision success/);
-  assert.ok(github.commands.some(({ args }) => args[0] === 'run' && args[1] === 'watch' && args.includes('--exit-status')));
+test('a successful run still requires the exact revision and version it was started for', async () => {
+  const github = githubFixture({ details: { ...releaseRun(), conclusion: 'success' } });
+  await assert.rejects(watchRelease({ run: github.run, identity: { sha: SHA, version: '3.40.9', runId: 123 }, wait: async () => {} }), /exact-revision success/);
 });
 
 // --- Landing the version commit through a pull request -----------------------
@@ -240,4 +241,211 @@ test('a release pull request that never merges stops at the deadline with resume
   let elapsed = 0;
   await assert.rejects(() => landVersionCommit({ git: repo.git, gh: github.gh, version: VERSION, localSha: repo.local, baseSha: repo.base,
     timeoutMs: 60_000, now: () => elapsed, wait: async (delay) => { elapsed += delay; } }), /has not merged\. Merge it, then rerun npm run release/);
+});
+
+// --- Following main when a merge lands during the release (#1591) ------------
+
+const B = 'b'.repeat(40);
+const C = 'c'.repeat(40);
+const D = 'd'.repeat(40);
+
+function followGitHub({ mainAfterPolls = [], versions = {}, diverged = [], tag = false, writingJobs = false, jobs, succeedSha, verifyMinutes = [], blips = 0, cancelFails = false, dispatchFails = 0, loginFails = false, cancelBlips = 0, rateLimited = 0 }) {
+  const runs = new Map([[123, { ...releaseRun(), status: 'in_progress', conclusion: null }]]);
+  const cancelled = [];
+  const dispatched = [];
+  let nextId = 200;
+  let mainPolls = 0;
+  const mainNow = () => {
+    let sha = SHA;
+    for (const [polls, moved] of mainAfterPolls) if (mainPolls >= polls) sha = moved;
+    return sha;
+  };
+  let blipsLeft = blips;
+  const run = (command, args) => {
+    assert.equal(command, 'gh');
+    if (blipsLeft > 0) { blipsLeft -= 1; throw new Error('gh: connection reset'); }
+    if (loginFails) throw new Error('gh: Bad credentials (HTTP 401)');
+    if (rateLimited > 0) { rateLimited -= 1; throw new Error('gh: API rate limit exceeded for user ID 1. (HTTP 403)'); }
+    if (args[0] === 'run' && args[1] === 'cancel') {
+      if (cancelFails) throw new Error('gh: HTTP 401 Bad credentials');
+      if (cancelBlips > 0) { cancelBlips -= 1; throw new Error('gh: HTTP 502 Bad Gateway'); }
+      cancelled.push(Number(args[2]));
+      Object.assign(runs.get(Number(args[2])), { status: 'completed', conclusion: 'cancelled' });
+      return '';
+    }
+    if (args[0] === 'workflow') {
+      if (dispatchFails > 0) { dispatchFails -= 1; throw new Error('gh: HTTP 502 Bad Gateway'); }
+      const sha = args[args.indexOf('-f') + 1].split('=')[1];
+      const version = args[args.lastIndexOf('-f') + 1].split('=')[1];
+      const id = nextId++;
+      runs.set(id, { ...releaseRun(), id, head_sha: sha, display_title: `Release FLUJO ${version} at ${sha}`, status: 'queued', conclusion: null });
+      dispatched.push(sha);
+      return '';
+    }
+    assert.equal(args[0], 'api');
+    const endpoint = args[1].replace('repos/mario-andreschak/FLUJO/', '');
+    if (endpoint === 'actions/workflows/publish-npm.yml') return JSON.stringify({ id: WORKFLOW_ID, path: '.github/workflows/publish-npm.yml', state: 'active' });
+    if (endpoint.startsWith('actions/workflows/verify.yml/runs')) {
+      return JSON.stringify({ workflow_runs: verifyMinutes.map((minutes) => ({ run_started_at: '2026-12-08T10:00:00Z', updated_at: new Date(Date.parse('2026-12-08T10:00:00Z') + minutes * 60_000).toISOString() })) });
+    }
+    if (endpoint.startsWith(`actions/workflows/${WORKFLOW_ID}/runs?`)) {
+      const sha = /head_sha=([a-f0-9]{40})/.exec(endpoint)[1];
+      return JSON.stringify({ workflow_runs: [...runs.values()].filter((item) => item.head_sha === sha) });
+    }
+    if (/^actions\/runs\/(\d+)\/jobs/.test(endpoint)) {
+      assert.ok(endpoint.includes('filter=all'), 'jobs of every attempt');
+      const listed = jobs ?? (writingJobs ? [{ name: 'publish', status: 'in_progress', started_at: '2026-12-08T10:00:00Z' }] : [{ name: 'verify-main', status: 'in_progress', started_at: '2026-12-08T10:00:00Z' }]);
+      return JSON.stringify({ jobs: listed });
+    }
+    const details = /^actions\/runs\/(\d+)$/.exec(endpoint);
+    if (details) {
+      const item = runs.get(Number(details[1]));
+      if (item.head_sha === succeedSha && item.status !== 'completed') Object.assign(item, { status: 'completed', conclusion: 'success' });
+      return JSON.stringify(item);
+    }
+    if (endpoint === 'git/ref/heads/main') { const sha = mainNow(); mainPolls += 1; return sha; }
+    const contents = /^contents\/package\.json\?ref=([a-f0-9]{40})$/.exec(endpoint);
+    if (contents) return JSON.stringify({ content: Buffer.from(JSON.stringify({ version: versions[contents[1]] ?? VERSION })).toString('base64') });
+    const compare = /^compare\/([a-f0-9]{40})\.\.\.([a-f0-9]{40})$/.exec(endpoint);
+    if (compare) {
+      assert.deepEqual(args.slice(2), ['--jq', '.status']);
+      return diverged.includes(compare[2]) ? 'diverged' : 'ahead';
+    }
+    if (endpoint === `git/ref/tags/v${VERSION}`) {
+      if (tag) return JSON.stringify({ object: { sha: SHA, type: 'commit' } });
+      throw new Error('gh: Not Found (HTTP 404)');
+    }
+    throw new Error(`Unexpected endpoint ${endpoint}`);
+  };
+  return { run, runs, cancelled, dispatched };
+}
+
+const quietWatch = (github, extra = {}) => {
+  const logs = [];
+  const followed = [];
+  return {
+    logs,
+    followed,
+    watching: watchRelease({
+      run: github.run, identity: { sha: SHA, version: VERSION, runId: 123 }, onFollow: (identity) => { followed.push(identity); },
+      log: (line) => logs.push(line), wait: async () => {}, ...extra,
+    }),
+  };
+};
+
+test('a merge during the release moves it to the new main commit with the same version and says why', async () => {
+  const github = followGitHub({ mainAfterPolls: [[1, B]], succeedSha: B });
+  const { watching, logs, followed } = quietWatch(github);
+  const released = await watching;
+  assert.equal(released.sha, B);
+  assert.deepEqual(github.cancelled, [123]);
+  assert.deepEqual(github.dispatched, [B]);
+  assert.deepEqual(followed.map((identity) => identity.sha), [B]);
+  assert.match(logs.join('\n'), /Main moved on during the release: main moved from aaaaaaaa to bbbbbbbb with the same version 3\.40\.1 and no tag yet\. So the release follows it: run 123 was cancelled/);
+});
+
+test('a release never follows main to another version, a tagged version, rewritten history or a run that started publishing', async () => {
+  const cases = [
+    [{ mainAfterPolls: [[0, B]], versions: { [B]: '3.40.2' } }, /main now carries version 3\.40\.2 instead of 3\.40\.1/],
+    [{ mainAfterPolls: [[0, B]], tag: true }, /tag v3\.40\.1 already exists/],
+    [{ mainAfterPolls: [[0, B]], diverged: [B] }, /no longer part of main's history/],
+    [{ mainAfterPolls: [[0, B]], writingJobs: true }, /after run 123 started publishing/],
+  ];
+  for (const [options, message] of cases) {
+    const github = followGitHub(options);
+    await assert.rejects(quietWatch(github).watching, message);
+    assert.deepEqual(github.cancelled, []);
+    assert.deepEqual(github.dispatched, []);
+  }
+});
+
+test('a release stops following after the moves that fit in its watch time and says how to continue', async () => {
+  const github = followGitHub({ mainAfterPolls: [[0, B], [2, C], [4, D]], verifyMinutes: [180, 200, 170] });
+  await assert.rejects(quietWatch(github).watching,
+    /main moved 3 times during it, more than the 2 moves that fit in 360 minutes of 180-minute check runs\. Nothing was published\..*git pull --ff-only and npm run release again/);
+  assert.deepEqual(github.dispatched, [B, C]);
+});
+
+test('the follow budget grows with faster check runs and has a fallback when none finished', () => {
+  const budgetFor = (verifyMinutes) => followBudget({ run: followGitHub({ verifyMinutes }).run });
+  assert.deepEqual(budgetFor([30, 40, 50]), { moves: 9, checkMinutes: 40 });
+  assert.deepEqual(budgetFor([180]), { moves: 2, checkMinutes: 180 });
+  assert.deepEqual(budgetFor([]), { moves: 6, checkMinutes: 60 });
+  assert.deepEqual(budgetFor([1000]), { moves: 1, checkMinutes: 1000 });
+});
+
+test('a failed release run on an unchanged main still points to --resume', async () => {
+  const github = followGitHub({});
+  Object.assign(github.runs.get(123), { status: 'completed', conclusion: 'failure' });
+  await assert.rejects(quietWatch(github).watching, /failed \(failure\)\. Resume the same tested artifacts with npm run release -- --resume 123/);
+});
+
+test('followDecision stays put while main has not moved', () => {
+  assert.deepEqual(followDecision({ identity: { sha: SHA, version: VERSION, runId: 1 }, main: SHA }), { action: 'stay' });
+});
+
+test('skipped publish jobs do not count as publishing, and a blip from GitHub is waited out', async () => {
+  const skipped = [{ name: 'verify-main', status: 'completed', conclusion: 'failure', started_at: '2026-12-08T10:00:00Z' },
+    { name: 'publish', status: 'completed', conclusion: 'skipped', started_at: '2026-12-08T10:01:00Z' }];
+  const github = followGitHub({ mainAfterPolls: [[0, B]], jobs: skipped, succeedSha: B, blips: 2 });
+  const { watching, logs } = quietWatch(github);
+  assert.equal((await watching).sha, B);
+  assert.equal(logs.filter((line) => line.startsWith('GitHub did not answer')).length, 1);
+});
+
+test('a release that cannot cancel the old run starts no new one', async () => {
+  const github = followGitHub({ mainAfterPolls: [[0, B]], cancelFails: true });
+  await assert.rejects(quietWatch(github).watching, /Could not cancel release run 123, so no run was started for the new main commit/);
+  assert.deepEqual(github.dispatched, []);
+});
+
+test('GitHub that stays silent past the deadline ends the watch with resume guidance', async () => {
+  let clock = 0;
+  const github = followGitHub({ blips: 1_000 });
+  await assert.rejects(quietWatch(github, { now: () => clock, wait: async (ms) => { clock += ms; }, timeoutMs: 120_000 }).watching,
+    /GitHub did not answer \(gh: connection reset\)\. Resume the same tested artifacts with npm run release -- --resume 123/);
+});
+
+test('only a publish or finalize step that started counts as publishing, in any attempt of the run', () => {
+  const at = '2026-12-08T10:00:00Z';
+  assert.equal(jobStartedWriting({ name: 'publish', status: 'completed', conclusion: 'cancelled', started_at: at,
+    steps: [{ name: 'Verify exact official Node runtime', started_at: at, conclusion: 'success' }, { name: 'Run node scripts/npm-release.mjs publish', started_at: null, conclusion: 'cancelled' }] }), false);
+  assert.equal(jobStartedWriting({ name: 'publish', status: 'completed', conclusion: 'failure', started_at: at,
+    steps: [{ name: 'Run node scripts/npm-release.mjs publish', started_at: at, conclusion: 'failure' }] }), true);
+  assert.equal(jobStartedWriting({ name: 'finalize', status: 'in_progress', started_at: at,
+    steps: [{ name: 'Confirm all npm bytes, tag, then dispatch and await image and installer', started_at: at, conclusion: null }] }), true);
+  assert.equal(jobStartedWriting({ name: 'publish', status: 'in_progress', started_at: at }), true, 'no steps listed: assume it writes');
+  assert.equal(jobStartedWriting({ name: 'publish', status: 'completed', conclusion: 'skipped', started_at: at }), false);
+  assert.equal(jobStartedWriting({ name: 'verify-main', status: 'in_progress', started_at: at, steps: [] }), false);
+});
+
+test('a run that fails to start for the new commit is tried again instead of leaving the release stuck', async () => {
+  const github = followGitHub({ mainAfterPolls: [[0, B]], succeedSha: B, dispatchFails: 2 });
+  const { watching, logs } = quietWatch(github);
+  assert.equal((await watching).sha, B);
+  assert.deepEqual(github.dispatched, [B]);
+  assert.equal(logs.filter((line) => line.startsWith('Could not start the release run')).length, 1);
+});
+
+test('a GitHub login that stopped working ends the watch at once with what to do', async () => {
+  const github = followGitHub({ loginFails: true });
+  await assert.rejects(quietWatch(github).watching, /GitHub refused the login .*Run gh auth login, then: Resume the same tested artifacts/);
+});
+
+test('a rate limit from GitHub is waited out instead of read as a login problem', async () => {
+  const github = followGitHub({ mainAfterPolls: [[0, B]], succeedSha: B, rateLimited: 3 });
+  const { watching, logs } = quietWatch(github);
+  assert.equal((await watching).sha, B);
+  assert.match(logs.join('\n'), /GitHub did not answer \(gh: API rate limit exceeded/);
+  assert.equal(isLoginError('gh: API rate limit exceeded for user ID 1. (HTTP 403)'), false);
+  assert.equal(isLoginError('gh: Bad credentials (HTTP 401)'), true);
+});
+
+test('a cancel that fails for a moment is tried again before the release moves on', async () => {
+  const github = followGitHub({ mainAfterPolls: [[0, B]], succeedSha: B, cancelBlips: 2 });
+  const { watching, logs } = quietWatch(github);
+  assert.equal((await watching).sha, B);
+  assert.deepEqual(github.cancelled, [123]);
+  assert.deepEqual(github.dispatched, [B]);
+  assert.equal(logs.filter((line) => line.startsWith('Could not cancel release run 123')).length, 2);
 });
