@@ -2934,7 +2934,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
               color="primary"
               disabled={!!newFlowNameError || dialogBusy}
             >
-              {t('flows.builder.copy')}
+              {t('flows.builder.duplicateAction')}
             </Button>
           )}
         </DialogActions>

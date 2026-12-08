@@ -30,7 +30,7 @@ export const ticketsMessageRows = {
   'tickets.filter.label': ['Label', 'Etiqueta', 'Label', 'Étiquette', 'Etichetta', 'Etiqueta', '标签'],
   'tickets.status.done': ['Done', 'Hecho', 'Erledigt', 'Terminé', 'Completato', 'Concluído', '已完成'],
   'tickets.action.openConversation': ['Open conversation', 'Abrir conversación', 'Unterhaltung öffnen', 'Ouvrir la conversation', 'Apri conversazione', 'Abrir conversa', '打开对话'],
-  'tickets.action.openFlow': ['Open agent', 'Abrir agente', 'Agent öffnen', 'Ouvrir l’agent', 'Apri l’agente', 'Abrir agente', '打开智能体'],
+  'tickets.action.openFlow': ['Open agent', 'Abrir agente', 'Agenten öffnen', 'Ouvrir l’agent', 'Apri l’agente', 'Abrir agente', '打开智能体'],
   'tickets.action.askFlujo': ['Ask FLUJO', 'Preguntar a FLUJO', 'FLUJO fragen', 'Demander à FLUJO', 'Chiedi a FLUJO', 'Perguntar ao FLUJO', '询问 FLUJO'],
   'tickets.action.reportBug': ['Report a bug', 'Informar de un error', 'Fehler melden', 'Signaler un bug', 'Segnala un bug', 'Relatar um bug', '报告错误'],
   'tickets.action.markDone': ['Mark as done', 'Marcar como hecho', 'Als erledigt markieren', 'Marquer comme terminé', 'Segna come completato', 'Marcar como concluído', '标记为已完成'],

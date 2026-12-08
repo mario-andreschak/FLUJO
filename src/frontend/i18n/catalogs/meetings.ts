@@ -87,7 +87,7 @@ export const meetingsMessageRows = {
   'meetings.participants.personasEmpty': m('Create a Persona before adding one to the room.', 'Crea una Persona antes de añadirla a la sala.', 'Erstelle eine Persona, bevor du sie dem Raum hinzufügst.', 'Créez une Persona avant de l’ajouter à la salle.', 'Crea una Persona prima di aggiungerla alla stanza.', 'Crie uma Persona antes de adicioná-la à sala.', '请先创建 Persona，再将其加入会议。'),
   'meetings.participants.flowsEmpty': m('Create an agent before adding one to the room.', 'Crea un agente antes de añadirlo a la sala.', 'Erstelle einen Agenten, bevor du ihn dem Raum hinzufügst.', 'Créez un agent avant de l’ajouter à la salle.', 'Crea un agente prima di aggiungerlo alla stanza.', 'Crie um agente antes de adicioná-lo à sala.', '请先创建智能体，再将其加入会议。'),
   'meetings.participants.createPersona': m('Create a Persona', 'Crear una Persona', 'Persona erstellen', 'Créer une Persona', 'Crea una Persona', 'Criar uma Persona', '创建 Persona'),
-  'meetings.participants.createFlow': m('Create an agent', 'Crear un agente', 'Agent erstellen', 'Créer un agent', 'Crea un agente', 'Criar um agente', '创建智能体'),
+  'meetings.participants.createFlow': m('Create an agent', 'Crear un agente', 'Agenten erstellen', 'Créer un agent', 'Crea un agente', 'Criar um agente', '创建智能体'),
   'meetings.participants.searchPersonas': m('Search Personas…', 'Buscar Personas…', 'Personas suchen…', 'Rechercher des Personas…', 'Cerca Persona…', 'Buscar Personas…', '搜索 Personas…'),
   'meetings.participants.searchFlows': m('Search agents…', 'Buscar agentes…', 'Agenten suchen…', 'Rechercher des agents…', 'Cerca agenti…', 'Buscar agentes…', '搜索智能体…'),
   'meetings.participants.persona': m('Persona', 'Persona', 'Persona', 'Persona', 'Persona', 'Persona', 'Persona'),

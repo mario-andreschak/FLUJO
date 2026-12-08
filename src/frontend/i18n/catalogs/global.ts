@@ -80,7 +80,7 @@ export const globalMessageRows = {
   'ambient.scene.docs': ['River Archive', 'Archivo del río', 'Flussarchiv', 'Archives de la rivière', 'Archivio del fiume', 'Arquivo do rio', '河流档案馆'],
   'ambient.scene.settings': ['Control House', 'Casa de control', 'Steuerhaus', 'Poste de contrôle', 'Casa di controllo', 'Casa de controle', '控制室'],
   'ambient.eyebrow.home': ['Welcome to FLUJO', 'Te damos la bienvenida a FLUJO', 'Willkommen bei FLUJO', 'Bienvenue dans FLUJO', 'Benvenuto in FLUJO', 'Boas-vindas ao FLUJO', '欢迎使用 FLUJO'],
-  'ambient.eyebrow.flows': ['Agent builder', 'Constructor de agentes', 'Agenten-Editor', 'Créateur d’agents', 'Editor di agenti', 'Editor de agentes', '智能体构建器'],
+  'ambient.eyebrow.flows': ['Agent builder', 'Editor de agentes', 'Agenten-Editor', 'Éditeur d’agents', 'Editor degli agenti', 'Editor de agentes', '智能体编辑器'],
   'ambient.eyebrow.waves': ['Automation timeline', 'Cronología de automatización', 'Automatisierungs-Zeitleiste', 'Chronologie des automatisations', 'Cronologia delle automazioni', 'Linha do tempo da automação', '自动化时间线'],
   'ambient.eyebrow.docs': ['Help and documentation', 'Ayuda y documentación', 'Hilfe und Dokumentation', 'Aide et documentation', 'Aiuto e documentazione', 'Ajuda e documentação', '帮助与文档'],
   'ambient.eyebrow.settings': ['Preferences', 'Preferencias', 'Einstellungen', 'Préférences', 'Preferenze', 'Preferências', '偏好设置'],

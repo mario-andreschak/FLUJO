@@ -2,16 +2,16 @@
 
 Routes: `/automation/triggers`, `/executions` (older address, same screen)
 
-On the Automations page a user makes an agent run by itself, without opening Talk: on a schedule, when a webhook URL is called, when files in a folder change, when an MCP tool server reports an event, when a watched tool's result changes, when a website changes, or when another flow finishes. Each trigger is a card the user can switch on or off, run now, edit, move to a folder, delete, and expand to see its run history. One page-wide switch pauses or resumes every trigger at once.
+On the Automations page a user makes an agent run by itself, without opening Talk: on a schedule, when a webhook URL is called, when files in a folder change, when an MCP tool server reports an event, when a watched tool's result changes, when a website changes, or when another agent finishes. Each trigger is a card the user can switch on or off, run now, edit, move to a folder, delete, and expand to see its run history. One page-wide switch pauses or resumes every trigger at once.
 
 ## Sub-features
 
 - `automations-list`: cards for every trigger, each showing whether it is armed (for example "Next run: …" or "Paused (global)") and its last run.
 - `automations-create`: "New automation" (in the header, and again on the empty page) opens the "New automation" dialog with three tabs: "1 · When should it run?", "2 · What should it run?", "3 · Start restrictions".
-- `automations-trigger-types`: seven kinds to pick from: "On a schedule", "When called (webhook)", "When files change", "Watch a tool", "A tool server reports an event", "When a website changes", "When another agent finishes".
-- `automations-event-source`: on "A tool server reports an event", "What the server sends" picks "Events (delivery guaranteed)" or "Claude channel messages (no delivery guarantee)". The channel choice hides the event list and shows a yellow note that such messages can be lost.
-- `automations-event-delivery`: on "A tool server reports an event", after picking an event, "How events arrive" lists only the modes that event offers ("Push: right away, over the open connection", "Poll: FLUJO asks the server regularly", "Webhook: the server calls FLUJO") and preselects push when offered, else poll, else webhook. The choice is saved with the trigger.
-- `automations-event-steer`: on "A tool server reports an event", the optional "Send to a running conversation (optional)" field takes a conversation id or a pasted chat link. While that conversation runs, each event shows up in it as a message labelled "Event from <server>"; otherwise a run starts as usual.
+- `automations-trigger-types`: seven kinds to pick from: "On a schedule", "When called (webhook)", "When files change", "Watch a tool", "A connected app reports an event", "When a website changes", "When another agent finishes".
+- `automations-event-source`: on "A connected app reports an event", "What the server sends" picks "Events (delivery guaranteed)" or "Claude channel messages (no delivery guarantee)". The channel choice hides the event list and shows a yellow note that such messages can be lost.
+- `automations-event-delivery`: on "A connected app reports an event", after picking an event, "How events arrive" lists only the modes that event offers ("Push: right away, over the open connection", "Poll: FLUJO asks the server regularly", "Webhook: the server calls FLUJO") and preselects push when offered, else poll, else webhook. The choice is saved with the trigger.
+- `automations-event-steer`: on "A connected app reports an event", the optional "Send to a running conversation (optional)" field takes a conversation id or a pasted chat link. While that conversation runs, each event shows up in it as a message labelled "Event from <server>"; otherwise a run starts as usual.
 - `automations-target`: run "An agent" (picked with the "Select an agent" button) or "A Persona", with a "What should the agent do?" message sent on every run.
 - `automations-restrictions`: what happens if a run is already going ("Already running" choice) and exclusive or emergency starts.
 - `automations-pause-all`: the "Run schedules" switch, labelled "Active" or "Paused", stops or arms every trigger.
@@ -31,7 +31,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. A fresh instanc
 
 - **See the empty page**: `node scripts/flujo-drive.mjs text /automation/triggers` → "Automations", "No automations yet" and a "New automation" button.
 - **Open the new-trigger dialog**: `node scripts/flujo-drive.mjs click /automation/triggers --role button --name "New automation" --then-aria new-automation.aria.txt` → the "New automation" dialog on the "When should it run?" tab, with "On a schedule" chosen.
-- **Create a trigger** (needs a flow): use `steps` with one browser session: click button "New automation", fill label "Name", click tab "2 · What should it run?", click button "Select an agent" and pick the flow card, click button "Save trigger", then expect-text the trigger's name.
+- **Create a trigger** (needs a flow): use `steps` with one browser session: click button "New automation", fill label "Name", click tab "2 · What should it run?", click button "Select an agent" and pick the flow card, click button "Save automation", then expect-text the trigger's name.
 - **Run it once**: in the same `steps` file, click button "Run now" on the card, then click button "Show run history".
 - **Proof**: an ARIA snapshot and a screenshot of the Automations page showing the new card and its run history.
 

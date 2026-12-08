@@ -32,7 +32,7 @@ Open **More → Automations**, then choose **New automation** on the **Automatio
 
 The FLUJO server must stay running. A browser tab does not have to stay open. Credentials, provider limits, failures or approval requests can still need your attention. Scheduled occurrence records help explain missed or failed runs; a schedule is not a guarantee that a task succeeded.
 
-If **Triggers** cannot refresh, it keeps the last saved schedules and marks their status as out of date. Choose **Try again** to refresh. Pause changes wait for server confirmation, and failed deletions keep their dialog open for retry. A request that stalls for 30 seconds releases the controls; refresh to confirm the outcome before trying the change again.
+If **Automations** cannot refresh, it keeps the last saved schedules and marks their status as out of date. Choose **Try again** to refresh. Pause changes wait for server confirmation, and failed deletions keep their dialog open for retry. A request that stalls for 30 seconds releases the controls; refresh to confirm the outcome before trying the change again.
 
 [Scheduled occurrence accounting](../features/scheduled-occurrences.md) · [Experimental Personas](../journeys/persona.md)
 

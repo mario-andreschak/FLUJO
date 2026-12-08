@@ -110,13 +110,13 @@ describe('clicking too fast on the agent list (#1509)', () => {
     expect(mockDeleteFlow).toHaveBeenCalledTimes(1);
   });
 
-  it('makes one copy when Copy is double-clicked or clicked again while saving', async () => {
+  it('makes one copy when Duplicate is double-clicked or clicked again while saving', async () => {
     const saved = deferred<{ success: boolean }>();
     mockAddFlow.mockReturnValue(saved.promise);
     render(<FlowsPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Copy Writer' }));
     const dialog = await screen.findByRole('dialog');
-    const copy = within(dialog).getByRole('button', { name: 'Copy' });
+    const copy = within(dialog).getByRole('button', { name: 'Duplicate' });
     fireEvent.click(copy, { detail: 1 });
     fireEvent.click(copy, { detail: 2 });
     fireEvent.click(copy, { detail: 1 });
