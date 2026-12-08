@@ -46,7 +46,7 @@ function advance(ms: number) {
 it('shows the saved message and hides it after 3 seconds', async () => {
   render(<GlobalEnvSettings />);
   await save();
-  expect(setGlobalEnvVarsMock).toHaveBeenCalledWith({ API_URL: 'https://example.test' });
+  expect(setGlobalEnvVarsMock).toHaveBeenCalledWith({ API_URL: 'https://example.test' }, {});
   expect(screen.getByText(SAVED)).toBeInTheDocument();
 
   advance(2999);

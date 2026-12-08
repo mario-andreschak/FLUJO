@@ -39,3 +39,35 @@ describe('global variable saves that the server refuses (#1509)', () => {
     });
   });
 });
+
+describe('global variable saves that succeed (#1509)', () => {
+  const originalFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = originalFetch;
+    storage = null;
+  });
+
+  it('keep unchanged secrets on screen and show a renamed one under its new name', async () => {
+    const loaded = {
+      KEEP_SECRET: { value: '********', metadata: { isSecret: true } },
+      OLD_NAME: { value: '********', metadata: { isSecret: true } },
+    };
+    global.fetch = jest.fn(async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+      const url = String(input);
+      if (url === '/api/env' && init?.method === 'POST') return response({ success: true });
+      if (url === '/api/init') return response({ success: true });
+      if (url === '/api/encryption/secure') return response({ initialized: true });
+      if (url === '/api/env?includeSecrets=false') return response({ variables: loaded });
+      if (url.startsWith('/api/storage')) return response({ value: null });
+      throw new Error(`Unexpected fetch: ${url}`);
+    }) as typeof fetch;
+
+    render(<StorageProvider><Probe /></StorageProvider>);
+    await waitFor(() => expect(Object.keys(storage?.globalEnvVars ?? {})).toHaveLength(2));
+
+    await act(async () => {
+      await storage!.setGlobalEnvVars({ NEW_NAME: { value: 'masked:********', metadata: { isSecret: true } } }, { NEW_NAME: 'OLD_NAME' });
+    });
+    expect(Object.keys(storage!.globalEnvVars).sort()).toEqual(['KEEP_SECRET', 'NEW_NAME']);
+  });
+});

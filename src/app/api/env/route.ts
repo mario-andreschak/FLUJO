@@ -8,6 +8,7 @@ import {
   encryptWithPassword, decryptWithPassword, isEncryptionInitialized, initializeDefaultEncryption,
 } from '@/utils/encryption/secure';
 import { isSecretEnvVar } from '@/utils/shared';
+import { MASKED_STRING } from '@/shared/types/constants';
 import { createLogger } from '@/utils/logger';
 import { workspaceAdminStepRefused } from '@/backend/services/accounts/workspaceAdminStep';
 import { v4 } from 'uuid';
@@ -84,6 +85,22 @@ function migrateToNewFormat(oldData: Record<string, string>): Record<string, Env
  */
 
 // GET handler for retrieving environment variables
+/** Accepted renames (new name → stored name) from a setAll body, for names that are being saved. */
+function renamesFrom(renames: unknown, variables: Record<string, unknown>): Map<string, string> {
+  const accepted = new Map<string, string>();
+  if (!renames || typeof renames !== 'object') return accepted;
+  for (const [newKey, oldKey] of Object.entries(renames)) {
+    if (typeof oldKey === 'string' && oldKey && oldKey !== newKey && Object.hasOwn(variables, newKey)) {
+      accepted.set(newKey, oldKey);
+    }
+  }
+  return accepted;
+}
+
+function isPlaceholder(value: string): boolean {
+  return value === '********' || value === MASKED_STRING;
+}
+
 async function GET_handler(req: NextRequest) {
   // Local-only: `?includeSecrets=true` decrypts and returns plaintext API keys,
   // so a cross-origin browser must never reach the decrypt path (#141). Reject
@@ -240,7 +257,7 @@ async function POST_handler(req: NextRequest) {
   log.debug(`Handling POST request [${requestId}]`);
   
   try {
-    const { action, key, value, metadata, variables } = await req.json();
+    const { action, key, value, metadata, variables, renames } = await req.json();
     
     // Load current environment variables
     const rawEnvVars = await loadItem<Record<string, string> | Record<string, EnvVarWithMetadata>>(
@@ -298,6 +315,7 @@ async function POST_handler(req: NextRequest) {
       
       // Process each variable
       const varsToStore: Record<string, EnvVarWithMetadata> = { ...envVars };
+      const renamedFrom = renamesFrom(renames, variables);
       
       for (const [varKey, varData] of Object.entries(variables)) {
         const varRecord = varData && typeof varData === 'object'
@@ -321,6 +339,13 @@ async function POST_handler(req: NextRequest) {
           : isSecretEnvVar(varKey);
         const stringValue = String(varValue || '');
         
+        // A renamed secret arrives masked: move its stored value to the new name.
+        const oldKey = renamedFrom.get(varKey);
+        if (oldKey && isPlaceholder(stringValue)) {
+          if (envVars[oldKey]) varsToStore[varKey] = { ...envVars[oldKey], metadata: { isSecret } };
+          continue;
+        }
+
         // Silently ignore the placeholder value
         if (stringValue === '********') {
           log.debug(`Ignoring placeholder value for: ${varKey} [${requestId}]`);
@@ -343,6 +368,10 @@ async function POST_handler(req: NextRequest) {
         }
       }
       
+      for (const oldKey of renamedFrom.values()) {
+        if (!Object.hasOwn(variables, oldKey)) delete varsToStore[oldKey];
+      }
+
       // Save the updated environment variables
       await saveItem(StorageKey.GLOBAL_ENV_VARS, varsToStore);
       

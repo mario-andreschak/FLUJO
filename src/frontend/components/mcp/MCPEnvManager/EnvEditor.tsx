@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { 
   Box, 
   Paper, 
@@ -45,7 +45,13 @@ interface EnvVariable {
   isEncrypted?: boolean;
   isValidKey?: boolean;
   showWarning?: boolean; // Flag to show warning when switching from secret to normal
+  /** The name this row was loaded with; a new row has none. */
+  storedKey?: string;
 }
+
+type EnvMap = Record<string, { value: string, metadata: { isSecret: boolean } } | string>;
+/** New name → name it was stored under, for rows renamed since loading. */
+export type EnvRenames = Record<string, string>;
 
 type RowProblem = 'mcp.env.invalidName' | 'mcp.env.nameNeeded' | 'mcp.env.duplicateName';
 
@@ -60,8 +66,8 @@ function rowProblem(variables: readonly EnvVariable[], index: number): RowProble
 
 interface EnvEditorProps {
   serverName: string;
-  initialEnv: Record<string, { value: string, metadata: { isSecret: boolean } } | string>;
-  onSave: (env: Record<string, { value: string, metadata: { isSecret: boolean } } | string>) => Promise<void>;
+  initialEnv: EnvMap;
+  onSave: (env: EnvMap, renames: EnvRenames) => Promise<void>;
   /** Deletes a stored variable at once. Given only for the global variables, which are stored one by one. */
   onDelete?: (key: string) => Promise<void>;
   onServerRestart?: (serverName: string) => Promise<void>;
@@ -87,6 +93,7 @@ function variablesFromEnv(initialEnv: EnvEditorProps['initialEnv']): EnvVariable
       const boundTo = bindingMatch[1];
       return {
         key,
+        storedKey: key,
         value,
         isSecret: metadata.isSecret,
         isBound: true,
@@ -103,6 +110,7 @@ function variablesFromEnv(initialEnv: EnvEditorProps['initialEnv']): EnvVariable
 
     return {
       key,
+      storedKey: key,
       value: displayValue,
       isSecret: metadata.isSecret,
       isEncrypted: isEncrypted,
@@ -125,13 +133,9 @@ const EnvEditor: React.FC<EnvEditorProps> = ({
   const [showBindModal, setShowBindModal] = useState(false);
   const [selectedVarIndex, setSelectedVarIndex] = useState<number | null>(null);
 
-  // Names as stored, so a renamed row can remove its old name after the save.
-  const storedKeysRef = useRef<string[]>(Object.keys(initialEnv));
-
   useResetOnChange(initialEnv, (env) => {
     log.debug(`Initializing environment variables for server: ${serverName}`, { variableCount: Object.keys(env).length });
     setVariables(variablesFromEnv(env));
-    storedKeysRef.current = Object.keys(env);
   });
   const rowProblems = variables.map((_, index) => rowProblem(variables, index));
   const hasRowProblem = rowProblems.some((problem) => problem !== null);
@@ -147,13 +151,12 @@ const EnvEditor: React.FC<EnvEditorProps> = ({
     const variable = variables[index];
     
     // If this is a global environment variable and we have an onDelete handler
-    if (onDelete && variable.key && storedKeysRef.current.includes(variable.key)) {
+    if (onDelete && variable.storedKey) {
       try {
-        await onDelete(variable.key);
-        storedKeysRef.current = storedKeysRef.current.filter((key) => key !== variable.key);
+        await onDelete(variable.storedKey);
         setVariables(variables.filter((_, i) => i !== index));
       } catch (error) {
-        log.error(`Failed to delete environment variable: ${variable.key}`, error);
+        log.error(`Failed to delete environment variable: ${variable.storedKey}`, error);
       }
     } else {
       // For non-global variables or if no onDelete handler, just update local state
@@ -306,14 +309,10 @@ const EnvEditor: React.FC<EnvEditorProps> = ({
         {} as Record<string, { value: string, metadata: { isSecret: boolean } }>
       );
 
-      // Save the environment variables
-      await onSave(envObject);
-      if (onDelete) {
-        for (const oldKey of storedKeysRef.current.filter((key) => !(key in envObject))) {
-          await onDelete(oldKey);
-        }
-      }
-      storedKeysRef.current = Object.keys(envObject);
+      const renames: EnvRenames = Object.fromEntries(variables
+        .filter((variable) => variable.storedKey && variable.key && variable.key !== variable.storedKey)
+        .map((variable) => [variable.key, variable.storedKey!]));
+      await onSave(envObject, renames);
       setIsEditing(false);
 
       if (onServerRestart) {

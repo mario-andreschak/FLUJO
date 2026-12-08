@@ -7,7 +7,7 @@ import {
   Alert,
 } from '@mui/material';
 import { useStorage } from '@/frontend/contexts/StorageContext';
-import EnvEditor from '../mcp/MCPEnvManager/EnvEditor';
+import EnvEditor, { type EnvRenames } from '../mcp/MCPEnvManager/EnvEditor';
 import { MASKED_STRING } from '@/shared/types/constants';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
@@ -20,16 +20,17 @@ export default function GlobalEnvSettings() {
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   useTimeout(() => setMessage(null), message?.type === 'success' ? SUCCESS_MESSAGE_MS : null, message);
 
-  const handleSave = async (vars: Record<string, { value: string, metadata: { isSecret: boolean } } | string>) => {
+  const handleSave = async (vars: Record<string, { value: string, metadata: { isSecret: boolean } } | string>, renames: EnvRenames = {}) => {
     try {
-      // Filter out secret variables that have the masked value
+      // An unchanged secret only comes back masked: leave it out, unless it was renamed and the
+      // server has to move its stored value to the new name.
       const filteredVars = Object.fromEntries(
         Object.entries(vars).filter(([key, value]) => {
-          return typeof value === 'string' || !value.metadata.isSecret || value.value !== MASKED_STRING;
+          return key in renames || typeof value === 'string' || !value.metadata.isSecret || value.value !== MASKED_STRING;
         })
       );
 
-      await setGlobalEnvVars(filteredVars);
+      await setGlobalEnvVars(filteredVars, renames);
       setMessage({
         type: 'success',
         text: t('settings.globalEnv.success'),
