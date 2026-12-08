@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -9,7 +9,7 @@ import {
   SHARING_NOTICE_TEXT, closeSharingNoticeWhenShown, defaultDriveHome, evidencePath, isOwnedDataDir, launchMode, main, nextArgs, parseArgs, parseViewport, routeUrl, startupProblem, stateFileFor, stopPlan, validateSteps, waitForExit,
 } from './flujo-drive.mjs';
 import {
-  MEMORY_SHARE, buildFreshness, buildInProgress, distDir, inputFingerprint, memoryReport, parseCimProcesses, parsePs, processTreeBytes, recordBuild, withBuildLock,
+  MEMORY_SHARE, buildFreshness, buildInProgress, distDir, fileStat, inputFingerprint, memoryReport, parseCimProcesses, parsePs, processTreeBytes, recordBuild, withBuildLock,
 } from './flujo-drive-instance.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./flujo-drive.mjs', import.meta.url));
@@ -247,21 +247,40 @@ test('two launches never build the same checkout at once; an abandoned lock is t
     // A launch removes only its own lock, never one another launch took over meanwhile.
     await withBuildLock(lock, async () => { writeFileSync(lock, '7 someone else'); }, { isAlive: () => true, log });
     assert.equal(readFileSync(lock, 'utf8'), '7 someone else');
+    rmSync(lock);
+
+    // A takeover at the same moment handed the lock to a third launch: the one no longer named in it waits.
+    let calls = 0;
+    const raced = [];
+    await withBuildLock(lock, async () => { raced.push(readFileSync(lock, 'utf8').startsWith(`${process.pid} `)); }, {
+      isAlive: () => calls < 3, log, wait: async () => { calls += 1; if (calls === 1) writeFileSync(lock, '4343 third launch'); },
+    });
+    assert.deepEqual(raced, [true]);
+    assert.match(logs.join('\n'), /pid 4343\); waiting/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test('a build started by hand is waited for while it still writes the build folder (#1562)', async () => {
-  const root = path.join(os.tmpdir(), 'flujo-drive-progress');
-  const dist = path.join(root, '.next');
-  const at = 1_000_000;
-  const stats = new Map([[path.join(dist, 'trace'), { mtimeMs: at - 30_000, size: 1 }]]);
-  const statOf = async (file) => stats.get(file);
-  assert.equal(await buildInProgress(root, { statOf, now: at, env: {} }), true);
-  assert.equal(await buildInProgress(root, { statOf, now: at + 10 * 60_000, env: {} }), false);
-  stats.set(path.join(dist, 'BUILD_ID'), { mtimeMs: at, size: 3 });
-  assert.equal(await buildInProgress(root, { statOf, now: at, env: {} }), false);
+  const root = mkdtempSync(path.join(os.tmpdir(), 'flujo-drive-progress-'));
+  try {
+    const dist = path.join(root, '.next');
+    const deep = path.join(dist, 'cache', 'webpack', 'server-production');
+    mkdirSync(deep, { recursive: true });
+    writeFileSync(path.join(deep, '0.pack'), 'x');
+    const long = new Date(Date.now() - 60 * 60_000);
+    for (const folder of [dist, path.join(dist, 'cache'), path.join(dist, 'cache', 'webpack'), deep]) utimesSync(folder, long, long);
+    const at = Date.now();
+    // Only a file deep in the cache still changes, as during a long compile.
+    assert.equal(await buildInProgress(root, { statOf: fileStat, now: at, env: {} }), true);
+    assert.equal(await buildInProgress(root, { statOf: fileStat, now: at + 10 * 60_000, env: {} }), false);
+    writeFileSync(path.join(dist, 'BUILD_ID'), 'abc');
+    assert.equal(await buildInProgress(root, { statOf: fileStat, now: at, env: {} }), false);
+    assert.equal(await buildInProgress(path.join(root, 'nothing'), { statOf: fileStat, now: at, env: {} }), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('the memory of an instance is the sum of its whole process tree, read on every platform (#1562)', () => {

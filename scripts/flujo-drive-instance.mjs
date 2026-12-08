@@ -3,7 +3,7 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { linkSync, readFileSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -89,18 +89,26 @@ function takeOverLock(lockFile, seen) {
  * Runs `fn` while holding the build lock of this checkout, so two launches never build into the same
  * folder at once. The holder touches the lock every heartbeat; a lock whose process is gone, or that
  * has not been touched for four heartbeats (a reused process id), is taken over. A live one is waited for.
+ * A launch that got the lock looks again after `settleMs`: a takeover running at the same moment can
+ * hand the lock to a third launch, and then the one no longer named in it waits instead.
  */
 export async function withBuildLock(lockFile, fn, { isAlive, log, wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }),
-  now = () => Date.now(), heartbeatMs = LOCK_HEARTBEAT_MS }) {
+  now = () => Date.now(), heartbeatMs = LOCK_HEARTBEAT_MS, settleMs = 1_000 }) {
   const token = `${process.pid} ${randomUUID()}`;
   let told = false;
   for (;;) {
     try {
       writeFileSync(lockFile, token, { flag: 'wx' });
-      break;
+      await wait(settleMs);
+      if (readText(lockFile) === token) break;
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
       const seen = readText(lockFile);
+      if (seen === token) {
+        await wait(settleMs);
+        if (readText(lockFile) === token) break;
+        continue;
+      }
       let touchedAt;
       try { touchedAt = statSync(lockFile).mtimeMs; } catch { continue; }
       const holder = Number(seen?.split(' ')[0]);
@@ -127,16 +135,32 @@ export async function withBuildLock(lockFile, fn, { isAlive, log, wait = (ms) =>
   }
 }
 
+/** Every file and folder under `dir`, deepest included; nothing when it does not exist. */
+export async function* pathsUnder(dir) {
+  let entries;
+  try { entries = await readdir(dir, { withFileTypes: true }); } catch { return; }
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    yield full;
+    if (entry.isDirectory()) yield* pathsUnder(full);
+  }
+}
+
 /**
  * Whether a build someone started by hand is still writing the build folder: no BUILD_ID yet, and
- * something in the folder changed within the last `quietMs`.
+ * something anywhere in the folder changed within the last `quietMs`. A folder's own time only moves
+ * when an entry directly inside it comes or goes, so the deep cache files are looked at too.
  */
-export async function buildInProgress(root, { statOf, now = Date.now(), quietMs = 2 * 60_000, env = process.env }) {
+export async function buildInProgress(root, { statOf, list = pathsUnder, now = Date.now(), quietMs = 2 * 60_000, env = process.env }) {
   const dist = distDir(root, env);
   if ((await statOf(path.join(dist, 'BUILD_ID'))) !== undefined) return false;
-  for (const entry of ['', 'trace', 'server', 'static', 'cache']) {
-    const changedAt = (await statOf(path.join(dist, entry)))?.mtimeMs;
-    if (changedAt !== undefined && now - changedAt < quietMs) return true;
+  const recent = async (file) => {
+    const changedAt = (await statOf(file))?.mtimeMs;
+    return changedAt !== undefined && now - changedAt < quietMs;
+  };
+  if (await recent(dist)) return true;
+  for await (const file of list(dist)) {
+    if (await recent(file)) return true;
   }
   return false;
 }
