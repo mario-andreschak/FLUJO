@@ -138,6 +138,20 @@ describe('another tab switching workspace (#1552)', () => {
     expect(navigationAttempts).toEqual([]);
   });
 
+  it('moves a tab whose workspace was deleted to the one the other tabs use, not to the default', async () => {
+    otherTabSwitchesTo('team-b');
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true, status: 200, json: async () => ({ workspaces: [{ name: 'default-workspace', color: '#000', isDefault: true, roots: [] }, { name: 'team-b', color: '#111', isDefault: false, roots: [] }] }),
+    });
+    Object.defineProperty(window, 'fetch', { configurable: true, writable: true, value: fetchMock });
+
+    renderHook(() => useWorkspaces());
+
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(window.localStorage.getItem(WORKSPACE_STORAGE_KEY)).toBe('team-b');
+    expect(navigationAttempts).toHaveLength(1);
+  });
+
   it('leaves the phone view alone; it follows its own admitted workspace', () => {
     bindPhoneHostRequests();
     render(<TabOnTeamA />);

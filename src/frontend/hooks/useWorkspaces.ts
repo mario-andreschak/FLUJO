@@ -5,6 +5,7 @@ import {
   DEFAULT_WORKSPACE,
   WorkspaceInfo,
   getSelectedWorkspace,
+  getStoredWorkspacePreference,
   isTabApartFromSharedWorkspace,
   isValidWorkspaceName,
   onWorkspaceChanged,
@@ -57,8 +58,11 @@ export function useWorkspaces(): {
         // defensive recovery here for an out-of-band deletion after startup.
         const current = getSelectedWorkspace();
         if (!valid.some(w => w.name === current)) {
-          setSelectedWorkspace(DEFAULT_WORKSPACE);
-          window.location.assign(workspacePageUrl(DEFAULT_WORKSPACE));
+          // Prefer the workspace the other tabs use, so they see no switch.
+          const shared = getStoredWorkspacePreference();
+          const next = shared && valid.some(w => w.name === shared) ? shared : DEFAULT_WORKSPACE;
+          setSelectedWorkspace(next);
+          window.location.assign(workspacePageUrl(next));
           return;
         }
         setSelected(current);
