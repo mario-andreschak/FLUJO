@@ -17,7 +17,6 @@ import {
 } from './antigravityAcpProfile';
 import {
   antigravityAbortError, antigravityProblem, isAntigravityProblem, requestProblem, rpcError, selectionProblem,
-  type AntigravityProblem,
 } from './antigravityAcpErrors';
 
 /**
@@ -728,4 +727,3 @@ export function _setAntigravityMemoryForTests(memory: { usable(): number; availa
   state.admission.wake();
 }
 
-export type { AntigravityProblem };

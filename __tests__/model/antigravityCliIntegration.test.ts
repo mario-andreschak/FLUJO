@@ -226,13 +226,14 @@ describe('the official Antigravity CLI over ACP', () => {
   let proxy: Awaited<ReturnType<typeof startDenyProxy>>;
   const savedProxy: Record<string, string | undefined> = {};
   beforeAll(async () => {
+    // Install agy the way FLUJO does where it is missing (the main test jobs), and pay the
+    // first start of the large executable once, before the proxy closes the way out.
+    await resolveAgyRuntime();
     proxy = await startDenyProxy();
     for (const key of PROXY_KEYS) savedProxy[key] = process.env[key];
     Object.assign(process.env, { HTTPS_PROXY: proxy.url, HTTP_PROXY: proxy.url, https_proxy: proxy.url, http_proxy: proxy.url,
       NO_PROXY: '127.0.0.1,localhost,::1', no_proxy: '127.0.0.1,localhost,::1' });
-    // The first start of the large native executable can take longer than one case.
-    await resolveAgyRuntime();
-  }, 240_000);
+  }, 300_000);
   afterAll(async () => {
     for (const key of PROXY_KEYS) {
       if (savedProxy[key] === undefined) delete process.env[key]; else process.env[key] = savedProxy[key];

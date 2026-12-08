@@ -63,8 +63,8 @@ const mockAntigravityMediaRuntime = jest.fn(async () => {
   throw new Error('Antigravity runtime must not start during an attachment preflight.');
 });
 jest.mock('@/backend/services/model/adapters/antigravityAcpPool', () => ({
-  ...jest.requireActual('@/backend/services/model/adapters/antigravityAcpPool'),
-  leaseAntigravitySession: () => mockAntigravityMediaRuntime(),
+  leaseAntigravitySession: () => mockAntigravityMediaRuntime(), markAntigravitySignInRequired: jest.fn(),
+  listAntigravityModels: () => mockAntigravityMediaRuntime(), antigravitySignInGeneration: () => 0,
 }));
 
 const mockAppendRawForState = jest.fn().mockResolvedValue(undefined);
