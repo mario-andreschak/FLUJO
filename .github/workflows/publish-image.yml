@@ -1,5 +1,7 @@
 name: Publish Docker Image
 
+# Runs on the release tag once the npm packages are out, so merges into main
+# after the tag cannot stop it (#1600): gh workflow run publish-image.yml --ref v<version>
 on:
   workflow_dispatch:
     inputs:

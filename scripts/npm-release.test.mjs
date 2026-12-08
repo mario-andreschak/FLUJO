@@ -643,7 +643,7 @@ function finalizationRunner(manifest, { missing = false, tag = null, existingRun
     if (args[0] === 'run' && args[1] === 'list') {
       const workflow = args[args.indexOf('--workflow') + 1];
       const id = dispatched.get(workflow);
-      const headBranch = workflow === 'installer.yml' ? `v${VERSION}` : 'main';
+      const headBranch = `v${VERSION}`;
       return JSON.stringify(id ? [{ databaseId: id, headSha: SHA, headBranch, event: 'workflow_dispatch' }] : (existingRuns[workflow] ?? []));
     }
     if (args[0] === 'release' && args[1] === 'upload') return '';
@@ -665,7 +665,7 @@ test('GitHub tags, installer and image runs begin only after all registry artifa
   const installer = dispatches.find(({ args }) => args[2] === 'installer.yml').args;
   assert.equal(installer[installer.indexOf('--ref') + 1], `v${VERSION}`);
   const image = dispatches.find(({ args }) => args[2] === 'publish-image.yml').args;
-  assert.equal(image[image.indexOf('--ref') + 1], 'main');
+  assert.equal(image[image.indexOf('--ref') + 1], `v${VERSION}`, 'the image builds on the tag, so merges into main after it cannot stop it (#1600)');
   assert.ok(image.includes(`expected_sha=${SHA}`) && image.includes(`expected_version=${VERSION}`));
   assert.equal(github.commands.filter(({ args }) => args[0] === 'run' && args[1] === 'watch').length, 2);
   const firstWatch = github.commands.findIndex(({ args }) => args[0] === 'run' && args[1] === 'watch');
@@ -732,7 +732,7 @@ test('resumed finalization watches the original exact-source child runs without 
   const candidate = fixture(t);
   const existingRuns = {
     'installer.yml': [{ databaseId: 101, headSha: SHA, headBranch: `v${VERSION}`, event: 'workflow_dispatch' }],
-    'publish-image.yml': [{ databaseId: 102, headSha: SHA, headBranch: 'main', event: 'workflow_dispatch' }],
+    'publish-image.yml': [{ databaseId: 102, headSha: SHA, headBranch: `v${VERSION}`, event: 'workflow_dispatch' }],
   };
   const github = finalizationRunner(candidate.manifest, { tag: { type: 'commit', sha: SHA }, existingRuns });
   await finalizeCandidate({ run: github.run, directory: candidate.directory, sha: SHA, version: VERSION });
@@ -743,10 +743,10 @@ test('resumed finalization watches the original exact-source child runs without 
 test('child reuse rejects another source, ref or event', async (t) => {
   const candidate = fixture(t);
   const existingRuns = Object.fromEntries(['installer.yml', 'publish-image.yml'].map((workflow) => {
-    const ref = workflow === 'installer.yml' ? `v${VERSION}` : 'main';
+    const ref = `v${VERSION}`;
     return [workflow, [
       { databaseId: 201, headSha: 'b'.repeat(40), headBranch: ref, event: 'workflow_dispatch' },
-      { databaseId: 202, headSha: SHA, headBranch: 'unrelated-ref', event: 'workflow_dispatch' },
+      { databaseId: 202, headSha: SHA, headBranch: 'main', event: 'workflow_dispatch' },
       { databaseId: 203, headSha: SHA, headBranch: ref, event: 'push' },
     ]];
   }));
@@ -760,7 +760,7 @@ test('an existing failed child remains a release failure instead of triggering a
   const candidate = fixture(t);
   const existingRuns = {
     'installer.yml': [{ databaseId: 101, headSha: SHA, headBranch: `v${VERSION}`, event: 'workflow_dispatch' }],
-    'publish-image.yml': [{ databaseId: 102, headSha: SHA, headBranch: 'main', event: 'workflow_dispatch' }],
+    'publish-image.yml': [{ databaseId: 102, headSha: SHA, headBranch: `v${VERSION}`, event: 'workflow_dispatch' }],
   };
   const github = finalizationRunner(candidate.manifest, { tag: { type: 'commit', sha: SHA }, existingRuns });
   await assert.rejects(finalizeCandidate({ directory: candidate.directory, sha: SHA, version: VERSION, run: (command, args) => {

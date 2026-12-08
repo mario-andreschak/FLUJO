@@ -208,11 +208,11 @@ export async function finalizeCandidate({ run, directory, sha, version }) {
   if (existing && (existing.type !== 'commit' || existing.sha !== sha)) throw new Error('Release tag already identifies a different revision.');
   if (!existing) run('gh', ['api', `repos/${REPOSITORY}/git/refs`, '--method', 'POST', '-f', `ref=refs/tags/${tag}`, '-f', `sha=${sha}`]);
   // GITHUB_TOKEN-created tags do not trigger push workflows. Explicit manual
-  // runs preserve the installer tag gates without another GitHub secret.
-  assertCurrentMain(run, sha);
+  // runs preserve the tag gates without another GitHub secret. Both run on the
+  // tag and check it themselves, so main may move on from here (#1600).
   const runs = await Promise.all([
     dispatchAndFind(run, 'installer.yml', tag, sha),
-    dispatchAndFind(run, 'publish-image.yml', 'main', sha, ['-f', `expected_sha=${sha}`, '-f', `expected_version=${version}`]),
+    dispatchAndFind(run, 'publish-image.yml', tag, sha, ['-f', `expected_sha=${sha}`, '-f', `expected_version=${version}`]),
   ]);
   for (const id of runs) run('gh', ['run', 'watch', String(id), '--repo', REPOSITORY, '--exit-status', '--interval', '15'], { stdio: 'inherit', timeout: 5 * 60 * 60_000 });
   // The installer run creates the GitHub release. Attach the dependency list

@@ -97,6 +97,8 @@ async function main() {
     writeReleaseState(statePath, state);
   }
   console.log(`\nRelease run: https://github.com/${RELEASE_REPOSITORY}/actions/runs/${identity.runId}`);
+  console.log(`Merges into main may wait until the npm packages are out and v${identity.version} is tagged; the Docker image and the installer build from that tag, so merges after it are fine.`
+    + `\nIf the image ever fails, publish it again with: gh workflow run publish-image.yml --repo ${RELEASE_REPOSITORY} --ref v${identity.version}`);
   const onFollow = (followed) => {
     writeReleaseState(statePath, { ...(readReleaseState(statePath) ?? {}), sha: followed.sha, version: followed.version, runId: followed.runId, landed: true });
     try {

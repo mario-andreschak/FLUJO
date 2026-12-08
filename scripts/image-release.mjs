@@ -1,9 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { assertCurrentMain } from './npm-release.mjs';
+import { readPublishedIntegrity } from './npm-release.mjs';
+import { PUBLIC_PACKAGES } from './release-packages.mjs';
 
 export const IMAGE = 'ghcr.io/mario-andreschak/flujo';
 export const IMAGE_EVIDENCE = 'image-evidence.json';
@@ -14,17 +16,69 @@ const WORKFLOW = `${REPOSITORY}/.github/workflows/publish-image.yml`;
 const SHA = /^[a-f0-9]{40}$/;
 const DIGEST = /^sha256:[a-f0-9]{64}$/;
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const NPM_WORKFLOW = `${REPOSITORY}/.github/workflows/publish-npm.yml`;
+const NPM_REGISTRY = 'https://registry.npmjs.org';
+const OIDC_ISSUER = 'https://token.actions.githubusercontent.com';
+const SLSA = 'https://slsa.dev/provenance/v1';
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
+/** The image is built and signed on the release tag, so merges into main after the tag cannot move it (#1600). */
+export const releaseRef = (version) => `refs/tags/v${version}`;
 
 export function assertImageContext(env, sha, version) {
   if (!SHA.test(sha) || !VERSION.test(version) || env.GITHUB_REPOSITORY !== REPOSITORY
-      || env.GITHUB_REF !== 'refs/heads/main' || env.GITHUB_EVENT_NAME !== 'workflow_dispatch'
-      || env.GITHUB_WORKFLOW_REF !== `${WORKFLOW}@refs/heads/main` || env.GITHUB_WORKFLOW_SHA !== sha
+      || env.GITHUB_REF !== releaseRef(version) || env.GITHUB_EVENT_NAME !== 'workflow_dispatch'
+      || env.GITHUB_WORKFLOW_REF !== `${WORKFLOW}@${releaseRef(version)}` || env.GITHUB_WORKFLOW_SHA !== sha
       || (env.RELEASE_SHA && env.RELEASE_SHA !== sha) || (env.RELEASE_VERSION && env.RELEASE_VERSION !== version)) {
-    throw new Error('Image publication requires the official main workflow and exact source/version.');
+    throw new Error(`Image publication requires the official workflow run on the release tag v${version} and its exact source/version.`);
   }
 }
+
+/** The commit the release tag names on GitHub; an annotated tag is followed to its commit. */
+export function releaseTagCommit(run, version) {
+  let object;
+  try {
+    object = JSON.parse(run('gh', ['api', `repos/${REPOSITORY}/git/ref/tags/v${version}`])).object;
+  } catch (error) {
+    if (/HTTP 404|Not Found/i.test(`${error.stderr ?? ''} ${error.message}`)) return null;
+    throw error;
+  }
+  if (object?.type === 'tag') object = JSON.parse(run('gh', ['api', `repos/${REPOSITORY}/git/tags/${object.sha}`])).object;
+  return object?.type === 'commit' && SHA.test(object.sha) ? object.sha : null;
+}
+
+/** Checked before every registry write: the release tag still names this commit, and main still contains it. */
+export function assertReleaseTag(run, sha, version) {
+  if (releaseTagCommit(run, version) !== sha) throw new Error(`The release tag v${version} does not name ${sha}; publication refused.`);
+  const status = run('gh', ['api', `repos/${REPOSITORY}/compare/${sha}...main`, '--jq', '.status']);
+  if (!['ahead', 'identical'].includes(status)) throw new Error(`Main no longer contains ${sha} (compare status ${status}); publication refused.`);
+}
+
+const integrityOf = (file) => `sha512-${createHash('sha512').update(readFileSync(file)).digest('base64')}`;
+
+/**
+ * The npm packages of this version are out, and they are the bytes the official npm release run tested
+ * and signed at exactly this commit. Only then may the image claim the same release.
+ */
+export function assertNpmRelease({ run, sha, version, directory }) {
+  for (const name of PUBLIC_PACKAGES) {
+    const integrity = readPublishedIntegrity(run, name, version);
+    if (!integrity) throw new Error(`${name}@${version} is not on npm; the image follows the npm release.`);
+    const packed = JSON.parse(run('npm', ['pack', `${name}@${version}`, '--json', '--ignore-scripts', '--pack-destination', directory,
+      '--registry', NPM_REGISTRY], { timeout: 10 * 60_000 }));
+    const filename = packed?.[0]?.filename;
+    if (packed?.length !== 1 || typeof filename !== 'string' || path.basename(filename) !== filename) throw new Error(`npm did not download one ${name}@${version} tarball.`);
+    const file = path.join(directory, filename);
+    if (integrityOf(file) !== integrity) throw new Error(`Downloaded ${name}@${version} differs from the registry integrity.`);
+    run('gh', ['attestation', 'verify', file, '--repo', REPOSITORY, '--predicate-type', SLSA,
+      '--cert-identity', `https://github.com/${NPM_WORKFLOW}@refs/heads/main`, '--cert-oidc-issuer', OIDC_ISSUER,
+      '--source-digest', sha, '--source-ref', 'refs/heads/main', '--signer-digest', sha, '--deny-self-hosted-runners'], { stdio: 'inherit' });
+  }
+}
+
+/** `latest` follows npm: an older version published late never takes it from a newer one. */
+export const npmLatest = (run) => JSON.parse(run('npm', ['view', 'flujo-ai', 'dist-tags.latest', '--json', '--registry', NPM_REGISTRY,
+  '--prefer-online', '--prefer-offline=false', '--offline=false'], { timeout: 30_000 }));
 
 function requiredImageLabels(sha, version) {
   return { 'io.flujo.application.version': version, 'org.opencontainers.image.version': version,
@@ -82,7 +136,7 @@ export function selectImageCandidate({ run, sha, version }) {
   if (digests.length !== 1 || !DIGEST.test(digests[0])) throw new Error('Original revision image has no unambiguous registry digest.');
   // Labels do not prove that an earlier registry image was built from this
   // source. An unsigned partial candidate cannot acquire provenance by reuse.
-  verifySignature(run, `oci://${IMAGE}@${digests[0]}`, sha, 'https://slsa.dev/provenance/v1');
+  verifySignature(run, `oci://${IMAGE}@${digests[0]}`, sha, version, SLSA);
   return { existing: true, imageId };
 }
 
@@ -110,7 +164,7 @@ function assertImageSbom(sbom) {
   }
 }
 
-export function prepareImageEvidence({ run, directory, imageId, sha, version, sourceLock, env = {}, assertCurrent = () => assertCurrentMain(run, sha) }) {
+export function prepareImageEvidence({ run, directory, imageId, sha, version, sourceLock, env = {}, assertReleased = () => assertReleaseTag(run, sha, version) }) {
   const image = inspectTestedImage(run, imageId, sha, version);
   const sbomPath = path.join(directory, IMAGE_SBOM);
   const sbom = JSON.parse(readFileSync(sbomPath, 'utf8'));
@@ -118,7 +172,7 @@ export function prepareImageEvidence({ run, directory, imageId, sha, version, so
   const revision = `${IMAGE}:sha-${sha}`;
   const previousId = remoteImageConfig(run, revision);
   if (previousId && previousId !== imageId) throw new Error('Revision image already exists with different bytes; resume and retest that original image.');
-  assertCurrent();
+  assertReleased();
   const digest = pushDigest(run, imageId, revision);
   verifyRegistryBytes(run, digest, imageId, sha, version);
   sbom.metadata ??= {};
@@ -145,27 +199,28 @@ export function validateImageEvidence({ directory, sha, version, sourceLock, exp
       || !DIGEST.test(evidence.imageId) || evidence.platform !== 'linux/amd64' || evidence.user !== 'node'
       || (expectedDigest && evidence.digest !== expectedDigest)
       || evidence.sourceLockSha256 !== hash(sourceLock) || evidence.sbom?.filename !== IMAGE_SBOM || evidence.sbom.sha256 !== hash(sbomBytes)
-      || (evidence.workflow?.ref && (evidence.workflow.ref !== `${WORKFLOW}@refs/heads/main` || evidence.workflow.sha !== sha))) {
+      || (evidence.workflow?.ref && (evidence.workflow.ref !== `${WORKFLOW}@${releaseRef(version)}` || evidence.workflow.sha !== sha))) {
     throw new Error('Image evidence differs from the requested source or tested inventory.');
   }
   assertImageLabels(evidence.labels, sha, version, 'Image evidence');
   return evidence;
 }
 
-function verifySignature(run, subject, sha, predicate) {
+function verifySignature(run, subject, sha, version, predicate) {
   run('gh', ['attestation', 'verify', subject, '--repo', REPOSITORY, '--predicate-type', predicate,
-    // Exact SAN pins the workflow and ref; gh forbids combining identity selectors.
-    '--cert-identity', `https://github.com/${WORKFLOW}@refs/heads/main`,
-    '--cert-oidc-issuer', 'https://token.actions.githubusercontent.com', '--source-digest', sha, '--source-ref', 'refs/heads/main', '--signer-digest', sha,
+    // Exact SAN pins the workflow and the release tag; gh forbids combining identity selectors.
+    '--cert-identity', `https://github.com/${WORKFLOW}@${releaseRef(version)}`,
+    '--cert-oidc-issuer', OIDC_ISSUER, '--source-digest', sha, '--source-ref', releaseRef(version), '--signer-digest', sha,
     '--deny-self-hosted-runners'], { stdio: 'inherit' });
 }
 
-export function promoteTestedImage({ run, directory, sha, version, sourceLock, expectedDigest, assertCurrent = () => assertCurrentMain(run, sha) }) {
+export function promoteTestedImage({ run, directory, sha, version, sourceLock, expectedDigest, assertReleased = () => assertReleaseTag(run, sha, version),
+  latest = () => npmLatest(run) }) {
   const evidence = validateImageEvidence({ directory, sha, version, sourceLock, expectedDigest });
-  for (const file of [IMAGE_EVIDENCE, IMAGE_SBOM]) verifySignature(run, path.join(directory, file), sha, 'https://slsa.dev/provenance/v1');
+  for (const file of [IMAGE_EVIDENCE, IMAGE_SBOM]) verifySignature(run, path.join(directory, file), sha, version, SLSA);
   const subject = `oci://${IMAGE}@${evidence.digest}`;
-  verifySignature(run, subject, sha, 'https://slsa.dev/provenance/v1');
-  verifySignature(run, subject, sha, 'https://cyclonedx.org/bom');
+  verifySignature(run, subject, sha, version, SLSA);
+  verifySignature(run, subject, sha, version, 'https://cyclonedx.org/bom');
   verifyRegistryBytes(run, evidence.digest, evidence.imageId, sha, version);
   // Check all immutable aliases before making a mutable channel write.
   const aliases = [`${IMAGE}:${version}`, `${IMAGE}:sha-${sha.slice(0, 7)}`];
@@ -173,9 +228,16 @@ export function promoteTestedImage({ run, directory, sha, version, sourceLock, e
     const existingId = remoteImageConfig(run, alias);
     if (existingId && existingId !== evidence.imageId) throw new Error(`Image alias ${alias} already identifies different bytes.`);
   }
-  for (const alias of [...aliases, `${IMAGE}:latest`]) {
-    assertCurrent();
+  for (const alias of aliases) {
+    assertReleased();
     if (pushDigest(run, evidence.imageId, alias) !== evidence.digest) throw new Error('Promoted alias manifest differs from the signed tested digest.');
+  }
+  const newest = latest();
+  if (newest === version) {
+    assertReleased();
+    if (pushDigest(run, evidence.imageId, `${IMAGE}:latest`) !== evidence.digest) throw new Error('Promoted alias manifest differs from the signed tested digest.');
+  } else {
+    console.log(`Left ${IMAGE}:latest alone: npm's latest FLUJO is ${newest}, not ${version}.`);
   }
   return evidence;
 }
@@ -193,7 +255,11 @@ function main() {
   assertImageContext(env, sha, version);
   if (execute('git', ['rev-parse', 'HEAD']) !== sha) throw new Error('Image workflow checkout differs from its source.');
   if (execute('git', ['status', '--porcelain']) !== '') throw new Error('Image workflow source checkout is dirty.');
-  assertCurrentMain(execute, sha);
+  assertReleaseTag(execute, sha, version);
+  if (['select', 'promote'].includes(mode)) {
+    const downloads = mkdtempSync(path.join(os.tmpdir(), 'flujo-image-npm-'));
+    try { assertNpmRelease({ run: execute, sha, version, directory: downloads }); } finally { rmSync(downloads, { recursive: true, force: true }); }
+  }
   if (mode === 'select') {
     const selected = selectImageCandidate({ run: execute, sha, version });
     appendFileSync(env.GITHUB_OUTPUT, `existing=${selected.existing}\nimage_id=${selected.imageId}\n`);
