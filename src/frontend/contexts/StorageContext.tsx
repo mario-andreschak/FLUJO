@@ -433,9 +433,9 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
+        const errorData = await response.json().catch(() => ({}));
         log.error('setGlobalEnvVars: Failed to set environment variables:', errorData.error);
-        return;
+        throw new Error(errorData.error || `Saving global variables failed (${response.status})`);
       }
 
       // Update the local state with the unencrypted values for UI display
@@ -461,6 +461,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setGlobalEnvVarsState(displayVars);
     } catch (error) {
       log.error('setGlobalEnvVars: Error setting environment variables:', error);
+      throw error;
     }
   }, [isEncryptionInitialized]);
 
@@ -480,9 +481,9 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
+        const errorData = await response.json().catch(() => ({}));
         log.error('deleteGlobalEnvVar: Failed to delete environment variable:', errorData.error);
-        return;
+        throw new Error(errorData.error || `Deleting the global variable failed (${response.status})`);
       }
 
       // Update the local state by removing the variable
@@ -493,6 +494,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
       });
     } catch (error) {
       log.error('deleteGlobalEnvVar: Error deleting environment variable:', error);
+      throw error;
     }
   }, []);
   

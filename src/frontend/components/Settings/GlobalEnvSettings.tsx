@@ -34,11 +34,13 @@ export default function GlobalEnvSettings() {
         type: 'success',
         text: t('settings.globalEnv.success'),
       });
-    } catch {
+    } catch (error) {
       setMessage({
         type: 'error',
         text: t('settings.globalEnv.failed'),
       });
+      // The editor must know the save failed, so it keeps the rows as typed.
+      throw error;
     }
   };
 

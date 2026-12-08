@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { 
   Box, 
   Paper, 
@@ -47,12 +47,24 @@ interface EnvVariable {
   showWarning?: boolean; // Flag to show warning when switching from secret to normal
 }
 
+type RowProblem = 'mcp.env.invalidName' | 'mcp.env.nameNeeded' | 'mcp.env.duplicateName';
+
+/** Why a row cannot be saved as it is, or null. Saving folds rows into one object keyed by name, so a
+ * nameless value or a second row with the same name would be dropped without a word. */
+function rowProblem(variables: readonly EnvVariable[], index: number): RowProblem | null {
+  const { key, value, isValidKey, isBound } = variables[index];
+  if (key !== '' && isValidKey === false) return 'mcp.env.invalidName';
+  if (key.trim() === '') return value !== '' && !isBound ? 'mcp.env.nameNeeded' : null;
+  return variables.some((other, otherIndex) => otherIndex !== index && other.key === key) ? 'mcp.env.duplicateName' : null;
+}
+
 interface EnvEditorProps {
   serverName: string;
   initialEnv: Record<string, { value: string, metadata: { isSecret: boolean } } | string>;
   onSave: (env: Record<string, { value: string, metadata: { isSecret: boolean } } | string>) => Promise<void>;
+  /** Deletes a stored variable at once. Given only for the global variables, which are stored one by one. */
   onDelete?: (key: string) => Promise<void>;
-  onServerRestart?: (serverName: string) => Promise<void>; // Add this new prop for server restart
+  onServerRestart?: (serverName: string) => Promise<void>;
 }
 
 /** The editable rows for a server's stored environment. */
@@ -113,10 +125,16 @@ const EnvEditor: React.FC<EnvEditorProps> = ({
   const [showBindModal, setShowBindModal] = useState(false);
   const [selectedVarIndex, setSelectedVarIndex] = useState<number | null>(null);
 
+  // Names as stored, so a renamed row can remove its old name after the save.
+  const storedKeysRef = useRef<string[]>(Object.keys(initialEnv));
+
   useResetOnChange(initialEnv, (env) => {
     log.debug(`Initializing environment variables for server: ${serverName}`, { variableCount: Object.keys(env).length });
     setVariables(variablesFromEnv(env));
+    storedKeysRef.current = Object.keys(env);
   });
+  const rowProblems = variables.map((_, index) => rowProblem(variables, index));
+  const hasRowProblem = rowProblems.some((problem) => problem !== null);
 
   const handleAddVariable = () => {
     log.debug('Adding new environment variable');
@@ -129,10 +147,10 @@ const EnvEditor: React.FC<EnvEditorProps> = ({
     const variable = variables[index];
     
     // If this is a global environment variable and we have an onDelete handler
-    if (serverName === "Global" && onDelete && variable.key) {
+    if (onDelete && variable.key && storedKeysRef.current.includes(variable.key)) {
       try {
         await onDelete(variable.key);
-        // Remove from local state after successful deletion
+        storedKeysRef.current = storedKeysRef.current.filter((key) => key !== variable.key);
         setVariables(variables.filter((_, i) => i !== index));
       } catch (error) {
         log.error(`Failed to delete environment variable: ${variable.key}`, error);
@@ -254,9 +272,8 @@ const EnvEditor: React.FC<EnvEditorProps> = ({
 
   const handleSave = async () => {
     // Check if all variable names are valid
-    const hasInvalidKeys = variables.some(v => v.key !== '' && v.isValidKey === false);
-    if (hasInvalidKeys) {
-      log.error('Cannot save: Some variable names contain invalid characters');
+    if (hasRowProblem) {
+      log.warn('Cannot save: a variable has no name, a repeated name or invalid characters');
       return;
     }
 
@@ -291,10 +308,15 @@ const EnvEditor: React.FC<EnvEditorProps> = ({
 
       // Save the environment variables
       await onSave(envObject);
+      if (onDelete) {
+        for (const oldKey of storedKeysRef.current.filter((key) => !(key in envObject))) {
+          await onDelete(oldKey);
+        }
+      }
+      storedKeysRef.current = Object.keys(envObject);
       setIsEditing(false);
 
-      // Restart the server if the prop is provided and it's not the Global server
-      if (onServerRestart && serverName !== "Global") {
+      if (onServerRestart) {
         log.debug(`Restarting server after env variable changes: ${serverName}`);
         await onServerRestart(serverName);
       }
@@ -338,8 +360,8 @@ const EnvEditor: React.FC<EnvEditorProps> = ({
                 placeholder={t('mcp.env.name')}
                 value={variable.key}
                 onChange={(e) => handleVariableChange(index, 'key', e.target.value)}
-                error={variable.isValidKey === false}
-                helperText={variable.isValidKey === false ? t('mcp.env.invalidName') : ''}
+                error={rowProblems[index] !== null}
+                helperText={rowProblems[index] ? t(rowProblems[index]) : ''}
                 size="small"
               />
             </Grid>
@@ -495,7 +517,7 @@ const EnvEditor: React.FC<EnvEditorProps> = ({
             variant="contained"
             color="success"
             onClick={handleSave}
-            disabled={isSaving || variables.some(v => v.key !== '' && v.isValidKey === false)}
+            disabled={isSaving || hasRowProblem}
           >
             {isSaving ? t('mcp.env.saving') : t('mcp.env.save')}
           </Button>

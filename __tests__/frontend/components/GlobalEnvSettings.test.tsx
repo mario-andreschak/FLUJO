@@ -13,7 +13,7 @@ jest.mock('@/frontend/contexts/StorageContext', () => ({
 jest.mock('@/frontend/components/mcp/MCPEnvManager/EnvEditor', () => ({
   __esModule: true,
   default: ({ onSave }: { onSave: (env: Record<string, string>) => Promise<void> }) => (
-    <button type="button" onClick={() => void onSave({ API_URL: 'https://example.test' })}>Save variables</button>
+    <button type="button" onClick={() => void onSave({ API_URL: 'https://example.test' }).catch(() => undefined)}>Save variables</button>
   ),
 }));
 
