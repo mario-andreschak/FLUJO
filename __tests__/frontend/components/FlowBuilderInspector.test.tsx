@@ -231,7 +231,7 @@ describe('FlowBuilder InspectorPanel', () => {
   it('uses the same rail for flow-level settings when no node is selected', () => {
     render(<InspectorPanel {...baseProps} selectedNode={null} />);
 
-    fireEvent.change(screen.getByLabelText('Flow name'), { target: { value: 'renamed_flow' } });
+    fireEvent.change(screen.getByLabelText('Agent name'), { target: { value: 'renamed_flow' } });
     fireEvent.click(screen.getByRole('switch', { name: 'Guided' }));
 
     expect(baseProps.onFlowNameChange).toHaveBeenCalledWith('renamed_flow');

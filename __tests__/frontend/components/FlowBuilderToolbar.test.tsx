@@ -139,11 +139,11 @@ describe('FlowBuilder toolbar', () => {
       />,
     );
 
-    expect(screen.getByLabelText('Flow name')).toBeInTheDocument();
+    expect(screen.getByLabelText('Agent name')).toBeInTheDocument();
     expect(screen.getByLabelText('Description')).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'Advanced' })).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'Expert view' })).toBeChecked();
-    expect(screen.getByRole('button', { name: 'Save flow' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save agent' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Check Flow' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add node' })).toBeInTheDocument();
     expect(screen.getByLabelText('Save status: Saved')).toBeInTheDocument();
@@ -281,15 +281,15 @@ describe('FlowBuilder toolbar', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
     expect(screen.getByRole('menuitem', { name: 'Improve with AI' })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: 'History' })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: 'Duplicate flow' })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: 'Delete flow' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Previous versions' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Duplicate agent' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Delete agent' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('menuitem', { name: 'History' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Previous versions' }));
     expect(screen.getByTestId('history-dialog')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete flow' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete agent' }));
     expect(onDelete).toHaveBeenCalledWith('flow-1');
 
     rerender(
@@ -305,8 +305,8 @@ describe('FlowBuilder toolbar', () => {
   it('preserves disabled states for invalid and empty flows', () => {
     render(<FlowBuilder onSave={() => {}} onDelete={() => {}} allFlows={[]} />);
 
-    fireEvent.change(screen.getByLabelText('Flow name'), { target: { value: '' } });
-    expect(screen.getByRole('button', { name: 'Save flow' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Agent name'), { target: { value: '' } });
+    expect(screen.getByRole('button', { name: 'Save agent' })).toBeDisabled();
 
     expect(screen.getByRole('button', { name: 'Tidy up layout' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
@@ -326,7 +326,7 @@ describe('FlowBuilder toolbar', () => {
       />,
     );
 
-    fireEvent.change(screen.getByLabelText('Flow name'), { target: { value: 'renamed_flow' } });
+    fireEvent.change(screen.getByLabelText('Agent name'), { target: { value: 'renamed_flow' } });
     expect(screen.getByLabelText('Save status: Unsaved')).toBeInTheDocument();
 
     fireEvent.keyDown(document, { key: 's', ctrlKey: true });
@@ -348,7 +348,7 @@ describe('FlowBuilder toolbar', () => {
     );
 
     fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Still working' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save flow' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save agent' }));
 
     await waitFor(() => expect(screen.getByLabelText('Save status: Save failed')).toBeInTheDocument());
     expect(onSave).toHaveBeenCalledTimes(1);

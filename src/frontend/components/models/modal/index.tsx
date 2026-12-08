@@ -1229,7 +1229,7 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
         <DialogActions sx={{ flexShrink: 0 }}>
           {editLease.enabled && (
             <Box sx={{ flexGrow: 1 }}>
-              <Button onClick={() => setChangeHistoryOpen(true)}>Who changed what</Button>
+              <Button onClick={() => setChangeHistoryOpen(true)}>{t('common.whoChangedWhat')}</Button>
             </Box>
           )}
           <Button onClick={onClose}>{t('common.cancel')}</Button>

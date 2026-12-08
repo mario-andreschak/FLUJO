@@ -55,7 +55,7 @@ function buildAgent(name, goal) {
     fill('Workflow goal', goal, { exact: false }),
     click('button', 'Create goal step'),
     fill('Agent name', name, { exact: false }),
-    click('button', 'Save flow'),
+    click('button', 'Save agent'),
     SAVED,
   ];
 }
@@ -81,7 +81,7 @@ export function teamStages(people) {
   const inOwn = inWorkspace(ben.name);
   const copyDialog = `Copy “${people.benFlow}” to another workspace`;
   const openAgent = (who, name) => [goto(inTeam('/flows')), click('button', 'Edit', { exact: true, within: { role: 'article', name, exact: true } }),
-    waitFor('button', 'Save flow')];
+    waitFor('button', 'Save agent')];
   return [
     { id: 'anna-turns-on-sign-in', who: 'anna', title: 'Anna turns on sign-in for several people in Settings', steps: [
       goto('/settings'), click('button', 'Users and sign-in'),
@@ -122,8 +122,8 @@ export function teamStages(people) {
       annaAfter: [see(`${ben.display} is editing this too.`, { timeout: 60_000 })],
     } },
     { id: 'conflict', who: 'both', title: 'Ben saves first; Anna is asked what to keep and saves hers anyway', steps: {
-      ben: [...changeTask(BEN_TASK), click('button', 'Save flow'), SAVED],
-      anna: [...changeTask(ANNA_TASK), click('button', 'Save flow'),
+      ben: [...changeTask(BEN_TASK), click('button', 'Save agent'), SAVED],
+      anna: [...changeTask(ANNA_TASK), click('button', 'Save agent'),
         waitFor('dialog', conflictDialog.name), see(`${ben.display} saved this`, { within: conflictDialog }),
         click('button', 'Compare', { within: conflictDialog }),
         waitFor('table', 'Differences between your version and theirs'),

@@ -62,6 +62,7 @@ import { validTargetTypesFor, defaultTargetHandleFor } from './utils/connectionR
 import { directConfigurationTargetFor, shouldOpenNodePicker } from './utils/nodePickerGate';
 import { findNodeById } from './utils/nodeUtils';
 import { CanvasControls } from './components/CanvasControls';
+import { getNodeTypes } from '../nodeTypeCatalog';
 import { createLogger } from '@/utils/logger';
 import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -120,7 +121,7 @@ interface NodePickerRequest {
 }
 
 // NodeSelectionModal component
-const NodeSelectionModal: React.FC<NodeSelectionModalProps> = ({
+export const NodeSelectionModal: React.FC<NodeSelectionModalProps> = ({
   open,
   position,
   anchorPosition,
@@ -147,58 +148,7 @@ const NodeSelectionModal: React.FC<NodeSelectionModalProps> = ({
   log.debug(`NodeSelectionModal: Source node type: ${sourceNodeType}, Source handle ID: ${sourceHandleId}`);
   log.debug(`NodeSelectionModal: Valid node types: ${validNodeTypes.join(', ')}`);
 
-  // All possible node types
-  const allNodeTypes: Array<{
-    type: NodeType;
-    label: string;
-    description: string;
-  }> = [
-    {
-      type: 'process',
-      label: t('flows.canvas.processNode'),
-      description: t('flows.canvas.processDescription'),
-    },
-    {
-      type: 'finish',
-      label: t('flows.canvas.finishNode'),
-      description: t('flows.canvas.finishDescription'),
-    },
-    {
-      type: 'mcp',
-      label: t('flows.canvas.mcpNode'),
-      description: t('flows.canvas.mcpDescription'),
-    },
-    {
-      type: 'subflow',
-      label: t('flows.canvas.subflowNode'),
-      description: t('flows.canvas.subflowDescription'),
-    },
-    {
-      type: 'resource',
-      label: t('flows.canvas.resourceNode'),
-      description: t('flows.canvas.resourceDescription'),
-    },
-    {
-      type: 'signal',
-      label: t('flows.canvas.signalNode'),
-      description: t('flows.canvas.signalDescription'),
-    },
-    {
-      type: 'trigger',
-      label: t('flows.canvas.triggerNode'),
-      description: t('flows.canvas.triggerDescription'),
-    },
-    {
-      type: 'static',
-      label: t('flows.canvas.staticNode'),
-      description: t('flows.canvas.staticDescription'),
-    },
-    {
-      type: 'human',
-      label: t('flows.canvas.humanNode'),
-      description: t('flows.canvas.humanDescription'),
-    },
-  ];
+  const allNodeTypes = getNodeTypes(t);
 
   // Filter node types based on validation
   const availableNodeTypes = allNodeTypes
