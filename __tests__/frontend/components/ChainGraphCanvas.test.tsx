@@ -184,13 +184,15 @@ describe('semantic Chain Flow tree', () => {
     expect(scene).toHaveAttribute('data-zoom', '1.10');
     fireEvent.click(screen.getByRole('button', { name: 'Reset zoom' }));
     expect(scene).toHaveAttribute('data-zoom', '1.00');
-    fireEvent.wheel(screen.getByTestId('chain-flow-viewport'), {
+    const pageMayZoomToo = fireEvent.wheel(screen.getByTestId('chain-flow-viewport'), {
       ctrlKey: true,
       deltaY: -50,
       clientX: 100,
       clientY: 100,
     });
     expect(scene).toHaveAttribute('data-zoom', '1.10');
+    // #1509: Ctrl+wheel zooms only the map, not the whole page.
+    expect(pageMayZoomToo).toBe(false);
   });
 
   it('auto-hides a completed message preview after ten seconds', () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type UIEvent } from 'react';
 import {
   Accordion,
   AccordionDetails,
@@ -37,6 +37,9 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isTranscriptVisibleEvent } from './meetingTranscriptProjection';
 import { ChatMarkdownContent } from '@/frontend/components/Chat/ChatMarkdown';
 import { useLater } from '@/frontend/hooks/timing';
+
+/** How far above the newest row a reader may scroll before Live mode stops following. */
+const FOLLOW_SLACK_PX = 48;
 
 interface MeetingTranscriptProps {
   meeting: MeetingRecord;
@@ -385,6 +388,14 @@ export default function MeetingTranscript({ meeting, events }: MeetingTranscript
     return scrollLater.cancel;
   }, [live, measuredHeights, measurementWidth, rows, scrollLater]);
 
+  const lastScrollTopRef = useRef(0);
+  const pauseWhenReaderScrollsUp = useCallback((event: UIEvent<HTMLDivElement>) => {
+    const list = event.currentTarget;
+    const movedUp = list.scrollTop < lastScrollTopRef.current;
+    lastScrollTopRef.current = list.scrollTop;
+    if (live && movedUp && list.scrollHeight - list.scrollTop - list.clientHeight > FOLLOW_SLACK_PX) setLive(false);
+  }, [live]);
+
   const newest = [...rows].reverse().find((row): row is Extract<TranscriptRow, { kind: 'event' }> => row.kind === 'event');
   const totalHeight = rows.reduce((sum, _, index) => sum + rowHeight(index), 0);
   const listHeight = Math.min(650, Math.max(310, totalHeight));
@@ -440,6 +451,7 @@ export default function MeetingTranscript({ meeting, events }: MeetingTranscript
           rowHeight={rowHeight}
           rowComponent={TranscriptListRow}
           overscanCount={4}
+          onScroll={pauseWhenReaderScrollsUp}
         />
       )}
     </Box>

@@ -186,12 +186,19 @@ export default function ChainFlowTree({
     viewport.scrollTop = Math.max(0, focus.contentY * zoom - focus.y);
   }, [zoom]);
 
-  const handleWheel = useCallback((event: React.WheelEvent<HTMLDivElement>) => {
-    if (!event.ctrlKey && !event.metaKey) return;
-    event.preventDefault();
-    const rect = event.currentTarget.getBoundingClientRect();
-    const delta = Math.max(-0.16, Math.min(0.16, -event.deltaY * 0.002));
-    changeZoom(zoom + delta, event.clientX - rect.left, event.clientY - rect.top);
+  // React wheel listeners are passive, so only a native one can keep Ctrl+wheel from zooming the whole page.
+  useEffect(() => {
+    const viewport = treeViewportRef.current;
+    if (!viewport) return undefined;
+    const zoomWithWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      const rect = viewport.getBoundingClientRect();
+      const delta = Math.max(-0.16, Math.min(0.16, -event.deltaY * 0.002));
+      changeZoom(zoom + delta, event.clientX - rect.left, event.clientY - rect.top);
+    };
+    viewport.addEventListener('wheel', zoomWithWheel, { passive: false });
+    return () => viewport.removeEventListener('wheel', zoomWithWheel);
   }, [changeZoom, zoom]);
 
   // Start wide sibling groups at their visual centre so the root is what the
@@ -407,7 +414,6 @@ export default function ChainFlowTree({
       <Box
         ref={treeViewportRef}
         data-testid="chain-flow-viewport"
-        onWheel={handleWheel}
         sx={{
           position: 'absolute',
           inset: 0,
