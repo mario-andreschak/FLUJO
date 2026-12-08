@@ -12,6 +12,8 @@ import {
 } from '@/backend/services/flow/flowDeletion';
 import { checkBaseRevision, currentSharedEditor, recordChange } from '@/backend/services/sharedItems/guard';
 import { parseFlowDeletePlan } from '@/shared/types/flow/flowUsage';
+import { parseFlowLabelsChange } from '@/shared/types/flow/flowLabels';
+import { setFlowLabels } from '@/backend/services/flow/flowLabels';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { json } from '../_helpers';
 
@@ -102,6 +104,32 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
 }
 
 /**
+ * PATCH /api/flow/{id}
+ * Star or file a flow: body `{ favorite?: boolean, folder?: string | null }`.
+ * Only those marks change, on the flow as saved now, so edits saved elsewhere
+ * since the page loaded are kept (#1555). Returns the saved flow.
+ */
+async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
+  const _lock = await assertUnlocked();
+  if (_lock) return _lock;
+
+  try {
+    const { id } = await params;
+    const change = parseFlowLabelsChange(await request.json().catch(() => null));
+    if (!change) {
+      return json({ error: 'Send favorite (true or false) and/or folder (a name, or null for no folder).' }, 400);
+    }
+    const outcome = await setFlowLabels(id, change, await currentSharedEditor());
+    if (outcome.status === 'not-found') return json({ error: `Flow "${id}" not found` }, 404);
+    if (outcome.status === 'failed') return json({ error: outcome.error }, outcome.busy ? 409 : 400);
+    return json(outcome.flow, 200);
+  } catch (error) {
+    log.error('Error handling PATCH request', error);
+    return json({ error: 'Internal server error' }, 500);
+  }
+}
+
+/**
  * DELETE /api/flow/{id}
  * Delete a flow by ID (204). When Personas, automations or other flows still
  * use it, the answer is 409 `FLOW_IN_USE` with every place. Send the person's
@@ -155,4 +183,5 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
 
 export const GET = withWorkspaceRoute(GET_handler);
 export const PUT = withWorkspaceRoute(PUT_handler);
+export const PATCH = withWorkspaceRoute(PATCH_handler);
 export const DELETE = withWorkspaceRoute(DELETE_handler);
