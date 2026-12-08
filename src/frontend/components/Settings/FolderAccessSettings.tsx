@@ -37,7 +37,7 @@ export default function FolderAccessSettings() {
         value={access}
         onChange={choose}
         aria-labelledby="folder-access-label"
-        aria-describedby="folder-access-description"
+        aria-describedby="folder-access-description folder-access-note"
         sx={{ alignSelf: 'flex-start', flexWrap: 'wrap' }}
       >
         {MCP_FOLDER_ACCESS.map(value => (
@@ -47,7 +47,7 @@ export default function FolderAccessSettings() {
         ))}
       </ToggleButtonGroup>
       <Typography id="folder-access-description" variant="body2">{t(CHOICES[access].description)}</Typography>
-      <Typography variant="body2" color="text.secondary">{t('settings.folderAccess.note')}</Typography>
+      <Typography id="folder-access-note" variant="body2" color="text.secondary">{t('settings.folderAccess.note')}</Typography>
     </Box>
   );
 }

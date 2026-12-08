@@ -255,19 +255,3 @@ export function isProjectAwareServer(config: MCPServerConfig | null | undefined)
   return Boolean(descriptor && PROJECT_AWARE_PACKAGES.has(descriptor.packageDirectory));
 }
 
-/**
- * The project folder to send with a chat's tool call, only for the local
- * shipped bash/filesystem servers — remote or third-party servers never get
- * host paths through tool-call metadata.
- */
-export async function projectDirForToolCall(
-  config: MCPServerConfig | null,
-  conversationId: string,
-): Promise<string | undefined> {
-  if (!isProjectAwareServer(config)) return undefined;
-  try {
-    return await resolveConversationProjectDir(conversationId);
-  } catch {
-    return undefined;
-  }
-}

@@ -63,6 +63,18 @@ describe('folders sent with a tool call', () => {
     });
   });
 
+  it("adds the chat's own worktree when it lies outside the projects", async () => {
+    access('auto');
+    const worktree = path.join(dataRoot, 'elsewhere', 'app-feature');
+    await fs.mkdir(worktree, { recursive: true });
+    await inWorkspace(() => addProject(project));
+    await inWorkspace(() => bindChatProject('chat-1', project, worktree));
+    await expect(inWorkspace(() => foldersForToolCall(bash, 'chat-1'))).resolves.toEqual({
+      cwd: worktree,
+      roots: [project, worktree],
+    });
+  });
+
   it('sends no limit for a chat without a project under "auto"', async () => {
     access('auto');
     await expect(inWorkspace(() => foldersForToolCall(bash, 'chat-1'))).resolves.toEqual({ cwd: undefined });
@@ -81,6 +93,17 @@ describe('folders sent with a tool call', () => {
     access(mode);
     await inWorkspace(() => addProject(project));
     await expect(inWorkspace(() => foldersForToolCall(bash, 'chat-1'))).resolves.toEqual({ cwd: project });
+  });
+
+  it('limits the call to the projects under "auto" when the chat folder cannot be looked up', async () => {
+    access('auto');
+    await inWorkspace(() => addProject(project));
+    const chatProjectsDir = path.join(dataRoot, 'workspaces', 'side', 'db', 'chat-projects');
+    await fs.mkdir(chatProjectsDir, { recursive: true });
+    await fs.writeFile(path.join(chatProjectsDir, 'chat-1.json'), '{ not json');
+    const folders = await inWorkspace(() => foldersForToolCall(bash, 'chat-1'));
+    expect(folders.cwd).toBeUndefined();
+    expect(folders.roots).toEqual([project]);
   });
 
   it('sends nothing to servers that do not take a chat folder', async () => {

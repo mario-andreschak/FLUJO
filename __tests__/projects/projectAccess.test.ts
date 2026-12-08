@@ -43,8 +43,14 @@ describe('whether agents can work in a chat folder', () => {
     await expect(inWorkspace(() => chatFolderUse(otherWorktree))).resolves.toEqual({ missing: false, agentsCanWork: true });
   });
 
-  it.each(['auto', 'always'] as const)('refuses a worktree outside the projects under folder access "%s", saying how to fix it', async (access) => {
-    folderAccess.mockResolvedValue(access);
+  it('allows the chat folder anywhere under "auto", where its calls get that folder too', async () => {
+    folderAccess.mockResolvedValue('auto');
+    await expect(inWorkspace(() => assertAgentsCanWorkIn(otherWorktree))).resolves.toBeUndefined();
+    await expect(inWorkspace(() => chatFolderUse(otherWorktree))).resolves.toEqual({ missing: false, agentsCanWork: true });
+  });
+
+  it('refuses a worktree outside the projects under "always", saying how to fix it', async () => {
+    folderAccess.mockResolvedValue('always');
     await expect(inWorkspace(() => assertAgentsCanWorkIn(project))).resolves.toBeUndefined();
     await expect(inWorkspace(() => assertAgentsCanWorkIn(ownWorktree))).resolves.toBeUndefined();
     await expect(inWorkspace(() => assertAgentsCanWorkIn(otherWorktree))).rejects.toMatchObject({
@@ -54,7 +60,7 @@ describe('whether agents can work in a chat folder', () => {
   });
 
   it('flags a chat folder the agents cannot use, so the chip can warn', async () => {
-    folderAccess.mockResolvedValue('auto');
+    folderAccess.mockResolvedValue('always');
     await expect(inWorkspace(() => chatFolderUse(otherWorktree))).resolves.toEqual({ missing: false, agentsCanWork: false });
     await expect(inWorkspace(() => chatFolderUse(ownWorktree))).resolves.toEqual({ missing: false, agentsCanWork: true });
   });

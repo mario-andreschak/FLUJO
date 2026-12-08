@@ -251,17 +251,15 @@ async function resolvePath(input: unknown, roots: string[]): Promise<string> {
   if (!raw) throw new Error('Provide "path".');
   const normalized = _normalizeSlashDrivePathForTests(raw);
   if (!path.isAbsolute(normalized)) await assertProjectDirAvailable();
-  // The chat's project folder inside the roots, else the data dir or first root.
-  const base = workingBaseDir(roots);
   const resolved = path.isAbsolute(normalized)
     ? path.resolve(normalized)
-    : path.resolve(base, normalized);
+    : path.resolve(workingBaseDir(roots), normalized);
 
   return confineFilesystemPath(resolved, roots);
 }
 
 export function filesystemToolDefinitions(): Tool[] {
-  const pathProp = { type: 'string', description: 'File or directory path, inside the allowed folders (get_allowed_directories). Relative paths start at the chat project folder; without one, at the FLUJO data directory when it is allowed, else at the first allowed folder.' };
+  const pathProp = { type: 'string', description: 'File or directory path inside the allowed folders (get_allowed_directories). Relative paths start at the chat project folder.' };
   return [
     {
       name: 'read_file',

@@ -3,10 +3,10 @@
  *
  * The shipped bash and filesystem servers use a chat's folder only when it
  * exists and lies inside the folders they may use. With "Folder access" set
- * to "Off" that is the whole computer. Otherwise a chat with a folder (which
- * always belongs to a project) is limited to the workspace's projects plus
- * their `<repo>.worktrees` folders; a chat folder anywhere else would quietly
- * fall back to another allowed folder.
+ * to "Off" that is the whole computer; under "Auto" the chat's own checkout is
+ * always among them. Under "Always" it is the workspace's projects plus their
+ * `<repo>.worktrees` folders; a chat folder anywhere else makes the tools
+ * refuse relative paths.
  */
 import fs from 'fs/promises';
 import { WorkspaceMutationError } from '@/utils/workspace';
@@ -15,7 +15,9 @@ import { loadMcpFolderAccess } from '@/backend/services/mcp/roots';
 import { loadWorkspaceProjectRoots } from './projectStore';
 
 export async function agentsCanWorkIn(folder: string): Promise<boolean> {
-  if (await loadMcpFolderAccess() === 'off') return true;
+  // Under "auto" a project chat's calls are limited to the projects plus the
+  // chat's own checkout (see foldersForToolCall), so only "always" can refuse.
+  if (await loadMcpFolderAccess() !== 'always') return true;
   const roots = await loadWorkspaceProjectRoots();
   return roots.some(root => isInside(root, folder));
 }
@@ -25,7 +27,7 @@ export async function assertAgentsCanWorkIn(folder: string): Promise<void> {
   if (await agentsCanWorkIn(folder)) return;
   throw new WorkspaceMutationError(
     'WORKSPACE_INVALID_ROOTS',
-    `Agents cannot work in ${folder}: "Folder access" (Settings → Folder access) limits them to `
+    `Agents cannot work in ${folder}: Settings → "Folder access" limits them to `
       + 'your projects and this folder is outside them. Add it as a project first, or set folder access to "Off".',
   );
 }

@@ -76,16 +76,22 @@ async function POST_handler(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid storage key' }, { status: 400 });
     }
 
-    const folderAccessBefore = key === StorageKey.SPEECH_SETTINGS
-      ? mcpFolderAccessOf(await loadItem(key, null))
+    const settingsSave = key === StorageKey.SPEECH_SETTINGS;
+    // A damaged settings file must stay repairable by saving over it.
+    const folderAccessBefore = settingsSave
+      ? await loadItem(key, null).then(mcpFolderAccessOf, () => undefined)
       : undefined;
     log.debug(`Saving item with key: ${key} [${requestId}]`);
     await saveItem(key as StorageKey, value);
     log.info(`Successfully saved item with key: ${key} [${requestId}]`);
-    if (folderAccessBefore !== undefined && folderAccessBefore !== mcpFolderAccessOf(value)) {
+    if (settingsSave && folderAccessBefore !== mcpFolderAccessOf(value)) {
       // Connected servers ask for their folders again (Settings → Folder access).
-      const { mcpService } = await import('@/backend/services/mcp');
-      mcpService.notifyAllRootsChanged();
+      try {
+        const { mcpService } = await import('@/backend/services/mcp');
+        mcpService.notifyAllRootsChanged();
+      } catch (error) {
+        log.warn(`Saved, but could not tell tool servers that folder access changed [${requestId}]`, error);
+      }
     }
     return NextResponse.json({ success: true });
   } catch (error) {

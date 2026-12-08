@@ -2,7 +2,7 @@
 // module paths. Standalone subprocess tests load @flujo-ai/mcp-shared from its
 // compiled workspace package and therefore do not pass through this adapter.
 import { getDataDir } from '@/utils/paths';
-import { loadEffectiveRoots as loadBackendEffectiveRoots } from '@/backend/services/mcp/internal/confinement';
+import { envRoots, loadEffectiveRoots as loadBackendEffectiveRoots } from '@/backend/services/mcp/internal/confinement';
 import {
   narrowToCallRoots,
   workingBaseDir as packageWorkingBaseDir,
@@ -30,6 +30,7 @@ export {
   missingProjectDirMessage,
   narrowToCallRoots,
   projectDirOf,
+  projectDirOutsideRootsMessage,
   runWithCallFolders,
   runWithProjectDir,
   type CallFolders,
@@ -42,7 +43,7 @@ export async function loadEffectiveRoots(
   envVarNames: string | string[],
   callerNodeId?: string,
 ): Promise<string[]> {
-  return narrowToCallRoots(await loadBackendEffectiveRoots(serverName, envVarNames, callerNodeId));
+  return narrowToCallRoots(await loadBackendEffectiveRoots(serverName, envVarNames, callerNodeId), envRoots(envVarNames) ?? []);
 }
 
 // The package's choice, with the backend data dir used above.

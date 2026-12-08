@@ -126,6 +126,16 @@ describe('folders sent with one call (#1492)', () => {
     expect(startedIn()).toBe(app);
   });
 
+  it('keeps a server root that lies inside a folder FLUJO sent', async () => {
+    const src = path.join(root, 'app', 'src');
+    mockedRoots.mockResolvedValue([src]);
+    mockExitingChild();
+    const result = await runWithCallFolders({ roots: [path.join(root, 'app')] },
+      () => bashCallTool('run', { command: 'echo hi' }));
+    expect(result.isError).not.toBe(true);
+    expect(startedIn()).toBe(src);
+  });
+
   it('never lets the folders FLUJO sent widen the server roots', async () => {
     const app = path.join(root, 'app');
     mockedRoots.mockResolvedValue([app]);

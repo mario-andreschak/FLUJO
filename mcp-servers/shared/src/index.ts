@@ -105,27 +105,41 @@ export function currentProjectDir(): string | undefined {
 }
 
 /**
- * Limit `roots` to the folders the call in progress was given. A per-call
- * folder counts only inside `roots`, so it can never widen access; when none
- * lies inside, `roots` stay as they are (the same rule as an operator ceiling).
+ * Limit `roots` to the folders the call in progress was given: the overlap of
+ * both lists, so a per-call folder can never widen access. With no overlap
+ * the call gets `fallback`: the operator ceiling when one is set (what the
+ * same folders would give as configured roots), else nothing at all.
  */
-export function narrowToCallRoots(roots: readonly string[]): string[] {
+export function narrowToCallRoots(roots: readonly string[], fallback: readonly string[] = []): string[] {
   const callRoots = callFoldersContext.getStore()?.roots;
   if (!callRoots) return [...roots];
-  const narrowed = callRoots.filter((candidate) => roots.some((root) => isInside(root, candidate)));
-  return narrowed.length > 0 ? narrowed : [...roots];
+  const overlap = [
+    ...callRoots.filter((candidate) => roots.some((root) => isInside(root, candidate))),
+    ...roots.filter((root) => callRoots.some((candidate) => isInside(candidate, root))),
+  ];
+  const narrowed = Array.from(new Set(overlap));
+  return narrowed.length > 0 ? narrowed : [...fallback];
+}
+
+/** What a tool says when the chat's folder lies outside the folders it may use. */
+export function projectDirOutsideRootsMessage(projectDir: string, roots: readonly string[]): string {
+  return `This chat's folder "${projectDir}" is outside the folders this server may use `
+    + `(${roots.join(', ') || 'none'}). Pass an absolute path inside them, or ask the user to pick `
+    + 'another folder with the project button under the chat input or to change Settings → Folder access.';
 }
 
 /**
  * Where a tool call starts and resolves relative paths: the calling chat's
- * project folder when it lies inside the effective roots, else the data dir
- * when it does, else the first root. The result always lies inside `roots`
- * (when there are any), so a call without a folder of its own never fails
- * only because the data dir is outside them.
+ * folder, else the data dir when it lies inside the roots, else the first
+ * root. A chat folder outside the roots is refused rather than swapped for
+ * another folder, so a command never runs in a checkout the chat did not pick.
  */
 export function workingBaseDir(roots: readonly string[], dataDir: string = getDataDir()): string {
   const projectDir = currentProjectDir();
-  if (projectDir && roots.some((root) => isInside(root, projectDir))) return projectDir;
+  if (projectDir) {
+    if (roots.some((root) => isInside(root, projectDir))) return projectDir;
+    throw new Error(projectDirOutsideRootsMessage(projectDir, roots));
+  }
   if (roots.length === 0 || roots.some((root) => isInside(root, dataDir))) return dataDir;
   return roots[0];
 }
@@ -212,7 +226,7 @@ export async function loadEffectiveRoots(
   const configured = await clientRoots(dataDir);
   if (!ceiling) return narrowToCallRoots(configured.length > 0 ? configured : [dataDir]);
   const confined = configured.filter((candidate) => ceiling.some((root) => isInside(root, candidate)));
-  return narrowToCallRoots(confined.length > 0 ? confined : ceiling);
+  return narrowToCallRoots(confined.length > 0 ? confined : ceiling, ceiling);
 }
 
 export function killProcessTree(child: ChildProcess, graceMs = 2000): () => void {
