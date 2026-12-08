@@ -35,6 +35,27 @@ class ArchiveBytes {
     for (const part of this.sections(start, end)) { bytes.set(part, offset); offset += part.length; }
     return utf8.decode(bytes);
   }
+  /** Parse one complete JSON value from its own bytes, so it is decoded exactly once. */
+  json(start: number, end: number): unknown {
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    const parts: string[] = [];
+    for (const part of this.sections(start, end)) parts.push(decoder.decode(part, { stream: true }));
+    parts.push(decoder.decode());
+    return JSON.parse(parts.join(''));
+  }
+  elements(range: Range): Range[] {
+    if (this.byte(range.start) !== 91) throw new Error('Archived value is not a list.');
+    const result: Range[] = [];
+    let offset = this.skip(range.start + 1);
+    while (offset < range.end && this.byte(offset) !== 93) {
+      const start = offset, end = this.valueEnd(start);
+      result.push({ start, end });
+      offset = this.skip(end);
+      if (this.byte(offset) === 44) offset = this.skip(offset + 1);
+      else if (this.byte(offset) !== 93) throw new Error('Invalid archived list.');
+    }
+    return result;
+  }
   skip(offset: number): number { while (offset < this.length && whitespace(this.byte(offset))) offset++; return offset; }
   stringEnd(start: number): number {
     let escaped = false;
@@ -91,6 +112,11 @@ export class ArchivedModelTurnValue {
   child(name: string): ArchivedModelTurnValue | undefined {
     const range = this.archive.fields(this.range, new Set([name])).get(name);
     return range ? new ArchivedModelTurnValue(this.archive, range) : undefined;
+  }
+  get isArray() { return this.archive.byte(this.range.start) === 91; }
+  /** Each list item parsed from its own archived bytes: never a re-stringified copy. */
+  *items(): Generator<unknown> {
+    for (const range of this.archive.elements(this.range)) yield this.archive.json(range.start, range.end);
   }
   readPage(page: number): { text: string; hasNext: boolean } {
     if (!Number.isSafeInteger(page) || page < 0) throw new RangeError('Invalid archive text page');

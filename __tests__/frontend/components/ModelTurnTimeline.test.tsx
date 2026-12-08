@@ -57,5 +57,17 @@ describe('ModelTurnTimeline', () => {
     expect(screen.getByRole('option', { name: /3\. Node 3/ })).toHaveAttribute('aria-current', 'step');
     expect(screen.getByText('Live')).toBeInTheDocument();
   });
+
+  it('turns the mouse wheel into sideways steps and never scrolls the rail up or down', () => {
+    render(<Harness />);
+    const timeline = screen.getByRole('listbox', { name: 'Model turn timeline' });
+
+    expect(fireEvent.wheel(timeline, { deltaY: 120 })).toBe(false);
+    expect(screen.getByRole('option', { name: /2\. Node 2/ })).toHaveAttribute('aria-current', 'step');
+    expect(fireEvent.wheel(timeline, { deltaX: -40, deltaY: 0 })).toBe(false);
+    expect(screen.getByRole('option', { name: /1\. Node 1/ })).toHaveAttribute('aria-current', 'step');
+    expect(timeline).toHaveStyle({ overflowY: 'hidden' });
+    expect(HTMLElement.prototype.scrollIntoView).not.toHaveBeenCalled();
+  });
 });
 

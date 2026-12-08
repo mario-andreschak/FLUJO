@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Box, Chip, Tooltip, Typography } from '@mui/material';
 import type { ModelTurnIndexEntry } from '@/shared/types/modelTurn';
 
@@ -10,6 +10,19 @@ interface ModelTurnTimelineProps {
   followLive: boolean;
   unseenCount: number;
   onSelect: (turn: ModelTurnIndexEntry, atEnd: boolean) => void;
+}
+
+/** Scroll only the rail sideways; scrollIntoView would also move every
+ * vertically scrollable ancestor and leave the header half out of view. */
+function revealHorizontally(rail: HTMLElement, item: HTMLElement): void {
+  const railBox = rail.getBoundingClientRect();
+  const itemBox = item.getBoundingClientRect();
+  const margin = 12;
+  if (itemBox.left < railBox.left + margin) {
+    rail.scrollLeft += itemBox.left - railBox.left - margin;
+  } else if (itemBox.right > railBox.right - margin) {
+    rail.scrollLeft += itemBox.right - railBox.right + margin;
+  }
 }
 
 const outcomeColor = (outcome: ModelTurnIndexEntry['outcome']): string => {
@@ -32,18 +45,33 @@ export default function ModelTurnTimeline({
     return index >= 0 ? index : turns.length - 1;
   }, [selectedId, turns]);
 
-  useEffect(() => {
-    const selected = railRef.current?.querySelector<HTMLElement>('[aria-current="step"]');
-    selected?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
-  }, [selectedId, turns.length]);
-
-  if (turns.length === 0) return null;
-
-  const selectIndex = (index: number) => {
+  const selectIndex = useCallback((index: number) => {
     const safeIndex = Math.max(0, Math.min(turns.length - 1, index));
     const turn = turns[safeIndex];
     if (turn) onSelect(turn, safeIndex === turns.length - 1);
-  };
+  }, [onSelect, turns]);
+
+  useEffect(() => {
+    const rail = railRef.current;
+    const selected = rail?.querySelector<HTMLElement>('[aria-current="step"]');
+    if (rail && selected) revealHorizontally(rail, selected);
+  }, [selectedId, turns.length]);
+
+  // React registers wheel handlers as passive, so preventDefault would be
+  // ignored and the browser would also scroll the rail itself.
+  useEffect(() => {
+    const rail = railRef.current;
+    if (!rail) return undefined;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+      if (delta !== 0) selectIndex(selectedIndex + (delta > 0 ? 1 : -1));
+    };
+    rail.addEventListener('wheel', onWheel, { passive: false });
+    return () => rail.removeEventListener('wheel', onWheel);
+  }, [selectIndex, selectedIndex]);
+
+  if (turns.length === 0) return null;
 
   return (
     <Box
@@ -68,11 +96,6 @@ export default function ModelTurnTimeline({
         role="listbox"
         aria-label="Model turn timeline"
         tabIndex={0}
-        onWheel={event => {
-          if (event.deltaY === 0 && event.deltaX === 0) return;
-          event.preventDefault();
-          selectIndex(selectedIndex + (event.deltaY + event.deltaX > 0 ? 1 : -1));
-        }}
         onKeyDown={event => {
           if (event.key === 'ArrowRight') {
             event.preventDefault();
@@ -98,6 +121,9 @@ export default function ModelTurnTimeline({
           px: 1,
           py: 0.5,
           overflowX: 'auto',
+          overflowY: 'hidden',
+          overscrollBehavior: 'contain',
+          scrollBehavior: 'smooth',
           scrollbarWidth: 'none',
           borderRadius: 999,
           bgcolor: 'action.hover',
