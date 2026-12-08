@@ -110,7 +110,7 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, Error
 export function AppErrorFallback({ healing }: { healing: boolean }) {
   const { t } = useI18n();
   return (
-    <div className="app-loading">
+    <div className="app-loading" role="alert">
       <div
         className="premium-surface"
         style={{
