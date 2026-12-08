@@ -7,7 +7,7 @@ import { SHIPPED_MCP_SERVERS, shippedMcpAppRoot } from './shippedServers';
 import { inspectBundledMcpDependencyGraph } from '../security/bundledMcpDependencyGraph';
 import { consentDiagnosticStage } from '../security/bundledConsentDiagnostic';
 import { createLogger } from '@/utils/logger';
-import { replaceFileWithRetry } from '@/utils/transientFileRetry';
+import { fileErrorCode, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 
 const log = createLogger('backend/services/mcp/shippedWorkspacePackages');
 
@@ -353,6 +353,7 @@ interface TemplateMarker {
   assetSha256?: string;
   dependencyPolicy?: string;
   appVersion?: string;
+  installRoot?: string;
 }
 
 async function readJsonFile<T>(file: string): Promise<T | undefined> {
@@ -363,8 +364,6 @@ async function readJsonFile<T>(file: string): Promise<T | undefined> {
     return undefined;
   }
 }
-
-const readTemplateMarker = (root: string) => readJsonFile<TemplateMarker>(path.join(root, TEMPLATE_MARKER));
 
 /** The FLUJO version of an installation, so a copy is never replaced by an older one. */
 async function installedAppVersion(appRoot: string): Promise<string | undefined> {
@@ -397,7 +396,8 @@ export function compareAppVersions(first: string, second: string): number {
   return 0;
 }
 
-async function templateMarker(stage: string, source: string, name: string, version: string | undefined, appVersion: string | undefined) {
+async function templateMarker(stage: string, source: string, name: string, version: string | undefined,
+  appVersion: string | undefined, installRoot: string) {
   return JSON.stringify({
     version: 1,
     packageDirectory: name,
@@ -407,6 +407,7 @@ async function templateMarker(stage: string, source: string, name: string, versi
     assetSha256: (await packageDigests(stage)).assetSha256,
     dependencyPolicy: 'installation-resolution',
     appVersion,
+    installRoot,
   });
 }
 
@@ -431,7 +432,7 @@ async function writeWhole(parent: string, name: string, target: string, content:
   }
 }
 
-/** What an update of a workspace copy records before it moves any file. */
+/** What an update of a workspace copy records before it moves any file. Folder names are siblings of the copy. */
 interface UpdateJournal {
   previous: string;
   stage: string;
@@ -439,32 +440,56 @@ interface UpdateJournal {
   newAssetSha256: string;
 }
 
-const updateFolder = (parent: string, kind: 'update' | 'previous', name: string) =>
-  path.join(parent, `.flujo-${kind}-${name}-${randomUUID()}`);
+const updateFolderName = (kind: 'update' | 'previous', name: string) => `.flujo-${kind}-${name}-${randomUUID()}`;
 
 function leftoverOf(name: string): RegExp {
   return new RegExp(`^\\.flujo-(?:update|previous|marker)-${name}-[0-9a-f-]{36}$`);
 }
 
 /**
+ * A missing file reads as `undefined`. Any other failure throws, so an update
+ * is never judged, finished or undone on a file that could not be read.
+ */
+async function readJsonStrict<T>(file: string): Promise<T | undefined> {
+  let text: string;
+  try {
+    text = await retryTransientFileOperation(() => fs.readFile(file, 'utf8'), { label: 'shipped-copy-update' });
+  } catch (error) {
+    if (fileErrorCode(error) === 'ENOENT') return undefined;
+    throw error;
+  }
+  const value = JSON.parse(text);
+  return value && typeof value === 'object' ? value : undefined;
+}
+
+const samePath = (first: string, second: string) => (process.platform === 'win32'
+  ? path.resolve(first).toLowerCase() === path.resolve(second).toLowerCase()
+  : path.resolve(first) === path.resolve(second));
+
+/**
  * Finish or undo an update that stopped part-way (a crash, or a failed move).
  * An update whose new marker was written is complete; otherwise every moved
- * file goes back. Throws, keeping the journal, when that is not possible yet.
+ * file goes back. Throws, keeping the journal and the backup, when it cannot
+ * tell or cannot finish yet; the next start tries again.
  */
-async function settleUpdate(destination: string, parent: string, name: string, journalPath: string): Promise<void> {
-  const journal = await readJsonFile<UpdateJournal>(journalPath);
-  const own = (folder: unknown) => typeof folder === 'string' && path.dirname(folder) === parent && leftoverOf(name).test(path.basename(folder));
-  if (journal && own(journal.previous) && own(journal.stage) && Array.isArray(journal.oldAssets)) {
-    const marker = await readTemplateMarker(destination);
-    if (marker?.assetSha256 !== journal.newAssetSha256) {
-      for (const asset of PACKAGE_ASSETS) {
-        const kept = path.join(journal.previous, asset);
-        if (await optionalStat(kept)) {
-          await fs.rm(path.join(destination, asset), { recursive: true, force: true });
-          await renameWhenFree(kept, path.join(destination, asset));
-        } else if (!journal.oldAssets.includes(asset)) {
-          await fs.rm(path.join(destination, asset), { recursive: true, force: true });
-        }
+async function settleUpdate(destination: string, name: string, journalPath: string): Promise<void> {
+  const parent = path.dirname(destination);
+  const journal = await readJsonStrict<UpdateJournal>(journalPath);
+  if (!journal) return;
+  const own = (folder: unknown): folder is string => typeof folder === 'string' && leftoverOf(name).test(folder);
+  if (!own(journal.previous) || !own(journal.stage) || !Array.isArray(journal.oldAssets) || typeof journal.newAssetSha256 !== 'string') {
+    throw new Error(`The update record ${journalPath} is not one FLUJO wrote; it and the folders next to it were left as they are.`);
+  }
+  const marker = await readJsonStrict<TemplateMarker>(path.join(destination, TEMPLATE_MARKER));
+  if (marker?.assetSha256 !== journal.newAssetSha256) {
+    const previous = path.join(parent, journal.previous);
+    for (const asset of PACKAGE_ASSETS) {
+      const kept = path.join(previous, asset);
+      if (await optionalStat(kept)) {
+        await fs.rm(path.join(destination, asset), { recursive: true, force: true });
+        await renameWhenFree(kept, path.join(destination, asset));
+      } else if (!journal.oldAssets.includes(asset)) {
+        await fs.rm(path.join(destination, asset), { recursive: true, force: true });
       }
     }
   }
@@ -473,21 +498,31 @@ async function settleUpdate(destination: string, parent: string, name: string, j
 
 const handEditedCopies = new Set<string>();
 
+/** Whether this installation may replace a copy made by a newer FLUJO: it made the copy itself, or the one that did is gone. */
+async function mayDowngrade(marker: TemplateMarker, appRoot: string): Promise<boolean> {
+  if (typeof marker.installRoot !== 'string') return false;
+  return samePath(marker.installRoot, appRoot) || !(await optionalStat(marker.installRoot));
+}
+
 /**
- * Bring a workspace copy FLUJO made up to date with a newer installation, so
+ * Bring a workspace copy FLUJO made up to date with the installation, so
  * FLUJO updates reach the built-in servers of existing workspaces. A copy whose
  * shipped files were changed by hand is the owner's and stays as it is; files
- * the owner added next to them stay too. Only a newer FLUJO version replaces a
- * copy, so installations that share this data folder do not swap it back and
- * forth. Every move is journaled first, so a stopped update is finished or
- * undone at the next start.
+ * the owner added next to them stay too. Installations of the same version,
+ * or an older one that did not make the copy, leave it alone, so installations
+ * sharing a data folder never swap it back and forth. Every move is journaled
+ * first, so a stopped update is finished or undone at the next start.
  */
 async function refreshUnchangedCopy(destination: string, source: string, appRoot: string, name: string, journalPath: string): Promise<void> {
   if (!(await optionalStat(source))) return;
-  const marker = await readTemplateMarker(destination);
+  const marker = await readJsonStrict<TemplateMarker>(path.join(destination, TEMPLATE_MARKER));
   if (marker?.version !== 1 || marker.dependencyPolicy !== 'installation-resolution' || typeof marker.assetSha256 !== 'string') return;
   const appVersion = await installedAppVersion(appRoot);
-  if (!appVersion || (marker.appVersion && compareAppVersions(appVersion, marker.appVersion) <= 0)) return;
+  if (!appVersion) return;
+  if (marker.appVersion) {
+    const order = compareAppVersions(appVersion, marker.appVersion);
+    if (order === 0 || (order < 0 && !(await mayDowngrade(marker, appRoot)))) return;
+  }
   const editedKey = `${destination}\0${appVersion}`;
   if (handEditedCopies.has(editedKey)) return;
   const parent = path.dirname(destination);
@@ -498,40 +533,41 @@ async function refreshUnchangedCopy(destination: string, source: string, appRoot
     return;
   }
   if (copied.assetSha256 === installed.assetSha256) {
-    await writeWhole(parent, name, path.join(destination, TEMPLATE_MARKER), JSON.stringify({ ...marker, appVersion }));
+    await writeWhole(parent, name, path.join(destination, TEMPLATE_MARKER), JSON.stringify({ ...marker, appVersion, installRoot: appRoot }));
     return;
   }
   const manifest = await validatePackage(source, name, 'installation');
   const journal: UpdateJournal = {
-    previous: updateFolder(parent, 'previous', name),
-    stage: updateFolder(parent, 'update', name),
+    previous: updateFolderName('previous', name),
+    stage: updateFolderName('update', name),
     oldAssets: [],
     newAssetSha256: '',
   };
+  const [previous, stage] = [path.join(parent, journal.previous), path.join(parent, journal.stage)];
   try {
-    await stagePackageAssets(source, journal.stage);
-    const nextMarker = await templateMarker(journal.stage, source, name, manifest.version, appVersion);
+    await stagePackageAssets(source, stage);
+    const nextMarker = await templateMarker(stage, source, name, manifest.version, appVersion, appRoot);
     journal.newAssetSha256 = JSON.parse(nextMarker).assetSha256;
     for (const asset of PACKAGE_ASSETS) if (await optionalStat(path.join(destination, asset))) journal.oldAssets.push(asset);
-    await fs.mkdir(journal.previous);
+    await fs.mkdir(previous);
     await writeWhole(parent, name, journalPath, JSON.stringify(journal));
     try {
       for (const asset of PACKAGE_ASSETS) {
-        if (journal.oldAssets.includes(asset)) await renameWhenFree(path.join(destination, asset), path.join(journal.previous, asset));
-        const fresh = path.join(journal.stage, asset);
+        if (journal.oldAssets.includes(asset)) await renameWhenFree(path.join(destination, asset), path.join(previous, asset));
+        const fresh = path.join(stage, asset);
         if (await optionalStat(fresh)) await renameWhenFree(fresh, path.join(destination, asset));
       }
       await writeWhole(parent, name, path.join(destination, TEMPLATE_MARKER), nextMarker);
     } catch (error) {
-      await settleUpdate(destination, parent, name, journalPath);
+      await settleUpdate(destination, name, journalPath);
       throw error;
     }
     await fs.rm(journalPath, { force: true });
     log.info(`Updated the built-in ${name} server in ${destination} to FLUJO ${appVersion}.`);
   } finally {
     if (!(await optionalStat(journalPath))) {
-      await fs.rm(journal.stage, { recursive: true, force: true });
-      await fs.rm(journal.previous, { recursive: true, force: true });
+      await fs.rm(stage, { recursive: true, force: true });
+      await fs.rm(previous, { recursive: true, force: true });
     }
   }
 }
@@ -541,26 +577,39 @@ function processIsAlive(pid: number): boolean {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
+    return fileErrorCode(error) === 'EPERM';
   }
 }
 
 const UPDATE_LOCK_STALE_MS = 10 * 60_000;
+const UPDATE_LOCK_WAIT_MS = 2 * 60_000;
 
-/** One updater per copy across processes; a lock whose process is gone or that is stale is taken over. */
-async function takeUpdateLock(lock: string): Promise<boolean> {
+/** One attempt at the cross-process lock; a stale lock is moved aside first, so only one process can take it over. */
+async function tryUpdateLock(lock: string): Promise<boolean> {
   try {
     await fs.mkdir(lock);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    if (fileErrorCode(error) !== 'EEXIST') throw error;
     const owner = await readJsonFile<{ pid?: number; at?: number }>(path.join(lock, 'owner.json'));
     const since = owner?.at ?? (await optionalStat(lock))?.mtimeMs ?? 0;
     const held = Date.now() - since < UPDATE_LOCK_STALE_MS && (owner?.pid === undefined || processIsAlive(owner.pid));
     if (held) return false;
-    await fs.rm(lock, { recursive: true, force: true });
-    try { await fs.mkdir(lock); } catch { return false; }
+    const stale = `${lock}-stale-${randomUUID()}`;
+    try { await fs.rename(lock, stale); } catch { return false; }
+    await fs.rm(stale, { recursive: true, force: true });
+    return false;
   }
   await fs.writeFile(path.join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, at: Date.now() }));
+  return true;
+}
+
+/** Wait, within a time limit, while another process updates the copy. */
+async function takeUpdateLock(lock: string): Promise<boolean> {
+  const deadline = Date.now() + UPDATE_LOCK_WAIT_MS;
+  while (!(await tryUpdateLock(lock))) {
+    if (Date.now() > deadline) return false;
+    await new Promise(resolve => { setTimeout(resolve, 200); });
+  }
   return true;
 }
 
@@ -568,19 +617,22 @@ const copyQueues = new Map<string, Promise<void>>();
 
 /**
  * Settle a stopped update and bring an unedited copy up to date. Calls for the
- * same copy wait for each other; another process updating it is left alone.
- * Never fails the caller: the copy keeps working as it is, and the next start
- * tries again.
+ * same copy wait for each other, and for another process updating it. Never
+ * fails the caller: the copy keeps working as it is, and the next start tries
+ * again.
  */
 function maintainCopy(destination: string, source: string, appRoot: string, name: string): Promise<void> {
   const key = process.platform === 'win32' ? destination.toLowerCase() : destination;
   const run = (copyQueues.get(key) ?? Promise.resolve()).then(async () => {
     const parent = path.dirname(destination);
     const lock = path.join(parent, `.flujo-lock-${name}`);
-    if (!(await takeUpdateLock(lock))) return;
+    if (!(await takeUpdateLock(lock))) {
+      log.warn(`Another FLUJO has been updating the built-in ${name} server in ${destination} for a while; starting it as it is.`);
+      return;
+    }
     try {
       const journalPath = path.join(parent, `.flujo-journal-${name}.json`);
-      if (await optionalStat(journalPath)) await settleUpdate(destination, parent, name, journalPath);
+      await settleUpdate(destination, name, journalPath);
       for (const entry of await fs.readdir(parent)) {
         if (leftoverOf(name).test(entry)) await fs.rm(path.join(parent, entry), { recursive: true, force: true });
       }
@@ -620,7 +672,7 @@ async function clonePackage(root: string, appRoot: string, name: string): Promis
     // No npm install or browser download is needed, including external data roots.
     await ensureDependencies(stage, appRoot, name);
     await fs.writeFile(path.join(stage, TEMPLATE_MARKER),
-      await templateMarker(stage, source, name, manifest.version, await installedAppVersion(appRoot)), { flag: 'wx' });
+      await templateMarker(stage, source, name, manifest.version, await installedAppVersion(appRoot), appRoot), { flag: 'wx' });
     try {
       await fs.rename(stage, destination);
     } catch (error) {

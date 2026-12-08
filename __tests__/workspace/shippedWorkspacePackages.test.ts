@@ -238,13 +238,47 @@ describe('workspace copies of shipped application packages', () => {
   it('never swaps a copy between installations of the same or an older version that share the data folder', async () => {
     await release('3.50.0');
     await createWorkspace('shared-newer');
-    await release('3.50.0-beta.2');
-    await write('mcp-servers/bash/src/index.ts', 'pre-release version');
-    await ensureShippedWorkspacePackages(getWorkspaceDir('shared-newer'));
-    await release('3.50.0');
-    await write('mcp-servers/bash/src/index.ts', 'same version, other checkout');
+    const older = path.join(fixture, 'older-installation');
+    await fs.cp(application, older, { recursive: true });
+    await fs.writeFile(path.join(older, 'package.json'), JSON.stringify({ name: 'flujo-ai', version: '3.50.0-beta.2' }));
+    await fs.writeFile(path.join(older, 'mcp-servers/bash/src/index.ts'), 'pre-release version');
+    await ensureShippedWorkspacePackages(getWorkspaceDir('shared-newer'), older, ['bash']);
+    await write('mcp-servers/bash/src/index.ts', 'same version, other build');
     await ensureShippedWorkspacePackages(getWorkspaceDir('shared-newer'));
     await expect(fs.readFile(copied('shared-newer', 'bash/src/index.ts'), 'utf8')).resolves.toBe('original source');
+  });
+
+  it('follows the installation that made the copy back to an older version', async () => {
+    await release('3.50.0');
+    await createWorkspace('rolled-back');
+    await release('3.49.0');
+    await write('mcp-servers/bash/src/index.ts', 'rolled back version');
+    await ensureShippedWorkspacePackages(getWorkspaceDir('rolled-back'));
+    await expect(fs.readFile(copied('rolled-back', 'bash/src/index.ts'), 'utf8')).resolves.toBe('rolled back version');
+  });
+
+  it('keeps an update record it cannot trust, and the files next to it, instead of guessing', async () => {
+    await createWorkspace('foreign-record');
+    await release('3.49.0');
+    await write('mcp-servers/bash/src/index.ts', 'new application version');
+    const parent = path.join(getWorkspaceDir('foreign-record'), 'mcp-servers');
+    const record = path.join(parent, '.flujo-journal-bash.json');
+    await fs.writeFile(record, JSON.stringify({ previous: path.join(fixture, 'elsewhere'), stage: 'x', oldAssets: [], newAssetSha256: 'x' }));
+    await ensureShippedWorkspacePackages(getWorkspaceDir('foreign-record'));
+    await expect(fs.readFile(record, 'utf8')).resolves.toContain('elsewhere');
+    await expect(fs.readFile(copied('foreign-record', 'bash/src/index.ts'), 'utf8')).resolves.toBe('original source');
+  });
+
+  it('takes over an update lock whose process is gone', async () => {
+    await createWorkspace('stale-lock');
+    await release('3.49.0');
+    await write('mcp-servers/bash/src/index.ts', 'new application version');
+    const lock = path.join(getWorkspaceDir('stale-lock'), 'mcp-servers', '.flujo-lock-bash');
+    await fs.mkdir(lock);
+    await fs.writeFile(path.join(lock, 'owner.json'), JSON.stringify({ pid: 2 ** 22 + 7, at: Date.now() }));
+    await ensureShippedWorkspacePackages(getWorkspaceDir('stale-lock'));
+    await expect(fs.readFile(copied('stale-lock', 'bash/src/index.ts'), 'utf8')).resolves.toBe('new application version');
+    await expect(fs.stat(lock)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('lets two servers starting together update the shared copy once', async () => {
