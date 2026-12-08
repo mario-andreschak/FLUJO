@@ -1189,16 +1189,13 @@ export class MCPService {
             );
 
             try {
-              const updatedConfig = {
-                ...streamableConfig,
-                oauthScopes: ["read"],
-              };
               await withServerConfigTurn(async (turn) => {
                 const configs = await this.loadServerConfigs();
                 if (!Array.isArray(configs)) return;
                 const configIndex = configs.findIndex((c) => c.name === config.name);
-                if (configIndex === -1) return;
-                configs[configIndex] = updatedConfig;
+                const stored = configs[configIndex];
+                if (stored?.transport !== "streamable" || stored.oauthScopes?.length) return;
+                configs[configIndex] = { ...stored, oauthScopes: ["read"] };
                 await saveConfig(new Map(configs.map((c) => [c.name, c])), turn);
                 log.info(`Updated config for ${config.name} to enable OAuth`);
               });

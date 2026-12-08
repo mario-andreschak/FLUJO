@@ -158,7 +158,7 @@ async function saveUpdate(
       `updateServerConfig: Failed to load configs:`,
       configsResult.error,
     );
-    return configsResult;
+    return { ...configsResult, statusCode: configsResult.statusCode ?? 500 };
   }
 
   const configs = configsResult;

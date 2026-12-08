@@ -69,7 +69,7 @@ async function POST_handler(request: NextRequest) {
       const configs = await loadServerConfigs();
       if (!Array.isArray(configs)) return configs;
       const latest = configs.find(config => config.name === serverName);
-      if (!latest || latest.transport !== 'streamable') return { success: false, error: 'Server configuration not found or not streamable' };
+      if (!latest || latest.transport !== 'streamable') return { success: false, error: 'Server configuration not found or not streamable', statusCode: 404 };
       const cleared: MCPStreamableConfig = {
         ...latest,
         oauthTokens: undefined,
@@ -81,6 +81,9 @@ async function POST_handler(request: NextRequest) {
       };
       return saveConfig(new Map(configs.map(config => [config.name, config.name === serverName ? cleared : config])), turn);
     });
+    if (saveResult.statusCode === 404) {
+      return NextResponse.json({ error: saveResult.error }, { status: 404 });
+    }
     if (!saveResult.success) {
       log.error('Failed to save updated configuration', saveResult);
       return NextResponse.json(

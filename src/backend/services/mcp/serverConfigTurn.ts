@@ -5,7 +5,8 @@ import { getWorkspaceDataDir } from '@/utils/workspace';
 
 const log = createLogger('backend/services/mcp/serverConfigTurn');
 
-const TURN: unique symbol = Symbol('serverConfigTurn');
+// Symbol.for: a turn handed out by one bundle's copy of this module is valid in every other copy.
+const TURN: unique symbol = Symbol.for('flujo.serverConfigTurn') as typeof TURN;
 
 /**
  * Proof that the caller holds the app list's turn in its workspace. Only
