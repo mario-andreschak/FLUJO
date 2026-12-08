@@ -71,7 +71,7 @@ const blankModelDraft = (): Model => ({
 } as Model);
 
 export default function ModelClient() {
-  const { t } = useI18n();
+  const { t, formatList } = useI18n();
   const router = useRouter();
   const searchParams = useSearchParams();
   const [models, setModels] = useState<Model[]>([]);
@@ -355,9 +355,18 @@ export default function ModelClient() {
     try {
       const service = getModelService();
       const result = await service.deleteModel(modelId);
-      const updatedModels = await service.loadModels();
-      setModels(updatedModels);
-      if (!result.success && updatedModels.some((model) => model.id === modelId)) setError(t('models.deleteFailed'));
+      if (result.success) {
+        setModels(await service.loadModels());
+        return;
+      }
+      const reloaded = await service.tryLoadModels();
+      if (reloaded) setModels(reloaded);
+      const current = reloaded ?? models;
+      if (!current.some((model) => model.id === modelId)) return;
+      const policies = current.filter((model) => model.fallbackPolicy?.modelIds?.includes(modelId));
+      setError(policies.length > 0
+        ? t('models.deleteInPolicy', { policies: formatList(policies.map((policy) => policy.displayName || policy.name)) })
+        : t('models.deleteFailed'));
     } catch (error) {
       log.error('Failed to delete model', error);
       setError(t('models.deleteFailed'));

@@ -5,13 +5,14 @@ const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn(), refre
 let mockModels: Model[] = [];
 const mockLoadModels = jest.fn(async () => mockModels);
 const mockDeleteModel = jest.fn();
+const mockTryLoadModels = jest.fn(async (): Promise<Model[] | null> => mockModels);
 
 jest.mock('next/navigation', () => ({
   useRouter: () => mockRouter,
   useSearchParams: () => new URLSearchParams(''),
 }));
 jest.mock('@/frontend/services/model', () => ({
-  getModelService: () => ({ loadModels: mockLoadModels, deleteModel: mockDeleteModel }),
+  getModelService: () => ({ loadModels: mockLoadModels, tryLoadModels: mockTryLoadModels, deleteModel: mockDeleteModel }),
   modelService: { fetchProviderModels: jest.fn(async () => []) },
 }));
 let mockFlows: unknown[] = [];
@@ -36,7 +37,10 @@ jest.mock('@/frontend/components/shared/StickySearchBar', () => ({
 }));
 jest.mock('@/frontend/hooks/useAutoFocusSearch', () => ({ useAutoFocusSearch: () => ({ current: null }) }));
 jest.mock('@/frontend/contexts/I18nContext', () => ({
-  useI18n: () => ({ t: (key: string) => key, formatList: (values: string[]) => [...values].join(', ') }),
+  useI18n: () => ({
+    t: (key: string, values?: Record<string, string>) => (values ? `${key} ${Object.values(values).join(' ')}` : key),
+    formatList: (values: string[]) => [...values].join(', '),
+  }),
 }));
 jest.mock('@/frontend/contexts/AskFlujoContext', () => ({ useAskFlujoPage: jest.fn() }));
 
@@ -47,7 +51,7 @@ const model = { id: 'm1', provider: 'openai', name: 'gpt-fixture', displayName: 
 async function deleteFixtureModel(clicks: number) {
   render(<ModelClient />);
   fireEvent.click(await screen.findByRole('button', { name: 'Delete Fixture model' }));
-  const dialog = await screen.findByRole('dialog', { name: 'common.deleteConfirm.title' });
+  const dialog = await screen.findByRole('dialog', { name: /^common.deleteConfirm.title/ });
   expect(mockDeleteModel).not.toHaveBeenCalled();
   const confirm = within(dialog).getByRole('button', { name: 'models.card.deleteAria' });
   await act(async () => {
@@ -78,6 +82,22 @@ describe('deleting a model (#1509)', () => {
     mockDeleteModel.mockResolvedValue({ success: false, error: 'disk busy' });
     await deleteFixtureModel(1);
     expect(await screen.findByText('models.deleteFailed')).toBeInTheDocument();
+  });
+
+  it('keeps the list and says so when the delete and the reload both fail', async () => {
+    mockDeleteModel.mockResolvedValue({ success: false, error: 'server restarting' });
+    mockTryLoadModels.mockResolvedValueOnce(null);
+    await deleteFixtureModel(1);
+    expect(await screen.findByText('models.deleteFailed')).toBeInTheDocument();
+    expect(screen.getByText('Fixture model')).toBeInTheDocument();
+  });
+
+  it('names the fallback policy that keeps the model from being deleted', async () => {
+    const policy = { id: 'p1', provider: 'openai', name: 'policy', displayName: 'Night shift', fallbackPolicy: { modelIds: ['m1'] } } as unknown as Model;
+    mockModels = [model, policy];
+    mockDeleteModel.mockResolvedValue({ success: false, error: 'Remove this model from its fallback policies before deleting it' });
+    await deleteFixtureModel(1);
+    expect(await screen.findByText('models.deleteInPolicy Night shift')).toBeInTheDocument();
   });
 
   it('stays quiet when the model is already gone', async () => {
