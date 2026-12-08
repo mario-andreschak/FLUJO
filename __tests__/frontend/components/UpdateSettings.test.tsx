@@ -28,7 +28,7 @@ describe('update eligibility', () => {
     }) });
     render(<UpdateSettings />);
     fireEvent.click(screen.getByRole('button', { name: 'Check now' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('newer versioned FLUJO installer');
+    expect(await screen.findByRole('alert')).toHaveTextContent('download and run a newer FLUJO installer');
     expect(screen.getByText(/Installed source:/)).toHaveTextContent('v3.45.2 · abcdef123456');
     // A pinned install never offers an in-app update it cannot perform (#1283).
     expect(screen.queryByRole('button', { name: 'Update now' })).toBeNull();

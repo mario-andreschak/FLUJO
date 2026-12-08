@@ -26,7 +26,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. A fresh instanc
 - **Open the page**: `node scripts/flujo-drive.mjs open /automation/waves` → heading "Waves", the Day view.
 - **Switch to the map**: `node scripts/flujo-drive.mjs click /automation/waves --role button --name "Playground" --then-shot waves-playground.png` → the Playground with "Simple" and "Expert" buttons and flow and connection counts.
 - **Show more detail**: use `steps`: click button "Playground", click button "Expert", then shot.
-- **Check the FACTORY view**: `node scripts/flujo-drive.mjs click /automation/waves --role button --name "FACTORY swarm" --then-aria waves-factory.aria.txt` → on a normal instance, "FACTORY is not configured for this FLUJO instance."
+- **Check the FACTORY view** (only on an instance started with the FACTORY settings): `node scripts/flujo-drive.mjs click /automation/waves --role button --name "FACTORY swarm" --then-aria waves-factory.aria.txt` → the FACTORY cells and tasks. On a normal instance there is no "FACTORY swarm" button.
 - **Proof**: an ARIA snapshot and a screenshot of the Day view and of the Playground.
 
 ## Gotchas
@@ -34,5 +34,5 @@ Preconditions: a throwaway instance from the verify-flujo skill. A fresh instanc
 - The browser remembers the last view, but each flujo-drive command starts a fresh browser, so the page always opens on "Day". A real user may land on "Playground" instead.
 - Clicks match names loosely and take the first match: `--name "Day"` also matches "Previous day" and "Next day". The "Day" view button comes first on the page, so it works, but do not rely on it for the arrows; use their full names.
 - The map reloads every 30 seconds; on a slow machine the first load shows "Loading your calendar…" or "Building your automation map…". Wait for text before taking proof.
-- "FACTORY" only works when the FLUJO server was started with the FACTORY observatory settings (an address on 127.0.0.1, a token and an ID). Without them the view only shows a warning, which is expected, not a failure.
+- "FACTORY" only works when the FLUJO server was started with the FACTORY observatory settings (an address on 127.0.0.1, a token and an ID). Without them the "FACTORY swarm" button is hidden and a view saved as FACTORY opens on "Day"; that is expected, not a failure. With them but FACTORY unreachable, the button stays and the view shows "FACTORY is unavailable."
 - On narrow screens the month calendar is behind a "Choose date" button.

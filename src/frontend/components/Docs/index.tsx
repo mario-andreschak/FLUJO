@@ -203,6 +203,11 @@ export default function Docs() {
     }).filter((g) => g.endpoints.length > 0);
   }, [query]);
 
+  const groupName = (group: { id: string; name: string }) => {
+    const keys = GROUP_MESSAGE_KEYS[group.id as keyof typeof GROUP_MESSAGE_KEYS];
+    return keys ? t(keys.name) : group.name;
+  };
+
   return (
     <>
       <PageHeader
@@ -279,12 +284,28 @@ export default function Docs() {
         <Typography color="text.secondary">{t('docs.noMatches', { query })}</Typography>
       )}
 
+      {filteredGroups.length > 1 && (
+        <Box component="nav" aria-label={t('docs.contents')} sx={{ mb: 4 }}>
+          <Typography variant="subtitle2" gutterBottom>{t('docs.contents')}</Typography>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+            {filteredGroups.map((group) => (
+              <Chip
+                key={group.id}
+                component="a"
+                href={`#${group.id}`}
+                clickable
+                variant="outlined"
+                label={`${groupName(group)} (${group.endpoints.length})`}
+              />
+            ))}
+          </Box>
+        </Box>
+      )}
+
       {filteredGroups.map((group) => (
-        <Box key={group.id} sx={{ mb: 4 }} id={group.id}>
+        <Box key={group.id} sx={{ mb: 4, scrollMarginTop: 96 }} id={group.id}>
           <Typography variant="h6" gutterBottom>
-            {GROUP_MESSAGE_KEYS[group.id as keyof typeof GROUP_MESSAGE_KEYS]
-              ? t(GROUP_MESSAGE_KEYS[group.id as keyof typeof GROUP_MESSAGE_KEYS].name)
-              : group.name}
+            {groupName(group)}
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
             {GROUP_MESSAGE_KEYS[group.id as keyof typeof GROUP_MESSAGE_KEYS]

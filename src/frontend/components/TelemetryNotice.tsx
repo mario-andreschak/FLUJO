@@ -56,7 +56,7 @@ export default function TelemetryNotice() {
   ) => {
     const current = {
       enabled: settings.telemetry?.enabled !== false,
-      notifyDaily: settings.telemetry?.notifyDaily !== false,
+      notifyDaily: settings.telemetry?.notifyDaily === true,
     };
     await updateSettings({
       ...settings,

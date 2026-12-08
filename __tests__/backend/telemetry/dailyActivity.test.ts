@@ -114,6 +114,23 @@ describe('anonymous daily activity telemetry', () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
+  it('shows the notice on the first day only, unless daily notices are turned on (#1569)', async () => {
+    const days = ['2026-07-29T12:00:00.000Z', '2026-07-30T12:00:00.000Z', '2026-07-31T12:00:00.000Z'];
+    const once: boolean[] = [];
+    for (const day of days) once.push((await checkDailyActivity(new Date(day))).shouldNotify);
+    expect(once).toEqual([true, false, false]);
+
+    store.set(StorageKey.SPEECH_SETTINGS, {
+      speech: { enabled: true },
+      telemetry: { enabled: true, notifyDaily: true },
+    });
+    const daily: boolean[] = [];
+    for (const day of ['2026-08-01T12:00:00.000Z', '2026-08-02T12:00:00.000Z']) {
+      daily.push((await checkDailyActivity(new Date(day))).shouldNotify);
+    }
+    expect(daily).toEqual([true, true]);
+  });
+
   it('keeps sharing while honoring "don’t notify again"', async () => {
     store.set(StorageKey.SPEECH_SETTINGS, {
       speech: { enabled: true },

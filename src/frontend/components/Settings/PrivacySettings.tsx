@@ -23,7 +23,7 @@ export default function PrivacySettings() {
   const [countUnavailable, setCountUnavailable] = useState(false);
   const telemetry = {
     enabled: settings.telemetry?.enabled !== false,
-    notifyDaily: settings.telemetry?.notifyDaily !== false,
+    notifyDaily: settings.telemetry?.notifyDaily === true,
   };
 
   const updateTelemetry = (patch: Partial<typeof telemetry>) =>
