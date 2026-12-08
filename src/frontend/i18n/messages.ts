@@ -61,7 +61,6 @@ const messageRows = {
   'nav.helpPages': ['FLUJO help', 'Ayuda de FLUJO', 'FLUJO-Hilfe', 'Aide FLUJO', 'Guida di FLUJO', 'Ajuda do FLUJO', 'FLUJO 帮助'],
   'nav.settings': ['Settings', 'Configuración', 'Einstellungen', 'Paramètres', 'Impostazioni', 'Configurações', '设置'],
   'nav.tagline': ['Private AI, made simple', 'IA privada, sin complicaciones', 'Private KI, ganz einfach', 'L’IA privée, en toute simplicité', 'IA privata, resa semplice', 'IA privada, de forma simples', '私有 AI，简单易用'],
-  'nav.privateDevice': ['Private on this device', 'Privado en este dispositivo', 'Privat auf diesem Gerät', 'Privé sur cet appareil', 'Privato su questo dispositivo', 'Privado neste dispositivo', '仅存于此设备'],
   'nav.privateWorkspace': ['Private workspace on this device', 'Espacio privado en este dispositivo', 'Privater Arbeitsbereich auf diesem Gerät', 'Espace privé sur cet appareil', 'Spazio privato su questo dispositivo', 'Espaço privado neste dispositivo', '此设备上的私有工作区'],
   'nav.primaryAria': ['Primary navigation', 'Navegación principal', 'Hauptnavigation', 'Navigation principale', 'Navigazione principale', 'Navegação principal', '主导航'],
   'nav.openMenu': ['Open navigation menu', 'Abrir menú de navegación', 'Navigationsmenü öffnen', 'Ouvrir le menu de navigation', 'Apri il menu di navigazione', 'Abrir menu de navegação', '打开导航菜单'],
