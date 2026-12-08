@@ -151,7 +151,8 @@ export function repoFacts(cwd) {
   return {
     exists: (file) => existsSync(path.join(cwd, file)),
     read,
-    topLevel: new Set(readdirSync(cwd, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name)),
+    topLevel: new Set(readdirSync(cwd, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name !== '.git').map((entry) => entry.name)),
     scripts,
     ci: ciCommands(workflows, scripts),
     eslintConfig: read('eslint.config.mjs'),
