@@ -246,20 +246,12 @@ export async function loadWorkspaceProjectRoots(): Promise<string[]> {
 const PROJECT_AWARE_PACKAGES = new Set(['bash', 'filesystem']);
 
 /**
- * The project folder to send with a chat's tool call, only for the local
- * shipped bash/filesystem servers — remote or third-party servers never get
- * host paths through tool-call metadata.
+ * Whether a server is a local shipped bash/filesystem server, the only kind
+ * that receives a chat's folders with each tool call (`_meta.flujo`).
  */
-export async function projectDirForToolCall(
-  config: MCPServerConfig | null,
-  conversationId: string,
-): Promise<string | undefined> {
-  if (!config || config.transport !== 'stdio' || config.isolation !== undefined || config.trustedHost !== undefined) return undefined;
+export function isProjectAwareServer(config: MCPServerConfig | null | undefined): config is MCPServerConfig {
+  if (!config || config.transport !== 'stdio' || config.isolation !== undefined || config.trustedHost !== undefined) return false;
   const descriptor = shippedDescriptorForConfig(config);
-  if (!descriptor || !PROJECT_AWARE_PACKAGES.has(descriptor.packageDirectory)) return undefined;
-  try {
-    return await resolveConversationProjectDir(conversationId);
-  } catch {
-    return undefined;
-  }
+  return Boolean(descriptor && PROJECT_AWARE_PACKAGES.has(descriptor.packageDirectory));
 }
+

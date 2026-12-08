@@ -42,7 +42,7 @@ describe('MCP config global bindings', () => {
         value: '${global:GITHUB_TOKEN}',
         metadata: { isSecret: true },
       },
-    }));
+    }, { removed: [], renames: {} }));
   });
 
   it('recognizes a directly typed header ${global:NAME} binding and emits it verbatim', () => {

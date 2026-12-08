@@ -5,7 +5,7 @@ import { createLogger } from '@/utils/logger';
 import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
 import { loadItem, saveItem, writeFileAtomic, runInWriteChain } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
-import { normalizeRunResourceSettings, type ToolResultLimitPatch } from '@/shared/toolResultLimit';
+import { normalizeRunResourceSettings, toolResultLimitUpdate, type ToolResultLimitPatch } from '@/shared/toolResultLimit';
 import {
   RUN_RESOURCE_SCHEME,
   RunResourceEntry,
@@ -163,9 +163,7 @@ export async function updateToolResultLimitSettings(patch: ToolResultLimitPatch)
   return runInWriteChain(StorageKey.RUN_RESOURCE_SETTINGS, async () => {
     const stored = await loadItem<Partial<RunResourceSettings>>(StorageKey.RUN_RESOURCE_SETTINGS, {});
     const current = stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
-    const normalized = normalizeRunResourceSettings(current);
-    // Keep the mode explicit from now on so a later default change cannot flip it.
-    const next = { ...current, toolResultLimitMode: normalized.toolResultLimitMode, ...patch };
+    const next = toolResultLimitUpdate(current, patch);
     await saveItem(StorageKey.RUN_RESOURCE_SETTINGS, next);
     settingsCache.delete(workspaceCacheKey('run-resource-settings'));
     return normalizeRunResourceSettings(next);

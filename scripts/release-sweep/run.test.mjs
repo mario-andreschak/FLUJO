@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { EXIT, assertThrowawayData, chooseTarget, countResults, isInside, main, renderReport, sweep, throwawayRoots } from './run.mjs';
+import {
+  EXIT, assertThrowawayData, chooseTarget, countResults, emptyNpmSettings, isInside, main, npmCli, renderReport, sweep, throwawayRoots,
+} from './run.mjs';
 
 const answer = (body, status = 200) => async () => ({ ok: status === 200, status, json: async () => body });
 
@@ -19,6 +24,18 @@ test('a target is chosen explicitly, never port 4200, and never two at once', ()
   assert.throws(() => chooseTarget({ release: 'latest' }, undefined), /version such as/);
   assert.throws(() => chooseTarget({ release: '1.0.0', launch: true }, undefined), /Pick one target/);
   assert.throws(() => chooseTarget({ launch: true, mode: 'prod' }, undefined), /dev or start/);
+});
+
+test('the release install gives npm settings it accepts: the public registry and separate empty user and global files', () => {
+  const sandbox = mkdtempSync(path.join(os.tmpdir(), 'flujo-sweep-npm-settings-'));
+  try {
+    const result = spawnSync(process.execPath, [npmCli(), 'config', 'get', 'registry', ...emptyNpmSettings(sandbox)],
+      { cwd: sandbox, encoding: 'utf8', windowsHide: true });
+    assert.equal(result.status, 0, `npm refused the sweep's settings: ${result.stdout}${result.stderr}`);
+    assert.match(result.stdout, /^https:\/\/registry\.npmjs\.org\/?\s*$/);
+  } finally {
+    rmSync(sandbox, { recursive: true, force: true });
+  }
 });
 
 test('only an instance whose data sits in a temporary folder may be swept', async () => {

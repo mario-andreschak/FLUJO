@@ -205,9 +205,9 @@ try {
   const files = {
     'db/encryption_key.json': JSON.stringify(privateProfile.metadata),
     'db/worker-bootstrap-secrets.json': JSON.stringify(privateProfile.bootstrap),
-    // Configured MCP roots are an opt-in restriction; enable it so the smoke
+    // Folder access "always" limits every call to the configured roots, so the smoke
     // verifies Windows-to-worker root remapping instead of the default host root.
-    'db/speech_settings.json': JSON.stringify({ experimental: { restrictMcpFilesystemToRoots: true } }),
+    'db/speech_settings.json': JSON.stringify({ mcp: { folderAccess: 'always' } }),
     'db/mcp_servers.json': JSON.stringify({ filesystem: {
       name: 'filesystem', transport: 'stdio', command: 'node',
       args: [`${sourceFilesystemRoot}\\dist\\index.js`], rootPath: sourceFilesystemRoot,
@@ -616,9 +616,9 @@ async function performSmoke() {
   const files = {
     'db/encryption_key.json': JSON.stringify(privateProfile.metadata),
     'db/worker-bootstrap-secrets.json': JSON.stringify(privateProfile.bootstrap),
-    // Configured MCP roots are an opt-in restriction; enable it so the smoke
+    // Folder access "always" limits every call to the configured roots, so the smoke
     // verifies Windows-to-worker root remapping instead of the default host root.
-    'db/speech_settings.json': JSON.stringify({ experimental: { restrictMcpFilesystemToRoots: true } }),
+    'db/speech_settings.json': JSON.stringify({ mcp: { folderAccess: 'always' } }),
     'db/mcp_servers.json': JSON.stringify({ filesystem: {
       name: 'filesystem', transport: 'stdio', command: 'node',
       args: [`${sourceFilesystemRoot}\\dist\\index.js`], rootPath: sourceFilesystemRoot,

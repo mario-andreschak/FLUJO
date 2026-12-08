@@ -476,6 +476,8 @@ export async function executeNativeReadResource(
         owningNodeId,
         undefined,
         'model',
+        undefined,
+        ctx.conversationId ? { conversationId: ctx.conversationId } : undefined,
       );
       const data = toolResult.data as CallToolResult | undefined;
       if (!toolResult.success || !data || data.isError) {

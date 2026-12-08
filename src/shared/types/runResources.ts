@@ -145,8 +145,9 @@ export interface RunResourceSettings {
    */
   replaceLargeTextWithStub: boolean;
   /**
-   * Master switch for the tool result size limit (Settings → Experimental
-   * features → Context management, issue #1226). Off by default.
+   * Master switch for the tool result size limit (Settings → Advanced →
+   * Context management, issues #1226 and #1491). Off by default: results go to
+   * the model whole.
    *
    * On: a result over the limit (see `toolResultLimitMode`) is stored as a run
    * resource and the model sees a head+tail preview carrying its URI.
@@ -154,11 +155,14 @@ export interface RunResourceSettings {
    * window (over half of it, see `resolveToolResultBound` in
    * `src/shared/toolResultLimit.ts`), which is still moved, with a note saying
    * why, so the run degrades instead of failing.
+   *
+   * Missing on a stored settings file ⇒ off, unless that file holds a custom
+   * size someone picked (see `normalizeRunResourceSettings`).
    */
   toolResultTruncationEnabled: boolean;
   /**
    * How the byte limit is chosen while the switch is on (issue #1226):
-   *  - 'auto' (default): 16 KiB, growing with the model's context window to at
+   *  - 'auto': 16 KiB, growing with the model's context window to at
    *    most 64 KiB (see `autoToolResultBytes`). The full result stays readable
    *    through its run resource.
    *  - 'custom': `toolResultMaxBytes`.
@@ -195,7 +199,7 @@ export const DEFAULT_RUN_RESOURCE_SETTINGS: RunResourceSettings = {
   maxResourceBytes: 50 * 1024 * 1024,
   maxConversationBytes: 256 * 1024 * 1024,
   replaceLargeTextWithStub: false,
-  toolResultTruncationEnabled: true,
+  toolResultTruncationEnabled: false,
   toolResultLimitMode: 'auto',
   toolResultMaxLines: DEFAULT_TOOL_RESULT_MAX_LINES,
   toolResultMaxBytes: DEFAULT_TOOL_RESULT_MAX_BYTES,

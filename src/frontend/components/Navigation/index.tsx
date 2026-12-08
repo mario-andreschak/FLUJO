@@ -3,7 +3,6 @@
 import {
   AppBar,
   Box,
-  Chip,
   Drawer,
   IconButton,
   List,
@@ -643,35 +642,6 @@ export default function Navigation() {
           </Suspense>
 
           <AskFlujoButton />
-
-          {!isCompact && (
-            <Chip
-              data-app-private-chip
-              size="small"
-              label={t('nav.privateDevice')}
-              icon={
-                <Box
-                  component="span"
-                  sx={{
-                    width: 7,
-                    height: 7,
-                    ml: 0.4,
-                    borderRadius: '50%',
-                    bgcolor: 'primary.main',
-                    boxShadow: `0 0 10px ${theme.palette.primary.main}`,
-                  }}
-                />
-              }
-              sx={{
-                height: 34,
-                border: 1,
-                borderColor: 'divider',
-                color: 'text.secondary',
-                bgcolor: alpha(theme.palette.background.paper, 0.5),
-                '& .MuiChip-label': { px: 1, fontSize: '0.72rem' },
-              }}
-            />
-          )}
 
           <LanguageMenu />
 

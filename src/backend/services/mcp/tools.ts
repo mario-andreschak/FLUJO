@@ -39,6 +39,7 @@ import { assertMcpIsolationDispatch, getManagedMcpIsolation, assertIsolatedMcpAr
 import { McpIsolationError } from '../security/isolatedMcp';
 import { TrustedHostMcpError } from '../security/trustedHostMcp';
 import { getManagedTrustedHost } from './trustedHost';
+import type { ToolCallFolders } from './roots';
 import {
   assertExecutionToolDispatch,
   assertExecutionExtensionCurrent,
@@ -145,7 +146,7 @@ export async function callTool(
   executionExtensionContext?: ExecutionExtensionContext,
   verifyProtectedRecipient?: () => Promise<void>,
   trustedConversationId?: string,
-  projectDir?: string,
+  folders: ToolCallFolders = {},
 ): Promise<MCPServiceResponse> {
   const originatingInputContext = trustedConversationId ? getElicitationContext(serverName) : undefined;
   log.debug("Entering callTool method");
@@ -271,7 +272,7 @@ export async function callTool(
       arguments: normalizedArgs,
       ...(taskDecision.request && taskDecision.negotiation.generation !== '2026-07-28'
         ? buildTaskAugmentation(taskDecision.ttlMs) : {}),
-      ...(privateMeta ? { _meta: privateMeta } : callerNodeId || ownerScope || projectDir
+      ...(privateMeta ? { _meta: privateMeta } : callerNodeId || ownerScope || folders.cwd || folders.roots
         ? {
             _meta: {
               flujo: {
@@ -279,7 +280,10 @@ export async function callTool(
                 ...(ownerScope ? { ownerScope } : {}),
                 // The calling chat's project folder: the shipped bash and
                 // filesystem servers use it as their default/relative base.
-                ...(projectDir && !isolated && !trustedHost ? { cwd: projectDir } : {}),
+                ...(folders.cwd && !isolated && !trustedHost ? { cwd: folders.cwd } : {}),
+                // Under "Folder access: auto", the folders a project chat's
+                // call is limited to; the servers only let them narrow.
+                ...(folders.roots && !isolated && !trustedHost ? { roots: folders.roots } : {}),
               },
             },
           }

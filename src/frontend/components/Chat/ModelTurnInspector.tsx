@@ -2,9 +2,11 @@
 
 import React, { useMemo, useState } from 'react';
 import {
+  Accordion,
+  AccordionDetails,
+  AccordionSummary,
   Alert,
   Box,
-  Button,
   Chip,
   Divider,
   Paper,
@@ -12,10 +14,13 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
-import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { ModelTurnSnapshot } from '@/shared/types/modelTurn';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
 import ModelTurnJsonPreview from './ModelTurnJsonPreview';
+import ChatMessages from './ChatMessages';
+import { modelTurnChatMessages, type ModelTurnChat } from './modelTurnChatMessages';
+import { AnnotatedHistory } from './DebuggerModelInput';
 import { useKeyedState } from './hooks/useKeyedState';
 import { ArchivedModelTurnValue, isModelTurnInspection, type ModelTurnView } from '@/frontend/services/chat/modelTurnInspection';
 
@@ -211,61 +216,90 @@ function RequestCodeCanvas({ snapshot }: { snapshot: ModelTurnView }) {
   );
 }
 
-function MessageList({
-  messages,
-  provenance,
+const noop = () => undefined;
+
+/** Parsed messages per loaded turn, so switching tabs never parses a large archive again. */
+const parsedChats = new WeakMap<object, ModelTurnChat | null>();
+
+function readChat(
+  source: ArchivedModelTurnValue | ReadonlyArray<unknown> | undefined,
+  turn: { id: string; timestamp: number },
+  conversationId: string,
+): ModelTurnChat | undefined {
+  const cached = source ? parsedChats.get(source) : undefined;
+  if (cached !== undefined) return cached ?? undefined;
+  let chat: ModelTurnChat | undefined;
+  try {
+    chat = modelTurnChatMessages(source, turn, mediaId => chatService.modelTurnMediaUrl(conversationId, turn.id, mediaId));
+  } catch {
+    chat = undefined;
+  }
+  if (source) parsedChats.set(source, chat ?? null);
+  return chat;
+}
+
+/** Archived messages in the same read-only chat bubbles the live chat uses. */
+function ModelTurnBubbles({
+  source,
+  snapshot,
+  conversationId,
+  view,
 }: {
-  messages: ReadonlyArray<FlujoChatMessage | object>;
-  provenance?: ModelTurnSnapshot['provenance'];
+  source: ArchivedModelTurnValue | ReadonlyArray<unknown> | undefined;
+  snapshot: ModelTurnView;
+  conversationId: string;
+  view: 'canonical' | 'wire';
 }) {
-  const [page, setPage] = useKeyedState(messages, 0);
-  const visible = useMemo(() => messages.slice(page * 16, (page + 1) * 16), [messages, page]);
-  const statusById = useMemo(() => {
-    const ids = new Set(visible.map(message => (message as Record<string, unknown>).id));
-    const result = new Map<string, NonNullable<typeof provenance>[number]>();
-    for (const item of provenance ?? []) if (item.id && ids.has(item.id)) result.set(item.id, item);
-    return result;
-  }, [provenance, visible]);
+  const { t } = useI18n();
+  const [display, setDisplay] = useState<'bubbles' | 'annotated'>('bubbles');
+  const { id: dispatchId, timestamp } = snapshot.entry;
+  const chat = useMemo(
+    () => readChat(source, { id: dispatchId, timestamp }, conversationId),
+    [conversationId, dispatchId, source, timestamp],
+  );
+  const provenance = view === 'wire' ? snapshot.provenance ?? [] : [];
+
+  if (!chat) return <ModelTurnJsonPreview value={source} />;
 
   return (
-    <Box sx={{ display: 'grid', gap: 1.25 }}>
-      {visible.map((message, index) => {
-        const id = 'id' in message && typeof message.id === 'string' ? message.id : undefined;
-        const role = 'role' in message && typeof message.role === 'string' ? message.role : 'unknown';
-        const status = id ? statusById.get(id) : undefined;
-        return (
-          <Paper key={id ?? index} variant="outlined" sx={{ overflow: 'hidden' }}>
-            <Box sx={{ px: 1.25, py: 0.75, display: 'flex', gap: 0.75, alignItems: 'center' }}>
-              <Chip size="small" label={role} variant="outlined" />
-              {status && (
-                <Chip
-                  size="small"
-                  label={status.status}
-                  color={status.status === 'sent' || status.status === 'system'
-                    ? 'success'
-                    : status.status === 'emergency-stripped'
-                      ? 'error'
-                      : status.status === 'content-truncated'
-                        ? 'warning'
-                        : 'default'}
-                  variant="outlined"
-                />
-              )}
-              <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto' }}>
-                {page * 16 + index + 1}
-              </Typography>
+    <Box data-testid={`model-turn-${view}-bubbles`}>
+      {chat.system.length > 0 && (
+        <Accordion disableGutters sx={{ mb: 1, boxShadow: 'none', border: 1, borderColor: 'divider', '&:before': { display: 'none' } }}>
+          <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={{ minHeight: 36, '& .MuiAccordionSummary-content': { my: 1 } }}>
+            <Typography variant="caption"><b>{t('chat.debug.systemMessage')}</b></Typography>
+          </AccordionSummary>
+          <AccordionDetails sx={{ pt: 0 }}>
+            <Box component="pre" sx={{ m: 0, maxHeight: 280, overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: '0.75rem', fontFamily: 'inherit' }}>
+              {chat.system.join('\n\n')}
             </Box>
-            <Divider />
-            <ModelTurnJsonPreview value={message} />
-          </Paper>
-        );
-      })}
-      {messages.length > 16 && (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <Button disabled={page === 0} onClick={() => setPage(value => value - 1)}>Previous messages</Button>
-          <Typography variant="caption">Messages {page * 16 + 1}–{Math.min((page + 1) * 16, messages.length)} of {messages.length}</Typography>
-          <Button disabled={(page + 1) * 16 >= messages.length} onClick={() => setPage(value => value + 1)}>Next messages</Button>
-        </Box>
+          </AccordionDetails>
+        </Accordion>
+      )}
+      {provenance.length > 0 && (
+        <ToggleButtonGroup
+          size="small"
+          exclusive
+          value={display}
+          onChange={(_event, value: 'bubbles' | 'annotated' | null) => { if (value) setDisplay(value); }}
+          sx={{ mb: 1 }}
+        >
+          <ToggleButton value="bubbles">{t('chat.debug.modelView')}</ToggleButton>
+          <ToggleButton value="annotated">{t('chat.debug.fullHistory')}</ToggleButton>
+        </ToggleButtonGroup>
+      )}
+      {provenance.length > 0 && display === 'annotated' ? (
+        <AnnotatedHistory provenance={provenance} />
+      ) : chat.messages.length === 0 ? (
+        <Typography variant="body2" color="text.secondary" sx={{ p: 1 }}>
+          {t('chat.debug.noConversation')}
+        </Typography>
+      ) : (
+        <ChatMessages
+          messages={chat.messages}
+          conversationId={`model-turn-${dispatchId}-${view}`}
+          onToggleDisabled={noop}
+          onSplitConversation={noop}
+        />
       )}
     </Box>
   );
@@ -349,8 +383,12 @@ export default function ModelTurnInspector({
           <Alert severity="info" variant="outlined" sx={{ mb: 1.25 }}>
             The canonical node-threaded conversation before provider wire shaping.
           </Alert>
-          {isModelTurnInspection(snapshot) ? <ModelTurnJsonPreview value={snapshot.canonical} />
-            : <MessageList messages={snapshot.canonicalMessages} provenance={snapshot.provenance} />}
+          <ModelTurnBubbles
+            view="canonical"
+            snapshot={snapshot}
+            conversationId={conversationId}
+            source={isModelTurnInspection(snapshot) ? snapshot.canonical : snapshot.canonicalMessages}
+          />
         </>
       )}
 
@@ -359,8 +397,12 @@ export default function ModelTurnInspector({
           <Alert severity="info" variant="outlined" sx={{ mb: 1.25 }}>
             The final hydrated provider-neutral conversation supplied to the adapter.
           </Alert>
-          {isModelTurnInspection(snapshot) ? <ModelTurnJsonPreview value={snapshot.wire} />
-            : <MessageList messages={snapshot.genericWire} />}
+          <ModelTurnBubbles
+            view="wire"
+            snapshot={snapshot}
+            conversationId={conversationId}
+            source={isModelTurnInspection(snapshot) ? snapshot.wire : snapshot.genericWire}
+          />
         </>
       )}
 

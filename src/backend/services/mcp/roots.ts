@@ -1,7 +1,8 @@
 import { registerTaskInputHandler } from './taskInputHandlers';
+import { isInside } from './internal/confinement';
 import fs from 'fs/promises';
 import path from 'path';
-import { pathToFileURL } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { ListRootsRequestSchema, Root } from '@modelcontextprotocol/sdk/types.js';
 import { createLogger } from '@/utils/logger';
@@ -18,18 +19,19 @@ import {
   getWorkspaceDataDir,
   workspaceCacheKey,
 } from '@/utils/workspace';
-import { loadWorkspaceProjectRoots } from '@/backend/services/projects/projectStore';
+import {
+  isProjectAwareServer,
+  loadWorkspaceProjectRoots,
+  readEffectiveChatBinding,
+  resolveConversationProjectDir,
+} from '@/backend/services/projects/projectStore';
+import { DEFAULT_MCP_FOLDER_ACCESS, mcpFolderAccessOf, type McpFolderAccess } from '@/shared/config/mcpFolderAccess';
 
 const log = createLogger('backend/services/mcp/roots');
 
-/** Missing/false intentionally means unrestricted; confinement is opt-in. */
-export function mcpRootsRestrictionEnabled(settings: Settings | undefined): boolean {
-  return settings?.experimental?.restrictMcpFilesystemToRoots === true;
-}
-
 /**
- * Filesystem roots exposed when the user has not opted into MCP roots
- * confinement. Windows needs one entry per mounted drive; POSIX has one root.
+ * Filesystem roots exposed when folder access is not limited. Windows needs
+ * one entry per mounted drive; POSIX has one root.
  */
 export async function unrestrictedHostRoots(): Promise<Root[]> {
   if (process.platform !== 'win32') {
@@ -49,16 +51,106 @@ export async function unrestrictedHostRoots(): Promise<Root[]> {
   return [{ uri: pathToFileURL(fallback).href, name: fallback }];
 }
 
-/** Whether the user turned on "Restrict MCP filesystem access to configured roots". */
-export async function loadMcpRootsRestriction(): Promise<boolean> {
+/** The saved "Folder access" choice (Settings → Folder access). */
+export async function loadMcpFolderAccess(): Promise<McpFolderAccess> {
   try {
     const { loadItem } = await import('@/utils/storage/backend');
     const settings = await loadItem<Settings | undefined>(StorageKey.SPEECH_SETTINGS, undefined);
-    return mcpRootsRestrictionEnabled(settings);
+    return mcpFolderAccessOf(settings);
   } catch (error) {
-    // A settings read failure must not silently turn the opt-in restriction on.
-    log.warn('Could not read the MCP roots restriction setting; using unrestricted roots', error);
-    return false;
+    log.warn(`Could not read the folder access setting; using "${DEFAULT_MCP_FOLDER_ACCESS}"`, error);
+    return DEFAULT_MCP_FOLDER_ACCESS;
+  }
+}
+
+/**
+ * Whether `roots/list` answers with the configured roots (else the whole
+ * computer). One connection serves every chat, so "auto" cannot be decided
+ * here per chat: the shipped bash and filesystem servers get the whole
+ * computer and FLUJO limits each call of a project chat (`foldersForToolCall`);
+ * every other server is limited whenever the workspace has projects.
+ */
+export function rootsListIsRestricted(
+  access: McpFolderAccess,
+  config: MCPServerConfig,
+  workspaceRoots: readonly string[],
+): boolean {
+  if (access === 'off') return false;
+  if (access === 'always') return true;
+  return workspaceRoots.length > 0 && !isProjectAwareServer(config);
+}
+
+/**
+ * The `roots/list` answer. A shipped bash/filesystem server under "auto" also
+ * gets the project folders next to the drives, so a project on a network
+ * share still lies inside the roots its calls are narrowed within.
+ */
+async function rootsListFor(
+  access: McpFolderAccess,
+  config: MCPServerConfig,
+  workspaceRoots: string[],
+): Promise<Root[]> {
+  if (rootsListIsRestricted(access, config, workspaceRoots)) return resolveServerRoots(config, workspaceRoots);
+  const host = await unrestrictedHostRoots();
+  if (access !== 'auto' || !isProjectAwareServer(config)) return host;
+  const seen = new Set(host.map(root => root.uri));
+  const projects = (await resolveServerRoots(config, workspaceRoots)).filter(root => !seen.has(root.uri));
+  return [...host, ...projects];
+}
+
+/** What FLUJO sends with one call to a shipped bash/filesystem server (`_meta.flujo`). */
+export interface ToolCallFolders {
+  /** The chat's project folder: the default and relative-path base. */
+  cwd?: string;
+  /** Under "auto", the folders a project chat's call is limited to. */
+  roots?: string[];
+}
+
+/** Under "auto", when a call's chat folder cannot be looked up: the projects, else the data folder. */
+async function foldersWhenChatUnknown(): Promise<string[]> {
+  try {
+    const roots = await loadWorkspaceProjectRoots();
+    if (roots.length > 0) return roots;
+  } catch (error) {
+    log.warn('Could not read the workspace projects; limiting the call to the data folder', error);
+  }
+  return [getWorkspaceDataDir()];
+}
+
+/**
+ * The folders for one tool call. Only the shipped bash and filesystem servers
+ * get any. Under "auto" a chat with a project is limited to the same roots
+ * "always" would give plus the chat's own checkout, and a call whose chat folder cannot be looked up is
+ * limited rather than let through; the server only lets these narrow its own
+ * roots, never widen them.
+ */
+export async function foldersForToolCall(
+  config: MCPServerConfig | null,
+  conversationId: string,
+): Promise<ToolCallFolders> {
+  if (!isProjectAwareServer(config)) return {};
+  const access = await loadMcpFolderAccess();
+  let cwd: string | undefined;
+  try {
+    cwd = await resolveConversationProjectDir(conversationId);
+  } catch (error) {
+    if (access !== 'auto') return {};
+    log.warn(`Could not look up the chat folder for a ${config.name} call; limiting it to the projects`, error);
+    return { roots: await foldersWhenChatUnknown() };
+  }
+  if (access !== 'auto') return { cwd };
+  if (!cwd) {
+    const { stored } = await readEffectiveChatBinding(conversationId).catch(() => ({ stored: 'unreadable' as const }));
+    return stored === 'unreadable' ? { roots: await foldersWhenChatUnknown() } : {};
+  }
+  try {
+    // The chat's folder is a checkout of one of the projects (checked when
+    // it was bound), even when it is a worktree outside `<repo>.worktrees`.
+    const roots = (await resolveServerRoots(config)).map(root => fileURLToPath(root.uri));
+    return { cwd, roots: roots.some(root => isInside(root, cwd)) ? roots : [...roots, cwd] };
+  } catch (error) {
+    log.warn(`Could not resolve the folders for a ${config.name} call; limiting it to the chat folder`, error);
+    return { cwd, roots: [cwd] };
   }
 }
 
@@ -337,15 +429,13 @@ export function createRootsListHandler(config: MCPServerConfig,
       try { await assertHostMcpLaunchAllowed(current); }
       catch { return { roots: [] }; }
     }
-    const [restricted, workspaceRoots] = await Promise.all([
-      loadMcpRootsRestriction(),
+    const [access, workspaceRoots] = await Promise.all([
+      loadMcpFolderAccess(),
       loadWorkspaceProjectRoots(),
     ]);
     // Workspace folders describe the project context. They become an access
-    // boundary only when the user explicitly enables roots confinement.
-    const roots = restricted
-      ? await resolveServerRoots(current, workspaceRoots)
-      : await unrestrictedHostRoots();
+    // boundary only as the "Folder access" setting says.
+    const roots = await rootsListFor(access, current, workspaceRoots);
     log.debug(`roots/list for ${config.name}: ${roots.length} root(s)`);
     return { roots };
   });

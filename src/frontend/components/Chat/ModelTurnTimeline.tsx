@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Box, Chip, Tooltip, Typography } from '@mui/material';
 import type { ModelTurnIndexEntry } from '@/shared/types/modelTurn';
 
@@ -10,6 +10,23 @@ interface ModelTurnTimelineProps {
   followLive: boolean;
   unseenCount: number;
   onSelect: (turn: ModelTurnIndexEntry, atEnd: boolean) => void;
+}
+
+/** Pixels of wheel or trackpad travel that move the selection by one turn. */
+const WHEEL_STEP_PIXELS = 50;
+/** A pause this long starts a new gesture, so leftover travel never carries over. */
+const WHEEL_GESTURE_GAP_MS = 150;
+
+function revealHorizontally(rail: HTMLElement, item: HTMLElement, behavior: ScrollBehavior): void {
+  const railBox = rail.getBoundingClientRect();
+  const itemBox = item.getBoundingClientRect();
+  const margin = 12;
+  const shift = itemBox.left < railBox.left + margin
+    ? itemBox.left - railBox.left - margin
+    : itemBox.right > railBox.right - margin
+      ? itemBox.right - railBox.right + margin
+      : 0;
+  if (shift !== 0) rail.scrollTo({ left: rail.scrollLeft + shift, behavior });
 }
 
 const outcomeColor = (outcome: ModelTurnIndexEntry['outcome']): string => {
@@ -32,18 +49,44 @@ export default function ModelTurnTimeline({
     return index >= 0 ? index : turns.length - 1;
   }, [selectedId, turns]);
 
-  useEffect(() => {
-    const selected = railRef.current?.querySelector<HTMLElement>('[aria-current="step"]');
-    selected?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
-  }, [selectedId, turns.length]);
-
-  if (turns.length === 0) return null;
-
-  const selectIndex = (index: number) => {
+  const selectIndex = useCallback((index: number) => {
     const safeIndex = Math.max(0, Math.min(turns.length - 1, index));
     const turn = turns[safeIndex];
     if (turn) onSelect(turn, safeIndex === turns.length - 1);
-  };
+  }, [onSelect, turns]);
+
+  const revealedRef = useRef(false);
+  useEffect(() => {
+    const rail = railRef.current;
+    const selected = rail?.querySelector<HTMLElement>('[aria-current="step"]');
+    if (!rail || !selected) return;
+    revealHorizontally(rail, selected, revealedRef.current ? 'smooth' : 'auto');
+    revealedRef.current = true;
+  }, [selectedId, turns.length]);
+
+  const wheelRef = useRef({ travel: 0, at: 0 });
+  useEffect(() => {
+    const rail = railRef.current;
+    if (!rail) return undefined;
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey) return;
+      event.preventDefault();
+      const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+      if (delta === 0) return;
+      const pixels = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? delta : Math.sign(delta) * WHEEL_STEP_PIXELS;
+      const wheel = wheelRef.current;
+      if (event.timeStamp - wheel.at > WHEEL_GESTURE_GAP_MS || Math.sign(wheel.travel) !== Math.sign(pixels)) wheel.travel = 0;
+      wheel.at = event.timeStamp;
+      wheel.travel += pixels;
+      if (Math.abs(wheel.travel) < WHEEL_STEP_PIXELS) return;
+      wheel.travel = 0;
+      selectIndex(selectedIndex + (pixels > 0 ? 1 : -1));
+    };
+    rail.addEventListener('wheel', onWheel, { passive: false });
+    return () => rail.removeEventListener('wheel', onWheel);
+  }, [selectIndex, selectedIndex]);
+
+  if (turns.length === 0) return null;
 
   return (
     <Box
@@ -68,11 +111,6 @@ export default function ModelTurnTimeline({
         role="listbox"
         aria-label="Model turn timeline"
         tabIndex={0}
-        onWheel={event => {
-          if (event.deltaY === 0 && event.deltaX === 0) return;
-          event.preventDefault();
-          selectIndex(selectedIndex + (event.deltaY + event.deltaX > 0 ? 1 : -1));
-        }}
         onKeyDown={event => {
           if (event.key === 'ArrowRight') {
             event.preventDefault();
@@ -98,6 +136,8 @@ export default function ModelTurnTimeline({
           px: 1,
           py: 0.5,
           overflowX: 'auto',
+          overflowY: 'hidden',
+          overscrollBehavior: 'contain',
           scrollbarWidth: 'none',
           borderRadius: 999,
           bgcolor: 'action.hover',

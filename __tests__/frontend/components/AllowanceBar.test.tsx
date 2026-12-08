@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import AllowanceBar, { expandAllowanceIds, groupAllowances } from '@/frontend/components/shared/AllowanceBar';
+import AllowanceBar, { ALLOWANCE_OVERVIEW_COLLAPSED_KEY, expandAllowanceIds, groupAllowances } from '@/frontend/components/shared/AllowanceBar';
 import { AllowanceProvider, ALLOWANCE_REREAD_INTERVAL_MS } from '@/frontend/contexts/AllowanceContext';
 import ModelCard from '@/frontend/components/models/list/ModelCard';
 import { modelAllowancePercent, type ModelAllowance, type WorkspaceAllowance } from '@/shared/types/model/allowance';
@@ -261,20 +261,56 @@ test('renders an offline expanded policy fixture with shared, unknown and stale 
     <AllowanceBar modelIds={['policy']} />
   </main></AllowanceProvider>);
   await screen.findByRole('progressbar');
-  fireEvent.click(screen.getAllByRole('button', { name: /Subscription allowance/ })[0]);
+  // One account opens at a time and lists only its own models (#1510).
+  const [codex, claude] = screen.getAllByRole('button', { name: /Subscription allowance/ });
+  fireEvent.click(codex);
+  expect(codex).toHaveAttribute('aria-expanded', 'true');
+  expect(claude).toHaveAttribute('aria-expanded', 'false');
   expect(screen.getByText(/Codex primary/)).toBeInTheDocument();
   expect(screen.getByText(/Codex fallback/)).toBeInTheDocument();
-  expect(screen.getByText(/Claude fallback/)).toBeInTheDocument();
-  expect(screen.getByText(/Stale account fallback/)).toBeInTheDocument();
-  expect(screen.getByText(/Separate accounts are alternatives/)).toBeInTheDocument();
-  expect(screen.getAllByText(/Shared account: 2 models/)).toHaveLength(1);
+  expect(screen.queryByText(/Claude fallback/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Stale account fallback/)).not.toBeInTheDocument();
+  expect(screen.getByText(/Each account has its own allowance/)).toBeInTheDocument();
+  // The shared-account line belongs to the page overview, not to a card.
+  expect(screen.queryByText(/Shared account: 2 models/)).not.toBeInTheDocument();
   await waitFor(() => expect(screen.getByText(/Codex primary/).closest('.MuiCollapse-root')).toHaveClass('MuiCollapse-entered'));
+  fireEvent.click(claude);
+  expect(codex).toHaveAttribute('aria-expanded', 'false');
+  expect(claude).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByText(/Claude fallback/)).toBeInTheDocument();
+  expect(screen.queryByText(/Codex primary/)).not.toBeInTheDocument();
+  fireEvent.click(claude);
+  expect(claude).toHaveAttribute('aria-expanded', 'false');
   const output = process.env.FLUJO_ALLOWANCE_PREVIEW_HTML;
   if (output) {
     const css = Array.from(document.styleSheets).flatMap(sheet => Array.from(sheet.cssRules).map(rule => rule.cssText)).join('\n');
     await fs.mkdir(path.dirname(output), { recursive: true });
     await fs.writeFile(output, `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Offline allowance component fixture</title><style>${css}</style></head><body>${fixture.container.innerHTML}</body></html>`, 'utf8');
   }
+});
+
+test('the page overview folds to one line and remembers it after a reload (#1510)', async () => {
+  fetchMock.mockResolvedValue(respond(snapshot()));
+  const first = render(<AllowanceProvider><AllowanceBar overview /></AllowanceProvider>);
+  await screen.findByRole('progressbar');
+  expect(screen.getAllByText('Shared account: 2 models')).toHaveLength(1);
+  // Every account button's name also ends in "Subscription allowance"; only the fold starts with it.
+  const fold = () => screen.getByRole('button', { name: /^Subscription allowance/ });
+  expect(fold()).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.click(fold());
+  expect(fold()).toHaveAttribute('aria-expanded', 'false');
+  expect(fold()).toHaveTextContent('Codex 30% left');
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+  expect(window.localStorage.getItem(ALLOWANCE_OVERVIEW_COLLAPSED_KEY)).toBe('true');
+  first.unmount();
+  render(<AllowanceProvider><AllowanceBar overview /></AllowanceProvider>);
+  await screen.findByText('Codex 30% left');
+  expect(fold()).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+  fireEvent.click(fold());
+  expect(fold()).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByRole('progressbar')).toBeInTheDocument();
+  expect(window.localStorage.getItem(ALLOWANCE_OVERVIEW_COLLAPSED_KEY)).toBe('false');
 });
 
 test('a page overview of many subscriptions shows four compact accounts until expanded (#1278)', async () => {

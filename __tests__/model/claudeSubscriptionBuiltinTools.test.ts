@@ -398,7 +398,8 @@ describe('ClaudeSubscriptionAdapter — built-in tool suppression (#166)', () =>
       CLAUDE_CONFIG_DIR: 'C:\\flujo\\db\\claude-runtime',
       CLAUDE_SECURESTORAGE_CONFIG_DIR: 'C:\\flujo\\db\\claude-runtime',
       CLAUDE_CODE_OAUTH_TOKEN: 'oauth-token',
-      MAX_MCP_OUTPUT_TOKENS: String(64 * 1024),
+      // The limit is off by default (#1491): only the safety ceiling for an unknown window bounds Claude's MCP output.
+      MAX_MCP_OUTPUT_TOKENS: String(256 * 1024),
     });
     expect((options.env as Record<string, unknown>).ANTHROPIC_API_KEY).toBeUndefined();
   });

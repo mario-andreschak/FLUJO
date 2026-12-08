@@ -34,6 +34,11 @@ describe('global variable data-key and secret boundaries', () => {
     expect(child['__proto__']).toBe('public-value');
   });
 
+  it('puts a value with dollar signs in exactly as typed (#1509)', async () => {
+    (loadItem as jest.Mock).mockResolvedValue({ DB_PASS: { value: "abc$$def$&x$'y$`z", metadata: { isSecret: false } } });
+    await expect(resolveGlobalVars('pass=${global:DB_PASS};')).resolves.toBe("pass=abc$$def$&x$'y$`z;");
+  });
+
   it('keeps undeclared inherited names unresolved', async () => {
     (loadItem as jest.Mock).mockResolvedValue({});
     const input = '${global:constructor} ${global:toString} ${global:__proto__}';

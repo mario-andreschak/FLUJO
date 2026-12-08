@@ -45,14 +45,34 @@ interface EnvVariable {
   isEncrypted?: boolean;
   isValidKey?: boolean;
   showWarning?: boolean; // Flag to show warning when switching from secret to normal
+  /** The name this row was loaded with; a new row has none. */
+  storedKey?: string;
+}
+
+type EnvMap = Record<string, { value: string, metadata: { isSecret: boolean } } | string>;
+/** What a save changes besides the values: stored names whose rows were removed, and renamed rows
+ * (new name → name it was stored under) so a secret that is only shown masked keeps its value. */
+export interface EnvChanges {
+  removed: string[];
+  renames: Record<string, string>;
+}
+
+type RowProblem = 'mcp.env.invalidName' | 'mcp.env.nameNeeded' | 'mcp.env.duplicateName';
+
+/** Why a row cannot be saved as it is, or null. Saving folds rows into one object keyed by name, so a
+ * nameless value or a second row with the same name would be dropped without a word. */
+function rowProblem(variables: readonly EnvVariable[], index: number): RowProblem | null {
+  const { key, value, isValidKey, isBound } = variables[index];
+  if (key !== '' && isValidKey === false) return 'mcp.env.invalidName';
+  if (key.trim() === '') return value !== '' && !isBound ? 'mcp.env.nameNeeded' : null;
+  return variables.some((other, otherIndex) => otherIndex !== index && other.key === key) ? 'mcp.env.duplicateName' : null;
 }
 
 interface EnvEditorProps {
   serverName: string;
-  initialEnv: Record<string, { value: string, metadata: { isSecret: boolean } } | string>;
-  onSave: (env: Record<string, { value: string, metadata: { isSecret: boolean } } | string>) => Promise<void>;
-  onDelete?: (key: string) => Promise<void>;
-  onServerRestart?: (serverName: string) => Promise<void>; // Add this new prop for server restart
+  initialEnv: EnvMap;
+  onSave: (env: EnvMap, changes: EnvChanges) => Promise<void>;
+  onServerRestart?: (serverName: string) => Promise<void>;
 }
 
 /** The editable rows for a server's stored environment. */
@@ -75,6 +95,7 @@ function variablesFromEnv(initialEnv: EnvEditorProps['initialEnv']): EnvVariable
       const boundTo = bindingMatch[1];
       return {
         key,
+        storedKey: key,
         value,
         isSecret: metadata.isSecret,
         isBound: true,
@@ -91,6 +112,7 @@ function variablesFromEnv(initialEnv: EnvEditorProps['initialEnv']): EnvVariable
 
     return {
       key,
+      storedKey: key,
       value: displayValue,
       isSecret: metadata.isSecret,
       isEncrypted: isEncrypted,
@@ -102,7 +124,6 @@ const EnvEditor: React.FC<EnvEditorProps> = ({
   serverName,
   initialEnv,
   onSave,
-  onDelete,
   onServerRestart,
 }) => {
   const { t } = useI18n();
@@ -113,10 +134,15 @@ const EnvEditor: React.FC<EnvEditorProps> = ({
   const [showBindModal, setShowBindModal] = useState(false);
   const [selectedVarIndex, setSelectedVarIndex] = useState<number | null>(null);
 
+  const [removedKeys, setRemovedKeys] = useState<string[]>([]);
+
   useResetOnChange(initialEnv, (env) => {
     log.debug(`Initializing environment variables for server: ${serverName}`, { variableCount: Object.keys(env).length });
     setVariables(variablesFromEnv(env));
+    setRemovedKeys([]);
   });
+  const rowProblems = variables.map((_, index) => rowProblem(variables, index));
+  const hasRowProblem = rowProblems.some((problem) => problem !== null);
 
   const handleAddVariable = () => {
     log.debug('Adding new environment variable');
@@ -128,20 +154,10 @@ const EnvEditor: React.FC<EnvEditorProps> = ({
     log.debug(`Removing environment variable at index: ${index}`);
     const variable = variables[index];
     
-    // If this is a global environment variable and we have an onDelete handler
-    if (serverName === "Global" && onDelete && variable.key) {
-      try {
-        await onDelete(variable.key);
-        // Remove from local state after successful deletion
-        setVariables(variables.filter((_, i) => i !== index));
-      } catch (error) {
-        log.error(`Failed to delete environment variable: ${variable.key}`, error);
-      }
-    } else {
-      // For non-global variables or if no onDelete handler, just update local state
-      setVariables(variables.filter((_, i) => i !== index));
-      setIsEditing(true);
-    }
+    // Removing a row is an edit like any other: it reaches storage with the next Save.
+    if (variable.storedKey) setRemovedKeys((keys) => [...keys, variable.storedKey!]);
+    setVariables(variables.filter((_, i) => i !== index));
+    setIsEditing(true);
   };
 
   // Validate that a variable name contains only alphanumeric characters and underscores
@@ -254,9 +270,8 @@ const EnvEditor: React.FC<EnvEditorProps> = ({
 
   const handleSave = async () => {
     // Check if all variable names are valid
-    const hasInvalidKeys = variables.some(v => v.key !== '' && v.isValidKey === false);
-    if (hasInvalidKeys) {
-      log.error('Cannot save: Some variable names contain invalid characters');
+    if (hasRowProblem) {
+      log.warn('Cannot save: a variable has no name, a repeated name or invalid characters');
       return;
     }
 
@@ -289,12 +304,14 @@ const EnvEditor: React.FC<EnvEditorProps> = ({
         {} as Record<string, { value: string, metadata: { isSecret: boolean } }>
       );
 
-      // Save the environment variables
-      await onSave(envObject);
+      const renames = Object.fromEntries(variables
+        .filter((variable) => variable.storedKey && variable.key && variable.key !== variable.storedKey)
+        .map((variable) => [variable.key, variable.storedKey!]));
+      await onSave(envObject, { removed: removedKeys.filter((key) => !(key in envObject)), renames });
+      setRemovedKeys([]);
       setIsEditing(false);
 
-      // Restart the server if the prop is provided and it's not the Global server
-      if (onServerRestart && serverName !== "Global") {
+      if (onServerRestart) {
         log.debug(`Restarting server after env variable changes: ${serverName}`);
         await onServerRestart(serverName);
       }
@@ -338,8 +355,8 @@ const EnvEditor: React.FC<EnvEditorProps> = ({
                 placeholder={t('mcp.env.name')}
                 value={variable.key}
                 onChange={(e) => handleVariableChange(index, 'key', e.target.value)}
-                error={variable.isValidKey === false}
-                helperText={variable.isValidKey === false ? t('mcp.env.invalidName') : ''}
+                error={rowProblems[index] !== null}
+                helperText={rowProblems[index] ? t(rowProblems[index]) : ''}
                 size="small"
               />
             </Grid>
@@ -495,7 +512,7 @@ const EnvEditor: React.FC<EnvEditorProps> = ({
             variant="contained"
             color="success"
             onClick={handleSave}
-            disabled={isSaving || variables.some(v => v.key !== '' && v.isValidKey === false)}
+            disabled={isSaving || hasRowProblem}
           >
             {isSaving ? t('mcp.env.saving') : t('mcp.env.save')}
           </Button>

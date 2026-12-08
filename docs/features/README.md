@@ -6,7 +6,7 @@ This section provides detailed documentation for Flujo's features.
 
 - **[Chat commands and dynamic tool parameters](./dynamic-references.md)**: Current context, entity pickers, tool/resource references, and hidden parameter presets
 
-- **[Tool result size limit](./tool-result-size-limit.md)**: Move very large tool results to a run resource, automatically sized to the model or with your own limit, with a safety net that keeps runs going.
+- **[Tool result size limit](./tool-result-size-limit.md)**: Tool results go to the model whole by default; a slider can move larger ones to a run resource (automatic or 32 KB to 1 MB), with a safety net that keeps runs going.
 
 - **[Codex and the Responses API](./responses-api.md)**: Use a flow or a configured model from Codex, ChatGPT Desktop and other Responses API clients through `POST /v1/responses`, with streaming and tool calls.
 

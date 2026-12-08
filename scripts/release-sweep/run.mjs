@@ -120,7 +120,7 @@ export async function assertThrowawayData(baseUrl, roots, fetchImpl = fetch) {
   return body.mcpServersDir;
 }
 
-function npmCli(env = process.env) {
+export function npmCli(env = process.env) {
   const candidates = [
     env.npm_execpath,
     path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'),
@@ -142,20 +142,29 @@ function runToEnd(args, { cwd, env, timeoutMs, logFile }) {
   });
 }
 
-/** Installs the published package into the sandbox with empty npm settings, so no private registry or token is used. */
+/**
+ * npm flags for the public registry with empty user and global settings, so no private registry or token is used.
+ * npm refuses one file as both ("double-loading config"), so each gets its own.
+ */
+export function emptyNpmSettings(sandbox) {
+  const userConfig = path.join(sandbox, 'empty-user.npmrc');
+  const globalConfig = path.join(sandbox, 'empty-global.npmrc');
+  for (const file of [userConfig, globalConfig]) writeFileSync(file, '');
+  return ['--registry=https://registry.npmjs.org', `--userconfig=${userConfig}`, `--globalconfig=${globalConfig}`];
+}
+
+/** Installs the published package into the sandbox with empty npm settings. */
 async function installRelease(version, sandbox, env, log, deadline) {
   const consumer = path.join(sandbox, 'consumer');
   mkdirSync(consumer, { recursive: true });
   writeFileSync(path.join(consumer, 'package.json'), '{"private":true}\n');
-  const emptyConfig = path.join(sandbox, 'empty.npmrc');
-  writeFileSync(emptyConfig, '');
+  const npmSettings = emptyNpmSettings(sandbox);
   const installLog = path.join(sandbox, 'install.log');
   // A version published a minute ago may not be on every registry mirror yet, and networks drop; try a few times.
   let code;
   for (let attempt = 1; attempt <= INSTALL_ATTEMPTS && deadline - Date.now() > 60_000; attempt += 1) {
     log(`Installing flujo-ai@${version} from npm into ${consumer}${attempt > 1 ? ` (try ${attempt} of ${INSTALL_ATTEMPTS})` : ''}`);
-    code = await runToEnd([npmCli(), 'install', `flujo-ai@${version}`, '--ignore-scripts', '--no-audit', '--no-fund',
-      '--registry=https://registry.npmjs.org', `--userconfig=${emptyConfig}`, `--globalconfig=${emptyConfig}`], {
+    code = await runToEnd([npmCli(), 'install', `flujo-ai@${version}`, '--ignore-scripts', '--no-audit', '--no-fund', ...npmSettings], {
       cwd: consumer, env: { ...env, npm_config_cache: path.join(sandbox, 'npm-cache') }, timeoutMs: Math.min(900_000, deadline - Date.now()), logFile: installLog,
     });
     if (code === 0) break;

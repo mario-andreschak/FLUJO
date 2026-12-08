@@ -231,11 +231,11 @@ describe('Settings > Advanced (#184, #1449)', () => {
         .toBeTruthy();
     });
     expect(screen.getAllByRole('switch').map((toggle) => toggle.getAttribute('name')).filter(Boolean).sort())
-      .toEqual(['requireMcpAppLaunchClick', 'restrictMcpFilesystemToRoots']);
+      .toEqual(['requireMcpAppLaunchClick']);
     expect(screen.queryByRole('switch', { name: /Experimental Features/i })).not.toBeInTheDocument();
   });
 
-  it('defaults MCP App click gating and MCP roots confinement to off', () => {
+  it('defaults MCP App click gating to off and leaves folder access to its own section', () => {
     mockStorageValue = {
       settings: { speech: { enabled: true } },
       settingsHydrated: true,
@@ -246,9 +246,7 @@ describe('Settings > Advanced (#184, #1449)', () => {
     expect(screen.getByRole('switch', {
       name: /Require a click to open allowed MCP Apps/i,
     })).not.toBeChecked();
-    expect(screen.getByRole('switch', {
-      name: /Restrict MCP filesystem access to configured roots/i,
-    })).not.toBeChecked();
+    expect(screen.queryByText(/folder access/i)).not.toBeInTheDocument();
     expect(screen.queryByText('MCP App consent')).not.toBeInTheDocument();
   });
 
@@ -319,7 +317,7 @@ describe('Settings > Advanced (#184, #1449)', () => {
     }
   });
 
-  it('persists both optional restrictions without dropping other settings', () => {
+  it('persists the MCP App click choice without dropping other settings', () => {
     mockStorageValue = {
       settings: {
         speech: { enabled: true },
@@ -341,15 +339,5 @@ describe('Settings > Advanced (#184, #1449)', () => {
       },
     });
 
-    fireEvent.click(screen.getByRole('switch', {
-      name: /Restrict MCP filesystem access to configured roots/i,
-    }));
-    expect(mockUpdateSettings).toHaveBeenLastCalledWith({
-      speech: { enabled: true },
-      experimental: {
-        historyKeepRecentMessages: 8,
-        restrictMcpFilesystemToRoots: true,
-      },
-    });
   });
 });

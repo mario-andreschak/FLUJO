@@ -4,6 +4,7 @@ import {
   getWorkspaceLayoutStatus,
   setWorkspaceLayoutPreparation,
   waitForWorkspaceLayoutReady,
+  waitForWorkspaceLayoutRetry,
 } from '@/backend/services/workspace/layoutReadiness';
 
 afterEach(() => setWorkspaceLayoutPreparation(undefined));
@@ -64,4 +65,133 @@ it('still reports not started when startup does not begin before the wait ends',
   caller.abort();
   await expect(leaving).rejects.toMatchObject({ code: 'WORKSPACE_LAYOUT_NOT_STARTED' });
   await expect(waitForWorkspaceLayoutReady({ deadline: Date.now() + 30 })).rejects.toMatchObject({ code: 'WORKSPACE_LAYOUT_NOT_STARTED' });
+});
+
+describe('a failed preparation heals without a restart (#1452)', () => {
+  const probeTimedOut = () => Object.assign(new Error('Unable to establish this process birth identity'), {
+    code: 'PROBE_TIMED_OUT',
+  });
+  const failedAttempt = (error: Error) => {
+    const attempt = Promise.reject(error);
+    attempt.catch(() => undefined);
+    return attempt;
+  };
+  /** A restart that fails `failuresLeft` more times, then succeeds. */
+  const restartThatHeals = (failuresLeft: number) => {
+    const restart = jest.fn((): Promise<unknown> => {
+      const attempt = failuresLeft-- > 0 ? failedAttempt(probeTimedOut()) : Promise.resolve('ready');
+      setWorkspaceLayoutPreparation(attempt, restart);
+      return attempt;
+    });
+    return restart;
+  };
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => {
+    setWorkspaceLayoutPreparation(undefined);
+    jest.useRealTimers();
+  });
+
+  it('tries a preparation that failed once again on the next request after a short pause', async () => {
+    const failure = probeTimedOut();
+    const restart = restartThatHeals(0);
+    setWorkspaceLayoutPreparation(failedAttempt(failure), restart);
+    await expect(waitForWorkspaceLayoutReady()).rejects.toBe(failure);
+    expect(getWorkspaceLayoutStatus()).toBe('failed');
+
+    await expect(waitForWorkspaceLayoutReady()).rejects.toBe(failure);
+    expect(restart).not.toHaveBeenCalled();
+
+    jest.setSystemTime(Date.now() + 1_000);
+    await expect(waitForWorkspaceLayoutReady()).resolves.toBeUndefined();
+    expect(restart).toHaveBeenCalledTimes(1);
+    expect(getWorkspaceLayoutStatus()).toBe('ready');
+  });
+
+  it('tries again in the background when no request comes', async () => {
+    const restart = restartThatHeals(0);
+    setWorkspaceLayoutPreparation(failedAttempt(probeTimedOut()), restart);
+    await expect(waitForWorkspaceLayoutReady()).rejects.toThrow();
+
+    await jest.advanceTimersByTimeAsync(1_000);
+    expect(restart).toHaveBeenCalledTimes(1);
+    expect(getWorkspaceLayoutStatus()).toBe('ready');
+  });
+
+  it('lets a waiting request ride through failed attempts with growing pauses', async () => {
+    const restart = restartThatHeals(1);
+    setWorkspaceLayoutPreparation(failedAttempt(probeTimedOut()), restart);
+    let settled = false;
+    const waiting = waitForWorkspaceLayoutReady({ deadline: Date.now() + 60_000 })
+      .finally(() => { settled = true; });
+
+    await jest.advanceTimersByTimeAsync(1_000);
+    expect(restart).toHaveBeenCalledTimes(1);
+    expect(getWorkspaceLayoutStatus()).toBe('failed');
+    await jest.advanceTimersByTimeAsync(1_500);
+    expect(settled).toBe(false);
+    await jest.advanceTimersByTimeAsync(500);
+    await expect(waiting).resolves.toBeUndefined();
+    expect(restart).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops waiting at the deadline and reports the failure', async () => {
+    const restart = restartThatHeals(Number.POSITIVE_INFINITY);
+    const failure = probeTimedOut();
+    setWorkspaceLayoutPreparation(failedAttempt(failure), restart);
+    const waiting = waitForWorkspaceLayoutReady({ deadline: Date.now() + 1_500 });
+    const outcome = expect(waiting).rejects.toMatchObject({ code: 'PROBE_TIMED_OUT' });
+    await jest.advanceTimersByTimeAsync(2_000);
+    await outcome;
+    expect(restart).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for the next attempt to settle, and only for as long as the caller waits', async () => {
+    let finish!: () => void;
+    const restart = jest.fn((): Promise<unknown> => {
+      const attempt = new Promise<void>(resolve => { finish = resolve; });
+      setWorkspaceLayoutPreparation(attempt, restart);
+      return attempt;
+    });
+    setWorkspaceLayoutPreparation(failedAttempt(probeTimedOut()), restart);
+    await expect(waitForWorkspaceLayoutReady()).rejects.toThrow();
+
+    let settled = false;
+    const retried = waitForWorkspaceLayoutRetry({ deadline: Date.now() + 5_000 })
+      .finally(() => { settled = true; });
+    await jest.advanceTimersByTimeAsync(1_000);
+    expect(restart).toHaveBeenCalledTimes(1);
+    expect(getWorkspaceLayoutStatus()).toBe('preparing');
+    expect(settled).toBe(false);
+    await jest.advanceTimersByTimeAsync(4_000);
+    await expect(retried).resolves.toBeUndefined();
+    expect(getWorkspaceLayoutStatus()).toBe('preparing');
+
+    const again = waitForWorkspaceLayoutRetry({ deadline: Date.now() + 60_000 });
+    finish();
+    await expect(again).resolves.toBeUndefined();
+    expect(getWorkspaceLayoutStatus()).toBe('ready');
+  });
+
+  it('reports a retry that fails again instead of calling it progress', async () => {
+    const restart = restartThatHeals(Number.POSITIVE_INFINITY);
+    setWorkspaceLayoutPreparation(failedAttempt(probeTimedOut()), restart);
+    await expect(waitForWorkspaceLayoutReady()).rejects.toThrow();
+
+    const retried = waitForWorkspaceLayoutRetry({ deadline: Date.now() + 60_000 });
+    await jest.advanceTimersByTimeAsync(1_000);
+    await expect(retried).resolves.toBeUndefined();
+    expect(restart).toHaveBeenCalledTimes(1);
+    expect(getWorkspaceLayoutStatus()).toBe('failed');
+  });
+
+  it('forgets a scheduled retry when the gate is reset', async () => {
+    const restart = restartThatHeals(0);
+    setWorkspaceLayoutPreparation(failedAttempt(probeTimedOut()), restart);
+    await expect(waitForWorkspaceLayoutReady()).rejects.toThrow();
+    setWorkspaceLayoutPreparation(undefined);
+    await jest.advanceTimersByTimeAsync(120_000);
+    expect(restart).not.toHaveBeenCalled();
+    expect(getWorkspaceLayoutStatus()).toBe('not-started');
+  });
 });

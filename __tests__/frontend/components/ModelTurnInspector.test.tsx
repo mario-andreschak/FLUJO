@@ -2,6 +2,17 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import ModelTurnInspector, { invocationView } from '@/frontend/components/Chat/ModelTurnInspector';
 import type { ModelTurnSnapshot } from '@/shared/types/modelTurn';
+import { claudeModelTurn, claudeToolText } from '../../fixtures/claudeModelTurn';
+
+jest.mock('react-markdown', () => ({
+  __esModule: true,
+  default: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+}));
+jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
+jest.mock('@/frontend/components/Chat/McpAppFrame', () => ({
+  __esModule: true,
+  default: () => null,
+}));
 
 function codexSnapshot(): ModelTurnSnapshot {
   return {
@@ -80,19 +91,46 @@ describe('ModelTurnInspector request detail', () => {
     expect((snapshot.sdkRequest as Record<string, unknown>).input).toBe(input);
   });
 
-  it('pages every canonical message without discarding history or changing outcome display', () => {
+  it('shows canonical messages as chat bubbles without changing the stored history', () => {
     const snapshot = codexSnapshot();
     snapshot.canonicalMessages = Array.from({ length: 33 }, (_, index) => ({
       id: `message-${index}`, role: 'user' as const, timestamp: index, content: `complete-history-${index}`,
     }));
-    const { container, rerender } = render(<ModelTurnInspector snapshot={snapshot} conversationId="conversation-1" tab="canonical" onTabChange={() => undefined} />);
-    expect(container.querySelectorAll('pre')).toHaveLength(16);
-    fireEvent.click(screen.getByRole('button', { name: 'Next messages' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Next messages' }));
-    expect(container.querySelectorAll('pre')).toHaveLength(1);
-    expect(container.querySelector('pre')).toHaveTextContent('complete-history-32');
+    const { rerender } = render(<ModelTurnInspector snapshot={snapshot} conversationId="conversation-1" tab="canonical" onTabChange={() => undefined} />);
+    expect(screen.getByTestId('model-turn-canonical-bubbles')).toHaveTextContent('complete-history-32');
+    expect(screen.queryByText(/"role":/)).not.toBeInTheDocument();
     expect(snapshot.canonicalMessages).toHaveLength(33);
     rerender(<ModelTurnInspector snapshot={{ ...snapshot, entry: { ...snapshot.entry, outcome: 'error' } }} conversationId="conversation-1" tab="canonical" onTabChange={() => undefined} />);
     expect(screen.getByText('error')).toBeInTheDocument();
+  });
+
+  it('shows an old Claude turn in Wire View as chat bubbles without extra backslashes', () => {
+    render(<ModelTurnInspector snapshot={claudeModelTurn as ModelTurnSnapshot} conversationId="conversation-claude" tab="wire" onTabChange={() => undefined} />);
+
+    const bubbles = screen.getByTestId('model-turn-wire-bubbles');
+    expect(bubbles).toHaveTextContent('Please read "C:\\Users\\me\\notes.txt"');
+    expect(bubbles).toHaveTextContent('Read "notes.txt" from C:\\Users\\me');
+    expect(bubbles.textContent).not.toContain('\\\\');
+    expect(bubbles.textContent).not.toContain('\\"');
+    expect(bubbles).not.toHaveTextContent('Invalid date');
+    expect(screen.queryByText(/"role":/)).not.toBeInTheDocument();
+
+    // The tool replied with a JSON document; it must appear exactly as the tool wrote it.
+    fireEvent.click(screen.getByText('read_file'));
+    const shown = bubbles.textContent ?? '';
+    for (const line of claudeToolText.split('\n')) expect(shown).toContain(line.trim());
+    expect(shown).not.toContain(JSON.stringify(claudeToolText).slice(1, 40));
+    expect(shown).not.toContain('\\\\\\\\');
+  });
+
+  it('keeps the annotated full history that marks messages not sent to the model', () => {
+    const snapshot = {
+      ...claudeModelTurn,
+      provenance: [{ id: 'old', role: 'user', status: 'folded', preview: 'an older question' }],
+    } as ModelTurnSnapshot;
+    render(<ModelTurnInspector snapshot={snapshot} conversationId="conversation-claude" tab="wire" onTabChange={() => undefined} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Full history (annotated)' }));
+    expect(screen.getByTestId('model-turn-wire-bubbles')).toHaveTextContent('an older question');
   });
 });
