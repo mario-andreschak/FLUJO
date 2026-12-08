@@ -10,6 +10,8 @@ import { TestConnectionEvent } from '@/shared/types/streaming';
 import { getTestConnectionTimeoutMs, isRunnerStdioConfig } from '@/utils/mcp/testConnectionTimeout';
 import { findStartupFailureHint, type StartupFailureKind } from '@/utils/mcp/startupFailureHint';
 import { translate, type TranslationKey, type Translator } from '@/frontend/i18n';
+import type { AddServerResult } from '@/frontend/hooks/useServerStatus';
+import { addServerMessage } from '@/frontend/components/mcp/MCPServerManager/addServerMessage';
 
 const englishTranslator: Translator = (key, values) => translate('en', key, values);
 
@@ -77,7 +79,7 @@ export const buildFinalConfig = (
   return { ...finalConfig, source: finalConfig.source ?? { type: 'local' } } as MCPServerConfig;
 };
 
-export const handleSubmit = (
+export const handleSubmit = async (
   e: React.FormEvent,
   localConfig: MCPServerConfig,
   websocketUrl: string,
@@ -85,12 +87,12 @@ export const handleSubmit = (
   buildCommand: string,
   installCommand: string,
   setMessage: (message: MessageState | null) => void,
-  onAdd: (config: MCPServerConfig) => void,
+  onAdd: (config: MCPServerConfig) => Promise<AddServerResult>,
   onUpdate?: (config: MCPServerConfig) => void,
   initialConfig?: MCPServerConfig | null,
   onClose?: () => void,
   t: Translator = englishTranslator
-) => {
+): Promise<void> => {
   e.preventDefault();
   if (!localConfig.name || (isStdioConfig(localConfig) && !localConfig.command)) {
     setMessage({
@@ -123,12 +125,14 @@ export const handleSubmit = (
   if (initialConfig && onUpdate) {
     onUpdate(finalConfig);
   } else {
-    onAdd(finalConfig);
+    const added = await onAdd(finalConfig);
+    if (!added.ok) {
+      setMessage({ type: 'error', text: addServerMessage(added, finalConfig.name, t) });
+      return;
+    }
   }
-  
-  if (onClose) {
-    onClose();
-  }
+
+  onClose?.();
 };
 
 // The old handleFolderSelect/handleRootPathSelect helpers (browser

@@ -154,6 +154,7 @@ const ConfigureTab: React.FC<TabProps> = ({
   const [installError, setInstallError] = useState<string | null>(null);
   const [buildError, setBuildError] = useState<string | null>(null);
   const [testRunError, setTestRunError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   // A new handoff/configuration must not inherit failures from the server that
   // previously occupied this tab (including repeat Marketplace installs).
@@ -171,22 +172,29 @@ const ConfigureTab: React.FC<TabProps> = ({
   };
 
   // Event handlers that use the form handlers utility functions
-  const onSubmit = (e: React.FormEvent) => {
+  const onSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSaving) return;
     setFormError(null);
-    handleSubmit(
-      e,
-      localConfig,
-      websocketUrl,
-      serverUrl,
-      buildCommand,
-      installCommand,
-      setFormOperationMessage,
-      onAdd,
-      onUpdate,
-      initialConfig,
-      onClose,
-      t
-    );
+    setIsSaving(true);
+    try {
+      await handleSubmit(
+        e,
+        localConfig,
+        websocketUrl,
+        serverUrl,
+        buildCommand,
+        installCommand,
+        setFormOperationMessage,
+        onAdd,
+        onUpdate,
+        initialConfig,
+        onClose,
+        t
+      );
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const onRootPathSelect = async () => {
@@ -913,6 +921,7 @@ const ConfigureTab: React.FC<TabProps> = ({
           type="submit"
           variant="contained"
           color="primary"
+          disabled={isSaving}
         >
           {initialConfig && onUpdate ? t('mcp.local.updateServer') : t('mcp.local.addServer')}
         </Button>

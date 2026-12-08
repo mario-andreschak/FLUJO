@@ -30,7 +30,8 @@ import {
 } from '@/frontend/utils/quickActions';
 import { MCPServerConfig } from '@/shared/types/mcp';
 import { ServerUpdateInfo, checkServerUpdates } from './utils/serverUpdates';
-import { useServerStatus, type ServerState } from '@/frontend/hooks/useServerStatus';
+import { useServerStatus, type AddServerResult, type ServerState } from '@/frontend/hooks/useServerStatus';
+import { addServerMessage } from './addServerMessage';
 import { MCP_FORMATS, getMcpFormat, McpFormatId } from '@/utils/mcp/mcpFormats';
 import { createLogger } from '@/utils/logger';
 import {
@@ -447,12 +448,16 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
     onServerModalToggle?.(true);
   };
 
-  const handleAddServer = async (config: MCPServerConfig) => {
+  // The dialog stays open with what the user typed until the server is saved.
+  const handleAddServer = async (config: MCPServerConfig): Promise<AddServerResult> => {
     log.debug(`Adding server: ${config.name}`);
-    await addServer(config);
-    setShowAddModal(false);
-    setEditingServer(null); // Ensure editing server is reset
-    onServerModalToggle?.(false);
+    const result = await addServer(config);
+    if (result.ok) {
+      setShowAddModal(false);
+      setEditingServer(null);
+      onServerModalToggle?.(false);
+    }
+    return result;
   };
 
   const handleUpdateServer = async (config: MCPServerConfig) => {
@@ -491,7 +496,8 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
       if (editingServer) {
         await updateServer(config, editingServer.name);
       } else {
-        await addServer(config);
+        const added = await addServer(config);
+        if (!added.ok) return { status: 'error', error: addServerMessage(added, config.name, t) };
       }
 
       const response = await fetch('/api/oauth/initiate', {
@@ -593,12 +599,16 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
     for (const config of parsedServers) {
       try {
         if (existingNames.has(config.name)) {
-          await updateServer(config);
-          updated++;
+          if (await updateServer(config)) updated++;
+          else failures.push(t('mcp.server.importEntryFailed', { name: config.name }));
         } else {
-          await addServer(config);
-          existingNames.add(config.name);
-          added++;
+          const result = await addServer(config);
+          if (result.ok) {
+            existingNames.add(config.name);
+            added++;
+          } else {
+            failures.push(addServerMessage(result, config.name, t));
+          }
         }
       } catch (e) {
         failures.push((e as Error).message
