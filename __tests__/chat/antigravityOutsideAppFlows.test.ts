@@ -39,7 +39,11 @@ jest.mock('@/backend/services/model/adapters/antigravityAcpPool', () => ({
   leaseAntigravitySession: (options: OpenAntigravitySessionOptions) => mockRun(options),
 }));
 
+import { NextRequest } from 'next/server';
 import { processChatCompletion } from '@/app/v1/chat/completions/chatCompletionService';
+import { handleMessagesRequest } from '@/app/v1/messages/messagesService';
+import { handleResponsesRequest } from '@/app/v1/responses/responsesService';
+import { acquireChatIngress } from '@/utils/http/chatIngress';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { saveItem } from '@/utils/storage/backend';
@@ -80,6 +84,23 @@ it('answers another app\'s flow request on the sign-in with a 403, before the CL
   const body = await response.json();
   expect(body.error).toMatchObject({ code: 'antigravity_sign_in_not_for_outside_apps' });
   expect(body.error.message).toMatch(/directly or through a flow they call[\s\S]*add a Gemini API key/);
+  expect(mockRun).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['/v1/messages', handleMessagesRequest, { max_tokens: 256, messages: [{ role: 'user', content: 'Question' }] }],
+  ['/v1/responses', handleResponsesRequest, { input: 'Question' }],
+])('answers another app\'s %s request for the flow with a 403, before the CLI starts', async (route, handler, body) => {
+  const request = new NextRequest(`http://localhost${route}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model: `flow-${AGY_FLOW.name}`, ...body }),
+  });
+  const ingress = acquireChatIngress(request);
+  const response = await handler(request, ingress).finally(() => ingress.release());
+
+  expect(response.status).toBe(403);
+  expect(JSON.stringify(await response.json())).toMatch(/directly or through a flow they call[\s\S]*add a Gemini API key/);
   expect(mockRun).not.toHaveBeenCalled();
 });
 

@@ -1,53 +1,109 @@
 # Antigravity CLI setup and catalog
 
-FLUJO uses Google's official `agy` executable directly. An API-key connection
-requires only a Gemini API key: FLUJO detects the CLI or runs Google's official
-installer when it is missing. There is no separate `flujo-agy` installation,
-package-owned executable, or pinned model catalog. On Windows FLUJO checks
-`%LOCALAPPDATA%\agy\bin\agy.exe` before PATH, so a terminal restart is unnecessary.
+FLUJO uses Google's official `agy` program, unchanged. It talks to it the way
+Google offers for other apps: `agy acp`, the
+[Agent Client Protocol](https://agentclientprotocol.com) mode, the same way
+other editors such as T3 Code use it. There is no separate `flujo-agy`
+program and no hand-kept model list.
 
-For account mode, launch `agy` as the operating-system user running FLUJO and
-complete Google's browser sign-in. Immediately after installing on Windows,
-run `& "$env:LOCALAPPDATA\agy\bin\agy.exe"`. An API key skips account sign-in.
-Keys stay on the backend and are passed only to the private CLI invocation.
+FLUJO needs **agy 1.5.22 or newer** in the 1.x series. It finds agy on its own
+(on Windows it checks `%LOCALAPPDATA%\agy\bin\agy.exe` before PATH, so a
+terminal restart is not needed). When agy is missing, FLUJO runs Google's
+official installer. When agy is an older 1.x, FLUJO runs Google's installer
+once to update it; if it is still too old, Test model says to run `agy update`.
+An agy with a newer major version (2.x) is refused with "update FLUJO".
 
-The model editor and guided setup query `agy models` in the selected API-key or
-account mode. These are the models exposed by the official CLI, not a separate
-hand-maintained FLUJO list or the Gemini REST catalog. The native Gemini API
-connection separately queries Google's `models.list` API with pagination.
-Antigravity model availability can differ by authentication mode and CLI version.
-Update the official CLI with `agy update` when Google adds CLI model support;
-no FLUJO model-list edit is required. Catalog results are cached for five minutes
-per workspace, CLI version, authentication mode and private credential identity.
-The editor loads the list when it opens and again when you choose **Reload
-models**; it never reloads the list on a timer. A timed-out
-or briefly failing `agy models` call is tried once more. If it still fails, the
-last list loaded for the same CLI version and key (up to a day old) is shown
-and marked as earlier. Sign-in failures are never hidden this way: they show
-the sign-in steps. Without any earlier list, the editor shows recovery guidance
-and preserves saved/custom model IDs; only the stable `default` choice remains
-as an offline suggestion.
+An Antigravity model works in one of two ways:
 
-FLUJO checks installed version and required CLI flags before use. It accepts
-1.x versions from 1.3.3 onward; incompatible executables fail visibly. This is
-compatibility verification, not a checksum claim about a user-managed install.
-Test model names the exact problem: no CLI could be installed, the CLI is too
-old (run `agy update`), the CLI is a newer major version than this FLUJO
-supports (update FLUJO), or it lacks the required flags. A slow first start
-after an update gets one longer attempt before FLUJO reports a broken install.
-A run that fails because the account is not signed in or the sign-in expired
-shows the sign-in steps, also when the CLI reports it only in its result.
-Automatic CLI updates remain disabled inside active private invocations to
-avoid changing the executable during a run. All invocation isolation, native
-tool denial, FLUJO MCP grants, cancellation and bounded output protections remain.
-The private settings pin the default agent mode: newer CLIs start in Auto mode
-where it is available, and Auto mode ignores the tool approval setting.
-Authenticated restricted execution still excludes Antigravity.
+- **With a Gemini API key.** Paste the key into the model. Nothing else is
+  needed. The key stays on the computer running FLUJO and goes only to the agy
+  FLUJO starts for that key.
+- **With your Google account.** Leave the key empty and sign in to Google in
+  AI Setup (see [Signing in](#signing-in-to-google)). agy keeps the sign-in
+  itself.
+
+## How FLUJO runs agy
+
+- FLUJO starts one long-running `agy acp` for the Google account, and one for
+  each Gemini API key in use. agy starts one small worker process for each
+  open conversation.
+- Each of these has its own private agy folder under FLUJO's data folder
+  (`antigravity/account` and `antigravity/key-<id>`). The folder name for a
+  key is a one-way code; the key itself is never written to disk by FLUJO.
+- A conversation that has finished its turn stays open for up to ten minutes,
+  so the next message is answered without starting anything. How many stay
+  open depends on this computer's memory (one for every 2 GB FLUJO may use,
+  at least one); under memory pressure the oldest closes first. A new
+  conversation waits for memory instead of failing, until the run's own time
+  limit. agy itself stops ten minutes after its last conversation closed.
+  Closing loses nothing: the next message reopens the conversation.
+- agy's automatic updates are turned off while FLUJO runs it, and so is its
+  usage reporting (`--disable-telemetry`).
+- FLUJO tells agy who it is: `FLUJO`, with FLUJO's version.
+
+agy only gets FLUJO's tools. FLUJO's private agy settings use an agent with no
+built-in tools (no file reading or writing, no commands, no browsing, no
+sub-agents), keep every tool asking before it runs, and pin agy's default mode.
+If agy still tries a tool of its own, or a tool of another server, FLUJO stops
+the turn with "Antigravity CLI attempted an unbound native tool." Before a
+FLUJO tool runs, agy asks; FLUJO answers that request itself and then shows its
+own approval card as usual, so **Require tool approval** works the same as
+for other models. agy 1.5.22 offers FLUJO's tools to the model one by one;
+newer releases (1.5.26) offer them through one general tool call, so FLUJO
+also lists its tools in the first message of each conversation.
+
+A turn is limited to five minutes from the moment it starts running. Stop
+ends a turn at once; agy keeps running for the next one.
+
+## Signing in to Google
+
+The box **Google sign-in for Antigravity** sits in the setup wizard's
+**Antigravity CLI** step and in the form of an Antigravity model without an API
+key.
+
+1. It first says "Checking the Google sign-in of Antigravity on this
+   computer…". This is the model list loading; it starts agy on the Google
+   account.
+2. "Signed in to Google through Antigravity on this computer." means you are
+   ready. **Sign out** signs agy on this computer out of Google (it asks once
+   more first).
+3. "Antigravity is not signed in to Google on this computer." offers **Sign in
+   with Google**. FLUJO starts Google's own sign-in, `agy acp --login`, and
+   shows the Google link agy prints. Choose **Open Google sign-in**, sign in
+   with your Google account, copy the code the Antigravity page shows, paste it
+   into **Code from the Antigravity page** and choose **Finish sign-in**. If a
+   browser opened on the computer running FLUJO and you finished there, choose
+   **Finish sign-in** without a code. The link works for five minutes;
+   **Cancel**, closing the form or starting again ends it.
+
+What FLUJO does and never does with the Google sign-in:
+
+- agy owns the sign-in. FLUJO never reads, copies, refreshes or sends your
+  Google sign-in, and it never contacts Google itself. It only shows Google's
+  link (after checking that it really is Google's sign-in link) and hands the
+  code you paste to agy, once. The code and the link are never logged or
+  stored.
+- Signing out uses agy's own sign-out.
+- If agy keeps its sign-in in the operating system's credential store, a
+  sign-in you already made with your own `agy` may be picked up, and signing
+  out in FLUJO also signs your own `agy` in a terminal out.
+- With several people on FLUJO, only the person the sign-in belongs to (the
+  first admin) may sign in or out. Everyone else uses a Gemini API key.
+- While a sign-in or sign-out runs, Antigravity runs without a key wait until
+  it is done.
+- When a run finds that nobody is signed in, FLUJO stops trying until you act:
+  runs without a key say to sign in, and agy is not started again in the
+  background. Opening the model list, Test model, a sign-in or a FLUJO restart
+  tries again.
+
+Sign-in must happen for the operating-system user running FLUJO on that
+computer. A sign-in on another computer does not help a remote server or a
+container. For servers, schedules and anything shared, use a Gemini API key.
 
 ## Staying within Google's terms
 
-An Antigravity model without an API key runs on the Google sign-in of the `agy`
-on the computer running FLUJO. Section 6 of Google's
+An Antigravity model without an API key runs on the Google sign-in of agy on
+the computer running FLUJO. Section 6 of Google's
 [Antigravity terms](https://antigravity.google/terms/) and its
 [FAQ](https://antigravity.google/docs/faq) allow running the unchanged
 harness, also headless or as a tool or subagent that another harness calls.
@@ -57,39 +113,38 @@ person's access between several people. A violation can suspend Antigravity
 access, with a way to appeal. Google's appeal form adds that each account can
 appeal once and that a repeat violation is permanent.
 
-What FLUJO does: it runs Google's own, unchanged `agy` (headless, as an agent
-with FLUJO's tools), never calls Google itself, never sends a made-up program
-name, and never signs in for you. Until the next release, each account run and
-each model list load still copies `agy`'s own sign-in file into a private
-folder for that run; the next release lets `agy` keep its sign-in itself
-([#1478](https://github.com/mario-andreschak/FLUJO/issues/1478)). On top of
-that, four guardrails protect the sign-in:
+What FLUJO does: it runs Google's own, unchanged agy through the interface
+Google names for other apps (ACP), as an agent with FLUJO's tools. It never
+touches the sign-in (see above), never calls Google itself, names itself
+honestly, and turns agy's usage reporting off. On top of that, four guardrails
+protect the sign-in:
 
 1. **No other apps.** Another app may not use such a model, directly or
-   through a flow. `/v1/chat/completions` answers `model-<name>`,
-   `policy/<name>` and `flow-<name>` with code
-   `antigravity_sign_in_not_for_outside_apps` (HTTP 403) before `agy` starts,
-   and says to add a Gemini API key or choose another model. For `flow-<name>`
-   this covers every request without `metadata.flujo`, which only FLUJO's own
-   chat sets: chat apps, coding agents such as Cline, Roo Code or Cursor, and
-   Persona targets. Sub-flows and background workers of such a run follow the
-   same rule. `/v1/models` does not list such models, nor fallback policies
-   made only of them; other policies skip those members for outside apps
-   (route receipt `needs_api_key`). An MCP server that asks for sampling gets
-   the same refusal. A flow that another harness calls as a tool, through
-   `/mcp-flows` or the FLUJO MCP server's `execute_flow`, keeps using the
-   sign-in, because the terms allow calling Antigravity as a tool or subagent
-   from another harness. Your own flows, chats, schedules and triggers in FLUJO
-   keep using it.
+   through a flow. `/v1/chat/completions`, `/v1/messages` and `/v1/responses`
+   answer `model-<name>`, `policy/<name>` and `flow-<name>` with HTTP 403
+   (code `antigravity_sign_in_not_for_outside_apps` on `/v1/chat/completions`
+   and `/v1/responses`) before agy starts, and say to add a Gemini API key or choose another model.
+   For `flow-<name>` this covers every request without `metadata.flujo`, which
+   only FLUJO's own chat sets: chat apps, coding agents such as Cline, Roo
+   Code, Claude Code or Cursor, and Persona targets. Sub-flows and background
+   workers of such a run follow the same rule. `/v1/models` does not list such
+   models, nor fallback policies made only of them; other policies skip those
+   members for outside apps (route receipt `needs_api_key`). An MCP server that
+   asks for sampling gets the same refusal. A flow that another harness calls
+   as a tool, through `/mcp-flows` or the FLUJO MCP server's `execute_flow`,
+   keeps using the sign-in, because the terms allow calling Antigravity as a
+   tool or subagent from another harness. Your own flows, chats, schedules and
+   triggers in FLUJO keep using it.
 2. **One person.** With [several people on FLUJO](../../guides/multi-user.md),
    only the first admin (the person who turned on sign-in for several people)
-   may run Antigravity without an API key, and automatic work (schedules,
-   triggers, Personas) only in that person's own workspace. Everyone else adds
-   a model with their own Gemini API key, for example a copy of this one, and
-   uses that: a model in a team workspace is shared, so a key added to it would
-   be used by everyone, the first admin too. While that admin is turned off,
-   nobody uses the sign-in; it never passes to the next admin. A worker serves
-   the one owner of its workspace. With one person on FLUJO nothing changes.
+   may run Antigravity without an API key, sign it in or sign it out, and
+   automatic work (schedules, triggers, Personas) only in that person's own
+   workspace. Everyone else adds a model with their own Gemini API key, for
+   example a copy of this one, and uses that: a model in a team workspace is
+   shared, so a key added to it would be used by everyone, the first admin too.
+   While that admin is turned off, nobody uses the sign-in; it never passes to
+   the next admin. A worker serves the one owner of its workspace. With one
+   person on FLUJO nothing changes.
 3. **At most four runs at once.** Four is FLUJO's own choice for one person's
    use: a few chats and flows can run side by side, and no burst of runs opens
    on one Google account. More (parallel chats, sub-flow workers, parallel
@@ -102,7 +157,8 @@ that, four guardrails protect the sign-in:
    that comes free first, ahead of runs that started on their own. A
    background sub-flow outlives the tool call that starts it, so it waits for
    a place of its own. Every ending frees the place, so the queue empties on
-   its own as runs finish.
+   its own as runs finish. Open conversations that wait for the next message
+   hold no place.
 4. **Stop after a suspension.** When Google answers with its suspension
    (`403 PERMISSION_DENIED`, reason `TOS_VIOLATION`, "This service has been
    disabled in this account for violation of Terms of Service"), FLUJO shows
@@ -117,67 +173,98 @@ that, four guardrails protect the sign-in:
    suspension (other apps, other people, many runs at once): the appeal form
    says a second violation is permanent. When Google has restored access,
    **Test model** on the model runs despite the stop and lifts it when it
-   works. Restarting FLUJO also lifts it.
+   works. Restarting FLUJO also lifts it. Signing in or out is not blocked by
+   the stop.
 
-No timer in FLUJO starts `agy`. It runs for a model turn (also in scheduled
-flows), for **Test model**, and for the model list, which the editor loads only
-when it opens and when you choose **Reload models**.
+No timer in FLUJO starts agy. It runs for a model turn (also in scheduled
+flows), for **Test model**, for a sign-in or sign-out you start, and for the
+model list, which the editor loads only when it opens, after a sign-in or
+sign-out, and when you choose **Reload models**.
 
 For shared, automated or outside-app use, give the model a Gemini API key from
 [Google AI Studio](https://aistudio.google.com/apikey): Google's FAQ names an
 API key as the way to connect other software to Gemini models. None of the
 limits above apply to it.
 
+## Model list
+
+The model editor and guided setup ask agy which models it offers, for the
+Google account or for the chosen key. These are the models of the installed
+agy, not a FLUJO list and not the Gemini REST catalog (the **Gemini (Native)**
+connection queries that one). Availability can differ between the account and
+a key, and between agy versions; update agy with `agy update` when Google adds
+models, no FLUJO change needed. The list is cached for five minutes per agy
+version, Google account or key, and sign-in; a sign-in or sign-out always
+loads it again. A list that fails briefly is tried once more; if it still
+fails, the last list for the same agy version and key (up to a day old) is
+shown and marked as earlier. Sign-in problems are never hidden this way: they
+show **Sign in with Google**. Without any earlier list, the editor shows what
+to do and keeps saved and custom model names; only `default` remains as a
+suggestion.
+
 ## Effort
 
-`agy models` lists one entry per effort level, for example
-`gemini-3.1-pro-low` "Gemini 3.1 Pro (Low)" and `gemini-3.1-pro-high`
-"Gemini 3.1 Pro (High)". FLUJO folds these into one model, `gemini-3.1-pro`,
-with the levels listed for it. The model editor's **Effort** offers exactly
-those levels, and FLUJO passes the choice as `--effort`. The CLI turns it into
-the matching thinking setting and refuses any level it does not list. FLUJO
-keeps no table of its own, so a CLI update that adds or removes levels needs
-no FLUJO change. Leave **Effort** empty for the model's own default. The
-`default` choice and names that already end in a level (such as
-`gemini-3.1-pro-high`, from connections saved earlier) keep their level and
-have no **Effort** setting. If the CLI refuses a choice, FLUJO says which
-levels the model offers.
+agy lists one entry per effort level, for example `gemini-3.1-pro-low`
+"Gemini 3.1 Pro (Low)" and `gemini-3.1-pro-high` "Gemini 3.1 Pro (High)".
+FLUJO folds these into one model, `gemini-3.1-pro`, with the levels listed for
+it. The model editor's **Effort** offers exactly those levels. FLUJO sets the
+model and the level on each conversation through agy's own settings and checks
+that agy took them: agy may quietly lower a level when the model changes, and
+FLUJO reports that instead of running on a different level. FLUJO keeps no
+table of its own, so an agy update that adds or removes levels needs no FLUJO
+change. Leave **Effort** empty for the model's own default. The `default`
+choice and names that already end in a level (such as `gemini-3.1-pro-high`,
+from connections saved earlier) keep their level and have no **Effort**
+setting. If agy refuses a choice, FLUJO says which levels the model offers.
 
-## Continuing the CLI conversation
+## Continuing a conversation
 
-Each conversation node keeps one private CLI home, and later turns reopen the
-CLI's own conversation with `--conversation <id>`, sending only the new
-messages. Whenever that is not possible, the turn sends the whole FLUJO
-conversation again, as a new CLI conversation. There is no setting.
+Each conversation node keeps one agy conversation. Later turns continue it and
+send only the new messages; whenever that is not possible, the turn sends the
+whole FLUJO conversation into a new agy conversation. There is no setting.
 
-- The prompt is sent only after the CLI confirms it reopened the saved
-  conversation. The CLI silently starts a new conversation when the id is
-  unknown, so FLUJO checks first and otherwise replays the full conversation in
-  the same turn.
+- The first turn of each conversation that already existed before this version
+  sends the whole conversation once.
 - A changed system prompt, tool list, tool binding, model, effort or key, an
   edited or shortened history, a failed or stopped turn, or a handoff all start
-  a fresh CLI conversation on the next turn. So does a node that passes only
-  part of the conversation to the model.
-- The CLI reports token counts for the whole reopened conversation. FLUJO
-  subtracts the counts saved after the previous turn, so usage shows each turn
-  once.
-- One run uses a session home at a time. A second run of the same node at the
-  same moment, or a home left locked by a crashed FLUJO, falls back to a one-off
-  home with the full conversation; a lock whose process is gone heals by itself.
-- The copied account sign-in file is removed from the session home after every
-  run. Session homes idle for a day, and one-off homes left by a crash, are
-  removed automatically. Workspace snapshots exclude all of them.
+  a new agy conversation on the next turn. So does a node that passes only part
+  of the conversation to the model.
+- FLUJO forgets a conversation's saved place before each turn and keeps it
+  again only after the turn ended cleanly. A turn cut by a crash (of FLUJO or of
+  agy) is therefore never continued: agy would otherwise go on with the cut turn
+  by itself. For the same reason FLUJO deletes a cut turn's agy conversation
+  before agy starts again, because every new agy worker would otherwise pick it
+  up on its own; the next turn sends the whole conversation instead. If agy
+  still does something in a conversation that no turn of FLUJO is waiting for,
+  FLUJO stops and closes that conversation.
+- Continuing works across a FLUJO restart: agy keeps the conversation in its
+  private folder, and the next turn reopens it in a new worker.
+- A second message while a turn runs is handed to agy as steering: the running
+  turn takes it in instead of starting over. Usage is counted once per turn.
+- One run uses a conversation node's saved place at a time. A second run of
+  the same node at the same moment, or a place left locked by a crashed FLUJO,
+  uses a one-off conversation with the full history; a lock whose process is
+  gone heals by itself.
+- FLUJO deletes the files of a conversation it will not continue, by their
+  exact names; it never reads them. Files older than a day, logs older than a
+  day and the private folder of a key not used for a week are removed
+  automatically; the Google account's folder is never removed. The folders
+  FLUJO used before this version, which could still hold a copy of the
+  sign-in from a crashed run, are deleted on first use. Workspace snapshots
+  include none of this.
 
-Why not one long-running CLI process fed over standard input? Measured on
-Windows 10 with the official CLI 1.4.8 and the local stand-in model (median of
-three rounds of six turns): starting the CLI costs about 1.4 seconds per turn,
-both for a full replay and for a reopened conversation, while a running process
-answered later turns in about 0.16 seconds. Within one FLUJO run there is
-nothing to gain: the CLI already runs the whole tool loop in one process, and
-steering has to interrupt a turn, which Google's standard-input mode does not
-support (it expects the next message only after the current result), so
-steering restarts the CLI with the whole conversation. Across turns, a reopened
-conversation survives a FLUJO restart and leaves no idle process behind.
+## What you may see
+
+FLUJO shows its own short texts, never agy's raw output (it can contain account
+details). Google's suspension sentence and appeal link are the one exception.
+
+| What happened | What FLUJO says |
+|---|---|
+| Not signed in | "Antigravity is not signed in to Google on this computer. Sign in under AI Setup → the model → Sign in with Google, or add a Gemini API key." |
+| agy too old or too new, or missing a required option | Which version is needed, `agy update`, or "update FLUJO" |
+| Google wants a plan, a verification or rejected the sign-in | What to do with Google |
+| Key rejected, model or effort not available, quota used up, too many requests | The matching short text; FLUJO adds no retry of its own |
+| Google's service or the network had a problem, agy stopped, memory was short | Try again; FLUJO starts agy again on the next run |
 
 ## Other Google integrations
 
@@ -191,15 +278,17 @@ CLI subscription. An API-key user who wants Gemini without the CLI uses the
 ## How it is checked
 
 `__tests__/model/antigravityCliIntegration.test.ts` runs Google's official
-`agy` with a made-up API key against a local stand-in model, so no Google
-account is involved. It covers tool isolation and approvals, cancellation,
-hostile settings files, a conversation over several turns with a FLUJO
-restart after a crash in between (the model still answers from turn one, each
-turn's usage is counted once, an edited earlier message starts over), and
-effort: for every model the CLI's own refusal must name exactly the levels
-FLUJO derived, and each level of one model must reach the model request. The
-main `test` job runs it on Linux; the `antigravity-cli` job of `verify-full.yml`
-runs it on macOS and Windows after installing `agy` with FLUJO's own installer.
+`agy acp` with a made-up API key against a local stand-in model, so no Google
+account is involved, and a proxy that refuses every connection off this
+computer. It covers a FLUJO tool with approval, a handoff, Stop, a conversation
+over several turns with a FLUJO restart, a crash of agy, effort levels, agy's
+updater and usage reporting staying off, attempts to use agy's own tools,
+hostile settings in the home folder, steering, and Google's error answers. The
+main `test` job runs it on Linux; the `antigravity-cli` job of
+`verify-full.yml` runs it on macOS and Windows after installing the newest agy
+with FLUJO's own installer.
 
-Runtime and catalog checks do not prove model entitlement or quota for a real
-account. Use Test model to verify the selected model and FLUJO tool path.
+The Google sign-in itself cannot be checked by machines: nobody may sign in to
+a real person's account in a test. Unit tests check the sign-in steps against a
+stand-in for `agy acp --login`. Runtime and catalog checks do not prove that an
+account may use a model or has quota left; use **Test model** for that.
