@@ -1004,7 +1004,7 @@ const ServerCard: React.FC<ServerCardProps> = ({
 
         {!pickerMode && (modern ? (
           <Box onClick={(e) => e.stopPropagation()}>
-            <AdvancedSection id={`mcp-server-card:${name}`} forceOpen={exposed}>
+            <AdvancedSection id={`mcp-server-card:${name}`}>
               <Box
                 onClick={(e) => e.stopPropagation()}
                 sx={{
@@ -1144,51 +1144,51 @@ const ServerCard: React.FC<ServerCardProps> = ({
                     />
                   </Box>
                 </Tooltip>
-
-                {exposed && (
-                  <Box
-                    sx={{
-                      gridColumn: "1 / -1",
-                      display: "flex",
-                      alignItems: "center",
-                      minWidth: 0,
-                      pl: 1.35,
-                      pr: 0.55,
-                      py: 0.45,
-                      borderTop: `1px solid ${alpha(muiTheme.palette.divider, 0.75)}`,
-                      bgcolor: alpha(muiTheme.palette.background.paper, 0.35),
-                    }}
-                  >
-                    <Typography
-                      variant="caption"
-                      sx={{
-                        flex: 1,
-                        minWidth: 0,
-                        color: "text.secondary",
-                        fontFamily: "monospace",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                      title={proxyUrl}
-                    >
-                      {proxyUrl}
-                    </Typography>
-                    <Tooltip title={t("mcp.card.copyEndpoint")}>
-                      <IconButton size="small" onClick={handleCopyProxyUrl} sx={{ color: "text.secondary" }}>
-                        <ContentCopyIcon fontSize="small" />
-                      </IconButton>
-                    </Tooltip>
-                    <Tooltip title={t("mcp.card.copyJson")}>
-                      <IconButton size="small" onClick={handleCopyServerJson} sx={{ color: "text.secondary" }}>
-                        <DataObjectIcon fontSize="small" />
-                      </IconButton>
-                    </Tooltip>
-                    <CopyLinkButton target={{ kind: "mcp-server", id: name }} sx={{ color: "text.secondary" }} />
-                  </Box>
-                )}
               </Box>
             </AdvancedSection>
+            {exposed && (
+              <Box
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  minWidth: 0,
+                  pl: 1.35,
+                  pr: 0.55,
+                  py: 0.45,
+                  mt: 1,
+                  borderRadius: 3,
+                  border: `1px solid ${alpha(muiTheme.palette.divider, 0.75)}`,
+                  bgcolor: alpha(muiTheme.palette.background.paper, 0.35),
+                }}
+              >
+                <Typography
+                  variant="caption"
+                  sx={{
+                    flex: 1,
+                    minWidth: 0,
+                    color: "text.secondary",
+                    fontFamily: "monospace",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                  title={proxyUrl}
+                >
+                  {proxyUrl}
+                </Typography>
+                <Tooltip title={t("mcp.card.copyEndpoint")}>
+                  <IconButton size="small" onClick={handleCopyProxyUrl} sx={{ color: "text.secondary" }}>
+                    <ContentCopyIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+                <Tooltip title={t("mcp.card.copyJson")}>
+                  <IconButton size="small" onClick={handleCopyServerJson} sx={{ color: "text.secondary" }}>
+                    <DataObjectIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+                <CopyLinkButton target={{ kind: "mcp-server", id: name }} sx={{ color: "text.secondary" }} />
+              </Box>
+            )}
           </Box>
         ) : (
           <>

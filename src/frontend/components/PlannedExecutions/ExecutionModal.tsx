@@ -522,13 +522,14 @@ const ExecutionModal = ({ open, execution, onClose, onSaved }: ExecutionModalPro
           minHeight: 0,
         }}
       >
-        <Box sx={{ borderBottom: 1, borderColor: 'divider', px: { xs: 0, sm: 2 } }}>
+        <Box sx={{ borderBottom: 1, borderColor: 'divider', px: { xs: 0, sm: 2 }, display: 'flex', alignItems: 'center', gap: 1 }}>
           <Tabs
             value={activeSection}
             onChange={(_, value: ExecutionSection) => handleSectionClick(value)}
             variant="scrollable"
             scrollButtons="auto"
             aria-label={t('automations.modal.sectionsAria')}
+            sx={{ flex: 1, minWidth: 0 }}
           >
             {visibleSections.map((section) => (
               <Tab
@@ -540,6 +541,16 @@ const ExecutionModal = ({ open, execution, onClose, onSaved }: ExecutionModalPro
               />
             ))}
           </Tabs>
+          {!restrictionsChanged && (
+            <Button
+              size="small"
+              onClick={() => setRestrictionsOpen(!restrictionsOpen)}
+              aria-expanded={restrictionsOpen}
+              sx={{ textTransform: 'none', flexShrink: 0, mr: { xs: 1, sm: 0 } }}
+            >
+              {t(restrictionsOpen ? 'common.advanced.hide' : 'common.advanced.show')}
+            </Button>
+          )}
         </Box>
         <Box
           ref={attachScrollContainer}
@@ -927,17 +938,6 @@ const ExecutionModal = ({ open, execution, onClose, onSaved }: ExecutionModalPro
         />
           </Box>
 
-          {!restrictionsChanged && (
-            <Button
-              size="small"
-              onClick={() => setRestrictionsOpen(!restrictionsOpen)}
-              aria-expanded={restrictionsOpen}
-              aria-controls={sectionRegionId('restrictions')}
-              sx={{ textTransform: 'none', mb: 2 }}
-            >
-              {t(restrictionsOpen ? 'common.advanced.hide' : 'common.advanced.show')}
-            </Button>
-          )}
           {showRestrictions && (
             <Box
               ref={restrictionsRef}

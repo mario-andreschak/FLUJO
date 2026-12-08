@@ -108,7 +108,7 @@ and the run finished after you continued.
 
 If you already use Claude Desktop, Cursor, Cline or another program that
 supports MCP, you can use the app you set up in FLUJO from there, without
-setting it up twice. On the app's card, choose **Expose to external apps** and
+setting it up twice. On the app's card, choose **Show advanced options**, then **Expose to external apps** and
 follow the [API guide](../../api-reference/README.md). Keep it on
 `localhost`.
 
