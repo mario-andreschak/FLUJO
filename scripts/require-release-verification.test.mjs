@@ -10,7 +10,7 @@ const evidence = () => ({
   run: { id: valid.databaseId, workflow_id: workflowId, head_sha: revision, head_branch: 'main', event: 'push', status: 'completed', conclusion: 'success', run_attempt: 2, path: '.github/workflows/verify.yml' },
   jobs: REQUIRED_CHECK_NAMES.map((name) => ({ name, status: 'completed', conclusion: 'success' })),
 });
-const context = { repository: 'mario-andreschak/FLUJO', revision, checkout: revision, ref: 'refs/heads/main', publication: 'image', version: '3.45.2' };
+const context = { repository: 'mario-andreschak/FLUJO', revision, checkout: revision, ref: 'refs/tags/v3.45.2', publication: 'image', version: '3.45.2' };
 
 test('manual CI pause preserves workflow identity without accepting unknown workflows', () => {
   const workflow = { id: workflowId, path: '.github/workflows/verify.yml', state: 'active' };
@@ -30,11 +30,12 @@ test('paused CI still refuses a green release run with a missing required job', 
   }), /publication refused/);
 });
 
-test('only official exact-SHA main images or matching version installers can publish', () => {
+test('npm publishes from exact-SHA main; the image and installer only from the matching release tag (#1600)', () => {
   validatePublicationContext(context);
-  validatePublicationContext({ ...context, publication: 'npm' });
-  validatePublicationContext({ ...context, publication: 'installer', ref: 'refs/tags/v3.45.2' });
-  for (const change of [{ repository: 'attacker/FLUJO' }, { checkout: 'b'.repeat(40) }, { ref: 'refs/heads/feature' }, { publication: 'installer', ref: 'refs/tags/v3.45.1' }, { revision: 'main' }]) {
+  validatePublicationContext({ ...context, publication: 'npm', ref: 'refs/heads/main' });
+  validatePublicationContext({ ...context, publication: 'installer' });
+  for (const change of [{ repository: 'attacker/FLUJO' }, { checkout: 'b'.repeat(40) }, { ref: 'refs/heads/feature' }, { publication: 'installer', ref: 'refs/tags/v3.45.1' },
+    { ref: 'refs/tags/v3.45.1' }, { ref: 'refs/heads/main' }, { publication: 'npm' }, { revision: 'main' }]) {
     assert.throws(() => validatePublicationContext({ ...context, ...change }));
   }
 });

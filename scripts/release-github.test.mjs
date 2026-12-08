@@ -312,7 +312,7 @@ function followGitHub({ mainAfterPolls = [], versions = {}, diverged = [], tag =
       return diverged.includes(compare[2]) ? 'diverged' : 'ahead';
     }
     if (endpoint === `git/ref/tags/v${VERSION}`) {
-      if (tag) return JSON.stringify({ object: { sha: SHA, type: 'commit' } });
+      if (tag) return JSON.stringify({ object: { sha: tag === true ? SHA : tag, type: 'commit' } });
       throw new Error('gh: Not Found (HTTP 404)');
     }
     throw new Error(`Unexpected endpoint ${endpoint}`);
@@ -347,7 +347,7 @@ test('a merge during the release moves it to the new main commit with the same v
 test('a release never follows main to another version, a tagged version, rewritten history or a run that started publishing', async () => {
   const cases = [
     [{ mainAfterPolls: [[0, B]], versions: { [B]: '3.40.2' } }, /main now carries version 3\.40\.2 instead of 3\.40\.1/],
-    [{ mainAfterPolls: [[0, B]], tag: true }, /tag v3\.40\.1 already exists/],
+    [{ mainAfterPolls: [[0, B]], tag: C }, /tag v3\.40\.1 already names cccccccc/],
     [{ mainAfterPolls: [[0, B]], diverged: [B] }, /no longer part of main's history/],
     [{ mainAfterPolls: [[0, B]], writingJobs: true }, /after run 123 started publishing/],
   ];
@@ -448,4 +448,13 @@ test('a cancel that fails for a moment is tried again before the release moves o
   assert.deepEqual(github.cancelled, [123]);
   assert.deepEqual(github.dispatched, [B]);
   assert.equal(logs.filter((line) => line.startsWith('Could not cancel release run 123')).length, 2);
+});
+
+test('once the release commit is tagged, merges into main no longer stop the watch (#1600)', async () => {
+  const github = followGitHub({ mainAfterPolls: [[0, B]], tag: true, writingJobs: true, versions: { [B]: '3.40.2' } });
+  let polls = 0;
+  const { watching } = quietWatch(github, { wait: async () => { polls += 1; if (polls === 2) Object.assign(github.runs.get(123), { status: 'completed', conclusion: 'success' }); } });
+  assert.equal((await watching).sha, SHA);
+  assert.deepEqual(github.cancelled, []);
+  assert.deepEqual(github.dispatched, []);
 });
