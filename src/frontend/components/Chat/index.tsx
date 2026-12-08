@@ -5510,6 +5510,7 @@ const Chat: React.FC = () => {
                   followLive={modelTurnFollowLive}
                   unseenCount={unseenModelTurnCount}
                   onSelect={(turn, atEnd) => {
+                    if (turn.id === selectedModelTurnId) return;
                     setSelectedModelTurnId(turn.id);
                     setSelectedPreviewNodeId(null);
                     setWirePreview(null);
