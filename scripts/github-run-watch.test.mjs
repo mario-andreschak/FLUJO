@@ -38,7 +38,7 @@ test('a 502 inside the watch while the run is still going keeps watching, and th
   assert.equal(gh.watched(), 2);
   const watch = gh.calls.find(({ args }) => args[1] === 'watch');
   assert.ok(watch.args.includes('--exit-status'));
-  assert.equal(watch.options.stdio, 'inherit');
+  assert.deepEqual(watch.options.stdio, ['ignore', 'inherit', 'pipe'], 'progress stays in the log; the error is kept to explain a retry');
   assert.ok(watch.options.timeout > 0 && watch.options.timeout <= 60 * 60_000);
 });
 
@@ -100,7 +100,9 @@ test('a not-found or other client error is not retried', async () => {
 
 test('error kinds: server errors, timeouts and resets retry; login errors never do', () => {
   for (const stderr of ['HTTP 502: Server Error', 'HTTP 503: Service Unavailable', 'HTTP 504', 'read: connection reset by peer',
-    'net/http: TLS handshake timeout', 'dial tcp: i/o timeout', 'unexpected EOF', 'API rate limit exceeded']) {
+    'net/http: TLS handshake timeout', 'dial tcp: i/o timeout', 'unexpected EOF', 'API rate limit exceeded',
+    'dial tcp 140.82.112.6:443: connect: connection refused', 'error connecting to api.github.com', 'lookup api.github.com: no such host',
+    'context deadline exceeded', 'net/http: request canceled (Client.Timeout exceeded while awaiting headers)', 'Get "https://api.github.com/x": EOF']) {
     assert.equal(isTransientGitHubError({ message: 'Command failed', stderr }), true, stderr);
   }
   assert.equal(isTransientGitHubError({ message: 'spawnSync gh ETIMEDOUT', code: 'ETIMEDOUT' }), true);
@@ -110,4 +112,33 @@ test('error kinds: server errors, timeouts and resets retry; login errors never 
     assert.equal(isTransientGitHubError({ message: 'Command failed', stderr }), false, stderr);
   }
   assert.equal(isTransientGitHubError({ message: 'Command failed', stderr: 'HTTP 404: Not Found' }), false);
+});
+
+test('a GitHub outage longer than ten minutes is waited out while the run has time left', async () => {
+  const gh = github({ watches: [badGateway], states: [...Array(20).fill(badGateway), { status: 'completed', conclusion: 'success' }] });
+  const time = clock();
+  await watchRunToSuccess({ run: gh.run, repository: REPOSITORY, runId: 7, deadline: 2 * 60 * 60_000, ...time });
+  assert.ok(time.now() > 10 * 60_000, 'the outage outlasted the ordinary read budget');
+  assert.equal(gh.watched(), 1);
+});
+
+test('an outage that runs into the deadline ends with the deadline message, not the raw GitHub error', async () => {
+  const gh = github({ watches: [badGateway], states: Array(50).fill(badGateway) });
+  await assert.rejects(watchRunToSuccess({ run: gh.run, repository: REPOSITORY, runId: 7, deadline: 5 * 60_000, late: 'Verification wait exceeded two hours.', ...clock() }),
+    /^Error: Verification wait exceeded two hours\. Last GitHub error: failed to get jobs: HTTP 502/);
+});
+
+test('a watch that keeps failing for a reason other than an outage stops instead of retrying for hours', async () => {
+  const forbidden = () => Object.assign(new Error('Command failed: gh run watch 7'), { stderr: 'HTTP 403: Resource not accessible by integration' });
+  const gh = github({ watches: [forbidden, forbidden, forbidden], states: Array(3).fill({ status: 'in_progress' }) });
+  await assert.rejects(watchRunToSuccess({ run: gh.run, repository: REPOSITORY, runId: 7, deadline: 5 * 60 * 60_000, ...clock() }),
+    /Watching Run 7 failed 3 times in a row for a reason other than a GitHub outage \(HTTP 403: Resource not accessible by integration\)/);
+  assert.equal(gh.watched(), 3);
+});
+
+test('an outage between other watch failures resets the count', async () => {
+  const forbidden = () => Object.assign(new Error('Command failed: gh run watch 7'), { stderr: 'HTTP 403' });
+  const gh = github({ watches: [forbidden, forbidden, badGateway, forbidden, forbidden, null], states: Array(5).fill({ status: 'in_progress' }) });
+  await watchRunToSuccess({ run: gh.run, repository: REPOSITORY, runId: 7, deadline: 5 * 60 * 60_000, ...clock() });
+  assert.equal(gh.watched(), 6);
 });
