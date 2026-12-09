@@ -500,10 +500,29 @@ describe('ModelConnectionWizard', () => {
     });
   });
 
-  it.each(['subscription', 'free'] as const)('requires account login confirmation and creates Antigravity CLI models through %s setup', async route => {
-    (global.fetch as jest.Mock).mockImplementation(async (url: string) => ({ ok: true, status: 200, headers: new Headers({ 'content-type': 'application/json' }), json: async () => url === '/api/model/provider'
-      ? { models: [{ id: 'gemini-new-model', name: 'New Gemini model' }] }
-      : { platform: 'win32', installMode: 'git', oneClickInstall: true } }));
+  /** The server as the Antigravity setup sees it: not signed in until the sign-in routes finish (#1478). */
+  function antigravityServer(signedIn = false) {
+    const json = (body: unknown, status = 200) => ({ ok: status < 400, status, headers: new Headers({ 'content-type': 'application/json' }), json: async () => body });
+    const state = { signedIn };
+    (global.fetch as jest.Mock).mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/api/model/provider') {
+        return state.signedIn ? json({ models: [{ id: 'gemini-new-model', name: 'New Gemini model' }] })
+          : json({ error: 'Antigravity is not signed in to Google on this computer.', code: 'sign_in_required' }, 401);
+      }
+      if (url === '/api/model/antigravity/sign-in') {
+        return json({ state: 'link', attemptId: 'attempt-1', url: 'https://accounts.google.com/o/oauth2/auth?state=s', mode: 'code', expiresInMs: 300_000 });
+      }
+      if (url === '/api/model/antigravity/sign-in/attempt-1' && init?.method === 'POST') {
+        state.signedIn = true;
+        return json({ state: 'signed_in' });
+      }
+      return json({ platform: 'win32', installMode: 'git', oneClickInstall: true });
+    });
+    return () => (global.fetch as jest.Mock).mock.calls.filter(([url]) => url === '/api/model/provider').length;
+  }
+
+  it.each(['subscription', 'free'] as const)('signs in to Google in FLUJO and creates Antigravity CLI models through %s setup', async route => {
+    const modelListLoads = antigravityServer();
     const props = renderWizard();
     fireEvent.click(screen.getByRole('button', { name: /no idea/i }));
     if (route === 'subscription') {
@@ -514,35 +533,52 @@ describe('ModelConnectionWizard', () => {
     }
     fireEvent.click(screen.getByRole('heading', { name: 'Antigravity CLI' }).closest('button')!);
 
-    expect(await screen.findByText('irm https://antigravity.google/cli/install.ps1 | iex')).toBeInTheDocument();
-    expect(screen.getByText('& "$env:LOCALAPPDATA\\agy\\bin\\agy.exe"', { exact: true })).toBeInTheDocument();
-    expect(screen.getByText(/FLUJO handles CLI setup automatically/)).toBeInTheDocument();
+    expect(await screen.findByText('Antigravity is not signed in to Google on this computer.')).toBeInTheDocument();
     expect(screen.getByText(/Personal Google accounts can use Antigravity/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Account plans and model availability' })).toHaveAttribute('href', 'https://antigravity.google/docs/plans/');
-    expect(screen.queryByRole('button', { name: 'Install with WinGet' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Gemini API key')).toHaveValue('');
+    expect(screen.queryByText(/irm https:\/\/antigravity\.google|agy\.exe|install\.sh/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /connect Antigravity models/i }));
+    expect(screen.getByText('Sign in with Google below, or enter a Gemini API key.')).toBeInTheDocument();
     expect(props.onCreateModels).not.toHaveBeenCalled();
-    expect(screen.getByText(/Enter a Gemini API key, or confirm Antigravity account sign-in/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('checkbox', { name: /completed Antigravity account sign-in/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+    expect(await screen.findByRole('link', { name: 'Open Google sign-in' })).toHaveAttribute('href', 'https://accounts.google.com/o/oauth2/auth?state=s');
+    fireEvent.change(screen.getByLabelText('Code from the Antigravity page'), { target: { value: '4/0Abc' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Finish sign-in' }));
+    expect(await screen.findByText('Signed in to Google through Antigravity on this computer.')).toBeInTheDocument();
+    expect(screen.getByText('Antigravity New Gemini model')).toBeInTheDocument();
+
     fireEvent.click(screen.getByRole('button', { name: /connect Antigravity models/i }));
     await waitFor(() => expect(props.onCreateModels).toHaveBeenCalledTimes(1));
     const models = (props.onCreateModels as jest.Mock).mock.calls[0][0] as Model[];
     expect(models.map(model => model.name)).toEqual(['default', 'gemini-new-model']);
     expect(models.every(model => model.provider === 'antigravity-cli' && model.adapter === 'antigravity-cli' && model.ApiKey === '')).toBe(true);
+    expect(modelListLoads()).toBe(2);
   });
 
-  it('creates Antigravity CLI API-key models without requiring an account login confirmation', async () => {
-    (global.fetch as jest.Mock).mockImplementation(async (url: string) => ({ ok: true, status: 200, headers: new Headers({ 'content-type': 'application/json' }), json: async () => url === '/api/model/provider'
-      ? { models: [{ id: 'gemini-new-model', name: 'New Gemini model' }] }
-      : { platform: 'win32', installMode: 'git', oneClickInstall: true } }));
+  it('uses the models of an Antigravity that is already signed in', async () => {
+    antigravityServer(true);
+    const props = renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /no idea/i }));
+    fireEvent.click(screen.getByRole('button', { name: /I already subscribe/i }));
+    fireEvent.click(screen.getByRole('heading', { name: 'Antigravity CLI' }).closest('button')!);
+    expect(await screen.findByText('Signed in to Google through Antigravity on this computer.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /connect Antigravity models/i }));
+    await waitFor(() => expect(props.onCreateModels).toHaveBeenCalledTimes(1));
+  });
+
+  it('creates Antigravity CLI API-key models without the Google sign-in', async () => {
+    antigravityServer(true);
     const props = renderWizard();
     fireEvent.click(screen.getByRole('button', { name: /no idea/i }));
     fireEvent.click(screen.getByRole('button', { name: /i can pay/i }));
     fireEvent.click(screen.getByRole('heading', { name: 'Antigravity CLI' }).closest('button')!);
     fireEvent.change(screen.getByLabelText('Gemini API key'), { target: { value: '  gemini-api-test  ' } });
+    expect(screen.queryByRole('region', { name: 'Google sign-in for Antigravity' })).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     expect(screen.getByText('Antigravity CLI Default')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /connect Antigravity models/i }));
@@ -552,7 +588,32 @@ describe('ModelConnectionWizard', () => {
     expect(models.every(model => model.ApiKey === 'gemini-api-test' && model.adapter === 'antigravity-cli')).toBe(true);
   });
 
-  it('does not reuse a Codex login confirmation for Antigravity CLI', () => {
+  it.each([
+    ['the model list is still loading', undefined, 'FLUJO is still checking the Google sign-in. Wait until it is done, then try again.'],
+    ['agy is too old', { status: 503, body: { error: 'Antigravity CLI 1.4.8 is too old.', code: 'agy_outdated' } },
+      'The Antigravity CLI on this computer is too old for FLUJO. Run "agy update" to get 1.5.22 or newer in the 1.x series, then try again.'],
+    ['only the first admin may use the sign-in', { status: 403, body: { error: 'Only the first admin.', code: 'antigravity_sign_in_one_person' } },
+      /only the first admin may use this computer's Google sign-in for Antigravity/],
+    ['nobody is signed in', { status: 401, body: { error: 'Not signed in.', code: 'sign_in_required' } }, 'Sign in with Google below, or enter a Gemini API key.'],
+  ])('says why it cannot finish without a key when %s', async (_case, answer, text) => {
+    const json = (body: unknown, status: number) => ({ ok: status < 400, status, headers: new Headers({ 'content-type': 'application/json' }), json: async () => body });
+    (global.fetch as jest.Mock).mockImplementation((url: string) => {
+      if (url !== '/api/model/provider') return Promise.resolve(json({ platform: 'win32', installMode: 'git', oneClickInstall: true }, 200));
+      return answer ? Promise.resolve(json(answer.body, answer.status)) : new Promise(() => undefined);
+    });
+    const props = renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /no idea/i }));
+    fireEvent.click(screen.getByRole('button', { name: /I already subscribe/i }));
+    fireEvent.click(screen.getByRole('heading', { name: 'Antigravity CLI' }).closest('button')!);
+    if (answer) await waitFor(() => expect(screen.queryByText('Checking the Google sign-in of Antigravity on this computer…')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /connect Antigravity models/i }));
+    const shown = screen.getAllByRole('alert').map(alert => alert.textContent ?? '');
+    expect(shown.some(content => (typeof text === 'string' ? content.includes(text) : text.test(content)))).toBe(true);
+    expect(props.onCreateModels).not.toHaveBeenCalled();
+  });
+
+  it('carries no Codex login confirmation over to Antigravity CLI', async () => {
+    antigravityServer();
     renderWizard();
     fireEvent.click(screen.getByRole('button', { name: /no idea/i }));
     fireEvent.click(screen.getByRole('button', { name: /I already subscribe/i }));
@@ -560,27 +621,31 @@ describe('ModelConnectionWizard', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /completed the Codex browser sign-in/i }));
     fireEvent.click(screen.getByRole('button', { name: /^Back$/ }));
     fireEvent.click(screen.getByRole('heading', { name: 'Antigravity CLI' }).closest('button')!);
-    expect(screen.getByRole('checkbox', { name: /completed Antigravity account sign-in/i })).not.toBeChecked();
+    expect(await screen.findByRole('button', { name: 'Sign in with Google' })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   });
 
   it.each([
-    ['win32', 'git', 'irm https://antigravity.google/cli/install.ps1 | iex'],
-    ['darwin', 'npm', 'curl -fsSL https://antigravity.google/cli/install.sh | bash'],
-    ['linux', 'git', 'curl -fsSL https://antigravity.google/cli/install.sh | bash'],
-    ['linux', 'container', 'curl -fsSL https://antigravity.google/cli/install.sh | bash'],
-  ])('shows official Antigravity instructions on the %s/%s host without a WinGet button', async (platform, installMode, installCommand) => {
-    (global.fetch as jest.Mock).mockResolvedValue({ ok: true, json: async () => ({ platform, installMode, oneClickInstall: true }) });
+    ['win32', 'git'],
+    ['darwin', 'npm'],
+    ['linux', 'container'],
+  ])('shows no terminal commands for Antigravity on a %s/%s host: FLUJO installs and signs in itself', async (platform, installMode) => {
+    antigravityServer();
+    (global.fetch as jest.Mock).mockImplementation(async (url: string) => (url === '/api/model/provider'
+      ? { ok: false, status: 401, headers: new Headers({ 'content-type': 'application/json' }), json: async () => ({ error: 'Not signed in.', code: 'sign_in_required' }) }
+      : { ok: true, json: async () => ({ platform, installMode, oneClickInstall: true }) }));
     renderWizard();
     fireEvent.click(screen.getByRole('button', { name: /i know a bit/i }));
     fireEvent.click(screen.getByRole('button', { name: /I already subscribe/i }));
     fireEvent.click(screen.getByRole('heading', { name: 'Antigravity CLI' }).closest('button')!);
-    expect(await screen.findByText(installCommand)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Official installation instructions' })).toHaveAttribute('href', 'https://antigravity.google/docs/cli/install/');
+    expect(await screen.findByRole('button', { name: 'Sign in with Google' })).toBeInTheDocument();
+    expect(screen.queryByText(/install\.ps1|install\.sh|agy\.exe/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Official installation instructions' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Install with WinGet' })).not.toBeInTheDocument();
-    expect(screen.getByText(/runs Google's official Antigravity CLI, unchanged.*operating-system user running FLUJO \(from the CLI's keyring or credential cache\).*only for your own flows and chats in FLUJO: other apps and other people need a Gemini API key/))
+    expect(screen.getByText(/runs Google's official Antigravity CLI, unchanged, installs it when needed and updates an older version, which is also the agy you use in a terminal.*FLUJO never copies or reads it.*Following Google's Antigravity terms, FLUJO uses that sign-in only for you: apps that use FLUJO as a model, and other people, need a Gemini API key/))
       .toBeInTheDocument();
-    expect(screen.queryByText(/FLUJO packages/)).not.toBeInTheDocument();
   });
+
 
   it.each([
     ['win32', 'git', true, 'Windows'],

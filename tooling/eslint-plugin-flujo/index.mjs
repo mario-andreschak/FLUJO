@@ -5,6 +5,7 @@ import disableNeedsReason from './rules/disable-needs-reason.mjs';
 import jsonBodyThroughHelper from './rules/json-body-through-helper.mjs';
 import lazyLoadNeedsBoundary from './rules/lazy-load-needs-boundary.mjs';
 import mcpFeatureDefaults from './rules/mcp-feature-defaults.mjs';
+import noAgyCredentialAccess from './rules/no-agy-credential-access.mjs';
 import noAdhocStartupErrorMatch from './rules/no-adhoc-startup-error-match.mjs';
 import noDoubleCast from './rules/no-double-cast.mjs';
 import noHandRolledFileRetry from './rules/no-hand-rolled-file-retry.mjs';
@@ -24,6 +25,7 @@ export default {
     'json-body-through-helper': jsonBodyThroughHelper,
     'lazy-load-needs-boundary': lazyLoadNeedsBoundary,
     'mcp-feature-defaults': mcpFeatureDefaults,
+    'no-agy-credential-access': noAgyCredentialAccess,
     'no-adhoc-startup-error-match': noAdhocStartupErrorMatch,
     'no-double-cast': noDoubleCast,
     'no-hand-rolled-file-retry': noHandRolledFileRetry,

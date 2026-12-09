@@ -66,6 +66,25 @@ it.each(['antigravity-cli', undefined] as const)('shows an empty key when editin
   expect(screen.getByText(/Optional for your own flows and chats when Antigravity account sign-in is available/)).toBeInTheDocument();
 });
 
+it('says the computer\'s Google sign-in works when the Antigravity models load (#1478)', async () => {
+  showModel('antigravity-cli', 'antigravity-cli', 'default');
+  expect(await screen.findByText('Signed in to Google through Antigravity on this computer.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Reload models' })).toBeInTheDocument();
+});
+
+it('offers Google sign-in for an Antigravity model without a key, and not once a key is typed (#1478)', async () => {
+  const notSignedIn = 'Antigravity is not signed in to Google on this computer. Sign in under AI Setup.';
+  jest.mocked(modelService.fetchProviderModels).mockRejectedValue(Object.assign(new Error(notSignedIn), { status: 401, data: { error: notSignedIn, code: 'sign_in_required' } }));
+  showModel('antigravity-cli', 'antigravity-cli', 'default');
+  expect(await screen.findByText('Antigravity is not signed in to Google on this computer.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeInTheDocument();
+  expect(screen.getByText(/sign in below/)).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText(/API key/), { target: { value: 'gemini-api-key' } });
+  expect(screen.queryByRole('button', { name: 'Sign in with Google' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Google sign-in for Antigravity' })).not.toBeInTheDocument();
+});
+
 it('saves an explicit Gemini API key for the Antigravity CLI advanced profile', async () => {
   const onSave = showModel('antigravity-cli', 'antigravity-cli');
   fireEvent.change(screen.getByLabelText(/Display name/), { target: { value: 'API Antigravity' } });

@@ -1,10 +1,10 @@
 import type { ModelReasoningEffort } from './provider';
 
 /**
- * The levels FLUJO offers for the official Antigravity CLI's `--effort`, in the
- * order its own help and error text list them. The CLI may accept more (1.5
- * added `none`). Which levels a model offers comes from `agy models`, never
- * from a FLUJO table.
+ * The thinking levels FLUJO offers for the official Antigravity CLI, in the
+ * order its own help and error text list them. The CLI may know more (1.5
+ * added `none`). Which levels a model offers comes from the model list agy
+ * sends over ACP, never from a FLUJO table.
  */
 export const ANTIGRAVITY_EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const satisfies readonly ModelReasoningEffort[];
 export type AntigravityEffort = typeof ANTIGRAVITY_EFFORT_LEVELS[number];
@@ -23,8 +23,8 @@ export function antigravityEffortVariant(id: string): { base: string; effort: An
 }
 
 /**
- * The CLI refuses `--effort` with its `default` choice and with a name that
- * already carries a level (`gemini-3.1-pro-high`), so neither takes one.
+ * The CLI's `default` choice keeps agy's own session level, and a name that
+ * already carries a level (`gemini-3.1-pro-high`) sets it, so neither takes one.
  */
 export function antigravityModelTakesEffort(name: string): boolean {
   const trimmed = name.trim();
@@ -38,11 +38,11 @@ export interface AntigravityListedModel {
 }
 
 /**
- * `agy models` lists one entry per effort level ("gemini-3.1-pro-high", "Gemini
- * 3.1 Pro (High)"). Fold them into one model per base name with the levels
- * listed for it: the CLI resolves `--model <base> --effort <level>` to exactly
- * those entries and refuses any other level. Entries whose labels disagree stay
- * as they are.
+ * agy's ACP model list has one entry per effort level ("gemini-3.1-pro-high",
+ * "Gemini 3.1 Pro (High)"). Fold them into one model per base name with the
+ * levels listed for it: the CLI sets model `<base>` with thinking level
+ * `<level>` to exactly those entries and refuses any other level. Entries whose
+ * labels disagree stay as they are.
  */
 export function groupAntigravityEfforts(models: readonly { id: string; name: string }[]): AntigravityListedModel[] {
   const variants = new Map<string, { label: string; efforts: Set<AntigravityEffort>; consistent: boolean }>();

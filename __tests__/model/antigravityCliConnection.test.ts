@@ -9,7 +9,7 @@ jest.mock('@/backend/services/model/testToolConnection', () => ({ testModelToolC
 import { inspectAntigravityRuntime } from '@/backend/services/model/adapters/antigravityCliDiscovery';
 import { testModelConnection } from '@/backend/services/model/testConnection';
 
-const status = { configuredVersion: '1.3.3', installed: true, verified: true, actualVersion: '1.3.3' };
+const status = { configuredVersion: '1.5.22+ (1.x)', installed: true, verified: true, actualVersion: '1.5.22' };
 beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(inspectAntigravityRuntime).mockResolvedValue(status);
@@ -21,7 +21,7 @@ test('exposes all runtime identity fields alongside a working native connection'
   const result = await run();
   expect(result.ok).toBe(true);
   expect(result.antigravityRuntime).toEqual(status);
-  expect(result.diagnosis).toContain('actual version 1.3.3');
+  expect(result.diagnosis).toContain('actual version 1.5.22');
   expect(result.axios.skipped).toBe(true);
 });
 

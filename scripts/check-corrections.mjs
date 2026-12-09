@@ -177,6 +177,28 @@ export function lintRuleOn(rule, repo) {
   return on;
 }
 
+/** The folders `npm run lint:all` passes to eslint. */
+export function lintedFolders(scripts) {
+  const command = /\beslint\s+([^&|;]*)/.exec(scripts['lint:all'] ?? '')?.[1] ?? '';
+  return new Set(command.split(/\s+/).filter((arg) => arg && !arg.startsWith('-')).map((arg) => arg.replace(/\/+$/, '')));
+}
+
+/**
+ * The top folders of the `files` patterns of every eslint.config.mjs block that switches `rule` on.
+ * `**` stands for a block without `files`, or a pattern for any folder.
+ */
+export function lintRuleFolders(rule, eslintConfig) {
+  const escaped = rule.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const folders = new Set();
+  for (const match of eslintConfig.matchAll(new RegExp(`['"]${escaped}['"]\\s*:\\s*(?:\\[\\s*)?['"]error['"]`, 'g'))) {
+    const before = eslintConfig.slice(0, match.index);
+    const block = before.slice(before.lastIndexOf('\n  {') + 1);
+    const patterns = [.../\bfiles:\s*\[([^\]]*)\]/.exec(block)?.[1].matchAll(/['"]([^'"]+)['"]/g) ?? []].map((found) => found[1]);
+    for (const pattern of patterns.length ? patterns : ['**']) folders.add(pattern.split('/')[0]);
+  }
+  return folders;
+}
+
 function checkLine(line, files, repo, say, needsCi) {
   const refs = tokens(line).map((token) => classify(token, repo.exists));
   if (refs.every((ref) => ref.kind === 'text')) {
@@ -195,8 +217,14 @@ function checkLine(line, files, repo, say, needsCi) {
         say(`\`${ref.path}\` is not run by CI. ${howToRunInCi(ref.path)}`);
       }
     } else if (ref.kind === 'lint') {
-      if (lintRuleOn(ref.rule, repo)) runs ||= repo.ci.scripts.has('lint:all');
-      else say(`lint rule \`${ref.rule}\` is not switched on ("error") in eslint.config.mjs${ref.rule.startsWith('flujo/') ? ' or is missing from tooling/eslint-plugin-flujo/index.mjs' : ''}.`);
+      if (lintRuleOn(ref.rule, repo)) {
+        const linted = lintedFolders(repo.scripts);
+        const missed = [...lintRuleFolders(ref.rule, repo.eslintConfig)].filter((folder) => !folder.includes('*') && !linted.has(folder));
+        if (missed.length) {
+          say(`lint rule \`${ref.rule}\` covers ${missed.map((folder) => `${folder}/`).join(', ')}, which \`npm run lint:all\` never lints. Add ${missed.length > 1 ? 'them' : 'it'} to "lint:all" (and "lint", "lint:prune") in package.json.`);
+        }
+        runs ||= repo.ci.scripts.has('lint:all');
+      } else say(`lint rule \`${ref.rule}\` is not switched on ("error") in eslint.config.mjs${ref.rule.startsWith('flujo/') ? ' or is missing from tooling/eslint-plugin-flujo/index.mjs' : ''}.`);
     } else if (ref.kind === 'script') {
       if (repo.scripts[ref.name] === undefined) say(`\`npm run ${ref.name}\` is not a script in package.json.`);
       else if (repo.ci.scripts.has(ref.name)) runs = true;

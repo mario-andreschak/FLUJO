@@ -42,6 +42,7 @@ jest.mock('@/backend/services/model/cache', () => {
 
 import { modelService } from '@/backend/services/model';
 import { AntigravitySignInError } from '@/backend/services/model/adapters/antigravitySignIn';
+import { antigravityProblem } from '@/backend/services/model/adapters/antigravityAcpErrors';
 jest.mock('@/backend/services/model/adapters/codexDiscovery', () => ({ fetchCodexModels: jest.fn() }));
 jest.mock('@/backend/services/model/adapters/antigravityCliDiscovery', () => ({ fetchAntigravityCliModels: jest.fn() }));
 
@@ -80,6 +81,13 @@ describe('profile-aware provider model service', () => {
     const refusal = new AntigravitySignInError('antigravity_sign_in_one_person', 'Only the first admin may use it.');
     discovery.fetchAntigravityCliModels.mockRejectedValueOnce(refusal);
     await expect(modelService.fetchProviderModels('', undefined, undefined, undefined, 'antigravity-cli')).rejects.toBe(refusal);
+  });
+
+  it('passes on an Antigravity problem such as "not signed in", so AI Setup can offer sign-in (#1478)', async () => {
+    const discovery = jest.requireMock('@/backend/services/model/adapters/antigravityCliDiscovery') as { fetchAntigravityCliModels: jest.Mock };
+    const problem = antigravityProblem('sign_in_required');
+    discovery.fetchAntigravityCliModels.mockRejectedValueOnce(problem);
+    await expect(modelService.fetchProviderModels('', undefined, undefined, undefined, 'antigravity-cli')).rejects.toBe(problem);
   });
 
   it('honors a cleared Antigravity key, keeps saved keys on their provider and never falls back after key resolution fails', async () => {

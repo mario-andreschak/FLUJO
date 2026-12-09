@@ -187,7 +187,7 @@ Starting a program on the server is also checked where it starts, because a
 workspace route can lead there: a local (stdio) MCP server outside a container
 (`src/backend/services/mcp/connection.ts`), the command-line model adapters
 (`claudeOwnedProcess.ts`, `codexAppServerProcess.ts`,
-`antigravityCliProcess.ts`), installing an MCP server from GitHub
+`antigravityAcpConnection.ts`, the only place that starts `agy`), installing an MCP server from GitHub
 (`githubInstall.ts`), the system screenshot tool (`systemScreenshot.ts`) and the
 owner's native tools (`originalOwner/nativeToolEffects.ts`). In multi-user mode
 each needs host access for the person behind the request, or for the workspace
@@ -200,7 +200,12 @@ therefore also needs `mayUseComputerSignIn` (`hostAccess.ts`, rule
 the first person in `accounts.json` (the admin who turned the mode on), and
 background work must run in that person's personal workspace. While that person
 is turned off, nobody may; the sign-in never passes to the next admin.
-`antigravityCliProcess.ts` checks it right before `agy` starts.
+`antigravityAcpConnection.ts` checks it right before `agy` starts, and the
+Antigravity pool (`antigravityAcpPool.ts`) checks it again for every turn,
+also on an `agy` that is already running. Signing that sign-in in or out
+(`antigravityAcpSignIn.ts`, the `/api/model/antigravity/sign-in` and
+`/sign-out` routes, all of kind `host`) needs host access and the same
+person, but not the absence of a suspension stop.
 
 ## Encryption keys: how each person's secrets are protected
 
