@@ -108,7 +108,36 @@ export function remoteImageConfig(run, reference) {
   return manifest.config.digest;
 }
 
-/** Resume the original revision image rather than rebuilding different bytes. */
+const pause = (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
+// GitHub's and npm's own "missing" or "who are you" answers do not change by asking again.
+const SETTLED_ANSWER = /HTTP 40[14]|\bE40[14]\b|Bad credentials/;
+// GitHub's settled answer that nobody signed these bytes; anything else may be a moment of trouble.
+const NO_ATTESTATION = /HTTP 404|no attestations? (?:were )?found/i;
+const errorText = (error) => `${error.stderr ?? ''} ${error.stdout ?? ''} ${error.code ?? ''} ${error.message}`;
+
+/** true when GitHub says nobody signed this digest, false when it is signed; anything else throws. */
+function isUnsigned(run, digest, sha, version) {
+  try {
+    verifySignature(run, `oci://${IMAGE}@${digest}`, sha, version, SLSA, { stdio: ['ignore', 'inherit', 'pipe'] });
+    return false;
+  } catch (error) {
+    if (NO_ATTESTATION.test(errorText(error))) return true;
+    throw new Error(`The signature of ${IMAGE}@${digest} could not be checked (${error.message}). Run this again once GitHub answers.`, { cause: error });
+  }
+}
+
+/** An unsigned candidate under a published version alias is not a half-finished attempt; it needs a look. */
+function assertNoVersionAlias(run, version) {
+  if (remoteImageConfig(run, `${IMAGE}:${version}`)) {
+    throw new Error(`The revision image is already published as ${IMAGE}:${version} without a signature; publication refused.`);
+  }
+}
+
+/**
+ * Resume the original revision image rather than rebuilding different bytes. An unsigned one is
+ * what an earlier attempt left when it failed after its push: it is built and tested afresh instead,
+ * because unsigned bytes never gain provenance by reuse.
+ */
 export function selectImageCandidate({ run, sha, version }) {
   if (!SHA.test(sha) || !VERSION.test(version)) throw new Error('Invalid image candidate identity.');
   const reference = `${IMAGE}:sha-${sha}`;
@@ -121,15 +150,10 @@ export function selectImageCandidate({ run, sha, version }) {
   const repoDigests = JSON.parse(run('docker', ['image', 'inspect', '--format', '{{json .RepoDigests}}', reference]));
   const digests = [...new Set(repoDigests.filter((item) => item.startsWith(`${IMAGE}@`)).map((item) => item.slice(IMAGE.length + 1)))];
   if (digests.length !== 1 || !DIGEST.test(digests[0])) throw new Error('Original revision image has no unambiguous registry digest.');
-  // Labels do not prove that an earlier registry image was built from this
-  // source. An unsigned partial candidate cannot acquire provenance by reuse.
-  try {
-    verifySignature(run, `oci://${IMAGE}@${digests[0]}`, sha, version, SLSA);
-  } catch (error) {
-    throw new Error(`${reference} was pushed by an earlier image run, and its signature could not be confirmed (${error.message}). A new run cannot reuse an unsigned image: `
-      + `if GitHub was only briefly unreachable, run this again; otherwise rerun the failed jobs of that earlier run (gh run list --repo ${REPOSITORY} --workflow publish-image.yml --branch v${version}, then gh run rerun <id> --repo ${REPOSITORY} --failed).`, { cause: error });
-  }
-  return { existing: true, imageId };
+  if (!isUnsigned(run, digests[0], sha, version)) return { existing: true, imageId };
+  assertNoVersionAlias(run, version);
+  console.log(`${reference} was left unsigned by an earlier attempt; this run builds, tests and replaces it.`);
+  return { existing: false, imageId: '', replaceUnsigned: digests[0] };
 }
 
 function pushDigest(run, imageId, reference) {
@@ -140,8 +164,26 @@ function pushDigest(run, imageId, reference) {
   return matches[0][1];
 }
 
-function verifyRegistryBytes(run, digest, imageId, sha, version) {
-  if (remoteImageConfig(run, `${IMAGE}@${digest}`) !== imageId) throw new Error('Registry manifest differs from the tested image configuration.');
+const READBACK_PAUSE_MS = 5_000;
+const READBACK_PAUSE_MAX_MS = 60_000;
+const READBACK_WAIT_MS = 10 * 60_000;
+
+/** GHCR can answer "manifest unknown" for a digest it accepted a moment ago; only different bytes fail at once. */
+function readPushedConfig(run, digest, wait) {
+  for (let waited = 0, delay = READBACK_PAUSE_MS; ; delay = Math.min(delay * 2, READBACK_PAUSE_MAX_MS)) {
+    const config = remoteImageConfig(run, `${IMAGE}@${digest}`);
+    if (config || waited >= READBACK_WAIT_MS) return config;
+    const step = Math.min(delay, READBACK_WAIT_MS - waited);
+    console.log(`${IMAGE}@${digest} does not show in the registry yet; reading it again in ${step / 1000} s.`);
+    wait(step);
+    waited += step;
+  }
+}
+
+function verifyRegistryBytes(run, digest, imageId, sha, version, wait) {
+  const config = readPushedConfig(run, digest, wait);
+  if (!config) throw new Error(`The registry still does not show ${IMAGE}@${digest} after ${READBACK_WAIT_MS / 60_000} minutes.`);
+  if (config !== imageId) throw new Error('Registry manifest differs from the tested image configuration.');
   run('docker', ['pull', `${IMAGE}@${digest}`], { timeout: 15 * 60_000 });
   const downloadedId = run('docker', ['image', 'inspect', '--format', '{{.Id}}', `${IMAGE}@${digest}`]).trim();
   if (downloadedId !== imageId) throw new Error('Registry readback differs from the tested image.');
@@ -156,17 +198,23 @@ function assertImageSbom(sbom) {
   }
 }
 
-export function prepareImageEvidence({ run, directory, imageId, sha, version, sourceLock, env = {}, assertReleased = () => assertReleaseTag(run, sha, version) }) {
+export function prepareImageEvidence({ run, directory, imageId, sha, version, sourceLock, env = {}, replaceUnsigned = '', wait = pause,
+  assertReleased = () => assertReleaseTag(run, sha, version) }) {
   const image = inspectTestedImage(run, imageId, sha, version);
   const sbomPath = path.join(directory, IMAGE_SBOM);
   const sbom = JSON.parse(readFileSync(sbomPath, 'utf8'));
   assertImageSbom(sbom);
   const revision = `${IMAGE}:sha-${sha}`;
   const previousId = remoteImageConfig(run, revision);
-  if (previousId && previousId !== imageId) throw new Error('Revision image already exists with different bytes; resume and retest that original image.');
+  if (previousId && previousId !== imageId) {
+    if (!DIGEST.test(replaceUnsigned)) throw new Error('Revision image already exists with different bytes; resume and retest that original image.');
+    if (remoteImageConfig(run, `${IMAGE}@${replaceUnsigned}`) !== previousId) throw new Error(`${revision} no longer names the unsigned candidate this run chose; publication refused.`);
+    if (!isUnsigned(run, replaceUnsigned, sha, version)) throw new Error(`${revision} was signed after this run chose it; run the image release again to reuse it.`);
+    assertNoVersionAlias(run, version);
+  }
   assertReleased();
   const digest = pushDigest(run, imageId, revision);
-  verifyRegistryBytes(run, digest, imageId, sha, version);
+  verifyRegistryBytes(run, digest, imageId, sha, version, wait);
   sbom.metadata ??= {};
   sbom.metadata.properties = [...(sbom.metadata.properties ?? []),
     { name: 'flujo:image:config-digest', value: imageId }, { name: 'flujo:image:manifest-digest', value: digest },
@@ -198,22 +246,22 @@ export function validateImageEvidence({ directory, sha, version, sourceLock, exp
   return evidence;
 }
 
-function verifySignature(run, subject, sha, version, predicate) {
+function verifySignature(run, subject, sha, version, predicate, options = { stdio: 'inherit' }) {
   run('gh', ['attestation', 'verify', subject, '--repo', REPOSITORY, '--predicate-type', predicate,
     // Exact SAN pins the workflow and the release tag; gh forbids combining identity selectors.
     '--cert-identity', `https://github.com/${WORKFLOW}@${releaseRef(version)}`,
     '--cert-oidc-issuer', OIDC_ISSUER, '--source-digest', sha, '--source-ref', releaseRef(version), '--signer-digest', sha,
-    '--deny-self-hosted-runners'], { stdio: 'inherit' });
+    '--deny-self-hosted-runners'], options);
 }
 
 export function promoteTestedImage({ run, directory, sha, version, sourceLock, expectedDigest, assertReleased = () => assertReleaseTag(run, sha, version),
-  latest = () => npmLatest(run) }) {
+  latest = () => npmLatest(run), wait = pause }) {
   const evidence = validateImageEvidence({ directory, sha, version, sourceLock, expectedDigest });
   for (const file of [IMAGE_EVIDENCE, IMAGE_SBOM]) verifySignature(run, path.join(directory, file), sha, version, SLSA);
   const subject = `oci://${IMAGE}@${evidence.digest}`;
   verifySignature(run, subject, sha, version, SLSA);
   verifySignature(run, subject, sha, version, 'https://cyclonedx.org/bom');
-  verifyRegistryBytes(run, evidence.digest, evidence.imageId, sha, version);
+  verifyRegistryBytes(run, evidence.digest, evidence.imageId, sha, version, wait);
   // Check all immutable aliases before making a mutable channel write.
   const aliases = [`${IMAGE}:${version}`, `${IMAGE}:sha-${sha.slice(0, 7)}`];
   for (const alias of aliases) {
@@ -234,23 +282,28 @@ export function promoteTestedImage({ run, directory, sha, version, sourceLock, e
   return evidence;
 }
 
-const pause = (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
-// GitHub's and npm's own "missing" or "who are you" answers do not change by asking again.
-const SETTLED_ANSWER = /HTTP 40[14]|\bE40[14]\b|Bad credentials/;
+// Registry trouble that passes: server errors, rate limits, timeouts and dropped connections.
+const REGISTRY_HICCUP = /\b5\d\d (?:Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout)\b|HTTP status: 5\d\d\b|\b429\b|toomanyrequests|too many requests|timeout|timed out|ETIMEDOUT|connection reset|ECONNRESET|connection refused|unexpected EOF|broken pipe/i;
+const DOCKER_REGISTRY_CALLS = new Set(['manifest', 'pull', 'push']);
 
 /**
- * Reads from GitHub and npm are asked again a few times when they fail for a moment, so a short
- * registry hiccup does not fail a run that took hours. Writes and settled answers pass straight through.
+ * Calls to GitHub, npm and the image registry are asked again a few times when they fail for a moment,
+ * so a short hiccup does not fail a run that took hours. GitHub and npm reads are retried unless their
+ * answer is settled; docker registry calls only for passing registry trouble. A push is safe to repeat:
+ * it is content-addressed and its bytes are read back afterwards. Other writes pass straight through.
  */
-export function retryReads(run, { attempts = 4, wait = pause, delayMs = 5_000 } = {}) {
+export function retryHiccups(run, { attempts = 4, wait = pause, delayMs = 5_000 } = {}) {
   return (command, args, options) => {
     const read = (command === 'gh' && (args[0] === 'api' || (args[0] === 'attestation' && args[1] === 'verify')))
       || (command === 'npm' && ['view', 'pack'].includes(args[0]));
+    const registry = command === 'docker' && DOCKER_REGISTRY_CALLS.has(args[0]);
     for (let attempt = 1; ; attempt++) {
       try {
         return run(command, args, options);
       } catch (error) {
-        if (!read || attempt >= attempts || SETTLED_ANSWER.test(`${error.stderr ?? ''} ${error.stdout ?? ''} ${error.message}`)) throw error;
+        const text = errorText(error);
+        const again = read ? !SETTLED_ANSWER.test(text) : registry && REGISTRY_HICCUP.test(text);
+        if (!again || attempt >= attempts) throw error;
         wait(delayMs * attempt);
       }
     }
@@ -265,7 +318,7 @@ export function checkRelease({ mode, run, sha, version, temporary = () => mkdtem
   try { assertNpmRelease({ run, sha, version, directory: downloads }); } finally { rmSync(downloads, { recursive: true, force: true }); }
 }
 
-const execute = retryReads((command, args, options = {}) => {
+const execute = retryHiccups((command, args, options = {}) => {
   const output = execFileSync(command, args, { encoding: 'utf8', windowsHide: true, timeout: 60_000, maxBuffer: 16 * 1024 * 1024, ...options });
   return typeof output === 'string' ? output.trim() : '';
 });
@@ -281,7 +334,7 @@ function main() {
   checkRelease({ mode, run: execute, sha, version });
   if (mode === 'select') {
     const selected = selectImageCandidate({ run: execute, sha, version });
-    appendFileSync(env.GITHUB_OUTPUT, `existing=${selected.existing}\nimage_id=${selected.imageId}\n`);
+    appendFileSync(env.GITHUB_OUTPUT, `existing=${selected.existing}\nimage_id=${selected.imageId}\nreplace_unsigned=${selected.replaceUnsigned ?? ''}\n`);
     return;
   }
   const directory = env.IMAGE_EVIDENCE_DIR;
@@ -290,7 +343,7 @@ function main() {
     throw new Error('The original candidate job manifest digest is required.');
   }
   const input = { run: execute, directory, sha, version, sourceLock: readFileSync('package-lock.json'), env, expectedDigest: env.EXPECTED_IMAGE_DIGEST };
-  const evidence = mode === 'candidate' ? prepareImageEvidence({ ...input, imageId: env.TESTED_IMAGE_ID })
+  const evidence = mode === 'candidate' ? prepareImageEvidence({ ...input, imageId: env.TESTED_IMAGE_ID, replaceUnsigned: env.REPLACE_UNSIGNED ?? '' })
     : mode === 'validate' ? validateImageEvidence(input) : mode === 'promote' ? promoteTestedImage(input) : null;
   if (!evidence) throw new Error('Expected select, candidate, validate or promote phase.');
   if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `digest=${evidence.digest}\n`);

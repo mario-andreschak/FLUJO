@@ -8,11 +8,15 @@ configuration ID. There is no second build for publication.
 
 Retries pull a previously signed full-revision candidate, verify its official
 exact-source provenance, validate compatibility labels, and test that image
-again. An unsigned partial candidate cannot be certified merely from labels;
-resume its original successful candidate job's failed attestation/publication
-jobs. Authentication and transport
+again. An unsigned partial candidate, left by an attempt that failed after its
+push, is never certified from labels: when GitHub answers that nobody signed it
+and no version tag points at it, the next run builds and tests a fresh image and
+replaces only that tag (#1661). Authentication and transport
 failures cannot be interpreted as a missing image. An existing revision image
-with different bytes is refused. The registry must return a single-platform
+with different bytes is otherwise refused. Right after a push, GHCR can answer
+"manifest unknown" for the new digest; the readback asks again with growing
+pauses for up to ten minutes. Registry calls that fail with a server error, a
+rate limit, a timeout or a dropped connection are tried again. The registry must return a single-platform
 manifest; a multi-platform index is not accepted as this tested artifact.
 
 The retained `image-evidence.json` identifies source/version, tested config ID,

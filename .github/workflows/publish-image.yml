@@ -67,6 +67,8 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # A signed revision candidate is reused and retested; an unsigned one left by
+      # a failed attempt is rebuilt, tested and replaced (replace_unsigned).
       - name: Reuse and retest an existing immutable revision candidate
         id: selected
         env:
@@ -140,6 +142,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TESTED_IMAGE_ID: ${{ steps.smoke.outputs.image_id }}
+          REPLACE_UNSIGNED: ${{ steps.selected.outputs.replace_unsigned }}
         run: node scripts/image-release.mjs candidate
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         id: artifact

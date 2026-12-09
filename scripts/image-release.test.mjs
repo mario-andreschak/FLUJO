@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import YAML from 'yaml';
-import { IMAGE, IMAGE_EVIDENCE, IMAGE_SBOM, assertImageContext, assertNpmRelease, assertReleaseTag, checkRelease, inspectTestedImage, remoteImageConfig, retryReads,
+import { IMAGE, IMAGE_EVIDENCE, IMAGE_SBOM, assertImageContext, assertNpmRelease, assertReleaseTag, checkRelease, inspectTestedImage, remoteImageConfig, retryHiccups,
   selectImageCandidate, prepareImageEvidence, validateImageEvidence, promoteTestedImage } from './image-release.mjs';
 import { PUBLIC_PACKAGES } from './release-packages.mjs';
 
@@ -13,6 +13,7 @@ const sha = 'a'.repeat(40);
 const imageId = `sha256:${'b'.repeat(64)}`;
 const digest = `sha256:${'c'.repeat(64)}`;
 const otherId = `sha256:${'d'.repeat(64)}`;
+const unsignedDigest = `sha256:${'e'.repeat(64)}`;
 const version = '3.46.2';
 const sourceLock = Buffer.from('{"synthetic":"source lock"}');
 const env = { GITHUB_REPOSITORY: 'mario-andreschak/FLUJO', GITHUB_REF: `refs/tags/v${version}`, GITHUB_EVENT_NAME: 'workflow_dispatch',
@@ -26,6 +27,8 @@ const labels = { 'io.flujo.application.version': version, 'org.opencontainers.im
 function runner(options = {}) {
   const calls = [];
   const remote = new Map(options.remote || []);
+  let missingReadbacks = options.readbackMissing ?? 0;
+  let pushFailures = options.pushFailures ?? 0;
   const run = (command, args) => {
     calls.push({ command, args });
     if (command === 'gh') {
@@ -35,7 +38,7 @@ function runner(options = {}) {
       }
       if (args[0] === 'api' && args[1].includes('/compare/')) return options.compare ?? 'ahead';
       assert.notEqual(args[0], 'api', `unexpected GitHub API call ${args[1]}`);
-      if (options.signatureFailure) throw new Error('signature refused');
+      if (options.signatureFailure) throw options.signatureFailure instanceof Error ? options.signatureFailure : new Error('signature refused');
       return '';
     }
     if (command === 'npm') {
@@ -46,6 +49,10 @@ function runner(options = {}) {
     if (args[0] === 'manifest') {
       const reference = args[2];
       if (options.manifestFailure) throw options.manifestFailure;
+      if (reference === `${IMAGE}@${digest}` && missingReadbacks > 0) {
+        missingReadbacks -= 1;
+        throw Object.assign(new Error('absent'), { stderr: 'manifest unknown: manifest unknown' });
+      }
       const config = reference === `${IMAGE}@${digest}` ? (options.readbackId || imageId) : remote.get(reference);
       if (!config) throw Object.assign(new Error('absent'), { stderr: 'manifest unknown: manifest unknown' });
       return JSON.stringify({ schemaVersion: 2, config: { digest: config } });
@@ -56,6 +63,10 @@ function runner(options = {}) {
       Config: { User: 'node', Labels: labels, Env: ['SYNTHETIC_SECRET=private-image-value'] }, ...options.image }]);
     if (args[0] === 'pull' || args[0] === 'tag') return '';
     assert.equal(args[0], 'push');
+    if (pushFailures > 0) {
+      pushFailures -= 1;
+      throw Object.assign(new Error('Command failed: docker push'), { stderr: 'received unexpected HTTP status: 502 Bad Gateway' });
+    }
     remote.set(args[1], imageId);
     return options.pushOutput || `${args[1]}: digest: ${digest} size: 1234`;
   };
@@ -128,11 +139,41 @@ test('same-version images without the snapshot-source capability cannot acquire 
   }
 });
 
-test('an unsigned or ambiguous existing revision cannot acquire provenance through reuse', () => {
+const noAttestation = Object.assign(new Error('Command failed: gh attestation verify'),
+  { stderr: 'Error: failed to fetch attestations from mario-andreschak/FLUJO: HTTP 404: Not Found' });
+
+test('an unsigned candidate left by an earlier attempt is replaced by a freshly tested build, never reused', (t) => {
+  const remote = [[`${IMAGE}:sha-${sha}`, otherId], [`${IMAGE}@${unsignedDigest}`, otherId]];
+  const earlier = runner({ remote, signatureFailure: noAttestation, selectedId: otherId, image: { Id: otherId }, repoDigests: [`${IMAGE}@${unsignedDigest}`] });
+  assert.deepEqual(selectImageCandidate({ ...earlier, sha, version }), { existing: false, imageId: '', replaceUnsigned: unsignedDigest });
+  const f = fixture(t, { remote, signatureFailure: noAttestation });
+  const evidence = prepareImageEvidence({ ...f, replaceUnsigned: unsignedDigest });
+  assert.equal(evidence.imageId, imageId);
+  assert.deepEqual(f.calls.filter(({ args }) => args[0] === 'push').map(({ args }) => args[1]), [`${IMAGE}:sha-${sha}`]);
+  const checked = f.calls.findIndex(({ command, args }) => command === 'gh' && args[0] === 'attestation');
+  assert.equal(f.calls[checked].args[2], `oci://${IMAGE}@${unsignedDigest}`);
+  // Without the select step's word for it, different bytes behind the revision tag still refuse.
+  assert.throws(() => prepareImageEvidence(fixture(t, { remote, signatureFailure: noAttestation })), /different bytes/);
+  // The revision tag moved to other bytes after select: not the candidate select saw, so not overwritten.
+  const moved = fixture(t, { remote: [[`${IMAGE}:sha-${sha}`, otherId], [`${IMAGE}@${unsignedDigest}`, `sha256:${'f'.repeat(64)}`]], signatureFailure: noAttestation });
+  assert.throws(() => prepareImageEvidence({ ...moved, replaceUnsigned: unsignedDigest }), /no longer names the unsigned candidate/);
+  assert.equal(moved.calls.some(({ args }) => args[0] === 'push'), false);
+  assert.ok(checked < f.calls.findIndex(({ args }) => args[0] === 'push'), 'the old candidate is checked again before it is overwritten');
+});
+
+test('a signed candidate is still reused; an unsigned candidate with a version alias still refuses', (t) => {
   const remote = [[`${IMAGE}:sha-${sha}`, imageId]];
-  assert.throws(() => selectImageCandidate({ ...runner({ remote, signatureFailure: true }), sha, version }),
-    /earlier image run, and its signature could not be confirmed \(signature refused\)\. A new run cannot reuse an unsigned image: .*rerun the failed jobs of that earlier run/);
+  assert.deepEqual(selectImageCandidate({ ...runner({ remote }), sha, version }), { existing: true, imageId });
+  assert.throws(() => selectImageCandidate({ ...runner({ remote: [...remote, [`${IMAGE}:${version}`, imageId]], signatureFailure: noAttestation }), sha, version }),
+    /already published as .*:3\.46\.2 without a signature/);
+  // Only GitHub's settled "no attestation" lets a fresh build replace it, never a moment of trouble.
+  assert.throws(() => selectImageCandidate({ ...runner({ remote, signatureFailure: Object.assign(new Error('gh failed'), { stderr: 'HTTP 502: Bad Gateway' }) }), sha, version }),
+    /could not be checked \(gh failed\)\. Run this again/);
   assert.throws(() => selectImageCandidate({ ...runner({ remote, repoDigests: [] }), sha, version }), /unambiguous registry digest/);
+  // Signed between select and push: the candidate is not overwritten.
+  const signedMeanwhile = fixture(t, { remote: [[`${IMAGE}:sha-${sha}`, otherId], [`${IMAGE}@${unsignedDigest}`, otherId]] });
+  assert.throws(() => prepareImageEvidence({ ...signedMeanwhile, replaceUnsigned: unsignedDigest }), /was signed after this run chose it/);
+  assert.equal(signedMeanwhile.calls.some(({ args }) => args[0] === 'push'), false);
 });
 
 test('registry auth, transport and malformed manifests cannot masquerade as missing images', () => {
@@ -159,6 +200,31 @@ test('candidate refuses an existing different revision before registry mutation'
   const f = fixture(t, { remote: [[`${IMAGE}:sha-${sha}`, otherId]] });
   assert.throws(() => prepareImageEvidence(f), /different bytes/);
   assert.equal(f.calls.some(({ args }) => args[0] === 'tag' || args[0] === 'push'), false);
+});
+
+test('a digest GHCR does not show yet right after the push is read again until it appears', (t) => {
+  const waits = [];
+  const f = fixture(t, { readbackMissing: 4 });
+  assert.equal(prepareImageEvidence({ ...f, wait: (ms) => waits.push(ms) }).digest, digest);
+  assert.deepEqual(waits, [5_000, 10_000, 20_000, 40_000]);
+  const never = fixture(t, { readbackMissing: Infinity });
+  const neverWaits = [];
+  assert.throws(() => prepareImageEvidence({ ...never, wait: (ms) => neverWaits.push(ms) }), /still does not show .* after 10 minutes/);
+  assert.ok(neverWaits.every((ms) => ms <= 60_000));
+  assert.equal(neverWaits.reduce((sum, ms) => sum + ms, 0), 10 * 60_000);
+  // Different bytes behind the pushed digest are never waited for.
+  const wrong = fixture(t, { readbackId: otherId });
+  const wrongWaits = [];
+  assert.throws(() => prepareImageEvidence({ ...wrong, wait: (ms) => wrongWaits.push(ms) }), /differs from the tested image configuration/);
+  assert.deepEqual(wrongWaits, []);
+});
+
+test('a docker push that fails with a registry 502 is pushed again and verified', (t) => {
+  const f = fixture(t, { pushFailures: 1 });
+  const evidence = prepareImageEvidence({ ...f, run: retryHiccups(f.run, { wait: () => {} }) });
+  assert.equal(evidence.digest, digest);
+  assert.equal(f.calls.filter(({ args }) => args[0] === 'push').length, 2);
+  assert.equal(f.calls.filter(({ args }) => args[0] === 'pull').length, 1);
 });
 
 test('wrong registry readback or ambiguous push digests cannot produce release evidence', (t) => {
@@ -362,25 +428,55 @@ test('reads from GitHub and npm are asked again after a hiccup; settled answers 
     return { run: () => { calls += 1; if (calls <= failures) throw error; return 'answer'; }, calls: () => calls };
   };
   const hiccup = flaky(2, Object.assign(new Error('Command failed'), { stderr: 'gh: connection reset by peer' }));
-  assert.equal(retryReads(hiccup.run, { wait: () => {} })('gh', ['api', 'repos/x']), 'answer');
+  assert.equal(retryHiccups(hiccup.run, { wait: () => {} })('gh', ['api', 'repos/x']), 'answer');
   assert.equal(hiccup.calls(), 3);
   const signature = flaky(1, Object.assign(new Error('Command failed'), { stderr: 'gh: rate limit exceeded' }));
-  assert.equal(retryReads(signature.run, { wait: () => {} })('gh', ['attestation', 'verify', 'oci://x']), 'answer');
+  assert.equal(retryHiccups(signature.run, { wait: () => {} })('gh', ['attestation', 'verify', 'oci://x']), 'answer');
   assert.equal(signature.calls(), 2);
   for (const stderr of ['gh: Not Found (HTTP 404)', 'gh: Bad credentials (HTTP 401)']) {
     const settled = flaky(1, Object.assign(new Error('Command failed'), { stderr }));
-    assert.throws(() => retryReads(settled.run, { wait: () => {} })('gh', ['api', 'repos/x']));
+    assert.throws(() => retryHiccups(settled.run, { wait: () => {} })('gh', ['api', 'repos/x']));
     assert.equal(settled.calls(), 1);
   }
   const missing = flaky(1, Object.assign(new Error('Command failed'), { stdout: '{"error":{"code":"E404"}}' }));
-  assert.throws(() => retryReads(missing.run, { wait: () => {} })('npm', ['view', 'flujo-ai@9.9.9']));
+  assert.throws(() => retryHiccups(missing.run, { wait: () => {} })('npm', ['view', 'flujo-ai@9.9.9']));
   assert.equal(missing.calls(), 1);
   const push = flaky(1, new Error('push failed'));
-  assert.throws(() => retryReads(push.run, { wait: () => {} })('docker', ['push', 'x']));
+  assert.throws(() => retryHiccups(push.run, { wait: () => {} })('docker', ['push', 'x']));
   assert.equal(push.calls(), 1);
   const down = flaky(10, new Error('registry down'));
-  assert.throws(() => retryReads(down.run, { wait: () => {}, attempts: 4 })('npm', ['pack', 'flujo-ai@1.0.0']), /registry down/);
+  assert.throws(() => retryHiccups(down.run, { wait: () => {}, attempts: 4 })('npm', ['pack', 'flujo-ai@1.0.0']), /registry down/);
   assert.equal(down.calls(), 4);
+});
+
+test('docker registry calls are asked again only for passing registry trouble', () => {
+  const flaky = (error) => {
+    let calls = 0;
+    return { run: () => { calls += 1; if (calls === 1) throw error; return 'answer'; }, calls: () => calls };
+  };
+  const failure = (stderr, extra = {}) => Object.assign(new Error('Command failed: docker'), { stderr, ...extra });
+  for (const [args, error] of [
+    [['manifest', 'inspect', 'x'], failure('received unexpected HTTP status: 503 Service Unavailable')],
+    [['pull', 'x'], failure('toomanyrequests: retry-after: 30s')],
+    [['pull', 'x'], failure('read tcp 10.0.0.1:443: read: connection reset by peer')],
+    [['push', 'x'], failure('unexpected EOF')],
+    [['push', 'x'], failure('net/http: TLS handshake timeout')],
+    [['push', 'x'], failure('', { code: 'ETIMEDOUT' })],
+  ]) {
+    const call = flaky(error);
+    assert.equal(retryHiccups(call.run, { wait: () => {} })('docker', args), 'answer', `${args[0]}: ${error.stderr || error.code}`);
+    assert.equal(call.calls(), 2);
+  }
+  for (const [args, error] of [
+    [['manifest', 'inspect', 'x'], failure('manifest unknown: manifest unknown')],
+    [['push', 'x'], failure('denied: permission_denied: write_package')],
+    [['pull', 'x'], failure('unauthorized: authentication required')],
+    [['tag', 'a', 'b'], failure('connection reset by peer')],
+  ]) {
+    const call = flaky(error);
+    assert.throws(() => retryHiccups(call.run, { wait: () => {} })('docker', args));
+    assert.equal(call.calls(), 1, `${args[0]}: ${error.stderr}`);
+  }
 });
 
 test('an altered promoted manifest fails closed', (t) => {
@@ -399,6 +495,9 @@ test('image workflow builds once, signs separately and promotes its original art
   assert.equal(builds[0].with.push, false);
   assert.equal(builds[0].with.load, true);
   assert.equal(builds[0].with.platforms, 'linux/amd64');
+  assert.equal(builds[0].if, "steps.selected.outputs.existing != 'true'");
+  const push = candidate.steps.find(({ run }) => run === 'node scripts/image-release.mjs candidate');
+  assert.equal(push.env.REPLACE_UNSIGNED, '${{ steps.selected.outputs.replace_unsigned }}', 'only the unsigned candidate select chose may be replaced');
   for (const job of [candidate, attest, publish]) {
     assert.equal(job['runs-on'], 'ubuntu-24.04', 'Docker 29 reports a manifest digest as the image ID, which breaks the tested-bytes comparison');
   }
