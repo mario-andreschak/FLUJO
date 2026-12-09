@@ -8,7 +8,10 @@ if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
     # PowerShell Gallery and the WinGet download fail for a moment now and then.
     for ($attempt = 1; ; $attempt++) {
         try {
-            Install-Module Microsoft.WinGet.Client -Scope CurrentUser -Force -Repository PSGallery
+            # A loaded module cannot be installed over; a later try only repairs.
+            if (-not (Get-Module -ListAvailable Microsoft.WinGet.Client)) {
+                Install-Module Microsoft.WinGet.Client -Scope CurrentUser -Force -Repository PSGallery
+            }
             Repair-WinGetPackageManager -AllUsers
             break
         } catch {

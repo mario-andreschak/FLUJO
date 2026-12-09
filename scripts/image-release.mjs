@@ -112,7 +112,7 @@ const pause = (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0
 // GitHub's and npm's own "missing" or "who are you" answers do not change by asking again.
 const SETTLED_ANSWER = /HTTP 40[14]|\bE40[14]\b|Bad credentials/;
 // GitHub's settled answer that nobody signed these bytes; anything else may be a moment of trouble.
-const NO_ATTESTATION = /HTTP 404|no attestations? (?:were )?found/i;
+const NO_ATTESTATION = /HTTP 404: Not Found \(https:\/\/api\.github\.com\/repos\/mario-andreschak\/FLUJO\/attestations\/sha256:|no attestations? (?:were )?found/i;
 const errorText = (error) => `${error.stderr ?? ''} ${error.stdout ?? ''} ${error.code ?? ''} ${error.message}`;
 
 /** true when GitHub says nobody signed this digest, false when it is signed; anything else throws. */
@@ -146,14 +146,33 @@ export function selectImageCandidate({ run, sha, version }) {
   run('docker', ['pull', reference], { timeout: 15 * 60_000 });
   const imageId = run('docker', ['image', 'inspect', '--format', '{{.Id}}', reference]).trim();
   if (imageId !== expectedId) throw new Error('Revision image changed during candidate selection.');
-  inspectTestedImage(run, imageId, sha, version);
   const repoDigests = JSON.parse(run('docker', ['image', 'inspect', '--format', '{{json .RepoDigests}}', reference]));
   const digests = [...new Set(repoDigests.filter((item) => item.startsWith(`${IMAGE}@`)).map((item) => item.slice(IMAGE.length + 1)))];
   if (digests.length !== 1 || !DIGEST.test(digests[0])) throw new Error('Original revision image has no unambiguous registry digest.');
-  if (!isUnsigned(run, digests[0], sha, version)) return { existing: true, imageId };
+  if (!isUnsigned(run, digests[0], sha, version)) {
+    inspectTestedImage(run, imageId, sha, version);
+    return { existing: true, imageId };
+  }
   assertNoVersionAlias(run, version);
   console.log(`${reference} was left unsigned by an earlier attempt; this run builds, tests and replaces it.`);
   return { existing: false, imageId: '', replaceUnsigned: digests[0] };
+}
+
+/**
+ * A later run may have replaced an unsigned candidate this run left. Its evidence then names bytes
+ * the revision tag no longer holds, and signing or publishing them would leave two images for one commit.
+ */
+export function assertCandidateCurrent(run, sha, imageId) {
+  if (remoteImageConfig(run, `${IMAGE}:sha-${sha}`) !== imageId) {
+    throw new Error(`${IMAGE}:sha-${sha} no longer holds the image this run tested: a later run replaced it. Use that run; this one signs and publishes nothing.`);
+  }
+}
+
+/** The evidence the signing job is about to sign, still the image the revision tag holds. */
+export function validateCurrentCandidate(input) {
+  const evidence = validateImageEvidence(input);
+  assertCandidateCurrent(input.run, input.sha, evidence.imageId);
+  return evidence;
 }
 
 function pushDigest(run, imageId, reference) {
@@ -262,6 +281,7 @@ export function promoteTestedImage({ run, directory, sha, version, sourceLock, e
   verifySignature(run, subject, sha, version, SLSA);
   verifySignature(run, subject, sha, version, 'https://cyclonedx.org/bom');
   verifyRegistryBytes(run, evidence.digest, evidence.imageId, sha, version, wait);
+  assertCandidateCurrent(run, sha, evidence.imageId);
   // Check all immutable aliases before making a mutable channel write.
   const aliases = [`${IMAGE}:${version}`, `${IMAGE}:sha-${sha.slice(0, 7)}`];
   for (const alias of aliases) {
@@ -344,7 +364,7 @@ function main() {
   }
   const input = { run: execute, directory, sha, version, sourceLock: readFileSync('package-lock.json'), env, expectedDigest: env.EXPECTED_IMAGE_DIGEST };
   const evidence = mode === 'candidate' ? prepareImageEvidence({ ...input, imageId: env.TESTED_IMAGE_ID, replaceUnsigned: env.REPLACE_UNSIGNED ?? '' })
-    : mode === 'validate' ? validateImageEvidence(input) : mode === 'promote' ? promoteTestedImage(input) : null;
+    : mode === 'validate' ? validateCurrentCandidate(input) : mode === 'promote' ? promoteTestedImage(input) : null;
   if (!evidence) throw new Error('Expected select, candidate, validate or promote phase.');
   if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `digest=${evidence.digest}\n`);
 }

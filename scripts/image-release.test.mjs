@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import YAML from 'yaml';
 import { IMAGE, IMAGE_EVIDENCE, IMAGE_SBOM, assertImageContext, assertNpmRelease, assertReleaseTag, checkRelease, inspectTestedImage, remoteImageConfig, retryHiccups,
-  selectImageCandidate, prepareImageEvidence, validateImageEvidence, promoteTestedImage } from './image-release.mjs';
+  selectImageCandidate, prepareImageEvidence, validateImageEvidence, promoteTestedImage, validateCurrentCandidate } from './image-release.mjs';
 import { PUBLIC_PACKAGES } from './release-packages.mjs';
 
 const sha = 'a'.repeat(40);
@@ -140,7 +140,7 @@ test('same-version images without the snapshot-source capability cannot acquire 
 });
 
 const noAttestation = Object.assign(new Error('Command failed: gh attestation verify'),
-  { stderr: 'Error: failed to fetch attestations from mario-andreschak/FLUJO: HTTP 404: Not Found' });
+  { stderr: `Error: HTTP 404: Not Found (https://api.github.com/repos/mario-andreschak/FLUJO/attestations/${unsignedDigest}?per_page=30&predicate_type=https://slsa.dev/provenance/v1)` });
 
 test('an unsigned candidate left by an earlier attempt is replaced by a freshly tested build, never reused', (t) => {
   const remote = [[`${IMAGE}:sha-${sha}`, otherId], [`${IMAGE}@${unsignedDigest}`, otherId]];
@@ -170,6 +170,12 @@ test('a signed candidate is still reused; an unsigned candidate with a version a
   assert.throws(() => selectImageCandidate({ ...runner({ remote, signatureFailure: Object.assign(new Error('gh failed'), { stderr: 'HTTP 502: Bad Gateway' }) }), sha, version }),
     /could not be checked \(gh failed\)\. Run this again/);
   assert.throws(() => selectImageCandidate({ ...runner({ remote, repoDigests: [] }), sha, version }), /unambiguous registry digest/);
+  // A 404 from anywhere else in GitHub is not GitHub saying nobody signed it.
+  assert.throws(() => selectImageCandidate({ ...runner({ remote, signatureFailure: Object.assign(new Error('gh failed'), { stderr: 'HTTP 404: Not Found (https://api.github.com/repos/mario-andreschak/FLUJO/releases/tags/v3.46.2)' }) }), sha, version }),
+    /could not be checked/);
+  // Stale labels on an unsigned leftover do not block its replacement.
+  const stale = runner({ remote: [[`${IMAGE}:sha-${sha}`, imageId]], signatureFailure: noAttestation, image: { Config: { User: 'node', Labels: { ...labels, 'io.flujo.worker.protocol': '0' } } } });
+  assert.equal(selectImageCandidate({ ...stale, sha, version }).replaceUnsigned, digest);
   // Signed between select and push: the candidate is not overwritten.
   const signedMeanwhile = fixture(t, { remote: [[`${IMAGE}:sha-${sha}`, otherId], [`${IMAGE}@${unsignedDigest}`, otherId]] });
   assert.throws(() => prepareImageEvidence({ ...signedMeanwhile, replaceUnsigned: unsignedDigest }), /was signed after this run chose it/);
@@ -217,6 +223,17 @@ test('a digest GHCR does not show yet right after the push is read again until i
   const wrongWaits = [];
   assert.throws(() => prepareImageEvidence({ ...wrong, wait: (ms) => wrongWaits.push(ms) }), /differs from the tested image configuration/);
   assert.deepEqual(wrongWaits, []);
+});
+
+test('a run whose unsigned candidate a later run replaced signs and publishes nothing', (t) => {
+  const f = fixture(t);
+  prepareImageEvidence(f);
+  assert.equal(validateCurrentCandidate(f).imageId, imageId);
+  f.remote.set(`${IMAGE}:sha-${sha}`, otherId);
+  f.calls.length = 0;
+  assert.throws(() => validateCurrentCandidate(f), /a later run replaced it/);
+  assert.throws(() => promoteTestedImage({ ...f, expectedDigest: digest }), /a later run replaced it/);
+  assert.equal(f.calls.some(({ args }) => args[0] === 'tag' || args[0] === 'push'), false);
 });
 
 test('a docker push that fails with a registry 502 is pushed again and verified', (t) => {
@@ -482,7 +499,7 @@ test('docker registry calls are asked again only for passing registry trouble', 
 test('an altered promoted manifest fails closed', (t) => {
   const f = fixture(t);
   prepareImageEvidence(f);
-  const changed = runner({ pushOutput: `digest: ${otherId}` });
+  const changed = runner({ pushOutput: `digest: ${otherId}`, remote: [...f.remote] });
   assert.throws(() => promoteTestedImage({ ...f, run: changed.run }), /signed tested digest/);
   assert.equal(changed.calls.filter(({ args }) => args[0] === 'push').length, 1);
 });
