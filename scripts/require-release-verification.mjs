@@ -158,7 +158,8 @@ export async function wasReplacedByNewerMerge(run, { firstTryNeverRan, readRun, 
   // GitHub cancels a replaced waiting run before it creates a job, so a run with jobs was stopped some other way.
   if (!await firstTryNeverRan(run)) return false;
   const cancelledAt = Date.parse((await readRun(run.databaseId))?.updated_at);
-  const newer = await listMainPushRuns();
+  if (!Number.isFinite(cancelledAt)) return false;
+  const newer = await listMainPushRuns(new Date(cancelledAt + REPLACEMENT_SLACK_MS).toISOString());
   // The replacing run is an ordinary merge (a version commit has its own group), created by the time of the cancel.
   return Number.isFinite(cancelledAt) && Array.isArray(newer) && newer.some((entry) => entry.databaseId > run.databaseId
     && !String(entry.displayTitle ?? '').startsWith('Bump version to ')
@@ -218,8 +219,12 @@ async function main() {
     wasReplaced: (run) => wasReplacedByNewerMerge(run, {
       firstTryNeverRan,
       readRun: (id) => read(['api', runEndpoint(id)], `reading verification run ${id}`),
-      listMainPushRuns: () => read(['run', 'list', '--repo', REPOSITORY, '--workflow', String(workflow.id), '--branch', 'main', '--event', 'push',
-        '--limit', '30', '--json', 'databaseId,displayTitle,createdAt'], 'listing newer main checks'),
+      // Only runs created by the cancel, newest first, so later merges cannot push the replacing run off the page.
+      listMainPushRuns: async (createdBy) => {
+        const page = await read(['api', '--method', 'GET', `repos/${REPOSITORY}/actions/workflows/${workflow.id}/runs`,
+          '-f', 'branch=main', '-f', 'event=push', '-f', `created=<=${createdBy}`, '-f', 'per_page=30'], 'listing newer main checks');
+        return (page?.workflow_runs ?? []).map((entry) => ({ databaseId: entry.id, displayTitle: entry.display_title, createdAt: entry.created_at }));
+      },
     }),
     rerun: async (id, { all = false } = {}) => {
       try {

@@ -96,7 +96,7 @@ const MAIN_CHECK_CASES = {
 };
 const BRANCH = 'branch\u0001';
 // What `git check-ref-format --branch` refuses: such a name can never come from a pull request.
-const couldBeBranch = (name) => name.length > 0 && !/[\s~^:?*[\\\x00-\x1f\x7f]|\.\.|@\{|\/\/|^[-/.]|[/.]$|\.lock$/.test(name);
+const couldBeBranch = (name) => name.length > 0 && !/[ ~^:?*[\\\x00-\x1f\x7f]|\.\.|@\{|\/\/|^[-/.]|[/.]$|\.lock$/.test(name);
 const cancels = (value) => !(value === false || value === null || value === undefined || value === '' || String(value).toLowerCase() === 'false');
 
 /**
