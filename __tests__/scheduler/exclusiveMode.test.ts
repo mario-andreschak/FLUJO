@@ -114,7 +114,12 @@ describe('SchedulerService exclusive mode (#171)', () => {
     return operations.exclusiveWaiting + operations.blockedByExclusive + admissionWaiters();
   };
   const parkedFires = (count: number) => until(() => parked() >= count);
-  const idle = () => until(() => scheduler.inspectOperations([]).runningRuns === 0 && !admissionBarriers()?.size);
+  /** Nothing running and nothing left waiting to run: a skipped or cancelled fire can no longer start. */
+  const idle = () => until(() => {
+    const operations = scheduler.inspectOperations([]);
+    return operations.runningRuns === 0 && operations.overlapQueued === 0 && parked() === 0
+      && !admissionBarriers()?.size;
+  });
 
   beforeEach(() => {
     store.clear();
