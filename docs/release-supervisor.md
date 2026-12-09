@@ -93,7 +93,8 @@ closes it by itself after its next green run. Brief npm and GitHub errors are re
 The supervisor closes its own issues once what they report is fixed. When someone else closes a release
 issue or the rerun issue in the last three days (by hand, or by a pull request whose text says
 "closes #N"), the next run reopens it with a one-line note while what it reports still holds, and goes on
-writing there instead of opening a second issue. An issue the supervisor closed itself stays closed (#1697).
+writing there instead of opening a second issue. An issue the supervisor closed itself stays closed, and so does one a
+person closed as "not planned": that is how to dismiss one on purpose (#1697).
 
 ## Stopping it
 

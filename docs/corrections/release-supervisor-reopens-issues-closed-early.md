@@ -8,8 +8,8 @@ version, or said nothing once the version left its watch window (#1697).
 The supervisor now also reads release and rerun issues closed in the last
 three days by anyone but itself. While what such an issue reports still
 holds, it reopens it with a one-line note and keeps writing there. It never
-closes an issue that is already closed, and an issue it closed itself stays
-closed.
+closes an issue that is already closed. An issue it closed itself, or one a
+person closed as "not planned", stays closed.
 
 Enforced by:
 - `scripts/release-supervisor.test.mjs`

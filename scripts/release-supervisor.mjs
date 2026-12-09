@@ -175,7 +175,7 @@ function planReleased(actions, problems, v, owner, now) {
   const missing = missingPieces(v, owner);
   if (missing.length > 0 && since >= COMPLETE_WITHIN_MS) {
     problems.push(`Release run ${owner.id} passed more than ${COMPLETE_WITHIN_MS / HOUR} hours ago, but these are still not done: ${missing.join(', ')}.`);
-  } else if (missing.length > 0 && v.issue) {
+  } else if (missing.length > 0 && v.issue && !v.issue.closed) {
     problems.push(`Release run ${owner.id} passed; still waiting for: ${missing.join(', ')}.`);
   }
   for (const [kind, workflow] of [['evidence', 'release-evidence.yml'], ['sweeps', 'release-sweep.yml']]) {
@@ -475,7 +475,10 @@ export async function act({ run, facts, actions, dryRun = false, log = console.l
       }
     } else if (action.kind === 'flaky-note') {
       const text = flakyNoteText(action);
-      if (facts.flakyIssue && facts.flakyIssueClosed) await gh(['issue', 'reopen', String(facts.flakyIssue), ...repo, '--comment', REOPENED], 'reopening the rerun issue');
+      if (facts.flakyIssue && facts.flakyIssueClosed) {
+        await gh(['issue', 'reopen', String(facts.flakyIssue), ...repo, '--comment', REOPENED_FOR_NOTE], 'reopening the rerun issue');
+        facts.flakyIssueClosed = false;
+      }
       if (facts.flakyIssue) await gh(['issue', 'comment', String(facts.flakyIssue), ...repo, '--body', text], 'noting the reruns');
       else await gh(['issue', 'create', ...repo, '--title', 'Checks that needed a rerun during a release', ...(await label(FLAKY_LABEL)), '--assignee', OWNER, '--body', text], 'noting the reruns');
     }
@@ -490,18 +493,21 @@ const time = (value) => (value ? Date.parse(value) : null);
 // The supervisor writes with the built-in token, so GitHub names this account for everything it closes.
 export const SUPERVISOR_LOGIN = 'github-actions[bot]';
 const REOPENED = 'Reopened by the release supervisor: this was closed while what it reports still holds. It closes by itself once that is fixed. '
-  + 'To stop the supervisor, open an issue with the `release-hold` label.';
+  + 'To leave it closed, close it as "not planned".';
+const REOPENED_FOR_NOTE = 'Reopened by the release supervisor for a new note about checks that needed a rerun. '
+  + 'To leave it closed, close it as "not planned"; new notes then go to a new issue.';
 /**
  * Issues of a label closed in the last few days by anyone but the supervisor, newest first: by hand, or by a pull request
  * whose text says "closes #N". The supervisor reopens one while what it reports still holds, instead of opening another.
+ * One closed as "not planned" was dismissed on purpose and stays closed.
  */
 async function closedByOthers(run, label, wait, now) {
   const closed = await readGitHub(() => JSON.parse(run('gh', ['issue', 'list', '--repo', RELEASE_REPOSITORY, '--label', label,
     '--state', 'closed', '--limit', '20', '--json', 'number,title,body,closedAt'])), { what: `listing closed ${label} issues`, wait });
   const early = [];
   for (const issue of closed.filter((entry) => now - time(entry.closedAt) < RECENT_TAG_MS).sort((a, b) => b.number - a.number)) {
-    const closer = (await api(run, `issues/${issue.number}`, `reading who closed #${issue.number}`, wait)).closed_by?.login;
-    if (closer !== SUPERVISOR_LOGIN) early.push({ ...issue, closed: true });
+    const { closed_by: closer, state_reason: reason } = await api(run, `issues/${issue.number}`, `reading who closed #${issue.number}`, wait);
+    if (closer?.login !== SUPERVISOR_LOGIN && reason !== 'not_planned') early.push({ ...issue, closed: true });
   }
   return early;
 }

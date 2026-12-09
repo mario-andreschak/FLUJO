@@ -349,7 +349,10 @@ function readOnlyGitHub({ tags = {}, runs = {}, jobs = {}, attempts = {}, annota
     const endpoint = args[1].replace(REPO, '');
     if (/\/issues\/\d+\/comments/.test(args.at(-1))) return '[[]]';
     const issue = /^issues\/(\d+)$/.exec(endpoint);
-    if (issue) return JSON.stringify({ closed_by: { login: closedBy[issue[1]] } });
+    if (issue) {
+      const { login, reason = 'completed' } = typeof closedBy[issue[1]] === 'string' ? { login: closedBy[issue[1]] } : closedBy[issue[1]] ?? {};
+      return JSON.stringify({ closed_by: { login }, state_reason: reason });
+    }
     if (endpoint === 'rate_limit') return JSON.stringify({ remaining: 5000 });
     if (endpoint === 'labels/release-hold') return JSON.stringify({ name: 'release-hold' });
     if (endpoint === 'git/ref/heads/main') return S;
@@ -786,6 +789,10 @@ test('a release issue someone else closed while its problem still holds is reope
   assert.equal(bySupervisor.versions[0].issue, null, 'an issue the supervisor closed itself is not brought back; a new problem gets a new issue');
   const longAgo = await readFacts(readOnlyGitHub({ ...stillRed, issues: { 'release-attention/closed': [closedIssue(1692, 4 * 24 * 60)] }, closedBy: { 1692: 'flujo-app' } }));
   assert.equal(longAgo.versions[0].issue, null, 'only issues closed in the last few days are looked at');
+  const dismissed = await readFacts(readOnlyGitHub({ ...stillRed, issues: { 'release-attention/closed': [closedIssue(1692)] }, closedBy: { 1692: { login: 'flujo-app', reason: 'not_planned' } } }));
+  assert.equal(dismissed.versions[0].issue, null, 'an issue a person closed as "not planned" stays closed');
+  const finishing = released({ issue: { number: 1692, hash: 'x', closed: true }, children: { installer: { ...green({ id: 601 }), status: 'in_progress', conclusion: null }, image: green({ id: 602 }) } });
+  assert.equal(kinds(planRelease({ ...ctx, versions: [finishing] })).includes('issue'), false, 'a release that is only still finishing does not reopen its closed issue');
 
   const fixed = planRelease({ ...ctx, versions: [released({ issue: { number: 1692, hash: 'x', closed: true } })] });
   assert.equal(kinds(fixed).includes('close-issue'), false, 'an issue that is already closed is not closed again');
@@ -798,5 +805,7 @@ test('the rerun issue someone closed gets the next note after being reopened, in
   assert.deepEqual([facts.flakyIssue, facts.flakyIssueClosed], [1697, true]);
   const written = recorder();
   await act({ run: written.run, facts, actions: [{ kind: 'flaky-note', version: '3.50.0', lines: ['Release run 500 needed 2 attempts: x'] }], log: () => {} });
-  assert.deepEqual(written.calls.map((args) => args.slice(0, 3)), [['issue', 'reopen', '1697'], ['issue', 'comment', '1697']]);
+  await act({ run: written.run, facts, actions: [{ kind: 'flaky-note', version: '3.50.1', lines: ['Release run 510 needed 2 attempts: y'] }], log: () => {} });
+  assert.deepEqual(written.calls.map((args) => args.slice(0, 3)), [['issue', 'reopen', '1697'], ['issue', 'comment', '1697'], ['issue', 'comment', '1697']], 'reopened once');
+  assert.match(written.calls[0][written.calls[0].indexOf('--comment') + 1], /^Reopened by the release supervisor for a new note about checks that needed a rerun/);
 });
