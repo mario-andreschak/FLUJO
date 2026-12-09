@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { readGitHub, watchRunToSuccess } from './github-run-watch.mjs';
 import { assertVerificationAttempt, assertVerificationJobs } from './verification-contract.mjs';
 
 const REPOSITORY = 'mario-andreschak/FLUJO';
@@ -65,6 +66,11 @@ export async function requireSuccessfulVerification({ revision, workflowId, list
   throw new Error('No successful exact-commit verification appeared within the publication gate budget.');
 }
 
+export const watchVerificationRun = ({ run, runId, deadline, wait, now }) => watchRunToSuccess({
+  run, repository: REPOSITORY, runId, label: `Exact-commit verification ${runId}`, deadline,
+  late: 'Verification wait exceeded two hours.', wait, now,
+});
+
 async function main() {
   const publication = process.argv[2];
   const revision = process.env.GITHUB_SHA;
@@ -80,32 +86,29 @@ async function main() {
     publication, version: JSON.parse(readFileSync('package.json', 'utf8')).version,
     expectedRevision: process.env.RELEASE_SHA, expectedVersion: process.env.RELEASE_VERSION,
   });
-  const workflow = JSON.parse(exec('gh', ['api', `repos/${REPOSITORY}/actions/workflows/verify.yml`]));
+  const read = (args, what) => readGitHub(() => JSON.parse(exec('gh', args)), { what });
+  const workflow = await read(['api', `repos/${REPOSITORY}/actions/workflows/verify.yml`], 'reading the verification workflow');
   validateVerificationWorkflow(workflow);
   const deadline = Date.now() + 120 * 60 * 1000;
   const runId = await requireSuccessfulVerification({
     revision, workflowId: workflow.id,
-    listRuns: () => JSON.parse(exec('gh', ['run', 'list', '--repo', REPOSITORY,
+    listRuns: () => read(['run', 'list', '--repo', REPOSITORY,
       '--workflow', String(workflow.id), '--commit', revision, '--branch', 'main', '--event', 'push', '--limit', '10',
-      '--json', 'databaseId,workflowDatabaseId,headSha,headBranch,event,status,conclusion'])),
-    readRunEvidence: (id) => {
+      '--json', 'databaseId,workflowDatabaseId,headSha,headBranch,event,status,conclusion'], 'listing verification runs'),
+    readRunEvidence: async (id) => {
       const endpoint = `repos/${REPOSITORY}/actions/runs/${id}`;
-      const run = JSON.parse(exec('gh', ['api', endpoint]));
+      const run = await read(['api', endpoint], `reading verification run ${id}`);
       assertVerificationAttempt(run, { revision, workflowId: workflow.id, runId: id });
       // Read this attempt explicitly. A previous successful attempt cannot
       // supply jobs omitted or skipped by the current attempt.
-      const pages = JSON.parse(exec('gh', ['api', `${endpoint}/attempts/${run.run_attempt}/jobs?per_page=100`, '--paginate', '--slurp']));
+      const pages = await read(['api', `${endpoint}/attempts/${run.run_attempt}/jobs?per_page=100`, '--paginate', '--slurp'], `reading verification run ${id} jobs`);
       if (!Array.isArray(pages) || pages.some((page) => !Array.isArray(page.jobs))) throw new Error('Invalid paginated job evidence.');
-      const current = JSON.parse(exec('gh', ['api', endpoint]));
+      const current = await read(['api', endpoint], `reading verification run ${id}`);
       assertVerificationAttempt(current, { revision, workflowId: workflow.id, runId: id });
       if (current.run_attempt !== run.run_attempt) throw new Error('Verification was rerun while reading job evidence.');
       return { run, jobs: pages.flatMap((page) => page.jobs) };
     },
-    watchRun: (id) => {
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) throw new Error('Verification wait exceeded two hours.');
-      exec('gh', ['run', 'watch', String(id), '--repo', REPOSITORY, '--exit-status', '--interval', '15'], { timeout: remaining, stdio: 'inherit' });
-    },
+    watchRun: (id) => watchVerificationRun({ run: exec, runId: id, deadline }),
   });
   console.log(`Verified ${revision}: https://github.com/${REPOSITORY}/actions/runs/${runId}`);
 }

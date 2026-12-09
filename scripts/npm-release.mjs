@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { readGitHub, watchRunToSuccess } from './github-run-watch.mjs';
 import { assertVerifiedRevision, verifyReleaseRevision } from './release-verification.mjs';
 import { PUBLIC_PACKAGES } from './release-packages.mjs';
 import {
@@ -18,6 +19,7 @@ const REGISTRY = 'https://registry.npmjs.org';
 const PUBLISHED_INTEGRITY_ATTEMPTS = 91;
 const PUBLISHED_INTEGRITY_DELAY_MS = 10_000;
 const PUBLISHED_INTEGRITY_TIMEOUT_MS = 15 * 60_000;
+const ARTIFACT_RUN_TIMEOUT_MS = 5 * 60 * 60_000;
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const SHA = /^[a-f0-9]{40}$/;
 export const runReleaseCommand = (command, args, options = {}) => {
@@ -203,29 +205,30 @@ export function assertOidcOnly(env) {
   if (env.NODE_AUTH_TOKEN || env.NPM_TOKEN) throw new Error('npm write-token fallback is not allowed for this workflow.');
 }
 
-async function dispatchAndFind(run, workflow, ref, sha, fields = []) {
+async function dispatchAndFind({ run, workflow, ref, sha, fields = [], wait }) {
   const listArgs = ['run', 'list', '--repo', REPOSITORY, '--workflow', workflow, '--commit', sha,
     '--event', 'workflow_dispatch', '--limit', '20', '--json', 'databaseId,headSha,headBranch,event'];
-  const matchingRuns = () => JSON.parse(run('gh', listArgs)).filter((item) => item.headSha === sha
-    && item.headBranch === ref && item.event === 'workflow_dispatch' && Number.isSafeInteger(item.databaseId))
+  const matchingRuns = async () => (await readGitHub(() => JSON.parse(run('gh', listArgs)), { what: `listing ${workflow} runs`, wait }))
+    .filter((item) => item.headSha === sha
+      && item.headBranch === ref && item.event === 'workflow_dispatch' && Number.isSafeInteger(item.databaseId))
     .sort((a, b) => b.databaseId - a.databaseId);
   // A resumed finalizer must watch the original child runs rather than compile
   // another installer. Rerun a failed child's jobs before resuming this job;
   // the watch below still refuses a failed or cancelled child.
-  const existing = matchingRuns()[0];
+  const [existing] = await matchingRuns();
   if (existing) return existing.databaseId;
   run('gh', ['workflow', 'run', workflow, '--repo', REPOSITORY, '--ref', ref, ...fields]);
   for (let attempt = 0; attempt < 36; attempt++) {
-    const found = matchingRuns()[0];
+    const [found] = await matchingRuns();
     if (found) {
       return found.databaseId;
     }
-    await setTimeout(5000);
+    await wait(5000);
   }
   throw new Error(`The ${workflow} dispatch did not appear for ${sha}.`);
 }
 
-export async function finalizeCandidate({ run, directory, sha, version }) {
+export async function finalizeCandidate({ run, directory, sha, version, wait = setTimeout, now = Date.now }) {
   const manifest = validateCandidate({ directory, sha, version });
   for (const item of manifest.packages) {
     if (readPublishedIntegrity(run, item.name, version) !== item.integrity) throw new Error(`Cannot tag before ${item.name}@${version} matches the tested artifact.`);
@@ -242,11 +245,13 @@ export async function finalizeCandidate({ run, directory, sha, version }) {
   // GITHUB_TOKEN-created tags do not trigger push workflows. Explicit manual
   // runs preserve the tag gates without another GitHub secret. Both run on the
   // tag and check it themselves, so main may move on from here (#1600).
-  const runs = await Promise.all([
-    dispatchAndFind(run, 'installer.yml', tag, sha),
-    dispatchAndFind(run, 'publish-image.yml', tag, sha, ['-f', `expected_sha=${sha}`, '-f', `expected_version=${version}`]),
+  const [installerRun, imageRun] = await Promise.all([
+    dispatchAndFind({ run, workflow: 'installer.yml', ref: tag, sha, wait }),
+    dispatchAndFind({ run, workflow: 'publish-image.yml', ref: tag, sha, fields: ['-f', `expected_sha=${sha}`, '-f', `expected_version=${version}`], wait }),
   ]);
-  for (const id of runs) run('gh', ['run', 'watch', String(id), '--repo', REPOSITORY, '--exit-status', '--interval', '15'], { stdio: 'inherit', timeout: 5 * 60 * 60_000 });
+  for (const [runId, label] of [[installerRun, `Installer run ${installerRun}`], [imageRun, `Image run ${imageRun}`]]) {
+    await watchRunToSuccess({ run, repository: REPOSITORY, runId, label, deadline: now() + ARTIFACT_RUN_TIMEOUT_MS, wait, now });
+  }
   // The installer run creates the GitHub release. Attach the dependency list
   // (SBOM) and the signed evidence that covers it, so every release offers one
   // downloadable inventory. Replacing same-named files keeps a resumed run safe.

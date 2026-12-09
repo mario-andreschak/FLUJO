@@ -636,7 +636,7 @@ test('candidate checksum failure never reaches a registry write', async (t) => {
   assert.equal(registry.commands.length, 0);
 });
 
-function finalizationRunner(manifest, { missing = false, tag = null, existingRuns = {}, main = SHA, compare = 'identical' } = {}) {
+function finalizationRunner(manifest, { missing = false, tag = null, existingRuns = {}, main = SHA, compare = 'identical', watches = [], runStates = [] } = {}) {
   const commands = [];
   const dispatched = new Map();
   let nextRunId = 123;
@@ -653,6 +653,11 @@ function finalizationRunner(manifest, { missing = false, tag = null, existingRun
     if (args[0] === 'api') {
       if (args[1].endsWith('/git/ref/heads/main')) return main;
       if (args[1] === `repos/${REPOSITORY}/compare/${SHA}...main`) return compare;
+      if (/\/actions\/runs\/\d+$/.test(args[1])) {
+        const state = runStates.shift();
+        if (typeof state === 'function') throw state();
+        return JSON.stringify(state);
+      }
       if (args[1].includes('/git/ref/tags/')) {
         if (tag) return JSON.stringify({ object: tag });
         throw Object.assign(new Error('tag not found'), { stderr: 'HTTP 404' });
@@ -672,6 +677,8 @@ function finalizationRunner(manifest, { missing = false, tag = null, existingRun
     }
     if (args[0] === 'release' && args[1] === 'upload') return '';
     assert.ok(args[0] === 'run' && args[1] === 'watch' && args.includes('--exit-status'));
+    const failure = watches.shift();
+    if (failure) throw failure();
     return '';
   };
   return { run, commands };
@@ -731,13 +738,56 @@ test('every release gets the signed dependency inventory after the installer and
   assert.deepEqual(RELEASE_INVENTORY_ASSETS, ['source-lock.sbom.cdx.json', 'release-evidence.json', 'SHA256SUMS']);
   assert.ok(args.includes('--clobber') && args[args.indexOf('--repo') + 1] === REPOSITORY);
 
-  const failed = finalizationRunner(candidate.manifest);
-  await assert.rejects(finalizeCandidate({ directory: candidate.directory, sha: SHA, version: VERSION, run: (command, commandArgs) => {
-    const result = failed.run(command, commandArgs);
-    if (commandArgs[0] === 'run' && commandArgs[1] === 'watch') throw new Error('Child workflow failed');
-    return result;
-  } }), /Child workflow failed/);
+  const failed = finalizationRunner(candidate.manifest, { watches: [childFailed], runStates: [{ status: 'completed', conclusion: 'failure' }] });
+  await assert.rejects(finalizeCandidate({ run: failed.run, directory: candidate.directory, sha: SHA, version: VERSION, ...instantClock() }),
+    new RegExp(`Installer run 123 concluded failure: https://github.com/${REPOSITORY}/actions/runs/123`));
   assert.equal(failed.commands.some(({ args: commandArgs }) => commandArgs[0] === 'release'), false);
+});
+
+const childFailed = () => Object.assign(new Error('Command failed: gh run watch'), { stderr: 'X Run failed' });
+const badGateway = () => Object.assign(new Error('Command failed: gh run watch'),
+  { stderr: 'failed to get jobs: HTTP 502: Server Error (https://api.github.com/repos/x/actions/runs/123/jobs?per_page=100)' });
+const instantClock = () => {
+  let time = 0;
+  return { now: () => time, wait: async (ms) => { time += ms; } };
+};
+const watchedRuns = (github) => github.commands.filter(({ args }) => args[0] === 'run' && args[1] === 'watch').map(({ args }) => args[2]);
+
+test('a brief GitHub 502 while watching the installer keeps watching, and the release finishes (#1624)', async (t) => {
+  const candidate = fixture(t);
+  const github = finalizationRunner(candidate.manifest, { watches: [badGateway], runStates: [badGateway, { status: 'in_progress', conclusion: null }] });
+  await finalizeCandidate({ run: github.run, directory: candidate.directory, sha: SHA, version: VERSION, ...instantClock() });
+  assert.deepEqual(watchedRuns(github), ['123', '123', '124']);
+  assert.equal(github.commands.filter(({ args }) => args[0] === 'release' && args[1] === 'upload').length, 1);
+});
+
+test('a 502 that hid a green installer run lets the release go on to the image', async (t) => {
+  const candidate = fixture(t);
+  const github = finalizationRunner(candidate.manifest, { watches: [badGateway], runStates: [{ status: 'completed', conclusion: 'success' }] });
+  await finalizeCandidate({ run: github.run, directory: candidate.directory, sha: SHA, version: VERSION, ...instantClock() });
+  assert.deepEqual(watchedRuns(github), ['123', '124']);
+});
+
+test('a login error while checking a child run stops at once with the login message (#1624)', async (t) => {
+  const candidate = fixture(t);
+  const badLogin = () => Object.assign(new Error('Command failed: gh api'), { stderr: 'HTTP 401: Bad credentials' });
+  const github = finalizationRunner(candidate.manifest, { watches: [badGateway], runStates: [badLogin] });
+  await assert.rejects(finalizeCandidate({ run: github.run, directory: candidate.directory, sha: SHA, version: VERSION, ...instantClock() }),
+    /GitHub refused the login while reading Installer run 123 \(HTTP 401: Bad credentials\)\. Sign in again with gh auth login/);
+  assert.deepEqual(watchedRuns(github), ['123']);
+  assert.equal(github.commands.some(({ args }) => args[0] === 'release'), false);
+});
+
+test('a brief GitHub 502 while finding the dispatched runs is retried', async (t) => {
+  const candidate = fixture(t);
+  const github = finalizationRunner(candidate.manifest);
+  let failures = 1;
+  await finalizeCandidate({ directory: candidate.directory, sha: SHA, version: VERSION, ...instantClock(), run: (command, args, options) => {
+    if (args[0] === 'run' && args[1] === 'list' && failures-- > 0) throw badGateway();
+    return github.run(command, args, options);
+  } });
+  assert.deepEqual(watchedRuns(github).sort(), ['123', '124']);
+  assert.equal(github.commands.filter(({ args }) => args[0] === 'workflow' && args[1] === 'run').length, 2);
 });
 
 test('a missing npm package stops finalization before any GitHub mutation', async (t) => {
@@ -805,12 +855,10 @@ test('an existing failed child remains a release failure instead of triggering a
     'installer.yml': [{ databaseId: 101, headSha: SHA, headBranch: `v${VERSION}`, event: 'workflow_dispatch' }],
     'publish-image.yml': [{ databaseId: 102, headSha: SHA, headBranch: `v${VERSION}`, event: 'workflow_dispatch' }],
   };
-  const github = finalizationRunner(candidate.manifest, { tag: { type: 'commit', sha: SHA }, existingRuns });
-  await assert.rejects(finalizeCandidate({ directory: candidate.directory, sha: SHA, version: VERSION, run: (command, args) => {
-    const result = github.run(command, args);
-    if (args[0] === 'run' && args[1] === 'watch') throw new Error('Child workflow failed');
-    return result;
-  } }), /Child workflow failed/);
+  const github = finalizationRunner(candidate.manifest, { tag: { type: 'commit', sha: SHA }, existingRuns,
+    watches: [childFailed], runStates: [{ status: 'completed', conclusion: 'failure' }] });
+  await assert.rejects(finalizeCandidate({ run: github.run, directory: candidate.directory, sha: SHA, version: VERSION, ...instantClock() }),
+    /Installer run 101 concluded failure/);
   assert.equal(github.commands.some(({ args }) => args[0] === 'workflow'), false);
 });
 

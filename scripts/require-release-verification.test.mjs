@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { requireSuccessfulVerification, selectVerificationRun, validatePublicationContext, validateVerificationWorkflow } from './require-release-verification.mjs';
+import { requireSuccessfulVerification, selectVerificationRun, validatePublicationContext, validateVerificationWorkflow, watchVerificationRun } from './require-release-verification.mjs';
 import { REQUIRED_CHECK_NAMES } from './verification-contract.mjs';
 
 const revision = 'a'.repeat(40);
@@ -119,4 +119,49 @@ test('a successful run needs current-attempt evidence from the exact revision', 
     listRuns: () => [valid], watchRun: () => {},
     readRunEvidence: () => ({ ...evidence(), run: { ...evidence().run, head_sha: 'b'.repeat(40) } }),
   }), /exact-commit/);
+});
+
+function mainChecks({ watches, states }) {
+  const calls = [];
+  const run = (command, args) => {
+    calls.push(args);
+    if (args[0] === 'run' && args[1] === 'watch') {
+      const failure = watches.shift();
+      if (failure) throw failure();
+      return '';
+    }
+    assert.equal(args[1], `repos/mario-andreschak/FLUJO/actions/runs/${valid.databaseId}`);
+    return JSON.stringify(states.shift());
+  };
+  return { run, watched: () => calls.filter((args) => args[1] === 'watch').length };
+}
+const brokenWatch = (stderr) => () => Object.assign(new Error(`Command failed: gh run watch ${valid.databaseId}`), { stderr });
+const instant = () => {
+  let time = 0;
+  return { now: () => time, wait: async (ms) => { time += ms; } };
+};
+
+test('a GitHub 502 while watching healthy main checks keeps watching, and the release continues (#1624)', async () => {
+  const gh = mainChecks({ watches: [brokenWatch('failed to get jobs: HTTP 502: Server Error')], states: [{ status: 'in_progress', conclusion: null }] });
+  let finished = false;
+  const id = await requireSuccessfulVerification({ revision, workflowId, readRunEvidence: evidence,
+    listRuns: () => [{ ...valid, status: finished ? 'completed' : 'in_progress', conclusion: finished ? 'success' : null }],
+    watchRun: async (runId) => { await watchVerificationRun({ run: gh.run, runId, deadline: 60 * 60_000, ...instant() }); finished = true; },
+  });
+  assert.equal(id, valid.databaseId);
+  assert.equal(gh.watched(), 2);
+});
+
+test('main checks that really failed still refuse the release', async () => {
+  const gh = mainChecks({ watches: [brokenWatch('X main failed')], states: [{ status: 'completed', conclusion: 'failure' }] });
+  await assert.rejects(requireSuccessfulVerification({ revision, workflowId, readRunEvidence: evidence,
+    listRuns: () => [{ ...valid, status: 'in_progress', conclusion: null }],
+    watchRun: (runId) => watchVerificationRun({ run: gh.run, runId, deadline: 60 * 60_000, ...instant() }),
+  }), /Exact-commit verification 100 concluded failure/);
+});
+
+test('main checks still running at the two-hour deadline refuse with the old message', async () => {
+  const gh = mainChecks({ watches: [], states: [] });
+  await assert.rejects(watchVerificationRun({ run: gh.run, runId: valid.databaseId, deadline: 0, ...instant() }), /^Error: Verification wait exceeded two hours\.$/);
+  assert.equal(gh.watched(), 0);
 });
