@@ -16,6 +16,7 @@ import { deleteMeeting, getMeeting, saveMeeting } from '@/backend/services/meeti
 import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { MeetingToolAction } from '@/shared/types/meeting';
+import { waitUntil } from '../helpers/waitFor';
 
 const runFlowMock = jest.fn<Promise<FlowRunResult>, [FlowRunInput]>();
 const loadConversationStateMock = jest.fn<Promise<SharedState | undefined>, [string]>();
@@ -60,14 +61,27 @@ function installFlowRuntime(
   actionsFor: (input: FlowRunInput) => MeetingToolAction[] = () => [],
 ): void {
   const states = new Map<string, SharedState>();
+  const betaFinished = new Map<string, { finish: () => void; finished: Promise<void> }>();
+  const betaFinishedIn = (roundId: string) => {
+    if (!betaFinished.has(roundId)) {
+      let finish!: () => void;
+      const finished = new Promise<void>((resolve) => { finish = resolve; });
+      betaFinished.set(roundId, { finish, finished });
+    }
+    return betaFinished.get(roundId)!;
+  };
   getFlowMock.mockImplementation(async (id: string) => flow(id));
   loadConversationStateMock.mockImplementation(async (conversationId: string) => states.get(conversationId));
   runFlowMock.mockImplementation(async (input) => {
     const participant = input.meetingParticipant!;
+    const roundId = input.meetingTurn!.roundId;
     // Make the second roster entry settle first. The event transcript must
     // still commit in roster order.
     if (participant.participantId === 'alpha') {
-      await new Promise((resolve) => setTimeout(resolve, 15));
+      const round = (await getMeeting(participant.meetingId))?.activeRound;
+      if (round?.id === roundId && round.eligibleParticipantIds.includes('beta')) {
+        await betaFinishedIn(roundId).finished;
+      }
     }
     const assistant: FlujoChatMessage = {
       role: 'assistant',
@@ -95,6 +109,7 @@ function installFlowRuntime(
       },
     } as unknown as SharedState;
     states.set(input.conversationId!, state);
+    if (participant.participantId === 'beta') betaFinishedIn(roundId).finish();
     return {
       status: 'completed',
       conversationId: input.conversationId!,
@@ -423,15 +438,21 @@ describe('MeetingEngine', () => {
     const originalExpiry = admittedRecord!.personaReservationIntent!.expiresAt;
     expect(originalExpiry - admittedRecord!.personaReservationIntent!.createdAt)
       .toBe(MEETING_START_INTENT_TTL_MS);
+    const abortSpy = jest.spyOn(AbortController.prototype, 'abort');
+    const heartbeatGaveUp = () => abortSpy.mock.calls.some(([reason]) =>
+      reason instanceof Error && reason.message.includes('start intent was lost'));
+    const expiry = async () => (await getMeeting(meeting.id))?.personaReservationIntent?.expiresAt;
     const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(originalExpiry + 1);
     try {
-      await new Promise((resolve) => setTimeout(resolve, 30));
-      const expired = await getMeeting(meeting.id);
-      expect(expired?.personaReservationIntent?.expiresAt).toBe(originalExpiry);
+      await waitUntil(async () => heartbeatGaveUp() || await expiry() !== originalExpiry, {
+        waitingFor: 'the start-intent heartbeat to give up the expired intent (or wrongly renew it)',
+      });
+      expect(await expiry()).toBe(originalExpiry);
       releaseAdmission();
       await expect(startPromise).rejects.toThrow('start intent was lost');
     } finally {
       nowSpy.mockRestore();
+      abortSpy.mockRestore();
       releaseAdmission();
       await startPromise.catch(() => undefined);
     }
@@ -459,10 +480,9 @@ describe('MeetingEngine', () => {
     expect(cancelled.status).toBe('cancelled');
     releaseTurns();
 
-    for (let attempt = 0; attempt < 100 && meetingEngine.isRunning(meeting.id); attempt++) {
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
-    expect(meetingEngine.isRunning(meeting.id)).toBe(false);
+    await waitUntil(() => !meetingEngine.isRunning(meeting.id), {
+      waitingFor: 'the cancelled meeting run to unwind',
+    });
     expect((await getMeeting(meeting.id))?.status).toBe('cancelled');
     const events = await readMeetingEvents(meeting.id);
     expect(events.at(-1)?.type).toBe('meeting:cancelled');

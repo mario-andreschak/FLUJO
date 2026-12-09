@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
+import { waitUntil } from '../helpers/waitFor';
 
 export interface PersonaProcessEnvironment {
   sandboxRoot: string;
@@ -63,6 +64,7 @@ export type PersonaProcessCommand =
   | { type: 'deletePersona'; personaId: string; previewToken: string }
   | { type: 'captureGateLeave'; token: string }
   | { type: 'captureGateStatus'; token: string }
+  | { type: 'lockWaitSleeps' }
   | { type: 'catalogReplace'; models: import('@/shared/types/model').Model[] }
   | { type: 'catalogAdmissionProbe'; modelId: string }
   | { type: 'catalogNestedProbe'; modelId: string }
@@ -369,19 +371,24 @@ export function restartPersonaProcess(
 export async function waitFor<T>(
   operation: () => Promise<T>,
   accept: (value: T) => boolean,
-  options: { timeoutMs?: number; intervalMs?: number; description?: string } = {},
+  options: { timeoutMs?: number; description?: string } = {},
 ): Promise<T> {
-  const deadline = Date.now() + (options.timeoutMs ?? 10_000);
+  const description = options.description ?? 'condition';
+  let accepted: { value: T } | undefined;
   let lastError: unknown;
-  while (Date.now() < deadline) {
-    try {
-      const value = await operation();
-      if (accept(value)) return value;
-    } catch (error) {
-      lastError = error;
-    }
-    await new Promise((resolve) => setTimeout(resolve, options.intervalMs ?? 20));
+  try {
+    await waitUntil(async () => {
+      try {
+        const value = await operation();
+        if (accept(value)) accepted = { value };
+      } catch (error) {
+        lastError = error;
+      }
+      return accepted !== undefined;
+    }, { timeoutMs: options.timeoutMs ?? 10_000, waitingFor: description });
+  } catch (error) {
+    const suffix = lastError instanceof Error ? ` Last error: ${lastError.message}` : '';
+    throw new Error(`${(error as Error).message}.${suffix}`);
   }
-  const suffix = lastError instanceof Error ? ` Last error: ${lastError.message}` : '';
-  throw new Error(`Timed out waiting for ${options.description ?? 'condition'}.${suffix}`);
+  return accepted!.value;
 }

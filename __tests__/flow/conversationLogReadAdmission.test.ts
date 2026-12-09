@@ -6,6 +6,9 @@ import * as v8 from 'node:v8';
 import { _setConversationLogDirForTests, readConversationLog, withConversationLogEvents, recoverMessagesFromLog } from '@/backend/execution/flow/conversationLog';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { getConversationLogReadAdmission, withConversationLogReadAdmission, type ConversationReadReservation } from '@/backend/execution/flow/conversationLogReadAdmission';
+import { waitUntil } from '../helpers/waitFor';
+/** Reads waiting for a free slot, as the admission keeps them. */
+const queuedReads = () => (globalThis as { __flujoConversationLogReadAdmission?: { waiters?: unknown[] } }).__flujoConversationLogReadAdmission?.waiters?.length ?? 0;
 let directory: string; let previous: string;
 beforeEach(() => { jest.mocked(v8.getHeapStatistics).mockImplementation(jest.requireActual('node:v8').getHeapStatistics); });
 beforeAll(async () => { directory = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-canonical-admission-')); previous = _setConversationLogDirForTests(directory); });
@@ -39,8 +42,10 @@ it('holds admission through asynchronous projection and queues a fifth history i
   await enteredAll; expect(getConversationLogReadAdmission().active).toBe(4);
   let fifthDone = false;
   const fifth = readConversationLog('parallel4').then(events => { fifthDone = true; return events; });
-  await new Promise(resolve => setTimeout(resolve, 50));
+  // The fifth read either queues for a slot or (wrongly) finishes: wait for whichever comes first.
+  await Promise.race([fifth, waitUntil(() => queuedReads() === 1, { waitingFor: 'the fifth read to queue' })]);
   expect(fifthDone).toBe(false);
+  expect(queuedReads()).toBe(1);
   expect(getConversationLogReadAdmission().active).toBe(4);
   release();
   expect(await Promise.all(reads)).toEqual([0, 1, 2, 3]);

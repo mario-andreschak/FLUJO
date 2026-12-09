@@ -66,8 +66,24 @@ jest.mock('@/backend/services/mcp/connection', () => ({
   safelyCloseClient: (...args: unknown[]) => safelyCloseClientMock(...args),
 }));
 
+// The real wait for other borrowers, watched so a test can see discovery start waiting.
+jest.mock('@/backend/services/mcp/lifecycleCoordinator', () => {
+  const actual = jest.requireActual('@/backend/services/mcp/lifecycleCoordinator');
+  return { ...actual, waitUntilUnused: jest.fn(actual.waitUntilUnused) };
+});
+
 import { MCPService } from '@/backend/services/mcp';
-import { _resetLifecycleForTests, IN_USE_WAIT_MS } from '@/backend/services/mcp/lifecycleCoordinator';
+import { _resetLifecycleForTests, IN_USE_WAIT_MS, waitUntilUnused } from '@/backend/services/mcp/lifecycleCoordinator';
+import { waitForCalls } from '../helpers/waitFor';
+
+/**
+ * Resolve once a failed discovery waits for the other borrower, or once it closes the
+ * client: closing without that wait would come first.
+ */
+const discoveryWaitsOrCloses = () => Promise.race([
+  waitForCalls(jest.mocked(waitUntilUnused)),
+  waitForCalls(safelyCloseClientMock),
+]);
 
 const makeClient = (over: Record<string, unknown> = {}) => ({
   connect: jest.fn(async () => undefined),
@@ -79,6 +95,7 @@ const makeClient = (over: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   createNewClientMock.mockReset();
   safelyCloseClientMock.mockReset().mockResolvedValue(undefined);
+  jest.mocked(waitUntilUnused).mockClear();
   callToolMock.mockReset();
   _resetLifecycleForTests();
   listResourcesMock.mockReset();
@@ -208,7 +225,7 @@ describe('MCPService.listServerResources', () => {
     let discovery: ReturnType<MCPService['listServerResources']>;
     try {
       discovery = svc.listServerResources('srv');
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await discoveryWaitsOrCloses();
       expect(safelyCloseClientMock).not.toHaveBeenCalled();
       expect(svc.getClient('srv')).toBe(held.lease!.client);
     } finally {
@@ -336,7 +353,7 @@ describe('MCPService.readResource / getPrompt pass-through', () => {
         listResourcesMock.mockResolvedValue({ resources: [], error: 'fetch failed' });
         // Discovery waits for the read instead of closing its connection.
         discovery = svc.listServerResources('srv');
-        await new Promise((resolve) => setTimeout(resolve, 300));
+        await discoveryWaitsOrCloses();
         expect(safelyCloseClientMock).not.toHaveBeenCalled();
       } finally {
         finishRead();

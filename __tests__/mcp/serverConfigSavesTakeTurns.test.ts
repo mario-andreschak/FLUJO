@@ -13,7 +13,8 @@ jest.mock('@/backend/utils/resolveGlobalVars', () => ({
 
 type Stored = { name: string; [key: string]: unknown };
 let mockStored: Stored[] = [];
-const mockDiskPause = () => new Promise(resolve => setTimeout(resolve, 5));
+/** A disk read or write ends in a later event-loop turn, so other work runs in between. */
+const mockDiskPause = () => new Promise(resolve => setImmediate(resolve));
 jest.mock('@/backend/services/mcp/config', () => ({
   loadServerConfigs: async () => {
     await mockDiskPause();

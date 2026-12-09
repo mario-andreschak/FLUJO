@@ -23,7 +23,7 @@ import {
 } from '@/backend/services/enduringAgents';
 import { projectPersonaPresentation } from '@/backend/services/enduringAgents/personaPresentation';
 import { assertHeldPersonaActivityRead, readWithPersonaActivityLease, type HeldPersonaActivityRead } from '@/backend/services/enduringAgents/activityRuntime';
-import { _setPersonaRuntimeClockForTests } from '@/backend/services/enduringAgents/runtimeClock';
+import { _setPersonaRuntimeClockForTests, getPersonaFilesystemClock } from '@/backend/services/enduringAgents/runtimeClock';
 import { createPersonaFromRole } from './fixtures/personaFactory';
 import { flowService } from '@/backend/services/flow';
 import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
@@ -39,6 +39,7 @@ import {
   _setPersonaRuntimeLockProcessBirthProbeRunnerForTests,
   withIssuedPersonaRuntimeLockOperation,
   withPersonaRuntimeLock,
+  type PersonaRuntimeLock,
 } from '@/backend/services/enduringAgents/runtimeLock';
 import {
   behaviorRevisionId,
@@ -69,6 +70,7 @@ import {
 } from '@/shared/types/enduringAgent';
 import { deleteCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
 import { getCurrentWorkspace, getWorkspaceDbDir, runWithWorkspace } from '@/utils/workspace';
+import { nextTurn, waitUntil } from '../helpers/waitFor';
 
 let workspaceSequence = 0;
 
@@ -230,16 +232,10 @@ function spawnRuntimeLockWaiter(
 }
 
 async function expectFileToDisappear(filePath: string): Promise<void> {
-  for (let attempt = 0; attempt < 80; attempt += 1) {
-    try {
-      await fs.access(filePath);
-    } catch (error) {
-      expect(error).toMatchObject({ code: 'ENOENT' });
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error(`File did not disappear after lock release: ${filePath}`);
+  await waitUntil(() => fs.access(filePath).then(() => false, (error) => {
+    expect(error).toMatchObject({ code: 'ENOENT' });
+    return true;
+  }), { waitingFor: `${filePath} to disappear after the lock release` });
 }
 
 async function spawnLiveUnrelatedProcess(): Promise<ReturnType<typeof spawn>> {
@@ -607,8 +603,10 @@ describe('enduring-agent Activity runtime', () => {
       const operationGate = new Promise<void>((resolve) => { finishOperation = resolve; });
       let detachedOperation!: Promise<void>;
       let lockRunSettled = false;
+      let heldLock!: PersonaRuntimeLock;
 
       const lockRun = withPersonaRuntimeLock(persona.id, async (lock) => {
+        heldLock = lock;
         detachedOperation = withIssuedPersonaRuntimeLockOperation(
           lock,
           persona.id,
@@ -621,8 +619,21 @@ describe('enduring-agent Activity runtime', () => {
       }).finally(() => { lockRunSettled = true; });
 
       await operationEntered;
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      expect(lockRunSettled).toBe(false);
+      const reads = jest.spyOn(fs, 'readFile');
+      const lockFileReads = () => reads.mock.calls.filter(([file]) => String(file).endsWith(`${persona.id}.lock`)).length;
+      try {
+        // The probes below must not read the lock file themselves; the release
+        // checks ownership through its own reference, not this property.
+        heldLock.assertOwned = async () => undefined;
+        // Releasing starts by closing the lock to new operations. Wait for that,
+        // then let every promise the release started run: one that did not wait
+        // for the detached operation would go on to read and remove the lock file.
+        await waitUntil(() => withIssuedPersonaRuntimeLockOperation(heldLock, persona.id, async () => false)
+          .catch((error: Error) => error.message.includes('closing')), { waitingFor: 'the release to close the lock' });
+        await nextTurn();
+        expect(lockFileReads()).toBe(0);
+        expect(lockRunSettled).toBe(false);
+      } finally { reads.mockRestore(); }
       finishOperation();
       await expect(detachedOperation).resolves.toBeUndefined();
       await expect(lockRun).resolves.toBeUndefined();
@@ -719,14 +730,15 @@ describe('enduring-agent Activity runtime', () => {
         fs.linkSync(candidate, lockPath);
         fs.unlinkSync(candidate);
         process.stdout.write('READY\\n');
-        setTimeout(() => process.exit(0), 600);
+        process.stdin.on('end', () => process.exit(0));
+        process.stdin.resume();
       `;
       const child = spawn(process.execPath, [
         '-e',
         childScript,
         lockPath,
         getCurrentWorkspace(),
-      ], { stdio: ['ignore', 'pipe', 'pipe'] });
+      ], { stdio: ['pipe', 'pipe', 'pipe'] });
       let stderr = '';
       child.stderr.on('data', (chunk) => { stderr += String(chunk); });
       await new Promise<void>((resolve, reject) => {
@@ -739,15 +751,26 @@ describe('enduring-agent Activity runtime', () => {
         child.once('error', reject);
       });
 
-      let claimSettled = false;
-      const claimPromise = claim(persona.id).finally(() => { claimSettled = true; });
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      expect(child.exitCode).toBeNull();
-      expect(claimSettled).toBe(false);
-      const claimed = await claimPromise;
-      if (child.exitCode === null) await once(child, 'exit');
-      expect(claimed.lease.fencingToken).toBe(1);
-      await expectFileToDisappear(lockPath);
+      // A claim that finds a live owner sleeps between its lock attempts.
+      const lockRetries = jest.spyOn(getPersonaFilesystemClock(), 'sleep');
+      try {
+        let claimSettled = false;
+        const claimPromise = claim(persona.id).finally(() => { claimSettled = true; });
+        // A claim that ignored the live owner would settle instead of retrying.
+        await Promise.race([claimPromise, waitUntil(() => lockRetries.mock.calls.length > 0, {
+          waitingFor: 'the claim to wait for the live lock owner',
+        })]);
+        expect(child.exitCode).toBeNull();
+        expect(claimSettled).toBe(false);
+        child.stdin!.end();
+        const claimed = await claimPromise;
+        if (child.exitCode === null) await once(child, 'exit');
+        expect(claimed.lease.fencingToken).toBe(1);
+        await expectFileToDisappear(lockPath);
+      } finally {
+        lockRetries.mockRestore();
+        child.stdin!.end();
+      }
     });
   });
 
@@ -1426,8 +1449,8 @@ describe('enduring-agent Activity runtime', () => {
       let wall = 50_000, monotonic = 0;
       const previous = _setPersonaRuntimeClockForTests({
         now: () => wall, monotonicNow: () => monotonic,
-        setTimer: (callback, ms) => { const timer = setTimeout(callback, ms); return { clear: () => clearTimeout(timer), unref: () => timer.unref() }; },
-        sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+        setTimer: (callback, ms) => getPersonaFilesystemClock().setTimer(callback, ms),
+        sleep: ms => getPersonaFilesystemClock().sleep(ms),
       });
       try {
         const { persona } = await createJim('held-half-lease');
@@ -1459,8 +1482,8 @@ describe('enduring-agent Activity runtime', () => {
       let waited: () => void = () => undefined;
       const previous = _setPersonaRuntimeClockForTests({
         now: () => wall, monotonicNow: () => wall,
-        setTimer: (callback, ms) => { const timer = setTimeout(callback, ms); return { clear: () => clearTimeout(timer), unref: () => timer.unref() }; },
-        sleep: ms => { waits += 1; waited(); return new Promise(resolve => setTimeout(resolve, ms)); },
+        setTimer: (callback, ms) => getPersonaFilesystemClock().setTimer(callback, ms),
+        sleep: ms => { waits += 1; waited(); return getPersonaFilesystemClock().sleep(ms); },
       });
       const firstWait = () => new Promise<void>(resolve => { waited = resolve; });
       try {

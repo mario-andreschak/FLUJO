@@ -12,6 +12,7 @@
  */
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { waitUntil } from '../helpers/waitFor';
 import { NextRequest } from 'next/server';
 import type { Flow, FlowNode } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
@@ -267,9 +268,7 @@ describe('real runs', () => {
         .finally(() => registration.release());
       try {
         const child = run('untick-child', { mode: 'ephemeral', source: 'subflow', userTurn: false, requireApproval: true, approvalConversationId: viewed });
-        for (let attempt = 0; attempt < 500 && listPendingToolCalls(viewed).length === 0; attempt += 1) {
-          await new Promise((resolve) => setTimeout(resolve, 10));
-        }
+        await Promise.race([child, waitUntil(() => listPendingToolCalls(viewed).length > 0, { waitingFor: 'the approval card' })]);
         expect(listPendingToolCalls(viewed).map((call) => call.function.name)).toEqual([READ_TOOL]);
 
         const unticked = await patchApproval(viewed, false);

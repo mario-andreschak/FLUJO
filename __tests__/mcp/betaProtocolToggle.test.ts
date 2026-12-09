@@ -40,6 +40,7 @@ import {
 import type { MCPServerConfig, MCPStdioConfig } from "@/shared/types/mcp";
 import { installTrustedHostProfile } from './fixtures/trustedHostProfile';
 import { fingerprintTrustedHostExecutable } from './fixtures/trustedHostFingerprint';
+import { waitUntil } from '../helpers/waitFor';
 
 let approvedHost: ReturnType<typeof installTrustedHostProfile>;
 const stdio = (command = "node"): MCPStdioConfig => {
@@ -191,7 +192,7 @@ describe("beta factories", () => {
     await server.notification({ method: "notifications/resources/updated", params: { uri: "file:///a" } });
     await server.notification({ method: "notifications/claude/channel", params: { content: "hi" } });
     await server.notification({ method: "notifications/events/event", params: { eventId: "e", name: "n" } });
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await waitUntil(() => seen.length >= methods.length, { waitingFor: "the three notifications" });
     expect(seen).toEqual([
       ["notifications/resources/updated", expect.objectContaining({ uri: "file:///a" })],
       ["notifications/claude/channel", expect.objectContaining({ content: "hi" })],

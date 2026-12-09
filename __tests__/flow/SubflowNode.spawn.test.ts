@@ -33,6 +33,7 @@ jest.mock('@/backend/services/flow/index', () => ({
 import { SubflowNode, MAX_DYNAMIC_FANOUT_LANES } from '@/backend/execution/flow/nodes/SubflowNode';
 import type { SharedState, SubflowNodeParams } from '@/backend/execution/flow/types';
 import { FlujoChatMessage } from '@/shared/types/chat';
+import { nextTurn, waitUntil } from '../helpers/waitFor';
 
 function makeShared(overrides: Record<string, unknown> = {}): SharedState {
   return {
@@ -201,7 +202,10 @@ describe('SubflowNode spawn-with-brief — caller tasks (issue #156)', () => {
     runFlowMock.mockImplementation(async ({ prompt }: { prompt?: string }) => {
       active += 1;
       maxActive = Math.max(maxActive, active);
-      await new Promise<void>((resolve) => setTimeout(resolve, 5));
+      // Stay busy until the pool is full (or the last task started), so a wider
+      // pool would show more than the limit.
+      await nextTurn();
+      await waitUntil(() => maxActive >= limit || runFlowMock.mock.calls.length >= tasks.length, { waitingFor: 'a full pool' });
       active -= 1;
       return { status: 'completed', outputText: `OUT_${prompt}` };
     });

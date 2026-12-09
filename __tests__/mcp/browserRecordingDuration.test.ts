@@ -9,6 +9,7 @@ import {
 } from '../../mcp-servers/browser/src/recording';
 import { audioSinkMutedExpression, audioTapSource } from '../../mcp-servers/browser/src/audioTap';
 import { getSession, listSessions, openSession, shutdownBrowserRuntime } from '../../mcp-servers/browser/src/runtime';
+import { waitUntil } from '../helpers/waitFor';
 
 const mockLaunchBrowser = jest.fn();
 jest.mock('patchright', () => ({
@@ -143,14 +144,11 @@ async function flushIo(): Promise<void> {
   for (let index = 0; index < 5; index += 1) await new Promise((resolve) => setImmediate(resolve));
 }
 
-/** File writes finish on the I/O thread pool; wait (bounded) until the file reaches `expected` bytes. */
+/** File writes finish on the I/O thread pool; wait until the file reaches `expected` bytes. */
 async function sizeOnDisk(filePath: string, expected: number): Promise<number> {
-  let size = 0;
-  for (let attempt = 0; attempt < 100 && size !== expected; attempt += 1) {
-    size = (await fs.stat(filePath).catch(() => undefined))?.size ?? 0;
-    if (size !== expected) await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  return size;
+  const size = async () => (await fs.stat(filePath).catch(() => undefined))?.size ?? 0;
+  await waitUntil(async () => (await size()) >= expected, { waitingFor: `${path.basename(filePath)} to reach ${expected} bytes` });
+  return size();
 }
 
 describe('browser recording duration, disk limit and kept sessions (#1390)', () => {

@@ -65,14 +65,21 @@ describe('deleting a model (#1509)', () => {
     mockModels = [model];
     mockFlows = [];
     mockDeleteModel.mockImplementation(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
       mockModels = [];
       return { success: true };
     });
   });
 
   it('deletes once when the red Delete button is double-clicked', async () => {
+    let finishDelete!: () => void;
+    const deleting = new Promise<void>((resolve) => { finishDelete = resolve; });
+    mockDeleteModel.mockImplementation(async () => {
+      await deleting;
+      mockModels = [];
+      return { success: true };
+    });
     await deleteFixtureModel(2);
+    finishDelete();
     await waitFor(() => expect(screen.queryByText('Fixture model')).not.toBeInTheDocument());
     expect(mockDeleteModel).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('models.deleteFailed')).not.toBeInTheDocument();

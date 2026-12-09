@@ -9,6 +9,8 @@ import {
   withModelCatalogFilesystemLease,
   withModelCatalogFilesystemWriteLease,
 } from '@/backend/services/enduringAgents/runtimeLock';
+import { getPersonaFilesystemClock } from '@/backend/services/enduringAgents/runtimeClock';
+import { waitUntil } from '../helpers/waitFor';
 
 jest.mock('@/utils/storage/backend', () => ({
   assertSafeCollectionId: jest.fn(),
@@ -119,10 +121,16 @@ describe('model catalog lease dynamic lifetime', () => {
     }));
     await inside.promise;
     expect(await readers()).toHaveLength(1);
-    // An edit waits for the running calls instead of being refused at once.
+    // An edit waits for the running calls instead of being refused at once:
+    // it sleeps between its checks for live readers.
+    const writerPolls = jest.spyOn(getPersonaFilesystemClock(), 'sleep');
     let edited = false;
     const edit = writerLease(async () => { edited = true; return 'edited'; });
-    await new Promise(resolve => setTimeout(resolve, 200));
+    try {
+      await Promise.race([edit, waitUntil(() => writerPolls.mock.calls.length > 0, {
+        waitingFor: 'the edit to wait for the running model calls',
+      })]);
+    } finally { writerPolls.mockRestore(); }
     expect(edited).toBe(false);
     finish.resolve();
     await Promise.all(calls);
@@ -190,7 +198,7 @@ describe('model catalog lease dynamic lifetime', () => {
     process.env.FLUJO_MODEL_CATALOG_READER_IDLE_MS = '60';
     await readerLease(async () => undefined);
     expect(await readers()).toHaveLength(1);
-    for (let wait = 0; wait < 100 && (await readers()).length; wait++) await new Promise(resolve => setTimeout(resolve, 20));
+    await waitUntil(async () => (await readers()).length === 0, { waitingFor: 'the idle registration to retire' });
     expect(await locks()).toEqual([]);
   });
 
@@ -201,7 +209,9 @@ describe('model catalog lease dynamic lifetime', () => {
     const admission = path.join(mockDbDir, '.runtime-locks', 'enduring-agents', '.model-catalog-admission.lock');
     await fs.writeFile(admission, '{}');
     try {
-      for (let wait = 0; wait < 100 && (await readers()).length; wait++) await new Promise(resolve => setTimeout(resolve, 20));
+      await waitUntil(async () => (await readers()).length === 0, {
+        waitingFor: 'the idle registration to retire for the waiting edit',
+      });
       expect(await readers()).toEqual([]);
     } finally {
       await fs.rm(admission, { force: true });

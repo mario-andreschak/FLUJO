@@ -234,10 +234,23 @@ describe('toResponsesSse', () => {
     let release!: () => void;
     const hold = new Promise<void>(resolve => { release = resolve; });
     const { builder } = setup();
-    const out = readAll(toResponsesSse(source([frame(text('a')), frame(finish('stop'))], hold), builder, 10));
-    await new Promise(resolve => setTimeout(resolve, 60));
+    const reader = toResponsesSse(source([frame(text('a')), frame(finish('stop'))], hold), builder, 10).getReader();
+    const decoder = new TextDecoder();
+    let body = '';
+    // The model stays silent until a keepalive has gone out; a stream without them never gets here.
+    while (!body.includes(': keepalive')) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      body += decoder.decode(value);
+    }
     release();
-    expect(await out).toContain(': keepalive');
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      body += decoder.decode(value);
+    }
+    expect(body).toContain(': keepalive');
+    expect(body).toContain('response.completed');
   });
 
   it('turns a broken upstream stream into response.failed and cancels upstream when the client leaves', async () => {

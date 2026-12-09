@@ -33,6 +33,7 @@ import {
   mcpEventDeliveryModes,
   preferredMcpEventDelivery,
 } from '@/shared/types/plannedExecution';
+import { waitForCalls, waitUntil } from '../helpers/waitFor';
 
 jest.mock('@/utils/storage/backend', () => ({ loadItem: jest.fn(async () => ({})), saveItem: jest.fn() }));
 
@@ -139,7 +140,8 @@ function recorder() {
   return { seen, handlers };
 }
 
-const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+/** Resolve once the server's handler for this stream has seen it cancelled. */
+const cancelled = (stream: OpenStream) => waitUntil(() => stream.cancelled, { waitingFor: 'the stream to be cancelled' });
 
 describe('discovery', () => {
   it('detects the extension, lists events and leaves out an event with a broken header annotation', async () => {
@@ -176,7 +178,7 @@ describe('push delivery (events/stream) with the classic client', () => {
     });
     await send(streams[0], 'notifications/events/heartbeat', { cursor: 'pos-12' });
     await send(streams[0], 'notifications/events/error', { error: { code: -32603, message: 'UpstreamError' } });
-    await settle();
+    await waitUntil(() => seen.length >= 4, { waitingFor: 'the event, heartbeat and error' });
     expect(seen.slice(1)).toEqual([
       { kind: 'event', value: expect.objectContaining({ eventId: 'evt-9', cursor: 'pos-9', data: { text: 'hi' } }) },
       { kind: 'heartbeat', value: 'pos-12' },
@@ -185,8 +187,7 @@ describe('push delivery (events/stream) with the classic client', () => {
 
     stream.close();
     await expect(stream.ended).resolves.toEqual({ kind: 'closed' });
-    await settle();
-    expect(streams[0].cancelled).toBe(true);
+    await cancelled(streams[0]);
     await client.close();
   });
 
@@ -198,16 +199,20 @@ describe('push delivery (events/stream) with the classic client', () => {
       openMcpEventStream(client, { name: 'message.received', arguments: { chat: 'a' }, cursor: null }, first.handlers),
       openMcpEventStream(client, { name: 'message.received', arguments: { chat: 'b' }, cursor: null }, second.handlers),
     ]);
-    const streamB = streams.find(stream => stream.arguments?.chat === 'b')!;
-    await send(streamB, 'notifications/events/event', { eventId: 'only-b', name: 'message.received', timestamp: 't', data: {} });
-    await settle();
-    expect(first.seen.filter(entry => entry.kind === 'event')).toEqual([]);
-    expect(second.seen.filter(entry => entry.kind === 'event')).toEqual([
-      { kind: 'event', value: expect.objectContaining({ eventId: 'only-b' }) },
-    ]);
-    a.close();
-    b.close();
-    await client.close();
+    try {
+      const streamB = streams.find(stream => stream.arguments?.chat === 'b')!;
+      await send(streamB, 'notifications/events/event', { eventId: 'only-b', name: 'message.received', timestamp: 't', data: {} });
+      // Whichever stream the event reaches, it reaches it in this one delivery.
+      await waitUntil(() => [...first.seen, ...second.seen].some(entry => entry.kind === 'event'), { waitingFor: 'the event' });
+      expect(first.seen.filter(entry => entry.kind === 'event')).toEqual([]);
+      expect(second.seen.filter(entry => entry.kind === 'event')).toEqual([
+        { kind: 'event', value: expect.objectContaining({ eventId: 'only-b' }) },
+      ]);
+    } finally {
+      a.close();
+      b.close();
+      await client.close();
+    }
   });
 
   it('ends the stream on a termination notice and drops malformed events', async () => {
@@ -223,8 +228,7 @@ describe('push delivery (events/stream) with the classic client', () => {
       kind: 'terminated', error: { code: -32024, message: 'Forbidden', data: { reason: 'Access revoked' } },
     });
     expect(seen.filter(entry => entry.kind === 'event')).toEqual([]);
-    await settle();
-    expect(streams[0].cancelled).toBe(true);
+    await cancelled(streams[0]);
     await client.close();
   });
 
@@ -280,7 +284,8 @@ describe('push delivery with the newer client', () => {
       eventId: 'beta-1', name: 'message.received', timestamp: 't', data: { text: 'from beta' }, cursor: 'pos-1',
     });
     await fake.server.notification({ method: CLAUDE_CHANNEL_METHOD, params: { content: 'hello' } });
-    await settle();
+    // Notifications arrive in order: once the later channel message is in, the event before it is too.
+    await waitForCalls(channel);
     expect(seen.map(entry => entry.kind)).toEqual(['active', 'event']);
     expect(channel).toHaveBeenCalledWith(expect.objectContaining({ content: 'hello' }));
     stream.close();

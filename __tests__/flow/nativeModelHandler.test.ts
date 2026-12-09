@@ -591,8 +591,7 @@ describe('ModelHandler native SDK receipt boundary', () => {
 
   it.each(['completed', 'held', 'preflight'] as const)(
     'stops cancellation polling after a %s native return', async outcome => {
-      let polls = 0;
-      const shouldAbort = () => { polls += 1; return false; };
+      const shouldAbort = () => false;
       createCompletionMock.mockImplementation(async (input: CompletionInput) => {
         const id = await input.onSdkRequest!({ adapter: 'codex-cli', operation: 'thread.runStreamed', request: {} });
         await input.onSdkRequestResult!({ dispatchId: id!, outcome: 'completed' });
@@ -602,12 +601,15 @@ describe('ModelHandler native SDK receipt boundary', () => {
         name: 'handoff_to_worker', description: 'Spawn worker',
         parameters: { type: 'object', properties: { task: { type: 'string' } } },
       } };
-      const result = await invoke(`watch-${outcome}`, { shouldAbort }, outcome === 'preflight' ? [handoff] : []);
-      expect(result.success).toBe(outcome === 'completed');
-      expect(createCompletionMock).toHaveBeenCalledTimes(outcome === 'preflight' ? 0 : 1);
-      const pollsAtReturn = polls;
-      await new Promise(resolve => setTimeout(resolve, 550));
-      expect(polls).toBe(pollsAtReturn);
+      // The watch is an interval timer: every one started during the call must be cleared by its return.
+      const started = jest.spyOn(global, 'setInterval');
+      const cleared = jest.spyOn(global, 'clearInterval');
+      try {
+        const result = await invoke(`watch-${outcome}`, { shouldAbort }, outcome === 'preflight' ? [handoff] : []);
+        expect(result.success).toBe(outcome === 'completed');
+        expect(createCompletionMock).toHaveBeenCalledTimes(outcome === 'preflight' ? 0 : 1);
+        for (const { value: watch } of started.mock.results) expect(cleared).toHaveBeenCalledWith(watch);
+      } finally { started.mockRestore(); cleared.mockRestore(); }
     },
   );
 

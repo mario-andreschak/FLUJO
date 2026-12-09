@@ -122,10 +122,21 @@ describe('toSse with the Messages builder', () => {
       },
     });
     const builder = new MessagesStreamBuilder('model-Test', bindings(), true);
-    const out = readAll(toSse(source, builder, { keepaliveMs: 10, keepaliveFrame: MESSAGES_PING_FRAME }));
-    await new Promise(resolve => setTimeout(resolve, 40));
+    const reader = toSse(source, builder, { keepaliveMs: 10, keepaliveFrame: MESSAGES_PING_FRAME }).getReader();
+    const decoder = new TextDecoder();
+    let body = '';
+    // The model stays quiet until a ping has gone out; a stream without pings never gets here.
+    while (!body.includes(MESSAGES_PING_FRAME)) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      body += decoder.decode(value);
+    }
     release();
-    const body = await out;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      body += decoder.decode(value);
+    }
     expect(body).toContain(MESSAGES_PING_FRAME);
     expect(body).not.toContain(': keepalive');
     expect(body.trim().endsWith('data: {"type":"message_stop"}')).toBe(true);

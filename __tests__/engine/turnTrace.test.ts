@@ -7,6 +7,7 @@
 import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { performance } from 'node:perf_hooks';
 
 type TurnTraceModule = typeof import('@/backend/execution/flow/turnTrace');
 
@@ -28,7 +29,7 @@ function loadWithTraceFile(file: string | undefined): TurnTraceModule {
 describe('turnTrace', () => {
   let directory: string;
   beforeEach(() => { directory = mkdtempSync(path.join(os.tmpdir(), 'flujo-turn-trace-')); });
-  afterEach(() => { rmSync(directory, { recursive: true, force: true }); });
+  afterEach(() => { jest.restoreAllMocks(); rmSync(directory, { recursive: true, force: true }); });
 
   it('is a pure pass-through when no trace file is configured', async () => {
     const trace = loadWithTraceFile(undefined);
@@ -49,10 +50,14 @@ describe('turnTrace', () => {
     const trace = loadWithTraceFile(file);
     expect(trace.isTurnTraceEnabled()).toBe(true);
 
+    let clockOffset = 0;
+    const now = performance.now.bind(performance);
+    jest.spyOn(performance, 'now').mockImplementation(() => now() + clockOffset);
     let release!: () => void;
     const result = await trace.withTurnTrace('chat.completions', async () => {
       trace.traceMark('route.handler');
-      await trace.traceSpan('persist.snapshot', async () => { await new Promise(resolve => setTimeout(resolve, 5)); });
+      // The span's clock moves 5 ms while it runs.
+      await trace.traceSpan('persist.snapshot', async () => { clockOffset += 5; });
       trace.traceSpanSync('sync.step', () => undefined);
       await expect(trace.traceSpan('fails', () => Promise.reject(new Error('boom')))).rejects.toThrow('boom');
       // A streamed run keeps the trace open after the handler returned.

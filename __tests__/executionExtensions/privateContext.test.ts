@@ -8,6 +8,7 @@ import {
   type ExecutionExtensionContext,
 } from '@/backend/execution/extensions';
 import { fixtureAdapter, fixtureRun, mintFixture } from './fixtureAdapter';
+import { nextTurn } from '../helpers/waitFor';
 
 describe('private execution authority provenance and overlapping turns', () => {
   let restore: () => void;
@@ -46,7 +47,7 @@ describe('private execution authority provenance and overlapping turns', () => {
       const run = fixtureRun(`subject-${index}`);
       const context = mintFixture(adapter, run);
       return runWithExecutionInput({ conversationId: run.conversation, executionExtensionContext: context }, async () => {
-        await new Promise<void>(resolve => setTimeout(resolve, index % 4));
+        for (let turn = 0; turn < index % 4; turn++) await nextTurn();
         const input = applyExecutionRunInput({ source: 'api', flowDefinition: graph, conversationId: 'forged-conversation' });
         expect(input.conversationId).toBe(run.conversation);
         expect(input.flowDefinition).toBe(graph);
