@@ -4,6 +4,8 @@ import process from 'process';
 import { fileURLToPath } from 'url';
 
 const PERSONA_SOAK_EVIDENCE_SCHEMA_VERSION = 2;
+/** A nearest-rank p95 of fewer samples per day is just their largest value. */
+const MIN_DAILY_LATENCY_SAMPLES = 20;
 
 // Independently enforce the producer's committed #489 numeric contracts.
 // A report-authored "passed" label cannot override its measured daily values.
@@ -16,6 +18,12 @@ export function validatePersonaSoakNumericEvidence(report, mode) {
     if (!metric || !['residentMemoryBytes', 'eventAppendP95Ms', 'recallP95Ms', 'recallPrecision'].every(key => finite(metric[key]))
       || metric.recallPrecision > 1) {
       return ['daily numeric measurements are missing or invalid'];
+    }
+  }
+  const configuration = report?.runIdentity?.configuration;
+  for (const field of ['recallSamplesPerDay', 'eventAppendSamplesPerDay']) {
+    if (!Number.isInteger(configuration?.[field]) || configuration[field] < MIN_DAILY_LATENCY_SAMPLES) {
+      errors.push(`${field} must be at least ${MIN_DAILY_LATENCY_SAMPLES}: a p95 of fewer samples is just the slowest one`);
     }
   }
   const first = metrics[0];

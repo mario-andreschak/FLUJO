@@ -1,3 +1,7 @@
+import { PerformanceObserver, performance } from 'perf_hooks';
+import { setFlagsFromString } from 'v8';
+import { runInNewContext } from 'vm';
+
 import type {
   SoakCriterionResult,
   SoakRunIdentity,
@@ -44,10 +48,76 @@ export interface DailySoakMetric {
   faultEvidenceIds: string[];
 }
 
-export function percentile(values: number[], quantile: number): number {
-  if (values.length === 0) return 0;
+/** Fewest samples whose nearest-rank percentile is not simply the largest one. */
+export function minimumSamplesFor(quantile: number): number {
+  return Math.ceil(1 / (1 - quantile) - 1e-9);
+}
+
+function nearestRank(values: number[], quantile: number): number {
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * quantile) - 1)];
+}
+
+export function percentile(values: number[], quantile: number): number {
+  const needed = minimumSamplesFor(quantile);
+  if (values.length < needed) {
+    throw new Error(
+      `A p${Math.round(quantile * 100)} of ${values.length} samples is only their largest value; take at least ${needed}.`,
+    );
+  }
+  return nearestRank(values, quantile);
+}
+
+/** The lower middle value, for a window of daily figures that may hold a single day. */
+export function median(values: number[]): number {
+  if (values.length === 0) throw new Error('A median needs at least one value.');
+  return nearestRank(values, 0.5);
+}
+
+export interface SampledDurations {
+  durations: number[];
+  /** Garbage-collection pause time while the samples ran. */
+  gcPauseMs: number;
+}
+
+/** Time each call, and how much of that time the process spent collecting garbage. */
+export async function sampleDurations(
+  count: number,
+  run: (sample: number) => Promise<unknown>,
+): Promise<SampledDurations> {
+  let gcPauseMs = 0;
+  const observer = new PerformanceObserver((list) => {
+    for (const entry of list.getEntries()) gcPauseMs += entry.duration;
+  });
+  observer.observe({ entryTypes: ['gc'] });
+  const durations: number[] = [];
+  try {
+    for (let sample = 0; sample < count; sample += 1) {
+      const started = performance.now();
+      await run(sample);
+      durations.push(performance.now() - started);
+    }
+  } finally {
+    await new Promise(resolve => setImmediate(resolve));
+    for (const entry of observer.takeRecords()) gcPauseMs += entry.duration;
+    observer.disconnect();
+  }
+  return { durations, gcPauseMs };
+}
+
+let collectGarbage: (() => void) | undefined;
+
+/**
+ * Memory the process still uses, read right after a full garbage collection:
+ * garbage that is merely waiting for a collection is not a leak.
+ */
+export function retainedMemoryUsage(): NodeJS.MemoryUsage {
+  if (!collectGarbage) {
+    setFlagsFromString('--expose-gc');
+    collectGarbage = runInNewContext('gc') as () => void;
+  }
+  collectGarbage();
+  return process.memoryUsage();
 }
 
 export function renderSoakReport(

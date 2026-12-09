@@ -2,7 +2,6 @@ import { createHash } from 'crypto';
 import { promises as fs } from 'fs';
 import { cpus, release } from 'os';
 import path from 'path';
-import { performance } from 'perf_hooks';
 
 import type { FlowRunInput, FlowRunResult } from '@/backend/execution/flow/runFlow';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
@@ -96,8 +95,11 @@ import {
 import { defaultFaultSchedule, type SoakFaultKind } from './faultInjector';
 import { scoreRecallPrecision } from './groundTruth';
 import {
+  median,
   percentile,
   renderSoakReport,
+  retainedMemoryUsage,
+  sampleDurations,
   type DailySoakMetric,
 } from './metrics';
 import { createSeededStubModel } from './stubModel';
@@ -174,8 +176,8 @@ interface ProcessRuntimeSnapshot {
 }
 
 const DAY_MS = 86_400_000;
-const RECALL_SAMPLES_PER_DAY = 5;
-const APPEND_SAMPLES_PER_DAY = 5;
+const RECALL_SAMPLES_PER_DAY = 50;
+const APPEND_SAMPLES_PER_DAY = 50;
 const FULL_GATE_DAYS = 28;
 const FULL_GATE_ACTIVITIES_PER_DAY = 20;
 const LEASE_HISTORY_SOAK_CAP = 50;
@@ -1560,34 +1562,26 @@ export async function runPersonaSoak(options: PersonaSoakOptions): Promise<Perso
         );
         const leaseHistoryPruning = await compactRuntime(personaId, clock.now());
 
-        const recallSamples: number[] = [];
-        const recallObservations = [];
-        for (let sample = 0; sample < RECALL_SAMPLES_PER_DAY; sample += 1) {
-          const recallStarted = performance.now();
+        const recallObservations: Array<{ expectedId: string; recalledIds: string[] }> = [];
+        const recall = await sampleDurations(RECALL_SAMPLES_PER_DAY, async () => {
           const recalled = await searchPersonaMemory(personaId, {
             query: 'release branch sentinel orchid-489',
             mode: 'lexical',
             asOf: clock.now(),
             limit: 1,
           });
-          recallSamples.push(performance.now() - recallStarted);
           recallObservations.push({
             expectedId: groundTruth.id,
             recalledIds: recalled.map((result) => result.item.id),
           });
-        }
+        });
 
-        const appendSamples: number[] = [];
-        for (let sample = 0; sample < APPEND_SAMPLES_PER_DAY; sample += 1) {
-          const appendStarted = performance.now();
-          await appendPersonaRuntimeEvent(personaId, {
-            eventId: `soak.append.${day}.${sample}`,
-            type: 'recovery:completed',
-            changed: false,
-            remainingStuckCount: 0,
-          });
-          appendSamples.push(performance.now() - appendStarted);
-        }
+        const append = await sampleDurations(APPEND_SAMPLES_PER_DAY, sample => appendPersonaRuntimeEvent(personaId, {
+          eventId: `soak.append.${day}.${sample}`,
+          type: 'recovery:completed',
+          changed: false,
+          remainingStuckCount: 0,
+        }));
 
         const [storage, activities, mailboxItems, checkpointEvents] = await Promise.all([
           getPersonaStorageStats(personaId),
@@ -1598,7 +1592,8 @@ export async function runPersonaSoak(options: PersonaSoakOptions): Promise<Perso
         const checkpointSequenceContinuous = checkpointEvents.every((event, index) => (
           index === 0 || event.seq === checkpointEvents[index - 1].seq + 1
         ));
-        debug(`day ${day} storage ${JSON.stringify(storage.kinds)} memory ${JSON.stringify(process.memoryUsage())} timers ${clock.pendingTimerCount()}`);
+        const memory = retainedMemoryUsage();
+        debug(`day ${day} storage ${JSON.stringify(storage.kinds)} memory ${JSON.stringify(memory)} timers ${clock.pendingTimerCount()} append p95 ${percentile(append.durations, 0.95).toFixed(1)} ms max ${Math.max(...append.durations).toFixed(1)} ms gc ${append.gcPauseMs.toFixed(1)} ms`);
         const checkpointEventIdsUnique = new Set(checkpointEvents.map(event => event.eventId)).size
           === checkpointEvents.length;
         const dailyReconciliation = reconcileWorkload({
@@ -1619,9 +1614,9 @@ export async function runPersonaSoak(options: PersonaSoakOptions): Promise<Perso
           activitiesDuplicate: dailyReconciliation.duplicate,
           activitiesUnresolved: dailyReconciliation.unresolved,
           recallPrecision: scoreRecallPrecision(recallObservations),
-          recallP95Ms: percentile(recallSamples, 0.95),
-          residentMemoryBytes: process.memoryUsage().rss,
-          eventAppendP95Ms: percentile(appendSamples, 0.95),
+          recallP95Ms: percentile(recall.durations, 0.95),
+          residentMemoryBytes: memory.rss,
+          eventAppendP95Ms: percentile(append.durations, 0.95),
           eventLogSegments: eventState?.segmentCount ?? 0,
           eventCount: checkpointEvents.length,
           eventFirstSeq: checkpointEvents[0]?.seq ?? null,
@@ -1749,13 +1744,11 @@ export async function runPersonaSoak(options: PersonaSoakOptions): Promise<Perso
         numericContracts.eventAppendCost.windowDays,
         metrics.length,
       );
-      const baselineAppendMedian = percentile(
+      const baselineAppendMedian = median(
         metrics.slice(0, appendWindowDays).map(metric => metric.eventAppendP95Ms),
-        0.5,
       );
-      const finalAppendMedian = percentile(
+      const finalAppendMedian = median(
         metrics.slice(-appendWindowDays).map(metric => metric.eventAppendP95Ms),
-        0.5,
       );
       const allowedFinalAppendMedian = Math.max(
         numericContracts.eventAppendCost.finalMedianFloorMs,
@@ -2053,7 +2046,7 @@ export async function runPersonaSoak(options: PersonaSoakOptions): Promise<Perso
           },
           threshold: 'Final RSS growth is at most 256 MiB from day 1 and peak RSS is at most 768 MiB.',
           thresholdSource: 'Issue #489 acceptance repair numeric contract (2026-09-06)',
-          provenance: ['process.memoryUsage().rss at daily checkpoints'],
+          provenance: ['process.memoryUsage().rss at daily checkpoints, right after a full garbage collection'],
         }),
         options.withLearning
           ? criterion({

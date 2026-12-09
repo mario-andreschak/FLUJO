@@ -78,6 +78,10 @@ export const SOAK_ACCEPTANCE_NUMERIC_CONTRACTS = {
     maxFinalGrowthBytes: 256 * 1024 * 1024,
     maxPeakBytes: 768 * 1024 * 1024,
   },
+  /** A nearest-rank p95 of fewer samples is just their largest value. */
+  dailyLatencySamples: {
+    minimumPerDay: 20,
+  },
 } as const;
 
 export type SoakCriterionId = keyof typeof SOAK_CRITERION_REGISTRY;
@@ -341,9 +345,9 @@ export function validateSoakEvidence(document: SoakEvidenceDocument): string[] {
     !configuration
     || !['enforce', 'warn', 'report'].includes(configuration.gatingMode)
     || !Number.isSafeInteger(configuration.recallSamplesPerDay)
-    || configuration.recallSamplesPerDay <= 0
+    || configuration.recallSamplesPerDay < SOAK_ACCEPTANCE_NUMERIC_CONTRACTS.dailyLatencySamples.minimumPerDay
     || !Number.isSafeInteger(configuration.eventAppendSamplesPerDay)
-    || configuration.eventAppendSamplesPerDay <= 0
+    || configuration.eventAppendSamplesPerDay < SOAK_ACCEPTANCE_NUMERIC_CONTRACTS.dailyLatencySamples.minimumPerDay
     || !Number.isSafeInteger(configuration.wallClockBudgetMs)
     || configuration.wallClockBudgetMs <= 0
     || configuration.percentileMethod !== 'nearest-rank'

@@ -16,6 +16,7 @@ import {
   type SoakEvidenceDocument,
   type SoakRunIdentity,
 } from './evidence';
+import { median, minimumSamplesFor, percentile } from './metrics';
 
 function identity(): SoakRunIdentity {
   return {
@@ -40,8 +41,8 @@ function identity(): SoakRunIdentity {
     },
     configuration: {
       gatingMode: 'enforce',
-      recallSamplesPerDay: 5,
-      eventAppendSamplesPerDay: 5,
+      recallSamplesPerDay: 50,
+      eventAppendSamplesPerDay: 50,
       wallClockBudgetMs: 10 * 60_000,
       percentileMethod: 'nearest-rank',
       scheduledFaultIds: [],
@@ -115,6 +116,9 @@ describe('Persona soak evidence schema', () => {
     expect(validator).toContain(
       "const expectedRequired = mode !== 'smoke' || SMOKE_REQUIRED_IDS.has(criterion.id);",
     );
+    expect(validator).toContain(
+      `const MIN_DAILY_LATENCY_SAMPLES = ${SOAK_ACCEPTANCE_NUMERIC_CONTRACTS.dailyLatencySamples.minimumPerDay};`,
+    );
   });
 
   it('commits explicit numeric collection, append-cost, and RSS contracts', () => {
@@ -140,7 +144,23 @@ describe('Persona soak evidence schema', () => {
         maxFinalGrowthBytes: 256 * 1024 * 1024,
         maxPeakBytes: 768 * 1024 * 1024,
       },
+      dailyLatencySamples: {
+        minimumPerDay: 20,
+      },
     });
+  });
+
+  it('takes enough samples per day that a p95 is not just the slowest one', () => {
+    const fewSamples = [8, 9, 9, 10, 275];
+    expect(() => percentile(fewSamples, 0.95)).toThrow(/take at least 20/);
+    expect(minimumSamplesFor(0.95)).toBe(SOAK_ACCEPTANCE_NUMERIC_CONTRACTS.dailyLatencySamples.minimumPerDay);
+    const daily = [...Array.from({ length: 48 }, (_, index) => 8 + (index % 4)), 210, 275];
+    expect(percentile(daily, 0.95)).toBeLessThan(150);
+    expect(median([12])).toBe(12);
+
+    const tooFew = document();
+    tooFew.runIdentity.configuration.eventAppendSamplesPerDay = 5;
+    expect(validateSoakEvidence(tooFew)).toContain('run identity evidence configuration is invalid');
   });
 
   it('requires every resolved acceptance contract in infrastructure and acceptance modes', () => {
