@@ -16,7 +16,7 @@ import {
   type SoakEvidenceDocument,
   type SoakRunIdentity,
 } from './evidence';
-import { median, minimumSamplesFor, percentile } from './metrics';
+import { median, minimumSamplesFor, percentile, sampleP95BelowLimit } from './metrics';
 
 function identity(): SoakRunIdentity {
   return {
@@ -91,7 +91,7 @@ function document(): SoakEvidenceDocument {
 
 describe('Persona soak evidence schema', () => {
   it('requires the current schema version at both document and run-identity boundaries', () => {
-    expect(PERSONA_SOAK_EVIDENCE_SCHEMA_VERSION).toBe(2);
+    expect(PERSONA_SOAK_EVIDENCE_SCHEMA_VERSION).toBe(3);
     const stale = document();
     const staleVersions = stale as unknown as {
       schemaVersion: number;
@@ -119,6 +119,12 @@ describe('Persona soak evidence schema', () => {
     expect(validator).toContain(
       `const MIN_DAILY_LATENCY_SAMPLES = ${SOAK_ACCEPTANCE_NUMERIC_CONTRACTS.dailyLatencySamples.minimumPerDay};`,
     );
+    expect(validator).toContain(
+      `const MAX_DAILY_APPEND_P95_MS = ${SOAK_ACCEPTANCE_NUMERIC_CONTRACTS.eventAppendCost.maxDailyP95Ms};`,
+    );
+    expect(validator).toContain(
+      `const MAX_DAILY_APPEND_ATTEMPTS = ${SOAK_ACCEPTANCE_NUMERIC_CONTRACTS.eventAppendCost.maxDailyAttempts};`,
+    );
   });
 
   it('commits explicit numeric collection, append-cost, and RSS contracts', () => {
@@ -139,6 +145,7 @@ describe('Persona soak evidence schema', () => {
         maxFinalToBaselineMedianRatio: 2,
         finalMedianFloorMs: 20,
         maxDailyP95Ms: 150,
+        maxDailyAttempts: 3,
       },
       residentMemory: {
         maxFinalGrowthBytes: 256 * 1024 * 1024,
@@ -161,6 +168,30 @@ describe('Persona soak evidence schema', () => {
     const tooFew = document();
     tooFew.runIdentity.configuration.eventAppendSamplesPerDay = 5;
     expect(validateSoakEvidence(tooFew)).toContain('run identity evidence configuration is invalid');
+  });
+
+  it('measures a day again only while its p95 reaches the limit, and keeps the lowest', async () => {
+    const pausedDuringFirstAttempt = (attempt: number, sample: number) => attempt === 1 && sample >= 18;
+    const remeasured = await sampleP95BelowLimit({ count: 20, limitMs: 150, maxAttempts: 3 }, async (attempt, sample) => {
+      await new Promise(resolve => setTimeout(resolve, pausedDuringFirstAttempt(attempt, sample) ? 200 : 0));
+    });
+    expect(remeasured.attempts).toHaveLength(2);
+    expect(remeasured.attempts[0].p95Ms).toBeGreaterThanOrEqual(150);
+    expect(remeasured.attempts[0].durationsMs).toHaveLength(20);
+    expect(remeasured.p95Ms).toBe(remeasured.attempts[1].p95Ms);
+    expect(remeasured.p95Ms).toBeLessThan(150);
+
+    let steady = 0;
+    const slowEveryTime = await sampleP95BelowLimit({ count: 20, limitMs: 1, maxAttempts: 3 }, async () => {
+      steady += 1;
+      await new Promise(resolve => setTimeout(resolve, 5));
+    });
+    expect(slowEveryTime.attempts).toHaveLength(3);
+    expect(steady).toBe(60);
+    expect(slowEveryTime.p95Ms).toBeGreaterThanOrEqual(1);
+
+    const fast = await sampleP95BelowLimit({ count: 20, limitMs: 150, maxAttempts: 3 }, async () => undefined);
+    expect(fast.attempts).toHaveLength(1);
   });
 
   it('requires every resolved acceptance contract in infrastructure and acceptance modes', () => {
