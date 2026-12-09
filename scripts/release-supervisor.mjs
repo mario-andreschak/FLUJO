@@ -264,7 +264,8 @@ export function planRelease(facts) {
   return actions;
 }
 
-const STEPS = ['wait', 'rerun', 'dispatch', 'dispatch-release', 'cancel'];
+// Starting evidence or a sweep is left out: a passed release counts below, and only for its first 6 hours.
+const STEPS = ['wait', 'rerun', 'dispatch-release', 'cancel'];
 
 /**
  * How long until the next run should start, or null when no release waits on the supervisor: then a workflow that ends,
@@ -277,12 +278,13 @@ export function nextWake(facts, actions) {
     const owner = releaseOwner(v.runs ?? []);
     if (!green(owner)) continue;
     const running = [v.children?.installer, v.children?.image, ...FULL_CHECKS.map((workflow) => v.fullChecks?.[workflow]), ...(v.evidence ?? []), ...(v.sweeps ?? [])].some(isActive);
-    const followUps = ['evidence', 'sweeps'].some((kind) => !(v[kind] ?? []).some((run) => run.ran && run.createdAt >= owner.completedAt));
+    const recent = facts.now - owner.completedAt < COMPLETE_WITHIN_MS;
+    const followUps = recent && ['evidence', 'sweeps'].some((kind) => !(v[kind] ?? []).some((run) => run.ran && run.createdAt >= owner.completedAt));
     if (followUps) due.push(owner.completedAt + FOLLOW_UP_GRACE_MS);
-    if (running || followUps || (missingPieces(v, owner).length > 0 && facts.now - owner.completedAt < COMPLETE_WITHIN_MS)) inFlight = true;
+    if (running || followUps || (recent && missingPieces(v, owner).length > 0)) inFlight = true;
   }
   if (!inFlight) return null;
-  return Math.max(WAKE_FLOOR_MS, Math.min(WAKE_MS, ...due.map((at) => at - facts.now)));
+  return Math.max(WAKE_FLOOR_MS, Math.min(WAKE_MS, ...due.filter((at) => at > facts.now).map((at) => at - facts.now)));
 }
 
 /**
@@ -299,17 +301,22 @@ export function supervisorSilence({ runs, lastStartedNext, now }) {
 }
 
 /** Run on every push to main: starts the supervisor again when it stopped waking up, and says so in one assigned issue. Never fails the check. */
-export async function checkSupervisorAwake({ run, now = Date.now(), wait, log = console.log }) {
+export async function checkSupervisorAwake({ run, now = Date.now(), wait, log = console.log, push = {} }) {
   try {
     const runs = await workflowRuns(run, SUPERVISOR_WORKFLOW, '', wait);
     const jobsOf = new Map();
-    for (const item of runs.filter((entry) => entry.status === 'completed').sort((a, b) => b.id - a.id).slice(0, 1)) {
+    const repo = ['--repo', RELEASE_REPOSITORY];
+    // A version commit or a release tag starts a release step that no running chain may be waiting for (#1683).
+    if (push.refType === 'tag' || (push.message ?? '').startsWith('Bump version to ')) {
+      await readGitHub(() => run('gh', ['workflow', 'run', SUPERVISOR_WORKFLOW, ...repo, '--ref', 'main']), { what: 'starting the release supervisor', wait });
+      return log(`${push.refType === 'tag' ? 'A tag' : 'A version commit'} arrived; the release supervisor was started.`);
+    }
+    for (const item of runs.filter((entry) => entry.status === 'completed' && entry.display_title === SUPERVISOR_TITLE).sort((a, b) => b.id - a.id).slice(0, 1)) {
       jobsOf.set(item.id, (await api(run, `actions/runs/${item.id}/jobs?per_page=100`, `reading the jobs of run ${item.id}`, wait)).jobs ?? []);
     }
     const why = supervisorSilence({ runs, now, lastStartedNext: (item) => (jobsOf.get(item.id) ?? []).some((job) => job.name === NEXT_RUN_JOB && !['skipped', 'cancelled'].includes(job.conclusion)) });
     if (!why) return log('The release supervisor is awake.');
     log(`::warning::${why}`);
-    const repo = ['--repo', RELEASE_REPOSITORY];
     await readGitHub(() => run('gh', ['workflow', 'run', SUPERVISOR_WORKFLOW, ...repo, '--ref', 'main']), { what: 'starting the release supervisor', wait });
     const open = await readGitHub(() => JSON.parse(run('gh', ['issue', 'list', ...repo, '--state', 'open', '--search', `"${SUPERVISOR_FAILS_TITLE}" in:title`, '--json', 'number,title'])),
       { what: 'listing supervisor issues', wait });
@@ -575,7 +582,8 @@ function writeWake(delayMs, file = process.env.GITHUB_OUTPUT) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const dryRun = process.argv.includes('--dry-run') || process.env.SUPERVISOR_DRY_RUN === 'true';
   const run = (command, args, options) => runReleaseCommand(command, args, options);
-  const tick = process.argv.includes('--check-awake') ? checkSupervisorAwake({ run }) : readReleaseFacts({ run }).then(async (facts) => {
+  const push = { refType: process.env.GITHUB_REF_TYPE, message: process.env.HEAD_COMMIT_MESSAGE };
+  const tick = process.argv.includes('--check-awake') ? checkSupervisorAwake({ run, push }) : readReleaseFacts({ run }).then(async (facts) => {
     const actions = planRelease(facts);
     writeWake(nextWake(facts, actions));
     await act({ run, facts, actions, dryRun });

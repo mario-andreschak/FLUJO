@@ -67,7 +67,7 @@ jobs:
               --body "The release supervisor (docs/release-supervisor.md) failed or ran out of time: $RUN_URL. It keeps starting its next run while a release is in flight, and each run uses main's newest code, so a fix merged into main takes effect on the next run. It closes this issue by itself once it runs green again."
           fi
       - name: Close the supervisor failure issue once it runs green
-        if: success()
+        if: success() && !inputs.dry_run
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

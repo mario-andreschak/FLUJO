@@ -3,11 +3,13 @@ name: Mark Issues Live on Push
 on:
   push:
     branches: [main]
+    tags: ['v*']
 
 permissions: {}
 
 jobs:
   mark-live:
+    if: github.ref_type == 'branch'
     runs-on: ubuntu-latest
     permissions:
       issues: write
@@ -93,7 +95,8 @@ jobs:
   release-supervisor-awake:
     name: Release supervisor is awake
     # The release supervisor starts its own next run while a release is in flight. If that chain broke, start it
-    # again and open one assigned issue. It runs on every push to main and never fails, so it holds up nothing.
+    # again and open one assigned issue. A version commit or a release tag starts it at once. It never fails, so it
+    # holds up nothing.
     if: github.repository == 'mario-andreschak/FLUJO'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -114,4 +117,5 @@ jobs:
       - name: Start the release supervisor again if it stopped waking up
         env:
           GH_TOKEN: ${{ github.token }}
+          HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: node scripts/release-supervisor.mjs --check-awake

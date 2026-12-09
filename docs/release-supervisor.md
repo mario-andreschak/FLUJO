@@ -16,13 +16,16 @@ follow-ups. So the supervisor does not depend on either:
   list of jobs, so it has none; the next point covers it.
 - **While a release is in flight, each run starts the next one itself** (its "Start the next supervisor
   run" job): when the next step is due, for example when a rerun's pause ends or 10 minutes after the
-  release run passed, and at least every 15 minutes. It steps aside as soon as a newer supervisor run
+  release run passed, and otherwise 15 minutes after each check ends. It steps aside as soon as a newer supervisor run
   shows up, so there is only ever one chain. A release counts as in flight while a run is going, a rerun or
-  start is due, or a release that passed is still missing a piece and is less than 6 hours old. A release
-  only a person can move on (its issue says why) does not count, and neither does a dry run.
+  start is due, or a release that passed less than 6 hours ago is still missing a piece. A release only a
+  person can move on (its issue says why) does not count, and neither does a dry run. To stop the chain,
+  open a `release-hold` issue: the supervisor then only looks every 15 minutes whether it is closed.
 - **Every push to main checks that it is awake** (`close-issues-on-push.yml`). When its last run left a
   release in flight and no run has ended or started for 45 minutes, it starts the supervisor again and
-  opens one assigned "Release supervisor fails" issue, which the next green run closes.
+  opens one assigned "Release supervisor fails" issue, which the next green run closes. A version commit
+  on main, or a pushed `v*` tag (such as the one a person makes after GitHub refused it), starts the
+  supervisor at once.
 - The schedule, at 7, 22, 37 and 52 minutes past every hour, stays only as a backup.
 
 Every run reads the state from GitHub and npm (release runs, tags, packages, image and installer runs,

@@ -315,7 +315,7 @@ test('the supervisor failure issue closes itself on a green tick and is not comm
   const workflow = YAML.parse(readFileSync(new URL('../.github/workflows/release-supervisor.yml', import.meta.url), 'utf8'));
   const job = workflow.jobs.supervise;
   const close = job.steps.find((step) => /gh issue close/.test(step.run ?? ''));
-  assert.equal(close?.if, 'success()');
+  assert.equal(close?.if, 'success() && !inputs.dry_run');
   const report = job.steps.find((step) => /Release supervisor fails/.test(step.run ?? ''));
   assert.doesNotMatch(report.run, /gh issue comment/);
 });
@@ -506,6 +506,10 @@ test('while a release is in flight the next run starts when the next step is due
   assert.equal(at(released({ children: { installer: { ...green({ id: 601 }), status: 'in_progress', conclusion: null }, image: green({ id: 602 }) } })), WAKE_MS);
   assert.equal(at(version({ runs: [releaseRun({ attempt: 1, completedAt: ago(1) })] })), WAKE_MS, 'a run rerun now wakes the supervisor itself when it ends');
   assert.equal(at(released()), null, 'a finished release waits on nobody');
+  const sweepNeverShows = released({ runs: [releaseRun({ conclusion: 'success', wrote: true, completedAt: ago(120), failedJobs: [] })], sweeps: [] });
+  assert.equal(at(sweepNeverShows), WAKE_MS, 'a follow-up started but never shown is looked at again in 15 minutes, not every minute');
+  assert.equal(at({ ...sweepNeverShows, runs: [releaseRun({ conclusion: 'success', wrote: true, completedAt: NOW - COMPLETE_WITHIN_MS - MINUTE, failedJobs: [] })] }), null,
+    'after 6 hours the issue says what is missing, and the chain stops');
   assert.equal(at(version({ runs: [releaseRun({ conclusion: 'cancelled', stoppedByPerson: true })] })), null, 'only a person can move a cancelled release on');
   assert.equal(nextWake({ ...ctx, versions: [], hold: { held: true, reason: 'held' } }, planRelease({ ...ctx, versions: [], hold: { held: true, reason: 'held' } })), WAKE_MS, 'a hold is looked at again, so lifting it needs nobody');
 });
@@ -556,7 +560,7 @@ test('each supervisor run that leaves a release in flight starts the next one, a
 
 test('every push to main starts the supervisor again when it stopped waking up, and never fails for it (#1684)', () => {
   const workflow = workflowFile('close-issues-on-push');
-  assert.deepEqual(workflow.on, { push: { branches: ['main'] } });
+  assert.deepEqual(workflow.on.push.branches, ['main']);
   const job = workflow.jobs['release-supervisor-awake'];
   assert.equal(job.if, "github.repository == 'mario-andreschak/FLUJO'");
   assert.equal(job['continue-on-error'], true);
@@ -564,13 +568,14 @@ test('every push to main starts the supervisor again when it stopped waking up, 
   assert.ok(job.steps.some((step) => step.run === 'node scripts/release-supervisor.mjs --check-awake'));
 });
 
-function supervisorGitHub({ runs, jobs = [], openIssues = [], fail = null }) {
+function supervisorGitHub({ runs, jobs = [], jobsOf = {}, openIssues = [], fail = null }) {
   const calls = [];
   const run = (command, args) => {
     calls.push(args);
     if (fail && args[0] === fail) throw new Error('HTTP 422: Unprocessable Entity');
     if (args[0] === 'api' && args[1].includes('/workflows/release-supervisor.yml/runs')) return JSON.stringify({ workflow_runs: runs });
-    if (args[0] === 'api' && /\/actions\/runs\/\d+\/jobs/.test(args[1])) return JSON.stringify({ jobs });
+    const runJobs = /\/actions\/runs\/(\d+)\/jobs/.exec(args[1]);
+    if (args[0] === 'api' && runJobs) return JSON.stringify({ jobs: jobsOf[runJobs[1]] ?? jobs });
     if (args[0] === 'issue' && args[1] === 'list') return JSON.stringify(openIssues);
     return '';
   };
@@ -578,7 +583,7 @@ function supervisorGitHub({ runs, jobs = [], openIssues = [], fail = null }) {
 }
 const tick = (fields) => ({ id: 900, display_title: 'Release supervisor', status: 'completed', conclusion: 'success', created_at: iso(70), updated_at: iso(50), ...fields });
 const started = [{ name: 'Start the next supervisor run', conclusion: 'success' }];
-const awake = async (github, logs = []) => { await checkSupervisorAwake({ run: github.run, now: NOW, wait: async () => {}, log: (line) => logs.push(line) }); return logs; };
+const awake = async (github, logs = [], push = {}) => { await checkSupervisorAwake({ run: github.run, now: NOW, wait: async () => {}, log: (line) => logs.push(line), push }); return logs; };
 
 test('a supervisor that stopped waking up during a release is started again and reported in one assigned issue (#1684)', async () => {
   const silent = supervisorGitHub({ runs: [tick()], jobs: started });
@@ -606,10 +611,26 @@ test('a supervisor that is awake, idle or only just quiet is left alone, and a G
   for (const [why, github] of [
     ['a run stuck in the queue for 45 minutes', supervisorGitHub({ runs: [tick({ id: 901, status: 'queued', conclusion: null, created_at: iso(60) }), tick()], jobs: started })],
     ['a dry run going', supervisorGitHub({ runs: [tick({ id: 901, display_title: 'Release supervisor dry run', status: 'in_progress', conclusion: null, created_at: iso(5) }), tick()], jobs: started })],
+    ['a dry run that ended since', supervisorGitHub({ runs: [tick({ id: 901, display_title: 'Release supervisor dry run', updated_at: iso(5) }), tick()],
+      jobsOf: { 901: [{ name: 'Start the next supervisor run', conclusion: 'skipped' }], 900: started } })],
   ]) {
     await awake(github);
     assert.equal(github.writes()[0]?.[1], 'run', `${why} does not keep it awake`);
   }
   const logs = await awake(supervisorGitHub({ runs: [tick()], jobs: started, fail: 'workflow' }));
   assert.match(logs.at(-1), /::warning::Could not check whether the release supervisor is awake/);
+});
+
+test('a version commit or a release tag starts the supervisor at once, even with no chain going (#1684)', async () => {
+  for (const push of [{ refType: 'branch', message: 'Bump version to 3.50.1' }, { refType: 'tag', message: '' }]) {
+    const github = supervisorGitHub({ runs: [tick({ updated_at: iso(5) })], jobs: [{ name: 'Start the next supervisor run', conclusion: 'skipped' }] });
+    await awake(github, [], push);
+    assert.deepEqual(github.writes().map((args) => args.slice(0, 3)), [['workflow', 'run', 'release-supervisor.yml']], push.refType);
+  }
+  const workflow = workflowFile('close-issues-on-push');
+  assert.deepEqual(workflow.on.push.tags, ['v*']);
+  assert.equal(workflow.jobs['mark-live'].if, "github.ref_type == 'branch'");
+  assert.equal(workflow.jobs['release-supervisor-awake'].steps.at(-1).env.HEAD_COMMIT_MESSAGE, '${{ github.event.head_commit.message }}');
+  const close = workflowFile('release-supervisor').jobs.supervise.steps.find((step) => /gh issue close/.test(step.run ?? ''));
+  assert.equal(close.if, 'success() && !inputs.dry_run', 'a dry run never closes the issue that says the chain stopped');
 });
