@@ -800,6 +800,19 @@ describe('repairDanglingToolCalls (issue #256)', () => {
     expect(approvalState.messages).toHaveLength(1);
   });
 
+  it('leaves the debugger\'s parked calls waiting after Continue, and still repairs a lost one (#1649)', () => {
+    const state = makeState('conv-repair-debug-continue');
+    state.messages = [asstToolCall('a1', ['lost_1']), asstToolCall('a2', ['parked_1', 'parked_2'])];
+    // Continue has left the debugger: the run is running, its parked batch not yet processed.
+    state.status = 'running';
+    state.debugPendingToolCalls = asstToolCall('a2', ['parked_1', 'parked_2']).tool_calls!;
+
+    const synthesized = repairDanglingToolCalls(state);
+
+    expect(synthesized.map((m) => (m as any).tool_call_id)).toEqual(['lost_1']);
+    expect(state.messages.map((m) => (m as any).tool_call_id ?? m.id)).toEqual(['a1', 'lost_1', 'a2']);
+  });
+
   it('does not repair a persisted handoff staged behind ordinary tools', () => {
     const state = makeState('conv-repair-staged-handoff');
     state.messages = [asstToolCall('a1', ['ordinary_1', 'handoff_1'])];

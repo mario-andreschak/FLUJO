@@ -26,8 +26,13 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => {
   const TOOL_CALL = 'TOOL_CALL';
   const conversationStates = new Map();
   const executeStep = jest.fn(async (sharedState: any) => {
-    // Simulate a Process node whose model produced a (non-handoff) tool call.
     sharedState.currentNodeId = P;
+    // With the tool's result in hand, the model answers.
+    if (sharedState.messages.at(-1)?.role === 'tool') {
+      sharedState.messages.push({ role: 'assistant', content: 'It is sunny.', id: 'answer', timestamp: 2, processNodeId: P });
+      return { sharedState, action: 'FINAL_RESPONSE' };
+    }
+    // Simulate a Process node whose model produced a (non-handoff) tool call.
     const toolCalls = [
       { id: 'tc1', type: 'function', function: { name: 'get_weather', arguments: '{}' } },
       ...(sharedState.__debugTestTwoTools
@@ -114,6 +119,20 @@ const request = { model: 'flow-TestFlow', messages: [{ role: 'user', content: 'w
 // A debug single-step: continueDebug=false, userTurn=false.
 const step = () => processChatCompletion(request, true, false, false, CONV_ID, false, false);
 const freshDebugTurn = () => processChatCompletion(request, true, false, true, CONV_ID, false, true);
+
+/** Continue in the debugger, as POST /debug/continue does: leave the debugger, then resume with continueDebug. */
+function continueRun() {
+  const state = conversationStates.get(CONV_ID)!;
+  state.debugMode = false;
+  state.debugPauseRequested = false;
+  state.debugBoundary = undefined;
+  state.breakpoints = [];
+  state.lastBreakNodeId = undefined;
+  state.status = 'running';
+  state.debugResumeAfterDetach = true;
+  // The route resumes with the run's own history as the request.
+  return processChatCompletion({ ...request, messages: state.messages }, true, false, false, CONV_ID, true);
+}
 
 beforeEach(() => {
   conversationStates.clear();
@@ -225,5 +244,39 @@ describe('debug step granularity (#7b): model call and tool execution are separa
       toolCalls: [{ id: 'tc2' }],
     });
     expect((FlowExecutor.executeStep as jest.Mock)).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Continue at a before-tool stop (#1649)', () => {
+  it('runs the parked tool call and finishes without a recovery warning', async () => {
+    seedPausedAtProcess();
+    await step(); // model -> stop before the tool call
+    expect(conversationStates.get(CONV_ID)?.debugPendingToolCalls).toHaveLength(1);
+
+    await continueRun();
+
+    const state = conversationStates.get(CONV_ID)!;
+    expect(state.status).toBe('completed');
+    expect(processToolCalls).toHaveBeenCalledTimes(1);
+    // The parked call gets its one real result, never a made-up "interrupted" one.
+    expect(state.messages.filter(m => m.role === 'tool').map(m => [m.tool_call_id, m.content])).toEqual([['tc1', 'sunny']]);
+    expect(state.recovery).toMatchObject({ classification: 'completed' });
+    expect(state.recovery?.manualActionRequired).toBeFalsy();
+    expect(state.recovery?.sideEffectWarning).toBeUndefined();
+  });
+
+  it('still warns about a tool call a crash left without a result', async () => {
+    seedPausedAtProcess();
+    await step();
+    // An earlier call that never got a result, ahead of the cleanly parked one.
+    conversationStates.get(CONV_ID)!.messages.splice(1, 0, { role: 'assistant', content: '', id: 'crashed', timestamp: 1,
+      processNodeId: PROCESS, tool_calls: [{ id: 'lost', type: 'function', function: { name: 'send_mail', arguments: '{}' } }] } as any);
+
+    await continueRun();
+
+    const after = conversationStates.get(CONV_ID)!;
+    expect(after.messages.find(m => m.role === 'tool' && m.tool_call_id === 'lost')).toBeDefined();
+    expect(after.messages.filter(m => m.role === 'tool' && m.tool_call_id === 'tc1').map(m => m.content)).toEqual(['sunny']);
+    expect(after.recovery?.manualActionRequired).toBe(true);
   });
 });
