@@ -36,7 +36,30 @@ import type {
   RoleVersion,
 } from '@/shared/types/enduringAgent';
 import { runWithWorkspace } from '@/utils/workspace';
-import { _setPersonaRuntimeLockProcessBirthProbeForTests } from '@/backend/services/enduringAgents/runtimeLock';
+import {
+  _setPersonaRuntimeLockProcessBirthProbeForTests,
+  type PersonaRuntimeLock,
+} from '@/backend/services/enduringAgents/runtimeLock';
+import { getPersonaRuntimeClock, type PersonaRuntimeTimer } from '@/backend/services/enduringAgents/runtimeClock';
+import { waitUntil } from '../helpers/waitFor';
+
+/** Persona lock requests and current holders, so a test can see work queue behind a held lock. */
+const mockPersonaLocks = { requested: 0, held: 0 };
+jest.mock('@/backend/services/enduringAgents/runtimeLock', () => {
+  const actual = jest.requireActual<typeof import('@/backend/services/enduringAgents/runtimeLock')>(
+    '@/backend/services/enduringAgents/runtimeLock',
+  );
+  return {
+    ...actual,
+    withPersonaRuntimeLock: <T>(personaId: string, task: (lock: PersonaRuntimeLock) => Promise<T>) => {
+      mockPersonaLocks.requested += 1;
+      return actual.withPersonaRuntimeLock(personaId, async (lock) => {
+        mockPersonaLocks.held += 1;
+        try { return await task(lock); } finally { mockPersonaLocks.held -= 1; }
+      });
+    },
+  };
+});
 
 let workspaceSequence = 0;
 
@@ -66,27 +89,26 @@ function claimFence(claim: PersonaActivityClaim): PersonaLeaseFence {
   };
 }
 
-async function waitUntil(predicate: () => boolean, timeoutMs = 2_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (!predicate()) {
-    if (Date.now() >= deadline) throw new Error('Timed out waiting for test condition.');
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
-
 async function waitForDispatch(
   dispatcher: PersonaFlowDispatcher,
   dispatchId: string,
   predicate: (record: PersonaFlowDispatchRecord | null) => boolean,
-  timeoutMs = 2_000,
 ): Promise<PersonaFlowDispatchRecord | null> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const record = await dispatcher.get(dispatchId);
-    if (predicate(record)) return record;
-    if (Date.now() >= deadline) throw new Error('Timed out waiting for dispatch state.');
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
+  let record: PersonaFlowDispatchRecord | null = null;
+  await waitUntil(async () => predicate(record = await dispatcher.get(dispatchId)), {
+    waitingFor: 'the dispatch state',
+  });
+  return record;
+}
+
+/**
+ * Resolve once a Persona lock request arrives after `since` requests, or once
+ * `instead` settles: what would happen if the code under test skipped the lock.
+ */
+async function personaLockRequestAfter(since: number, instead: Promise<unknown>): Promise<void> {
+  await Promise.race([instead, waitUntil(() => mockPersonaLocks.requested > since, {
+    waitingFor: 'a Persona lock request',
+  })]);
 }
 
 function successfulResult(input: FlowRunInput, outputText = 'done'): FlowRunResult {
@@ -863,19 +885,10 @@ describe('Persona Flow dispatcher', () => {
     );
     expect(submission.dispatch.state).toBe('completed');
 
-    const deadline = Date.now() + 2_000;
-    let reconciled: BehaviorMaintenanceRun | null = null;
-    for (;;) {
-      reconciled = await runWithWorkspace(
-        workspaceId,
-        () => getBehaviorMaintenanceRun(strandedRunId),
-      );
-      if (reconciled && ['completed', 'failed', 'cancelled', 'awaiting_review'].includes(reconciled.state)) break;
-      if (Date.now() >= deadline) {
-        throw new Error('Timed out waiting for the maintenance run to be terminalized.');
-      }
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
+    const readStranded = () => runWithWorkspace(workspaceId, () => getBehaviorMaintenanceRun(strandedRunId));
+    await waitUntil(async () => ['completed', 'failed', 'cancelled', 'awaiting_review']
+      .includes((await readStranded())?.state ?? ''), { waitingFor: 'the maintenance run to be terminalized' });
+    const reconciled = await readStranded();
     expect(reconciled?.id).toBe(strandedRunId);
     expect(reconciled?.reasonCode).not.toBe('diagnosis_pending');
   });
@@ -1142,12 +1155,15 @@ describe('Persona Flow dispatcher', () => {
 
   it('can persist and route without starting the pump', async () => {
     const harness = makeHarness(workspace('deferred-pump'));
+    const pump = jest.spyOn(harness.dispatcher, 'pump');
     const submission = await harness.dispatcher.submit(
       dispatchInput('persona_test', 'deferred-pump'),
       { startPump: false },
     );
 
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    // A submission starts its pump before it returns, so none can come later.
+    expect(pump).not.toHaveBeenCalled();
+    pump.mockRestore();
     expect(submission.dispatch).toMatchObject({ state: 'queued', mailboxItemId: expect.any(String) });
     expect(harness.dependencies.runFlow).not.toHaveBeenCalled();
 
@@ -1764,8 +1780,15 @@ describe('Persona Flow dispatcher', () => {
         fence: PersonaLeaseFence,
       ) => Promise<boolean>;
     };
+    const heldBefore = mockPersonaLocks.held;
     const yielded = internals.yieldForInterruption(running, claimFence(harness.routedClaims[0]));
     await yieldEntered.promise;
+    const lockRequests = mockPersonaLocks.requested;
+    const markerSaved = waitForDispatch(
+      harness.dispatcher,
+      running.id,
+      (record) => Boolean(record?.cancellationRequestedAt),
+    );
     const cancellation = harness.dispatcher.cancel({
       personaId: running.personaId,
       activityId: running.activityId!,
@@ -1773,16 +1796,15 @@ describe('Persona Flow dispatcher', () => {
       conversationId: running.flowInput!.conversationId,
       reason: 'cancel during yield',
     }, { waitForCompletion: true, timeoutMs: 2_000 });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // The cancellation asks for the Persona lock while the yield still holds it,
+    // so its marker queues behind the yield.
+    await personaLockRequestAfter(lockRequests, markerSaved);
+    expect(mockPersonaLocks.held).toBe(heldBefore + 1);
     expect((await harness.dispatcher.get(running.id))?.cancellationRequestedAt).toBeUndefined();
 
     releaseYield.resolve();
     expect(await yielded).toBe(true);
-    await waitForDispatch(
-      harness.dispatcher,
-      running.id,
-      (record) => Boolean(record?.cancellationRequestedAt),
-    );
+    await markerSaved;
     finishRun.resolve(successfulResult(runInput));
     expect((await cancellation).state).toBe('cancelled');
   });
@@ -1815,8 +1837,15 @@ describe('Persona Flow dispatcher', () => {
       }
       return originalSave(record);
     });
+    const heldBefore = mockPersonaLocks.held;
     const reconciliation = internals.reconcileRecord(running);
     await saveEntered.promise;
+    const lockRequests = mockPersonaLocks.requested;
+    const markerSaved = waitForDispatch(
+      harness.dispatcher,
+      running.id,
+      (record) => Boolean(record?.cancellationRequestedAt),
+    );
     const cancellation = harness.dispatcher.cancel({
       personaId: running.personaId,
       activityId: running.activityId!,
@@ -1824,17 +1853,16 @@ describe('Persona Flow dispatcher', () => {
       conversationId: running.flowInput!.conversationId,
       reason: 'cancel during reconcile',
     }, { waitForCompletion: true, timeoutMs: 2_000 });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // The cancellation asks for the Persona lock while the reconciliation still
+    // holds it, so its marker queues behind the reconciliation's save.
+    await personaLockRequestAfter(lockRequests, markerSaved);
+    expect(mockPersonaLocks.held).toBe(heldBefore + 1);
     expect((await harness.dispatcher.get(running.id))?.cancellationRequestedAt).toBeUndefined();
 
     releaseSave.resolve();
     await reconciliation;
     harness.routedClaims[0].activity.status = 'running';
-    await waitForDispatch(
-      harness.dispatcher,
-      running.id,
-      (record) => Boolean(record?.cancellationRequestedAt),
-    );
+    await markerSaved;
     finishRun.resolve(successfulResult(runInput));
     expect((await cancellation).state).toBe('cancelled');
   });
@@ -1847,12 +1875,27 @@ describe('Persona Flow dispatcher', () => {
     );
     (harness.dependencies.getPersonaActivity as jest.Mock)
       .mockRejectedValueOnce(new Error('failpoint: interruption read'));
+    // Track the heartbeat's timers: one still scheduled after the pump fails would renew the lease again.
+    const clock = getPersonaRuntimeClock();
+    const scheduleTimer = clock.setTimer;
+    const heartbeats = new Set<PersonaRuntimeTimer>();
+    const timers = jest.spyOn(clock, 'setTimer').mockImplementation((callback, ms) => {
+      if (ms !== 5) return scheduleTimer(callback, ms);
+      const timer = scheduleTimer(() => { heartbeats.delete(handle); callback(); }, ms);
+      const handle: PersonaRuntimeTimer = {
+        clear: () => { heartbeats.delete(handle); timer.clear(); },
+        unref: () => timer.unref(),
+      };
+      heartbeats.add(handle);
+      return handle;
+    });
 
-    await expect(harness.dispatcher.pump('persona_test'))
-      .rejects.toThrow('failpoint: interruption read');
-    const renewals = (harness.dependencies.renewPersonaActivityLease as jest.Mock).mock.calls.length;
-    await new Promise((resolve) => setTimeout(resolve, 40));
-    expect(harness.dependencies.renewPersonaActivityLease).toHaveBeenCalledTimes(renewals);
+    try {
+      await expect(harness.dispatcher.pump('persona_test'))
+        .rejects.toThrow('failpoint: interruption read');
+      expect(timers).toHaveBeenCalledWith(expect.any(Function), 5);
+      expect(heartbeats.size).toBe(0);
+    } finally { timers.mockRestore(); }
     expect((await harness.dispatcher.get(submitted.dispatch.id))?.state).toBe('running');
   });
 
@@ -1922,15 +1965,11 @@ describe('Persona Flow dispatcher', () => {
       conversationId: running.flowInput!.conversationId,
       reason: 'race cancellation',
     }, { waitForCompletion: true, timeoutMs: 2_000 });
-    let cancellationPersisted = false;
-    const markerDeadline = Date.now() + 2_000;
-    while (!cancellationPersisted && Date.now() < markerDeadline) {
-      cancellationPersisted = Boolean(
-        (await cancelWins.dispatcher.get(submitted.dispatch.id))?.cancellationRequestedAt,
-      );
-      if (!cancellationPersisted) await new Promise((resolve) => setTimeout(resolve, 5));
-    }
-    expect(cancellationPersisted).toBe(true);
+    await waitForDispatch(
+      cancelWins.dispatcher,
+      submitted.dispatch.id,
+      (record) => Boolean(record?.cancellationRequestedAt),
+    );
     releaseAfterResultAssert.resolve();
     const cancelled = await cancellation;
     expect(cancelled.state).toBe('cancelled');

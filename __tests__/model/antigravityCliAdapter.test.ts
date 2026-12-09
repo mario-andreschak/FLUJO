@@ -8,6 +8,7 @@ import { FlowExecutionAuthorityError } from '@/backend/execution/flow/executionA
 import { ExecutionExtensionError, registerExecutionExtension } from '@/backend/execution/extensions';
 import { fixtureAdapter, mintFixture } from '../executionExtensions/fixtureAdapter';
 import { endTurn, fakeAntigravityLease, type FakePrompt } from './fixtures/antigravityFakeLease';
+import { nextTurn } from '../helpers/waitFor';
 
 let mockRoot = '';
 jest.mock('@/utils/paths', () => ({ ...jest.requireActual('@/utils/paths'), getDataDir: () => mockRoot }));
@@ -29,6 +30,16 @@ jest.mock('@/backend/services/runResources', () => ({ getRunResourceSettings: as
 const mockBound = jest.fn(async ({ content }: { content: string }) => ({ spilled: false, content }));
 jest.mock('@/backend/services/runResources/boundToolResult', () => ({ boundToolResult: (...args: unknown[]) => mockBound(...args as [{ content: string }]) }));
 jest.mock('@/backend/services/statistics', () => ({ classifyStatisticsError: () => 'tool', createStatisticsEvent: (event: unknown) => event, recordStatisticsEvent: () => {} }));
+/** Every paced tool-argument stream the adapter starts, so a test can wait until each has ended. */
+const mockPacing: Array<Promise<void>> = [];
+jest.mock('@/backend/services/model/adapters/toolArgumentPacing', () => {
+  const actual = jest.requireActual('@/backend/services/model/adapters/toolArgumentPacing');
+  return { ...actual, paceToolCallArguments: (...args: Parameters<typeof actual.paceToolCallArguments>) => {
+    const pacing = actual.paceToolCallArguments(...args);
+    mockPacing.push(pacing);
+    return pacing;
+  } };
+});
 
 import { AntigravityCliAdapter } from '@/backend/services/model/adapters/antigravityCliAdapter';
 import {
@@ -116,6 +127,7 @@ test('a prompt that ends while a FLUJO tool is still being fenced cannot dispatc
 });
 
 test('Stop during paced tool arguments records one matched cancelled pair and fences late deltas', async () => {
+  mockPacing.length = 0;
   const controller = new AbortController();
   const transcript = jest.fn();
   let deltas = 0;
@@ -130,7 +142,10 @@ test('Stop during paced tool arguments records one matched cancelled pair and fe
   expect(messages[0]).toMatchObject({ role: 'assistant', tool_calls: [{ id: messages[1].tool_call_id }] });
   expect(messages[1]).toMatchObject({ role: 'tool', content: 'tool cancelled' });
   const deltaCount = deltas, messageCount = transcript.mock.calls.length;
-  await new Promise<void>(resolve => setTimeout(resolve, 250));
+  // The paced arguments run on after Stop: wait until every stream has emitted its last fragment.
+  expect(mockPacing.length).toBeGreaterThan(0);
+  await Promise.allSettled(mockPacing);
+  await nextTurn();
   expect(deltas).toBe(deltaCount); expect(transcript).toHaveBeenCalledTimes(messageCount);
   expect(executor).not.toHaveBeenCalled();
 });

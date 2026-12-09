@@ -90,6 +90,18 @@ const {
   repositoryRoot,
   'src/backend/services/enduringAgents/runtimeLock.ts',
 ));
+// Every lock wait of this process sleeps on the filesystem clock between its
+// attempts. Counting those sleeps lets the parent see that a request is
+// waiting for a lock another process holds, instead of guessing a time.
+const filesystemClock = require(path.join(
+  repositoryRoot, 'src/backend/services/enduringAgents/runtimeClock.ts',
+)).getPersonaFilesystemClock();
+let filesystemClockSleeps = 0;
+const filesystemSleep = filesystemClock.sleep;
+filesystemClock.sleep = (ms) => {
+  filesystemClockSleeps += 1;
+  return filesystemSleep(ms);
+};
 const { StorageKey } = require(path.join(repositoryRoot, 'src/shared/types/storage/index.ts'));
 const { saveItem } = require(path.join(repositoryRoot, 'src/utils/storage/backend.ts'));
 const {
@@ -239,6 +251,8 @@ async function execute(command) {
         try { return await state.done; }
         finally { captureGates.delete(command.token); }
       }
+      case 'lockWaitSleeps':
+        return { count: filesystemClockSleeps };
       case 'captureGateStatus':
         return { requested: captureGates.has(command.token), held: captureGates.get(command.token)?.held ?? false };
       case 'catalogReplace':
@@ -454,6 +468,7 @@ async function announceReady() {
       break;
     } catch (error) {
       if (Date.now() >= deadline) throw error;
+      // eslint-disable-next-line flujo/no-fixed-sleep-in-tests -- a pause before retrying a failed OS identity probe; the probe's own success is the signal waited for
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
   }
