@@ -22,6 +22,15 @@ export const RERUN_WINDOW_MS = 29 * DAY;
 export const START_GRACE_MS = 15 * MINUTE;
 export const FOLLOW_UP_GRACE_MS = 10 * MINUTE;
 export const RELEASE_PR_GRACE_MS = HOUR;
+/** A release whose run passed normally has its image, installer and full checks within this time. */
+export const COMPLETE_WITHIN_MS = 6 * HOUR;
+/** One tick stops waiting for reruns to show after this, well inside the job's 15 minutes; the next tick reads afresh. */
+export const TICK_WAIT_MS = 8 * MINUTE;
+const LABELS = Object.freeze({
+  [ATTENTION_LABEL]: ['B60205', 'A release the supervisor could not finish by itself'],
+  [EVIDENCE_RED_LABEL]: ['D93F0B', 'Release evidence is red after its rerun'],
+  [FLAKY_LABEL]: ['FBCA04', 'Checks that needed a rerun to go green during a release'],
+});
 export const RECENT_TAG_MS = 3 * DAY;
 export const FULL_CHECK_ATTEMPTS = 3;
 export const EVIDENCE_ATTEMPTS = 2;
@@ -59,14 +68,21 @@ export function planVersion(v, { now, mainSha, mainVersion }) {
   for (const extra of active.slice(0, -1).filter((run) => !run.started)) {
     actions.push({ kind: 'cancel', runId: extra.id, version: v.version, why: `run ${extra.id} is a second run for ${v.version} that has not started a job` });
   }
-  const owner = runs.find((run) => run.wrote) ?? runs[0];
+  const owner = releaseOwner(runs);
   const raced = owner && failed(owner) && owner.titleSha !== owner.sha && !everWrote;
 
   if (v.releasePr && now - v.releasePr.createdAt >= RELEASE_PR_GRACE_MS) {
-    problems.push(`The release pull request #${v.releasePr.number} has been open for ${minutes(now - v.releasePr.createdAt)}; it merges the version commit before the release can start.`);
+    problems.push(`The release pull request #${v.releasePr.number} has been open for more than an hour (since ${new Date(v.releasePr.createdAt).toISOString()}); it merges the version commit before the release can start.`);
   }
   if (!v.tag && v.npm === 0 && !everWrote && v.newerTag) {
     if (v.issue) actions.push({ kind: 'close-issue', version: v.version, issue: v.issue.number, comment: `Superseded by ${v.newerTag}: nothing of ${v.version} reached npm, so there is nothing left to finish.` });
+    return actions;
+  }
+  if (!v.tag && v.npm === 0 && !everWrote && VERSION.test(mainVersion ?? '') && compareVersions(mainVersion, v.version) > 0 && !isActive(owner)) {
+    if (v.issue) {
+      actions.push({ kind: 'close-issue', version: v.version, issue: v.issue.number,
+        comment: `Left unfinished: main moved on to ${mainVersion}, and nothing of ${v.version} reached npm, so it is no longer rerun.` });
+    }
     return actions;
   }
 
@@ -103,7 +119,7 @@ function planFailedRun(actions, problems, v, owner, { now, mainSha, mainVersion,
     problems.push(`${what}. It was cancelled, not stopped by a time limit, so it is not restarted. Rerun its failed jobs by hand to go on.`);
     return;
   }
-  const fixOnMain = !everWrote && owner.attempt >= 2 && mainSha !== owner.sha && mainVersion === v.version
+  const fixOnMain = !everWrote && v.npm === 0 && owner.attempt >= 2 && mainSha !== owner.sha && mainVersion === v.version
     && v.mainContainsOwner && !runs.some((run) => run.sha === mainSha || run.titleSha === mainSha);
   if (fixOnMain) {
     actions.push({ kind: 'dispatch-release', version: v.version, sha: mainSha,
@@ -124,6 +140,12 @@ function planFailedRun(actions, problems, v, owner, { now, mainSha, mainVersion,
 
 function planReleased(actions, problems, v, owner, now) {
   const since = now - owner.completedAt;
+  const missing = missingPieces(v, owner);
+  if (missing.length > 0 && since >= COMPLETE_WITHIN_MS) {
+    problems.push(`Release run ${owner.id} passed more than ${COMPLETE_WITHIN_MS / HOUR} hours ago, but these are still not done: ${missing.join(', ')}.`);
+  } else if (missing.length > 0 && v.issue) {
+    problems.push(`Release run ${owner.id} passed; still waiting for: ${missing.join(', ')}.`);
+  }
   for (const [kind, workflow] of [['evidence', 'release-evidence.yml'], ['sweeps', 'release-sweep.yml']]) {
     const ran = (v[kind] ?? []).some((run) => run.ran && run.createdAt >= owner.completedAt);
     if (!ran && since >= FOLLOW_UP_GRACE_MS) {
@@ -146,8 +168,23 @@ function planReleased(actions, problems, v, owner, now) {
   }
 }
 
-const releaseDone = (v, owner) => v.tag === owner.sha && green(v.children?.installer) && green(v.children?.image)
-  && RELEASE_ASSETS.every((name) => v.assets?.includes(name)) && FULL_CHECKS.every((workflow) => green(v.fullChecks?.[workflow]));
+/** What a release whose run passed still lacks: the tag, the installer and image runs, the release files and the full checks. */
+function missingPieces(v, owner) {
+  return [
+    ...(v.tag === owner.sha ? [] : [`the tag v${v.version}`]),
+    ...(green(v.children?.installer) ? [] : ['the installer run']),
+    ...(green(v.children?.image) ? [] : ['the image run']),
+    ...RELEASE_ASSETS.filter((name) => !v.assets?.includes(name)),
+    ...FULL_CHECKS.filter((workflow) => !green(v.fullChecks?.[workflow])),
+  ];
+}
+const releaseDone = (v, owner) => missingPieces(v, owner).length === 0;
+
+/** The run that wrote to npm, else the newest run that did something: one cancelled before it started a job did nothing. */
+export function releaseOwner(runs) {
+  const sorted = [...runs].sort((a, b) => b.id - a.id);
+  return sorted.find((run) => run.wrote) ?? sorted.find((run) => !(run.conclusion === 'cancelled' && !run.started)) ?? sorted[0];
+}
 
 function withIssue(actions, v, problems, now, owner) {
   if (problems.length > 0) {
@@ -196,17 +233,39 @@ const issueBody = (action, hash) => [
 ].join('\n');
 
 /** Carries out the plan. A dry run only prints it. */
-export async function act({ run, facts, actions, dryRun = false, log = console.log, wait }) {
+export async function act({ run, facts, actions, dryRun = false, log = console.log, wait, now = Date.now }) {
   const gh = (args, what) => readGitHub(() => run('gh', args), { what, wait });
   const repo = ['--repo', RELEASE_REPOSITORY];
+  const waitUntil = now() + TICK_WAIT_MS;
+  const labelled = new Set();
+  const label = async (name) => {
+    if (labelled.has(name)) return ['--label', name];
+    const [color, description] = LABELS[name];
+    await gh(['label', 'create', name, ...repo, '--force', '--color', color, '--description', description], `making the ${name} label`);
+    labelled.add(name);
+    return ['--label', name];
+  };
+  const failures = [];
   for (const action of actions) {
     log(`${dryRun ? '[dry run] ' : ''}${action.kind}${action.version ? ` ${action.version}` : ''}: ${action.why ?? action.comment ?? ''}`);
     if (dryRun || action.kind === 'wait') continue;
+    try {
+      await carryOut(action);
+    } catch (error) {
+      if (error instanceof GitHubLoginError) throw error;
+      log(`::error::${action.kind}${action.version ? ` ${action.version}` : ''} failed: ${reasonOf(error)}`);
+      failures.push(`${action.kind}${action.version ? ` ${action.version}` : ''}: ${reasonOf(error)}`);
+    }
+  }
+  if (failures.length > 0) throw new Error(`${failures.length} of the planned steps failed; the others were carried out. ${failures.join(' | ')}`);
+
+  async function carryOut(action) {
     if (action.kind === 'cancel') await gh(['run', 'cancel', String(action.runId), ...repo], `cancelling run ${action.runId}`);
     else if (action.kind === 'rerun') {
       // The next tick reads GitHub afresh, so a rerun that shows late is only reported, never repeated.
       try {
-        if (!(await rerunFailedJobs({ run, repository: RELEASE_REPOSITORY, runId: action.runId, attempt: action.attempt ?? 1, wait, limitMs: 3 * MINUTE }))) {
+        const limitMs = Math.max(0, Math.min(3 * MINUTE, waitUntil - now()));
+        if (!(await rerunFailedJobs({ run, repository: RELEASE_REPOSITORY, runId: action.runId, attempt: action.attempt ?? 1, wait, now, limitMs }))) {
           log(`Run ${action.runId} already moved past attempt ${action.attempt}; nothing to rerun.`);
         }
       } catch (error) {
@@ -223,7 +282,7 @@ export async function act({ run, facts, actions, dryRun = false, log = console.l
       const existing = facts.versions.find((v) => v.version === action.version)?.issue;
       const body = issueBody(action, action.hash);
       if (!existing) {
-        await gh(['issue', 'create', ...repo, '--title', `Release ${action.version} needs attention`, '--label', ATTENTION_LABEL, '--assignee', OWNER, '--body', body], 'opening the release issue');
+        await gh(['issue', 'create', ...repo, '--title', `Release ${action.version} needs attention`, ...(await label(ATTENTION_LABEL)), '--assignee', OWNER, '--body', body], 'opening the release issue');
       } else if (existing.hash !== action.hash) {
         await gh(['issue', 'edit', String(existing.number), ...repo, '--body', body], 'updating the release issue');
         await gh(['issue', 'comment', String(existing.number), ...repo, '--body', `What is wrong changed:\n\n${action.problems.map((problem) => `- ${problem}`).join('\n')}`], 'commenting on the release issue');
@@ -232,14 +291,14 @@ export async function act({ run, facts, actions, dryRun = false, log = console.l
       const marker = `<!-- release-evidence-red:${action.version}:${action.runId} -->`;
       const text = `Release evidence for ${action.version} is red after its rerun: ${runUrl(action.runId)}\n\n${marker}`;
       if (!facts.evidenceRedIssue) {
-        await gh(['issue', 'create', ...repo, '--title', 'Release evidence is red', '--label', EVIDENCE_RED_LABEL, '--assignee', OWNER, '--body', `${text}\n\nThis issue closes by itself when a release evidence run passes.`], 'opening the evidence issue');
+        await gh(['issue', 'create', ...repo, '--title', 'Release evidence is red', ...(await label(EVIDENCE_RED_LABEL)), '--assignee', OWNER, '--body', `${text}\n\nThis issue closes by itself when a release evidence run passes.`], 'opening the evidence issue');
       } else if (!facts.evidenceRedMarkers?.includes(marker)) {
         await gh(['issue', 'comment', String(facts.evidenceRedIssue), ...repo, '--body', text], 'commenting on the evidence issue');
       }
     } else if (action.kind === 'flaky-note') {
       const text = `Release ${action.version} needed reruns to go green. A check that fails once and passes on a rerun may hide a real race:\n\n${action.lines.map((line) => `- ${line}`).join('\n')}\n\n<!-- release-flaky:${action.version} -->`;
       if (facts.flakyIssue) await gh(['issue', 'comment', String(facts.flakyIssue), ...repo, '--body', text], 'noting the reruns');
-      else await gh(['issue', 'create', ...repo, '--title', 'Checks that needed a rerun during a release', '--label', FLAKY_LABEL, '--assignee', OWNER, '--body', text], 'noting the reruns');
+      else await gh(['issue', 'create', ...repo, '--title', 'Checks that needed a rerun during a release', ...(await label(FLAKY_LABEL)), '--assignee', OWNER, '--body', text], 'noting the reruns');
     }
   }
 }
@@ -248,6 +307,9 @@ const api = async (run, endpoint, what, wait) => readGitHub(() => JSON.parse(run
 const listIssues = async (run, label, wait) => readGitHub(() => JSON.parse(run('gh', ['issue', 'list', '--repo', RELEASE_REPOSITORY, '--label', label,
   '--state', 'open', '--limit', '50', '--json', 'number,title,body'])), { what: `listing ${label} issues`, wait });
 const time = (value) => (value ? Date.parse(value) : null);
+/** Every comment body of an issue, page by page. */
+const allComments = async (run, issue, wait) => (await readGitHub(() => JSON.parse(run('gh', ['api', '--paginate', '--slurp', `repos/${RELEASE_REPOSITORY}/issues/${issue}/comments?per_page=100`])),
+  { what: `reading the comments of #${issue}`, wait })).flat().map((comment) => comment.body ?? '');
 const runFacts = (item) => ({ id: item.id, status: item.status, conclusion: item.conclusion, attempt: item.run_attempt ?? 1,
   createdAt: time(item.created_at), completedAt: time(item.updated_at), headBranch: item.head_branch, event: item.event, title: item.display_title });
 
@@ -289,7 +351,7 @@ export async function readVersionFacts({ run, version, mainSha, releaseRuns, evi
   const issue = issues.find((entry) => ATTENTION_TITLE.exec(entry.title)?.[1] === version);
   const titled = (entry, kind) => [`${kind} ${version}`, ...runs.map((r) => `${kind} after Release FLUJO ${version} at ${r.titleSha}`)].includes(entry.display_title);
   const facts = {
-    version, tag, npm: onNpm(version).length, mainContainsOwner: ['ahead', 'identical'].includes(status), runs,
+    version, tag, npm: (await readGitHub(() => onNpm(version), { what: `reading npm for ${version}`, wait })).length, mainContainsOwner: ['ahead', 'identical'].includes(status), runs,
     newerTag: tags.find((name) => compareVersions(name.slice(1), version) > 0) ?? null,
     issue: issue ? { number: issue.number, hash: /<!-- release-supervisor:([a-f0-9]+) -->/.exec(issue.body ?? '')?.[1] ?? null } : null,
     releasePr: releasePrs.find((pr) => pr.headRefName === `release/${version}`) ?? null,
@@ -331,10 +393,8 @@ export async function readReleaseFacts({ run, onNpm = packagesOnNpm, wait, now =
   const issues = await listIssues(run, ATTENTION_LABEL, wait);
   const [evidenceRedIssue] = await listIssues(run, EVIDENCE_RED_LABEL, wait);
   const [flakyIssue] = await listIssues(run, FLAKY_LABEL, wait);
-  const flakyComments = flakyIssue
-    ? (await api(run, `issues/${flakyIssue.number}/comments?per_page=100`, 'reading the rerun notes', wait)).map((comment) => comment.body ?? '') : [];
-  const evidenceRedComments = evidenceRedIssue
-    ? (await api(run, `issues/${evidenceRedIssue.number}/comments?per_page=100`, 'reading the evidence notes', wait)).map((comment) => comment.body ?? '') : [];
+  const flakyComments = flakyIssue ? await allComments(run, flakyIssue.number, wait) : [];
+  const evidenceRedComments = evidenceRedIssue ? await allComments(run, evidenceRedIssue.number, wait) : [];
   const flakyMarkers = [flakyIssue?.body ?? '', ...flakyComments].flatMap((body) => [...body.matchAll(/<!-- release-flaky:([\d.]+) -->/g)].map((match) => match[1]));
   const releasePrs = (await readGitHub(() => JSON.parse(run('gh', ['pr', 'list', '--repo', RELEASE_REPOSITORY, '--state', 'open', '--limit', '50',
     '--json', 'number,headRefName,createdAt'])), { what: 'listing pull requests', wait }))
@@ -350,7 +410,8 @@ export async function readReleaseFacts({ run, onNpm = packagesOnNpm, wait, now =
   }
   for (const issue of issues) { const match = ATTENTION_TITLE.exec(issue.title); if (match) versions.add(match[1]); }
   for (const pr of releasePrs) versions.add(pr.headRefName.slice('release/'.length));
-  const published = JSON.parse(runReleaseCommand('npm', ['view', PUBLIC_PACKAGES[0], 'versions', '--json'], { shell: process.platform === 'win32' }));
+  const published = await readGitHub(() => JSON.parse(runReleaseCommand('npm', ['view', PUBLIC_PACKAGES[0], 'versions', '--json'], { shell: process.platform === 'win32' })),
+    { what: 'reading the versions on npm', wait });
   for (const version of (Array.isArray(published) ? published : [published]).slice(-5)) if (!tags.includes(`v${version}`)) versions.add(version);
 
   const releaseRuns = await workflowRuns(run, RELEASE_WORKFLOW, '&event=workflow_dispatch&branch=main', wait);

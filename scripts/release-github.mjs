@@ -371,7 +371,8 @@ export function inFlightDecision({ version, tag, runs = [], npm = 0, issue = nul
     ? `${newerCommits} newer commit${newerCommits === 1 ? ' is' : 's are'} on main and not in it. Run npm run release again after ${version} finishes to release them.`
     : 'Main has nothing newer.';
   const sorted = [...runs].sort((a, b) => b.id - a.id);
-  const owner = sorted.find((item) => item.wrote) ?? sorted[0];
+  // A run cancelled before it started a job, by the supervisor or GitHub's queue, did nothing.
+  const owner = sorted.find((item) => item.wrote) ?? sorted.find((item) => !(item.conclusion === 'cancelled' && !item.started)) ?? sorted[0];
   if (!owner) {
     if (npm === 0) return { action: 'continue', message: `Version ${version} is on main, but no release run was started for it; starting one now.` };
     return { action: 'deferred', message: `npm holds part of ${version}, but GitHub lists no release run for it${issueNote}. The release supervisor reports it; nothing new was cut.` };
@@ -395,13 +396,14 @@ export async function readInFlight({ run, version, mainSha, onNpm = packagesOnNp
   const runs = [];
   for (const item of listed.filter((entry) => entry.display_title?.startsWith(`Release FLUJO ${version} at `)).sort((a, b) => b.id - a.id).slice(0, 5)) {
     const jobs = await read(`reading the jobs of run ${item.id}`, () => api(run, `actions/runs/${item.id}/jobs?filter=all&per_page=100`).jobs ?? []);
-    runs.push({ id: item.id, sha: item.head_sha, status: item.status, conclusion: item.conclusion, attempt: item.run_attempt ?? 1, wrote: jobs.some(jobStartedWriting) });
+    runs.push({ id: item.id, sha: item.head_sha, status: item.status, conclusion: item.conclusion, attempt: item.run_attempt ?? 1, wrote: jobs.some(jobStartedWriting),
+      started: jobs.some((job) => job.started_at && !['queued', 'waiting'].includes(job.status)) });
   }
   const npm = onNpm(version).length;
   const issues = await read('reading the release issues', () => JSON.parse(run('gh', ['issue', 'list', '--repo', RELEASE_REPOSITORY, '--label', ATTENTION_LABEL,
     '--state', 'open', '--limit', '50', '--json', 'number,title'])));
   const issue = issues.find((entry) => entry.title === `Release ${version} needs attention`)?.number ?? null;
-  const owner = runs.find((item) => item.wrote) ?? runs[0];
+  const owner = runs.find((item) => item.wrote) ?? runs.find((item) => !(item.conclusion === 'cancelled' && !item.started)) ?? runs[0];
   const newerCommits = owner && owner.sha !== mainSha
     ? Number(await read('comparing main', () => run('gh', ['api', `repos/${RELEASE_REPOSITORY}/compare/${owner.sha}...${mainSha}`, '--jq', '.ahead_by']))) || 0 : 0;
   return { version, tag, runs, npm, issue, newerCommits };

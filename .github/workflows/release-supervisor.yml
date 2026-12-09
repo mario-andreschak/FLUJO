@@ -57,9 +57,16 @@ jobs:
         run: |
           title='Release supervisor fails'
           issue="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)"
-          if [ -n "$issue" ]; then
-            gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body "It failed again: $RUN_URL"
-          else
+          if [ -z "$issue" ]; then
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --assignee mario-andreschak \
-              --body "The release supervisor (docs/release-supervisor.md) failed or ran out of time: $RUN_URL. Its next tick runs from main's newest code, so a fix merged into main takes effect within 15 minutes. Close this issue once it runs green again."
+              --body "The release supervisor (docs/release-supervisor.md) failed or ran out of time: $RUN_URL. Its next tick runs from main's newest code, so a fix merged into main takes effect within 15 minutes. It closes this issue by itself once it runs green again."
           fi
+      - name: Close the supervisor failure issue once it runs green
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title='Release supervisor fails'
+          gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number,title --jq ".[] | select(.title == \"$title\") | .number" |
+            while read -r issue; do gh issue close "$issue" --repo "$GITHUB_REPOSITORY" --comment "It runs green again: $RUN_URL"; done

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import YAML from 'yaml';
-import { act, planRelease, planVersion, RETRY_PAUSES_MS } from './release-supervisor.mjs';
+import { act, COMPLETE_WITHIN_MS, planRelease, planVersion, RETRY_PAUSES_MS } from './release-supervisor.mjs';
 
 const MINUTE = 60_000;
 const NOW = Date.parse('2026-12-10T12:00:00Z');
@@ -85,7 +85,8 @@ test('follows main to a fix only when nothing is on npm and no run ever started 
   assert.deepEqual(planVersion(version({ runs: [failedTwice] }), moved).map(({ kind, sha }) => [kind, sha]), [['dispatch-release', H]]);
   assert.deepEqual(kinds(planVersion(version({ runs: [{ ...failedTwice, attempt: 1 }] }), moved)), ['rerun'], 'one failure may be a flake: rerun first');
   assert.deepEqual(kinds(planVersion(version({ runs: [failedTwice], mainContainsOwner: false }), moved)), ['wait']);
-  assert.deepEqual(kinds(planVersion(version({ runs: [failedTwice] }), { ...moved, mainVersion: '3.50.1' })), ['wait']);
+  assert.deepEqual(kinds(planVersion(version({ runs: [failedTwice] }), { ...moved, mainVersion: '3.50.1' })), [], 'main moved past the version: it is left unfinished');
+  assert.equal(kinds(planVersion(version({ npm: 1, runs: [failedTwice] }), moved)).includes('dispatch-release'), false, 'npm showing any of it keeps it on its own commit');
 });
 
 test('a hidden accepted upload never lets the release move to a new commit', () => {
@@ -160,7 +161,9 @@ test('a release pull request left open for an hour is reported', () => {
   const pr = { number: 1700, headRefName: 'release/3.50.1', createdAt: ago(61) };
   const actions = planVersion(version({ version: '3.50.1', releasePr: pr }), ctx);
   assert.deepEqual(kinds(actions), ['issue']);
-  assert.match(actions[0].problems[0], /#1700 has been open for 61 min/);
+  assert.match(actions[0].problems[0], /#1700 has been open for more than an hour \(since 2026-12-10T10:59:00\.000Z\)/);
+  const later = planVersion(version({ version: '3.50.1', releasePr: pr }), { ...ctx, now: NOW + 45 * MINUTE });
+  assert.equal(later[0].hash, actions[0].hash, 'the issue changes only when what is wrong changes, not every quarter hour');
   assert.deepEqual(kinds(planVersion(version({ version: '3.50.1', releasePr: { ...pr, createdAt: ago(20) } }), ctx)), []);
 });
 
@@ -180,8 +183,9 @@ test('comments only when what is wrong changes, assigns the owner, and a dry run
   const action = planVersion(version({ runs: [releaseRun({ attempt: 3, completedAt: ago(20) })] }), ctx).find(({ kind }) => kind === 'issue');
   const fresh = recorder();
   await act({ run: fresh.run, facts: { versions: [version()] }, actions: [action], log: () => {} });
-  assert.deepEqual(fresh.calls.map((args) => args.slice(0, 2)), [['issue', 'create']]);
-  const created = fresh.calls[0];
+  assert.deepEqual(fresh.calls.map((args) => args.slice(0, 2)), [['label', 'create'], ['issue', 'create']], 'the label is made first, so creating the issue cannot fail on it');
+  assert.ok(fresh.calls[0].includes('--force'), 'making a label that exists is harmless');
+  const created = fresh.calls[1];
   assert.equal(created[created.indexOf('--assignee') + 1], 'mario-andreschak');
   assert.equal(created[created.indexOf('--label') + 1], 'release-attention');
   assert.equal(created[created.indexOf('--title') + 1], 'Release 3.50.0 needs attention');
@@ -252,4 +256,66 @@ test('the supervisor workflow runs on a schedule with only the permissions it ne
   const report = job.steps.find((step) => /Release supervisor fails/.test(step.run ?? ''));
   assert.equal(report?.if, 'failure() || cancelled()', 'a tick stopped by its time limit is reported too');
   assert.doesNotMatch(JSON.stringify(workflow), /secrets\./, 'the supervisor needs nothing but the built-in token');
+});
+
+test('a run the supervisor or the GitHub queue cancelled before it started never reads as stopped by a person (#1662)', () => {
+  const cancelled = releaseRun({ id: 510, conclusion: 'cancelled', stoppedByPerson: true, started: false, completedAt: ago(14) });
+  const working = releaseRun({ id: 500, status: 'in_progress', conclusion: null });
+  assert.deepEqual(kinds(planVersion(version({ runs: [cancelled, working] }), ctx)), ['wait'], 'the next tick follows the run that is working');
+  const failedLater = releaseRun({ id: 500, attempt: 1, completedAt: ago(1) });
+  assert.deepEqual(planVersion(version({ runs: [cancelled, failedLater] }), ctx).map(({ kind, runId }) => [kind, runId]), [['rerun', 500]]);
+});
+
+test('a version main moved past with nothing published is left unfinished at once, and its issue is closed (#1662)', () => {
+  const actions = planVersion(version({ issue: { number: 9, hash: 'x' }, runs: [releaseRun({ attempt: 4, completedAt: ago(120) })] }), { ...ctx, mainVersion: '3.50.1' });
+  assert.deepEqual(actions.map(({ kind, issue }) => [kind, issue]), [['close-issue', 9]]);
+  assert.match(actions[0].comment, /Left unfinished: main moved on to 3\.50\.1/);
+  const running = planVersion(version({ runs: [releaseRun({ status: 'in_progress', conclusion: null })] }), { ...ctx, mainVersion: '3.50.1' });
+  assert.deepEqual(kinds(running), ['wait'], 'a run still going may publish, so it is left alone');
+});
+
+test('a release whose run passed but whose installer, image or full checks never finished is reported, and an old issue is brought up to date (#1662)', () => {
+  const late = released({ children: { installer: null, image: green({ id: 602 }) }, runs: [releaseRun({ conclusion: 'success', wrote: true, completedAt: NOW - COMPLETE_WITHIN_MS - MINUTE, failedJobs: [] })] });
+  const reported = planVersion(late, ctx).find(({ kind }) => kind === 'issue');
+  assert.match(reported.problems[0], /passed more than 6 hours ago, but these are still not done: the installer run\./);
+  const fresh = released({ issue: { number: 42, hash: 'old' }, children: { installer: null, image: green({ id: 602 }) } });
+  const updated = planVersion(fresh, ctx).find(({ kind }) => kind === 'issue');
+  assert.match(updated.problems[0], /passed; still waiting for: the installer run\./);
+  assert.equal(planVersion(released({ children: { installer: null, image: green({ id: 602 }) } }), ctx).some(({ kind }) => kind === 'issue'), false, 'normal progress opens no issue');
+});
+
+test('one failing step does not stop the others in the tick, and the tick still fails so it is reported (#1662)', async () => {
+  const calls = [];
+  const run = (command, args) => {
+    calls.push(args);
+    if (args[0] === 'workflow') throw new Error('HTTP 422: Workflow does not have workflow_dispatch trigger');
+    return '';
+  };
+  await assert.rejects(act({ run, facts: { versions: [] }, log: () => {}, wait: async () => {}, actions: [
+    { kind: 'dispatch', workflow: 'release-sweep.yml', version: '3.50.0' }, { kind: 'cancel', runId: 501, version: '3.50.0' },
+  ] }), /1 of the planned steps failed; the others were carried out\. dispatch 3\.50\.0: HTTP 422/);
+  assert.ok(calls.some((args) => args[1] === 'cancel'), 'the cancel after the failed dispatch still ran');
+});
+
+test('once the waiting budget of a tick is spent, a rerun that shows late is not waited for (#1662)', async () => {
+  let clock = 0;
+  const github = actionsGitHub({ 500: 1 });
+  const stale = (command, args) => {
+    if (args[0] === 'api') return JSON.stringify({ id: 500, status: 'completed', conclusion: 'failure', run_attempt: 1 });
+    return github.run(command, args);
+  };
+  const logs = [];
+  await act({ run: stale, facts: { versions: [] }, log: (line) => logs.push(line), now: () => clock, wait: async (ms) => { clock += ms; },
+    actions: [{ kind: 'rerun', runId: 500, attempt: 1, version: '3.50.0' }, { kind: 'rerun', runId: 500, attempt: 1, version: '3.50.0' }] });
+  assert.ok(clock <= 8 * MINUTE + 10_000, `the tick waited ${clock} ms, inside its budget`);
+  assert.match(logs.join('\n'), /::warning::Run 500 was rerun, but GitHub did not show attempt 2/);
+});
+
+test('the supervisor failure issue closes itself on a green tick and is not commented on every failing one', () => {
+  const workflow = YAML.parse(readFileSync(new URL('../.github/workflows/release-supervisor.yml', import.meta.url), 'utf8'));
+  const [job] = Object.values(workflow.jobs);
+  const close = job.steps.find((step) => /gh issue close/.test(step.run ?? ''));
+  assert.equal(close?.if, 'success()');
+  const report = job.steps.find((step) => /Release supervisor fails/.test(step.run ?? ''));
+  assert.doesNotMatch(report.run, /gh issue comment/);
 });
