@@ -32,6 +32,21 @@ for (const [label, mutate] of [
   ['tolerated container smoke', value => { value.jobs['container-smoke'].steps.find(step => step.run?.includes('smoke-container-image.mjs'))['continue-on-error'] = true; }],
 ]) test('reject ' + label, () => { const value = actual(); mutate(value); assert.throws(() => assertRequiredCheckWorkflow(value)); });
 
+const MAIN_PUSH_CANCELS = /Main-push verification must never cancel another main-push run/;
+for (const [label, mutate] of [
+  ['main pushes that cancel each other', value => { value.concurrency.group = 'verify-${{ github.workflow }}-${{ github.head_ref || github.ref }}'; }],
+  ['one fixed group for every run', value => { value.concurrency.group = 'verify'; }],
+  ['a group keyed on the commit', value => { value.concurrency.group = 'verify-${{ github.sha }}'; }],
+  ['a group that falls back to the run id only by name', value => { value.concurrency.group = 'verify-${{ github.ref }}-github.run_id'; }],
+  ['a job that cancels its older main-push run', value => { value.jobs.test.concurrency = { group: 'test-${{ github.ref }}', 'cancel-in-progress': true }; }],
+]) test('reject ' + label, () => { const value = actual(); mutate(value); assert.throws(() => assertRequiredCheckWorkflow(value), MAIN_PUSH_CANCELS); });
+
+for (const [label, mutate] of [
+  ['no concurrency at all', value => { delete value.concurrency; }],
+  ['a shared group that queues instead of cancelling', value => { value.concurrency = { group: 'verify-${{ github.ref }}', 'cancel-in-progress': false }; }],
+  ['a shared group as a plain string, which never cancels', value => { value.concurrency = 'verify-${{ github.ref }}'; }],
+]) test('accept ' + label, () => { const value = actual(); mutate(value); assertRequiredCheckWorkflow(value); });
+
 test('a second PR workflow is refused even when integration verification passes', () => {
  const files = Object.fromEntries(fs.readdirSync(directory).filter(file => /\.ya?ml$/.test(file)).map(file => [file, YAML.parse(fs.readFileSync(new URL(file, directory), 'utf8'))]));
  files['scorecard-source.yml'].on.pull_request = {};

@@ -24,7 +24,7 @@ on:
         default: false
 
 concurrency:
-  group: verify-${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  group: verify-${{ github.workflow }}-${{ github.head_ref || github.run_id }}
   cancel-in-progress: true
 
 permissions:
