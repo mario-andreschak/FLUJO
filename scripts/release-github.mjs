@@ -1,5 +1,5 @@
 import { setTimeout } from 'node:timers/promises';
-import { readGitHub, writeGitHub } from './github-run-watch.mjs';
+import { readGitHub, rerunFailedJobs, writeGitHub } from './github-run-watch.mjs';
 import { readPublishedIntegrity, releaseTagCommit, runReleaseCommand } from './npm-release.mjs';
 import { PUBLIC_PACKAGES } from './release-packages.mjs';
 
@@ -81,9 +81,10 @@ export const packagesOnNpm = (version, npm = npmCommand) => PUBLIC_PACKAGES.filt
 
 /**
  * Reruns the failed jobs of a release run, from any checkout, as long as main still contains the release commit
- * and the version's tag, if any, names it. Returns the run's identity; done is true when it already succeeded.
+ * and the version's tag, if any, names it. It returns once GitHub shows the new attempt, with the run's identity,
+ * done when it already succeeded, and rerunOf, the attempt that was rerun, whose result belongs to the past.
  */
-export function resumeRelease({ run, runId }) {
+export async function resumeRelease({ run, runId, wait = setTimeout, now = () => Date.now() }) {
   const workflow = readReleaseWorkflow(run);
   const details = JSON.parse(run('gh', ['api', `repos/${RELEASE_REPOSITORY}/actions/runs/${runId}`]));
   const identity = validateReleaseRun(details, workflow.id);
@@ -95,10 +96,9 @@ export function resumeRelease({ run, runId }) {
     if (!['ahead', 'identical'].includes(status)) throw new Error(`Main no longer contains ${identity.sha.slice(0, 8)} (compare status ${status}); the release cannot be resumed.`);
   }
   const done = details.status === 'completed' && details.conclusion === 'success';
-  if (details.status === 'completed' && !done) {
-    run('gh', ['run', 'rerun', String(identity.runId), '--repo', RELEASE_REPOSITORY, '--failed']);
-  }
-  return { ...identity, done };
+  const rerunOf = details.status === 'completed' && !done ? details.run_attempt ?? 1 : 0;
+  if (rerunOf) await rerunFailedJobs({ run, repository: RELEASE_REPOSITORY, runId: identity.runId, attempt: rerunOf, wait, now });
+  return { ...identity, done, rerunOf };
 }
 
 const PR_MERGE_TIMEOUT_MS = 3 * 60 * 60_000;
@@ -321,7 +321,7 @@ export async function startReleaseRun({ run, identity, sha = identity.sha, spend
  * Shows the release run's progress until it ends. It never cancels the run or starts another one: GitHub finishes the
  * release, and the release supervisor reruns what fails (docs/release-supervisor.md). Returns the identity released.
  */
-export async function watchRelease({ run, identity, log = console.log, wait = setTimeout, now = () => Date.now(), pollMs = WATCH_POLL_MS, timeoutMs = WATCH_TIMEOUT_MS }) {
+export async function watchRelease({ run, identity, afterAttempt = 0, log = console.log, wait = setTimeout, now = () => Date.now(), pollMs = WATCH_POLL_MS, timeoutMs = WATCH_TIMEOUT_MS }) {
   const url = `https://github.com/${RELEASE_REPOSITORY}/actions/runs/${identity.runId}`;
   const goesOn = 'The release goes on on GitHub; the release supervisor reruns failures and opens an issue if it cannot finish it.';
   const deadline = now() + timeoutMs;
@@ -339,7 +339,9 @@ export async function watchRelease({ run, identity, log = console.log, wait = se
       await wait(pollMs);
       continue;
     }
-    if (details.status === 'completed') {
+    // GitHub may show the attempt that was rerun for a moment longer; its result is not this watch's.
+    const past = details.status === 'completed' && (details.run_attempt ?? 1) <= afterAttempt;
+    if (details.status === 'completed' && !past) {
       if (details.conclusion !== 'success') throw new Error(`Release run ${identity.runId} for ${identity.version} ended ${details.conclusion}. ${goesOn} ${url}`);
       confirmRelease(run, identity, details);
       return identity;

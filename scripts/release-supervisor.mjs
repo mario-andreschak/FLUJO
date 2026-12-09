@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-import { hitTimeLimit, readGitHub } from './github-run-watch.mjs';
+import { GitHubLoginError, hitTimeLimit, readGitHub, reasonOf, rerunFailedJobs } from './github-run-watch.mjs';
 import { ATTENTION_LABEL, jobStartedWriting, packagesOnNpm, QUIET_ATTEMPTS, RELEASE_REPOSITORY, RELEASE_WORKFLOW } from './release-github.mjs';
 import { releaseHold } from './release-hold.mjs';
 import { releaseTagCommit, runReleaseCommand } from './npm-release.mjs';
@@ -114,7 +114,7 @@ function planFailedRun(actions, problems, v, owner, { now, mainSha, mainVersion,
   if (canRerun) {
     const pause = retryPause(owner.attempt);
     const left = owner.completedAt + pause - now;
-    if (left <= 0) actions.push({ kind: 'rerun', runId: owner.id, version: v.version, why: `${what.split(':')[0]}; rerunning its failed jobs` });
+    if (left <= 0) actions.push({ kind: 'rerun', runId: owner.id, attempt: owner.attempt, version: v.version, why: `${what.split(':')[0]}; rerunning its failed jobs` });
     else actions.push({ kind: 'wait', version: v.version, why: `run ${owner.id} failed; its next rerun is in ${minutes(left)}` });
     if (owner.attempt >= QUIET_ATTEMPTS) problems.push(`${what}. The supervisor keeps rerunning it with growing pauses (next after ${minutes(pause)}).`);
     return;
@@ -134,7 +134,7 @@ function planReleased(actions, problems, v, owner, now) {
   for (const workflow of FULL_CHECKS) {
     const check = v.fullChecks?.[workflow];
     if (failed(check) && !check.stoppedByPerson && check.attempt < FULL_CHECK_ATTEMPTS) {
-      actions.push({ kind: 'rerun', runId: check.id, version: v.version, why: `${workflow} on v${v.version} ended ${check.conclusion} on attempt ${check.attempt}` });
+      actions.push({ kind: 'rerun', runId: check.id, attempt: check.attempt, version: v.version, why: `${workflow} on v${v.version} ended ${check.conclusion} on attempt ${check.attempt}` });
     } else if (failed(check)) {
       problems.push(`${workflow} on v${v.version} ended ${check.conclusion} after ${check.attempt} attempts: ${runUrl(check.id)}`);
     } else if (green(check) && check.attempt > 1 && evidence && evidence.createdAt < check.completedAt && !isActive(evidence)) {
@@ -142,7 +142,7 @@ function planReleased(actions, problems, v, owner, now) {
     }
   }
   if (failed(evidence) && evidence.attempt < EVIDENCE_ATTEMPTS) {
-    actions.push({ kind: 'rerun', runId: evidence.id, version: v.version, why: `release evidence for ${v.version} ended ${evidence.conclusion} on attempt ${evidence.attempt}` });
+    actions.push({ kind: 'rerun', runId: evidence.id, attempt: evidence.attempt, version: v.version, why: `release evidence for ${v.version} ended ${evidence.conclusion} on attempt ${evidence.attempt}` });
   }
 }
 
@@ -203,7 +203,17 @@ export async function act({ run, facts, actions, dryRun = false, log = console.l
     log(`${dryRun ? '[dry run] ' : ''}${action.kind}${action.version ? ` ${action.version}` : ''}: ${action.why ?? action.comment ?? ''}`);
     if (dryRun || action.kind === 'wait') continue;
     if (action.kind === 'cancel') await gh(['run', 'cancel', String(action.runId), ...repo], `cancelling run ${action.runId}`);
-    else if (action.kind === 'rerun') await gh(['run', 'rerun', String(action.runId), ...repo, '--failed'], `rerunning run ${action.runId}`);
+    else if (action.kind === 'rerun') {
+      // The next tick reads GitHub afresh, so a rerun that shows late is only reported, never repeated.
+      try {
+        if (!(await rerunFailedJobs({ run, repository: RELEASE_REPOSITORY, runId: action.runId, attempt: action.attempt ?? 1, wait, limitMs: 3 * MINUTE }))) {
+          log(`Run ${action.runId} already moved past attempt ${action.attempt}; nothing to rerun.`);
+        }
+      } catch (error) {
+        if (error instanceof GitHubLoginError) throw error;
+        log(`::warning::${reasonOf(error)}`);
+      }
+    }
     else if (action.kind === 'dispatch') await gh(['workflow', 'run', action.workflow, ...repo, '--ref', 'main', '-f', `version=${action.version}`], `starting ${action.workflow}`);
     else if (action.kind === 'dispatch-release') {
       await gh(['workflow', 'run', RELEASE_WORKFLOW, ...repo, '--ref', 'main', '-f', `expected_sha=${action.sha}`, '-f', `version=${action.version}`], 'starting the release run');

@@ -89,6 +89,7 @@ function githubFixture({ previous = [], next = [], details = releaseRun(), main 
       return '';
     }
     assert.equal(args[0], 'run');
+    if (args[1] === 'rerun') Object.assign(details, { status: 'queued', conclusion: null, run_attempt: (details.run_attempt ?? 1) + 1 });
     return '';
   };
   return { run, commands };
@@ -120,17 +121,17 @@ test('an inactive release workflow cannot dispatch or resume a release', async (
   const github = githubFixture({ workflowState: 'disabled_manually' });
   assert.throws(() => readReleaseWorkflow(github.run));
   await assert.rejects(dispatchRelease({ run: github.run, sha: SHA, version: VERSION, wait: async () => {} }));
-  assert.throws(() => resumeRelease({ run: github.run, runId: '123' }));
+  await assert.rejects(resumeRelease({ run: github.run, runId: '123' }));
   assert.equal(github.commands.some(({ args }) => args[0] !== 'api'), false);
 });
 
 for (const status of ['queued', 'in_progress', 'success']) {
-  test(`resume does not rerun an original release that is ${status}`, () => {
+  test(`resume does not rerun an original release that is ${status}`, async () => {
     const details = releaseRun();
     if (status === 'success') details.conclusion = 'success';
     else details.status = status;
     const github = githubFixture({ details });
-    assert.equal(resumeRelease({ run: github.run, runId: '123' }).runId, 123);
+    assert.equal((await resumeRelease({ run: github.run, runId: '123' })).runId, 123);
     assert.equal(github.commands.some(({ args }) => args[0] === 'run' && args[1] === 'rerun'), false);
   });
 }
@@ -512,12 +513,12 @@ test('a rate limit from GitHub is waited out instead of read as a login problem'
   assert.equal(isLoginError('gh: Bad credentials (HTTP 401)'), true);
 });
 
-test('resume reruns a failed release from any checkout whenever main still contains it, tagged or not (#1662)', () => {
+test('resume reruns a failed release from any checkout whenever main still contains it, tagged or not (#1662)', async () => {
   const failed = { ...releaseRun(), conclusion: 'failure' };
   for (const options of [{ main: B }, { main: B, tag: SHA }, { main: B, jobs: [] }]) {
-    const github = githubFixture({ details: failed, ...options });
-    const identity = resumeRelease({ run: github.run, runId: '123' });
-    assert.deepEqual(identity, { sha: SHA, version: VERSION, runId: 123, done: false });
+    const github = githubFixture({ details: { ...failed }, ...options });
+    const identity = await resumeRelease({ run: github.run, runId: '123', wait: async () => {} });
+    assert.deepEqual(identity, { sha: SHA, version: VERSION, runId: 123, done: false, rerunOf: 1 });
     const rerun = github.commands.find(({ args }) => args[0] === 'run' && args[1] === 'rerun');
     assert.deepEqual(rerun?.args, ['run', 'rerun', '123', '--repo', 'mario-andreschak/FLUJO', '--failed']);
   }
@@ -526,8 +527,8 @@ test('resume reruns a failed release from any checkout whenever main still conta
     [{ main: B, compare: 'diverged' }, /Main no longer contains aaaaaaaa \(compare status diverged\)/],
     [{ main: B, compare: 'behind' }, /Main no longer contains aaaaaaaa \(compare status behind\)/],
   ]) {
-    const refused = githubFixture({ details: failed, ...options });
-    assert.throws(() => resumeRelease({ run: refused.run, runId: '123' }), message);
+    const refused = githubFixture({ details: { ...failed }, ...options });
+    await assert.rejects(resumeRelease({ run: refused.run, runId: '123' }), message);
     assert.equal(refused.commands.some(({ args }) => args[0] === 'run' && args[1] === 'rerun'), false);
   }
 });
@@ -598,4 +599,28 @@ test('a pending record is dropped when another release command finished its vers
   assert.equal(await reason({ tag: B }), 'v3.40.1 is already tagged at bbbbbbbb');
   assert.equal(await reason({ mainVersion: VERSION }), 'main already carries version 3.40.1');
   assert.equal(await reason({ branchHead: B }), 'release/3.40.1 holds bbbbbbbb, another release command\'s version commit');
+});
+
+test('resume returns only once GitHub shows the new attempt, and the watch ignores the result of the attempt that was rerun (#1662)', async () => {
+  // GitHub keeps showing the failed attempt for two reads after the rerun, then the new attempt runs and passes.
+  const github = followGitHub({});
+  Object.assign(github.runs.get(123), { status: 'completed', conclusion: 'failure', run_attempt: 1 });
+  let reads = 0;
+  const run = (command, args) => {
+    if (args[0] === 'run' && args[1] === 'rerun') { reads = 0; github.runs.get(123).rerun = true; return ''; }
+    if (/actions\/runs\/123$/.test(args[1]) && github.runs.get(123).rerun && ++reads > 2) Object.assign(github.runs.get(123), { status: 'in_progress', conclusion: null, run_attempt: 2 });
+    return github.run(command, args);
+  };
+  const identity = await resumeRelease({ run, runId: '123', wait: async () => {} });
+  assert.equal(identity.rerunOf, 1);
+  assert.equal(github.runs.get(123).run_attempt, 2, 'resume waited for the new attempt');
+
+  Object.assign(github.runs.get(123), { status: 'completed', conclusion: 'failure', run_attempt: 1 });
+  let polls = 0;
+  const watched = await watchRelease({ run: github.run, identity, afterAttempt: 1, log: () => {}, wait: async () => {
+    polls += 1;
+    if (polls === 2) Object.assign(github.runs.get(123), { status: 'in_progress', conclusion: null, run_attempt: 2 });
+    if (polls === 3) Object.assign(github.runs.get(123), { status: 'completed', conclusion: 'success' });
+  } });
+  assert.equal(watched.runId, 123, 'the old failure was not taken for the rerun\'s');
 });

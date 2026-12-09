@@ -68,7 +68,7 @@ async function main() {
 
   let identity;
   if (resume) {
-    identity = resumeRelease({ run: gh, runId: resume });
+    identity = await resumeRelease({ run: gh, runId: resume });
     if (identity.done) { printReleased(identity); return; }
     console.log(`\nRerunning the failed jobs of release run ${identity.runId} for ${identity.version}: ${runUrl(identity.runId)}`);
   } else {
@@ -145,7 +145,7 @@ async function main() {
     console.log(handedOff);
     return;
   }
-  printReleased(await watchRelease({ run: gh, identity }));
+  printReleased(await watchRelease({ run: gh, identity, afterAttempt: identity.rerunOf ?? 0 }));
 }
 
 main().catch((error) => { console.error(`\nRelease aborted: ${error.message}`); process.exitCode = 1; });

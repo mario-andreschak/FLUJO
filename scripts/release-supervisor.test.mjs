@@ -201,10 +201,33 @@ test('comments only when what is wrong changes, assigns the owner, and a dry run
   assert.match(printed[0], /^\[dry run\] dispatch-release 3\.50\.0/);
 });
 
+function actionsGitHub(attempts = {}) {
+  const calls = [];
+  const runs = new Map(Object.entries(attempts).map(([id, attempt]) => [id, { id: Number(id), status: 'completed', conclusion: 'failure', run_attempt: attempt }]));
+  const run = (command, args) => {
+    if (args[0] === 'api') return JSON.stringify(runs.get(args[1].split('/').at(-1)));
+    calls.push(args);
+    if (args[1] === 'rerun') Object.assign(runs.get(args[2]), { status: 'queued', conclusion: null, run_attempt: runs.get(args[2]).run_attempt + 1 });
+    return '';
+  };
+  return { calls, run };
+}
+
+test('a rerun waits until GitHub shows the new attempt, and a run already past the planned attempt is not rerun again (#1662)', async () => {
+  const fresh = actionsGitHub({ 500: 1 });
+  await act({ run: fresh.run, facts: { versions: [] }, log: () => {}, wait: async () => {}, actions: [{ kind: 'rerun', runId: 500, attempt: 1, version: '3.50.0' }] });
+  assert.deepEqual(fresh.calls, [['run', 'rerun', '500', '--repo', 'mario-andreschak/FLUJO', '--failed']]);
+  const moved = actionsGitHub({ 500: 2 });
+  const logs = [];
+  await act({ run: moved.run, facts: { versions: [] }, log: (line) => logs.push(line), wait: async () => {}, actions: [{ kind: 'rerun', runId: 500, attempt: 1, version: '3.50.0' }] });
+  assert.deepEqual(moved.calls, []);
+  assert.match(logs.join('\n'), /Run 500 already moved past attempt 1; nothing to rerun/);
+});
+
 test('the actions carried out use the official repository and rerun only failed jobs', async () => {
-  const github = recorder();
-  await act({ run: github.run, facts: { versions: [] }, log: () => {}, actions: [
-    { kind: 'rerun', runId: 500, version: '3.50.0' }, { kind: 'cancel', runId: 501, version: '3.50.0' },
+  const github = actionsGitHub({ 500: 1 });
+  await act({ run: github.run, facts: { versions: [] }, log: () => {}, wait: async () => {}, actions: [
+    { kind: 'rerun', runId: 500, attempt: 1, version: '3.50.0' }, { kind: 'cancel', runId: 501, version: '3.50.0' },
     { kind: 'dispatch', workflow: 'release-sweep.yml', version: '3.50.0' }, { kind: 'dispatch-release', version: '3.50.0', sha: S },
   ] });
   assert.deepEqual(github.calls, [

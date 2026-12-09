@@ -7,6 +7,7 @@ import path from 'node:path';
 
 const record = (command) => appendFileSync(process.env.RELEASE_TEST_COMMAND_LOG, `${JSON.stringify(command)}\n`);
 let appBuilt = false;
+let rerunStarted = false;
 for (const method of ['exec', 'execFile', 'execFileSync', 'fork', 'spawn']) {
   childProcess[method] = () => {
     record(`blocked child_process.${method}`);
@@ -69,7 +70,7 @@ childProcess.spawnSync = (command, args) => {
         path: '.github/workflows/publish-npm.yml', workflow_id: 456,
         head_branch: 'main', event: 'workflow_dispatch', head_sha: sha,
         display_title: `Release FLUJO ${version} at ${sha}`,
-        status: 'completed', conclusion: process.env.RELEASE_TEST_RUN_CONCLUSION ?? 'failure',
+        ...(rerunStarted ? { status: 'queued', conclusion: null, run_attempt: 2 } : { status: 'completed', conclusion: process.env.RELEASE_TEST_RUN_CONCLUSION ?? 'failure', run_attempt: 1 }),
       }) };
     }
     if (args[1] === 'repos/mario-andreschak/FLUJO/git/ref/heads/main') {
@@ -97,7 +98,7 @@ childProcess.spawnSync = (command, args) => {
   // Starting a release run is recorded, then refused the way a lost login is: nothing can start for real.
   if (command === 'gh' && args[0] === 'workflow' && args[1] === 'run') return { status: 1, stdout: '', stderr: 'HTTP 401: Bad credentials' };
   if (command === 'gh' && args[0] === 'issue' && args[1] === 'list') return { status: 0, stdout: process.env.RELEASE_TEST_ISSUES ?? '[]' };
-  if (command === 'gh' && args[0] === 'run' && args[1] === 'rerun') return { status: 0, stdout: '' };
+  if (command === 'gh' && args[0] === 'run' && args[1] === 'rerun') { rerunStarted = true; return { status: 0, stdout: '' }; }
   if (command === 'gh' && args[0] === 'run' && args[1] === 'watch' && process.env.RELEASE_TEST_RUN_CONCLUSION === 'success') return { status: 0, stdout: '' };
   throw new Error(`Unexpected release subprocess blocked by test: ${command}`);
 };
