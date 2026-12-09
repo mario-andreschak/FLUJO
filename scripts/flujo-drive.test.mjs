@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  SHARING_NOTICE_TEXT, closeSharingNoticeWhenShown, defaultDriveHome, evidencePath, instanceEnv, isOwnedDataDir, launchMode, main, nextArgs, parseArgs, parseViewport, routeUrl, startupProblem, stateFileFor, stopPlan, validateSteps, waitForExit,
+  SHARING_NOTICE_TEXT, closeSharingNoticeWhenShown, defaultDriveHome, evidencePath, instanceEnv, isOwnedDataDir, launchMode, main, nextArgs, parseArgs, parseViewport, routeUrl, startupProblem, startupStillFailing, stateFileFor, stopPlan, validateSteps, waitForExit,
 } from './flujo-drive.mjs';
 import {
   MEMORY_SHARE, buildFreshness, buildInProgress, distDir, fileStat, inputFingerprint, memoryReport, parseCimProcesses, parsePs, processTreeBytes, recordBuild, withBuildLock,
@@ -42,6 +42,19 @@ test('a start that keeps running out of memory is reported instead of waited on'
   assert.equal(startupProblem(''), undefined);
   assert.equal(startupProblem(`✓ Ready in 2.2s\n${restart}✓ Ready in 2.9s\n`), undefined, 'one restart can still finish');
   assert.match(startupProblem(`${restart}${restart}${restart}`), /ran out of memory while compiling and restarted 3 times.*NODE_OPTIONS/);
+});
+
+test('a workspace startup that failed counts only until a later attempt succeeds (#1642)', () => {
+  const failed = '[instrumentation] Server startup: workspace initialization failed (attempt 1); trying again in 1 s\n';
+  const succeeded = '[instrumentation] Server startup: all workspaces initialized\n';
+  assert.equal(startupStillFailing(''), false);
+  assert.equal(startupStillFailing(succeeded), false);
+  assert.equal(startupStillFailing(failed), true);
+  assert.equal(startupStillFailing(`${failed}${succeeded}`), false, 'the retry worked');
+  assert.equal(startupStillFailing(`${succeeded}${failed}`), true);
+  const app = readFileSync(path.join(ROOT, 'src/instrumentation-node.ts'), 'utf8');
+  assert.ok(app.includes("'Server startup: all workspaces initialized'"), 'the app still prints the line this check waits for');
+  assert.ok(app.includes('`Server startup: ${step} failed') && app.includes("'workspace initialization'"), 'the app still prints the failure this check looks for');
 });
 
 test('viewports and routes are checked before a browser starts', () => {

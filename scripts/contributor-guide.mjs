@@ -13,7 +13,7 @@ import { appendFileSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, 
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { probe, startupProblem } from './flujo-drive.mjs';
+import { STARTUP_FAILURE, probe, readLog, startupProblem, startupStillFailing } from './flujo-drive.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const GUIDE = 'docs/contributing/README.md';
@@ -218,11 +218,12 @@ export async function runServerStep(step, state, { logFile, echo, readyMs = SERV
     const ready = Date.now() + readyMs;
     for (;;) {
       if (exited(child)) throw new Error(`stopped before it answered at ${step.url} (exit ${child.exitCode ?? child.signalCode})`);
-      const problem = startupProblem(existsSync(logFile) ? readFileSync(logFile, 'utf8') : '');
+      const problem = startupProblem(readLog(logFile));
       if (problem) throw new Error(problem);
       const { api, page } = await check(step.url);
-      if (api && page) break;
-      if (Date.now() > ready) throw new Error(`did not answer at ${step.url} within ${readyMs / 60_000} minutes`);
+      const answers = api && page;
+      if (answers && !startupStillFailing(readLog(logFile))) break;
+      if (Date.now() > ready) throw new Error(answers ? STARTUP_FAILURE : `did not answer at ${step.url} within ${readyMs / 60_000} minutes`);
       await delay(2_000);
     }
     echo?.write(`\n${step.url} answers. Pressing Ctrl+C.\n`);
