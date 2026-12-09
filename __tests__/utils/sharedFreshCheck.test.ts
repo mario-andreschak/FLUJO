@@ -1,5 +1,6 @@
 /** #757: callers asking together share a check, and no answer is older than its question. */
 import { SharedFreshChecks, sharedFreshCheck } from '@/utils/sharedFreshCheck';
+import { nextTurn, waitUntil } from '../helpers/waitFor';
 
 function gate() {
   let open!: () => void;
@@ -20,11 +21,11 @@ it('lets callers that ask while a check runs share the next one, which starts af
   const first = check();
   await Promise.resolve();
   const asked = [check(), check(), check()];
-  await new Promise(resolve => setTimeout(resolve, 5));
+  await nextTurn();
   expect(started).toEqual([0]);
   gates[0].open();
   await expect(first).resolves.toBe(0);
-  await new Promise(resolve => setTimeout(resolve, 5));
+  await waitUntil(() => started.length > 1, { waitingFor: 'the shared next check to start' });
   expect(started).toEqual([0, 1]);
   gates[1].open();
   await expect(Promise.all(asked)).resolves.toEqual([1, 1, 1]);

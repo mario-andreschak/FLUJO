@@ -1,4 +1,5 @@
 import { normaliseOllamaRoot, withOllamaLock, getLoadedModel, setLoadedModel, clearRegistry } from '../../src/backend/services/ollama/modelRegistry';
+import { nextTurn } from '../helpers/waitFor';
 
 beforeEach(() => clearRegistry());
 
@@ -25,32 +26,46 @@ describe('registry read/write', () => {
 });
 
 describe('withOllamaLock', () => {
+  function heldUntilReleased() {
+    let release!: () => void;
+    const released = new Promise<void>(resolve => { release = resolve; });
+    return { release, released };
+  }
+
   it('serialises concurrent calls on the same root', async () => {
     const root = 'http://localhost:11434';
-    const order: number[] = [];
+    const first = heldUntilReleased();
+    const order: string[] = [];
     const p1 = withOllamaLock(root, async () => {
-      await new Promise(r => setTimeout(r, 20));
-      order.push(1);
+      order.push('1 started');
+      await first.released;
+      order.push('1 finished');
     });
     const p2 = withOllamaLock(root, async () => {
-      order.push(2);
+      order.push('2');
     });
+    await nextTurn();
+    expect(order).toEqual(['1 started']);
+    first.release();
     await Promise.all([p1, p2]);
-    expect(order).toEqual([1, 2]);
+    expect(order).toEqual(['1 started', '1 finished', '2']);
   });
 
   it('allows concurrent calls on different roots', async () => {
+    const host1 = heldUntilReleased();
     const finished: string[] = [];
     const p1 = withOllamaLock('http://host1:11434', async () => {
-      await new Promise(r => setTimeout(r, 20));
+      await host1.released;
       finished.push('host1');
     });
     const p2 = withOllamaLock('http://host2:11434', async () => {
       finished.push('host2');
     });
+    // host2 finishes while host1 still holds its own lock.
+    await Promise.race([p2, nextTurn()]);
+    expect(finished).toEqual(['host2']);
+    host1.release();
     await Promise.all([p1, p2]);
-    // host2 should finish first (no lock contention)
-    expect(finished[0]).toBe('host2');
-    expect(finished[1]).toBe('host1');
+    expect(finished).toEqual(['host2', 'host1']);
   });
 });

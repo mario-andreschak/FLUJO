@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { afterNextFrame } from '../../helpers/animationFrame';
 
 jest.mock('@/frontend/contexts/I18nContext', () => ({
   useI18n: () => ({ t: (key: string) => key }),
@@ -146,7 +147,7 @@ describe('CardPickerGrid', () => {
       />,
     );
     const input = screen.getByRole('textbox', { name: 'common.search' });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await afterNextFrame();
     expect(input).not.toHaveFocus();
   });
 
@@ -161,7 +162,7 @@ describe('CardPickerGrid', () => {
       />,
     );
     let input = screen.getByRole('textbox', { name: 'common.search' });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await afterNextFrame();
     expect(input).not.toHaveFocus();
 
     rerender(
