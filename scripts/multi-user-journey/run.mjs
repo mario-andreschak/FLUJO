@@ -160,7 +160,7 @@ export function teamStages(people) {
       click('button', 'Yes, remove', { within: teamSection }),
     ] },
     { id: 'ben-is-cut-off', who: 'ben', title: 'Ben no longer reaches the team workspace', steps: [
-      { do: 'goto', route: inTeam('/flows'), deadEnd: true }, see(`Unknown workspace: ${workspace}`),
+      { do: 'goto', route: inTeam('/flows'), deadEnd: true }, see(`The workspace “${workspace}” in this link was not found`),
     ] },
     { id: 'anna-turns-off-sign-in', who: 'anna', title: 'Anna turns sign-in for several people off again', steps: [
       goto('/settings'), click('button', 'Users and sign-in'), click('button', 'Turn off sign-in for several people'), click('button', 'Yes, turn it off'),

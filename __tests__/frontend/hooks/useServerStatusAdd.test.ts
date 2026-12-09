@@ -1,0 +1,62 @@
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { useServerStatus } from '@/frontend/hooks/useServerStatus';
+import { mcpService } from '@/frontend/services/mcp';
+import type { MCPServerConfig } from '@/shared/types';
+
+jest.mock('@/frontend/services/mcp', () => ({
+  mcpService: {
+    loadServerConfigs: jest.fn(),
+    getServerStatus: jest.fn(),
+    createServerConfig: jest.fn(),
+    updateServerConfig: jest.fn(),
+  },
+}));
+
+const service = jest.mocked(mcpService);
+const existing = {
+  name: 'search', transport: 'stdio', command: 'node', args: ['search.js'], env: { KEY: 'kept' }, disabled: false,
+} as unknown as MCPServerConfig;
+const sameName = {
+  name: 'search', transport: 'stdio', command: 'python', args: ['other.py'], env: {}, disabled: false,
+} as unknown as MCPServerConfig;
+
+async function renderLoaded() {
+  const view = renderHook(() => useServerStatus());
+  await waitFor(() => expect(view.result.current.servers).toHaveLength(1));
+  return view;
+}
+
+describe('adding a server never replaces one with the same name (#1551)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    service.loadServerConfigs.mockResolvedValue([existing]);
+    service.getServerStatus.mockResolvedValue({ status: 'connected' } as never);
+  });
+
+  it('refuses a name already in use and leaves the existing server alone', async () => {
+    service.createServerConfig.mockResolvedValue({ success: false, nameTaken: true, error: 'Server "search" already exists' });
+    const { result } = await renderLoaded();
+
+    let added: Awaited<ReturnType<typeof result.current.addServer>> | undefined;
+    await act(async () => { added = await result.current.addServer(sameName); });
+
+    expect(added).toEqual({ ok: false, nameTaken: true, error: 'Server "search" already exists' });
+    expect(service.updateServerConfig).not.toHaveBeenCalled();
+    expect(result.current.servers).toHaveLength(1);
+    expect(result.current.servers[0]).toMatchObject({ command: 'node', env: { KEY: 'kept' } });
+  });
+
+  it('shows a new server only after it was saved', async () => {
+    const fresh = { ...sameName, name: 'other' } as MCPServerConfig;
+    service.createServerConfig.mockResolvedValue({ success: true, data: fresh });
+    const { result } = await renderLoaded();
+
+    let added: Awaited<ReturnType<typeof result.current.addServer>> | undefined;
+    await act(async () => { added = await result.current.addServer(fresh); });
+
+    expect(added).toEqual({ ok: true });
+    expect(service.createServerConfig).toHaveBeenCalledWith(fresh);
+    expect(result.current.servers.map((s) => s.name)).toEqual(['search', 'other']);
+    expect(result.current.connectingServers.has('other')).toBe(false);
+  });
+});

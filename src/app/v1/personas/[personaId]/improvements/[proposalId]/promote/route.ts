@@ -11,6 +11,7 @@ import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 const log = createLogger(
   'app/v1/personas/[personaId]/improvements/[proposalId]/promote/route',
@@ -39,7 +40,7 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
       return NextResponse.json({ error: 'Improvement not found.' }, { status: 404 });
     }
     const input = PromoteImprovementInputSchema.parse(
-      await request.json().catch(() => null),
+      await readJsonBodyOr(request, null),
     );
     const roleVersion = await promoteBehaviorProposalToRoleVersion(proposal.id, {
       confirmation: input.confirmation,

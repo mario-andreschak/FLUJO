@@ -148,6 +148,13 @@ describe('Model REST API', () => {
     expect(wrong.status).toBe(404);
   });
 
+  it('PUT /api/model/{id} answers a broken body with 400, not 500 (#1556)', async () => {
+    const broken = { json: async () => JSON.parse('{') } as never;
+    const res = await updateModel(broken, ctx('m1'));
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toMatchObject({ error: 'The request body is not valid JSON.' });
+  });
+
   it('PUT /api/model/{id} returns 404 for an unknown model', async () => {
     const res = await updateModel(req(modelFixture({ id: 'ghost' })), ctx('ghost'));
     expect(res.status).toBe(404);

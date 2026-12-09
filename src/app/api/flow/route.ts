@@ -7,6 +7,7 @@ import { currentSharedEditor, recordChange } from '@/backend/services/sharedItem
 import { json } from './_helpers';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { FILE_RECORD_ID_RULE, newRecordId } from '@/shared/recordId';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/flow/route');
 
@@ -39,7 +40,9 @@ async function POST_handler(request: NextRequest) {
   if (_lock) return _lock;
 
   try {
-    const body = (await request.json()) as Flow;
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const body = jsonBody.value as Flow;
 
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return json({ error: 'A flow is required' }, 400);

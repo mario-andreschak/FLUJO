@@ -7,7 +7,7 @@ On the Triggers page a user makes a flow run by itself, without opening chat: on
 ## Sub-features
 
 - `automations-list`: cards for every trigger, each showing whether it is armed (for example "Next run: …" or "Paused (global)") and its last run.
-- `automations-create`: "Add trigger" (or "New trigger" on the empty page) opens the "New trigger" dialog with three tabs: "1 · When should it run?", "2 · What should it run?", "3 · Start restrictions".
+- `automations-create`: "Add trigger" (or "New trigger" on the empty page) opens the "New trigger" dialog with the tabs "1 · When should it run?" and "2 · What should it run?"; "3 · Start restrictions" joins them after "Show advanced options" (next to the tabs), or right away when the trigger already uses a restriction.
 - `automations-trigger-types`: seven kinds to pick from: "On a schedule", "When called (webhook)", "When files change", "Watch a tool", "A tool server reports an event", "When a website changes", "When another flow finishes".
 - `automations-event-source`: on "A tool server reports an event", "What the server sends" picks "Events (delivery guaranteed)" or "Claude channel messages (no delivery guarantee)". The channel choice hides the event list and shows a yellow note that such messages can be lost.
 - `automations-event-delivery`: on "A tool server reports an event", after picking an event, "How events arrive" lists only the modes that event offers ("Push: right away, over the open connection", "Poll: FLUJO asks the server regularly", "Webhook: the server calls FLUJO") and preselects push when offered, else poll, else webhook. The choice is saved with the trigger.
@@ -45,3 +45,4 @@ Preconditions: a throwaway instance from the verify-flujo skill. A fresh instanc
 - Clicks match accessible names loosely and take the first match, so with several cards "Run now", "Edit" and "Delete" hit the first card. Filter with "Search triggers…" first, or keep one trigger per test.
 - With no flows, the "What should it run?" tab shows "No agents available. Create an agent first." instead of the "Select an agent" button.
 - "A Persona" as the target needs a Persona, and Personas live under the Experimental menu.
+- "3 · Start restrictions" is folded away for a new trigger: "Show advanced options" next to the tabs brings the tab and section back, and FLUJO remembers that choice. A trigger that already uses a restriction, an "Already running" choice other than skipping, or an exclusive or emergency start always shows it.

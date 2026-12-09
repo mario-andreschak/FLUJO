@@ -161,7 +161,7 @@ export async function checkMultiUser({ url: given, browserSteps, keepOn = false 
     const otherFile = path.join(browserSteps, 'multi-user-other-workspace.json');
     await fs.writeFile(otherFile, JSON.stringify([...signInSteps,
       { do: 'goto', route: `/?workspace=${annaWs}`, deadEnd: true },
-      { do: 'expect-text', text: `Unknown workspace: ${annaWs}` },
+      { do: 'expect-text', text: `The workspace “${annaWs}” in this link was not found` },
       { do: 'shot', out: 'multi-user/ben-opens-anna-link.png' }, { do: 'aria', out: 'multi-user/ben-opens-anna-link.yml' }], null, 2));
     stepFiles = [ownFile, otherFile];
     // The files hold throwaway passwords that work only while the mode is on, so they run now.

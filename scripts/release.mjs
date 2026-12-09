@@ -5,7 +5,10 @@ import { execSync, spawnSync } from 'node:child_process';
 import { readFileSync, rmSync } from 'node:fs';
 import { parseReleaseArguments, releaseUsage } from './release-arguments.mjs';
 import { assertOfficialReleaseOrigin } from './release-verification.mjs';
-import { dispatchRelease, landVersionCommit, readReleaseWorkflow, RELEASE_REPOSITORY, resumeRelease, watchRelease } from './release-github.mjs';
+import {
+  cancelRun, followBudget, followDecision, followMoves, landVersionCommit, readMainFacts, readReleaseWorkflow, RELEASE_REPOSITORY, resumeRelease, startReleaseRun,
+  watchRelease,
+} from './release-github.mjs';
 import { readReleaseState, writeReleaseState } from './release-state.mjs';
 
 const run = (command) => execSync(command, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -42,6 +45,16 @@ async function main() {
   readReleaseWorkflow(gh);
   let identity;
   const statePath = run('git rev-parse --git-path flujo-release.json');
+  const onFollow = (followed) => {
+    writeReleaseState(statePath, { ...(readReleaseState(statePath) ?? {}), sha: followed.sha, version: followed.version, runId: followed.runId, landed: true });
+    try {
+      run('git fetch origin main');
+      run(`git merge --ff-only ${followed.sha}`);
+    } catch {
+      console.log(`Could not move this checkout to ${followed.sha.slice(0, 8)}; run git pull --ff-only before another release.`);
+    }
+  };
+  let moves;
   if (resume) {
     identity = resumeRelease({ run: gh, runId: resume, checkoutSha: run('git rev-parse HEAD'), checkoutVersion: manifestVersion() });
   } else {
@@ -53,6 +66,21 @@ async function main() {
       if (!SHA.test(state.sha ?? '') || !/^\d+\.\d+\.\d+$/.test(state.version ?? '')) throw new Error(pendingError);
       // Finish an interrupted landing: the record already names the merged main commit.
       if (state.landed && SHA.test(state.localSha ?? '') && run('git rev-parse HEAD') === state.localSha) show(`git reset --hard ${state.sha}`);
+      // A release that stopped because main kept moving continues at the newest main commit (#1591).
+      if (state.landed && state.sha !== run('git rev-parse HEAD')) {
+        const facts = readMainFacts({ run: gh, identity: { sha: state.sha, version: state.version, runId: state.runId } });
+        const decision = followDecision(facts);
+        if (decision.action === 'follow' && facts.main === run('git rev-parse HEAD')) {
+          if (state.runId) cancelRun(gh, state.runId);
+          console.log(`Continuing version ${state.version} at the newest main commit: ${decision.reason}.`);
+          state = { sha: facts.main, version: state.version, localSha: state.localSha, landed: true };
+          writeReleaseState(statePath, state);
+        } else if (decision.action === 'refuse') {
+          throw new Error(`The pending release of ${state.version} cannot continue here: ${decision.reason}`);
+        } else if (decision.action === 'follow') {
+          throw new Error(`Main is at ${facts.main.slice(0, 8)} but this checkout is not; run git pull --ff-only, then npm run release again.`);
+        }
+      }
       if (state.sha !== run('git rev-parse HEAD') || state.version !== manifestVersion()) throw new Error(pendingError);
       console.log(`Continuing prepared version ${state.version} without another version bump.`);
     } else {
@@ -75,12 +103,18 @@ async function main() {
       writeReleaseState(statePath, state);
       show(`git reset --hard ${merged}`);
     }
-    identity = await dispatchRelease({ run: gh, sha: state.sha, version: state.version });
-    state.runId = identity.runId;
-    writeReleaseState(statePath, state);
+    // A merge landing as the run starts moves the release to main's new head, within followDecision's rules (#1616).
+    moves = followMoves({ version: state.version, budget: () => followBudget({ run: gh }) });
+    identity = await startReleaseRun({ run: gh, identity: { sha: state.sha, version: state.version }, retryFailures: false, readMainFirst: true, spendMove: moves.spend });
+    if (identity.sha === state.sha) writeReleaseState(statePath, { ...state, runId: identity.runId });
+    else onFollow(identity);
   }
   console.log(`\nRelease run: https://github.com/${RELEASE_REPOSITORY}/actions/runs/${identity.runId}`);
-  watchRelease({ run: gh, identity });
+  console.log(`Merges into main may wait until the npm packages are out and v${identity.version} is tagged; the Docker image and the installer build from that tag, so merges after it are fine.`
+    + `\nIf its image run fails, rerun that run's failed jobs (find it with: gh run list --repo ${RELEASE_REPOSITORY} --workflow publish-image.yml --branch v${identity.version};`
+    + ` then: gh run rerun <image-run-id> --repo ${RELEASE_REPOSITORY} --failed), then resume this release.`
+    + ` Start a new image run only when there is none for the tag: npm run dockerbuild -- v${identity.version}`);
+  identity = await watchRelease({ run: gh, identity, onFollow, moves });
   const pending = readReleaseState(statePath);
   if (pending) {
     if (pending.sha === identity.sha && pending.version === identity.version) rmSync(statePath);

@@ -16,6 +16,7 @@ import { testModelToolConnection } from './testToolConnection';
 import { inspectAntigravityRuntime } from './adapters/antigravityCliDiscovery';
 import { runAntigravityRecheck } from './adapters/antigravitySignIn';
 import { isRecord } from '@/shared/utils/records';
+import { looksLikeUsageLimit } from '@/backend/execution/flow/retryAfter';
 
 const log = createLogger('backend/services/model/testConnection');
 
@@ -36,6 +37,11 @@ const TRANSPORT_ERROR_PATTERNS = [
   'network',
   'fetch failed',
 ];
+
+/** A provider message as one sentence: no trailing dots, so "… limit." never becomes "… limit..". */
+function asSentence(message: string | undefined, fallback = 'unknown error'): string {
+  return (message ?? '').trim().replace(/[.\s]+$/, '') || fallback;
+}
 
 function looksLikeTransportError(message: string | undefined): boolean {
   if (!message) return false;
@@ -365,39 +371,42 @@ async function attemptOpenRouterMediaConnection(
   }
 }
 
-function buildDiagnosis(sdk: ModelTestAttempt, axiosAttempt: ModelTestAttempt): string {
+function buildDiagnosis(sdk: ModelTestAttempt, axiosAttempt: ModelTestAttempt, modelName: string): string {
   if (sdk.ok && axiosAttempt.ok) {
     return 'Both the SDK and axios reached the provider successfully. The model, key, and base URL are working.';
   }
   if (sdk.ok && !axiosAttempt.ok) {
-    return 'The SDK succeeded but the axios cross-check failed. This is unusual; the model is usable via flows. ' +
-      `axios error: ${axiosAttempt.error?.message ?? 'unknown'}.`;
+    return 'The SDK succeeded but the axios cross-check failed. This is unusual; agents can still use the model. ' +
+      `axios error: ${asSentence(axiosAttempt.error?.message, 'unknown')}.`;
   }
   if (!sdk.ok && axiosAttempt.ok) {
     if (looksLikeTransportError(sdk.error?.message)) {
       return 'The SDK failed with a transport error ("' + (sdk.error?.message ?? '') +
         '") while axios succeeded against the same endpoint and key. This is the keep-alive / "Premature close" ' +
-        'connection-reuse bug, not a provider or key problem. The flow engine now disables keep-alive to avoid it.';
+        'connection-reuse bug, not a provider or key problem. Agents run with keep-alive off to avoid it.';
     }
     return 'The SDK failed but axios succeeded. Likely an SDK/transport issue rather than the provider or key. ' +
-      `SDK error: ${sdk.error?.message ?? 'unknown'}.`;
+      `SDK error: ${asSentence(sdk.error?.message, 'unknown')}.`;
   }
   // Both failed.
   const status = sdk.error?.status ?? axiosAttempt.error?.status;
+  // A used-up allowance comes first: a key or model-name hint after it only misleads.
+  const limit = [sdk.error, axiosAttempt.error].find(looksLikeUsageLimit);
+  if (limit) {
+    const retry = limit.retryAfter ?? limit.headers?.['retry-after'];
+    return `The provider says a usage or rate limit is reached: ${asSentence(limit.message, 'no details')}` +
+      (retry ? ` (retry after ${retry}s)` : '') +
+      '. Wait until the limit resets or use another model' +
+      (modelName.endsWith(':free') ? '; OpenRouter ":free" models have a hard daily limit.' : '.');
+  }
   if (status === 401 || status === 403) {
     return 'Both attempts failed with an auth error. The API key is missing, invalid, or lacks access to this model.';
-  }
-  if (status === 429) {
-    const retry = sdk.error?.retryAfter ?? sdk.error?.headers?.['retry-after'];
-    return 'Both attempts were rate-limited (429) by the provider' +
-      (retry ? ` (retry after ${retry}s)` : '') +
-      '. For OpenRouter ":free" models this is a hard daily/throughput limit — try a paid model or wait.';
   }
   if (status === 404) {
     return 'Both attempts returned 404. The model name is probably wrong for this provider/base URL.';
   }
   return 'Both the SDK and axios failed to reach the provider. ' +
-    `SDK error: ${sdk.error?.message ?? 'unknown'}; axios error: ${axiosAttempt.error?.message ?? 'unknown'}. ` +
+    `SDK error: ${asSentence(sdk.error?.message, 'unknown')}; axios error: ${asSentence(axiosAttempt.error?.message, 'unknown')}. ` +
     'Check the base URL and network connectivity.';
 }
 
@@ -474,7 +483,7 @@ async function testModelTransports(params: ModelTestParams): Promise<ModelTestRe
     const output = kind === 'videos' ? 'video' : 'image';
     const diagnosis = sdk.ok
       ? `Connected successfully. The API key is valid and the model is listed by OpenRouter's dedicated ${output} API. No billable generation was started.`
-      : `OpenRouter ${output} API validation failed: ${sdk.error?.message ?? 'unknown error'}.`;
+      : `OpenRouter ${output} API validation failed: ${asSentence(sdk.error?.message)}.`;
     return {
       ok: sdk.ok,
       model: modelName,
@@ -503,7 +512,9 @@ async function testModelTransports(params: ModelTestParams): Promise<ModelTestRe
     };
     const diagnosis = sdk.ok
       ? `Connected successfully via the ${adapter} adapter. The model and credentials are working.`
-      : `The ${adapter} adapter failed: ${sdk.error?.message ?? 'unknown error'}. ` +
+      : looksLikeUsageLimit(sdk.error)
+        ? `The ${adapter} adapter reached a usage limit: ${asSentence(sdk.error?.message)}.`
+      : `The ${adapter} adapter failed: ${asSentence(sdk.error?.message)}. ` +
         `Check the model name and the ${
         adapter === 'claude-cli'
           ? 'OAuth token (claude setup-token) and that the `claude` CLI is installed'
@@ -534,7 +545,7 @@ async function testModelTransports(params: ModelTestParams): Promise<ModelTestRe
     attemptViaAxios(modelName, baseUrl, apiKey, provider, adapter === 'openai-responses'),
   ]);
 
-  const diagnosis = buildDiagnosis(sdk, axiosAttempt);
+  const diagnosis = buildDiagnosis(sdk, axiosAttempt, modelName);
 
   const result: ModelTestResult = {
     ok: sdk.ok,

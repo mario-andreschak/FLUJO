@@ -10,6 +10,7 @@ import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { contentDisposition } from '@/shared/contentDisposition';
 
 const log = createLogger('app/v1/personas/[personaId]/export/route');
 export const dynamic = 'force-dynamic';
@@ -40,7 +41,7 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
       status: 200,
       headers: {
         'Content-Type': 'application/json; charset=utf-8',
-        'Content-Disposition': `attachment; filename="${artifact.preview.artifact.filename}"`,
+        'Content-Disposition': contentDisposition('attachment', artifact.preview.artifact.filename),
         'X-Content-SHA256': artifact.preview.artifact.sha256,
         'Cache-Control': 'no-store',
       },

@@ -10,6 +10,7 @@ import { checkBaseRevision, currentSharedEditor, recordChange } from '@/backend/
 import { loadSharedItem } from '@/backend/services/sharedItems/load';
 import { parseDeletePlan } from '@/shared/types/deletePlan';
 import { json, getServerConfigByName, validateServerName } from '../../_helpers';
+import { readJsonBody, readJsonBodyOr } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/mcp/servers/[name]/route');
 
@@ -61,7 +62,9 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
 
   try {
     const { name } = await params;
-    const updates = (await request.json()) as Partial<MCPServerConfig>;
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const updates = jsonBody.value as Partial<MCPServerConfig>;
 
     if (!updates || typeof updates !== 'object') {
       return json({ error: 'A config body is required' }, 400);
@@ -129,7 +132,7 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
 
   try {
     const { name } = await params;
-    const plan = parseDeletePlan(await request.json().catch(() => null));
+    const plan = parseDeletePlan(await readJsonBodyOr(request, null));
     if (plan === 'invalid') {
       return json({ success: false, error: 'The choices for deleting this app could not be read.' }, 400);
     }

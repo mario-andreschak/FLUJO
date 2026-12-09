@@ -8,6 +8,7 @@ import { MCPServerConfig } from '@/shared/types/mcp';
 import { formatErrorResponse } from '@/utils/mcp/utils';
 import { createNdjsonStreamResponse } from '@/backend/utils/ndjsonStream';
 import { json } from '../../_helpers';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/mcp/test-connection/stream/route');
 
@@ -46,7 +47,9 @@ async function POST_handler(request: NextRequest) {
     // storedName (the pre-edit server name from the modal) travels as a sibling field so the
     // backend can hydrate masked secret headers from the saved config even after a rename
     // (#137). Strip it off before the rest of the body is treated as the config.
-    const { storedName: incomingStoredName, ...rest } = (await request.json()) as MCPServerConfig & { storedName?: string };
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const { storedName: incomingStoredName, ...rest } = jsonBody.value as MCPServerConfig & { storedName?: string };
     storedName = incomingStoredName;
     config = rest as MCPServerConfig;
   } catch (error) {

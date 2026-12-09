@@ -225,6 +225,20 @@ test('failed release resume reruns only failed jobs of the original run without 
   assert.ok(!result.commands.some(attemptedPublish));
 });
 
+test('a release that failed after its tag resumes even when main has moved on (#1600)', (t) => {
+  const result = runRelease(t, ['--resume', '123'], { RELEASE_TEST_TAG: 'a'.repeat(40), RELEASE_TEST_MAIN_HEAD: 'b'.repeat(40) });
+  assert.deepEqual(result.commands.filter((command) => command.startsWith('gh run rerun')), ['gh run rerun 123 --repo mario-andreschak/FLUJO --failed']);
+  assert.doesNotMatch(result.stderr, /moved away/);
+  assert.ok(!result.commands.some(attemptedPublish));
+});
+
+test('a release that failed before its tag does not resume once main has moved on', (t) => {
+  const result = runRelease(t, ['--resume', '123'], { RELEASE_TEST_MAIN_HEAD: 'b'.repeat(40) });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /moved away from the selected release before it was tagged/);
+  assert.ok(!result.commands.some((command) => command.startsWith('gh run rerun')));
+});
+
 test('an already successful release can be confirmed without rerunning or changing versions', (t) => {
   const result = runRelease(t, ['--resume', '123'], { RELEASE_TEST_RUN_CONCLUSION: 'success' });
   assert.equal(result.status, 0, result.stderr);

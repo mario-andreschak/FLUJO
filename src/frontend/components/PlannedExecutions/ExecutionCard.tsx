@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Alert,
   alpha,
   Box,
   Button,
@@ -158,6 +159,10 @@ const ExecutionCard = ({
   const [runs, setRuns] = useState<RunRecord[] | null>(null);
   const [loadingRuns, setLoadingRuns] = useState(false);
   const [runningNow, setRunningNow] = useState(false);
+  const [runError, setRunError] = useState<string | null>(null);
+  // The server knows whether a "Run now" is still going, also after this page
+  // was left and opened again (#1553).
+  const runBusy = runningNow || status.manualRunning === true;
   const [detail, setDetail] = useState<RunRecord | null>(null);
   const [visibleCount, setVisibleCount] = useState(RUNS_PAGE_SIZE);
   const [folderAnchorEl, setFolderAnchorEl] = useState<null | HTMLElement>(null);
@@ -199,8 +204,16 @@ const ExecutionCard = ({
 
   const handleRunNow = async () => {
     setRunningNow(true);
-    await plannedExecutionsService.runNow(execution.id);
+    setRunError(null);
+    const result = await plannedExecutionsService.runNow(execution.id);
     setRunningNow(false);
+    if (!result.success) {
+      setRunError(result.alreadyRunning
+        ? t('automations.card.alreadyRunning')
+        : result.lostContact
+          ? t('automations.card.runNowLostContact')
+          : t('automations.card.runNowFailed', { error: result.error ?? '' }));
+    }
     if (expanded) {
       void loadRuns();
     }
@@ -563,11 +576,11 @@ const ExecutionCard = ({
                   <IconButton
                     size="small"
                     onClick={handleRunNow}
-                    disabled={runningNow}
+                    disabled={runBusy}
                     aria-label={t('automations.card.runNow')}
                     sx={{ color: 'primary.main' }}
                   >
-                    {runningNow ? <CircularProgress size={18} /> : <PlayArrowIcon fontSize="small" />}
+                    {runBusy ? <CircularProgress size={18} /> : <PlayArrowIcon fontSize="small" />}
                   </IconButton>
                 </span>
               </Tooltip>
@@ -715,8 +728,8 @@ const ExecutionCard = ({
 
         <Tooltip title={t('automations.card.runNow')}>
           <span>
-            <IconButton onClick={handleRunNow} disabled={runningNow} color="primary">
-              {runningNow ? <CircularProgress size={20} /> : <PlayArrowIcon />}
+            <IconButton onClick={handleRunNow} disabled={runBusy} color="primary" aria-label={t('automations.card.runNow')}>
+              {runBusy ? <CircularProgress size={20} /> : <PlayArrowIcon />}
             </IconButton>
           </span>
         </Tooltip>
@@ -763,6 +776,12 @@ const ExecutionCard = ({
           </IconButton>
         </Tooltip>
       </Box>
+      )}
+
+      {runError && (
+        <Alert severity="error" onClose={() => setRunError(null)} sx={{ mx: modern ? 2 : 0, mb: 1 }}>
+          {runError}
+        </Alert>
       )}
 
       <Collapse in={expanded} timeout="auto" unmountOnExit>

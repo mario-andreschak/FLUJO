@@ -3,6 +3,7 @@ import { SnapshotStoreBusyError, snapshotStore } from '@/backend/services/snapsh
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 export const runtime = 'nodejs';
 
@@ -11,12 +12,9 @@ async function POST_handler(request: Request) {
   if (locked) return locked;
   const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;
-  let body: { action?: unknown; confirmation?: unknown };
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid cleanup request' }, { status: 400 });
-  }
+  const jsonBody = await readJsonBody(request);
+  if (!jsonBody.ok) return jsonBody.response;
+  const body: { action?: unknown; confirmation?: unknown } = jsonBody.value;
 
   try {
     if (body.action === 'clean-old') {

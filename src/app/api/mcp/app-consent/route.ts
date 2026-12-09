@@ -10,6 +10,7 @@ import {
   setMcpAppConsent,
   type McpAppConsentDecision,
 } from '@/backend/mcpApps/appConsent';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 function input(request: NextRequest) {
   const serverName = request.nextUrl.searchParams.get('serverName')?.trim();
@@ -50,7 +51,9 @@ async function POST_handler(request: NextRequest) {
   if (notLocal) return notLocal;
   const lock = await assertUnlocked();
   if (lock) return lock;
-  const body = await request.json() as {
+  const jsonBody = await readJsonBody(request);
+  if (!jsonBody.ok) return jsonBody.response;
+  const body = jsonBody.value as {
     serverName?: unknown; uri?: unknown; conversationId?: unknown; decision?: unknown;
   };
   if (

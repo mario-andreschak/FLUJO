@@ -12,6 +12,7 @@ import type { CreateMeetingInput } from '@/shared/types/meeting';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/v1/meetings/route');
 export const dynamic = 'force-dynamic';
@@ -39,12 +40,9 @@ async function GET_handler(request: NextRequest) {
 async function POST_handler(request: NextRequest) {
   const locked = await assertUnlocked({ openai: true });
   if (locked) return locked;
-  let input: CreateMeetingInput;
-  try {
-    input = await request.json() as CreateMeetingInput;
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body.' }, { status: 400 });
-  }
+  const jsonBody = await readJsonBody(request);
+  if (!jsonBody.ok) return jsonBody.response;
+  const input: CreateMeetingInput = jsonBody.value as CreateMeetingInput;
   // Persona identity is a trusted local execution target, not part of the
   // remotely compatible meeting surface. Keep legacy Flow-only meeting calls
   // unchanged while preventing a remote body from selecting a Persona.

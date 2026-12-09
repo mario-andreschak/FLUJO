@@ -132,7 +132,7 @@ export function createNewBetaClient(
   const serverHasStdioOAuth = config.transport === "stdio" && config.isolation === undefined;
   const clientInfo = {
       name: `flujo-${config.name}-client`,
-      version: "3.49.0",
+      version: "3.49.1",
   };
   const clientCapabilities = {
         roots: { listChanged: true },

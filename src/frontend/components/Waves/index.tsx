@@ -33,6 +33,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import PlaygroundCanvas from './PlaygroundCanvas';
 import DayView from './DayView';
 import FactoryObservatoryPanel from './FactoryObservatoryPanel';
+import { useFactoryConfigured } from './useFactoryConfigured';
 import type { PlaygroundMode } from './playgroundGraph';
 
 const log = createLogger('frontend/components/Waves');
@@ -80,7 +81,9 @@ export default function WavesManager({ height = '100%' }: WavesManagerProps) {
   const loadRequest = useRef(0);
   const activeLoad = useRef<AbortController | null>(null);
   const [finishedLoads, setFinishedLoads] = useState(0);
-  const [view, setView] = useWorkspaceUiPreference<WavesView>(VIEW_PREF_KEY, 'day');
+  const [savedView, setView] = useWorkspaceUiPreference<WavesView>(VIEW_PREF_KEY, 'day');
+  const factoryConfigured = useFactoryConfigured();
+  const view: WavesView = savedView === 'factory' && !factoryConfigured ? 'day' : savedView;
   const [mode, setMode] = useWorkspaceUiPreference<PlaygroundMode>(MODE_PREF_KEY, 'simple');
   const [activeWaveId, setActiveWaveId] = useWorkspaceUiPreference<string | null>(ACTIVE_WAVE_PREF_KEY, null);
   const [visiblePackageNames, setVisiblePackageNames] = useState<string[]>([]);
@@ -193,10 +196,12 @@ export default function WavesManager({ height = '100%' }: WavesManagerProps) {
         <HubRoundedIcon sx={{ fontSize: 18 }} />
         {t('waves.playground')}
       </ToggleButton>
-      <ToggleButton value="factory" aria-label="FACTORY swarm">
-        <HubRoundedIcon sx={{ fontSize: 18 }} />
-        FACTORY
-      </ToggleButton>
+      {factoryConfigured && (
+        <ToggleButton value="factory" aria-label="FACTORY swarm">
+          <HubRoundedIcon sx={{ fontSize: 18 }} />
+          FACTORY
+        </ToggleButton>
+      )}
     </ToggleButtonGroup>
   );
 

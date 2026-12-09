@@ -4,6 +4,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { promptRenderer, type PromptRenderOptions } from '@/backend/utils/PromptRenderer';
 import { normalizeExcludedSystemPromptSections } from '@/shared/utils/flujoSystemPrompt';
 import { createLogger } from '@/utils/logger';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('api/flow/prompt-renderer');
 
@@ -34,7 +35,9 @@ async function POST_handler(request: NextRequest): Promise<NextResponse> {
 
   try {
     // Parse the request body
-    const body = await request.json();
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const body = jsonBody.value;
     const { flowId, nodeId, options } = body;
     
     log.debug('Received prompt render request', { flowId, nodeId, options });

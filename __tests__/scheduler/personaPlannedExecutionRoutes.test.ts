@@ -177,6 +177,17 @@ describe('planned execution Persona trust boundary', () => {
     expect(runNowMock).toHaveBeenCalledWith('execution_1');
   });
 
+  it('answers 409 ALREADY_RUNNING when a "Run now" of the same execution is still going (#1553)', async () => {
+    runNowMock.mockResolvedValueOnce({ error: 'already running', busy: true });
+    const busy = await runExecution(request('/api/planned-executions/execution_1'), context);
+    expect(busy.status).toBe(409);
+    await expect(busy.json()).resolves.toEqual({ error: 'already running', code: 'ALREADY_RUNNING' });
+
+    getMock.mockResolvedValueOnce(null);
+    runNowMock.mockResolvedValueOnce({ error: 'No planned execution with id "execution_1"' });
+    expect((await runExecution(request('/api/planned-executions/execution_1'), context)).status).toBe(404);
+  });
+
   it('guards deletion of a Persona-targeted execution before mutation', async () => {
     getMock.mockResolvedValue({
       id: 'execution_1',

@@ -8,6 +8,7 @@ import {
   snapshotRouteError,
   snapshotSessionId,
 } from '../_auth';
+import { contentDisposition } from '@/shared/contentDisposition';
 
 export const runtime = 'nodejs';
 
@@ -27,7 +28,7 @@ async function GET_handler(request: NextRequest): Promise<Response> {
     return new NextResponse(archive.content, {
       headers: {
         'Cache-Control': 'no-store',
-        'Content-Disposition': `attachment; filename="flujo-workspace.snapshot.${archive.encrypted ? 'encrypted.json' : 'zip'}"`,
+        'Content-Disposition': contentDisposition('attachment', `flujo-workspace.snapshot.${archive.encrypted ? 'encrypted.json' : 'zip'}`),
         'Content-Length': String(archive.size),
         'Content-Type': archive.encryptionVersion === 2 ? 'application/vnd.flujo.workspace-snapshot+json' : archive.encrypted ? 'application/json' : 'application/zip',
         'X-Content-Type-Options': 'nosniff',

@@ -13,6 +13,7 @@ import {
 import { CHAT_GOAL_TEXT_LIMIT, type ChatGoalRefusal, type ChatGoalResponse, type ChatGoalUpdate } from '@/shared/types/chatGoal';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 type Params = { params: Promise<{ conversationId: string }> };
 
@@ -57,12 +58,9 @@ async function GET_handler(request: NextRequest, context: Params) {
 async function POST_handler(request: NextRequest, context: Params) {
   const admitted = await admit(request, context);
   if (admitted instanceof NextResponse) return admitted;
-  let body: { text?: unknown };
-  try {
-    body = await request.json();
-  } catch {
-    return refuse('invalid_text', 'Send JSON with the goal as "text".');
-  }
+  const jsonBody = await readJsonBody(request);
+  if (!jsonBody.ok) return jsonBody.response;
+  const body: { text?: unknown } = jsonBody.value;
   const text = typeof body?.text === 'string' ? body.text.trim() : '';
   if (!text) return refuse('invalid_text', 'Say what the goal is.');
   if (text.length > CHAT_GOAL_TEXT_LIMIT) {
@@ -75,12 +73,9 @@ async function POST_handler(request: NextRequest, context: Params) {
 async function PATCH_handler(request: NextRequest, context: Params) {
   const admitted = await admit(request, context);
   if (admitted instanceof NextResponse) return admitted;
-  let body: { action?: unknown };
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'Send JSON with "action": "pause" or "resume".' }, { status: 400 });
-  }
+  const jsonBody = await readJsonBody(request);
+  if (!jsonBody.ok) return jsonBody.response;
+  const body: { action?: unknown } = jsonBody.value;
   if (body?.action === 'resume') {
     const change = await resumeChatGoal(admitted.conversationId);
     if (!('refusal' in change) && !change.goal) return refuse('no_goal', 'This chat has no goal.');

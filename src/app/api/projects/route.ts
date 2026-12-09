@@ -26,6 +26,7 @@ import {
   setActiveProject,
 } from '@/backend/services/projects/projectStore';
 import { assertAgentsCanWorkIn, chatFolderUse, type ChatFolderUse } from '@/backend/services/projects/projectAccess';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/projects/route');
 
@@ -149,7 +150,9 @@ async function POST_handler(request: NextRequest) {
 
   let body: Record<string, unknown>;
   try {
-    const parsed = await request.json();
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const parsed = jsonBody.value;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
     body = parsed as Record<string, unknown>;
   } catch {

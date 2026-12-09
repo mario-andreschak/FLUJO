@@ -5,6 +5,7 @@ import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { probeOAuthSupport } from '@/utils/mcp/oauthProbe';
 import { json } from '../_helpers';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/mcp/oauth-capability/route');
 
@@ -27,13 +28,9 @@ async function POST_handler(request: NextRequest) {
   const _lock = await assertUnlocked();
   if (_lock) return _lock;
 
-  let serverUrl: string | undefined;
-  try {
-    ({ serverUrl } = (await request.json()) as { serverUrl?: string });
-  } catch {
-    log.error('Invalid OAuth capability request body');
-    return json({ error: 'Invalid request body' }, 400);
-  }
+  const jsonBody = await readJsonBody(request);
+  if (!jsonBody.ok) return jsonBody.response;
+  const { serverUrl } = jsonBody.value as { serverUrl?: string };
 
   if (!serverUrl || typeof serverUrl !== 'string') {
     return json({ error: 'Missing serverUrl' }, 400);

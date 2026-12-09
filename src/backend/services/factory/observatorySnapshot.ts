@@ -2,6 +2,12 @@ import type { FactoryObservatorySnapshot } from '@/shared/types/factoryObservato
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 
+/** Whether the observatory settings are present at all; says nothing about whether FACTORY answers. */
+export function factoryObservatoryConfigured(env: Readonly<Record<string, string | undefined>> = process.env): boolean {
+  const { FACTORY_OBSERVATORY_URL: url, FACTORY_OBSERVATORY_TOKEN: token, FACTORY_OBSERVATORY_ID: id } = env;
+  return Boolean(url && token && id);
+}
+
 export async function readFactoryObservatorySnapshot(
   env: Readonly<Record<string, string | undefined>> = process.env,
   fetcher: typeof fetch = fetch,

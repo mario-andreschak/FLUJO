@@ -6,6 +6,7 @@ import { repairFlowWithAI } from '@/backend/services/flow/generateFlow';
 import { autoRepairFlow } from '@/utils/shared/flowAutoRepair';
 import { Flow } from '@/shared/types/flow';
 import { json } from '../_helpers';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/flow/repair/route');
 
@@ -27,7 +28,7 @@ const log = createLogger('app/api/flow/repair/route');
  */
 async function POST_handler(request: NextRequest) {
   try {
-    const body = (await request.json().catch(() => null)) as {
+    const body = (await readJsonBodyOr(request, null)) as {
       flow?: Flow;
       mode?: 'static' | 'ai';
       modelId?: string;

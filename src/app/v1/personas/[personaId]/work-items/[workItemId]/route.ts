@@ -11,6 +11,7 @@ import { EnduringAgentIdSchema, UpdatePersonaWorkItemInputSchema } from '@/share
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/v1/personas/[personaId]/work-items/[workItemId]/route');
 export const dynamic = 'force-dynamic';
@@ -42,7 +43,7 @@ async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
   const locked = await assertUnlocked({ openai: true }); if (locked) return locked;
   const { personaId, workItemId } = await params;
   if (!validIds(personaId, workItemId)) return NextResponse.json({ error: 'WorkItem not found.' }, { status: 404 });
-  const body = await request.json().catch(() => null);
+  const body = await readJsonBodyOr(request, null);
   try {
     return NextResponse.json(await updatePersonaWorkItem(personaId, workItemId, UpdatePersonaWorkItemInputSchema.parse(body)));
   } catch (error) {

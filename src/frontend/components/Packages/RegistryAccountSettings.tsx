@@ -30,7 +30,12 @@ type Feedback = { type: 'success' | 'error' | 'info'; text: string } | null;
  * base-URL override. Tokens are never shown — only a confirmation badge and the
  * publisher handle.
  */
-export default function RegistryAccountSettings() {
+interface RegistryAccountSettingsProps {
+  /** Called when the page opens with a sign-in result to show, so a folded section can open. */
+  onSignInResult?: () => void;
+}
+
+export default function RegistryAccountSettings({ onSignInResult }: RegistryAccountSettingsProps = {}) {
   const { t } = useI18n();
   const [status, setStatus] = useState<RegistryAccountStatus | null>(null);
   const [loading, setLoading] = useState(true);
@@ -76,11 +81,12 @@ export default function RegistryAccountSettings() {
         ? { type: 'success', text: t('packages.account.signedIn') }
         : { type: 'error', text: t('packages.account.oauthFailed') },
     );
+    onSignInResult?.();
     void refresh();
     params.delete('registry_oauth');
     const qs = params.toString();
     window.history.replaceState({}, '', window.location.pathname + (qs ? `?${qs}` : ''));
-  }, [refresh, t]);
+  }, [onSignInResult, refresh, t]);
 
   const handleAuth = async () => {
     setBusy(true);

@@ -7,6 +7,7 @@ import {
   readRuntimeEnvironmentFile,
   writeRuntimeEnvironmentFile,
 } from '@/backend/services/runtimeEnvironment';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 // FLUJO_INSTALLATION_WIDE_ROUTE: edits launcher environment for the whole process.
 
@@ -43,7 +44,9 @@ export async function PUT(request: NextRequest) {
   if (locked) return locked;
 
   try {
-    const body = await request.json() as { values?: Record<string, unknown> };
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const body = jsonBody.value as { values?: Record<string, unknown> };
     if (!body.values || typeof body.values !== 'object' || Array.isArray(body.values)) {
       return NextResponse.json({ error: 'values must be an object' }, { status: 400 });
     }

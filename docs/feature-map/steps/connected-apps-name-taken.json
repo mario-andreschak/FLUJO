@@ -1,0 +1,13 @@
+[
+  { "do": "click", "role": "button", "name": "Connect App" },
+  { "do": "click", "role": "button", "name": "I’m an expert" },
+  { "do": "click", "role": "tab", "name": "Configure & Test" },
+  { "do": "fill", "label": "Server name", "value": "bash" },
+  { "do": "fill", "label": "Run command", "value": "python" },
+  { "do": "click", "role": "button", "name": "Add server" },
+  { "do": "expect-text", "text": "An app named “bash” already exists. Choose another name." },
+  { "do": "expect-state", "role": "textbox", "name": "Server name", "state": "filled" },
+  { "do": "expect-state", "role": "button", "name": "Add server", "state": "enabled" },
+  { "do": "shot", "out": "connected-apps/name-taken.png" },
+  { "do": "aria", "out": "connected-apps/name-taken.yml" }
+]

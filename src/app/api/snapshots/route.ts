@@ -4,6 +4,7 @@ import { isSnapshotRetentionPolicy, type SnapshotRetentionPolicy } from '@/share
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 export const runtime = 'nodejs';
 
@@ -20,12 +21,9 @@ async function PATCH_handler(request: Request) {
   if (locked) return locked;
   const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid snapshot policy request' }, { status: 400 });
-  }
+  const jsonBody = await readJsonBody(request);
+  if (!jsonBody.ok) return jsonBody.response;
+  const body: unknown = jsonBody.value;
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return NextResponse.json({ error: 'Invalid snapshot policy request' }, { status: 400 });
   }

@@ -1,6 +1,7 @@
 "use client";
 
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
+import { contentDispositionFilename } from '@/shared/contentDisposition';
 import type {
   DeletePersonaInput,
   Persona,
@@ -60,9 +61,7 @@ async function json<T>(
 }
 
 function attachmentFilename(response: Response): string {
-  const disposition = response.headers.get('Content-Disposition') ?? '';
-  const match = disposition.match(/filename="([^"]+)"/i);
-  return match?.[1] ?? 'persona-configuration.flujo.json';
+  return contentDispositionFilename(response.headers.get('Content-Disposition')) ?? 'persona-configuration.flujo.json';
 }
 
 export const personaSettingsService = {

@@ -10,6 +10,7 @@ import {
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 const log = createLogger(
   'app/v1/personas/[personaId]/memories/[memoryId]/resolve-conflict/route',
@@ -28,7 +29,7 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
     return NextResponse.json({ error: 'MemoryItem not found.' }, { status: 404 });
   }
 
-  const body = await request.json().catch(() => null);
+  const body = await readJsonBodyOr(request, null);
   const parsed = ResolveMemoryConflictInputSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(

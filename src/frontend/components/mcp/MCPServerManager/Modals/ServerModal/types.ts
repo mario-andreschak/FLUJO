@@ -1,4 +1,5 @@
 import { MCPServerConfig } from '@/utils/mcp';
+import type { AddServerResult } from '@/frontend/hooks/useServerStatus';
 
 export type ServerSetupTab = 'spotlight' | 'marketplace' | 'github' | 'configure' | 'reference' | 'remote';
 
@@ -22,7 +23,7 @@ export type SaveAndAuthenticateResult =
 export interface ServerModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onAdd: (config: MCPServerConfig) => void;
+  onAdd: (config: MCPServerConfig) => Promise<AddServerResult>;
   initialConfig?: MCPServerConfig | null;
   /** Add-mode tab selected by the guided connection wizard. */
   initialTab?: ServerSetupTab;
@@ -49,7 +50,7 @@ export interface RepoInfo {
 
 export interface TabProps {
   initialConfig?: MCPServerConfig | null;
-  onAdd: (config: MCPServerConfig) => void;
+  onAdd: (config: MCPServerConfig) => Promise<AddServerResult>;
   // options.autoTestRun marks a streamlined source handoff. Configure prepares a
   // cloned GitHub source when needed, then advances directly through the test run.
   onUpdate?: (config: MCPServerConfig, options?: { autoTestRun?: boolean }) => void;

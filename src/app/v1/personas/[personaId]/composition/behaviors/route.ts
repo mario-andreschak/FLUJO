@@ -7,6 +7,7 @@ import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/v1/personas/[personaId]/composition/behaviors/route');
 export const dynamic = 'force-dynamic';
@@ -23,7 +24,7 @@ async function POST_handler(
   }
   try {
     return NextResponse.json(await addPersonaCompositionBehavior(
-      personaId, await request.json().catch(() => null),
+      personaId, await readJsonBodyOr(request, null),
     ));
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;

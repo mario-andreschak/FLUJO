@@ -11,6 +11,7 @@ import {
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const SCOPES = new Set<SubflowRecoveryScope>(['branch', 'siblings', 'deepest']);
 
@@ -65,7 +66,9 @@ async function POST_handler(
   }
   let scope: SubflowRecoveryScope;
   try {
-    const body = await request.json() as { scope?: unknown };
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const body = jsonBody.value as { scope?: unknown };
     if (typeof body.scope !== 'string' || !SCOPES.has(body.scope as SubflowRecoveryScope)) {
       return NextResponse.json({ error: 'scope must be branch, siblings, or deepest' }, { status: 400 });
     }
