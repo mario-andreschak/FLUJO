@@ -94,6 +94,11 @@ test('reassesses a release from before #1697 by its kept daily p95 alone', () =>
   assert.deepEqual(validatePersonaSoakNumericEvidence(value, 'acceptance'), []);
   value.metrics[6].eventAppendP95Ms = 209;
   assert.match(validatePersonaSoakNumericEvidence(value, 'acceptance').join(), /flat-event-append-cost contradicts/);
+
+  const mixed = report();
+  measureDay(mixed.metrics[6], 209, 11);
+  delete mixed.metrics[6].eventAppendAttempts;
+  assert.match(validatePersonaSoakNumericEvidence(mixed, 'smoke').join(), /recorded for some days but not others/);
 });
 
 test('re-derives the kept append p95 from every raw measurement', () => {

@@ -62,7 +62,10 @@ export function validatePersonaSoakNumericEvidence(report, mode) {
       errors.push(`${field} must be at least ${MIN_DAILY_LATENCY_SAMPLES}: a p95 of fewer samples is just the slowest one`);
     }
   }
-  if (errors.length === 0) {
+  const daysWithAttempts = metrics.filter(metric => metric.eventAppendAttempts !== undefined).length;
+  if (daysWithAttempts !== 0 && daysWithAttempts !== metrics.length) {
+    errors.push('append measurements are recorded for some days but not others');
+  } else if (errors.length === 0) {
     for (const metric of metrics) errors.push(...appendAttemptErrors(metric, configuration.eventAppendSamplesPerDay));
   }
   const first = metrics[0];
