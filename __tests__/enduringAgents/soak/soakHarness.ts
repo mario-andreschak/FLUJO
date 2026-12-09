@@ -76,6 +76,7 @@ import {
   type PersonaProcessClient,
 } from '../personaProcessBoundaryHarness';
 import { createPersonaFromRole } from '../fixtures/personaFactory';
+import { waitUntil } from '../../helpers/waitFor';
 import { storeRetentionState } from '../fixtures/retentionState';
 import {
   PERSONA_SOAK_EVIDENCE_SCHEMA_VERSION,
@@ -154,7 +155,7 @@ interface ProcessPersona {
 interface ProcessClaim {
   mailboxItem: { id: string };
   activity: { id: string };
-  lease: { fencingToken: number };
+  lease: { fencingToken: number; expiresAt: number };
   fence: {
     workspaceId: string;
     personaId: string;
@@ -973,7 +974,10 @@ export async function exerciseHardCrashProcessBoundary(seed: number): Promise<Js
     });
     if (!before) throw new Error('Hard-crash fault could not claim its Activity.');
     await first.kill();
-    await new Promise((resolve) => setTimeout(resolve, 1_100));
+    // The restarted process may only take over once the dead holder's lease has expired.
+    await waitUntil(() => Date.now() > before.lease.expiresAt, {
+      timeoutMs: 10_000, waitingFor: 'the killed holder\'s lease to expire',
+    });
 
     const restarted = await restartPersonaProcess(environment);
     clients.push(restarted);

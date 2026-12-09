@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import {
-  createPersonaProcessEnvironment, removePersonaProcessEnvironment, startPersonaProcess,
+  createPersonaProcessEnvironment, removePersonaProcessEnvironment, startPersonaProcess, waitFor,
   type PersonaProcessClient, type PersonaProcessEnvironment,
 } from './personaProcessBoundaryHarness';
 
@@ -24,13 +24,11 @@ it.each(['file_written', 'before_publish', 'published'] as const)('recovers a re
   // response, not become an unhandled rejection while the test inspects disk.
   const pending = writer.request({ type: 'restoreRecovery', archive: captured.archive, destination, previewToken, holdAt: checkpoint }, 60_000)
     .then(() => 'unexpected completion', () => 'process exited');
-  const deadline = Date.now() + 30_000;
-  for (;;) {
-    const state = await writer.request<{ checkpoint?: string }>({ type: 'recoveryCheckpoint' });
-    if (state.checkpoint === checkpoint) break;
-    if (Date.now() > deadline) throw new Error(`Restore did not reach ${checkpoint}.`);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
+  await waitFor(
+    () => writer.request<{ checkpoint?: string }>({ type: 'recoveryCheckpoint' }),
+    (state) => state.checkpoint === checkpoint,
+    { timeoutMs: 30_000, description: `the restore to reach ${checkpoint}` },
+  );
   const workspaceRoot = path.join(environment.dataDir, 'workspaces');
   expect((await fs.readdir(workspaceRoot)).includes(destination)).toBe(checkpoint === 'published');
   const exit = await writer.kill();

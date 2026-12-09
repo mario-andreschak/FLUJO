@@ -18,6 +18,7 @@ import { controlPersonaWorkItem, createPersonaWorkItem, updatePersonaWorkItem } 
 import type { PersonaWorkItem } from '@/shared/types/enduringAgent';
 import { runWithWorkspace } from '@/utils/workspace';
 import { createPersonaFromRole } from './fixtures/personaFactory';
+import { waitUntil } from '../helpers/waitFor';
 
 let mockCrashGoalSaveId: string | undefined;
 jest.mock('@/backend/services/enduringAgents/store', () => {
@@ -99,14 +100,6 @@ async function inWorkspace(task: (workspaceId: string) => Promise<void>) {
   await runWithWorkspace(workspaceId, async () => {
     try { await task(workspaceId); } finally { stopPersonaGoalRuntime(); }
   });
-}
-
-async function waitUntil(predicate: () => Promise<boolean>): Promise<void> {
-  const deadline = Date.now() + 3_000;
-  while (!await predicate()) {
-    if (Date.now() >= deadline) throw new Error('Timed out waiting for the durable control transition.');
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
 }
 
 describe('durable ongoing goal dispatch authority', () => {

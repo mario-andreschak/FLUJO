@@ -42,7 +42,7 @@ import {
   synchronizeAssignedWorkItemFromActivity,
   updatePersonaWorkItem,
 } from '@/backend/services/enduringAgents/workItems';
-import { _setPersonaRuntimeClockForTests } from '@/backend/services/enduringAgents/runtimeClock';
+import { _setPersonaRuntimeClockForTests, getPersonaFilesystemClock } from '@/backend/services/enduringAgents/runtimeClock';
 import {
   assertPersonaActivityLease,
   claimNextPersonaActivity,
@@ -165,7 +165,7 @@ describe('ongoing Persona goal runtime', () => {
             if (!cancelled) { fn(); resolveTick(); }
           }); }, ms);
           return { clear: () => { cancelled = true; clearTimeout(timer); }, unref: () => timer.unref() };
-        }, sleep: ms => new Promise(resolve => setTimeout(resolve, ms)) });
+        }, sleep: ms => getPersonaFilesystemClock().sleep(ms) });
       await startPersonaGoalRuntime();
       const submit = submitMock.getMockImplementation()!;
       submitMock.mockImplementation(async (...args: unknown[]) => {
@@ -194,7 +194,7 @@ describe('ongoing Persona goal runtime', () => {
     // sub-second Windows WMI subprocess deadline under parallel CI load.
     _setPersonaRuntimeLockProcessBirthProbeForTests(async (pid) => `win32-v2:${pid}`);
     _setPersonaRuntimeClockForTests({ now: () => now, monotonicNow: () => now,
-      setTimer: () => ({ clear() {}, unref() {} }), sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) });
+      setTimer: () => ({ clear() {}, unref() {} }), sleep: (ms) => getPersonaFilesystemClock().sleep(ms) });
     submitMock.mockImplementation(async (input: SubmitPersonaFlowDispatchInput, options: { validateAdmission?: () => Promise<void> }) => {
       const id = dispatchIdentity(input.personaId, input.idempotencyKey);
       const existing = dispatches.get(id);
