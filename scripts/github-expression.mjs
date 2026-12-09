@@ -36,11 +36,24 @@ function equal(left, right) {
   return toNumber(left) === toNumber(right);
 }
 
-// Each function takes exactly two arguments, as GitHub requires.
+// format('{0} and {1}', a, b): {{ and }} stand for braces; any other brace, or a missing argument, is an error.
+function format(source, ...args) {
+  if (typeof source !== 'string') throw new Error('format needs text as its first argument.');
+  return source.replace(/\{\{|\}\}|\{(\d+)\}|[{}]/g, (match, number) => {
+    if (match === '{{') return '{';
+    if (match === '}}') return '}';
+    if (number === undefined) throw new Error(`format('${source}') has a brace that is not a placeholder.`);
+    if (Number(number) >= args.length) throw new Error(`format('${source}') has no argument ${number}.`);
+    return text(args[Number(number)]);
+  });
+}
+
+// Each function with the number of arguments GitHub requires.
 const FUNCTIONS = {
-  startswith: (value, prefix) => text(value).toLowerCase().startsWith(text(prefix).toLowerCase()),
-  endswith: (value, suffix) => text(value).toLowerCase().endsWith(text(suffix).toLowerCase()),
-  contains: (value, part) => (Array.isArray(value) ? value.some((item) => equal(item, part)) : text(value).toLowerCase().includes(text(part).toLowerCase())),
+  startswith: { arity: [2, 2], run: (value, prefix) => text(value).toLowerCase().startsWith(text(prefix).toLowerCase()) },
+  endswith: { arity: [2, 2], run: (value, suffix) => text(value).toLowerCase().endsWith(text(suffix).toLowerCase()) },
+  contains: { arity: [2, 2], run: (value, part) => (Array.isArray(value) ? value.some((item) => equal(item, part)) : text(value).toLowerCase().includes(text(part).toLowerCase())) },
+  format: { arity: [1, Infinity], run: format },
 };
 
 function evaluateExpression(source, context) {
@@ -89,8 +102,11 @@ function evaluateExpression(source, context) {
           if (!peek(')')) expect(',');
         }
         expect(')');
-        if (args.length !== 2) throw new Error(`The expression "${source}" calls ${token.name} with ${args.length} arguments instead of 2.`);
-        return fn(...args);
+        const [least, most] = fn.arity;
+        if (args.length < least || args.length > most) {
+          throw new Error(`The expression "${source}" calls ${token.name} with ${args.length} arguments instead of ${least === most ? least : `at least ${least}`}.`);
+        }
+        return fn.run(...args);
       }
       return lookup(token.name);
     }

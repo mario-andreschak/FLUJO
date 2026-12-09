@@ -29,12 +29,20 @@ test('names ignore case, and only JSON-style text counts as a number', () => {
   assert.equal(evaluateWorkflowValue("${{ '1e0' == 1 }}", { github }), true);
 });
 
+test('format fills numbered placeholders and keeps doubled braces', () => {
+  assert.equal(evaluateWorkflowValue("${{ format('main run {0}', github.run_id) }}", { github }), 'main run 42');
+  assert.equal(evaluateWorkflowValue("${{ format('{{ {1}{0}', github.run_id, 'x') }}", { github }), '{ x42');
+});
+
 test('quotes inside a string are doubled', () => {
   assert.equal(evaluateWorkflowValue("${{ 'it''s' }}", { github }), "it's");
 });
 
 test('anything this check cannot read is refused, never guessed', () => {
-  assert.throws(() => evaluateWorkflowValue("${{ format('{0}', github.run_id) }}", { github }), /cannot evaluate/);
+  assert.throws(() => evaluateWorkflowValue("${{ hashFiles('package.json') }}", { github }), /cannot evaluate/);
+  assert.throws(() => evaluateWorkflowValue("${{ format('{1}', github.run_id) }}", { github }), /has no argument 1/);
+  assert.throws(() => evaluateWorkflowValue("${{ format('{x}', github.run_id) }}", { github }), /brace that is not a placeholder/);
+  assert.throws(() => evaluateWorkflowValue('${{ format() }}', { github }), /0 arguments instead of at least 1/);
   assert.throws(() => evaluateWorkflowValue('${{ github.run_id > 1 }}', { github }), /cannot read/);
   assert.throws(() => evaluateWorkflowValue('${{ (github.run_id }}', { github }), /missing/);
   assert.throws(() => evaluateWorkflowValue('${{ github.missing }}', { github }), /reads github.missing, which this check cannot evaluate/);
