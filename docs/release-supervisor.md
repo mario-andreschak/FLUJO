@@ -40,8 +40,21 @@ It never acts on two runs of one version. After each rerun it waits until GitHub
 
 The release issue is titled "Release X needs attention", carries the `release-attention` label, and is
 assigned to the owner so GitHub notifies them. It gets a new comment only when what is wrong changes.
-If the supervisor itself fails or runs out of time, it opens or updates a "Release supervisor fails"
-issue.
+The supervisor makes its labels itself the first time it needs them.
+
+More rules:
+- **A release run the supervisor or GitHub's queue cancelled before it started a job did nothing.** It never
+  counts as the version's run, so it is never read as "cancelled by a person".
+- **When main has moved on to a newer version and nothing of this one was published, the version is left
+  unfinished at once.** It is no longer rerun, and its issue is closed.
+- **When a release run passed but the installer, image, release files or full checks are not all done after
+  6 hours, that is reported.** An issue that is still open says what is still being waited for.
+- **One step that fails never stops the other steps of the same run.** The run is still marked failed, so
+  the failure is reported.
+- **A run waits at most 8 minutes in total for reruns to show.** That keeps it inside its 15-minute limit.
+
+If the supervisor itself fails or runs out of time, it opens a "Release supervisor fails" issue once, and
+closes it by itself after its next green run. Brief npm and GitHub errors are retried first.
 
 ## Stopping it
 
