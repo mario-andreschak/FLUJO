@@ -10,7 +10,7 @@ import type { CompletionInput, CompletionResult } from '@/backend/services/model
 import { createPersonaFromRole } from '@/backend/services/enduringAgents/factory';
 import { createPersonaWorkItem } from '@/backend/services/enduringAgents/workItems';
 import { initializePersonaRuntimeLockProcessIdentity } from '@/backend/services/enduringAgents/runtimeLock';
-import { startPersonaGoalRuntime, stopPersonaGoalRuntime } from '@/backend/services/enduringAgents/goalRuntime';
+import { startPersonaGoalRuntime, stopAndDrainPersonaGoalRuntime, stopPersonaGoalRuntime } from '@/backend/services/enduringAgents/goalRuntime';
 import { quiescePersonaFlowDispatcher } from '@/backend/services/enduringAgents/personaDispatcher';
 import { createRoleVersion, saveRoleDefinition, listPersonaActivities, listPersonaMailboxItems, listPersonaWorkItems, getPersonaWorkItem } from '@/backend/services/enduringAgents/store';
 import { mcpService } from '@/backend/services/mcp';
@@ -25,6 +25,7 @@ import terminalFixture from '../../scripts/persona-goal-acceptance/terminal-fixt
 import { unlockPrivateFixtureInCurrentWorkspace } from '../utils/privateProfileFixture';
 import { installApprovedGoalMcp } from './fixtures/approvedGoalMcp';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
+import { waitUntil } from '../helpers/waitFor';
 
 declare global {
   var __personaGoalAcceptanceNativeCodex: typeof import('@openai/codex-sdk').Codex | undefined;
@@ -39,7 +40,8 @@ jest.mock('@openai/codex-sdk', () => {
 const enabled = ['offline', 'live'].includes(process.env.PERSONA_GOAL_ACCEPTANCE_MODE ?? '');
 const timeoutMs = Number(process.env.PERSONA_GOAL_ACCEPTANCE_TIMEOUT_MS ?? 600_000);
 jest.setTimeout(timeoutMs + 60_000);
-const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+// eslint-disable-next-line flujo/no-fixed-sleep-in-tests -- a growing pause before retrying a failed OS identity probe at startup; the probe's own success is the signal waited for
+const retryPause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 const startupIdentity = { attempts: 0, durationMs: 0 };
 
 function completion(content: string | null, toolCall?: OpenAI.ChatCompletionMessageFunctionToolCall): CompletionResult {
@@ -113,7 +115,7 @@ function offlineCompletion(directory: string) {
         return;
       } catch (error) {
         if (attempt === 5) throw error;
-        await sleep(Math.min(attempt * 500, 2_000));
+        await retryPause(Math.min(attempt * 500, 2_000));
       }
     }
   }, 65_000);
@@ -187,8 +189,10 @@ function offlineCompletion(directory: string) {
         let restartAt: number | undefined;
         let roundsBeforeRestart = 0;
         let current = goal;
-        while (Date.now() - startedAt < timeoutMs) {
-          current = await getPersonaWorkItem(personaId, goal.id) ?? current;
+        const goalOwnerId = bundle.persona.id;
+        // A goal that does not settle in time is reported by the checks below.
+        await waitUntil(async () => {
+          current = await getPersonaWorkItem(goalOwnerId, goal.id) ?? current;
           const last = snapshots.at(-1);
           if (JSON.stringify(last?.goal) !== JSON.stringify(current.goal) || last?.status !== current.status) {
             snapshots.push({ at: Date.now(), goal: current.goal, status: current.status });
@@ -196,15 +200,14 @@ function offlineCompletion(directory: string) {
           }
           if (!restarted && (current.goal?.rounds ?? 0) >= 1 && !current.goal?.pendingTaskId) {
             roundsBeforeRestart = current.goal?.rounds ?? 0;
-            stopPersonaGoalRuntime();
-            await sleep(250);
+            await stopAndDrainPersonaGoalRuntime();
             restartAt = Date.now();
             await startPersonaGoalRuntime();
             restarted = true;
           }
-          if (['completed', 'needs_input', 'stopped', 'paused'].includes(current.goal?.state ?? '')) break;
-          await sleep(250);
-        }
+          return ['completed', 'needs_input', 'stopped', 'paused'].includes(current.goal?.state ?? '');
+        }, { timeoutMs: Math.max(0, timeoutMs - (Date.now() - startedAt)), waitingFor: 'the goal to settle' })
+          .catch((error: Error) => { if (!error.message.startsWith('Gave up waiting')) throw error; });
         const external = await acceptanceFixture.verifyFixture(fixtureDir);
         const [items, activities, mailbox] = await Promise.all([listPersonaWorkItems(personaId), listPersonaActivities(personaId), listPersonaMailboxItems(personaId)]);
         const goals = items.filter(item => item.goal);

@@ -84,7 +84,13 @@ const maxModelCalls = Number(process.env.PERSONA_GOAL_ENDURANCE_MAX_MODEL_CALLS 
 const totalTimeoutMs = Number(process.env.PERSONA_GOAL_ENDURANCE_TOTAL_TIMEOUT_MS ?? 0);
 jest.setTimeout(timeoutMs + 60_000);
 
-const sleep = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds));
+/**
+ * Real wall-clock time is what this endurance run measures: how long a goal
+ * stays paused, how long it keeps running, the pause between retries of the
+ * startup OS probe, and the pace of polls that share the fixture's request budget.
+ */
+// eslint-disable-next-line flujo/no-fixed-sleep-in-tests -- real-time endurance run: the durations are the behaviour under test, not a guess at when work is done
+const wallClockPause = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds));
 const iso = (value: number) => new Date(value).toISOString();
 const sha256 = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 
@@ -181,7 +187,7 @@ async function waitFor<T>(
     }
     // Observation shares the fixture's request budget with actual tools. Four
     // polls per second exhaust that budget before a slow model can finish.
-    await sleep(1_000);
+    await wallClockPause(1_000);
   }
   const suffix = lastError instanceof Error ? ' Last error: ' + lastError.message : '';
   throw new Error('Timed out waiting for ' + description + '.' + suffix);
@@ -467,7 +473,7 @@ async function browserObservation(external: { state: any; audit: any[] }) {
         return;
       } catch (error) {
         if (attempt === 5) throw error;
-        await sleep(Math.min(attempt * 500, 2_000));
+        await wallClockPause(Math.min(attempt * 500, 2_000));
       }
     }
   }, 65_000);
@@ -708,7 +714,7 @@ async function browserObservation(external: { state: any; audit: any[] }) {
         .filter(event => event.goalId === goalId && event.action === 'pause')
         .sort((left, right) => right.seq - left.seq)[0];
       if (!pauseEvent) throw new Error('Pause control did not persist a runtime event.');
-      await sleep(pauseMs);
+      await wallClockPause(pauseMs);
       await controlPersonaWorkItem(personaId, goalId, 'retry');
       const retryEvent = (await readPersonaRuntimeEvents(personaId))
         .filter(isGoalControlRuntimeEvent)
@@ -756,7 +762,7 @@ async function browserObservation(external: { state: any; audit: any[] }) {
       );
       let current = await getPersonaWorkItem(personaId, goalId);
       while (Date.now() < targetEnd && current?.goal?.state === 'active') {
-        await sleep(Math.min(1_000, Math.max(50, targetEnd - Date.now())));
+        await wallClockPause(Math.min(1_000, Math.max(50, targetEnd - Date.now())));
         current = await getPersonaWorkItem(personaId, goalId);
       }
       const beforeStop = current;
