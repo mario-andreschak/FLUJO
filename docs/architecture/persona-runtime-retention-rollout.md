@@ -62,11 +62,15 @@ could not check a Persona keeps that Persona's fingerprints. A new failure is
 left aside only once its anomaly is stored, and only a new failure sends the
 workspace back to measuring.
 
-**A record that fails to save is no anomaly** (#1678). The save wrote nothing,
-so there is nothing to protect against: that record is left aside, the rest of
-its collection is still written, and the warning is logged once. Every run that
-may write tries it again, so it is cleaned up by itself once saving works.
-Measuring runs never write, so they keep its fingerprint instead of dropping it.
+**A record that fails to save is no anomaly** (#1678). Each record file is
+replaced whole, so a failed save leaves it either old or cleaned up; a save
+that refuses one record (its own checks) writes nothing. That record is left
+aside, the rest of its collection is still written, and one warning is logged
+the first time. Every run that may write tries it again, so it is cleaned up by
+itself once saving works. Measuring runs never write, so they keep its
+fingerprint instead of dropping it. A new file-system error stops that
+collection for the run, because it may fail every save the same way; the next
+run tries again, and once that record is known to fail the rest go ahead.
 
 The fingerprints are stored apart from the state (`persona_runtime_retention_set_aside`).
 The state is read before every cleanup write; the list only once per run. The
@@ -103,8 +107,8 @@ are not settled yet.
   `executeRetentionPlan` in `retention.ts` takes the grant and refuses one that
   was not issued there. Before every write the grant re-checks the workspace,
   the lock and the stored state.
-- A failed write wrote nothing. The rest of the run carries on and that record
-  is tried again on the next run.
+- A failed write leaves that record old or cleaned up, never half-written. The
+  rest of the run carries on and that record is tried again on the next run.
 - Each record is written atomically. A process killed in the middle of a
   cleanup leaves every record either old or cleaned up, and the stored state
   unchanged; the next run finishes the rest exactly once.

@@ -88,6 +88,8 @@ export interface RetentionExecutionOptions<T> {
   /** Null measures only: nothing is written. */
   grant: PersonaRuntimeRetentionWriteGrant | null;
   onWriteFailure?: (record: T, error: unknown) => void;
+  /** True when a failed save should end this run's writes for the collection. */
+  stopAfterFailure?: (record: T, error: unknown) => boolean;
 }
 
 function serializedBytes(value: unknown): number {
@@ -168,9 +170,9 @@ export function planRetention<T extends { id: string }>(
 
 /**
  * Execute a plan. Without a grant nothing is written. With one, the grant is
- * re-checked before every write. A record that fails to save is reported and
- * the rest are still written: a failed save wrote nothing, so it is no reason
- * to stop.
+ * re-checked before every write. A record that fails to save is reported and,
+ * unless `stopAfterFailure` says otherwise, the rest are still written: each
+ * record file is replaced whole, so a failed save leaves it old or cleaned up.
  */
 export async function executeRetentionPlan<T extends { id: string }>(
   plan: RetentionPlan<T>,
@@ -207,6 +209,11 @@ export async function executeRetentionPlan<T extends { id: string }>(
       result.failed += 1;
       result.failedIds.push(candidate.record.id);
       options.onWriteFailure?.(candidate.record, error);
+      if (options.stopAfterFailure?.(candidate.record, error)) {
+        result.stopped = plan.candidates.length - index - 1;
+        result.untriedIds = plan.candidates.slice(index + 1).map(({ record }) => record.id);
+        break;
+      }
     }
   }
   return result;

@@ -146,9 +146,12 @@ async function storedSetAside(): Promise<string[]> {
 }
 
 /** Make one Activity's cleaned-up save fail every time, until `heal` is called. */
-function failSavingOneActivity(activityId: string) {
+function failSavingOneActivity(
+  activityId: string,
+  failure: () => Error = () => new Error('PersonaActivity updatedAt moved backwards.'),
+) {
   jest.mocked(personaStore.savePersonaActivity).mockImplementation(async (value) => {
-    if (value.id === activityId && value.compactedAt !== undefined) throw new Error('PersonaActivity updatedAt moved backwards.');
+    if (value.id === activityId && value.compactedAt !== undefined) throw failure();
     return actualStore.savePersonaActivity(value);
   });
   return {
@@ -504,6 +507,22 @@ describe('Persona history cleanup on real storage', () => {
     expect(healed.collections.activities).toMatchObject({ compacted: 1, failed: 0 });
     expect((await personaStore.getPersonaActivity(persona.id, stubborn.id))?.compactedAt).toBeDefined();
     expect(await storedSetAside()).toEqual([]);
+  }));
+
+  it('stops a collection on a new file-system error, then goes ahead around that record', async () => fresh(async () => {
+    const { persona, later } = await setup();
+    const [stubborn] = await personaStore.listPersonaActivities(persona.id);
+    failSavingOneActivity(stubborn.id, () => Object.assign(new Error('resource busy or locked'), { code: 'EBUSY' }));
+    await storeRetentionState({ mode: 'active', candidateBaseline: 6 });
+
+    const first = await runPersonaRuntimeRetentionSweep({ now: later });
+    expect(first).toMatchObject({ modeAfter: 'active', anomalies: [] });
+    expect(first.collections.activities).toMatchObject({ compacted: 0, failed: 1, stopped: 2 });
+    expect(first.collections.mailboxItems).toMatchObject({ compacted: 3, failed: 0 });
+
+    const again = await runPersonaRuntimeRetentionSweep({ now: later + HOUR_MS });
+    expect(again).toMatchObject({ modeAfter: 'active', anomalies: [], setAside: 1 });
+    expect(again.collections.activities).toMatchObject({ compacted: 2, failed: 1, stopped: 0 });
   }));
 
   it('keeps a record that failed to save on the list while measuring, so it is no new failure later', async () => fresh(async () => {
