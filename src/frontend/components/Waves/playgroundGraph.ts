@@ -144,8 +144,8 @@ function buildGroups(
       const subtitle = id === '__shared__'
         ? [...new Set(entries.flatMap((entry) => entry.packageNames))].join(' · ')
         : id === '__workspace__'
-          ? copy.workspaceDescription ?? 'Flows created in this workspace'
-          : copy.flowCount?.(entries.length) ?? `${entries.length} ${entries.length === 1 ? 'flow' : 'flows'}`;
+          ? copy.workspaceDescription ?? 'Agents created in this workspace'
+          : copy.flowCount?.(entries.length) ?? `${entries.length} ${entries.length === 1 ? 'agent' : 'agents'}`;
       return {
         id,
         label: groupLabel(id, first, copy),

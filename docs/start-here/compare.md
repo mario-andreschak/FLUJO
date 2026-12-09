@@ -2,7 +2,7 @@
 
 Choose the experience that fits your task, setup and accounts. These products overlap: model connections, MCP tools, schedules, memory and visual workflows are not exclusive to FLUJO.
 
-**Consider FLUJO when you want to assemble reusable agents visually, choose their models and tools, and inspect their work in chat—all in a local installation you operate.** Its Easy editor is a small first step; its Expert graph gives you more control as the task grows. [FLUJO capabilities and limits](capabilities.md).
+**Consider FLUJO when you want to assemble reusable agents visually, choose their models and tools, and inspect their work in chat—all in a local installation you operate.** Its Simple editor is a small first step; its Expert graph gives you more control as the task grows. [FLUJO capabilities and limits](capabilities.md).
 
 The fit descriptions below are editorial judgments based on official documentation checked **October 11, 2026**. They are not performance rankings or results from installing the other products. Features, plans and availability can change.
 

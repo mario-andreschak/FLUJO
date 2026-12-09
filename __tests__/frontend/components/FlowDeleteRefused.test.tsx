@@ -87,7 +87,7 @@ const usage = {
 };
 
 function chooseForJim(option: string) {
-  fireEvent.mouseDown(within(screen.getByRole('group', { name: 'Jim: Persona, Core Flow' })).getByRole('combobox'));
+  fireEvent.mouseDown(within(screen.getByRole('group', { name: 'Jim: Persona, Main agent' })).getByRole('combobox'));
   fireEvent.click(screen.getByRole('option', { name: option }));
 }
 

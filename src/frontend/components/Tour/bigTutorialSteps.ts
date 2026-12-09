@@ -48,8 +48,8 @@ export const BIG_TUTORIAL_STEPS: BigTutorialStep[] = [
   },
   {
     id: 'go-to-chat', path: '/', target: '[data-tour="nav-chat"]', placement: 'bottom',
-    title: 'Let’s start in Chat',
-    body: 'Go to Chat. I’ll use a fresh conversation for this explanation.',
+    title: 'Let’s start in Talk',
+    body: 'Go to Talk. I’ll use a fresh conversation for this explanation.',
     next: 'new-conversation', back: 'intro', advanceOnTargetClick: true,
   },
   {
@@ -151,7 +151,7 @@ export const BIG_TUTORIAL_STEPS: BigTutorialStep[] = [
   {
     id: 'builder-overview', path: '/flows', route: editorRoute,
     target: '[data-tour="flow-builder"]', placement: 'center',
-    title: 'This is the Flow Builder',
+    title: 'This is the agent builder',
     body: 'An agent is a small sequence of steps. Your Chat agent is intentionally simple.',
     next: 'start-node', back: 'edit-chat-agent',
   },
@@ -240,7 +240,7 @@ export const BIG_TUTORIAL_STEPS: BigTutorialStep[] = [
   {
     id: 'save-agent', path: '/flows', route: editorRoute,
     target: '[data-tour="flow-save"]', placement: 'bottom', title: 'Save your improved agent',
-    body: 'Save the change so Chat can use the connected app.',
+    body: 'Save the change so your Chat agent can use the connected app.',
     next: 'wait-for-save', back: 'app-instructions', advanceOnTargetClick: true,
   },
   {

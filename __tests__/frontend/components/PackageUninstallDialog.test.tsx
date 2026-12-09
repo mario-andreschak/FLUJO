@@ -47,7 +47,7 @@ describe('PackageUninstallDialog (#1389)', () => {
     const uninstall = screen.getByRole('button', { name: 'Uninstall' });
     expect(uninstall).toBeDisabled();
 
-    fireEvent.mouseDown(within(screen.getByRole('group', { name: 'Jim: Persona, Core Flow' })).getByRole('combobox'));
+    fireEvent.mouseDown(within(screen.getByRole('group', { name: 'Jim: Persona, Main agent' })).getByRole('combobox'));
     expect(screen.getAllByRole('option').map((option) => option.textContent))
       .toEqual(['My agent', 'Other research', 'Remove it and pause Jim']);
     fireEvent.click(screen.getByRole('option', { name: 'Other research' }));

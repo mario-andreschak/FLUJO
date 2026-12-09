@@ -63,7 +63,7 @@ it('saves a Antigravity CLI connection without a key and removes unsupported gen
 it.each(['antigravity-cli', undefined] as const)('shows an empty key when editing a saved Antigravity CLI local-login connection with adapter %s', adapter => {
   showModel('antigravity-cli', adapter, 'default');
   expect(screen.getByLabelText('API key')).toHaveValue('');
-  expect(screen.getByText(/Optional for your own flows and chats when Antigravity account sign-in is available/)).toBeInTheDocument();
+  expect(screen.getByText(/Optional for your own agents and chats when Antigravity account sign-in is available/)).toBeInTheDocument();
 });
 
 it('says the computer\'s Google sign-in works when the Antigravity models load (#1478)', async () => {

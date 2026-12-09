@@ -40,7 +40,7 @@ describe('HumanTaskCard', () => {
     expect(onAnswer).toHaveBeenCalledWith(
       { toolCallId: 'call-1', requestId: 'req-1' }, 'approve', expect.objectContaining({ digest: 'sha256:abc' }),
     );
-    expect(screen.getByText('Answer saved. The flow goes on.')).toBeInTheDocument();
+    expect(screen.getByText('Answer saved. The agent goes on.')).toBeInTheDocument();
   });
 
   it('sends the changed text in edit mode', async () => {

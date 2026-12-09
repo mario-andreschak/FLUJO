@@ -1,8 +1,8 @@
-# Packages (Extensions)
+# Packages
 
 Routes: `/packages`
 
-Packages bundle a FLUJO setup (agents, models, tool servers by reference, and planned runs) into one shareable file with secrets kept out. On this page the user builds a package with a step-by-step wizard, browses and installs packages published to the online FLUJO package registry, sees and removes installed packages, and signs in to a registry account, which is only needed for publishing. The menu calls this page "Extensions"; the page itself is titled "Packages" and marked "Experimental".
+Packages bundle a FLUJO setup (agents, models, tool servers by reference, and planned runs) into one shareable file with secrets kept out. On this page the user builds a package with a step-by-step wizard, browses and installs packages published to the online FLUJO package registry, sees and removes installed packages, and signs in to a registry account, which is only needed for publishing. The menu and the page both call it "Packages"; it is marked "Experimental".
 
 ## Sub-features
 
@@ -14,8 +14,8 @@ Packages bundle a FLUJO setup (agents, models, tool servers by reference, and pl
 
 ## How to get to it (user POV)
 
-- On a wide window, choose "More" in the top navigation, then the "Experimental" tab in the row below, then "Extensions" (`data-tour="nav-packages"`).
-- On a window 1199 px wide or narrower, choose "Open navigation menu", then "Extensions" under the "Experimental" heading.
+- On a wide window, choose "More" in the top navigation, then the "Experimental" tab in the row below, then "Packages" (`data-tour="nav-packages"`).
+- On a window 1199 px wide or narrower, choose "Open navigation menu", then "Packages" under the "Experimental" heading.
 - On the World page (`/world`): "Explore my world", then "Riverside Market", then "View all" opens this page in a panel inside the World.
 - Open `http://127.0.0.1:<port>/packages`.
 

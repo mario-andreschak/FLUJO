@@ -3,7 +3,7 @@
 An automation can start the moment an MCP server reports something, such as a new
 message, instead of checking a tool on a timer.
 
-Choose **A tool server reports an event** in the automation editor, then pick a server
+Choose **A connected app reports an event** in the automation editor, then pick a server
 and one of its events. Servers that do not report events show a note, and "Watch a tool"
 remains the alternative for them.
 

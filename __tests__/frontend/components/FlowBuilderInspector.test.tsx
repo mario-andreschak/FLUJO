@@ -232,7 +232,7 @@ describe('FlowBuilder InspectorPanel', () => {
     render(<InspectorPanel {...baseProps} selectedNode={null} />);
 
     fireEvent.change(screen.getByLabelText('Agent name'), { target: { value: 'renamed_flow' } });
-    fireEvent.click(screen.getByRole('switch', { name: 'Guided' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Simple' }));
 
     expect(baseProps.onFlowNameChange).toHaveBeenCalledWith('renamed_flow');
     expect(baseProps.onAuthoringModeChange).toHaveBeenCalledWith('advanced');

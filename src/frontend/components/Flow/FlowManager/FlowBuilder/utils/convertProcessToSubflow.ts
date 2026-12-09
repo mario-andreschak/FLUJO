@@ -175,7 +175,7 @@ export function buildProcessToSubflowDraft({
         if (!next) {
           errors.push({
             code: 'missing-edge-node',
-            message: translateOr(t, 'flows.convert.error.missingEdgeNode', `Edge "${edge.id}" points to a missing node. Repair the flow before converting.`, { edge: edge.id }),
+            message: translateOr(t, 'flows.convert.error.missingEdgeNode', `Connection “${edge.id}” points to a missing node. Repair the agent before converting.`, { edge: edge.id }),
             edgeId: edge.id,
           });
           continue;
@@ -305,7 +305,7 @@ export function buildProcessToSubflowDraft({
   };
 
   if (uniqueOutputs.length === 0) {
-    warnings.push(translateOr(t, 'flows.convert.warning.noFollowup', 'No parent follow-up exists; the extracted fan-out will finish inside the child flow.'));
+    warnings.push(translateOr(t, 'flows.convert.warning.noFollowup', 'There is no parent follow-up; the extracted fan-out will finish inside the child agent.'));
   }
 
   const publicInputs = boundaryInputs.map(({ edge: _edge, ...boundary }) => boundary);

@@ -39,7 +39,7 @@ extension, on by default in the normal automation editor.
 | Liveness and reconnect | Dead after three silent heartbeats; reconnect with random jitter and growing waits; heals on the next success; a connection that stopped answering is replaced | `armMcpEventStream`, `src/backend/services/mcp/liveConnection.ts` | `__tests__/scheduler/mcpEventPushPollTriggers.test.ts`, `__tests__/mcp/realEventSource.test.ts` (a separate server process, killed, restarted and hung) |
 | Streamable HTTP routing headers | `Mcp-Name` and `Mcp-Param-*` from `x-mcp-header` (Base64 form when needed); invalid annotations leave the event out of the list | `eventRequestHeaders`, `eventHeaderDeclarations` in `serverEvents.ts` | `__tests__/mcp/mcpEventsPushPoll.test.ts` |
 | Payloads are untrusted | Event content reaches the model only inside the labelled untrusted data block, also when steered into a chat | `composeTriggerPrompt` in `src/backend/services/scheduler/triggerPrompt.ts` | `__tests__/scheduler/mcpEventSteering.test.ts` |
-| Not experimental | Available to everyone in **Automations → A tool server reports an event**; no feature switch | `src/frontend/components/PlannedExecutions/McpEventPanel.tsx` | `__tests__/scheduler/mcpEventSchedulerLifecycle.test.ts` |
+| Not experimental | Available to everyone in **Automations → A connected app reports an event**; no feature switch | `src/frontend/components/PlannedExecutions/McpEventPanel.tsx` | `__tests__/scheduler/mcpEventSchedulerLifecycle.test.ts` |
 
 User guide: [docs/features/mcp-events.md](../mcp-events.md).
 

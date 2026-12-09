@@ -35,7 +35,7 @@ The [model connection guide](../features/models/connecting.md) covers credential
 
 ## Create an agent and get an answer
 
-1. Open **Agents → Start simple**. The editor calls this the **Easy** view.
+1. Open **Agents → Start simple**. The editor calls this the **Simple** view.
 2. If asked whether AI should help build the agent, choose **No, I’ll build it myself** for this first manual setup.
 3. In **Workflow goal**, enter `Answer the user's question clearly.` and select **Create goal step**.
 4. Select the new **AI step**. In its settings panel, use **Choose an AI** under **AI for this step**, then select the model you tested.
