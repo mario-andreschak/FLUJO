@@ -1,4 +1,5 @@
 const TIMER_PROMISE_MODULES = new Set(['timers/promises', 'node:timers/promises']);
+const TIMER_CALLBACK_MODULES = new Set(['timers', 'node:timers']);
 const GLOBAL_OBJECTS = new Set(['globalThis', 'global', 'window']);
 
 function isLocallyDeclared(scope, name) {
@@ -11,25 +12,31 @@ function isLocallyDeclared(scope, name) {
 
 const isZero = (node) => !node || (node.type === 'Literal' && node.value === 0);
 
-function isGlobalSetTimeout(callee, scope) {
-  if (callee.type === 'Identifier') return callee.name === 'setTimeout' && !isLocallyDeclared(scope, 'setTimeout');
-  return callee.type === 'MemberExpression' && !callee.computed
-    && callee.object.type === 'Identifier' && GLOBAL_OBJECTS.has(callee.object.name)
-    && callee.property.type === 'Identifier' && callee.property.name === 'setTimeout';
+const isPromiseConstructor = (node) => node?.type === 'NewExpression'
+  && node.callee.type === 'Identifier' && node.callee.name === 'Promise';
+
+/** `Promise.race([...])` holding `node` directly in its array: a bounded give-up, not a guess. */
+function isRaceEntry(node) {
+  const array = node.parent;
+  const race = array?.parent;
+  return array?.type === 'ArrayExpression' && race?.type === 'CallExpression' && race.arguments[0] === array
+    && race.callee.type === 'MemberExpression' && !race.callee.computed
+    && race.callee.object.type === 'Identifier' && race.callee.object.name === 'Promise'
+    && race.callee.property.type === 'Identifier' && race.callee.property.name === 'race';
 }
 
-/** The resolve parameter of the nearest `new Promise((resolve) => …)` executor around `node`. */
-function promiseResolveNames(node) {
+/** The resolve parameters of every `new Promise((resolve) => …)` executor around `node`, and those promises. */
+function enclosingPromises(node) {
   const names = new Set();
+  const promises = [];
   for (let current = node.parent; current; current = current.parent) {
     if ((current.type === 'ArrowFunctionExpression' || current.type === 'FunctionExpression')
-        && current.parent?.type === 'NewExpression'
-        && current.parent.callee.type === 'Identifier' && current.parent.callee.name === 'Promise'
-        && current.params[0]?.type === 'Identifier') {
+        && isPromiseConstructor(current.parent) && current.params[0]?.type === 'Identifier') {
       names.add(current.params[0].name);
+      promises.push(current.parent);
     }
   }
-  return names;
+  return { names, promises };
 }
 
 /** `resolve`, or a function that only calls it: `() => resolve()`, `function () { resolve(x); }`. */
@@ -43,6 +50,13 @@ function callsOnly(callback, names) {
   }
   return body.type === 'CallExpression' && body.callee.type === 'Identifier' && names.has(body.callee.name);
 }
+
+const isRequireOf = (node, modules) => node?.type === 'CallExpression'
+  && node.callee.type === 'Identifier' && node.callee.name === 'require'
+  && node.arguments[0]?.type === 'Literal' && modules.has(node.arguments[0].value);
+
+const propertyName = (property) => property.type === 'Property' && !property.computed
+  && (property.key.type === 'Identifier' ? property.key.name : property.key.value);
 
 export default {
   meta: {
@@ -59,26 +73,72 @@ export default {
     },
   },
   create(context) {
-    const timerPromiseNames = new Set();
+    /** Local names of the promise `setTimeout(ms)` from timers/promises. */
+    const promiseSleeps = new Set();
+    /** Local names bound to the whole timers/promises module. */
+    const promiseModules = new Set();
+    /** Local names of the callback `setTimeout(fn, ms)` imported from timers. */
+    const callbackTimers = new Set();
+
+    const remember = (modules, importedName, localName, namespace) => {
+      if (TIMER_PROMISE_MODULES.has(modules)) {
+        if (namespace) promiseModules.add(localName);
+        else if (importedName === 'setTimeout') promiseSleeps.add(localName);
+      } else if (TIMER_CALLBACK_MODULES.has(modules) && !namespace && importedName === 'setTimeout') {
+        callbackTimers.add(localName);
+      }
+    };
+
+    const isPromiseSleep = (callee) => (callee.type === 'Identifier' && promiseSleeps.has(callee.name))
+      || (callee.type === 'MemberExpression' && !callee.computed
+        && callee.object.type === 'Identifier' && promiseModules.has(callee.object.name)
+        && callee.property.type === 'Identifier' && callee.property.name === 'setTimeout');
+
+    const isCallbackTimer = (callee, scope) => {
+      if (callee.type === 'Identifier') {
+        return callbackTimers.has(callee.name)
+          || (callee.name === 'setTimeout' && !isLocallyDeclared(scope, 'setTimeout'));
+      }
+      return callee.type === 'MemberExpression' && !callee.computed
+        && callee.object.type === 'Identifier' && GLOBAL_OBJECTS.has(callee.object.name)
+        && callee.property.type === 'Identifier' && callee.property.name === 'setTimeout';
+    };
+
     return {
       ImportDeclaration(node) {
-        if (!TIMER_PROMISE_MODULES.has(node.source.value)) return;
         for (const specifier of node.specifiers) {
-          if (specifier.type === 'ImportSpecifier' && specifier.imported.name === 'setTimeout') {
-            timerPromiseNames.add(specifier.local.name);
+          if (specifier.type === 'ImportSpecifier') {
+            remember(node.source.value, specifier.imported.name, specifier.local.name, false);
+          } else {
+            remember(node.source.value, undefined, specifier.local.name, true);
+          }
+        }
+      },
+      VariableDeclarator(node) {
+        const modules = new Set([...TIMER_PROMISE_MODULES, ...TIMER_CALLBACK_MODULES]);
+        if (!isRequireOf(node.init, modules)) return;
+        const source = node.init.arguments[0].value;
+        if (node.id.type === 'Identifier') remember(source, undefined, node.id.name, true);
+        if (node.id.type !== 'ObjectPattern') return;
+        for (const property of node.id.properties) {
+          if (property.type === 'Property' && property.value.type === 'Identifier') {
+            remember(source, propertyName(property), property.value.name, false);
           }
         }
       },
       CallExpression(node) {
         const { callee } = node;
-        if (callee.type === 'Identifier' && timerPromiseNames.has(callee.name)) {
-          if (!isZero(node.arguments[0])) context.report({ node, messageId: 'fixedSleep' });
+        if (isPromiseSleep(callee)) {
+          if (!isZero(node.arguments[0]) && !isRaceEntry(node)) context.report({ node, messageId: 'fixedSleep' });
           return;
         }
-        if (!isGlobalSetTimeout(callee, context.sourceCode.getScope(node))) return;
+        if (!isCallbackTimer(callee, context.sourceCode.getScope(node))) return;
         const [callback, delay] = node.arguments;
         if (!callback || isZero(delay)) return;
-        if (callsOnly(callback, promiseResolveNames(node))) context.report({ node, messageId: 'fixedSleep' });
+        const { names, promises } = enclosingPromises(node);
+        if (!callsOnly(callback, names)) return;
+        if (promises.some(isRaceEntry)) return;
+        context.report({ node, messageId: 'fixedSleep' });
       },
     };
   },

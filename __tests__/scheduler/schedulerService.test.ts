@@ -183,7 +183,8 @@ describe('SchedulerService', () => {
     const first = scheduler.fire(execution!, { kind: 'schedule', summary: 'First' });
     await firstStarted;
     const second = scheduler.fire(execution!, { kind: 'schedule', summary: 'Second' });
-    await waitUntil(() => scheduler.inspectOperations([]).overlapQueued === 1);
+    await Promise.race([second, waitUntil(() => scheduler.inspectOperations([]).overlapQueued === 1)]);
+    expect(scheduler.inspectOperations([]).overlapQueued).toBe(1);
     expect(runFlowMock).toHaveBeenCalledTimes(1);
     release();
     const records = await Promise.all([first, second]);

@@ -4,12 +4,21 @@
  * A fixed sleep guesses how long the code under test takes; on a loaded CI
  * machine the guess is wrong and the test fails at random. These helpers wait
  * for the state itself. Jest's test timeout bounds every wait, so a state that
- * never comes still fails the test, with the test's own name; the wait then
- * stops, so it cannot keep Jest from exiting.
+ * never comes still fails the test, with the test's own name. Once that test
+ * has ended the wait stops, so it cannot run on into later tests.
  *
  * Under jest fake timers, setImmediate and setTimeout are faked too: advance
- * them with jest.advanceTimersByTimeAsync instead of using these helpers.
+ * them with jest.advanceTimersByTimeAsync instead (these helpers refuse to run).
+ * Not for `test.concurrent`.
  */
+
+let finishedTests = 0;
+try {
+  afterEach(() => { finishedTests++; });
+} catch {
+  // Imported while a test runs (a lazy require): Jest refuses new hooks then,
+  // and the test's own timeout still bounds the wait.
+}
 
 /** Yield one event-loop turn: pending promise chains and I/O callbacks run first. */
 export const nextTurn = () => new Promise<void>(resolve => setImmediate(resolve));
@@ -17,15 +26,36 @@ export const nextTurn = () => new Promise<void>(resolve => setImmediate(resolve)
 const QUICK_TURNS = 100;
 const POLL_MS = 10;
 
+function assertRealTimers() {
+  if ('clock' in setImmediate || jest.isMockFunction(setImmediate)) {
+    throw new Error('waitUntil needs real timers. Under jest fake timers, use jest.advanceTimersByTimeAsync.');
+  }
+}
+
+export interface WaitOptions {
+  /** Give up after this long, for waits outside a test (afterAll) or longer than the test needs. */
+  timeoutMs?: number;
+  /** What is being waited for, for the error message. */
+  waitingFor?: string;
+}
+
 /**
  * Resolve once `reached()` returns true. It checks once per event-loop turn at
  * first, then every few milliseconds, so work in other processes or threads
  * (a child process, a file watcher) can finish without this loop spinning.
  */
-export async function waitUntil(reached: () => boolean | Promise<boolean>): Promise<void> {
-  const test = expect.getState().currentTestName;
+export async function waitUntil(
+  reached: () => boolean | Promise<boolean>,
+  { timeoutMs, waitingFor = 'the condition' }: WaitOptions = {},
+): Promise<void> {
+  assertRealTimers();
+  const test = finishedTests;
+  const started = performance.now();
   for (let turn = 0; !(await reached()); turn++) {
-    if (expect.getState().currentTestName !== test) throw new Error(`Gave up waiting: "${test}" has ended`);
+    if (finishedTests !== test) throw new Error(`Gave up waiting for ${waitingFor}: the test has ended`);
+    if (timeoutMs !== undefined && performance.now() - started > timeoutMs) {
+      throw new Error(`Gave up waiting for ${waitingFor} after ${timeoutMs} ms`);
+    }
     if (turn < QUICK_TURNS) await nextTurn();
     else await new Promise<void>(resolve => {
       // eslint-disable-next-line flujo/no-fixed-sleep-in-tests -- the pause between checks of a condition, not a guessed duration
@@ -37,4 +67,4 @@ export async function waitUntil(reached: () => boolean | Promise<boolean>): Prom
 
 /** Resolve once a jest mock has been called at least `count` times. */
 export const waitForCalls = (mock: { mock: { calls: unknown[] } }, count = 1) =>
-  waitUntil(() => mock.mock.calls.length >= count);
+  waitUntil(() => mock.mock.calls.length >= count, { waitingFor: `${count} call(s) of the mock` });

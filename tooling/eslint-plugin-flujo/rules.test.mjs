@@ -122,6 +122,9 @@ tester.run('no-fixed-sleep-in-tests', rules['no-fixed-sleep-in-tests'], {
     "import { setTimeout as delay } from 'node:timers/promises';\nawait delay(0);",
     'function run(setTimeout) { return new Promise(r => setTimeout(r, 20)); }',
     'await new Promise(resolve => { emitter.once("ready", resolve); setTimeout(() => emitter.emit("tick"), 5); });',
+    'await Promise.race([closed, new Promise(resolve => setTimeout(resolve, 10_000))]);',
+    "import { setTimeout as delay } from 'node:timers/promises';\nawait Promise.race([exited, delay(5000)]);",
+    "import { setInterval } from 'node:timers';\nsetInterval(tick, 20);",
   ],
   invalid: [
     { code: 'await new Promise(resolve => setTimeout(resolve, 20));', errors: [{ messageId: 'fixedSleep' }] },
@@ -132,6 +135,12 @@ tester.run('no-fixed-sleep-in-tests', rules['no-fixed-sleep-in-tests'], {
     { code: 'await new Promise<void>(resolve => globalThis.setTimeout(resolve, 100));', errors: [{ messageId: 'fixedSleep' }] },
     { code: "import { setTimeout } from 'node:timers/promises';\nawait setTimeout(25);", errors: [{ messageId: 'fixedSleep' }] },
     { code: "import { setTimeout as delay } from 'timers/promises';\nawait delay(ms);", errors: [{ messageId: 'fixedSleep' }] },
+    { code: "import * as timers from 'node:timers/promises';\nawait timers.setTimeout(20);", errors: [{ messageId: 'fixedSleep' }] },
+    { code: "import timers from 'timers/promises';\nawait timers.setTimeout(20);", errors: [{ messageId: 'fixedSleep' }] },
+    { code: "const { setTimeout: wait } = require('node:timers/promises');\nawait wait(20);", errors: [{ messageId: 'fixedSleep' }] },
+    { code: "const timers = require('timers/promises');\nawait timers.setTimeout(20);", errors: [{ messageId: 'fixedSleep' }] },
+    { code: "import { setTimeout } from 'node:timers';\nawait new Promise(resolve => setTimeout(resolve, 20));", errors: [{ messageId: 'fixedSleep' }] },
+    { code: 'await Promise.all([work, new Promise(resolve => setTimeout(resolve, 20))]);', errors: [{ messageId: 'fixedSleep' }] },
   ],
 });
 
