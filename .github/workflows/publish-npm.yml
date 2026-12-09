@@ -175,7 +175,7 @@ jobs:
     if: ${{ !inputs.diagnose_oidc }}
     needs: [prepare, verify-main, attest]
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 345
     permissions:
       contents: read
       actions: read

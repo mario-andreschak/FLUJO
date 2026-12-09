@@ -8,6 +8,8 @@ import YAML from 'yaml';
 import { diagnoseOidc, redactDiagnostic } from './npm-oidc-diagnostic.mjs';
 import {
   PUBLIC_PACKAGES,
+  PUBLISHED_VISIBILITY_MINIMUM_MS,
+  PUBLISHED_VISIBILITY_TIMEOUT_MS,
   RELEASE_INVENTORY_ASSETS,
   assertCurrentMain,
   assertOidcOnly,
@@ -462,7 +464,63 @@ test('a missing post-publish MCP version becomes visible before the app is publi
   assert.equal(registry.commands.filter(({ args }) => args[0] === 'publish').length, PUBLIC_PACKAGES.length);
 });
 
-test('persistent missing readback stops after fifteen minutes and resumes the original artifacts without republishing', async (t) => {
+test('a version npm shows only twenty minutes after accepting it is still confirmed (#1624)', async (t) => {
+  const candidate = fixture(t);
+  const registry = registryRunner(candidate.manifest);
+  let elapsed = 0;
+  const run = (command, args, options) => {
+    if (args[0] === 'view' && args.includes(`flujo-ai@${VERSION}`) && registry.published.has(`flujo-ai@${VERSION}`) && elapsed < 20 * 60_000) {
+      throw missingPackage();
+    }
+    return registry.run(command, args, options);
+  };
+  const result = await publishCandidate({
+    run, directory: candidate.directory, sha: SHA, version: VERSION, assertCurrent: () => {},
+    now: () => elapsed, wait: async (delay) => { elapsed += delay; },
+  });
+  assert.deepEqual(result, PUBLIC_PACKAGES.map((name) => ({ name, published: true })));
+  assert.ok(elapsed >= 20 * 60_000 && elapsed < 22 * 60_000, 'after the first quarter hour it checks once a minute');
+});
+
+test('the MCP packages and the app share one visibility deadline, and the app still gets its minimum (#1624)', async (t) => {
+  const candidate = fixture(t);
+  const registry = registryRunner(candidate.manifest);
+  const firstKey = `${PUBLIC_PACKAGES[0]}@${VERSION}`;
+  let elapsed = 0;
+  let appUploadedAt;
+  const run = (command, args, options) => {
+    if (args[0] === 'publish' && path.basename(args[1]) === candidate.manifest.packages.find(({ name }) => name === 'flujo-ai').filename) appUploadedAt = elapsed;
+    if (args[0] === 'view' && registry.published.has(args[1]) && (args[1] === `flujo-ai@${VERSION}` || (args[1] === firstKey && elapsed < 100 * 60_000))) {
+      throw missingPackage();
+    }
+    return registry.run(command, args, options);
+  };
+  await assert.rejects(() => publishCandidate({
+    run, directory: candidate.directory, sha: SHA, version: VERSION, assertCurrent: () => {},
+    now: () => elapsed, wait: async (delay) => { elapsed += delay; },
+  }), new RegExp(`npm accepted flujo-ai@${VERSION} but still does not show it after 30 minutes`));
+  assert.ok(appUploadedAt >= 100 * 60_000, 'the app is uploaded only after every MCP package shows');
+  assert.equal(elapsed, appUploadedAt + PUBLISHED_VISIBILITY_MINIMUM_MS, 'past the shared two hours, the app still gets its own half hour');
+});
+
+test('a resume that only uploads the app waits for it from its own upload (#1624)', async (t) => {
+  const candidate = fixture(t);
+  const registry = registryRunner(candidate.manifest, new Map(candidate.manifest.packages
+    .filter(({ name }) => name !== 'flujo-ai').map(({ name, integrity }) => [`${name}@${VERSION}`, integrity])));
+  let elapsed = 0;
+  const run = (command, args, options) => {
+    if (args[0] === 'view' && args[1] === `flujo-ai@${VERSION}` && registry.published.has(args[1]) && elapsed < 20 * 60_000) throw missingPackage();
+    return registry.run(command, args, options);
+  };
+  const result = await publishCandidate({
+    run, directory: candidate.directory, sha: SHA, version: VERSION, assertCurrent: () => {},
+    now: () => elapsed, wait: async (delay) => { elapsed += delay; },
+  });
+  assert.deepEqual(result, PUBLIC_PACKAGES.map((name) => ({ name, published: name === 'flujo-ai' })));
+  assert.deepEqual(registry.commands.filter(({ args }) => args[0] === 'publish').length, 1);
+});
+
+test('persistent missing readback stops after two hours and resumes the original artifacts without republishing', async (t) => {
   const candidate = fixture(t);
   const registry = registryRunner(candidate.manifest);
   const firstKey = `${PUBLIC_PACKAGES[0]}@${VERSION}`;
@@ -479,10 +537,12 @@ test('persistent missing readback stops after fifteen minutes and resumes the or
   await assert.rejects(() => publishCandidate({
     run, directory: candidate.directory, sha: SHA, version: VERSION, assertCurrent: () => {},
     now: () => elapsed, wait: async (delay) => { elapsed += delay; waits += 1; },
-  }), /remains missing.*Resume the original release run's failed jobs/);
-  assert.equal(readbacks, 91);
-  assert.equal(waits, 90);
-  assert.equal(elapsed, 900_000);
+  }), new RegExp(`npm accepted ${PUBLIC_PACKAGES[0]}@${VERSION} but still does not show it after 120 minutes\\. Resume the original release run's failed jobs`));
+  assert.equal(PUBLISHED_VISIBILITY_TIMEOUT_MS, 120 * 60_000);
+  // Every ten seconds for the first quarter hour, then once a minute.
+  assert.equal(waits, 90 + 105);
+  assert.equal(readbacks, waits + 1);
+  assert.equal(elapsed, PUBLISHED_VISIBILITY_TIMEOUT_MS);
   assertOnlyMcpWritten(registry, candidate.manifest);
   assert.deepEqual(await publishCandidate({
     run: registry.run, directory: candidate.directory, sha: SHA, version: VERSION, assertCurrent: () => {},
@@ -500,7 +560,7 @@ test('slow missing responses consume the readback deadline instead of extending 
   let readbacks = 0;
   const run = (command, args, options) => {
     if (args[0] === 'view' && args.includes(firstKey) && registry.published.has(firstKey)) {
-      elapsed += 449_000;
+      elapsed += 4_000_000;
       readbacks += 1;
       throw missingPackage();
     }
@@ -509,10 +569,10 @@ test('slow missing responses consume the readback deadline instead of extending 
   await assert.rejects(() => publishCandidate({
     run, directory: candidate.directory, sha: SHA, version: VERSION, assertCurrent: () => {},
     now: () => elapsed, wait: async (delay) => { elapsed += delay; waits.push(delay); },
-  }), /remains missing/);
+  }), /still does not show it/);
   assert.equal(readbacks, 2);
-  assert.deepEqual(waits, [10_000]);
-  assert.equal(elapsed, 908_000);
+  assert.deepEqual(waits, [60_000]);
+  assert.equal(elapsed, 8_060_000);
 });
 
 for (const [label, failure, response] of [
@@ -636,7 +696,7 @@ test('candidate checksum failure never reaches a registry write', async (t) => {
   assert.equal(registry.commands.length, 0);
 });
 
-function finalizationRunner(manifest, { missing = false, tag = null, existingRuns = {}, main = SHA, compare = 'identical' } = {}) {
+function finalizationRunner(manifest, { missing = false, tag = null, existingRuns = {}, main = SHA, compare = 'identical', watches = [], runStates = [] } = {}) {
   const commands = [];
   const dispatched = new Map();
   let nextRunId = 123;
@@ -653,6 +713,11 @@ function finalizationRunner(manifest, { missing = false, tag = null, existingRun
     if (args[0] === 'api') {
       if (args[1].endsWith('/git/ref/heads/main')) return main;
       if (args[1] === `repos/${REPOSITORY}/compare/${SHA}...main`) return compare;
+      if (/\/actions\/runs\/\d+$/.test(args[1])) {
+        const state = runStates.shift();
+        if (typeof state === 'function') throw state();
+        return JSON.stringify(state);
+      }
       if (args[1].includes('/git/ref/tags/')) {
         if (tag) return JSON.stringify({ object: tag });
         throw Object.assign(new Error('tag not found'), { stderr: 'HTTP 404' });
@@ -672,6 +737,8 @@ function finalizationRunner(manifest, { missing = false, tag = null, existingRun
     }
     if (args[0] === 'release' && args[1] === 'upload') return '';
     assert.ok(args[0] === 'run' && args[1] === 'watch' && args.includes('--exit-status'));
+    const failure = watches.shift();
+    if (failure) throw failure();
     return '';
   };
   return { run, commands };
@@ -731,13 +798,56 @@ test('every release gets the signed dependency inventory after the installer and
   assert.deepEqual(RELEASE_INVENTORY_ASSETS, ['source-lock.sbom.cdx.json', 'release-evidence.json', 'SHA256SUMS']);
   assert.ok(args.includes('--clobber') && args[args.indexOf('--repo') + 1] === REPOSITORY);
 
-  const failed = finalizationRunner(candidate.manifest);
-  await assert.rejects(finalizeCandidate({ directory: candidate.directory, sha: SHA, version: VERSION, run: (command, commandArgs) => {
-    const result = failed.run(command, commandArgs);
-    if (commandArgs[0] === 'run' && commandArgs[1] === 'watch') throw new Error('Child workflow failed');
-    return result;
-  } }), /Child workflow failed/);
+  const failed = finalizationRunner(candidate.manifest, { watches: [childFailed], runStates: [{ status: 'completed', conclusion: 'failure' }] });
+  await assert.rejects(finalizeCandidate({ run: failed.run, directory: candidate.directory, sha: SHA, version: VERSION, ...instantClock() }),
+    new RegExp(`Installer run 123 concluded failure: https://github.com/${REPOSITORY}/actions/runs/123`));
   assert.equal(failed.commands.some(({ args: commandArgs }) => commandArgs[0] === 'release'), false);
+});
+
+const childFailed = () => Object.assign(new Error('Command failed: gh run watch'), { stderr: 'X Run failed' });
+const badGateway = () => Object.assign(new Error('Command failed: gh run watch'),
+  { stderr: 'failed to get jobs: HTTP 502: Server Error (https://api.github.com/repos/x/actions/runs/123/jobs?per_page=100)' });
+const instantClock = () => {
+  let time = 0;
+  return { now: () => time, wait: async (ms) => { time += ms; } };
+};
+const watchedRuns = (github) => github.commands.filter(({ args }) => args[0] === 'run' && args[1] === 'watch').map(({ args }) => args[2]);
+
+test('a brief GitHub 502 while watching the installer keeps watching, and the release finishes (#1624)', async (t) => {
+  const candidate = fixture(t);
+  const github = finalizationRunner(candidate.manifest, { watches: [badGateway], runStates: [badGateway, { status: 'in_progress', conclusion: null }] });
+  await finalizeCandidate({ run: github.run, directory: candidate.directory, sha: SHA, version: VERSION, ...instantClock() });
+  assert.deepEqual(watchedRuns(github), ['123', '123', '124']);
+  assert.equal(github.commands.filter(({ args }) => args[0] === 'release' && args[1] === 'upload').length, 1);
+});
+
+test('a 502 that hid a green installer run lets the release go on to the image', async (t) => {
+  const candidate = fixture(t);
+  const github = finalizationRunner(candidate.manifest, { watches: [badGateway], runStates: [{ status: 'completed', conclusion: 'success' }] });
+  await finalizeCandidate({ run: github.run, directory: candidate.directory, sha: SHA, version: VERSION, ...instantClock() });
+  assert.deepEqual(watchedRuns(github), ['123', '124']);
+});
+
+test('a login error while checking a child run stops at once with the login message (#1624)', async (t) => {
+  const candidate = fixture(t);
+  const badLogin = () => Object.assign(new Error('Command failed: gh api'), { stderr: 'HTTP 401: Bad credentials' });
+  const github = finalizationRunner(candidate.manifest, { watches: [badGateway], runStates: [badLogin] });
+  await assert.rejects(finalizeCandidate({ run: github.run, directory: candidate.directory, sha: SHA, version: VERSION, ...instantClock() }),
+    /GitHub refused the login while reading Installer run 123 \(HTTP 401: Bad credentials\)\. Sign in again with gh auth login/);
+  assert.deepEqual(watchedRuns(github), ['123']);
+  assert.equal(github.commands.some(({ args }) => args[0] === 'release'), false);
+});
+
+test('a brief GitHub 502 while finding the dispatched runs is retried', async (t) => {
+  const candidate = fixture(t);
+  const github = finalizationRunner(candidate.manifest);
+  let failures = 1;
+  await finalizeCandidate({ directory: candidate.directory, sha: SHA, version: VERSION, ...instantClock(), run: (command, args, options) => {
+    if (args[0] === 'run' && args[1] === 'list' && failures-- > 0) throw badGateway();
+    return github.run(command, args, options);
+  } });
+  assert.deepEqual(watchedRuns(github).sort(), ['123', '124']);
+  assert.equal(github.commands.filter(({ args }) => args[0] === 'workflow' && args[1] === 'run').length, 2);
 });
 
 test('a missing npm package stops finalization before any GitHub mutation', async (t) => {
@@ -805,12 +915,10 @@ test('an existing failed child remains a release failure instead of triggering a
     'installer.yml': [{ databaseId: 101, headSha: SHA, headBranch: `v${VERSION}`, event: 'workflow_dispatch' }],
     'publish-image.yml': [{ databaseId: 102, headSha: SHA, headBranch: `v${VERSION}`, event: 'workflow_dispatch' }],
   };
-  const github = finalizationRunner(candidate.manifest, { tag: { type: 'commit', sha: SHA }, existingRuns });
-  await assert.rejects(finalizeCandidate({ directory: candidate.directory, sha: SHA, version: VERSION, run: (command, args) => {
-    const result = github.run(command, args);
-    if (args[0] === 'run' && args[1] === 'watch') throw new Error('Child workflow failed');
-    return result;
-  } }), /Child workflow failed/);
+  const github = finalizationRunner(candidate.manifest, { tag: { type: 'commit', sha: SHA }, existingRuns,
+    watches: [childFailed], runStates: [{ status: 'completed', conclusion: 'failure' }] });
+  await assert.rejects(finalizeCandidate({ run: github.run, directory: candidate.directory, sha: SHA, version: VERSION, ...instantClock() }),
+    /Installer run 101 concluded failure/);
   assert.equal(github.commands.some(({ args }) => args[0] === 'workflow'), false);
 });
 
@@ -836,12 +944,12 @@ test('the Actions graph isolates npm identity and publishes only the tested arti
   assert.equal(attest.steps.some(({ run }) => /npm (?:ci|run build)|npm-release\.mjs prepare/.test(run ?? '')), false,
     'candidate lifecycle scripts must not run with attestation authority');
   assert.equal(attest.steps.filter(({ uses }) => uses?.startsWith('actions/attest@')).length, 2);
-  // Each package may use a fifteen-minute readback window after its
-  // ten-minute publish call. Keep setup/verification time outside that sum.
-  const sequentialPublicationMinutes = PUBLIC_PACKAGES.length * (15 + 10);
-  const setupAndVerificationMinutes = 25;
-  assert.ok(publish['timeout-minutes'] >= sequentialPublicationMinutes + setupAndVerificationMinutes,
-    'the publish job must accommodate every sequential package budget plus setup and verification');
+  // A resumed job may wait up to two hours for main's checks, then each package has a
+  // ten-minute publish call, and all of them share one wait for npm to show them (#1624).
+  const publishJobMinutes = 120 + PUBLIC_PACKAGES.length * 10
+    + (PUBLISHED_VISIBILITY_TIMEOUT_MS + PUBLISHED_VISIBILITY_MINIMUM_MS) / 60_000 + 10;
+  assert.ok(publish['timeout-minutes'] >= publishJobMinutes && publish['timeout-minutes'] <= 360,
+    'the publish job must fit the checks, every upload and the visibility wait, within GitHub\'s six-hour job limit');
   assert.ok(finalize.needs.includes('prepare') && finalize.needs.includes('publish'));
   assert.equal(publish.permissions['id-token'], 'write');
   assert.equal(publish.permissions.contents, 'read');
