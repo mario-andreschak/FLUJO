@@ -35,6 +35,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import type { MCPStreamableConfig } from '@/shared/types/mcp';
 import { stopBackgroundWorkers } from '../helpers/backgroundWorkers';
+import { waitUntil } from '../helpers/waitFor';
 
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({ debug: () => {}, verbose: () => {}, info: () => {}, warn: () => {}, error: () => {} }) }));
 
@@ -79,6 +80,12 @@ function chunk(id: string, delta: unknown, finish: string | null = null): string
     choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
 }
 
+/** The stand-in model's pause between tokens, as `--token-gap` of scripts/flow-turn-benchmark.mjs (20 ms), so results compare. */
+function tokenGap(): Promise<void> {
+  // eslint-disable-next-line flujo/no-fixed-sleep-in-tests -- the stand-in model's pace is what the benchmark measures against, not a guess at when FLUJO is done
+  return new Promise(resolve => setTimeout(resolve, 20));
+}
+
 /** Answers at once, or asks for lookup_order once when the caller's message says [bench:tool]. */
 async function stubModel(request: IncomingMessage, response: ServerResponse): Promise<void> {
   const arrival = now();
@@ -101,13 +108,13 @@ async function stubModel(request: IncomingMessage, response: ServerResponse): Pr
       response.write(chunk(id, {}, 'tool_calls'));
     } else {
       response.write(chunk(id, { role: 'assistant', content: 'Your order A-1 ships today' }));
-      await new Promise(resolve => setTimeout(resolve, 20));
+      await tokenGap();
       response.write(chunk(id, { content: ' from the Main Street store.' }));
       response.write(chunk(id, {}, 'stop'));
     }
     response.end('data: [DONE]\n\n');
   } else {
-    if (!tool) await new Promise(resolve => setTimeout(resolve, 20));
+    if (!tool) await tokenGap();
     call.firstChunk = now();
     const message = tool
       ? { role: 'assistant', content: null, tool_calls: [{ id: 'call_bench_1', type: 'function',
@@ -238,22 +245,19 @@ afterAll(async () => {
 /** Runs keep saving their state briefly after the reply ends; let them finish. */
 async function settle(): Promise<void> {
   const { getFlowRunAdmissionDiagnostics } = await import('@/backend/execution/flow/runAdmission');
-  for (let wait = 0; wait < 400 && getFlowRunAdmissionDiagnostics().activeRuns > 0; wait++) {
-    await new Promise(resolve => setTimeout(resolve, 25));
-  }
+  await waitUntil(() => getFlowRunAdmissionDiagnostics().activeRuns === 0, { timeoutMs: 30_000, waitingFor: 'the runs to finish saving' });
 }
 
 let traceLinesSeen = 0;
 /** Sums the spans of the trace lines the last turn wrote (a streamed run writes its line when it ends). */
 async function readTrace(): Promise<Record<string, number> | undefined> {
   if (!traceFile) return undefined;
-  const deadline = Date.now() + 3000;
   let lines: string[] = [];
-  do {
+  // A turn that wrote no line leaves its spans out rather than failing the measurement.
+  await waitUntil(async () => {
     lines = (await fs.readFile(traceFile, 'utf8').catch(() => '')).split('\n').filter(Boolean);
-    if (lines.length > traceLinesSeen) break;
-    await new Promise(resolve => setTimeout(resolve, 10));
-  } while (Date.now() < deadline);
+    return lines.length > traceLinesSeen;
+  }, { timeoutMs: 3_000, waitingFor: "the turn's trace line" }).catch(() => undefined);
   const totals: Record<string, number> = {};
   for (const line of lines.slice(traceLinesSeen)) {
     for (const span of (JSON.parse(line) as { spans?: Array<{ name: string; start: number; end: number }> }).spans ?? []) {

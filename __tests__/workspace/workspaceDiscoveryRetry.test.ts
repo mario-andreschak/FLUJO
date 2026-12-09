@@ -57,7 +57,6 @@ function discover(codes: unknown[]): Promise<DiscoveryOutcome> {
       codes.push(((await response.clone().json()) as { code?: unknown }).code ?? response.status);
       return response;
     },
-    wait: (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }),
     now: Date.now,
   });
 }

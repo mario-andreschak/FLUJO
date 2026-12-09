@@ -6,6 +6,7 @@ import {
   waitForWorkspaceLayoutReady,
   waitForWorkspaceLayoutRetry,
 } from '@/backend/services/workspace/layoutReadiness';
+import { waitUntil } from '../helpers/waitFor';
 
 afterEach(() => setWorkspaceLayoutPreparation(undefined));
 
@@ -49,10 +50,16 @@ it('reports not started only before any preparation has run or after an explicit
 
 it('lets a request that arrives before startup began preparing wait for it (#757)', async () => {
   setWorkspaceLayoutPreparation(undefined);
+  const startupWaiters = () => globalThis.__flujoStartupWaiters?.size ?? 0;
+  const waitersBefore = startupWaiters();
   const waiting = waitForWorkspaceLayoutReady({ deadline: Date.now() + 5000 });
   let settled = false;
   void waiting.then(() => { settled = true; }, () => { settled = true; });
-  await new Promise(resolve => setTimeout(resolve, 20));
+  // The request either waits for startup to change, or (wrongly) answers at once.
+  await Promise.race([
+    waitUntil(() => startupWaiters() > waitersBefore, { waitingFor: 'the request to wait for startup' }),
+    waiting.catch(() => undefined),
+  ]);
   expect(settled).toBe(false);
   setWorkspaceLayoutPreparation(Promise.resolve());
   await expect(waiting).resolves.toBeUndefined();

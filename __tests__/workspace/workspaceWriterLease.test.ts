@@ -10,6 +10,8 @@ import {
   withWorkspaceProcessMutation,
   withWorkspaceProcessSnapshot,
 } from '@/backend/services/enduringAgents/runtimeLock';
+import { getPersonaFilesystemClock } from '@/backend/services/enduringAgents/runtimeClock';
+import { waitForCalls, waitUntil } from '../helpers/waitFor';
 
 // Use real lock publication/retirement; isolate storage and OS identity only.
 jest.mock('@/utils/storage/backend', () => ({
@@ -32,7 +34,8 @@ const writers = async () => (await fs.readdir(lockRoot).catch(() => [] as string
 const liveForeignOwner = (ownerId: string) => JSON.stringify({ ownerId,
   processInstanceId: 'separate-live-owner', pid: process.pid, processBirthMarkerV2: MARKER,
   workspace: 'writer-lease-test', acquiredAt: 0 });
-const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+/** Every pause of the lock code: a capture or write that waits for another one looks again after each. */
+const lockPauses = () => jest.spyOn(getPersonaFilesystemClock(), 'sleep');
 
 function countWriterPublications() {
   const originalLink = fs.link.bind(fs);
@@ -89,14 +92,18 @@ test('a capture waits for a covered write that is still running', async () => {
   await withWorkspaceProcessMutation(async () => undefined);
   const write = withWorkspaceProcessMutation(async () => { entered(); await held; return 'written'; });
   await running;
+  const pauses = lockPauses();
   let captured = false;
   const capture = withWorkspaceProcessSnapshot(async () => { captured = true; return 'captured'; });
-  await delay(100);
+  // The capture saw the running write and paused to look again, twice; one that
+  // ignored the write would have finished instead.
+  await Promise.race([waitForCalls(pauses, 2), capture]);
   expect(captured).toBe(false);
   // Writes that start while the capture waits do not join the busy registration.
   let lateWritten = false;
   const late = withWorkspaceProcessMutation(async () => { lateWritten = true; });
-  await delay(50);
+  // Joining would take no pause at all; two more rounds of waiting give it every chance to show.
+  await Promise.race([waitForCalls(pauses, pauses.mock.calls.length + 2), late]);
   expect(lateWritten).toBe(false);
   release();
   await expect(write).resolves.toBe('written');
@@ -110,9 +117,11 @@ test('a capture held by another process stops new writes from joining', async ()
   expect(await writers()).toHaveLength(1);
   // Another process holds capture admission for its whole capture.
   await fs.writeFile(admissionPath, liveForeignOwner('00000000-0000-4000-8000-000000000301'));
+  const pauses = lockPauses();
   let written = false;
   const write = withWorkspaceProcessMutation(async () => { written = true; });
-  await delay(150);
+  // The write found the capture admission held and paused to look again, twice.
+  await Promise.race([waitForCalls(pauses, 2), write]);
   expect(written).toBe(false);
   // The idle registration was retired instead of letting the write slip in.
   expect(await writers()).toEqual([]);
@@ -153,8 +162,7 @@ test('an idle registration retires on its own', async () => {
   process.env.FLUJO_WRITER_LEASE_IDLE_MS = '50';
   await withWorkspaceProcessMutation(async () => undefined);
   expect(await writers()).toHaveLength(1);
-  const deadline = Date.now() + 5_000;
-  while ((await writers()).length > 0 && Date.now() < deadline) await delay(25);
+  await waitUntil(async () => (await writers()).length === 0, { waitingFor: 'the idle registration to retire' });
   expect(await writers()).toEqual([]);
 });
 

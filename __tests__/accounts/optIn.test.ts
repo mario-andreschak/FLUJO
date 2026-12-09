@@ -124,17 +124,23 @@ describe('multi-user mode is opt-in', () => {
     const tooSoon = await signInRoute(request('POST', '/api/accounts/session', {}, { name: 'anna', password: PASSWORD }));
     expect(tooSoon.status).toBe(429);
     expect(await tooSoon.json()).toMatchObject({ code: 'SIGN_IN_SLOWED' });
-    await new Promise(resolve => setTimeout(resolve, 1100));
-    const right = await signInRoute(request('POST', '/api/accounts/session', {}, { name: 'ANNA', password: PASSWORD }));
-    expect(right.status).toBe(200);
-    expect(right.headers.get('set-cookie')).toMatch(/HttpOnly; SameSite=Lax; Max-Age=28800/);
-    const cookie = cookieFrom(right);
-    expect(await (await sessionRoute(request('GET', '/api/accounts/session', { cookie }))).json())
-      .toMatchObject({ mode: 'on', user: { name: 'anna', role: 'admin' } });
-    const crossSite = await signInRoute(request('POST', '/api/accounts/session', { origin: 'https://evil.example' }, { name: 'anna', password: PASSWORD }));
-    expect(crossSite.status).toBe(403);
-    expect((await signOutRoute(request('DELETE', '/api/accounts/session', { cookie }))).status).toBe(200);
-    expect((await wrapped(request('GET', '/api/flow', { cookie }))).status).toBe(401);
+    // The one-second slowdown is the behaviour under test: move the clock past it instead of waiting.
+    const realNow = Date.now.bind(Date);
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => realNow() + 1_100);
+    try {
+      const right = await signInRoute(request('POST', '/api/accounts/session', {}, { name: 'ANNA', password: PASSWORD }));
+      expect(right.status).toBe(200);
+      expect(right.headers.get('set-cookie')).toMatch(/HttpOnly; SameSite=Lax; Max-Age=28800/);
+      const cookie = cookieFrom(right);
+      expect(await (await sessionRoute(request('GET', '/api/accounts/session', { cookie }))).json())
+        .toMatchObject({ mode: 'on', user: { name: 'anna', role: 'admin' } });
+      const crossSite = await signInRoute(request('POST', '/api/accounts/session', { origin: 'https://evil.example' }, { name: 'anna', password: PASSWORD }));
+      expect(crossSite.status).toBe(403);
+      expect((await signOutRoute(request('DELETE', '/api/accounts/session', { cookie }))).status).toBe(200);
+      expect((await wrapped(request('GET', '/api/flow', { cookie }))).status).toBe(401);
+    } finally {
+      clock.mockRestore();
+    }
   }, 60_000);
 
   it('keeps owner policy tokens working for the first admin', async () => {

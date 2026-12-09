@@ -35,6 +35,7 @@ import { parseHumanTaskCall } from '@/utils/shared/humanStep';
 import { getHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex';
 import { saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
+import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(30_000);
 
@@ -68,11 +69,11 @@ const post = (requestId: string, body: unknown) => answer(new Request(`http://lo
 }) as never, params(requestId) as never);
 const open = (requestId: string) => read(new Request(`http://localhost/api/human-tasks/${requestId}`) as never, params(requestId) as never);
 
-async function waitFor(check: () => boolean): Promise<void> {
-  for (let attempt = 0; attempt < 200 && !check(); attempt++) {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  expect(check()).toBe(true);
+/** The run's status once it has ended, whether it completed or failed. */
+async function runEnded(conversationId: string): Promise<string | undefined> {
+  const status = () => FlowExecutor.conversationStates.get(conversationId)?.status;
+  await waitUntil(() => status() === 'completed' || status() === 'error', { waitingFor: `run ${conversationId} to end` });
+  return status();
 }
 
 describe('/api/human-tasks', () => {
@@ -137,7 +138,7 @@ describe('/api/human-tasks', () => {
 
     expect(response.status).toBe(202);
     expect(body).toMatchObject({ status: 'decided', repeat: false, receipt: { requestId: view.requestId, outcome: 'submitted' } });
-    await waitFor(() => FlowExecutor.conversationStates.get('answered')?.status === 'completed');
+    expect(await runEnded('answered')).toBe('completed');
     expect(FlowExecutor.conversationStates.get('answered')?.messages.at(-1)?.content).toBe('Sent: Better text.');
 
     // A client that lost the reply can send the same answer again and get the same receipt.
@@ -164,7 +165,7 @@ describe('/api/human-tasks', () => {
     const response = await post(view.requestId, { action: 'decline' });
 
     expect(response.status).toBe(202);
-    await waitFor(() => FlowExecutor.conversationStates.get('declined')?.status === 'completed');
+    expect(await runEnded('declined')).toBe('completed');
     expect(FlowExecutor.conversationStates.get('declined')?.messages.at(-1)?.content).toBe('Not approved.');
   });
 

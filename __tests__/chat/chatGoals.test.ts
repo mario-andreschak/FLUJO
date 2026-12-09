@@ -38,9 +38,11 @@ import { loadConversationState } from '@/backend/execution/flow/loadConversation
 import { GET, PATCH, POST, DELETE } from '@/app/v1/chat/conversations/[conversationId]/goal/route';
 import { POST as CANCEL } from '@/app/v1/chat/conversations/[conversationId]/cancel/route';
 import { loadChatGoal, mutateChatGoal } from '@/backend/services/chatGoals/chatGoalStore';
-import { checkChatGoal } from '@/backend/services/chatGoals/chatGoalRuntime';
+import { checkChatGoal, type ChatGoalCheck } from '@/backend/services/chatGoals/chatGoalRuntime';
+import { getFlowRunEventBus, isFlowSignalEvent } from '@/backend/services/scheduler/flowRunEventBus';
 import { saveCollectionItem, saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
+import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(90_000);
 
@@ -104,6 +106,9 @@ async function answer(response: ServerResponse, body: WireBody) {
 }
 
 let server: Server;
+/** The chat of every run FLUJO announced as finished, in order. */
+const finishedRuns: string[] = [];
+let stopListening: () => void = () => undefined;
 
 beforeAll(async () => {
   server = createServer((request, response) => {
@@ -117,10 +122,14 @@ beforeAll(async () => {
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   mockBaseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+  stopListening = getFlowRunEventBus().subscribe((event) => {
+    if (!isFlowSignalEvent(event)) finishedRuns.push(event.conversationId);
+  });
   await saveItem(StorageKey.MODELS, [{ id: 'goal-model', name: 'goal-fixture', provider: 'openai', adapter: 'openai', ApiKey: '', baseUrl: mockBaseUrl }]);
 });
 
 afterAll(async () => {
+  stopListening();
   server.closeAllConnections();
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
@@ -145,14 +154,27 @@ const personTurn = (conversationId: string, prompt: string) => runFlow({
 });
 
 async function waitFor<T>(read: () => Promise<T>, done: (value: T) => boolean, what: string, timeoutMs = 45_000): Promise<T> {
-  const deadline = Date.now() + timeoutMs;
-  let last: T = await read();
-  while (!done(last)) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}; last value: ${JSON.stringify(last)}`);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    last = await read();
+  let last!: T;
+  try {
+    await waitUntil(async () => done(last = await read()), { timeoutMs, waitingFor: what });
+  } catch (error) {
+    throw new Error(`${(error as Error).message}; last value: ${JSON.stringify(last)}`);
   }
   return last;
+}
+
+/** The looks at a chat's goal that FLUJO has planned or is running; a look is what starts a goal turn. */
+const goalChecksOf = (conversationId: string) => [
+  ...((globalThis as { __flujoChatGoalChecks?: Map<string, unknown> }).__flujoChatGoalChecks?.keys() ?? []),
+].filter((key) => key.endsWith(`\u0000${conversationId}`));
+
+/**
+ * No further goal turn starts: every look FLUJO planned at the chat has run,
+ * and one more look now ends with `status` instead of starting a turn.
+ */
+async function expectNoNextGoalTurn(conversationId: string, status: ChatGoalCheck) {
+  await waitUntil(() => goalChecksOf(conversationId).length === 0, { waitingFor: 'the planned goal checks to finish' });
+  expect(await checkChatGoal(conversationId)).toBe(status);
 }
 
 const goalOf = (conversationId: string) => loadChatGoal(conversationId);
@@ -202,7 +224,7 @@ describe('goals in a chat with an agent', () => {
     expect(state!.messages.at(-1)).toMatchObject({ role: 'assistant', content: 'Checked every file.\nGOAL ACHIEVED' });
 
     // A reached goal starts no more turns.
-    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    await expectNoNextGoalTurn(id, 'achieved');
     expect(requests).toHaveLength(2);
   });
 
@@ -234,7 +256,7 @@ describe('goals in a chat with an agent', () => {
     expect(paused).toMatchObject({ rounds: 3, quietRounds: 3, pause: { reason: 'no_progress' } });
     // The later goal turns nudge the agent to act.
     expect(text(requests[1].messages?.at(-1)?.content)).toContain('Your last reply took no action.');
-    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    await expectNoNextGoalTurn(id, 'paused');
     expect(requests).toHaveLength(3);
 
     planner = (_user, round) => (round === undefined ? 'Sure, I will try.' : 'Report written and checked.\nGOAL ACHIEVED');
@@ -305,7 +327,7 @@ describe('goals in a chat with an agent', () => {
     hold = undefined;
     release();
     await waitFor(() => settledIdle(id), Boolean, 'the stopped turn to end');
-    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    await expectNoNextGoalTurn(id, 'paused');
     expect(requests).toHaveLength(1);
     expect((await goalOf(id))?.state).toBe('paused');
 
@@ -331,8 +353,13 @@ describe('goals in a chat with an agent', () => {
     hold = undefined;
     release();
     await waitFor(() => settledIdle(id), Boolean, 'the running goal turn to end');
+    const runsBefore = finishedRuns.filter((runId) => runId === id).length;
     await personTurn(id, 'How is it going?');
-    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    // The person's finished turn is what makes FLUJO look at the goal again.
+    await waitUntil(() => finishedRuns.filter((runId) => runId === id).length > runsBefore, {
+      waitingFor: "the person's turn to be announced",
+    });
+    await expectNoNextGoalTurn(id, 'paused');
     expect(requests).toHaveLength(2);
     expect((await goalOf(id))?.state).toBe('paused');
 

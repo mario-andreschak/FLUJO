@@ -1,4 +1,5 @@
 import { makeLocalRequest } from '../utils/localRequest';
+import { waitUntil } from '../helpers/waitFor';
 import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: jest.fn(async () => undefined) }));
@@ -67,10 +68,15 @@ it.each([
 });
 
 it('bulk deletion drains more than four cold records with at most four concurrent loads', async () => {
-  let active = 0, maximum = 0;
+  let active = 0, maximum = 0, started = 0;
   (loadCollectionItem as jest.Mock).mockImplementation(async () => {
     maximum = Math.max(maximum, ++active);
-    await new Promise(resolve => setTimeout(resolve, 5));
+    started++;
+    // Each load stays busy until four run at once (or no more are left to start),
+    // so a fifth concurrent load would show in `maximum`. Fewer than four at once
+    // never get there: they give up and the count below shows it.
+    await waitUntil(() => active >= 4 || started === ids.length, { timeoutMs: 1_000, waitingFor: 'four loads at once' })
+      .catch(() => undefined);
     active--;
     return undefined;
   });

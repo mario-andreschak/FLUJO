@@ -14,6 +14,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { provisionOperatorSecret } from '../fixtures/operatorSecret';
+import { waitUntil } from '../helpers/waitFor';
 import { NextRequest } from 'next/server';
 
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({ debug: () => {}, verbose: () => {}, info: () => {}, warn: () => {}, error: () => {} }) }));
@@ -95,7 +96,7 @@ afterAll(async () => {
 /** Runs keep saving their state briefly after the reply ends; let them finish. */
 async function settle() {
   const { getFlowRunAdmissionDiagnostics } = await import('@/backend/execution/flow/runAdmission');
-  for (let wait = 0; wait < 200 && getFlowRunAdmissionDiagnostics().activeRuns > 0; wait++) await new Promise(resolve => setTimeout(resolve, 50));
+  await waitUntil(() => getFlowRunAdmissionDiagnostics().activeRuns === 0, { timeoutMs: 30_000, waitingFor: 'the runs to finish saving' });
 }
 
 function percentile(values: number[], fraction: number): number {
