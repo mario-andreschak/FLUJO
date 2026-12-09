@@ -16,9 +16,12 @@ export { PUBLIC_PACKAGES };
 /** Signed release inventory attached to every GitHub release next to the installer. */
 export const RELEASE_INVENTORY_ASSETS = Object.freeze([SBOM_FILE, EVIDENCE_FILE, CHECKSUM_FILE]);
 const REGISTRY = 'https://registry.npmjs.org';
-const PUBLISHED_INTEGRITY_ATTEMPTS = 91;
+// npm can take well over fifteen minutes to show a version it has accepted
+// ("Your package is being processed"), so the uploads wait for it in hours (#1624).
+export const PUBLISHED_VISIBILITY_TIMEOUT_MS = 150 * 60_000;
+const PUBLISHED_INTEGRITY_QUICK_MS = 15 * 60_000;
 const PUBLISHED_INTEGRITY_DELAY_MS = 10_000;
-const PUBLISHED_INTEGRITY_TIMEOUT_MS = 15 * 60_000;
+const PUBLISHED_INTEGRITY_SLOW_DELAY_MS = 60_000;
 const ARTIFACT_RUN_TIMEOUT_MS = 5 * 60 * 60_000;
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const SHA = /^[a-f0-9]{40}$/;
@@ -141,9 +144,9 @@ export function prepareCandidate({ run, directory, sha, version }) {
   return validateCandidate({ directory, sha, version });
 }
 
-async function confirmPublishedIntegrity({ run, item, version, wait, now, halt }) {
-  const deadline = now() + PUBLISHED_INTEGRITY_TIMEOUT_MS;
-  for (let attempt = 0; attempt < PUBLISHED_INTEGRITY_ATTEMPTS; attempt++) {
+async function confirmPublishedIntegrity({ run, item, version, wait, now, halt, deadline }) {
+  const started = now();
+  for (;;) {
     // Another package of the same batch already failed; that error is reported.
     if (halt?.stopped) return;
     const integrity = readPublishedIntegrity(run, item.name, version);
@@ -152,17 +155,18 @@ async function confirmPublishedIntegrity({ run, item, version, wait, now, halt }
     // Only an explicit missing-version response can be propagation delay.
     // Different bytes, authentication, transport and metadata errors stop now.
     const remaining = deadline - now();
-    if (remaining <= 0 || attempt + 1 === PUBLISHED_INTEGRITY_ATTEMPTS) break;
-    await wait(Math.min(PUBLISHED_INTEGRITY_DELAY_MS, remaining));
+    if (remaining <= 0) break;
+    const delay = now() - started < PUBLISHED_INTEGRITY_QUICK_MS ? PUBLISHED_INTEGRITY_DELAY_MS : PUBLISHED_INTEGRITY_SLOW_DELAY_MS;
+    await wait(Math.min(delay, remaining));
   }
-  throw new Error(`Published ${item.name}@${version} remains missing after the bounded registry checks. Resume the original release run's failed jobs.`);
+  throw new Error(`npm accepted ${item.name}@${version} but still does not show it after ${PUBLISHED_VISIBILITY_TIMEOUT_MS / 3_600_000} hours. Resume the original release run's failed jobs.`);
 }
 
 // Confirm one batch concurrently, so registry propagation is paid once per batch
 // instead of once per package. The first failure in manifest order is reported.
-async function confirmPublishedBatch({ run, items, version, wait, now }) {
+async function confirmPublishedBatch({ run, items, version, wait, now, deadline }) {
   const halt = { stopped: false };
-  const outcomes = await Promise.allSettled(items.map((item) => confirmPublishedIntegrity({ run, item, version, wait, now, halt })
+  const outcomes = await Promise.allSettled(items.map((item) => confirmPublishedIntegrity({ run, item, version, wait, now, halt, deadline })
     .catch((error) => { halt.stopped = true; throw error; })));
   const failure = outcomes.find(({ status }) => status === 'rejected');
   if (failure) throw failure.reason;
@@ -182,16 +186,19 @@ export async function publishCandidate({ run, directory, sha, version, assertCur
   const entries = [...manifest.packages.entries()];
   const batches = [entries.filter(([, item]) => item.name !== 'flujo-ai'), entries.filter(([, item]) => item.name === 'flujo-ai')];
   let onNpm = existing.some((integrity) => integrity !== null);
+  // One visibility deadline for the whole step, counted from the first accepted upload.
+  let deadline;
   for (const batch of batches) {
     const written = [];
     for (const [index, item] of batch) {
       if (existing[index] !== null) continue;
       assertCurrent({ onNpm });
       run('npm', ['publish', path.join(directory, item.filename), '--access', 'public', '--ignore-scripts', '--registry', REGISTRY], { stdio: 'inherit', timeout: 10 * 60_000 });
+      deadline ??= now() + PUBLISHED_VISIBILITY_TIMEOUT_MS;
       onNpm = true;
       written.push(item);
     }
-    await confirmPublishedBatch({ run, items: written, version, wait, now });
+    await confirmPublishedBatch({ run, items: written, version, wait, now, deadline });
   }
   return manifest.packages.map((item, index) => ({ name: item.name, published: existing[index] === null }));
 }

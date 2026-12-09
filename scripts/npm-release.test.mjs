@@ -8,6 +8,7 @@ import YAML from 'yaml';
 import { diagnoseOidc, redactDiagnostic } from './npm-oidc-diagnostic.mjs';
 import {
   PUBLIC_PACKAGES,
+  PUBLISHED_VISIBILITY_TIMEOUT_MS,
   RELEASE_INVENTORY_ASSETS,
   assertCurrentMain,
   assertOidcOnly,
@@ -462,7 +463,25 @@ test('a missing post-publish MCP version becomes visible before the app is publi
   assert.equal(registry.commands.filter(({ args }) => args[0] === 'publish').length, PUBLIC_PACKAGES.length);
 });
 
-test('persistent missing readback stops after fifteen minutes and resumes the original artifacts without republishing', async (t) => {
+test('a version npm shows only twenty minutes after accepting it is still confirmed (#1624)', async (t) => {
+  const candidate = fixture(t);
+  const registry = registryRunner(candidate.manifest);
+  let elapsed = 0;
+  const run = (command, args, options) => {
+    if (args[0] === 'view' && args.includes(`flujo-ai@${VERSION}`) && registry.published.has(`flujo-ai@${VERSION}`) && elapsed < 20 * 60_000) {
+      throw missingPackage();
+    }
+    return registry.run(command, args, options);
+  };
+  const result = await publishCandidate({
+    run, directory: candidate.directory, sha: SHA, version: VERSION, assertCurrent: () => {},
+    now: () => elapsed, wait: async (delay) => { elapsed += delay; },
+  });
+  assert.deepEqual(result, PUBLIC_PACKAGES.map((name) => ({ name, published: true })));
+  assert.ok(elapsed >= 20 * 60_000 && elapsed < 22 * 60_000, 'after the first quarter hour it checks once a minute');
+});
+
+test('persistent missing readback stops after two and a half hours and resumes the original artifacts without republishing', async (t) => {
   const candidate = fixture(t);
   const registry = registryRunner(candidate.manifest);
   const firstKey = `${PUBLIC_PACKAGES[0]}@${VERSION}`;
@@ -479,10 +498,12 @@ test('persistent missing readback stops after fifteen minutes and resumes the or
   await assert.rejects(() => publishCandidate({
     run, directory: candidate.directory, sha: SHA, version: VERSION, assertCurrent: () => {},
     now: () => elapsed, wait: async (delay) => { elapsed += delay; waits += 1; },
-  }), /remains missing.*Resume the original release run's failed jobs/);
-  assert.equal(readbacks, 91);
-  assert.equal(waits, 90);
-  assert.equal(elapsed, 900_000);
+  }), new RegExp(`npm accepted ${PUBLIC_PACKAGES[0]}@${VERSION} but still does not show it after 2.5 hours\\. Resume the original release run's failed jobs`));
+  assert.equal(PUBLISHED_VISIBILITY_TIMEOUT_MS, 150 * 60_000);
+  // Every ten seconds for the first quarter hour, then once a minute.
+  assert.equal(waits, 90 + 135);
+  assert.equal(readbacks, waits + 1);
+  assert.equal(elapsed, PUBLISHED_VISIBILITY_TIMEOUT_MS);
   assertOnlyMcpWritten(registry, candidate.manifest);
   assert.deepEqual(await publishCandidate({
     run: registry.run, directory: candidate.directory, sha: SHA, version: VERSION, assertCurrent: () => {},
@@ -500,7 +521,7 @@ test('slow missing responses consume the readback deadline instead of extending 
   let readbacks = 0;
   const run = (command, args, options) => {
     if (args[0] === 'view' && args.includes(firstKey) && registry.published.has(firstKey)) {
-      elapsed += 449_000;
+      elapsed += 4_000_000;
       readbacks += 1;
       throw missingPackage();
     }
@@ -509,10 +530,10 @@ test('slow missing responses consume the readback deadline instead of extending 
   await assert.rejects(() => publishCandidate({
     run, directory: candidate.directory, sha: SHA, version: VERSION, assertCurrent: () => {},
     now: () => elapsed, wait: async (delay) => { elapsed += delay; waits.push(delay); },
-  }), /remains missing/);
-  assert.equal(readbacks, 2);
-  assert.deepEqual(waits, [10_000]);
-  assert.equal(elapsed, 908_000);
+  }), /still does not show it/);
+  assert.equal(readbacks, 3);
+  assert.deepEqual(waits, [60_000, 60_000]);
+  assert.equal(elapsed, 12_120_000);
 });
 
 for (const [label, failure, response] of [
@@ -884,12 +905,11 @@ test('the Actions graph isolates npm identity and publishes only the tested arti
   assert.equal(attest.steps.some(({ run }) => /npm (?:ci|run build)|npm-release\.mjs prepare/.test(run ?? '')), false,
     'candidate lifecycle scripts must not run with attestation authority');
   assert.equal(attest.steps.filter(({ uses }) => uses?.startsWith('actions/attest@')).length, 2);
-  // Each package may use a fifteen-minute readback window after its
-  // ten-minute publish call. Keep setup/verification time outside that sum.
-  const sequentialPublicationMinutes = PUBLIC_PACKAGES.length * (15 + 10);
-  const setupAndVerificationMinutes = 25;
-  assert.ok(publish['timeout-minutes'] >= sequentialPublicationMinutes + setupAndVerificationMinutes,
-    'the publish job must accommodate every sequential package budget plus setup and verification');
+  // A resumed job may wait up to two hours for main's checks, then each package has a
+  // ten-minute publish call, and all of them share one wait for npm to show them (#1624).
+  const publishJobMinutes = 120 + PUBLIC_PACKAGES.length * 10 + PUBLISHED_VISIBILITY_TIMEOUT_MS / 60_000 + 10;
+  assert.ok(publish['timeout-minutes'] >= publishJobMinutes && publish['timeout-minutes'] <= 360,
+    'the publish job must fit the checks, every upload and the visibility wait, within GitHub\'s six-hour job limit');
   assert.ok(finalize.needs.includes('prepare') && finalize.needs.includes('publish'));
   assert.equal(publish.permissions['id-token'], 'write');
   assert.equal(publish.permissions.contents, 'read');

@@ -14,6 +14,8 @@ with growing pauses; while a run is being watched, only the watch deadline
 bounds those retries. gh is a Go program, so its network errors read
 "connection refused" or "no such host", not Node error codes.
 
+Later in the same release npm took 20 minutes to show the accepted flujo-ai@3.49.2, and the 15-minute registry check failed it. Once npm accepts an upload, the release waits for it in hours (`PUBLISHED_VISIBILITY_TIMEOUT_MS`), within the publish job's time limit.
+
 Enforced by:
 - `scripts/github-run-watch.test.mjs`
 - `scripts/require-release-verification.test.mjs`
