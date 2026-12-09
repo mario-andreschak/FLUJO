@@ -93,67 +93,11 @@ interface SettingsCategory {
 
 const SETTINGS_SECTIONS: SettingsSection[] = [
   {
-    id: 'network',
-    titleKey: 'settings.section.network',
-    descriptionKey: 'settings.section.networkDescription',
-    icon: PublicRoundedIcon,
-    component: NetworkExposureSettings,
-  },
-  {
-    id: 'users',
-    titleKey: 'settings.section.users',
-    descriptionKey: 'settings.section.usersDescription',
-    icon: GroupRoundedIcon,
-    component: UserAccountsSettings,
-  },
-  {
-    id: 'modelAccess',
-    titleKey: 'settings.section.modelAccess',
-    descriptionKey: 'settings.section.modelAccessDescription',
-    icon: LockRoundedIcon,
-    component: ModelAccessSettings,
-  },
-  {
-    id: 'globalEnv',
-    titleKey: 'settings.section.globalEnv',
-    descriptionKey: 'settings.section.globalEnvDescription',
-    icon: DataObjectRoundedIcon,
-    component: GlobalEnvSettings,
-  },
-  {
-    id: 'runtimeEnv',
-    titleKey: 'settings.section.runtimeEnv',
-    descriptionKey: 'settings.section.runtimeEnvDescription',
-    icon: DnsRoundedIcon,
-    component: RuntimeEnvironmentSettings,
-  },
-  {
-    id: 'folderAccess',
-    titleKey: 'settings.section.folderAccess',
-    descriptionKey: 'settings.section.folderAccessDescription',
-    icon: FolderSharedRoundedIcon,
-    component: FolderAccessSettings,
-  },
-  {
-    id: 'mcpStartup',
-    titleKey: 'settings.section.mcpStartup',
-    descriptionKey: 'settings.section.mcpStartupDescription',
-    icon: DnsRoundedIcon,
-    component: McpStartupSettings,
-  },
-  {
-    id: 'encryption',
-    titleKey: 'settings.section.encryption',
-    descriptionKey: 'settings.section.encryptionDescription',
-    icon: LockRoundedIcon,
-    component: EncryptionSettings,
-  },
-  {
-    id: 'backup',
-    titleKey: 'settings.section.backup',
-    descriptionKey: 'settings.section.backupDescription',
-    icon: BackupRoundedIcon,
-    component: BackupSettings,
+    id: 'language',
+    titleKey: 'language.title',
+    descriptionKey: 'language.description',
+    icon: LanguageRoundedIcon,
+    component: LanguageSettings,
   },
   {
     id: 'theme',
@@ -161,13 +105,6 @@ const SETTINGS_SECTIONS: SettingsSection[] = [
     descriptionKey: 'settings.section.themeDescription',
     icon: PaletteRoundedIcon,
     component: ThemeSettings,
-  },
-  {
-    id: 'language',
-    titleKey: 'language.title',
-    descriptionKey: 'language.description',
-    icon: LanguageRoundedIcon,
-    component: LanguageSettings,
   },
   {
     id: 'speech',
@@ -198,11 +135,74 @@ const SETTINGS_SECTIONS: SettingsSection[] = [
     component: UpdateSettings,
   },
   {
+    id: 'backup',
+    titleKey: 'settings.section.backup',
+    descriptionKey: 'settings.section.backupDescription',
+    icon: BackupRoundedIcon,
+    component: BackupSettings,
+  },
+  {
+    id: 'encryption',
+    titleKey: 'settings.section.encryption',
+    descriptionKey: 'settings.section.encryptionDescription',
+    icon: LockRoundedIcon,
+    component: EncryptionSettings,
+  },
+  {
+    id: 'users',
+    titleKey: 'settings.section.users',
+    descriptionKey: 'settings.section.usersDescription',
+    icon: GroupRoundedIcon,
+    component: UserAccountsSettings,
+  },
+  {
+    id: 'network',
+    titleKey: 'settings.section.network',
+    descriptionKey: 'settings.section.networkDescription',
+    icon: PublicRoundedIcon,
+    component: NetworkExposureSettings,
+  },
+  {
     id: 'privacy',
     titleKey: 'settings.section.privacy',
     descriptionKey: 'settings.section.privacyDescription',
     icon: PrivacyTipRoundedIcon,
     component: PrivacySettings,
+  },
+  {
+    id: 'modelAccess',
+    titleKey: 'settings.section.modelAccess',
+    descriptionKey: 'settings.section.modelAccessDescription',
+    icon: LockRoundedIcon,
+    component: ModelAccessSettings,
+  },
+  {
+    id: 'folderAccess',
+    titleKey: 'settings.section.folderAccess',
+    descriptionKey: 'settings.section.folderAccessDescription',
+    icon: FolderSharedRoundedIcon,
+    component: FolderAccessSettings,
+  },
+  {
+    id: 'runtimeEnv',
+    titleKey: 'settings.section.runtimeEnv',
+    descriptionKey: 'settings.section.runtimeEnvDescription',
+    icon: DnsRoundedIcon,
+    component: RuntimeEnvironmentSettings,
+  },
+  {
+    id: 'globalEnv',
+    titleKey: 'settings.section.globalEnv',
+    descriptionKey: 'settings.section.globalEnvDescription',
+    icon: DataObjectRoundedIcon,
+    component: GlobalEnvSettings,
+  },
+  {
+    id: 'mcpStartup',
+    titleKey: 'settings.section.mcpStartup',
+    descriptionKey: 'settings.section.mcpStartupDescription',
+    icon: DnsRoundedIcon,
+    component: McpStartupSettings,
   },
   {
     id: 'experimental',
@@ -213,24 +213,25 @@ const SETTINGS_SECTIONS: SettingsSection[] = [
   },
 ];
 
+/** Everyday sections first; technical ones wait under one "Advanced" heading (#1564). */
 const SETTINGS_CATEGORIES: SettingsCategory[] = [
   {
-    id: 'security',
-    titleKey: 'settings.category.security',
-    descriptionKey: 'settings.category.securityDescription',
-    sectionIds: ['network', 'users', 'modelAccess', 'folderAccess', 'runtimeEnv', 'globalEnv', 'encryption', 'backup'],
+    id: 'everyday',
+    titleKey: 'settings.category.everyday',
+    descriptionKey: 'settings.category.everydayDescription',
+    sectionIds: ['language', 'theme', 'speech', 'chatFiles', 'onboarding', 'updates', 'backup'],
   },
   {
-    id: 'experience',
-    titleKey: 'settings.category.experience',
-    descriptionKey: 'settings.category.experienceDescription',
-    sectionIds: ['theme', 'language', 'speech', 'chatFiles', 'onboarding'],
+    id: 'safety',
+    titleKey: 'settings.category.safety',
+    descriptionKey: 'settings.category.safetyDescription',
+    sectionIds: ['encryption', 'users', 'network', 'privacy'],
   },
   {
-    id: 'system',
-    titleKey: 'settings.category.system',
-    descriptionKey: 'settings.category.systemDescription',
-    sectionIds: ['mcpStartup', 'updates', 'privacy', 'experimental'],
+    id: 'advanced',
+    titleKey: 'settings.category.advanced',
+    descriptionKey: 'settings.category.advancedDescription',
+    sectionIds: ['modelAccess', 'folderAccess', 'runtimeEnv', 'globalEnv', 'mcpStartup', 'experimental'],
   },
 ];
 
@@ -249,7 +250,7 @@ function showSectionInAddress(id: SettingsSectionId): void {
 export default function Settings({ initialSection }: { initialSection?: string } = {}) {
   const theme = useTheme();
   const { t } = useI18n();
-  const [activeSectionId, setActiveSection] = useState<SettingsSectionId>(isSectionId(initialSection) ? initialSection : 'network');
+  const [activeSectionId, setActiveSection] = useState<SettingsSectionId>(isSectionId(initialSection) ? initialSection : 'language');
   const setActiveSectionId = (id: SettingsSectionId) => {
     setActiveSection(id);
     showSectionInAddress(id);

@@ -28,11 +28,11 @@ import {
   Stack,
   Typography
 } from '@mui/material';
-import RefreshIcon from '@mui/icons-material/Refresh';
 import TerminalIcon from '@mui/icons-material/Terminal';
 import CloudIcon from '@mui/icons-material/Cloud';
 import StarIcon from '@mui/icons-material/Star';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 /** A resolved curated server plus its shipped env-var defaults. */
 interface SpotlightCard {
@@ -166,7 +166,7 @@ const SpotlightTab: React.FC<TabProps> = ({ onClose, onHandoff }) => {
             size="small"
             onClick={handleRefresh}
             disabled={isRefreshing}
-            startIcon={isRefreshing ? <CircularProgress size={16} color="inherit" /> : <RefreshIcon />}
+            startIcon={isRefreshing ? <CircularProgress size={16} color="inherit" /> : <ActionIcon.Refresh />}
           >
             {isRefreshing ? t('mcp.spotlight.refreshing') : t('mcp.spotlight.refresh')}
           </Button>

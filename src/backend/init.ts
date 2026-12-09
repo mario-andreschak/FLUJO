@@ -245,6 +245,10 @@ function armRetentionSweep(): void {
     log.info('Armed chat goal sweep (every minute)');
   }
   if (!global.__flujo_retention_cron) {
+    // Antigravity before #1478 copied the Google sign-in into each workspace; a crashed run could leave a copy.
+    void import('@/backend/services/model/adapters/antigravityAcpProfile')
+      .then(({ removePrintModeAntigravityTrees }) => removePrintModeAntigravityTrees())
+      .catch(error => log.warn('Old Antigravity run folders are removed the next time Antigravity is used:', error));
     global.__flujo_retention_cron = new Cron('0 * * * *', { unref: true }, () => {
       void sweepEveryWorkspace('run-resource', () => sweepOldRunResources());
       void sweepEveryWorkspace('unsaved-run tool result', () => sweepUnsavedRunStores());

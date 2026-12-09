@@ -571,37 +571,59 @@ test('MCP packages are written back to back and propagate together before the ap
   assert.deepEqual(result, PUBLIC_PACKAGES.map((name) => ({ name, published: true })));
 });
 
-test('main moving during the MCP readback delay prevents the app write', async (t) => {
+// GitHub's answers about main next to the registry: main.head is main's newest commit and
+// main.compare how it relates to the release commit.
+const withMain = (registryRun, main) => (command, args, options) => {
+  if (command !== 'gh') return registryRun(command, args, options);
+  if (args[1].endsWith('/git/ref/heads/main')) return main.head;
+  assert.equal(args[1], `repos/${REPOSITORY}/compare/${SHA}...main`);
+  return main.compare;
+};
+
+// The first MCP readback misses once, so the release waits while the merge lands.
+function mergeDuringReadback(t, compare) {
   const candidate = fixture(t);
   const registry = registryRunner(candidate.manifest);
+  const main = { head: SHA, compare: 'identical' };
   const firstKey = `${PUBLIC_PACKAGES[0]}@${VERSION}`;
   let firstReadback = true;
-  let current = true;
-  const run = (command, args, options) => {
+  const npm = (command, args, options) => {
     if (args[0] === 'view' && args.includes(firstKey) && registry.published.has(firstKey) && firstReadback) {
       firstReadback = false;
       throw missingPackage();
     }
     return registry.run(command, args, options);
   };
-  await assert.rejects(() => publishCandidate({
-    run, directory: candidate.directory, sha: SHA, version: VERSION,
-    assertCurrent: () => { if (!current) throw new Error('main advanced during propagation'); },
-    wait: async () => { current = false; },
-  }), /main advanced during propagation/);
-  assertOnlyMcpWritten(registry, candidate.manifest);
-});
+  const publishing = publishCandidate({
+    run: withMain(npm, main), directory: candidate.directory, sha: SHA, version: VERSION,
+    wait: async () => Object.assign(main, { head: 'b'.repeat(40), compare }),
+  });
+  return { candidate, registry, publishing };
+}
 
-test('a main advance after the first package prevents publishing the remaining release', async (t) => {
+test('main moving before any package of the version is on npm stops publishing before the first write', async (t) => {
   const candidate = fixture(t);
   const registry = registryRunner(candidate.manifest);
-  let mainChecks = 0;
   await assert.rejects(() => publishCandidate({
-    run: registry.run, directory: candidate.directory, sha: SHA, version: VERSION,
-    assertCurrent: () => { if (++mainChecks > 1) throw new Error('main advanced'); },
-  }), /main advanced/);
-  assert.ok(registry.commands.filter(({ args }) => args[0] === 'publish').length <= 1);
+    run: withMain(registry.run, { head: 'b'.repeat(40), compare: 'ahead' }), directory: candidate.directory, sha: SHA, version: VERSION,
+  }), /moved away from this release/);
+  assert.equal(registry.commands.some(({ args }) => args[0] === 'publish'), false);
 });
+
+test('once npm holds part of the version, a merge into main no longer strands the rest of it (#1619)', async (t) => {
+  const { candidate, registry, publishing } = mergeDuringReadback(t, 'ahead');
+  assert.deepEqual(await publishing, PUBLIC_PACKAGES.map((name) => ({ name, published: true })));
+  const written = registry.commands.filter(({ args }) => args[0] === 'publish').map(({ args }) => path.basename(args.find((argument) => argument.endsWith('.tgz'))));
+  assert.deepEqual(written, candidate.manifest.packages.map(({ filename }) => filename));
+});
+
+for (const compare of ['diverged', 'behind']) {
+  test(`a rewritten main (${compare}) stops the rest of a release that is partly on npm (#1619)`, async (t) => {
+    const { candidate, registry, publishing } = mergeDuringReadback(t, compare);
+    await assert.rejects(publishing, new RegExp(`no longer contains this release \\(compare status ${compare}\\)`));
+    assertOnlyMcpWritten(registry, candidate.manifest);
+  });
+}
 
 test('candidate checksum failure never reaches a registry write', async (t) => {
   const candidate = fixture(t);
@@ -614,7 +636,7 @@ test('candidate checksum failure never reaches a registry write', async (t) => {
   assert.equal(registry.commands.length, 0);
 });
 
-function finalizationRunner(manifest, { missing = false, tag = null, existingRuns = {}, main = SHA } = {}) {
+function finalizationRunner(manifest, { missing = false, tag = null, existingRuns = {}, main = SHA, compare = 'identical' } = {}) {
   const commands = [];
   const dispatched = new Map();
   let nextRunId = 123;
@@ -630,6 +652,7 @@ function finalizationRunner(manifest, { missing = false, tag = null, existingRun
     assert.equal(command, 'gh');
     if (args[0] === 'api') {
       if (args[1].endsWith('/git/ref/heads/main')) return main;
+      if (args[1] === `repos/${REPOSITORY}/compare/${SHA}...main`) return compare;
       if (args[1].includes('/git/ref/tags/')) {
         if (tag) return JSON.stringify({ object: tag });
         throw Object.assign(new Error('tag not found'), { stderr: 'HTTP 404' });
@@ -673,6 +696,25 @@ test('GitHub tags, installer and image runs begin only after all registry artifa
   assert.equal(github.commands.slice(0, firstWatch).filter(({ args }) => args[0] === 'workflow' && args[1] === 'run').length, 2,
     'both builds must be dispatched before a synchronous wait can block the second dispatch');
 });
+
+test('a merge into main between npm publishing and the tag still tags the release commit (#1619)', async (t) => {
+  const candidate = fixture(t);
+  const github = finalizationRunner(candidate.manifest, { main: 'b'.repeat(40), compare: 'ahead' });
+  await finalizeCandidate({ run: github.run, directory: candidate.directory, sha: SHA, version: VERSION });
+  const tag = github.commands.find(({ args }) => args.includes('POST'))?.args;
+  assert.ok(tag?.includes(`ref=refs/tags/v${VERSION}`) && tag.includes(`sha=${SHA}`), 'the tag names the published commit, not main\'s newer head');
+  assert.equal(github.commands.filter(({ args }) => args[0] === 'workflow' && args[1] === 'run').length, 2);
+});
+
+for (const compare of ['diverged', 'behind']) {
+  test(`a rewritten main (${compare}) still stops the tag after npm publishing (#1619)`, async (t) => {
+    const candidate = fixture(t);
+    const github = finalizationRunner(candidate.manifest, { main: 'b'.repeat(40), compare });
+    await assert.rejects(finalizeCandidate({ run: github.run, directory: candidate.directory, sha: SHA, version: VERSION }),
+      new RegExp(`no longer contains this release \\(compare status ${compare}\\)`));
+    assert.equal(github.commands.some(({ args }) => args.includes('POST') || args[0] === 'workflow'), false);
+  });
+}
 
 test('every release gets the signed dependency inventory after the installer and image succeed', async (t) => {
   const candidate = fixture(t);
@@ -839,7 +881,7 @@ test('both release-safety runners install pinned dependencies before the workflo
   assert.ok(install >= 0 && tests > install, 'YAML-dependent checks need a clean lockfile installation first');
 });
 
-test('a resumed finalization with the tag in place finishes after main moved on; without the tag it still refuses (#1600)', async (t) => {
+test('a resumed finalization with the tag in place finishes after main moved on; without the tag a rewritten main still refuses (#1600)', async (t) => {
   const candidate = fixture(t);
   const moved = 'b'.repeat(40);
   const tagged = finalizationRunner(candidate.manifest, { tag: { type: 'commit', sha: SHA }, main: moved });
@@ -848,8 +890,8 @@ test('a resumed finalization with the tag in place finishes after main moved on;
   assert.equal(tagged.commands.filter(({ args }) => args[0] === 'workflow' && args[1] === 'run').length, 2);
   assert.equal(tagged.commands.filter(({ args }) => args[0] === 'release' && args[1] === 'upload').length, 1);
 
-  const untagged = finalizationRunner(candidate.manifest, { main: moved });
-  await assert.rejects(finalizeCandidate({ run: untagged.run, directory: candidate.directory, sha: SHA, version: VERSION }), /main moved away/i);
+  const untagged = finalizationRunner(candidate.manifest, { main: moved, compare: 'diverged' });
+  await assert.rejects(finalizeCandidate({ run: untagged.run, directory: candidate.directory, sha: SHA, version: VERSION }), /no longer contains this release/);
   assert.equal(untagged.commands.some(({ args }) => args.includes('POST') || args[0] === 'workflow'), false);
 
   const elsewhere = finalizationRunner(candidate.manifest, { tag: { type: 'commit', sha: moved } });

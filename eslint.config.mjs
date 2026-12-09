@@ -119,6 +119,7 @@ export default defineConfig([
       'flujo/single-tool-approval-gate': 'error',
       'flujo/mcp-feature-defaults': 'error',
       'flujo/lazy-load-needs-boundary': 'error',
+      'flujo/action-icons-from-table': 'error',
       '@typescript-eslint/ban-ts-comment': ['error', {
         'ts-expect-error': 'allow-with-description',
         'ts-ignore': true,
@@ -165,6 +166,14 @@ export default defineConfig([
     ignores: ['src/utils/transientFileRetry.ts'],
     rules: {
       'flujo/no-hand-rolled-file-retry': 'error',
+    },
+  },
+  {
+    // Antigravity is reached only through the official agy (#1478, Antigravity terms section 6).
+    files: ['src/**/*.{js,jsx,ts,tsx}', 'bin/**/*.{js,cjs,mjs}'],
+    plugins: { flujo },
+    rules: {
+      'flujo/no-agy-credential-access': 'error',
     },
   },
   {

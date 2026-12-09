@@ -1,15 +1,13 @@
-import path from 'node:path';
 import { createLogger } from '@/utils/logger';
-import { readStableFile } from '@/utils/readStableFile';
 import { modelCache } from '../cache';
 import type { NormalizedModel } from '@/shared/types/model/response';
 import { groupAntigravityEfforts } from '@/shared/types/model/antigravityEffort';
 import { hasExecutionExtensionContext, ExecutionExtensionError } from '@/backend/execution/extensions';
-import { ANTIGRAVITY_CLI_VERSION, prepareAntigravityCliRuntime } from './antigravityCliRuntime';
+import { assertHostAccess } from '@/backend/services/accounts/hostAccess';
+import { ANTIGRAVITY_CLI_VERSION, antigravityProfileFor, isAntigravityCliInstalled, resolveAgyRuntime, type AntigravityProfile } from './antigravityAcpProfile';
+import { antigravityProblem, isAntigravityProblem } from './antigravityAcpErrors';
+import { antigravitySignInGeneration, listAntigravityModels } from './antigravityAcpPool';
 import { assertAntigravitySignInUse } from './antigravitySignIn';
-import {
-  readAntigravityCliCommand, isAntigravityCliInstalled, isSupportedAntigravityVersion, antigravityVersionError, isTransientAntigravityFailure,
-} from './antigravityCliProcess';
 
 const log = createLogger('backend/services/model/adapters/antigravityCliDiscovery');
 
@@ -21,34 +19,34 @@ export interface AntigravityRuntimeStatus {
 }
 
 const UNAVAILABLE_MESSAGE = 'FLUJO could not start a compatible Antigravity CLI. Check internet access and installation permissions, or repair the official agy installation, then retry.';
-const PROBLEMS: Record<string, AntigravityRuntimeProblem> = {
-  AGY_MISSING: 'missing', AGY_OUTDATED: 'outdated', AGY_UNSUPPORTED_MAJOR: 'unsupported',
-  AGY_INCOMPATIBLE: 'incompatible', AGY_START_FAILED: 'unavailable',
+const PROBLEMS: Readonly<Record<string, AntigravityRuntimeProblem>> = {
+  agy_missing: 'missing', agy_outdated: 'outdated', agy_unsupported_major: 'unsupported', agy_incompatible: 'incompatible',
 };
 
-/** Only errors raised by FLUJO's own runtime check carry a code; their text is fixed. */
+/** Only FLUJO's own runtime problems carry a code; their text is fixed. */
 function runtimeProblem(error: unknown): NonNullable<AntigravityRuntimeStatus['problem']> {
-  const code = PROBLEMS[String((error as { code?: unknown } | undefined)?.code ?? '')];
-  return code && error instanceof Error ? { code, message: error.message } : { code: 'unavailable', message: UNAVAILABLE_MESSAGE };
+  const code = isAntigravityProblem(error) ? PROBLEMS[error.code] : undefined;
+  return code && isAntigravityProblem(error) ? { code, message: error.message } : { code: 'unavailable', message: UNAVAILABLE_MESSAGE };
 }
 
+/** The runtime line of Test model: the checked binary and its version, without starting a conversation. */
 export async function inspectAntigravityRuntime(): Promise<AntigravityRuntimeStatus> {
   if (hasExecutionExtensionContext()) throw new ExecutionExtensionError('execution_model_adapter_forbidden');
   const status: AntigravityRuntimeStatus = { configuredVersion: ANTIGRAVITY_CLI_VERSION,
     installed: isAntigravityCliInstalled(), verified: false, actualVersion: null };
-  const runtime = await prepareAntigravityCliRuntime({ model: 'default', maxTurns: 1, apiKey: '', diagnosticsOnly: true });
   try {
-    const version = (await readAntigravityCliCommand(runtime, 'version')).trim();
-    status.installed = isAntigravityCliInstalled();
-    if (/^\d+\.\d+\.\d+$/.test(version)) status.actualVersion = version;
-    status.verified = isSupportedAntigravityVersion(version);
-    if (!status.verified) status.problem = runtimeProblem(antigravityVersionError(version));
+    await assertHostAccess('command-line-model');
+    const { version } = await resolveAgyRuntime();
+    status.installed = true;
+    status.actualVersion = version;
+    status.verified = true;
   } catch (error) {
     // A missing or changed runtime is unavailable, never a successful probe.
+    status.installed = isAntigravityCliInstalled();
     status.problem = runtimeProblem(error);
     const version = (error as { version?: unknown }).version;
     if (typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version)) status.actualVersion = version;
-  } finally { await runtime.cleanup(); }
+  }
   return status;
 }
 
@@ -71,7 +69,7 @@ export function normalizeAntigravityCatalog(value: unknown): NormalizedModel[] {
     description: 'Listed by the verified Antigravity runtime. Account or API-key access must be tested separately.' }));
 }
 
-/** The last list each runtime/credential identity returned, used when a refresh fails briefly. */
+/** The last list each runtime/profile identity returned, used when a refresh fails briefly. */
 const LAST_KNOWN_TTL_MS = 24 * 60 * 60 * 1000;
 const LAST_KNOWN_LIMIT = 32;
 const lastKnownCatalogs = new Map<string, { models: NormalizedModel[]; at: number }>();
@@ -83,52 +81,57 @@ function rememberCatalog(key: string, models: NormalizedModel[]): void {
   while (lastKnownCatalogs.size > LAST_KNOWN_LIMIT) lastKnownCatalogs.delete(lastKnownCatalogs.keys().next().value!);
 }
 
-async function readCatalog(runtime: Awaited<ReturnType<typeof prepareAntigravityCliRuntime>>): Promise<NormalizedModel[]> {
+/** Known catalog failures that a retry or the last known catalog can bridge. */
+export function isTransientAntigravityFailure(error: unknown): boolean {
+  return (error as { transient?: unknown } | undefined)?.transient === true;
+}
+
+async function readCatalog(profile: AntigravityProfile, apiKey: string): Promise<NormalizedModel[]> {
+  // The person loads the model list: a missing Google sign-in is tried again.
+  const read = async () => normalizeAntigravityCatalog({
+    models: (await listAntigravityModels(profile, apiKey, { retrySignIn: true })).models, entitlementVerified: false,
+  });
   try {
-    return normalizeAntigravityCatalog(JSON.parse(await readAntigravityCliCommand(runtime, 'models')));
+    return await read();
   } catch (error) {
     if (!isTransientAntigravityFailure(error)) throw error;
     await new Promise(resolve => setTimeout(resolve, 1000));
-    return normalizeAntigravityCatalog(JSON.parse(await readAntigravityCliCommand(runtime, 'models')));
+    return read();
   }
 }
 
+/**
+ * The models agy offers for this API key, or for the computer's Google sign-in
+ * when there is none. Throws `AntigravityProblem('sign_in_required')` when agy
+ * is not signed in to Google: the setup screens offer sign-in on that code.
+ */
 export async function fetchAntigravityCliModels(apiKey: string): Promise<NormalizedModel[]> {
   if (hasExecutionExtensionContext()) throw new ExecutionExtensionError('execution_model_adapter_forbidden');
-  // Without a key the list comes from the computer's Google sign-in: check before preparing it.
+  if (apiKey.includes('${global:')) throw antigravityProblem('api_key_missing');
+  // Without a key the list comes from the computer's Google sign-in: check before using it.
   if (!apiKey) await assertAntigravitySignInUse();
-  const runtime = await prepareAntigravityCliRuntime({ model: 'default', maxTurns: 1, apiKey });
+  await assertHostAccess('command-line-model');
+  const profile = await antigravityProfileFor(apiKey);
+  // Verification precedes cached results: a changed runtime cannot keep an earlier list alive.
+  const { version } = await resolveAgyRuntime();
+  const identity = { baseUrl: '', provider: 'antigravity-cli', adapter: 'antigravity-cli',
+    profileId: `antigravity-acp:${version}:${profile.id}:${antigravitySignInGeneration(profile.id)}`,
+    credentialFingerprint: modelCache.credentialFingerprint(profile.id) };
+  const cached = modelCache.get(identity);
+  if (cached) return cached;
+  const lastKnownKey = JSON.stringify([identity.profileId, identity.credentialFingerprint]);
+  let models: NormalizedModel[];
   try {
-    // Verification precedes cached results. A changed runtime cannot keep an
-    // earlier catalog alive, and authentication rotation gets a new identity.
-    const actualVersion = (await readAntigravityCliCommand(runtime, 'version')).trim();
-    if (!isSupportedAntigravityVersion(actualVersion)) throw antigravityVersionError(actualVersion);
-    let material: string | undefined = apiKey || undefined;
-    if (!apiKey) {
-      try { material = (await readStableFile(path.join(runtime.home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'), 64 * 1024)).toString('base64'); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error('Antigravity authentication is unavailable. Retry after signing in.'); }
-    }
-    // Native keyring changes are not observable as a file identity. Do not
-    // cache that mode across requests or infer entitlement from its catalog.
-    const identity = material === undefined ? undefined : { baseUrl: '', provider: 'antigravity-cli',
-      adapter: 'antigravity-cli', profileId: `antigravity-cli:${actualVersion}:${apiKey ? 'api-key' : 'account'}`,
-      credentialFingerprint: modelCache.credentialFingerprint(material) };
-    const cached = identity && modelCache.get(identity);
-    if (cached) return cached;
-    const lastKnownKey = identity && JSON.stringify([identity.profileId, identity.credentialFingerprint]);
-    let models: NormalizedModel[];
-    try {
-      models = await readCatalog(runtime);
-    } catch (error) {
-      const lastKnown = lastKnownKey ? lastKnownCatalogs.get(lastKnownKey) : undefined;
-      if (!lastKnown || !isTransientAntigravityFailure(error) || Date.now() - lastKnown.at > LAST_KNOWN_TTL_MS) throw error;
-      log.warn('Antigravity model list refresh failed; showing the last known list');
-      return lastKnown.models.map(model => ({ ...model, description: STALE_DESCRIPTION }));
-    }
-    if (identity) modelCache.set(identity, models);
-    if (lastKnownKey) rememberCatalog(lastKnownKey, models);
-    return models;
-  } finally { await runtime.cleanup(); }
+    models = await readCatalog(profile, apiKey);
+  } catch (error) {
+    const lastKnown = lastKnownCatalogs.get(lastKnownKey);
+    if (!lastKnown || !isTransientAntigravityFailure(error) || Date.now() - lastKnown.at > LAST_KNOWN_TTL_MS) throw error;
+    log.warn('Antigravity model list refresh failed; showing the last known list');
+    return lastKnown.models.map(model => ({ ...model, description: STALE_DESCRIPTION }));
+  }
+  modelCache.set(identity, models);
+  rememberCatalog(lastKnownKey, models);
+  return models;
 }
 
 /** Test-only: forget last known catalogs. */

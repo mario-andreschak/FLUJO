@@ -2,12 +2,12 @@
 import { useEffect, useId, useState, type MouseEvent } from 'react';
 import { Box, Button, Collapse, IconButton, LinearProgress, Stack, Tooltip, Typography } from '@mui/material';
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
-import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
 import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded';
 import { useAllowance } from '@/frontend/contexts/AllowanceContext';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useUiPreference } from '@/frontend/hooks/useUiPreference';
 import { ALLOWANCE_MAX_AGE_MS, allowanceLevel, isSubscriptionAllowance, modelAllowancePercent, type ModelAllowance } from '@/shared/types/model/allowance';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 /** Accounts shown in the page overview before "Show all". */
 const OVERVIEW_ACCOUNTS = 4;
@@ -118,7 +118,7 @@ export default function AllowanceBar({ modelIds, provider, entity, overview = fa
         <Box component="span" sx={{ minWidth: 0 }}><Typography variant="subtitle2" component="span" sx={{ display: 'block', fontWeight: 700 }}>{t('models.allowance.title')}</Typography>
           <Typography variant="body2" component="span" color="text.secondary" sx={{ display: 'block', ...(collapsed ? { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } : {}) }}>{collapsed ? collapsedSummary : t('models.allowance.accountsNote')}</Typography></Box>
       </Button>
-      <Button size="small" onClick={check} disabled={loading || paused} aria-label={t(loading ? 'models.allowance.checking' : 'models.allowance.refresh')} startIcon={<RefreshRoundedIcon />}
+      <Button size="small" onClick={check} disabled={loading || paused} aria-label={t(loading ? 'models.allowance.checking' : 'models.allowance.refresh')} startIcon={<ActionIcon.Refresh />}
         sx={{ flexShrink: 0, minWidth: { xs: 36, sm: 64 }, textTransform: 'none', '& .MuiButton-startIcon': { mr: { xs: 0, sm: 1 }, ml: { xs: 0, sm: -0.5 } } }}>
         <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>{t(loading ? 'models.allowance.checking' : 'models.allowance.refresh')}</Box>
       </Button>
@@ -148,7 +148,7 @@ export default function AllowanceBar({ modelIds, provider, entity, overview = fa
                 <ExpandMoreRoundedIcon fontSize="small" sx={{ transform: openAccount === accountKey(row) ? 'rotate(180deg)' : undefined }} />
               </Stack>
             </Button>
-            {!overview && <Tooltip title={t('models.allowance.refresh')}><span><IconButton size="small" aria-label={t('models.allowance.refresh')} onClick={check} disabled={loading || paused}><RefreshRoundedIcon fontSize="small" /></IconButton></span></Tooltip>}
+            {!overview && <Tooltip title={t('models.allowance.refresh')}><span><IconButton size="small" aria-label={t('models.allowance.refresh')} onClick={check} disabled={loading || paused}><ActionIcon.Refresh fontSize="small" /></IconButton></span></Tooltip>}
           </Stack>
           {percent !== null && level && <LinearProgress variant="determinate" value={percent} color={level}
             aria-label={accountName(row) + ': ' + t('models.allowance.remaining', { percent: formatNumber(percent) })}

@@ -19,9 +19,6 @@ import {
   styled,
   useTheme
 } from '@mui/material';
-import DeleteIcon from '@mui/icons-material/Delete';
-import ContentCopyIcon from '@mui/icons-material/ContentCopy';
-import EditIcon from '@mui/icons-material/Edit';
 import DriveFileMoveOutlinedIcon from '@mui/icons-material/DriveFileMoveOutlined';
 import StarIcon from '@mui/icons-material/Star';
 import StarBorderIcon from '@mui/icons-material/StarBorder';
@@ -40,6 +37,7 @@ import AllowanceBar from '@/frontend/components/shared/AllowanceBar';
 import UsedByChip from '@/frontend/components/shared/UsedByChip';
 import type { WhereUsedRef } from '@/utils/shared/whereUsed';
 import { localizeFlowIssue } from '@/frontend/i18n/flowValidation';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const log = createLogger('components/Flow/FlowDashboard/FlowCard');
 
@@ -532,7 +530,7 @@ const FlowCard = ({
               data-tutorial-edit-flow-id={flow.id}
               size="small"
               variant="outlined"
-              startIcon={<EditIcon fontSize="small" />}
+              startIcon={<ActionIcon.Edit fontSize="small" />}
               onClick={handleEditClick}
               sx={{ flex: 1, minWidth: 0 }}
             >
@@ -556,7 +554,7 @@ const FlowCard = ({
             {onCopy && (
               <Tooltip title={t('flows.builder.duplicateAgent')}>
                 <IconButton size="small" onClick={handleCopyClick} aria-label={t('flows.builder.duplicateAgent')}>
-                  <ContentCopyIcon fontSize="small" />
+                  <ActionIcon.Copy fontSize="small" />
                 </IconButton>
               </Tooltip>
             )}
@@ -580,7 +578,7 @@ const FlowCard = ({
             {onDelete && (
               <Tooltip title={t('flows.card.delete')}>
                 <IconButton size="small" onClick={handleDeleteClick} color="error" aria-label={t('flows.card.delete')}>
-                  <DeleteIcon fontSize="small" />
+                  <ActionIcon.Delete fontSize="small" />
                 </IconButton>
               </Tooltip>
             )}

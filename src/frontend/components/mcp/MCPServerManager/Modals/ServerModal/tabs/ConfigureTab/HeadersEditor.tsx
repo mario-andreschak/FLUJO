@@ -16,7 +16,6 @@ import {
   Typography
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
-import DeleteIcon from '@mui/icons-material/Delete';
 import LinkIcon from '@mui/icons-material/Link';
 import CancelIcon from '@mui/icons-material/Cancel';
 import { useStorage } from '@/frontend/contexts/StorageContext';
@@ -25,6 +24,7 @@ import { MASKED_API_KEY, MASKED_STRING } from '@/shared/types/constants';
 import { MCPHeaderValue } from '@/shared/types/mcp/mcp';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import Trans from '@/frontend/components/shared/Trans';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 interface HeadersEditorProps {
   headers: Record<string, MCPHeaderValue>;
@@ -275,7 +275,7 @@ const HeadersEditor: React.FC<HeadersEditorProps> = ({ headers, onChange }) => {
               )}
               <Tooltip title={t('mcp.local.headers.remove')}>
                 <IconButton aria-label={t('mcp.local.headers.remove')} onClick={() => handleRemove(index)} size="small">
-                  <DeleteIcon fontSize="small" />
+                  <ActionIcon.Delete fontSize="small" />
                 </IconButton>
               </Tooltip>
             </Box>

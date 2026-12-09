@@ -12,7 +12,6 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import RefreshIcon from '@mui/icons-material/Refresh';
 import {
   mcpSkillCacheKey,
   type McpLoadedSkill,
@@ -30,6 +29,7 @@ import {
 } from '@/frontend/services/mcp/skillSessionStore';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 interface Props {
   serverName: string;
@@ -196,7 +196,7 @@ const MCPSkillsManager: React.FC<Props> = ({ serverName, conversationId }) => {
         </Typography>
         <Button
           size="small"
-          startIcon={<RefreshIcon />}
+          startIcon={<ActionIcon.Refresh />}
           onClick={reload}
           disabled={loading}
         >

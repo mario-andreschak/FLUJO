@@ -1,15 +1,15 @@
 import { getModelConfigurationCapabilities, validateModelConfiguration } from '@/shared/types/model/provider';
 
 describe('provider-aware model configuration capabilities (#329)', () => {
-  it('offers the Antigravity CLI effort vocabulary only where the CLI accepts --effort', () => {
-    // `default` and names that already carry a level are refused by the CLI with --effort.
+  it('offers the Antigravity CLI effort vocabulary only where agy offers effort levels', () => {
+    // `default` and names that already carry a level have no effort levels in agy's ACP model list.
     for (const name of ['default', '', 'gemini-3.1-pro-high', 'gemini-3.8-flash-low']) {
       expect(getModelConfigurationCapabilities('antigravity-cli', 'antigravity-cli', name))
         .toEqual({ maxOutputTokens: false });
     }
     expect(getModelConfigurationCapabilities('antigravity-cli', undefined, 'default'))
       .toEqual({ maxOutputTokens: false });
-    // The editor narrows this to the levels `agy models` lists; the CLI refuses others.
+    // The editor narrows this to the levels agy's ACP model list names; agy refuses others.
     for (const name of ['gemini-3.1-pro', 'custom-model']) {
       expect(getModelConfigurationCapabilities('antigravity-cli', 'antigravity-cli', name))
         .toEqual({ effortLevels: ['low', 'medium', 'high', 'xhigh', 'max'], maxOutputTokens: false });

@@ -18,8 +18,6 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
-import RefreshIcon from '@mui/icons-material/Refresh';
 import SearchIcon from '@mui/icons-material/Search';
 import { createLogger } from '@/utils/logger';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -35,6 +33,7 @@ import {
   type PackageUninstallPlan,
   type PackageUsage,
 } from '@/shared/types/package/uninstall';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const log = createLogger('frontend/components/Packages/InstalledPackagesList');
 
@@ -180,7 +179,7 @@ export default function InstalledPackagesList() {
     <Box sx={{ maxWidth: { xs: '100%', md: 1100 }, mx: 'auto', mt: 3 }}>
       <Stack direction="row" spacing={1} sx={{ alignItems: "center",  mb: 1 }}>
         <Typography variant="h6">{t('packages.installed.title')}</Typography>
-        <Button size="small" startIcon={<RefreshIcon />} onClick={() => void load()} disabled={loading}>
+        <Button size="small" startIcon={<ActionIcon.Refresh />} onClick={() => void load()} disabled={loading}>
           {t('packages.installed.refresh')}
         </Button>
       </Stack>
@@ -254,7 +253,7 @@ export default function InstalledPackagesList() {
               <Button
                 color="error"
                 size="small"
-                startIcon={<DeleteOutlineIcon />}
+                startIcon={<ActionIcon.Delete />}
                 onClick={() => setConfirmTarget(pkg)}
                 disabled={busy}
               >
@@ -293,7 +292,7 @@ export default function InstalledPackagesList() {
             variant="contained"
             onClick={() => confirmTarget && void uninstall(confirmTarget)}
             disabled={busy}
-            startIcon={busy ? <CircularProgress size={16} /> : <DeleteOutlineIcon />}
+            startIcon={busy ? <CircularProgress size={16} /> : <ActionIcon.Delete />}
           >
             {t('packages.installed.uninstall')}
           </Button>

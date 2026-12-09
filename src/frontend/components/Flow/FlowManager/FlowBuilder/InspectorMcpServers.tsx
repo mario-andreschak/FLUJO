@@ -10,7 +10,6 @@ import {
   Typography,
 } from '@mui/material';
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
-import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import HubRoundedIcon from '@mui/icons-material/HubRounded';
 import SwapHorizRoundedIcon from '@mui/icons-material/SwapHorizRounded';
 import CardPickerDialog from '@/frontend/components/shared/CardPickerDialog';
@@ -24,6 +23,7 @@ import {
   emitBigTutorialEvent,
   isBigTutorialEvent,
 } from '@/frontend/components/Tour/bigTutorialEvents';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 export interface InspectorMcpConnection {
   nodeId: string;
@@ -250,7 +250,7 @@ const InspectorMcpServers: React.FC<InspectorMcpServersProps> = ({
                     )}
                     onClick={() => onRemove(processNodeId, connection.nodeId)}
                   >
-                    <DeleteOutlineRoundedIcon fontSize="small" />
+                    <ActionIcon.Delete fontSize="small" />
                   </IconButton>
                 </Tooltip>
               )}

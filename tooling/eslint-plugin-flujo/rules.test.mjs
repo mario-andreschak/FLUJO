@@ -71,6 +71,32 @@ tester.run('no-node-vm', rules['no-node-vm'], {
   ],
 });
 
+tester.run('no-agy-credential-access', rules['no-agy-credential-access'], {
+  valid: [
+    "const reasonCode = 'saved-oauth-token-required';",
+    "spawn(binary, ['acp', '--gemini-dir', dir, '--agent', 'flujo']);",
+    { code: "request('initialize', { clientInfo: { name: 'flujo', title: 'FLUJO' } });", filename: '/repo/src/backend/services/model/adapters/antigravityAcpConnection.ts' },
+    { code: "request('initialize', { clientInfo: { name: 'flujo_models' } });", filename: '/repo/src/backend/services/model/adapters/codexDiscovery.ts' },
+  ],
+  invalid: [
+    { code: "const file = path.join(home, '.gemini', 'antigravity-oauth-token');", errors: [{ messageId: 'forbidden' }] },
+    { code: "const file = `${dir}/oauth-token`;", errors: [{ messageId: 'forbidden' }] },
+    { code: "const file = path.join(home, 'jetski-standalone-oauth-token');", errors: [{ messageId: 'forbidden' }] },
+    { code: "const file = `${prefix}-oauth-token`;", errors: [{ messageId: 'forbidden' }] },
+    { code: "const file = path.join(dir, 'acp_token.json');", errors: [{ messageId: 'forbidden' }] },
+    { code: "await fetch('https://oauth2.googleapis.com/token', { method: 'POST' });", errors: [{ messageId: 'forbidden' }] },
+    { code: "const env = { ...process.env, CLOUD_CODE_URL: 'http://127.0.0.1:1' };", errors: [{ messageId: 'forbidden' }] },
+    { code: 'if (process.env.CLOUD_CODE_URL) warn();', errors: [{ messageId: 'forbidden' }] },
+    { code: "spawn(binary, ['acp', '--use_stubby_auth']);", errors: [{ messageId: 'forbidden' }] },
+    { code: "spawn(binary, ['acp', '--is_google_internal', '--is_google3_workspace']);", errors: [{ messageId: 'forbidden' }, { messageId: 'forbidden' }] },
+    { code: "await fetch('https://cloudcode-pa.googleapis.com/v1internal:streamGenerateContent');", errors: [{ messageId: 'forbidden' }] },
+    { code: "spawn(binary, ['acp', '--override_user_agent_name', 'agy']);", errors: [{ messageId: 'forbidden' }] },
+    { code: "const env = { ...process.env, SSH_CONNECTION: '127.0.0.1 0 127.0.0.1 0' };", errors: [{ messageId: 'forbidden' }] },
+    { code: 'if (process.env.AGY_ACP_FORCE_FILE_STORAGE) read();', errors: [{ messageId: 'forbidden' }] },
+    { code: "request('initialize', { clientInfo: { name: 'antigravity-ide' } });", filename: '/repo/src/backend/services/model/adapters/antigravityAcpConnection.ts', errors: [{ messageId: 'clientName' }] },
+  ],
+});
+
 tester.run('no-raw-timers', rules['no-raw-timers'], {
   valid: [
     'useTimeout(() => setOpen(false), 2000);',
@@ -363,5 +389,28 @@ tester.run('platform-skip-needs-baseline', rules['platform-skip-needs-baseline']
     skipCase("test.runIf(['win32', 'darwin'].includes(process.platform))('runs off linux', () => {});", { errors: [{ messageId: 'missing' }] }),
     skipCase("const onWindows = process.platform === 'win32' && process.env.CI !== '1' ? it : it.skip;\nonWindows('no reason given', () => {});", { errors: [{ messageId: 'missing' }] }),
     skipCase("const onWindows = process.platform === 'win32' ? it : it.skip;\nconst title = 'opens';\nonWindows(`${title} a share`, () => {});", { errors: [{ messageId: 'unnamed' }] }),
+  ],
+});
+
+tester.run('action-icons-from-table', rules['action-icons-from-table'], {
+  valid: [
+    "import { ActionIcon } from '@/frontend/components/shared/actionIcons';",
+    "import DeleteForeverRounded from '@mui/icons-material/DeleteForeverRounded';",
+    "import EditNoteRounded from '@mui/icons-material/EditNoteRounded';",
+    "import { AccountTreeRounded, CloseRounded } from '@mui/icons-material';",
+    "export { CloseRounded } from '@mui/icons-material';",
+  ],
+  invalid: [
+    { code: "import DeleteIcon from '@mui/icons-material/Delete';", errors: [{ messageId: 'useTable', data: { icon: 'Delete', action: 'Delete' } }] },
+    { code: "import DeleteOutlined from '@mui/icons-material/DeleteOutlined';", errors: [{ messageId: 'useTable', data: { icon: 'DeleteOutlined', action: 'Delete' } }] },
+    { code: "import { RefreshRounded, CloseRounded } from '@mui/icons-material';", errors: [{ messageId: 'useTable', data: { icon: 'RefreshRounded', action: 'Refresh' } }] },
+    { code: "import { ReplayRounded as RetryIcon } from '@mui/icons-material';", errors: [{ messageId: 'useTable', data: { icon: 'ReplayRounded', action: 'Retry' } }] },
+    { code: "import PlayArrowIcon from '@mui/icons-material/PlayArrow';", errors: [{ messageId: 'useTable', data: { icon: 'PlayArrow', action: 'Run' } }] },
+    { code: "import { StopCircleRounded } from '@mui/icons-material';", errors: [{ messageId: 'useTable', data: { icon: 'StopCircleRounded', action: 'Stop' } }] },
+    { code: "import DeleteIcon from '@mui/icons-material/esm/Delete';", errors: [{ messageId: 'useTable', data: { icon: 'Delete', action: 'Delete' } }] },
+    { code: "import DeleteIcon from '@mui/icons-material/Delete.js';", errors: [{ messageId: 'useTable', data: { icon: 'Delete', action: 'Delete' } }] },
+    { code: "export { RefreshRounded } from '@mui/icons-material';", errors: [{ messageId: 'useTable', data: { icon: 'RefreshRounded', action: 'Refresh' } }] },
+    { code: "import * as Icons from '@mui/icons-material';", errors: [{ messageId: 'noNamespace' }] },
+    { code: "export * from '@mui/icons-material';", errors: [{ messageId: 'noNamespace' }] },
   ],
 });

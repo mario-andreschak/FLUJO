@@ -6,9 +6,9 @@ import { alpha, useTheme } from '@mui/material/styles';
 import CallSplitRoundedIcon from '@mui/icons-material/CallSplitRounded';
 import RemoveRoundedIcon from '@mui/icons-material/RemoveRounded';
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
-import RestartAltRoundedIcon from '@mui/icons-material/RestartAltRounded';
 import FullscreenRoundedIcon from '@mui/icons-material/FullscreenRounded';
 import FullscreenExitRoundedIcon from '@mui/icons-material/FullscreenExitRounded';
+import FitScreenRoundedIcon from '@mui/icons-material/FitScreenRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { ConversationChainNode } from '@/shared/types/conversationChain';
 import {
@@ -396,7 +396,7 @@ export default function ChainFlowTree({
             disabled={zoom === 1}
             onClick={() => changeZoom(1)}
           >
-            <RestartAltRoundedIcon fontSize="small" />
+            <FitScreenRoundedIcon fontSize="small" />
           </IconButton>
           <IconButton
             size="small"

@@ -3,13 +3,13 @@
 import { useEffect, useState } from 'react';
 import { Alert, Box, Button, FormControl, InputLabel, MenuItem, Select, TextField, Typography } from '@mui/material';
 import PsychologyIcon from '@mui/icons-material/Psychology';
-import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import type { AutomationAiGate } from '@/shared/types/plannedExecution';
 import type { Model } from '@/shared/types/model';
 import type { Flow } from '@/frontend/types/flow/flow';
 import { modelService } from '@/frontend/services/model';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import OptionCard from './OptionCard';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 /** Shared by every trigger. Keeping the condition outside the trigger editor
  * preserves it when the user changes the event type. */
@@ -59,7 +59,7 @@ export default function AiGatePanel({ config, onChange, flows, loadingFlows }: {
         {t('automations.gate.title')}
       </Typography>
       <Box role="radiogroup" aria-label={t('automations.gate.title')} sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
-        <OptionCard selected={!config} onClick={() => onChange(null)} icon={<PlayArrowIcon />}
+        <OptionCard selected={!config} onClick={() => onChange(null)} icon={<ActionIcon.Run />}
           title={t('automations.gate.always')} description={t('automations.gate.alwaysHelp')} />
         <OptionCard selected={!!config} onClick={() => {
           if (!config) onChange({ mode: 'llm-gate', condition: '', modelId: '' });

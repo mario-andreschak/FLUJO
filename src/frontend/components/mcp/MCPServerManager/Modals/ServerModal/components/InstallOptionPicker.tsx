@@ -31,10 +31,10 @@ import {
 import TerminalIcon from '@mui/icons-material/Terminal';
 import CloudIcon from '@mui/icons-material/Cloud';
 import PlayDisabledIcon from '@mui/icons-material/PlayDisabled';
-import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import type { InstallOption, ManualLaunchOption } from '@/utils/mcp/registry';
 import { missingRequiredInputs } from '@/utils/mcp/registry';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 export interface InstallOptionListProps {
   options: InstallOption[];
@@ -101,7 +101,7 @@ const ManualLaunchRow: React.FC<{
             onClick={copy}
             aria-label={t('mcp.registry.manualLaunch.copyCommand')}
           >
-            <ContentCopyIcon fontSize="inherit" />
+            <ActionIcon.Copy fontSize="inherit" />
           </IconButton>
         </Tooltip>
       </Box>

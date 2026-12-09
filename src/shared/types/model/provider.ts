@@ -250,9 +250,9 @@ export function getModelConfigurationCapabilities(
   }
 
   if (resolvedAdapter === 'antigravity-cli') {
-    // The CLI owns every other generation control. Its --effort picks one of
-    // the levels `agy models` lists for the model; the model editor narrows
-    // this vocabulary to that list and the CLI refuses any other level.
+    // The CLI owns every other generation control. The effort is one of the
+    // thinking levels agy's ACP model list offers for the model; the model
+    // editor narrows this vocabulary to that list and the CLI refuses any other level.
     return {
       ...(antigravityModelTakesEffort(name) ? { effortLevels: [...ANTIGRAVITY_EFFORT_LEVELS] } : {}),
       maxOutputTokens: false,
@@ -432,10 +432,10 @@ export const GEMINI_NATIVE_GUIDED_MODELS = [
   'gemini-2.5-pro',
 ] as const;
 
-/** FLUJO sentinel: omit --model and let the CLI select its configured default. */
+/** FLUJO sentinel: set no model and let the CLI use its session default. */
 export const ANTIGRAVITY_CLI_DEFAULT_MODEL = 'default';
 
-/** Only the stable CLI default is suggested offline. Model names come from agy models. */
+/** Only the stable CLI default is suggested offline. Model names come from agy's ACP model list. */
 export const ANTIGRAVITY_CLI_MODELS = [ANTIGRAVITY_CLI_DEFAULT_MODEL] as const;
 export const ANTIGRAVITY_CLI_API_KEY_MODELS = ANTIGRAVITY_CLI_MODELS;
 export const ANTIGRAVITY_CLI_GUIDED_MODELS = ANTIGRAVITY_CLI_MODELS;

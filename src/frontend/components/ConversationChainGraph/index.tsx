@@ -25,7 +25,6 @@ import {
   useMediaQuery,
 } from '@mui/material';
 import AccountTreeRoundedIcon from '@mui/icons-material/AccountTreeRounded';
-import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
 import { alpha, useTheme } from '@mui/material/styles';
 import { useRouter } from 'next/navigation';
 import PageHeader from '@/frontend/components/shared/PageHeader';
@@ -38,6 +37,7 @@ import ChainFlowTree from './ChainFlowTree';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useDebouncedCallback, useLater, useTimeout } from '@/frontend/hooks/timing';
 import { useLatest } from '@/frontend/hooks/useLatest';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const log = createLogger('frontend/components/ConversationChainGraph');
 
@@ -220,7 +220,7 @@ export function ConversationChainGraph() {
       <Button
         size="small"
         variant="outlined"
-        startIcon={<RefreshRoundedIcon sx={{ animation: state === 'loading' && data && !reducedMotion ? 'chainRefreshSpin 900ms linear infinite' : 'none' }} />}
+        startIcon={<ActionIcon.Refresh sx={{ animation: state === 'loading' && data && !reducedMotion ? 'chainRefreshSpin 900ms linear infinite' : 'none' }} />}
         onClick={refresh}
         disabled={state === 'loading'}
         sx={{

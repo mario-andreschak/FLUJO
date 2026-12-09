@@ -36,7 +36,6 @@ import MicIcon from '@mui/icons-material/Mic';
 import CloseIcon from '@mui/icons-material/Close';
 import AccountTreeIcon from '@mui/icons-material/AccountTree';
 import CheckIcon from '@mui/icons-material/Check';
-import EditIcon from '@mui/icons-material/Edit';
 import TuneIcon from '@mui/icons-material/Tune';
 import BugReportIcon from '@mui/icons-material/BugReport';
 import FlowNodePicker from './FlowNodePicker';
@@ -67,6 +66,7 @@ import {
   type SlashCommandSpec,
 } from './slashCommands';
 import SlashCommandMenu, { SLASH_MENU_ID, SlashCommandNoticeBanner, slashOptionId } from './SlashCommandMenu';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const COMPOSER_HEIGHT_KEY = 'flujo-chat-composer-height';
 const MIN_EDITOR_HEIGHT = 24;
@@ -1189,7 +1189,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
         {/* Edit banner: shown while editing an existing message in the input. */}
         {isEditing && (
           <Box sx={{ mb: 1, display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Chip icon={<EditIcon />} label={t('chat.input.editing')} size="small" color="warning" variant="outlined" />
+            <Chip icon={<ActionIcon.Edit />} label={t('chat.input.editing')} size="small" color="warning" variant="outlined" />
             <Typography variant="caption" color="text.secondary">
               {t('chat.input.editKeys')}
             </Typography>

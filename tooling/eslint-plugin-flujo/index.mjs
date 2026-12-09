@@ -1,10 +1,12 @@
 // FLUJO's own lint rules. Each one exists because agents (or people) made the
 // same mistake more than once. See "Corrections become checks" in AGENTS.md.
+import actionIconsFromTable from './rules/action-icons-from-table.mjs';
 import contentDispositionThroughHelper from './rules/content-disposition-through-helper.mjs';
 import disableNeedsReason from './rules/disable-needs-reason.mjs';
 import jsonBodyThroughHelper from './rules/json-body-through-helper.mjs';
 import lazyLoadNeedsBoundary from './rules/lazy-load-needs-boundary.mjs';
 import mcpFeatureDefaults from './rules/mcp-feature-defaults.mjs';
+import noAgyCredentialAccess from './rules/no-agy-credential-access.mjs';
 import noAdhocStartupErrorMatch from './rules/no-adhoc-startup-error-match.mjs';
 import noDoubleCast from './rules/no-double-cast.mjs';
 import noHandRolledFileRetry from './rules/no-hand-rolled-file-retry.mjs';
@@ -19,11 +21,13 @@ import singleToolApprovalGate from './rules/single-tool-approval-gate.mjs';
 export default {
   meta: { name: 'eslint-plugin-flujo' },
   rules: {
+    'action-icons-from-table': actionIconsFromTable,
     'content-disposition-through-helper': contentDispositionThroughHelper,
     'disable-needs-reason': disableNeedsReason,
     'json-body-through-helper': jsonBodyThroughHelper,
     'lazy-load-needs-boundary': lazyLoadNeedsBoundary,
     'mcp-feature-defaults': mcpFeatureDefaults,
+    'no-agy-credential-access': noAgyCredentialAccess,
     'no-adhoc-startup-error-match': noAdhocStartupErrorMatch,
     'no-double-cast': noDoubleCast,
     'no-hand-rolled-file-retry': noHandRolledFileRetry,

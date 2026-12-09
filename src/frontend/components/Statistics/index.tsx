@@ -30,8 +30,6 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import RefreshIcon from '@mui/icons-material/Refresh';
-import RestartAltIcon from '@mui/icons-material/RestartAlt';
 import CloseIcon from '@mui/icons-material/Close';
 import InsightsRoundedIcon from '@mui/icons-material/InsightsRounded';
 import Spinner from '@/frontend/components/shared/Spinner';
@@ -62,6 +60,7 @@ import {
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { useResetOnChange, useStateFromProp } from '@/frontend/hooks/useResetOnChange';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const RUN_SOURCES: StatisticsRunSource[] = [
   'chat',
@@ -778,7 +777,7 @@ export default function Statistics() {
           <>
           <Button
             variant="outlined"
-            startIcon={<RestartAltIcon />}
+            startIcon={<ActionIcon.Reset />}
             onClick={reset}
             disabled={loading && !data}
           >
@@ -786,7 +785,7 @@ export default function Statistics() {
           </Button>
           <Button
             variant="contained"
-            startIcon={<RefreshIcon />}
+            startIcon={<ActionIcon.Refresh />}
             onClick={() => setRefreshVersion((version) => version + 1)}
             disabled={loading || !!rangeError}
           >

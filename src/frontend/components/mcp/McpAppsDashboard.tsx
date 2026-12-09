@@ -21,12 +21,12 @@ import {
 } from '@mui/material';
 import AppsIcon from '@mui/icons-material/Apps';
 import BuildIcon from '@mui/icons-material/Build';
-import RefreshIcon from '@mui/icons-material/Refresh';
 import McpAppFrame from '@/frontend/components/Chat/McpAppFrame';
 import DialogHeaderActions from '@/frontend/components/shared/DialogHeaderActions';
 import { mcpAppKey as appKey, useMcpAppsDiscovery } from './useMcpAppsDiscovery';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 /** Server + `ui://` resource the dashboard should preview when it opens (#396). */
 export interface McpAppsDashboardSelection {
@@ -157,7 +157,7 @@ const McpAppsDashboard: React.FC<McpAppsDashboardProps> = ({
                 disabled={loading || refreshing}
                 size="small"
               >
-                {refreshing ? <CircularProgress size={20} /> : <RefreshIcon fontSize="small" />}
+                {refreshing ? <CircularProgress size={20} /> : <ActionIcon.Refresh fontSize="small" />}
               </IconButton>
             </span>
           </Tooltip>

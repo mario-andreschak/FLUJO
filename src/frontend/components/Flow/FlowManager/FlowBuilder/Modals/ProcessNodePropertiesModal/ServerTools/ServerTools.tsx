@@ -22,8 +22,6 @@ import {
   Button
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
-import RefreshIcon from '@mui/icons-material/Refresh';
-import RestartAltIcon from '@mui/icons-material/RestartAlt';
 import SearchIcon from '@mui/icons-material/Search';
 import CodeIcon from '@mui/icons-material/Code';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
@@ -38,6 +36,7 @@ import { CardGroup } from '@/utils/shared/cardGrouping';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const log = createLogger('frontend/components/flow/FlowBuilder/Modals/ProcessNodePropertiesModal/ServerTools');
 
@@ -531,7 +530,7 @@ const ServerTools: React.FC<ServerToolsProps> = ({
                     {retryingServers[currentSelectedServerName] ? (
                       <CircularProgress size={16} />
                     ) : (
-                      <RefreshIcon fontSize="small" />
+                      <ActionIcon.Retry fontSize="small" />
                     )}
                   </IconButton>
                 </span>
@@ -546,7 +545,7 @@ const ServerTools: React.FC<ServerToolsProps> = ({
                       disabled={retryingServers[currentSelectedServerName]}
                       sx={{ ml: 1 }}
                     >
-                      <RestartAltIcon fontSize="small" />
+                      <ActionIcon.Restart fontSize="small" />
                     </IconButton>
                   </span>
                 </Tooltip>

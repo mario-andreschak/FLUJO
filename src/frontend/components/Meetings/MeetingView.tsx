@@ -29,9 +29,6 @@ import {
   DownloadRounded,
   FiberManualRecordRounded,
   OpenInNewRounded,
-  PlayArrowRounded,
-  ReplayRounded,
-  StopCircleRounded,
   TokenRounded,
 } from '@mui/icons-material';
 import type { MeetingEvent, MeetingMotion, MeetingRecord } from '@/shared/types/meeting';
@@ -48,6 +45,7 @@ import { countDiscussionRounds, isTranscriptVisibleEvent } from './meetingTransc
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { meetingParticipantSourceLabel } from './meetingParticipantPresentation';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 interface MeetingViewProps {
   meeting: MeetingRecord;
@@ -105,13 +103,13 @@ export default function MeetingView({
         </Stack>
         <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", justifyContent: "flex-end" }} useFlexGap>
           {canStart ? (
-            <Button variant="contained" startIcon={busy ? <CircularProgress color="inherit" size={17} /> : meeting.status === 'draft' ? <PlayArrowRounded /> : <ReplayRounded />} disabled={busy} onClick={() => void onStart()}>
+            <Button variant="contained" startIcon={busy ? <CircularProgress color="inherit" size={17} /> : meeting.status === 'draft' ? <ActionIcon.Run /> : <ActionIcon.Resume />} disabled={busy} onClick={() => void onStart()}>
               {meeting.status === 'paused' ? t('meetings.resume') : t('meetings.start')}
             </Button>
           ) : isRunning ? (
-            <Button color="error" variant="outlined" startIcon={<StopCircleRounded />} disabled={busy} onClick={() => setConfirmStop(true)}>{t('meetings.stop')}</Button>
+            <Button color="error" variant="outlined" startIcon={<ActionIcon.Stop />} disabled={busy} onClick={() => setConfirmStop(true)}>{t('meetings.stop')}</Button>
           ) : null}
-          {terminal && <Button variant="contained" startIcon={busy ? <CircularProgress color="inherit" size={17} /> : <ReplayRounded />} disabled={busy} onClick={() => void onContinue()}>{t('meetings.continue')}</Button>}
+          {terminal && <Button variant="contained" startIcon={busy ? <CircularProgress color="inherit" size={17} /> : <ActionIcon.Resume />} disabled={busy} onClick={() => void onContinue()}>{t('meetings.continue')}</Button>}
           {terminal && <Button variant="outlined" startIcon={<AddRounded />} disabled={busy} onClick={onFollowup}>{t('meetings.followup')}</Button>}
           {events.length > 0 && <Button color="inherit" startIcon={<DownloadRounded />} onClick={onCreateLog}>{t('meetings.createLog')}</Button>}
         </Stack>

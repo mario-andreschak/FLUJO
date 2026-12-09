@@ -1,0 +1,370 @@
+{
+  "description": "session/set_config_option for a model, a thinking level, a legacy suffixed model id, and refusals.",
+  "recordedWith": "agy 1.5.22 (Windows x64), API-key mode, local stand-in model",
+  "model": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 6,
+      "method": "session/set_config_option",
+      "params": {
+        "sessionId": "988a5e8d-eeca-412b-8bbf-56469db906f1",
+        "configId": "model",
+        "value": "gemini-4-neon"
+      }
+    },
+    "reply": {
+      "jsonrpc": "2.0",
+      "result": {
+        "configOptions": [
+          {
+            "id": "model",
+            "name": "Model",
+            "category": "model",
+            "type": "select",
+            "currentValue": "gemini-4-neon",
+            "options": [
+              {
+                "value": "gemini-4-neon",
+                "name": "Gemini 4 Neon"
+              },
+              {
+                "value": "gemini-4-carbon",
+                "name": "Gemini 4 Carbon"
+              },
+              {
+                "value": "gemini-4-hydrogen",
+                "name": "Gemini 4 Hydrogen"
+              },
+              {
+                "value": "gemini-4-argon",
+                "name": "Gemini 4 Argon"
+              },
+              {
+                "value": "gemini-3.8-flash",
+                "name": "Gemini 3.8 Flash"
+              },
+              {
+                "value": "gemini-3.7-flash",
+                "name": "Gemini 3.7 Flash"
+              },
+              {
+                "value": "gemini-3.6-flash",
+                "name": "Gemini 3.6 Flash"
+              },
+              {
+                "value": "gemini-3.1-pro",
+                "name": "Gemini 3.1 Pro"
+              }
+            ]
+          },
+          {
+            "id": "thought_level",
+            "name": "Thinking Level",
+            "category": "thought_level",
+            "type": "select",
+            "currentValue": "low",
+            "options": [
+              {
+                "value": "low",
+                "name": "Low"
+              },
+              {
+                "value": "medium",
+                "name": "Medium"
+              },
+              {
+                "value": "high",
+                "name": "High"
+              },
+              {
+                "value": "xhigh",
+                "name": "Extra"
+              }
+            ]
+          },
+          {
+            "id": "mode",
+            "name": "Mode",
+            "category": "mode",
+            "type": "select",
+            "currentValue": "default",
+            "options": [
+              {
+                "value": "default",
+                "name": "Default",
+                "description": "Ask before edits and commands, per your permission settings."
+              },
+              {
+                "value": "accept-edits",
+                "name": "Accept edits",
+                "description": "Approve file edits in the workspace without asking."
+              },
+              {
+                "value": "plan",
+                "name": "Plan",
+                "description": "Plan carefully before executing a task."
+              }
+            ]
+          }
+        ]
+      },
+      "id": 6
+    }
+  },
+  "thoughtLevel": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 8,
+      "method": "session/set_config_option",
+      "params": {
+        "sessionId": "988a5e8d-eeca-412b-8bbf-56469db906f1",
+        "configId": "thought_level",
+        "value": "low"
+      }
+    },
+    "reply": {
+      "jsonrpc": "2.0",
+      "result": {
+        "configOptions": [
+          {
+            "id": "model",
+            "name": "Model",
+            "category": "model",
+            "type": "select",
+            "currentValue": "gemini-4-neon",
+            "options": [
+              {
+                "value": "gemini-4-neon",
+                "name": "Gemini 4 Neon"
+              },
+              {
+                "value": "gemini-4-carbon",
+                "name": "Gemini 4 Carbon"
+              },
+              {
+                "value": "gemini-4-hydrogen",
+                "name": "Gemini 4 Hydrogen"
+              },
+              {
+                "value": "gemini-4-argon",
+                "name": "Gemini 4 Argon"
+              },
+              {
+                "value": "gemini-3.8-flash",
+                "name": "Gemini 3.8 Flash"
+              },
+              {
+                "value": "gemini-3.7-flash",
+                "name": "Gemini 3.7 Flash"
+              },
+              {
+                "value": "gemini-3.6-flash",
+                "name": "Gemini 3.6 Flash"
+              },
+              {
+                "value": "gemini-3.1-pro",
+                "name": "Gemini 3.1 Pro"
+              }
+            ]
+          },
+          {
+            "id": "thought_level",
+            "name": "Thinking Level",
+            "category": "thought_level",
+            "type": "select",
+            "currentValue": "low",
+            "options": [
+              {
+                "value": "low",
+                "name": "Low"
+              },
+              {
+                "value": "medium",
+                "name": "Medium"
+              },
+              {
+                "value": "high",
+                "name": "High"
+              },
+              {
+                "value": "xhigh",
+                "name": "Extra"
+              }
+            ]
+          },
+          {
+            "id": "mode",
+            "name": "Mode",
+            "category": "mode",
+            "type": "select",
+            "currentValue": "default",
+            "options": [
+              {
+                "value": "default",
+                "name": "Default",
+                "description": "Ask before edits and commands, per your permission settings."
+              },
+              {
+                "value": "accept-edits",
+                "name": "Accept edits",
+                "description": "Approve file edits in the workspace without asking."
+              },
+              {
+                "value": "plan",
+                "name": "Plan",
+                "description": "Plan carefully before executing a task."
+              }
+            ]
+          }
+        ]
+      },
+      "id": 8
+    }
+  },
+  "legacyModel": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 74,
+      "method": "session/set_config_option",
+      "params": {
+        "sessionId": "988a5e8d-eeca-412b-8bbf-56469db906f1",
+        "configId": "model",
+        "value": "gemini-3.8-flash-high"
+      }
+    },
+    "reply": {
+      "jsonrpc": "2.0",
+      "result": {
+        "configOptions": [
+          {
+            "id": "model",
+            "name": "Model",
+            "category": "model",
+            "type": "select",
+            "currentValue": "gemini-3.8-flash",
+            "options": [
+              {
+                "value": "gemini-4-neon",
+                "name": "Gemini 4 Neon"
+              },
+              {
+                "value": "gemini-4-carbon",
+                "name": "Gemini 4 Carbon"
+              },
+              {
+                "value": "gemini-4-hydrogen",
+                "name": "Gemini 4 Hydrogen"
+              },
+              {
+                "value": "gemini-4-argon",
+                "name": "Gemini 4 Argon"
+              },
+              {
+                "value": "gemini-3.8-flash",
+                "name": "Gemini 3.8 Flash"
+              },
+              {
+                "value": "gemini-3.7-flash",
+                "name": "Gemini 3.7 Flash"
+              },
+              {
+                "value": "gemini-3.6-flash",
+                "name": "Gemini 3.6 Flash"
+              },
+              {
+                "value": "gemini-3.1-pro",
+                "name": "Gemini 3.1 Pro"
+              }
+            ]
+          },
+          {
+            "id": "thought_level",
+            "name": "Thinking Level",
+            "category": "thought_level",
+            "type": "select",
+            "currentValue": "high",
+            "options": [
+              {
+                "value": "low",
+                "name": "Low"
+              },
+              {
+                "value": "medium",
+                "name": "Medium"
+              },
+              {
+                "value": "high",
+                "name": "High"
+              }
+            ]
+          },
+          {
+            "id": "mode",
+            "name": "Mode",
+            "category": "mode",
+            "type": "select",
+            "currentValue": "default",
+            "options": [
+              {
+                "value": "default",
+                "name": "Default",
+                "description": "Ask before edits and commands, per your permission settings."
+              },
+              {
+                "value": "accept-edits",
+                "name": "Accept edits",
+                "description": "Approve file edits in the workspace without asking."
+              },
+              {
+                "value": "plan",
+                "name": "Plan",
+                "description": "Plan carefully before executing a task."
+              }
+            ]
+          }
+        ]
+      },
+      "id": 74
+    }
+  },
+  "unknownModel": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 73,
+      "method": "session/set_config_option",
+      "params": {
+        "sessionId": "988a5e8d-eeca-412b-8bbf-56469db906f1",
+        "configId": "model",
+        "value": "no-such-model"
+      }
+    },
+    "reply": {
+      "jsonrpc": "2.0",
+      "error": {
+        "code": -32602,
+        "message": "Unknown model ID: no-such-model"
+      },
+      "id": 73
+    }
+  },
+  "unofferedLevel": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 72,
+      "method": "session/set_config_option",
+      "params": {
+        "sessionId": "988a5e8d-eeca-412b-8bbf-56469db906f1",
+        "configId": "thought_level",
+        "value": "max"
+      }
+    },
+    "reply": {
+      "jsonrpc": "2.0",
+      "error": {
+        "code": -32602,
+        "message": "Thinking level \"max\" is not offered for model \"Gemini 3.1 Pro\""
+      },
+      "id": 72
+    }
+  }
+}

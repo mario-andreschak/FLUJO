@@ -20,9 +20,6 @@ import {
   Typography,
   useTheme,
 } from '@mui/material';
-import PlayArrowIcon from '@mui/icons-material/PlayArrow';
-import EditIcon from '@mui/icons-material/Edit';
-import DeleteIcon from '@mui/icons-material/Delete';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import OpenInFullIcon from '@mui/icons-material/OpenInFull';
@@ -51,6 +48,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
 import { useThemeUtils } from '@/frontend/utils/theme';
 import { describeTrigger } from './triggerSummary';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 /** How many run records to show before the "Load more" button. */
 const RUNS_PAGE_SIZE = 10;
@@ -580,7 +578,7 @@ const ExecutionCard = ({
                     aria-label={t('automations.card.runNow')}
                     sx={{ color: 'primary.main' }}
                   >
-                    {runBusy ? <CircularProgress size={18} /> : <PlayArrowIcon fontSize="small" />}
+                    {runBusy ? <CircularProgress size={18} /> : <ActionIcon.Run fontSize="small" />}
                   </IconButton>
                 </span>
               </Tooltip>
@@ -591,7 +589,7 @@ const ExecutionCard = ({
                   aria-label={t('automations.card.edit')}
                   sx={{ color: 'text.secondary' }}
                 >
-                  <EditIcon fontSize="small" />
+                  <ActionIcon.Edit fontSize="small" />
                 </IconButton>
               </Tooltip>
               <Tooltip title={execution.folder
@@ -619,7 +617,7 @@ const ExecutionCard = ({
                     },
                   }}
                 >
-                  <DeleteIcon fontSize="small" />
+                  <ActionIcon.Delete fontSize="small" />
                 </IconButton>
               </Tooltip>
               <Tooltip title={expanded
@@ -729,7 +727,7 @@ const ExecutionCard = ({
         <Tooltip title={t('automations.card.runNow')}>
           <span>
             <IconButton onClick={handleRunNow} disabled={runBusy} color="primary" aria-label={t('automations.card.runNow')}>
-              {runBusy ? <CircularProgress size={20} /> : <PlayArrowIcon />}
+              {runBusy ? <CircularProgress size={20} /> : <ActionIcon.Run />}
             </IconButton>
           </span>
         </Tooltip>
@@ -749,7 +747,7 @@ const ExecutionCard = ({
         </Tooltip>
         <Tooltip title={t('automations.card.edit')}>
           <IconButton onClick={onEdit}>
-            <EditIcon />
+            <ActionIcon.Edit />
           </IconButton>
         </Tooltip>
         <Tooltip title={execution.folder
@@ -765,7 +763,7 @@ const ExecutionCard = ({
         </Tooltip>
         <Tooltip title={t('automations.card.delete')}>
           <IconButton onClick={onDelete}>
-            <DeleteIcon />
+            <ActionIcon.Delete />
           </IconButton>
         </Tooltip>
         <Tooltip title={expanded

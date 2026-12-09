@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
-  dispatchRelease, followBudget, followDecision, isLoginError, jobStartedWriting, landVersionCommit, readReleaseWorkflow, resumeRelease, validateReleaseRun, watchRelease,
+  dispatchRelease, followBudget, MainMovedError, readMainFacts, startReleaseRun, followDecision, isLoginError, jobStartedWriting, landVersionCommit, readReleaseWorkflow, resumeRelease, validateReleaseRun, watchRelease,
 } from './release-github.mjs';
 
 const SHA = 'a'.repeat(40);
@@ -52,7 +52,9 @@ for (const [label, mutate] of [
   });
 }
 
-function githubFixture({ previous = [], next = [], details = releaseRun(), main = SHA, workflowState = 'active', tag = null, compare = 'ahead' } = {}) {
+const PUBLISHED_JOB = { name: 'publish', status: 'completed', conclusion: 'failure', started_at: '2026-12-08T10:00:00Z' };
+
+function githubFixture({ previous = [], next = [], details = releaseRun(), main = SHA, workflowState = 'active', tag = null, compare = 'ahead', jobs = [PUBLISHED_JOB] } = {}) {
   const commands = [];
   let dispatched = false;
   const run = (command, args) => {
@@ -64,9 +66,11 @@ function githubFixture({ previous = [], next = [], details = releaseRun(), main 
         return JSON.stringify({ id: WORKFLOW_ID, path: '.github/workflows/publish-npm.yml', state: workflowState });
       }
       if (args[1].includes('/actions/workflows/456/runs?')) {
-        assert.ok(args[1].includes(`head_sha=${SHA}`) && args[1].includes('event=workflow_dispatch') && args[1].includes('branch=main'));
-        return JSON.stringify({ workflow_runs: dispatched ? next : previous });
+        assert.ok(args[1].includes('event=workflow_dispatch') && args[1].includes('branch=main'));
+        const headSha = /head_sha=([a-f0-9]{40})/.exec(args[1])?.[1];
+        return JSON.stringify({ workflow_runs: (dispatched ? next : previous).filter((item) => !headSha || item.head_sha === headSha) });
       }
+      if (/\/actions\/runs\/\d+\/jobs\?/.test(args[1])) return JSON.stringify({ jobs });
       if (args[1].includes('/actions/runs/')) return JSON.stringify(details);
       if (args[1].includes('/git/ref/tags/')) {
         if (tag) return JSON.stringify({ object: { type: 'commit', sha: tag } });
@@ -254,13 +258,17 @@ const B = 'b'.repeat(40);
 const C = 'c'.repeat(40);
 const D = 'd'.repeat(40);
 
-function followGitHub({ mainAfterPolls = [], versions = {}, diverged = [], tag = false, writingJobs = false, jobs, succeedSha, verifyMinutes = [], blips = 0, cancelFails = false, dispatchFails = 0, loginFails = false, cancelBlips = 0, rateLimited = 0 }) {
+function followGitHub({ mainAfterPolls = [], versions = {}, diverged = [], tag = false, writingJobs = false, jobs, succeedSha, verifyMinutes = [], blips = 0, cancelFails = false, dispatchFails = 0, loginFails = false, cancelBlips = 0, rateLimited = 0, moveOnDispatch = [], staleReads = 0 }) {
+  let staleLeft = 0;
+  let staleMain;
   const runs = new Map([[123, { ...releaseRun(), status: 'in_progress', conclusion: null }]]);
   const cancelled = [];
   const dispatched = [];
   let nextId = 200;
   let mainPolls = 0;
+  let mergedMeanwhile = null;
   const mainNow = () => {
+    if (mergedMeanwhile) return mergedMeanwhile;
     let sha = SHA;
     for (const [polls, moved] of mainAfterPolls) if (mainPolls >= polls) sha = moved;
     return sha;
@@ -283,7 +291,9 @@ function followGitHub({ mainAfterPolls = [], versions = {}, diverged = [], tag =
       const sha = args[args.indexOf('-f') + 1].split('=')[1];
       const version = args[args.lastIndexOf('-f') + 1].split('=')[1];
       const id = nextId++;
-      runs.set(id, { ...releaseRun(), id, head_sha: sha, display_title: `Release FLUJO ${version} at ${sha}`, status: 'queued', conclusion: null });
+      // A merge can land between reading main and the run starting; the run starts at main's head then.
+      if (moveOnDispatch.length) { staleMain = mainNow(); staleLeft = staleReads; mergedMeanwhile = moveOnDispatch.shift(); }
+      runs.set(id, { ...releaseRun(), id, head_sha: mainNow(), display_title: `Release FLUJO ${version} at ${sha}`, status: 'queued', conclusion: null });
       dispatched.push(sha);
       return '';
     }
@@ -294,8 +304,8 @@ function followGitHub({ mainAfterPolls = [], versions = {}, diverged = [], tag =
       return JSON.stringify({ workflow_runs: verifyMinutes.map((minutes) => ({ run_started_at: '2026-12-08T10:00:00Z', updated_at: new Date(Date.parse('2026-12-08T10:00:00Z') + minutes * 60_000).toISOString() })) });
     }
     if (endpoint.startsWith(`actions/workflows/${WORKFLOW_ID}/runs?`)) {
-      const sha = /head_sha=([a-f0-9]{40})/.exec(endpoint)[1];
-      return JSON.stringify({ workflow_runs: [...runs.values()].filter((item) => item.head_sha === sha) });
+      const sha = /head_sha=([a-f0-9]{40})/.exec(endpoint)?.[1];
+      return JSON.stringify({ workflow_runs: [...runs.values()].filter((item) => !sha || item.head_sha === sha).sort((a, b) => b.id - a.id) });
     }
     if (/^actions\/runs\/(\d+)\/jobs/.test(endpoint)) {
       assert.ok(endpoint.includes('filter=all'), 'jobs of every attempt');
@@ -308,7 +318,7 @@ function followGitHub({ mainAfterPolls = [], versions = {}, diverged = [], tag =
       if (item.head_sha === succeedSha && item.status !== 'completed') Object.assign(item, { status: 'completed', conclusion: 'success' });
       return JSON.stringify(item);
     }
-    if (endpoint === 'git/ref/heads/main') { const sha = mainNow(); mainPolls += 1; return sha; }
+    if (endpoint === 'git/ref/heads/main') { const sha = staleLeft > 0 && staleLeft-- ? staleMain : mainNow(); mainPolls += 1; return sha; }
     const contents = /^contents\/package\.json\?ref=([a-f0-9]{40})$/.exec(endpoint);
     if (contents) return JSON.stringify({ content: Buffer.from(JSON.stringify({ version: versions[contents[1]] ?? VERSION })).toString('base64') });
     const compare = /^compare\/([a-f0-9]{40})\.\.\.([a-f0-9]{40})$/.exec(endpoint);
@@ -322,7 +332,8 @@ function followGitHub({ mainAfterPolls = [], versions = {}, diverged = [], tag =
     }
     throw new Error(`Unexpected endpoint ${endpoint}`);
   };
-  return { run, runs, cancelled, dispatched };
+  const refused = () => [...runs.values()].filter((item) => !item.display_title.endsWith(item.head_sha)).map((item) => item.id);
+  return { run, runs, cancelled, dispatched, refused };
 }
 
 const quietWatch = (github, extra = {}) => {
@@ -333,7 +344,7 @@ const quietWatch = (github, extra = {}) => {
     followed,
     watching: watchRelease({
       run: github.run, identity: { sha: SHA, version: VERSION, runId: 123 }, onFollow: (identity) => { followed.push(identity); },
-      log: (line) => logs.push(line), wait: async () => {}, ...extra,
+      log: (line) => logs.push(line), wait: async () => {}, onNpm: () => [], ...extra,
     }),
   };
 };
@@ -349,12 +360,12 @@ test('a merge during the release moves it to the new main commit with the same v
   assert.match(logs.join('\n'), /Main moved on during the release: main moved from aaaaaaaa to bbbbbbbb with the same version 3\.40\.1 and no tag yet\. So the release follows it: run 123 was cancelled/);
 });
 
-test('a release never follows main to another version, a tagged version, rewritten history or a run that started publishing', async () => {
+test('a release never follows main to another version, a tagged version or rewritten history', async () => {
   const cases = [
     [{ mainAfterPolls: [[0, B]], versions: { [B]: '3.40.2' } }, /main now carries version 3\.40\.2 instead of 3\.40\.1/],
     [{ mainAfterPolls: [[0, B]], tag: C }, /tag v3\.40\.1 already names cccccccc/],
     [{ mainAfterPolls: [[0, B]], diverged: [B] }, /no longer part of main's history/],
-    [{ mainAfterPolls: [[0, B]], writingJobs: true }, /after run 123 started publishing/],
+    [{ mainAfterPolls: [[0, B]], diverged: [B], writingJobs: true }, /no longer part of main's history/],
   ];
   for (const [options, message] of cases) {
     const github = followGitHub(options);
@@ -363,6 +374,20 @@ test('a release never follows main to another version, a tagged version, rewritt
     assert.deepEqual(github.dispatched, []);
   }
 });
+
+for (const [label, versions] of [['the same version', {}], ['the next version', { [B]: '3.40.2' }]]) {
+  test(`a merge with ${label} after the run started publishing keeps watching that run to the end (#1619)`, async () => {
+    const github = followGitHub({ mainAfterPolls: [[0, B]], writingJobs: true, versions });
+    let polls = 0;
+    const { watching, logs } = quietWatch(github, { wait: async () => { polls += 1; if (polls === 3) Object.assign(github.runs.get(123), { status: 'completed', conclusion: 'success' }); } });
+    assert.equal((await watching).sha, SHA);
+    assert.deepEqual(github.cancelled, []);
+    assert.deepEqual(github.dispatched, []);
+    const notes = logs.filter((line) => line.includes('started publishing'));
+    assert.equal(notes.length, 1, 'said once, not on every poll');
+    assert.match(notes[0], /run 123 started publishing aaaaaaaa before main moved to bbbbbbbb, and main still contains it, so the release stays with that run/);
+  });
+}
 
 test('a release stops following after the moves that fit in its watch time and says how to continue', async () => {
   const github = followGitHub({ mainAfterPolls: [[0, B], [2, C], [4, D]], verifyMinutes: [180, 200, 170] });
@@ -432,6 +457,109 @@ test('a run that fails to start for the new commit is tried again instead of lea
   assert.equal(logs.filter((line) => line.startsWith('Could not start the release run')).length, 1);
 });
 
+test('a run that starts at another commit than asked is recognized by its title and reported at once (#1616)', async () => {
+  const stale = { ...releaseRun(), id: 124, head_sha: B, status: 'queued', conclusion: null };
+  const github = githubFixture({ next: [stale] });
+  let waits = 0;
+  const failure = await dispatchRelease({ run: github.run, sha: SHA, version: VERSION, wait: async () => { waits += 1; } }).catch((error) => error);
+  assert.ok(failure instanceof MainMovedError);
+  assert.deepEqual([failure.main, failure.runId], [B, 124]);
+  assert.match(failure.message, /Main moved from aaaaaaaa to bbbbbbbb before release run 124 started, so that run releases nothing/);
+  assert.equal(waits, 0);
+});
+
+test('when main moves again while the followed run starts, the release follows main\'s new head and never retries the stale commit (#1616)', async () => {
+  const github = followGitHub({ mainAfterPolls: [[1, B]], moveOnDispatch: [C], succeedSha: C });
+  const { watching, logs, followed } = quietWatch(github);
+  assert.equal((await watching).sha, C);
+  assert.deepEqual(github.dispatched, [B, C]);
+  assert.equal(github.refused().length, 1);
+  assert.deepEqual(followed.map((identity) => identity.sha), [C]);
+  assert.match(logs.join('\n'), /Main moved before the run for bbbbbbbb started: .*cccccccc.*\n?[\s\S]*move 2 of at most 6/);
+});
+
+test('main moving twice while the followed run starts is followed twice, each move counting against the budget (#1616)', async () => {
+  const github = followGitHub({ mainAfterPolls: [[1, B]], moveOnDispatch: [C, D], succeedSha: D });
+  assert.equal((await quietWatch(github).watching).sha, D);
+  assert.deepEqual(github.dispatched, [B, C, D]);
+  assert.equal(new Set(github.dispatched).size, github.dispatched.length);
+
+  const tight = followGitHub({ mainAfterPolls: [[1, B]], moveOnDispatch: [C, D] });
+  await assert.rejects(quietWatch(tight, { budget: () => ({ moves: 2, checkMinutes: 180 }) }).watching, /main moved 3 times during it, more than the 2 moves/);
+  assert.deepEqual(tight.dispatched, [B, C]);
+});
+
+test('a move while the run starts that followDecision refuses stops the release with its reason and starts nothing more (#1616)', async () => {
+  const github = followGitHub({ mainAfterPolls: [[1, B]], moveOnDispatch: [C], versions: { [C]: '3.41.0' } });
+  await assert.rejects(quietWatch(github).watching, /main now carries version 3\.41\.0 instead of 3\.40\.1/);
+  assert.deepEqual(github.dispatched, [B]);
+});
+
+test('the first dispatch follows main the same way when a merge lands as the run starts (#1616)', async () => {
+  const github = followGitHub({ moveOnDispatch: [B] });
+  github.runs.delete(123);
+  const logs = [];
+  const moved = [];
+  const started = await startReleaseRun({ run: github.run, identity: { sha: SHA, version: VERSION }, retryFailures: false, wait: async () => {},
+    log: (line) => logs.push(line), spendMove: (reason) => moved.push(reason) });
+  assert.equal(started.sha, B);
+  assert.deepEqual(github.dispatched, [SHA, B]);
+  assert.equal(moved.length, 1);
+  assert.match(logs.join('\n'), /Main moved before the run for aaaaaaaa started: main moved from aaaaaaaa to bbbbbbbb/);
+});
+
+test('the first dispatch still stops at once on any other failure, pointing to the run that exists (#1616)', async () => {
+  const github = followGitHub({});
+  await assert.rejects(startReleaseRun({ run: github.run, identity: { sha: SHA, version: VERSION }, retryFailures: false, wait: async () => {},
+    spendMove: () => assert.fail('no move') }), /already has release run 123\. Use npm run release -- --resume 123/);
+  assert.deepEqual(github.dispatched, []);
+});
+
+test('GitHub naming the old main head for a moment longer is waited out, not dispatched again (#1616)', async () => {
+  const github = followGitHub({ mainAfterPolls: [[1, B]], moveOnDispatch: [C], staleReads: 2, succeedSha: C });
+  assert.equal((await quietWatch(github).watching).sha, C);
+  assert.deepEqual(github.dispatched, [B, C]);
+});
+
+test('a failed start while main moves retries at main\'s new head, not the commit it left (#1616)', async () => {
+  const github = followGitHub({ mainAfterPolls: [[1, B], [2, C]], dispatchFails: 1, succeedSha: C });
+  assert.equal((await quietWatch(github).watching).sha, C);
+  assert.deepEqual(github.dispatched, [C]);
+});
+
+const firstDispatch = (github, extra = {}) => startReleaseRun({ run: github.run, identity: { sha: SHA, version: VERSION }, retryFailures: false, readMainFirst: true,
+  onNpm: () => [], wait: async () => {}, log: () => {}, spendMove: () => {}, ...extra });
+
+test('a release started again after main moved reads main first and starts, or takes over, the run for main\'s head (#1616)', async () => {
+  const github = followGitHub({ mainAfterPolls: [[0, B]] });
+  github.runs.delete(123);
+  assert.equal((await firstDispatch(github)).sha, B);
+  assert.deepEqual(github.dispatched, [B]);
+
+  const started = followGitHub({ mainAfterPolls: [[0, B]] });
+  started.runs.set(300, { ...releaseRun(), id: 300, head_sha: B, display_title: `Release FLUJO ${VERSION} at ${B}`, status: 'in_progress', conclusion: null });
+  assert.equal((await firstDispatch(started)).runId, 300);
+  assert.deepEqual(started.dispatched, []);
+});
+
+test('a tagged version or main going back to a cancelled run\'s commit stops instead of starting a run (#1616)', async () => {
+  const tagged = followGitHub({ mainAfterPolls: [[0, B]], tag: true });
+  await assert.rejects(firstDispatch(tagged), /v3\.40\.1 is already tagged at aaaaaaaa, so no run is started for bbbbbbbb/);
+  assert.deepEqual(tagged.dispatched, []);
+
+  const rewound = followGitHub({ moveOnDispatch: [SHA] });
+  await assert.rejects(startReleaseRun({ run: rewound.run, identity: { sha: SHA, version: VERSION, runId: 123 }, sha: B, onNpm: () => [], wait: async () => {}, log: () => {}, spendMove: () => {} }),
+    /main went back to aaaaaaaa, whose run 123 was cancelled/);
+  assert.deepEqual(rewound.dispatched, [B]);
+});
+
+test('a run that started publishing just before it was cancelled is resumed, never replaced by a run for main\'s head (#1619)', async () => {
+  const github = followGitHub({ mainAfterPolls: [[0, B]], moveOnDispatch: [C], writingJobs: true });
+  await assert.rejects(startReleaseRun({ run: github.run, identity: { sha: SHA, version: VERSION, runId: 123 }, sha: B, onNpm: () => ['flujo-ai'], wait: async () => {}, log: () => {}, spendMove: () => {} }),
+    /run 123 had started publishing aaaaaaaa before it was cancelled, so no run is started for cccccccc\. Finish it with npm run release -- --resume 123\./);
+  assert.deepEqual(github.dispatched, [B]);
+});
+
 test('a GitHub login that stopped working ends the watch at once with what to do', async () => {
   const github = followGitHub({ loginFails: true });
   await assert.rejects(quietWatch(github).watching, /GitHub refused the login .*Run gh auth login, then: Resume the same tested artifacts/);
@@ -473,12 +601,67 @@ test('resume reruns a release that failed after its tag, even when main and the 
   assert.deepEqual(rerun?.args, ['run', 'rerun', '123', '--repo', 'mario-andreschak/FLUJO', '--failed']);
 
   for (const [options, message] of [
-    [{ main: later }, /moved away from the selected release before it was tagged.*git pull --ff-only and npm run release/],
+    [{ main: later }, /moved away from the selected release before any of it reached npm.*git pull --ff-only and npm run release/],
     [{ main: later, tag: later }, /names bbbbbbbb, not this release's aaaaaaaa/],
     [{ main: later, tag: SHA, compare: 'diverged' }, /Main no longer contains aaaaaaaa/],
   ]) {
     const refused = githubFixture({ details: failed, ...options });
-    assert.throws(() => resumeRelease({ run: refused.run, runId: '123', checkoutSha: SHA, checkoutVersion: VERSION }), message);
+    assert.throws(() => resumeRelease({ run: refused.run, runId: '123', checkoutSha: SHA, checkoutVersion: VERSION, onNpm: () => [] }), message);
     assert.equal(refused.commands.some(({ args }) => args[0] === 'run' && args[1] === 'rerun'), false);
   }
+});
+
+test('resume reruns a release that npm holds but that has no tag yet, when main moved on but still contains it (#1619)', () => {
+  const failed = { ...releaseRun(), conclusion: 'failure' };
+  const later = 'b'.repeat(40);
+  for (const onNpm of [() => ['flujo-ai'], () => ['@flujo-ai/mcp-filesystem']]) {
+    const github = githubFixture({ details: failed, main: later, compare: 'ahead' });
+    const asked = [];
+    const identity = resumeRelease({ run: github.run, runId: '123', checkoutSha: later, checkoutVersion: VERSION, onNpm: (version) => { asked.push(version); return onNpm(); } });
+    assert.equal(identity.sha, SHA);
+    assert.deepEqual(asked, [VERSION]);
+    const rerun = github.commands.find(({ args }) => args[0] === 'run' && args[1] === 'rerun');
+    assert.deepEqual(rerun?.args, ['run', 'rerun', '123', '--repo', 'mario-andreschak/FLUJO', '--failed']);
+  }
+
+  for (const compare of ['diverged', 'behind']) {
+    const refused = githubFixture({ details: failed, main: later, compare });
+    assert.throws(() => resumeRelease({ run: refused.run, runId: '123', checkoutSha: SHA, checkoutVersion: VERSION, onNpm: () => ['flujo-ai'] }),
+      new RegExp(`Main no longer contains aaaaaaaa \\(compare status ${compare}\\)`));
+    assert.equal(refused.commands.some(({ args }) => args[0] === 'run' && args[1] === 'rerun'), false);
+  }
+});
+
+test('resume after main moved needs npm to hold part of the version and the run itself to have published (#1619)', () => {
+  const failed = { ...releaseRun(), conclusion: 'failure' };
+  const later = 'b'.repeat(40);
+  for (const [jobs, onNpm] of [[[PUBLISHED_JOB], () => []], [[{ ...PUBLISHED_JOB, name: 'verify-main' }], () => ['flujo-ai']]]) {
+    const refused = githubFixture({ details: failed, main: later, jobs });
+    assert.throws(() => resumeRelease({ run: refused.run, runId: '123', checkoutSha: later, checkoutVersion: VERSION, onNpm }), /before any of it reached npm/);
+    assert.equal(refused.commands.some(({ args }) => args[0] === 'run' && args[1] === 'rerun'), false);
+  }
+});
+
+test('a run that ended with its publish step started but nothing on npm counts as not publishing; a running one does (#1619)', () => {
+  const ended = followGitHub({ mainAfterPolls: [[0, B]], writingJobs: true });
+  Object.assign(ended.runs.get(123), { status: 'completed', conclusion: 'failure' });
+  const identity = { sha: SHA, version: VERSION, runId: 123 };
+  assert.equal(readMainFacts({ run: ended.run, identity, onNpm: () => [] }).writing, false);
+  assert.equal(readMainFacts({ run: ended.run, identity, onNpm: () => ['flujo-ai'] }).writing, true);
+  const running = followGitHub({ mainAfterPolls: [[0, B]], writingJobs: true });
+  assert.equal(readMainFacts({ run: running.run, identity, onNpm: () => assert.fail('npm was asked') }).writing, true);
+});
+
+test('a run that failed before anything reached npm no longer holds the release: the watch follows main (#1619)', async () => {
+  const github = followGitHub({ mainAfterPolls: [[0, B]], writingJobs: true, succeedSha: B });
+  Object.assign(github.runs.get(123), { status: 'completed', conclusion: 'failure' });
+  const { watching } = quietWatch(github);
+  assert.equal((await watching).sha, B);
+  assert.deepEqual(github.dispatched, [B]);
+});
+
+test('resume of an untagged release on an unchanged main never asks npm', () => {
+  const github = githubFixture({ details: { ...releaseRun(), conclusion: 'failure' } });
+  resumeRelease({ run: github.run, runId: '123', checkoutSha: SHA, checkoutVersion: VERSION, onNpm: () => assert.fail('npm was asked') });
+  assert.ok(github.commands.some(({ args }) => args[0] === 'run' && args[1] === 'rerun'));
 });

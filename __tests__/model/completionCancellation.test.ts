@@ -62,13 +62,9 @@ jest.mock('@/backend/services/model/adapters', () => ({
 const mockAntigravityMediaRuntime = jest.fn(async () => {
   throw new Error('Antigravity runtime must not start during an attachment preflight.');
 });
-jest.mock('@/backend/services/model/adapters/antigravityCliRuntime', () => ({
-  prepareAntigravityCliRuntime: () => mockAntigravityMediaRuntime(),
-}));
-const mockAntigravityMediaProcess = jest.fn();
-jest.mock('@/backend/services/model/adapters/antigravityCliProcess', () => ({
-  ...jest.requireActual('@/backend/services/model/adapters/antigravityCliProcess'),
-  runAntigravityCli: (...args: unknown[]) => mockAntigravityMediaProcess(...args),
+jest.mock('@/backend/services/model/adapters/antigravityAcpPool', () => ({
+  leaseAntigravitySession: () => mockAntigravityMediaRuntime(), markAntigravitySignInRequired: jest.fn(),
+  listAntigravityModels: () => mockAntigravityMediaRuntime(), antigravitySignInGeneration: () => 0,
 }));
 
 const mockAppendRawForState = jest.fn().mockResolvedValue(undefined);
@@ -155,7 +151,6 @@ beforeEach(() => {
   getModelMock.mockReset().mockResolvedValue({ id: 'model-1', name: 'test-model', provider: 'openai' });
   resolveKeyMock.mockReset().mockResolvedValue('sk-test');
   mockAntigravityMediaRuntime.mockClear();
-  mockAntigravityMediaProcess.mockClear();
 });
 
 test.each([
@@ -180,7 +175,6 @@ test.each([
     expect(createCompletionMock).not.toHaveBeenCalled();
     expect(archiveModelDispatchMock).not.toHaveBeenCalled();
     expect(mockAntigravityMediaRuntime).not.toHaveBeenCalled();
-    expect(mockAntigravityMediaProcess).not.toHaveBeenCalled();
   } finally { restore(); }
 });
 
@@ -194,7 +188,6 @@ test('Antigravity CLI chat attachments reach authoritative adapter rejection bef
   } as Parameters<typeof ModelHandler.callModel>[0]);
   expect(result).toMatchObject({ success: false, error: { message: expect.stringContaining('text input only') } });
   expect(mockAntigravityMediaRuntime).not.toHaveBeenCalled();
-  expect(mockAntigravityMediaProcess).not.toHaveBeenCalled();
 });
 
 test('existing text-only providers replace unsupported media with a short note', async () => {

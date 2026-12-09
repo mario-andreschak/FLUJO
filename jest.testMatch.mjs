@@ -98,6 +98,8 @@ export const ISOLATED_TEST_FILES = [
   // check counts the Claude Code processes left after its turn.
   '__tests__/model/claudeCodeStandIn.test.ts',
   '__tests__/chat/claudeFlowStandIn.test.ts',
+  // The official Antigravity CLI: one long-running agy and a worker process per conversation.
+  '__tests__/model/antigravityCliIntegration.test.ts',
 ];
 
 // Environment switch consulted by jest.config.mjs. scripts/run-local-jest.cjs

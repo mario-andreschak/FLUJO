@@ -142,7 +142,7 @@ export function describeCompletionAdapter(model: Model): ResolvedAdapterInfo {
     case 'codex-cli':
       return { adapterId: 'codex-cli', endpoint: 'local CLI', reason: mediaRoute.reason };
     case 'antigravity-cli':
-      return { adapterId: 'antigravity-cli', endpoint: 'local CLI', reason: mediaRoute.reason };
+      return { adapterId: 'antigravity-cli', endpoint: 'local CLI (ACP)', reason: mediaRoute.reason };
     case 'openai':
     default:
       return { adapterId: 'openai', endpoint: '/chat/completions', reason: mediaRoute.reason };

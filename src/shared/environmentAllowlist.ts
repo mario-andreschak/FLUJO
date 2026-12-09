@@ -135,9 +135,7 @@ export const ENVIRONMENT_ALLOWLIST: Readonly<Record<string, EnvironmentEntry>> =
     OPENAI_API_KEY: 'Standard key of the OpenAI tools FLUJO starts.',
     OPENAI_BASE_URL: 'Standard endpoint of the OpenAI tools FLUJO starts.',
     OPENROUTER_API_KEY: 'Standard OpenRouter key.',
-    GEMINI_API_KEY: 'Standard key of the Gemini CLI FLUJO starts.',
     CODEX_API_KEY: 'Standard key of the Codex CLI FLUJO starts.',
-    ANTIGRAVITY_CLI_HOME: 'Home folder of the Antigravity CLI FLUJO starts.',
   }),
   ...entries('test', {
     FLUJO_TEST_CLAUDE_SESSION_DIR: 'Tests keep Claude sessions in a temporary folder.',

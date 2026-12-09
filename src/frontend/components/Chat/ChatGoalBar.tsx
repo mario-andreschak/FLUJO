@@ -6,12 +6,12 @@ import CheckCircleOutlineRoundedIcon from '@mui/icons-material/CheckCircleOutlin
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import FlagOutlinedIcon from '@mui/icons-material/FlagOutlined';
 import PauseRoundedIcon from '@mui/icons-material/PauseRounded';
-import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
 import { chatService } from '@/frontend/services/chat';
 import type { ChatGoal, ChatGoalAction } from '@/shared/types/chatGoal';
 import { chatGoalStateText, shortGoalText } from './chatGoalText';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 /** How often an active goal is read again while the chat is on screen. */
 const ACTIVE_REFRESH_MS = 4_000;
@@ -118,7 +118,7 @@ const ChatGoalBar: React.FC<ChatGoalBarProps> = ({ conversationId, refreshKey, o
         <Tooltip title={t('chat.goal.resume')}>
           <span>
             <IconButton size="small" aria-label={t('chat.goal.resume')} disabled={busy} onClick={() => void act('resume')}>
-              <PlayArrowRoundedIcon fontSize="small" />
+              <ActionIcon.Resume fontSize="small" />
             </IconButton>
           </span>
         </Tooltip>

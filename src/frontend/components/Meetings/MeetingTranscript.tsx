@@ -28,7 +28,6 @@ import {
   LockRounded,
   PauseCircleOutlineRounded,
   RecordVoiceOverRounded,
-  ReplayRounded,
 } from '@mui/icons-material';
 import { List, type ListImperativeAPI, type RowComponentProps } from 'react-window';
 import type { ModelMediaPart } from '@/shared/types/model/media';
@@ -37,6 +36,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isTranscriptVisibleEvent } from './meetingTranscriptProjection';
 import { ChatMarkdownContent } from '@/frontend/components/Chat/ChatMarkdown';
 import { useLater } from '@/frontend/hooks/timing';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 /** How far above the newest row a reader may scroll before Live mode stops following. */
 const FOLLOW_SLACK_PX = 48;
@@ -103,7 +103,7 @@ function SystemEvent({ event }: { event: MeetingEvent }) {
 
   switch (event.type) {
     case 'meeting:started': text = t('meetings.transcript.started'); icon = <RecordVoiceOverRounded fontSize="small" />; break;
-    case 'meeting:resumed': text = event.direction || t('meetings.transcript.resumed'); icon = <ReplayRounded fontSize="small" />; color = 'primary'; break;
+    case 'meeting:resumed': text = event.direction || t('meetings.transcript.resumed'); icon = <ActionIcon.Resume fontSize="small" />; color = 'primary'; break;
     case 'meeting:completed': text = event.reason || t('meetings.transcript.completed'); icon = <CheckCircleRounded fontSize="small" />; color = 'success'; break;
     case 'meeting:cancelled': text = event.reason || t('meetings.transcript.cancelled'); icon = <PauseCircleOutlineRounded fontSize="small" />; color = 'warning'; break;
     case 'meeting:error': text = event.error; icon = <ErrorOutlineRounded fontSize="small" />; color = 'error'; break;
