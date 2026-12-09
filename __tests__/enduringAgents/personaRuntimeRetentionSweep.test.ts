@@ -299,8 +299,10 @@ describe('Persona history cleanup on real storage', () => {
     const sweep = await runPersonaRuntimeRetentionSweep({ now: Date.now() + 31 * DAY_MS });
 
     expect(sweep).toMatchObject({ mode: 'active', modeAfter: 'active', anomalies: [], personasFailed: 0 });
-    expect(sweep.collections.mailboxItems).toMatchObject({ compacted: 3, failed: 0 });
-    expect(sweep.collections.activities).toMatchObject({ compacted: 3, failed: 0 });
+    for (const collection of [sweep.collections.mailboxItems, sweep.collections.activities]) {
+      expect(collection).toMatchObject({ compacted: 3, failed: 0 });
+      expect(collection.projectedBytesAfter).toBeGreaterThanOrEqual(collection.bytesBefore);
+    }
     const { kinds } = await getPersonaStorageStats(persona.id);
     expect(kinds.mailboxItems).toMatchObject({ total: 3, uncompacted: 0 });
     expect(kinds.activities).toMatchObject({ total: 3, uncompacted: 0 });

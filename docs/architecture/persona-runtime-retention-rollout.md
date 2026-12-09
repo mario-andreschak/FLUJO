@@ -52,6 +52,10 @@ streak, and logs one plain line):
 | `error` | A Persona could not be read, or a cleanup write failed. |
 | `volume` | A run would rewrite more than twice the most records any clean run since the last anomaly would have, plus 100. |
 
+A release that lets cleanup rewrite more kinds of records can trip `volume`
+once, on the first run after the update. Cleanup then measures for a week, takes
+the larger number as its new baseline and switches itself back on.
+
 An anomaly is stored the moment it is found. Every write re-reads the stored
 state first, so a running cleanup in any process stops before its next write.
 Nothing needs a restart: the next clean week switches cleanup on again.

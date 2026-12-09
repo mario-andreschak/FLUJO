@@ -76,7 +76,7 @@ describe('Persona history cleanup planning', () => {
     expect(plan.projectedBytesAfter).toBeLessThan(plan.bytesBefore);
   });
 
-  it('never selects a record in use or a record whose cleaned-up form is invalid', () => {
+  it('selects every other old record whatever its size, but never one in use or one whose cleaned-up form is invalid', () => {
     const records: Probe[] = [
       { id: 'newest', timestamp: 1_000, payload: bulky },
       { id: 'in_use', timestamp: 0, payload: bulky },
