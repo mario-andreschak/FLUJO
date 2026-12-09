@@ -1,14 +1,19 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
+import { performance } from 'node:perf_hooks';
 import { captureRuntimeChildIdentity, type RuntimeProcessIdentity } from '@/backend/services/enduringAgents/runtimeLock';
+import { createProgressSignal } from '@/utils/progressWait';
+import { settleChildProcess, type ChildExit } from '@/utils/process/settleChildProcess';
 
 export interface ClaudeOwnedProcessRegistration {
   readonly identity: Readonly<RuntimeProcessIdentity>;
   /** Requests SDK cancellation; does not certify exit or bypass its EOF grace. */
   requestStop(): void;
-  readonly exit: Promise<Readonly<{ code: number | null; signal: NodeJS.Signals | null }>>;
+  readonly exit: Promise<ChildExit>;
   /** Separate stream teardown evidence; exit alone does not certify pipe close. */
   readonly close: Promise<void>;
+  /** Exit and pipe close, bounded: a silent child's process tree is ended (settleChildProcess). */
+  settle(): Promise<ChildExit>;
 }
 
 const registrationRoot = globalThis as typeof globalThis & { __flujoClaudeOwnedRegistrations?: WeakMap<object, object | undefined> };
@@ -47,12 +52,15 @@ export function createClaudeOwnedProcessSpawner(input: {
       if (spawned) throw new Error('Owned Claude process hook cannot be reused.');
       spawned = true;
       let child: ChildProcessWithoutNullStreams;
+      const spawnedAt = performance.now();
       try {
         child = spawn(options.command, options.args, {
           // Next augments ProcessEnv with mandatory NODE_ENV; the SDK allows
           // arbitrary replacement environments. Preserve its exact map.
           cwd: options.cwd, env: options.env as NodeJS.ProcessEnv, signal: options.signal,
           stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
+          // Leading its own process group lets a stuck stop reach the helpers it started.
+          detached: process.platform !== 'win32',
         });
       } catch (error) {
         reject(error);
@@ -60,11 +68,13 @@ export function createClaudeOwnedProcessSpawner(input: {
       }
       // SpawnedProcess exposes no stderr stream. Always drain it so a verbose
       // child cannot block; the host may route its tail to the SDK stderr sink.
+      const progress = createProgressSignal();
       child.stderr.on('data', chunk => {
+        progress.advance();
         try { input.stderr?.(String(chunk)); } catch { /* Observation cannot strand the child. */ }
       });
-      const exit = new Promise<Readonly<{ code: number | null; signal: NodeJS.Signals | null }>>(done => {
-        child.once('exit', (code, signal) => done(Object.freeze({ code, signal })));
+      const exit = new Promise<ChildExit>(done => {
+        child.once('exit', (code, signal) => { progress.advance(); done(Object.freeze({ code, signal })); });
       });
       const close = new Promise<void>(done => { child.once('close', () => done()); });
       child.on('error', error => { reject(error); });
@@ -72,9 +82,11 @@ export function createClaudeOwnedProcessSpawner(input: {
         void (async () => {
           try {
             const identity = Object.freeze(await captureRuntimeChildIdentity(child.pid!));
+            const startupMs = performance.now() - spawnedAt;
             // A fast exit during probing cannot become a live registration.
             if (child.exitCode !== null || child.signalCode !== null) throw new Error('Child exited before registration.');
-            const registration = Object.freeze({ identity, requestStop: () => input.requestSdkStop(), exit, close });
+            const registration = Object.freeze({ identity, requestStop: () => input.requestSdkStop(), exit, close,
+              settle: () => settleChildProcess(child, { what: 'Claude Code process', exit, close, startupMs, progress }) });
             registrations.set(registration, input.owner);
             await input.register(registration);
             resolve(registration);

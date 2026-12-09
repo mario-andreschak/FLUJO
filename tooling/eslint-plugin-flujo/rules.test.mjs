@@ -57,6 +57,30 @@ tester.run('no-double-cast', rules['no-double-cast'], {
   ],
 });
 
+tester.run('no-unbounded-child-wait', rules['no-unbounded-child-wait'], {
+  valid: [
+    'const exit = await registration.settle();',
+    'await response.close?.();',
+    'await thread.close();',
+    'void registration.exit.then(() => { exited = true; });',
+    "await Promise.race([registration.close.then(() => true), timeout]);",
+    "await once(emitter, 'ready');",
+    "await once(child, 'close', { signal });",
+    "await new Promise(resolve => { const timer = setTimeout(resolve, 5000); child.once('exit', () => { clearTimeout(timer); resolve(); }); });",
+    'await Promise.all([first.settle(), second.settle()]);',
+  ],
+  invalid: [
+    { code: 'const exit = await child.exit;', errors: [{ messageId: 'unbounded' }] },
+    { code: 'await child.registration.close;', errors: [{ messageId: 'unbounded' }] },
+    { code: 'await denialRegistration?.close;', errors: [{ messageId: 'unbounded' }] },
+    { code: 'await registration!.exit;', errors: [{ messageId: 'unbounded' }] },
+    { code: "await once(child, 'close');", errors: [{ messageId: 'unbounded' }] },
+    { code: "await events.once(child, 'exit');", errors: [{ messageId: 'unbounded' }] },
+    { code: "await new Promise(resolve => child.once('close', resolve));", errors: [{ messageId: 'unbounded' }] },
+    { code: 'await Promise.all([registration.exit, registration.close]);', errors: [{ messageId: 'unbounded' }] },
+  ],
+});
+
 tester.run('no-node-vm', rules['no-node-vm'], {
   valid: [
     "import { runToolScript } from '@/backend/execution/flow/codeMode/sandbox';",

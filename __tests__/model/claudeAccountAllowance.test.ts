@@ -24,7 +24,8 @@ beforeEach(() => {
   } });
   const childClosed = new Promise<void>(resolve => { releaseChild = resolve; });
   jest.mocked(createClaudeOwnedProcessSpawner).mockImplementation(input => {
-    const registration = { identity: {}, requestStop: () => {}, exit: Promise.resolve({ code: 0, signal: null }), close: childClosed };
+    const registration = { identity: {}, requestStop: () => {}, exit: Promise.resolve({ code: 0, signal: null }), close: childClosed,
+      settle: async () => { await childClosed; return { code: 0, signal: null }; } };
     return { ready: Promise.resolve(registration as never), spawnClaudeCodeProcess: jest.fn(() => {
       void input.register(registration as never);
       return {} as never;

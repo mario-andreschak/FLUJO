@@ -720,8 +720,7 @@ async function createBoundNativeOriginalHost(input: NativeOriginalHostInput): Pr
     },
     waitForExit: async () => {
       if (!child || !original) return held();
-      const exit = await child.exit;
-      await child.close;
+      const exit = await child.settle();
       exited = true; closed = true;
       // Exit observation does not require a now-revoked launch lease and never
       // releases the budget reservation or unresolved effects by itself.

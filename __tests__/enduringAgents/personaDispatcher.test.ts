@@ -1294,6 +1294,42 @@ describe('Persona Flow dispatcher', () => {
     expect(harness.dependencies.completePersonaActivityWithinRuntimeLock).not.toHaveBeenCalled();
   });
 
+  it.each(['while the Flow runs', 'after the Flow finished'] as const)(
+    'ends a dispatch as lease-lost when a lease renewal never answers %s, then runs the next one (#1675)',
+    async (moment) => {
+      const harness = makeHarness(workspace(`renewal-hang-${moment.length}`), { heartbeatIntervalMs: 5 });
+      const renewalStarted = deferred<void>();
+      (harness.dependencies.renewPersonaActivityLease as jest.Mock).mockImplementationOnce(() => {
+        renewalStarted.resolve();
+        return new Promise(() => undefined);
+      });
+      (harness.dependencies.runFlow as jest.Mock).mockImplementationOnce((input: FlowRunInput) => (
+        new Promise<FlowRunResult>((resolve) => {
+          if (moment === 'after the Flow finished') {
+            void renewalStarted.promise.then(() => resolve(successfulResult(input)));
+            return;
+          }
+          input.abortSignal!.addEventListener('abort', () => resolve({ ...successfulResult(input), status: 'error',
+            error: { message: 'aborted', statusCode: 500 } }), { once: true });
+        })
+      ));
+
+      const stuck = await harness.dispatcher.submit(
+        dispatchInput('persona_test', `renewal-hang-${moment.length}`),
+        { waitForCompletion: true, timeoutMs: 20_000 },
+      );
+      expect(stuck.dispatch.state).toBe('error');
+      expect(stuck.dispatch.error).toMatchObject({ code: 'LEASE_LOST' });
+
+      const next = await harness.dispatcher.submit(
+        dispatchInput('persona_test', `renewal-hang-next-${moment.length}`),
+        { waitForCompletion: true, timeoutMs: 20_000 },
+      );
+      expect(next.dispatch.state).toBe('completed');
+    },
+    60_000,
+  );
+
   it('drains queued work serially after the active dispatch completes', async () => {
     const harness = makeHarness(workspace('queued'));
     const firstGate = deferred<void>();

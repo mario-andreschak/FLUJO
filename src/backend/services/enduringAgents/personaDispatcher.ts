@@ -106,6 +106,7 @@ import {
   saveCollectionItem,
 } from '@/utils/storage/backend';
 import { createLogger } from '@/utils/logger';
+import { waitWhileProgressing, type ProgressWaitOutcome } from '@/utils/progressWait';
 import {
   getCurrentWorkspace,
   runWithWorkspace,
@@ -1879,10 +1880,15 @@ export class PersonaFlowDispatcher {
         if (stopped) return;
         inFlight = this.inWorkspace(async () => {
           try {
-            await this.dependencies.renewPersonaActivityLease({
+            const renewal = await this.withinLeaseLifetime(this.dependencies.renewPersonaActivityLease({
               ...fence,
               ttlMs: this.leaseTtlMs,
-            });
+            }));
+            if (!renewal.settled) {
+              log.warn(`Persona lease renewal for dispatch ${dispatchId} did not answer within the lease's `
+                + `${this.leaseTtlMs} ms lifetime; the lease has expired, so this dispatch stops as lease-lost.`);
+              throw new Error('Persona lease renewal did not answer.');
+            }
           } catch {
             leaseLost = true;
             abortController.abort();
@@ -1920,9 +1926,21 @@ export class PersonaFlowDispatcher {
       stop: async () => {
         stopped = true;
         if (timer) timer.clear();
-        if (inFlight) await inFlight;
+        if (!inFlight) return;
+        const round = await this.withinLeaseLifetime(inFlight);
+        if (round.settled) return;
+        log.warn(`Persona heartbeat for dispatch ${dispatchId} did not finish within the lease's `
+          + `${this.leaseTtlMs} ms lifetime; stopping without it and treating the lease as lost.`);
+        leaseLost = true;
       },
     };
+  }
+
+  /** A lease call that outlives the lease it serves can no longer keep it. */
+  private withinLeaseLifetime<T>(work: Promise<T>): Promise<ProgressWaitOutcome<T>> {
+    return waitWhileProgressing(work, {
+      allowedQuietMs: this.leaseTtlMs, excludeFrozenTime: false, clock: runtimeClock,
+    });
   }
 
   private async saveTerminalError(

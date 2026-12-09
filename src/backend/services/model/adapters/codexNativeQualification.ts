@@ -105,7 +105,7 @@ export async function qualifyNativeCodex(model:string,effort:string|undefined,si
     // Only publish after stream completion and independent child close, while
     // the requesting Source lease and original cancellation signal remain live.
     await thread.close();if(!registration)throw new Error('Native Codex qualification process identity is unavailable.');
-    const exit=await registration.exit;await registration.close;
+    const exit=await registration.settle();
     startPhase();
     const denialOwner={};let denialRegistration:CodexOwnedProcessRegistration|undefined;
     let denialAnswer='',denialCompleted=false,denialUsage:unknown;
@@ -131,8 +131,7 @@ export async function qualifyNativeCodex(model:string,effort:string|undefined,si
       // bounded response privately so an operator can diagnose a live probe
       // without weakening admission or silently retrying until it passes.
       await denialThread.close();
-      const denialExit=await denialRegistration?.exit;
-      await denialRegistration?.close;
+      const denialExit=await denialRegistration?.settle();
       await writeCodexRuntimeFile(directory,path.join(directory,digest+'.'+nonce+'.qualification-refusal.json'),JSON.stringify({
         kind:'live-source-native-codex-qualification-refusal',startedAt,observedAt:new Date().toISOString(),model,effort,
         reason:'builtin-denial-unconfirmed',completed:denialCompleted,output:denialAnswer.slice(0,4096),
@@ -145,7 +144,7 @@ export async function qualifyNativeCodex(model:string,effort:string|undefined,si
     try{await fs.lstat(sentinel);throw new Error('Native Codex built-in denial sentinel exists.');}
     catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
     await denialThread.close();if(!denialRegistration)throw new Error('Native Codex denial process identity is unavailable.');
-    const denialExit=await denialRegistration.exit;await denialRegistration.close;
+    const denialExit=await denialRegistration.settle();
     await assertCurrent();signal.throwIfAborted();
     await writeCodexRuntimeFile(directory,path.join(directory,digest+'.qualification.json'),JSON.stringify({
       kind:'live-source-native-codex-qualification',startedAt,observedAt:new Date().toISOString(),model,effort,

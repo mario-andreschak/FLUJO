@@ -51,8 +51,7 @@ export function createQualificationCodexThread(input: {
   const close=async()=>{
     if (!child) return;
     await child.stop();
-    const exit = await child.registration.exit;
-    await child.registration.close;
+    const exit = await child.registration.settle();
     if (exit.code !== 0 || exit.signal !== null) {
       throw new Error('Codex qualification process exited unsuccessfully.');
     }
