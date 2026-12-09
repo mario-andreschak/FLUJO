@@ -1,14 +1,24 @@
-# A theme colour rule for one kind of control also sets its disabled look
+# A theme colour rule that outranks MUI's disabled look also sets one
 
-A rule in `src/frontend/utils/muiTheme.ts` aimed at one kind of control, like
-`'&.MuiButton-contained.MuiButton-colorPrimary'`, carries more class names than
-MUI's own `&.Mui-disabled` greying, so it wins. Switched-off main buttons kept
-their purple fill, white text and shadow and looked clickable, for example
-**Step next** during a debugger step (#1650). Every such rule that sets
-`color`, `backgroundColor`, `backgroundImage`, `boxShadow` or `borderColor`
-gets an `'&.Mui-disabled'` block that sets the same properties: the colours
-from `theme.palette.action` (`disabled`, `disabledBackground`), and `'none'` or
-`'transparent'` for the rest.
+Some rules in `src/frontend/utils/muiTheme.ts` win over MUI's own greying of
+switched-off controls:
+
+- A rule aimed at one kind of control, like
+  `'&.MuiButton-contained.MuiButton-colorPrimary'`, carries more class names than
+  MUI's `&.Mui-disabled` rule.
+- A hover or checked rule that colours another part, like
+  `'&.Mui-checked + .MuiSwitch-track'`, comes later than MUI's equally specific
+  disabled rule.
+
+Switched-off main buttons kept their purple fill, white text and shadow and
+looked clickable, for example **Step next** during a debugger step (#1650).
+Switched-off switches that were on kept a bright purple track, and hovering a
+switched-off text field turned its border purple.
+
+Give each such rule an `'&.Mui-disabled'` rule that sets the same properties:
+colours from `theme.palette.action` (`disabled`, `disabledBackground`), and
+`'none'` or `'transparent'` for the rest. Or write its selector with
+`:not(.Mui-disabled)`.
 
 Enforced by:
 - `__tests__/frontend/themeDisabledStates.test.ts`

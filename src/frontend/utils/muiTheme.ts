@@ -453,7 +453,7 @@ export function createAppTheme(mode: PaletteMode): Theme {
             '& .MuiOutlinedInput-notchedOutline': {
               borderColor: colors.border,
             },
-            '&:hover .MuiOutlinedInput-notchedOutline': {
+            '&:hover:not(.Mui-disabled) .MuiOutlinedInput-notchedOutline': {
               borderColor: alpha(primary, 0.52),
             },
             '&.Mui-focused': {
@@ -719,6 +719,9 @@ export function createAppTheme(mode: PaletteMode): Theme {
             '&.Mui-checked + .MuiSwitch-track': {
               backgroundColor: primary,
               opacity: 0.75,
+            },
+            '&.Mui-disabled + .MuiSwitch-track': {
+              opacity: isDark ? 0.2 : 0.12,
             },
           },
           track: {
