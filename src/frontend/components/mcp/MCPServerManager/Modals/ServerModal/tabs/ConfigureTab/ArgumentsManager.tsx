@@ -3,7 +3,6 @@
 import React from 'react';
 import { useThemeUtils } from '@/frontend/utils/theme';
 import FolderIcon from '@mui/icons-material/Folder';
-import DeleteIcon from '@mui/icons-material/Delete';
 import AddIcon from '@mui/icons-material/Add';
 import ContentPasteIcon from '@mui/icons-material/ContentPaste';
 import { MessageState } from '../../types';
@@ -17,6 +16,7 @@ import {
   Typography,
   Tooltip
 } from '@mui/material';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 interface ArgumentsManagerProps {
   args: string[];
@@ -94,7 +94,7 @@ const ArgumentsManager: React.FC<ArgumentsManagerProps> = ({
                 size="small"
                 sx={{ border: 1, borderColor: 'divider' }}
               >
-                <DeleteIcon />
+                <ActionIcon.Delete />
               </IconButton>
             </Tooltip>
           </Stack>

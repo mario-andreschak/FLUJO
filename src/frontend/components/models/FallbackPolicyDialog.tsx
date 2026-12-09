@@ -7,7 +7,6 @@ import {
 } from '@mui/material';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
-import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import type { Model } from '@/shared/types/model';
 import {
   DEFAULT_FALLBACK_TRIGGERS, MAX_FALLBACK_MODELS, validateFallbackPolicy, type FallbackTrigger,
@@ -15,6 +14,7 @@ import {
 import type { ModelResult } from '@/frontend/services/model';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import AllowanceBar from '@/frontend/components/shared/AllowanceBar';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 export default function FallbackPolicyDialog({ model, models, onSave, onClose }: {
   model: Model;
@@ -78,7 +78,7 @@ export default function FallbackPolicyDialog({ model, models, onSave, onClose }:
                   </Box>
                   <IconButton aria-label={t('models.policy.up')} size="small" disabled={saving || index === 0} onClick={() => move(index, -1)}><ArrowUpwardIcon fontSize="small" /></IconButton>
                   <IconButton aria-label={t('models.policy.down')} size="small" disabled={saving || index === ids.length - 1} onClick={() => move(index, 1)}><ArrowDownwardIcon fontSize="small" /></IconButton>
-                  <IconButton aria-label={t('models.policy.remove')} size="small" disabled={saving} onClick={() => setIds(ids.filter(item => item !== id))}><DeleteOutlineIcon fontSize="small" /></IconButton>
+                  <IconButton aria-label={t('models.policy.remove')} size="small" disabled={saving} onClick={() => setIds(ids.filter(item => item !== id))}><ActionIcon.Delete fontSize="small" /></IconButton>
                 </Paper>;
               })}
               <TextField select label={t('models.policy.addModel')} value="" fullWidth disabled={saving || !available.length || ids.length >= MAX_FALLBACK_MODELS}

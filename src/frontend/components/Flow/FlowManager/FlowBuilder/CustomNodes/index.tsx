@@ -23,7 +23,6 @@ import BoltIcon from '@mui/icons-material/Bolt';
 import NoteAddIcon from '@mui/icons-material/NoteAdd';
 import FrontHandRoundedIcon from '@mui/icons-material/FrontHandRounded';
 import BuildRoundedIcon from '@mui/icons-material/BuildRounded';
-import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
 import type { NodeType } from '@/frontend/types/flow/flow';
 import { flowNodeColors, flowNodeLightColors } from '@/frontend/utils/flowPaletteTokens';
 import { buildNodeInformation } from './nodeInformation';
@@ -31,6 +30,7 @@ import { FlowNamesContext } from './flowNamesContext';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { HUMAN_ROUTE_HANDLES } from '@/utils/shared/humanStep';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 // Resource, signal, and trigger nodes use shared semantic tokens because the
 // MUI palette slots are already occupied by the other FlowBuilder node types.
@@ -621,7 +621,7 @@ const CustomNode = ({ id, data, nodeType, selected }: CustomNodeProps & { select
               ) : isResourceHandle ? (
                 <DescriptionIcon sx={{ fontSize: 18 }} />
               ) : (
-                <PlayArrowRoundedIcon
+                <ActionIcon.Run
                   sx={{ fontSize: 19, transform: `rotate(${quickConnectRotation[quickConnect.side]}deg)` }}
                 />
               )}

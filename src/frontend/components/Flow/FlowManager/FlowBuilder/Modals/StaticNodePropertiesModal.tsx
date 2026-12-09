@@ -41,12 +41,10 @@ import AttachFileRoundedIcon from '@mui/icons-material/AttachFileRounded';
 import AutoAwesomeRoundedIcon from '@mui/icons-material/AutoAwesomeRounded';
 import BuildRoundedIcon from '@mui/icons-material/BuildRounded';
 import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
-import DeleteIcon from '@mui/icons-material/Delete';
 import DnsRoundedIcon from '@mui/icons-material/DnsRounded';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ForumRoundedIcon from '@mui/icons-material/ForumRounded';
 import PersonRoundedIcon from '@mui/icons-material/PersonRounded';
-import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
 import SettingsRoundedIcon from '@mui/icons-material/SettingsRounded';
 import SmartToyRoundedIcon from '@mui/icons-material/SmartToyRounded';
 import type { FlowNode } from '@/frontend/types/flow/flow';
@@ -69,6 +67,7 @@ import {
   createPromptReferenceSuggestion,
   type PromptReferenceSuggestion,
 } from '@/utils/shared/promptRefs';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 function RejectChoice({ value, onChange }: { value?: 'stop' | 'continue'; onChange: (value: 'stop' | 'continue') => void }) {
   const { t } = useI18n();
@@ -602,7 +601,7 @@ const ToolCallEditor = ({ entry, onChange, onChooseServer }: ToolCallEditorProps
         sx={{ '& .MuiToggleButton-root': { py: 1.1, textTransform: 'none', fontWeight: 700 } }}
       >
         <ToggleButton value="real">
-          <PlayArrowRoundedIcon fontSize="small" sx={{ mr: 0.75 }} /> {t('flows.static.realCall')}
+          <ActionIcon.Run fontSize="small" sx={{ mr: 0.75 }} /> {t('flows.static.realCall')}
         </ToggleButton>
         <ToggleButton value="mock">
           <AutoAwesomeRoundedIcon fontSize="small" sx={{ mr: 0.75 }} /> {t('flows.static.mockCall')}
@@ -753,7 +752,7 @@ const ToolCallEditor = ({ entry, onChange, onChooseServer }: ToolCallEditorProps
               <Button
                 variant="contained"
                 color="secondary"
-                startIcon={running ? <CircularProgress size={16} color="inherit" /> : <PlayArrowRoundedIcon />}
+                startIcon={running ? <CircularProgress size={16} color="inherit" /> : <ActionIcon.Run />}
                 disabled={running || !serverName || !entry.toolName}
                 onClick={() => void executeAndCapture()}
                 sx={{ whiteSpace: 'nowrap', textTransform: 'none' }}
@@ -1111,7 +1110,7 @@ export const StaticNodePropertiesModal = ({ open, node, onClose, onSave }: Stati
                           <Stack direction="row" sx={{ pr: 1 }}>
                             <IconButton size="small" aria-label={t('flows.static.moveUp')} onClick={() => moveEntry(index, -1)} disabled={index === 0}><ArrowUpwardIcon fontSize="small" /></IconButton>
                             <IconButton size="small" aria-label={t('flows.static.moveDown')} onClick={() => moveEntry(index, 1)} disabled={index === entries.length - 1}><ArrowDownwardIcon fontSize="small" /></IconButton>
-                            <IconButton size="small" color="error" aria-label={t('flows.static.remove')} onClick={() => removeEntry(index)}><DeleteIcon fontSize="small" /></IconButton>
+                            <IconButton size="small" color="error" aria-label={t('flows.static.remove')} onClick={() => removeEntry(index)}><ActionIcon.Delete fontSize="small" /></IconButton>
                           </Stack>
                         </Stack>
                         <AccordionDetails sx={{ p: { xs: 1.5, sm: 2.5 }, pt: 0.5 }}>

@@ -10,13 +10,13 @@ import {
 } from '@mui/material';
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
-import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import CardPickerDialog from '@/frontend/components/shared/CardPickerDialog';
 import type { CardPickerItem } from '@/frontend/components/shared/CardPickerGrid';
 import FlowCard from '@/frontend/components/Flow/FlowDashboard/FlowCard';
 import type { Flow } from '@/frontend/types/flow/flow';
 import { useCardPicker } from '@/frontend/hooks/useCardPicker';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 export interface GuidedAgentConnection {
   nodeId: string;
@@ -125,7 +125,7 @@ const GuidedAgentConnections: React.FC<GuidedAgentConnectionsProps> = ({
                   aria-label={t('flows.guided.removeAgent', { agent: connection.flowName })}
                   onClick={() => onRemove(processNodeId, connection.nodeId)}
                 >
-                  <DeleteOutlineRoundedIcon fontSize="small" />
+                  <ActionIcon.Delete fontSize="small" />
                 </IconButton>
               </Tooltip>
             </Stack>

@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { EditRounded } from '@mui/icons-material';
 import { Alert, Box, Button, Chip, CircularProgress, Divider, Stack, Typography } from '@mui/material';
 import type { PublicRole, RoleImpactPreview } from '@/shared/types/enduringAgent';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -12,6 +11,7 @@ import { localizeRoleBehavior } from '@/frontend/utils/roleBehaviorLabels';
 import RoleActionMenu from './RoleActionMenu';
 import RoleVersionHistory from './RoleVersionHistory';
 import RoleLoadProblem, { roleLoadProblemKind, type RoleLoadProblemKind } from './RoleLoadProblem';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 export default function RoleDetail({ roleId }: { roleId: string }) {
   const { t } = useI18n();
@@ -46,7 +46,7 @@ export default function RoleDetail({ roleId }: { roleId: string }) {
         </Box>
         <Stack direction="row">
           {!role.archived && (
-            <Button component={Link} href={`/roles/${encodeURIComponent(role.id)}/edit`} startIcon={<EditRounded />}>
+            <Button component={Link} href={`/roles/${encodeURIComponent(role.id)}/edit`} startIcon={<ActionIcon.Edit />}>
               {t('roles.edit')}
             </Button>
           )}

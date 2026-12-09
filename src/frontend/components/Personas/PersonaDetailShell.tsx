@@ -11,7 +11,6 @@ import {
   HubRounded,
   HistoryRounded,
   MemoryRounded,
-  RefreshRounded,
   SettingsRounded,
   WorkOutlineRounded,
 } from '@mui/icons-material';
@@ -44,6 +43,7 @@ import {
 } from './personaTypes';
 import PersonaStatusUpdates from './PersonaStatusUpdates';
 import AllowanceBar from '@/frontend/components/shared/AllowanceBar';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 type PersonaNavigationArea = PersonaArea | 'behaviors' | 'apps';
 
@@ -311,7 +311,7 @@ export default function PersonaDetailShell({
       </Box>
       <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
         <Button
-          startIcon={<RefreshRounded />}
+          startIcon={<ActionIcon.Refresh />}
           onClick={() => void refresh()}
           disabled={busy}
         >

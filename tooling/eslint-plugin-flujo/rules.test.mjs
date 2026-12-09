@@ -391,3 +391,26 @@ tester.run('platform-skip-needs-baseline', rules['platform-skip-needs-baseline']
     skipCase("const onWindows = process.platform === 'win32' ? it : it.skip;\nconst title = 'opens';\nonWindows(`${title} a share`, () => {});", { errors: [{ messageId: 'unnamed' }] }),
   ],
 });
+
+tester.run('action-icons-from-table', rules['action-icons-from-table'], {
+  valid: [
+    "import { ActionIcon } from '@/frontend/components/shared/actionIcons';",
+    "import DeleteForeverRounded from '@mui/icons-material/DeleteForeverRounded';",
+    "import EditNoteRounded from '@mui/icons-material/EditNoteRounded';",
+    "import { AccountTreeRounded, CloseRounded } from '@mui/icons-material';",
+    "export { CloseRounded } from '@mui/icons-material';",
+  ],
+  invalid: [
+    { code: "import DeleteIcon from '@mui/icons-material/Delete';", errors: [{ messageId: 'useTable', data: { icon: 'Delete', action: 'Delete' } }] },
+    { code: "import DeleteOutlined from '@mui/icons-material/DeleteOutlined';", errors: [{ messageId: 'useTable', data: { icon: 'DeleteOutlined', action: 'Delete' } }] },
+    { code: "import { RefreshRounded, CloseRounded } from '@mui/icons-material';", errors: [{ messageId: 'useTable', data: { icon: 'RefreshRounded', action: 'Refresh' } }] },
+    { code: "import { ReplayRounded as RetryIcon } from '@mui/icons-material';", errors: [{ messageId: 'useTable', data: { icon: 'ReplayRounded', action: 'Retry' } }] },
+    { code: "import PlayArrowIcon from '@mui/icons-material/PlayArrow';", errors: [{ messageId: 'useTable', data: { icon: 'PlayArrow', action: 'Run' } }] },
+    { code: "import { StopCircleRounded } from '@mui/icons-material';", errors: [{ messageId: 'useTable', data: { icon: 'StopCircleRounded', action: 'Stop' } }] },
+    { code: "import DeleteIcon from '@mui/icons-material/esm/Delete';", errors: [{ messageId: 'useTable', data: { icon: 'Delete', action: 'Delete' } }] },
+    { code: "import DeleteIcon from '@mui/icons-material/Delete.js';", errors: [{ messageId: 'useTable', data: { icon: 'Delete', action: 'Delete' } }] },
+    { code: "export { RefreshRounded } from '@mui/icons-material';", errors: [{ messageId: 'useTable', data: { icon: 'RefreshRounded', action: 'Refresh' } }] },
+    { code: "import * as Icons from '@mui/icons-material';", errors: [{ messageId: 'noNamespace' }] },
+    { code: "export * from '@mui/icons-material';", errors: [{ messageId: 'noNamespace' }] },
+  ],
+});

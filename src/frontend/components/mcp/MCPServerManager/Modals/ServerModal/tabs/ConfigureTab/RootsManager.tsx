@@ -3,12 +3,12 @@
 import React, { useState } from 'react';
 import { Box, Typography, TextField, IconButton, Button, Stack, Tooltip } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
-import DeleteIcon from '@mui/icons-material/Delete';
 import FolderIcon from '@mui/icons-material/Folder';
 import FolderOpenIcon from '@mui/icons-material/FolderOpen';
 import FolderPickerDialog from '@/frontend/components/shared/FolderPickerDialog';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import Trans from '@/frontend/components/shared/Trans';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 interface RootsManagerProps {
   roots: string[];
@@ -63,7 +63,7 @@ const RootsManager: React.FC<RootsManagerProps> = ({ roots, onChange }) => {
             </Tooltip>
             <Tooltip title={t('mcp.local.roots.remove')}>
               <IconButton size="small" onClick={() => remove(index)} aria-label={t('mcp.local.roots.remove')}>
-                <DeleteIcon fontSize="small" />
+                <ActionIcon.Delete fontSize="small" />
               </IconButton>
             </Tooltip>
           </Box>

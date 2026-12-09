@@ -3,10 +3,8 @@
 import {
   BugReportRounded,
   CheckCircleOutlineRounded,
-  DeleteOutlineRounded,
   ForumRounded,
   OpenInNewRounded,
-  ReplayRounded,
   SmartToyRounded,
 } from '@mui/icons-material';
 import { Box, Button, Checkbox, Chip, IconButton, Paper, Stack, Tooltip, Typography } from '@mui/material';
@@ -25,6 +23,7 @@ import {
   currentConversationStorageKey,
   ticketDraftStorageKey,
 } from '@/frontend/utils/workspaceContentKeys';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 export interface TicketCardProps {
   ticket: Ticket;
@@ -185,7 +184,7 @@ export function TicketCard({
                   onClick={() => onToggleStatus(ticket)}
                 >
                   {ticket.status === 'done' ? (
-                    <ReplayRounded fontSize="small" />
+                    <ActionIcon.Reopen fontSize="small" />
                   ) : (
                     <CheckCircleOutlineRounded fontSize="small" />
                   )}
@@ -199,7 +198,7 @@ export function TicketCard({
                 sx={{ ml: onToggleStatus ? 0 : 'auto' }}
                 onClick={() => onDelete?.(ticket.id)}
               >
-                <DeleteOutlineRounded fontSize="small" />
+                <ActionIcon.Delete fontSize="small" />
               </IconButton>
             </Tooltip>
           </Stack>

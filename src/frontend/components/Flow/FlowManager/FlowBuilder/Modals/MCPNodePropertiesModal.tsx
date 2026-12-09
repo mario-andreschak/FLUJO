@@ -25,7 +25,6 @@ import {
   useTheme,
 } from '@mui/material';
 import DnsOutlinedIcon from '@mui/icons-material/DnsOutlined';
-import RefreshIcon from '@mui/icons-material/Refresh';
 import DialogHeaderActions from '@/frontend/components/shared/DialogHeaderActions';
 import CardPickerDialog from '@/frontend/components/shared/CardPickerDialog';
 import CardPickerGrid, { CardPickerItem } from '@/frontend/components/shared/CardPickerGrid';
@@ -46,6 +45,7 @@ import { createLogger } from '@/utils/logger/index';
 import type { FlowAuthoringMode } from '@/utils/shared/flowAuthoringProfile';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import MCPNodeToolList from './MCPNodeToolList';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const logger = createLogger('frontend/components/Flow/FlowManager/FlowBuilder/Modals/MCPNodePropertiesModal');
 
@@ -315,7 +315,7 @@ export const MCPNodePropertiesModal = ({
         <Tooltip title={t('flows.mcpNode.retryAll')}>
           <span>
             <IconButton size="small" onClick={handleRetryAllServers} disabled={retryingAll || isLoadingServers}>
-              {retryingAll ? <CircularProgress size={18} /> : <RefreshIcon fontSize="small" />}
+              {retryingAll ? <CircularProgress size={18} /> : <ActionIcon.Retry fontSize="small" />}
             </IconButton>
           </span>
         </Tooltip>
@@ -356,7 +356,7 @@ export const MCPNodePropertiesModal = ({
       <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 1 }}>
         <Button
           size="small"
-          startIcon={retryingAll ? <CircularProgress size={16} /> : <RefreshIcon />}
+          startIcon={retryingAll ? <CircularProgress size={16} /> : <ActionIcon.Retry />}
           onClick={handleRetryAllServers}
           disabled={retryingAll || isLoadingServers}
         >
@@ -383,7 +383,7 @@ export const MCPNodePropertiesModal = ({
                 <Button
                   color="inherit"
                   size="small"
-                  startIcon={retryingServers[boundServer] ? <CircularProgress size={16} /> : <RefreshIcon />}
+                  startIcon={retryingServers[boundServer] ? <CircularProgress size={16} /> : <ActionIcon.Retry />}
                   onClick={() => handleRetryServer(boundServer)}
                   disabled={retryingServers[boundServer]}
                 >

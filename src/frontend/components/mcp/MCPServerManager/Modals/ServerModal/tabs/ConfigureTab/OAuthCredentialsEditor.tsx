@@ -4,13 +4,13 @@ import React, { useState } from 'react';
 import { Box, Button, IconButton, Link, TextField, Tooltip, Typography } from '@mui/material';
 import LinkIcon from '@mui/icons-material/Link';
 import CancelIcon from '@mui/icons-material/Cancel';
-import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { MASKED_API_KEY } from '@/shared/types/constants';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import Trans from '@/frontend/components/shared/Trans';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { knownOAuthIssuer, isValidOAuthIssuer } from '@/utils/mcp/oauthIssuer';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 interface OAuthCredentialsEditorProps {
   clientId: string;
@@ -158,7 +158,7 @@ const OAuthCredentialsEditor: React.FC<OAuthCredentialsEditorProps> = ({
         <Typography variant="caption" sx={{ fontFamily: 'monospace', overflowWrap: 'anywhere' }}>{callbackUrl}</Typography>
         <Tooltip title={t('mcp.local.oauth.copyRedirect')}>
           <IconButton size="small" onClick={() => navigator.clipboard.writeText(callbackUrl)}>
-            <ContentCopyIcon sx={{ fontSize: 14 }} />
+            <ActionIcon.Copy sx={{ fontSize: 14 }} />
           </IconButton>
         </Tooltip>
       </Box>

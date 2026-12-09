@@ -44,14 +44,11 @@ import HandymanIcon from '@mui/icons-material/Handyman';
 import TerminalIcon from '@mui/icons-material/Terminal';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlined';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutlined';
-import EditIcon from '@mui/icons-material/Edit';
-import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import ThumbUpIcon from '@mui/icons-material/ThumbUp'; // For Approve
 import ThumbDownIcon from '@mui/icons-material/ThumbDown'; // For Reject
 import ArrowRightAltIcon from '@mui/icons-material/ArrowRightAlt'; // For handoff marker
 import RestoreIcon from '@mui/icons-material/Restore';
-import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import LinkRoundedIcon from '@mui/icons-material/LinkRounded';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import { ChatMessage } from './index';
@@ -87,6 +84,7 @@ import {
   latestMcpAppResultIdsByResource,
 } from './mcpAppProjection';
 import { ChatMarkdownContent } from './ChatMarkdown';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const log = createLogger('frontend/components/Chat/ChatMessages'); // Initialize logger
 
@@ -878,7 +876,7 @@ const ToolCallDetails: React.FC<{
         </>
       )}
       {openInToolTester && (
-        <Button size="small" variant="outlined" startIcon={<PlayArrowIcon />} onClick={openInToolTester} sx={{ mt: 0.5 }}>
+        <Button size="small" variant="outlined" startIcon={<ActionIcon.Run />} onClick={openInToolTester} sx={{ mt: 0.5 }}>
           {t('chat.messages.toolTester')}
         </Button>
       )}
@@ -936,7 +934,7 @@ const ToolCallDetails: React.FC<{
                   aria-label={`${t('chat.actions.copy')}: ${pair.capturedResource.uri}`}
                   onClick={() => { void copyText(pair.capturedResource!.uri); }}
                 >
-                  <ContentCopyRoundedIcon fontSize="inherit" />
+                  <ActionIcon.Copy fontSize="inherit" />
                 </IconButton>
               </Tooltip>
             </Box>
@@ -1384,7 +1382,7 @@ const MessageBubble = React.memo<MessageBubbleProps>(function MessageBubble({
             >
               {copyStatus === 'copied'
                 ? <CheckRoundedIcon fontSize="small" color="success" />
-                : <ContentCopyRoundedIcon fontSize="small" />}
+                : <ActionIcon.Copy fontSize="small" />}
             </IconButton>
           </Tooltip>
         )}
@@ -2189,7 +2187,7 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
             if (shouldShowEdit) {
               return (
                 <MenuItem onClick={handleStartEditing}>
-                  <ListItemIcon><EditIcon fontSize="small" /></ListItemIcon>
+                  <ListItemIcon><ActionIcon.Edit fontSize="small" /></ListItemIcon>
                    <ListItemText>{t('chat.actions.edit')}</ListItemText>
                 </MenuItem>
               );

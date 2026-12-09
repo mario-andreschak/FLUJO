@@ -4,8 +4,8 @@ import React from 'react';
 import { Box, Paper, Typography, LinearProgress } from '@mui/material';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
-import AutorenewIcon from '@mui/icons-material/Autorenew';
 import CancelIcon from '@mui/icons-material/Cancel';
+import HourglassTopRoundedIcon from '@mui/icons-material/HourglassTopRounded';
 import type { TodoEventItem } from '@/shared/types/execution/events';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 
@@ -24,7 +24,7 @@ function statusIcon(status: TodoEventItem['status']) {
     case 'done':
       return <CheckCircleIcon fontSize="small" color="success" />;
     case 'in_progress':
-      return <AutorenewIcon fontSize="small" color="info" />;
+      return <HourglassTopRoundedIcon fontSize="small" color="info" />;
     case 'cancelled':
       return <CancelIcon fontSize="small" color="disabled" />;
     default:

@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  EditRounded,
   HistoryRounded,
   MemoryRounded,
   PushPinRounded,
@@ -39,6 +38,7 @@ import {
   type PersonaDetail,
 } from '@/frontend/services/personas';
 import type { MemoryItem } from '@/shared/types/enduringAgent';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 type MemoryBucket = 'important' | 'remembered' | 'needsReview' | 'forgotten';
 type OptimisticMemory = {
@@ -817,7 +817,7 @@ export default function PersonaMemoryArea({
                                     if (button) correctionButtons.current.set(memory.id, button);
                                     else correctionButtons.current.delete(memory.id);
                                   }}
-                                  startIcon={<EditRounded />}
+                                  startIcon={<ActionIcon.Edit />}
                                   disabled={isPending}
                                   onClick={(event) => {
                                      rememberDialogTrigger(event.currentTarget);

@@ -1,6 +1,5 @@
 'use client';
 
-import { DeleteOutlineRounded } from '@mui/icons-material';
 import SearchIcon from '@mui/icons-material/Search';
 import {
   Alert,
@@ -32,6 +31,7 @@ import type { Ticket, TicketStatus } from '@/shared/types/ticket';
 import { TicketCard } from './TicketCard';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useLatest } from '@/frontend/hooks/useLatest';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const log = createLogger('frontend/components/Tickets/AllTicketsDialog');
 
@@ -213,7 +213,7 @@ export function AllTicketsDialog({ open, onClose, onChanged }: AllTicketsDialogP
               <Button
                 color="error"
                 size="small"
-                startIcon={<DeleteOutlineRounded />}
+                startIcon={<ActionIcon.Delete />}
                 disabled={!visibleSelected.length}
                 onClick={() => setPendingDelete(visibleSelected)}
               >

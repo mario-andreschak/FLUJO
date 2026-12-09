@@ -2,7 +2,6 @@
 
 import {
   AddRounded,
-  RefreshRounded,
 } from '@mui/icons-material';
 import {
   Alert,
@@ -54,6 +53,7 @@ import type {
 import { LINK_MAX_LENGTH, LONG_TEXT_MAX_LENGTH, NAME_MAX_LENGTH } from '@/shared/types/enduringAgent';
 
 import RoleVersionCard from './RoleVersionCard';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 interface PersonaCreationWizardProps {
   open: boolean;
@@ -695,7 +695,7 @@ export default function PersonaCreationWizard({
                 />
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
                   <Button component={Link} href={withWorkspaceUrl('/roles/new')} target="_blank" startIcon={<AddRounded />}>{t('personas.create.newRole')}</Button>
-                  <Button startIcon={<RefreshRounded />} onClick={() => void refreshRoles(false, true).catch(() => undefined)}>{t('personas.create.refreshRoles')}</Button>
+                  <Button startIcon={<ActionIcon.Refresh />} onClick={() => void refreshRoles(false, true).catch(() => undefined)}>{t('personas.create.refreshRoles')}</Button>
                 </Stack>
               </Stack>
             )}
@@ -764,7 +764,7 @@ export default function PersonaCreationWizard({
                 </Box>
                 <Button
                   sx={{ alignSelf: 'flex-start' }}
-                  startIcon={<RefreshRounded />}
+                  startIcon={<ActionIcon.Refresh />}
                   disabled={appsLoading || appsRefreshing}
                   onClick={refreshApps}
                 >

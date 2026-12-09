@@ -4,7 +4,6 @@ import React, { useState, useEffect } from 'react';
 import type { Theme } from '@mui/material/styles';
 import { TabProps, MessageState } from '../../types';
 import { MCPServerConfig, MCPStdioConfig } from '@/shared/types/mcp/mcp';
-import RefreshIcon from '@mui/icons-material/Refresh';
 import GitHubIcon from '@mui/icons-material/GitHub';
 import FolderIcon from '@mui/icons-material/Folder';
 import SettingsIcon from '@mui/icons-material/Settings';
@@ -29,6 +28,7 @@ import {
   Avatar
 } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 // Define types for server data
 interface ServerInfo {
@@ -583,7 +583,7 @@ const ReferenceServersTab: React.FC<TabProps> = ({
           <Button
             variant="contained"
             color="primary"
-            startIcon={isRefreshing ? <CircularProgress size={20} color="inherit" /> : <RefreshIcon />}
+            startIcon={isRefreshing ? <CircularProgress size={20} color="inherit" /> : <ActionIcon.Refresh />}
             onClick={handleRefresh}
             disabled={isRefreshing}
           >

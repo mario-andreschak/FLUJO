@@ -22,17 +22,17 @@ import { createLogger } from '@/utils/logger';
 
 const log = createLogger('frontend/components/mcp/MCPEnvManager/EnvEditor');
 import { useStorage } from '@/frontend/contexts/StorageContext';
-import { 
-  Link as LinkIcon, 
-  Cancel as CancelIcon, 
+import {
+  Link as LinkIcon,
+  Cancel as CancelIcon,
   LockOutlined as LockIcon,
-  Delete as DeleteIcon,
-  Add as AddIcon
+  Add as AddIcon,
 } from '@mui/icons-material';
 import { isSecretEnvVar } from '@/utils/shared';
 import { MASKED_STRING } from '@/shared/types/constants';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const GLOBAL_BINDING_RE = /^\$\{global:([A-Za-z0-9_.-]+)\}$/;
 
@@ -427,7 +427,7 @@ const EnvEditor: React.FC<EnvEditorProps> = ({
                   onClick={() => handleRemoveVariable(index)}
                   title={t('mcp.env.remove')}
                 >
-                  <DeleteIcon fontSize="small" />
+                  <ActionIcon.Delete fontSize="small" />
                 </IconButton>
               </Box>
             </Grid>

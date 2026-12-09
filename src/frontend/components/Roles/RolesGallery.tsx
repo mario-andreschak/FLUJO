@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { AddRounded, RefreshRounded } from '@mui/icons-material';
+import { AddRounded } from '@mui/icons-material';
 import { Alert, Box, Button, Checkbox, FormControlLabel, Stack, Typography } from '@mui/material';
 import CardPickerGrid from '@/frontend/components/shared/CardPickerGrid';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -10,6 +10,7 @@ import { RolesApiError, rolesService } from '@/frontend/services/roles';
 import type { PublicRole } from '@/shared/types/enduringAgent';
 import RoleCard from './RoleCard';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 export default function RolesGallery() {
   const { t, locale } = useI18n();
@@ -51,7 +52,7 @@ export default function RolesGallery() {
           <Typography color="text.secondary">{t('roles.description')}</Typography>
         </Box>
         <Stack direction="row" sx={{ gap: 1, alignItems: "center" }}>
-          <Button startIcon={<RefreshRounded />} onClick={load} disabled={loading}>
+          <Button startIcon={<ActionIcon.Refresh />} onClick={load} disabled={loading}>
             {t('roles.refresh')}
           </Button>
           <Button component={Link} href="/roles/new" variant="contained" startIcon={<AddRounded />}>

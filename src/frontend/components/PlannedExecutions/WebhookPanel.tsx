@@ -12,13 +12,13 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import CheckIcon from '@mui/icons-material/Check';
 import { WebhookTriggerConfig } from '@/shared/types/plannedExecution';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import Trans from '@/frontend/components/shared/Trans';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 interface WebhookPanelProps {
   config: WebhookTriggerConfig;
@@ -69,7 +69,7 @@ const WebhookPanel = ({ config, onChange, executionId, saved }: WebhookPanelProp
         />
         <Tooltip title={t('automations.webhook.copyUrl')}>
           <IconButton onClick={() => copy('url', url)}>
-            {copied === 'url' ? <CheckIcon color="success" /> : <ContentCopyIcon />}
+            {copied === 'url' ? <CheckIcon color="success" /> : <ActionIcon.Copy />}
           </IconButton>
         </Tooltip>
       </Box>
@@ -84,7 +84,7 @@ const WebhookPanel = ({ config, onChange, executionId, saved }: WebhookPanelProp
         />
         <Tooltip title={t('automations.webhook.copyToken')}>
           <IconButton onClick={() => copy('token', config.token)} disabled={!config.token}>
-            {copied === 'token' ? <CheckIcon color="success" /> : <ContentCopyIcon />}
+            {copied === 'token' ? <CheckIcon color="success" /> : <ActionIcon.Copy />}
           </IconButton>
         </Tooltip>
         <Button

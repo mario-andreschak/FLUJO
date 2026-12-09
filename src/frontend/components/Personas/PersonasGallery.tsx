@@ -3,7 +3,6 @@
 import {
   AddRounded,
   PersonAddRounded,
-  RefreshRounded,
 } from '@mui/icons-material';
 import {
   Alert,
@@ -31,6 +30,7 @@ import {
   invalidatePersonaSummaryCache,
   loadPersonaSummaryPage,
 } from './personaQueries';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const PAGE_SIZE = 24;
 
@@ -190,7 +190,7 @@ export default function PersonasGallery({
         </Box>
         <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }} useFlexGap>
           <Button
-            startIcon={<RefreshRounded />}
+            startIcon={<ActionIcon.Refresh />}
             onClick={refresh}
             disabled={busy || loading}
           >

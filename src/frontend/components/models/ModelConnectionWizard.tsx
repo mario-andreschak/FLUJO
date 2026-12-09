@@ -28,12 +28,10 @@ import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import CloudQueueRoundedIcon from '@mui/icons-material/CloudQueueRounded';
 import ComputerRoundedIcon from '@mui/icons-material/ComputerRounded';
-import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
 import CreditCardRoundedIcon from '@mui/icons-material/CreditCardRounded';
 import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
 import KeyRoundedIcon from '@mui/icons-material/KeyRounded';
 import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded';
-import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
 import RocketLaunchRoundedIcon from '@mui/icons-material/RocketLaunchRounded';
 import SavingsRoundedIcon from '@mui/icons-material/SavingsRounded';
 import SchoolRoundedIcon from '@mui/icons-material/SchoolRounded';
@@ -63,6 +61,7 @@ import type { TranslationKey } from '@/frontend/i18n/messages';
 import { useSetupStepFocus } from '@/frontend/hooks/useSetupStepFocus';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useLater, useTimeout } from '@/frontend/hooks/timing';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { useModelTest } from '@/frontend/components/models/list/useModelTest';
 import ScienceRoundedIcon from '@mui/icons-material/ScienceRounded';
 
@@ -308,7 +307,7 @@ function CommandRow({ command, copied, onCopy }: { command: string; copied: bool
       </Typography>
       <Tooltip title={copied ? t('models.wizard.copied') : t('models.wizard.copyCommand')}>
         <IconButton size="small" onClick={onCopy} aria-label={t('models.wizard.copyCommandAria', { command })}>
-          {copied ? <CheckCircleRoundedIcon color="success" fontSize="small" /> : <ContentCopyRoundedIcon fontSize="small" />}
+          {copied ? <CheckCircleRoundedIcon color="success" fontSize="small" /> : <ActionIcon.Copy fontSize="small" />}
         </IconButton>
       </Tooltip>
     </Box>
@@ -893,7 +892,7 @@ export default function ModelConnectionWizard({
           {!ollamaLoading && !ollama?.ollamaReachable ? (
             <Box sx={{ mb: 2 }}>
               {installerPanel('ollama', 'winget install --id Ollama.Ollama -e --source winget')}
-              <Button startIcon={<RefreshRoundedIcon />} onClick={() => void loadOllama()} disabled={ollamaLoading || Boolean(installTool)} sx={{ mt: 1 }}>
+              <Button startIcon={<ActionIcon.Refresh />} onClick={() => void loadOllama()} disabled={ollamaLoading || Boolean(installTool)} sx={{ mt: 1 }}>
                 {t('models.wizard.checkAgain')}
               </Button>
             </Box>
