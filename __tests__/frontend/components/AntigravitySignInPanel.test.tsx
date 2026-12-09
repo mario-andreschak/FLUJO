@@ -205,7 +205,7 @@ it('signs out only after the person confirms, and says what that also signs out'
   expect(screen.getByText('Signed in to Google through Antigravity on this computer.')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
   expect(screen.getByText(/your own agy in a terminal is signed out too/)).toBeInTheDocument();
-  expect(screen.getByText('Antigravity chats and flows that are still running on this sign-in are stopped first, within 2 minutes.')).toBeInTheDocument();
+  expect(screen.getByText('Antigravity chats and agents that are still running on this sign-in are stopped first, within 2 minutes.')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Stay signed in' }));
   expect(modelService.signOutAntigravity).not.toHaveBeenCalled();
 
@@ -283,7 +283,7 @@ it('says that running chats stop first while it signs in', async () => {
   show(NOT_SIGNED_IN);
   fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
   expect(await screen.findByText('Starting Google sign-in…')).toBeInTheDocument();
-  expect(screen.getByText('Antigravity chats and flows that are still running on this sign-in are stopped first, within 2 minutes.')).toBeInTheDocument();
+  expect(screen.getByText('Antigravity chats and agents that are still running on this sign-in are stopped first, within 2 minutes.')).toBeInTheDocument();
   await act(async () => { reply({ state: 'signed_in' }); });
 });
 
