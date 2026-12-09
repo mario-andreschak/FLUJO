@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { followRunToSuccess, isTransientGitHubError, readGitHub, writeGitHub } from './github-run-watch.mjs';
+import { followRunToSuccess, GitHubLoginError, isTransientGitHubError, readGitHub, writeGitHub } from './github-run-watch.mjs';
 import { releaseHold } from './release-hold.mjs';
 import { assertVerifiedRevision, verifyReleaseRevision } from './release-verification.mjs';
 import { PUBLIC_PACKAGES } from './release-packages.mjs';
@@ -44,6 +44,26 @@ export const runReleaseCommand = (command, args, options = {}) => {
   }
 };
 const exec = runReleaseCommand;
+
+/**
+ * The text finalize's error starts with when GitHub refused the release tag, which the release supervisor
+ * reads so it opens one issue instead of rerunning a call that cannot pass (#1683).
+ */
+export const TAG_REFUSED = 'GitHub refused to create the release tag';
+/** The one command a person runs with their own gh login, which has the workflow scope, to create the tag. */
+export const tagCommand = (version, sha) => `gh api repos/${REPOSITORY}/git/refs --method POST -f ref=refs/tags/v${version} -f sha=${sha}`;
+// GitHub refuses the built-in token a tag whose workflow files differ from main's, whatever the tag's age (#1683).
+const NOT_ALLOWED = /Resource not accessible by integration|HTTP 403/i;
+const notAllowed = (error) => NOT_ALLOWED.test(`${error?.message ?? ''}\n${error?.stderr?.toString() ?? ''}`);
+/** A dispatched run can take this long to show in GitHub's run list. */
+const DISPATCH_SHOWS_MS = 3 * 60_000;
+
+/** Whether a failed attempt of a release run stopped because GitHub refused its tag. */
+export function tagWasRefused({ run, runId, attempt }) {
+  const { jobs } = JSON.parse(run('gh', ['api', `repos/${REPOSITORY}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`]));
+  return jobs.filter((job) => job.name === 'finalize' && job.conclusion === 'failure').some((job) =>
+    JSON.parse(run('gh', ['api', `repos/${REPOSITORY}/check-runs/${job.id}/annotations?per_page=100`])).some(({ message }) => message?.includes(TAG_REFUSED)));
+}
 
 export function assertReleaseContext({ env, run, version }) {
   if (env.GITHUB_REPOSITORY !== REPOSITORY || env.GITHUB_REF !== 'refs/heads/main'
@@ -237,22 +257,55 @@ async function dispatchAndFind({ run, workflow, ref, sha, fields = [], wait, now
   const matchingRuns = async () => (await readGitHub(() => JSON.parse(run('gh', listArgs)), { what: `listing ${workflow} runs`, wait }))
     .filter((item) => item.headSha === sha
       && item.headBranch === ref && item.event === 'workflow_dispatch' && Number.isSafeInteger(item.databaseId))
-    .sort((a, b) => b.databaseId - a.databaseId);
+    .sort((a, b) => a.databaseId - b.databaseId);
   // A resumed finalizer follows and reruns the original child runs rather than compiling another installer.
   const [existing] = await matchingRuns();
   if (existing) return existing.databaseId;
   const hold = await releaseHold({ repo: REPOSITORY, run, wait, now });
   if (hold.held) throw new Error(`The ${workflow} run for ${ref} was not started: ${hold.reason}`);
-  await writeGitHub(() => run('gh', ['workflow', 'run', workflow, '--repo', REPOSITORY, '--ref', ref, ...fields]),
-    { what: `starting ${workflow} on ${ref}`, done: async () => (await matchingRuns()).length > 0, wait, now });
-  for (let attempt = 0; attempt < 36; attempt++) {
-    const [found] = await matchingRuns();
-    if (found) {
-      return found.databaseId;
+  // A dispatch GitHub took but whose answer was lost shows up late, so it is waited for as long as a
+  // dispatch that answered; starting another would build a second installer over the first (#1683).
+  const shows = async () => {
+    for (const stopAt = now() + DISPATCH_SHOWS_MS; ;) {
+      const [found] = await matchingRuns();
+      if (found) return found.databaseId;
+      if (now() >= stopAt) return null;
+      await wait(5000);
     }
-    await wait(5000);
+  };
+  await writeGitHub(() => run('gh', ['workflow', 'run', workflow, '--repo', REPOSITORY, '--ref', ref, ...fields]),
+    { what: `starting ${workflow} on ${ref}`, done: async () => (await shows()) !== null, wait, now });
+  const found = await shows();
+  if (found === null) throw new Error(`The ${workflow} dispatch did not appear for ${sha}.`);
+  return found;
+}
+
+/**
+ * Creates the tag once with the release tag app's token when there is one, else with the built-in token.
+ * A refusal is not retried: the same call fails the same way, so it ends with the one step a person runs.
+ */
+async function createTag({ run, tag, sha, version, tagToken, wait, now, log }) {
+  const args = ['api', `repos/${REPOSITORY}/git/refs`, '--method', 'POST', '-f', `ref=refs/tags/${tag}`, '-f', `sha=${sha}`];
+  const done = () => releaseTagCommit(run, version) === sha;
+  const attempt = (token) => writeGitHub(() => (token ? run('gh', args, { env: { ...process.env, GH_TOKEN: token } }) : run('gh', args)),
+    { what: `creating the tag ${tag}`, done, wait, now });
+  try {
+    if (tagToken) {
+      try {
+        await attempt(tagToken);
+        return;
+      } catch (error) {
+        if (!(error instanceof GitHubLoginError) && !notAllowed(error)) throw error;
+        log(`::warning::The release tag app's token could not create ${tag} (${error.message.slice(0, 200)}); trying the built-in token.`);
+      }
+    }
+    await attempt(null);
+  } catch (error) {
+    if (!notAllowed(error)) throw error;
+    const message = `${TAG_REFUSED} ${tag} at ${sha}. GitHub lets the built-in token create a tag only while the tag's workflow files match main's, and main's changed during the release${tagToken ? '; the release tag app was refused too' : ', and no release tag app is set up (docs/npm-release.md)'}. Run this once with a login that has the workflow scope, and the release supervisor finishes ${version} by itself: ${tagCommand(version, sha)}`;
+    log(`::error::${message}`);
+    throw new Error(message, { cause: error });
   }
-  throw new Error(`The ${workflow} dispatch did not appear for ${sha}.`);
 }
 
 async function refusedUnsignedImage({ run, runId, attempt, wait }) {
@@ -266,7 +319,7 @@ async function refusedUnsignedImage({ run, runId, attempt, wait }) {
   return false;
 }
 
-export async function finalizeCandidate({ run, directory, sha, version, wait = setTimeout, now = Date.now, log = console.log }) {
+export async function finalizeCandidate({ run, directory, sha, version, tagToken, wait = setTimeout, now = Date.now, log = console.log }) {
   const manifest = validateCandidate({ directory, sha, version });
   for (const item of manifest.packages) {
     if (readPublishedIntegrity(run, item.name, version) !== item.integrity) throw new Error(`Cannot tag before ${item.name}@${version} matches the tested artifact.`);
@@ -278,8 +331,7 @@ export async function finalizeCandidate({ run, directory, sha, version, wait = s
   // a resumed run with the tag in place finishes from it (#1600).
   if (!tagged) {
     assertMainContains(run, sha);
-    await writeGitHub(() => run('gh', ['api', `repos/${REPOSITORY}/git/refs`, '--method', 'POST', '-f', `ref=refs/tags/${tag}`, '-f', `sha=${sha}`]),
-      { what: `creating the tag ${tag}`, done: () => releaseTagCommit(run, version) === sha, wait, now });
+    await createTag({ run, tag, sha, version, tagToken, wait, now, log });
   }
   // GITHUB_TOKEN-created tags do not trigger push workflows. Explicit manual
   // runs preserve the tag gates without another GitHub secret. Both run on the
@@ -352,7 +404,7 @@ export async function runReleasePhase({ phase, env, version, run = exec, verifyR
     await publishCandidate({ run, directory, sha, version });
   } else {
     verifyReleaseAttestations({ run, directory, sha, version, sourceLock: readFileSync('package-lock.json') });
-    await finalizeCandidate({ run, directory, sha, version });
+    await finalizeCandidate({ run, directory, sha, version, tagToken: env.RELEASE_TAG_TOKEN || undefined });
   }
 }
 

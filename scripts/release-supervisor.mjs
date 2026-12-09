@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { GitHubLoginError, hitTimeLimit, readGitHub, reasonOf, rerunFailedJobs } from './github-run-watch.mjs';
 import { ATTENTION_LABEL, jobStartedWriting, packagesOnNpm, QUIET_ATTEMPTS, RELEASE_REPOSITORY, RELEASE_WORKFLOW } from './release-github.mjs';
 import { releaseHold } from './release-hold.mjs';
-import { releaseTagCommit, runReleaseCommand } from './npm-release.mjs';
+import { releaseTagCommit, runReleaseCommand, TAG_REFUSED, tagCommand, tagWasRefused } from './npm-release.mjs';
 import { PUBLIC_PACKAGES } from './release-packages.mjs';
 
 export { ATTENTION_LABEL, QUIET_ATTEMPTS };
@@ -117,6 +117,11 @@ function planFailedRun(actions, problems, v, owner, { now, mainSha, mainVersion,
   const what = `Release run ${owner.id} ended ${owner.conclusion} after ${owner.attempt} attempt${owner.attempt === 1 ? '' : 's'}${failedJobs}: ${runUrl(owner.id)}`;
   if (owner.stoppedByPerson) {
     problems.push(`${what}. It was cancelled, not stopped by a time limit, so it is not restarted. Rerun its failed jobs by hand to go on.`);
+    return;
+  }
+  // A rerun would be refused the same way; once a person made the tag, the rerun below finishes from it (#1683).
+  if (owner.tagRefused && !v.tag) {
+    problems.push(`${what}. ${TAG_REFUSED} v${v.version}: GitHub lets the built-in token create a tag only while its workflow files match main's, and main's changed during the release. Run this once with your gh login (it has the workflow scope); the supervisor then finishes the release by itself: \`${tagCommand(v.version, owner.sha)}\``);
     return;
   }
   const fixOnMain = !everWrote && v.npm === 0 && owner.attempt >= 2 && mainSha !== owner.sha && mainVersion === v.version
@@ -342,7 +347,9 @@ export async function readVersionFacts({ run, version, mainSha, releaseRuns, evi
     const failedNow = failed(item) ? await failedJobNames({ run, runId: item.id, attempt: item.run_attempt ?? 1, wait }) : [];
     runs.push({ ...runFacts(item), sha: item.head_sha, titleSha: RELEASE_TITLE.exec(item.display_title)[2], wrote: jobs.some(jobStartedWriting),
       started: jobs.some((job) => job.started_at && !['queued', 'waiting'].includes(job.status)), failedJobs: failedNow, label: `Release run ${item.id}`,
-      stoppedByPerson: await stoppedByPerson({ run, item, wait }) });
+      stoppedByPerson: await stoppedByPerson({ run, item, wait }),
+      tagRefused: failedNow.includes('finalize')
+        && await readGitHub(() => tagWasRefused({ run, runId: item.id, attempt: item.run_attempt ?? 1 }), { what: `reading why run ${item.id} stopped`, wait }) });
   }
   const tag = await readGitHub(() => releaseTagCommit(run, version), { what: `reading the tag ${tagName}`, wait });
   const owner = runs.find((entry) => entry.wrote) ?? [...runs].sort((a, b) => b.id - a.id)[0];

@@ -242,8 +242,22 @@ jobs:
         run: node scripts/require-release-verification.mjs npm
         env:
           GH_TOKEN: ${{ github.token }}
+      # The built-in token may not create a tag whose workflow files differ from main's (#1683). When the
+      # owner has set up the release tag app (docs/npm-release.md), its short-lived token creates the tag
+      # and nothing else. Without it, or when it fails, finalize uses the built-in token.
+      - name: Make the release tag app's token
+        id: tag-token
+        if: ${{ vars.RELEASE_TAG_APP_CLIENT_ID != '' }}
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_TAG_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_TAG_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-workflows: write
       - name: Confirm all npm bytes, tag, then dispatch and await image and installer
         run: node scripts/npm-release.mjs finalize
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG_TOKEN: ${{ steps.tag-token.outputs.token }}
           RELEASE_ARTIFACT_DIR: ${{ runner.temp }}/flujo-npm-release
