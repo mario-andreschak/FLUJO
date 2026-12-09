@@ -65,7 +65,7 @@ const SAVED = { do: 'expect-text', text: 'agent step Saved' };
 const BEN_TASK = 'Ben: keep notes for the weekly meeting.';
 const ANNA_TASK = 'Anna: keep notes for the planning day.';
 const conflictDialog = { role: 'dialog', name: 'Someone else saved first' };
-const historyDialog = { role: 'dialog', name: 'Who changed this flow' };
+const historyDialog = { role: 'dialog', name: 'Who changed this agent' };
 
 /** Changes what the agent's AI step does, in the simple builder; the change applies when the field is left. */
 function changeTask(text) {
@@ -136,7 +136,7 @@ export function teamStages(people) {
       // Newest first: Anna's save, then Ben's, whose "Restore this version" comes first.
       click('button', 'Restore this version', { within: historyDialog }),
       // The dialog closes and the editor shows Ben's version again.
-      { do: 'expect-no-text', text: 'Who changed this flow' }, see(BEN_TASK),
+      { do: 'expect-no-text', text: historyDialog.name }, see(BEN_TASK),
       click('button', 'More actions'), click('menuitem', 'Who changed what'), waitFor('dialog', historyDialog.name),
       see('Brought back an older version (newest)', { within: historyDialog }),
       click('button', 'View', { exact: true, within: historyDialog }),

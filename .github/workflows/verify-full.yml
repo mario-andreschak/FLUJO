@@ -10,6 +10,10 @@
 name: verify-full
 
 on:
+  # Every night on main, so a change that breaks a journey or the scripted pilot shows up the next
+  # morning instead of at the release tag (#1640). nightly-full-check-report.yml files the result.
+  schedule:
+    - cron: '23 2 * * *'
   workflow_dispatch:
     inputs:
       persona_memory_profile:

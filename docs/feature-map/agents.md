@@ -22,7 +22,7 @@ Here a user builds and manages AI agents (called "flows" inside the app). The li
 - `agents-save`: the "Save agent" button (it shows the text "Save"). A chip reports "Save status: Saved / Unsaved / Saving…", and a banner says "Agent saved."
 - `agents-more-actions`: the "More actions" menu ("Previous versions", "Duplicate agent", "Delete agent", "Improve with AI", "Improvement and versions").
 - `agents-unsaved-guard`: leaving with unsaved edits opens "Unsaved changes" with "Discard changes", "Save changes" and "Cancel".
-- `agents-shared-editing`: with sign-in for several people on, the editor says "<name> is editing this too. If they save first, you will be asked what to keep." A save after someone else's opens "Someone else saved first" with "Compare", "Load their version", "Save mine anyway" and "Keep editing". "More actions" → "Who changed what" opens "Who changed this flow" with "View" and "Restore this version".
+- `agents-shared-editing`: with sign-in for several people on, the editor says "<name> is editing this too. If they save first, you will be asked what to keep." A save after someone else's opens "Someone else saved first" with "Compare", "Load their version", "Save mine anyway" and "Keep editing". "More actions" → "Who changed what" opens "Who changed this agent" with "View" and "Restore this version".
 
 ## How to get to it (user POV)
 

@@ -145,6 +145,8 @@ export const TASKS = Object.freeze([
       await seeText(page, NAMES.ai);
       await settle(page, log);
       await button(page, 'Test model').click();
+      await seeText(page, 'The AI answered.');
+      await button(page, 'Show details').click();
       await seeText(page, 'The FLUJO tool round-trip also passed.');
       await page.keyboard.press('Escape');
     },

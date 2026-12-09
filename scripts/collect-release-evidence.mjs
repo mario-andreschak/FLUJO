@@ -468,7 +468,7 @@ export async function collectReleaseEvidence({ version, sources, now = new Date(
   // CI on the exact commit
   const allRuns = sha ? await read('CI runs', () => sources.runs(sha), []) : [];
   const runs = [];
-  for (const run of allRuns.filter((item) => RELEASE_WORKFLOWS.some((workflow) => workflow.path === item.path))
+  for (const run of allRuns.filter((item) => item.event !== 'schedule' && RELEASE_WORKFLOWS.some((workflow) => workflow.path === item.path))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
     const jobs = await read(`jobs of run ${run.id}`, () => sources.jobs(run.id));
     runs.push({ ...run, jobs: summarizeJobs(jobs) });

@@ -5,7 +5,7 @@
   { "do": "expect-text", "text": "Hello from the local stub model.", "timeout": 120000 },
   { "do": "click", "role": "button", "name": "Model input", "exact": true },
   { "do": "wait-for", "role": "option", "name": "1. Process Node" },
-  { "do": "expect-text", "text": "\"role\":\"system\"" },
+  { "do": "click", "role": "button", "name": "System message", "exact": true },
   { "do": "expect-text", "text": "# GENERAL INFORMATION:" },
   { "do": "expect-text", "text": "## FLUJO tools" },
   { "do": "expect-text", "text": "## Stored results" },
