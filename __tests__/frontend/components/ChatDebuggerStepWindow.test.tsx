@@ -110,18 +110,18 @@ jest.mock('@/frontend/components/Chat/ChatInput', () => ({
     </div>
   ),
 }));
-// Same controls (and the same disabled rule: isLoading) as the real DebuggerCanvas
-// ControlsPanel, plus the boundary it is showing.
+// The same controls and disabled rules as the real DebuggerCanvas, plus the stop it shows.
 jest.mock('@/frontend/components/Chat/DebuggerCanvas', () => ({
   __esModule: true,
-  default: ({ onStep, onContinue, isLoading, debugState }: {
-    onStep: () => void; onContinue: () => void; isLoading: boolean;
+  default: ({ onStep, onContinue, onCancel, isLoading, stepPending, debugState }: {
+    onStep: () => void; onContinue: () => void; onCancel: () => void; isLoading: boolean; stepPending?: boolean;
     debugState: { debugBoundary?: { label?: string } };
   }) => (
     <div data-testid="debugger-canvas">
       <span data-testid="boundary">{debugState.debugBoundary?.label}</span>
-      <button type="button" onClick={onStep} disabled={isLoading}>Step next</button>
-      <button type="button" onClick={onContinue} disabled={isLoading}>Continue</button>
+      <button type="button" onClick={onStep} disabled={isLoading || stepPending}>Step next</button>
+      <button type="button" onClick={onContinue} disabled={isLoading || stepPending}>Continue</button>
+      <button type="button" onClick={onCancel} disabled={isLoading}>Stop</button>
     </div>
   ),
 }));
@@ -252,6 +252,7 @@ describe('debugger controls wait for their own step reply (#1647)', () => {
       expect(screen.getByTestId('boundary')).toHaveTextContent('before node AI task');
       expect(screen.getByRole('button', { name: 'Step next' })).toBeDisabled();
       expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
       fireEvent.click(screen.getByRole('button', { name: 'Step next' }));
       expect(mockDebugStep).toHaveBeenCalledTimes(1);
 

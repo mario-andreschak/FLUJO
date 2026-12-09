@@ -328,13 +328,13 @@ export const TASKS = Object.freeze([
         if (!label) throw new Error(runEnded);
         const reply = label === 'Step next'
           ? page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/debug/step'), { timeout: WAIT })
+            .catch((error) => error)
           : null;
-        await next.click({ timeout: 5_000 }).catch(() => {
-          reply?.catch(() => undefined);
-          throw new Error(runEnded);
-        });
+        await next.click({ timeout: 5_000 }).catch(() => { throw new Error(runEnded); });
         if (!reply) continue;
-        await reply;
+        const answer = await reply;
+        if (answer instanceof Error) throw new Error(`Step next sent no step request within ${WAIT / 1000}s.`);
+        if (!answer.ok()) throw new Error(`The step failed: the server answered ${answer.status()} at ${stop}.`);
         await page.waitForFunction(debuggerMovedOn, { before: stop }, { timeout: WAIT });
       }
       await button(page, 'Continue', true).click();

@@ -4420,11 +4420,11 @@ const Chat: React.FC = () => {
   const debugStepInFlightRef = useRef(false);
   // The live "paused"/"done" event of a step arrives before the step's own
   // reply, which brings the new stop; the step controls wait for the reply (#1647).
-  const [debugRequestOpen, setDebugRequestOpen] = useState(false);
+  const [stepRequestConversationId, setStepRequestConversationId] = useState<string | null>(null);
   const handleDebugStep = async () => {
     if (!currentConversationId || !isDebugPaused || debugStepInFlightRef.current) return;
     debugStepInFlightRef.current = true;
-    setDebugRequestOpen(true);
+    setStepRequestConversationId(currentConversationId);
     const request = runRequestsRef.current.begin(currentConversationId);
     log.info('Handling debug step request', { conversationId: currentConversationId });
     setIsLoading(true); // Show loading during step
@@ -4445,7 +4445,7 @@ const Chat: React.FC = () => {
       setDebugState(null);
     } finally {
       debugStepInFlightRef.current = false;
-      setDebugRequestOpen(false);
+      setStepRequestConversationId(null);
     }
   };
 
@@ -4584,7 +4584,7 @@ const Chat: React.FC = () => {
   const handleStepOver = async () => {
     if (!currentConversationId || !isDebugPaused || debugStepInFlightRef.current) return;
     debugStepInFlightRef.current = true;
-    setDebugRequestOpen(true);
+    setStepRequestConversationId(currentConversationId);
     const request = runRequestsRef.current.begin(currentConversationId);
     const startNodeId = debugState?.currentNodeId;
     setIsLoading(true);
@@ -4615,7 +4615,7 @@ const Chat: React.FC = () => {
       markConvRunning(currentConversationId, false);
     } finally {
       debugStepInFlightRef.current = false;
-      setDebugRequestOpen(false);
+      setStepRequestConversationId(null);
     }
   };
 
@@ -6433,7 +6433,8 @@ const Chat: React.FC = () => {
                   onStepOver={handleStepOver}
                   onContinue={handleDebugContinue}
                   onCancel={handleCancelRequest}
-                  isLoading={isLoading || debugRequestOpen}
+                  isLoading={isLoading}
+                  stepPending={!!stepRequestConversationId && stepRequestConversationId === currentConversationId}
                   breakpoints={breakpoints}
                   onToggleBreakpoint={handleToggleBreakpoint}
                   onSetBreakpoints={handleSetBreakpoints}
@@ -6509,7 +6510,8 @@ const Chat: React.FC = () => {
                 onStepOver={handleStepOver}
                 onContinue={handleDebugContinue}
                 onCancel={handleCancelRequest}
-                isLoading={isLoading || debugRequestOpen}
+                isLoading={isLoading}
+                stepPending={!!stepRequestConversationId && stepRequestConversationId === currentConversationId}
                 breakpoints={breakpoints}
                 onToggleBreakpoint={handleToggleBreakpoint}
                 onSetBreakpoints={handleSetBreakpoints}
