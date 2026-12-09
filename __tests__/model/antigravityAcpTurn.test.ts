@@ -293,15 +293,16 @@ describe('steering, cancel and deadline', () => {
 
   test('a cancel answers a waiting steer at once, before agy ends the prompt', async () => {
     let releaseFirst!: (value: PromptResponse) => void;
+    let releaseSecond: ((value: PromptResponse) => void) | undefined;
     const results: string[] = [];
-    const { turn } = setup(({ index, cancelled }) => index === 0
-      ? new Promise(resolve => { releaseFirst = resolve; })
-      : cancelled.then(() => new Promise<PromptResponse>(resolve => setTimeout(() => resolve({ stopReason: 'cancelled' }), 50))));
+    // agy answers both prompts only after the test has checked the steer's answer.
+    const { turn } = setup(({ index }) => new Promise(resolve => { if (index === 0) releaseFirst = resolve; else releaseSecond = resolve; }));
     const running = turn.run('first');
     await new Promise(resolve => setImmediate(resolve));
     turn.steer('second', result => results.push(result));
     turn.cancel();
     expect(results).toEqual(['rejected']);
+    releaseSecond?.({ stopReason: 'cancelled' });
     releaseFirst({ stopReason: 'cancelled' });
     await expect(running).resolves.toMatchObject({ stopReason: 'cancelled', cancelledByFlujo: true });
     expect(results).toEqual(['rejected']);

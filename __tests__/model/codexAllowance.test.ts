@@ -7,6 +7,7 @@ import { readCodexAuthForTransfer } from '@/backend/services/model/adapters/code
 import { prepareCodexRuntimeEnvironment } from '@/backend/services/model/adapters/codexRuntimeHome';
 import { acquireOrdinaryCodexExecutable } from '@/backend/services/model/adapters/codexRuntimeUpdate';
 import * as ownedTransport from '@/backend/services/model/adapters/codexAppServerProcess';
+import { waitForCalls, waitUntil } from '../helpers/waitFor';
 
 jest.mock('@/backend/services/model/adapters/codexAppServerProcess', () => { const actual = jest.requireActual('@/backend/services/model/adapters/codexAppServerProcess'); return { ...actual, startOwnedCodexAppServer: jest.fn(actual.startOwnedCodexAppServer) }; });
 jest.mock('@/backend/services/model/adapters/codexAuth', () => ({ readCodexAuthForTransfer: jest.fn() }));
@@ -42,6 +43,9 @@ function options(mode = 'normal', signal = new AbortController().signal) {
     runtime: { home: root, workingDirectory: root, env: { ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot! } : {}) } },
     signal, timeoutMs: 1000, expectedAccountId: 'synthetic-account' };
 }
+/** Resolve once the fixture child has received the quota request. */
+const quotaRequested = () => waitUntil(async () => (await fs.readFile(path.join(root, 'wire'), 'utf8').catch(() => '')).includes('account/rateLimits/read'),
+  { waitingFor: 'the quota request to reach the child' });
 async function assertClosed() {
   const pid = Number(await fs.readFile(path.join(root, 'wire.pid'), 'utf8'));
   expect(() => process.kill(pid, 0)).toThrow();
@@ -85,15 +89,10 @@ test('an unanswered quota request reaches its original bounded timeout and close
 test('abort while quota read awaits closes child without a model request', async () => {
   const controller = new AbortController();
   const pending = readOwnedCodexAllowance({ ...options('silent', controller.signal), timeoutMs: 5000 });
-  const abort = async () => {
-    for (let n = 0; n < 100; n++) {
-      const wire = await fs.readFile(path.join(root, 'wire'), 'utf8').catch(() => '');
-      if (wire.includes('account/rateLimits/read')) { controller.abort(); return; }
-      await new Promise(resolve => setTimeout(resolve, 25));
-    }
-    controller.abort();
-  };
-  await Promise.all([expect(pending).rejects.toThrow(), abort()]);
+  pending.catch(() => {});
+  await quotaRequested();
+  controller.abort();
+  await expect(pending).rejects.toThrow();
   await assertClosed();
 });
 
@@ -151,9 +150,15 @@ test('deadline drains uncancellable preparation and never spawns after it expire
   let release!: () => void;
   const preparing = new Promise<void>(resolve => { release = resolve; });
   jest.mocked(prepareCodexRuntimeEnvironment).mockImplementation(async () => { await preparing; return options().runtime; });
-  const pending = expect(collectCodexAllowance({ timeoutMs: 10 })).rejects.toThrow('CODEX_ALLOWANCE_UNAVAILABLE');
-  await new Promise(resolve => setTimeout(resolve, 25));
-  release(); await pending;
+  jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+  try {
+    const pending = expect(collectCodexAllowance({ timeoutMs: 10 })).rejects.toThrow('CODEX_ALLOWANCE_UNAVAILABLE');
+    await waitForCalls(jest.mocked(prepareCodexRuntimeEnvironment));
+    await jest.advanceTimersByTimeAsync(10);
+    release(); await pending;
+  } finally {
+    jest.useRealTimers();
+  }
   expect(start).not.toHaveBeenCalled();
   expect(acquireOrdinaryCodexExecutable).not.toHaveBeenCalled();
 });
@@ -188,9 +193,15 @@ test('deadline drains noncancellable lease acquisition, releases it and never sp
     await acquiring;
     return { executable: process.execPath, release: mockRelease };
   });
-  const pending = expect(collectCodexAllowance({ timeoutMs: 10 })).rejects.toThrow('CODEX_ALLOWANCE_UNAVAILABLE');
-  await new Promise(resolve => setTimeout(resolve, 25));
-  finish(); await pending;
+  jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+  try {
+    const pending = expect(collectCodexAllowance({ timeoutMs: 10 })).rejects.toThrow('CODEX_ALLOWANCE_UNAVAILABLE');
+    await waitForCalls(jest.mocked(acquireOrdinaryCodexExecutable));
+    await jest.advanceTimersByTimeAsync(10);
+    finish(); await pending;
+  } finally {
+    jest.useRealTimers();
+  }
   expect(ownedTransport.startOwnedCodexAppServer).not.toHaveBeenCalled();
   expect(mockRelease).toHaveBeenCalledTimes(1);
 });
@@ -202,11 +213,7 @@ test('abort during quota observation closes the owned child before releasing its
   const start = jest.requireActual('@/backend/services/model/adapters/codexAppServerProcess').startOwnedCodexAppServer as typeof ownedTransport.startOwnedCodexAppServer;
   jest.mocked(ownedTransport.startOwnedCodexAppServer).mockImplementation(input => start({ ...input, executable: process.execPath, args: options('silent').args }));
   const pending = expect(collectCodexAllowance({ signal: controller.signal, timeoutMs: 5000 })).rejects.toThrow('CODEX_ALLOWANCE_UNAVAILABLE');
-  for (let n = 0; n < 100; n++) {
-    const wire = await fs.readFile(path.join(root, 'wire'), 'utf8').catch(() => '');
-    if (wire.includes('account/rateLimits/read')) break;
-    await new Promise(resolve => setTimeout(resolve, 25));
-  }
+  await quotaRequested();
   controller.abort(); await pending;
   expect(mockRelease).toHaveBeenCalledTimes(1);
 });

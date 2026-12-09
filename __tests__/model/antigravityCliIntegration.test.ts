@@ -22,6 +22,7 @@ import path from 'node:path';
 import { spawnSync, type ChildProcess } from 'node:child_process';
 import type { CompletionInput, ModelSteering } from '@/backend/services/model/adapters/types';
 import type { AgyLaunch } from '@/backend/services/model/adapters/antigravityAcpProfile';
+import { waitUntil } from '../helpers/waitFor';
 
 let mockGenAiBaseUrl = '';
 let mockFixtureRoot = '';
@@ -223,9 +224,7 @@ async function allAgyStopped(): Promise<void> {
   for (const child of mockAgyChildren) {
     if (child.exitCode === null && child.signalCode === null) await new Promise(resolve => child.once('exit', resolve));
   }
-  const deadline = Date.now() + 15_000;
-  while ((await workerPids()).some(alive) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 200));
-  expect((await workerPids()).filter(alive)).toEqual([]);
+  await waitUntil(async () => !(await workerPids()).some(alive), { timeoutMs: 15_000, waitingFor: 'every agy worker process to end' });
 }
 
 function killTree(pid: number): void {
@@ -505,6 +504,7 @@ async function useCheckedAgy(source: string): Promise<string> {
       const next = await run([...first, { role: 'user', content: 'Answer this instead.' }]);
       expect(next.completion.choices[0].message.content).toContain('Fresh answer.');
       // agy resumes a cut turn in every new worker and calls the model for it by itself: give a late call time to show.
+      // eslint-disable-next-line flujo/no-fixed-sleep-in-tests -- the real agy decides on its own whether to resume a cut turn and says nothing when it does not
       await new Promise(resolve => setTimeout(resolve, 3_000));
       const after = standIn.requests.slice(requestsAtNextStart);
       // A new session: agy's title call plus exactly one model call, which carries the whole conversation.
@@ -706,8 +706,10 @@ async function useCheckedAgy(source: string): Promise<string> {
     let notify: (() => void) | undefined;
     let offered = false;
     let answering = false;
-    const acknowledge = jest.fn(async () => {});
-    const requeue = jest.fn();
+    let steerHandled!: () => void;
+    const handled = new Promise<void>(resolve => { steerHandled = resolve; });
+    const acknowledge = jest.fn(async () => { steerHandled(); });
+    const requeue = jest.fn(() => { steerHandled(); });
     const steering: ModelSteering = {
       take: async () => {
         // The person writes while the first answer is still streaming.
@@ -724,7 +726,8 @@ async function useCheckedAgy(source: string): Promise<string> {
       res.write(`data: ${JSON.stringify({ candidates: [{ index: 0, content: { role: 'model', parts: [{ text: 'Working' }] } }] })}\n\n`);
       answering = true;
       notify?.();
-      await new Promise(resolve => setTimeout(resolve, 1500));
+      // The first answer streams on until agy has taken the message (or, at most, ten seconds).
+      await Promise.race([handled, new Promise(resolve => setTimeout(resolve, 10_000))]);
       res.end(`data: ${JSON.stringify({ candidates: [{ index: 0, content: { role: 'model', parts: [{ text: ' on it.' }] }, finishReason: 'STOP' }], usageMetadata })}\n\n`);
     });
     mockGenAiBaseUrl = standIn.url;
