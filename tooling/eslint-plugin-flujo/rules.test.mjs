@@ -1,9 +1,10 @@
+import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import tsParser from '@typescript-eslint/parser';
-import { RuleTester } from 'eslint';
+import { ESLint, RuleTester } from 'eslint';
 import plugin from './index.mjs';
 
 RuleTester.describe = describe;
@@ -142,6 +143,17 @@ tester.run('no-fixed-sleep-in-tests', rules['no-fixed-sleep-in-tests'], {
     { code: "import { setTimeout } from 'node:timers';\nawait new Promise(resolve => setTimeout(resolve, 20));", errors: [{ messageId: 'fixedSleep' }] },
     { code: 'await Promise.all([work, new Promise(resolve => setTimeout(resolve, 20))]);', errors: [{ messageId: 'fixedSleep' }] },
   ],
+});
+
+describe('no-fixed-sleep-in-tests coverage', () => {
+  // A new test folder must not escape the rule (#1627): it covers all of __tests__, not a list of folders.
+  it('is on for every test file, in folders that do not exist yet too', async () => {
+    const eslint = new ESLint({ cwd: path.resolve(import.meta.dirname, '../..') });
+    for (const file of ['__tests__/a-new-folder/new.test.ts', '__tests__/top-level.test.tsx', '__tests__/a-new-folder/fixtures/peer.cjs']) {
+      const config = await eslint.calculateConfigForFile(file);
+      assert.deepEqual(config.rules['flujo/no-fixed-sleep-in-tests'], [2], file);
+    }
+  });
 });
 
 tester.run('lazy-load-needs-boundary', rules['lazy-load-needs-boundary'], {

@@ -12,8 +12,11 @@ happen waits for what would have come first (the queued fire settling, the
 state being cleared) instead of a pause. When the delay itself is the
 behaviour under test, drive it with jest fake timers.
 
-The lint rule is switched on folder by folder in `eslint.config.mjs` as each
-folder's tests stop sleeping (#1627).
+The lint rule covers every file under `__tests__`, new folders included
+(#1627). The few real pauses left (a model's token pace, an endurance run, a
+retry of an OS check) each carry an `eslint-disable-next-line` with the reason.
+A give-up timer inside `Promise.race([...])` is allowed: it bounds a wait, it
+does not guess one.
 
 Enforced by:
 - `flujo/no-fixed-sleep-in-tests`
