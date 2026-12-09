@@ -12,6 +12,12 @@ import type { Model } from '@/shared/types/model';
 // Each case starts real child processes and waits for their exit and pipe
 // close: 10-35 s per case beside other heavy test files on a busy Windows PC.
 const NATIVE_CASE_MS = process.platform === 'win32' ? 90_000 : 30_000;
+// A case fails once it stops advancing (watchProgress); this ceiling only
+// bounds a case that keeps advancing forever.
+const NATIVE_CASE_CEILING_MS = 10 * 60_000;
+const STALL_FLOOR_MS = 2 * NATIVE_CASE_MS;
+const STALL_SETUP_FACTOR = 10;
+const WATCH_TICK_MS = 1_000;
 
 const modelFixture: Model = { id: 'model-test', name: 'offline-native', displayName: 'Offline native',
   provider: 'claude-subscription', adapter: 'claude-cli', ApiKey: 'fixture', maxTurns: 3 } as Model;
@@ -205,9 +211,47 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
 });`;
 let observedPrompt: unknown;
 let phaseStart: number | undefined;
+let caseStartedAt = performance.now();
+let caseSetupMs: number | undefined;
+let caseSteps: Array<{ step: string; at: number }> = [];
 function phase(name: string) {
+  const at = performance.now();
+  caseSteps.push({ step: name, at });
+  if (caseSteps.length > 12) caseSteps.shift();
   if (phaseStart !== undefined) console.info(JSON.stringify({ nativeOriginalHostPhase: name,
-    elapsedMs: Math.round(performance.now() - phaseStart) }));
+    elapsedMs: Math.round(at - phaseStart) }));
+}
+function setupDone() {
+  caseSetupMs ??= performance.now() - caseStartedAt;
+}
+
+/**
+ * Fails a case that stops advancing. How long it may stay quiet scales with how
+ * long this machine took for the case's own setup, and time this process spent
+ * frozen (a watch tick arriving late) does not count, so a starved process
+ * passes and a real hang fails with the steps it reached.
+ */
+async function watchProgress<T>(work: Promise<T>): Promise<T> {
+  let watch: NodeJS.Timeout | undefined;
+  let lastTick = performance.now();
+  let frozenMs = 0;
+  let frozenSinceStep = caseSteps.at(-1)?.at ?? caseStartedAt;
+  const stalled = new Promise<never>((_, reject) => {
+    watch = setInterval(() => {
+      const now = performance.now();
+      const quietSince = caseSteps.at(-1)?.at ?? caseStartedAt;
+      if (quietSince !== frozenSinceStep) { frozenSinceStep = quietSince; frozenMs = 0; }
+      frozenMs += Math.max(0, now - lastTick - WATCH_TICK_MS);
+      lastTick = now;
+      const quiet = now - quietSince - frozenMs;
+      const allowed = Math.max(STALL_FLOOR_MS, STALL_SETUP_FACTOR * (caseSetupMs ?? 0));
+      if (quiet <= allowed) return;
+      const trail = caseSteps.map(({ step, at }) => `${step} (+${Math.round(at - caseStartedAt)} ms)`).join(' -> ');
+      reject(new Error(`Native host case made no progress for ${Math.round(quiet / 1000)} s `
+        + `(this machine allows ${Math.round(allowed / 1000)} s). Steps reached: ${trail || 'none'}.`));
+    }, WATCH_TICK_MS);
+  });
+  try { return await Promise.race([work, stalled]); } finally { clearInterval(watch); }
 }
 
 beforeEach(async () => {
@@ -221,6 +265,7 @@ beforeEach(async () => {
   lateResultFirst = false; offeredLateUsage = undefined;
   observedPrompt = undefined;
   phaseStart = undefined;
+  caseStartedAt = performance.now(); caseSetupMs = undefined; caseSteps = [];
   codexLaunchArguments = []; codexRegistrations = []; codexFrames = []; codexForeignScope = ""; codexExitWitnesses = []; codexCloseTimes = []; codexOwners = []; codexAfterResponseBarrier = false; codexHandoffQueuedItem = false;
   queryMock.mockReset().mockImplementation(({ prompt, options }: {
     prompt: AsyncIterable<unknown>; options: { spawnClaudeCodeProcess: (options: SpawnOptions) => SpawnedProcess;
@@ -379,6 +424,7 @@ async function withClaim(task: (input: FlowRunInput, goalId: string) => Promise<
         source: { kind: 'assignment', sourceId: goal.id }, flowInput: { source: 'internal', prompt: 'offline fixture', mode: 'conversation', requireApproval: false, onApprovalRequired: 'fail' } },
       { startPump: false });
       phase('dispatch submitted');
+      setupDone();
       if (authorityRevoked || production === 'handoff-refusal' || production === 'no-handoff-refusal') {
         try { await dispatcher.pump(persona.id); }
         catch (error) { expect(error).toMatchObject({ code: 'PERSONA_GOAL_NOT_CURRENT' }); }
@@ -397,7 +443,9 @@ async function withClaim(task: (input: FlowRunInput, goalId: string) => Promise<
     }
   });
   activeClaims.add(claim);
-  try { await claim; } finally { activeClaims.delete(claim); }
+  // A stalled claim stays registered until it settles, so cleanup still drains it.
+  void claim.finally(() => activeClaims.delete(claim)).catch(() => undefined);
+  await watchProgress(claim);
 }
 
 async function prepare(input: FlowRunInput, observeSession?: (session: NativeInvocationSession) => void | Promise<void>) {
@@ -449,7 +497,8 @@ async function withWorkerClaim(task: (input: {
   state: SharedState;
   workerLedger: () => Promise<{ version: number; kind: string; workerId: string; reservations: Record<string, unknown>[] }>;
 }) => Promise<void>) {
-  await runWithWorkspace(`native-worker-${process.pid}-${++sequence}`, async () => {
+  const claim = runWithWorkspace(`native-worker-${process.pid}-${++sequence}`, async () => {
+    phase('worker claim setup started');
     selectedModel = { ...modelFixture, name: 'gpt-6-luna', provider: 'codex', adapter: 'codex-cli', ApiKey: '', reasoningEffort: 'medium' };
     const flow = { id: 'flow-worker-owned', name: 'Owned Worker fixture', nodes: [{ id: 'node-worker-owned',
       position: { x: 0, y: 0 }, data: { type: 'process', name: 'Worker', properties: { boundModel: 'model-test', maxTurns: 3 } } }], edges: [] } as unknown as NonNullable<SharedState['flowSnapshot']>;
@@ -492,6 +541,8 @@ async function withWorkerClaim(task: (input: {
       const host = (await createWorkerNativeOriginalHost({ context, conversationId: state.conversationId,
         runId: state.logicalRunId, nodeId: 'node-worker-owned', modelId: 'model-test' }))!;
       expect(host).toBeDefined();
+      phase('worker host created');
+      setupDone();
       const invoke = () => runWithExecutionInput({ executionExtensionContext: context, conversationId: state.conversationId,
         runId: state.logicalRunId }, () => (ModelHandler as unknown as { generateCompletion: (...args: unknown[]) => Promise<{ success: boolean }> })
         .generateCompletion('model-test', '', [{ id: 'worker-user-fixture', role: 'user', content: 'offline', timestamp: 1 }], [], {
@@ -514,6 +565,9 @@ async function withWorkerClaim(task: (input: {
       await task({ host, invoke, autoInvoke, enrollment, context, state, workerLedger });
     } finally { restore(); FlowExecutor.conversationStates.delete(state.conversationId!); }
   });
+  activeClaims.add(claim);
+  void claim.finally(() => activeClaims.delete(claim)).catch(() => undefined);
+  await watchProgress(claim);
 }
 
 
@@ -534,7 +588,7 @@ describe('Worker roots from trusted Source execution contexts / offline model ed
       const result=await port.dispatch({toolInvocationId:'fixture-context-forward',name:'owned_worker_read',args:{path:'repo/file'},signal:input.signal});
       expect(result.result.isError).not.toBe(true);expect(callTool).toHaveBeenCalledTimes(1);expect(promptCount).toBe(0);
     });
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
   it('validates sealed Native MCP bindings only under their genuine Worker context and live authority', async () => {
     await withWorkerClaim(async ({ host, context, state, enrollment }) => {
       const toolName = 'owned_worker_read';
@@ -578,14 +632,14 @@ describe('Worker roots from trusted Source execution contexts / offline model ed
       enrollment.active = false;
       await expect(assertNativeToolPortModelTools(port, context)).rejects.toThrow();
     });
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
   it('acquires the Worker host through production callModel instead of caller-supplied native capabilities', async () => {
     await withWorkerClaim(async ({ autoInvoke, workerLedger }) => {
       expect(await autoInvoke()).toMatchObject({ success: true });
       expect(promptCount).toBe(1);
       expect((await workerLedger()).reservations[0]).toMatchObject({ state: 'released', sdkOutcome: 'completed', exit: { code: 0, signal: null } });
     });
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
   it('uses actual Worker lineage and its separate journal with no Persona attribution', async () => {
     await withWorkerClaim(async ({ host, invoke, context, workerLedger }) => {
       assertNativeOriginalExecutionContext(host.process, context);
@@ -608,7 +662,7 @@ describe('Worker roots from trusted Source execution contexts / offline model ed
       await expect(fs.access(path.join(getWorkspaceDataDir(), 'db', 'native-session-origins', 'host-ledger')))
         .rejects.toMatchObject({ code: 'ENOENT' });
     });
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
   it.each(['revoked', 'target-drift'] as const)('refuses first prompt after %s and retains the Original hold', async condition => {
     await withWorkerClaim(async ({ invoke, enrollment, workerLedger }) => {
       beforePrompt = async () => {
@@ -619,7 +673,7 @@ describe('Worker roots from trusted Source execution contexts / offline model ed
       expect(promptCount).toBe(0);
       expect((await workerLedger()).reservations[0].state).not.toBe('released');
     });
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
   it('refuses caller contexts, child root relabeling and changed model attestations before an SDK child', async () => {
     await withWorkerClaim(async ({ enrollment, context, state }) => {
       const input = { context, conversationId: state.conversationId, runId: state.logicalRunId,
@@ -632,7 +686,7 @@ describe('Worker roots from trusted Source execution contexts / offline model ed
       await expect(createWorkerNativeOriginalHost(input)).rejects.toThrow('execution_native_worker_root_invalid');
       expect(promptCount).toBe(0);
     });
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
 });
 describe('Original host with real Persona lease and actual child / offline SDK edge', () => {
   function selectCodex() {
@@ -658,21 +712,25 @@ describe('Original host with real Persona lease and actual child / offline SDK e
           return;
         }
         const { handle } = await source.retainLive(original, owner, generation);
+        phase('live child retained');
         expect(await source.probeLive(handle, owner, generation)).toBe(handle);
         if (drift === 'goal') {
           const goal = (await getPersonaWorkItem(input.personaAttribution!.personaId, goalId))!;
           await savePersonaWorkItem({ ...goal, goal: { ...goal.goal!, state: 'paused' } });
+          phase('goal paused');
         } else selectedModel = { ...selectedModel, maxTurns: 4 };
         expect(await source.probeLive(handle, owner, generation)).toBeNull();
+        phase('retained child refused');
       };
       try {
         const result = await prepared.invoke();
+        phase('invocation settled');
         expect(result.success).toBe(false);
         if (drift === 'goal') expect(result).toMatchObject({ error: { code: 'flow_execution_authority_lost' } });
         expect((await ledger()).reservations[0].state).not.toBe('released');
       } finally { FlowExecutor.conversationStates.delete(prepared.state.conversationId!); }
     }, undefined, false, drift === 'goal');
-  }, 2 * NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
   it('holds a Claude Original and never certifies stream completion when query close fails', async () => {
     const originalQuery = queryMock.getMockImplementation()!;
     queryMock.mockImplementation((...args: unknown[]) => {
@@ -696,7 +754,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
         expect(outcome.outcome).toBe('error');
       } finally { FlowExecutor.conversationStates.delete(state.conversationId!); }
     });
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
   it.each(['pause', 'dispatch-drift'])('refuses actual %s while an additional held Native goal guard is awaiting', async mode => {
     await withClaim(async (input, goalId) => {
       const personaId = input.personaAttribution!.personaId;
@@ -722,7 +780,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
       expect(children).toHaveLength(0);
       expect(codexRegistrations).toHaveLength(0);
     }, 'no-handoff-refusal');
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
 
   it('runs a genuine Codex Original through its owned public app-server and releases only after exit and pipe close', async () => {
     selectedModel = { ...modelFixture, provider: 'codex', adapter: 'codex-cli' } as Model;
@@ -779,7 +837,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
     } finally { canaries.forEach((name, index) => {
       if (previous[index] === undefined) delete process.env[name]; else process.env[name] = previous[index];
     }); }
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
   it.each(['none', 'pending', 'terminal', 'missing-exit', 'usage', 'archive-success'] as const)(
     'retries a failed exited Persona root only with complete failure proof (case=%s)', async condition => {
       selectedModel = { ...modelFixture, provider: 'codex', adapter: 'codex-cli' } as Model;
@@ -844,7 +902,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
           activeDispatchers.delete(active);
         }
       }, 'no-handoff-refusal');
-    }, 2 * NATIVE_CASE_MS);
+    }, NATIVE_CASE_CEILING_MS);
 
   it.each(['before-prompt', 'after-prompt', 'foreign-thread', 'foreign-turn'])(
     'holds a real Codex Original for %s without accepting transcript, usage or release', async mode => {
@@ -882,7 +940,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
           }
         }, 'no-handoff-refusal');
       } finally { unsubscribe(); }
-    }, NATIVE_CASE_MS);
+    }, NATIVE_CASE_CEILING_MS);
   it.each([false, true])('confirms Codex handoff only after owned exit and pipe close (revoke=%s)', async revoked => {
     selectedModel = { ...modelFixture, provider: 'codex', adapter: 'codex-cli' };
     emitHandoff = true;
@@ -922,7 +980,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
       expect(JSON.parse(await fs.readFile(path.join(directory, 'codex-wire.jsonl.mcp'), 'utf8')))
         .toMatchObject({ callId: 'codex-handoff-1', threadId: 'native_codex_thread' });
     }, revoked ? 'handoff-refusal' : 'handoff');
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
   it.each([false, true])('owns a Codex descendant under the root budget and fences parent drift (drift=%s)', async drift => {
     phaseStart = performance.now();
     phase(`Codex descendant test started drift=${drift}`);
@@ -963,7 +1021,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
         }
       }, drift ? 'child-refusal' : 'child');
     } finally { unsubscribe(); }
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
   it('admits a real attached child from the pinned root plan under the root goal and releases only after owned exit and close', async () => {
     let rootConversation: string | undefined;
     let rootRun: string | undefined;
@@ -994,7 +1052,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
       expect(child).toMatchObject({ parentConversationId: rootConversation, parentLogicalRunId: rootRun,
         rootConversationId: rootConversation, flowId: 'native_pinned_child', runDepth: 1 });
     }, 'child');
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
   it('refuses missing, unlisted, and changed descendant plans before the actual child executes', async () => {
     phaseStart = performance.now();
     await withClaim(async input => {
@@ -1015,7 +1073,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
       expect(promptCount).toBe(1);
       expect((await ledger()).reservations[0].state).toBe('released');
     }, 'child');
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
   it('holds an issued descendant when its saved lineage changes before the first prompt', async () => {
     beforePrompt = async () => {
       const reservation = (await ledger()).reservations[0];
@@ -1033,7 +1091,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
       expect(reservation.sdkUsage).toBeUndefined();
       expect(reservation.sdkOutcome).not.toBe('completed');
     }, 'child-refusal');
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
   it('discards a descendant SDK result and transcript after its saved parent lineage changes', async () => {
     lateResultFirst = true;
     transcriptText = 'stale-descendant-private-output';
@@ -1056,7 +1114,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
         expect(JSON.stringify(observed)).not.toContain(transcriptText);
       }, 'child-refusal');
     } finally { unsubscribe(); }
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
   it('refuses a ledger parent replaced after the last awaited temporary check and preserves the foreign directory', async () => {
     await withClaim(async input => {
       const { invoke, state } = await prepare(input);
@@ -1093,7 +1151,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
         }
       } finally { spy.mockRestore(); FlowExecutor.conversationStates.delete(state.conversationId!); }
     });
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
   it('discards late SDK transcript and usage after a genuine Persona goal loses authority', async () => {
     transcriptText = 'late-private-persona-transcript';
     lateResultFirst = true;
@@ -1127,7 +1185,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
         'holds', `${holdId}.json`), 'utf8'))).toMatchObject({ invocationId: reservation.invocationId });
     }, 'handoff-refusal');
     } finally { unsubscribe(); }
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
   it('runs the production Core dispatch through ProcessNode and V2 saved Original to actual child release', async () => {
     await withClaim(async () => {
       beforePrompt = async () => {
@@ -1149,7 +1207,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
         `${reservation.invocationId}.outcome.json`), 'utf8'))).toMatchObject({
         archiveVersion: 2, dispatchId: reservation.invocationId, outcome: 'completed' });
     }, 'no-handoff');
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
 
   it('routes an ordinary Core handoff only after the original owned SDK child exits and its pipes close', async () => {
     emitHandoff = true;
@@ -1180,7 +1238,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
       expect(saved).toBeDefined();
       expect(JSON.stringify(saved!.messages)).not.toContain('late-sdk-mutation');
     }, 'handoff');
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
 
   it('retains unresolved handoff and Original holds when the goal is revoked before process-close confirmation', async () => {
     emitHandoff = true;
@@ -1200,7 +1258,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
       expect(JSON.parse(await fs.readFile(path.join(getWorkspaceDataDir(), 'db', 'native-tool-journal',
         'holds', `${holdId}.json`), 'utf8'))).toMatchObject({ invocationId: reservation.invocationId });
     }, 'handoff-refusal');
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
 
 
   it('does not recover private Source readers from serialized or caller-owned hosts', () => {
@@ -1265,7 +1323,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
           { ...expected, expectedWorkspace: 'foreign-workspace' })).rejects.toThrow('held');
       } finally { FlowExecutor.conversationStates.delete(prepared.state.conversationId!); }
     });
-  }, 2 * NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
 
   it('keeps a cancelled Codex Original held instead of inferring terminal from process teardown', async () => {
     selectCodex();
@@ -1284,7 +1342,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
         })).rejects.toThrow();
       } finally { FlowExecutor.conversationStates.delete(prepared.state.conversationId!); }
     });
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
   it('durably binds acceptance and bounded turn reservation; waits for actual exit/close before release', async () => {
     await withClaim(async input => {
       const { host, invoke, state } = await prepare(input);
@@ -1309,7 +1367,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
         expect(queryMock).toHaveBeenCalledTimes(1);
       } finally { FlowExecutor.conversationStates.delete(state.conversationId!); }
     });
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
 
   it('rejects caller lookalikes and parent/model drift without issuing an SDK child', async () => {
     expect(await createPersonaNativeOriginalHost({ authority: { signal: new AbortController().signal,
@@ -1328,7 +1386,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
         expect(queryMock).not.toHaveBeenCalled();
       } finally { FlowExecutor.conversationStates.delete(state.conversationId!); }
     });
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
 
   it('retains durable reservation and denies prompt when goal authority is revoked during registration', async () => {
     await withClaim(async (input, goalId) => {
@@ -1345,7 +1403,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
         expect((await ledger()).reservations[0].state).not.toBe('released');
       } finally { FlowExecutor.conversationStates.delete(state.conversationId!); }
     });
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
 
   it.each(['claude-cli', 'codex-cli'] as const)('rejects changed %s model budget before child launch', async adapter => {
     selectedModel = { ...modelFixture, adapter, ...(adapter === 'codex-cli' ? { provider: 'codex' } : {}) };
@@ -1359,7 +1417,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
         expect((await ledger()).reservations[0].state).toBe('accepted');
       } finally { FlowExecutor.conversationStates.delete(state.conversationId!); }
     });
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
 
   it('denies first prompt after a real child exits during asynchronous registration', async () => {
     await withClaim(async input => {
@@ -1377,7 +1435,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
         expect((await ledger()).reservations[0].state).not.toBe('released');
       } finally { FlowExecutor.conversationStates.delete(state.conversationId!); }
     });
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
 
   it('retains refused reservation across a new dispatcher / goal round instead of issuing a successor', async () => {
     await withClaim(async input => {
@@ -1406,7 +1464,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
         expect((await ledger()).reservations[0].state).toBe('accepted');
       } finally { await restarted.quiesce(personaId); }
     });
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
 
   it('rejects a destination hardlink replacement during atomic reservation without changing the external sentinel', async () => {
     await withClaim(async input => {
@@ -1438,7 +1496,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
         expect((await fs.readdir(folder)).filter(file => file.endsWith('.tmp'))).toEqual([]);
       } finally { spy.mockRestore(); FlowExecutor.conversationStates.delete(state.conversationId!); }
     });
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
 
   it('bounds persisted reservation history and holds an oversized ledger before another child launch', async () => {
     await withClaim(async input => {
@@ -1455,7 +1513,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
         expect(queryMock).toHaveBeenCalledTimes(1);
       } finally { FlowExecutor.conversationStates.delete(state.conversationId!); }
     });
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
 
   it('rechecks actual ledger lock ownership after the last awaited temp check and removes only its own refused temp', async () => {
     await withClaim(async input => {
@@ -1480,7 +1538,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
         expect(await fs.readdir(folder)).toEqual([]);
       } finally { spy.mockRestore(); FlowExecutor.conversationStates.delete(state.conversationId!); }
     });
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
 
   it('refuses late goal revocation and preserves a foreign replacement of the checked temporary path', async () => {
     await withClaim(async (input, goalId) => {
@@ -1508,5 +1566,5 @@ describe('Original host with real Persona lease and actual child / offline SDK e
         expect((await fs.readdir(folder)).filter(file => file.endsWith('.json'))).toEqual([]);
       } finally { spy.mockRestore(); FlowExecutor.conversationStates.delete(state.conversationId!); }
     });
-  }, NATIVE_CASE_MS);
+  }, NATIVE_CASE_CEILING_MS);
 });
