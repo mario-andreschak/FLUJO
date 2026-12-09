@@ -809,15 +809,12 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         const attachArmed = hasAttachRequest(sharedState);
         if (!singleStep && (armedNodeBreakpoints.length > 0 || attachArmed)) {
           const nextNodeId = await FlowExecutor.peekNextNodeId(sharedState);
-          const nodeHit = !!nextNodeId
-            && armedNodeBreakpoints.includes(nextNodeId)
-            && sharedState.lastBreakNodeId !== nextNodeId;
+          const nodeHit = !!nextNodeId && armedNodeBreakpoints.includes(nextNodeId) && sharedState.lastBreakNodeId !== nextNodeId;
           const modelPreview = nextNodeId && (nodeHit || hasAttachRequest(sharedState))
             ? await previewNextModelInput(sharedState, effectiveConvId)
             : null;
-          // An attach pauses before whatever node comes next and is used up
-          // here, right before the pause: a debugger closed while the lookups
-          // above ran has withdrawn it (#1648).
+          // An attach pauses before any next node and is used up only here, right
+          // before the pause: closing the debugger during the lookups withdraws it (#1648).
           const attached = !!nextNodeId && consumeAttachRequest(sharedState);
           if (nextNodeId && (attached || nodeHit)) {
             log.info(`Breakpoint hit at node ${nextNodeId}${attached ? ' (attach)' : ''} for conv ${effectiveConvId}. Pausing.`);
