@@ -15,6 +15,10 @@
  * Same harness as overlapStrategy.test.ts: storage is mocked in-memory below
  * the service, runFlow is mocked (and blockable) at the lazy-import boundary,
  * and the encryption lock helper is flippable.
+ *
+ * The tests wait for what the scheduler does (a run starting, a fire parking
+ * behind a gate), never for a fixed time, so a loaded CI machine cannot
+ * reorder them (#1626).
  */
 import { SchedulerService } from '@/backend/services/scheduler';
 import type { RunRecord } from '@/shared/types/plannedExecution';
@@ -38,6 +42,7 @@ jest.mock('@/utils/storage/backend', () => ({
 // --- runFlow mock (blockable) ---------------------------------------------
 
 let pendingRuns: Array<(result: unknown) => void> = [];
+let onRunStarted: Array<() => void> = [];
 const runFlowMock = jest.fn();
 jest.mock('@/backend/execution/flow/runFlow', () => ({
   runFlow: (...args: unknown[]) => runFlowMock(...args),
@@ -70,24 +75,69 @@ const input = (overrides: Record<string, unknown> = {}) => ({
 
 const readRuns = (id: string) => (store.get(`planned-execution-runs/${id}`) as RunRecord[]) ?? [];
 
-/** Let queued microtasks + the service's short async hops settle. */
-const flush = () => new Promise(resolve => setTimeout(resolve, 20));
-
 /** Make runFlow hang until the test releases the Nth call via pendingRuns[n]. */
 const blockRunFlow = () =>
   runFlowMock.mockImplementation(
-    () => new Promise(resolve => pendingRuns.push(resolve as (r: unknown) => void))
+    () => new Promise(resolve => {
+      pendingRuns.push(resolve as (r: unknown) => void);
+      for (const wake of onRunStarted.splice(0)) wake();
+    })
   );
+
+/** Resolves once runFlow has been entered `count` times: those runs really started. */
+const runsStarted = async (count: number) => {
+  while (runFlowMock.mock.calls.length < count) {
+    await new Promise<void>(wake => onRunStarted.push(wake));
+  }
+};
+
+// The workspace start barrier lives in the cancellation coordinator, shared by
+// every SchedulerService in this process.
+type AdmissionBarriers = Map<string, { waiters: Set<unknown> }>;
+const admissionBarriers = () =>
+  (globalThis as { __flujoAdmissionBarriers?: AdmissionBarriers }).__flujoAdmissionBarriers;
+const admissionWaiters = () =>
+  Array.from(admissionBarriers()?.values() ?? []).reduce((sum, barrier) => sum + barrier.waiters.size, 0);
+
+const nextTurn = () => new Promise(resolve => setImmediate(resolve));
+/** Wait, one event-loop turn at a time, until the scheduler reaches a state. */
+const until = async (reached: () => boolean) => {
+  while (!reached()) await nextTurn();
+};
 
 describe('SchedulerService exclusive mode (#171)', () => {
   let scheduler: SchedulerService;
+
+  /** Fires held back by an exclusive gate or the workspace start barrier. */
+  const parked = () => {
+    const operations = scheduler.inspectOperations([]);
+    return operations.exclusiveWaiting + operations.blockedByExclusive + admissionWaiters();
+  };
+  const parkedFires = (count: number) => until(() => parked() >= count);
+  /** Nothing running and nothing left waiting to run: a skipped or cancelled fire can no longer start. */
+  const idle = () => until(() => {
+    const operations = scheduler.inspectOperations([]);
+    return operations.runningRuns === 0 && operations.overlapQueued === 0 && parked() === 0
+      && !admissionBarriers()?.size;
+  });
 
   beforeEach(() => {
     store.clear();
     runFlowMock.mockReset();
     pendingRuns = [];
+    onRunStarted = [];
     locked = false;
+    admissionBarriers()?.clear();
     scheduler = new SchedulerService();
+  });
+
+  // A failed or timed-out test must not leave a run holding the shared start
+  // barrier: finish everything it left behind before the next test begins.
+  afterEach(async () => {
+    runFlowMock.mockResolvedValue(completedResult);
+    await scheduler.setPaused(true);
+    for (const release of pendingRuns.splice(0)) release(completedResult);
+    await idle();
   });
 
   it('runs an exclusive execution immediately when the scheduler is idle', async () => {
@@ -95,7 +145,7 @@ describe('SchedulerService exclusive mode (#171)', () => {
     const { execution: exc } = await scheduler.create(input({ name: 'exc', exclusive: true }));
 
     const p = scheduler.fire(exc!, { kind: 'schedule', summary: 'e1' });
-    await flush();
+    await runsStarted(1);
     expect(runFlowMock).toHaveBeenCalledTimes(1);
     expect(scheduler.isRunning(exc!.id)).toBe(true);
 
@@ -112,18 +162,17 @@ describe('SchedulerService exclusive mode (#171)', () => {
     const { execution: exc } = await scheduler.create(input({ name: 'exc', exclusive: true }));
 
     const pn = scheduler.fire(normal!, { kind: 'schedule', summary: 'n1' });
-    await flush();
-    expect(runFlowMock).toHaveBeenCalledTimes(1);
+    await runsStarted(1);
 
     const pe = scheduler.fire(exc!, { kind: 'schedule', summary: 'e1' });
-    await flush();
+    await parkedFires(1);
     // Exclusive can't start while the non-exclusive run is in flight.
     expect(runFlowMock).toHaveBeenCalledTimes(1);
     expect(scheduler.isRunning(exc!.id)).toBe(false);
 
     pendingRuns[0](completedResult);
     await pn;
-    await flush();
+    await runsStarted(2);
     // Scheduler drained to idle → the exclusive acquired the lock and ran.
     expect(runFlowMock).toHaveBeenCalledTimes(2);
     expect(scheduler.getStatus(exc!).exclusiveHolderId).toBe(exc!.id);
@@ -141,18 +190,17 @@ describe('SchedulerService exclusive mode (#171)', () => {
     const { execution: normal } = await scheduler.create(input({ name: 'normal' }));
 
     const pe = scheduler.fire(exc!, { kind: 'schedule', summary: 'e1' });
-    await flush();
-    expect(runFlowMock).toHaveBeenCalledTimes(1);
+    await runsStarted(1);
 
     const pn = scheduler.fire(normal!, { kind: 'schedule', summary: 'n1' });
-    await flush();
+    await parkedFires(1);
     // Non-exclusive is deferred, not run, while the exclusive lock is held.
     expect(runFlowMock).toHaveBeenCalledTimes(1);
     expect(scheduler.getStatus(normal!).blockedByExclusive).toBe(true);
 
     pendingRuns[0](completedResult);
     await pe;
-    await flush();
+    await runsStarted(2);
     // Lock released → the deferred non-exclusive fire runs.
     expect(runFlowMock).toHaveBeenCalledTimes(2);
 
@@ -169,7 +217,7 @@ describe('SchedulerService exclusive mode (#171)', () => {
     const { execution: normal } = await scheduler.create(input({ name: 'normal' }));
 
     const pe = scheduler.fire(exc!, { kind: 'schedule', summary: 'e1' });
-    await flush();
+    await runsStarted(1);
 
     const rn = await scheduler.fire(normal!, { kind: 'schedule', summary: 'n1' });
     expect(rn.status).toBe('skipped');
@@ -179,7 +227,7 @@ describe('SchedulerService exclusive mode (#171)', () => {
 
     pendingRuns[0](completedResult);
     await pe;
-    await flush();
+    await idle();
     // The skipped fire never ran, even after release.
     expect(runFlowMock).toHaveBeenCalledTimes(1);
   });
@@ -192,7 +240,7 @@ describe('SchedulerService exclusive mode (#171)', () => {
     const { execution: normal } = await scheduler.create(input({ name: 'normal' }));
 
     const pe = scheduler.fire(exc!, { kind: 'schedule', summary: 'e1' });
-    await flush();
+    await runsStarted(1);
 
     const rn = await scheduler.fire(normal!, { kind: 'schedule', summary: 'n1' });
     expect(rn.status).toBe('error');
@@ -209,16 +257,16 @@ describe('SchedulerService exclusive mode (#171)', () => {
     const { execution: e2 } = await scheduler.create(input({ name: 'e2', exclusive: true }));
 
     const p1 = scheduler.fire(e1!, { kind: 'schedule', summary: 'x1' });
-    await flush();
+    await runsStarted(1);
     const p2 = scheduler.fire(e2!, { kind: 'schedule', summary: 'x2' });
-    await flush();
+    await parkedFires(1);
     // e1 holds the lock; e2 waits.
     expect(runFlowMock).toHaveBeenCalledTimes(1);
     expect(scheduler.getStatus(e1!).exclusiveHolderId).toBe(e1!.id);
 
     pendingRuns[0](completedResult);
     await p1;
-    await flush();
+    await runsStarted(2);
     // e1 released → e2 acquired.
     expect(runFlowMock).toHaveBeenCalledTimes(2);
     expect(scheduler.getStatus(e2!).exclusiveHolderId).toBe(e2!.id);
@@ -239,28 +287,27 @@ describe('SchedulerService exclusive mode (#171)', () => {
     const { execution: other } = await scheduler.create(input({ name: 'other' }));
 
     const pn = scheduler.fire(normal!, { kind: 'schedule', summary: 'n1' });
-    await flush();
-    expect(runFlowMock).toHaveBeenCalledTimes(1);
+    await runsStarted(1);
 
     // Exclusive fires while 'normal' runs → waits for idle.
     const pe = scheduler.fire(exc!, { kind: 'schedule', summary: 'e1' });
-    await flush();
+    await parkedFires(1);
     // A non-exclusive fires while the exclusive is WAITING → deferred (the
     // waiting exclusive counts as "active" so the scheduler drains toward idle).
     const po = scheduler.fire(other!, { kind: 'schedule', summary: 'o1' });
-    await flush();
+    await parkedFires(2);
     expect(runFlowMock).toHaveBeenCalledTimes(1);
 
     pendingRuns[0](completedResult);
     await pn;
-    await flush();
+    await runsStarted(2);
     // Idle window went to the exclusive, NOT the blocked non-exclusive.
     expect(runFlowMock).toHaveBeenCalledTimes(2);
     expect(scheduler.getStatus(exc!).exclusiveHolderId).toBe(exc!.id);
 
     pendingRuns[1](completedResult);
     await pe;
-    await flush();
+    await runsStarted(3);
     // Exclusive released → the blocked non-exclusive finally runs.
     expect(runFlowMock).toHaveBeenCalledTimes(3);
 
@@ -282,7 +329,7 @@ describe('SchedulerService exclusive mode (#171)', () => {
 
     const firstRun = scheduler.fire(first!, { kind: 'schedule', summary: 'first' });
     const secondRun = scheduler.fire(second!, { kind: 'schedule', summary: 'second' });
-    await flush();
+    await runsStarted(2);
     expect(runFlowMock).toHaveBeenCalledTimes(2);
 
     pendingRuns[0](completedResult);
@@ -301,19 +348,19 @@ describe('SchedulerService exclusive mode (#171)', () => {
     const { execution: later } = await scheduler.create(input({ name: 'later' }));
 
     const normalRun = scheduler.fire(normal!, { kind: 'schedule', summary: 'normal' });
-    await flush();
+    await runsStarted(1);
     const exclusiveRun = scheduler.fire(exclusive!, { kind: 'schedule', summary: 'exclusive' });
-    await flush();
+    await parkedFires(1);
     expect(runFlowMock).toHaveBeenCalledTimes(1);
 
     pendingRuns[0](completedResult);
     await normalRun;
-    await flush();
+    await runsStarted(2);
     expect(runFlowMock).toHaveBeenCalledTimes(2);
     expect(scheduler.getStatus(exclusive!).exclusiveHolderId).toBeUndefined();
 
     const laterRun = scheduler.fire(later!, { kind: 'schedule', summary: 'later' });
-    await flush();
+    await runsStarted(3);
     expect(runFlowMock).toHaveBeenCalledTimes(3);
 
     pendingRuns[1](completedResult);
@@ -334,17 +381,19 @@ describe('SchedulerService exclusive mode (#171)', () => {
       superExclusive: true,
     }));
 
+    // Fired together, either contender may win the barrier; the other waits.
     const firstRun = scheduler.fire(first!, { kind: 'schedule', summary: 'first' });
     const secondRun = scheduler.fire(second!, { kind: 'schedule', summary: 'second' });
-    await flush();
+    await runsStarted(1);
+    await parkedFires(1);
     expect(runFlowMock).toHaveBeenCalledTimes(1);
 
     pendingRuns[0](completedResult);
-    await firstRun;
-    await flush();
+    await runsStarted(2);
     expect(runFlowMock).toHaveBeenCalledTimes(2);
 
     pendingRuns[1](completedResult);
+    await expect(firstRun).resolves.toMatchObject({ status: 'completed' });
     await expect(secondRun).resolves.toMatchObject({ status: 'completed' });
   });
 
@@ -364,14 +413,14 @@ describe('SchedulerService exclusive mode (#171)', () => {
       }));
 
       const blockerRun = scheduler.fire(blocker!, { kind: 'schedule', summary: 'blocker' });
-      await flush();
+      await runsStarted(1);
       const candidateRun = scheduler.fire(candidate!, { kind: 'schedule', summary: 'candidate' });
-      await flush();
+      await parkedFires(1);
       expect(runFlowMock).toHaveBeenCalledTimes(1);
 
       pendingRuns[0](completedResult);
       await blockerRun;
-      await flush();
+      await runsStarted(2);
       expect(runFlowMock).toHaveBeenCalledTimes(2);
 
       pendingRuns[1](completedResult);
@@ -387,6 +436,7 @@ describe('SchedulerService exclusive mode (#171)', () => {
     expect(record.status).toBe('skipped');
     expect(record.error).toBe('encryption locked');
     expect(runFlowMock).not.toHaveBeenCalled();
+    locked = false;
   });
 
   it('caps the exclusive wait queue and drops fires beyond it', async () => {
@@ -398,7 +448,7 @@ describe('SchedulerService exclusive mode (#171)', () => {
 
     // Keep the scheduler busy so no exclusive fire can acquire the lock.
     void scheduler.fire(normal!, { kind: 'schedule', summary: 'busy' });
-    await flush();
+    await runsStarted(1);
     for (let i = 0; i < 50; i++) {
       void scheduler.fire(exc!, { kind: 'schedule', summary: `e${i}` });
     }
@@ -415,14 +465,14 @@ describe('SchedulerService exclusive mode (#171)', () => {
     const { execution: normal } = await scheduler.create(input({ name: 'normal' }));
 
     const pe = scheduler.fire(exc!, { kind: 'schedule', summary: 'e1' });
-    await flush();
+    await runsStarted(1);
     pendingRuns[0](completedResult);
     await pe;
-    await flush();
+    await idle();
 
     // Lock cleared → a non-exclusive fire runs straight away.
     const pn = scheduler.fire(normal!, { kind: 'schedule', summary: 'n1' });
-    await flush();
+    await runsStarted(2);
     expect(runFlowMock).toHaveBeenCalledTimes(2);
     expect(scheduler.getStatus(normal!).blockedByExclusive).toBe(false);
 
@@ -439,13 +489,13 @@ describe('SchedulerService exclusive mode (#171)', () => {
     const { execution: chained } = await scheduler.create(input({ name: 'chained' }));
 
     const pe = scheduler.fire(exc!, { kind: 'schedule', summary: 'e1' });
-    await flush();
+    await runsStarted(1);
     expect(runFlowMock).toHaveBeenCalledTimes(1);
 
     // A flow-event fire is emitted synchronously as another run finishes;
     // gating it could deadlock the chain, so it bypasses the exclusive lock.
     const pc = scheduler.fire(chained!, { kind: 'flow-event', summary: 'chain', chainDepth: 1 });
-    await flush();
+    await runsStarted(2);
     expect(runFlowMock).toHaveBeenCalledTimes(2);
 
     pendingRuns[0](completedResult);
@@ -463,12 +513,12 @@ describe('SchedulerService exclusive mode (#171)', () => {
     const { execution: normal } = await scheduler.create(input({ name: 'normal' }));
 
     const pe = scheduler.fire(exc!, { kind: 'schedule', summary: 'e1' });
-    await flush();
+    await runsStarted(1);
     expect(runFlowMock).toHaveBeenCalledTimes(1);
 
     // Explicit user action: starts immediately despite the exclusive lock.
     const manual = scheduler.runNow(normal!.id);
-    await flush();
+    await runsStarted(2);
     expect(runFlowMock).toHaveBeenCalledTimes(2);
 
     pendingRuns[0](completedResult);
@@ -498,9 +548,9 @@ describe('SchedulerService exclusive mode (#171)', () => {
     const { execution: exc } = await scheduler.create(input({ name: 'exc', exclusive: true }));
 
     const pn = scheduler.fire(normal!, { kind: 'schedule', summary: 'n1' });
-    await flush();
+    await runsStarted(1);
     const pe = scheduler.fire(exc!, { kind: 'schedule', summary: 'e1' });
-    await flush();
+    await parkedFires(1);
     // exc is waiting for idle.
     expect(runFlowMock).toHaveBeenCalledTimes(1);
 
@@ -511,7 +561,7 @@ describe('SchedulerService exclusive mode (#171)', () => {
 
     pendingRuns[0](completedResult);
     await pn;
-    await flush();
+    await idle();
     // The cancelled exclusive waiter never ran.
     expect(runFlowMock).toHaveBeenCalledTimes(1);
   });
