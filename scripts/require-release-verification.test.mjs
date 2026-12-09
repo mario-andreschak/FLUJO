@@ -4,6 +4,7 @@ import test from 'node:test';
 import YAML from 'yaml';
 import { requireSuccessfulVerification, selectVerificationRun, validatePublicationContext, validateVerificationWorkflow, watchVerificationRun } from './require-release-verification.mjs';
 import { REQUIRED_CHECK_NAMES } from './verification-contract.mjs';
+import { assertMainCheckConcurrency } from './required-check-workflow.mjs';
 
 const revision = 'a'.repeat(40);
 const workflowId = 42;
@@ -248,6 +249,53 @@ test('a check someone cancelled is never rerun', async () => {
   assert.deepEqual(gh.calls.reruns, []);
 });
 
+// #1679: ordinary main pushes share one group, so a newer merge replaces the check that waits there.
+// The supervisor can start a release at such a commit (main's newer head), so the gate starts it again.
+test('a waiting check that a newer merge replaced is started again, in full, without using up a flaky retry', async () => {
+  const gh = flakyMain([failed(1, 'cancelled'), running(2), failed(2), running(3), failed(3), running(4), passed(4)]);
+  const asked = [];
+  const reruns = [];
+  const id = await requireSuccessfulVerification({ revision, workflowId, maxAttempts: 3, ...gh,
+    wasReplaced: async (run) => { asked.push(run.attempt); return true; },
+    rerun: async (runId, options) => { reruns.push(options?.all === true); await gh.rerun(runId); },
+  });
+  assert.equal(id, valid.databaseId);
+  assert.deepEqual(asked, [1]);
+  assert.deepEqual(reruns, [true, false, false]);
+  assert.match(gh.calls.reports[0], /^Exact-commit verification 100 was waiting when a newer merge to main replaced it; starting all of its jobs again\.$/);
+  assert.match(gh.calls.reports[2], /attempt 3 of 3\)\.$/);
+});
+
+test('a replaced check is not started again while a release hold is open', async () => {
+  const gh = flakyMain([failed(1, 'cancelled')]);
+  await assert.rejects(requireSuccessfulVerification({ revision, workflowId, maxAttempts: 3, ...gh, wasReplaced: async () => true,
+    releaseHold: async () => ({ held: true, issue: 1700 }) }), /concluded cancelled and was not rerun: release hold #1700 is open/);
+  assert.deepEqual(gh.calls.reruns, []);
+});
+
+test('a cancelled check that no newer merge replaced is never started again', async () => {
+  const gh = flakyMain([failed(1, 'cancelled')]);
+  await assert.rejects(requireSuccessfulVerification({ revision, workflowId, maxAttempts: 3, ...gh, wasReplaced: async () => false }),
+    /concluded cancelled and a cancelled check is never rerun automatically/);
+  assert.deepEqual(gh.calls.reruns, []);
+});
+
+test('a cancelled rerun is never started again, even after a newer merge', async () => {
+  const gh = flakyMain([failed(2, 'cancelled')]);
+  let asked = 0;
+  await assert.rejects(requireSuccessfulVerification({ revision, workflowId, maxAttempts: 3, ...gh, wasReplaced: async () => { asked++; return true; } }),
+    /concluded cancelled and a cancelled check is never rerun automatically/);
+  assert.equal(asked, 0);
+});
+
+test('a gate that may not rerun refuses a replaced check without asking', async () => {
+  const gh = flakyMain([failed(1, 'cancelled')]);
+  let asked = 0;
+  await assert.rejects(requireSuccessfulVerification({ revision, workflowId, ...gh, wasReplaced: async () => { asked++; return true; } }),
+    /concluded cancelled; publication refused/);
+  assert.equal(asked, 0);
+});
+
 test('an open release-hold issue stops the rerun', async () => {
   const gh = flakyMain([running(1), failed(1)]);
   await assert.rejects(requireSuccessfulVerification({ revision, workflowId, maxAttempts: 3, ...gh,
@@ -299,10 +347,9 @@ test('a check that failed just as the gate ran out of time is reported as that f
   }), /Exact-commit verification 100 concluded failure/);
 });
 
-test('reruns depend on every main push having its own verify group, so a newer merge cannot cancel a rerun', () => {
+test('reruns depend on verify giving version commits and reruns their own group, so a newer merge cannot cancel them', () => {
   const verify = YAML.parse(readFileSync(new URL('../.github/workflows/verify.yml', import.meta.url), 'utf8'));
-  assert.match(verify.concurrency.group, /\$\{\{\s*github\.head_ref\s*\|\|\s*github\.run_id\s*\}\}/,
-    'merge #1659 piece A (main-push checks always finish) before the release reruns main checks');
+  assert.doesNotThrow(() => assertMainCheckConcurrency(verify));
 });
 
 test('only the npm verify-main gate may rerun main checks, and its job limit fits the wait', () => {

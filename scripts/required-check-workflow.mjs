@@ -1,5 +1,6 @@
 import { GATED_JOB_IDS, REQUIRED_JOB_IDS, REQUIRED_CHECK_NAMES } from './verification-contract.mjs';
 import { assertScannerWorkflowContract } from './scanner-workflow-contract.mjs';
+import { evaluateWorkflowValue } from './github-expression.mjs';
 
 /** Critical local and hosted regressions are retained alongside genuine merge checks. */
 export const CRITICAL_TEST_FILES = Object.freeze([
@@ -72,25 +73,63 @@ export const CRITICAL_FRONTEND_TEST_FILES = Object.freeze([
   '__tests__/frontend/components/MarketplaceTab.test.tsx',
 ]);
 export const CRITICAL_FRONTEND_TEST_COMMAND = 'node scripts/run-local-jest.cjs --ci --selectProjects jsdom --runInBand --runTestsByPath ' + CRITICAL_FRONTEND_TEST_FILES.join(' ');
-const OWN_GROUP_PER_MAIN_RUN = /\$\{\{\s*github\.head_ref\s*\|\|\s*github\.run_id\s*\}\}/;
+const push = (runId, message, attempt = '1') => ({
+  event_name: 'push', ref: 'refs/heads/main', head_ref: '', base_ref: '', sha: `sha-${runId}`, run_id: runId, run_attempt: attempt, workflow: 'verify',
+  event: { head_commit: { message } },
+});
+const pullRequest = (runId, branch) => ({
+  event_name: 'pull_request', ref: `refs/pull/${runId}/merge`, head_ref: branch, base_ref: 'main', sha: `sha-${runId}`, run_id: runId, run_attempt: '1', workflow: 'verify',
+  event: {},
+});
+// Version commits come from `npm run release` (a direct commit) and from scripts/release-github.mjs (a squash merge).
+const MAIN_CHECK_CASES = {
+  version: push('101', 'Bump version to 3.49.5 (#1677)'),
+  localVersion: push('102', 'Bump version to 3.49.6'),
+  merge: push('103', 'Fix the chat list (#1680)'),
+  laterMerge: push('104', 'Fix the flow list (#1681)\n\nBump version to 9.9.9 in the docs'),
+  // The release reruns a check whose waiting run a newer merge replaced (#1679): that rerun must never be replaced.
+  rerun: push('103', 'Fix the chat list (#1680)', '2'),
+  pullRequest: pullRequest('105', 'feature-a'),
+  laterPullRequest: pullRequest('106', 'feature-a'),
+  dispatch: { ...push('107', 'Fix the chat list (#1680)'), event_name: 'workflow_dispatch', event: { inputs: {} } },
+};
 
 /**
- * A release needs a finished check on its exact commit, so a newer main push must never cancel an older one.
- * A shared group cancels even without cancel-in-progress: GitHub keeps one waiting run and drops it when a newer one queues.
+ * Main's checks queue instead of piling up (#1679), and the checks a release depends on always finish (#1659):
+ * a version commit's check and a rerun never share a group, a running main check is never cancelled,
+ * and every other main push shares one group, so at most one waits and a newer merge replaces only that one.
  */
-export function assertMainPushRunsFinish(workflow) {
-  const settings = [['the workflow', workflow?.concurrency], ...Object.entries(workflow?.jobs ?? {}).map(([id, job]) => [`job ${id}`, job?.concurrency])];
-  for (const [where, concurrency] of settings) {
-    if (concurrency === undefined || concurrency === null) continue;
-    const group = typeof concurrency === 'string' ? concurrency : concurrency.group;
-    if (!OWN_GROUP_PER_MAIN_RUN.test(String(group ?? ''))) {
-      throw new Error(`Main-push verification must never cancel another main-push run: a release needs a finished check on its exact commit. Key the group on github.head_ref || github.run_id (${where}).`);
-    }
+export function assertMainCheckConcurrency(workflow) {
+  const fix = 'Use `group: verify-${{ github.workflow }}-${{ github.head_ref || ((github.event_name != \'push\' || github.run_attempt != \'1\' || startsWith(github.event.head_commit.message, \'Bump version to \')) && github.run_id) || \'main-push\' }}` with `cancel-in-progress: ${{ github.event_name == \'pull_request\' }}`.';
+  const fail = (why) => { throw new Error(`Main-check concurrency: ${why}. ${fix}`); };
+  for (const [id, job] of Object.entries(workflow?.jobs ?? {})) {
+    if (job?.concurrency !== undefined) fail(`job ${id} sets its own concurrency; set it once for the whole workflow`);
+  }
+  const concurrency = workflow?.concurrency;
+  if (concurrency === undefined || concurrency === null) fail('without a shared group every main push runs at once and the checks pile up');
+  const settings = typeof concurrency === 'string' ? { group: concurrency } : concurrency;
+  const runs = Object.fromEntries(Object.entries(MAIN_CHECK_CASES).map(([name, github]) => {
+    const group = evaluateWorkflowValue(settings.group, { github });
+    if (typeof group !== 'string' || !group.trim()) fail(`the group is empty for a ${name} run`);
+    const cancel = evaluateWorkflowValue(settings['cancel-in-progress'] ?? false, { github });
+    return [name, { group: group.toLowerCase(), cancels: cancel === true || cancel === 'true' }];
+  }));
+  for (const name of ['version', 'localVersion', 'rerun', 'dispatch']) {
+    // Two attempts of one run never wait at the same time, so they may share a group.
+    const shared = Object.keys(runs).filter((other) => MAIN_CHECK_CASES[other].run_id !== MAIN_CHECK_CASES[name].run_id
+      && runs[other].group === runs[name].group);
+    if (shared.length) fail(`a ${name} run shares its group with ${shared.join(', ')}, so a newer run can cancel or replace the check a release waits for`);
+  }
+  if (runs.merge.group !== runs.laterMerge.group) fail('ordinary main pushes need one shared group, or every merge starts a full check and they pile up');
+  if (runs.merge.group === runs.pullRequest.group) fail('a pull request must not share the main group, or it replaces the waiting main check');
+  if (runs.pullRequest.group !== runs.laterPullRequest.group) fail('a pull request\'s newer push must replace its older run');
+  for (const name of ['version', 'localVersion', 'merge', 'laterMerge', 'rerun', 'dispatch']) {
+    if (runs[name].cancels) fail(`a ${name} run cancels the running check in its group; a running main check must always finish`);
   }
 }
 
 export function assertRequiredCheckWorkflow(workflow) {
-  assertMainPushRunsFinish(workflow);
+  assertMainCheckConcurrency(workflow);
   const events = workflow?.on ?? {};
   if (JSON.stringify(events.pull_request) !== JSON.stringify({ branches: ['main'] })
       || JSON.stringify(events.push) !== JSON.stringify({ branches: ['main'] })

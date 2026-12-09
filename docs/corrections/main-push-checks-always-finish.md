@@ -1,17 +1,28 @@
-# Every check run on main finishes, even when main moves on
+# The checks a release waits for always finish, and main's other checks queue
 
-The `verify` workflow put every push to main into one waiting group that
-cancelled the older run. 21 of 40 main checks were cut short that way,
-including the version commits of 3.49.1 and 3.49.2. A release needs a finished
-check on its exact commit, so it had to wait for main to stand still, and
-sessions were asked to hold their merges (#1659).
+The `verify` workflow put every push to main into one group that cancelled the
+older run. 21 of 40 main checks were cut short that way, including the version
+commits of 3.49.1 and 3.49.2, so releases waited for main to stand still
+(#1659). Giving every main push its own group fixed that, but then every merge
+started a full 13-job check, and they piled up: on Dec 9 eight waited, and
+3.49.5's own check had run 1 of its 13 jobs after an hour (#1679).
 
-Each main push and each manual run now gets its own group
-(`github.head_ref || github.run_id`). A newer push to the same pull request
-still replaces that pull request's older run. Switching off
-`cancel-in-progress` is not enough: GitHub keeps only one waiting run per
-group and drops it when a newer one queues.
+What is guaranteed now:
+
+- A version commit's check (`Bump version to …`), every rerun and every manual
+  run has a group of its own. Nothing cancels or replaces it.
+- A running main check is never cancelled.
+- All other main pushes share one group, so at most one of them waits. A newer
+  merge replaces only the waiting one. Only main's newest commit needs a check.
+- A pull request's newer push still replaces its older run.
+
+When the release supervisor starts a release at main's newer head, that commit
+is not a version commit and its waiting check can be replaced. The release
+gate then starts all of its jobs again; a rerun has its own group, so it
+cannot be replaced twice. See `release-reruns-a-flaky-main-check.md`.
+The check plays the group through each kind of run with
+`scripts/github-expression.mjs`.
 
 Enforced by:
-- `assertMainPushRunsFinish` in `scripts/required-check-workflow.mjs`
+- `assertMainCheckConcurrency` in `scripts/required-check-workflow.mjs`
 - `scripts/required-check-workflow.test.mjs`

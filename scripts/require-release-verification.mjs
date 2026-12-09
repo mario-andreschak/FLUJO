@@ -40,7 +40,7 @@ export function selectVerificationRun(runs, revision, workflowId) {
 }
 
 const ACTIVE = ['queued', 'in_progress', 'waiting', 'pending', 'requested'];
-// A cancelled check is never rerun: with every main push in its own group (#1659), only a person stops one.
+// A cancelled check is rerun only when a newer merge replaced it before it started a job (#1679).
 const RERUNNABLE = ['failure', 'timed_out'];
 
 const refused = (run, why = '') => new Error(`Exact-commit verification ${run.databaseId} concluded ${run.conclusion}${why}; publication refused.`);
@@ -50,9 +50,11 @@ export async function requireSuccessfulVerification({
   revision, workflowId, listRuns, watchRun, readRunEvidence, wait = setTimeout, attempts = 12,
   now = Date.now, searchDeadline, searchPause = 30_000, workflowPaused = false,
   maxAttempts = 1, rerun, readFailedJobs = async () => [], releaseHold, report = (line) => console.warn(line),
+  wasReplaced = async () => false,
 }) {
   const canRerun = maxAttempts > 1 && typeof rerun === 'function';
   const replaced = new Map();
+  let restarted = false;
   let rounds = 0;
   let last;
   let watched;
@@ -117,11 +119,15 @@ export async function requireSuccessfulVerification({
       await pause();
       continue;
     }
-    if (!canRerun || !RERUNNABLE.includes(run.conclusion)) {
+    // Ordinary main pushes share one group (#1679): a newer merge replaces the check still waiting there.
+    // A rerun gets a group of its own, so only a first attempt can be replaced, and starting it again costs no retry.
+    const restart = canRerun && run.conclusion === 'cancelled' && attempt === 1 && await wasReplaced(run);
+    if (!canRerun || !(restart || RERUNNABLE.includes(run.conclusion))) {
       throw refused(run, run.conclusion === 'cancelled' && canRerun ? ' and a cancelled check is never rerun automatically; rerun it yourself if nobody stopped it on purpose' : '');
     }
-    const jobs = await readFailedJobs(run.databaseId, attempt);
-    if (attempt >= maxAttempts) {
+    const jobs = restart ? [] : await readFailedJobs(run.databaseId, attempt);
+    const tries = attempt - (restarted ? 1 : 0);
+    if (!restart && tries >= maxAttempts) {
       throw new Error(`Exact-commit verification ${run.databaseId} failed on all ${maxAttempts} attempts (jobs: ${jobList(jobs)}); publication refused.`);
     }
     let hold;
@@ -133,9 +139,14 @@ export async function requireSuccessfulVerification({
     if (hold?.held) {
       throw refused(run, ` and was not rerun: ${String(hold.reason || `release hold #${hold.issue} is open`).replace(/\.$/, '')}`);
     }
-    await rerun(run.databaseId);
+    await rerun(run.databaseId, { all: restart });
     replaced.set(run.databaseId, attempt);
-    report(`Exact-commit verification ${run.databaseId} concluded ${run.conclusion} on attempt ${attempt} (failed jobs: ${jobList(jobs)}); rerunning failed jobs of run ${run.databaseId} (attempt ${attempt + 1} of ${maxAttempts}).`);
+    if (restart) {
+      restarted = true;
+      report(`Exact-commit verification ${run.databaseId} was waiting when a newer merge to main replaced it; starting all of its jobs again.`);
+    } else {
+      report(`Exact-commit verification ${run.databaseId} concluded ${run.conclusion} on attempt ${attempt} (failed jobs: ${jobList(jobs)}); rerunning failed jobs of run ${run.databaseId} (attempt ${tries + 1} of ${maxAttempts}).`);
+    }
   }
 }
 
@@ -186,9 +197,17 @@ async function main() {
         .filter((job) => ['failure', 'timed_out'].includes(job?.conclusion)).map((job) => job.name);
     },
     releaseHold: () => releaseHold({ repo: REPOSITORY, run: exec }),
-    rerun: async (id) => {
+    // GitHub cancels a replaced waiting run before it creates a job, so a run with jobs was stopped some other way.
+    wasReplaced: async (run) => {
+      const jobs = await read(['api', `${runEndpoint(run.databaseId)}/attempts/1/jobs?per_page=1`], `reading jobs of verification run ${run.databaseId}`);
+      if (jobs?.total_count !== 0) return false;
+      const newer = await read(['run', 'list', '--repo', REPOSITORY, '--workflow', String(workflow.id), '--branch', 'main', '--event', 'push',
+        '--limit', '20', '--json', 'databaseId'], 'listing newer main checks');
+      return Array.isArray(newer) && newer.some((entry) => entry.databaseId > run.databaseId);
+    },
+    rerun: async (id, { all = false } = {}) => {
       try {
-        await readGitHub(() => exec('gh', ['run', 'rerun', String(id), '--repo', REPOSITORY, '--failed']), { what: `rerunning verification run ${id}` });
+        await readGitHub(() => exec('gh', ['run', 'rerun', String(id), '--repo', REPOSITORY, ...(all ? [] : ['--failed'])]), { what: `rerunning verification run ${id}` });
       } catch (error) {
         // A rerun whose answer was lost, retried, then refused as already running has still started.
         const state = await read(['api', runEndpoint(id)], `reading verification run ${id}`);
@@ -197,7 +216,7 @@ async function main() {
     },
     // A rerun can hide a real race, so every one is written where the release run's page shows it.
     report: (line) => {
-      console.log(`::warning title=Flaky main check rerun::${line}`);
+      console.log(`::warning title=Main check rerun::${line}`);
       if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- ${line}\n`);
     },
     readRunEvidence: async (id) => {
