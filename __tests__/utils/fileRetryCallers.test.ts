@@ -11,6 +11,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { StorageKey } from '@/shared/types/storage';
+import { waitUntil } from '../helpers/waitFor';
 
 jest.mock('@/backend/services/security/trustedHostMcp', () => ({
   ...jest.requireActual<object>('@/backend/services/security/trustedHostMcp'),
@@ -212,12 +213,12 @@ onWindows('a real exclusive Windows lock, released after a moment', () => {
     const flags = (await import('node:fs')).constants.O_RDONLY | WINDOWS_NO_SHARING;
     let handle: Awaited<ReturnType<typeof fs.open>> | undefined;
     // A scanner may still be looking at the file FLUJO just wrote; take the lock once it lets go.
-    for (const started = Date.now(); !handle; await new Promise(resolve => setTimeout(resolve, 10))) {
-      try { handle = await fs.open(file, flags); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EBUSY' || Date.now() - started > 5_000) throw error; }
-    }
+    await waitUntil(async () => {
+      try { handle = await fs.open(file, flags); return true; }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EBUSY') throw error; return false; }
+    }, { timeoutMs: 5_000, waitingFor: `the exclusive lock on ${file}` });
     await expect(fs.readFile(file)).rejects.toMatchObject({ code: 'EBUSY' });
-    const held = handle;
+    const held = handle!;
     return new Promise<void>(resolve => setTimeout(() => { void held.close().then(resolve); }, ms));
   }
 

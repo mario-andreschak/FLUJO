@@ -9,6 +9,7 @@ import {
   waitFor,
 } from '@testing-library/react';
 import { StrictMode, type ComponentProps } from 'react';
+import { afterNextFrame } from '../../helpers/animationFrame';
 
 const createMock = jest.fn();
 const createDraftMock = jest.fn();
@@ -293,7 +294,7 @@ describe('PersonaCreationWizard', () => {
     act(() => next.focus());
     fireEvent.click(next);
     expect(await screen.findByRole('heading', { name: 'personas.create.roleTitle' })).toHaveFocus();
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 40)); });
+    await afterNextFrame();
     expect(screen.getByRole('heading', { name: 'personas.create.roleTitle' })).toHaveFocus();
     expect(screen.getByRole('radio', { name: 'Helper' }).querySelector('[tabindex="0"]')).toBeNull();
     const back = screen.getByRole('button', { name: 'personas.create.back' });

@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { afterNextFrame } from '../../helpers/animationFrame';
 
 // #372: the preference is read via useUiPreference — mock it so each test can
 // control the escape-hatch value independently of localStorage.
@@ -62,26 +63,19 @@ describe('useAutoFocusSearch', () => {
   it('does not focus when the search.autoFocus preference is false', async () => {
     mockUseUiPreference.mockReturnValue([false, jest.fn()]);
     render(<TestInput />);
-    // Give the (unused) rAF a chance to fire before asserting the negative.
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
+    await afterNextFrame();
     expect(screen.getByLabelText('search')).not.toHaveFocus();
   });
 
   it('does not focus when enabled is false', async () => {
     render(<TestInput enabled={false} />);
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
+    await afterNextFrame();
     expect(screen.getByLabelText('search')).not.toHaveFocus();
   });
 
   it('re-focuses when enabled flips false -> true (dialog re-open semantics)', async () => {
     const { rerender } = render(<TestInput enabled={false} />);
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
+    await afterNextFrame();
     expect(screen.getByLabelText('search')).not.toHaveFocus();
 
     rerender(<TestInput enabled />);
@@ -93,9 +87,7 @@ describe('useAutoFocusSearch', () => {
       matches: true,
     });
     render(<TestInput />);
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
+    await afterNextFrame();
     expect(screen.getByLabelText('search')).not.toHaveFocus();
   });
 
