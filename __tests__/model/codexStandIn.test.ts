@@ -97,12 +97,14 @@ async function cancelDuringTool(overrides: Partial<CompletionInput>, ready: () =
   controller.abort();
   const settled = await outcome;
   let alive: number[] = [];
+  let leftover: number[] = [];
+  // Also wait for processes Codex started after the list above was taken.
   await waitUntil(async () => {
     const table = await listProcesses();
     alive = started.filter(pid => table.has(pid));
-    return alive.length === 0;
+    leftover = [...await descendantProcessIds()].filter(pid => !before.has(pid));
+    return alive.length === 0 && leftover.length === 0;
   }, { timeoutMs: 20_000, waitingFor: 'every process the run started to end' }).catch(() => {});
-  const leftover = [...await descendantProcessIds()].filter(pid => !before.has(pid));
   return { started, alive, leftover, settled, transcript };
 }
 
