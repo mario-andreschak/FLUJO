@@ -2,12 +2,12 @@
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { hitTimeLimit, readGitHub } from './github-run-watch.mjs';
-import { jobStartedWriting, packagesOnNpm, RELEASE_REPOSITORY, RELEASE_WORKFLOW } from './release-github.mjs';
+import { ATTENTION_LABEL, jobStartedWriting, packagesOnNpm, QUIET_ATTEMPTS, RELEASE_REPOSITORY, RELEASE_WORKFLOW } from './release-github.mjs';
 import { releaseHold } from './release-hold.mjs';
 import { releaseTagCommit, runReleaseCommand } from './npm-release.mjs';
 import { PUBLIC_PACKAGES } from './release-packages.mjs';
 
-export const ATTENTION_LABEL = 'release-attention';
+export { ATTENTION_LABEL, QUIET_ATTEMPTS };
 export const EVIDENCE_RED_LABEL = 'release-evidence-red';
 export const FLAKY_LABEL = 'release-flaky';
 export const OWNER = 'mario-andreschak';
@@ -23,7 +23,6 @@ export const START_GRACE_MS = 15 * MINUTE;
 export const FOLLOW_UP_GRACE_MS = 10 * MINUTE;
 export const RELEASE_PR_GRACE_MS = HOUR;
 export const RECENT_TAG_MS = 3 * DAY;
-export const QUIET_ATTEMPTS = 3;
 export const FULL_CHECK_ATTEMPTS = 3;
 export const EVIDENCE_ATTEMPTS = 2;
 export const MIN_CALLS_LEFT = 200;

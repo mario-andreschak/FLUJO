@@ -12,6 +12,7 @@ import {
   PUBLISHED_VISIBILITY_TIMEOUT_MS,
   ARTIFACT_RERUNS,
   ARTIFACT_WATCH_MS,
+  OLDER_DIST_TAG,
   RELEASE_INVENTORY_ASSETS,
   assertMainContains,
   assertOidcOnly,
@@ -82,7 +83,7 @@ test('the release includes all four standalone MCP packages followed by the app'
   ]);
 });
 
-function registryRunner(manifest, initial = new Map()) {
+function registryRunner(manifest, initial = new Map(), { latest = null } = {}) {
   const published = new Map(initial);
   const commands = [];
   const run = (command, args) => {
@@ -91,6 +92,10 @@ function registryRunner(manifest, initial = new Map()) {
     const registryIndex = args.indexOf('--registry');
     assert.ok(registryIndex >= 0, 'registry reads and writes must specify the registry');
     assert.equal(args[registryIndex + 1], REGISTRY, 'registry reads and writes must target the exact public npm registry');
+    if (args[0] === 'view' && args[2] === 'dist-tags.latest') {
+      if (!latest) throw missingPackage();
+      return JSON.stringify(latest);
+    }
     if (args[0] === 'view') {
       const key = args.find((argument) => argument.includes(`@${VERSION}`));
       assert.ok(key, 'registry lookups must use the exact release version');
@@ -1170,4 +1175,17 @@ test('a rate-limited tag, dispatch or upload waits and tries again instead of fa
   assert.equal(github.commands.filter(({ args }) => args.includes('POST')).length, 1);
   assert.equal(github.commands.filter(({ args }) => args[0] === 'workflow').length, 2);
   assert.equal(github.commands.filter(({ args }) => args[0] === 'release').length, 1);
+});
+
+test('a version older than npm\'s latest is published under its own tag, so finishing it late never moves latest back (#1662)', async (t) => {
+  const candidate = fixture(t);
+  const tags = async (latest) => {
+    const registry = registryRunner(candidate.manifest, new Map(), { latest });
+    await publishCandidate({ run: registry.run, directory: candidate.directory, sha: SHA, version: VERSION, assertCurrent: () => {}, wait: async () => {} });
+    return registry.commands.filter(({ args }) => args[0] === 'publish').map(({ args }) => (args.includes('--tag') ? args[args.indexOf('--tag') + 1] : 'latest'));
+  };
+  const [major, minor, patch] = VERSION.split('.').map(Number);
+  assert.deepEqual(await tags(`${major}.${minor}.${patch + 1}`), Array(PUBLIC_PACKAGES.length).fill(OLDER_DIST_TAG));
+  assert.deepEqual(await tags(`${major}.${minor}.${patch - 1}`), Array(PUBLIC_PACKAGES.length).fill('latest'));
+  assert.deepEqual(await tags(null), Array(PUBLIC_PACKAGES.length).fill('latest'), 'a package npm does not hold yet');
 });

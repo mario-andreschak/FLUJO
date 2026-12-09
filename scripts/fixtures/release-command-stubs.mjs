@@ -29,8 +29,14 @@ childProcess.execSync = (command) => {
   if (command === 'git remote get-url --all origin') return process.env.RELEASE_TEST_FETCH_ORIGIN ?? 'https://github.com/mario-andreschak/FLUJO.git';
   if (command === 'git remote get-url --push --all origin') return process.env.RELEASE_TEST_PUSH_ORIGIN ?? 'git@github.com:mario-andreschak/FLUJO.git';
   if (command === 'git fetch origin main "+refs/tags/v*:refs/tags/v*"') return '';
-  if (command === 'git rev-parse main' || command === 'git rev-parse origin/main') return 'synthetic-release-head\n';
+  if (command === 'git rev-parse origin/main') return `${process.env.RELEASE_TEST_ORIGIN_MAIN ?? process.env.RELEASE_TEST_LOCAL_HEAD ?? 'a'.repeat(40)}\n`;
   if (command === 'git rev-parse HEAD') return `${process.env.RELEASE_TEST_LOCAL_HEAD ?? 'a'.repeat(40)}\n`;
+  // RELEASE_TEST_BEHIND=1: this checkout is only behind origin/main, so it may fast-forward.
+  if (command === 'git merge-base --is-ancestor HEAD origin/main') {
+    if (process.env.RELEASE_TEST_BEHIND === '1') return '';
+    throw new Error('not an ancestor');
+  }
+  if (command === 'git merge --ff-only origin/main' || command === 'git reset --hard origin/main') return '';
   if (command === 'git rev-parse --git-path flujo-release.json') return path.join(process.cwd(), 'flujo-release.json');
   if (command === 'gh auth status') return '';
   if (command === 'npm whoami') return 'synthetic-release-user\n';
@@ -73,7 +79,12 @@ childProcess.spawnSync = (command, args) => {
       if (!process.env.RELEASE_TEST_TAG) return { status: 1, stdout: '', stderr: 'gh: Not Found (HTTP 404)' };
       return { status: 0, stdout: JSON.stringify({ object: { type: 'commit', sha: process.env.RELEASE_TEST_TAG } }) };
     }
+    if (args[1].startsWith('repos/mario-andreschak/FLUJO/compare/') && args.includes('.ahead_by')) return { status: 0, stdout: process.env.RELEASE_TEST_AHEAD ?? '0' };
     if (args[1].startsWith('repos/mario-andreschak/FLUJO/compare/')) return { status: 0, stdout: process.env.RELEASE_TEST_COMPARE ?? 'ahead' };
+    // RELEASE_TEST_RUNS: a JSON list of the release runs GitHub lists.
+    if (args[1].startsWith('repos/mario-andreschak/FLUJO/actions/workflows/456/runs?')) {
+      return { status: 0, stdout: JSON.stringify({ workflow_runs: JSON.parse(process.env.RELEASE_TEST_RUNS ?? '[]') }) };
+    }
     if (args[1].startsWith('repos/mario-andreschak/FLUJO/contents/package.json?ref=')) {
       const manifest = JSON.stringify({ version: process.env.RELEASE_TEST_RUN_VERSION ?? '0.0.1' });
       return { status: 0, stdout: JSON.stringify({ content: Buffer.from(manifest).toString('base64') }) };
@@ -83,6 +94,9 @@ childProcess.spawnSync = (command, args) => {
       return { status: 0, stdout: JSON.stringify({ jobs: [{ name: 'publish', status: 'completed', conclusion: 'success', started_at: step.started_at, steps: [step] }] }) };
     }
   }
+  // Starting a release run is recorded, then refused the way a lost login is: nothing can start for real.
+  if (command === 'gh' && args[0] === 'workflow' && args[1] === 'run') return { status: 1, stdout: '', stderr: 'HTTP 401: Bad credentials' };
+  if (command === 'gh' && args[0] === 'issue' && args[1] === 'list') return { status: 0, stdout: process.env.RELEASE_TEST_ISSUES ?? '[]' };
   if (command === 'gh' && args[0] === 'run' && args[1] === 'rerun') return { status: 0, stdout: '' };
   if (command === 'gh' && args[0] === 'run' && args[1] === 'watch' && process.env.RELEASE_TEST_RUN_CONCLUSION === 'success') return { status: 0, stdout: '' };
   throw new Error(`Unexpected release subprocess blocked by test: ${command}`);
