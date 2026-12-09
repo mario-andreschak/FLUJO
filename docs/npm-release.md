@@ -16,6 +16,10 @@ When another pull request merges into main while the release runs, the command f
 
 The required Windows release-safety check runs the complete pinned Pester installer suite before npm publication. Its signed checksum fixture is read from the immutable historical Git revision, so both verification and installer decision jobs require full history. If an already published release requires a source fix, preserve its packages and tag and release the corrected source as a new patch; rerunning the old revision cannot apply that fix.
 
+## Stopping a release
+
+To stop every automatic rerun and dispatch of release runs, open a GitHub issue that says why and give it the `release-hold` label (`gh issue create --repo mario-andreschak/FLUJO --label release-hold --title "Hold releases: <why>" --body "<what is wrong>"`). Then cancel the run you want stopped. While any open issue carries that label, nothing starts, reruns or continues a release run by itself; a person can still run one by hand. To lift the hold, close the issue or remove its label. Code that reruns or dispatches a release run calls `releaseHold({ repo, run })` from `scripts/release-hold.mjs` first, which answers `{ held, issue, reason }`; `node scripts/release-hold.mjs` prints the same answer. If GitHub cannot be read, it waits out a brief outage and then fails instead of reporting no hold.
+
 ## One-time npm settings
 
 In each package's npm **Settings → Trusted publishing**, add a GitHub Actions publisher for `flujo-ai`, `@mario.andreschak/mcp-flujo`, `@mario.andreschak/mcp-filesystem`, `@mario.andreschak/mcp-bash`, and `@mario.andreschak/mcp-browser`:
