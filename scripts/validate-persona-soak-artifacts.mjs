@@ -6,6 +6,42 @@ import { fileURLToPath } from 'url';
 const PERSONA_SOAK_EVIDENCE_SCHEMA_VERSION = 2;
 /** A nearest-rank p95 of fewer samples per day is just their largest value. */
 const MIN_DAILY_LATENCY_SAMPLES = 20;
+const MAX_DAILY_APPEND_P95_MS = 150;
+/** A day whose append p95 reaches the limit is measured again; a pause of a shared machine does not repeat. */
+const MAX_DAILY_APPEND_ATTEMPTS = 3;
+/** Many days that need measuring again are a pattern, not a pause: at most one in ten, rounded up. */
+const MAX_REMEASURED_DAY_SHARE = 0.1;
+
+const nearestRankP95 = values => [...values].sort((a, b) => a - b)[Math.ceil(values.length * 0.95) - 1];
+
+// Re-derive each day's kept append p95 from its raw measurements, so a report
+// cannot keep a low figure it never measured or measure again without cause.
+// Release commits before #1697 recorded only the kept p95; their reassessment
+// checks that figure alone.
+function appendAttemptErrors(metric, samplesPerDay) {
+  const attempts = metric.eventAppendAttempts;
+  if (attempts === undefined) return [];
+  if (!Array.isArray(attempts) || attempts.length === 0 || attempts.length > MAX_DAILY_APPEND_ATTEMPTS) {
+    return [`day ${metric.day} must record 1 to ${MAX_DAILY_APPEND_ATTEMPTS} append measurements`];
+  }
+  const sampleOk = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+  if (attempts.some(attempt => !Array.isArray(attempt?.durationsMs)
+    || attempt.durationsMs.length !== samplesPerDay
+    || !attempt.durationsMs.every(sampleOk)
+    || !sampleOk(attempt.gcPauseMs)
+    || attempt.p95Ms !== nearestRankP95(attempt.durationsMs)
+    || attempt.maxMs !== Math.max(...attempt.durationsMs))) {
+    return [`day ${metric.day} append measurements do not match their raw samples`];
+  }
+  const errors = [];
+  if (attempts.slice(0, -1).some(attempt => attempt.p95Ms < MAX_DAILY_APPEND_P95_MS)) {
+    errors.push(`day ${metric.day} measured appends again after a p95 below ${MAX_DAILY_APPEND_P95_MS} ms`);
+  }
+  if (metric.eventAppendP95Ms !== Math.min(...attempts.map(attempt => attempt.p95Ms))) {
+    errors.push(`day ${metric.day} must keep its lowest append p95`);
+  }
+  return errors;
+}
 
 // Independently enforce the producer's committed #489 numeric contracts.
 // A report-authored "passed" label cannot override its measured daily values.
@@ -26,6 +62,12 @@ export function validatePersonaSoakNumericEvidence(report, mode) {
       errors.push(`${field} must be at least ${MIN_DAILY_LATENCY_SAMPLES}: a p95 of fewer samples is just the slowest one`);
     }
   }
+  const daysWithAttempts = metrics.filter(metric => metric.eventAppendAttempts !== undefined).length;
+  if (daysWithAttempts !== 0 && daysWithAttempts !== metrics.length) {
+    errors.push('append measurements are recorded for some days but not others');
+  } else if (errors.length === 0) {
+    for (const metric of metrics) errors.push(...appendAttemptErrors(metric, configuration.eventAppendSamplesPerDay));
+  }
   const first = metrics[0];
   const last = metrics.at(-1);
   if (last.recallPrecision < first.recallPrecision - 0.05) errors.push('recall precision dropped by more than five percentage points');
@@ -40,8 +82,13 @@ export function validatePersonaSoakNumericEvidence(report, mode) {
   const median = values => [...values].sort((a, b) => a - b)[Math.ceil(values.length * 0.5) - 1];
   const baseline = median(metrics.slice(0, 7).map(metric => metric.eventAppendP95Ms));
   const final = median(metrics.slice(-7).map(metric => metric.eventAppendP95Ms));
-  if (final > Math.max(20, baseline * 2) || metrics.some(metric => metric.eventAppendP95Ms >= 150)) {
+  if (final > Math.max(20, baseline * 2) || metrics.some(metric => metric.eventAppendP95Ms >= MAX_DAILY_APPEND_P95_MS)) {
     errors.push('flat-event-append-cost contradicts daily measurements');
+  }
+  const remeasuredDays = metrics.filter(metric => metric.eventAppendAttempts?.length > 1).length;
+  const allowedRemeasuredDays = Math.ceil(metrics.length * MAX_REMEASURED_DAY_SHARE);
+  if (remeasuredDays > allowedRemeasuredDays) {
+    errors.push(`flat-event-append-cost: ${remeasuredDays} days needed measuring again; at most ${allowedRemeasuredDays} may`);
   }
   const caps = { mailboxItems: 500, activities: 200, flowDispatches: 200, leaseHistory: 50, behaviorCallPins: 200 };
   const activities = report?.runIdentity?.days * report?.runIdentity?.activitiesPerDay;

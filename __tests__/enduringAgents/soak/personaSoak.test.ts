@@ -178,6 +178,11 @@ describe('deterministic Persona soak harness', () => {
       .toBe(days + 1);
     expect(summary.metrics.every((metric) => metric.recallP95Ms > 0)).toBe(true);
     expect(summary.metrics.every((metric) => metric.eventAppendP95Ms > 0)).toBe(true);
+    for (const metric of summary.metrics) {
+      expect(metric.eventAppendAttempts.length).toBeGreaterThan(0);
+      expect(metric.eventAppendAttempts.every(attempt => attempt.durationsMs.length === 50)).toBe(true);
+      expect(metric.eventAppendP95Ms).toBe(Math.min(...metric.eventAppendAttempts.map(attempt => attempt.p95Ms)));
+    }
     expect(summary.criteria.filter((criterion) => criterion.status === 'failed')).toEqual([]);
     for (const id of [
       'bounded-detailed-runtime-state',

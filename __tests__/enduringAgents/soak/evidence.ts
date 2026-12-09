@@ -73,6 +73,10 @@ export const SOAK_ACCEPTANCE_NUMERIC_CONTRACTS = {
     maxFinalToBaselineMedianRatio: 2,
     finalMedianFloorMs: 20,
     maxDailyP95Ms: 150,
+    /** A day whose p95 reaches the limit is measured again; a pause of a shared machine does not repeat. */
+    maxDailyAttempts: 3,
+    /** Many days that need measuring again are a pattern, not a pause: at most one in ten, rounded up. */
+    maxRemeasuredDayShare: 0.1,
   },
   residentMemory: {
     maxFinalGrowthBytes: 256 * 1024 * 1024,

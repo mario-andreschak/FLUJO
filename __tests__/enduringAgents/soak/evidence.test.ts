@@ -16,7 +16,7 @@ import {
   type SoakEvidenceDocument,
   type SoakRunIdentity,
 } from './evidence';
-import { median, minimumSamplesFor, percentile } from './metrics';
+import { median, minimumSamplesFor, percentile, sampleP95BelowLimit } from './metrics';
 
 function identity(): SoakRunIdentity {
   return {
@@ -119,6 +119,15 @@ describe('Persona soak evidence schema', () => {
     expect(validator).toContain(
       `const MIN_DAILY_LATENCY_SAMPLES = ${SOAK_ACCEPTANCE_NUMERIC_CONTRACTS.dailyLatencySamples.minimumPerDay};`,
     );
+    expect(validator).toContain(
+      `const MAX_DAILY_APPEND_P95_MS = ${SOAK_ACCEPTANCE_NUMERIC_CONTRACTS.eventAppendCost.maxDailyP95Ms};`,
+    );
+    expect(validator).toContain(
+      `const MAX_DAILY_APPEND_ATTEMPTS = ${SOAK_ACCEPTANCE_NUMERIC_CONTRACTS.eventAppendCost.maxDailyAttempts};`,
+    );
+    expect(validator).toContain(
+      `const MAX_REMEASURED_DAY_SHARE = ${SOAK_ACCEPTANCE_NUMERIC_CONTRACTS.eventAppendCost.maxRemeasuredDayShare};`,
+    );
   });
 
   it('commits explicit numeric collection, append-cost, and RSS contracts', () => {
@@ -139,6 +148,8 @@ describe('Persona soak evidence schema', () => {
         maxFinalToBaselineMedianRatio: 2,
         finalMedianFloorMs: 20,
         maxDailyP95Ms: 150,
+        maxDailyAttempts: 3,
+        maxRemeasuredDayShare: 0.1,
       },
       residentMemory: {
         maxFinalGrowthBytes: 256 * 1024 * 1024,
@@ -161,6 +172,34 @@ describe('Persona soak evidence schema', () => {
     const tooFew = document();
     tooFew.runIdentity.configuration.eventAppendSamplesPerDay = 5;
     expect(validateSoakEvidence(tooFew)).toContain('run identity evidence configuration is invalid');
+  });
+
+  it('measures a day again only while its p95 reaches the limit, and keeps the lowest', async () => {
+    let clockMs = 0;
+    const clock = jest.spyOn(performance, 'now').mockImplementation(() => clockMs);
+    const sampleTaking = (durationMs: (attempt: number, sample: number) => number) => (
+      async (attempt: number, sample: number) => { clockMs += durationMs(attempt, sample); }
+    );
+    const options = { count: 20, limitMs: 150, maxAttempts: 3 };
+    try {
+      const paused = await sampleP95BelowLimit(options, sampleTaking((attempt, sample) => (
+        attempt === 1 && sample >= 18 ? 209 : 10
+      )));
+      expect(paused.attempts.map(attempt => attempt.p95Ms)).toEqual([209, 10]);
+      expect(paused.attempts[0].durationsMs).toHaveLength(20);
+      expect(paused.p95Ms).toBe(10);
+
+      const slowEveryTime = await sampleP95BelowLimit(options, sampleTaking((attempt, sample) => (
+        sample >= 18 ? 220 - attempt * 20 : 10
+      )));
+      expect(slowEveryTime.attempts.map(attempt => attempt.p95Ms)).toEqual([200, 180, 160]);
+      expect(slowEveryTime.p95Ms).toBe(160);
+
+      const fast = await sampleP95BelowLimit(options, sampleTaking(() => 10));
+      expect(fast.attempts).toHaveLength(1);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('requires every resolved acceptance contract in infrastructure and acceptance modes', () => {
