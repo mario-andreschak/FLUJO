@@ -13,6 +13,15 @@ for (const method of ['exec', 'execFile', 'execFileSync', 'fork', 'spawn']) {
     throw new Error(`Unexpected child_process.${method} blocked by release test`);
   };
 }
+// Registry reads only: RELEASE_TEST_NPM lists the packages npm holds at the version (Windows passes one shell line).
+childProcess.execFileSync = (command, args = []) => {
+  const words = [command, ...args].join(' ').split(' ').filter(Boolean);
+  record(words.join(' '));
+  if (words[0] !== 'npm' || words[1] !== 'view') throw new Error(`Unexpected child_process.execFileSync blocked by release test: ${words.join(' ')}`);
+  const name = words[2].slice(0, words[2].lastIndexOf('@'));
+  if ((process.env.RELEASE_TEST_NPM ?? '').split(',').includes(name)) return JSON.stringify(`sha512-${Buffer.from(name).toString('base64')}`);
+  throw Object.assign(new Error('npm view failed'), { stdout: JSON.stringify({ error: { code: 'E404' } }), stderr: '' });
+};
 childProcess.execSync = (command) => {
   record(command);
   if (command === 'git rev-parse --abbrev-ref HEAD') return 'main\n';
@@ -65,6 +74,14 @@ childProcess.spawnSync = (command, args) => {
       return { status: 0, stdout: JSON.stringify({ object: { type: 'commit', sha: process.env.RELEASE_TEST_TAG } }) };
     }
     if (args[1].startsWith('repos/mario-andreschak/FLUJO/compare/')) return { status: 0, stdout: process.env.RELEASE_TEST_COMPARE ?? 'ahead' };
+    if (args[1].startsWith('repos/mario-andreschak/FLUJO/contents/package.json?ref=')) {
+      const manifest = JSON.stringify({ version: process.env.RELEASE_TEST_RUN_VERSION ?? '0.0.1' });
+      return { status: 0, stdout: JSON.stringify({ content: Buffer.from(manifest).toString('base64') }) };
+    }
+    if (/^repos\/mario-andreschak\/FLUJO\/actions\/runs\/\d+\/jobs\?/.test(args[1])) {
+      const step = { name: 'Run node scripts/npm-release.mjs publish', started_at: '2026-12-08T10:00:00Z', conclusion: 'success' };
+      return { status: 0, stdout: JSON.stringify({ jobs: [{ name: 'publish', status: 'completed', conclusion: 'success', started_at: step.started_at, steps: [step] }] }) };
+    }
   }
   if (command === 'gh' && args[0] === 'run' && args[1] === 'rerun') return { status: 0, stdout: '' };
   if (command === 'gh' && args[0] === 'run' && args[1] === 'watch' && process.env.RELEASE_TEST_RUN_CONCLUSION === 'success') return { status: 0, stdout: '' };

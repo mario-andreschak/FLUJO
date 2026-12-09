@@ -54,6 +54,21 @@ export function assertCurrentMain(run, sha) {
   }
 }
 
+/** Main may move on, but only by adding commits: GitHub must find the release commit in main's history. */
+export function assertMainContains(run, sha) {
+  const status = SHA.test(sha) ? run('gh', ['api', `repos/${REPOSITORY}/compare/${sha}...main`, '--jq', '.status']) : 'invalid';
+  if (!['ahead', 'identical'].includes(status)) {
+    throw new Error(`Official main no longer contains this release (compare status ${status}): main was rewritten, so publication refused.`);
+  }
+}
+
+/**
+ * Until npm holds any package of this version, main must be the release commit, so a release can still move to a
+ * newer main. After that the version belongs to this commit on npm for good, and stopping would only leave half a
+ * release, so main need only still contain it (#1619).
+ */
+export const assertReleaseMain = (run, sha, { onNpm }) => (onNpm ? assertMainContains : assertCurrentMain)(run, sha);
+
 /** The commit the release tag names on GitHub (an annotated tag is followed), or null when there is no tag. */
 export function releaseTagCommit(run, version) {
   let object;
@@ -151,7 +166,7 @@ async function confirmPublishedBatch({ run, items, version, wait, now }) {
   if (failure) throw failure.reason;
 }
 
-export async function publishCandidate({ run, directory, sha, version, assertCurrent = () => assertCurrentMain(run, sha), wait = setTimeout, now = () => performance.now() }) {
+export async function publishCandidate({ run, directory, sha, version, assertCurrent = (facts) => assertReleaseMain(run, sha, facts), wait = setTimeout, now = () => performance.now() }) {
   const manifest = validateCandidate({ directory, sha, version });
   // Check every existing version before making any new immutable publication.
   const existing = manifest.packages.map((item) => {
@@ -164,12 +179,14 @@ export async function publishCandidate({ run, directory, sha, version, assertCur
   // write them back to back and wait for their registry propagation together.
   const entries = [...manifest.packages.entries()];
   const batches = [entries.filter(([, item]) => item.name !== 'flujo-ai'), entries.filter(([, item]) => item.name === 'flujo-ai')];
+  let onNpm = existing.some((integrity) => integrity !== null);
   for (const batch of batches) {
     const written = [];
     for (const [index, item] of batch) {
-      assertCurrent();
       if (existing[index] !== null) continue;
+      assertCurrent({ onNpm });
       run('npm', ['publish', path.join(directory, item.filename), '--access', 'public', '--ignore-scripts', '--registry', REGISTRY], { stdio: 'inherit', timeout: 10 * 60_000 });
+      onNpm = true;
       written.push(item);
     }
     await confirmPublishedBatch({ run, items: written, version, wait, now });
@@ -216,9 +233,10 @@ export async function finalizeCandidate({ run, directory, sha, version }) {
   const tag = `v${version}`;
   const tagged = releaseTagCommit(run, version);
   if (tagged && tagged !== sha) throw new Error('Release tag already identifies a different revision.');
-  // Main must still name the release only to create the tag; a resumed run with the tag in place finishes from it (#1600).
+  // npm already holds this version from this commit, so main need only still contain it to tag it (#1619);
+  // a resumed run with the tag in place finishes from it (#1600).
   if (!tagged) {
-    assertCurrentMain(run, sha);
+    assertMainContains(run, sha);
     run('gh', ['api', `repos/${REPOSITORY}/git/refs`, '--method', 'POST', '-f', `ref=refs/tags/${tag}`, '-f', `sha=${sha}`]);
   }
   // GITHUB_TOKEN-created tags do not trigger push workflows. Explicit manual
@@ -243,7 +261,8 @@ async function main() {
   const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
   const sha = env.RELEASE_SHA;
   assertReleaseContext({ env, run: exec, version });
-  if (phase !== 'finalize') assertCurrentMain(exec, sha);
+  // Publishing checks main before every write itself, and the tag needs only a main that still contains the release.
+  if (!['publish', 'finalize'].includes(phase)) assertCurrentMain(exec, sha);
   if (phase === 'check') return;
   const directory = env.RELEASE_ARTIFACT_DIR;
   if (!directory || !path.isAbsolute(directory)) throw new Error('An absolute release artifact directory is required.');

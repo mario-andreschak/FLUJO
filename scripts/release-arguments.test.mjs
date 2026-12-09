@@ -232,11 +232,27 @@ test('a release that failed after its tag resumes even when main has moved on (#
   assert.ok(!result.commands.some(attemptedPublish));
 });
 
-test('a release that failed before its tag does not resume once main has moved on', (t) => {
+test('a release that failed before any of it reached npm does not resume once main has moved on', (t) => {
   const result = runRelease(t, ['--resume', '123'], { RELEASE_TEST_MAIN_HEAD: 'b'.repeat(40) });
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /moved away from the selected release before it was tagged/);
+  assert.match(result.stderr, /moved away from the selected release before any of it reached npm/);
+  assert.ok(result.commands.some((command) => command.startsWith('npm view flujo-ai@0.0.1 dist.integrity')));
   assert.ok(!result.commands.some((command) => command.startsWith('gh run rerun')));
+});
+
+test('a release npm holds but that has no tag yet resumes after main moved on, unless main was rewritten (#1619)', (t) => {
+  const published = { RELEASE_TEST_MAIN_HEAD: 'b'.repeat(40), RELEASE_TEST_NPM: 'flujo-ai', RELEASE_TEST_LOCAL_HEAD: 'b'.repeat(40) };
+  const result = runRelease(t, ['--resume', '123'], published);
+  assert.deepEqual(result.commands.filter((command) => command.startsWith('gh run rerun')), ['gh run rerun 123 --repo mario-andreschak/FLUJO --failed']);
+  assert.ok(!result.commands.some(attemptedPublish));
+  // The watch keeps the publishing run; the stub's run stays failed, so it ends on that, not on main's move.
+  assert.match(result.stdout, /Main moved on during the release: run 123 started publishing aaaaaaaa before main moved to bbbbbbbb/);
+  assert.match(result.stderr, /Release 0\.0\.1 failed \(failure\)/);
+
+  const rewritten = runRelease(t, ['--resume', '123'], { ...published, RELEASE_TEST_COMPARE: 'diverged' });
+  assert.equal(rewritten.status, 1);
+  assert.match(rewritten.stderr, /Main no longer contains aaaaaaaa \(compare status diverged\)/);
+  assert.ok(!rewritten.commands.some((command) => command.startsWith('gh run rerun')));
 });
 
 test('an already successful release can be confirmed without rerunning or changing versions', (t) => {
