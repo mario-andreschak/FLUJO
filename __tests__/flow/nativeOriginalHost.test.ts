@@ -12,11 +12,12 @@ import type { Model } from '@/shared/types/model';
 // Each case starts real child processes and waits for their exit and pipe
 // close: 10-35 s per case beside other heavy test files on a busy Windows PC.
 const NATIVE_CASE_MS = process.platform === 'win32' ? 90_000 : 30_000;
-// A starved runner made every case here 3-41 times slower for minutes (#1656),
-// so wall-clock time cannot tell slow from stuck. A case fails once it stops
-// advancing (watchProgress); this ceiling only bounds a case that never stops.
+// A case fails once it stops advancing (watchProgress); this ceiling only
+// bounds a case that keeps advancing forever.
 const NATIVE_CASE_CEILING_MS = 10 * 60_000;
+const STALL_FLOOR_MS = 2 * NATIVE_CASE_MS;
 const STALL_SETUP_FACTOR = 10;
+const WATCH_TICK_MS = 1_000;
 
 const modelFixture: Model = { id: 'model-test', name: 'offline-native', displayName: 'Offline native',
   provider: 'claude-subscription', adapter: 'claude-cli', ApiKey: 'fixture', maxTurns: 3 } as Model;
@@ -226,21 +227,29 @@ function setupDone() {
 
 /**
  * Fails a case that stops advancing. How long it may stay quiet scales with how
- * long this machine took for the case's own setup, so a slow runner passes and
- * a real hang fails with the steps it reached.
+ * long this machine took for the case's own setup, and time this process spent
+ * frozen (a watch tick arriving late) does not count, so a starved process
+ * passes and a real hang fails with the steps it reached.
  */
 async function watchProgress<T>(work: Promise<T>): Promise<T> {
   let watch: NodeJS.Timeout | undefined;
+  let lastTick = performance.now();
+  let frozenMs = 0;
+  let frozenSinceStep = caseSteps.at(-1)?.at ?? caseStartedAt;
   const stalled = new Promise<never>((_, reject) => {
     watch = setInterval(() => {
       const now = performance.now();
       const quietSince = caseSteps.at(-1)?.at ?? caseStartedAt;
-      const allowed = Math.max(NATIVE_CASE_MS, STALL_SETUP_FACTOR * (caseSetupMs ?? 0));
-      if (now - quietSince <= allowed) return;
+      if (quietSince !== frozenSinceStep) { frozenSinceStep = quietSince; frozenMs = 0; }
+      frozenMs += Math.max(0, now - lastTick - WATCH_TICK_MS);
+      lastTick = now;
+      const quiet = now - quietSince - frozenMs;
+      const allowed = Math.max(STALL_FLOOR_MS, STALL_SETUP_FACTOR * (caseSetupMs ?? 0));
+      if (quiet <= allowed) return;
       const trail = caseSteps.map(({ step, at }) => `${step} (+${Math.round(at - caseStartedAt)} ms)`).join(' -> ');
-      reject(new Error(`Native host case made no progress for ${Math.round((now - quietSince) / 1000)} s `
+      reject(new Error(`Native host case made no progress for ${Math.round(quiet / 1000)} s `
         + `(this machine allows ${Math.round(allowed / 1000)} s). Steps reached: ${trail || 'none'}.`));
-    }, 1_000);
+    }, WATCH_TICK_MS);
   });
   try { return await Promise.race([work, stalled]); } finally { clearInterval(watch); }
 }
