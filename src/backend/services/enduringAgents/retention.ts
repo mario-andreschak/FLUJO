@@ -75,9 +75,13 @@ export interface RetentionExecutionResult {
   selected: number;
   compacted: number;
   failed: number;
-  /** Planned writes not made because the grant was withdrawn or a write failed. */
+  /** Planned writes not made because the grant was withdrawn. */
   stopped: number;
   remaining: number;
+  /** Records whose save failed. The ones after them were still written. */
+  failedIds: string[];
+  /** Planned records not tried: nothing may be written, or the grant was withdrawn. */
+  untriedIds: string[];
 }
 
 export interface RetentionExecutionOptions<T> {
@@ -164,7 +168,9 @@ export function planRetention<T extends { id: string }>(
 
 /**
  * Execute a plan. Without a grant nothing is written. With one, the grant is
- * re-checked before every write, and the first failed write stops the rest.
+ * re-checked before every write. A record that fails to save is reported and
+ * the rest are still written: a failed save wrote nothing, so it is no reason
+ * to stop.
  */
 export async function executeRetentionPlan<T extends { id: string }>(
   plan: RetentionPlan<T>,
@@ -177,14 +183,20 @@ export async function executeRetentionPlan<T extends { id: string }>(
     failed: 0,
     stopped: 0,
     remaining: plan.remaining,
+    failedIds: [],
+    untriedIds: [],
   };
   const { grant } = options;
-  if (!grant) return result;
+  if (!grant) {
+    result.untriedIds = plan.candidates.map(({ record }) => record.id);
+    return result;
+  }
   assertPersonaRuntimeRetentionWriteGrant(grant);
 
   for (const [index, candidate] of plan.candidates.entries()) {
     if (!await grant.authorize()) {
       result.stopped = plan.candidates.length - index;
+      result.untriedIds = plan.candidates.slice(index).map(({ record }) => record.id);
       break;
     }
     try {
@@ -193,9 +205,8 @@ export async function executeRetentionPlan<T extends { id: string }>(
       result.remaining -= 1;
     } catch (error) {
       result.failed += 1;
-      result.stopped = plan.candidates.length - index - 1;
+      result.failedIds.push(candidate.record.id);
       options.onWriteFailure?.(candidate.record, error);
-      break;
     }
   }
   return result;

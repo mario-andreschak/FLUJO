@@ -33,7 +33,7 @@ A compacted mailbox item keeps `admissionDigest`, a SHA-256 digest of the admitt
 
 One sweep passes one timestamp to every collection. Work is bounded per collection and never runs on mailbox admission, delivery or Activity completion.
 
-A failed write stops that Persona's run and sends the workspace back to measuring. Partially completed sweeps are safe to retry.
+A failed write wrote nothing: that record is left aside and tried again on the next run, and the rest of the run carries on. Partially completed sweeps are safe to retry.
 
 ## Lease-history boundary
 

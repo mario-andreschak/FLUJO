@@ -90,7 +90,9 @@ export enum StorageKey {
   /** Memory embeddings sidecar collection (issue #451), keyed by safe Persona id. */
   MEMORY_EMBEDDINGS = 'memory_embeddings',
   /** Persona history cleanup rollout: measuring or cleaning up, and why (#481). */
-  PERSONA_RUNTIME_RETENTION_STATE = 'persona_runtime_retention_state'
+  PERSONA_RUNTIME_RETENTION_STATE = 'persona_runtime_retention_state',
+  /** Persona history cleanup: what the last run left aside, read once per run (#1678). */
+  PERSONA_RUNTIME_RETENTION_SET_ASIDE = 'persona_runtime_retention_set_aside'
 }
 
 export const StorageKeys = {
@@ -136,6 +138,7 @@ export const StorageKeys = {
   SNAPSHOT_RETENTION_POLICY: StorageKey.SNAPSHOT_RETENTION_POLICY,
   MEMORY_EMBEDDINGS: StorageKey.MEMORY_EMBEDDINGS,
   PERSONA_RUNTIME_RETENTION_STATE: StorageKey.PERSONA_RUNTIME_RETENTION_STATE,
+  PERSONA_RUNTIME_RETENTION_SET_ASIDE: StorageKey.PERSONA_RUNTIME_RETENTION_SET_ASIDE,
 } as const;
 
 /**

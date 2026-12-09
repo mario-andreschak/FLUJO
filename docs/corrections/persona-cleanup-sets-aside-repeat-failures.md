@@ -12,8 +12,9 @@ up, and the fingerprint drops off once the failure is gone. Only a new failure
 stops cleanup for the workspace. When you add a check that can fail for one
 record or one Persona, report it through `Sweep.failure` in
 `src/backend/services/enduringAgents/personaRuntimeRetentionRollout.ts` with
-its own key, not through a workspace-wide anomaly alone. Write failures still
-stop cleanup for the workspace (#1678).
+its own key, not through a workspace-wide anomaly alone. A record that fails
+to save is no anomaly at all: it is left aside at once and tried again on the
+next run (#1678).
 
 Enforced by:
 - `__tests__/enduringAgents/personaRuntimeRetentionSweep.test.ts`

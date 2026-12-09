@@ -48,7 +48,7 @@ streak, and logs one plain line):
 | Anomaly | When |
 |---|---|
 | `invalid` | The cleaned-up form of a record would not pass its stored schema, or would change an identity field. |
-| `error` | A Persona could not be read, or a cleanup write failed. |
+| `error` | A Persona or the list of Personas could not be read. |
 | `volume` | A run would rewrite more than twice the most records any clean run since the last anomaly would have, plus 100. |
 
 **The same failure twice is left aside** (#1673). Each run stores a fingerprint
@@ -60,8 +60,19 @@ fingerprint drops off as soon as a run no longer sees that failure, so the
 record or Persona is cleaned up again by itself once it is fixed. A run that
 could not check a Persona keeps that Persona's fingerprints. A new failure is
 left aside only once its anomaly is stored, and only a new failure sends the
-workspace back to measuring. A record that always fails to save is not covered
-yet (#1678).
+workspace back to measuring.
+
+**A record that fails to save is no anomaly** (#1678). The save wrote nothing,
+so there is nothing to protect against: that record is left aside, the rest of
+its collection is still written, and the warning is logged once. Every run that
+may write tries it again, so it is cleaned up by itself once saving works.
+Measuring runs never write, so they keep its fingerprint instead of dropping it.
+
+The fingerprints are stored apart from the state (`persona_runtime_retention_set_aside`).
+The state is read before every cleanup write; the list only once per run. The
+list holds only what failed in the last run, so it can never outgrow the
+records that exist, and it empties itself as soon as they stop failing. States
+from older builds kept the list inside; the next run moves it out.
 
 A release that lets cleanup rewrite more kinds of records can trip `volume`
 once, on the first run after the update. Cleanup then measures for a week, takes
@@ -92,7 +103,8 @@ are not settled yet.
   `executeRetentionPlan` in `retention.ts` takes the grant and refuses one that
   was not issued there. Before every write the grant re-checks the workspace,
   the lock and the stored state.
-- The first failed write stops the rest of that Persona's run.
+- A failed write wrote nothing. The rest of the run carries on and that record
+  is tried again on the next run.
 - Each record is written atomically. A process killed in the middle of a
   cleanup leaves every record either old or cleaned up, and the stored state
   unchanged; the next run finishes the rest exactly once.

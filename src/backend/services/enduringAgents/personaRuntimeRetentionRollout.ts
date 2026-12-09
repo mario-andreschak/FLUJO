@@ -2,7 +2,8 @@
  * The hourly Persona history cleanup sweep (#453, #481), the only path that
  * writes cleaned-up records. Each workspace measures first; the rollout control
  * switches cleanup on once enough clean runs passed, and back to measuring on
- * any anomaly this sweep finds.
+ * any anomaly this sweep finds. A record that fails to save is no anomaly: the
+ * save wrote nothing, so that record is left aside and tried again next run.
  */
 
 import { createLogger } from '@/utils/logger';
@@ -19,6 +20,7 @@ import { listPersonaFlowDispatchRecordsForRetention } from './personaFlowDispatc
 import {
   acquirePersonaRuntimeRetentionWriteGrant,
   personaRuntimeRetentionVolumeBudget,
+  readPersonaRuntimeRetentionSetAside,
   readPersonaRuntimeRetentionState,
   recordPersonaRuntimeRetentionAnomaly,
   personaRuntimeRetentionFailureKey,
@@ -217,6 +219,17 @@ class Sweep {
     return true;
   }
 
+  /**
+   * A record that failed to save is left aside and tried again on the next
+   * run that may write. True the first time, so it is logged only once.
+   */
+  private saveFailed(key: string): boolean {
+    this.failing.add(key);
+    if (!this.knownFailures.has(key)) return true;
+    this.result.setAside += 1;
+    return false;
+  }
+
   unfinished(personaId: string): void {
     this.unfinishedPersonas.add(personaRuntimeRetentionFailurePersona(personaId));
   }
@@ -275,7 +288,7 @@ class Sweep {
       if (this.volumeBudget !== null && this.candidatesSoFar > this.volumeBudget) await this.anomaly('volume');
 
       const writeGrant = this.recorded.size === 0 ? grant : null;
-      for (const entry of collections) await this.execute(entry, writeGrant);
+      for (const entry of collections) await this.execute(personaId, entry, writeGrant);
 
       const heldMs = Date.now() - lockedAt;
       this.result.maxLockWaitMs = Math.max(this.result.maxLockWaitMs, lockedAt - waitStartedAt);
@@ -284,6 +297,7 @@ class Sweep {
   }
 
   private async execute(
+    personaId: string,
     { collection, plan, execute }: PlannedCollection,
     grant: PersonaRuntimeRetentionWriteGrant | null,
   ): Promise<void> {
@@ -301,9 +315,15 @@ class Sweep {
     totals.stopped += execution.stopped;
     totals.bytesBefore += plan.bytesBefore;
     totals.projectedBytesAfter += plan.projectedBytesAfter;
-    if (execution.failed > 0) {
-      log.warn(`Persona history cleanup could not rewrite one ${collection} record.`);
-      await this.anomaly('error');
+    const saveKey = (id: string) => personaRuntimeRetentionFailureKey(personaId, 'save', collection, id);
+    for (const id of execution.failedIds) {
+      if (this.saveFailed(saveKey(id))) {
+        log.warn(`Persona history cleanup could not rewrite one ${collection} record. `
+          + 'It leaves that record aside, keeps cleaning up the rest and tries it again on the next run.');
+      }
+    }
+    for (const id of execution.untriedIds) {
+      if (this.knownFailures.has(saveKey(id))) this.failing.add(saveKey(id));
     }
   }
 }
@@ -317,11 +337,15 @@ async function runSweep(
   if (!stored.readable) {
     return { ...emptyResult('shadow', now), stateUnreadable: true };
   }
+  const setAside = await readPersonaRuntimeRetentionSetAside(stored.state);
+  if (!setAside) {
+    return { ...emptyResult('shadow', now), stateUnreadable: true };
+  }
   const sweep = new Sweep(
     stored.state.mode,
     now,
     personaRuntimeRetentionVolumeBudget(stored.state),
-    new Set(stored.state.setAside),
+    new Set(setAside),
   );
   const { result } = sweep;
 

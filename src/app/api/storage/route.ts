@@ -22,6 +22,7 @@ const RESERVED_INTERNAL_KEYS = new Set<StorageKey>([
   StorageKey.PACKAGE_INSTALLS,
   StorageKey.CHAT_HISTORY,
   StorageKey.PERSONA_RUNTIME_RETENTION_STATE,
+  StorageKey.PERSONA_RUNTIME_RETENTION_SET_ASIDE,
 ]);
 
 function isGenericStorageKey(key: string | null | undefined): key is StorageKey {
