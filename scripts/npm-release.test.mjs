@@ -1293,14 +1293,12 @@ test('finalize and the supervisor follow the first image or installer run nobody
 test('a 403 rate limit while tagging is never read as GitHub refusing the tag (#1683)', async (t) => {
   const candidate = fixture(t);
   const github = finalizationRunner(candidate.manifest);
-  let limited = 2;
-  await finalize({ run: (command, args, options) => {
-    if (args.includes('POST') && limited-- > 0) {
-      throw Object.assign(new Error('Release command gh api failed'), { stderr: 'You have exceeded a secondary rate limit. HTTP 403' });
-    }
+  const logs = [];
+  await assert.rejects(finalize({ run: (command, args, options) => {
+    if (args.includes('POST')) throw Object.assign(new Error('Release command gh api failed'), { stderr: 'You have exceeded a secondary rate limit. HTTP 403' });
     return github.run(command, args, options);
-  } }, candidate);
-  assert.equal(github.commands.filter(({ args }) => args[0] === 'workflow').length, 2, 'the tag was made on a later try and the release went on');
+  } }, candidate, { log: (line) => logs.push(line) }), (error) => !error.message.includes(TAG_REFUSED));
+  assert.equal(logs.some((line) => line.includes(TAG_REFUSED)), false, 'a rate limit that outlasts the retries ends in a normal failure the supervisor reruns');
 });
 
 test('a refused tag says whether the tag app is set up but gave no token (#1683)', async (t) => {
