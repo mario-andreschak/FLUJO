@@ -234,20 +234,20 @@ describe('PersonaFlowsArea Behavior versions', () => {
     }] });
     render(<PersonaFlowsArea detail={detail} onChanged={jest.fn()} />);
     expect(await screen.findByText('Persona copy')).toBeInTheDocument();
-    expect(screen.getByText('Shared Flow')).toBeInTheDocument();
-    expect(screen.getByText('Open this Flow in the Flow Builder to check its model and connections before running it.')).toBeInTheDocument();
+    expect(screen.getByText('Shared agent')).toBeInTheDocument();
+    expect(screen.getByText('Open this agent in the agent builder to check its model and connections before running it.')).toBeInTheDocument();
     expect(screen.getByText('Model missing at internal-node-id').closest('details')).not.toHaveAttribute('open');
-    expect(screen.getByRole('button', { name: 'Reset to shared Flow' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reset to shared agent' })).toBeInTheDocument();
   });
 
-  it.each(['Use this Flow', 'Make a copy for this Persona'])('can add a new specialist through %s even when every existing binding is configured', async (choice) => {
+  it.each(['Use this agent', 'Make a copy for this Persona'])('can add a new specialist through %s even when every existing binding is configured', async (choice) => {
     loadFlowsMock.mockResolvedValue([{ id: 'new-specialist', name: 'New specialist', nodes: [], edges: [] }]);
     render(<PersonaFlowsArea detail={detail} onChanged={jest.fn().mockResolvedValue(undefined)} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Add Behavior' }));
     fireEvent.click(screen.getByRole('button', { name: choice }));
     await waitFor(() => expect(addBehaviorMock).toHaveBeenCalledWith('jim', {
       expectedUpdatedAt: 20, sourceFlowRef: 'new-specialist',
-      mode: choice === 'Use this Flow' ? 'shared' : 'persona_copy',
+      mode: choice === 'Use this agent' ? 'shared' : 'persona_copy',
     }));
   });
 
@@ -271,7 +271,7 @@ describe('PersonaFlowsArea Behavior versions', () => {
     ] });
     render(<PersonaFlowsArea detail={detail} onChanged={jest.fn()} />);
     expect(await screen.findByText('Automatic maintenance')).toBeInTheDocument();
-    expect(screen.getByText('FLUJO schedules this Flow to maintain memory. Core cannot call it as a specialist.')).toBeInTheDocument();
+    expect(screen.getByText('FLUJO schedules this agent to maintain memory. The main agent cannot call it as a specialist.')).toBeInTheDocument();
     expect(screen.queryByText('Hidden primary duplicate')).not.toBeInTheDocument();
     expect(screen.queryByText('Callable specialist')).not.toBeInTheDocument();
   });

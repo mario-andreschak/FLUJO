@@ -14,7 +14,7 @@ import {
   ChatCompletionRequest,
 } from './requestParser'; // Import ChatCompletionRequest
 import { UnsupportedOpenAIToolTypeError } from '@/shared/types/openai';
-import { assertLocalRequest } from '@/utils/http/localRequest';
+import { assertLocalRequest, isLocalRequest } from '@/utils/http/localRequest';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { traceMark, traceSpan, withTurnTrace } from '@/backend/execution/flow/turnTrace';
@@ -71,13 +71,16 @@ async function handleRequest(request: NextRequest, ingress: ChatIngressPermit) {
     const parsedData = await traceSpan('route.parse', () => parseRequestParameters(request, ingress));
     // Destructure all flags, including flujodebug
     const {
-      flujo,
+      flujo: markedFlujo,
       conversation_id,
       requireApproval,
       flujodebug,
       personaTarget,
       ...completionData
     } = parsedData;
+    // A web page of another site cannot claim to be FLUJO's own chat, which may use the
+    // computer's Google sign-in for Antigravity.
+    const flujo = markedFlujo && isLocalRequest(request.headers.get('host') ?? request.nextUrl.host, request.headers.get('origin'));
 
     // Persona ids select a durable living actor. They follow the same selected
     // exposure policy as the rest of FLUJO's UI/control surface.

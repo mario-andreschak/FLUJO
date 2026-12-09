@@ -2,8 +2,12 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { CRITICAL_TEST_FILES, CRITICAL_FRONTEND_TEST_FILES } from './required-check-workflow.mjs';
-export function localVerificationCommands({ full = false, install = false, testsOnly = false, isolated = false } = {}) {
+import { agyTestMode } from './agy-test-mode.cjs';
+export function localVerificationCommands({ full = false, install = false, testsOnly = false, isolated = false } = {}, env = process.env) {
   if (isolated && !full) throw new Error('--isolated requires --full and a prepared Docker/process environment.');
+  if (isolated && agyTestMode(env) === 'skip') {
+    throw new Error('--isolated runs the real Antigravity CLI suite: set FLUJO_TEST_AGY to a checked agy first (see "Running it on your computer" in docs/features/models/antigravity-runtime.md).');
+  }
   const commands = [];
   const npm = (...args) => commands.push({ tool: 'npm', args });
   const node = (...args) => commands.push({ tool: 'node', args });

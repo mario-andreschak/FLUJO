@@ -206,7 +206,7 @@ describe('simple Automation Playground graph', () => {
     expect((packageById.get('package:__workspace__')!.data as PlaygroundPackageData).label)
       .toBe('My workspace');
     expect((packageById.get('package:package:Alpha')!.data as PlaygroundPackageData).subtitle)
-      .toBe('2 flows');
+      .toBe('2 agents');
     expect((packageById.get('package:__shared__')!.data as PlaygroundPackageData).subtitle)
       .toBe('Alpha · Beta');
 

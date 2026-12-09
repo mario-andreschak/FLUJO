@@ -1029,7 +1029,7 @@ const FlowsPage = () => {
       
       {/* Copy agent dialog */}
       <Dialog open={copyDialogOpen} onClose={handleCopyDialogClose}>
-        <DialogTitle>{t('flows.page.copyTitle')}</DialogTitle>
+        <DialogTitle>{t('flows.builder.duplicateAgent')}</DialogTitle>
         <DialogContent>
           <DialogContentText>
             {t('flows.page.copyPrompt')}

@@ -4,7 +4,7 @@ import { armMcpEvent } from './mcpEvent';
 import type { ArmedTrigger } from './types';
 
 /**
- * "A tool server reports an event" with Claude channel messages as the source
+ * "A connected app reports an event" with Claude channel messages as the source
  * (#1401). The server pushes on the open MCP connection, so FLUJO keeps the
  * server running and connected, and holds messages briefly while it cannot
  * start work yet.

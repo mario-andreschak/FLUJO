@@ -552,8 +552,8 @@ const FlowCard = ({
             }}
           >
             {onCopy && (
-              <Tooltip title={t('flows.card.copy')}>
-                <IconButton size="small" onClick={handleCopyClick} aria-label={t('flows.card.copy')}>
+              <Tooltip title={t('flows.builder.duplicateAgent')}>
+                <IconButton size="small" onClick={handleCopyClick} aria-label={t('flows.builder.duplicateAgent')}>
                   <ActionIcon.Copy fontSize="small" />
                 </IconButton>
               </Tooltip>

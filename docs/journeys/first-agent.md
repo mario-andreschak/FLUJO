@@ -69,7 +69,7 @@ Run the tool. Check that its result contains the coffee article, rather than a l
 
 ## 4. Make the Workshop helper
 
-1. Open **Agents → Start simple**. Use the **Easy** editor; choose **No, I'll build it myself** if asked whether AI should help.
+1. Open **Agents → Start simple**. Use the **Simple** editor; choose **No, I'll build it myself** if asked whether AI should help.
 2. In **Workflow goal**, describe the job: `Read the full source I provide with fetch_readable, using max_length 20000. If it is cut off, retrieve the rest before answering. Help me prepare a small beginner coffee workshop. Separate source facts from your suggestions; do not guess missing advice or send invitations or make purchases.` Choose **Create goal step**.
 3. Select the **AI step**. Under **AI for this step**, use **Choose an AI** and select your tested connection.
 4. Use **+** beside **Uses Apps** to add **fetch-mcp**. The instructions above tell the helper to use its **fetch_readable** tool.

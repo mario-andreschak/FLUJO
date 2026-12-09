@@ -22,6 +22,7 @@ jest.mock('@/utils/logger', () => ({
 
 import { POST } from '@/app/api/model/provider/route';
 import { AntigravitySignInError } from '@/backend/services/model/adapters/antigravitySignIn';
+import { antigravityProblem } from '@/backend/services/model/adapters/antigravityAcpErrors';
 
 const mockAssertUnlocked =
   (jest.requireMock('@/utils/encryption/lockGate') as { assertUnlocked: jest.Mock })
@@ -102,5 +103,18 @@ describe('provider model discovery route', () => {
 
     expect(response.status).toBe(403);
     await expect(response.json()).resolves.toEqual({ error: 'Google has suspended Antigravity.', code: 'antigravity_sign_in_suspended' });
+  });
+
+  it.each([
+    ['sign_in_required', 401],
+    ['agy_outdated', 503],
+    ['api_key_rejected', 502],
+  ] as const)('passes the Antigravity problem %s on with its code, so AI Setup can offer sign-in (#1478)', async (code, status) => {
+    const problem = antigravityProblem(code);
+    mockFetchProviderModels.mockRejectedValue(problem);
+    const response = await invoke({ baseUrl: '', profileId: 'antigravity-cli' });
+
+    expect(response.status).toBe(status);
+    await expect(response.json()).resolves.toEqual({ error: problem.message, code });
   });
 });

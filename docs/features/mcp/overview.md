@@ -10,7 +10,7 @@ An MCP server exposes tools, resources, prompts, or interactive Apps to FLUJO. A
 
 Open **Your first AI + app agent** on Connected Apps for the normal first-use
 path. It links to AI Setup, the existing connection wizard and tool inspector,
-then Agents in the Easy authoring mode. Select a saved enabled app to inspect;
+then Agents in the Simple authoring mode. Select a saved enabled app to inspect;
 disabled apps must first be enabled from their cards.
 
 A saved connection is not a successful test. Even a connected MCP server still

@@ -169,6 +169,14 @@ export default defineConfig([
     },
   },
   {
+    // Antigravity is reached only through the official agy (#1478, Antigravity terms section 6).
+    files: ['src/**/*.{js,jsx,ts,tsx}', 'bin/**/*.{js,cjs,mjs}'],
+    plugins: { flujo },
+    rules: {
+      'flujo/no-agy-credential-access': 'error',
+    },
+  },
+  {
     files: ['src/app/**/route.{js,ts}'],
     rules: {
       'flujo/route-request-required': 'error',

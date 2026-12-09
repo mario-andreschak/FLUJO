@@ -64,13 +64,13 @@ describe('NetworkExposureSettings', () => {
     });
   });
 
-  it('shows the strong authentication warning for Public', () => {
+  it('warns that Public needs a proxy and sign-in, and says where to turn sign-in on', () => {
     settingsValue = {
       speech: { enabled: true },
       network: { exposure: 'public' },
     };
     render(<NetworkExposureSettings />);
 
-    expect(screen.getByText(/FLUJO has no built-in authentication/)).toBeInTheDocument();
+    expect(screen.getByText(/turn on sign-in under Users and sign-in first/)).toBeInTheDocument();
   });
 });

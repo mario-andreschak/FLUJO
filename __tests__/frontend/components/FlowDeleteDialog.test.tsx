@@ -71,7 +71,7 @@ describe('FlowDeleteDialog (#1389)', () => {
     const deleteButton = screen.getByRole('button', { name: 'Delete agent' });
     expect(deleteButton).toBeDisabled();
 
-    choose('Jim: Persona, Core Flow', 'Research v2');
+    choose('Jim: Persona, Main agent', 'Research v2');
     expect(deleteButton).toBeDisabled();
     choose('Daily digest: Automation that runs this agent', 'Turn the automation off');
     expect(deleteButton).toBeEnabled();
@@ -97,8 +97,8 @@ describe('FlowDeleteDialog (#1389)', () => {
   it('warns plainly before pausing a Persona that loses its Core Flow', () => {
     renderDialog();
     expect(screen.queryByText(/will be paused/)).not.toBeInTheDocument();
-    choose('Jim: Persona, Core Flow', 'Remove it and pause Jim');
-    expect(screen.getByText('Jim will be paused. A paused Persona starts no new work until you give it a Core Flow and wake it up.'))
+    choose('Jim: Persona, Main agent', 'Remove it and pause Jim');
+    expect(screen.getByText('Jim will be paused. A paused Persona starts no new work until you give it a main agent and wake it up.'))
       .toBeInTheDocument();
   });
 

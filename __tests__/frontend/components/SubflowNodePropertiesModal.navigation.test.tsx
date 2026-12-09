@@ -39,7 +39,7 @@ describe('SubflowNodePropertiesModal navigation', () => {
       />,
     );
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Open target flow' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open target agent' }));
 
     expect(onNavigateToFlow).toHaveBeenCalledWith('child-flow');
   });

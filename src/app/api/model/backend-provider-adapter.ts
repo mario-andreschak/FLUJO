@@ -2,6 +2,7 @@ import { createLogger } from '@/utils/logger';
 import { NormalizedModel } from '@/shared/types/model/response';
 import { modelService } from '@/backend/services/model';
 import { isAntigravitySignInError } from '@/backend/services/model/adapters/antigravitySignIn';
+import { isAntigravityProblem } from '@/backend/services/model/adapters/antigravityAcpErrors';
 
 // Create a logger instance for this file
 const log = createLogger('app/api/model/backend-provider-adapter');
@@ -35,7 +36,7 @@ export async function fetchProviderModels(
       profileId,
     );
   } catch (error) {
-    if (isAntigravitySignInError(error)) throw error;
+    if (isAntigravitySignInError(error) || isAntigravityProblem(error)) throw error;
     log.warn('fetchProviderModels: Provider catalogue unavailable');
     // Return empty array instead of throwing to avoid UI errors
     return [];

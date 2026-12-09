@@ -93,7 +93,7 @@ async function runNpm(phase, args, cwd, phaseTimeoutMs, deadlineAt) {
   });
 }
 
-test('a packed production consumer includes official CLI discovery without a bundled runtime', { timeout: TEST_TIMEOUT_MS }, async () => {
+test('a packed production consumer includes official CLI discovery and the ACP library without a bundled runtime', { timeout: TEST_TIMEOUT_MS }, async () => {
   await access(path.join(root, '.next', 'BUILD_ID'));
   const deadlineAt = Date.now() + TEST_TIMEOUT_MS - CLEANUP_RESERVE_MS;
   const sandbox = await mkdtemp(path.join(os.tmpdir(), 'flujo-antigravity-consumer-'));
@@ -126,8 +126,11 @@ test('a packed production consumer includes official CLI discovery without a bun
     assert.equal(sdk.version, '0.1.0');
     const native = createRequire(manifest)('./bin/antigravity-runtime.cjs');
     assert.equal(typeof native.resolveBinary, 'function');
-    assert.ok(native.supportedVersion('1.4.2'));
-    assert.ok(!native.supportedVersion('1.2.13'));
+    assert.ok(native.supportedVersion('1.5.22'));
+    assert.ok(!native.supportedVersion('1.4.8'));
+    assert.deepEqual(native.requiredAcpFlags, ['--gemini-dir', '--agent', '--process-per-session', '--disable-telemetry', '--log-file', '--login']);
+    // FLUJO speaks ACP through the official library's unstable entry, which keeps the usage of each turn.
+    assert.match(createRequire(manifest).resolve('@agentclientprotocol/sdk/unstable'), /[\\/]dist[\\/]v1[\\/]unstable[\\/]acp\.js$/);
     await assert.rejects(access(path.join(consumer, 'node_modules', 'typescript')), 'Production consumer installed root dev dependencies');
   } finally {
     assert.equal(path.dirname(sandbox), path.resolve(os.tmpdir()));

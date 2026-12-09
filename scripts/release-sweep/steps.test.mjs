@@ -19,7 +19,7 @@ const entry = (driving) => [
 ].join('\n');
 
 test('an open command becomes a visit plus the heading it promises', () => {
-  const check = parseBullet('settings', '- **Open the page**: `node scripts/flujo-drive.mjs open /settings` → heading "Settings"; the "Network access" section is shown first.');
+  const check = parseBullet('settings', '- **Open the page**: `node scripts/flujo-drive.mjs open /settings` → heading "Settings"; the "Language" section is shown first.');
   assert.deepEqual(check, {
     id: 'settings/open-the-page', entry: 'settings', label: 'Open the page', status: 'auto',
     steps: [{ do: 'goto', route: '/settings' }, { do: 'wait-for', role: 'heading', name: 'Settings' }],

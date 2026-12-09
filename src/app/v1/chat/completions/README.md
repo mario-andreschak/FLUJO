@@ -116,6 +116,10 @@ Google does not allow other apps to use: it is not listed, and `model-<name>`,
 `policy/<name>` or a `flow-<name>` request without `metadata.flujo` that
 reaches it answers status 403 with code `antigravity_sign_in_not_for_outside_apps`
 ([details](../../../../../docs/features/models/antigravity-runtime.md#staying-within-googles-terms)).
+`metadata.flujo` is a label FLUJO trusts, not a check: FLUJO ignores it when a
+web page of another site sends it, but cannot tell a program on this computer
+that sends it on purpose from its own chat. Such a program would run on the
+Google sign-in, which Google's terms do not allow.
 `GET /v1/models` lists the
 names you can use.
 
@@ -139,7 +143,7 @@ interface ChatCompletionRequest {
     presence_penalty?: number;  // Optional: Reduces repetition of topics
     user?: string;           // Optional: User identifier
     metadata?: {           // Optional: For Flujo-specific features
-      flujo?: "true";        // Indicates an internal call from the Flujo UI
+      flujo?: "true";        // Indicates an internal call from the Flujo UI; ignored from a web page of another site
       conversationId?: string; // ID for resuming or continuing a conversation state
       requireApproval?: "true"; // If true and flujo=true, pauses execution for tool approval
       flujodebug?: "true";    // If true, enables step-by-step debugging mode

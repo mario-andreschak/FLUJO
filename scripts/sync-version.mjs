@@ -53,6 +53,10 @@ const targets = [
     pattern: /(version:\s*["'])\d+\.\d+\.\d+(["'])/,
   },
   {
+    file: 'src/backend/services/model/adapters/antigravityAcpConnection.ts',
+    pattern: /(export const FLUJO_CLIENT_VERSION = ')\d+\.\d+\.\d+(')/,
+  },
+  {
     file: 'src/app/mcp-proxy/[server]/route.ts',
     pattern: /(const PROXY_VERSION = ')\d+\.\d+\.\d+(')/,
   },

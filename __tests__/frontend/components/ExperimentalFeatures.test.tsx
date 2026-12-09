@@ -172,7 +172,7 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
     fireEvent.click(within(moreSections).getByRole('tab', { name: 'Experimental' }));
     const menu = screen.getByRole('menu', { name: 'Experimental' });
     const items = within(menu).getAllByRole('menuitem');
-    expect(items.map((item) => item.textContent?.trim())).toEqual(['Harness Lab', 'Personas', 'Roles', 'Extensions', 'Activity', 'Chain Chat', 'Waves']);
+    expect(items.map((item) => item.textContent?.trim())).toEqual(['Harness Lab', 'Personas', 'Roles', 'Packages', 'Activity', 'Chain Chat', 'Waves']);
     expect(items.map((item) => item.getAttribute('href'))).toEqual([
       '/harness', '/personas', '/roles', '/packages', '/statistics', '/chain-chat', '/automation/waves',
     ]);

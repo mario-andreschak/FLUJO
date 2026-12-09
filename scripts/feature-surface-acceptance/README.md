@@ -157,7 +157,7 @@ reports do not establish full installed, provider or human acceptance.
 
 Follow the #589 guide from a disposable fresh profile: save a model, actually
 test its answer, connect/save the fixture and explicitly test tool 128, then
-create an Easy agent with that tested model and only the chosen tool. Try it
+create an Simple agent with that tested model and only the chosen tool. Try it
 with a synthetic receipt task. Verify an actual tool result and assistant
 answer; a saved entry, connection badge or echoed form is not agent completion.
 A model double can check routing but cannot count as a real-provider or human

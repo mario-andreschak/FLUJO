@@ -39,19 +39,19 @@ export async function createPersona(page) {
 
 export async function configureFlows(page) {
   await page.getByRole('tab', { name: /^(Behaviors|Verhaltensweisen)$/ }).click();
-  await page.getByRole('button', { name: /^(Change Flow|Flow ändern)$/ }).first().click();
+  await page.getByRole('button', { name: /^(Change agent|Agenten ändern)$/ }).first().click();
   await page.getByLabel('Journey model-ready Core', { exact: true })
-    .getByRole('button', { name: /^(Use this Flow|Diesen Flow verwenden)$/ }).click();
+    .getByRole('button', { name: /^(Use this agent|Diesen Agenten verwenden)$/ }).click();
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
   await page.getByRole('button', { name: /^(Add Behavior|Verhaltensweise hinzufügen)$/ }).click();
   await page.getByLabel('Journey receipt specialist', { exact: true })
-    .getByRole('button', { name: /^(Use this Flow|Diesen Flow verwenden)$/ }).click();
+    .getByRole('button', { name: /^(Use this agent|Diesen Agenten verwenden)$/ }).click();
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
   await page.getByRole('heading', { name: 'Journey receipt specialist', exact: true }).waitFor({ state: 'visible' });
 }
 
 export async function copySpecialist(page) {
-  await page.getByRole('button', { name: /^(Change Flow|Flow ändern)$/ }).last().click();
+  await page.getByRole('button', { name: /^(Change agent|Agenten ändern)$/ }).last().click();
   await page.getByLabel('Journey receipt specialist', { exact: true })
     .getByRole('button', { name: /^(Make a copy for this Persona|Kopie für diese Persona erstellen)$/ }).click();
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
@@ -99,7 +99,7 @@ export async function saveTask(page) {
 }
 
 export async function sendChat(page, text) {
-  await page.getByRole('button', { name: /^(Chat|Chatten)$/ }).click();
+  await page.getByRole('button', { name: /^(Talk|Chat)$/ }).click();
   // Conversation loading renders a composer before the Persona target is ready.
   // Wait for the visible target before entering the first message.
   await page.getByRole('button', { name: /^Journey Alex ·/ }).waitFor({ state: 'visible' });

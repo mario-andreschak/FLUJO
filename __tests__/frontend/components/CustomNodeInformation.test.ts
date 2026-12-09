@@ -64,7 +64,7 @@ describe('buildNodeInformation', () => {
         spawnBriefs: ['first', 'second'],
       },
     }, 'subflow');
-    expect(fanout.summary.find((entry) => entry.key === 'target')?.value).toBe('2 parallel flows');
+    expect(fanout.summary.find((entry) => entry.key === 'target')?.value).toBe('2 parallel agents');
     expect(fanout.summary.find((entry) => entry.key === 'execution')?.value)
       .toBe('max 4 simultaneous children · sequential fan-out · map list (json-array (default)) · 2 spawn briefs');
   });
