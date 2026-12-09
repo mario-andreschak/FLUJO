@@ -409,7 +409,9 @@ describe('Antigravity pinned native executable integration', () => {
   it('offers exactly the effort levels the real CLI lists for each model and passes the chosen one to it', async () => {
     const binary = await resolveAntigravityCliEntry();
     const usage = spawnSync(binary, ['--help'], { encoding: 'utf8', windowsHide: true, timeout: 60_000, env: { ...process.env, AGY_CLI_DISABLE_AUTO_UPDATE: 'true' } });
-    expect(`${usage.stdout}${usage.stderr}`).toContain(`(${ANTIGRAVITY_EFFORT_LEVELS.join('|')})`);
+    const cliLevels = /--effort\s.*\(([a-z|]+)\)/.exec(`${usage.stdout}${usage.stderr}`)?.[1].split('|') ?? [];
+    // The CLI may accept levels FLUJO does not offer (1.5 added "none"); every level FLUJO offers is one it accepts, in its order.
+    expect(cliLevels.filter(level => (ANTIGRAVITY_EFFORT_LEVELS as readonly string[]).includes(level))).toEqual([...ANTIGRAVITY_EFFORT_LEVELS]);
     const endpoint = await startFakeGenAi((_body, res, streaming) => respond(res, streaming, [{ text: 'Effort probe answered.' }]));
     mockGenAiBaseUrl = endpoint.url;
     const run = (name: string, effort: string) => new AntigravityCliAdapter().createCompletion(input({

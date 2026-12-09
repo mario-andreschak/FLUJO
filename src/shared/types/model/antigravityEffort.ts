@@ -1,9 +1,10 @@
 import type { ModelReasoningEffort } from './provider';
 
 /**
- * The levels the official Antigravity CLI accepts for `--effort`, in the order
- * its own help and error text list them. Which levels a model offers comes from
- * `agy models`, never from a FLUJO table.
+ * The levels FLUJO offers for the official Antigravity CLI's `--effort`, in the
+ * order its own help and error text list them. The CLI may accept more (1.5
+ * added `none`). Which levels a model offers comes from `agy models`, never
+ * from a FLUJO table.
  */
 export const ANTIGRAVITY_EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const satisfies readonly ModelReasoningEffort[];
 export type AntigravityEffort = typeof ANTIGRAVITY_EFFORT_LEVELS[number];
