@@ -13,6 +13,7 @@ import {
   shippedMcpAppRoot,
 } from './shippedServers';
 import { moveRetiredRuntimeHomeDefault } from './runtimeHomeIsolation';
+import { withServerConfigTurn } from './serverConfigTurn';
 
 const log = createLogger('backend/services/mcp/shippedServerMigration');
 
@@ -450,15 +451,17 @@ export function migrateShippedMcpServers(): Promise<void> {
   const migrationInFlight = (async () => {
     try {
       await prepareWorkspacePackageCopies();
-      await runLegacySeedMigration();
-      await runBrowserSeedMigration();
-      await runOrdinaryStdioMigration();
-      await runShippedServerRootsMigration();
-      await runBrowserRecordRepairMigration();
-      await runFlujoRecordRepairMigration();
-      await runBashRecordRepairMigration();
-      await bindWorkspacePackageCopies();
-      await moveRetiredRuntimeHomeDefault();
+      await withServerConfigTurn(async () => {
+        await runLegacySeedMigration();
+        await runBrowserSeedMigration();
+        await runOrdinaryStdioMigration();
+        await runShippedServerRootsMigration();
+        await runBrowserRecordRepairMigration();
+        await runFlujoRecordRepairMigration();
+        await runBashRecordRepairMigration();
+        await bindWorkspacePackageCopies();
+        await moveRetiredRuntimeHomeDefault();
+      });
     } finally {
       migrationsInFlight.delete(workspace);
     }

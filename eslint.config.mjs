@@ -174,6 +174,13 @@ export default defineConfig([
     },
   },
   {
+    files: ['src/app/**/*.{js,ts}', 'src/backend/**/*.{js,ts}', 'src/utils/**/*.{js,ts}'],
+    rules: {
+      'flujo/json-body-through-helper': 'error',
+      'flujo/content-disposition-through-helper': 'error',
+    },
+  },
+  {
     files: ['src/frontend/**/*.tsx', 'src/app/**/*.tsx', 'src/frontend/**/hooks/**/*.ts'],
     ignores: ['src/frontend/hooks/timing.ts'],
     rules: {
@@ -221,6 +228,15 @@ export default defineConfig([
       // TypeScript is protected by the error-level rule above.
       '@typescript-eslint/no-explicit-any': 'off',
       'react/display-name': 'off',
+    },
+  },
+  {
+    // test-baseline.json is checked on Linux only, so a test skipped there by a platform check
+    // needs its intentionalSkips entry before the merge (#1590).
+    files: ['__tests__/**/*.{js,jsx,ts,tsx}'],
+    plugins: { flujo },
+    rules: {
+      'flujo/platform-skip-needs-baseline': 'error',
     },
   },
 ]);

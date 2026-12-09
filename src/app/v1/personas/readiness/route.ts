@@ -6,6 +6,7 @@ import { getPersonaCreationReadiness, RoleVersionNotFoundError } from '@/backend
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/v1/personas/readiness');
 export const dynamic = 'force-dynamic';
@@ -14,7 +15,7 @@ async function POST_handler(request: NextRequest) {
   const notLocal = assertLocalRequest(request); if (notLocal) return notLocal;
   const locked = await assertUnlocked({ openai: true }); if (locked) return locked;
   try {
-    return NextResponse.json(await getPersonaCreationReadiness(await request.json().catch(() => null)));
+    return NextResponse.json(await getPersonaCreationReadiness(await readJsonBodyOr(request, null)));
   } catch (error) {
     if (error instanceof ZodError) {
       return NextResponse.json({ error: 'Invalid Persona configuration.' }, { status: 400 });

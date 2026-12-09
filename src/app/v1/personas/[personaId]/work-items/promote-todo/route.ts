@@ -7,6 +7,7 @@ import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/v1/personas/[personaId]/work-items/promote-todo/route');
 export const dynamic = 'force-dynamic';
@@ -19,7 +20,7 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
   if (!EnduringAgentIdSchema.safeParse(personaId).success) {
     return NextResponse.json({ error: 'Persona not found.' }, { status: 404 });
   }
-  const body = await request.json().catch(() => null);
+  const body = await readJsonBodyOr(request, null);
   try {
     return NextResponse.json(await promoteRunTodoToWorkItem(personaId, body), { status: 201 });
   } catch (error) {

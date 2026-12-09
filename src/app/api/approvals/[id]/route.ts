@@ -36,6 +36,7 @@ import { assertLocalRequest } from '@/utils/http/localRequest';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
 import { findLiveApproval, resolvePendingApproval, type LiveApprovalListing } from '@/backend/execution/flow/toolApprovalRegistry';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/approvals/[id]/route');
 
@@ -160,7 +161,9 @@ async function POST_handler(
 
   let body: ApprovalActionBody;
   try {
-    body = await request.json();
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    body = jsonBody.value;
     const valid = ['approve', 'deny', 'question-answer', 'question-decline'];
     if (!body || !valid.includes(body.action)) {
       throw new Error('Invalid request body. Required: action ("approve", "deny", "question-answer" or "question-decline").');

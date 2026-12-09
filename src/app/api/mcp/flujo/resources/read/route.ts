@@ -9,6 +9,7 @@ import {
   decodeStandaloneSkillResource,
   FLUJO_STANDALONE_SKILL_SCHEME,
 } from '@/backend/services/mcp/standaloneSkills';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/mcp/flujo/resources/read/route');
 
@@ -16,12 +17,9 @@ async function POST_handler(request: NextRequest) {
   const lock = await assertUnlocked();
   if (lock) return lock;
 
-  let body: { uri?: unknown };
-  try {
-    body = (await request.json()) as { uri?: unknown };
-  } catch {
-    return json({ error: 'Request body must be valid JSON.' }, 400);
-  }
+  const jsonBody = await readJsonBody(request);
+  if (!jsonBody.ok) return jsonBody.response;
+  const body: { uri?: unknown } = jsonBody.value as { uri?: unknown };
   const uri = typeof body.uri === 'string' ? body.uri.trim() : '';
   if (
     !uri ||

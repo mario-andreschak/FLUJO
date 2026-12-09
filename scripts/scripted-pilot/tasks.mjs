@@ -297,6 +297,7 @@ export const TASKS = Object.freeze([
       await gotoWithRetry(page, routeUrl(baseUrl, 'mcp'), log);
       await settle(page, log);
       const card = page.locator(`[data-tutorial-server-name="${NAMES.app}"]`).first();
+      await visible(card.getByRole('button', { name: 'Show advanced options' })).click();
       await visible(card.getByLabel('Expose to external apps')).check();
       const address = (await visible(card.getByText(/\/mcp-proxy\//)).innerText({ timeout: WAIT })).trim();
       notes.proxyAddress = address;

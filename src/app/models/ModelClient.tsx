@@ -542,9 +542,12 @@ export default function ModelClient() {
             sx={{ maxWidth: { sm: 300 }, width: '100%' }}
           />
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-            <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setPolicyDraft({
-              id: uuidv4(), name: 'policy/', ApiKey: '', fallbackPolicy: { modelIds: [] },
-            })}>{t('models.policy.create')}</Button>
+            {/* A fallback needs at least two AIs to choose between (#1567). */}
+            {models.filter(item => !item.fallbackPolicy).length >= 2 && (
+              <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setPolicyDraft({
+                id: uuidv4(), name: 'policy/', ApiKey: '', fallbackPolicy: { modelIds: [] },
+              })}>{t('models.policy.create')}</Button>
+            )}
             <ButtonGroup variant="contained" color="primary" aria-label={t('models.connectionOptionsAria')}>
               <Button startIcon={<AddIcon />} onClick={handleAdd} data-tour="add-model">
                 {t('models.connectAi')}

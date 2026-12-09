@@ -6,6 +6,7 @@ import { createLogger } from '@/utils/logger';
 import { v4 as uuidv4 } from 'uuid';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { mcpFolderAccessOf } from '@/shared/config/mcpFolderAccess';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/storage/route');
 
@@ -68,7 +69,9 @@ async function POST_handler(request: NextRequest) {
   log.info(`Handling POST request [RequestID: ${requestId}]`);
   
   try {
-    const { key, value } = await request.json();
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const { key, value } = jsonBody.value;
     log.debug(`Request body [${requestId}]`, { key });
 
     if (!isGenericStorageKey(key) || key === StorageKey.MODELS) {

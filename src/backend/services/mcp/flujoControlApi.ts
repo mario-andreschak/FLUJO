@@ -4,6 +4,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { createLogger } from '@/utils/logger';
 import { json } from '@/app/api/mcp/_helpers';
 import { assertBundledFlujoWorkloadAction, BundledFlujoWorkloadError } from '@/backend/services/security/bundledFlujoWorkload';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('backend/services/mcp/flujoControlApi');
 
@@ -95,12 +96,9 @@ export async function handleFlujoToolRequest(
   const lock = await assertUnlocked();
   if (lock) return lock;
 
-  let body: ToolRequestBody;
-  try {
-    body = (await request.json()) as ToolRequestBody;
-  } catch {
-    return json({ error: 'Request body must be valid JSON.' }, 400);
-  }
+  const jsonBody = await readJsonBody(request);
+  if (!jsonBody.ok) return jsonBody.response;
+  const body: ToolRequestBody = jsonBody.value as ToolRequestBody;
 
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   if (!name || !(allowedTools as readonly string[]).includes(name)) {

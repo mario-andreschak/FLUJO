@@ -18,6 +18,7 @@ import { beginOAuth } from '@/backend/services/registry';
 import { isRegistryOAuthProvider } from '@/shared/types/registry';
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace } from '@/utils/workspace';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/registry/oauth/initiate/route');
 
@@ -27,12 +28,7 @@ async function POST_handler(request: NextRequest) {
   const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;
 
-  let body: unknown = {};
-  try {
-    body = await request.json();
-  } catch {
-    // Empty/invalid body -> treated as a missing provider below.
-  }
+  const body: unknown = await readJsonBodyOr(request, {});
   const provider = (body as Record<string, unknown>)?.provider;
   if (!isRegistryOAuthProvider(provider)) {
     return NextResponse.json({ error: "provider must be 'github' or 'google'" }, { status: 400 });

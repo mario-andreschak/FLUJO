@@ -5,6 +5,7 @@ import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readBoundedBody } from '@/utils/http/boundedBody';
 import { exportCredentialTransfer } from '@/backend/services/workspace/credentialTransfer';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
+import { contentDisposition } from '@/shared/contentDisposition';
 
 async function POST_handler(request: NextRequest) {
   const local = assertLocalRequest(request, { strictLoopback: true });
@@ -23,7 +24,7 @@ async function POST_handler(request: NextRequest) {
     const envelope = await exportCredentialTransfer(passphrase);
     return new NextResponse(new Uint8Array(envelope), { headers: {
       'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store',
-      'Content-Disposition': 'attachment; filename="flujo-credentials.flujo-transfer"',
+      'Content-Disposition': contentDisposition('attachment', 'flujo-credentials.flujo-transfer'),
     } });
   } catch {
     return NextResponse.json({ error: 'Credential transfer failed. Check the passphrase and source credential integrity.' }, { status: 400 });

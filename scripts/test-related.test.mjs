@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import path from 'node:path';
 import test from 'node:test';
-import { batches, changedFiles, directTests, importName, importPattern, jestOwn, parseArgs, testFiles } from './test-related.mjs';
+import { fileURLToPath } from 'node:url';
+import { batches, changedFiles, changedPaths, directTests, importName, importPattern, jestOwn, neighbourTests, nodeTests, parseArgs, testFiles } from './test-related.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 test('changed code: committed since the merge base, uncommitted and untracked, each once, code files only', () => {
   const calls = [];
@@ -72,4 +77,82 @@ test('--base picks the ref, --transitive widens the selection, every other optio
   assert.deepEqual(parseArgs([]), { base: 'origin/main', transitive: false, jestArgs: [] });
   assert.deepEqual(parseArgs(['--base', 'main', '--transitive', '--runInBand']), { base: 'main', transitive: true, jestArgs: ['--runInBand'] });
   assert.throws(() => parseArgs(['--base']), /needs a git ref/);
+});
+
+test('changed paths keep package files; changed code keeps code only', () => {
+  const git = (args) => (args[0] === 'merge-base' ? 'abc\n' : args[0] === 'diff' ? 'package-lock.json\nsrc/a.ts\n' : '');
+  assert.deepEqual(changedPaths({ git }), ['package-lock.json', 'src/a.ts']);
+  assert.deepEqual(changedFiles({ git }), ['src/a.ts']);
+});
+
+function fakeRepo({ suites, importers = [], neighbours = [], scripted = [], manifestReaders = [] }) {
+  const asked = [];
+  const git = (args) => {
+    asked.push(args.join(' '));
+    if (args.includes('-o')) return scripted.join('\n');
+    if (args.some((arg) => arg.includes('node:test'))) return suites.join('\n');
+    if (args.some((arg) => arg.includes('package(-lock)'))) return manifestReaders.join('\n');
+    if (args.includes('--untracked')) return neighbours.join('\n');
+    return importers.join('\n');
+  };
+  return { git, asked };
+}
+
+const realGit = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+
+test('a lockfile change runs the Node suites an npm script runs that read package files, and no others', () => {
+  const { git, asked } = fakeRepo({
+    suites: ['scripts/next-lint-glob.test.mjs', 'scripts/packed.test.mjs', 'scripts/other.test.mjs'],
+    scripted: ['scripts/next-lint-glob.test.mjs', 'scripts/other.test.mjs', 'scripts/check-repo-hygiene.test.mjs'],
+    manifestReaders: ['scripts/next-lint-glob.test.mjs', 'scripts/packed.test.mjs', '__tests__/jest-owned.test.ts'],
+  });
+  assert.deepEqual(nodeTests(['package-lock.json'], git), ['scripts/next-lint-glob.test.mjs']);
+  assert.deepEqual(nodeTests(['package.json', 'docs/readme.md'], git), ['scripts/next-lint-glob.test.mjs']);
+  assert.ok(asked.filter((call) => call.includes('-o')).every((call) => call.endsWith('-- package.json')), 'only npm scripts count');
+});
+
+test('changed code runs the Node suites that import it, by path or as a neighbour, or changed; package pins stay out', () => {
+  const { git, asked } = fakeRepo({
+    suites: ['scripts/check-corrections.test.mjs', 'scripts/own.test.mjs', 'tooling/x/rules.test.mjs'],
+    importers: ['tooling/x/rules.test.mjs', '__tests__/jest.test.ts'],
+    neighbours: ['scripts/check-corrections.test.mjs'],
+  });
+  assert.deepEqual(nodeTests(['scripts/check-corrections.mjs', 'scripts/own.test.mjs'], git),
+    ['scripts/check-corrections.test.mjs', 'scripts/own.test.mjs', 'tooling/x/rules.test.mjs']);
+  assert.ok(!asked.some((call) => call.includes('-o')), 'no package scan without a package file change');
+});
+
+test('neighbour imports are searched once per folder, in that folder only, untracked files included', () => {
+  const asked = [];
+  const git = (args) => { asked.push(args); return ''; };
+  neighbourTests(['scripts/a.mjs', 'scripts/b.cjs', 'tooling/c.mjs', 'scripts/a.test.mjs'], git);
+  assert.equal(asked.length, 2);
+  const [scripts, tooling] = asked;
+  assert.ok(scripts.includes('--untracked'));
+  assert.ok(scripts.includes(':(glob)scripts/*.test.mjs') && !scripts.some((arg) => arg.includes('tooling')));
+  const patterns = scripts.filter((arg, index) => scripts[index - 1] === '-e').map((pattern) => new RegExp(pattern));
+  assert.ok(patterns.some((pattern) => pattern.test("import { x } from './a.mjs';")));
+  assert.ok(patterns.some((pattern) => pattern.test("require('./b')")));
+  assert.ok(!patterns.some((pattern) => pattern.test("import { x } from './ab.mjs';")));
+  assert.ok(tooling.includes(':(glob)tooling/*.test.mjs'));
+});
+
+test('no Node suites means nothing to run', () => {
+  const nothing = () => { throw Object.assign(new Error('exit 1'), { status: 1 }); };
+  assert.deepEqual(nodeTests(['package-lock.json', 'src/a.ts'], nothing), []);
+});
+
+test('in this repository a lockfile change runs the reviewed pins and skips suites that need a build or packing', () => {
+  const suites = nodeTests(['package-lock.json'], realGit);
+  assert.ok(suites.includes('scripts/next-lint-glob.test.mjs'), suites.join(', '));
+  assert.ok(suites.includes('scripts/typescript-versions.test.mjs'), suites.join(', '));
+  for (const heavy of ['scripts/antigravity-cli-consumer.test.mjs', 'scripts/avatar-sdk-packed-dependency.test.mjs']) {
+    assert.ok(!suites.includes(heavy), `${heavy} needs a build or packed install`);
+  }
+});
+
+test('in this repository a change to a script runs the suite beside it that imports it', () => {
+  const suites = nodeTests(['scripts/test-related.mjs'], realGit);
+  assert.ok(suites.includes('scripts/test-related.test.mjs'), suites.join(', '));
+  assert.ok(!suites.includes('scripts/next-lint-glob.test.mjs'), 'package pins only run for package changes');
 });

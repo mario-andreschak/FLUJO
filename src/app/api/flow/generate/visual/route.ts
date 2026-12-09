@@ -9,12 +9,13 @@ import {
   type VisualGenerationEvent,
 } from '@/shared/types/flow/visualGeneration';
 import { json } from '../../_helpers';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 /** Stream an unsaved visual authoring session as typed NDJSON events. */
 async function POST_handler(request: NextRequest) {
   const lock = await assertUnlocked({ openai: true });
   if (lock) return lock;
-  const body = await request.json().catch(() => null) as Partial<StartVisualGenerationInput> | null;
+  const body = await readJsonBodyOr(request, null) as Partial<StartVisualGenerationInput> | null;
   if (!body || typeof body !== 'object') return json({ error: 'Request body must be a JSON object' }, 400);
   if (typeof body.description !== 'string' || !body.description.trim()) {
     return json({ error: 'A workflow description is required' }, 400);

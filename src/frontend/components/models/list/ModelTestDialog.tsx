@@ -1,6 +1,6 @@
 "use client";
 
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -9,12 +9,15 @@ import {
   Box,
   Typography,
   Alert,
+  AlertTitle,
   Chip,
   CircularProgress,
+  Collapse,
   Divider,
 } from '@mui/material';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import ErrorIcon from '@mui/icons-material/Error';
+import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import { ModelTestAttempt, ModelTestResult } from '@/shared/types/model/response';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import DialogHeaderActions from '@/frontend/components/shared/DialogHeaderActions';
@@ -27,6 +30,11 @@ export interface ModelTestDialogProps {
   error: string | null;
   onClose: () => void;
   onRetry: () => void;
+}
+
+/** The provider's own words for the first check that did not get an answer. */
+export function firstFailureReason(attempts: Array<ModelTestAttempt | undefined>): string | undefined {
+  return attempts.find(attempt => attempt && !attempt.ok && !attempt.skipped)?.error?.message?.trim() || undefined;
 }
 
 const AttemptBlock = ({ title, attempt }: { title: string; attempt: ModelTestAttempt }) => {
@@ -91,6 +99,34 @@ const AttemptBlock = ({ title, attempt }: { title: string; attempt: ModelTestAtt
   </Box>;
 };
 
+const Outcome = ({ result }: { result: ModelTestResult }) => {
+  const { t } = useI18n();
+  // The adapter round-trip is the path agents take; older results only have the SDK check.
+  const main = result.adapter ?? result.sdk;
+  if (!main.ok) {
+    const reason = firstFailureReason([result.adapter, result.sdk, result.axios]);
+    return (
+      <Alert severity="error" sx={{ mb: 2 }}>
+        <AlertTitle>{t('models.test.notAnswered')}</AlertTitle>
+        {reason ? t('models.test.providerReason', { reason }) : t('models.test.noReason')}
+      </Alert>
+    );
+  }
+  const answer = main.content?.trim();
+  const toolProblem = result.tool && !result.tool.ok && !result.tool.skipped
+    ? firstFailureReason([result.tool]) ?? t('models.test.noReason')
+    : undefined;
+  return (
+    <Alert severity={toolProblem || !result.ok ? 'warning' : 'success'} sx={{ mb: 2 }}>
+      <AlertTitle>{t('models.test.answered')}</AlertTitle>
+      {answer && <Box>{t('models.test.answer', { answer })}</Box>}
+      {toolProblem
+        ? <Box sx={{ mt: 0.5 }}>{t('models.test.toolsFailed', { reason: toolProblem })}</Box>
+        : !result.ok && <Box sx={{ mt: 0.5 }}>{result.diagnosis}</Box>}
+    </Alert>
+  );
+};
+
 export const ModelTestDialog = ({
   open,
   modelLabel,
@@ -101,6 +137,7 @@ export const ModelTestDialog = ({
   onRetry,
 }: ModelTestDialogProps) => {
   const { t } = useI18n();
+  const [detailsOpen, setDetailsOpen] = useState(false);
   // The resolved route owns transport selection; a gateway's provider label
   // does not establish that this check used the OpenAI SDK.
   const adapterId = result?.adapterRoute?.adapterId;
@@ -129,41 +166,54 @@ export const ModelTestDialog = ({
           <Alert severity="error">{error}</Alert>
         ) : result ? (
           <>
-            <Alert severity={result.ok ? 'success' : 'warning'} sx={{ mb: 2 }}>
-              {result.diagnosis}
-            </Alert>
-            <Typography variant="caption" color="text.secondary" sx={{ display: "block",  mb: 2 }}>
-              {t('models.test.modelLabel', { model: result.model })}
-              {result.baseUrl ? ` · ${result.baseUrl}` : ''}
-              {result.provider ? ` · ${result.provider}` : ''}
-            </Typography>
-            {result.adapterRoute && (
-              <Box sx={{ mb: 2 }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-                  <Typography variant="caption" color="text.secondary">
-                    {t('models.test.adapterRoute')}:
-                  </Typography>
-                  <Chip size="small" label={result.adapterRoute.adapterId} />
-                  <Chip
-                    size="small"
-                    variant="outlined"
-                    label={t('models.test.adapterEndpoint', { endpoint: result.adapterRoute.endpoint })}
-                  />
-                </Box>
-                <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
-                  {t('models.test.adapterReason', { reason: result.adapterRoute.reason })}
+            <Outcome result={result} />
+            <Button
+              size="small"
+              onClick={() => setDetailsOpen(value => !value)}
+              aria-expanded={detailsOpen}
+              endIcon={<ExpandMoreRoundedIcon sx={{ transform: detailsOpen ? 'rotate(180deg)' : 'none', transition: 'transform 150ms' }} />}
+            >
+              {detailsOpen ? t('models.test.hideDetails') : t('models.test.showDetails')}
+            </Button>
+            <Collapse in={detailsOpen} unmountOnExit>
+              <Box sx={{ pt: 2 }}>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                  {result.diagnosis}
                 </Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 2 }}>
+                  {t('models.test.modelLabel', { model: result.model })}
+                  {result.baseUrl ? ` · ${result.baseUrl}` : ''}
+                  {result.provider ? ` · ${result.provider}` : ''}
+                </Typography>
+                {result.adapterRoute && (
+                  <Box sx={{ mb: 2 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                      <Typography variant="caption" color="text.secondary">
+                        {t('models.test.adapterRoute')}:
+                      </Typography>
+                      <Chip size="small" label={result.adapterRoute.adapterId} />
+                      <Chip
+                        size="small"
+                        variant="outlined"
+                        label={t('models.test.adapterEndpoint', { endpoint: result.adapterRoute.endpoint })}
+                      />
+                    </Box>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+                      {t('models.test.adapterReason', { reason: result.adapterRoute.reason })}
+                    </Typography>
+                  </Box>
+                )}
+                <Divider sx={{ mb: 2 }} />
+                <AttemptBlock title={sdkTitle} attempt={result.sdk} />
+                <AttemptBlock title={t('models.test.axios')} attempt={result.axios} />
+                {result.adapter && (
+                  <AttemptBlock title={t('models.test.adapterAttempt')} attempt={result.adapter} />
+                )}
+                {result.tool && (
+                  <AttemptBlock title={t('models.test.toolAttempt')} attempt={result.tool} />
+                )}
               </Box>
-            )}
-            <Divider sx={{ mb: 2 }} />
-            <AttemptBlock title={sdkTitle} attempt={result.sdk} />
-            <AttemptBlock title={t('models.test.axios')} attempt={result.axios} />
-            {result.adapter && (
-              <AttemptBlock title={t('models.test.adapterAttempt')} attempt={result.adapter} />
-            )}
-            {result.tool && (
-              <AttemptBlock title={t('models.test.toolAttempt')} attempt={result.tool} />
-            )}
+            </Collapse>
           </>
         ) : null}
       </DialogContent>

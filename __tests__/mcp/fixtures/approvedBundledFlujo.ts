@@ -5,7 +5,7 @@ import type { MCPStdioConfig } from '@/shared/types/mcp';
 import { getCurrentWorkspace, getWorkspaceDir } from '@/utils/workspace';
 import { createShippedServerConfig, SHIPPED_MCP_SERVERS } from '@/backend/services/mcp/shippedServers';
 import { ensureShippedWorkspacePackages } from '@/backend/services/mcp/shippedWorkspacePackages';
-import { saveConfig } from '@/backend/services/mcp/config';
+import { replaceServerConfigs } from '@/backend/services/mcp/config';
 import { approveBundledHostConsent, previewBundledHostConsent } from '@/backend/services/security/bundledMcpConsent';
 import { installBundledFixtureOwner } from './bundledFixtureOwner';
 
@@ -83,7 +83,7 @@ export async function installApprovedBundledFlujo(options: {
     await options.beforeProvision?.();
     await timed('package-copy', () => ensureShippedWorkspacePackages(getWorkspaceDir(getCurrentWorkspace()), application, ['flujo']));
     const proposed = createShippedServerConfig(descriptor);
-    const persisted = await timed('persist-config', () => saveConfig(new Map([[proposed.name, proposed]])));
+    const persisted = await timed('persist-config', () => replaceServerConfigs(new Map([[proposed.name, proposed]])));
     if (!persisted.success) throw new Error('Bundled FLUJO fixture config was not saved.');
     // The approval must outlast every case in the file, not just one.
     const fixtureOwner = installBundledFixtureOwner({ lifetimeMs: 6 * 60 * 60 * 1000 });

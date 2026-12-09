@@ -31,6 +31,7 @@ import {
   type PersonaFlowDispatchRecord,
 } from '@/backend/services/enduringAgents/personaDispatcher';
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/respond/route');
 
@@ -106,7 +107,9 @@ async function POST_handler(
 
   let requestBody: RespondRequestBody;
   try {
-    requestBody = await request.json();
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    requestBody = jsonBody.value;
     if (!requestBody || typeof requestBody !== 'object' || Array.isArray(requestBody)) throw new Error('An action object is required');
     const validActions = ['approve', 'reject', ...ELICITATION_ACTIONS, 'question-answer', 'question-decline', 'cancelToolCall'];
     if (!requestBody.action || !validActions.includes(requestBody.action)) {

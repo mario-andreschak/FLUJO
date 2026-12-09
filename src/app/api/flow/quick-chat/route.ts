@@ -5,6 +5,7 @@ import { createLogger } from '@/utils/logger';
 import { buildQuickChatFlow } from '@/backend/services/flow/quickChat';
 import { isQuickChatEnabled, QUICK_CHAT_DISABLED_CODE, QUICK_CHAT_DISABLED_MESSAGE } from '@/backend/services/workspace/modelAccess';
 import { json } from '../_helpers';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/flow/quick-chat/route');
 
@@ -40,7 +41,7 @@ async function POST_handler(request: NextRequest) {
     if (!(await isQuickChatEnabled())) {
       return json({ error: QUICK_CHAT_DISABLED_MESSAGE, code: QUICK_CHAT_DISABLED_CODE }, 403);
     }
-    const body = (await request.json().catch(() => null)) as {
+    const body = (await readJsonBodyOr(request, null)) as {
       modelId?: string;
       servers?: Array<{ name?: string; enabledTools?: string[] }>;
       systemPrompt?: string;

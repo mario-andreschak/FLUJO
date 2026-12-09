@@ -4,7 +4,7 @@ import path from 'node:path';
 import { getCurrentWorkspace, getWorkspaceDir } from '@/utils/workspace';
 import { createShippedServerConfig, SHIPPED_MCP_SERVERS } from '@/backend/services/mcp/shippedServers';
 import { ensureShippedWorkspacePackages } from '@/backend/services/mcp/shippedWorkspacePackages';
-import { loadServerConfigs, saveConfig } from '@/backend/services/mcp/config';
+import { loadServerConfigs, replaceServerConfigs } from '@/backend/services/mcp/config';
 import { approveBundledHostConsent, previewBundledHostConsent } from '@/backend/services/security/bundledMcpConsent';
 import { BundledConsentDiagnostic, consentDiagnosticCode } from '@/backend/services/security/bundledConsentDiagnostic';
 import { verifyTrustedHostMcp } from '@/backend/services/security/trustedHostMcp';
@@ -42,7 +42,7 @@ test.each(['success', 'seed-success', 'publication-failure'] as const)('protecte
     fs.mkdirSync(getWorkspaceDir(getCurrentWorkspace()), { recursive: true });
     await ensureShippedWorkspacePackages(getWorkspaceDir(getCurrentWorkspace()), application, ['filesystem']);
     const proposed = createShippedServerConfig(descriptor);
-    expect((await saveConfig(new Map([[proposed.name, proposed]]))).success).toBe(true);
+    expect((await replaceServerConfigs(new Map([[proposed.name, proposed]]))).success).toBe(true);
     const fixtureOwner = installBundledFixtureOwner();
     owner = fixtureOwner;
     const preview = await previewBundledHostConsent(proposed.name, { runtimeHome: 'host' });

@@ -9,6 +9,7 @@ import { persistConversationState } from '@/backend/execution/flow/persistConver
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { StorageKey } from '@/shared/types/storage';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/breakpoints/route');
 
@@ -31,12 +32,9 @@ async function PUT_handler(
     return NextResponse.json({ error: 'Missing conversationId parameter' }, { status: 400 });
   }
 
-  let body: { breakpoints?: unknown };
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-  }
+  const jsonBody = await readJsonBody(request);
+  if (!jsonBody.ok) return jsonBody.response;
+  const body: { breakpoints?: unknown } = jsonBody.value;
 
   const breakpoints = Array.isArray(body.breakpoints)
     ? body.breakpoints.filter((b): b is string => typeof b === 'string')

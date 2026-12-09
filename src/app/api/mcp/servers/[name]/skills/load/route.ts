@@ -5,6 +5,7 @@ import type { NextRequest } from 'next/server';
 import { mcpService } from '@/backend/services/mcp';
 import { formatErrorResponse } from '@/utils/mcp/utils';
 import { json } from '../../../../_helpers';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 type RouteContext = { params: Promise<{ name: string }> };
 
@@ -20,7 +21,7 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
 
   try {
     const { name } = await params;
-    const body = await request.json().catch(() => ({}));
+    const body = await readJsonBodyOr(request, ({}));
     const conversationId =
       typeof body?.conversationId === 'string' ? body.conversationId.trim() : '';
     const uri = typeof body?.uri === 'string' ? body.uri.trim() : '';

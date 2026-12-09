@@ -123,6 +123,18 @@ describe('Persona run-resource HTTP boundaries', () => {
     expect(readRunResourceMock).not.toHaveBeenCalled();
   });
 
+  it.each(['报告.pdf', 'отчет.pdf', 'report-€.pdf'])('opens a chat file named %s instead of failing with 500 (#1556)', async name => {
+    loadConversationStateMock.mockResolvedValue({ conversationId: 'conversation_persona' });
+    buildRunResourceUriMock.mockReturnValue('flujo-run://conversation_persona/resource_1');
+    readRunResourceMock.mockResolvedValue({
+      entry: { id: 'resource_1', name, kind: 'file', mimeType: 'application/pdf' },
+      contents: { contents: [{ uri: 'flujo-run://conversation_persona/resource_1', mimeType: 'application/pdf', blob: Buffer.from('%PDF').toString('base64') }] },
+    });
+    const response = await readResource(request('/v1/chat/conversations/conversation_persona/resources/resource_1/content'), resourceContext);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-disposition')).toContain(`filename*=UTF-8''${encodeURIComponent(name)}`);
+  });
+
   it('returns actionable redacted index pressure after the local authority gate', async () => {
     assertLocalRequestMock.mockReturnValue(null);
     listRunResourcesMock.mockRejectedValueOnce(new RunResourceIndexPressureError());

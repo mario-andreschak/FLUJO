@@ -44,6 +44,7 @@ import { listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegis
 import { saveApprovalSettingDuringRun } from '@/backend/execution/flow/approvalSetting';
 import { hasRegisteredRun } from '@/backend/execution/flow/cancellationCoordinator';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/route');
 
@@ -308,7 +309,9 @@ async function PATCH_handler(
 
   let updateData: Partial<SharedState>;
   try {
-    updateData = await request.json();
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    updateData = jsonBody.value;
     log.debug('Received update data', { requestId, conversationId, updateData: JSON.stringify(updateData) });
   } catch (error) {
     if (error instanceof ConversationLogReadPressureError) throw error;

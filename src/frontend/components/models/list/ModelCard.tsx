@@ -31,10 +31,7 @@ import StarBorderIcon from '@mui/icons-material/StarBorder';
 import AccountTreeRoundedIcon from '@mui/icons-material/AccountTreeRounded';
 import { Model } from '@/shared/types';
 import { getProviderProfile } from '@/shared/types/model/provider';
-import { ModelTestResult } from '@/shared/types/model/response';
-import { getModelService } from '@/frontend/services/model';
-import { createLogger } from '@/utils/logger';
-import ModelTestDialog from './ModelTestDialog';
+import { useModelTest } from './useModelTest';
 import AllowanceBar from '@/frontend/components/shared/AllowanceBar';
 import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
 import CopyToTeamButton from '@/frontend/components/shared/CopyToTeamButton';
@@ -44,7 +41,6 @@ import { useThemeUtils } from '@/frontend/utils/theme';
 import type { Theme } from '@mui/material/styles';
 import type { SystemStyleObject } from '@mui/system';
 
-const log = createLogger('frontend/components/models/list/ModelCard');
 
 export interface ModelCardProps {
   model: Model;
@@ -107,33 +103,8 @@ export const ModelCard = ({
   const providerProfile = getProviderProfile(model.provider, model.adapter);
   const providerInitials = providerMark(model.fallbackPolicy ? 'Fallback Policy' : providerProfile.label);
   const providerColor = model.fallbackPolicy ? theme.palette.primary.main : PROVIDER_GROUP_COLORS[providerGroupOf(providerProfile.id)];
-  const [testOpen, setTestOpen] = useState(false);
-  const [testLoading, setTestLoading] = useState(false);
-  const [testResult, setTestResult] = useState<ModelTestResult | null>(null);
-  const [testError, setTestError] = useState<string | null>(null);
+  const { openTest: handleOpenTest, dialog: testDialog } = useModelTest(model);
   const [folderAnchorEl, setFolderAnchorEl] = useState<null | HTMLElement>(null);
-
-  const runTest = async () => {
-    setTestLoading(true);
-    setTestError(null);
-    setTestResult(null);
-    try {
-      // Pass only the id: the stored key is resolved/decrypted on the backend
-      // and never leaves it.
-      const result = await getModelService().testModel({ modelId: model.id });
-      setTestResult(result);
-    } catch (error) {
-      log.error('Model test failed', { modelId: model.id, error });
-      setTestError(error instanceof Error ? error.message : t('models.test.failed'));
-    } finally {
-      setTestLoading(false);
-    }
-  };
-
-  const handleOpenTest = () => {
-    setTestOpen(true);
-    runTest();
-  };
 
   const handleFavoriteClick = (e: React.MouseEvent) => {
     // The card body is a click target (select in picker mode / test-dialog
@@ -624,15 +595,7 @@ export const ModelCard = ({
         />
       )}
 
-      <ModelTestDialog
-        open={testOpen}
-        modelLabel={model.displayName || model.name}
-        loading={testLoading}
-        result={testResult}
-        error={testError}
-        onClose={() => setTestOpen(false)}
-        onRetry={runTest}
-      />
+      {testDialog}
     </Card>
   );
 };

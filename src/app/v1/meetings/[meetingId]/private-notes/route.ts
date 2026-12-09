@@ -5,6 +5,7 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { meetingEventBus } from '@/backend/services/meetings/MeetingEventBus';
 import { getMeeting } from '@/backend/services/meetings/store';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +20,9 @@ async function POST_handler(
     if (!(await getMeeting(meetingId))) {
       return NextResponse.json({ error: 'Meeting not found.' }, { status: 404 });
     }
-    const body = await request.json() as { content?: unknown };
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const body = jsonBody.value as { content?: unknown };
     const content = typeof body.content === 'string' ? body.content.trim() : '';
     if (!content || content.length > 12_000) {
       return NextResponse.json({ error: 'Private note must contain between 1 and 12,000 characters.' }, { status: 400 });

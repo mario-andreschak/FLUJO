@@ -10,6 +10,7 @@ import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/v1/personas/[personaId]/composition/route');
 export const dynamic = 'force-dynamic';
@@ -48,7 +49,7 @@ async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
   const locked = await assertUnlocked({ openai: true }); if (locked) return locked;
   const { personaId } = await params;
   const invalid = invalidPersonaId(personaId); if (invalid) return invalid;
-  const body = await request.json().catch(() => null);
+  const body = await readJsonBodyOr(request, null);
 
   try {
     return NextResponse.json(await updatePersonaComposition(personaId, body));

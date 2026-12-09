@@ -5,6 +5,7 @@ import { StorageKey } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
 import { EnvVarValue, MCPLaunchSpec, MCPServerConfig, MCPServerSource, MCPStdioConfig, MCPWebSocketConfig, MCPServiceResponse, MCPSSEConfig, MCPStreamableConfig } from '@/shared/types/mcp';
 import { getWorkspaceDataDir, remapLegacyDefaultWorkspaceReference } from '@/utils/workspace';
+import { holdsServerConfigTurn, withServerConfigTurn, type ServerConfigTurn } from './serverConfigTurn';
 import { assertMcpTransport, McpTransportError, storedMcpTransport } from './transportAdmission';
 
 const log = createLogger('backend/services/mcp/config');
@@ -335,11 +336,20 @@ function toStoredConfig(config: MCPServerConfig): Record<string, unknown> {
   return stored;
 }
 
+/** Replace the whole app list (an import, a restore, test setup) in its own turn. */
+export function replaceServerConfigs(configs: Map<string, MCPServerConfig>): Promise<MCPServiceResponse> {
+  return withServerConfigTurn(turn => saveConfig(configs, turn));
+}
+
 /**
- * Save MCP server configurations to storage
+ * Save MCP server configurations to storage. Needs the app list's turn: read the list
+ * and save it inside `withServerConfigTurn` (serverConfigTurn.ts).
  */
-export async function saveConfig(configs: Map<string, MCPServerConfig>): Promise<MCPServiceResponse> {
+export async function saveConfig(configs: Map<string, MCPServerConfig>, turn: ServerConfigTurn): Promise<MCPServiceResponse> {
   log.debug('Entering saveConfig method');
+  if (!holdsServerConfigTurn(turn)) {
+    return { success: false, error: 'The app list was saved outside its turn for this workspace.' };
+  }
   try {
     for (const config of configs.values()) assertMcpTransport(config);
     const mcpServers = Object.fromEntries(

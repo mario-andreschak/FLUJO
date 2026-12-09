@@ -5,6 +5,7 @@ import { assertLocalRequest } from '@/utils/http/localRequest';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { createLogger } from '@/utils/logger';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { readJsonBody } from '@/utils/http/jsonBody';
 
 export const runtime = 'nodejs';
 
@@ -25,12 +26,9 @@ async function PATCH_handler(request: Request) {
   if (locked) return locked;
   const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'invalid-body' }, { status: 400 });
-  }
+  const jsonBody = await readJsonBody(request);
+  if (!jsonBody.ok) return jsonBody.response;
+  const body: unknown = jsonBody.value;
   const validation = validateToolResultLimitPatch(body);
   if (!validation.ok) {
     return NextResponse.json({ error: validation.error, field: validation.field }, { status: 400 });

@@ -23,8 +23,9 @@ export function validatePublicationContext({ repository, revision, checkout, ref
   if ((expectedRevision || expectedVersion) && (expectedRevision !== revision || expectedVersion !== version)) {
     throw new Error('Publication moved away from the requested npm release revision or version.');
   }
-  if (['image', 'npm'].includes(publication) && ref === 'refs/heads/main') return;
-  if (publication === 'installer' && /^\d+\.\d+\.\d+$/.test(version || '') && ref === `refs/tags/v${version}`) return;
+  if (publication === 'npm' && ref === 'refs/heads/main') return;
+  // The image and installer follow the npm release on its tag, so merges into main after it cannot move them (#1600).
+  if (['image', 'installer'].includes(publication) && /^\d+\.\d+\.\d+$/.test(version || '') && ref === `refs/tags/v${version}`) return;
   throw new Error('Publication ref is not the expected main branch or matching release tag.');
 }
 

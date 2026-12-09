@@ -745,7 +745,8 @@ export function assessEvidence(evidence) {
     const others = digests.filter(([, digest]) => digest && digest !== image.digest).map(([tagName]) => tagName);
     add('image-digest', 'Docker image', others.length ? 'mismatch' : 'ok',
       others.length ? `Tags ${others.join(', ')} point to other bytes than ${evidence.version}.` : `${digests.filter(([, digest]) => digest).map(([tagName]) => tagName).join(' and ')} point to ${image.digest.slice(0, 19)}...`);
-    checks.push(signedCheck(evidence, 'image-provenance', 'Docker image build record', image.provenance, '.github/workflows/publish-image.yml'));
+    checks.push(signedCheck(evidence, 'image-provenance', 'Docker image build record', image.provenance, '.github/workflows/publish-image.yml',
+      { refPattern: new RegExp(`^refs/(?:heads/main|tags/${escapeRegExp(evidence.tag)})$`) }));
     add('image-sbom', 'Docker image dependency list (SBOM), signed', image.sbom ? 'ok' : 'missing',
       image.sbom ? `Signed CycloneDX ${image.sbom.specVersion} list of the image's OS and installed packages, ${image.sbom.components} components.` : 'No signed SBOM on the image digest.');
   }

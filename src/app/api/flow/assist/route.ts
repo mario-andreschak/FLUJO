@@ -18,6 +18,7 @@ import {
 } from '@/backend/services/flow/assistedAuthoring';
 import { json } from '../_helpers';
 import { FlowAuthoringValidationError } from '@/backend/services/flow/authoringErrors';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 function isFlow(value: unknown): value is Flow {
   return !!value && typeof value === 'object'
@@ -50,7 +51,7 @@ function isStepAgentSuggestion(value: unknown): value is StepAgentSuggestion {
 async function POST_handler(request: NextRequest) {
   const lock = await assertUnlocked({ openai: true });
   if (lock) return lock;
-  const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+  const body = await readJsonBodyOr(request, null) as Record<string, unknown> | null;
   if (!body || !isFlow(body.flow)) return json({ error: 'A valid flow is required.' }, 400);
   const action = typeof body.action === 'string' ? body.action : '';
   try {

@@ -6,6 +6,7 @@ import { EDIT_LEASE_MS, EDIT_LEASE_RENEW_MS, otherEditors, releaseEditLease, tak
 import { currentSharedEditor } from '@/backend/services/sharedItems/guard';
 import { SHARED_ITEM_LABELS, isSharedItemId, isSharedItemKind, itemRevision, type SharedItemKind } from '@/backend/services/sharedItems/kinds';
 import { loadSharedItem } from '@/backend/services/sharedItems/load';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/edit-locks/route');
 
@@ -37,11 +38,9 @@ async function target(request: Request): Promise<{ kind: SharedItemKind; id: str
     id = url.searchParams.get('id');
   } catch { /* relative test URL */ }
   if ((kind === null || id === null) && request.method === 'POST') {
-    try {
-      const body = await request.json() as Record<string, unknown>;
-      kind = body?.kind;
-      id = body?.id;
-    } catch { /* no body */ }
+    const body = await readJsonBodyOr(request, null) as Record<string, unknown> | null;
+    kind = body?.kind;
+    id = body?.id;
   }
   if (!isSharedItemKind(kind) || !isSharedItemId(id)) {
     return json({ error: 'Say which item: kind (flow, model or mcp-server) and id.' }, 400);
