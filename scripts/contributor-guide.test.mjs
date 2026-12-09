@@ -137,9 +137,9 @@ test('a server step waits for the guide\'s address to answer, presses Ctrl+C and
   const looping = { script: `node -e "${restart}; ${restart}; setTimeout(() => {}, 30000)"`, url: silent.url };
   await assert.rejects(runServerStep(looping, state, { logFile: path.join(dir, 'looping.log'), readyMs: 20_000, stopMs: 1_000 }), /ran out of memory while compiling/);
   const recovers = { script: `node server.mjs ${port} startup-recovers`, url: step.url };
-  await runServerStep(recovers, state, { logFile: path.join(dir, 'recovers.log'), readyMs: 20_000, stopMs: 5_000, recoveryMs: 10_000 });
+  await runServerStep(recovers, state, { logFile: path.join(dir, 'recovers.log'), readyMs: 20_000, stopMs: 5_000 });
   const broken = { script: `node server.mjs ${port} startup-fails`, url: step.url };
-  await assert.rejects(runServerStep(broken, state, { logFile: path.join(dir, 'broken.log'), readyMs: 20_000, stopMs: 5_000, recoveryMs: 3_000 }), /starting its workspaces failed/);
+  await assert.rejects(runServerStep(broken, state, { logFile: path.join(dir, 'broken.log'), readyMs: 3_000, stopMs: 5_000 }), /starting its workspaces failed/);
   const crashed = { script: 'node -e "process.exit(3)"', url: silent.url };
   await assert.rejects(runServerStep(crashed, state, { logFile: path.join(dir, 'crashed.log'), readyMs: 20_000, stopMs: 1_000 }), /stopped before it answered at http:\/\/127\.0\.0\.1:\d+\/ \(exit 3\)/);
 });

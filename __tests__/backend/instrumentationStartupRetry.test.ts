@@ -29,7 +29,7 @@ jest.mock('@/backend/init', () => {
 import { initializeNodeRuntime, startupRetryDelay } from '@/instrumentation-node';
 
 async function settle(): Promise<void> {
-  for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+  await jest.advanceTimersByTimeAsync(0);
 }
 
 async function advance(ms: number): Promise<void> {

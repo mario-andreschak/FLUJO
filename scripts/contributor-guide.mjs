@@ -13,7 +13,7 @@ import { appendFileSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, 
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { STARTUP_RECOVERY_MS, probe, readLog, startupFailure, startupProblem, startupStillFailing } from './flujo-drive.mjs';
+import { STARTUP_FAILURE, probe, readLog, startupProblem, startupStillFailing } from './flujo-drive.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const GUIDE = 'docs/contributing/README.md';
@@ -209,25 +209,21 @@ export async function runShellStep(step, state, { logFile, stateFile, echo, time
  * Starts the server the guide tells the reader to start, waits until it answers at the address
  * the guide gives, then presses Ctrl+C (SIGINT to its process group) and checks that it stopped.
  */
-export async function runServerStep(step, state, { logFile, echo, readyMs = SERVER_READY_MS, stopMs = SERVER_STOP_MS, recoveryMs = STARTUP_RECOVERY_MS, check = probe }) {
+export async function runServerStep(step, state, { logFile, echo, readyMs = SERVER_READY_MS, stopMs = SERVER_STOP_MS, check = probe }) {
   const child = spawn('bash', ['--noprofile', '--norc', '-c', `exec ${step.script}`], {
     cwd: state.cwd, env: state.env, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
   });
   const finish = record(child, logFile, echo);
   try {
     const ready = Date.now() + readyMs;
-    let answeredAt;
     for (;;) {
       if (exited(child)) throw new Error(`stopped before it answered at ${step.url} (exit ${child.exitCode ?? child.signalCode})`);
       const problem = startupProblem(readLog(logFile));
       if (problem) throw new Error(problem);
       const { api, page } = await check(step.url);
-      if (api && page) {
-        if (!startupStillFailing(readLog(logFile))) break;
-        answeredAt ??= Date.now();
-        if (Date.now() - answeredAt > recoveryMs) throw new Error(startupFailure(recoveryMs / 60_000));
-      }
-      if (Date.now() > ready) throw new Error(`did not answer at ${step.url} within ${readyMs / 60_000} minutes`);
+      const answers = api && page;
+      if (answers && !startupStillFailing(readLog(logFile))) break;
+      if (Date.now() > ready) throw new Error(answers ? STARTUP_FAILURE : `did not answer at ${step.url} within ${readyMs / 60_000} minutes`);
       await delay(2_000);
     }
     echo?.write(`\n${step.url} answers. Pressing Ctrl+C.\n`);

@@ -227,7 +227,6 @@ export function startupProblem(logText) {
 
 const STARTUP_FAILED = 'workspace initialization failed';
 const STARTUP_SUCCEEDED = 'Server startup: all workspaces initialized';
-export const STARTUP_RECOVERY_MS = 3 * 60_000;
 
 /**
  * True while the last word in the log on starting the workspaces is a failure. The pages still
@@ -238,10 +237,8 @@ export function startupStillFailing(logText) {
   return logText.lastIndexOf(STARTUP_FAILED) > logText.lastIndexOf(STARTUP_SUCCEEDED);
 }
 
-export function startupFailure(minutes) {
-  return `FLUJO answers, but starting its workspaces failed and had not worked ${minutes} minutes later, `
-    + 'so MCP servers and automations never started. Look for "workspace initialization failed" in the log.';
-}
+export const STARTUP_FAILURE = 'FLUJO answers, but starting its workspaces failed and had not worked when time ran out, '
+  + 'so MCP servers and automations never started. Look for "workspace initialization failed" in the log.';
 
 export function readLog(file) {
   try {
@@ -355,25 +352,26 @@ async function launch(options, log) {
   const started = Date.now();
   const deadline = started + Number(options.timeout || 1800) * 1000;
   let minutes = 0;
-  let answeredAt;
+  let answers = false;
   while (Date.now() < deadline) {
     if (!isAlive(child.pid)) throw new Error(`FLUJO exited during startup. Last log lines:\n${tail(logFile)}`);
     const problem = startupProblem(readLog(logFile));
     if (problem) throw new Error(`${problem} It is still running; use "stop".`);
     const { api, page } = await probe(baseUrl);
-    if (api && page) {
-      if (!startupStillFailing(readLog(logFile))) {
-        log(`Ready: ${baseUrl}\nLog: ${logFile}`);
-        return 0;
-      }
-      answeredAt ??= Date.now();
-      if (Date.now() - answeredAt > STARTUP_RECOVERY_MS) {
-        throw new Error(`${startupFailure(STARTUP_RECOVERY_MS / 60_000)} It is still running; use "stop". Log: ${logFile}`);
-      }
+    answers = api && page;
+    if (answers && !startupStillFailing(readLog(logFile))) {
+      log(`Ready: ${baseUrl}\nLog: ${logFile}`);
+      return 0;
     }
-    if (Date.now() - started >= (minutes + 1) * 60_000) log(`Still ${mode === 'dev' ? 'compiling' : 'starting'} (${++minutes} min so far).`);
+    if (Date.now() - started >= (minutes + 1) * 60_000) {
+      minutes += 1;
+      log(answers
+        ? `FLUJO answers, but starting its workspaces failed; waiting for it to try again (${minutes} min so far).`
+        : `Still ${mode === 'dev' ? 'compiling' : 'starting'} (${minutes} min so far).`);
+    }
     await new Promise((resolve) => { setTimeout(resolve, 2_000); });
   }
+  if (answers) throw new Error(`${STARTUP_FAILURE} It is still running; use "stop". Log: ${logFile}`);
   throw new Error(`FLUJO did not become ready in time. It is still running; use "doctor" or "stop". Last log lines:\n${tail(logFile)}`);
 }
 

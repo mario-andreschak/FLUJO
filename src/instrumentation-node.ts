@@ -65,8 +65,6 @@ export async function initializeNodeRuntime(): Promise<void> {
 
     // Enumerating all workspaces ensures inactive workspaces still arm
     // automations; slow MCP connections do not hold Next's readiness gate open.
-    // In development the import can hit a chunk file that a parallel compile is
-    // still rewriting (#1642); the next attempt reads the finished file.
     return untilItWorks('workspace initialization', async () => {
       const { ensureAllWorkspacesInitialized } = await import('@/backend/init');
       await ensureAllWorkspacesInitialized();
