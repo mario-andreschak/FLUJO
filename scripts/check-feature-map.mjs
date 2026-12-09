@@ -98,7 +98,7 @@ export function checkSweepCoverage(entries, readSteps) {
       + `\`node scripts/flujo-drive.mjs open <route>\` (see "Steps the release sweep can run" in ${MAP_DIR}/README.md).`);
 }
 
-const CONDITIONAL_ASIDE = /^- \*\*(.+?)\*\*\s*\(\s*((?:only|requires?|if|when|unless|once)\b[^)]*)\)/i;
+const CONDITIONAL_ASIDE = /^- \*\*(.+?)\*\*\s*\(\s*((?:only|requires?|if|when|unless)\b[^)]*)\)/i;
 
 /**
  * The release sweep skips a driving step only when "(needs …)" follows its bold label; any other
@@ -109,7 +109,7 @@ export function checkConditionalSteps(entries) {
     const match = CONDITIONAL_ASIDE.exec(bullet.trim());
     return match ? [`${MAP_DIR}/${name} ("${match[1].replace(/:$/, '')}"): "(${match[2].trim()})" says when this step works, `
       + 'but the release sweep only skips steps marked "(needs …)", so it runs this one on a fresh instance. '
-      + `Start the parentheses with "needs", for example "(needs ${match[2].trim().replace(/^\w+\s+(?:on|with|in)?\s*/i, '')})".`] : [];
+      + 'Start the parentheses with "needs" and name what it needs, for example "(needs a FLUJO started with the FACTORY settings)".'] : [];
   }));
 }
 

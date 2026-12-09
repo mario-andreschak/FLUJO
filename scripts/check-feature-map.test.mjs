@@ -78,3 +78,11 @@ test('a driving step that works only under a condition must say "(needs …)", o
   const note = drivingEntry('- **Build and save** (one session, because a draft is lost between commands): `node scripts/flujo-drive.mjs open /waves`.');
   assert.deepEqual(checkConditionalSteps([{ name: 'waves.md', content: marked }, { name: 'other.md', content: note }]), []);
 });
+
+test('"when" and "requires" asides are caught too, and the fix names the "(needs …)" form', () => {
+  for (const aside of ['when online', 'requires a model']) {
+    const [problem] = checkConditionalSteps([{ name: 'waves.md', content: drivingEntry(`- **Look** (${aside}): open the page.`) }]);
+    assert.ok(problem.includes(`"(${aside})"`), problem);
+    assert.match(problem, /Start the parentheses with "needs"/);
+  }
+});
