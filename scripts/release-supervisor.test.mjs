@@ -709,7 +709,9 @@ const NOT_ACQUIRED = [{ message: 'The job was not acquired by Runner of type hos
 
 test('a job that never got a machine is told apart from a job that ran and failed, and the summary job it failed does not count (#1697)', async () => {
   const waited = { id: 11, name: 'Antigravity CLI (macos-latest)', status: 'completed', conclusion: 'cancelled', runner_name: '', steps: [] };
-  const summary = { id: 12, name: 'verification', status: 'completed', conclusion: 'failure', runner_name: 'GitHub Actions 1', steps: [{}] };
+  const summary = { id: 12, name: 'verification', status: 'completed', conclusion: 'failure', runner_name: 'GitHub Actions 1',
+    steps: [{ name: 'Verify exact official Node runtime', conclusion: 'success' }, { name: 'Refuse missing, skipped, cancelled or failed prerequisites', conclusion: 'failure' }] };
+  const summaryBroke = { ...summary, steps: [{ name: 'Verify exact official Node runtime', conclusion: 'failure' }] };
   const stopped = { id: 13, name: 'Claude Code (macos-latest)', status: 'completed', conclusion: 'cancelled', runner_name: '', steps: [] };
   const ranRed = { id: 14, name: 'test', status: 'completed', conclusion: 'failure', runner_name: 'GitHub Actions 2', steps: [{}] };
   const fake = (jobs, annotations) => {
@@ -726,8 +728,15 @@ test('a job that never got a machine is told apart from a job that ran and faile
 
   assert.deepEqual(await read(fake([waited, summary], { 11: NOT_ACQUIRED })), { failed: [], noMachine: ['Antigravity CLI (macos-latest)'] });
   assert.deepEqual(await read(fake([waited, summary, ranRed], { 11: NOT_ACQUIRED })), { failed: ['test'], noMachine: ['Antigravity CLI (macos-latest)'] });
-  assert.deepEqual(await read(fake([stopped, summary], { 13: [{ message: 'The run was canceled by @someone.' }] })), { failed: ['Claude Code (macos-latest)', 'verification'], noMachine: [] },
-    'a job cancelled before it started for another reason still counts as failed');
+  assert.deepEqual(await read(fake([stopped, summary], { 13: [{ message: 'The run was canceled by @someone.' }, NOT_ACQUIRED[1]] })), { failed: ['Claude Code (macos-latest)', 'verification'], noMachine: [] },
+    'a job cancelled before it started for another reason still counts as failed, although GitHub notes its Mac capacity on every Mac job');
+  assert.deepEqual(await read(fake([waited, summaryBroke], { 11: NOT_ACQUIRED })), { failed: ['verification'], noMachine: ['Antigravity CLI (macos-latest)'] },
+    'the summary job is left out only when it failed in the step that reports the others');
+  const missing = { calls: [], run: (_command, args) => {
+    if (/\/attempts\/1\/jobs/.test(args[1])) return JSON.stringify({ jobs: [waited, summary] });
+    throw Object.assign(new Error('gh: Not Found'), { stderr: 'gh: Not Found (HTTP 404)' });
+  } };
+  assert.deepEqual(await read(missing), { failed: ['Antigravity CLI (macos-latest)', 'verification'], noMachine: [] }, 'when GitHub cannot say why, the job counts as failed and the pass goes on');
   const github = fake([ranRed, summary], {});
   assert.deepEqual(await read(github), { failed: ['test', 'verification'], noMachine: [] });
   assert.equal(github.calls.some((call) => call.includes('annotations')), false, 'jobs that started are never asked about');

@@ -513,25 +513,36 @@ const runFacts = (item) => ({ id: item.id, status: item.status, conclusion: item
 
 const attemptJobs = async ({ run, runId, attempt, wait }) => (await api(run, `actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`, `reading the jobs of run ${runId}`, wait)).jobs ?? [];
 const failedNames = (jobs) => jobs.filter((job) => ['failure', 'timed_out', 'cancelled'].includes(job.conclusion)).map((job) => job.name);
-// GitHub's own words when it gave up finding a hosted machine for a job (#1697).
-const NO_MACHINE = /not acquired by Runner|capacity constraints/i;
-// A job that only reports on the others fails whenever one of them did not run.
-const SUMMARY_JOBS = { 'verify-full.yml': 'verification' };
+// GitHub's own words when it gave up finding a hosted machine for a job (#1697). Its "capacity constraints" notice is
+// on every Mac job, also on those that ran, so it says nothing about why one was cancelled.
+const NO_MACHINE = /not acquired by Runner/i;
+// A job that only reports on the others, and the step in which it fails when one of them did not run.
+const SUMMARY_JOBS = { 'verify-full.yml': { name: 'verification', step: 'Refuse missing, skipped, cancelled or failed prerequisites' } };
 const neverStarted = (job) => job.conclusion === 'cancelled' && !job.runner_name && !(job.steps?.length);
+const failedOnlyIn = (job, step) => {
+  const failedSteps = (job.steps ?? []).filter((entry) => ['failure', 'timed_out', 'cancelled'].includes(entry.conclusion));
+  return failedSteps.length > 0 && failedSteps.every((entry) => entry.name === step);
+};
 
 /**
  * What failed in one attempt: the jobs that ran and failed, and apart from them the jobs that never got a machine
  * because GitHub had none free. Only a job that never started is asked about, so that costs one call per such job.
+ * When that question cannot be answered, the job counts as failed, as it did before.
  */
 export async function attemptFailures({ run, runId, attempt, workflow, wait }) {
   const jobs = await attemptJobs({ run, runId, attempt, wait });
   const noMachine = [];
   for (const job of jobs.filter(neverStarted)) {
-    const notes = await api(run, `check-runs/${job.id}/annotations?per_page=100`, `reading why job ${job.id} did not start`, wait);
-    if (notes.some(({ message }) => NO_MACHINE.test(message ?? ''))) noMachine.push(job.name);
+    try {
+      const notes = await api(run, `check-runs/${job.id}/annotations?per_page=100`, `reading why job ${job.id} did not start`, wait);
+      if (notes.some(({ message }) => NO_MACHINE.test(message ?? ''))) noMachine.push(job.name);
+    } catch (error) {
+      if (error instanceof GitHubLoginError) throw error;
+    }
   }
-  const summary = noMachine.length > 0 ? SUMMARY_JOBS[workflow] : undefined;
-  return { failed: failedNames(jobs).filter((name) => !noMachine.includes(name) && name !== summary), noMachine };
+  const summary = SUMMARY_JOBS[workflow];
+  const onlyReported = (job) => noMachine.length > 0 && job.name === summary?.name && failedOnlyIn(job, summary.step);
+  return { failed: failedNames(jobs.filter((job) => !noMachine.includes(job.name) && !onlyReported(job))), noMachine };
 }
 /** Whether the newest attempt ran a job itself: jobs it took over from the attempt before started before it did. */
 const ranInAttempt = (item, jobs) => jobs.some((job) => job.name !== WAKE_JOB && (Array.isArray(job.steps) ? job.steps.length > 0 : !['queued', 'waiting'].includes(job.status)) && job.started_at
