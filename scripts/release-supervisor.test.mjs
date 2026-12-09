@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import YAML from 'yaml';
-import { act, checkSupervisorAwake, COMPLETE_WITHIN_MS, nextWake, planRelease, planVersion, readReleaseFacts, RETRY_PAUSES_MS, WAKE_MS } from './release-supervisor.mjs';
+import { act, attemptFailures, checkSupervisorAwake, COMPLETE_WITHIN_MS, flakyNoteText, nextWake, planRelease, planVersion, readReleaseFacts, RETRY_PAUSES_MS, WAKE_MS } from './release-supervisor.mjs';
 
 const MINUTE = 60_000;
 const NOW = Date.parse('2026-12-10T12:00:00Z');
@@ -696,4 +696,57 @@ test('the evidence issue names only superseded releases whose evidence was red (
   const actions = planRelease({ ...ctx, versions: [newer(), older({ issue: null })], evidenceRedIssue: 77 });
   assert.deepEqual(actions.map(({ kind, issue }) => [kind, issue]), [['close-issue', 77]]);
   assert.doesNotMatch(actions[0].comment, /supersedes/);
+});
+
+// --- A job GitHub found no machine for is not a race (#1697) -----
+
+const NOT_ACQUIRED = [{ message: 'The job was not acquired by Runner of type hosted even after multiple attempts' },
+  { message: 'Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.' }];
+
+test('a job that never got a machine is told apart from a job that ran and failed, and the summary job it failed does not count (#1697)', async () => {
+  const waited = { id: 11, name: 'Antigravity CLI (macos-latest)', status: 'completed', conclusion: 'cancelled', runner_name: '', steps: [] };
+  const summary = { id: 12, name: 'verification', status: 'completed', conclusion: 'failure', runner_name: 'GitHub Actions 1', steps: [{}] };
+  const stopped = { id: 13, name: 'Claude Code (macos-latest)', status: 'completed', conclusion: 'cancelled', runner_name: '', steps: [] };
+  const ranRed = { id: 14, name: 'test', status: 'completed', conclusion: 'failure', runner_name: 'GitHub Actions 2', steps: [{}] };
+  const fake = (jobs, annotations) => {
+    const calls = [];
+    return { calls, run: (_command, args) => {
+      calls.push(args[1]);
+      if (/\/attempts\/1\/jobs/.test(args[1])) return JSON.stringify({ jobs });
+      const id = /check-runs\/(\d+)\/annotations/.exec(args[1])?.[1];
+      if (id) return JSON.stringify(annotations[id] ?? []);
+      throw new Error(`unexpected ${args.join(' ')}`);
+    } };
+  };
+  const read = (github, workflow = 'verify-full.yml') => attemptFailures({ run: github.run, runId: 900, attempt: 1, workflow, wait: async () => {} });
+
+  assert.deepEqual(await read(fake([waited, summary], { 11: NOT_ACQUIRED })), { failed: [], noMachine: ['Antigravity CLI (macos-latest)'] });
+  assert.deepEqual(await read(fake([waited, summary, ranRed], { 11: NOT_ACQUIRED })), { failed: ['test'], noMachine: ['Antigravity CLI (macos-latest)'] });
+  assert.deepEqual(await read(fake([stopped, summary], { 13: [{ message: 'The run was canceled by @someone.' }] })), { failed: ['Claude Code (macos-latest)', 'verification'], noMachine: [] },
+    'a job cancelled before it started for another reason still counts as failed');
+  const github = fake([ranRed, summary], {});
+  assert.deepEqual(await read(github), { failed: ['test', 'verification'], noMachine: [] });
+  assert.equal(github.calls.some((call) => call.includes('annotations')), false, 'jobs that started are never asked about');
+});
+
+test('the flaky report lists a job GitHub found no machine for apart, in plain words and never as a possible race (#1697)', () => {
+  const owner = { conclusion: 'success', wrote: true, completedAt: ago(60), failedJobs: [] };
+  const v = released({ runs: [releaseRun({ ...owner, attempt: 2, earlierFailures: ['verify-main'] })],
+    fullChecks: { 'verify-full.yml': green({ id: 701, attempt: 3, label: 'verify-full.yml run 701', earlierFailures: [], noMachine: ['Claude Code (macos-latest)'] }),
+      'scorecard-source.yml': green({ id: 702, attempt: 2, label: 'scorecard-source.yml run 702', earlierFailures: ['scan'], noMachine: ['scan-mac'] }) } });
+  const [note] = planVersion(v, ctx).filter(({ kind }) => kind === 'flaky-note');
+  assert.deepEqual(note.lines.map((line) => line.split(':')[0]), ['Release run 500 needed 2 attempts (failed before', 'scorecard-source.yml run 702 needed 2 attempts (failed before']);
+  assert.match(note.lines[1], /scan; besides, GitHub had no machine free for scan-mac/);
+  assert.deepEqual(note.noMachine, ['verify-full.yml run 701 needed 3 attempts: GitHub had no machine free for Claude Code (macos-latest): https://github.com/mario-andreschak/FLUJO/actions/runs/701']);
+
+  const text = flakyNoteText(note);
+  const [race, notRace] = text.split('Not a race:');
+  assert.match(race, /may hide a real race/);
+  assert.doesNotMatch(race, /run 701/);
+  assert.match(notRace, /GitHub had no machine free\. These jobs waited for a machine until GitHub gave up, so they never started and no FLUJO code ran in them/);
+  assert.match(text, /<!-- release-flaky:3\.50\.0 -->$/);
+
+  const onlyWaited = flakyNoteText({ version: '3.50.0', lines: [], noMachine: note.noMachine });
+  assert.doesNotMatch(onlyWaited, /may hide a real race/, 'a release whose only reruns were waits for a machine says nothing about races');
+  assert.match(onlyWaited, /^Release 3\.50\.0 needed reruns to go green\.\n\nNot a race: GitHub had no machine free/);
 });

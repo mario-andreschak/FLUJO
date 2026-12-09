@@ -248,14 +248,33 @@ function planSuperseded(actions, v, owner, complete) {
   return actions;
 }
 
-/** Checks of the version that went green only on a rerun: one note each, because a rerun may hide a real race. */
+/**
+ * Checks of the version that went green only on a rerun: one note each, because a rerun may hide a real race. A run
+ * whose only trouble was that GitHub had no machine free ran no FLUJO code, so it is listed apart and never as a race.
+ */
 function flakyNote(v, owner) {
   if (v.flakyNoted || !green(owner)) return null;
   const reruns = [owner, v.children?.installer, v.children?.image, ...FULL_CHECKS.map((workflow) => v.fullChecks?.[workflow])]
     .filter((run) => green(run) && run.attempt > 1);
   if (reruns.length === 0) return null;
-  return { kind: 'flaky-note', version: v.version, lines: reruns.map((run) => `${run.label ?? `Run ${run.id}`} needed ${run.attempt} attempts`
-    + `${run.earlierFailures?.length ? ` (failed before: ${run.earlierFailures.join(', ')})` : ''}: ${runUrl(run.id)}`) };
+  const name = (run) => `${run.label ?? `Run ${run.id}`} needed ${run.attempt} attempts`;
+  const noMachine = (run) => (run.noMachine?.length ? `GitHub had no machine free for ${run.noMachine.join(', ')}` : '');
+  const onlyWaited = (run) => run.noMachine?.length > 0 && !run.earlierFailures?.length;
+  return { kind: 'flaky-note', version: v.version,
+    lines: reruns.filter((run) => !onlyWaited(run)).map((run) => `${name(run)}`
+      + `${run.earlierFailures?.length ? ` (failed before: ${run.earlierFailures.join(', ')}${run.noMachine?.length ? `; besides, ${noMachine(run)}` : ''})` : ''}: ${runUrl(run.id)}`),
+    noMachine: reruns.filter(onlyWaited).map((run) => `${name(run)}: ${noMachine(run)}: ${runUrl(run.id)}`) };
+}
+
+/** The text of a flaky note: possible races first, then the jobs that never got a machine, which are not races. */
+export function flakyNoteText({ version, lines = [], noMachine = [] }) {
+  const parts = [`Release ${version} needed reruns to go green.`];
+  if (lines.length > 0) parts.push(`A check that fails once and passes on a rerun may hide a real race:\n\n${lines.map((line) => `- ${line}`).join('\n')}`);
+  if (noMachine.length > 0) {
+    parts.push(`Not a race: GitHub had no machine free. These jobs waited for a machine until GitHub gave up, so they never started and no FLUJO code ran in them. `
+      + `Running them again was the fix:\n\n${noMachine.map((line) => `- ${line}`).join('\n')}`);
+  }
+  return `${parts.join('\n\n')}\n\n<!-- release-flaky:${version} -->`;
 }
 
 /**
@@ -451,7 +470,7 @@ export async function act({ run, facts, actions, dryRun = false, log = console.l
         await gh(['issue', 'comment', String(facts.evidenceRedIssue), ...repo, '--body', text], 'commenting on the evidence issue');
       }
     } else if (action.kind === 'flaky-note') {
-      const text = `Release ${action.version} needed reruns to go green. A check that fails once and passes on a rerun may hide a real race:\n\n${action.lines.map((line) => `- ${line}`).join('\n')}\n\n<!-- release-flaky:${action.version} -->`;
+      const text = flakyNoteText(action);
       if (facts.flakyIssue) await gh(['issue', 'comment', String(facts.flakyIssue), ...repo, '--body', text], 'noting the reruns');
       else await gh(['issue', 'create', ...repo, '--title', 'Checks that needed a rerun during a release', ...(await label(FLAKY_LABEL)), '--assignee', OWNER, '--body', text], 'noting the reruns');
     }
@@ -470,7 +489,26 @@ const runFacts = (item) => ({ id: item.id, status: item.status, conclusion: item
 
 const attemptJobs = async ({ run, runId, attempt, wait }) => (await api(run, `actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`, `reading the jobs of run ${runId}`, wait)).jobs ?? [];
 const failedNames = (jobs) => jobs.filter((job) => ['failure', 'timed_out', 'cancelled'].includes(job.conclusion)).map((job) => job.name);
-const failedJobNames = async (input) => failedNames(await attemptJobs(input));
+// GitHub's own words when it gave up finding a hosted machine for a job (#1697).
+const NO_MACHINE = /not acquired by Runner|capacity constraints/i;
+// A job that only reports on the others fails whenever one of them did not run.
+const SUMMARY_JOBS = { 'verify-full.yml': 'verification' };
+const neverStarted = (job) => job.conclusion === 'cancelled' && !job.runner_name && !(job.steps?.length);
+
+/**
+ * What failed in one attempt: the jobs that ran and failed, and apart from them the jobs that never got a machine
+ * because GitHub had none free. Only a job that never started is asked about, so that costs one call per such job.
+ */
+export async function attemptFailures({ run, runId, attempt, workflow, wait }) {
+  const jobs = await attemptJobs({ run, runId, attempt, wait });
+  const noMachine = [];
+  for (const job of jobs.filter(neverStarted)) {
+    const notes = await api(run, `check-runs/${job.id}/annotations?per_page=100`, `reading why job ${job.id} did not start`, wait);
+    if (notes.some(({ message }) => NO_MACHINE.test(message ?? ''))) noMachine.push(job.name);
+  }
+  const summary = noMachine.length > 0 ? SUMMARY_JOBS[workflow] : undefined;
+  return { failed: failedNames(jobs).filter((name) => !noMachine.includes(name) && name !== summary), noMachine };
+}
 /** Whether the newest attempt ran a job itself: jobs it took over from the attempt before started before it did. */
 const ranInAttempt = (item, jobs) => jobs.some((job) => job.name !== WAKE_JOB && (Array.isArray(job.steps) ? job.steps.length > 0 : !['queued', 'waiting'].includes(job.status)) && job.started_at
   && Date.parse(job.started_at) >= Date.parse(item.run_started_at ?? item.created_at));
@@ -548,8 +586,12 @@ export async function readVersionFacts({ run, version, mainSha, releaseRuns, evi
       facts.assets = [];
     }
     if (!facts.flakyNoted) {
-      for (const entry of [owner, facts.children.installer, facts.children.image, ...FULL_CHECKS.map((workflow) => facts.fullChecks[workflow])].filter((r) => r?.attempt > 1)) {
-        entry.earlierFailures = [...new Set((await Promise.all(Array.from({ length: entry.attempt - 1 }, (_, index) => failedJobNames({ run, runId: entry.id, attempt: index + 1, wait })))).flat())];
+      const followed = [[owner, RELEASE_WORKFLOW], [facts.children.installer, 'installer.yml'], [facts.children.image, 'publish-image.yml'],
+        ...FULL_CHECKS.map((workflow) => [facts.fullChecks[workflow], workflow])];
+      for (const [entry, workflow] of followed.filter(([r]) => r?.attempt > 1)) {
+        const attempts = await Promise.all(Array.from({ length: entry.attempt - 1 }, (_, index) => attemptFailures({ run, runId: entry.id, attempt: index + 1, workflow, wait })));
+        entry.earlierFailures = [...new Set(attempts.flatMap((item) => item.failed))];
+        entry.noMachine = [...new Set(attempts.flatMap((item) => item.noMachine))];
       }
     }
   }
