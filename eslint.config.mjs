@@ -254,8 +254,10 @@ export default defineConfig([
     files: [
       '__tests__/enduringAgents/**/*.{js,jsx,ts,tsx,cjs,mjs}',
       '__tests__/helpers/**/*.{js,jsx,ts,tsx,cjs,mjs}',
+      '__tests__/mcp/**/*.{js,jsx,ts,tsx,cjs,mjs}',
       '__tests__/model/**/*.{js,jsx,ts,tsx,cjs,mjs}',
       '__tests__/scheduler/**/*.{js,jsx,ts,tsx,cjs,mjs}',
+      '__tests__/security/**/*.{js,jsx,ts,tsx,cjs,mjs}',
     ],
     plugins: { flujo },
     rules: {

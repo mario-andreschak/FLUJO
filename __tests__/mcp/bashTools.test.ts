@@ -12,6 +12,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { spawn as spawnPty, type IPty } from '@lydell/node-pty';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { itWithRealShell, requireRealShellResult } from '../helpers/childProcessCapability';
+import { waitForCalls } from '../helpers/waitFor';
 
 jest.mock('node:child_process', () => {
   const actual = jest.requireActual<typeof import('node:child_process')>('node:child_process');
@@ -596,9 +597,7 @@ describe('bash shell selection (issues #225, #327)', () => {
         undefined,
         { signal: controller.signal },
       );
-      for (let attempt = 0; attempt < 100 && mockedSpawn.mock.calls.length < 2; attempt += 1) {
-        await new Promise<void>((resolve) => setTimeout(resolve, 5));
-      }
+      await waitForCalls(mockedSpawn, 2);
       expect(mockedSpawn.mock.calls).toHaveLength(2);
       controller.abort();
       const cancelled = await pending;

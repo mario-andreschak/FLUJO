@@ -10,6 +10,7 @@ import { EventEmitter } from 'events';
 import { PassThrough } from 'stream';
 import { spawn, type ChildProcess } from 'node:child_process';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { waitUntil } from '../helpers/waitFor';
 
 jest.mock('node:child_process', () => {
   const actual = jest.requireActual<typeof import('node:child_process')>('node:child_process');
@@ -118,9 +119,9 @@ describe('output flood control', () => {
       }));
       expect(payload.outputFile).toBe(absolute);
       expect(payload.outputBytes as number).toBeGreaterThan(0);
-      // Give the write stream a tick to flush.
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      expect(await fsp.readFile(absolute, 'utf8')).toBe(full);
+      const spooled = () => fsp.readFile(absolute, 'utf8').catch(() => '');
+      await waitUntil(async () => (await spooled()).length >= full.length, { waitingFor: 'the spooled output file' });
+      expect(await spooled()).toBe(full);
     } finally {
       await fsp.rm(absolute, { force: true });
     }

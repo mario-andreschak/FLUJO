@@ -11,6 +11,7 @@ import { handleModernFlowsMcpRequest, isLegacyFlowsMcpRequest } from '@/backend/
 import { executionExtensionAdapter, hasExecutionExtensionContext } from '@/backend/execution/extensions';
 import { CallToolResultV2Schema, CreateTaskResultV2Schema, GetTaskResultV2Schema } from '@modelcontextprotocol/ext-tasks/core/v2';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { waitForCalls, waitUntil } from '../helpers/waitFor';
 
 // Keep the real HTTP SDK, extension codecs, durable store and private policy.
 // Controlled work makes cancellation/authorization races deterministic without
@@ -73,23 +74,23 @@ async function dispatch(method: string, params: Record<string, unknown> = {}, op
  * that a reader holds open is refused briefly, so retry it. */
 async function persist() {
   fs.writeFileSync(`${policyPath}.new`, JSON.stringify(policy), { mode: 0o600 });
-  for (let attempt = 1; ; attempt += 1) {
-    try { fs.renameSync(`${policyPath}.new`, policyPath); return; }
+  await waitUntil(() => {
+    try { fs.renameSync(`${policyPath}.new`, policyPath); return true; }
     catch (error) {
-      if (attempt >= 50 || !['EPERM', 'EBUSY', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
-      await new Promise(resolve => setTimeout(resolve, 10));
+      if (!['EPERM', 'EBUSY', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+      return false;
     }
-  }
+  }, { timeoutMs: 10_000, waitingFor: 'the owner policy file to be replaced' });
 }
 async function waitFor(taskId: string, status: string, form = false): Promise<Record<string, unknown>> {
-  const until = Date.now() + 7000;
-  while (Date.now() < until) {
+  let reached: Record<string, unknown> | undefined;
+  await waitUntil(async () => {
     const value = await dispatch('tasks/get', { taskId }, { tasks: true, form });
     if (value.body.error) throw new Error(value.body.error.message);
-    if (value.body.result?.status === status) return value.body.result;
-    await new Promise(resolve => setTimeout(resolve, 25));
-  }
-  throw new Error(`Task did not reach ${status}`);
+    if (value.body.result?.status === status) reached = value.body.result;
+    return reached !== undefined;
+  }, { waitingFor: `the task to reach ${status}` });
+  return reached!;
 }
 function deferred<T>() { let resolve!: (value: T) => void;
   const promise = new Promise<T>(yes => { resolve = yes; }); return { promise, resolve }; }
@@ -330,9 +331,12 @@ describe('modern Flows Tasks through actual SDK HTTP serving', () => {
       await gate.promise; await options.assertAuthorized(); ranEffect = true; return { content: [] };
     });
     const task = await create();
+    // The detached run has started and holds at the gate, past its first authority check.
+    await waitForCalls(mockRun);
     policy.credentials[0].revokedAt = Date.now(); await persist();
     expect((await dispatch('tasks/get', { taskId: task.taskId }, { tasks: true })).status).toBe(401);
-    gate.resolve(); await new Promise(resolve => setTimeout(resolve, 150));
+    gate.resolve();
+    await Promise.allSettled(mockRun.mock.results.map(result => result.value));
     expect(ranEffect).toBe(false);
   });
 

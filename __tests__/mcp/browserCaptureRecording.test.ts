@@ -6,8 +6,27 @@ import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { bundledMcpEntry } from '../helpers/bundledMcpEntry';
+import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(45_000);
+
+type RecordingStatus = { audioBytes?: number; running?: boolean };
+
+async function recordingStatus(client: Client, args: Record<string, unknown>): Promise<RecordingStatus> {
+  const status = await client.callTool({ name: 'browser_record_status', arguments: args });
+  return status.structuredContent as RecordingStatus;
+}
+
+/** Resolve once the recording has written audio, the sign the page's tone reached it. */
+const audioRecorded = (client: Client, args: Record<string, unknown>) => waitUntil(
+  async () => ((await recordingStatus(client, args)).audioBytes ?? 0) > 0,
+  { waitingFor: 'recorded audio' },
+);
+
+const stoppedByItself = (client: Client, args: Record<string, unknown>) => waitUntil(
+  async () => (await recordingStatus(client, args)).running === false,
+  { waitingFor: 'the timed recording to stop by itself' },
+);
 
 function processEnv(extra: Record<string, string>): Record<string, string> {
   return {
@@ -153,14 +172,10 @@ describe('browser capture and recording process boundary', () => {
         name: 'browser_click',
         arguments: { sessionId: recordingId, selector: '#tone' },
       });
-      await new Promise((resolve) => setTimeout(resolve, 700));
-      const running = await client.callTool({
-        name: 'browser_record_status',
-        arguments: { recordingId },
-      });
-      expect((running.structuredContent as { audioBytes: number }).audioBytes).toBeGreaterThan(0);
+      await audioRecorded(client, { recordingId });
 
-      await new Promise((resolve) => setTimeout(resolve, 1_100));
+      // Stop only once the recording's own timer has stopped it, the race this test covers.
+      await stoppedByItself(client, { recordingId });
       const stopped = await client.callTool(
         { name: 'browser_record_stop', arguments: { recordingId } },
         undefined,
@@ -293,8 +308,7 @@ describe('browser capture and recording process boundary', () => {
       await call('browser_click', { sessionId, selector: '#tone' });
       const during = await call('browser_screenshot', { sessionId });
       expect(during).toMatchObject({ recordingId: started.recordingId, recordingGeometry: expect.objectContaining({ viewportPolicy: 'fixed' }) });
-      await new Promise((resolve) => setTimeout(resolve, 1_200));
-      expect((await call('browser_record_status', { sessionId })).audioBytes as number).toBeGreaterThan(0);
+      await audioRecorded(client, { sessionId });
 
       const stopped = await call('browser_record_stop', { sessionId });
       expect(stopped).toMatchObject({

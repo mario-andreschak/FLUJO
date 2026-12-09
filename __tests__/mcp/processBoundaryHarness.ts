@@ -7,6 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { LoggingMessageNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
+import { waitUntil } from '../helpers/waitFor';
 
 export interface ProcessIdentity {
   pid: number;
@@ -50,23 +51,25 @@ export function cleanEnv(extra: Environment = {}): CleanEnvironment {
 export async function waitFor<T>(
   operation: () => Promise<T> | T,
   accept: (value: T) => boolean,
-  options: { timeoutMs?: number; intervalMs?: number; description?: string } = {},
+  options: { timeoutMs?: number; description?: string } = {},
 ): Promise<T> {
-  const timeoutMs = options.timeoutMs ?? 15_000;
-  const intervalMs = options.intervalMs ?? 50;
-  const deadline = Date.now() + timeoutMs;
+  let accepted: { value: T } | undefined;
   let lastError: unknown;
-  while (Date.now() < deadline) {
-    try {
-      const value = await operation();
-      if (accept(value)) return value;
-    } catch (error) {
-      lastError = error;
-    }
-    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  try {
+    await waitUntil(async () => {
+      try {
+        const value = await operation();
+        if (accept(value)) accepted = { value };
+      } catch (error) {
+        lastError = error;
+      }
+      return accepted !== undefined;
+    }, { timeoutMs: options.timeoutMs ?? 15_000, waitingFor: options.description });
+  } catch (error) {
+    const suffix = lastError instanceof Error ? ` Last error: ${lastError.message}` : '';
+    throw new Error(`${error instanceof Error ? error.message : String(error)}.${suffix}`);
   }
-  const suffix = lastError instanceof Error ? ` Last error: ${lastError.message}` : '';
-  throw new Error(`Timed out waiting for ${options.description ?? 'condition'}.${suffix}`);
+  return accepted!.value;
 }
 
 export async function reservePort(): Promise<number> {
@@ -198,7 +201,7 @@ export async function startProductionFlujo(entrypoint: string): Promise<RunningF
         return response.status;
       },
       (status) => status === 200,
-      { timeoutMs: 45_000, intervalMs: 200, description: `FLUJO readiness at ${baseUrl}` },
+      { timeoutMs: 45_000, description: `FLUJO readiness at ${baseUrl}` },
     );
   } catch (error) {
     child.kill('SIGTERM');

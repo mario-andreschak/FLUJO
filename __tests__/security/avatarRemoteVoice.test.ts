@@ -36,6 +36,7 @@ import { issueOwnerCredential, type OwnerPolicy } from '@/backend/services/secur
 import { workspaceExists, getCurrentWorkspace } from '@/utils/workspace';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { setWorkerBootstrapStatus, type WorkerBootstrapStatus } from '@/backend/services/workspace/workerMode';
+import { waitUntil } from '../helpers/waitFor';
 
 type Handler = Parameters<typeof withRemoteAvatarRoute>[0];
 type Trusted = Parameters<Handler>[1];
@@ -61,13 +62,8 @@ function deferred<T>() {
   const promise = new Promise<T>(done => { resolve = done; });
   return { promise, resolve };
 }
-async function eventually(check: () => boolean, timeout = 2500) {
-  const deadline = Date.now() + timeout;
-  while (!check()) {
-    if (Date.now() >= deadline) throw new Error('Bounded fixture observation timed out');
-    await new Promise(resolve => setTimeout(resolve, 20));
-  }
-}
+const eventually = (check: () => boolean, timeoutMs = 2500) =>
+  waitUntil(check, { timeoutMs, waitingFor: 'the bounded fixture observation' });
 function request(extra: Record<string, string> = {}, url = `https://voice.example.test${ROUTE}`, bearer: string | null = token) {
   return new Request(url, { method: 'POST', headers: {
     origin: 'https://voice.example.test', 'content-type': 'application/json',
