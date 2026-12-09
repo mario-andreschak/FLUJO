@@ -146,6 +146,19 @@ export function extractRetryErrorFacts(error: unknown): RetryErrorFacts {
   };
 }
 
+const USED_UP_SIGNATURE = /insufficient[\s_-]?(quota|credits?|balance)|allowance|out of credits|credit balance/i;
+
+/**
+ * True when a provider error says the account's usage, rate or credit limit
+ * is reached, so hints about model names or keys would only mislead.
+ */
+export function looksLikeUsageLimit(error: { status?: number; code?: string; type?: string; message?: string } | undefined): boolean {
+  if (!error) return false;
+  if (error.status === 429) return true;
+  const text = `${error.code ?? ''} ${error.type ?? ''} ${error.message ?? ''}`;
+  return LIMIT_SIGNATURE.test(text) || USED_UP_SIGNATURE.test(text);
+}
+
 /**
  * True when the failure carries the session/usage/rate-limit signature this
  * feature targets. Status 429 counts on its own; otherwise the provider must

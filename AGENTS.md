@@ -50,9 +50,11 @@ Changed an API route? Run `npm run check:routes`: unlock gate, multi-user kind,
 record ids and `docs/api-reference/routes.md`.
 
 Merging before CI finishes? Run `node scripts/test-related.mjs` first: it runs
-your changed tests and every existing test that imports a file your branch
-changed, not only the tests you wrote (`--transitive` for everything that
-depends on it, when the machine is not shared).
+the quick repository checks CI runs on every pull request (read from
+`.github/workflows/verify.yml`), your changed tests and every existing test
+that imports a file your branch changed, not only the tests you wrote
+(`--transitive` for everything that depends on it, when the machine is not
+shared). A failed check says which command fixes it.
 
 Code that already broke a rule when the rule arrived is listed in
 `eslint-suppressions.json`. That list only shrinks: ESLint fails on entries

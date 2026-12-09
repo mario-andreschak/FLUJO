@@ -1,5 +1,6 @@
 const localGuard = jest.fn();
 const readSnapshot = jest.fn();
+const configured = jest.fn();
 
 jest.mock('@/app/api/_workspace', () => ({ withWorkspaceRoute: (handler: unknown) => handler }));
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: jest.fn(async () => null) }));
@@ -8,6 +9,7 @@ jest.mock('@/utils/http/localRequest', () => ({
 }));
 jest.mock('@/backend/services/factory/observatorySnapshot', () => ({
   readFactoryObservatorySnapshot: () => readSnapshot(),
+  factoryObservatoryConfigured: () => configured(),
 }));
 
 import { GET } from '@/app/api/factory-observatory/route';
@@ -37,4 +39,15 @@ test('returns explicit unavailable state and never includes the bearer', async (
   expect(available.status).toBe(200);
   expect(available.headers.get('cache-control')).toBe('no-store');
   expect(await available.json()).toEqual({ factoryId: 'world-swarm', cells: [{ id: 'root' }], revision: 3 });
+});
+
+test('says whether FACTORY is set up without reaching it, so Waves can hide the FACTORY view (#1569)', async () => {
+  const status = new Request('http://127.0.0.1/api/factory-observatory?status', { headers: { host: '127.0.0.1' } });
+  for (const value of [false, true]) {
+    configured.mockReturnValueOnce(value);
+    const response = await GET(status);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ configured: value });
+  }
+  expect(readSnapshot).not.toHaveBeenCalled();
 });

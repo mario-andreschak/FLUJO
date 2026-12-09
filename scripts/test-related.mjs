@@ -9,12 +9,16 @@
 // and those an npm script runs that read package.json or the lockfile run whenever either changed, so a
 // version bump meets its pins before merging.
 //
+// First it runs the quick repository checks CI's lint and workflow-contract jobs run (scripts/repository-checks.mjs
+// reads them from the CI workflow), so a change to docs, a ceiling or a rule file cannot turn main red either.
+//
 // By default it runs the changed test files and every test that imports a changed file directly. A core
 // file can relate to most of the suite through its importers; --transitive runs all of those (Jest's
 // --findRelatedTests), for when the machine is not shared.
 import { execFileSync, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { repositoryChecks } from './repository-checks.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RUNNER = path.join(ROOT, 'scripts', 'run-local-jest.cjs');
@@ -115,6 +119,15 @@ export function directTests(files, git) {
   return [...new Set([...changedTests, ...lines(importers)])];
 }
 
+/** What the narrowed ESLint run needs: files deleted or renamed away since the merge base, and files importing a changed one. */
+export function lintScope({ mergeBase, paths, git }) {
+  const removed = lines(git(['diff', '--name-only', '--no-renames', '--diff-filter=D', mergeBase]));
+  const sources = paths.filter((file) => CODE.test(file));
+  if (!sources.length) return { removed, importers: [] };
+  const patterns = [...new Set(sources.map(importName))].flatMap((name) => ['-e', importPattern(name)]);
+  return { removed, importers: grepFiles(git, ['--untracked', '-l', '-E', ...patterns], ['src', '__tests__', 'scripts']) };
+}
+
 export function testFiles(listing) {
   return [...new Set(lines(listing).filter((line) => TEST_FILE.test(line)))];
 }
@@ -152,15 +165,17 @@ function listTests(extra) {
   return testFiles(result.stdout);
 }
 
-function main(argv = process.argv.slice(2)) {
+async function main(argv = process.argv.slice(2)) {
   const { base, transitive, jestArgs } = parseArgs(argv);
   const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
   const paths = changedPaths({ base, git });
+  const mergeBase = git(['merge-base', base, 'HEAD']).trim();
+  const checksFailed = await repositoryChecks({ paths, mergeBase, ...lintScope({ mergeBase, paths, git }) });
   const files = paths.filter((file) => CODE.test(file));
   const suites = nodeTests(paths, git);
   if (!files.length && !suites.length) {
     console.log(`No code changed since ${base}, so no test relates to this branch.`);
-    return 0;
+    return checksFailed ? 1 : 0;
   }
   let tests = [];
   if (files.length) tests = transitive ? listTests(['--findRelatedTests', ...files]) : jestOwn(directTests(files, git), listTests([]));
@@ -174,14 +189,13 @@ function main(argv = process.argv.slice(2)) {
     const run = spawnSync(process.execPath, ['--test', ...batch], { cwd: ROOT, stdio: 'inherit', windowsHide: true });
     if (run.status !== 0) failed += 1;
   }
-  return failed ? 1 : 0;
+  if (checksFailed) console.log(`\n${checksFailed} repository check(s) failed; what fixes them is printed above the tests.`);
+  return failed || checksFailed ? 1 : 0;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  try {
-    process.exitCode = main();
-  } catch (error) {
+  main().then((code) => { process.exitCode = code; }, (error) => {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
-  }
+  });
 }

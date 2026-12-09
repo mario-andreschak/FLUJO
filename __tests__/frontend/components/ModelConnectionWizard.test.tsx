@@ -410,7 +410,8 @@ describe('ModelConnectionWizard', () => {
       ApiKey: 'sk-or-test',
     });
     expect(await screen.findByText(/AI connections saved/i)).toBeInTheDocument();
-    expect(screen.getByText(/These connections have not been tested/)).toHaveTextContent('Test model');
+    expect(screen.getByText(/These connections have not been tested/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Test / })).toBeInTheDocument();
     expect(screen.queryByText(/your ai is ready to flow/i)).not.toBeInTheDocument();
     expect(global.fetch).not.toHaveBeenCalledWith('/api/model/test', expect.anything());
   });

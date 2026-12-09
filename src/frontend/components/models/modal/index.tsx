@@ -52,6 +52,7 @@ import { useAskFlujoPage } from '@/frontend/contexts/AskFlujoContext';
 import type { AskFlujoUiAction } from '@/frontend/types/askFlujo';
 import { highlightAskFlujoElement } from '@/frontend/utils/askFlujoActions';
 import DialogHeaderActions from '@/frontend/components/shared/DialogHeaderActions';
+import AdvancedSection from '@/frontend/components/shared/AdvancedSection';
 
 const log = createLogger('frontend/components/models/modal');
 
@@ -961,196 +962,198 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
                   loadingText={t('models.modal.loadingModels')}
                 />
 
-                <TextField
-                  name="description"
-                  margin="dense"
-                  label={t('models.modal.description')}
-                  fullWidth
-                  multiline
-                  rows={3}
-                  value={formState.description || ''}
-                  onChange={(e) => handleChange('description', e.target.value)}
-                />
-
-                {configurationCapabilities.creativity && (
+                <AdvancedSection id="model-form" forceOpen={!!errors.temperature} sx={{ mt: 1 }}>
                   <TextField
-                    name="temperature"
+                    name="description"
                     margin="dense"
-                    label={t('models.modal.creativity')}
+                    label={t('models.modal.description')}
                     fullWidth
-                    type="number"
-                    value={formState.temperature ?? ''}
-                    onChange={(e) => handleChange('temperature', e.target.value)}
-                    error={!!errors.temperature}
-                    slotProps={{ htmlInput: configurationCapabilities.creativity }}
-                    helperText={errors.temperature || t('models.modal.creativityHelp', {
-                      min: configurationCapabilities.creativity.min,
-                      max: configurationCapabilities.creativity.max,
-                    })}
+                    multiline
+                    rows={3}
+                    value={formState.description || ''}
+                    onChange={(e) => handleChange('description', e.target.value)}
                   />
-                )}
 
-                {configurationCapabilities.keepsUnusedCreativity && savedCreativity && (
-                  <Alert severity="info" sx={{ mt: 1 }}>
-                    {t('models.modal.creativityUnusedForClaude', { value: savedCreativity })}
-                  </Alert>
-                )}
+                  {configurationCapabilities.creativity && (
+                    <TextField
+                      name="temperature"
+                      margin="dense"
+                      label={t('models.modal.creativity')}
+                      fullWidth
+                      type="number"
+                      value={formState.temperature ?? ''}
+                      onChange={(e) => handleChange('temperature', e.target.value)}
+                      error={!!errors.temperature}
+                      slotProps={{ htmlInput: configurationCapabilities.creativity }}
+                      helperText={errors.temperature || t('models.modal.creativityHelp', {
+                        min: configurationCapabilities.creativity.min,
+                        max: configurationCapabilities.creativity.max,
+                      })}
+                    />
+                  )}
 
-                {configurationCapabilities.effortLevels && (
-                  <FormControl fullWidth margin="dense">
-                    <InputLabel id="reasoning-effort-label">{t('models.modal.effort')}</InputLabel>
-                    <Select
-                      name="reasoningEffort"
-                      labelId="reasoning-effort-label"
-                      label={t('models.modal.effort')}
-                      value={formState.reasoningEffort || ''}
-                      onChange={(e) => setFormState(prev => ({
-                        ...prev,
-                        reasoningEffort: e.target.value
-                          ? e.target.value as Model['reasoningEffort']
-                          : undefined,
-                      }))}
-                    >
-                      <MenuItem value=""><em>{t('models.modal.providerDefault')}</em></MenuItem>
-                      {configurationCapabilities.effortLevels.map(level => (
-                        <MenuItem key={level} value={level}>
-                          {levelLabel(level)}
-                        </MenuItem>
-                      ))}
-                    </Select>
-                    <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, ml: 1.75 }}>
-                      {t('models.modal.effortHelp')}
-                    </Typography>
-                  </FormControl>
-                )}
+                  {configurationCapabilities.keepsUnusedCreativity && savedCreativity && (
+                    <Alert severity="info" sx={{ mt: 1 }}>
+                      {t('models.modal.creativityUnusedForClaude', { value: savedCreativity })}
+                    </Alert>
+                  )}
 
-                {configurationCapabilities.thinkingLevels && (
-                  <FormControl fullWidth margin="dense">
-                    <InputLabel id="thinking-level-label">{t('models.modal.thinkingLevel')}</InputLabel>
-                    <Select
-                      name="thinkingLevel"
-                      labelId="thinking-level-label"
-                      label={t('models.modal.thinkingLevel')}
-                      value={formState.thinkingLevel || ''}
-                      onChange={(e) => setFormState(prev => ({
-                        ...prev,
-                        thinkingLevel: e.target.value
-                          ? e.target.value as Model['thinkingLevel']
-                          : undefined,
-                      }))}
-                    >
-                      <MenuItem value=""><em>{t('models.modal.providerDefault')}</em></MenuItem>
-                      {configurationCapabilities.thinkingLevels.map(level => (
-                        <MenuItem key={level} value={level}>
-                          {levelLabel(level)}
-                        </MenuItem>
-                      ))}
-                    </Select>
-                  </FormControl>
-                )}
+                  {configurationCapabilities.effortLevels && (
+                    <FormControl fullWidth margin="dense">
+                      <InputLabel id="reasoning-effort-label">{t('models.modal.effort')}</InputLabel>
+                      <Select
+                        name="reasoningEffort"
+                        labelId="reasoning-effort-label"
+                        label={t('models.modal.effort')}
+                        value={formState.reasoningEffort || ''}
+                        onChange={(e) => setFormState(prev => ({
+                          ...prev,
+                          reasoningEffort: e.target.value
+                            ? e.target.value as Model['reasoningEffort']
+                            : undefined,
+                        }))}
+                      >
+                        <MenuItem value=""><em>{t('models.modal.providerDefault')}</em></MenuItem>
+                        {configurationCapabilities.effortLevels.map(level => (
+                          <MenuItem key={level} value={level}>
+                            {levelLabel(level)}
+                          </MenuItem>
+                        ))}
+                      </Select>
+                      <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, ml: 1.75 }}>
+                        {t('models.modal.effortHelp')}
+                      </Typography>
+                    </FormControl>
+                  )}
 
-                {configurationCapabilities.thinkingBudget && (
+                  {configurationCapabilities.thinkingLevels && (
+                    <FormControl fullWidth margin="dense">
+                      <InputLabel id="thinking-level-label">{t('models.modal.thinkingLevel')}</InputLabel>
+                      <Select
+                        name="thinkingLevel"
+                        labelId="thinking-level-label"
+                        label={t('models.modal.thinkingLevel')}
+                        value={formState.thinkingLevel || ''}
+                        onChange={(e) => setFormState(prev => ({
+                          ...prev,
+                          thinkingLevel: e.target.value
+                            ? e.target.value as Model['thinkingLevel']
+                            : undefined,
+                        }))}
+                      >
+                        <MenuItem value=""><em>{t('models.modal.providerDefault')}</em></MenuItem>
+                        {configurationCapabilities.thinkingLevels.map(level => (
+                          <MenuItem key={level} value={level}>
+                            {levelLabel(level)}
+                          </MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
+                  )}
+
+                  {configurationCapabilities.thinkingBudget && (
+                    <TextField
+                      name="thinkingBudget"
+                      margin="dense"
+                      label={t('models.modal.thinkingBudget')}
+                      fullWidth
+                      type="number"
+                      value={formState.thinkingBudget ?? ''}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const parsed = raw === '' ? undefined : Number(raw);
+                        setFormState(prev => ({
+                          ...prev,
+                          thinkingBudget: parsed !== undefined && Number.isFinite(parsed) && parsed >= -1
+                            ? Math.floor(parsed)
+                            : undefined,
+                        }));
+                      }}
+                      slotProps={{ htmlInput: { min: -1, step: 1 } }}
+                      helperText={t('models.modal.thinkingBudgetHelp')}
+                    />
+                  )}
+
+                  {configurationCapabilities.priority && (
+                    <FormControl fullWidth margin="dense">
+                      <InputLabel id="service-tier-label">{t('models.modal.priority')}</InputLabel>
+                      <Select
+                        name="serviceTier"
+                        labelId="service-tier-label"
+                        label={t('models.modal.priority')}
+                        value={formState.serviceTier || 'default'}
+                        onChange={(e) => setFormState(prev => ({
+                          ...prev,
+                          serviceTier: e.target.value as Model['serviceTier'],
+                        }))}
+                      >
+                        <MenuItem value="default">{t('models.modal.standard')}</MenuItem>
+                        <MenuItem value="priority">{t('models.modal.priorityFaster')}</MenuItem>
+                      </Select>
+                      <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, ml: 1.75 }}>
+                        {t('models.modal.priorityHelp')}
+                      </Typography>
+                    </FormControl>
+                  )}
+
                   <TextField
-                    name="thinkingBudget"
+                    name="contextWindow"
                     margin="dense"
-                    label={t('models.modal.thinkingBudget')}
+                    label={t('models.modal.contextWindow')}
                     fullWidth
                     type="number"
-                    value={formState.thinkingBudget ?? ''}
+                    value={formState.contextWindow ?? ''}
                     onChange={(e) => {
                       const raw = e.target.value;
                       const parsed = raw === '' ? undefined : Number(raw);
                       setFormState(prev => ({
                         ...prev,
-                        thinkingBudget: parsed !== undefined && Number.isFinite(parsed) && parsed >= -1
-                          ? Math.floor(parsed)
-                          : undefined,
+                        contextWindow: parsed !== undefined && Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : undefined,
                       }));
                     }}
-                    slotProps={{ htmlInput: { min: -1, step: 1 } }}
-                    helperText={t('models.modal.thinkingBudgetHelp')}
+                    helperText={t('models.modal.contextWindowHelp')}
                   />
-                )}
 
-                {configurationCapabilities.priority && (
-                  <FormControl fullWidth margin="dense">
-                    <InputLabel id="service-tier-label">{t('models.modal.priority')}</InputLabel>
-                    <Select
-                      name="serviceTier"
-                      labelId="service-tier-label"
-                      label={t('models.modal.priority')}
-                      value={formState.serviceTier || 'default'}
-                      onChange={(e) => setFormState(prev => ({
-                        ...prev,
-                        serviceTier: e.target.value as Model['serviceTier'],
-                      }))}
-                    >
-                      <MenuItem value="default">{t('models.modal.standard')}</MenuItem>
-                      <MenuItem value="priority">{t('models.modal.priorityFaster')}</MenuItem>
-                    </Select>
-                    <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, ml: 1.75 }}>
-                      {t('models.modal.priorityHelp')}
-                    </Typography>
-                  </FormControl>
-                )}
-
-                <TextField
-                  name="contextWindow"
-                  margin="dense"
-                  label={t('models.modal.contextWindow')}
-                  fullWidth
-                  type="number"
-                  value={formState.contextWindow ?? ''}
-                  onChange={(e) => {
-                    const raw = e.target.value;
-                    const parsed = raw === '' ? undefined : Number(raw);
-                    setFormState(prev => ({
-                      ...prev,
-                      contextWindow: parsed !== undefined && Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : undefined,
-                    }));
-                  }}
-                  helperText={t('models.modal.contextWindowHelp')}
-                />
-
-                <TextField
-                  name="maxTurns"
-                  margin="dense"
-                  label={t('models.modal.maxTurns')}
-                  fullWidth
-                  type="number"
-                  value={formState.maxTurns ?? ''}
-                  onChange={(e) => {
-                    const raw = e.target.value;
-                    const parsed = raw === '' ? undefined : Number(raw);
-                    setFormState(prev => ({
-                      ...prev,
-                      maxTurns: parsed !== undefined && Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : undefined,
-                    }));
-                  }}
-                  slotProps={{ htmlInput: { min: 1 } }}
-                  helperText={t('models.modal.maxTurnsHelp')}
-                />
-
-                {configurationCapabilities.maxOutputTokens && (
                   <TextField
-                    name="maxTokens"
+                    name="maxTurns"
                     margin="dense"
-                    label={t('models.modal.maxOutputTokens')}
+                    label={t('models.modal.maxTurns')}
                     fullWidth
                     type="number"
-                    value={formState.maxTokens ?? ''}
+                    value={formState.maxTurns ?? ''}
                     onChange={(e) => {
                       const raw = e.target.value;
                       const parsed = raw === '' ? undefined : Number(raw);
                       setFormState(prev => ({
                         ...prev,
-                        maxTokens: parsed !== undefined && Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : undefined,
+                        maxTurns: parsed !== undefined && Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : undefined,
                       }));
                     }}
                     slotProps={{ htmlInput: { min: 1 } }}
-                    helperText={t('models.modal.maxOutputTokensHelp')}
+                    helperText={t('models.modal.maxTurnsHelp')}
                   />
-                )}
+
+                  {configurationCapabilities.maxOutputTokens && (
+                    <TextField
+                      name="maxTokens"
+                      margin="dense"
+                      label={t('models.modal.maxOutputTokens')}
+                      fullWidth
+                      type="number"
+                      value={formState.maxTokens ?? ''}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const parsed = raw === '' ? undefined : Number(raw);
+                        setFormState(prev => ({
+                          ...prev,
+                          maxTokens: parsed !== undefined && Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : undefined,
+                        }));
+                      }}
+                      slotProps={{ htmlInput: { min: 1 } }}
+                      helperText={t('models.modal.maxOutputTokensHelp')}
+                    />
+                  )}
+                </AdvancedSection>
               </Box>
             </Grid>
             

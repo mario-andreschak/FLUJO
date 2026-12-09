@@ -10,6 +10,7 @@ Help gathers FLUJO's built-in help. The "Help" entry opens a small menu: "API re
 - `help-tour`: "Tutorials" starts the guided tour of the app.
 - `help-api-reference`: heading "API documentation" with "Base URL" and the address of this FLUJO.
 - `help-api-search`: a search box ("Search endpoints by path, method, or description…") that filters the endpoint list; no match shows "No endpoints match …".
+- `help-api-contents`: "Jump to a group" lists every group shown, with its number of endpoints; each one jumps to that group. It follows the search box.
 - `help-api-groups`: endpoint groups such as "Chat — OpenAI compatible", "Conversations and execution", "Models", "Agents", "Automation — triggers", "MCP servers", "Environment and secrets", "Storage and backup" and "System and updates".
 - `help-openapi-download`: "Download OpenAPI 3.1 (JSON)" saves `flujo-openapi.json`.
 - `help-workspace-header`: when a workspace other than the default is selected, "Current workspace: …" shows the header to send with requests.

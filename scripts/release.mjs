@@ -6,7 +6,8 @@ import { readFileSync, rmSync } from 'node:fs';
 import { parseReleaseArguments, releaseUsage } from './release-arguments.mjs';
 import { assertOfficialReleaseOrigin } from './release-verification.mjs';
 import {
-  cancelRun, dispatchRelease, followDecision, landVersionCommit, readMainFacts, readReleaseWorkflow, RELEASE_REPOSITORY, resumeRelease, watchRelease,
+  cancelRun, followBudget, followDecision, followMoves, landVersionCommit, readMainFacts, readReleaseWorkflow, RELEASE_REPOSITORY, resumeRelease, startReleaseRun,
+  watchRelease,
 } from './release-github.mjs';
 import { readReleaseState, writeReleaseState } from './release-state.mjs';
 
@@ -44,6 +45,16 @@ async function main() {
   readReleaseWorkflow(gh);
   let identity;
   const statePath = run('git rev-parse --git-path flujo-release.json');
+  const onFollow = (followed) => {
+    writeReleaseState(statePath, { ...(readReleaseState(statePath) ?? {}), sha: followed.sha, version: followed.version, runId: followed.runId, landed: true });
+    try {
+      run('git fetch origin main');
+      run(`git merge --ff-only ${followed.sha}`);
+    } catch {
+      console.log(`Could not move this checkout to ${followed.sha.slice(0, 8)}; run git pull --ff-only before another release.`);
+    }
+  };
+  let moves;
   if (resume) {
     identity = resumeRelease({ run: gh, runId: resume, checkoutSha: run('git rev-parse HEAD'), checkoutVersion: manifestVersion() });
   } else {
@@ -92,25 +103,18 @@ async function main() {
       writeReleaseState(statePath, state);
       show(`git reset --hard ${merged}`);
     }
-    identity = await dispatchRelease({ run: gh, sha: state.sha, version: state.version });
-    state.runId = identity.runId;
-    writeReleaseState(statePath, state);
+    // A merge landing as the run starts moves the release to main's new head, within followDecision's rules (#1616).
+    moves = followMoves({ version: state.version, budget: () => followBudget({ run: gh }) });
+    identity = await startReleaseRun({ run: gh, identity: { sha: state.sha, version: state.version }, retryFailures: false, readMainFirst: true, spendMove: moves.spend });
+    if (identity.sha === state.sha) writeReleaseState(statePath, { ...state, runId: identity.runId });
+    else onFollow(identity);
   }
   console.log(`\nRelease run: https://github.com/${RELEASE_REPOSITORY}/actions/runs/${identity.runId}`);
   console.log(`Merges into main may wait until the npm packages are out and v${identity.version} is tagged; the Docker image and the installer build from that tag, so merges after it are fine.`
     + `\nIf its image run fails, rerun that run's failed jobs (find it with: gh run list --repo ${RELEASE_REPOSITORY} --workflow publish-image.yml --branch v${identity.version};`
     + ` then: gh run rerun <image-run-id> --repo ${RELEASE_REPOSITORY} --failed), then resume this release.`
     + ` Start a new image run only when there is none for the tag: npm run dockerbuild -- v${identity.version}`);
-  const onFollow = (followed) => {
-    writeReleaseState(statePath, { ...(readReleaseState(statePath) ?? {}), sha: followed.sha, version: followed.version, runId: followed.runId, landed: true });
-    try {
-      run('git fetch origin main');
-      run(`git merge --ff-only ${followed.sha}`);
-    } catch {
-      console.log(`Could not move this checkout to ${followed.sha.slice(0, 8)}; run git pull --ff-only before another release.`);
-    }
-  };
-  identity = await watchRelease({ run: gh, identity, onFollow });
+  identity = await watchRelease({ run: gh, identity, onFollow, moves });
   const pending = readReleaseState(statePath);
   if (pending) {
     if (pending.sha === identity.sha && pending.version === identity.version) rmSync(statePath);
