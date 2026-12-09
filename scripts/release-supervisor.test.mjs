@@ -320,6 +320,16 @@ test('the supervisor failure issue closes itself on a green tick and is not comm
   assert.doesNotMatch(report.run, /gh issue comment/);
 });
 
+test('a release whose tag GitHub refused opens one issue with the exact step and is not rerun until the tag exists (#1683)', () => {
+  const refused = releaseRun({ wrote: true, failedJobs: ['finalize'], tagRefused: true, completedAt: ago(90) });
+  const actions = planVersion(version({ npm: 5, runs: [refused] }), ctx);
+  assert.deepEqual(kinds(actions), ['issue'], 'a rerun would be refused the same way');
+  assert.ok(actions[0].problems[0].includes(`gh api repos/mario-andreschak/FLUJO/git/refs --method POST -f ref=refs/tags/v3.50.0 -f sha=${S}`));
+  assert.match(actions[0].problems[0], /GitHub refused to create the release tag v3\.50\.0/);
+  const tagged = planVersion(version({ npm: 5, tag: S, runs: [refused], issue: { number: 9, hash: actions[0].hash } }), ctx);
+  assert.deepEqual(tagged.filter(({ kind }) => kind === 'rerun').map(({ runId }) => runId), [500], 'once the tag exists, finalize is rerun and finishes from it');
+});
+
 // --- Reading GitHub: every recent tag, and cancels by the queue or by a person (#1684) -----
 
 const REPO = 'repos/mario-andreschak/FLUJO/';

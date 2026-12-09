@@ -157,7 +157,7 @@ export async function writeGitHub(write, { what, done = () => false, wait = slee
       if (isLoginError(error)) {
         throw new GitHubLoginError(`GitHub refused the login while ${what} (${reasonOf(error)}). Sign in again with gh auth login, or give the job a valid GH_TOKEN.`);
       }
-      if (await readGitHub(done, { what: `checking whether ${what} took effect`, wait, now })) return undefined;
+      if (await readGitHub(() => done(error), { what: `checking whether ${what} took effect`, wait, now })) return undefined;
       const delay = Math.min(5 * 60_000, 2_000 * 2 ** attempt);
       if (!isTransientGitHubError(error) || now() + delay > stopAt) throw error;
       console.warn(`GitHub did not take ${what} (${reasonOf(error)}); trying again in ${Math.round(delay / 1000)}s.`);

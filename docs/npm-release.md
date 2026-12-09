@@ -28,6 +28,24 @@ The required Windows release-safety check runs the complete pinned Pester instal
 
 To stop every automatic rerun and dispatch of release runs, open a GitHub issue that says why and give it the `release-hold` label (`gh issue create --repo mario-andreschak/FLUJO --label release-hold --title "Hold releases: <why>" --body "<what is wrong>"`). Then cancel the run you want stopped. To lift the hold, close the issue or remove its label. Everything that reruns or starts a release run by itself (the finalize step, before it starts or reruns the image and installer runs, and the release supervisor) first calls `releaseHold({ repo, run })` from `scripts/release-hold.mjs`, which answers `{ held, issue, reason }` and does nothing while it is held; a person can still start or rerun a run by hand. `node scripts/release-hold.mjs` prints the same answer and exits with code 2 while releases are held. A job that reads the switch needs `issues: read`; the finalize step also needs `checks: read` to tell a run that hit its time limit from one a person cancelled. If GitHub cannot be read, or the `release-hold` label no longer exists, the switch waits out a brief outage and then fails, so releases count as held rather than free.
 
+## The release tag
+
+GitHub lets the built-in token create a tag only while the tag's workflow files match main's. A release tags the commit it started with, so when a pull request that changes `.github/workflows/` merges into main during a release, GitHub refuses the tag ("Resource not accessible by integration", #1683). The last step tries the call once and never repeats it. It stops with "GitHub refused to create the release tag", and the [release supervisor](release-supervisor.md) opens one issue assigned to the owner with the exact command, for example:
+
+```
+gh api repos/mario-andreschak/FLUJO/git/refs --method POST -f ref=refs/tags/v3.49.5 -f sha=<release commit>
+```
+
+Run it once with your own gh login, which has the `workflow` scope. The supervisor then reruns the last step, which finishes from the tag. Nothing else is needed.
+
+To make this unattended, set up the optional release tag app once:
+
+1. Create a GitHub App under your account (Settings → Developer settings → GitHub Apps → New). It needs no webhook. Give it the repository permissions **Contents: Read and write** and **Workflows: Read and write**.
+2. Install it on `mario-andreschak/FLUJO` only.
+3. In the repository's Settings → Secrets and variables → Actions, add the variable `RELEASE_TAG_APP_CLIENT_ID` (the app's client ID) and the secret `RELEASE_TAG_APP_PRIVATE_KEY` (a private key you generate on the app's page).
+
+The last step then makes a token that lasts one hour and uses it for the tag and nothing else. If the app is missing, misconfigured or refused, the step uses the built-in token as before.
+
 ## One-time npm settings
 
 In each package's npm **Settings → Trusted publishing**, add a GitHub Actions publisher for `flujo-ai`, `@mario.andreschak/mcp-flujo`, `@mario.andreschak/mcp-filesystem`, `@mario.andreschak/mcp-bash`, and `@mario.andreschak/mcp-browser`:

@@ -95,9 +95,11 @@ const MAIN_CHECK_CASES = {
   dispatch: { ...push('107', 'Bump version to 3.49.5 (#1677)', { sha: 'sha-101' }), event_name: 'workflow_dispatch', event: { inputs: {} } },
 };
 const BRANCH = 'branch\u0001';
-// What `git check-ref-format --branch` refuses: such a name can never come from a pull request.
-const couldBeBranch = (name) => name.length > 0 && !/[ ~^:?*[\\\x00-\x1f\x7f]|\.\.|@\{|\/\/|^[-/.]|[/.]$|\.lock$/.test(name);
+// What git refuses in any ref name (`git check-ref-format`): such a name can never come from a pull request.
+// A leading dash is refused only on git's command line, and a push can still create such a branch.
+const couldBeBranch = (name) => name.length > 0 && !/[ ~^:?*[\\\x00-\x1f\x7f]|\.\.|@\{|\/\/|^[/.]|[/.]$|\.lock$/.test(name);
 const cancels = (value) => !(value === false || value === null || value === undefined || value === '' || String(value).toLowerCase() === 'false');
+const MAIN_SIDE = ['version', 'localVersion', 'merge', 'laterMerge', 'rerun', 'dispatch'];
 
 /**
  * Main's checks queue instead of piling up (#1679), and the checks a release depends on always finish (#1659):
@@ -105,7 +107,7 @@ const cancels = (value) => !(value === false || value === null || value === unde
  * and every other main push shares one group, so at most one waits and a newer merge replaces only that one.
  */
 export function assertMainCheckConcurrency(workflow) {
-  const fix = 'Use `group: verify-${{ github.workflow }}-${{ github.head_ref || ((github.event_name != \'push\' || github.run_attempt != \'1\' || startsWith(github.event.head_commit.message, \'Bump version to \')) && github.run_id) || \'main push\' }}` with `cancel-in-progress: ${{ github.event_name == \'pull_request\' }}`.';
+  const fix = 'Use `group: verify-${{ github.workflow }}-${{ github.head_ref || ((github.event_name != \'push\' || github.run_attempt != \'1\' || startsWith(github.event.head_commit.message, \'Bump version to \')) && format(\'main run {0}\', github.run_id)) || \'main push\' }}` with `cancel-in-progress: ${{ github.event_name == \'pull_request\' }}`.';
   const fail = (why) => { throw new Error(`Main-check concurrency: ${why}. ${fix}`); };
   for (const [id, job] of Object.entries(workflow?.jobs ?? {})) {
     if (job?.concurrency !== undefined) fail(`job ${id} sets its own concurrency; set it once for the whole workflow`);
@@ -129,14 +131,27 @@ export function assertMainCheckConcurrency(workflow) {
   }
   if (runs.merge.group !== runs.laterMerge.group) fail('ordinary main pushes need one shared group, or every merge starts a full check and they pile up');
   if (runs.pullRequest.group !== runs.laterPullRequest.group) fail('a pull request\'s newer push must replace its older run');
-  // A pull request cancels the running check in its group, so no branch name may lead into the main group.
+  // A pull request cancels the running check in its group, so no branch name may lead into any main-side group (#1685):
+  // run numbers are public, so a branch named like one could otherwise cancel a release's check.
+  const reach = (name, branch) => fail(`a pull request${branch === undefined ? '' : ` from a branch named "${branch}"`} would share the ${name} group and cancel its check; name every main-side group with a character no branch can have, such as a space`);
   const template = groupOf(pullRequest('108', BRANCH), 'pull request');
+  if (template.split(BRANCH).length > 2) fail('the group uses the branch name more than once; use it once');
   const at = template.indexOf(BRANCH);
-  const [prefix, suffix] = at < 0 ? [template, ''] : [template.slice(0, at), template.slice(at + BRANCH.length)];
-  const main = runs.merge.group;
-  const branch = at < 0 ? '' : main.slice(prefix.length, main.length - suffix.length);
-  if (at < 0 ? template === main : main.length >= prefix.length + suffix.length && main.startsWith(prefix) && main.endsWith(suffix) && couldBeBranch(branch)) {
-    fail(`a pull request${at < 0 ? '' : ` from a branch named "${branch}"`} would share the main group and cancel its running check; name the main group with a character no branch can have, such as a space`);
+  const [prefix, suffix] = [template.slice(0, Math.max(at, 0)), at < 0 ? '' : template.slice(at + BRANCH.length)];
+  // Try the branch name that would turn the pull request's group into each main-side group, and every quoted text
+  // in the setting, which catches a group chosen by a test on the branch name (startsWith, ==).
+  const candidates = new Set([...String(settings.group).matchAll(/'((?:[^']|'')*)'/g)].map((match) => match[1].replaceAll("''", "'")));
+  for (const name of MAIN_SIDE) {
+    const main = runs[name].group;
+    if (at < 0 && template === main) reach(name);
+    if (at >= 0 && main.length >= prefix.length + suffix.length && main.startsWith(prefix) && main.endsWith(suffix)) {
+      candidates.add(main.slice(prefix.length, main.length - suffix.length));
+    }
+  }
+  for (const branch of [...candidates].filter(couldBeBranch)) {
+    const group = groupOf(pullRequest('109', branch), 'pull request');
+    const name = MAIN_SIDE.find((side) => runs[side].group === group);
+    if (name) reach(name, branch);
   }
   for (const name of ['version', 'localVersion', 'merge', 'laterMerge', 'rerun', 'dispatch']) {
     if (runs[name].cancels) fail(`a ${name} run cancels the running check in its group; a running main check must always finish`);

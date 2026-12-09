@@ -18,6 +18,10 @@ import {
   assertOidcOnly,
   assertReleaseContext,
   finalizeCandidate,
+  TAG_REFUSED,
+  childRunToFollow,
+  tagCommand,
+  tagWasRefused,
   prepareCandidate,
   publishCandidate,
   readPublishedIntegrity,
@@ -1188,4 +1192,130 @@ test('a version older than npm\'s latest is published under its own tag, so fini
   assert.deepEqual(await tags(`${major}.${minor}.${patch + 1}`), Array(PUBLIC_PACKAGES.length).fill(OLDER_DIST_TAG));
   assert.deepEqual(await tags(`${major}.${minor}.${patch - 1}`), Array(PUBLIC_PACKAGES.length).fill('latest'));
   assert.deepEqual(await tags(null), Array(PUBLIC_PACKAGES.length).fill('latest'), 'a package npm does not hold yet');
+});
+
+const tagRefusal = () => Object.assign(new Error('Release command gh api failed: Command failed: gh api repos/mario-andreschak/FLUJO/git/refs'),
+  { stderr: '{"message":"Resource not accessible by integration","status":"403"}gh: Resource not accessible by integration (HTTP 403)' });
+const tagPosts = (commands) => commands.filter(({ args }) => args.includes('POST') && args.some((arg) => String(arg).startsWith('ref=refs/tags/')));
+
+test('GitHub refusing the tag stops finalize after one call, with the one step a person runs, and starts no image or installer (#1683)', async (t) => {
+  const candidate = fixture(t);
+  const github = finalizationRunner(candidate.manifest);
+  const logs = [];
+  const run = (command, args, options) => {
+    if (args.includes('POST') && args.includes(`ref=refs/tags/v${VERSION}`)) { github.commands.push({ command, args }); throw tagRefusal(); }
+    return github.run(command, args, options);
+  };
+  await assert.rejects(finalize({ run }, candidate, { log: (line) => logs.push(line) }), (error) => {
+    assert.ok(error.message.startsWith(`${TAG_REFUSED} v${VERSION} at ${SHA}.`));
+    assert.ok(error.message.endsWith(tagCommand(VERSION, SHA)));
+    assert.equal(tagCommand(VERSION, SHA), `gh api repos/${REPOSITORY}/git/refs --method POST -f ref=refs/tags/v${VERSION} -f sha=${SHA}`);
+    return true;
+  });
+  assert.equal(tagPosts(github.commands).length, 1, 'the refused call is never repeated');
+  assert.equal(github.commands.some(({ args }) => args[0] === 'workflow'), false);
+  assert.ok(logs.some((line) => line.startsWith(`::error::${TAG_REFUSED}`)), 'the job carries the marker the supervisor reads');
+});
+
+test('the release tag app token creates the tag and nothing else, and a refused app token falls back to the built-in one (#1683)', async (t) => {
+  const candidate = fixture(t);
+  const github = finalizationRunner(candidate.manifest);
+  const tokens = [];
+  const run = (command, args, options) => { tokens.push([args, options?.env?.GH_TOKEN]); return github.run(command, args, options); };
+  await finalize({ run }, candidate, { tagToken: 'app-token' });
+  assert.deepEqual(tokens.filter(([, token]) => token === 'app-token').map(([args]) => args.find((arg) => String(arg).startsWith('ref='))), [`ref=refs/tags/v${VERSION}`]);
+
+  const second = finalizationRunner(candidate.manifest);
+  const used = [];
+  await finalize({ run: (command, args, options) => {
+    if (args.includes('POST')) {
+      used.push(options?.env?.GH_TOKEN ?? 'built-in');
+      if (options?.env?.GH_TOKEN) throw tagRefusal();
+    }
+    return second.run(command, args, options);
+  } }, candidate, { tagToken: 'app-token' });
+  assert.deepEqual(used, ['app-token', 'built-in']);
+});
+
+test('a dispatch GitHub took whose answer was lost starts one run, even when the run shows late (#1683)', async (t) => {
+  const candidate = fixture(t);
+  const github = finalizationRunner(candidate.manifest);
+  const hidden = { 'installer.yml': 0 };
+  const run = (command, args, options) => {
+    if (args[0] === 'workflow' && args[1] === 'run' && args[2] === 'installer.yml') {
+      github.run(command, args, options);
+      hidden['installer.yml'] = 6;
+      throw badGateway();
+    }
+    if (args[0] === 'run' && args[1] === 'list') {
+      const workflow = args[args.indexOf('--workflow') + 1];
+      if (hidden[workflow] > 0) { hidden[workflow] -= 1; github.commands.push({ command, args }); return '[]'; }
+    }
+    return github.run(command, args, options);
+  };
+  await finalize({ run }, candidate);
+  assert.equal(github.commands.filter(({ args }) => args[0] === 'workflow' && args[2] === 'installer.yml').length, 1, 'one installer build per tag');
+});
+
+test('a release run whose finalize carries the tag marker reads as refused; other failures do not (#1683)', () => {
+  const answers = {
+    [`repos/${REPOSITORY}/actions/runs/7/attempts/2/jobs?per_page=100`]: { jobs: [{ id: 70, name: 'publish', conclusion: 'success' }, { id: 71, name: 'finalize', conclusion: 'failure' }] },
+    [`repos/${REPOSITORY}/check-runs/71/annotations?per_page=100`]: [{ message: `${TAG_REFUSED} v3.49.5 at ${SHA}. …` }],
+    [`repos/${REPOSITORY}/actions/runs/8/attempts/1/jobs?per_page=100`]: { jobs: [{ id: 81, name: 'finalize', conclusion: 'failure' }] },
+    [`repos/${REPOSITORY}/check-runs/81/annotations?per_page=100`]: [{ message: 'Process completed with exit code 1.' }],
+  };
+  const run = (command, args) => JSON.stringify(answers[args[1]]);
+  assert.equal(tagWasRefused({ run, runId: 7, attempt: 2 }), true);
+  assert.equal(tagWasRefused({ run, runId: 8, attempt: 1 }), false);
+});
+
+test('only the finalize step gets the release tag app token, which is optional, short-lived and may write workflows (#1683)', () => {
+  const workflow = YAML.parse(readFileSync(new URL('../.github/workflows/publish-npm.yml', import.meta.url), 'utf8'));
+  const steps = Object.values(workflow.jobs).flatMap((job) => job.steps ?? []);
+  const make = workflow.jobs.finalize.steps.find((step) => step.id === 'tag-token');
+  assert.match(make.uses, /^actions\/create-github-app-token@[0-9a-f]{40}$/);
+  assert.equal(make['continue-on-error'], true, 'a broken app set-up falls back to the built-in token');
+  assert.match(make.if, /vars\.RELEASE_TAG_APP_CLIENT_ID != ''/);
+  assert.equal(make.with['permission-workflows'], 'write');
+  assert.equal(make.with['permission-contents'], 'write');
+  const users = steps.filter((step) => JSON.stringify(step).includes('steps.tag-token.outputs.token'));
+  assert.deepEqual(users.map((step) => step.run), ['node scripts/npm-release.mjs finalize']);
+});
+
+test('finalize and the supervisor follow the first image or installer run nobody cancelled, else the newest (#1683)', () => {
+  const ids = (...runs) => childRunToFollow(runs)?.id;
+  assert.equal(ids({ id: 5, conclusion: 'success' }, { id: 9, conclusion: 'failure' }), 5, 'a late second build that stopped before attaching does not hide the first');
+  assert.equal(ids({ id: 5, conclusion: 'cancelled' }, { id: 9, conclusion: null }), 9, 'a run a person cancelled and replaced is not followed');
+  assert.equal(ids({ id: 5, conclusion: 'cancelled' }, { id: 9, conclusion: 'cancelled' }), 9);
+  assert.equal(childRunToFollow([]), null);
+});
+
+test('a 403 rate limit while tagging is never read as GitHub refusing the tag (#1683)', async (t) => {
+  const candidate = fixture(t);
+  const github = finalizationRunner(candidate.manifest);
+  const logs = [];
+  await assert.rejects(finalize({ run: (command, args, options) => {
+    if (args.includes('POST')) throw Object.assign(new Error('Release command gh api failed'), { stderr: 'You have exceeded a secondary rate limit. HTTP 403' });
+    return github.run(command, args, options);
+  } }, candidate, { log: (line) => logs.push(line) }), (error) => !error.message.includes(TAG_REFUSED));
+  assert.equal(logs.some((line) => line.includes(TAG_REFUSED)), false, 'a rate limit that outlasts the retries ends in a normal failure the supervisor reruns');
+});
+
+test('a refused tag says whether the tag app is set up but gave no token (#1683)', async (t) => {
+  const candidate = fixture(t);
+  const github = finalizationRunner(candidate.manifest);
+  const run = (command, args, options) => { if (args.includes('POST')) throw tagRefusal(); return github.run(command, args, options); };
+  await assert.rejects(finalize({ run }, candidate, { tagAppSetUp: true }), /the release tag app is set up, but its token could not be made/);
+  await assert.rejects(finalize({ run }, candidate), /no release tag app is set up/);
+});
+
+test('a child workflow GitHub refuses outright is not waited for as if it might show up (#1683)', async (t) => {
+  const candidate = fixture(t);
+  const github = finalizationRunner(candidate.manifest);
+  const clock = instantClock();
+  await assert.rejects(finalize({ run: (command, args, options) => {
+    if (args[0] === 'workflow' && args[2] === 'installer.yml') throw Object.assign(new Error('gh workflow run failed'), { stderr: 'HTTP 422: Workflow does not have workflow_dispatch trigger' });
+    return github.run(command, args, options);
+  } }, candidate, clock), /gh workflow run failed/);
+  assert.ok(clock.now() < 60_000, `it gave up after ${clock.now()} ms`);
 });
