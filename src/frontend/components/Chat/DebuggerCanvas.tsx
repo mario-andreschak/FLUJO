@@ -63,6 +63,8 @@ interface DebuggerCanvasProps {
   onContinue: () => void; // Callback for Continue button
   onCancel: () => void; // Callback for Cancel button
   isLoading: boolean; // To disable buttons during API calls
+  /** This tab's step request has not answered yet: the panel still shows the previous stop (#1647). */
+  stepPending?: boolean;
   breakpoints?: string[]; // Node IDs with active breakpoints (+ `tool:` entries)
   onToggleBreakpoint?: (nodeId: string) => void; // Toggle a breakpoint on node click
   /** Replace the whole breakpoint set — used by the canvas context menu for
@@ -235,6 +237,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
   onContinue,
   onCancel,
   isLoading,
+  stepPending = false,
   breakpoints,
   onToggleBreakpoint,
   onSetBreakpoints,
@@ -804,7 +807,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
               </ListItemButton>
             </ListItem>
           )}
-          {isLoading && ( // Show loading indicator at the end if stepping
+          {(isLoading || stepPending) && ( // Show loading indicator at the end if stepping
                <ListItem>
                   <CircularProgress size={20} sx={{ margin: 'auto' }}/>
                </ListItem>
@@ -1307,14 +1310,14 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
         )}
       </ContentArea>
        <ControlsPanel>
-            <Button variant="outlined" size="small" onClick={handlePreviousStep} disabled={isLoading || currentStepIndex <= 0}>
+            <Button variant="outlined" size="small" onClick={handlePreviousStep} disabled={isLoading || stepPending || currentStepIndex <= 0}>
                 {t('chat.debug.previous')}
             </Button>
-            <Button variant="contained" size="small" onClick={handleNextStep} disabled={isLoading || (currentStepIndex === -1 && !debugBoundary)}>
+            <Button variant="contained" size="small" onClick={handleNextStep} disabled={isLoading || stepPending || (currentStepIndex === -1 && !debugBoundary)}>
                 {/* Adjust button text based on whether we are at the end of the current trace */}
                 {debugState.executionTrace && currentStepIndex < debugState.executionTrace.length - 1 ? t('chat.debug.nextTrace') : t('chat.debug.stepNext')}
             </Button>
-            <Button variant="contained" color="secondary" size="small" onClick={onContinue} disabled={isLoading}>
+            <Button variant="contained" color="secondary" size="small" onClick={onContinue} disabled={isLoading || stepPending}>
                 {t('chat.debug.continue')}
             </Button>
             <Button variant="outlined" color="error" size="small" onClick={onCancel} disabled={isLoading}>{t('chat.debug.stop')}</Button>

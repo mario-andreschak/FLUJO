@@ -111,14 +111,47 @@ async function waitForReply(page, question, needle, timeout = WAIT) {
   });
 }
 
-/** The debugger waits for the person: its step buttons are on. With `orClosed`, a debugger that closed because the run ended counts too. */
-function debuggerReady(orClosed = false) {
-  const controls = [...document.querySelectorAll('button')].filter((element) => /^(Step next|Next trace step|Continue)$/.test(element.textContent.trim()));
-  return controls.length > 0 ? controls.every((element) => !element.disabled) : orClosed;
+/** Below MUI's `lg` width the chat has no docked debugger, so "Debugger armed" shows only from here up. */
+const DOCKED_DEBUGGER_MIN_WIDTH = 1200;
+
+/** The stop the debugger shows, such as "B3: After tool call → Before model call", or null when it shows none. */
+export function debuggerStop() {
+  return document.querySelector('[data-testid="debug-boundary-row"]')?.textContent.trim() ?? null;
 }
 
-function debuggerBusy() {
-  return [...document.querySelectorAll('button')].some((element) => /^(Step next|Next trace step)$/.test(element.textContent.trim()) && element.disabled);
+/**
+ * Whether the debugger moved past the stop `before`: it shows another stop with its controls on,
+ * or, with `orClosed`, it closed because the run ended. Lit buttons alone prove nothing: they
+ * light up on the live pause event while the panel still shows the old stop (#1647).
+ */
+export function debuggerMovedOn({ before, orClosed = true }) {
+  const stop = document.querySelector('[data-testid="debug-boundary-row"]')?.textContent.trim() ?? null;
+  const controls = [...document.querySelectorAll('button')].filter((element) => /^(Step next|Next trace step|Continue)$/.test(element.textContent.trim()));
+  if (stop === null) return orClosed && controls.length === 0;
+  return stop !== before && controls.length > 0 && controls.every((element) => !element.disabled);
+}
+
+/** Whether the model input shown at a stop ends with this run's tool result carrying `phrase`. */
+export function lastToolResultShows(modelInputJson, phrase) {
+  let modelInput;
+  try {
+    modelInput = JSON.parse(modelInputJson);
+  } catch {
+    return false;
+  }
+  const last = Array.isArray(modelInput?.wireMessages) ? modelInput.wireMessages.at(-1) : undefined;
+  return last?.role === 'tool' && JSON.stringify(last.content ?? '').includes(phrase);
+}
+
+/** Opens "Model input at this boundary" at the current stop and checks that its last message is the read_file result. */
+async function showsReadResult(page) {
+  const detail = visible(page.getByTestId('debug-boundary-detail'));
+  const summary = detail.getByRole('button', { name: 'Model input at this boundary' });
+  if (!(await summary.count())) return false;
+  if ((await summary.getAttribute('aria-expanded')) === 'false') await summary.click();
+  const modelInput = detail.locator('pre').filter({ hasText: '"wireMessages"' }).first();
+  await modelInput.waitFor({ timeout: 5_000 });
+  return lastToolResultShows(await modelInput.textContent(), `Receipt phrase: ${PRACTICE_PHRASE}`);
 }
 
 export const TASKS = Object.freeze([
@@ -257,34 +290,53 @@ export const TASKS = Object.freeze([
     limitSeconds: 240,
     expected: 'The debugger stops before a step, shows what the tool returned, and the run finishes after continuing.',
     async run({ page, log, notes }) {
-      // While the previous run is still finishing, the Debugger button attaches to
-      // that run instead of arming the next one; wait until the chat says it is done.
+      // Start from a finished run, so the Debugger button arms the next one.
       await visible(page.getByRole('alert').filter({ hasText: 'Conversation completed' })).waitFor({ timeout: WAIT });
       const approvals = await openRunOptions(page);
       if (await visible(approvals).isChecked()) await visible(approvals).uncheck();
       await button(page, /^(Debugger|Open the debugger)/).click();
-      // Wide screens show "Debugger armed" beside the chat; on a phone the options sheet says it is on.
-      await seeText(page, 'Debugger armed', 5_000).catch(async () => {
+      if (page.viewportSize().width >= DOCKED_DEBUGGER_MIN_WIDTH) {
+        await seeText(page, 'Debugger armed').catch(async (error) => {
+          if (await isShown(page.getByText('Attaching to the running agent'))) {
+            throw new Error('The Debugger button attached to the finished run instead of arming the next one.');
+          }
+          throw error;
+        });
+        notes.debuggerArm = 'armed';
+      } else {
+        // Narrow screens have no docked debugger: the options sheet says it is on.
         await button(page, 'Run options', true).click();
         await button(page, /^Close the debugger/).waitFor({ timeout: WAIT });
         await page.keyboard.press('Escape');
-      });
-      await ask(page, NAMES.question);
-      await page.waitForFunction(debuggerReady, null, { timeout: WAIT });
-      const toolResult = page.getByText(`Receipt phrase: ${PRACTICE_PHRASE}`).filter({ visible: true });
-      const stateAfter = page.locator('[aria-expanded="false"]').filter({ hasText: /^State after$/ });
-      let steps = 0;
-      for (; steps < 20 && !(await toolResult.count()); steps += 1) {
-        await button(page, /^(Step next|Next trace step)$/).click();
-        await page.waitForFunction(debuggerBusy, null, { timeout: 2_000 }).catch(() => undefined);
-        await page.waitForFunction(debuggerReady, true, { timeout: WAIT });
-        if (!(await button(page, 'Continue', true).count())) throw new Error(`The run ended before the debugger showed what ${NAMES.readTool} returned.`);
-        if (await page.getByText('After tool call').filter({ visible: true }).count() && await stateAfter.count()) {
-          await stateAfter.first().click();
-        }
+        notes.debuggerArm = 'options-sheet';
       }
-      if (!(await toolResult.count())) throw new Error(`The debugger never showed what ${NAMES.readTool} returned after ${steps} steps.`);
-      notes.debuggerSteps = steps;
+      await ask(page, NAMES.question);
+      await page.waitForFunction(debuggerMovedOn, { before: null, orClosed: false }, { timeout: WAIT });
+      const runEnded = `The run ended before the debugger showed what ${NAMES.readTool} returned.`;
+      const started = Date.now();
+      const trail = [];
+      notes.debuggerTrail = trail;
+      for (let steps = 0; ; steps += 1) {
+        const stop = await page.evaluate(debuggerStop);
+        if (stop === null) throw new Error(runEnded);
+        const receipt = stop.includes('After tool call') && await showsReadResult(page);
+        const next = button(page, /^(Step next|Next trace step)$/);
+        const label = (await next.textContent({ timeout: 5_000 }).catch(() => ''))?.trim();
+        trail.push({ button: label, stop, receipt, ms: Date.now() - started });
+        if (receipt) break;
+        if (steps >= 20) throw new Error(`The debugger never showed what ${NAMES.readTool} returned after ${steps} steps.`);
+        if (!label) throw new Error(runEnded);
+        const reply = label === 'Step next'
+          ? page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/debug/step'), { timeout: WAIT })
+            .catch((error) => error)
+          : null;
+        await next.click({ timeout: 5_000 }).catch(() => { throw new Error(runEnded); });
+        if (!reply) continue;
+        const answer = await reply;
+        if (answer instanceof Error) throw new Error(`Step next sent no step request within ${WAIT / 1000}s.`);
+        if (!answer.ok()) throw new Error(`The step failed: the server answered ${answer.status()} at ${stop}.`);
+        await page.waitForFunction(debuggerMovedOn, { before: stop }, { timeout: WAIT });
+      }
       await button(page, 'Continue', true).click();
       await waitForReply(page, NAMES.question, `${ANSWER_PREFIX} ${PRACTICE_PHRASE}`);
       await settle(page, log);

@@ -4418,9 +4418,13 @@ const Chat: React.FC = () => {
   // --- Debugger Control Handlers ---
   // A second Step while one runs was refused by the server and closed the paused debugger (#577).
   const debugStepInFlightRef = useRef(false);
+  // The live "paused"/"done" event of a step arrives before the step's own
+  // reply, which brings the new stop; the step controls wait for the reply (#1647).
+  const [stepRequestConversationId, setStepRequestConversationId] = useState<string | null>(null);
   const handleDebugStep = async () => {
     if (!currentConversationId || !isDebugPaused || debugStepInFlightRef.current) return;
     debugStepInFlightRef.current = true;
+    setStepRequestConversationId(currentConversationId);
     const request = runRequestsRef.current.begin(currentConversationId);
     log.info('Handling debug step request', { conversationId: currentConversationId });
     setIsLoading(true); // Show loading during step
@@ -4428,8 +4432,8 @@ const Chat: React.FC = () => {
     markConvRunning(currentConversationId, true);
     setError(null);
     setErrorInfo(null); // Issue #383: keep errorInfo in sync with error
-    await openEventStream(currentConversationId);
     try {
+      await openEventStream(currentConversationId);
       const data = await chatService.debugStep(currentConversationId);
       handleApiResponse(data, request); // Process the response (updates state, status)
     } catch (err) {
@@ -4441,6 +4445,7 @@ const Chat: React.FC = () => {
       setDebugState(null);
     } finally {
       debugStepInFlightRef.current = false;
+      setStepRequestConversationId(null);
     }
   };
 
@@ -4577,7 +4582,9 @@ const Chat: React.FC = () => {
   // skip a process node's internal tool-call iterations), or execution pauses
   // elsewhere / finishes. Implemented client-side as a bounded loop of steps.
   const handleStepOver = async () => {
-    if (!currentConversationId || !isDebugPaused) return;
+    if (!currentConversationId || !isDebugPaused || debugStepInFlightRef.current) return;
+    debugStepInFlightRef.current = true;
+    setStepRequestConversationId(currentConversationId);
     const request = runRequestsRef.current.begin(currentConversationId);
     const startNodeId = debugState?.currentNodeId;
     setIsLoading(true);
@@ -4585,8 +4592,8 @@ const Chat: React.FC = () => {
     markConvRunning(currentConversationId, true);
     setError(null);
     setErrorInfo(null); // Issue #383: keep errorInfo in sync with error
-    await openEventStream(currentConversationId);
     try {
+      await openEventStream(currentConversationId);
       for (let i = 0; i < 50; i++) {
         const data = await chatService.debugStep(currentConversationId);
         const status = data?.status ?? data?.debugState?.status;
@@ -4606,6 +4613,9 @@ const Chat: React.FC = () => {
       setError(err instanceof Error ? err.message : t('chat.page.stepOverFailed'));
       setIsLoading(false);
       markConvRunning(currentConversationId, false);
+    } finally {
+      debugStepInFlightRef.current = false;
+      setStepRequestConversationId(null);
     }
   };
 
@@ -6430,6 +6440,7 @@ const Chat: React.FC = () => {
                   onContinue={handleDebugContinue}
                   onCancel={handleCancelRequest}
                   isLoading={isLoading}
+                  stepPending={!!stepRequestConversationId && stepRequestConversationId === currentConversationId}
                   breakpoints={breakpoints}
                   onToggleBreakpoint={handleToggleBreakpoint}
                   onSetBreakpoints={handleSetBreakpoints}
@@ -6506,6 +6517,7 @@ const Chat: React.FC = () => {
                 onContinue={handleDebugContinue}
                 onCancel={handleCancelRequest}
                 isLoading={isLoading}
+                stepPending={!!stepRequestConversationId && stepRequestConversationId === currentConversationId}
                 breakpoints={breakpoints}
                 onToggleBreakpoint={handleToggleBreakpoint}
                 onSetBreakpoints={handleSetBreakpoints}
