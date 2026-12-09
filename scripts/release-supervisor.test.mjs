@@ -425,3 +425,60 @@ test('a person who cancels a release run after one of its jobs hit its time limi
   assert.deepEqual(kinds(actions), ['issue']);
   assert.match(actions[0].problems[0], /cancelled, not stopped by a time limit, so it is not restarted/);
 });
+
+test('an older tag stays watched for a day after its release passed, not after its commit (#1684)', async () => {
+  const [T, U] = ['c'.repeat(40), 'd'.repeat(40)];
+  const passed = (version, sha, id, minutes) => listed({ id, conclusion: 'success', head_sha: sha, display_title: `Release FLUJO ${version} at ${sha}`, updated_at: iso(minutes) });
+  const github = readOnlyGitHub({
+    mainVersion: '3.50.2',
+    tags: { 'v3.50.2': { sha: T, date: iso(60) }, 'v3.50.1': { sha: U, date: iso(48 * 60) }, 'v3.50.0': { sha: S, date: iso(47 * 60) } },
+    runs: { 'publish-npm.yml': [passed('3.50.2', T, 530, 30), passed('3.50.1', U, 520, 5 * 60), passed('3.50.0', S, 500, 30 * 60)] },
+  });
+  const facts = await readFacts(github);
+  assert.deepEqual(facts.versions.map((v) => v.version), ['3.50.2', '3.50.1'], 'reruns made 3.50.1 pass 5 hours ago; 3.50.0 passed 30 hours ago');
+});
+
+test('once the tag stands on a run that passed, the runs that failed before it are not read again (#1684)', async () => {
+  const github = readOnlyGitHub({
+    tags: { 'v3.50.0': { sha: S, date: iso(60) } },
+    runs: { 'publish-npm.yml': [listed({ id: 501, conclusion: 'success' }), listed({ id: 500, conclusion: 'failure', head_sha: H, display_title: `Release FLUJO 3.50.0 at ${H}` })] },
+    jobs: { 501: [job({ name: 'publish' })] },
+  });
+  const facts = await readFacts(github);
+  assert.deepEqual(facts.versions[0].runs.map((entry) => entry.id), [501]);
+  assert.equal(github.calls.some((call) => call.includes('actions/runs/500/')), false);
+});
+
+test('a first attempt whose jobs GitHub lists but never ran counts as no run, and a person stopping a later attempt that runs stops it (#1684)', async () => {
+  const listedOnly = readOnlyGitHub({
+    runs: { 'publish-npm.yml': [listed({ id: 510, conclusion: 'cancelled' })] },
+    jobs: { 510: [job({ id: 5, conclusion: 'cancelled', started_at: iso(1), completed_at: iso(1), steps: [] })] },
+    attempts: { '510/1': [job({ id: 5, conclusion: 'cancelled', started_at: iso(1), completed_at: iso(1), steps: [] })] },
+  });
+  const fresh = await readFacts(listedOnly);
+  assert.deepEqual(fresh.versions[0].runs.map(({ started, queueCancelled }) => [started, queueCancelled]), [[true, true]], 'only the attempt\'s own jobs tell');
+  assert.deepEqual(kinds(planRelease(fresh)), ['dispatch-release']);
+
+  const stopped = readOnlyGitHub({
+    runs: { 'publish-npm.yml': [listed({ id: 500, conclusion: 'cancelled', run_attempt: 2, run_started_at: iso(30), updated_at: iso(1) })] },
+    jobs: { 500: [job({ id: 1, name: 'prepare' }), job({ id: 2, conclusion: 'failure' })] },
+    attempts: { '500/2': [job({ id: 3, name: 'prepare' }), job({ id: 4, conclusion: 'cancelled', started_at: iso(29), completed_at: iso(1) })] },
+    annotations: { 4: [{ message: 'The run was canceled by @flujo-app.' }] },
+  });
+  const facts = await readFacts(stopped);
+  assert.deepEqual(facts.versions[0].runs.map(({ queueCancelled, stoppedByPerson }) => [queueCancelled, stoppedByPerson]), [[false, true]]);
+  assert.deepEqual(kinds(planRelease(facts)), ['issue']);
+});
+
+test('a release run waiting in the queue holds back every rerun or start that would cancel it, and one joins per tick (#1684)', async () => {
+  const github = readOnlyGitHub({
+    runs: { 'publish-npm.yml': [listed({ id: 600, status: 'pending', conclusion: null, display_title: `Release FLUJO 3.49.9 at ${H}` }), listed({ id: 500, completedAt: iso(30) })] },
+    jobs: { 500: [job({ conclusion: 'failure' })] },
+    attempts: { '500/1': [job({ conclusion: 'failure' })] },
+  });
+  const facts = await readFacts(github);
+  assert.equal(facts.releaseQueued, true);
+  assert.deepEqual(kinds(planRelease(facts)), ['wait']);
+  const two = planRelease({ ...ctx, versions: [version({ runs: [releaseRun({ completedAt: ago(1) })] }), version({ version: '3.49.9', npm: 2, runs: [releaseRun({ id: 499, wrote: true, completedAt: ago(1) })] })] });
+  assert.deepEqual(kinds(two), ['rerun', 'wait'], 'the second would cancel the first in the queue');
+});

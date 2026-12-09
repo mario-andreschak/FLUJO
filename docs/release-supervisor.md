@@ -12,9 +12,9 @@ it again is always safe, and a fix to the supervisor merged into main takes effe
 ## Which versions it looks after
 
 - main's version, while it has no tag;
-- the newest tag, for three days, and every older tag for a day, so a version still waiting for its image,
-  installer or full checks is not dropped when the next one is tagged (a version still unfinished after 6
-  hours has an issue, which keeps it watched);
+- the newest tag, for three days, and every older tag for a day after its release run passed, so a version
+  still waiting for its image, installer or full checks is not dropped when the next one is tagged (a version
+  still unfinished after 6 hours has an issue, which keeps it watched);
 - every version with an open `release-attention` issue;
 - every version of the last five on npm that has no tag yet, so a half-published version is never
   dropped.
@@ -34,7 +34,8 @@ It never acts on two runs of one version. After each rerun it waits until GitHub
 | The run failed | Rerun its failed jobs after a pause that grows with each attempt: none, then 15 min, 30 min, 1 h, 2 h, 4 h, then every 6 h, until GitHub's limit of 50 attempts or 30 days. From the third failed attempt on, open or update the release issue and keep retrying. |
 | The run failed twice, nothing of the version was ever published, and main has moved on to a commit that still contains it with the same version | Start the run at main's new head, which may carry a fix. Once any run started publishing, that run owns the version, even while npm still hides the upload. |
 | A person cancelled the run | Do not restart it; say so in the issue. A run stopped by its own time limit counts as failed, but once any of its jobs says "The run was canceled by @…", a person stopped it, even if another job hit its time limit first. |
-| GitHub's queue cancelled a rerun before it started a job | Rerun it at once, without another pause, but only while no other release run waits in the queue: a run joining the queue cancels the one already waiting there. |
+| GitHub's queue cancelled a rerun before it started a job | Rerun it at once, without another pause. |
+| Another release run waits in GitHub's queue | Start or rerun no release run: one joining the queue cancels the one already waiting there. For the same reason, at most one release run is started or rerun per tick. |
 | The run succeeded, 10 minutes passed, and no evidence or sweep run for the version ran after it | Start `release-evidence.yml` and `release-sweep.yml` for the version. Skipped runs left by failed attempts do not count: a rerun started with the built-in token starts no follow-up workflows. |
 | The full check or Scorecard on the tag failed | Rerun its failed jobs, up to 3 attempts. Only runs started on the tag count, never the nightly run on the same commit. When one turns green after a rerun, collect the evidence once more. |
 | The release evidence failed | Rerun it once. Still red: keep one `release-evidence-red` issue open until an evidence run passes. |

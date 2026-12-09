@@ -51,8 +51,7 @@ const plural = (count) => `${count} attempt${count === 1 ? '' : 's'}`;
  * GitHub reports a job that ran into its timeout-minutes as cancelled, with an annotation saying so. A person's cancel
  * leaves "The run was canceled by @…" on the jobs it stopped, and wins even when another job hit its time limit first.
  */
-export function hitTimeLimit({ run, repository, runId, attempt }) {
-  const { jobs } = JSON.parse(run('gh', ['api', `repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`]));
+export function hitTimeLimit({ run, repository, runId, attempt, jobs = JSON.parse(run('gh', ['api', `repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`])).jobs }) {
   let limited = jobs.some((job) => job.conclusion === 'timed_out');
   for (const job of jobs.filter((entry) => entry.conclusion === 'cancelled')) {
     const messages = JSON.parse(run('gh', ['api', `repos/${repository}/check-runs/${job.id}/annotations?per_page=100`])).map(({ message }) => message ?? '');

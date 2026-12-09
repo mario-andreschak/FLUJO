@@ -8,8 +8,11 @@ cancelled the run, the run was read as timed out and rerun (#1684).
 
 - An attempt that ran no job itself was cancelled in the queue. A first
   attempt like that counts as no run, so a new one is started; a later one is
-  rerun at once, but only while no other release run waits in the queue,
-  because joining the queue would cancel that one.
+  rerun at once.
+- No release run is started or rerun while another waits in the queue, and at
+  most one per tick, because joining the queue cancels the one waiting there.
+  `npm run release` reads every run of the version that is still going, so
+  many cancelled ones never hide it.
 - A job that says "The run was canceled by @…" means a person stopped the
   run, even when another job hit its time limit first. Such a run is never
   rerun.

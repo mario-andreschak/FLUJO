@@ -32,7 +32,10 @@ const LABELS = Object.freeze({
   [FLAKY_LABEL]: ['FBCA04', 'Checks that needed a rerun to go green during a release'],
 });
 export const RECENT_TAG_MS = 3 * DAY;
-/** An older tag is watched this long, past COMPLETE_WITHIN_MS; one still unfinished by then has an issue, which keeps it watched. */
+/**
+ * An older tag is watched this long after its release run passed (or its commit, while no passed run is listed): well past
+ * COMPLETE_WITHIN_MS, so one still unfinished by then has an issue, which keeps it watched.
+ */
 export const OLDER_TAG_MS = DAY;
 export const FULL_CHECK_ATTEMPTS = 3;
 export const EVIDENCE_ATTEMPTS = 2;
@@ -40,7 +43,8 @@ export const MIN_CALLS_LEFT = 200;
 export const FULL_CHECKS = Object.freeze(['verify-full.yml', 'scorecard-source.yml']);
 export const RELEASE_ASSETS = Object.freeze(['source-lock.sbom.cdx.json', 'release-evidence.json', 'SHA256SUMS']);
 const ACTIVE = ['queued', 'in_progress', 'waiting', 'pending', 'requested'];
-const WAITING = ['queued', 'waiting', 'pending', 'requested'];
+/** A run waiting behind another in its concurrency group; the next run to join the group cancels it. */
+const IN_LINE = 'pending';
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const RELEASE_TITLE = /^Release FLUJO ((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)) at ([a-f0-9]{40})$/;
 const ATTENTION_TITLE = /^Release ((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)) needs attention$/;
@@ -61,7 +65,7 @@ export const retryPause = (attempt) => RETRY_PAUSES_MS[Math.min(Math.max(attempt
  * The next steps for one version, from GitHub's own state alone, so running it again is always safe.
  * `v` is what readVersionFacts returns; every rule is in docs/release-supervisor.md.
  */
-export function planVersion(v, { now, mainSha, mainVersion, releaseQueued = false }) {
+export function planVersion(v, { now, mainSha, mainVersion }) {
   const actions = [];
   const problems = [];
   const say = (why) => actions.push({ kind: 'wait', version: v.version, why });
@@ -94,7 +98,7 @@ export function planVersion(v, { now, mainSha, mainVersion, releaseQueued = fals
     if (v.tag || v.npm > 0 || mainVersion !== v.version) {
       if (!v.tag && v.npm > 0) problems.push(`npm holds part of ${v.version}, but no release run that wrote it was found.`);
     } else if (raced || v.bumpAgeMs === null || v.bumpAgeMs >= START_GRACE_MS) {
-      actions.push({ kind: 'dispatch-release', version: v.version, sha: mainSha, why: `${because}; the version commit is on main` });
+      actions.push({ kind: 'dispatch-release', joinsQueue: true, version: v.version, sha: mainSha, why: `${because}; the version commit is on main` });
     } else {
       say(`the version commit landed ${minutes(v.bumpAgeMs)} ago; the release command may still start the run`);
     }
@@ -107,7 +111,7 @@ export function planVersion(v, { now, mainSha, mainVersion, releaseQueued = fals
   }
 
   if (failed(owner)) {
-    planFailedRun(actions, problems, v, owner, { now, mainSha, mainVersion, everWrote, runs, releaseQueued, say });
+    planFailedRun(actions, problems, v, owner, { now, mainSha, mainVersion, everWrote, runs });
     return withIssue(actions, v, problems, now);
   }
 
@@ -115,7 +119,7 @@ export function planVersion(v, { now, mainSha, mainVersion, releaseQueued = fals
   return withIssue(actions, v, problems, now, owner);
 }
 
-function planFailedRun(actions, problems, v, owner, { now, mainSha, mainVersion, everWrote, runs, releaseQueued, say }) {
+function planFailedRun(actions, problems, v, owner, { now, mainSha, mainVersion, everWrote, runs }) {
   const failedJobs = owner.failedJobs?.length ? ` (${owner.failedJobs.join(', ')})` : '';
   const what = `Release run ${owner.id} ended ${owner.conclusion} after ${owner.attempt} attempt${owner.attempt === 1 ? '' : 's'}${failedJobs}: ${runUrl(owner.id)}`;
   if (owner.stoppedByPerson) {
@@ -124,22 +128,21 @@ function planFailedRun(actions, problems, v, owner, { now, mainSha, mainVersion,
   }
   const canRerun = owner.attempt < MAX_RUN_ATTEMPTS && now - owner.createdAt < RERUN_WINDOW_MS;
   if (owner.queueCancelled && canRerun) {
-    // A rerun that joins the queue while another release run waits there would cancel that one in turn.
-    if (releaseQueued) say(`GitHub's queue cancelled attempt ${owner.attempt} of run ${owner.id} before it started a job; it is rerun once no other release run waits in the queue`);
-    else actions.push({ kind: 'rerun', runId: owner.id, attempt: owner.attempt, version: v.version, why: `GitHub's queue cancelled attempt ${owner.attempt} of run ${owner.id} before it started a job, so attempt ${owner.attempt - 1}'s failed jobs run again` });
+    actions.push({ kind: 'rerun', joinsQueue: true, runId: owner.id, attempt: owner.attempt, version: v.version,
+      why: `GitHub's queue cancelled attempt ${owner.attempt} of run ${owner.id} before it started a job, so attempt ${owner.attempt - 1}'s failed jobs run again` });
     return;
   }
   const fixOnMain = !everWrote && v.npm === 0 && owner.attempt >= 2 && mainSha !== owner.sha && mainVersion === v.version
     && v.mainContainsOwner && !runs.some((run) => run.sha === mainSha || run.titleSha === mainSha);
   if (fixOnMain) {
-    actions.push({ kind: 'dispatch-release', version: v.version, sha: mainSha,
+    actions.push({ kind: 'dispatch-release', joinsQueue: true, version: v.version, sha: mainSha,
       why: `run ${owner.id} failed twice and nothing of ${v.version} was ever published, so the release moves to main's ${mainSha.slice(0, 8)}, which may carry a fix` });
     return;
   }
   if (canRerun) {
     const pause = retryPause(owner.attempt);
     const left = owner.completedAt + pause - now;
-    if (left <= 0) actions.push({ kind: 'rerun', runId: owner.id, attempt: owner.attempt, version: v.version, why: `${what.split(':')[0]}; rerunning its failed jobs` });
+    if (left <= 0) actions.push({ kind: 'rerun', joinsQueue: true, runId: owner.id, attempt: owner.attempt, version: v.version, why: `${what.split(':')[0]}; rerunning its failed jobs` });
     else actions.push({ kind: 'wait', version: v.version, why: `run ${owner.id} failed; its next rerun is in ${minutes(left)}` });
     if (owner.attempt >= QUIET_ATTEMPTS) problems.push(`${what}. The supervisor keeps rerunning it with growing pauses (next after ${minutes(pause)}).`);
     return;
@@ -223,7 +226,14 @@ export function planRelease(facts) {
   if (facts.callsLeft !== undefined && facts.callsLeft < MIN_CALLS_LEFT) {
     return [{ kind: 'wait', why: `only ${facts.callsLeft} GitHub calls are left until the limit resets; this tick does nothing` }];
   }
-  const actions = facts.versions.flatMap((v) => planVersion(v, facts));
+  // GitHub keeps one release run waiting per group and cancels it when the next one joins, so one joins per tick, and none
+  // while another waits; the rest wait for the next tick.
+  let queueTaken = Boolean(facts.releaseQueued);
+  const actions = facts.versions.flatMap((v) => planVersion(v, facts)).map((action) => {
+    if (!action.joinsQueue) return action;
+    if (!queueTaken) { queueTaken = true; return action; }
+    return { kind: 'wait', version: action.version, why: `another release run ${facts.releaseQueued ? 'waits in' : 'joins'} GitHub's queue, which this one would cancel; next tick: ${action.why}` };
+  });
   const newestEvidence = facts.versions
     .flatMap((v) => (v.evidence ?? []).filter((run) => run.ran && run.status === 'completed').map((run) => ({ ...run, version: v.version })))
     .sort((a, b) => b.createdAt - a.createdAt)[0];
@@ -330,7 +340,7 @@ const attemptJobs = async ({ run, runId, attempt, wait }) => (await api(run, `ac
 const failedNames = (jobs) => jobs.filter((job) => ['failure', 'timed_out', 'cancelled'].includes(job.conclusion)).map((job) => job.name);
 const failedJobNames = async (input) => failedNames(await attemptJobs(input));
 /** Whether the newest attempt ran a job itself: jobs it took over from the attempt before started before it did. */
-const ranInAttempt = (item, jobs) => jobs.some((job) => (job.steps?.length ?? 0) > 0 && job.started_at
+const ranInAttempt = (item, jobs) => jobs.some((job) => (Array.isArray(job.steps) ? job.steps.length > 0 : !['queued', 'waiting'].includes(job.status)) && job.started_at
   && Date.parse(job.started_at) >= Date.parse(item.run_started_at ?? item.created_at));
 
 /**
@@ -343,7 +353,7 @@ export async function attemptFacts({ run, item, wait }) {
   const jobs = await attemptJobs({ run, runId: item.id, attempt, wait });
   const queueCancelled = item.conclusion === 'cancelled' && !ranInAttempt(item, jobs);
   const stoppedByPerson = item.conclusion === 'cancelled' && !queueCancelled
-    && !(await readGitHub(() => hitTimeLimit({ run, repository: RELEASE_REPOSITORY, runId: item.id, attempt }), { what: `reading the jobs of run ${item.id}`, wait }));
+    && !(await readGitHub(() => hitTimeLimit({ run, repository: RELEASE_REPOSITORY, runId: item.id, attempt, jobs }), { what: `reading the jobs of run ${item.id}`, wait }));
   return { failedJobs: failedNames(jobs), queueCancelled, stoppedByPerson };
 }
 
@@ -352,7 +362,10 @@ async function workflowRuns(run, workflow, query, wait) {
 }
 
 async function newestOn({ run, workflow, tag, tagRuns, wait }) {
-  const [item] = (tagRuns[workflow] ?? []).filter((entry) => entry.head_branch === tag).sort((a, b) => b.id - a.id);
+  const onTag = (list) => list.filter((entry) => entry.head_branch === tag);
+  let found = onTag(tagRuns[workflow] ?? []);
+  if (found.length === 0) found = onTag(await workflowRuns(run, workflow, `&event=workflow_dispatch&branch=${tag}`, wait));
+  const [item] = found.sort((a, b) => b.id - a.id);
   if (!item) return null;
   const { queueCancelled, stoppedByPerson } = await attemptFacts({ run, item, wait });
   return { ...runFacts(item), label: `${workflow} run ${item.id}`, queueCancelled, stoppedByPerson };
@@ -363,7 +376,9 @@ export async function readVersionFacts({ run, version, mainSha, releaseRuns, evi
   tagCommit = (name) => releaseTagCommit(run, name), wait }) {
   const tagName = `v${version}`;
   const tag = await readGitHub(() => tagCommit(version), { what: `reading the tag ${tagName}`, wait });
-  const ofVersion = releaseRuns.filter((entry) => RELEASE_TITLE.exec(entry.display_title ?? '')?.[1] === version);
+  const ofTitle = (list) => list.filter((entry) => RELEASE_TITLE.exec(entry.display_title ?? '')?.[1] === version);
+  let ofVersion = ofTitle(releaseRuns);
+  if (ofVersion.length === 0 && tag) ofVersion = ofTitle(await workflowRuns(run, RELEASE_WORKFLOW, `&event=workflow_dispatch&branch=main&head_sha=${tag}`, wait));
   // Once the tag stands on a run that passed, the runs that failed before it are history: they are not read again.
   const passedAtTag = ofVersion.filter((item) => green(item) && item.head_sha === tag);
   const runs = [];
@@ -438,17 +453,21 @@ export async function readReleaseFacts({ run, onNpm = packagesOnNpm, published =
     if (!tagCommits.has(version)) tagCommits.set(version, await readGitHub(() => releaseTagCommit(run, version), { what: `reading v${version}`, wait }));
     return tagCommits.get(version);
   };
+  const releaseRuns = await workflowRuns(run, RELEASE_WORKFLOW, '&event=workflow_dispatch&branch=main', wait);
   for (const [index, name] of tags.entries()) {
-    const commit = await api(run, `commits/${await tagCommit(name.slice(1))}`, `reading ${name}'s commit`, wait);
-    if (now - time(commit.commit?.committer?.date) >= (index === 0 ? RECENT_TAG_MS : OLDER_TAG_MS)) break;
-    versions.add(name.slice(1));
+    const sha = await tagCommit(name.slice(1));
+    const commit = await api(run, `commits/${sha}`, `reading ${name}'s commit`, wait);
+    const committed = time(commit.commit?.committer?.date);
+    if (now - committed >= RECENT_TAG_MS) break;
+    const passed = releaseRuns.filter((item) => green(item) && item.head_sha === sha && RELEASE_TITLE.exec(item.display_title ?? '')?.[1] === name.slice(1))
+      .map((item) => time(item.updated_at));
+    if (index === 0 || now - Math.max(committed, ...passed) < OLDER_TAG_MS) versions.add(name.slice(1));
   }
   for (const issue of issues) { const match = ATTENTION_TITLE.exec(issue.title); if (match) versions.add(match[1]); }
   for (const pr of releasePrs) versions.add(pr.headRefName.slice('release/'.length));
   const onRegistry = await readGitHub(published, { what: 'reading the versions on npm', wait });
   for (const version of (Array.isArray(onRegistry) ? onRegistry : [onRegistry]).slice(-5)) if (!tags.includes(`v${version}`)) versions.add(version);
 
-  const releaseRuns = await workflowRuns(run, RELEASE_WORKFLOW, '&event=workflow_dispatch&branch=main', wait);
   const evidenceRuns = await workflowRuns(run, 'release-evidence.yml', '', wait);
   const sweepRuns = await workflowRuns(run, 'release-sweep.yml', '', wait);
   const tagRuns = {};
@@ -462,7 +481,7 @@ export async function readReleaseFacts({ run, onNpm = packagesOnNpm, published =
     result.push(facts);
   }
   return {
-    now, mainSha, mainVersion, versions: result, releaseQueued: releaseRuns.some((item) => WAITING.includes(item.status)), evidenceRedIssue: evidenceRedIssue?.number ?? null, flakyIssue: flakyIssue?.number ?? null,
+    now, mainSha, mainVersion, versions: result, releaseQueued: releaseRuns.some((item) => item.status === IN_LINE), evidenceRedIssue: evidenceRedIssue?.number ?? null, flakyIssue: flakyIssue?.number ?? null,
     evidenceRedMarkers: [evidenceRedIssue?.body ?? '', ...evidenceRedComments].flatMap((body) => [...body.matchAll(/<!-- release-evidence-red:[^>]+ -->/g)].map((match) => match[0])),
   };
 }

@@ -399,7 +399,12 @@ export async function readInFlight({ run, version, mainSha, onNpm = packagesOnNp
   const workflow = await read('reading the release workflow', () => readReleaseWorkflow(run));
   const listed = await read('listing release runs', () => api(run, `actions/workflows/${workflow.id}/runs?event=workflow_dispatch&branch=main&per_page=50`).workflow_runs ?? []);
   const runs = [];
-  for (const item of listed.filter((entry) => entry.display_title?.startsWith(`Release FLUJO ${version} at `)).sort((a, b) => b.id - a.id).slice(0, 5)) {
+  const ofVersion = listed.filter((entry) => entry.display_title?.startsWith(`Release FLUJO ${version} at `)).sort((a, b) => b.id - a.id);
+  // Many runs the queue cancelled must never hide an older run that is still going or that did something.
+  const cancelled = (entry) => entry.status === 'completed' && entry.conclusion === 'cancelled';
+  const chosen = new Set([...ofVersion.filter((entry) => entry.status !== 'completed'), ...ofVersion.filter((entry) => entry.status === 'completed' && !cancelled(entry)).slice(0, 5),
+    ...ofVersion.filter(cancelled).slice(0, 5)]);
+  for (const item of ofVersion.filter((entry) => chosen.has(entry))) {
     const jobs = await read(`reading the jobs of run ${item.id}`, () => api(run, `actions/runs/${item.id}/jobs?filter=all&per_page=100`).jobs ?? []);
     runs.push({ id: item.id, sha: item.head_sha, status: item.status, conclusion: item.conclusion, attempt: item.run_attempt ?? 1, wrote: jobs.some(jobStartedWriting),
       started: jobs.some((job) => job.started_at && !['queued', 'waiting'].includes(job.status)) });
