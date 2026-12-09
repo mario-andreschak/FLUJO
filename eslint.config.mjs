@@ -116,6 +116,7 @@ export default defineConfig([
       'flujo/no-double-cast': 'error',
       'flujo/no-node-vm': 'error',
       'flujo/no-sync-fs': 'error',
+      'flujo/no-unbounded-child-wait': 'error',
       'flujo/single-tool-approval-gate': 'error',
       'flujo/mcp-feature-defaults': 'error',
       'flujo/lazy-load-needs-boundary': 'error',
