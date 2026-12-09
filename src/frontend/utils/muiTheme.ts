@@ -345,7 +345,7 @@ export function createAppTheme(mode: PaletteMode): Theme {
           disableElevation: true,
         },
         styleOverrides: {
-          root: {
+          root: ({ theme }) => ({
             minHeight: 40,
             paddingInline: 16,
             borderRadius: 12,
@@ -370,7 +370,10 @@ export function createAppTheme(mode: PaletteMode): Theme {
                 transform: 'translateY(-1px)',
               },
               '&.Mui-disabled': {
+                color: theme.palette.action.disabled,
+                backgroundColor: theme.palette.action.disabledBackground,
                 backgroundImage: 'none',
+                boxShadow: 'none',
               },
             },
             '&.MuiButton-outlined.MuiButton-colorPrimary': {
@@ -381,8 +384,12 @@ export function createAppTheme(mode: PaletteMode): Theme {
                 backgroundColor: alpha(primary, isDark ? 0.15 : 0.09),
                 transform: 'translateY(-1px)',
               },
+              '&.Mui-disabled': {
+                borderColor: theme.palette.action.disabledBackground,
+                backgroundColor: 'transparent',
+              },
             },
-          },
+          }),
           sizeLarge: {
             minHeight: 48,
             paddingInline: 22,

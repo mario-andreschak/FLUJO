@@ -72,7 +72,8 @@ describe('four visual theme presets', () => {
       expect(getContrastRatio(primary.contrastText, primary.dark)).toBeGreaterThanOrEqual(4.5);
       return;
     }
-    const root = theme.components!.MuiButton!.styleOverrides!.root as CSSObject;
+    const rootStyle = theme.components!.MuiButton!.styleOverrides!.root;
+    const root = (typeof rootStyle === 'function' ? rootStyle({ theme, ownerState: {} }) : rootStyle) as CSSObject;
     const button = root['&.MuiButton-contained.MuiButton-colorPrimary'] as CSSObject;
     const hover = button['&:hover'] as CSSObject;
     for (const state of [button, hover]) {
