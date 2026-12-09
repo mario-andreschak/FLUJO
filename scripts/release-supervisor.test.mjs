@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import YAML from 'yaml';
-import { act, attemptFailures, checkSupervisorAwake, COMPLETE_WITHIN_MS, flakyNoteText, nextWake, planRelease, planVersion, readReleaseFacts, RETRY_PAUSES_MS, WAKE_MS } from './release-supervisor.mjs';
+import { act, attemptFailures, SUPERVISOR_LOGIN, checkSupervisorAwake, COMPLETE_WITHIN_MS, flakyNoteText, nextWake, planRelease, planVersion, readReleaseFacts, RETRY_PAUSES_MS, WAKE_MS } from './release-supervisor.mjs';
 
 const MINUTE = 60_000;
 const NOW = Date.parse('2026-12-10T12:00:00Z');
@@ -339,13 +339,17 @@ const listed = (fields = {}) => ({ id: 500, status: 'completed', conclusion: 'fa
   display_title: `Release FLUJO 3.50.0 at ${S}`, created_at: iso(120), run_started_at: iso(120), updated_at: iso(60), ...fields });
 
 /** A read-only GitHub that answers from tables; any endpoint it does not know fails the test. */
-function readOnlyGitHub({ tags = {}, runs = {}, jobs = {}, attempts = {}, annotations = {}, assets = {}, mainVersion = '3.50.0' }) {
+function readOnlyGitHub({ tags = {}, runs = {}, jobs = {}, attempts = {}, annotations = {}, assets = {}, mainVersion = '3.50.0', issues = {}, closedBy = {} }) {
   const calls = [];
   const run = (command, args) => {
     assert.equal(command, 'gh');
     calls.push(args.join(' '));
-    if (args[0] === 'issue' || args[0] === 'pr') return '[]';
+    if (args[0] === 'issue') return JSON.stringify(issues[`${args[args.indexOf('--label') + 1]}/${args[args.indexOf('--state') + 1]}`] ?? []);
+    if (args[0] === 'pr') return '[]';
     const endpoint = args[1].replace(REPO, '');
+    if (/\/issues\/\d+\/comments/.test(args.at(-1))) return '[[]]';
+    const issue = /^issues\/(\d+)$/.exec(endpoint);
+    if (issue) return JSON.stringify({ closed_by: { login: closedBy[issue[1]] } });
     if (endpoint === 'rate_limit') return JSON.stringify({ remaining: 5000 });
     if (endpoint === 'labels/release-hold') return JSON.stringify({ name: 'release-hold' });
     if (endpoint === 'git/ref/heads/main') return S;
@@ -749,4 +753,41 @@ test('the flaky report lists a job GitHub found no machine for apart, in plain w
   const onlyWaited = flakyNoteText({ version: '3.50.0', lines: [], noMachine: note.noMachine });
   assert.doesNotMatch(onlyWaited, /may hide a real race/, 'a release whose only reruns were waits for a machine says nothing about races');
   assert.match(onlyWaited, /^Release 3\.50\.0 needed reruns to go green\.\n\nNot a race: GitHub had no machine free/);
+});
+
+// --- An issue someone else closed too early comes back (#1697) -----
+
+test('a release issue someone else closed while its problem still holds is reopened, never opened twice, and one the supervisor closed stays closed (#1697)', async () => {
+  const body = 'Release 3.49.2 needs attention.\n<!-- release-supervisor:0b761d52de75 -->';
+  const closedIssue = (number, closedMinutesAgo = 5) => ({ number, title: 'Release 3.50.0 needs attention', body, closedAt: iso(closedMinutesAgo) });
+  const stillRed = { runs: { 'publish-npm.yml': [listed({ id: 500, conclusion: 'failure', run_attempt: 3, updated_at: iso(20) })] },
+    jobs: { 500: [job({ conclusion: 'failure' })] }, attempts: { '500/3': [job({ conclusion: 'failure' })] } };
+
+  const byPr = readOnlyGitHub({ ...stillRed, issues: { 'release-attention/closed': [closedIssue(1692)] }, closedBy: { 1692: 'flujo-app' } });
+  const facts = await readFacts(byPr);
+  assert.deepEqual(facts.versions[0].issue, { number: 1692, hash: '0b761d52de75', closed: true });
+  const actions = planRelease(facts);
+  assert.ok(kinds(actions).includes('issue'));
+  const written = recorder();
+  await act({ run: written.run, facts, actions: actions.filter(({ kind }) => kind === 'issue'), log: () => {} });
+  assert.deepEqual(written.calls.map((args) => args.slice(0, 3)), [['issue', 'reopen', '1692'], ['issue', 'edit', '1692'], ['issue', 'comment', '1692']]);
+  assert.match(written.calls[0][written.calls[0].indexOf('--comment') + 1], /^Reopened by the release supervisor: this was closed while what it reports still holds/);
+
+  const bySupervisor = await readFacts(readOnlyGitHub({ ...stillRed, issues: { 'release-attention/closed': [closedIssue(1692)] }, closedBy: { 1692: SUPERVISOR_LOGIN } }));
+  assert.equal(bySupervisor.versions[0].issue, null, 'an issue the supervisor closed itself is not brought back; a new problem gets a new issue');
+  const longAgo = await readFacts(readOnlyGitHub({ ...stillRed, issues: { 'release-attention/closed': [closedIssue(1692, 4 * 24 * 60)] }, closedBy: { 1692: 'flujo-app' } }));
+  assert.equal(longAgo.versions[0].issue, null, 'only issues closed in the last few days are looked at');
+
+  const fixed = planRelease({ ...ctx, versions: [released({ issue: { number: 1692, hash: 'x', closed: true } })] });
+  assert.equal(kinds(fixed).includes('close-issue'), false, 'an issue that is already closed is not closed again');
+});
+
+test('the rerun issue someone closed gets the next note after being reopened, instead of a second issue (#1697)', async () => {
+  const github = readOnlyGitHub({ issues: { 'release-flaky/closed': [{ number: 1697, title: 'Checks that needed a rerun during a release', body: '<!-- release-flaky:3.49.6 -->', closedAt: iso(30) }] },
+    closedBy: { 1697: 'flujo-app' } });
+  const facts = await readFacts(github);
+  assert.deepEqual([facts.flakyIssue, facts.flakyIssueClosed], [1697, true]);
+  const written = recorder();
+  await act({ run: written.run, facts, actions: [{ kind: 'flaky-note', version: '3.50.0', lines: ['Release run 500 needed 2 attempts: x'] }], log: () => {} });
+  assert.deepEqual(written.calls.map((args) => args.slice(0, 3)), [['issue', 'reopen', '1697'], ['issue', 'comment', '1697']]);
 });

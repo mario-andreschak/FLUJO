@@ -311,7 +311,8 @@ export function planRelease(facts) {
   // while another waits; the rest wait for the next tick.
   let queueTaken = Boolean(facts.releaseQueued);
   const complete = newestComplete(facts.versions);
-  const actions = facts.versions.flatMap((v) => planVersion(v, { ...facts, complete })).map((action) => {
+  const actions = facts.versions.flatMap((v) => planVersion(v, { ...facts, complete })
+    .filter((action) => !(action.kind === 'close-issue' && v.issue?.closed && action.issue === v.issue.number))).map((action) => {
     if (!action.joinsQueue) return action;
     if (!queueTaken) { queueTaken = true; return action; }
     return { kind: 'wait', version: action.version, why: `another release run ${facts.releaseQueued ? 'waits in' : 'joins'} GitHub's queue, which this one would cancel; next tick: ${action.why}` };
@@ -455,6 +456,9 @@ export async function act({ run, facts, actions, dryRun = false, log = console.l
     } else if (action.kind === 'issue') {
       const existing = facts.versions.find((v) => v.version === action.version)?.issue;
       const body = issueBody(action, action.hash);
+      if (existing?.closed) {
+        await gh(['issue', 'reopen', String(existing.number), ...repo, '--comment', REOPENED], 'reopening the release issue');
+      }
       if (!existing) {
         await gh(['issue', 'create', ...repo, '--title', `Release ${action.version} needs attention`, ...(await label(ATTENTION_LABEL)), '--assignee', OWNER, '--body', body], 'opening the release issue');
       } else if (existing.hash !== action.hash) {
@@ -471,6 +475,7 @@ export async function act({ run, facts, actions, dryRun = false, log = console.l
       }
     } else if (action.kind === 'flaky-note') {
       const text = flakyNoteText(action);
+      if (facts.flakyIssue && facts.flakyIssueClosed) await gh(['issue', 'reopen', String(facts.flakyIssue), ...repo, '--comment', REOPENED], 'reopening the rerun issue');
       if (facts.flakyIssue) await gh(['issue', 'comment', String(facts.flakyIssue), ...repo, '--body', text], 'noting the reruns');
       else await gh(['issue', 'create', ...repo, '--title', 'Checks that needed a rerun during a release', ...(await label(FLAKY_LABEL)), '--assignee', OWNER, '--body', text], 'noting the reruns');
     }
@@ -481,6 +486,25 @@ const api = async (run, endpoint, what, wait) => readGitHub(() => JSON.parse(run
 const listIssues = async (run, label, wait) => readGitHub(() => JSON.parse(run('gh', ['issue', 'list', '--repo', RELEASE_REPOSITORY, '--label', label,
   '--state', 'open', '--limit', '50', '--json', 'number,title,body'])), { what: `listing ${label} issues`, wait });
 const time = (value) => (value ? Date.parse(value) : null);
+
+// The supervisor writes with the built-in token, so GitHub names this account for everything it closes.
+export const SUPERVISOR_LOGIN = 'github-actions[bot]';
+const REOPENED = 'Reopened by the release supervisor: this was closed while what it reports still holds. It closes by itself once that is fixed. '
+  + 'To stop the supervisor, open an issue with the `release-hold` label.';
+/**
+ * Issues of a label closed in the last few days by anyone but the supervisor, newest first: by hand, or by a pull request
+ * whose text says "closes #N". The supervisor reopens one while what it reports still holds, instead of opening another.
+ */
+async function closedByOthers(run, label, wait, now) {
+  const closed = await readGitHub(() => JSON.parse(run('gh', ['issue', 'list', '--repo', RELEASE_REPOSITORY, '--label', label,
+    '--state', 'closed', '--limit', '20', '--json', 'number,title,body,closedAt'])), { what: `listing closed ${label} issues`, wait });
+  const early = [];
+  for (const issue of closed.filter((entry) => now - time(entry.closedAt) < RECENT_TAG_MS).sort((a, b) => b.number - a.number)) {
+    const closer = (await api(run, `issues/${issue.number}`, `reading who closed #${issue.number}`, wait)).closed_by?.login;
+    if (closer !== SUPERVISOR_LOGIN) early.push({ ...issue, closed: true });
+  }
+  return early;
+}
 /** Every comment body of an issue, page by page. */
 const allComments = async (run, issue, wait) => (await readGitHub(() => JSON.parse(run('gh', ['api', '--paginate', '--slurp', `repos/${RELEASE_REPOSITORY}/issues/${issue}/comments?per_page=100`])),
   { what: `reading the comments of #${issue}`, wait })).flat().map((comment) => comment.body ?? '');
@@ -568,7 +592,7 @@ export async function readVersionFacts({ run, version, mainSha, releaseRuns, evi
   const facts = {
     version, tag, npm: (await readGitHub(() => onNpm(version), { what: `reading npm for ${version}`, wait })).length, mainContainsOwner: ['ahead', 'identical'].includes(status), runs,
     newerTag: tags.find((name) => compareVersions(name.slice(1), version) > 0) ?? null,
-    issue: issue ? { number: issue.number, hash: /<!-- release-supervisor:([a-f0-9]+) -->/.exec(issue.body ?? '')?.[1] ?? null } : null,
+    issue: issue ? { number: issue.number, hash: /<!-- release-supervisor:([a-f0-9]+) -->/.exec(issue.body ?? '')?.[1] ?? null, ...(issue.closed ? { closed: true } : {}) } : null,
     releasePr: releasePrs.find((pr) => pr.headRefName === `release/${version}`) ?? null,
     evidence: evidenceRuns.filter((entry) => titled(entry, 'Release evidence')).map((entry) => ({ ...runFacts(entry), ran: !['skipped', 'cancelled'].includes(entry.conclusion) })),
     sweeps: sweepRuns.filter((entry) => titled(entry, 'Release sweep')).map((entry) => ({ ...runFacts(entry), ran: !['skipped', 'cancelled'].includes(entry.conclusion) })),
@@ -611,9 +635,14 @@ export async function readReleaseFacts({ run, onNpm = packagesOnNpm, published =
   const mainVersion = JSON.parse(Buffer.from(manifest.content ?? '', 'base64').toString('utf8')).version;
   const tags = (await api(run, 'git/matching-refs/tags/v', 'listing tags', wait)).map((ref) => ref.ref.replace('refs/tags/', ''))
     .filter((name) => VERSION.test(name.slice(1))).sort((a, b) => compareVersions(b.slice(1), a.slice(1)));
-  const issues = await listIssues(run, ATTENTION_LABEL, wait);
+  const openIssues = await listIssues(run, ATTENTION_LABEL, wait);
+  const versionOf = (issue) => ATTENTION_TITLE.exec(issue.title)?.[1];
+  const issues = [...openIssues];
+  for (const issue of await closedByOthers(run, ATTENTION_LABEL, wait, now)) {
+    if (versionOf(issue) && !issues.some((entry) => versionOf(entry) === versionOf(issue))) issues.push(issue);
+  }
   const [evidenceRedIssue] = await listIssues(run, EVIDENCE_RED_LABEL, wait);
-  const [flakyIssue] = await listIssues(run, FLAKY_LABEL, wait);
+  const [flakyIssue = (await closedByOthers(run, FLAKY_LABEL, wait, now))[0]] = await listIssues(run, FLAKY_LABEL, wait);
   const flakyComments = flakyIssue ? await allComments(run, flakyIssue.number, wait) : [];
   const evidenceRedComments = evidenceRedIssue ? await allComments(run, evidenceRedIssue.number, wait) : [];
   const flakyMarkers = [flakyIssue?.body ?? '', ...flakyComments].flatMap((body) => [...body.matchAll(/<!-- release-flaky:([\d.]+) -->/g)].map((match) => match[1]));
@@ -657,7 +686,7 @@ export async function readReleaseFacts({ run, onNpm = packagesOnNpm, published =
     result.push(facts);
   }
   return {
-    now, mainSha, mainVersion, versions: result, releaseQueued: releaseRuns.some((item) => item.status === IN_LINE), evidenceRedIssue: evidenceRedIssue?.number ?? null, flakyIssue: flakyIssue?.number ?? null,
+    now, mainSha, mainVersion, versions: result, releaseQueued: releaseRuns.some((item) => item.status === IN_LINE), evidenceRedIssue: evidenceRedIssue?.number ?? null, flakyIssue: flakyIssue?.number ?? null, flakyIssueClosed: Boolean(flakyIssue?.closed),
     evidenceRedMarkers: [evidenceRedIssue?.body ?? '', ...evidenceRedComments].flatMap((body) => [...body.matchAll(/<!-- release-evidence-red:[^>]+ -->/g)].map((match) => match[0])),
   };
 }
