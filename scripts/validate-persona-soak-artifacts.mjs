@@ -4,6 +4,8 @@ import process from 'process';
 import { fileURLToPath } from 'url';
 
 const PERSONA_SOAK_EVIDENCE_SCHEMA_VERSION = 2;
+/** A nearest-rank p95 of fewer samples per day is just their largest value. */
+const MIN_DAILY_LATENCY_SAMPLES = 20;
 
 // Independently enforce the producer's committed #489 numeric contracts.
 // A report-authored "passed" label cannot override its measured daily values.
@@ -275,9 +277,9 @@ async function validateUnchangedPersonaSoakArtifacts({ directory, expectedCommit
       !isObject(configuration)
       || !['enforce', 'warn', 'report'].includes(configuration.gatingMode)
       || !Number.isInteger(configuration.recallSamplesPerDay)
-      || configuration.recallSamplesPerDay <= 0
+      || configuration.recallSamplesPerDay < MIN_DAILY_LATENCY_SAMPLES
       || !Number.isInteger(configuration.eventAppendSamplesPerDay)
-      || configuration.eventAppendSamplesPerDay <= 0
+      || configuration.eventAppendSamplesPerDay < MIN_DAILY_LATENCY_SAMPLES
       || !Number.isSafeInteger(configuration.wallClockBudgetMs)
       || configuration.wallClockBudgetMs <= 0
       || configuration.percentileMethod !== 'nearest-rank'
