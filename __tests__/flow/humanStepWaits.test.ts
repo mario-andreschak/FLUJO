@@ -12,6 +12,7 @@
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { waitUntil } from '../helpers/waitFor';
 import type { Flow, FlowNode } from '@/shared/types/flow';
 
 const callToolMock = jest.fn();
@@ -151,13 +152,7 @@ function store(flow: Flow): Flow {
   return flow;
 }
 
-async function waitFor(check: () => Promise<boolean> | boolean, what: string): Promise<void> {
-  for (let attempt = 0; attempt < 300; attempt += 1) {
-    if (await check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  throw new Error(`Timed out waiting for ${what}`);
-}
+const waitFor = (check: () => Promise<boolean> | boolean, what: string) => waitUntil(check, { waitingFor: what });
 
 describe('Human steps where a run used to give up', () => {
   let dataDir: string;

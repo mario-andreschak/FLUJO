@@ -7,6 +7,7 @@
  */
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { waitUntil } from '../helpers/waitFor';
 import type { Flow, FlowNode } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
 import { StorageKey } from '@/shared/types/storage';
@@ -242,9 +243,7 @@ describe('tool result size limit on every run path (#1226)', () => {
     expect(run.status).toBe('completed');
     const store = RUN_LINK.exec(lastToolText(requests[1]))?.[1];
     expect(store).toBe(`${UNSAVED_RUN_STORE_PREFIX}${run.conversationId}`);
-    for (let attempt = 0; attempt < 100 && (await listRunResourceStoreIds(store!)).length > 0; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
+    await waitUntil(async () => (await listRunResourceStoreIds(store!)).length === 0, { waitingFor: 'the run store to be removed' });
     expect(await listRunResourceStoreIds(store!)).toEqual([]);
   });
 

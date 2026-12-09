@@ -8,6 +8,7 @@
  */
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { waitUntil } from '../helpers/waitFor';
 import type { Flow, FlowNode } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
 import { StorageKey } from '@/shared/types/storage';
@@ -247,9 +248,7 @@ describe('real runs', () => {
 
   describe('in a sub-flow, which cannot pause on its own (#1284)', () => {
     const askedIn = async (conversationId: string, count: number) => {
-      for (let attempt = 0; attempt < 500 && listPendingToolCalls(conversationId).length < count; attempt += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
+      await waitUntil(() => listPendingToolCalls(conversationId).length >= count, { waitingFor: `${count} pending tool call(s)` });
       return listPendingToolCalls(conversationId).map((call) => call.function.name);
     };
 

@@ -5,6 +5,8 @@ import { z } from 'zod';
 import { gzipSync, gunzipSync } from 'zlib';
 import { MODEL_TURN_OUTCOME_MAX_BYTES } from '@/shared/types/modelTurn';
 import { withWorkspaceRecoveryCapture, workspaceMutationStatus } from '@/backend/services/workspace/workspaceMutationGate';
+import { getCurrentWorkspace, normalizeWorkspaceName } from '@/utils/workspace';
+import { waitUntil } from '../helpers/waitFor';
 import {
   _setModelTurnArchiveDirForTests,
   archiveModelDispatch,
@@ -148,7 +150,9 @@ describe('modelTurnArchive', () => {
       .then(() => { settled = true; });
     await withWorkspaceRecoveryCapture(async () => {
       startUpdate();
-      await new Promise((resolve) => setTimeout(resolve, 30));
+      // The write either queues at the closed gate or (wrongly) finishes: wait for whichever comes first.
+      const gate = globalThis.__flujoWorkspaceMutationGates?.get(normalizeWorkspaceName(getCurrentWorkspace()));
+      await Promise.race([update, waitUntil(() => (gate?.admissionWaiters.size ?? 0) > 0, { waitingFor: 'the outcome write to queue' })]);
       expect(workspaceMutationStatus().blocked).toBe(true);
       expect(settled).toBe(false);
       expect((await readModelTurnSnapshot('capture_conversation', entry.id))?.entry.outcome).toBe('running');
