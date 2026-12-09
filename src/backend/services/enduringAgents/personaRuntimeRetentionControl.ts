@@ -10,6 +10,8 @@
  * the next write.
  */
 
+import { createHash } from 'crypto';
+
 import { z } from 'zod';
 
 import { StorageKey } from '@/shared/types/storage/storage';
@@ -63,6 +65,11 @@ const StateSchema = z.object({
   candidateBaseline: count.optional(),
   graduatedAt: count.optional(),
   rollbacks: count,
+  /**
+   * Fingerprints of the records and Personas that kept failing in the last
+   * run. Failing again, they are left aside instead of stopping all cleanup.
+   */
+  setAside: z.array(z.string().regex(/^[0-9a-f]{32}$/)).optional(),
   lastAnomaly: z.object({ kind: StoredAnomalySchema, at: count, mode: ModeSchema }).optional(),
   lastSweep: z.object({
     at: count,
@@ -243,10 +250,43 @@ export async function recordPersonaRuntimeRetentionAnomaly(
   }
 }
 
+function fingerprint(parts: readonly string[]): string {
+  return createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 16);
+}
+
+/** The first half of every failure key of one Persona. */
+export function personaRuntimeRetentionFailurePersona(personaId: string): string {
+  return fingerprint([personaId]);
+}
+
+/** The Persona part of a failure key. */
+export function personaRuntimeRetentionFailureKeyPersona(key: string): string {
+  return key.slice(0, 16);
+}
+
+/** Names one failing record or Persona without storing an id: its Persona, then the failure. */
+export function personaRuntimeRetentionFailureKey(personaId: string, ...parts: readonly string[]): string {
+  return personaRuntimeRetentionFailurePersona(personaId) + fingerprint([personaId, ...parts]);
+}
+
+function withSetAside(
+  state: PersonaRuntimeRetentionState,
+  failing: readonly string[],
+): PersonaRuntimeRetentionState {
+  const { setAside: _previous, ...rest } = state;
+  const setAside = [...new Set(failing)].sort();
+  return setAside.length > 0 ? { ...rest, setAside } : rest;
+}
+
+/** Store a finished run and what kept failing in it, replacing the last run's list. */
 export async function recordPersonaRuntimeRetentionSweep(
   sweep: PersonaRuntimeRetentionSweepSummary,
+  failing: readonly string[] = [],
 ): Promise<PersonaRuntimeRetentionState | null> {
-  const next = await updateState((state) => afterPersonaRuntimeRetentionSweep(state, sweep));
+  const next = await updateState((state) => {
+    const after = afterPersonaRuntimeRetentionSweep(state, sweep);
+    return { ...after, state: withSetAside(after.state, failing) };
+  });
   if (next?.transition === 'graduated') {
     const days = Math.floor((sweep.at - (next.state.streakStartedAt ?? sweep.at)) / DAY_MS);
     log.info(
