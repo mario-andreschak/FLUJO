@@ -22,6 +22,8 @@ import {
   readPersonaRuntimeRetentionState,
   recordPersonaRuntimeRetentionAnomaly,
   personaRuntimeRetentionFailureKey,
+  personaRuntimeRetentionFailureKeyPersona,
+  personaRuntimeRetentionFailurePersona,
   recordPersonaRuntimeRetentionSweep,
   type PersonaRuntimeRetentionAnomaly,
   type PersonaRuntimeRetentionMode,
@@ -164,7 +166,11 @@ class Sweep {
   readonly result: PersonaRuntimeRetentionSweepResult;
   private readonly recorded = new Set<PersonaRuntimeRetentionAnomaly>();
   private candidatesSoFar = 0;
-  readonly failing = new Set<string>();
+  private readonly stored = new Set<PersonaRuntimeRetentionAnomaly>();
+  private readonly seen = new Set<string>();
+  private readonly failing = new Set<string>();
+  private readonly unfinishedPersonas = new Set<string>();
+  private everyPersonaListed = true;
 
   constructor(
     mode: PersonaRuntimeRetentionMode,
@@ -178,31 +184,53 @@ class Sweep {
   /**
    * Stored at once, so every later write in any sweep sees measuring only.
    * This sweep writes nothing more even when storing the anomaly fails.
+   * True once the anomaly is stored.
    */
-  async anomaly(kind: PersonaRuntimeRetentionAnomaly): Promise<void> {
-    if (this.recorded.has(kind)) return;
+  async anomaly(kind: PersonaRuntimeRetentionAnomaly): Promise<boolean> {
+    if (this.recorded.has(kind)) return this.stored.has(kind);
     this.recorded.add(kind);
     this.result.anomalies.push(kind);
     try {
       await recordPersonaRuntimeRetentionAnomaly(kind, this.now);
+      this.stored.add(kind);
+      return true;
     } catch (error) {
       log.warn('Persona history cleanup could not store an anomaly; this sweep stops writing.', error);
+      return false;
     }
   }
 
   /**
    * A failure the last run already saw is left aside, so it cannot keep
-   * cleanup off; a new one is an anomaly. True when it is new.
+   * cleanup off; a new one is an anomaly, and is left aside next time only
+   * once that anomaly is stored. True when it is new.
    */
   async failure(kind: PersonaRuntimeRetentionAnomaly, key: string): Promise<boolean> {
-    if (this.failing.has(key)) return false;
-    this.failing.add(key);
+    if (this.seen.has(key)) return false;
+    this.seen.add(key);
     if (this.knownFailures.has(key)) {
+      this.failing.add(key);
       this.result.setAside += 1;
       return false;
     }
-    await this.anomaly(kind);
+    if (await this.anomaly(kind)) this.failing.add(key);
     return true;
+  }
+
+  unfinished(personaId: string): void {
+    this.unfinishedPersonas.add(personaRuntimeRetentionFailurePersona(personaId));
+  }
+
+  unlisted(): void {
+    this.everyPersonaListed = false;
+  }
+
+  /** What failed now, plus what was known for Personas this run could not check. */
+  failuresToKeep(): string[] {
+    const carried = [...this.knownFailures].filter((key) => (
+      !this.everyPersonaListed || this.unfinishedPersonas.has(personaRuntimeRetentionFailureKeyPersona(key))
+    ));
+    return [...new Set([...this.failing, ...carried])];
   }
 
   async persona(personaId: string): Promise<void> {
@@ -240,7 +268,7 @@ class Sweep {
 
       for (const { collection, plan } of collections) {
         for (const id of plan.invalidIds) {
-          await this.failure('invalid', personaRuntimeRetentionFailureKey('invalid', collection, personaId, id));
+          await this.failure('invalid', personaRuntimeRetentionFailureKey(personaId, 'invalid', collection, id));
         }
       }
       this.candidatesSoFar += collections.reduce((total, { plan }) => total + plan.candidateCount, 0);
@@ -310,7 +338,8 @@ async function runSweep(
             await sweep.persona(persona.id);
           } catch (error) {
             result.personasFailed += 1;
-            if (await sweep.failure('error', personaRuntimeRetentionFailureKey('unreadable', persona.id))) {
+            sweep.unfinished(persona.id);
+            if (await sweep.failure('error', personaRuntimeRetentionFailureKey(persona.id, 'unreadable'))) {
               log.warn(`Persona history cleanup could not check one Persona: ${
                 error instanceof Error ? error.name : 'unknown error'
               }. If it fails again, cleanup leaves it aside and carries on with the rest.`);
@@ -321,6 +350,7 @@ async function runSweep(
     ));
   } catch (error) {
     log.warn('Persona history cleanup could not list the Personas.', error);
+    sweep.unlisted();
     await sweep.anomaly('error');
   }
 
@@ -334,7 +364,7 @@ async function runSweep(
       candidates: totals.reduce((total, collection) => total + collection.candidates, 0),
       compacted: totals.reduce((total, collection) => total + collection.compacted, 0),
       anomalies: result.anomalies,
-    }, [...sweep.failing]);
+    }, sweep.failuresToKeep());
     result.modeAfter = after?.mode ?? 'shadow';
   } catch (error) {
     result.modeAfter = 'shadow';

@@ -9,6 +9,7 @@ import {
   enqueuePersonaMailboxItem,
 } from '@/backend/services/enduringAgents/activityRuntime';
 import * as compactRuntime from '@/backend/services/enduringAgents/compactRuntime';
+import * as retentionControl from '@/backend/services/enduringAgents/personaRuntimeRetentionControl';
 import {
   PERSONA_RUNTIME_RETENTION_GRADUATION,
   readPersonaRuntimeRetentionState,
@@ -42,6 +43,16 @@ jest.mock('@/backend/services/enduringAgents/store', () => {
   };
 });
 
+jest.mock('@/backend/services/enduringAgents/personaRuntimeRetentionControl', () => {
+  const actual = jest.requireActual<
+    typeof import('@/backend/services/enduringAgents/personaRuntimeRetentionControl')
+  >('@/backend/services/enduringAgents/personaRuntimeRetentionControl');
+  return {
+    ...actual,
+    recordPersonaRuntimeRetentionAnomaly: jest.fn(actual.recordPersonaRuntimeRetentionAnomaly),
+  };
+});
+
 jest.mock('@/utils/storage/backend', () => {
   const actual = jest.requireActual<typeof import('@/utils/storage/backend')>('@/utils/storage/backend');
   return { ...actual, loadItem: jest.fn(actual.loadItem) };
@@ -65,6 +76,9 @@ const actualCompactRuntime = jest.requireActual<
 const actualLoadItem = jest.requireActual<typeof import('@/utils/storage/backend')>(
   '@/utils/storage/backend',
 ).loadItem;
+const actualRecordAnomaly = jest.requireActual<
+  typeof import('@/backend/services/enduringAgents/personaRuntimeRetentionControl')
+>('@/backend/services/enduringAgents/personaRuntimeRetentionControl').recordPersonaRuntimeRetentionAnomaly;
 const DAY_MS = 24 * 60 * 60 * 1_000;
 const HOUR_MS = 60 * 60 * 1_000;
 
@@ -190,6 +204,22 @@ async function pointOldItemAtRunningWork(personaId: string) {
   };
 }
 
+/** One finished Activity whose cleaned-up form is always invalid. */
+async function breakOneActivity(personaId: string) {
+  const [broken] = await personaStore.listPersonaActivities(personaId);
+  jest.mocked(compactRuntime.getActivityRetentionPolicy).mockImplementation(() => {
+    const policy = actualCompactRuntime.getActivityRetentionPolicy();
+    return {
+      ...policy,
+      compact: (activity, at) => ({
+        ...policy.compact(activity, at),
+        ...(activity.id === broken.id ? { status: 'running' as const } : {}),
+      }),
+    };
+  });
+  return broken;
+}
+
 /**
  * Each anomaly, arranged on a workspace whose cleanup is on. The returned step
  * removes the cause, as later work or a fixed release would.
@@ -230,6 +260,7 @@ describe('Persona history cleanup on real storage', () => {
     jest.mocked(compactRuntime.getActivityRetentionPolicy)
       .mockImplementation(actualCompactRuntime.getActivityRetentionPolicy);
     jest.mocked(loadItem).mockImplementation(actualLoadItem);
+    jest.mocked(retentionControl.recordPersonaRuntimeRetentionAnomaly).mockReset().mockImplementation(actualRecordAnomaly);
   });
 
   it('measures first and never writes a Persona record', async () => fresh(async () => {
@@ -368,17 +399,7 @@ describe('Persona history cleanup on real storage', () => {
 
   it('leaves aside a record that stays invalid after its first run and keeps cleaning up the rest', async () => fresh(async () => {
     const { persona, later } = await setup();
-    const [broken] = await personaStore.listPersonaActivities(persona.id);
-    jest.mocked(compactRuntime.getActivityRetentionPolicy).mockImplementation(() => {
-      const policy = actualCompactRuntime.getActivityRetentionPolicy();
-      return {
-        ...policy,
-        compact: (activity, at) => ({
-          ...policy.compact(activity, at),
-          ...(activity.id === broken.id ? { status: 'running' as const } : {}),
-        }),
-      };
-    });
+    const broken = await breakOneActivity(persona.id);
     await storeRetentionState({ mode: 'active', candidateBaseline: 6 });
 
     const first = await runPersonaRuntimeRetentionSweep({ now: later });
@@ -405,6 +426,39 @@ describe('Persona history cleanup on real storage', () => {
     expect(healed).toMatchObject({ mode: 'active', modeAfter: 'active', anomalies: [], setAside: 0 });
     expect((await personaStore.getPersonaActivity(persona.id, broken.id))?.compactedAt).toBeDefined();
     expect((await storedState()).setAside).toBeUndefined();
+  }));
+
+  it('does not leave aside a new failure whose anomaly could not be stored', async () => fresh(async () => {
+    const { persona, later } = await setup();
+    await breakOneActivity(persona.id);
+    await storeRetentionState({ mode: 'active', candidateBaseline: 6 });
+    jest.mocked(retentionControl.recordPersonaRuntimeRetentionAnomaly)
+      .mockRejectedValueOnce(new Error('state file busy'));
+
+    const unstored = await runPersonaRuntimeRetentionSweep({ now: later });
+    expect(unstored).toMatchObject({ anomalies: ['invalid'], modeAfter: 'active' });
+    expect((await storedState()).setAside).toBeUndefined();
+
+    const stored = await runPersonaRuntimeRetentionSweep({ now: later + HOUR_MS });
+    expect(stored).toMatchObject({ anomalies: ['invalid'], modeAfter: 'shadow' });
+    expect((await storedState()).setAside).toHaveLength(1);
+  }));
+
+  it('keeps what it left aside for a Persona it could not check this time', async () => fresh(async () => {
+    const { persona, later } = await setup();
+    await breakOneActivity(persona.id);
+    await runPersonaRuntimeRetentionSweep({ now: later });
+    const { setAside: known } = await storedState();
+    expect(known).toHaveLength(1);
+
+    jest.mocked(personaStore.listPersonaActivities).mockRejectedValueOnce(new Error('lock wait timed out'));
+    const missed = await runPersonaRuntimeRetentionSweep({ now: later + HOUR_MS });
+    expect(missed).toMatchObject({ anomalies: ['error'], personasFailed: 1 });
+    expect((await storedState()).setAside).toEqual(expect.arrayContaining(known!));
+
+    const checked = await runPersonaRuntimeRetentionSweep({ now: later + 2 * HOUR_MS });
+    expect(checked).toMatchObject({ anomalies: [], personasFailed: 0, setAside: 1 });
+    expect((await storedState()).setAside).toEqual(known);
   }));
 
   it('leaves aside a Persona that keeps failing to read and keeps cleaning up the others', async () => fresh(async () => {

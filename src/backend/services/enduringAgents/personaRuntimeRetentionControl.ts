@@ -250,9 +250,23 @@ export async function recordPersonaRuntimeRetentionAnomaly(
   }
 }
 
-/** A fingerprint that names one failing record or Persona without storing its id. */
-export function personaRuntimeRetentionFailureKey(...parts: readonly string[]): string {
-  return createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 32);
+function fingerprint(parts: readonly string[]): string {
+  return createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 16);
+}
+
+/** The first half of every failure key of one Persona. */
+export function personaRuntimeRetentionFailurePersona(personaId: string): string {
+  return fingerprint([personaId]);
+}
+
+/** The Persona part of a failure key. */
+export function personaRuntimeRetentionFailureKeyPersona(key: string): string {
+  return key.slice(0, 16);
+}
+
+/** Names one failing record or Persona without storing an id: its Persona, then the failure. */
+export function personaRuntimeRetentionFailureKey(personaId: string, ...parts: readonly string[]): string {
+  return personaRuntimeRetentionFailurePersona(personaId) + fingerprint([personaId, ...parts]);
 }
 
 function withSetAside(

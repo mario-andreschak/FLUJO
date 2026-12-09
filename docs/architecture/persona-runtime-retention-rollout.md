@@ -57,8 +57,11 @@ not read; the fingerprints name no record or Persona. A failure the previous
 run already saw is not an anomaly again: that record or Persona is left out,
 cleanup carries on with the rest, and the run logs how many it left aside. A
 fingerprint drops off as soon as a run no longer sees that failure, so the
-record or Persona is cleaned up again by itself once it is fixed. Only a new
-failure sends the workspace back to measuring.
+record or Persona is cleaned up again by itself once it is fixed. A run that
+could not check a Persona keeps that Persona's fingerprints. A new failure is
+left aside only once its anomaly is stored, and only a new failure sends the
+workspace back to measuring. A record that always fails to save is not covered
+yet (#1678).
 
 A release that lets cleanup rewrite more kinds of records can trip `volume`
 once, on the first run after the update. Cleanup then measures for a week, takes
