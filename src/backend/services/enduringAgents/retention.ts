@@ -75,15 +75,21 @@ export interface RetentionExecutionResult {
   selected: number;
   compacted: number;
   failed: number;
-  /** Planned writes not made because the grant was withdrawn or a write failed. */
+  /** Planned writes not made because the grant was withdrawn. */
   stopped: number;
   remaining: number;
+  /** Records whose save failed. The ones after them were still written. */
+  failedIds: string[];
+  /** Planned records not tried: nothing may be written, or the grant was withdrawn. */
+  untriedIds: string[];
 }
 
 export interface RetentionExecutionOptions<T> {
   /** Null measures only: nothing is written. */
   grant: PersonaRuntimeRetentionWriteGrant | null;
   onWriteFailure?: (record: T, error: unknown) => void;
+  /** True when a failed save should end this run's writes for the collection. */
+  stopAfterFailure?: (record: T, error: unknown) => boolean;
 }
 
 function serializedBytes(value: unknown): number {
@@ -164,7 +170,9 @@ export function planRetention<T extends { id: string }>(
 
 /**
  * Execute a plan. Without a grant nothing is written. With one, the grant is
- * re-checked before every write, and the first failed write stops the rest.
+ * re-checked before every write. A record that fails to save is reported and,
+ * unless `stopAfterFailure` says otherwise, the rest are still written: each
+ * record file is replaced whole, so a failed save leaves it old or cleaned up.
  */
 export async function executeRetentionPlan<T extends { id: string }>(
   plan: RetentionPlan<T>,
@@ -177,14 +185,20 @@ export async function executeRetentionPlan<T extends { id: string }>(
     failed: 0,
     stopped: 0,
     remaining: plan.remaining,
+    failedIds: [],
+    untriedIds: [],
   };
   const { grant } = options;
-  if (!grant) return result;
+  if (!grant) {
+    result.untriedIds = plan.candidates.map(({ record }) => record.id);
+    return result;
+  }
   assertPersonaRuntimeRetentionWriteGrant(grant);
 
   for (const [index, candidate] of plan.candidates.entries()) {
     if (!await grant.authorize()) {
       result.stopped = plan.candidates.length - index;
+      result.untriedIds = plan.candidates.slice(index).map(({ record }) => record.id);
       break;
     }
     try {
@@ -193,9 +207,13 @@ export async function executeRetentionPlan<T extends { id: string }>(
       result.remaining -= 1;
     } catch (error) {
       result.failed += 1;
-      result.stopped = plan.candidates.length - index - 1;
+      result.failedIds.push(candidate.record.id);
       options.onWriteFailure?.(candidate.record, error);
-      break;
+      if (options.stopAfterFailure?.(candidate.record, error)) {
+        result.stopped = plan.candidates.length - index - 1;
+        result.untriedIds = plan.candidates.slice(index + 1).map(({ record }) => record.id);
+        break;
+      }
     }
   }
   return result;

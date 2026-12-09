@@ -53,6 +53,8 @@ const AnomalySchema = z.enum(['invalid', 'error', 'volume']);
 /** Builds before #1670 also stored `referenced`; their states still load. */
 const StoredAnomalySchema = z.enum(['invalid', 'error', 'volume', 'referenced']);
 const count = z.number().int().nonnegative();
+const FailureKeySchema = z.string().regex(/^[0-9a-f]{32}$/);
+const SetAsideSchema = z.object({ version: z.literal(1), keys: z.array(FailureKeySchema) }).strict();
 
 const StateSchema = z.object({
   version: z.literal(1),
@@ -65,11 +67,8 @@ const StateSchema = z.object({
   candidateBaseline: count.optional(),
   graduatedAt: count.optional(),
   rollbacks: count,
-  /**
-   * Fingerprints of the records and Personas that kept failing in the last
-   * run. Failing again, they are left aside instead of stopping all cleanup.
-   */
-  setAside: z.array(z.string().regex(/^[0-9a-f]{32}$/)).optional(),
+  /** Builds before #1678 kept the set-aside list here; it moves out on the next run. */
+  setAside: z.array(FailureKeySchema).optional(),
   lastAnomaly: z.object({ kind: StoredAnomalySchema, at: count, mode: ModeSchema }).optional(),
   lastSweep: z.object({
     at: count,
@@ -211,20 +210,48 @@ async function resetUnreadableState(): Promise<PersonaRuntimeRetentionState> {
   return state;
 }
 
-/** Read, change and store the state with no other process changing it meanwhile. */
+/**
+ * Read, change and store the state with no other process changing it
+ * meanwhile. `storeFirst` runs under the same lock, before the state is stored.
+ */
 async function updateState(
   change: (state: PersonaRuntimeRetentionState) => {
     state: PersonaRuntimeRetentionState;
     transition: PersonaRuntimeRetentionTransition;
   },
+  storeFirst?: () => Promise<unknown>,
 ): Promise<{ state: PersonaRuntimeRetentionState; transition: PersonaRuntimeRetentionTransition } | null> {
   return withWorkspaceRuntimeLock(STATE_LOCK, async () => {
     const current = await readPersonaRuntimeRetentionState();
     if (!current.readable) return null;
     const next = change(current.state);
+    await storeFirst?.();
     await saveItem(StorageKey.PERSONA_RUNTIME_RETENTION_STATE, next.state);
     return next;
   });
+}
+
+/**
+ * Fingerprints of the records and Personas that kept failing in the last run.
+ * Failing again, they are left aside instead of stopping all cleanup.
+ *
+ * The list is stored apart from the state, which is read before every cleanup
+ * write; this one is read once per run. It holds only what failed in the last
+ * run, so it can never outgrow the records that exist, and it empties itself
+ * as soon as they stop failing. Null while it is briefly unreadable.
+ */
+export async function readPersonaRuntimeRetentionSetAside(
+  state: PersonaRuntimeRetentionState,
+): Promise<string[] | null> {
+  let stored: unknown;
+  try {
+    stored = await loadItem<unknown>(StorageKey.PERSONA_RUNTIME_RETENTION_SET_ASIDE, null);
+  } catch (error) {
+    if (typeof (error as NodeJS.ErrnoException | undefined)?.code === 'string') return null;
+    stored = null;
+  }
+  const parsed = SetAsideSchema.safeParse(stored);
+  return [...new Set([...(parsed.success ? parsed.data.keys : []), ...(state.setAside ?? [])])];
 }
 
 /**
@@ -269,24 +296,20 @@ export function personaRuntimeRetentionFailureKey(personaId: string, ...parts: r
   return personaRuntimeRetentionFailurePersona(personaId) + fingerprint([personaId, ...parts]);
 }
 
-function withSetAside(
-  state: PersonaRuntimeRetentionState,
-  failing: readonly string[],
-): PersonaRuntimeRetentionState {
-  const { setAside: _previous, ...rest } = state;
-  const setAside = [...new Set(failing)].sort();
-  return setAside.length > 0 ? { ...rest, setAside } : rest;
-}
-
 /** Store a finished run and what kept failing in it, replacing the last run's list. */
 export async function recordPersonaRuntimeRetentionSweep(
   sweep: PersonaRuntimeRetentionSweepSummary,
   failing: readonly string[] = [],
 ): Promise<PersonaRuntimeRetentionState | null> {
-  const next = await updateState((state) => {
-    const after = afterPersonaRuntimeRetentionSweep(state, sweep);
-    return { ...after, state: withSetAside(after.state, failing) };
-  });
+  const keys = [...new Set(failing)].sort();
+  const next = await updateState(
+    (state) => {
+      const after = afterPersonaRuntimeRetentionSweep(state, sweep);
+      const { setAside: _movedOut, ...rest } = after.state;
+      return { ...after, state: rest };
+    },
+    () => saveItem(StorageKey.PERSONA_RUNTIME_RETENTION_SET_ASIDE, { version: 1, keys }),
+  );
   if (next?.transition === 'graduated') {
     const days = Math.floor((sweep.at - (next.state.streakStartedAt ?? sweep.at)) / DAY_MS);
     log.info(

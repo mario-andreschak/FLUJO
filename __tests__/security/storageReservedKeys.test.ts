@@ -42,6 +42,7 @@ describe('generic storage reserved state-machine keys', () => {
     'package_installs',
     'history',
     'persona_runtime_retention_state',
+    'persona_runtime_retention_set_aside',
   ])(
     'refuses raw GET/POST/DELETE access to %s',
     async (key) => {
