@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { followRunToSuccess, isLoginError, isTransientGitHubError, readGitHub, watchRunToSuccess } from './github-run-watch.mjs';
+import { followRunToSuccess, isLoginError, isTransientGitHubError, readGitHub, watchRunToSuccess, writeGitHub } from './github-run-watch.mjs';
 
 const REPOSITORY = 'mario-andreschak/FLUJO';
 const badGateway = () => Object.assign(new Error('Command failed: gh run watch 7'),
@@ -144,9 +144,10 @@ test('an outage between other watch failures resets the count', async () => {
 });
 
 // One GitHub Actions run whose attempts end with the given conclusions; each attempt is seen running once first.
-function actionsRun({ conclusions, attempt = 1, annotations = [], rerun = () => {} }) {
+function actionsRun({ conclusions, attempt = 1, annotations = [], rerun = () => {}, staleReads = 0 }) {
   const calls = [];
   let fresh = attempt === 1;
+  let stale = 0;
   const state = { attempt };
   const run = (command, args) => {
     calls.push(args);
@@ -155,7 +156,12 @@ function actionsRun({ conclusions, attempt = 1, annotations = [], rerun = () => 
       rerun(args, state);
       state.attempt++;
       fresh = true;
+      stale = staleReads;
       return '';
+    }
+    if (args[1] === `repos/${REPOSITORY}/actions/runs/7` && stale > 0) {
+      stale--;
+      return JSON.stringify({ status: 'completed', conclusion: conclusions[state.attempt - 2], run_attempt: state.attempt - 1 });
     }
     if (args[1] === `repos/${REPOSITORY}/actions/runs/7`) {
       if (fresh) { fresh = false; return JSON.stringify({ status: 'in_progress', conclusion: null, run_attempt: state.attempt }); }
@@ -167,7 +173,7 @@ function actionsRun({ conclusions, attempt = 1, annotations = [], rerun = () => 
         { id: 71, name: 'publish', conclusion: 'cancelled', started_at: '2026-12-09T04:00:00Z', completed_at: '2026-12-09T04:00:00Z' },
       ] });
     }
-    assert.equal(args[1], `repos/${REPOSITORY}/check-runs/70/annotations`);
+    assert.equal(args[1], `repos/${REPOSITORY}/check-runs/70/annotations?per_page=100`);
     return JSON.stringify(annotations);
   };
   return { run, state, reruns: () => calls.filter((args) => args[1] === 'rerun') };
@@ -261,4 +267,48 @@ test('two runs followed together take turns, so one never waits for the other (#
     followRunToSuccess({ run: runFor('b', 3), repository: REPOSITORY, runId: 2, deadline: 60 * 60_000, log: () => {}, ...time }),
   ]);
   assert.deepEqual(order, ['a', 'b', 'a', 'b', 'a', 'b']);
+});
+
+test('a rerun GitHub shows late is waited for, never rerun twice (#1660)', async () => {
+  const github = actionsRun({ conclusions: ['failure', 'success'], staleReads: 3 });
+  assert.deepEqual(await follow(github), { attempts: 2 });
+  assert.equal(github.reruns().length, 1, 'the old failed attempt, still shown after the rerun, is not rerun again');
+});
+
+test('a rerun GitHub never starts ends the watch after ten minutes, not at the deadline', async () => {
+  const github = actionsRun({ conclusions: ['failure', 'success'], staleReads: 1000 });
+  const time = clock();
+  await assert.rejects(follow(github, time), /Installer run 7 was rerun, but GitHub did not start attempt 2 within ten minutes/);
+  assert.ok(time.now() > 10 * 60_000 && time.now() < 15 * 60_000);
+  assert.equal(github.reruns().length, 1);
+});
+
+test('a run at the last attempt GitHub allows is not rerun', async () => {
+  const github = actionsRun({ conclusions: Array(50).fill('failure'), attempt: 50 });
+  await assert.rejects(follow(github), /concluded failure after 50 attempts: .* It is not rerun: GitHub allows at most 50 attempts./);
+  assert.equal(github.reruns().length, 0);
+});
+
+test('a refusal check that fails names the run it was about', async () => {
+  const github = actionsRun({ conclusions: ['failure'] });
+  await assert.rejects(follow(github, { whyNotRerun: async () => { throw new Error('Could not read the release-hold issues, so releases count as held.'); } }),
+    /Installer run 7 concluded failure after 1 attempt: .* It is not rerun: Could not read the release-hold issues/);
+  assert.equal(github.reruns().length, 0);
+});
+
+test('a write is retried through outages and rate limits, but never repeated once it took effect', async () => {
+  const time = clock();
+  let writes = 0;
+  const limited = () => Object.assign(new Error('Command failed: gh workflow run'), { stderr: 'HTTP 403: API rate limit exceeded for installation' });
+  assert.equal(await writeGitHub(() => { if (++writes < 3) throw limited(); return 'ok'; }, { what: 'starting a run', ...time }), 'ok');
+  assert.equal(writes, 3);
+  writes = 0;
+  await writeGitHub(() => { writes++; throw badGateway(); }, { what: 'tagging', done: () => writes === 1, ...time });
+  assert.equal(writes, 1, 'the tag the failed answer hid is found, so it is not written again');
+  const conflict = () => Object.assign(new Error('Command failed'), { stderr: 'HTTP 422: Reference already exists' });
+  await assert.rejects(writeGitHub(() => { throw conflict(); }, { what: 'tagging', ...time }), /Command failed/);
+  await assert.rejects(writeGitHub(() => { throw badLogin(); }, { what: 'tagging', ...time }), /GitHub refused the login while tagging/);
+  const outage = clock();
+  await assert.rejects(writeGitHub(() => { throw badGateway(); }, { what: 'uploading', ...outage }), /Command failed/);
+  assert.ok(outage.now() > 30 * 60_000 && outage.now() <= 65 * 60_000, 'a write waits long enough for an hourly rate limit to reset');
 });

@@ -47,10 +47,10 @@ const RERUN_START_MS = 10 * 60_000;
 const plural = (count) => `${count} attempt${count === 1 ? '' : 's'}`;
 
 /** GitHub reports a job that ran into its timeout-minutes as cancelled, with an annotation saying so. */
-function hitTimeLimit({ run, repository, runId, attempt }) {
+export function hitTimeLimit({ run, repository, runId, attempt }) {
   const { jobs } = JSON.parse(run('gh', ['api', `repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`]));
   return jobs.some((job) => job.conclusion === 'timed_out' || (job.conclusion === 'cancelled' && job.started_at !== job.completed_at
-    && JSON.parse(run('gh', ['api', `repos/${repository}/check-runs/${job.id}/annotations`])).some(({ message }) => TIME_LIMIT.test(message))));
+    && JSON.parse(run('gh', ['api', `repos/${repository}/check-runs/${job.id}/annotations?per_page=100`])).some(({ message }) => TIME_LIMIT.test(message))));
 }
 
 /**
@@ -80,9 +80,15 @@ export async function followRunToSuccess({ run, repository, runId, label = `Run 
       if (state.conclusion === 'success') return { attempts: attempt };
       const ended = `${label} concluded ${state.conclusion} after ${plural(attempt)}: ${url}`;
       if (rerunsLeft <= 0 || !RERUN_CONCLUSIONS.includes(state.conclusion)) throw new Error(ended);
-      const refusal = attempt >= MAX_RUN_ATTEMPTS ? `GitHub allows at most ${MAX_RUN_ATTEMPTS} attempts.`
-        : state.conclusion === 'cancelled' && !(await read(`reading the jobs of ${label}`, () => hitTimeLimit({ run, repository, runId, attempt })))
-          ? 'it was cancelled, not stopped by a time limit.' : await whyNotRerun(state);
+      let refusal;
+      try {
+        refusal = attempt >= MAX_RUN_ATTEMPTS ? `GitHub allows at most ${MAX_RUN_ATTEMPTS} attempts.`
+          : state.conclusion === 'cancelled' && !(await read(`reading the jobs of ${label}`, () => hitTimeLimit({ run, repository, runId, attempt })))
+            ? 'it was cancelled, not stopped by a time limit.' : await whyNotRerun(state);
+      } catch (error) {
+        if (error instanceof GitHubLoginError) throw error;
+        refusal = error.message;
+      }
       if (refusal) throw new Error(`${ended} It is not rerun: ${refusal}`);
       log(`::warning::${label} concluded ${state.conclusion} on attempt ${attempt}; rerunning its failed jobs: ${url}`);
       try {
@@ -102,6 +108,28 @@ export async function followRunToSuccess({ run, repository, runId, label = `Run 
     if (progress !== shown) log(`${label} is ${progress}: ${url}`);
     shown = progress;
     await wait(Math.max(0, Math.min(pause, deadline - now())));
+  }
+}
+
+/**
+ * Writes to GitHub, waiting out outages and rate limits (which reset within the hour). `done()` tells
+ * whether a write that reported an error took effect anyway, so a retry never writes twice.
+ */
+export async function writeGitHub(write, { what, done = () => false, wait = sleep, now = Date.now, budgetMs = 65 * 60_000 } = {}) {
+  const stopAt = now() + budgetMs;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await write();
+    } catch (error) {
+      if (isLoginError(error)) {
+        throw new GitHubLoginError(`GitHub refused the login while ${what} (${reasonOf(error)}). Sign in again with gh auth login, or give the job a valid GH_TOKEN.`);
+      }
+      if (await readGitHub(done, { what: `checking whether ${what} took effect`, wait, now })) return undefined;
+      const delay = Math.min(5 * 60_000, 2_000 * 2 ** attempt);
+      if (!isTransientGitHubError(error) || now() + delay > stopAt) throw error;
+      console.warn(`GitHub did not take ${what} (${reasonOf(error)}); trying again in ${Math.round(delay / 1000)}s.`);
+      await wait(delay);
+    }
   }
 }
 

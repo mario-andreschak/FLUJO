@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { followRunToSuccess, readGitHub } from './github-run-watch.mjs';
+import { followRunToSuccess, isTransientGitHubError, readGitHub, writeGitHub } from './github-run-watch.mjs';
 import { releaseHold } from './release-hold.mjs';
 import { assertVerifiedRevision, verifyReleaseRevision } from './release-verification.mjs';
 import { PUBLIC_PACKAGES } from './release-packages.mjs';
@@ -28,7 +28,7 @@ const PUBLISHED_INTEGRITY_SLOW_DELAY_MS = 60_000;
 // Both children share one deadline inside finalize's job limit (publish-npm.yml), leaving time for setup and the upload.
 export const ARTIFACT_WATCH_MS = 300 * 60_000;
 export const ARTIFACT_RERUNS = 2;
-const UNSIGNED_IMAGE_REFUSAL = /cannot reuse an unsigned image/;
+const UNSIGNED_IMAGE_REFUSAL = /signature could not be confirmed \((.*)\)\. A new run cannot reuse an unsigned image/;
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const SHA = /^[a-f0-9]{40}$/;
 export const runReleaseCommand = (command, args, options = {}) => {
@@ -207,7 +207,7 @@ export function assertOidcOnly(env) {
   if (env.NODE_AUTH_TOKEN || env.NPM_TOKEN) throw new Error('npm write-token fallback is not allowed for this workflow.');
 }
 
-async function dispatchAndFind({ run, workflow, ref, sha, fields = [], wait }) {
+async function dispatchAndFind({ run, workflow, ref, sha, fields = [], wait, now }) {
   const listArgs = ['run', 'list', '--repo', REPOSITORY, '--workflow', workflow, '--commit', sha,
     '--event', 'workflow_dispatch', '--limit', '20', '--json', 'databaseId,headSha,headBranch,event'];
   const matchingRuns = async () => (await readGitHub(() => JSON.parse(run('gh', listArgs)), { what: `listing ${workflow} runs`, wait }))
@@ -217,7 +217,10 @@ async function dispatchAndFind({ run, workflow, ref, sha, fields = [], wait }) {
   // A resumed finalizer follows and reruns the original child runs rather than compiling another installer.
   const [existing] = await matchingRuns();
   if (existing) return existing.databaseId;
-  run('gh', ['workflow', 'run', workflow, '--repo', REPOSITORY, '--ref', ref, ...fields]);
+  const hold = await releaseHold({ repo: REPOSITORY, run, wait, now });
+  if (hold.held) throw new Error(`The ${workflow} run for ${ref} was not started: ${hold.reason}`);
+  await writeGitHub(() => run('gh', ['workflow', 'run', workflow, '--repo', REPOSITORY, '--ref', ref, ...fields]),
+    { what: `starting ${workflow} on ${ref}`, done: async () => (await matchingRuns()).length > 0, wait, now });
   for (let attempt = 0; attempt < 36; attempt++) {
     const [found] = await matchingRuns();
     if (found) {
@@ -233,7 +236,8 @@ async function refusedUnsignedImage({ run, runId, attempt, wait }) {
     { what: `reading the jobs of image run ${runId}`, wait });
   for (const job of jobs.filter(({ conclusion }) => conclusion === 'failure')) {
     const logText = await readGitHub(() => run('gh', ['api', `repos/${REPOSITORY}/actions/jobs/${job.id}/logs`]), { what: `reading the log of image job ${job.id}`, wait });
-    if (UNSIGNED_IMAGE_REFUSAL.test(logText)) return true;
+    const cause = UNSIGNED_IMAGE_REFUSAL.exec(logText)?.[1];
+    if (cause !== undefined && !isTransientGitHubError({ message: cause })) return true;
   }
   return false;
 }
@@ -250,14 +254,15 @@ export async function finalizeCandidate({ run, directory, sha, version, wait = s
   // a resumed run with the tag in place finishes from it (#1600).
   if (!tagged) {
     assertMainContains(run, sha);
-    run('gh', ['api', `repos/${REPOSITORY}/git/refs`, '--method', 'POST', '-f', `ref=refs/tags/${tag}`, '-f', `sha=${sha}`]);
+    await writeGitHub(() => run('gh', ['api', `repos/${REPOSITORY}/git/refs`, '--method', 'POST', '-f', `ref=refs/tags/${tag}`, '-f', `sha=${sha}`]),
+      { what: `creating the tag ${tag}`, done: () => releaseTagCommit(run, version) === sha, wait, now });
   }
   // GITHUB_TOKEN-created tags do not trigger push workflows. Explicit manual
   // runs preserve the tag gates without another GitHub secret. Both run on the
   // tag and check it themselves, so main may move on from here (#1600).
   const [installerRun, imageRun] = await Promise.all([
-    dispatchAndFind({ run, workflow: 'installer.yml', ref: tag, sha, wait }),
-    dispatchAndFind({ run, workflow: 'publish-image.yml', ref: tag, sha, fields: ['-f', `expected_sha=${sha}`, '-f', `expected_version=${version}`], wait }),
+    dispatchAndFind({ run, workflow: 'installer.yml', ref: tag, sha, wait, now }),
+    dispatchAndFind({ run, workflow: 'publish-image.yml', ref: tag, sha, fields: ['-f', `expected_sha=${sha}`, '-f', `expected_version=${version}`], wait, now }),
   ]);
   const deadline = now() + ARTIFACT_WATCH_MS;
   const whyNotRerun = (image, runId) => async (state) => {
@@ -270,14 +275,15 @@ export async function finalizeCandidate({ run, directory, sha, version, wait = s
   };
   const outcomes = await Promise.allSettled([[installerRun, 'Installer', false], [imageRun, 'Image', true]].map(([runId, kind, image]) => followRunToSuccess({
     run, repository: REPOSITORY, runId, label: `${kind} run ${runId}`, deadline, reruns: ARTIFACT_RERUNS, whyNotRerun: whyNotRerun(image, runId), wait, now, log,
-  })));
-  const failed = outcomes.find(({ status }) => status === 'rejected');
-  if (failed) throw failed.reason;
+  }).catch((error) => { log(`::error::${error.message}`); throw error; })));
+  const failures = outcomes.filter(({ status }) => status === 'rejected').map(({ reason }) => reason);
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) throw new Error(failures.map(({ message }) => message).join(' '), { cause: failures[0] });
   // The installer run creates the GitHub release. Attach the dependency list
   // (SBOM) and the signed evidence that covers it, so every release offers one
   // downloadable inventory. Replacing same-named files keeps a resumed run safe.
-  run('gh', ['release', 'upload', tag, ...RELEASE_INVENTORY_ASSETS.map((file) => path.join(directory, file)),
-    '--repo', REPOSITORY, '--clobber']);
+  await writeGitHub(() => run('gh', ['release', 'upload', tag, ...RELEASE_INVENTORY_ASSETS.map((file) => path.join(directory, file)),
+    '--repo', REPOSITORY, '--clobber']), { what: `attaching the signed inventory to ${tag}`, wait, now });
 }
 
 const verifyPreparedRevision = ({ run, directory, version, env }) => verifyReleaseRevision({

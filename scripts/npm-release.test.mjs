@@ -1014,7 +1014,7 @@ test('a person cancelling a child run is never undone by a rerun (#1660)', async
   const candidate = fixture(t);
   const github = resumed(candidate.manifest, { runStates: { 102: [{ status: 'completed', conclusion: 'cancelled' }] },
     jobs: { 102: [{ id: 9, conclusion: 'cancelled', started_at: '2026-12-09T01:00:00Z', completed_at: '2026-12-09T01:10:00Z' }] } });
-  await assert.rejects(finalize(github, candidate, { run: (command, args, options) => (args[1]?.endsWith?.('/check-runs/9/annotations')
+  await assert.rejects(finalize(github, candidate, { run: (command, args, options) => (args[1]?.endsWith?.('/check-runs/9/annotations?per_page=100')
     ? JSON.stringify([{ message: 'The run was canceled by @flujo-app.' }]) : github.run(command, args, options)) }),
   /Image run 102 concluded cancelled after 1 attempt: .* It is not rerun: it was cancelled, not stopped by a time limit/);
   assert.deepEqual(rerunRuns(github), []);
@@ -1023,7 +1023,7 @@ test('a person cancelling a child run is never undone by a rerun (#1660)', async
 test('an image run that stopped on an unsigned earlier image is not rerun, since a rerun would stop on it again (#1660)', async (t) => {
   const candidate = fixture(t);
   const github = resumed(candidate.manifest, { runStates: { 102: [failedAttempt] }, jobs: { 102: [{ id: 9, conclusion: 'failure' }, { id: 8, conclusion: 'success' }] },
-    logs: { 9: `Release refused: ghcr.io/x:sha-${SHA} was pushed by an earlier image run, and its signature could not be confirmed (no signature). A new run cannot reuse an unsigned image: rerun` } });
+    logs: { 9: `Release refused: ghcr.io/x:sha-${SHA} was pushed by an earlier image run, and its signature could not be confirmed (no matching signatures). A new run cannot reuse an unsigned image: rerun` } });
   await assert.rejects(finalize(github, candidate), /Image run 102 concluded failure after 1 attempt: .* It is not rerun: it stopped on an image an earlier attempt pushed but could not sign/);
   assert.deepEqual(rerunRuns(github), []);
   assert.ok(github.commands.some(({ args }) => args[1] === `repos/${REPOSITORY}/actions/jobs/9/logs`));
@@ -1071,6 +1071,8 @@ test('the Actions graph isolates npm identity and publishes only the tested arti
   assert.equal(publish.permissions.contents, 'read');
   assert.equal(finalize.permissions.contents, 'write');
   assert.equal(finalize.permissions.actions, 'write');
+  assert.equal(finalize.permissions.issues, 'read', 'finalize reads the release-hold stop switch before any rerun or new run (#1660)');
+  assert.equal(finalize.permissions.checks, 'read', 'finalize reads job annotations to tell a time limit from a person cancelling (#1660)');
   for (const job of [prepare, verifyMain, finalize]) assert.notEqual(job.permissions?.['id-token'], 'write');
   for (const job of Object.values(workflow.jobs)) {
     assert.equal(job['runs-on'], 'ubuntu-latest');
@@ -1128,4 +1130,44 @@ test('only GitHub answering "not found" means no tag, even when the version itse
   assert.equal(releaseTagCommit(failing({ stderr: 'gh: Not Found (HTTP 404)' }), '3.404.0'), null);
   assert.throws(() => releaseTagCommit(failing({ stderr: 'gh: connection reset' }), '3.404.0'), /connection reset|Command failed/);
   assert.throws(() => releaseTagCommit(() => JSON.stringify({ object: { type: 'tree', sha: SHA } }), VERSION), /does not name a commit/);
+});
+
+test('an image run whose signature check only lost the network is rerun (#1660)', async (t) => {
+  const candidate = fixture(t);
+  const github = resumed(candidate.manifest, { runStates: { 102: [failedAttempt] }, jobs: { 102: [{ id: 9, conclusion: 'failure' }] },
+    logs: { 9: `Release refused: ghcr.io/x:sha-${SHA} was pushed by an earlier image run, and its signature could not be confirmed (Get "https://ghcr.io/v2/": dial tcp: i/o timeout). A new run cannot reuse an unsigned image: rerun` } });
+  await finalize(github, candidate);
+  assert.deepEqual(rerunRuns(github), ['102']);
+});
+
+test('a release hold also stops finalize from starting new image and installer runs (#1660)', async (t) => {
+  const candidate = fixture(t);
+  const holds = [{ number: 1690, title: 'Hold', url: 'u' }];
+  const github = finalizationRunner(candidate.manifest, { tag: { type: 'commit', sha: SHA }, holds });
+  await assert.rejects(finalize(github, candidate), /The installer\.yml run for v3\.40\.1 was not started: Releases are on hold by #1690/);
+  assert.equal(github.commands.some(({ args }) => args[0] === 'workflow'), false);
+});
+
+test('when both children fail, the error names both, and each is logged as soon as it fails (#1660)', async (t) => {
+  const candidate = fixture(t);
+  const logged = [];
+  const github = resumed(candidate.manifest, { runStates: { 101: Array(3).fill(failedAttempt), 102: Array(3).fill(failedAttempt) } });
+  await assert.rejects(finalize(github, candidate, { log: (line) => logged.push(line) }), /Installer run 101 concluded failure after 3 attempts.*Image run 102 concluded failure after 3 attempts/);
+  assert.equal(logged.filter((line) => line.startsWith('::error::')).length, 2);
+});
+
+test('a rate-limited tag, dispatch or upload waits and tries again instead of failing finalize (#1660)', async (t) => {
+  const candidate = fixture(t);
+  const github = finalizationRunner(candidate.manifest);
+  const limited = () => Object.assign(new Error('Command failed: gh'), { stderr: 'HTTP 403: API rate limit exceeded for installation' });
+  const refusals = { tag: 1, dispatch: 1, upload: 1 };
+  const kind = (args) => (args.includes('POST') ? 'tag' : args[0] === 'workflow' ? 'dispatch' : args[0] === 'release' ? 'upload' : null);
+  await finalize({ run: (command, args, options) => {
+    const which = command === 'gh' ? kind(args) : null;
+    if (which && refusals[which]-- > 0) throw limited();
+    return github.run(command, args, options);
+  } }, candidate);
+  assert.equal(github.commands.filter(({ args }) => args.includes('POST')).length, 1);
+  assert.equal(github.commands.filter(({ args }) => args[0] === 'workflow').length, 2);
+  assert.equal(github.commands.filter(({ args }) => args[0] === 'release').length, 1);
 });
