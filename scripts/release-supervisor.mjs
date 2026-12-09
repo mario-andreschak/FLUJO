@@ -175,7 +175,7 @@ function planReleased(actions, problems, v, owner, now) {
   const missing = missingPieces(v, owner);
   if (missing.length > 0 && since >= COMPLETE_WITHIN_MS) {
     problems.push(`Release run ${owner.id} passed more than ${COMPLETE_WITHIN_MS / HOUR} hours ago, but these are still not done: ${missing.join(', ')}.`);
-  } else if (missing.length > 0 && v.issue) {
+  } else if (missing.length > 0 && v.issue && !v.issue.closed) {
     problems.push(`Release run ${owner.id} passed; still waiting for: ${missing.join(', ')}.`);
   }
   for (const [kind, workflow] of [['evidence', 'release-evidence.yml'], ['sweeps', 'release-sweep.yml']]) {
@@ -248,14 +248,33 @@ function planSuperseded(actions, v, owner, complete) {
   return actions;
 }
 
-/** Checks of the version that went green only on a rerun: one note each, because a rerun may hide a real race. */
+/**
+ * Checks of the version that went green only on a rerun: one note each, because a rerun may hide a real race. A run
+ * whose only trouble was that GitHub had no machine free ran no FLUJO code, so it is listed apart and never as a race.
+ */
 function flakyNote(v, owner) {
   if (v.flakyNoted || !green(owner)) return null;
   const reruns = [owner, v.children?.installer, v.children?.image, ...FULL_CHECKS.map((workflow) => v.fullChecks?.[workflow])]
     .filter((run) => green(run) && run.attempt > 1);
   if (reruns.length === 0) return null;
-  return { kind: 'flaky-note', version: v.version, lines: reruns.map((run) => `${run.label ?? `Run ${run.id}`} needed ${run.attempt} attempts`
-    + `${run.earlierFailures?.length ? ` (failed before: ${run.earlierFailures.join(', ')})` : ''}: ${runUrl(run.id)}`) };
+  const name = (run) => `${run.label ?? `Run ${run.id}`} needed ${run.attempt} attempts`;
+  const noMachine = (run) => (run.noMachine?.length ? `GitHub had no machine free for ${run.noMachine.join(', ')}` : '');
+  const onlyWaited = (run) => run.noMachine?.length > 0 && !run.earlierFailures?.length;
+  return { kind: 'flaky-note', version: v.version,
+    lines: reruns.filter((run) => !onlyWaited(run)).map((run) => `${name(run)}`
+      + `${run.earlierFailures?.length ? ` (failed before: ${run.earlierFailures.join(', ')}${run.noMachine?.length ? `; besides, ${noMachine(run)}` : ''})` : ''}: ${runUrl(run.id)}`),
+    noMachine: reruns.filter(onlyWaited).map((run) => `${name(run)}: ${noMachine(run)}: ${runUrl(run.id)}`) };
+}
+
+/** The text of a flaky note: possible races first, then the jobs that never got a machine, which are not races. */
+export function flakyNoteText({ version, lines = [], noMachine = [] }) {
+  const parts = [`Release ${version} needed reruns to go green.`];
+  if (lines.length > 0) parts.push(`A check that fails once and passes on a rerun may hide a real race:\n\n${lines.map((line) => `- ${line}`).join('\n')}`);
+  if (noMachine.length > 0) {
+    parts.push(`Not a race: GitHub had no machine free. These jobs waited for a machine until GitHub gave up, so they never started and no FLUJO code ran in them. `
+      + `Running them again was the fix:\n\n${noMachine.map((line) => `- ${line}`).join('\n')}`);
+  }
+  return `${parts.join('\n\n')}\n\n<!-- release-flaky:${version} -->`;
 }
 
 /**
@@ -292,7 +311,8 @@ export function planRelease(facts) {
   // while another waits; the rest wait for the next tick.
   let queueTaken = Boolean(facts.releaseQueued);
   const complete = newestComplete(facts.versions);
-  const actions = facts.versions.flatMap((v) => planVersion(v, { ...facts, complete })).map((action) => {
+  const actions = facts.versions.flatMap((v) => planVersion(v, { ...facts, complete })
+    .filter((action) => !(action.kind === 'close-issue' && v.issue?.closed && action.issue === v.issue.number))).map((action) => {
     if (!action.joinsQueue) return action;
     if (!queueTaken) { queueTaken = true; return action; }
     return { kind: 'wait', version: action.version, why: `another release run ${facts.releaseQueued ? 'waits in' : 'joins'} GitHub's queue, which this one would cancel; next tick: ${action.why}` };
@@ -436,6 +456,9 @@ export async function act({ run, facts, actions, dryRun = false, log = console.l
     } else if (action.kind === 'issue') {
       const existing = facts.versions.find((v) => v.version === action.version)?.issue;
       const body = issueBody(action, action.hash);
+      if (existing?.closed) {
+        await gh(['issue', 'reopen', String(existing.number), ...repo, '--comment', REOPENED], 'reopening the release issue');
+      }
       if (!existing) {
         await gh(['issue', 'create', ...repo, '--title', `Release ${action.version} needs attention`, ...(await label(ATTENTION_LABEL)), '--assignee', OWNER, '--body', body], 'opening the release issue');
       } else if (existing.hash !== action.hash) {
@@ -451,7 +474,11 @@ export async function act({ run, facts, actions, dryRun = false, log = console.l
         await gh(['issue', 'comment', String(facts.evidenceRedIssue), ...repo, '--body', text], 'commenting on the evidence issue');
       }
     } else if (action.kind === 'flaky-note') {
-      const text = `Release ${action.version} needed reruns to go green. A check that fails once and passes on a rerun may hide a real race:\n\n${action.lines.map((line) => `- ${line}`).join('\n')}\n\n<!-- release-flaky:${action.version} -->`;
+      const text = flakyNoteText(action);
+      if (facts.flakyIssue && facts.flakyIssueClosed) {
+        await gh(['issue', 'reopen', String(facts.flakyIssue), ...repo, '--comment', REOPENED_FOR_NOTE], 'reopening the rerun issue');
+        facts.flakyIssueClosed = false;
+      }
       if (facts.flakyIssue) await gh(['issue', 'comment', String(facts.flakyIssue), ...repo, '--body', text], 'noting the reruns');
       else await gh(['issue', 'create', ...repo, '--title', 'Checks that needed a rerun during a release', ...(await label(FLAKY_LABEL)), '--assignee', OWNER, '--body', text], 'noting the reruns');
     }
@@ -462,6 +489,28 @@ const api = async (run, endpoint, what, wait) => readGitHub(() => JSON.parse(run
 const listIssues = async (run, label, wait) => readGitHub(() => JSON.parse(run('gh', ['issue', 'list', '--repo', RELEASE_REPOSITORY, '--label', label,
   '--state', 'open', '--limit', '50', '--json', 'number,title,body'])), { what: `listing ${label} issues`, wait });
 const time = (value) => (value ? Date.parse(value) : null);
+
+// The supervisor writes with the built-in token, so GitHub names this account for everything it closes.
+export const SUPERVISOR_LOGIN = 'github-actions[bot]';
+const REOPENED = 'Reopened by the release supervisor: this was closed while what it reports still holds. It closes by itself once that is fixed. '
+  + 'To leave it closed, close it as "not planned".';
+const REOPENED_FOR_NOTE = 'Reopened by the release supervisor for a new note about checks that needed a rerun. '
+  + 'To leave it closed, close it as "not planned"; new notes then go to a new issue.';
+/**
+ * Issues of a label closed in the last few days by anyone but the supervisor, newest first: by hand, or by a pull request
+ * whose text says "closes #N". The supervisor reopens one while what it reports still holds, instead of opening another.
+ * One closed as "not planned" was dismissed on purpose and stays closed.
+ */
+async function closedByOthers(run, label, wait, now) {
+  const closed = await readGitHub(() => JSON.parse(run('gh', ['issue', 'list', '--repo', RELEASE_REPOSITORY, '--label', label,
+    '--state', 'closed', '--limit', '20', '--json', 'number,title,body,closedAt'])), { what: `listing closed ${label} issues`, wait });
+  const early = [];
+  for (const issue of closed.filter((entry) => now - time(entry.closedAt) < RECENT_TAG_MS).sort((a, b) => b.number - a.number)) {
+    const { closed_by: closer, state_reason: reason } = await api(run, `issues/${issue.number}`, `reading who closed #${issue.number}`, wait);
+    if (closer?.login !== SUPERVISOR_LOGIN && reason !== 'not_planned') early.push({ ...issue, closed: true });
+  }
+  return early;
+}
 /** Every comment body of an issue, page by page. */
 const allComments = async (run, issue, wait) => (await readGitHub(() => JSON.parse(run('gh', ['api', '--paginate', '--slurp', `repos/${RELEASE_REPOSITORY}/issues/${issue}/comments?per_page=100`])),
   { what: `reading the comments of #${issue}`, wait })).flat().map((comment) => comment.body ?? '');
@@ -470,7 +519,37 @@ const runFacts = (item) => ({ id: item.id, status: item.status, conclusion: item
 
 const attemptJobs = async ({ run, runId, attempt, wait }) => (await api(run, `actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`, `reading the jobs of run ${runId}`, wait)).jobs ?? [];
 const failedNames = (jobs) => jobs.filter((job) => ['failure', 'timed_out', 'cancelled'].includes(job.conclusion)).map((job) => job.name);
-const failedJobNames = async (input) => failedNames(await attemptJobs(input));
+// GitHub's own words when it gave up finding a hosted machine for a job (#1697). Its "capacity constraints" notice is
+// on every Mac job, also on those that ran, so it says nothing about why one was cancelled.
+const NO_MACHINE = /not acquired by Runner/i;
+// A job that only reports on the others, and the step in which it fails when one of them did not run.
+const SUMMARY_JOBS = { 'verify-full.yml': { name: 'verification', step: 'Refuse missing, skipped, cancelled or failed prerequisites' } };
+const neverStarted = (job) => job.conclusion === 'cancelled' && !job.runner_name && !(job.steps?.length);
+const failedOnlyIn = (job, step) => {
+  const failedSteps = (job.steps ?? []).filter((entry) => ['failure', 'timed_out', 'cancelled'].includes(entry.conclusion));
+  return failedSteps.length > 0 && failedSteps.every((entry) => entry.name === step);
+};
+
+/**
+ * What failed in one attempt: the jobs that ran and failed, and apart from them the jobs that never got a machine
+ * because GitHub had none free. Only a job that never started is asked about, so that costs one call per such job.
+ * When that question cannot be answered, the job counts as failed, as it did before.
+ */
+export async function attemptFailures({ run, runId, attempt, workflow, wait }) {
+  const jobs = await attemptJobs({ run, runId, attempt, wait });
+  const noMachine = [];
+  for (const job of jobs.filter(neverStarted)) {
+    try {
+      const notes = await api(run, `check-runs/${job.id}/annotations?per_page=100`, `reading why job ${job.id} did not start`, wait);
+      if (notes.some(({ message }) => NO_MACHINE.test(message ?? ''))) noMachine.push(job.name);
+    } catch (error) {
+      if (error instanceof GitHubLoginError) throw error;
+    }
+  }
+  const summary = SUMMARY_JOBS[workflow];
+  const onlyReported = (job) => noMachine.length > 0 && job.name === summary?.name && failedOnlyIn(job, summary.step);
+  return { failed: failedNames(jobs.filter((job) => !noMachine.includes(job.name) && !onlyReported(job))), noMachine };
+}
 /** Whether the newest attempt ran a job itself: jobs it took over from the attempt before started before it did. */
 const ranInAttempt = (item, jobs) => jobs.some((job) => job.name !== WAKE_JOB && (Array.isArray(job.steps) ? job.steps.length > 0 : !['queued', 'waiting'].includes(job.status)) && job.started_at
   && Date.parse(job.started_at) >= Date.parse(item.run_started_at ?? item.created_at));
@@ -530,7 +609,7 @@ export async function readVersionFacts({ run, version, mainSha, releaseRuns, evi
   const facts = {
     version, tag, npm: (await readGitHub(() => onNpm(version), { what: `reading npm for ${version}`, wait })).length, mainContainsOwner: ['ahead', 'identical'].includes(status), runs,
     newerTag: tags.find((name) => compareVersions(name.slice(1), version) > 0) ?? null,
-    issue: issue ? { number: issue.number, hash: /<!-- release-supervisor:([a-f0-9]+) -->/.exec(issue.body ?? '')?.[1] ?? null } : null,
+    issue: issue ? { number: issue.number, hash: /<!-- release-supervisor:([a-f0-9]+) -->/.exec(issue.body ?? '')?.[1] ?? null, ...(issue.closed ? { closed: true } : {}) } : null,
     releasePr: releasePrs.find((pr) => pr.headRefName === `release/${version}`) ?? null,
     evidence: evidenceRuns.filter((entry) => titled(entry, 'Release evidence')).map((entry) => ({ ...runFacts(entry), ran: !['skipped', 'cancelled'].includes(entry.conclusion) })),
     sweeps: sweepRuns.filter((entry) => titled(entry, 'Release sweep')).map((entry) => ({ ...runFacts(entry), ran: !['skipped', 'cancelled'].includes(entry.conclusion) })),
@@ -548,8 +627,12 @@ export async function readVersionFacts({ run, version, mainSha, releaseRuns, evi
       facts.assets = [];
     }
     if (!facts.flakyNoted) {
-      for (const entry of [owner, facts.children.installer, facts.children.image, ...FULL_CHECKS.map((workflow) => facts.fullChecks[workflow])].filter((r) => r?.attempt > 1)) {
-        entry.earlierFailures = [...new Set((await Promise.all(Array.from({ length: entry.attempt - 1 }, (_, index) => failedJobNames({ run, runId: entry.id, attempt: index + 1, wait })))).flat())];
+      const followed = [[owner, RELEASE_WORKFLOW], [facts.children.installer, 'installer.yml'], [facts.children.image, 'publish-image.yml'],
+        ...FULL_CHECKS.map((workflow) => [facts.fullChecks[workflow], workflow])];
+      for (const [entry, workflow] of followed.filter(([r]) => r?.attempt > 1)) {
+        const attempts = await Promise.all(Array.from({ length: entry.attempt - 1 }, (_, index) => attemptFailures({ run, runId: entry.id, attempt: index + 1, workflow, wait })));
+        entry.earlierFailures = [...new Set(attempts.flatMap((item) => item.failed))];
+        entry.noMachine = [...new Set(attempts.flatMap((item) => item.noMachine))];
       }
     }
   }
@@ -569,9 +652,14 @@ export async function readReleaseFacts({ run, onNpm = packagesOnNpm, published =
   const mainVersion = JSON.parse(Buffer.from(manifest.content ?? '', 'base64').toString('utf8')).version;
   const tags = (await api(run, 'git/matching-refs/tags/v', 'listing tags', wait)).map((ref) => ref.ref.replace('refs/tags/', ''))
     .filter((name) => VERSION.test(name.slice(1))).sort((a, b) => compareVersions(b.slice(1), a.slice(1)));
-  const issues = await listIssues(run, ATTENTION_LABEL, wait);
+  const openIssues = await listIssues(run, ATTENTION_LABEL, wait);
+  const versionOf = (issue) => ATTENTION_TITLE.exec(issue.title)?.[1];
+  const issues = [...openIssues];
+  for (const issue of await closedByOthers(run, ATTENTION_LABEL, wait, now)) {
+    if (versionOf(issue) && !issues.some((entry) => versionOf(entry) === versionOf(issue))) issues.push(issue);
+  }
   const [evidenceRedIssue] = await listIssues(run, EVIDENCE_RED_LABEL, wait);
-  const [flakyIssue] = await listIssues(run, FLAKY_LABEL, wait);
+  const [flakyIssue = (await closedByOthers(run, FLAKY_LABEL, wait, now))[0]] = await listIssues(run, FLAKY_LABEL, wait);
   const flakyComments = flakyIssue ? await allComments(run, flakyIssue.number, wait) : [];
   const evidenceRedComments = evidenceRedIssue ? await allComments(run, evidenceRedIssue.number, wait) : [];
   const flakyMarkers = [flakyIssue?.body ?? '', ...flakyComments].flatMap((body) => [...body.matchAll(/<!-- release-flaky:([\d.]+) -->/g)].map((match) => match[1]));
@@ -615,7 +703,7 @@ export async function readReleaseFacts({ run, onNpm = packagesOnNpm, published =
     result.push(facts);
   }
   return {
-    now, mainSha, mainVersion, versions: result, releaseQueued: releaseRuns.some((item) => item.status === IN_LINE), evidenceRedIssue: evidenceRedIssue?.number ?? null, flakyIssue: flakyIssue?.number ?? null,
+    now, mainSha, mainVersion, versions: result, releaseQueued: releaseRuns.some((item) => item.status === IN_LINE), evidenceRedIssue: evidenceRedIssue?.number ?? null, flakyIssue: flakyIssue?.number ?? null, flakyIssueClosed: Boolean(flakyIssue?.closed),
     evidenceRedMarkers: [evidenceRedIssue?.body ?? '', ...evidenceRedComments].flatMap((body) => [...body.matchAll(/<!-- release-evidence-red:[^>]+ -->/g)].map((match) => match[0])),
   };
 }

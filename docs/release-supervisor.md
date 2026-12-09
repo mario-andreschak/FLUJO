@@ -64,7 +64,7 @@ It never acts on two runs of one version. After each rerun it waits until GitHub
 | The full check or Scorecard on the tag failed | Rerun its failed jobs, up to 3 attempts. Only runs started on the tag count, never the nightly run on the same commit. When one turns green after a rerun, collect the evidence once more. |
 | The release evidence failed | Rerun it once. Still red: keep one `release-evidence-red` issue open until an evidence run passes. |
 | The release pull request has been open for an hour | Report it in the issue. |
-| Everything is done: tag, image, installer, signed inventory, full checks | Close the issue. If any of these needed a rerun, note it once in the `release-flaky` issue with the failed job names, because a check that passes on a second try may hide a real race. |
+| Everything is done: tag, image, installer, signed inventory, full checks | Close the issue. If any of these needed a rerun, note it once in the `release-flaky` issue with the failed job names, because a check that passes on a second try may hide a real race. A job GitHub found no machine for (it ended "cancelled" with no machine and no steps, and GitHub says it was "not acquired by Runner") ran no FLUJO code: it is listed apart as "GitHub had no machine free", never as a possible race, and the `verification` job of the full check that failed only because of it is left out (#1697). |
 | A newer version is tagged and nothing of this one reached npm | Close its issue as superseded. |
 | A newer version is complete (npm, tag, image, installer, signed inventory and full checks green, and a release evidence run that passed after its release run), and this older tagged one is not | It is superseded: a tag always runs its own code, so a check that failed on a bug fixed later can never pass. Close its issue with a note that names the newer version and links its runs, stop rerunning its checks, and leave the release evidence issue to the newer version's evidence. Its note about checks that needed a rerun is still written. A later evidence run of the newer version that fails does not undo this. A version without its tag is never superseded this way: it is still finished. While no newer version is complete, its issue stays open (#1695). |
 
@@ -87,6 +87,14 @@ More rules:
 
 If the supervisor itself fails or runs out of time, it opens a "Release supervisor fails" issue once, and
 closes it by itself after its next green run. Brief npm and GitHub errors are retried first.
+
+## Issues closed by someone else
+
+The supervisor closes its own issues once what they report is fixed. When someone else closes a release
+issue or the rerun issue in the last three days (by hand, or by a pull request whose text says
+"closes #N"), the next run reopens it with a one-line note while what it reports still holds, and goes on
+writing there instead of opening a second issue. An issue the supervisor closed itself stays closed, and so does one a
+person closed as "not planned": that is how to dismiss one on purpose (#1697).
 
 ## Stopping it
 
