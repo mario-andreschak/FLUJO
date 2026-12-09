@@ -813,6 +813,16 @@ describe('repairDanglingToolCalls (issue #256)', () => {
     expect(state.messages.map((m) => (m as any).tool_call_id ?? m.id)).toEqual(['a1', 'lost_1', 'a2']);
   });
 
+  it('answers parked calls once the run has stopped instead of resuming them (#1649)', () => {
+    const state = makeState('conv-repair-debug-stopped');
+    state.messages = [asstToolCall('a1', ['parked_1'])];
+    // Stop at a debugger pause ends the run before it clears the parked batch.
+    state.status = 'error';
+    state.debugPendingToolCalls = asstToolCall('a1', ['parked_1']).tool_calls!;
+
+    expect(repairDanglingToolCalls(state).map((m) => (m as any).tool_call_id)).toEqual(['parked_1']);
+  });
+
   it('does not repair a persisted handoff staged behind ordinary tools', () => {
     const state = makeState('conv-repair-staged-handoff');
     state.messages = [asstToolCall('a1', ['ordinary_1', 'handoff_1'])];

@@ -823,8 +823,9 @@ export function repairDanglingToolCalls(
     || !!state.humanTask?.decision;
   if (intentionallyPending) return [];
   // Continue leaves the debugger before the run picks up its parked calls, so
-  // the run is already `running` here. Those calls are still waiting, not lost (#1649).
-  const parked = new Set((state.debugPendingToolCalls ?? []).map((call) => call.id));
+  // the run is already `running` here. Those calls are still waiting, not lost
+  // (#1649). A stopped run never runs them, so it answers them like any other.
+  const parked = new Set(state.status === 'running' ? (state.debugPendingToolCalls ?? []).map((call) => call.id) : []);
 
   const messages = state.messages ?? [];
   if (messages.length === 0) return [];
