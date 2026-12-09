@@ -63,4 +63,52 @@ async function POST_handler(
   }
 }
 
+/**
+ * Detach: the debugger was closed. Drop a pending attach and every stop point
+ * in one write, so a run that has not paused yet finishes on its own instead of
+ * stopping in a debugger nobody has open. `paused` tells the closing panel that
+ * the pause already landed, so it resumes the run (debug/continue).
+ */
+async function DELETE_handler(
+  request: NextRequest,
+  { params }: { params: Promise<{ conversationId: string }> },
+) {
+  const locked = await assertUnlocked({ openai: true });
+  if (locked) return locked;
+  const notLocal = assertLocalRequest(request);
+  if (notLocal) return notLocal;
+
+  const { conversationId } = await params;
+  if (!conversationId) {
+    return NextResponse.json({ error: 'Missing conversationId parameter' }, { status: 400 });
+  }
+
+  try {
+    const sharedState = await loadConversationState(conversationId);
+    if (!sharedState) {
+      return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+    }
+    if (isPersonaOwnedConversationState(sharedState)) {
+      return NextResponse.json(
+        { error: 'Persona-owned conversation controls require the Persona dispatcher.' },
+        { status: 409 },
+      );
+    }
+
+    sharedState.debugPauseRequested = false;
+    sharedState.breakpoints = [];
+    FlowExecutor.conversationStates.set(conversationId, sharedState);
+    await persistConversationState(`conversations/${conversationId}` as StorageKey, sharedState);
+
+    const paused = sharedState.status === 'paused_debug';
+    log.info('Debugger detached', { conversationId, paused });
+    return NextResponse.json({ success: true, paused });
+  } catch (error) {
+    if (error instanceof ConversationLogReadPressureError) throw error;
+    log.error('Error detaching debugger', { conversationId, error });
+    return NextResponse.json({ error: 'Internal server error detaching debugger' }, { status: 500 });
+  }
+}
+
 export const POST = withWorkspaceRoute(POST_handler);
+export const DELETE = withWorkspaceRoute(DELETE_handler);

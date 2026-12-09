@@ -333,6 +333,10 @@ describe('chatService REST methods', () => {
     fetchMock.mockResolvedValueOnce(makeResponse(200, { success: true }));
     await chatService.attachDebugger('c');
     expect(fetchMock).toHaveBeenLastCalledWith('/v1/chat/conversations/c/debug/attach', { method: 'POST' });
+
+    fetchMock.mockResolvedValueOnce(makeResponse(200, { success: true, paused: true }));
+    await expect(chatService.detachDebugger('c')).resolves.toEqual({ paused: true });
+    expect(fetchMock).toHaveBeenLastCalledWith('/v1/chat/conversations/c/debug/attach', { method: 'DELETE' });
   });
 
   it('setBreakpoints: PUT with breakpoints array', async () => {

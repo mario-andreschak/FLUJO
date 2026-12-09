@@ -4704,10 +4704,12 @@ const Chat: React.FC = () => {
   // Closing used to call handleCancelRequest(), which killed the run: the panel
   // is the only UI that can resume a 'paused_debug' conversation, so dismissing
   // it while paused would have left the run parked forever with no way back.
-  // Detaching resolves that properly instead: clear the breakpoints, then let
-  // the run finish on its own (debug/continue) while the chat view takes over
-  // the live progress. An idle/armed panel just closes; the explicit Stop
-  // button in the debugger (and the live indicator) still cancels a run.
+  // Detaching resolves that properly instead: cancel a pending attach and clear
+  // the breakpoints, then let a parked run finish on its own (debug/continue)
+  // while the chat view takes over the live progress. A running run that has
+  // not paused yet just keeps going. An idle/armed panel just closes; the
+  // explicit Stop button in the debugger (and the live indicator) still
+  // cancels a run.
   const handleDebugClose = useCallback(async () => {
     const conversationId = currentConversationId;
     const wasPaused = isDebugPaused;
@@ -4720,15 +4722,17 @@ const Chat: React.FC = () => {
     setDebugState(null);
     setDebugSessionActive(false);
     if (!conversationId) return;
+    let pausedOnServer = false;
     try {
-      // Disarm every breakpoint so the resumed run does not stop again with
-      // nobody watching (also drops a still-pending attach sentinel).
-      await chatService.setBreakpoints(conversationId, []);
+      // Cancel an attach that has not paused yet and disarm every breakpoint,
+      // so the run does not stop again with nobody watching (#1648).
+      ({ paused: pausedOnServer } = await chatService.detachDebugger(conversationId));
       setBreakpoints([]);
     } catch (err) {
-      log.error('Failed to clear breakpoints while detaching', { conversationId, err });
+      log.error('Failed to detach the debugger', { conversationId, err });
     }
-    if (!wasPaused) return; // nothing parked — the run (if any) keeps going
+    // The pause can land after this panel last heard from the server; resume it too.
+    if (!wasPaused && !pausedOnServer) return;
     // Resume the parked run in the background and keep tracking it in the
     // normal chat live view.
     const request = runRequestsRef.current.begin(conversationId);
@@ -4741,9 +4745,11 @@ const Chat: React.FC = () => {
       const data = await chatService.debugContinue(conversationId);
       handleApiResponse(data, request);
     } catch (err) {
-      log.error('Failed to resume run while detaching the debugger', { conversationId, err });
       setIsLoading(false);
       markConvRunning(conversationId, false);
+      // 409: the run is no longer paused (another tab resumed it), so there is nothing to report.
+      if (err instanceof ChatApiError && err.status === 409) return;
+      log.error('Failed to resume run while detaching the debugger', { conversationId, err });
       setError(err instanceof Error ? err.message : t('chat.page.debugContinueFailed'));
     }
   }, [currentConversationId, isDebugPaused, openEventStream, handleApiResponse, markConvRunning, t]);
