@@ -18,7 +18,9 @@ export const RELEASE_INVENTORY_ASSETS = Object.freeze([SBOM_FILE, EVIDENCE_FILE,
 const REGISTRY = 'https://registry.npmjs.org';
 // npm can take well over fifteen minutes to show a version it has accepted
 // ("Your package is being processed"), so the uploads wait for it in hours (#1624).
-export const PUBLISHED_VISIBILITY_TIMEOUT_MS = 150 * 60_000;
+export const PUBLISHED_VISIBILITY_TIMEOUT_MS = 120 * 60_000;
+// The app is uploaded last; it always gets this long to show, however long the MCP packages took.
+export const PUBLISHED_VISIBILITY_MINIMUM_MS = 30 * 60_000;
 const PUBLISHED_INTEGRITY_QUICK_MS = 15 * 60_000;
 const PUBLISHED_INTEGRITY_DELAY_MS = 10_000;
 const PUBLISHED_INTEGRITY_SLOW_DELAY_MS = 60_000;
@@ -155,11 +157,11 @@ async function confirmPublishedIntegrity({ run, item, version, wait, now, halt, 
     // Only an explicit missing-version response can be propagation delay.
     // Different bytes, authentication, transport and metadata errors stop now.
     const remaining = deadline - now();
-    if (remaining <= 0) break;
+    if (!(remaining > 0)) break;
     const delay = now() - started < PUBLISHED_INTEGRITY_QUICK_MS ? PUBLISHED_INTEGRITY_DELAY_MS : PUBLISHED_INTEGRITY_SLOW_DELAY_MS;
     await wait(Math.min(delay, remaining));
   }
-  throw new Error(`npm accepted ${item.name}@${version} but still does not show it after ${PUBLISHED_VISIBILITY_TIMEOUT_MS / 3_600_000} hours. Resume the original release run's failed jobs.`);
+  throw new Error(`npm accepted ${item.name}@${version} but still does not show it after ${Math.round((now() - started) / 60_000)} minutes. Resume the original release run's failed jobs.`);
 }
 
 // Confirm one batch concurrently, so registry propagation is paid once per batch
@@ -198,7 +200,8 @@ export async function publishCandidate({ run, directory, sha, version, assertCur
       onNpm = true;
       written.push(item);
     }
-    await confirmPublishedBatch({ run, items: written, version, wait, now, deadline });
+    if (written.length === 0) continue;
+    await confirmPublishedBatch({ run, items: written, version, wait, now, deadline: Math.max(deadline, now() + PUBLISHED_VISIBILITY_MINIMUM_MS) });
   }
   return manifest.packages.map((item, index) => ({ name: item.name, published: existing[index] === null }));
 }
