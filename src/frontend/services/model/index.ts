@@ -1,6 +1,12 @@
 import { Model } from '@/shared/types';
 import { ModelTestResult, NormalizedModel } from '@/shared/types/model/response';
-import { antigravitySignInRefusal } from '@/shared/types/model/antigravitySignIn';
+import {
+  antigravityProblemReply,
+  type AntigravitySignInCancel,
+  type AntigravitySignInFinish,
+  type AntigravitySignInStart,
+  type AntigravitySignOut,
+} from '@/shared/types/model/antigravitySignInFlow';
 import { createLogger } from '@/utils/logger';
 import { baseRevisionHeaders, editConflictFrom, type EditConflict } from '@/frontend/services/sharedItems';
 import { lazyBrowserService } from '@/frontend/services/lazyBrowserService';
@@ -90,15 +96,12 @@ class ModelService {
           errorMessage = data || `HTTP error! status: ${response.status}`;
         }
         
-        log.error('Request failed', { 
-          url, 
-          method: options?.method || 'GET',
-          status: response.status,
-          error: errorMessage,
-          data 
-        });
-        
-        throw new ModelRequestError(errorMessage, response.status, data);
+        const failure = new ModelRequestError(errorMessage, response.status, data);
+        const details = { url, method: options?.method || 'GET', status: response.status, error: errorMessage, data };
+        // FLUJO's own reason about the Antigravity sign-in (not signed in, outdated agy) is an answer the screen shows, not a fault.
+        if (antigravityProblemReply(failure)) log.info('Request answered with an Antigravity reason', details);
+        else log.error('Request failed', details);
+        throw failure;
       }
       
       // Log success
@@ -466,11 +469,41 @@ class ModelService {
       
       return response.models || [];
     } catch (error) {
+      // FLUJO's reason for an Antigravity list it could not load (not signed in, refused, outdated) is not an empty list.
+      if (antigravityProblemReply(error)) throw error;
       log.error('Failed to fetch provider models', { baseUrl, searchTerm, error });
-      // A refusal to use the computer's Antigravity sign-in is not an empty list.
-      if (throwOnError || antigravitySignInRefusal(error)) throw error;
+      if (throwOnError) throw error;
       return [];
     }
+  }
+
+  /**
+   * Starts signing Antigravity on the computer running FLUJO in to Google.
+   * The answer carries Google's link, or says agy is already signed in.
+   */
+  async startAntigravitySignIn(signal?: AbortSignal): Promise<AntigravitySignInStart> {
+    return this.fetchWithErrorHandling<AntigravitySignInStart>('/api/model/antigravity/sign-in', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal,
+    });
+  }
+
+  /** Hands the pasted code (or the Antigravity page's address) to the attempt; without one, agy finishes on its own. */
+  async finishAntigravitySignIn(attemptId: string, code?: string): Promise<AntigravitySignInFinish> {
+    return this.fetchWithErrorHandling<AntigravitySignInFinish>(`/api/model/antigravity/sign-in/${encodeURIComponent(attemptId)}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(code ? { code } : {}),
+    });
+  }
+
+  async cancelAntigravitySignIn(attemptId: string): Promise<AntigravitySignInCancel> {
+    return this.fetchWithErrorHandling<AntigravitySignInCancel>(`/api/model/antigravity/sign-in/${encodeURIComponent(attemptId)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async signOutAntigravity(): Promise<AntigravitySignOut> {
+    return this.fetchWithErrorHandling<AntigravitySignOut>('/api/model/antigravity/sign-out', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+    });
   }
 }
 

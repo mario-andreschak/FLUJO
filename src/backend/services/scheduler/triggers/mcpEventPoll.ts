@@ -3,7 +3,7 @@ import type { HeldDeliveryOutcome } from './heldEventQueue';
 import type { ArmedTrigger } from './types';
 
 /**
- * "A tool server reports an event" with poll delivery (#1401, MCP events
+ * "A connected app reports an event" with poll delivery (#1401, MCP events
  * extension `events/poll`). A protocol request at the pace the server asks
  * for, never a tool call a model makes.
  *

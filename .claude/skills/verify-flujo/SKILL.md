@@ -49,6 +49,13 @@ page can take minutes while dev mode compiles it. `warm` with routes
 A fresh instance is not empty: it has the built-in agent "FLUJO" and four
 built-in Connected Apps, but no AI model, so anything that needs a reply from a model cannot pass.
 
+Antigravity runs on stand-ins in every `launch` (`scripts/agy-standin-preload.cjs`):
+no agy on this computer runs or is updated, Google's installer is refused, and
+the Google account always shows "not signed in". Never pass `--real-agy` in a
+check: it starts the person's own agy, which can update it and use their Google
+sign-in. To run a Gemini API key model on a real agy, set `FLUJO_STANDIN_AGY` to
+a checked copy of agy (see docs/features/models/antigravity-runtime.md).
+
 ## Doctor
 
 ```

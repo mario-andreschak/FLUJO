@@ -109,7 +109,7 @@ describe('FlowAssistanceDialog', () => {
       selections: [{ server: 'files', tool: 'read_file', reason: 'read notes' }],
     })));
     expect(await screen.findByText('No saved agent is needed for this step.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Improve prompt and check flow' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Improve prompt and check agent' }));
     await screen.findByText('Repair modes.');
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select issue: Repair modes.' }));
     fireEvent.click(screen.getByRole('button', { name: 'Fix 1 selected issue' }));
@@ -155,7 +155,7 @@ describe('FlowAssistanceDialog', () => {
       />,
     );
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Improve prompt and check flow' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Improve prompt and check agent' }));
     const improving = await screen.findByRole('button', { name: 'Improving prompt…' });
     expect(improving).toBeDisabled();
     expect(improving.querySelector('[role="progressbar"]')).not.toBeNull();
@@ -163,7 +163,7 @@ describe('FlowAssistanceDialog', () => {
     await act(async () => {
       finishImprovement({ nodeId: 'root-work', prompt: 'Improved prompt' });
     });
-    expect(await screen.findByText('The flow is plausible in its current invocation context.')).toBeInTheDocument();
+    expect(await screen.findByText('The agent is plausible in its current invocation context.')).toBeInTheDocument();
   });
 
   it('uses the chosen AI helper to fix only selected semantic findings', async () => {
@@ -295,7 +295,7 @@ describe('FlowAssistanceDialog', () => {
 
     expect(await screen.findByText('Writer')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Connect 1 agent' }));
-    await screen.findByText('The flow is plausible in its current invocation context.');
+    await screen.findByText('The agent is plausible in its current invocation context.');
 
     expect(flowService.applyAgentsToStep).toHaveBeenCalledWith(expect.objectContaining({
       selections: [{ flowId: 'writer', flowName: 'Writer', reason: 'draft the final response' }],

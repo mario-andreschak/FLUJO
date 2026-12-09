@@ -94,7 +94,7 @@ Close the step inspector, set **Agent name** to `Website Builder`, and choose **
 
 [![Website Builder shows the Agent saved notification and Saved status](../../githubpages/film/media/walkthrough/act3-agent-saved.png)](../../githubpages/film/media/walkthrough/act3-agent-saved.png)
 
-Optionally, switch to **Expert** to see the same saved agent as a diagram: Start, one AI task, its connected app and Finish. [Inspect the Expert view](../../githubpages/film/media/walkthrough/act3-expert-graph.png), then return to **Easy**. Choose **Try it** to open a chat with Website Builder selected.
+Optionally, switch to **Expert** to see the same saved agent as a diagram: Start, one AI task, its connected app and Finish. [Inspect the Expert view](../../githubpages/film/media/walkthrough/act3-expert-graph.png), then return to **Simple**. Choose **Try it** to open a chat with Website Builder selected.
 
 <details>
 <summary>Agent setup and recording notes</summary>

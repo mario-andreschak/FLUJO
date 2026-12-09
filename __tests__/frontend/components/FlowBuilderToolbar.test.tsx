@@ -141,7 +141,7 @@ describe('FlowBuilder toolbar', () => {
 
     expect(screen.getByLabelText('Agent name')).toBeInTheDocument();
     expect(screen.getByLabelText('Description')).toBeInTheDocument();
-    expect(screen.getByRole('switch', { name: 'Advanced' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Expert' })).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'Expert view' })).toBeChecked();
     expect(screen.getByRole('button', { name: 'Save agent' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Check Flow' })).toBeInTheDocument();
@@ -157,7 +157,7 @@ describe('FlowBuilder toolbar', () => {
     expect(screen.getByRole('menuitem', { name: /Repair with AI/i })).toBeEnabled();
   });
 
-  it('always exposes the Easy/Expert view toggle', () => {
+  it('always exposes the Simple/Expert view toggle', () => {
     window.localStorage.setItem(
       workspaceLocalStorageKey('flujo-ui:flow-builder:mode'),
       JSON.stringify('guided'),
@@ -265,7 +265,7 @@ describe('FlowBuilder toolbar', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
     fireEvent.click(screen.getByRole('menuitem', { name: /Repair with AI/i }));
-    expect(screen.getByTestId('improve-dialog')).toHaveTextContent(/Repair this flow[’']s wiring/i);
+    expect(screen.getByTestId('improve-dialog')).toHaveTextContent(/Repair this agent[’']s wiring/i);
   });
 
   it('gates saved-flow actions behind the More actions menu', () => {

@@ -329,6 +329,7 @@ describe('portable workspace capture', () => {
     await put('db/antigravity-cli-runtime/invocation-one/.gemini/antigravity-cli/settings.json', '{"private":"host-settings"}');
     await put('db/antigravity-cli-runtime/invocation-one/.gemini/antigravity-cli/brain/session/transcript.jsonl', '{"private":"cli-transcript"}');
     await put('db/antigravity-cli-runtime-metadata.json', '{"description":"ordinary workspace record"}');
+    await put('db/antigravity-acp/sessions/0123456789abcdef0123456789abcdef01234567.json', '{"version":2,"acpSessionId":"private-session"}');
 
     const captured = await captureWorkspaceSnapshot('research', 1);
     const archive = await writeWorkspaceSnapshotArchive(captured);
@@ -338,6 +339,8 @@ describe('portable workspace capture', () => {
       expect(unpacked.file('db/antigravity-cli-runtime-metadata.json')).not.toBeNull();
       expect(Object.keys(unpacked.files).some(name => name.startsWith('db/antigravity-cli-runtime/'))).toBe(false);
       expect(captured.manifest.files.some(file => file.path.startsWith('db/antigravity-cli-runtime/'))).toBe(false);
+      // ACP session checkpoints point at sessions only this computer's agy holds.
+      expect(Object.keys(unpacked.files).some(name => name.startsWith('db/antigravity-acp/'))).toBe(false);
       expect(await fs.readFile(path.join(workspace, authPath), 'utf8')).toBe(credentials);
     } finally {
       await fs.rm(archive.stagingDir, { recursive: true, force: true });

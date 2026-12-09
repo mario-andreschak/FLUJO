@@ -10,9 +10,11 @@ import { mutateAccounts } from '@/backend/services/accounts/store';
 import { startCodexToolBridge } from '@/backend/services/model/adapters/codexToolBridge';
 import {
   ANTIGRAVITY_SIGN_IN_PARALLEL_RUNS, AntigravitySignInError, antigravitySignInRunCount, antigravitySignInSkip,
-  antigravitySignInWorked, antigravitySuspension, assertAntigravitySignInUse, googleSuspensionNotice,
+  antigravitySignInKey, antigravitySignInWorked, antigravitySuspension, assertAntigravitySignInHolder, assertAntigravitySignInUse,
+  googleSuspensionNotice, isAntigravityRecheck,
   outsideAntigravityRun, runAntigravityRecheck, withAntigravitySignInRun, _resetAntigravitySignInForTests,
 } from '@/backend/services/model/adapters/antigravitySignIn';
+import { antigravityAccountProfile } from '@/backend/services/model/adapters/antigravityAcpProfile';
 import { runWithWorkspace } from '@/utils/workspace';
 import type { AccountsFile, AccountUser } from '@/shared/types/accounts';
 import { passwordHash } from '../accounts/fixtures';
@@ -377,5 +379,19 @@ describe('Google suspends the sign-in', () => {
     } finally {
       flujoProcess.__flujoAntigravitySignIn = kept;
     }
+  });
+});
+
+describe('the sign-in these rules count by', () => {
+  it('is FLUJO\'s own account profile of the Antigravity CLI, not a home folder or a setting', () => {
+    expect(antigravitySignInKey()).toBe(antigravityAccountProfile().root);
+  });
+
+  it('lets the person sign in or out while runs are stopped, and tells the pool when the Test model runs', async () => {
+    antigravitySuspension(CLI_REPORT, true);
+    await expect(assertAntigravitySignInUse()).rejects.toMatchObject({ code: 'antigravity_sign_in_suspended' });
+    await expect(assertAntigravitySignInHolder()).resolves.toBeUndefined();
+    expect(isAntigravityRecheck()).toBe(false);
+    await expect(runAntigravityRecheck(async () => isAntigravityRecheck())).resolves.toBe(true);
   });
 });

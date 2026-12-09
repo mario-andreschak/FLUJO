@@ -33,7 +33,7 @@ do not replace FLUJO's actual grants or isolation contract.
 Inspect the tools and resource `fixture://product-fit/reference-receipt`. The
 initial `toolCalls` must be zero. Discovery and resource inspection must leave
 that count unchanged. Choose an already authorized model connection, actually
-test it, and bind only the relevant reference tool to an ordinary Easy agent.
+test it, and bind only the relevant reference tool to an ordinary Simple agent.
 No paid call or external account action is authorized by this document itself.
 
 ## Three task cards

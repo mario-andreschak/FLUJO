@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  adoptAgentsTable, agentsTableRows, checkAgents, checkCorrections, ciCommands, parseCorrection, repoFacts, run, runsFile, slugFor,
+  adoptAgentsTable, agentsTableRows, checkAgents, checkCorrections, ciCommands, lintRuleFolders, lintedFolders, parseCorrection, repoFacts, run, runsFile, slugFor,
 } from './check-corrections.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -133,6 +133,35 @@ test('a check that CI never runs does not count as enforcement', () => {
   assert.ok(problems.some((problem) => /forgotten\.md: `scripts\/forgotten\.test\.mjs` is not run by CI\. Add it to the "test:checks"/.test(problem)));
   assert.ok(problems.some((problem) => /enduring\.md: .*is not run by CI\. Pull request CI skips __tests__\/enduringAgents/.test(problem)));
   assert.ok(problems.some((problem) => /journey\.md: nothing under "Enforced by" runs in CI/.test(problem)));
+});
+
+test('a lint rule that covers a folder lint:all never lints does not guard that folder', () => {
+  const config = [
+    'export default [',
+    '  {',
+    "    files: ['**/*.{js,ts}'],",
+    "    rules: { 'flujo/everywhere': 'error' },",
+    '  },',
+    '  {',
+    "    files: ['src/**/*.ts', 'bin/**/*.cjs'],",
+    '    plugins: { flujo },',
+    "    rules: { 'flujo/no-double-cast': 'error' },",
+    '  },',
+    '  {',
+    "    rules: { 'flujo/no-files': 'error' },",
+    '  },',
+    '];',
+  ].join('\n');
+  assert.deepEqual([...lintRuleFolders('flujo/no-double-cast', config)], ['src', 'bin']);
+  assert.deepEqual([...lintRuleFolders('flujo/everywhere', config)], ['**']);
+  assert.deepEqual([...lintRuleFolders('flujo/no-files', config)], ['**']);
+  assert.deepEqual([...lintedFolders({ 'lint:all': 'eslint src __tests__ scripts/ --max-warnings=0' })], ['src', '__tests__', 'scripts']);
+  const correction = rule('guarded.md', '# Guarded\n\nEnforced by:\n- `flujo/no-double-cast`\n');
+  const unlinted = checkCorrections([correction], { ...fakeRepo(), eslintConfig: config });
+  assert.ok(unlinted.some((problem) => /guarded\.md: lint rule `flujo\/no-double-cast` covers bin\/, which `npm run lint:all` never lints/.test(problem)), unlinted.join('\n'));
+  const repo = fakeRepo();
+  const linted = { ...repo, eslintConfig: config, scripts: { ...repo.scripts, 'lint:all': 'eslint src bin __tests__ scripts --max-warnings=0' } };
+  assert.deepEqual(checkCorrections([correction], linted), []);
 });
 
 test('file names, titles and empty rules are checked', () => {

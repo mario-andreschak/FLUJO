@@ -54,6 +54,10 @@ import {
   GuidedConnectionKind,
   guidedBundleNames,
 } from './connectionWizardCatalog';
+import AntigravitySignInPanel, { type AntigravityAccountStatus } from './AntigravitySignInPanel';
+import { antigravityProblemSentence } from './antigravityProblemText';
+import { antigravityProblemReply } from '@/shared/types/model/antigravitySignInFlow';
+import type { Translator } from '@/frontend/i18n/core';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { useSetupStepFocus } from '@/frontend/hooks/useSetupStepFocus';
@@ -73,6 +77,20 @@ type WizardStep =
   | 'setup'
   | 'success';
 type InstallTool = 'claude' | 'codex' | 'ollama';
+/** The Antigravity model list on the Google sign-in of the computer running FLUJO, which shows whether it is signed in. */
+type AntigravityAccountCheck =
+  | { state: 'idle' | 'loading' }
+  | { state: 'listed'; models: NormalizedModel[] }
+  | { state: 'failed'; error: unknown };
+
+/** Why the wizard cannot finish on the computer's Google sign-in yet, told from what the model list load found. */
+function antigravityAccountBlocker(t: Translator, check: AntigravityAccountCheck): string {
+  if (check.state === 'listed') return t('models.modal.antigravityCli.unavailable');
+  if (check.state !== 'failed') return t('models.antigravitySignIn.stillChecking');
+  const problem = antigravityProblemReply(check.error);
+  if (!problem) return t('models.modal.antigravityCli.unavailable');
+  return problem.code === 'sign_in_required' ? t('models.antigravitySignIn.signInFirst') : antigravityProblemSentence(t, problem);
+}
 
 interface SetupHost {
   platform: string;
@@ -316,6 +334,7 @@ export default function ModelConnectionWizard({
   const [azureApiVersion, setAzureApiVersion] = useState(AZURE_OPENAI_DEFAULT_API_VERSION);
   const [confirmedLogin, setConfirmedLogin] = useState(false);
   const [codexModels, setCodexModels] = useState<NormalizedModel[]>([]);
+  const [antigravityAccount, setAntigravityAccount] = useState<AntigravityAccountCheck>({ state: 'idle' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<Model[]>([]);
@@ -334,6 +353,7 @@ export default function ModelConnectionWizard({
   const [ollamaProgress, setOllamaProgress] = useState<string[]>([]);
   const sessionRef = useRef(0);
   const capabilityRequestRef = useRef(0);
+  const antigravityRequestRef = useRef(0);
   const operationRef = useRef(false);
   const errorRef = useRef<HTMLDivElement>(null);
 
@@ -362,6 +382,7 @@ export default function ModelConnectionWizard({
     setAzureApiVersion(AZURE_OPENAI_DEFAULT_API_VERSION);
     setConfirmedLogin(false);
     setCodexModels([]);
+    setAntigravityAccount({ state: 'idle' });
     setBusy(false);
     setError(null);
     setCreated([]);
@@ -410,6 +431,20 @@ export default function ModelConnectionWizard({
     }
   }, [t]);
 
+  // Loads when Antigravity is chosen and after a sign-in or sign-out; never on a timer.
+  const loadAntigravityAccount = useCallback(async () => {
+    const session = sessionRef.current;
+    const request = ++antigravityRequestRef.current;
+    const current = () => session === sessionRef.current && request === antigravityRequestRef.current;
+    setAntigravityAccount({ state: 'loading' });
+    try {
+      const models = await modelService.fetchProviderModels('', '', undefined, undefined, 'antigravity-cli', true);
+      if (current()) setAntigravityAccount({ state: 'listed', models });
+    } catch (loadError) {
+      if (current()) setAntigravityAccount({ state: 'failed', error: loadError });
+    }
+  }, []);
+
   const go = (next: WizardStep) => {
     setHistory((value) => [...value, step]);
     setStep(next);
@@ -439,6 +474,7 @@ export default function ModelConnectionWizard({
     if (nextKind !== kind || nextKind === 'antigravity-cli' || nextKind === 'codex-subscription') setApiKey('');
     go('setup');
     if (nextKind === 'ollama' && !ollamaChecked && !ollamaLoading) void loadOllama();
+    if (nextKind === 'antigravity-cli') void loadAntigravityAccount();
   };
 
   // The "Copied" note shows for 1.6 s.
@@ -539,8 +575,17 @@ export default function ModelConnectionWizard({
         : t('models.wizard.pasteApiKey'));
       return;
     }
-    if (supportsLocalLogin && !apiKey.trim() && !confirmedLogin) {
-      setError(t(kind === 'antigravity-cli' ? 'models.wizard.confirmAntigravityCliLogin' : 'models.wizard.confirmCodexLogin'));
+    if (kind === 'codex-subscription' && !confirmedLogin) {
+      setError(t('models.wizard.confirmCodexLogin'));
+      return;
+    }
+    if (kind === 'antigravity-cli' && !apiKey.trim()) {
+      // The panel's model list is the proof of the sign-in; it is not loaded again.
+      if (antigravityAccount.state === 'listed' && antigravityAccount.models.length) {
+        await finish(buildGuidedModels({ kind, antigravityModels: antigravityAccount.models }));
+      } else {
+        setError(antigravityAccountBlocker(t, antigravityAccount));
+      }
       return;
     }
     if (kind === 'azure') {
@@ -656,31 +701,31 @@ export default function ModelConnectionWizard({
   const verbose = experience === 'beginner';
   const progress = Math.min(96, step === 'welcome' ? 8 : step === 'success' ? 100 : 22 + history.length * 15);
   const setup = kind && kind !== 'ollama' ? setupCopy[kind] : null;
+  const antigravityModels = antigravityAccount.state === 'listed' ? antigravityAccount.models : undefined;
+  const antigravityStatus: AntigravityAccountStatus = antigravityAccount.state === 'failed'
+    ? { kind: 'failed', error: antigravityAccount.error }
+    : antigravityModels?.length ? { kind: 'signed_in' }
+      : antigravityModels ? { kind: 'failed', error: undefined } : { kind: 'loading' };
   const bundleNames = useMemo(
     () => kind === 'azure'
       ? [`Azure ${azureDeployment.trim() || 'OpenAI deployment'}`]
       : kind === 'codex-subscription' ? codexModels.map(model => model.name)
+      : kind === 'antigravity-cli' && !apiKey.trim() && antigravityModels?.length
+        ? buildGuidedModels({ kind, antigravityModels }).map(model => model.displayName || model.name)
       : kind ? guidedBundleNames(kind, apiKey) : [],
-    [azureDeployment, kind, apiKey, codexModels],
+    [azureDeployment, kind, apiKey, codexModels, antigravityModels],
   );
   const ollamaModel = ollama?.suggestedModel || 'llama3.2:3b';
   const ollamaInstalled = Boolean(ollama?.installedModels?.includes(ollamaModel));
 
-  const installerPanel = (tool: InstallTool | 'antigravity', windowsCommand?: string, authCommand?: string) => {
-    const oneClickInstall = setupHost?.oneClickInstall && tool !== 'antigravity';
-    const installCommand = tool === 'antigravity'
-      ? setupHost?.platform === 'win32'
-        ? 'irm https://antigravity.google/cli/install.ps1 | iex'
-        : setupHost?.platform === 'darwin' || setupHost?.platform === 'linux'
-          ? 'curl -fsSL https://antigravity.google/cli/install.sh | bash'
-          : null
-      : oneClickInstall ? windowsCommand
+  const installerPanel = (tool: InstallTool, windowsCommand?: string, authCommand?: string) => {
+    const oneClickInstall = setupHost?.oneClickInstall;
+    const installCommand = oneClickInstall ? windowsCommand
       : setupHost && setupHost.installMode !== 'container' && tool !== 'ollama'
         ? `npm install -g ${tool === 'claude' ? '@anthropic-ai/claude-code' : '@openai/codex'}`
         : null;
     const documentationUrl = tool === 'claude' ? 'https://code.claude.com/docs/en/setup'
       : tool === 'codex' ? 'https://github.com/openai/codex#installation'
-        : tool === 'antigravity' ? 'https://antigravity.google/docs/cli/install/'
         : `https://ollama.com/download${setupHost?.platform === 'darwin' ? '/mac' : setupHost?.platform === 'linux' ? '/linux' : ''}`;
     return <Stack spacing={1.1}>
       <Alert severity="info">
@@ -928,14 +973,7 @@ export default function ModelConnectionWizard({
           ) : null}
           {isAntigravityCli && !apiKey.trim() ? (
             <Box sx={{ mb: 2 }}>
-              <Typography variant="subtitle2" sx={{ mb: 1 }}>{t('models.wizard.installAntigravityCli')}</Typography>
-              {installerPanel('antigravity', undefined, setupHost?.platform === 'win32' ? '& "$env:LOCALAPPDATA\\agy\\bin\\agy.exe"' : 'agy')}
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{t('models.wizard.antigravityCli.signInHelp')}</Typography>
-              <FormControlLabel
-                sx={{ mt: 1 }}
-                control={<Checkbox checked={confirmedLogin} onChange={(event) => setConfirmedLogin(event.target.checked)} />}
-                label={t('models.wizard.antigravityCliLoginComplete')}
-              />
+              <AntigravitySignInPanel status={antigravityStatus} onChanged={() => void loadAntigravityAccount()} />
             </Box>
           ) : null}
 

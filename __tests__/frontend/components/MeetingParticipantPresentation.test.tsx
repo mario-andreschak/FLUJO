@@ -14,7 +14,7 @@ const mockT: Translator = (key, values) => {
   if (key === 'meetings.participant.personaMainRole') return 'Persona · Main role';
   if (key === 'meetings.participant.personaBehavior') return `Persona · ${values?.behavior}`;
   if (key === 'meetings.participant.formerPersona') return 'Former Persona';
-  if (key === 'meetings.participant.flow') return 'Flow';
+  if (key === 'meetings.participant.flow') return 'Agent';
   if (key === 'meetings.participant.thinking') return 'Thinking now…';
   if (key === 'meetings.participant.waitingFor') return `Waiting for ${values?.names}…`;
   return key;
@@ -64,7 +64,7 @@ describe('meeting participant presentation', () => {
     ]} />);
 
     expect(screen.getByText('Persona · Evidence investigator')).toBeInTheDocument();
-    expect(screen.getByText('Flow')).toBeInTheDocument();
+    expect(screen.getByText('Agent')).toBeInTheDocument();
   });
 
   it('distinguishes actively thinking participants from participants waiting on them', () => {

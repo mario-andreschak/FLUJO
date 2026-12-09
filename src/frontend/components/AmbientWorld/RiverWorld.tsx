@@ -64,7 +64,7 @@ export default function RiverWorld() {
               : scene.id === 'waves'
                 ? t('ambient.eyebrow.waves')
                 : scene.id === 'packages'
-                  ? t('nav.extensions')
+                  ? t('nav.packages')
                   : scene.id === 'statistics'
                     ? t('nav.activity')
                     : scene.id === 'docs'

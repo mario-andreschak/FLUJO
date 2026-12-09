@@ -12,7 +12,7 @@ const mockGetComposition = jest.fn();
 
 const mockTranslations: Record<string, string> = {
   'meetings.participants.source.persona': 'A Persona',
-  'meetings.participants.source.flow': 'A Flow',
+  'meetings.participants.source.flow': 'An agent',
   'meetings.participants.source.recommended': 'Recommended',
   'meetings.participants.source.personaHelp': 'Uses identity and memory',
   'meetings.participants.source.flowHelp': 'Uses a Flow directly',
@@ -189,7 +189,7 @@ describe('MeetingWizard Persona participants', () => {
     });
 
     await advance();
-    expect(await screen.findByRole('radio', { name: /A Flow/ })).toBeChecked();
+    expect(await screen.findByRole('radio', { name: /An agent/ })).toBeChecked();
 
     await advance();
     await advance();

@@ -387,9 +387,9 @@ const CURATED_GROUPS: ApiGroup[] = [
   },
   {
     id: 'planned-executions',
-    name: 'Automation — Triggers',
+    name: 'Automations',
     description:
-      'Run flows headlessly on triggers: schedules (cron), inbound webhooks, and more. Managed from Automation > Triggers; each run is recorded in a per-trigger run history. The compatibility API remains /api/planned-executions.',
+      'Run agents headlessly on triggers: schedules (cron), inbound webhooks, and more. Managed from Automations; each run is recorded in a per-automation run history. The compatibility API remains /api/planned-executions.',
     endpoints: [
       {
         method: 'GET',

@@ -76,12 +76,12 @@ beforeEach(() => {
 it('starts ordinary Quick Chat without fetching or selecting apps or tool schemas', async () => {
   mockLoadServers.mockRejectedValue(new Error('An app inventory should not block starting a chat'));
   const view = dialog('en', undefined, false);
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Start chat' })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Start conversation' })).toBeEnabled());
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   expect(mockLoadServers).not.toHaveBeenCalled();
   expect(mockListTools).not.toHaveBeenCalled();
   fireEvent.change(screen.getByRole('textbox', { name: translate('en', 'chat.quick.systemPrompt') }), { target: { value: 'Help me plan tomorrow.' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Start chat' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Start conversation' }));
   await waitFor(() => expect(view.onStart).toHaveBeenCalledWith({ modelId: 'model-1', servers: [], systemPrompt: 'Help me plan tomorrow.' }));
 });
 
@@ -93,8 +93,8 @@ it('chooses an app-capable model when the preferred model cannot use tools', asy
     { id: 'model-1', name: 'Friendly AI', supportsTools: true },
   ]);
   const view = dialog('en', 'text', false);
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Start chat' })).toBeEnabled());
-  fireEvent.click(screen.getByRole('button', { name: 'Start chat' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Start conversation' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Start conversation' }));
   await waitFor(() => expect(view.onStart).toHaveBeenCalledWith(expect.objectContaining({ modelId: 'model-1' })));
 });
 
@@ -113,8 +113,8 @@ it.each(['en', 'es'] as const)('offers model connection recovery for an incompat
 it('retains a text-only model for saved-agent authoring', async () => {
   mockLoadModels.mockResolvedValue([{ id: 'text', name: 'Text AI', supportsTools: false }]);
   const view = dialog('en', 'text', true);
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Start chat' })).toBeEnabled());
-  fireEvent.click(screen.getByRole('button', { name: 'Start chat' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Start conversation' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Start conversation' }));
   await waitFor(() => expect(view.onStart).toHaveBeenCalledWith(expect.objectContaining({ modelId: 'text' })));
 });
 
@@ -241,7 +241,7 @@ it('waits for setup before offering to connect AI', async () => {
   expect(screen.getByRole('progressbar')).toBeInTheDocument();
   expect(screen.queryByRole('link', { name: 'Connect AI' })).not.toBeInTheDocument();
   expect(screen.queryByText('Connect an AI to start')).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Start chat' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Start conversation' })).toBeDisabled();
 
   await act(async () => resolveModels([]));
   expect(await screen.findByRole('link', { name: 'Connect AI' })).toHaveAttribute('href', '/models?add=1');

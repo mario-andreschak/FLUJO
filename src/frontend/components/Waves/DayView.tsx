@@ -94,8 +94,8 @@ function itemStateLabel(item: DayDisplayItem, t: Translator): string | null {
 
 function activityLabel(item: DayDisplayItem, t: Translator): string {
   if (item.kind === 'always') {
-    if (item.triggerType === 'file-watch') return t('waves.kind.fileWatch');
-    if (item.triggerType === 'webhook') return t('waves.kind.webhook');
+    if (item.triggerType === 'file-watch') return t('automations.modal.fileTitle');
+    if (item.triggerType === 'webhook') return t('automations.modal.webhookTitle');
     return t('waves.kind.event');
   }
   return item.activity === 'run' ? t('waves.day.run') : t('waves.day.check');

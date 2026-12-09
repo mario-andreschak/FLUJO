@@ -108,7 +108,7 @@ the production build and removes it afterwards. Evidence lands in
 
 `npm run journey:human-step` checks a step that waits for a person (#1095) the
 way a user meets it, with the same free local stand-in model: add a Human step in
-the Easy view and on the Expert canvas, run Draft → Review and edit → Send in the
+the Simple view and on the Expert canvas, run Draft → Review and edit → Send in the
 chat and answer the card, then answer a Fill-in step at phone width with wrong
 answers first and open the conversation again. Like the first-use journey it
 drives a `launch` instance while one runs, or else starts its own FLUJO from the

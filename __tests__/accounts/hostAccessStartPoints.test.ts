@@ -19,10 +19,11 @@ const CHECKED: Readonly<Record<string, RegExp>> = {
   'src/backend/services/mcp/connection.ts': /if \(!isolation\) attachHostAccessCheck\(transport\)/,
   'src/backend/services/mcp/githubInstall.ts': /await assertHostAccess\('github-install'\)/,
   'src/backend/services/mcp/systemScreenshot.ts': /await assertHostAccess\('system-screenshot'\)/,
-  // A run on the computer's Google sign-in also needs the one person it belongs to (#1478).
-  'src/backend/services/model/adapters/antigravityCliProcess.ts': new RegExp(
-    String.raw`await assertHostAccess\('command-line-model'\);\s*if \(runtime\.account\) await assertAntigravitySignInUse\(\);`
-    + String.raw`[\s\S]*await assertHostAccess\('command-line-model'\);\s*if \(options\.runtime\.account\) await assertAntigravitySignInUse\(\);`),
+  // The only agy starter. A start on the computer's Google sign-in also needs the one person it
+  // belongs to (#1478); signing in or out is theirs to do even while runs are stopped.
+  'src/backend/services/model/adapters/antigravityAcpConnection.ts': new RegExp(
+    String.raw`await assertHostAccess\('command-line-model'\);\s*if \(profile\.mode === 'account'\) \{`
+    + String.raw`[^}]*if \(purpose === 'session'\) await assertAntigravitySignInUse\(\);\s*else await assertAntigravitySignInHolder\(\);`),
   'src/backend/services/model/adapters/codexAppServerProcess.ts': /await assertHostAccess\('command-line-model'\)/,
   'src/backend/services/originalOwner/nativeToolEffects.ts': /await assertHostAccess\('owner-native-tool'\)/,
 };

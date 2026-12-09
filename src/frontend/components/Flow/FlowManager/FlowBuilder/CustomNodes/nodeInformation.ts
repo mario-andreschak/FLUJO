@@ -326,9 +326,9 @@ const addSubflowSummary = (
   let target = tr(i18n, 'flows.nodeInfo.notBound', 'Not bound');
   if (subflowId) target = flowNames?.get(subflowId) || subflowId;
   else if (parallelIds.length) {
-    target = pl(i18n, 'flows.nodeInfo.parallelFlow', parallelIds.length, `${parallelIds.length} parallel flow${parallelIds.length === 1 ? '' : 's'}`);
+    target = pl(i18n, 'flows.nodeInfo.parallelFlow', parallelIds.length, `${parallelIds.length} parallel agent${parallelIds.length === 1 ? '' : 's'}`);
   } else if (parallelVariable) {
-    target = tr(i18n, 'flows.nodeInfo.flowsFrom', `Flows from ${parallelVariable}`, { variable: parallelVariable });
+    target = tr(i18n, 'flows.nodeInfo.flowsFrom', `Agents from ${parallelVariable}`, { variable: parallelVariable });
   }
   summary.push({ key: 'target', label: tr(i18n, 'flows.nodeInfo.target', 'Target'), value: target });
   summary.push({

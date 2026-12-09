@@ -7,7 +7,7 @@ import { createHeldEventQueue, type HeldDeliveryOutcome } from './heldEventQueue
 import type { ArmedTrigger } from './types';
 
 /**
- * "A tool server reports an event" with push delivery (#1401, MCP events
+ * "A connected app reports an event" with push delivery (#1401, MCP events
  * extension `events/stream`). FLUJO keeps one stream open per automation and
  * pins the server so it is not closed for being idle.
  *

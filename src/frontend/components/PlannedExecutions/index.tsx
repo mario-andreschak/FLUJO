@@ -629,7 +629,7 @@ const PlannedExecutionsManager = () => {
               setModalOpen(true);
             }}
           >
-            {t('automations.list.newTrigger')}
+            {t('automations.list.add')}
           </Button>
         </Box>
       )}

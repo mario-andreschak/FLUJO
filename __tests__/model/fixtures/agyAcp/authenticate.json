@@ -1,0 +1,91 @@
+{
+  "description": "session/new before authenticate, a successful key authenticate, an unknown method, and a missing key.",
+  "recordedWith": "agy 1.5.22 (Windows x64), API-key mode, local stand-in model",
+  "sessionNewBeforeAuthenticate": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "session/new",
+      "params": {
+        "cwd": "<probe>\\work\\03-authenticate",
+        "mcpServers": []
+      }
+    },
+    "reply": {
+      "jsonrpc": "2.0",
+      "error": {
+        "code": -32000,
+        "message": "Authentication required"
+      },
+      "id": 2
+    }
+  },
+  "authenticate": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "authenticate",
+        "params": {
+          "methodId": "gemini-api-key"
+        }
+      },
+      "reply": {
+        "jsonrpc": "2.0",
+        "result": {},
+        "id": 3
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 5,
+        "method": "authenticate",
+        "params": {
+          "methodId": "gemini-api-key"
+        }
+      },
+      "reply": {
+        "jsonrpc": "2.0",
+        "result": {},
+        "id": 5
+      }
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 6,
+        "method": "authenticate",
+        "params": {
+          "methodId": "no-such-method"
+        }
+      },
+      "reply": {
+        "jsonrpc": "2.0",
+        "error": {
+          "code": -32602,
+          "message": "Unsupported auth method: \"no-such-method\""
+        },
+        "id": 6
+      }
+    }
+  ],
+  "missingKey": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "authenticate",
+      "params": {
+        "methodId": "gemini-api-key"
+      }
+    },
+    "reply": {
+      "jsonrpc": "2.0",
+      "error": {
+        "code": -32602,
+        "message": "GEMINI_API_KEY is not set; pass an API key in _meta.apiKey or set the GEMINI_API_KEY environment variable."
+      },
+      "id": 2
+    }
+  }
+}

@@ -43,6 +43,7 @@ import { ModelTestResult } from '@/shared/types/model/response';
 import { getCompletionAdapter, type ModelCaller } from './adapters';
 import { resolveCompletionAdapterRoute } from './adapters/completionRoute';
 import { isAntigravitySignInError, outsideAppSignInError } from './adapters/antigravitySignIn';
+import { isAntigravityProblem } from './adapters/antigravityAcpErrors';
 import { callerMayUseModel } from './callers';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import type { ModelStreamDelta } from './adapters/types';
@@ -682,8 +683,9 @@ class ModelService {
 
       return allModels;
     } catch (error) {
-      // FLUJO's own reason for not using the computer's Antigravity sign-in says what to do.
-      if (isAntigravitySignInError(error)) throw error;
+      // FLUJO's own reason for not using the computer's Antigravity sign-in, or for
+      // why its CLI cannot list models (such as a missing Google sign-in), says what to do.
+      if (isAntigravitySignInError(error) || isAntigravityProblem(error)) throw error;
       if (ownerTransportRequired) {
         throw new Error('Owner-bound models require an authorized model-step transport.');
       }
@@ -1050,6 +1052,11 @@ class ModelService {
       if (isAntigravitySignInError(error)) {
         return { success: false, statusCode: error.status, error: {
           message: error.message, type: 'permission_error', code: error.code, param: 'model',
+        } };
+      }
+      if (isAntigravityProblem(error)) {
+        return { success: false, statusCode: error.status, error: {
+          message: error.message, type: 'api_error', code: error.code, param: 'model',
         } };
       }
       // Never include the key or the raw provider payload in what goes back out.

@@ -2,7 +2,7 @@
 
 Routes: `/automation/waves`, `/waves` (both show the very same screen; the navigation links to the first and treats the second as the same entry)
 
-Waves is a read-only picture of the user's automations. The "Day" view shows what is planned for a chosen day: triggers that are always listening, scheduled rhythms, and a day timeline. The "Playground" view draws how flows and triggers connect, so a user can follow one chain ("wave") from its starting trigger through every flow it sets off. A third view, "FACTORY", shows a FACTORY swarm when one is set up. Nothing can be edited here; changes are made on the Triggers page.
+Waves is a read-only picture of the user's automations. The "Day" view shows what is planned for a chosen day: triggers that are always listening, scheduled rhythms, and a day timeline. The "Playground" view draws how flows and triggers connect, so a user can follow one chain ("wave") from its starting trigger through every flow it sets off. A third view, "FACTORY", shows a FACTORY swarm when one is set up. Nothing can be edited here; changes are made on the Automations page.
 
 ## Sub-features
 
@@ -11,7 +11,7 @@ Waves is a read-only picture of the user's automations. The "Day" view shows wha
 - `waves-playground`: the "Playground" map with "Simple" and "Expert" detail, counts of flows and connections, and a warning chip for unlinked event triggers.
 - `waves-package-filter`: the "All packages" chip ("Filter packages" tooltip) narrows the map to chosen packages.
 - `waves-factory`: the "FACTORY" view, a read-only list of FACTORY swarm cells and tasks with its own "Refresh" button.
-- `waves-paused-badge`: a "Scheduler paused" badge when all triggers are paused on the Triggers page.
+- `waves-paused-badge`: a "Scheduler paused" badge when all triggers are paused on the Automations page.
 
 ## How to get to it (user POV)
 
