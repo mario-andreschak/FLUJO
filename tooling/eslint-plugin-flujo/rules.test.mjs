@@ -112,6 +112,29 @@ tester.run('no-raw-timers', rules['no-raw-timers'], {
   ],
 });
 
+tester.run('no-fixed-sleep-in-tests', rules['no-fixed-sleep-in-tests'], {
+  valid: [
+    'await new Promise(resolve => setTimeout(resolve, 0));',
+    'await new Promise(resolve => setTimeout(resolve));',
+    'await new Promise(resolve => setImmediate(resolve));',
+    'setTimeout(() => controller.abort(), 50);',
+    'const timer = setTimeout(onTimeout, 1000);',
+    "import { setTimeout as delay } from 'node:timers/promises';\nawait delay(0);",
+    'function run(setTimeout) { return new Promise(r => setTimeout(r, 20)); }',
+    'await new Promise(resolve => { emitter.once("ready", resolve); setTimeout(() => emitter.emit("tick"), 5); });',
+  ],
+  invalid: [
+    { code: 'await new Promise(resolve => setTimeout(resolve, 20));', errors: [{ messageId: 'fixedSleep' }] },
+    { code: 'const flush = () => new Promise(r => setTimeout(r, 20));', errors: [{ messageId: 'fixedSleep' }] },
+    { code: 'const sleep = (ms) => new Promise((done) => setTimeout(done, ms));', errors: [{ messageId: 'fixedSleep' }] },
+    { code: 'await new Promise(resolve => setTimeout(() => resolve(), 50));', errors: [{ messageId: 'fixedSleep' }] },
+    { code: 'await new Promise(function (resolve) { setTimeout(function () { resolve(undefined); }, 50); });', errors: [{ messageId: 'fixedSleep' }] },
+    { code: 'await new Promise<void>(resolve => globalThis.setTimeout(resolve, 100));', errors: [{ messageId: 'fixedSleep' }] },
+    { code: "import { setTimeout } from 'node:timers/promises';\nawait setTimeout(25);", errors: [{ messageId: 'fixedSleep' }] },
+    { code: "import { setTimeout as delay } from 'timers/promises';\nawait delay(ms);", errors: [{ messageId: 'fixedSleep' }] },
+  ],
+});
+
 tester.run('lazy-load-needs-boundary', rules['lazy-load-needs-boundary'], {
   valid: [
     "import { lazyOptional } from '@/frontend/lazy';\nconst RiverWorld = lazyOptional(() => import('./RiverWorld'), { name: 'RiverWorld' });",

@@ -15,6 +15,7 @@ import { collectOperationsSnapshot, getObservationProcessId } from '@/backend/se
 import { boundedJsonReader } from '@/backend/services/operations/boundedRead';
 import type { PlannedExecution, RunRecord } from '@/shared/types/plannedExecution';
 import snapshotTransfer from '@/shared/snapshotTransfer.json';
+import { waitUntil } from '../helpers/waitFor';
 
 const callbacks: Array<{ fire: (occurrence: Date) => Promise<void>; dispose: jest.Mock }> = [];
 const runFlowMock = jest.fn();
@@ -193,9 +194,7 @@ it('uses the existing bounded one-occurrence catch-up policy after a controlled 
   const fresh = new SchedulerService(); instances.push(fresh);
   await fresh.start();
   // Startup installs timers before the fire's asynchronous terminal persistence.
-  for (let count = 0; count < 100 && (await loadRunRecords(plan.id)).length === 0; count++) {
-    await new Promise(resolve => setTimeout(resolve, 10));
-  }
+  await waitUntil(async () => (await loadRunRecords(plan.id)).length > 0);
   expect(runFlowMock).toHaveBeenCalledTimes(1);
   expect((await loadRunRecords(plan.id))[0]).toMatchObject({ status: 'completed', triggerSummary: expect.stringContaining('missed while') });
   await fresh.reconcile(); await fresh.start();

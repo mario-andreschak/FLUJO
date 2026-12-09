@@ -9,6 +9,7 @@
  */
 import { SchedulerService } from '@/backend/services/scheduler';
 import { mcpService } from '@/backend/services/mcp';
+import { nextTurn, waitForCalls, waitUntil } from '../helpers/waitFor';
 
 const store = new Map<string, unknown>();
 
@@ -81,9 +82,7 @@ const input = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-const settle = async () => {
-  for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve, 10));
-};
+const savedCursor = (id: string) => (store.get(`planned-execution-state/${id}`) as { eventCursor?: string } | undefined)?.eventCursor;
 
 describe('event trigger lifecycle in the scheduler', () => {
   let scheduler: SchedulerService;
@@ -101,20 +100,21 @@ describe('event trigger lifecycle in the scheduler', () => {
 
   it('subscribes when armed and resumes from the saved cursor', async () => {
     const { execution } = await scheduler.create(input());
-    await settle();
+    await waitForCalls(mocked.subscribeServerEvent, 1);
     expect(mocked.subscribeServerEvent).toHaveBeenCalledWith('chat', expect.objectContaining({ cursor: null }));
     store.set(`planned-execution-state/${execution!.id}`, { eventCursor: 'c-42' });
     await scheduler.update(execution!.id, { prompt: 'react again' });
-    await settle();
+    await waitForCalls(mocked.subscribeServerEvent, 2);
     expect(mocked.subscribeServerEvent).toHaveBeenLastCalledWith('chat', expect.objectContaining({ cursor: 'c-42' }));
   });
 
   it('keeps the subscription when only the prompt or the steered conversation changes', async () => {
     const { execution } = await scheduler.create(input());
-    await settle();
+    await waitForCalls(mocked.subscribeServerEvent, 1);
     await scheduler.update(execution!.id, { prompt: 'other prompt' });
     await scheduler.update(execution!.id, { trigger: { ...eventTrigger, secret: execution!.trigger.type === 'mcp-event' ? execution!.trigger.secret : '', steerConversationId: 'conv-1' } });
-    await settle();
+    // Ending a subscription runs only on promises over mocks: one turn lets it show.
+    await nextTurn();
     expect(mocked.unsubscribeServerEvent).not.toHaveBeenCalled();
   });
 
@@ -124,9 +124,10 @@ describe('event trigger lifecycle in the scheduler', () => {
     ['pointed at other chats', (id: string, s: SchedulerService) => s.update(id, { trigger: { ...eventTrigger, arguments: { chat_ids: ['b'] } } })],
   ])('ends the old subscription when the automation is %s', async (_name, change) => {
     const { execution } = await scheduler.create(input());
-    await settle();
+    await waitForCalls(mocked.subscribeServerEvent, 1);
     await change(execution!.id, scheduler);
-    await settle();
+    await waitForCalls(mocked.unsubscribeServerEvent, 1);
+    await nextTurn();
     expect(mocked.unsubscribeServerEvent).toHaveBeenCalledTimes(1);
     expect(mocked.unsubscribeServerEvent).toHaveBeenCalledWith('chat', expect.objectContaining({
       name: 'message.received',
@@ -137,9 +138,9 @@ describe('event trigger lifecycle in the scheduler', () => {
 
   it('keeps the subscription while all automations are paused', async () => {
     await scheduler.create(input());
-    await settle();
+    await waitForCalls(mocked.subscribeServerEvent, 1);
     await scheduler.setPaused(true);
-    await settle();
+    await nextTurn();
     expect(mocked.unsubscribeServerEvent).not.toHaveBeenCalled();
   });
 
@@ -148,7 +149,7 @@ describe('event trigger lifecycle in the scheduler', () => {
       trigger: { type: 'mcp-event', source: 'claude-channel', serverName: 'chat', eventName: '', secret: '' },
     }));
     expect(error).toBeUndefined();
-    await settle();
+    await waitUntil(() => mocked.connectClaudeChannel.mock.calls.length > 0 && mocked.pinServer.mock.calls.length > 0);
     expect(mocked.connectClaudeChannel).toHaveBeenCalledWith('chat');
     expect(mocked.pinServer).toHaveBeenCalledWith('chat', `trigger:${execution!.id}`);
     expect(mocked.subscribeServerEvent).not.toHaveBeenCalled();
@@ -157,13 +158,13 @@ describe('event trigger lifecycle in the scheduler', () => {
   it('saves the resume point from the subscribe answer, tied to this subscription', async () => {
     mocked.subscribeServerEvent.mockResolvedValueOnce({ id: 'sub', refreshBefore: null, cursor: 'w-5' });
     const { execution } = await scheduler.create(input());
-    await settle();
+    await waitUntil(() => savedCursor(execution!.id) === 'w-5');
     expect(store.get(`planned-execution-state/${execution!.id}`)).toMatchObject({ eventCursor: 'w-5', eventCursorFor: expect.any(String) });
   });
 
   it('arms push delivery with a stream, pinned, resuming from the saved cursor', async () => {
     const { execution } = await scheduler.create(input({ trigger: { ...eventTrigger, delivery: 'push' } }));
-    await settle();
+    await waitUntil(() => savedCursor(execution!.id) === 'stream-1');
     expect(mocked.subscribeServerEvent).not.toHaveBeenCalled();
     expect(mocked.pinServer).toHaveBeenCalledWith('chat', `trigger:${execution!.id}`);
     expect(mocked.openServerEventStream).toHaveBeenCalledWith('chat', {
@@ -174,17 +175,18 @@ describe('event trigger lifecycle in the scheduler', () => {
 
   it('arms poll delivery with events/poll and saves the cursor it gets', async () => {
     const { execution } = await scheduler.create(input({ trigger: { ...eventTrigger, delivery: 'poll' } }));
-    await settle();
+    await waitUntil(() => savedCursor(execution!.id) === 'poll-1');
     expect(mocked.pollServerEvent).toHaveBeenCalledWith('chat', expect.objectContaining({ name: 'message.received', cursor: null, maxEvents: 50 }));
     expect(store.get(`planned-execution-state/${execution!.id}`)).toMatchObject({ eventCursor: 'poll-1' });
   });
 
   it('ends the webhook subscription when the automation switches to push', async () => {
     const { execution } = await scheduler.create(input());
-    await settle();
+    await waitForCalls(mocked.subscribeServerEvent, 1);
     const secret = execution!.trigger.type === 'mcp-event' ? execution!.trigger.secret : '';
     await scheduler.update(execution!.id, { trigger: { ...eventTrigger, secret, delivery: 'push' } });
-    await settle();
+    await waitUntil(() => mocked.unsubscribeServerEvent.mock.calls.length > 0 && mocked.openServerEventStream.mock.calls.length > 0);
+    await nextTurn();
     expect(mocked.unsubscribeServerEvent).toHaveBeenCalledTimes(1);
     expect(mocked.openServerEventStream).toHaveBeenCalledTimes(1);
   });
