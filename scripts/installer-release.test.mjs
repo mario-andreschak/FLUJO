@@ -7,7 +7,8 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
 import { INSTALLER_FILE, INSTALLER_EVIDENCE_FILE, INSTALLER_CHECKSUM_FILE, installerSourceContext,
-  writeInstallerEvidence, validateInstallerEvidence, verifyInstallerAttestations, writeInstallerDigest } from './installer-release.mjs';
+  writeInstallerEvidence, validateInstallerEvidence, verifyInstallerAttestations, writeInstallerDigest, isNewestRelease } from './installer-release.mjs';
+import { ARTIFACT_WATCH_MS } from './npm-release.mjs';
 import { assertWorkflowContract } from './workflow-contract.mjs';
 
 const revision = 'a'.repeat(40);
@@ -153,6 +154,49 @@ function workflows() {
 
 test('installer workflow reuses immutable build bytes with tag-only signing/publication', () => {
   assertWorkflowContract(workflows());
+});
+
+test('every installer job has a time limit, the longest job chain fits inside the finalize child wait, and only an explicit dispatch starts the workflow', () => {
+  const { on, jobs } = workflows()['installer.yml'];
+  assert.deepEqual(Object.keys(on), ['workflow_dispatch'], 'finalize dispatches the installer on the tag; a pushed tag must not start a second run (#1619)');
+  for (const [id, job] of Object.entries(jobs)) {
+    assert.ok(Number.isInteger(job['timeout-minutes']) && job['timeout-minutes'] > 0, `${id} needs timeout-minutes, or a hung job runs for GitHub's 6 hours`);
+  }
+  const chain = new Map();
+  const longest = (id) => {
+    if (!chain.has(id)) {
+      const needs = [jobs[id].needs ?? []].flat();
+      chain.set(id, jobs[id]['timeout-minutes'] + Math.max(0, ...needs.map(longest)));
+    }
+    return chain.get(id);
+  };
+  const release = Math.max(...Object.keys(jobs).filter((id) => id !== 'clean-windows').map(longest));
+  const npm = YAML.parse(readFileSync(new URL('../.github/workflows/publish-npm.yml', import.meta.url), 'utf8'));
+  assert.ok(release + 30 <= ARTIFACT_WATCH_MS / 60_000, `the installer jobs can run ${release} minutes, too close to finalize's ${ARTIFACT_WATCH_MS / 60_000}-minute wait`);
+  assert.ok(release + 30 <= npm.jobs.finalize['timeout-minutes'], 'the installer run must end well inside the finalize job');
+  // Downloads from PowerShell Gallery and Chocolatey are tried three times before the job gives up.
+  const prepare = readFileSync(new URL('./prepare-windows-installer-runner.ps1', import.meta.url), 'utf8');
+  const downloads = [...Object.values(jobs).flatMap(({ steps }) => steps.map(({ run }) => run ?? '')), prepare]
+    .filter((run) => /Install-Module|choco install|Repair-WinGetPackageManager/.test(run));
+  assert.equal(downloads.length, 4);
+  for (const run of downloads) assert.match(run, /for \(\$attempt = 1; ; \$attempt\+\+\)[\s\S]*\$attempt -ge 3[\s\S]*Start-Sleep -Seconds \(30 \* \$attempt\)/);
+});
+
+test('an older version finished after a newer tag never becomes the latest GitHub release', () => {
+  const tags = (...versions) => versions.map((v, i) => `${String(i).repeat(40)}\trefs/tags/v${v}`).join('\n');
+  assert.equal(isNewestRelease('3.49.5', tags('3.49.4', '3.49.5', '3.48.10')), true);
+  assert.equal(isNewestRelease('3.49.5', tags('3.49.5', '3.49.6')), false);
+  assert.equal(isNewestRelease('3.49.10', tags('3.49.9', '3.49.10')), true, 'numbers compare as numbers, not text');
+  assert.equal(isNewestRelease('3.49.9', tags('3.49.10')), false);
+  assert.equal(isNewestRelease('3.49.5', tags('3.50.0')), false);
+  assert.equal(isNewestRelease('3.49.5', `${tags('3.49.5')}\n${'f'.repeat(40)}\trefs/tags/v9.0.0-beta.1\n${'e'.repeat(40)}\trefs/tags/v3.49.5^{}`), true,
+    'only release tags count');
+  const publish = workflows()['installer.yml'].jobs['installer-publish'].steps;
+  const decide = publish.findIndex((step) => step.run === 'node scripts/installer-release.mjs latest');
+  const attach = publish.findIndex((step) => step.uses?.startsWith('softprops/action-gh-release@'));
+  assert.ok(decide >= 0 && decide < attach);
+  assert.equal(publish[decide].id, 'latest');
+  assert.equal(publish[attach].with.make_latest, '${{ steps.latest.outputs.make_latest }}');
 });
 
 test('installer validation retains explicit manual availability', () => {

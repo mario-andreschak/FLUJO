@@ -1,10 +1,11 @@
 # Validates the side-effect-free Windows installer decisions and builds the
 # graphical bootstrapper for release preflight and explicit manual runs.
+# Only a dispatch starts it: the release's finalize job runs it on the tag
+# v<version> and waits for it, so a pushed tag must not start a second run
+# (#1619). Every job has a time limit that keeps the run inside that wait.
 name: Validate Windows installer
 
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
     inputs:
       clean_windows:
@@ -20,6 +21,7 @@ jobs:
     if: ${{ !inputs.clean_windows }}
     name: MCP artifact validation (Windows)
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -63,6 +65,7 @@ jobs:
     if: ${{ !inputs.clean_windows }}
     name: Installer decisions (Pester)
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -73,7 +76,14 @@ jobs:
       - name: Install pinned Pester
         shell: powershell
         run: |
-          Install-Module Pester -RequiredVersion 5.7.1 -Scope CurrentUser -Force -SkipPublisherCheck
+          for ($attempt = 1; ; $attempt++) {
+            try { Install-Module Pester -RequiredVersion 5.7.1 -Scope CurrentUser -Force -SkipPublisherCheck -ErrorAction Stop; break }
+            catch {
+              if ($attempt -ge 3) { throw }
+              Write-Warning "Installing Pester failed (try $attempt of 3): $_"
+              Start-Sleep -Seconds (30 * $attempt)
+            }
+          }
 
       - name: Run installer tests
         shell: powershell
@@ -92,6 +102,7 @@ jobs:
     name: Compile flujo-setup.exe
     needs: [powershell-tests, unix-installer-tests]
     runs-on: windows-latest
+    timeout-minutes: 30
     outputs:
       artifact_id: ${{ steps.installer-artifact.outputs.artifact-id }}
       sha256: ${{ steps.installer-digest.outputs.sha256 }}
@@ -108,9 +119,14 @@ jobs:
       - name: Install pinned Inno Setup
         shell: powershell
         run: |
-          choco install innosetup --version=6.7.1 --yes --no-progress
-          if ($LASTEXITCODE -ne 0) {
-            throw "Chocolatey could not install Inno Setup 6.7.1 (exit $LASTEXITCODE)."
+          for ($attempt = 1; ; $attempt++) {
+            choco install innosetup --version=6.7.1 --yes --no-progress
+            if ($LASTEXITCODE -eq 0) { break }
+            if ($attempt -ge 3) {
+              throw "Chocolatey could not install Inno Setup 6.7.1 after 3 tries (exit $LASTEXITCODE)."
+            }
+            Write-Warning "Installing Inno Setup failed (try $attempt of 3, exit $LASTEXITCODE)."
+            Start-Sleep -Seconds (30 * $attempt)
           }
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path -LiteralPath $iscc)) {
@@ -242,9 +258,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/require-release-verification.mjs installer
 
+      # An older version finished after a newer tag never becomes the latest release.
+      - name: Decide whether this release becomes the latest
+        id: latest
+        run: node scripts/installer-release.mjs latest
+
       - name: Attach installer to version release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
+          make_latest: ${{ steps.latest.outputs.make_latest }}
           files: |
             ${{ env.INSTALLER_RELEASE_DIR }}/flujo-setup.exe
             ${{ env.INSTALLER_RELEASE_DIR }}/installer-release-evidence.json
@@ -317,6 +339,7 @@ jobs:
     if: ${{ !inputs.clean_windows }}
     name: Unix installer validation (Ubuntu)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -381,7 +404,14 @@ jobs:
       - name: Run installer decision regressions under Windows PowerShell
         shell: powershell
         run: |
-          Install-Module Pester -RequiredVersion 5.7.1 -Scope CurrentUser -Force -SkipPublisherCheck
+          for ($attempt = 1; ; $attempt++) {
+            try { Install-Module Pester -RequiredVersion 5.7.1 -Scope CurrentUser -Force -SkipPublisherCheck -ErrorAction Stop; break }
+            catch {
+              if ($attempt -ge 3) { throw }
+              Write-Warning "Installing Pester failed (try $attempt of 3): $_"
+              Start-Sleep -Seconds (30 * $attempt)
+            }
+          }
           Import-Module Pester -RequiredVersion 5.7.1
           Invoke-Pester -Path tests/installer.Tests.ps1 -CI
       - name: Compile the exact candidate installer

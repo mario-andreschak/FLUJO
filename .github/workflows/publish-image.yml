@@ -67,6 +67,8 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # A signed revision candidate is reused and retested; an unsigned one left by
+      # a failed attempt is rebuilt, tested and replaced (replace_unsigned).
       - name: Reuse and retest an existing immutable revision candidate
         id: selected
         env:
@@ -140,6 +142,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TESTED_IMAGE_ID: ${{ steps.smoke.outputs.image_id }}
+          REPLACE_UNSIGNED: ${{ steps.selected.outputs.replace_unsigned }}
         run: node scripts/image-release.mjs candidate
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         id: artifact
@@ -182,6 +185,12 @@ jobs:
           artifact-ids: ${{ needs.candidate.outputs.artifact_id }}
           path: ${{ env.IMAGE_EVIDENCE_DIR }}
           merge-multiple: true
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # validate also refuses when a later run replaced this run's unsigned candidate.
       - name: Recheck source verification and complete evidence before signing
         env:
           GH_TOKEN: ${{ github.token }}
@@ -189,11 +198,6 @@ jobs:
         run: |
           node scripts/require-release-verification.mjs image
           node scripts/image-release.mjs validate
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Attest the tested registry digest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
