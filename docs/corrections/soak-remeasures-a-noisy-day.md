@@ -10,7 +10,8 @@ day's samples again while their p95 reaches the limit, up to
 `eventAppendCost.maxDailyAttempts` measurements, and keeps the lowest. A pause
 of the machine slows one measurement; a real slowdown slows every one. Every
 measurement's raw samples go into the daily metric, and the artifact validator
-recomputes them. Do not raise the limit, drop the slowest day or rerun the
+recomputes them. At most one day in ten may need measuring again, so a slowdown
+that comes and goes still fails. Do not raise the limit, drop the slowest day or rerun the
 whole soak to get past a noisy day.
 
 The resident-memory peak is not measured again: it is read after a full

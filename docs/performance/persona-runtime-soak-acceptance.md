@@ -154,7 +154,7 @@ Each registered criterion records:
 - the contract source and runtime provenance;
 - a failure reason for every non-passing verdict.
 
-Evidence schema version 3 is required by both the producer and standalone validator;
+Evidence schema version 2 is required by both the producer and standalone validator;
 older or future versions fail closed. The validator rejects unknown, missing,
 duplicate, or malformed criteria, identity/configuration mismatch, non-canonical
 JSON, inconsistent JSONL, malformed lease-pruning proofs, or missing Markdown
@@ -198,7 +198,10 @@ The #489 acceptance repair commits the following numeric contracts for the fixed
   slows one measurement; a real slowdown slows all three, so the day still fails.
   Every measurement's raw samples stay in the daily metric, and the artifact
   validator recomputes each p95, rejects a repeat after a p95 below 150 ms, and
-  requires the lowest one to be kept. Following Chen and Revels, "Robust benchmarking
+  requires the lowest one to be kept. At most one day in ten (rounded up, so three
+  in the 28-day run) may need measuring again: a slowdown that comes and goes still
+  fails the run. Reports from release commits before #1697 carry no measurements;
+  for them the validator checks the kept daily p95 alone, as it did before. Following Chen and Revels, "Robust benchmarking
   in noisy environments" (2016): noise from the machine only adds time.
 - Final RSS growth from day 1 is at most 256 MiB and peak RSS is at most 768 MiB.
   The growth limit detects accumulation while the peak ceiling bounds allocator/GC

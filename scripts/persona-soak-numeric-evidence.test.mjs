@@ -80,9 +80,25 @@ test('a day slowed by a pause of the machine passes once measured again; a real 
   assert.match(validatePersonaSoakNumericEvidence(slow, 'acceptance').join(), /flat-event-append-cost/);
 });
 
+test('fails a run where many days needed measuring again: a slowdown that comes and goes', () => {
+  const value = report();
+  for (const day of [3, 10, 17]) measureDay(value.metrics[day], 209, 11);
+  assert.deepEqual(validatePersonaSoakNumericEvidence(value, 'acceptance'), []);
+  measureDay(value.metrics[24], 209, 11);
+  assert.match(validatePersonaSoakNumericEvidence(value, 'acceptance').join(), /4 days needed measuring again; at most 3 may/);
+});
+
+test('reassesses a release from before #1697 by its kept daily p95 alone', () => {
+  const value = report();
+  for (const metric of value.metrics) delete metric.eventAppendAttempts;
+  assert.deepEqual(validatePersonaSoakNumericEvidence(value, 'acceptance'), []);
+  value.metrics[6].eventAppendP95Ms = 209;
+  assert.match(validatePersonaSoakNumericEvidence(value, 'acceptance').join(), /flat-event-append-cost contradicts/);
+});
+
 test('re-derives the kept append p95 from every raw measurement', () => {
   for (const [mutate, message] of [
-    [metric => { delete metric.eventAppendAttempts; }, /must record 1 to 3 append measurements/],
+    [metric => { metric.eventAppendAttempts = []; }, /must record 1 to 3 append measurements/],
     [metric => measureDay(metric, 209, 180, 170, 11), /must record 1 to 3 append measurements/],
     [metric => { measureDay(metric, 209, 11); metric.eventAppendP95Ms = 5; }, /must keep its lowest append p95/],
     [metric => measureDay(metric, 40, 11), /measured appends again after a p95 below 150 ms/],

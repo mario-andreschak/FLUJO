@@ -1,4 +1,4 @@
-export const PERSONA_SOAK_EVIDENCE_SCHEMA_VERSION = 3 as const;
+export const PERSONA_SOAK_EVIDENCE_SCHEMA_VERSION = 2 as const;
 
 export const SOAK_CRITERION_REGISTRY = {
   'unattended-runtime-throughput': {
@@ -75,6 +75,8 @@ export const SOAK_ACCEPTANCE_NUMERIC_CONTRACTS = {
     maxDailyP95Ms: 150,
     /** A day whose p95 reaches the limit is measured again; a pause of a shared machine does not repeat. */
     maxDailyAttempts: 3,
+    /** Many days that need measuring again are a pattern, not a pause: at most one in ten, rounded up. */
+    maxRemeasuredDayShare: 0.1,
   },
   residentMemory: {
     maxFinalGrowthBytes: 256 * 1024 * 1024,

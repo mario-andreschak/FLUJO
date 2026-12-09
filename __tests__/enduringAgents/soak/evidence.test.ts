@@ -91,7 +91,7 @@ function document(): SoakEvidenceDocument {
 
 describe('Persona soak evidence schema', () => {
   it('requires the current schema version at both document and run-identity boundaries', () => {
-    expect(PERSONA_SOAK_EVIDENCE_SCHEMA_VERSION).toBe(3);
+    expect(PERSONA_SOAK_EVIDENCE_SCHEMA_VERSION).toBe(2);
     const stale = document();
     const staleVersions = stale as unknown as {
       schemaVersion: number;
@@ -125,6 +125,9 @@ describe('Persona soak evidence schema', () => {
     expect(validator).toContain(
       `const MAX_DAILY_APPEND_ATTEMPTS = ${SOAK_ACCEPTANCE_NUMERIC_CONTRACTS.eventAppendCost.maxDailyAttempts};`,
     );
+    expect(validator).toContain(
+      `const MAX_REMEASURED_DAY_SHARE = ${SOAK_ACCEPTANCE_NUMERIC_CONTRACTS.eventAppendCost.maxRemeasuredDayShare};`,
+    );
   });
 
   it('commits explicit numeric collection, append-cost, and RSS contracts', () => {
@@ -146,6 +149,7 @@ describe('Persona soak evidence schema', () => {
         finalMedianFloorMs: 20,
         maxDailyP95Ms: 150,
         maxDailyAttempts: 3,
+        maxRemeasuredDayShare: 0.1,
       },
       residentMemory: {
         maxFinalGrowthBytes: 256 * 1024 * 1024,

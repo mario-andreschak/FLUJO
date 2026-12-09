@@ -1767,8 +1767,12 @@ export async function runPersonaSoak(options: PersonaSoakOptions): Promise<Perso
           day: metric.day,
           attemptP95Ms: metric.eventAppendAttempts.map(attempt => attempt.p95Ms),
         }));
+      const allowedRemeasuredAppendDays = Math.ceil(
+        metrics.length * numericContracts.eventAppendCost.maxRemeasuredDayShare,
+      );
       const eventAppendPassed = finalAppendMedian <= allowedFinalAppendMedian
-        && maxDailyAppendP95 < numericContracts.eventAppendCost.maxDailyP95Ms;
+        && maxDailyAppendP95 < numericContracts.eventAppendCost.maxDailyP95Ms
+        && remeasuredAppendDays.length <= allowedRemeasuredAppendDays;
       const residentGrowth = lastMetric.residentMemoryBytes - firstMetric.residentMemoryBytes;
       const residentPeak = Math.max(...metrics.map(metric => metric.residentMemoryBytes));
       const residentMemoryPassed = residentGrowth
@@ -1987,10 +1991,11 @@ export async function runPersonaSoak(options: PersonaSoakOptions): Promise<Perso
             absoluteDailyLimitMs: numericContracts.eventAppendCost.maxDailyP95Ms,
             maxDailyAttempts: numericContracts.eventAppendCost.maxDailyAttempts,
             remeasuredDays: remeasuredAppendDays,
+            allowedRemeasuredDays: allowedRemeasuredAppendDays,
             samplesPerDay: APPEND_SAMPLES_PER_DAY,
           },
-          threshold: `The final seven-day median append p95 is no more than 2x the first seven-day median (with a 20 ms noise floor), and every daily p95 is strictly below 150 ms. A day whose p95 reaches 150 ms is measured again, up to ${numericContracts.eventAppendCost.maxDailyAttempts} measurements in all, and keeps its lowest p95; every measurement stays in the daily metrics.`,
-          thresholdSource: 'Issue #489 acceptance repair numeric contract (2026-09-06); re-measuring a noisy day: issue #1697',
+          threshold: `The final seven-day median append p95 is no more than 2x the first seven-day median (with a 20 ms noise floor), and every daily p95 is strictly below 150 ms. A day whose p95 reaches 150 ms is measured again, up to ${numericContracts.eventAppendCost.maxDailyAttempts} measurements in all, and keeps its lowest p95 (#1697); at most ${allowedRemeasuredAppendDays} day(s) may need that. Every measurement stays in the daily metrics.`,
+          thresholdSource: 'Issue #489 acceptance repair numeric contract (2026-09-06)',
           provenance: ['performance.now', 'appendPersonaRuntimeEvent', 'nearest-rank percentile', 'daily-window median'],
         }),
         criterion({
