@@ -21,7 +21,7 @@ export type { AgyPurpose } from './antigravityAcpProfile';
 const log = createLogger('backend/services/model/adapters/antigravityAcpConnection');
 
 /** FLUJO's release version; `scripts/sync-version.mjs` keeps it equal to package.json. */
-export const FLUJO_CLIENT_VERSION = '3.49.2';
+export const FLUJO_CLIENT_VERSION = '3.49.3';
 export const AGY_REQUEST_TIMEOUT_MS = 90_000;
 /**
  * A stored Google sign-in answers `authenticate` within seconds. Without one, agy on a computer with a
