@@ -21,6 +21,7 @@ import {
   personaRuntimeRetentionVolumeBudget,
   readPersonaRuntimeRetentionState,
   recordPersonaRuntimeRetentionAnomaly,
+  personaRuntimeRetentionFailureKey,
   recordPersonaRuntimeRetentionSweep,
   type PersonaRuntimeRetentionAnomaly,
   type PersonaRuntimeRetentionMode,
@@ -86,6 +87,8 @@ export interface PersonaRuntimeRetentionSweepResult {
   personasExamined: number;
   personasFailed: number;
   anomalies: PersonaRuntimeRetentionAnomaly[];
+  /** Records and Personas that failed the same way in the last run, left aside this time. */
+  setAside: number;
   maxLockWaitMs: number;
   maxLockHeldMs: number;
   collections: Record<PersonaRuntimeRetentionCollection, PersonaRuntimeRetentionCollectionTotals>;
@@ -126,6 +129,7 @@ function emptyResult(mode: PersonaRuntimeRetentionMode, startedAt: number): Pers
     personasExamined: 0,
     personasFailed: 0,
     anomalies: [],
+    setAside: 0,
     maxLockWaitMs: 0,
     maxLockHeldMs: 0,
     collections: {
@@ -160,11 +164,13 @@ class Sweep {
   readonly result: PersonaRuntimeRetentionSweepResult;
   private readonly recorded = new Set<PersonaRuntimeRetentionAnomaly>();
   private candidatesSoFar = 0;
+  readonly failing = new Set<string>();
 
   constructor(
     mode: PersonaRuntimeRetentionMode,
     private readonly now: number,
     private readonly volumeBudget: number | null,
+    private readonly knownFailures: ReadonlySet<string>,
   ) {
     this.result = emptyResult(mode, now);
   }
@@ -182,6 +188,21 @@ class Sweep {
     } catch (error) {
       log.warn('Persona history cleanup could not store an anomaly; this sweep stops writing.', error);
     }
+  }
+
+  /**
+   * A failure the last run already saw is left aside, so it cannot keep
+   * cleanup off; a new one is an anomaly. True when it is new.
+   */
+  async failure(kind: PersonaRuntimeRetentionAnomaly, key: string): Promise<boolean> {
+    if (this.failing.has(key)) return false;
+    this.failing.add(key);
+    if (this.knownFailures.has(key)) {
+      this.result.setAside += 1;
+      return false;
+    }
+    await this.anomaly(kind);
+    return true;
   }
 
   async persona(personaId: string): Promise<void> {
@@ -217,11 +238,13 @@ class Sweep {
         ),
       ];
 
-      const found: PersonaRuntimeRetentionAnomaly[] = [];
-      if (collections.some(({ plan }) => plan.invalid > 0)) found.push('invalid');
+      for (const { collection, plan } of collections) {
+        for (const id of plan.invalidIds) {
+          await this.failure('invalid', personaRuntimeRetentionFailureKey('invalid', collection, personaId, id));
+        }
+      }
       this.candidatesSoFar += collections.reduce((total, { plan }) => total + plan.candidateCount, 0);
-      if (this.volumeBudget !== null && this.candidatesSoFar > this.volumeBudget) found.push('volume');
-      for (const kind of found) await this.anomaly(kind);
+      if (this.volumeBudget !== null && this.candidatesSoFar > this.volumeBudget) await this.anomaly('volume');
 
       const writeGrant = this.recorded.size === 0 ? grant : null;
       for (const entry of collections) await this.execute(entry, writeGrant);
@@ -266,7 +289,12 @@ async function runSweep(
   if (!stored.readable) {
     return { ...emptyResult('shadow', now), stateUnreadable: true };
   }
-  const sweep = new Sweep(stored.state.mode, now, personaRuntimeRetentionVolumeBudget(stored.state));
+  const sweep = new Sweep(
+    stored.state.mode,
+    now,
+    personaRuntimeRetentionVolumeBudget(stored.state),
+    new Set(stored.state.setAside),
+  );
   const { result } = sweep;
 
   try {
@@ -282,10 +310,11 @@ async function runSweep(
             await sweep.persona(persona.id);
           } catch (error) {
             result.personasFailed += 1;
-            log.warn(`Persona history cleanup could not check one Persona: ${
-              error instanceof Error ? error.name : 'unknown error'
-            }.`);
-            await sweep.anomaly('error');
+            if (await sweep.failure('error', personaRuntimeRetentionFailureKey('unreadable', persona.id))) {
+              log.warn(`Persona history cleanup could not check one Persona: ${
+                error instanceof Error ? error.name : 'unknown error'
+              }. If it fails again, cleanup leaves it aside and carries on with the rest.`);
+            }
           }
         }
       },
@@ -305,7 +334,7 @@ async function runSweep(
       candidates: totals.reduce((total, collection) => total + collection.candidates, 0),
       compacted: totals.reduce((total, collection) => total + collection.compacted, 0),
       anomalies: result.anomalies,
-    });
+    }, [...sweep.failing]);
     result.modeAfter = after?.mode ?? 'shadow';
   } catch (error) {
     result.modeAfter = 'shadow';
@@ -317,6 +346,7 @@ async function runSweep(
     personas: result.personasExamined,
     anomalies: result.anomalies,
     inUse: totals.reduce((total, collection) => total + collection.inUse, 0),
+    setAside: result.setAside,
     durationMs: result.durationMs,
     maxLockHeldMs: result.maxLockHeldMs,
   })}`);

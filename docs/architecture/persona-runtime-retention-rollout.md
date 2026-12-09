@@ -51,6 +51,15 @@ streak, and logs one plain line):
 | `error` | A Persona could not be read, or a cleanup write failed. |
 | `volume` | A run would rewrite more than twice the most records any clean run since the last anomaly would have, plus 100. |
 
+**The same failure twice is left aside** (#1673). Each run stores a fingerprint
+of every record whose cleaned-up form was invalid and every Persona it could
+not read; the fingerprints name no record or Persona. A failure the previous
+run already saw is not an anomaly again: that record or Persona is left out,
+cleanup carries on with the rest, and the run logs how many it left aside. A
+fingerprint drops off as soon as a run no longer sees that failure, so the
+record or Persona is cleaned up again by itself once it is fixed. Only a new
+failure sends the workspace back to measuring.
+
 A release that lets cleanup rewrite more kinds of records can trip `volume`
 once, on the first run after the update. Cleanup then measures for a week, takes
 the larger number as its new baseline and switches itself back on.

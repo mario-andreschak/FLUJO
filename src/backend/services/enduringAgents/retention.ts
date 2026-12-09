@@ -62,6 +62,7 @@ export interface RetentionPlan<T> {
   inUse: number;
   /** Old enough, but the cleaned-up form would not be valid. */
   invalid: number;
+  invalidIds: string[];
   alreadyCompacted: number;
   /** Candidates left for a later sweep by the write cap. */
   overCap: number;
@@ -112,7 +113,7 @@ export function planRetention<T extends { id: string }>(
   const cutoff = now - policy.retentionMs;
   const writeSet: RetentionCandidate<T>[] = [];
   let inUse = 0;
-  let invalid = 0;
+  const invalidIds: string[] = [];
 
   for (const [rank, record] of uncompacted.entries()) {
     const expired = policy.timestampOf(record) < cutoff;
@@ -124,7 +125,7 @@ export function planRetention<T extends { id: string }>(
     }
     const projected = policy.compact(record, Math.max(now, policy.timestampOf(record)));
     if (!policy.isValidCompaction(record, projected)) {
-      invalid += 1;
+      invalidIds.push(record.id);
       continue;
     }
     writeSet.push({
@@ -151,7 +152,8 @@ export function planRetention<T extends { id: string }>(
     candidateCount: writeSet.length,
     candidates,
     inUse,
-    invalid,
+    invalid: invalidIds.length,
+    invalidIds,
     alreadyCompacted,
     overCap: writeSet.length - candidates.length,
     remaining: uncompacted.length,

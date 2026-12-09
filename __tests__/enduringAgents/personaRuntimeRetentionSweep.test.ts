@@ -366,6 +366,81 @@ describe('Persona history cleanup on real storage', () => {
     expect(await storedState()).toMatchObject({ lastAnomaly: { kind: 'referenced', at: 1 } });
   }));
 
+  it('leaves aside a record that stays invalid after its first run and keeps cleaning up the rest', async () => fresh(async () => {
+    const { persona, later } = await setup();
+    const [broken] = await personaStore.listPersonaActivities(persona.id);
+    jest.mocked(compactRuntime.getActivityRetentionPolicy).mockImplementation(() => {
+      const policy = actualCompactRuntime.getActivityRetentionPolicy();
+      return {
+        ...policy,
+        compact: (activity, at) => ({
+          ...policy.compact(activity, at),
+          ...(activity.id === broken.id ? { status: 'running' as const } : {}),
+        }),
+      };
+    });
+    await storeRetentionState({ mode: 'active', candidateBaseline: 6 });
+
+    const first = await runPersonaRuntimeRetentionSweep({ now: later });
+    expect(first).toMatchObject({ mode: 'active', modeAfter: 'shadow', anomalies: ['invalid'] });
+
+    const measuring = await runPersonaRuntimeRetentionSweep({ now: later + HOUR_MS });
+    expect(measuring.anomalies).toEqual([]);
+    expect(measuring).toMatchObject({ mode: 'shadow', setAside: 1 });
+    expect(await storedState()).toMatchObject({ mode: 'shadow', cleanSweeps: 1 });
+
+    const { setAside } = await storedState();
+    expect(setAside).toHaveLength(1);
+    expect(JSON.stringify(setAside)).not.toContain(broken.id);
+    await storeRetentionState({ mode: 'active', candidateBaseline: 6, setAside });
+    const cleaning = await runPersonaRuntimeRetentionSweep({ now: later + 2 * HOUR_MS });
+    expect(cleaning).toMatchObject({ mode: 'active', modeAfter: 'active', anomalies: [], setAside: 1 });
+    expect(cleaning.collections.activities).toMatchObject({ invalid: 1, compacted: 2, failed: 0 });
+    expect(cleaning.collections.mailboxItems).toMatchObject({ compacted: 3, failed: 0 });
+    expect((await personaStore.getPersonaActivity(persona.id, broken.id))?.compactedAt).toBeUndefined();
+
+    jest.mocked(compactRuntime.getActivityRetentionPolicy)
+      .mockImplementation(actualCompactRuntime.getActivityRetentionPolicy);
+    const healed = await runPersonaRuntimeRetentionSweep({ now: later + 3 * HOUR_MS });
+    expect(healed).toMatchObject({ mode: 'active', modeAfter: 'active', anomalies: [], setAside: 0 });
+    expect((await personaStore.getPersonaActivity(persona.id, broken.id))?.compactedAt).toBeDefined();
+    expect((await storedState()).setAside).toBeUndefined();
+  }));
+
+  it('leaves aside a Persona that keeps failing to read and keeps cleaning up the others', async () => fresh(async () => {
+    const { persona: unreadable, later } = await setup();
+    const { persona: other } = await createPersonaFromRole({ name: 'Other Persona', idempotencyKey: 'other' });
+    await finishWork(other.id, 3);
+    jest.mocked(personaStore.listPersonaActivities).mockImplementation(async (personaId, ...rest) => {
+      if (personaId === unreadable.id) throw new Error('disk refused the read');
+      return actualStore.listPersonaActivities(personaId, ...rest);
+    });
+    await storeRetentionState({ mode: 'active', candidateBaseline: 12 });
+
+    const first = await runPersonaRuntimeRetentionSweep({ now: later });
+    expect(first).toMatchObject({ modeAfter: 'shadow', anomalies: ['error'], personasFailed: 1 });
+
+    const measuring = await runPersonaRuntimeRetentionSweep({ now: later + HOUR_MS });
+    expect(measuring.anomalies).toEqual([]);
+    expect(measuring).toMatchObject({ mode: 'shadow', personasFailed: 1, setAside: 1 });
+    expect(await storedState()).toMatchObject({ mode: 'shadow', cleanSweeps: 1 });
+
+    const { setAside } = await storedState();
+    expect(JSON.stringify(setAside)).not.toContain(unreadable.id);
+    await storeRetentionState({ mode: 'active', candidateBaseline: 12, setAside });
+    const cleaning = await runPersonaRuntimeRetentionSweep({ now: later + 2 * HOUR_MS });
+    expect(cleaning).toMatchObject({ mode: 'active', modeAfter: 'active', anomalies: [], setAside: 1 });
+    const otherItems = await personaStore.listPersonaMailboxItems(other.id);
+    expect(otherItems.every((item) => item.compactedAt !== undefined)).toBe(true);
+
+    jest.mocked(personaStore.listPersonaActivities).mockImplementation(actualStore.listPersonaActivities);
+    const healed = await runPersonaRuntimeRetentionSweep({ now: later + 3 * HOUR_MS });
+    expect(healed).toMatchObject({ mode: 'active', modeAfter: 'active', anomalies: [], personasFailed: 0, setAside: 0 });
+    const healedItems = await personaStore.listPersonaMailboxItems(unreadable.id);
+    expect(healedItems.every((item) => item.compactedAt !== undefined)).toBe(true);
+    expect((await storedState()).setAside).toBeUndefined();
+  }));
+
   it('keeps cleaning up around a record that long-running work still uses, and cleans it once the work ends', async () => fresh(async () => {
     const { persona, later } = await setup();
     const { persona: other } = await createPersonaFromRole({ name: 'Other Persona', idempotencyKey: 'other' });
