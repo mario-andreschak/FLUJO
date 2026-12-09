@@ -47,7 +47,6 @@ streak, and logs one plain line):
 
 | Anomaly | When |
 |---|---|
-| `referenced` | A record cleanup would rewrite is still used by unfinished work: a running Activity, an unsettled dispatch, a pending delivery, an open maintenance run. |
 | `invalid` | The cleaned-up form of a record would not pass its stored schema, or would change an identity field. |
 | `error` | A Persona could not be read, or a cleanup write failed. |
 | `volume` | A run would rewrite more than twice the most records any clean run since the last anomaly would have, plus 100. |
@@ -61,10 +60,14 @@ state first, so a running cleanup in any process stops before its next write.
 Nothing needs a restart: the next clean week switches cleanup on again.
 
 **Never rewritten**, whatever the mode: a record still in use and a record whose
-cleaned-up form is invalid. A record that would not get smaller is still
-cleaned up (a mailbox item with a short summary grows a little, because it
-gains a fingerprint): skipping it kept it detailed forever, so a long-running
-Persona's detailed records grew past their limits (#1658). In-progress
+cleaned-up form is invalid. A record still in use (by a running Activity, an
+unsettled dispatch, a pending delivery or an open maintenance run) is simply
+left for a later run: it is not an anomaly, so one long-running piece of work
+cannot keep cleanup off for the whole workspace (#1670). Each run logs how many
+it left. A record that would not get smaller is still cleaned up (a mailbox
+item with a short summary grows a little, because it gains a fingerprint):
+skipping it kept it detailed forever, so a long-running Persona's detailed
+records grew past their limits (#1658). In-progress
 states are not candidates at all: a coalesced input whose delivery is pending
 (it returns to the queue when its target ends) and a dispatch whose projections
 are not settled yet.

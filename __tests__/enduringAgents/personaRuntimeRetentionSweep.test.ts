@@ -199,9 +199,6 @@ const ANOMALIES: Array<[
   string,
   (personaId: string) => Promise<() => Promise<void>>,
 ]> = [
-  ['referenced', 'an old finished record still points at unfinished work', async (personaId) => (
-    (await pointOldItemAtRunningWork(personaId)).finishRunningWork
-  )],
   ['invalid', 'a cleaned-up Activity would change its status', async () => {
     jest.mocked(compactRuntime.getActivityRetentionPolicy).mockImplementation(() => {
       const policy = actualCompactRuntime.getActivityRetentionPolicy();
@@ -340,22 +337,60 @@ describe('Persona history cleanup on real storage', () => {
     }),
   );
 
-  it('does not count a measuring run that found an old record still in use', async () => fresh(async () => {
+  it('counts a measuring run that found an old record still in use', async () => fresh(async () => {
     const { persona, later } = await setup();
     const { referencedItemId } = await pointOldItemAtRunningWork(persona.id);
 
     await runPersonaRuntimeRetentionSweep({ now: later });
     await runPersonaRuntimeRetentionSweep({ now: later + HOUR_MS });
 
-    expect(await storedState()).toMatchObject({
-      mode: 'shadow',
-      cleanSweeps: 0,
-      rollbacks: 0,
-      lastAnomaly: { kind: 'referenced', mode: 'shadow' },
-    });
+    const state = await storedState();
+    expect(state).toMatchObject({ mode: 'shadow', cleanSweeps: 2, rollbacks: 0 });
+    expect(state.lastAnomaly).toBeUndefined();
     const referenced = await personaStore.getPersonaMailboxItem(persona.id, referencedItemId);
     expect(referenced?.summary).toBe(summaryFor(0));
     expect(referenced?.compactedAt).toBeUndefined();
+  }));
+
+  it('still reads a state an older build stored after a "referenced" anomaly', async () => fresh(async () => {
+    await storeRetentionState({
+      lastAnomaly: { kind: 'referenced', at: 1, mode: 'shadow' },
+      lastSweep: { at: 1, mode: 'shadow', personas: 1, candidates: 0, compacted: 0, anomalies: ['referenced'] },
+    });
+
+    const stored = await readPersonaRuntimeRetentionState();
+
+    expect(stored).toMatchObject({ readable: true, state: { lastAnomaly: { kind: 'referenced' } } });
+    const sweep = await runPersonaRuntimeRetentionSweep({ now: 2 });
+    expect(sweep).toMatchObject({ stateUnreadable: false, anomalies: [] });
+    expect(await storedState()).toMatchObject({ lastAnomaly: { kind: 'referenced', at: 1 } });
+  }));
+
+  it('keeps cleaning up around a record that long-running work still uses, and cleans it once the work ends', async () => fresh(async () => {
+    const { persona, later } = await setup();
+    const { persona: other } = await createPersonaFromRole({ name: 'Other Persona', idempotencyKey: 'other' });
+    await finishWork(other.id, 3);
+    const { referencedItemId, finishRunningWork } = await pointOldItemAtRunningWork(persona.id);
+    await storeRetentionState({ mode: 'active', candidateBaseline: 12 });
+
+    const whileRunning = await runPersonaRuntimeRetentionSweep({ now: later });
+
+    expect(whileRunning).toMatchObject({ mode: 'active', modeAfter: 'active', anomalies: [], personasFailed: 0 });
+    expect(whileRunning.collections.mailboxItems).toMatchObject({ inUse: 1, compacted: 5, failed: 0 });
+    const kept = await personaStore.getPersonaMailboxItem(persona.id, referencedItemId);
+    expect(kept).toMatchObject({ summary: summaryFor(0) });
+    expect(kept?.compactedAt).toBeUndefined();
+    const otherItems = await personaStore.listPersonaMailboxItems(other.id);
+    expect(otherItems.every((item) => item.compactedAt !== undefined)).toBe(true);
+
+    await finishRunningWork();
+    const afterWork = await runPersonaRuntimeRetentionSweep({ now: later + HOUR_MS });
+
+    expect(afterWork).toMatchObject({ mode: 'active', modeAfter: 'active', anomalies: [] });
+    const cleaned = await personaStore.getPersonaMailboxItem(persona.id, referencedItemId);
+    expect(cleaned?.compactedAt).toBeDefined();
+    expect(cleaned?.summary).toBeUndefined();
+    expect(await storedState()).toMatchObject({ mode: 'active', rollbacks: 0 });
   }));
 
   it.each([

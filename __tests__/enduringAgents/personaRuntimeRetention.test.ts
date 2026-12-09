@@ -162,20 +162,20 @@ describe('Persona history cleanup rollout rules', () => {
 
   it('starts a fresh streak after an anomaly while measuring, without counting a rollback', () => {
     const streak = measure(initialPersonaRuntimeRetentionState(), 5, DAY_MS);
-    const { state, transition } = afterPersonaRuntimeRetentionAnomaly(streak, 'referenced', 9_000);
+    const { state, transition } = afterPersonaRuntimeRetentionAnomaly(streak, 'invalid', 9_000);
 
     expect(transition).toBeNull();
     expect(state).toMatchObject({
       mode: 'shadow',
       cleanSweeps: 0,
       rollbacks: 0,
-      lastAnomaly: { kind: 'referenced', at: 9_000, mode: 'shadow' },
+      lastAnomaly: { kind: 'invalid', at: 9_000, mode: 'shadow' },
     });
     expect(state.streakStartedAt).toBeUndefined();
     expect(state.candidateBaseline).toBeUndefined();
   });
 
-  it.each(['referenced', 'invalid', 'error', 'volume'] as const)(
+  it.each(['invalid', 'error', 'volume'] as const)(
     'goes back to measuring on a %s anomaly while cleaning up',
     (kind) => {
       const active: PersonaRuntimeRetentionState = {

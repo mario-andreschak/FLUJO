@@ -47,7 +47,9 @@ export const PERSONA_RUNTIME_RETENTION_VOLUME = Object.freeze({
 });
 
 const ModeSchema = z.enum(['shadow', 'active']);
-const AnomalySchema = z.enum(['referenced', 'invalid', 'error', 'volume']);
+const AnomalySchema = z.enum(['invalid', 'error', 'volume']);
+/** Builds before #1670 also stored `referenced`; their states still load. */
+const StoredAnomalySchema = z.enum(['invalid', 'error', 'volume', 'referenced']);
 const count = z.number().int().nonnegative();
 
 const StateSchema = z.object({
@@ -61,14 +63,14 @@ const StateSchema = z.object({
   candidateBaseline: count.optional(),
   graduatedAt: count.optional(),
   rollbacks: count,
-  lastAnomaly: z.object({ kind: AnomalySchema, at: count, mode: ModeSchema }).optional(),
+  lastAnomaly: z.object({ kind: StoredAnomalySchema, at: count, mode: ModeSchema }).optional(),
   lastSweep: z.object({
     at: count,
     mode: ModeSchema,
     personas: count,
     candidates: count,
     compacted: count,
-    anomalies: z.array(AnomalySchema),
+    anomalies: z.array(StoredAnomalySchema),
   }).optional(),
 }).strict();
 
@@ -95,7 +97,6 @@ export interface PersonaRuntimeRetentionWriteGrant {
 }
 
 const ANOMALY_REASONS: Record<PersonaRuntimeRetentionAnomaly, string> = {
-  referenced: 'a record it would change is still used by unfinished work',
   invalid: 'a cleaned-up record would not be valid',
   error: 'a cleanup run hit an error',
   volume: 'a run would change far more records than measured before',
@@ -250,7 +251,7 @@ export async function recordPersonaRuntimeRetentionSweep(
     const days = Math.floor((sweep.at - (next.state.streakStartedAt ?? sweep.at)) / DAY_MS);
     log.info(
       `Persona history cleanup is now on: ${next.state.cleanSweeps} measuring runs over ${days} days `
-      + 'found nothing in use, nothing invalid and no unusual volume.',
+      + 'found nothing invalid, no errors and no unusual volume.',
     );
   }
   return next?.state ?? null;
