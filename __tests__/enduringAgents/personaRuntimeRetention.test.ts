@@ -76,7 +76,7 @@ describe('Persona history cleanup planning', () => {
     expect(plan.projectedBytesAfter).toBeLessThan(plan.bytesBefore);
   });
 
-  it('never selects a record in use, a record whose cleaned-up form is invalid, or one that would not shrink', () => {
+  it('selects every other old record whatever its size, but never one in use or one whose cleaned-up form is invalid', () => {
     const records: Probe[] = [
       { id: 'newest', timestamp: 1_000, payload: bulky },
       { id: 'in_use', timestamp: 0, payload: bulky },
@@ -96,8 +96,8 @@ describe('Persona history cleanup planning', () => {
 
     const plan = planRetention(records, changesOwner, 1_000, { isInUse: (record) => record.id === 'in_use' });
 
-    expect(plan).toMatchObject({ inUse: 1, invalid: 1, notSmaller: 1, candidateCount: 1 });
-    expect(plan.candidates.map((candidate) => candidate.record.id)).toEqual(['shrinks']);
+    expect(plan).toMatchObject({ inUse: 1, invalid: 1, candidateCount: 2 });
+    expect(plan.candidates.map((candidate) => candidate.record.id)).toEqual(['tiny', 'shrinks']);
   });
 
   it('writes nothing without a grant and refuses a grant it did not issue', async () => {

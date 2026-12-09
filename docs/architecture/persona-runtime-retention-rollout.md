@@ -52,13 +52,19 @@ streak, and logs one plain line):
 | `error` | A Persona could not be read, or a cleanup write failed. |
 | `volume` | A run would rewrite more than twice the most records any clean run since the last anomaly would have, plus 100. |
 
+A release that lets cleanup rewrite more kinds of records can trip `volume`
+once, on the first run after the update. Cleanup then measures for a week, takes
+the larger number as its new baseline and switches itself back on.
+
 An anomaly is stored the moment it is found. Every write re-reads the stored
 state first, so a running cleanup in any process stops before its next write.
 Nothing needs a restart: the next clean week switches cleanup on again.
 
-**Never rewritten**, whatever the mode: a record still in use, a record whose
-cleaned-up form is invalid, and a record that would not get smaller (a mailbox
-item with a short summary grows, because it gains a fingerprint). In-progress
+**Never rewritten**, whatever the mode: a record still in use and a record whose
+cleaned-up form is invalid. A record that would not get smaller is still
+cleaned up (a mailbox item with a short summary grows a little, because it
+gains a fingerprint): skipping it kept it detailed forever, so a long-running
+Persona's detailed records grew past their limits (#1658). In-progress
 states are not candidates at all: a coalesced input whose delivery is pending
 (it returns to the queue when its target ends) and a dispatch whose projections
 are not settled yet.

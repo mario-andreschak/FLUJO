@@ -79,14 +79,15 @@ const summaryFor = (index: number) => `Private summary ${index}: ${'detail of th
 /** The link to a dispatch outcome that a finished Activity keeps until cleanup. */
 const outcomeRefFor = (index: number) => `dispatch_outcome_${String(index).padStart(36, '0')}`;
 
-async function finishWork(personaId: string, count: number): Promise<void> {
+/** `short` work leaves records that barely shrink, or grow, when cleaned up. */
+async function finishWork(personaId: string, count: number, { short = false } = {}): Promise<void> {
   for (let index = 0; index < count; index += 1) {
     await enqueuePersonaMailboxItem({
       personaId,
       idempotencyKey: `work-${index}`,
       kind: 'assignment',
       source: { kind: 'assignment', sourceId: `work-${index}` },
-      summary: summaryFor(index),
+      summary: short ? `Short ${index}` : summaryFor(index),
     });
     const claim = (await claimNextPersonaActivity({ personaId, ttlMs: 120_000 }))!;
     await completePersonaActivity({
@@ -97,7 +98,7 @@ async function finishWork(personaId: string, count: number): Promise<void> {
       holderId: claim.lease.holderId,
       fencingToken: claim.lease.fencingToken,
       status: 'completed',
-      outcomeRef: outcomeRefFor(index),
+      outcomeRef: short ? undefined : outcomeRefFor(index),
     });
   }
 }
@@ -243,7 +244,7 @@ describe('Persona history cleanup on real storage', () => {
     const sweep = await runPersonaRuntimeRetentionSweep({ now: later });
 
     expect(sweep).toMatchObject({ mode: 'shadow', modeAfter: 'shadow', anomalies: [], personasFailed: 0 });
-    expect(sweep.collections.mailboxItems).toMatchObject({ candidates: 3, selected: 3, compacted: 0, notSmaller: 0 });
+    expect(sweep.collections.mailboxItems).toMatchObject({ candidates: 3, selected: 3, compacted: 0 });
     expect(sweep.collections.activities).toMatchObject({ candidates: 3, selected: 3, compacted: 0 });
     expect(sweep.collections.activities.projectedBytesAfter)
       .toBeLessThan(sweep.collections.activities.bytesBefore);
@@ -288,6 +289,25 @@ describe('Persona history cleanup on real storage', () => {
       retentionEnabled: true,
       retentionMode: 'active',
     });
+  }));
+
+  it('cleans up old records that hold little detail, so detailed records stay bounded', async () => fresh(async () => {
+    const { persona } = await createPersonaFromRole({ name: 'Retention Persona', idempotencyKey: 'owner' });
+    await finishWork(persona.id, 3, { short: true });
+    await storeRetentionState({ mode: 'active', candidateBaseline: 6 });
+
+    const sweep = await runPersonaRuntimeRetentionSweep({ now: Date.now() + 31 * DAY_MS });
+
+    expect(sweep).toMatchObject({ mode: 'active', modeAfter: 'active', anomalies: [], personasFailed: 0 });
+    for (const collection of [sweep.collections.mailboxItems, sweep.collections.activities]) {
+      expect(collection).toMatchObject({ compacted: 3, failed: 0 });
+      expect(collection.projectedBytesAfter).toBeGreaterThanOrEqual(collection.bytesBefore);
+    }
+    const { kinds } = await getPersonaStorageStats(persona.id);
+    expect(kinds.mailboxItems).toMatchObject({ total: 3, uncompacted: 0 });
+    expect(kinds.activities).toMatchObject({ total: 3, uncompacted: 0 });
+    const items = await personaStore.listPersonaMailboxItems(persona.id);
+    expect(items.map((item) => item.summary)).toEqual([undefined, undefined, undefined]);
   }));
 
   it.each(ANOMALIES)(
