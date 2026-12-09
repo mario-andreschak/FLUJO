@@ -8,6 +8,10 @@ export const RELEASE_WORKFLOW = 'publish-npm.yml';
 export const ATTENTION_LABEL = 'release-attention';
 /** Failed attempts after which the supervisor's quick retries are used up and a person is asked to look. */
 export const QUIET_ATTEMPTS = 3;
+/** The last job of every release workflow, which starts the supervisor; it says nothing about the run itself. */
+export const WAKE_JOB = 'Wake the release supervisor';
+/** Whether a job of a run did work: the wake-up job runs even in a run cancelled before anything else started. */
+export const jobStarted = (job) => job.name !== WAKE_JOB && Boolean(job.started_at) && !['queued', 'waiting'].includes(job.status);
 /** Exit code of `npm run release` when it cut no new version because the current one is still being released. */
 export const DEFERRED_EXIT_CODE = 3;
 /** GitHub's hourly rate limit resets within an hour, so landing the version waits that long for it. */
@@ -407,7 +411,7 @@ export async function readInFlight({ run, version, mainSha, onNpm = packagesOnNp
   for (const item of ofVersion.filter((entry) => chosen.has(entry))) {
     const jobs = await read(`reading the jobs of run ${item.id}`, () => api(run, `actions/runs/${item.id}/jobs?filter=all&per_page=100`).jobs ?? []);
     runs.push({ id: item.id, sha: item.head_sha, status: item.status, conclusion: item.conclusion, attempt: item.run_attempt ?? 1, wrote: jobs.some(jobStartedWriting),
-      started: jobs.some((job) => job.started_at && !['queued', 'waiting'].includes(job.status)) });
+      started: jobs.some(jobStarted) });
   }
   const npm = onNpm(version).length;
   const issues = await read('reading the release issues', () => JSON.parse(run('gh', ['issue', 'list', '--repo', RELEASE_REPOSITORY, '--label', ATTENTION_LABEL,

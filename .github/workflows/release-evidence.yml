@@ -209,3 +209,25 @@ jobs:
             "$OUT/v$VERSION.answers.json#Release evidence (saved answers)" \
             "$OUT/v$VERSION.reassessment.md#Release reassessment (page)" \
             "$OUT/v$VERSION.reassessment.json#Release reassessment (data)"
+
+  wake-release-supervisor:
+    name: Wake the release supervisor
+    # The supervisor takes the next step of the release as soon as this run ends, however it ended. Runs started with
+    # the built-in token start no workflow_run follow-ups, and GitHub runs the supervisor's schedule late, so this job
+    # starts it. It never fails, so it never makes the run red.
+    needs: [release, soak, reassess, attach]
+    if: always() && github.repository == 'mario-andreschak/FLUJO'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start the release supervisor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in 1 2 3; do
+            gh workflow run release-supervisor.yml --repo "$GITHUB_REPOSITORY" --ref main && exit 0
+            sleep $((20 * attempt))
+          done
+          echo "::warning::Could not start the release supervisor; it starts its own next run, and every push to main starts it when it stopped."

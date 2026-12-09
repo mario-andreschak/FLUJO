@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import YAML from 'yaml';
-import { act, COMPLETE_WITHIN_MS, planRelease, planVersion, readReleaseFacts, RETRY_PAUSES_MS } from './release-supervisor.mjs';
+import { act, checkSupervisorAwake, COMPLETE_WITHIN_MS, nextWake, planRelease, planVersion, readReleaseFacts, RETRY_PAUSES_MS, WAKE_MS } from './release-supervisor.mjs';
 
 const MINUTE = 60_000;
 const NOW = Date.parse('2026-12-10T12:00:00Z');
@@ -242,14 +242,14 @@ test('the actions carried out use the official repository and rerun only failed 
   ]);
 });
 
-test('the supervisor workflow runs on a schedule with only the permissions it needs', () => {
+test('the supervisor workflow keeps the schedule only as a backup and has only the permissions it needs', () => {
   const workflow = YAML.parse(readFileSync(new URL('../.github/workflows/release-supervisor.yml', import.meta.url), 'utf8'));
   assert.deepEqual(workflow.on.schedule, [{ cron: '7,22,37,52 * * * *' }], 'quarter hours off the full hour, when GitHub delays scheduled runs');
-  assert.deepEqual(workflow.on.workflow_run, { workflows: ['Publish npm release'], types: ['completed'] });
+  assert.equal(workflow.on.workflow_run, undefined, 'release workflows start it from their own last job, reruns included');
   assert.equal(workflow.on.workflow_dispatch.inputs.dry_run.type, 'boolean');
   assert.deepEqual(workflow.permissions, { contents: 'read' });
-  assert.equal(workflow.concurrency['cancel-in-progress'], false);
-  const [job] = Object.values(workflow.jobs);
+  const job = workflow.jobs.supervise;
+  assert.deepEqual(job.concurrency, { group: 'release-supervisor', 'cancel-in-progress': false }, 'only the tick waits in line, never the wait for the next run');
   assert.deepEqual(job.permissions, { contents: 'read', actions: 'write', issues: 'write', checks: 'read', 'pull-requests': 'read' });
   assert.ok(job['timeout-minutes'] <= 15);
   assert.ok(job.steps.some((step) => /node scripts\/release-supervisor\.mjs/.test(step.run ?? '')));
@@ -313,7 +313,7 @@ test('once the waiting budget of a tick is spent, a rerun that shows late is not
 
 test('the supervisor failure issue closes itself on a green tick and is not commented on every failing one', () => {
   const workflow = YAML.parse(readFileSync(new URL('../.github/workflows/release-supervisor.yml', import.meta.url), 'utf8'));
-  const [job] = Object.values(workflow.jobs);
+  const job = workflow.jobs.supervise;
   const close = job.steps.find((step) => /gh issue close/.test(step.run ?? ''));
   assert.equal(close?.if, 'success()');
   const report = job.steps.find((step) => /Release supervisor fails/.test(step.run ?? ''));
@@ -491,4 +491,125 @@ test('a release run waiting in the queue holds back every rerun or start that wo
   assert.deepEqual(kinds(planRelease(facts)), ['wait']);
   const two = planRelease({ ...ctx, versions: [version({ runs: [releaseRun({ completedAt: ago(1) })] }), version({ version: '3.49.9', npm: 2, runs: [releaseRun({ id: 499, wrote: true, completedAt: ago(1) })] })] });
   assert.deepEqual(kinds(two), ['rerun', 'wait'], 'the second would cancel the first in the queue');
+});
+
+// --- The supervisor starts itself while a release is in flight (#1684) -----
+
+test('while a release is in flight the next run starts when the next step is due, and at least every 15 minutes (#1684)', () => {
+  const at = (v, facts = {}) => { const all = { ...ctx, versions: [v], ...facts }; return nextWake(all, planRelease(all)); };
+  assert.equal(at(version({ runs: [releaseRun({ attempt: 2, completedAt: ago(10) })] })), 5 * MINUTE, 'the second rerun is due 15 minutes after the failure');
+  assert.equal(at(version({ runs: [releaseRun({ attempt: 4, completedAt: ago(10) })] })), WAKE_MS, 'a long pause is still looked at every 15 minutes');
+  assert.equal(at(version({ runs: [releaseRun({ status: 'in_progress', conclusion: null })] })), WAKE_MS);
+  assert.equal(at(version({ bumpAgeMs: 12 * MINUTE })), 3 * MINUTE, 'the release command has 15 minutes to start the run');
+  const justPassed = released({ runs: [releaseRun({ conclusion: 'success', wrote: true, completedAt: ago(2), failedJobs: [] })], evidence: [], sweeps: [] });
+  assert.equal(at(justPassed), 8 * MINUTE, 'evidence and sweep are started 10 minutes after the release run passed');
+  assert.equal(at(released({ children: { installer: { ...green({ id: 601 }), status: 'in_progress', conclusion: null }, image: green({ id: 602 }) } })), WAKE_MS);
+  assert.equal(at(version({ runs: [releaseRun({ attempt: 1, completedAt: ago(1) })] })), WAKE_MS, 'a run rerun now wakes the supervisor itself when it ends');
+  assert.equal(at(released()), null, 'a finished release waits on nobody');
+  assert.equal(at(version({ runs: [releaseRun({ conclusion: 'cancelled', stoppedByPerson: true })] })), null, 'only a person can move a cancelled release on');
+  assert.equal(nextWake({ ...ctx, versions: [], hold: { held: true, reason: 'held' } }, planRelease({ ...ctx, versions: [], hold: { held: true, reason: 'held' } })), WAKE_MS, 'a hold is looked at again, so lifting it needs nobody');
+});
+
+test('a release run cancelled before it started counts as no run even though its wake-up job ran (#1684)', async () => {
+  const github = readOnlyGitHub({
+    runs: { 'publish-npm.yml': [listed({ id: 510, conclusion: 'cancelled' })] },
+    jobs: { 510: [job({ id: 9, name: 'Wake the release supervisor' })] },
+    attempts: { '510/1': [job({ id: 9, name: 'Wake the release supervisor' })] },
+  });
+  const facts = await readFacts(github);
+  assert.deepEqual(facts.versions[0].runs.map(({ started, queueCancelled }) => [started, queueCancelled]), [[false, true]]);
+  assert.deepEqual(kinds(planRelease(facts)), ['dispatch-release']);
+});
+
+const RELEASE_WORKFLOWS = ['publish-npm', 'publish-image', 'installer', 'scorecard-source', 'release-evidence'];
+const workflowFile = (name) => YAML.parse(readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), 'utf8'));
+
+test('every release workflow wakes the supervisor when it ends, however it ended, and never turns red for it (#1684)', () => {
+  for (const name of RELEASE_WORKFLOWS) {
+    const { jobs } = workflowFile(name);
+    const wake = jobs['wake-release-supervisor'];
+    assert.equal(wake?.name, 'Wake the release supervisor', name);
+    assert.match(wake.if, /^always\(\) && github\.repository == 'mario-andreschak\/FLUJO'/, name);
+    const others = Object.keys(jobs).filter((id) => id !== 'wake-release-supervisor');
+    const upstream = (id, seen = new Set()) => { for (const need of [jobs[id].needs ?? []].flat()) if (!seen.has(need)) { seen.add(need); upstream(need, seen); } return seen; };
+    assert.deepEqual(others.filter((id) => !upstream('wake-release-supervisor').has(id)), [], `${name}: it waits for every other job`);
+    assert.deepEqual(wake.permissions, { actions: 'write' }, name);
+    assert.ok(wake['timeout-minutes'] <= 5, name);
+    const [step] = wake.steps;
+    assert.match(step.run, /gh workflow run release-supervisor\.yml --repo "\$GITHUB_REPOSITORY" --ref main/, name);
+    assert.doesNotMatch(step.run, /exit 1/, `${name}: a red wake-up would make the release run red and rerun it`);
+  }
+});
+
+test('each supervisor run that leaves a release in flight starts the next one, and steps aside for a newer run (#1684)', () => {
+  const workflow = workflowFile('release-supervisor');
+  assert.equal(workflow['run-name'], "${{ inputs.dry_run && 'Release supervisor dry run' || 'Release supervisor' }}", 'a dry run never carries the chain');
+  const next = workflow.jobs['next-run'];
+  assert.equal(next.name, 'Start the next supervisor run');
+  assert.equal(next.needs, 'supervise');
+  assert.equal(next.if, "always() && !inputs.dry_run && needs.supervise.outputs.in_flight != 'false'", 'a run that failed before it could tell still starts the next');
+  assert.equal(workflow.jobs.supervise.outputs.wake_after_seconds, '${{ steps.tick.outputs.wake_after_seconds }}');
+  assert.ok(next['timeout-minutes'] * 60 > WAKE_MS / 1000 + 5 * 60, 'the longest wait fits inside its time limit');
+  assert.match(next.steps[0].run, /select\(\.id > \$RUN_ID and \.display_title == \\"Release supervisor\\"\)/);
+  assert.match(next.steps[0].run, /gh workflow run release-supervisor\.yml --repo "\$GITHUB_REPOSITORY" --ref main/);
+});
+
+test('every push to main starts the supervisor again when it stopped waking up, and never fails for it (#1684)', () => {
+  const workflow = workflowFile('close-issues-on-push');
+  assert.deepEqual(workflow.on, { push: { branches: ['main'] } });
+  const job = workflow.jobs['release-supervisor-awake'];
+  assert.equal(job.if, "github.repository == 'mario-andreschak/FLUJO'");
+  assert.equal(job['continue-on-error'], true);
+  assert.deepEqual(job.permissions, { contents: 'read', actions: 'write', issues: 'write' });
+  assert.ok(job.steps.some((step) => step.run === 'node scripts/release-supervisor.mjs --check-awake'));
+});
+
+function supervisorGitHub({ runs, jobs = [], openIssues = [], fail = null }) {
+  const calls = [];
+  const run = (command, args) => {
+    calls.push(args);
+    if (fail && args[0] === fail) throw new Error('HTTP 422: Unprocessable Entity');
+    if (args[0] === 'api' && args[1].includes('/workflows/release-supervisor.yml/runs')) return JSON.stringify({ workflow_runs: runs });
+    if (args[0] === 'api' && /\/actions\/runs\/\d+\/jobs/.test(args[1])) return JSON.stringify({ jobs });
+    if (args[0] === 'issue' && args[1] === 'list') return JSON.stringify(openIssues);
+    return '';
+  };
+  return { run, writes: () => calls.filter((args) => args[0] !== 'api' && args[1] !== 'list') };
+}
+const tick = (fields) => ({ id: 900, display_title: 'Release supervisor', status: 'completed', conclusion: 'success', created_at: iso(70), updated_at: iso(50), ...fields });
+const started = [{ name: 'Start the next supervisor run', conclusion: 'success' }];
+const awake = async (github, logs = []) => { await checkSupervisorAwake({ run: github.run, now: NOW, wait: async () => {}, log: (line) => logs.push(line) }); return logs; };
+
+test('a supervisor that stopped waking up during a release is started again and reported in one assigned issue (#1684)', async () => {
+  const silent = supervisorGitHub({ runs: [tick()], jobs: started });
+  const logs = await awake(silent);
+  assert.deepEqual(silent.writes().map((args) => args.slice(0, 3)), [['workflow', 'run', 'release-supervisor.yml'], ['issue', 'create', '--repo']]);
+  const created = silent.writes()[1];
+  assert.equal(created[created.indexOf('--title') + 1], 'Release supervisor fails', 'its green run closes the issue by itself');
+  assert.equal(created[created.indexOf('--assignee') + 1], 'mario-andreschak');
+  assert.match(logs[0], /No release supervisor run has ended since .* \(50 min ago\), although a release was in flight then/);
+
+  const reported = supervisorGitHub({ runs: [tick()], jobs: started, openIssues: [{ number: 5, title: 'Release supervisor fails' }] });
+  await awake(reported);
+  assert.deepEqual(reported.writes().map((args) => args.slice(0, 2)), [['workflow', 'run']], 'one issue, however often main is pushed');
+});
+
+test('a supervisor that is awake, idle or only just quiet is left alone, and a GitHub error never fails the push check (#1684)', async () => {
+  for (const [why, github] of [
+    ['nothing was in flight when it last ended', supervisorGitHub({ runs: [tick()], jobs: [{ name: 'Start the next supervisor run', conclusion: 'skipped' }] })],
+    ['its last run ended 20 minutes ago', supervisorGitHub({ runs: [tick({ updated_at: iso(20) })], jobs: started })],
+    ['a run is going', supervisorGitHub({ runs: [tick({ id: 901, status: 'in_progress', conclusion: null, created_at: iso(5) }), tick()], jobs: started })],
+  ]) {
+    await awake(github);
+    assert.deepEqual(github.writes(), [], why);
+  }
+  for (const [why, github] of [
+    ['a run stuck in the queue for 45 minutes', supervisorGitHub({ runs: [tick({ id: 901, status: 'queued', conclusion: null, created_at: iso(60) }), tick()], jobs: started })],
+    ['a dry run going', supervisorGitHub({ runs: [tick({ id: 901, display_title: 'Release supervisor dry run', status: 'in_progress', conclusion: null, created_at: iso(5) }), tick()], jobs: started })],
+  ]) {
+    await awake(github);
+    assert.equal(github.writes()[0]?.[1], 'run', `${why} does not keep it awake`);
+  }
+  const logs = await awake(supervisorGitHub({ runs: [tick()], jobs: started, fail: 'workflow' }));
+  assert.match(logs.at(-1), /::warning::Could not check whether the release supervisor is awake/);
 });

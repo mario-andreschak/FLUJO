@@ -1083,7 +1083,7 @@ test('the Actions graph isolates npm identity and publishes only the tested arti
   assert.equal(finalize.permissions.issues, 'read', 'finalize reads the release-hold stop switch before any rerun or new run (#1660)');
   assert.equal(finalize.permissions.checks, 'read', 'finalize reads job annotations to tell a time limit from a person cancelling (#1660)');
   for (const job of [prepare, verifyMain, finalize]) assert.notEqual(job.permissions?.['id-token'], 'write');
-  for (const job of Object.values(workflow.jobs)) {
+  for (const job of Object.values(workflow.jobs).filter(({ name }) => name !== 'Wake the release supervisor')) {
     assert.equal(job['runs-on'], 'ubuntu-latest');
     const setup = job.steps.find(({ uses }) => uses?.startsWith('actions/setup-node@'));
     assert.equal(setup.with['package-manager-cache'], false);

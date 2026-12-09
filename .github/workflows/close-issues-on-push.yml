@@ -89,3 +89,29 @@ jobs:
               });
               core.info(`#${number}: marked LIVE and closed.`);
             }
+
+  release-supervisor-awake:
+    name: Release supervisor is awake
+    # The release supervisor starts its own next run while a release is in flight. If that chain broke, start it
+    # again and open one assigned issue. It runs on every push to main and never fails, so it holds up nothing.
+    if: github.repository == 'mario-andreschak/FLUJO'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22.23.4'
+      - name: Verify exact official Node runtime
+        run: node scripts/verify-ci-node.mjs 22.23.4 --record
+      - name: Start the release supervisor again if it stopped waking up
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-supervisor.mjs --check-awake
