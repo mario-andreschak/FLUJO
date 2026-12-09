@@ -91,6 +91,8 @@ export const STAGES = [
     title: 'Test the AI, including a real tool round-trip',
     async run({ page }) {
       await button(page, 'Test model').click();
+      await seeText(page, 'The AI answered.');
+      await button(page, 'Show details').click();
       await seeText(page, 'The FLUJO tool round-trip also passed.');
       await page.keyboard.press('Escape');
     },

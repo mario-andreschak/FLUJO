@@ -24,7 +24,7 @@ Choose **Connect AI → I'm an expert** to open the full connection form used in
 
 [![The connection form names Website Builder AI, selects OpenRouter and the model ID, and keeps the API key masked](../../githubpages/film/media/walkthrough/act1-ready-to-save.png)](../../githubpages/film/media/walkthrough/act1-ready-to-save.png)
 
-Choose **Save**, then **Test model** (the flask icon). Continue when the provider checks and **FLUJO tool round-trip** pass. This checks the connection and a diagnostic tool exchange; connected apps still need their own operation checks.
+Choose **Save**, then **Test model** (the flask icon). Continue when a green box says **The AI answered.** **Show details** lists the provider checks and the **FLUJO tool round-trip**; a yellow box means the AI answered but could not use tools yet. This checks the connection and a diagnostic tool exchange; connected apps still need their own operation checks.
 
 [![Website Builder AI passes the provider checks and FLUJO tool round-trip](../../githubpages/film/media/walkthrough/act1-model-test-success.png)](../../githubpages/film/media/walkthrough/act1-model-test-success.png)
 
