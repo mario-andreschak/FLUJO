@@ -23,9 +23,12 @@ on:
         type: boolean
         default: false
 
+# A pull request's newer push replaces its older run. A version commit's check, a rerun on main and a manual run
+# get a group of their own, so nothing cancels the checks a release waits for. Every other main push
+# shares one group: the running check finishes and a newer merge replaces only the one waiting (#1679).
 concurrency:
-  group: verify-${{ github.workflow }}-${{ github.head_ref || github.run_id }}
-  cancel-in-progress: true
+  group: verify-${{ github.workflow }}-${{ github.head_ref || ((github.event_name != 'push' || github.run_attempt != '1' || startsWith(github.event.head_commit.message, 'Bump version to ')) && github.run_id) || 'main push' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

@@ -32,22 +32,43 @@ for (const [label, mutate] of [
   ['tolerated container smoke', value => { value.jobs['container-smoke'].steps.find(step => step.run?.includes('smoke-container-image.mjs'))['continue-on-error'] = true; }],
 ]) test('reject ' + label, () => { const value = actual(); mutate(value); assert.throws(() => assertRequiredCheckWorkflow(value)); });
 
-const MAIN_PUSH_CANCELS = /Main-push verification must never cancel another main-push run/;
-for (const [label, mutate] of [
-  ['main pushes that cancel each other', value => { value.concurrency.group = 'verify-${{ github.workflow }}-${{ github.head_ref || github.ref }}'; }],
-  ['one fixed group for every run', value => { value.concurrency.group = 'verify'; }],
-  ['a group keyed on the commit', value => { value.concurrency.group = 'verify-${{ github.sha }}'; }],
-  ['a group that falls back to the run id only by name', value => { value.concurrency.group = 'verify-${{ github.ref }}-github.run_id'; }],
-  ['a job that cancels its older main-push run', value => { value.jobs.test.concurrency = { group: 'test-${{ github.ref }}', 'cancel-in-progress': true }; }],
-  // GitHub keeps one waiting run per group and drops it when a newer one queues, whatever cancel-in-progress says.
-  ['a shared group that only queues', value => { value.concurrency = { group: 'verify-${{ github.ref }}', 'cancel-in-progress': false }; }],
-  ['a shared group as a plain string', value => { value.concurrency = 'verify-${{ github.ref }}'; }],
-  ['a job sharing one group without cancel-in-progress', value => { value.jobs.test.concurrency = { group: 'test-${{ github.ref }}' }; }],
-]) test('reject ' + label, () => { const value = actual(); mutate(value); assert.throws(() => assertRequiredCheckWorkflow(value), MAIN_PUSH_CANCELS); });
+const MAIN_CHECKS = /Main-check concurrency: /;
+const RELEASE_SAFE_GROUP = "verify-${{ github.workflow }}-${{ github.head_ref || ((github.event_name != 'push' || github.run_attempt != '1' || startsWith(github.event.head_commit.message, 'Bump version to ')) && github.run_id) || 'main push' }}";
+for (const [label, mutate, why] of [
+  // #1659: a newer merge cut the version commit's check short.
+  ['main pushes that cancel each other', value => { value.concurrency = { group: 'verify-${{ github.workflow }}-${{ github.head_ref || github.ref }}', 'cancel-in-progress': true }; }, /version run shares its group/],
+  ['one fixed group for every run', value => { value.concurrency.group = 'verify'; }, /version run shares its group/],
+  // #1679: a group per main push lets 13-job checks pile up behind each other for hours.
+  ['a group of its own for every main push', value => { value.concurrency = { group: 'verify-${{ github.workflow }}-${{ github.head_ref || github.run_id }}', 'cancel-in-progress': true }; }, /ordinary main pushes need one shared group/],
+  ['a group keyed on the commit', value => { value.concurrency = { group: 'verify-${{ github.head_ref || github.sha }}' }; }, /version run shares its group with dispatch/],
+  ['no concurrency at all', value => { delete value.concurrency; }, /pile up/],
+  ['a shared main group that cancels the running check', value => { value.concurrency = { group: RELEASE_SAFE_GROUP, 'cancel-in-progress': true }; }, /cancels the running check/],
+  ['a version commit kept in the shared group', value => { value.concurrency = { group: "verify-${{ github.head_ref || ((github.event_name != 'push' || github.run_attempt != '1') && github.run_id) || 'main push' }}" }; }, /version run shares its group/],
+  ['a version check found by a word anywhere in the message', value => { value.concurrency = { group: "verify-${{ github.head_ref || ((github.event_name != 'push' || github.run_attempt != '1' || contains(github.event.head_commit.message, 'Bump version to ')) && github.run_id) || 'main push' }}" }; }, /ordinary main pushes need one shared group/],
+  ['a rerun that a newer merge can replace', value => { value.concurrency = { group: "verify-${{ github.head_ref || ((github.event_name != 'push' || startsWith(github.event.head_commit.message, 'Bump version to ')) && github.run_id) || 'main push' }}" }; }, /rerun run shares its group/],
+  ['pull requests in the main group', value => { value.concurrency = { group: "verify-${{ ((github.event_name != 'push' || github.run_attempt != '1' || startsWith(github.event.head_commit.message, 'Bump version to ')) && github.event_name != 'pull_request' && github.run_id) || 'main push' }}" }; }, /a pull request would share the main group/],
+  ['a main group a branch could be named after', value => { value.concurrency = { group: RELEASE_SAFE_GROUP.replace("'main push'", "'main-push'"), 'cancel-in-progress': "${{ github.event_name == 'pull_request' }}" }; }, /from a branch named "main-push" would share the main group/],
+  // Git refuses only the plain space, so a non-breaking space still makes a valid branch name.
+  ['a main group named with a non-breaking space', value => { value.concurrency.group = RELEASE_SAFE_GROUP.replace("'main push'", "'main push'"); }, /would share the main group/],
+  ['own groups keyed on the commit, which a manual run on the version commit shares', value => { value.concurrency = { group: RELEASE_SAFE_GROUP.replace('&& github.run_id)', '&& github.sha)') }; }, /version run shares its group with dispatch/],
+  ['a cancel setting that is on in other words', value => { value.concurrency = { group: RELEASE_SAFE_GROUP, 'cancel-in-progress': "${{ github.event_name == 'pull_request' || 'yes' }}" }; }, /cancels the running check/],
+  ['a job with its own concurrency', value => { value.jobs.test.concurrency = { group: 'test-${{ github.run_id }}' }; }, /job test sets its own concurrency/],
+  ['a group this check cannot read', value => { value.concurrency.group = "verify-${{ format('{0}', github.ref) }}"; }, /cannot evaluate/],
+]) test('reject ' + label, () => {
+  const value = actual(); mutate(value);
+  assert.throws(() => assertRequiredCheckWorkflow(value), why);
+});
+test('a refused group says how to fix it', () => {
+  const value = actual(); delete value.concurrency;
+  assert.throws(() => assertRequiredCheckWorkflow(value), (error) => MAIN_CHECKS.test(error.message) && error.message.includes(RELEASE_SAFE_GROUP.slice(0, 40)));
+});
 
-test('accept no concurrency at all', () => { const value = actual(); delete value.concurrency; assertRequiredCheckWorkflow(value); });
-test('accept a plain-string group with its own key per main run', () => {
-  const value = actual(); value.concurrency = 'verify-${{ github.head_ref || github.run_id }}'; assertRequiredCheckWorkflow(value);
+test('accept the release-safe group as a plain string', () => {
+  const value = actual(); value.concurrency = RELEASE_SAFE_GROUP; assertRequiredCheckWorkflow(value);
+});
+test('pull requests still replace their own older run', () => {
+  const value = actual();
+  assert.equal(value.concurrency['cancel-in-progress'], "${{ github.event_name == 'pull_request' }}");
 });
 
 test('a second PR workflow is refused even when integration verification passes', () => {
