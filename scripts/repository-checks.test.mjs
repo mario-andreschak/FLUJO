@@ -4,8 +4,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  JOBS, LEFT_OUT, MAX_LINTED_FILES, NARROWED, WHEN_CHANGED, WORKFLOW, describeFailures, plannedChecks, runChecks, withThisNode,
-  workflowCommands,
+  JOBS, LEFT_OUT, LINTED_FOLDERS, MAX_LINTED_FILES, NARROWED, WHEN_CHANGED, WORKFLOW, describeFailures, lintedFolders, plannedChecks,
+  runChecks, withThisNode, workflowCommands,
 } from './repository-checks.mjs';
 import { lintScope } from './test-related.mjs';
 
@@ -49,6 +49,19 @@ test('ESLint runs on the changed files and their importers only, and not at all 
   assert.equal(lint.label, 'ESLint on the changed files and their importers');
   assert.deepEqual(lint.argv.slice(2), ['--max-warnings=0', '--no-warn-ignored', 'src/a.ts', 'scripts/c.mjs', '__tests__/d.test.tsx', 'src/uses-a.ts']);
   assert.ok(!commandsOf(plannedChecks(FAKE, ['docs/b.md'])).some((command) => command.includes('eslint') || command.includes('lint:all')));
+});
+
+test('the narrowed ESLint run and its importer search cover exactly the folders lint:all lints', () => {
+  const packageJson = JSON.parse(readFileSync(`${ROOT}package.json`, 'utf8'));
+  assert.deepEqual(LINTED_FOLDERS, lintedFolders(packageJson));
+  assert.ok(LINTED_FOLDERS.includes('bin'));
+  const changed = LINTED_FOLDERS.map((folder) => `${folder}/changed.mjs`);
+  assert.deepEqual(plannedChecks(FAKE, [...changed, 'docs/x.mjs'])[0].argv.slice(4), changed);
+  const calls = [];
+  lintScope({ mergeBase: 'abc', paths: ['bin/a.mjs'], git: (args) => { calls.push(args); return ''; } });
+  assert.deepEqual(calls[1].slice(calls[1].indexOf('--') + 1), LINTED_FOLDERS);
+  assert.deepEqual(lintedFolders({ scripts: { 'lint:all': 'eslint src bin --max-warnings=0' } }), ['src', 'bin']);
+  assert.throws(() => lintedFolders({ scripts: { 'lint:all': 'node lint.mjs' } }), /must be `eslint <folders> <options>`/);
 });
 
 test('the whole repository is linted, as CI does, when a narrow run could miss what CI catches', () => {

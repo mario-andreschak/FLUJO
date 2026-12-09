@@ -13,7 +13,20 @@ import YAML from 'yaml';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const WORKFLOW = '.github/workflows/verify.yml';
 export const JOBS = ['lint', 'workflow-contract'];
-const LINTED = /^(?:src|__tests__|scripts)\/.+\.(?:[cm]?[jt]sx?)$/;
+
+/** The folders `npm run lint:all` passes to ESLint, so a folder added there is linted before merging too. */
+export function lintedFolders(packageJson) {
+  const [tool, ...args] = String(packageJson.scripts?.['lint:all'] ?? '').trim().split(/\s+/);
+  const folders = args.filter((arg) => !arg.startsWith('-'));
+  if (tool !== 'eslint' || !folders.length) {
+    throw new Error('package.json "lint:all" must be `eslint <folders> <options>`. Restore that form, or teach scripts/repository-checks.mjs to read the new one.');
+  }
+  return folders;
+}
+
+export const LINTED_FOLDERS = lintedFolders(JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')));
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const LINTED = new RegExp(`^(?:${LINTED_FOLDERS.map(escapeRegExp).join('|')})/.+\\.(?:[cm]?[jt]sx?)$`);
 const LINT_SETUP = /^(?:eslint\.config\.mjs|eslint-suppressions\.json|package-lock\.json|tooling\/eslint-plugin-flujo\/)/;
 /** Past this many files one command line gets too long for Windows, and linting everything takes about as long. */
 export const MAX_LINTED_FILES = 300;
