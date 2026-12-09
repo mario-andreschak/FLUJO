@@ -1,0 +1,72 @@
+# Release supervisor
+
+`npm run release` lands the version commit, starts the release run on GitHub and stops. From then on,
+the release supervisor (`.github/workflows/release-supervisor.yml`, `scripts/release-supervisor.mjs`)
+finishes the release or says why it cannot. It runs at 7, 22, 37 and 52 minutes past every hour, and
+whenever a release run ends.
+
+Every run reads the state from GitHub and npm (release runs, tags, packages, image and installer runs,
+release files, full checks, evidence and sweep runs, issues) and keeps nothing between runs. So running
+it again is always safe, and a fix to the supervisor merged into main takes effect within 15 minutes.
+
+## Which versions it looks after
+
+- main's version, while it has no tag;
+- the newest tag, for three days;
+- every version with an open `release-attention` issue;
+- every version of the last five on npm that has no tag yet, so a half-published version is never
+  dropped.
+
+For each version it acts on the run that wrote to npm, if there is one, otherwise on the newest run.
+It never acts on two runs of one version. After each rerun it waits until GitHub shows the new attempt, and a run already past the attempt it planned for is not rerun again.
+
+## What it does
+
+| Situation | Step |
+| --- | --- |
+| Two runs of the version are waiting and the newer one has not started a job | Cancel the newer one. |
+| No run, no tag, nothing on npm, and main has carried the version for 15 minutes | Start the release run at main's head (the PC stopped before it could). |
+| The newest run started at a commit other than the one in its title (#1616) | Start the run at main's head at once. |
+| The run is still going | Wait. |
+| The run failed | Rerun its failed jobs after a pause that grows with each attempt: none, then 15 min, 30 min, 1 h, 2 h, 4 h, then every 6 h, until GitHub's limit of 50 attempts or 30 days. From the third failed attempt on, open or update the release issue and keep retrying. |
+| The run failed twice, nothing of the version was ever published, and main has moved on to a commit that still contains it with the same version | Start the run at main's new head, which may carry a fix. Once any run started publishing, that run owns the version, even while npm still hides the upload. |
+| A person cancelled the run | Do not restart it; say so in the issue. A run stopped by its own time limit counts as failed. |
+| The run succeeded, 10 minutes passed, and no evidence or sweep run for the version ran after it | Start `release-evidence.yml` and `release-sweep.yml` for the version. Skipped runs left by failed attempts do not count: a rerun started with the built-in token starts no follow-up workflows. |
+| The full check or Scorecard on the tag failed | Rerun its failed jobs, up to 3 attempts. Only runs started on the tag count, never the nightly run on the same commit. When one turns green after a rerun, collect the evidence once more. |
+| The release evidence failed | Rerun it once. Still red: keep one `release-evidence-red` issue open until an evidence run passes. |
+| The release pull request has been open for an hour | Report it in the issue. |
+| Everything is done: tag, image, installer, signed inventory, full checks | Close the issue. If any of these needed a rerun, note it once in the `release-flaky` issue with the failed job names, because a check that passes on a second try may hide a real race. |
+| A newer version is tagged and nothing of this one reached npm | Close its issue as superseded. |
+
+The release issue is titled "Release X needs attention", carries the `release-attention` label, and is
+assigned to the owner so GitHub notifies them. It gets a new comment only when what is wrong changes.
+The supervisor makes its labels itself the first time it needs them.
+
+More rules:
+- **A release run the supervisor or GitHub's queue cancelled before it started a job did nothing.** It never
+  counts as the version's run, so it is never read as "cancelled by a person".
+- **When main has moved on to a newer version and nothing of this one was published, the version is left
+  unfinished at once.** It is no longer rerun, and its issue is closed.
+- **When a release run passed but the installer, image, release files or full checks are not all done after
+  6 hours, that is reported.** An issue that is still open says what is still being waited for.
+- **One step that fails never stops the other steps of the same run.** The run is still marked failed, so
+  the failure is reported.
+- **A run waits at most 8 minutes in total for reruns to show.** That keeps it inside its 15-minute limit.
+
+If the supervisor itself fails or runs out of time, it opens a "Release supervisor fails" issue once, and
+closes it by itself after its next green run. Brief npm and GitHub errors are retried first.
+
+## Stopping it
+
+Open an issue with the `release-hold` label (see `docs/npm-release.md`, "Stopping a release"). While
+it is open, the supervisor does nothing, and finalize reruns and starts nothing. Close the issue to
+let it go on.
+
+When fewer than 200 GitHub calls are left before the hourly limit resets, a run does nothing and
+leaves the work to the next one.
+
+## Trying it
+
+`gh workflow run release-supervisor.yml --repo mario-andreschak/FLUJO -f dry_run=true` prints the
+plan without changing anything. Locally, `node scripts/release-supervisor.mjs --dry-run` does the
+same with your own GitHub login.

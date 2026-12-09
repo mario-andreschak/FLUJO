@@ -112,6 +112,31 @@ export async function followRunToSuccess({ run, repository, runId, label = `Run 
 }
 
 /**
+ * Reruns the failed jobs of `attempt` of a run, then waits until GitHub shows a newer attempt or the run going again,
+ * so the old attempt's result is never read as the rerun's. Returns false when the run had already moved on, and
+ * reruns nothing then.
+ */
+export async function rerunFailedJobs({ run, repository, runId, attempt, wait = sleep, now = Date.now, pause = 5_000, limitMs = RERUN_START_MS }) {
+  const readRun = () => readGitHub(() => JSON.parse(run('gh', ['api', `repos/${repository}/actions/runs/${runId}`])), { what: `reading run ${runId}`, wait, now });
+  const movedOn = (state) => (state?.run_attempt ?? 1) > attempt || ACTIVE.includes(state?.status);
+  if (movedOn(await readRun())) return false;
+  try {
+    await readGitHub(() => run('gh', ['run', 'rerun', String(runId), '--repo', repository, '--failed']), { what: `rerunning run ${runId}`, wait, now });
+  } catch (error) {
+    if (error instanceof GitHubLoginError || !movedOn(await readRun())) throw error;
+    return true;
+  }
+  const stopAt = now() + limitMs;
+  for (;;) {
+    if (movedOn(await readRun())) return true;
+    if (now() >= stopAt) {
+      throw new Error(`Run ${runId} was rerun, but GitHub did not show attempt ${attempt + 1} within ${Math.round(limitMs / 60_000)} minutes: https://github.com/${repository}/actions/runs/${runId}`);
+    }
+    await wait(pause);
+  }
+}
+
+/**
  * Writes to GitHub, waiting out outages and rate limits (which reset within the hour). `done()` tells
  * whether a write that reported an error took effect anyway, so a retry never writes twice.
  */
