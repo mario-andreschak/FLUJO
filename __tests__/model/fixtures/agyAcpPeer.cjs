@@ -90,8 +90,11 @@ function request(method, params) {
   return new Promise(resolve => pending.set(id, resolve));
 }
 
+/** The thinking levels agy offers for a model; a scenario may change them per model. */
+const levelsOf = model => scenario.levels?.[model] ?? LEVELS[model] ?? [];
+
 function configOptions(session) {
-  const levels = LEVELS[session.model] ?? [];
+  const levels = levelsOf(session.model);
   return [
     { ...sessionReply.configOptions[0], currentValue: session.model },
     ...(levels.length ? [{ ...sessionReply.configOptions[1], currentValue: session.level, options: levels.map(level => ({ value: level, name: level })) }] : []),
@@ -249,13 +252,13 @@ async function handle(message) {
         const base = LEVELS[params.value] ? params.value : legacy && LEVELS[legacy[1]] ? legacy[1] : undefined;
         if (!base) { fail(id, -32602, `Unknown model ID: ${params.value}`); return; }
         session.model = base;
-        const levels = LEVELS[base];
+        const levels = levelsOf(base);
         if (legacy && LEVELS[legacy[1]]) session.level = legacy[2];
         // agy lowers a level the new model does not have.
         else if (!levels.includes(session.level)) session.level = levels.filter(level => ['low', 'medium', 'high'].includes(level)).at(-1);
         if (scenario.silentlyLowerTo) session.level = scenario.silentlyLowerTo;
       } else if (params.configId === 'thought_level') {
-        const levels = LEVELS[session.model] ?? [];
+        const levels = levelsOf(session.model);
         if (!levels.includes(params.value)) { fail(id, -32602, `Thinking level "${params.value}" is not offered for model "${NAMES[session.model]}"`); return; }
         session.level = params.value;
       } else { fail(id, -32602, `Unknown config option: ${params.configId}`); return; }

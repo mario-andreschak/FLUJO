@@ -251,10 +251,11 @@ from connections saved earlier) keep their level and have no **Effort**
 setting. If agy refuses a choice, FLUJO says which levels the model offers.
 
 The command line `agy` 1.5.27 also accepts `--effort none`. No model lists a
-`none` level over ACP (checked with agy 1.5.27 on Dec 9, 2026), and Google's
-model pages name low to max only, so FLUJO does not offer it. A `…-none` entry
-in a later list folds into its base model like the other levels and is not
-shown as a separate model.
+`none` level over ACP (checked with agy 1.5.27 in API-key mode on Dec 9, 2026;
+the Google-account list was not checked), and Google's model pages name low to
+max only, so FLUJO does not offer it. A `…-none` entry in a later list folds
+into its base model like the other levels and is not shown as a separate model,
+and when agy refuses a level FLUJO names only the levels it offers.
 
 ## Continuing a conversation
 
