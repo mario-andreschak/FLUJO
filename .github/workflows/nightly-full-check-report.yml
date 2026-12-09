@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# One report at a time, so two runs finishing together never open two issues.
+concurrency:
+  group: nightly-full-check-report
+  cancel-in-progress: false
+
 jobs:
   report:
     if: github.event.workflow_run.event == 'schedule'

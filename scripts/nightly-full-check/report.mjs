@@ -9,10 +9,11 @@ import { fileURLToPath } from 'node:url';
 
 export const LABEL = 'nightly-full-check';
 export const TITLE = 'Nightly full check fails on main';
+const FAILED = ['failure', 'timed_out', 'startup_failure'];
 
 /** Which jobs failed, from `gh run view --json jobs`. A cancelled or skipped job is not a failure. */
 export function failedJobs(jobs) {
-  return jobs.filter((job) => ['failure', 'timed_out'].includes(job.conclusion)).map((job) => job.name).sort();
+  return jobs.filter((job) => FAILED.includes(job.conclusion)).map((job) => job.name).sort();
 }
 
 /**
@@ -24,7 +25,7 @@ export function planReport({ conclusion, failed, runUrl, sha, open }) {
   if (conclusion === 'success') {
     return open ? { type: 'close', number: open.number, body: `The nightly full check passed on ${commit}: ${runUrl}` } : { type: 'none' };
   }
-  if (!['failure', 'timed_out'].includes(conclusion)) return { type: 'none' };
+  if (!FAILED.includes(conclusion)) return { type: 'none' };
   const jobs = failed.length ? failed.map((name) => `- ${name}`).join('\n') : '- (the run failed before any job finished)';
   const body = [
     `The nightly full check (\`verify-full.yml\`) failed on main at ${commit}.`, '',

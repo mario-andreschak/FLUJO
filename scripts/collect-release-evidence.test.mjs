@@ -368,3 +368,14 @@ test('a signed installer is OK; an installer that cannot be downloaded is not ch
   assert.equal(check(unread, 'installer-code-signing').status, 'not-checked');
   assert.match(check(unread, 'installer-code-signing').detail, /HTTP 502/);
 });
+
+test('a nightly run of the full checks on the release commit is not the release evidence', async () => {
+  const evidence = await collect(answersWith((answers) => {
+    answers[`runs("${COMMIT}")`].value.push({
+      id: 1, name: 'verify-full', path: '.github/workflows/verify-full.yml', event: 'schedule', status: 'completed',
+      conclusion: 'cancelled', createdAt: '2026-12-01T02:23:00Z', url: 'https://github.com/o/r/actions/runs/1', attempt: 1,
+    });
+  }));
+  assert.equal(check(evidence, 'ci-verify-full').status, 'missing');
+  assert.deepEqual(evidence.readErrors, []);
+});

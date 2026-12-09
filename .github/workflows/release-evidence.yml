@@ -67,7 +67,7 @@ jobs:
           COMMIT: ${{ steps.release.outputs.commit }}
         run: |
           for workflow in verify-full.yml scorecard-source.yml; do
-            runs="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" --commit "$COMMIT" --json databaseId --jq length)"
+            runs="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" --commit "$COMMIT" --event workflow_dispatch --json databaseId --jq length)"
             if [ "$runs" = 0 ]; then
               gh workflow run "$workflow" --repo "$GITHUB_REPOSITORY" --ref "v$VERSION"
               echo "Started $workflow on v$VERSION."

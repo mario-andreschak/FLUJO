@@ -22,6 +22,7 @@ test('failing again comments on the open issue; passing closes it; a cancelled r
   assert.deepEqual(planReport({ conclusion: 'success', failed: [], runUrl, sha, open }), { type: 'close', number: 12, body: `The nightly full check passed on abcdef01: ${runUrl}` });
   assert.deepEqual(planReport({ conclusion: 'success', failed: [], runUrl, sha }), { type: 'none' });
   assert.deepEqual(planReport({ conclusion: 'cancelled', failed: [], runUrl, sha, open }), { type: 'none' });
+  assert.equal(planReport({ conclusion: 'startup_failure', failed: [], runUrl, sha }).type, 'create', 'a workflow that cannot even start is reported');
 });
 
 test('only failed or timed-out jobs count', () => {
