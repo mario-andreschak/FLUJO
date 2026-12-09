@@ -2,8 +2,9 @@ import { once } from 'node:events';
 import type { SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import { createClaudeOwnedProcessSpawner } from '@/backend/services/model/adapters/claudeOwnedProcess';
 
+// On EOF the child says so, then takes a moment before it exits, as Claude Code does.
 const script = `process.stdout.write(JSON.stringify({cwd:process.cwd(),value:process.env.OWNED_CHILD_VALUE})+'\\n');
-process.stdin.resume();process.stdin.on('end',()=>setTimeout(()=>process.exit(0),250));`;
+process.stdin.resume();process.stdin.on('end',()=>{process.stdout.write('eof\\n');setTimeout(()=>process.exit(0),250);});`;
 
 describe('Claude actual owned child seam', () => {
   it('registers OS birth identity and waits for actual delayed exit after SDK-style EOF Stop', async () => {
@@ -22,8 +23,10 @@ describe('Claude actual owned child seam', () => {
       expect(register).toHaveBeenCalledWith(registration);
       let exited = false;
       void registration.exit.then(() => { exited = true; });
+      const sawEof = new Promise<void>(resolve => child.stdout.on('data', chunk => { if (String(chunk).includes('eof')) resolve(); }));
       registration.requestStop();
-      await new Promise(resolve => setTimeout(resolve, 75));
+      // The child has read the EOF and is still running: exit must not be reported yet.
+      await sawEof;
       expect(exited).toBe(false);
       expect(await registration.exit).toEqual({ code: 0, signal: null });
       await registration.close;

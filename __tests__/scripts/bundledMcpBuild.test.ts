@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { bundledMcpEntry } from '../helpers/bundledMcpEntry';
+import { waitForCalls } from '../helpers/waitFor';
 
 type BuildResult = { ok: boolean; detail?: string };
 type EnsureOptions = {
@@ -146,7 +147,7 @@ describe('bundled MCP package build', () => {
 
     const first = ensureBundledMcpBuilt(root, { log, build, lockPollMs: 10 });
     const second = ensureBundledMcpBuilt(root, { log, build, lockPollMs: 10 });
-    while (build.mock.calls.length === 0) await new Promise((resolve) => { setTimeout(resolve, 5); });
+    await waitForCalls(build);
     release();
 
     const results = await Promise.all([first, second]);

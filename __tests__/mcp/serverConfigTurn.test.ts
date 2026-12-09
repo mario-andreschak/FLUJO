@@ -1,4 +1,5 @@
 import { SERVER_CONFIG_TURN_WAIT_MS, withServerConfigTurn } from '@/backend/services/mcp/serverConfigTurn';
+import { nextTurn } from '../helpers/waitFor';
 
 afterEach(() => {
   jest.useRealTimers();
@@ -9,7 +10,7 @@ describe('app list turns (#1577)', () => {
     const order: string[] = [];
     const step = (name: string) => withServerConfigTurn(async () => {
       order.push(`${name} start`);
-      await new Promise(resolve => setTimeout(resolve, 5));
+      await nextTurn();
       order.push(`${name} end`);
     });
     await Promise.all([step('a'), step('b'), step('c')]);

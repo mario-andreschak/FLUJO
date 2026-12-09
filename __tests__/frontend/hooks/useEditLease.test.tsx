@@ -4,7 +4,7 @@
  */
 import { renderHook, waitFor } from '@testing-library/react';
 import { useEditLease } from '@/frontend/hooks/useEditLease';
-import { getEditBase, resetMultiUserModeCache } from '@/frontend/services/sharedItems';
+import { getEditBase, isMultiUserMode, resetMultiUserModeCache } from '@/frontend/services/sharedItems';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return {
@@ -31,7 +31,8 @@ it('asks nothing beyond the mode while multi-user mode is off', async () => {
   fetchMock.mockResolvedValue(jsonResponse({ mode: 'off', user: null }));
   const { result, unmount } = renderHook(() => useEditLease('model', 'm1', true));
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-  await new Promise(resolve => setTimeout(resolve, 20));
+  // The hook acts on the same cached answer first, so it has made any lease request by now.
+  await expect(isMultiUserMode()).resolves.toBe(false);
   unmount();
   expect(result.current.enabled).toBe(false);
   expect(urls()).toEqual(['GET /api/accounts/session']);

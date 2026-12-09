@@ -57,9 +57,12 @@ rl.createInterface({input:process.stdin}).on('line', async line => {
    const adopted=await call('spawn');
    if(adopted.orphan.ppid!==1 || adopted.orphan.state==='Z') throw new Error('Live orphan was not adopted by PID 1');
    await call('release');
-   let after;
-   for(let i=0;i<100;i++) { after=await call('status'); if(expected==='reaped'?after.orphan.absent:after.orphan.state==='Z') break; await new Promise(r=>setTimeout(r,30)); }
-   if(expected==='reaped'?!after.orphan.absent:after.orphan.state!=='Z') throw new Error('Unexpected orphan exit state');
+   // Each status call is a round trip into the container, so asking again is the wait.
+   const settled=state=>expected==='reaped'?state.orphan.absent:state.orphan.state==='Z';
+   const deadline=Date.now()+10000;
+   let after=await call('status');
+   while(!settled(after) && Date.now()<deadline) after=await call('status');
+   if(!settled(after)) throw new Error('Unexpected orphan exit state');
    const responsive=await call('status');
    const inspect=JSON.parse(execFileSync(dockerExecutable,[...launch.args.slice(0,4),'inspect',launch.containerId],
      {env:launch.env,encoding:'utf8',windowsHide:true,timeout:5000,maxBuffer:64*1024}))[0];

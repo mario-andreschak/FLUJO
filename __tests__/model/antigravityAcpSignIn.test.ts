@@ -44,6 +44,7 @@ import {
   startAntigravitySignIn,
 } from '@/backend/services/model/adapters/antigravityAcpSignIn';
 import { _resetAntigravitySignInForTests, antigravitySuspension } from '@/backend/services/model/adapters/antigravitySignIn';
+import { waitForCalls } from '../helpers/waitFor';
 
 const PEER = path.join(__dirname, 'fixtures', 'agyLoginPeer.cjs');
 const STATE = 'flujo-test-state-7f3a91';
@@ -353,7 +354,9 @@ describe('signing in through agy --login', () => {
 
     const leaving = new AbortController();
     const left = rejection(startAntigravitySignIn(leaving.signal));
-    await new Promise(resolve => setTimeout(resolve, 100));
+    // The person leaves once agy runs and FLUJO waits for its link.
+    await waitForCalls(jest.mocked(spawnAgy), 2);
+    await jest.mocked(spawnAgy).mock.results[1].value;
     leaving.abort();
     expect((await left).code).toBe('sign_in_attempt_ended');
     expect(running()).toBe(0);

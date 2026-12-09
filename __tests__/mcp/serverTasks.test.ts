@@ -9,6 +9,7 @@ import { runWithWorkspace } from '@/utils/workspace';
 import { writeFileAtomic } from '@/utils/storage/backend';
 import * as storageBackend from '@/utils/storage/backend';
 import * as runtimeLock from '@/backend/services/enduringAgents/runtimeLock';
+import { waitUntil } from '../helpers/waitFor';
 
 jest.mock('@/backend/services/enduringAgents/runtimeLock', () => {
   const actual = jest.requireActual<typeof import('@/backend/services/enduringAgents/runtimeLock')>('@/backend/services/enduringAgents/runtimeLock');
@@ -43,9 +44,7 @@ jest.mock('@/utils/encryption/secure', () => {
 function deferred<T>() { let resolve!: (value: T) => void;
   const promise = new Promise<T>(yes => { resolve = yes; }); return { promise, resolve }; }
 /** Resolves once `condition` holds. The test's own time limit bounds the wait. */
-async function until(condition: () => boolean | Promise<boolean>, everyMs = 10): Promise<void> {
-  while (!(await condition())) await new Promise(resolve => setTimeout(resolve, everyMs));
-}
+const until = (condition: () => boolean | Promise<boolean>) => waitUntil(condition);
 const inputRequests = { approval: { method: 'elicitation/create' as const,
   params: { mode: 'form' as const, message: 'Approve private-operation-label', requestedSchema: { type: 'object' as const, properties: {} } } } };
 const response = { approval: { action: 'accept' as const, content: { secret: 'elicited-private-value' } } };
@@ -107,7 +106,7 @@ describe('durable MCP server Tasks', () => {
     await until(async () => {
       value = await inWorkspace(() => store.get(authorization, 'tasks-workspace', id));
       return value.status === status;
-    }, 30);
+    });
     return value;
   }
   beforeEach(async () => {
@@ -296,7 +295,7 @@ describe('durable MCP server Tasks', () => {
     await until(async () => {
       const ledger = JSON.parse(await fs.readFile(path.join(root, '.mcp-server-tasks', 'ledger.json'), 'utf8'));
       return ledger.tasks.every((task: { executionPending: boolean }) => !task.executionPending);
-    }, 20);
+    });
     for (const id of ids) expect((await waitFor(id, 'cancelled')).result).toBeUndefined();
     const next = await inWorkspace(() => store.create(auth, 'tasks-workspace', { run: async () => ({ ok: true }) }));
     await waitFor(next.taskId, 'completed');

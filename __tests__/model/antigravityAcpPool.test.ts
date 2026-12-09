@@ -51,6 +51,7 @@ import {
 } from '@/backend/services/model/adapters/antigravityAcpPool';
 import { antigravityAccountProfile, antigravityProfileFor, _resetAntigravityProfileSweepForTests } from '@/backend/services/model/adapters/antigravityAcpProfile';
 import { runAntigravityRecheck, _resetAntigravitySignInForTests } from '@/backend/services/model/adapters/antigravitySignIn';
+import { nextTurn, waitForCalls, waitUntil } from '../helpers/waitFor';
 
 const GiB = 1024 * 1024 * 1024;
 interface PeerEntry { event: string; message?: { method?: string; params?: Record<string, unknown> } }
@@ -60,6 +61,8 @@ async function peerLog(): Promise<PeerEntry[]> {
 }
 const methods = async () => (await peerLog()).filter(entry => entry.event === 'received').map(entry => entry.message?.method);
 const count = async (method: string) => (await methods()).filter(each => each === method).length;
+/** Let go of the answers the scenario holds back (`holds`, `holdCommands`; see fixtures/agyAcpPeer.cjs). */
+const release = (name: string) => fs.writeFile(path.join(mockRoot, `release-${name.replace(/[^a-z0-9]+/gi, '-')}`), '');
 
 async function lease(overrides: Partial<OpenAntigravitySessionOptions> = {}): Promise<AntigravityLease> {
   return leaseAntigravitySession({
@@ -229,7 +232,7 @@ test('a session nobody opened that acts while another opens is cancelled and clo
   const stray = '44444444-4444-4444-8444-444444444444';
   mockScenario = { strayDuringNew: stray };
   const opened = await lease();
-  await waitForAsync(async () => (await peerLog()).some(entry => entry.message?.method === 'session/close' && entry.message.params?.sessionId === stray));
+  await waitUntil(async () => (await peerLog()).some(entry => entry.message?.method === 'session/close' && entry.message.params?.sessionId === stray));
   const forStray = (await peerLog()).filter(entry => entry.message?.params?.sessionId === stray).map(entry => entry.message?.method);
   expect(forStray).toEqual(['session/cancel', 'session/close']);
   await opened.release(false);
@@ -237,24 +240,27 @@ test('a session nobody opened that acts while another opens is cancelled and clo
 
 describe('waiting is bounded by the turn', () => {
   test('a turn that is stopped while agy starts stops waiting at once; agy\'s start goes on for the next turn', async () => {
-    mockScenario = { delays: { authenticate: 1_500 } };
+    // agy keeps its sign-in answer back until the test lets it go.
+    mockScenario = { holds: { authenticate: 1 } };
     const controller = new AbortController();
-    const started = Date.now();
     const stopped = lease({ signal: controller.signal });
-    setTimeout(() => controller.abort(), 100);
+    await waitUntil(async () => (await count('authenticate')) === 1);
+    controller.abort();
     await expect(stopped).rejects.toMatchObject({ name: 'AbortError' });
-    expect(Date.now() - started).toBeLessThan(1_000);
+    await release('authenticate');
     const next = await lease();
     expect(mockSpawns).toBe(1);
     await next.release(false);
   });
 
   test('a session agy opens after the turn stopped waiting is closed again', async () => {
-    mockScenario = { delays: { 'session/new': 800 } };
+    // agy answers the first session/new at once and keeps the second back until the turn has given up.
+    mockScenario = { holds: { 'session/new': 2 } };
     const first = await lease();
     await first.release(false);
     await expect(lease({ deadlineAt: Date.now() + 300 })).rejects.toMatchObject({ code: 'agy_start_failed' });
-    await waitForAsync(async () => (await count('session/close')) === 2);
+    await release('session/new');
+    await waitUntil(async () => (await count('session/close')) === 2);
     expect(antigravityPoolSnapshot().sessions).toEqual([]);
     expect(antigravityPoolSnapshot().fronts).toHaveLength(1);
   });
@@ -279,16 +285,16 @@ describe('waiting is bounded by the turn', () => {
     const id = '33333333-3333-4333-8333-333333333333';
     const profile = await antigravityProfileFor('synthetic-key');
     await writeConversation(profile.geminiDir, id);
-    mockScenario = { resume: 'ok', commandsDelayMs: 1_500 };
+    // agy keeps the command list of the reopened conversation back until the test lets it go.
+    mockScenario = { resume: 'ok', holdCommands: true };
     const controller = new AbortController();
     const stopped = lease({ resumeId: id, signal: controller.signal });
-    await waitForAsync(async () => (await methods()).includes('session/resume'));
-    const started = Date.now();
+    await waitUntil(async () => (await methods()).includes('session/resume'));
     controller.abort();
     await expect(stopped).rejects.toMatchObject({ name: 'AbortError' });
-    expect(Date.now() - started).toBeLessThan(1_000);
     expect(await methods()).not.toContain('session/prompt');
     expect(await conversationExists(profile.geminiDir, id)).toBe(true);
+    await release('commands');
     const next = await lease({ resumeId: id });
     expect(next).toMatchObject({ continued: true, sessionId: id });
     await next.release(false);
@@ -331,8 +337,9 @@ describe('memory', () => {
     _setAntigravityMemoryForTests({ usable: () => 4 * GiB, available: () => 8 * GiB });
     const leases = [await lease(), await lease(), await lease()];
     for (const each of leases) await each.release(true);
-    await new Promise(resolve => setTimeout(resolve, 200));
-    const idle = antigravityPoolSnapshot().sessions.filter(session => session.state === 'idle').map(session => session.id);
+    const idleIds = () => antigravityPoolSnapshot().sessions.filter(session => session.state === 'idle').map(session => session.id);
+    await waitUntil(() => idleIds().length === 2);
+    const idle = idleIds();
     expect(idle).toEqual([leases[1].sessionId, leases[2].sessionId]);
   });
 
@@ -343,9 +350,8 @@ describe('memory', () => {
     await parked.release(true);
     available = 0;
     const waiting = lease();
-    await new Promise(resolve => setTimeout(resolve, 300));
-    // The parked session was closed to make room; memory is freed when its worker ends.
-    expect(antigravityPoolSnapshot().sessions.find(session => session.id === parked.sessionId)).toBeUndefined();
+    // The parked session is closed to make room; memory is freed when its worker ends.
+    await waitUntil(() => !antigravityPoolSnapshot().sessions.some(session => session.id === parked.sessionId));
     available = 8 * GiB;
     _setAntigravityMemoryForTests({ usable: () => 8 * GiB, available: () => available });
     const admitted = await waiting;
@@ -355,17 +361,22 @@ describe('memory', () => {
   });
 
   test('short on memory, parked sessions are closed one at a time, each after the one before has ended', async () => {
-    let available = 16 * GiB;
-    _setAntigravityMemoryForTests({ usable: () => 16 * GiB, available: () => available });
-    // agy takes its time to end a worker.
-    mockScenario = { delays: { 'session/close': 2_000 } };
+    let free = 16 * GiB;
+    const available = jest.fn(() => free);
+    _setAntigravityMemoryForTests({ usable: () => 16 * GiB, available });
+    // agy does not end a worker until the test lets it.
+    mockScenario = { holds: { 'session/close': 1 } };
     const held = [await lease(), await lease(), await lease()];
     for (const each of held) await each.release(true);
-    available = 0;
+    free = 0;
     const waiting = lease({ deadlineAt: Date.now() + 20_000 });
-    await new Promise(resolve => setTimeout(resolve, 1_000));
-    expect(await count('session/close')).toBe(1);
-    available = 16 * GiB;
+    await waitUntil(async () => (await count('session/close')) === 1);
+    // Two more passes of the memory wait, each of which would close another parked session if it could.
+    await waitForCalls(available, available.mock.calls.length + 2);
+    const states = antigravityPoolSnapshot().sessions.map(session => session.state).sort();
+    expect(states).toEqual(['closing', 'idle', 'idle']);
+    free = 16 * GiB;
+    await release('session/close');
     const admitted = await waiting;
     await admitted.release(false);
   });
@@ -376,7 +387,7 @@ describe('agy ending', () => {
     mockScenario = { prompts: [{ steps: [{ text: 'bye' }, { exit: 9 }] }] };
     const opened = await lease();
     await expect(opened.prompt('x', 10_000)).rejects.toMatchObject({ code: 'agy_stopped' });
-    await new Promise(resolve => setTimeout(resolve, 100));
+    await waitUntil(() => antigravityPoolSnapshot().fronts.length === 0 && antigravityPoolSnapshot().sessions.length === 0);
     expect(antigravityPoolSnapshot()).toEqual({ fronts: [], sessions: [] });
     await opened.release(true);
     mockScenario = {};
@@ -421,7 +432,7 @@ describe('agy ending', () => {
     // One parked session fits this memory: a third one closes the oldest parked worker, but not its conversation.
     const third = await lease();
     await third.release(true);
-    await waitFor(() => !antigravityPoolSnapshot().sessions.some(session => session.id === parked.sessionId));
+    await waitUntil(() => !antigravityPoolSnapshot().sessions.some(session => session.id === parked.sessionId));
     expect(await conversationExists(profile.geminiDir, parked.sessionId)).toBe(true);
   });
 });
@@ -440,18 +451,6 @@ async function writeConversation(geminiDir: string, id: string): Promise<void> {
 
 const conversationExists = (geminiDir: string, id: string) =>
   fs.stat(path.join(geminiDir, 'antigravity-cli', 'conversations', `${id}.db`)).then(() => true, () => false);
-
-async function waitFor(condition: () => boolean, timeoutMs = 5_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (!condition() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
-  expect(condition()).toBe(true);
-}
-
-async function waitForAsync(condition: () => Promise<boolean>, timeoutMs = 5_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (!await condition() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
-  expect(await condition()).toBe(true);
-}
 
 describe('the computer\'s Google sign-in', () => {
   const account = () => leaseAntigravitySession({ profile: antigravityAccountProfile(), apiKey: '', tools: [], model: 'default', deadlineAt: Date.now() + 20_000 });
@@ -475,7 +474,7 @@ describe('the computer\'s Google sign-in', () => {
     const generation = antigravitySignInGeneration('account');
     await expect(account()).rejects.toMatchObject({ code: 'sign_in_required' });
     expect(antigravitySignInGeneration('account')).toBe(generation + 1);
-    await waitFor(() => antigravityPoolSnapshot().fronts.length === 0);
+    await waitUntil(() => antigravityPoolSnapshot().fronts.length === 0);
     await expect(account()).rejects.toMatchObject({ code: 'sign_in_required' });
     expect(mockSpawns).toBe(1);
     mockScenario = {};
@@ -514,7 +513,7 @@ describe('the computer\'s Google sign-in', () => {
       const started = Date.now();
       await expect(account()).rejects.toMatchObject({ code: 'sign_in_required', transient: false });
       expect(Date.now() - started).toBeLessThan(5_000);
-      await waitForAsync(async () => (await peerLog()).some(entry => entry.event === 'stdin-end'));
+      await waitUntil(async () => (await peerLog()).some(entry => entry.event === 'stdin-end'));
       await expect(account()).rejects.toMatchObject({ code: 'sign_in_required' });
       expect(mockSpawns).toBe(1);
     } finally {
@@ -527,7 +526,7 @@ describe('the computer\'s Google sign-in', () => {
     const started = Date.now();
     await expect(account()).rejects.toMatchObject({ code: 'sign_in_required' });
     expect(Date.now() - started).toBeLessThan(5_000);
-    await waitForAsync(async () => (await peerLog()).some(entry => entry.event === 'stdin-end'));
+    await waitUntil(async () => (await peerLog()).some(entry => entry.event === 'stdin-end'));
   });
 
   test('host access and PR 1\'s rules are checked for every turn, also on a running agy', async () => {
@@ -544,10 +543,13 @@ describe('the computer\'s Google sign-in', () => {
     const running = await account();
     const reset = resetAntigravityProfile('account');
     const waiting = account();
-    await new Promise(resolve => setTimeout(resolve, 100));
+    // Its host-access check is the last step before the gate; the checks after it only settle promises.
+    await waitForCalls(jest.mocked(assertHostAccess), 2);
+    await nextTurn();
     await running.release(true);
     await reset;
     expect(antigravityPoolSnapshot().fronts).toEqual([]);
+    expect(await count('session/new')).toBe(1);
     const generation = antigravitySignInGeneration('account');
     await resetAntigravityProfile('account', 'signed-in');
     expect(antigravitySignInGeneration('account')).toBe(generation + 1);

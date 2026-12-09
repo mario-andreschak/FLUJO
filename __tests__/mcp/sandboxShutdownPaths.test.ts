@@ -40,6 +40,7 @@ import { _resetLifecycleForTests, markConnected } from '@/backend/services/mcp/l
 import { isolatedMcpPolicyDigest } from '@/backend/services/security/isolatedMcp';
 import { ensureBackendInitialized, shutdownBackendServices } from '@/backend/init';
 import { getCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
+import { waitUntil } from '../helpers/waitFor';
 
 // The stand-in Docker program must be an executable named `docker`. Windows
 // runs only real executables by that name, so these process tests are POSIX only;
@@ -154,13 +155,8 @@ function alive(pid: number): boolean {
   // An exited child of a reaped-late parent is a zombie: it can no longer run.
   try { return !/^State:\s+Z/m.test(fs.readFileSync(`/proc/${pid}/status`, 'utf8')); } catch { return true; }
 }
-async function eventually(check: () => boolean, description: string) {
-  const deadline = Date.now() + 10_000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${description}.`);
-    await new Promise(resolve => { setTimeout(resolve, 25); });
-  }
-}
+const eventually = (check: () => boolean, description: string) =>
+  waitUntil(check, { timeoutMs: 10_000, waitingFor: description });
 
 async function connect(register: boolean): Promise<Sandbox> {
   const transport = await createStdioTransport(config);

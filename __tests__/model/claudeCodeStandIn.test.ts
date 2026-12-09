@@ -29,6 +29,7 @@ import type OpenAI from 'openai';
 import type { CompletionInput } from '@/backend/services/model/adapters/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { createClaudeSdkRelay } from './fixtures/claudeSdkStandIn';
+import { waitUntil } from '../helpers/waitFor';
 import { startAnthropicStandIn, systemTextOf, textOf } from '../../scripts/anthropic-stand-in.mjs';
 
 const queryMock = jest.fn();
@@ -198,8 +199,7 @@ beforeEach(async () => {
 afterEach(async () => {
   // #1092 process shutdown: no Claude Code process outlives its turn, stopped or not.
   await relay.settled();
-  const deadline = Date.now() + 10_000;
-  while (pids.some(alive) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 200));
+  await waitUntil(() => !pids.some(alive), { timeoutMs: 10_000, waitingFor: 'every Claude Code process to exit' }).catch(() => {});
   expect(pids.filter(alive)).toEqual([]);
 });
 
@@ -365,7 +365,8 @@ describe('#1092 and #1096: compaction, steering, forks, concurrent sessions', ()
       if (first) {
         first = false;
         steer = [{ id: 'steer-1', role: 'user', content: 'Also remember ticket 77.' } as FlujoChatMessage];
-        await new Promise(resolve => setTimeout(resolve, 1_500));
+        // Claude is still working on the first request until FLUJO has handed it the message.
+        await waitUntil(() => prompts.some(prompt => sentText(prompt) === 'Also remember ticket 77.'), { waitingFor: 'the steer to reach Claude Code' });
       }
       return planReply(request);
     };

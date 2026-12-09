@@ -6,6 +6,11 @@
  * real launch path and describe its behaviour in the ACP_PEER_SCENARIO
  * environment variable (JSON). Every message it receives, and every answer it
  * gets to its own requests, is appended to the ACP_PEER_LOG file (JSON lines).
+ *
+ * A slow agy is scripted with holds, never with a fixed delay: `holds` names a
+ * method and the call from which agy keeps its answer back, and `holdCommands`
+ * keeps the command list back. The test lets them go by creating the file
+ * `release-<name>` next to the log (see `releaseName`).
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -36,7 +41,41 @@ function send(message) {
 const reply = (id, result) => send({ id, result });
 const fail = (id, code, message) => send({ id, error: { code, message } });
 const update = (sessionId, value) => send({ method: 'session/update', params: { sessionId, update: value } });
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+/** The file name that lets a held answer go: `release-session-close` for `session/close`. */
+const releaseName = name => `release-${name.replace(/[^a-z0-9]+/gi, '-')}`;
+/** Resolve once the test has created the release file for `name`. */
+function released(name) {
+  const folder = path.dirname(logFile);
+  const file = path.join(folder, releaseName(name));
+  return new Promise(resolve => {
+    let watcher;
+    const check = () => {
+      if (!fs.existsSync(file)) return;
+      watcher?.close();
+      resolve();
+    };
+    watcher = fs.watch(folder, check);
+    check();
+  });
+}
+const calls = new Map();
+/** Hold the answer to this call of `method` when the scenario says so, until the test releases it. */
+async function holdIfScripted(method) {
+  const from = scenario.holds?.[method];
+  const call = (calls.get(method) ?? 0) + 1;
+  calls.set(method, call);
+  if (from !== undefined && call >= from) await released(method);
+}
+
+/** Wake whatever waits for this session to be cancelled or steered. */
+function changed(session) {
+  for (const waiter of session.waiters.splice(0)) waiter();
+}
+const until = (session, reached) => new Promise(resolve => {
+  const check = () => (reached() ? resolve() : session.waiters.push(check));
+  check();
+});
 
 let authenticated = false;
 let sessionsOpened = 0;
@@ -65,15 +104,15 @@ function sessionShape(session) {
     ...(scenario.models === false ? { models: undefined } : {}) };
 }
 
-function announce(session) {
-  setTimeout(() => {
-    if (scenario.noCommands) return;
-    update(session.id, { sessionUpdate: 'available_commands_update', availableCommands: scenario.defaultAgent ? defaultCommands : flujoCommands });
-  }, scenario.commandsDelayMs ?? 20);
+async function announce(session) {
+  if (scenario.noCommands) return;
+  if (scenario.holdCommands) await released('commands');
+  update(session.id, { sessionUpdate: 'available_commands_update', availableCommands: scenario.defaultAgent ? defaultCommands : flujoCommands });
 }
 
 function openSession(id, params) {
-  const session = { id, model: 'gemini-3.1-pro', level: 'low', mode: scenario.mode ?? 'default', running: undefined, cancelled: false, mcpServers: params.mcpServers };
+  const session = { id, model: 'gemini-3.1-pro', level: 'low', mode: scenario.mode ?? 'default', running: undefined, cancelled: false,
+    waiters: [], mcpServers: params.mcpServers };
   sessions.set(id, session);
   return session;
 }
@@ -89,6 +128,7 @@ async function runPrompt(id, params) {
     reply(first.id, { stopReason: 'end_turn' });
     first.id = id;
     first.steered = true;
+    changed(session);
     return;
   }
   const script = (scenario.prompts ?? [])[promptIndex++] ?? { steps: [{ text: 'Hello' }] };
@@ -98,15 +138,14 @@ async function runPrompt(id, params) {
   try {
     for (const step of script.steps ?? []) {
       if (session.cancelled) break;
-      if (step.delayMs) await sleep(step.delayMs);
       if (step.text !== undefined) update(session.id, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: step.text } });
       if (step.update) update(session.id, step.update);
       if (step.permission) {
         const outcome = await request('session/request_permission', { sessionId: session.id, ...step.permission });
         log({ event: 'permission-outcome', outcome });
       }
-      if (step.waitForCancel) while (!session.cancelled) await sleep(10);
-      if (step.waitForSteer) while (!running.steered && !session.cancelled) await sleep(10);
+      if (step.waitForCancel) await until(session, () => session.cancelled);
+      if (step.waitForSteer) await until(session, () => running.steered || session.cancelled);
       if (step.exit !== undefined) process.exit(step.exit);
       if (step.hang) await new Promise(() => {});
     }
@@ -127,12 +166,15 @@ async function handle(message) {
   }
   if (method === 'session/cancel') {
     const session = sessions.get(params.sessionId);
-    if (session) session.cancelled = true;
+    if (session) {
+      session.cancelled = true;
+      changed(session);
+    }
     return;
   }
   if (id === undefined) return;
   if (scenario.silent?.includes(method)) return;
-  if (scenario.delays?.[method]) await sleep(scenario.delays[method]);
+  await holdIfScripted(method);
   switch (method) {
     case 'initialize': {
       const capabilities = { ...initializeReply.agentCapabilities, ...(scenario.capabilities ?? {}) };
@@ -156,14 +198,13 @@ async function handle(message) {
     case 'session/new': {
       if (!authenticated) { fail(id, -32000, 'Authentication required'); return; }
       const session = openSession(randomUUID(), params);
-      if (scenario.commandsBeforeReply) announce(session);
+      if (scenario.commandsBeforeReply) void announce(session);
       if (scenario.strayDuringNew) {
         // A worker of a session nobody opened goes on with a cut turn while this one opens.
         update(scenario.strayDuringNew, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Resuming on my own.' } });
-        await sleep(50);
       }
       reply(id, sessionShape(session));
-      if (!scenario.commandsBeforeReply) announce(session);
+      if (!scenario.commandsBeforeReply) void announce(session);
       // Signed out elsewhere: from now on this agy answers "Authentication required".
       if (scenario.signedOutAfterSessions !== undefined && ++sessionsOpened >= scenario.signedOutAfterSessions) authenticated = false;
       return;
@@ -173,8 +214,9 @@ async function handle(message) {
       if (scenario.resume === 'not-found') { fail(id, -32002, `Session not found: ${params.sessionId}`); return; }
       const session = openSession(params.sessionId, params);
       reply(id, sessionShape(session));
-      announce(session);
+      // agy goes on with the cut turn before it lists its commands.
       if (scenario.autoRunAfterResume) update(session.id, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Resuming on my own.' } });
+      void announce(session);
       return;
     }
     case 'session/load': {
@@ -184,7 +226,7 @@ async function handle(message) {
       update(session.id, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Earlier answer' } });
       update(session.id, { sessionUpdate: 'tool_call', toolCallId: 'replayed', title: 'Run read_file', name: 'read_file', status: 'completed' });
       reply(id, sessionShape(session));
-      announce(session);
+      void announce(session);
       return;
     }
     case 'session/close':

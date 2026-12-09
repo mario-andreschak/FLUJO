@@ -31,9 +31,11 @@ jest.mock('@/backend/services/mcp/runtimeHomeIsolation', () => ({
 
 import { MCPService } from '@/backend/services/mcp';
 import * as configModule from '@/backend/services/mcp/config';
+import { waitUntil } from '../helpers/waitFor';
 
 const FIXTURE = path.join(__dirname, 'fixtures', 'noisyStdoutServer.mjs');
-const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+const retryScheduled = (service: MCPService, name: string) =>
+  (service as unknown as { connectionRetryTimers: Map<string, unknown> }).connectionRetryTimers.has(name);
 
 function alive(pid: number): boolean {
   try {
@@ -78,15 +80,19 @@ describe('stdio server that writes a non-JSON line to stdout', () => {
   it('keeps one process and a working connection', async () => {
     const connected = await service.connectServer('noisy');
     expect(connected).toMatchObject({ success: true });
+    const client = service.getClient('noisy');
+    expect(client).toBeDefined();
 
-    // Longer than the first reconnect delay (5 seconds).
-    await wait(7000);
-
-    expect(startedPids().filter(alive)).toHaveLength(1);
-    expect(startedPids()).toHaveLength(1);
+    // The server answers in order: its stray line comes before this reply, so by now
+    // FLUJO has seen it. Dropping the connection would have forgotten the client and
+    // scheduled a reconnect that starts a second process.
     const listed = await service.listServerTools('noisy');
     expect(listed.error).toBeUndefined();
     expect(listed.tools.map(tool => tool.name)).toEqual(['echo']);
+    expect(service.getClient('noisy')).toBe(client);
+    expect(retryScheduled(service, 'noisy')).toBe(false);
+    expect(startedPids().filter(alive)).toHaveLength(1);
+    expect(startedPids()).toHaveLength(1);
   }, 30000);
 
   it('stops the old process before reconnecting after a real transport error', async () => {
@@ -98,7 +104,10 @@ describe('stdio server that writes a non-JSON line to stdout', () => {
       .activeTransports.get('noisy');
     transport?.onerror?.(new Error('the pipe broke'));
 
-    await wait(7000);
+    // The retry waits its first backoff (5 seconds), then connects a new process.
+    await waitUntil(() => startedPids().length >= 2 && service.getClient('noisy') !== undefined, {
+      waitingFor: 'the reconnect after the transport error',
+    });
 
     expect(alive(first)).toBe(false);
     expect(startedPids().filter(alive)).toHaveLength(1);
