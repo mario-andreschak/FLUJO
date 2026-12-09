@@ -4,7 +4,11 @@ import { validatePersonaSoakNumericEvidence } from './validate-persona-soak-arti
 
 function report() {
   return {
-    runIdentity: { days: 28, activitiesPerDay: 20 },
+    runIdentity: {
+      days: 28,
+      activitiesPerDay: 20,
+      configuration: { recallSamplesPerDay: 50, eventAppendSamplesPerDay: 50 },
+    },
     metrics: Array.from({ length: 28 }, (_, index) => ({
       day: index + 1,
       residentMemoryBytes: 300 * 1024 * 1024,
@@ -17,6 +21,16 @@ function report() {
     criteria: [{ id: 'resident-memory-bound', status: 'passed' }],
   };
 }
+
+test('rejects a daily p95 taken from too few samples to be more than the slowest one', () => {
+  for (const field of ['recallSamplesPerDay', 'eventAppendSamplesPerDay']) {
+    const value = report();
+    value.runIdentity.configuration[field] = 19;
+    assert.match(validatePersonaSoakNumericEvidence(value, 'smoke').join(), new RegExp(`${field} must be at least 20`));
+    value.runIdentity.configuration[field] = 20;
+    assert.deepEqual(validatePersonaSoakNumericEvidence(value, 'acceptance'), []);
+  }
+});
 
 test('accepts the actual numeric boundaries but rejects a forged passing RSS label', () => {
   const value = report();

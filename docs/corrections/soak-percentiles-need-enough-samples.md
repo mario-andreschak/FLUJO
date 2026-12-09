@@ -14,4 +14,5 @@ with `retainedMemoryUsage`, which collects garbage first. Do not fix a flaky
 percentile by raising its limit.
 
 Enforced by:
-- `__tests__/enduringAgents/soak/evidence.test.ts`
+- `scripts/persona-soak-numeric-evidence.test.mjs`
+- `percentile` in `__tests__/enduringAgents/soak/metrics.ts`

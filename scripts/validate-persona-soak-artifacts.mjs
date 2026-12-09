@@ -20,6 +20,12 @@ export function validatePersonaSoakNumericEvidence(report, mode) {
       return ['daily numeric measurements are missing or invalid'];
     }
   }
+  const configuration = report?.runIdentity?.configuration;
+  for (const field of ['recallSamplesPerDay', 'eventAppendSamplesPerDay']) {
+    if (!Number.isInteger(configuration?.[field]) || configuration[field] < MIN_DAILY_LATENCY_SAMPLES) {
+      errors.push(`${field} must be at least ${MIN_DAILY_LATENCY_SAMPLES}: a p95 of fewer samples is just the slowest one`);
+    }
+  }
   const first = metrics[0];
   const last = metrics.at(-1);
   if (last.recallPrecision < first.recallPrecision - 0.05) errors.push('recall precision dropped by more than five percentage points');
@@ -277,9 +283,9 @@ async function validateUnchangedPersonaSoakArtifacts({ directory, expectedCommit
       !isObject(configuration)
       || !['enforce', 'warn', 'report'].includes(configuration.gatingMode)
       || !Number.isInteger(configuration.recallSamplesPerDay)
-      || configuration.recallSamplesPerDay < MIN_DAILY_LATENCY_SAMPLES
+      || configuration.recallSamplesPerDay <= 0
       || !Number.isInteger(configuration.eventAppendSamplesPerDay)
-      || configuration.eventAppendSamplesPerDay < MIN_DAILY_LATENCY_SAMPLES
+      || configuration.eventAppendSamplesPerDay <= 0
       || !Number.isSafeInteger(configuration.wallClockBudgetMs)
       || configuration.wallClockBudgetMs <= 0
       || configuration.percentileMethod !== 'nearest-rank'
