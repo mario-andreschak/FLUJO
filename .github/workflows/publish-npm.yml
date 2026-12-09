@@ -104,10 +104,12 @@ jobs:
   verify-main:
     if: ${{ !inputs.diagnose_oidc }}
     runs-on: ubuntu-latest
-    timeout-minutes: 125
+    # The gate waits for main's check on this commit and reruns its failed jobs at most twice (#1659).
+    timeout-minutes: 300
     permissions:
       contents: read
-      actions: read
+      actions: write
+      issues: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -125,6 +127,8 @@ jobs:
         run: node scripts/require-release-verification.mjs npm
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_VERIFICATION_RERUNS: '2'
+          RELEASE_VERIFICATION_WAIT_MINUTES: '285'
 
   attest:
     if: ${{ !inputs.diagnose_oidc }}

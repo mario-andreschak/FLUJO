@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { readGitHub, watchRunToSuccess } from './github-run-watch.mjs';
+import { releaseHold } from './release-hold.mjs';
 import { assertVerificationAttempt, assertVerificationJobs } from './verification-contract.mjs';
 
 const REPOSITORY = 'mario-andreschak/FLUJO';
@@ -38,11 +39,52 @@ export function selectVerificationRun(runs, revision, workflowId) {
     .sort((left, right) => right.databaseId - left.databaseId)[0];
 }
 
-export async function requireSuccessfulVerification({ revision, workflowId, listRuns, watchRun, readRunEvidence, wait = setTimeout, attempts = 12 }) {
-  for (let attempt = 0; attempt < attempts; attempt++) {
+const ACTIVE = ['queued', 'in_progress', 'waiting', 'pending', 'requested'];
+// A cancelled check is never rerun: with every main push in its own group (#1659), only a person stops one.
+const RERUNNABLE = ['failure', 'timed_out'];
+
+const refused = (run, why = '') => new Error(`Exact-commit verification ${run.databaseId} concluded ${run.conclusion}${why}; publication refused.`);
+const jobList = (jobs) => (jobs.length ? jobs.join(', ') : 'none named');
+
+export async function requireSuccessfulVerification({
+  revision, workflowId, listRuns, watchRun, readRunEvidence, wait = setTimeout, attempts = 12,
+  now = Date.now, searchDeadline, searchPause = 30_000, workflowPaused = false,
+  maxAttempts = 1, rerun, readFailedJobs = async () => [], releaseHold, report = (line) => console.warn(line),
+}) {
+  const canRerun = maxAttempts > 1 && typeof rerun === 'function';
+  const replaced = new Map();
+  let rounds = 0;
+  const giveUp = () => {
+    const asked = [...replaced.keys()];
+    if (asked.length) return new Error(`GitHub never started the rerun of exact-commit verification ${asked.join(', ')} within the publication gate budget; publication refused.`);
+    if (workflowPaused) return new Error('No exact-commit verification run appeared, and the verify workflow is disabled in GitHub Actions, so none will start. Enable it, then rerun this release; publication refused.');
+    return new Error('No successful exact-commit verification appeared within the publication gate budget.');
+  };
+  const pause = async () => {
+    if (searchDeadline === undefined) return rounds < attempts ? wait(5000) : undefined;
+    return wait(Math.max(0, Math.min(searchPause, searchDeadline - now())));
+  };
+  for (;;) {
+    if (searchDeadline === undefined ? rounds++ >= attempts : now() >= searchDeadline) throw giveUp();
     const run = selectVerificationRun(await listRuns(), revision, workflowId);
-    if (run?.status === 'completed') {
-      if (run.conclusion !== 'success') throw new Error(`Exact-commit verification ${run.databaseId} concluded ${run.conclusion}; publication refused.`);
+    if (!run) {
+      await pause();
+      continue;
+    }
+    if (ACTIVE.includes(run.status)) {
+      try {
+        await watchRun(run.databaseId);
+      } catch (error) {
+        // The usual path: the check is still running when the gate starts, then fails (#1656).
+        const settled = canRerun ? selectVerificationRun(await listRuns(), revision, workflowId) : undefined;
+        if (settled?.databaseId !== run.databaseId || settled.status !== 'completed' || settled.conclusion === 'success') throw error;
+      }
+      // Re-read the API after watch: never trust an old success, a mocked title,
+      // an unrelated check name, or a newer failed run for this same revision.
+      continue;
+    }
+    if (run.status !== 'completed') throw new Error(`Unsupported verification status ${run.status}.`);
+    if (run.conclusion === 'success') {
       if (typeof readRunEvidence !== 'function') throw new Error('Current-attempt verification job evidence is required; publication refused.');
       const evidence = await readRunEvidence(run.databaseId);
       assertVerificationAttempt(evidence?.run, { revision, workflowId, runId: run.databaseId });
@@ -53,22 +95,39 @@ export async function requireSuccessfulVerification({ revision, workflowId, list
       }
       return run.databaseId;
     }
-    if (run && ['queued', 'in_progress', 'waiting', 'pending', 'requested'].includes(run.status)) {
-      await watchRun(run.databaseId);
-      // Re-read the API after watch: never trust an old success, a mocked title,
-      // an unrelated check name, or a newer failed run for this same revision.
-    } else if (run) {
-      throw new Error(`Unsupported verification status ${run.status}.`);
-    } else if (attempt + 1 < attempts) {
-      await wait(5000);
+    const attempt = run.attempt ?? 1;
+    if ((replaced.get(run.databaseId) ?? 0) >= attempt) {
+      // GitHub still lists the attempt that was already rerun: wait for the new one instead of asking twice.
+      await pause();
+      continue;
     }
+    if (!canRerun || !RERUNNABLE.includes(run.conclusion)) {
+      throw refused(run, run.conclusion === 'cancelled' && canRerun ? ' and a cancelled check is never rerun automatically; rerun it yourself if nobody stopped it on purpose' : '');
+    }
+    const jobs = await readFailedJobs(run.databaseId, attempt);
+    if (attempt >= maxAttempts) {
+      throw new Error(`Exact-commit verification ${run.databaseId} failed on all ${maxAttempts} attempts (jobs: ${jobList(jobs)}); publication refused.`);
+    }
+    let hold;
+    try {
+      hold = typeof releaseHold === 'function' ? await releaseHold() : { held: false };
+    } catch (error) {
+      throw refused(run, `, and the release hold could not be read (${error.message}), so it was not rerun`);
+    }
+    if (hold?.held) {
+      throw refused(run, ` and was not rerun: ${String(hold.reason || `release hold #${hold.issue} is open`).replace(/\.$/, '')}`);
+    }
+    report(`Exact-commit verification ${run.databaseId} concluded ${run.conclusion} on attempt ${attempt} (failed jobs: ${jobList(jobs)}); rerunning failed jobs of run ${run.databaseId} (attempt ${attempt + 1} of ${maxAttempts}).`);
+    await rerun(run.databaseId);
+    replaced.set(run.databaseId, attempt);
   }
-  throw new Error('No successful exact-commit verification appeared within the publication gate budget.');
 }
 
-export const watchVerificationRun = ({ run, runId, deadline, wait, now }) => watchRunToSuccess({
+const waitText = (minutes) => (minutes === 120 ? 'two hours' : `${minutes} minutes`);
+
+export const watchVerificationRun = ({ run, runId, deadline, wait, now, waitMinutes = 120 }) => watchRunToSuccess({
   run, repository: REPOSITORY, runId, label: `Exact-commit verification ${runId}`, deadline,
-  late: 'Verification wait exceeded two hours.', wait, now,
+  late: `Verification wait exceeded ${waitText(waitMinutes)}.`, wait, now,
 });
 
 async function main() {
@@ -89,12 +148,41 @@ async function main() {
   const read = (args, what) => readGitHub(() => JSON.parse(exec('gh', args)), { what });
   const workflow = await read(['api', `repos/${REPOSITORY}/actions/workflows/verify.yml`], 'reading the verification workflow');
   validateVerificationWorkflow(workflow);
-  const deadline = Date.now() + 120 * 60 * 1000;
+  const waitMinutes = Number(process.env.RELEASE_VERIFICATION_WAIT_MINUTES || 120);
+  const reruns = Number(process.env.RELEASE_VERIFICATION_RERUNS || 0);
+  if (!Number.isSafeInteger(waitMinutes) || waitMinutes <= 0 || !Number.isSafeInteger(reruns) || reruns < 0 || reruns > 5) {
+    throw new Error('RELEASE_VERIFICATION_WAIT_MINUTES must be a positive whole number and RELEASE_VERIFICATION_RERUNS a whole number from 0 to 5.');
+  }
+  const deadline = Date.now() + waitMinutes * 60 * 1000;
+  const runEndpoint = (id) => `repos/${REPOSITORY}/actions/runs/${id}`;
   const runId = await requireSuccessfulVerification({
-    revision, workflowId: workflow.id,
+    revision, workflowId: workflow.id, workflowPaused: workflow.state === 'disabled_manually',
+    // Only the npm gate waits this long for GitHub to create the push run; the image and installer gates keep a short search.
+    searchDeadline: publication === 'npm' ? deadline : undefined,
+    maxAttempts: reruns + 1,
     listRuns: () => read(['run', 'list', '--repo', REPOSITORY,
       '--workflow', String(workflow.id), '--commit', revision, '--branch', 'main', '--event', 'push', '--limit', '10',
-      '--json', 'databaseId,workflowDatabaseId,headSha,headBranch,event,status,conclusion'], 'listing verification runs'),
+      '--json', 'databaseId,workflowDatabaseId,headSha,headBranch,event,status,conclusion,attempt'], 'listing verification runs'),
+    readFailedJobs: async (id, attempt) => {
+      const pages = await read(['api', `${runEndpoint(id)}/attempts/${attempt}/jobs?per_page=100`, '--paginate', '--slurp'], `reading failed jobs of verification run ${id}`);
+      return (Array.isArray(pages) ? pages : []).flatMap((page) => page?.jobs ?? [])
+        .filter((job) => ['failure', 'timed_out'].includes(job?.conclusion)).map((job) => job.name);
+    },
+    releaseHold: () => releaseHold({ repo: REPOSITORY, run: exec }),
+    rerun: async (id) => {
+      try {
+        await readGitHub(() => exec('gh', ['run', 'rerun', String(id), '--repo', REPOSITORY, '--failed']), { what: `rerunning verification run ${id}` });
+      } catch (error) {
+        // A rerun whose answer was lost, retried, then refused as already running has still started.
+        const state = await read(['api', runEndpoint(id)], `reading verification run ${id}`);
+        if (state?.status === 'completed') throw error;
+      }
+    },
+    // A rerun can hide a real race, so every one is written where the release run's page shows it.
+    report: (line) => {
+      console.log(`::warning title=Flaky main check rerun::${line}`);
+      if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- ${line}\n`);
+    },
     readRunEvidence: async (id) => {
       const endpoint = `repos/${REPOSITORY}/actions/runs/${id}`;
       const run = await read(['api', endpoint], `reading verification run ${id}`);
@@ -108,7 +196,7 @@ async function main() {
       if (current.run_attempt !== run.run_attempt) throw new Error('Verification was rerun while reading job evidence.');
       return { run, jobs: pages.flatMap((page) => page.jobs) };
     },
-    watchRun: (id) => watchVerificationRun({ run: exec, runId: id, deadline }),
+    watchRun: (id) => watchVerificationRun({ run: exec, runId: id, deadline, waitMinutes }),
   });
   console.log(`Verified ${revision}: https://github.com/${REPOSITORY}/actions/runs/${runId}`);
 }
