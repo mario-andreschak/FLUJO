@@ -2,12 +2,35 @@
 
 `npm run release` lands the version commit, starts the release run on GitHub and stops. From then on,
 the release supervisor (`.github/workflows/release-supervisor.yml`, `scripts/release-supervisor.mjs`)
-finishes the release or says why it cannot. It runs at 7, 22, 37 and 52 minutes past every hour, and
-whenever a release run ends.
+finishes the release or says why it cannot.
+
+## What starts it
+
+GitHub runs scheduled workflows hours late or not at all (on Dec 9 the 15-minute schedule did not run
+once in two and a half hours), and a run started with the built-in token starts no `workflow_run`
+follow-ups. So the supervisor does not depend on either:
+
+- **Every release workflow starts it when it ends**, however it ended: the npm release, the image, the
+  installer, Scorecard and the release evidence each end with a "Wake the release supervisor" job. That
+  job never fails, so it never turns a release run red. The full check (`verify-full.yml`) has a fixed
+  list of jobs, so it has none; the next point covers it.
+- **While a release is in flight, each run starts the next one itself** (its "Start the next supervisor
+  run" job): when the next step is due, for example when a rerun's pause ends or 10 minutes after the
+  release run passed, and otherwise 15 minutes after each check ends. It steps aside as soon as a newer supervisor run
+  shows up, so there is only ever one chain. A release counts as in flight while a run is going, a rerun or
+  start is due, or a release that passed less than 6 hours ago is still missing a piece. A release only a
+  person can move on (its issue says why) does not count, and neither does a dry run. To stop the chain,
+  open a `release-hold` issue: the supervisor then only looks every 15 minutes whether it is closed.
+- **Every push to main checks that it is awake** (`close-issues-on-push.yml`). When its last run left a
+  release in flight and no run has ended or started for 45 minutes, it starts the supervisor again and
+  opens one assigned "Release supervisor fails" issue, which the next green run closes. A version commit
+  on main, or a pushed `v*` tag (such as the one a person makes after GitHub refused it), starts the
+  supervisor at once.
+- The schedule, at 7, 22, 37 and 52 minutes past every hour, stays only as a backup.
 
 Every run reads the state from GitHub and npm (release runs, tags, packages, image and installer runs,
 release files, full checks, evidence and sweep runs, issues) and keeps nothing between runs. So running
-it again is always safe, and a fix to the supervisor merged into main takes effect within 15 minutes.
+it again is always safe, and a fix to the supervisor merged into main takes effect on its next run.
 
 ## Which versions it looks after
 

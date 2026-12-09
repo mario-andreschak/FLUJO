@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto';
+import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { GitHubLoginError, hitTimeLimit, readGitHub, reasonOf, rerunFailedJobs } from './github-run-watch.mjs';
-import { ATTENTION_LABEL, jobStartedWriting, packagesOnNpm, QUIET_ATTEMPTS, RELEASE_REPOSITORY, RELEASE_WORKFLOW } from './release-github.mjs';
+import { ATTENTION_LABEL, jobStarted, jobStartedWriting, packagesOnNpm, QUIET_ATTEMPTS, RELEASE_REPOSITORY, RELEASE_WORKFLOW, WAKE_JOB } from './release-github.mjs';
 import { releaseHold } from './release-hold.mjs';
 import { childRunToFollow, releaseTagCommit, runReleaseCommand, TAG_REFUSED, tagCommand, tagWasRefused } from './npm-release.mjs';
 import { PUBLIC_PACKAGES } from './release-packages.mjs';
@@ -26,6 +27,19 @@ export const RELEASE_PR_GRACE_MS = HOUR;
 export const COMPLETE_WITHIN_MS = 6 * HOUR;
 /** One tick stops waiting for reruns to show after this, well inside the job's 15 minutes; the next tick reads afresh. */
 export const TICK_WAIT_MS = 8 * MINUTE;
+/**
+ * While a release is in flight, every run starts the next one itself after at most this long, sooner when a pause
+ * ends earlier. GitHub runs the schedule hours late or not at all, so it is only a backup.
+ */
+export const WAKE_MS = 15 * MINUTE;
+const WAKE_FLOOR_MS = MINUTE;
+export const SUPERVISOR_WORKFLOW = 'release-supervisor.yml';
+export const SUPERVISOR_TITLE = 'Release supervisor';
+export const SUPERVISOR_FAILS_TITLE = 'Release supervisor fails';
+/** The job of a supervisor run that starts the next one; it runs only while a release is in flight. */
+export const NEXT_RUN_JOB = 'Start the next supervisor run';
+/** Main's verify starts the supervisor again, and opens an issue, when no supervisor run ended for this long while a release was in flight. */
+export const SUPERVISOR_SILENT_MS = 45 * MINUTE;
 const LABELS = Object.freeze({
   [ATTENTION_LABEL]: ['B60205', 'A release the supervisor could not finish by itself'],
   [EVIDENCE_RED_LABEL]: ['D93F0B', 'Release evidence is red after its rerun'],
@@ -68,7 +82,7 @@ export const retryPause = (attempt) => RETRY_PAUSES_MS[Math.min(Math.max(attempt
 export function planVersion(v, { now, mainSha, mainVersion }) {
   const actions = [];
   const problems = [];
-  const say = (why) => actions.push({ kind: 'wait', version: v.version, why });
+  const say = (why, dueAt) => actions.push({ kind: 'wait', version: v.version, why, ...(dueAt ? { dueAt } : {}) });
   const runs = [...(v.runs ?? [])].sort((a, b) => b.id - a.id);
   const everWrote = runs.some((run) => run.wrote);
   const active = runs.filter(isActive);
@@ -100,7 +114,7 @@ export function planVersion(v, { now, mainSha, mainVersion }) {
     } else if (raced || v.bumpAgeMs === null || v.bumpAgeMs >= START_GRACE_MS) {
       actions.push({ kind: 'dispatch-release', joinsQueue: true, version: v.version, sha: mainSha, why: `${because}; the version commit is on main` });
     } else {
-      say(`the version commit landed ${minutes(v.bumpAgeMs)} ago; the release command may still start the run`);
+      say(`the version commit landed ${minutes(v.bumpAgeMs)} ago; the release command may still start the run`, now + START_GRACE_MS - v.bumpAgeMs);
     }
     return withIssue(actions, v, problems, now);
   }
@@ -111,7 +125,7 @@ export function planVersion(v, { now, mainSha, mainVersion }) {
   }
 
   if (failed(owner)) {
-    planFailedRun(actions, problems, v, owner, { now, mainSha, mainVersion, everWrote, runs });
+    planFailedRun(actions, problems, v, owner, { now, mainSha, mainVersion, everWrote, runs, say });
     return withIssue(actions, v, problems, now);
   }
 
@@ -119,7 +133,7 @@ export function planVersion(v, { now, mainSha, mainVersion }) {
   return withIssue(actions, v, problems, now, owner);
 }
 
-function planFailedRun(actions, problems, v, owner, { now, mainSha, mainVersion, everWrote, runs }) {
+function planFailedRun(actions, problems, v, owner, { now, mainSha, mainVersion, everWrote, runs, say }) {
   const failedJobs = owner.failedJobs?.length ? ` (${owner.failedJobs.join(', ')})` : '';
   const what = `Release run ${owner.id} ended ${owner.conclusion} after ${owner.attempt} attempt${owner.attempt === 1 ? '' : 's'}${failedJobs}: ${runUrl(owner.id)}`;
   if (owner.stoppedByPerson) {
@@ -148,7 +162,7 @@ function planFailedRun(actions, problems, v, owner, { now, mainSha, mainVersion,
     const pause = retryPause(owner.attempt);
     const left = owner.completedAt + pause - now;
     if (left <= 0) actions.push({ kind: 'rerun', joinsQueue: true, runId: owner.id, attempt: owner.attempt, version: v.version, why: `${what.split(':')[0]}; rerunning its failed jobs` });
-    else actions.push({ kind: 'wait', version: v.version, why: `run ${owner.id} failed; its next rerun is in ${minutes(left)}` });
+    else say(`run ${owner.id} failed; its next rerun is in ${minutes(left)}`, owner.completedAt + pause);
     if (owner.attempt >= QUIET_ATTEMPTS) problems.push(`${what}. The supervisor keeps rerunning it with growing pauses (next after ${minutes(pause)}).`);
     return;
   }
@@ -250,12 +264,77 @@ export function planRelease(facts) {
   return actions;
 }
 
+// Starting evidence or a sweep is left out: a passed release counts below, and only for its first 6 hours.
+const STEPS = ['wait', 'rerun', 'dispatch-release', 'cancel'];
+
+/**
+ * How long until the next run should start, or null when no release waits on the supervisor: then a workflow that ends,
+ * the schedule or a person starts it. A version only a person can move on (its issue says why) does not count.
+ */
+export function nextWake(facts, actions) {
+  const due = actions.filter((action) => action.dueAt).map((action) => action.dueAt);
+  let inFlight = actions.some((action) => STEPS.includes(action.kind));
+  for (const v of facts.versions ?? []) {
+    const owner = releaseOwner(v.runs ?? []);
+    if (!green(owner)) continue;
+    const running = [v.children?.installer, v.children?.image, ...FULL_CHECKS.map((workflow) => v.fullChecks?.[workflow]), ...(v.evidence ?? []), ...(v.sweeps ?? [])].some(isActive);
+    const recent = facts.now - owner.completedAt < COMPLETE_WITHIN_MS;
+    const followUps = recent && ['evidence', 'sweeps'].some((kind) => !(v[kind] ?? []).some((run) => run.ran && run.createdAt >= owner.completedAt));
+    if (followUps) due.push(owner.completedAt + FOLLOW_UP_GRACE_MS);
+    if (running || followUps || (recent && missingPieces(v, owner).length > 0)) inFlight = true;
+  }
+  if (!inFlight) return null;
+  return Math.max(WAKE_FLOOR_MS, Math.min(WAKE_MS, ...due.filter((at) => at > facts.now).map((at) => at - facts.now)));
+}
+
+/**
+ * Why the supervisor stopped waking up, or null while it is fine: a release was in flight when its last run ended
+ * (that run started its next-run job), and no run ended or is going since SUPERVISOR_SILENT_MS. A run stuck in the
+ * queue that long counts as silent too.
+ */
+export function supervisorSilence({ runs, lastStartedNext, now }) {
+  const own = runs.filter((item) => item.display_title === SUPERVISOR_TITLE);
+  if (own.some((item) => isActive(item) && now - time(item.created_at) < SUPERVISOR_SILENT_MS)) return null;
+  const [last] = own.filter((item) => item.status === 'completed').sort((a, b) => b.id - a.id);
+  if (!last || !lastStartedNext(last) || now - time(last.updated_at) < SUPERVISOR_SILENT_MS) return null;
+  return `No release supervisor run has ended since ${last.updated_at} (${minutes(now - time(last.updated_at))} ago), although a release was in flight then: ${runUrl(last.id)}`;
+}
+
+/** Run on every push to main: starts the supervisor again when it stopped waking up, and says so in one assigned issue. Never fails the check. */
+export async function checkSupervisorAwake({ run, now = Date.now(), wait, log = console.log, push = {} }) {
+  try {
+    const runs = await workflowRuns(run, SUPERVISOR_WORKFLOW, '', wait);
+    const jobsOf = new Map();
+    const repo = ['--repo', RELEASE_REPOSITORY];
+    // A version commit or a release tag starts a release step that no running chain may be waiting for (#1683).
+    if (push.refType === 'tag' || (push.message ?? '').startsWith('Bump version to ')) {
+      await readGitHub(() => run('gh', ['workflow', 'run', SUPERVISOR_WORKFLOW, ...repo, '--ref', 'main']), { what: 'starting the release supervisor', wait });
+      return log(`${push.refType === 'tag' ? 'A tag' : 'A version commit'} arrived; the release supervisor was started.`);
+    }
+    for (const item of runs.filter((entry) => entry.status === 'completed' && entry.display_title === SUPERVISOR_TITLE).sort((a, b) => b.id - a.id).slice(0, 1)) {
+      jobsOf.set(item.id, (await api(run, `actions/runs/${item.id}/jobs?per_page=100`, `reading the jobs of run ${item.id}`, wait)).jobs ?? []);
+    }
+    const why = supervisorSilence({ runs, now, lastStartedNext: (item) => (jobsOf.get(item.id) ?? []).some((job) => job.name === NEXT_RUN_JOB && !['skipped', 'cancelled'].includes(job.conclusion)) });
+    if (!why) return log('The release supervisor is awake.');
+    log(`::warning::${why}`);
+    await readGitHub(() => run('gh', ['workflow', 'run', SUPERVISOR_WORKFLOW, ...repo, '--ref', 'main']), { what: 'starting the release supervisor', wait });
+    const open = await readGitHub(() => JSON.parse(run('gh', ['issue', 'list', ...repo, '--state', 'open', '--search', `"${SUPERVISOR_FAILS_TITLE}" in:title`, '--json', 'number,title'])),
+      { what: 'listing supervisor issues', wait });
+    if (open.some((issue) => issue.title === SUPERVISOR_FAILS_TITLE)) return log('It was started again; its issue is already open.');
+    await readGitHub(() => run('gh', ['issue', 'create', ...repo, '--title', SUPERVISOR_FAILS_TITLE, '--assignee', OWNER, '--body',
+      `${why}.\n\nNothing woke it, so a push to main started it again just now. It closes this issue by itself once it runs green again.`]), { what: 'opening the supervisor issue', wait });
+    log('It was started again, and an issue says so.');
+  } catch (error) {
+    log(`::warning::Could not check whether the release supervisor is awake (${reasonOf(error)}); the next push to main checks again.`);
+  }
+}
+
 const issueBody = (action, hash) => [
   `The release supervisor (docs/release-supervisor.md) could not finish ${action.version} by itself yet.`,
   '',
   ...action.problems.map((problem) => `- ${problem}`),
   '',
-  'It checks again every 15 minutes, keeps retrying where retrying can help, and closes this issue once the release is complete.',
+  'It checks again whenever a release workflow ends and, while the release is in flight, at least every 15 minutes. It keeps retrying where retrying can help, and closes this issue once the release is complete.',
   'To stop every automatic rerun and dispatch, open an issue with the `release-hold` label.',
   `<!-- release-supervisor:${hash} -->`,
 ].join('\n');
@@ -345,7 +424,7 @@ const attemptJobs = async ({ run, runId, attempt, wait }) => (await api(run, `ac
 const failedNames = (jobs) => jobs.filter((job) => ['failure', 'timed_out', 'cancelled'].includes(job.conclusion)).map((job) => job.name);
 const failedJobNames = async (input) => failedNames(await attemptJobs(input));
 /** Whether the newest attempt ran a job itself: jobs it took over from the attempt before started before it did. */
-const ranInAttempt = (item, jobs) => jobs.some((job) => (Array.isArray(job.steps) ? job.steps.length > 0 : !['queued', 'waiting'].includes(job.status)) && job.started_at
+const ranInAttempt = (item, jobs) => jobs.some((job) => job.name !== WAKE_JOB && (Array.isArray(job.steps) ? job.steps.length > 0 : !['queued', 'waiting'].includes(job.status)) && job.started_at
   && Date.parse(job.started_at) >= Date.parse(item.run_started_at ?? item.created_at));
 
 /**
@@ -391,7 +470,7 @@ export async function readVersionFacts({ run, version, mainSha, releaseRuns, evi
     const jobs = (await api(run, `actions/runs/${item.id}/jobs?filter=all&per_page=100`, `reading the jobs of run ${item.id}`, wait)).jobs ?? [];
     const attempt = await attemptFacts({ run, item, wait });
     runs.push({ ...runFacts(item), sha: item.head_sha, titleSha: RELEASE_TITLE.exec(item.display_title)[2], wrote: jobs.some(jobStartedWriting),
-      started: jobs.some((job) => job.started_at && !['queued', 'waiting'].includes(job.status)), label: `Release run ${item.id}`,
+      started: jobs.some(jobStarted), label: `Release run ${item.id}`,
       ...attempt, tagRefused: attempt.failedJobs.includes('finalize')
         && await readGitHub(() => tagWasRefused({ run, runId: item.id, attempt: item.run_attempt ?? 1 }), { what: `reading why run ${item.id} stopped`, wait }) });
   }
@@ -493,10 +572,21 @@ export async function readReleaseFacts({ run, onNpm = packagesOnNpm, published =
   };
 }
 
+/** Hands the next-run job its wait in seconds; with nothing in flight it is skipped. */
+function writeWake(delayMs, file = process.env.GITHUB_OUTPUT) {
+  const lines = delayMs === null ? 'in_flight=false\n' : `in_flight=true\nwake_after_seconds=${Math.round(delayMs / 1000)}\n`;
+  if (file) appendFileSync(file, lines);
+  console.log(delayMs === null ? 'No release is in flight; nothing starts the next run.' : `A release is in flight; the next run starts in ${minutes(delayMs)}.`);
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const dryRun = process.argv.includes('--dry-run') || process.env.SUPERVISOR_DRY_RUN === 'true';
   const run = (command, args, options) => runReleaseCommand(command, args, options);
-  readReleaseFacts({ run })
-    .then(async (facts) => act({ run, facts, actions: planRelease(facts), dryRun }))
-    .catch((error) => { console.error(`The release supervisor failed: ${error.message}`); process.exitCode = 1; });
+  const push = { refType: process.env.GITHUB_REF_TYPE, message: process.env.HEAD_COMMIT_MESSAGE };
+  const tick = process.argv.includes('--check-awake') ? checkSupervisorAwake({ run, push }) : readReleaseFacts({ run }).then(async (facts) => {
+    const actions = planRelease(facts);
+    writeWake(nextWake(facts, actions));
+    await act({ run, facts, actions, dryRun });
+  });
+  tick.catch((error) => { console.error(`The release supervisor failed: ${error.message}`); process.exitCode = 1; });
 }
