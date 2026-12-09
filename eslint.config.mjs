@@ -115,7 +115,6 @@ export default defineConfig([
       'flujo/disable-needs-reason': 'error',
       'flujo/no-double-cast': 'error',
       'flujo/no-node-vm': 'error',
-      'flujo/create-require-through-reflect': 'error',
       'flujo/no-sync-fs': 'error',
       'flujo/single-tool-approval-gate': 'error',
       'flujo/mcp-feature-defaults': 'error',
@@ -153,6 +152,14 @@ export default defineConfig([
     rules: {
       'react-hooks/refs': 'off',
       'flujo/no-double-cast': 'off',
+    },
+  },
+  {
+    // Webpack bundles every module under src/, .mjs and .cjs included (#1641).
+    files: ['src/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}'],
+    plugins: { flujo },
+    rules: {
+      'flujo/create-require-through-reflect': 'error',
     },
   },
   {
