@@ -155,6 +155,14 @@ export default defineConfig([
     },
   },
   {
+    // Webpack bundles every module under src/, .mjs and .cjs included (#1641).
+    files: ['src/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}'],
+    plugins: { flujo },
+    rules: {
+      'flujo/create-require-through-reflect': 'error',
+    },
+  },
+  {
     files: ['src/**/*.{js,jsx,ts,tsx}'],
     ignores: ['src/utils/mcp/startupFailureHint.ts'],
     rules: {

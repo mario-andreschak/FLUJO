@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url';
 export const STUB_MODEL_ID = 'journey-stub';
 export const STUB_TEST_REPLY = 'Hello from the local stub model.';
 export const STUB_FINAL_PREFIX = 'The tool answered:';
+/** Code mode's tool (#1448): a user message that starts "run_tool_script: <program>" runs that program through it. */
+export const STUB_SCRIPT_TOOL = 'run_tool_script';
 /** Goal turns (#1225) the stub works through before it says the goal is met. */
 export const STUB_GOAL_ROUNDS = 2;
 export const STUB_GOAL_DONE = 'GOAL ACHIEVED';
@@ -27,8 +29,9 @@ function text(content) {
 
 /**
  * Decide the next assistant message. With tools on offer and no tool result since the last user
- * message, it calls the tool the user named (`use <tool>`), or the first tool whose name ends with
- * a preferred suffix. Once a tool result is in, it answers in words and quotes that result.
+ * message, it runs the program of a message that starts "run_tool_script:" in code mode, calls the
+ * tool the user named (`use <tool>`), or the first tool whose name ends with a preferred suffix.
+ * Once a tool result is in, it answers in words and quotes that result.
  * A FLUJO goal turn ("Goal (round N): …") gets one tool call per round, and from round
  * STUB_GOAL_ROUNDS on the reply ends with the line GOAL ACHIEVED.
  */
@@ -67,6 +70,9 @@ export function planCompletion(body, { preferredTools = ['get_allowed_directorie
   const diagnostic = tools.find((candidate) => candidate.name.endsWith('verify_tool_round_trip'));
   const requestId = /requestId "([^"]+)"/.exec(userText)?.[1];
   if (diagnostic && requestId) return call(diagnostic.name, { requestId, payload: { values: [2, 3] } });
+
+  const program = new RegExp(`^\\s*${STUB_SCRIPT_TOOL}:\\s*([\\s\\S]+)$`).exec(userText)?.[1].trim();
+  if (program && tools.some((candidate) => candidate.name === STUB_SCRIPT_TOOL)) return call(STUB_SCRIPT_TOOL, { code: program });
 
   const named = /\buse\s+(?:the\s+)?(?:tool\s+)?[`"']?([A-Za-z0-9_.:-]+)/i.exec(userText)?.[1];
   const tool = (named && tools.find((candidate) => candidate.name === named || candidate.name.endsWith(`_${named}`) || candidate.name.endsWith(`__${named}`)))

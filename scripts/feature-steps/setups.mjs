@@ -69,6 +69,17 @@ export function appAgent(id, name, server) {
   return aiAgent(id, name, [node(`${id}-app`, 'mcp', { boundServer: server, enabledTools: ['hello'] }, server)], [edge(`${id}-ai`, `${id}-app`, 'mcp')]);
 }
 
+/** An agent whose AI step always offers code mode (`run_tool_script`) over one Connected App. */
+export function codeModeAgent(id, name, server) {
+  const agent = appAgent(id, name, server);
+  return {
+    ...agent,
+    nodes: agent.nodes.map((step) => (step.id === `${id}-ai`
+      ? { ...step, data: { ...step.data, properties: { ...step.data.properties, codeMode: 'on' } } }
+      : step)),
+  };
+}
+
 const flowById = async (baseUrl, id) => api(baseUrl, `/api/flow/${encodeURIComponent(id)}`).catch(() => null);
 const flowStep = (flow, type) => flow?.nodes.find((candidate) => candidate.type === type);
 
@@ -115,6 +126,15 @@ export const SETUPS = {
     provides: 'the local stand-in model, which the built-in FLUJO agent adopts as its AI',
     async before({ baseUrl, stub }) {
       await connectStubModel({ baseUrl, stub });
+      return {};
+    },
+  },
+  'agents-code-mode-run.json': {
+    provides: 'the stand-in model, a local app "hello-app" and an agent "Code mode helper" whose AI step has code mode on',
+    async before({ baseUrl, stub, root }) {
+      await connectStubModel({ baseUrl, stub });
+      await addHelloApp(baseUrl, root, 'hello-app');
+      await api(baseUrl, '/api/flow', codeModeAgent('code-mode-helper', 'Code mode helper', 'hello-app'));
       return {};
     },
   },

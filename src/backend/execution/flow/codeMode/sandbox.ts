@@ -1,6 +1,6 @@
 import os from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
+import * as nodeModule from 'node:module';
 import { Worker } from 'node:worker_threads';
 import { SANDBOX_WORKER_SOURCE } from './sandboxWorkerSource';
 import type { ScriptBinding } from './codeModeTool';
@@ -154,7 +154,8 @@ let modulePaths: SandboxModulePaths | undefined;
 /** The installed QuickJS files, found from the app folder like the other bundled runtimes. */
 function sandboxModulePaths(): SandboxModulePaths {
   if (modulePaths) return modulePaths;
-  const requireFromApp = createRequire(path.join(process.cwd(), 'package.json'));
+  const nativeCreateRequire: typeof nodeModule.createRequire = Reflect.get(nodeModule, 'createRequire');
+  const requireFromApp = nativeCreateRequire(path.join(process.cwd(), 'package.json'));
   modulePaths = {
     corePath: requireFromApp.resolve('quickjs-emscripten-core'),
     variantPath: requireFromApp.resolve('@jitl/quickjs-wasmfile-release-sync'),
