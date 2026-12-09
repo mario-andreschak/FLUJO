@@ -56,6 +56,9 @@ for (const [label, mutate, why] of [
   ['a group this check cannot read', value => { value.concurrency.group = "verify-${{ hashFiles('package.json') }}"; }, /cannot evaluate/],
   // #1685: run numbers are public, so a pull request from a branch named "101" took the version check's group.
   ['groups named by the bare run number', value => { value.concurrency.group = RELEASE_SAFE_GROUP.replace("format('main run {0}', github.run_id)", 'github.run_id'); }, /from a branch named "101" would share the version group/],
+  ['a group that uses the branch name twice', value => { value.concurrency.group = RELEASE_SAFE_GROUP + '-${{ github.head_ref }}'; }, /uses the branch name more than once/],
+  ['a group chosen by a test on the branch name', value => { value.concurrency.group = RELEASE_SAFE_GROUP.replace('github.head_ref ||', "(startsWith(github.head_ref, 'zz') && 'main push') || github.head_ref ||"); }, /from a branch named "zz" would share the merge group/],
+  ['a main group a branch with a leading dash could have', value => { value.concurrency.group = RELEASE_SAFE_GROUP.replace("'main push'", "'-mainpush'"); }, /from a branch named "-mainpush" would share the merge group/],
   ['run groups whose name a branch can have', value => { value.concurrency.group = RELEASE_SAFE_GROUP.replace("'main run {0}'", "'main-run-{0}'"); }, /from a branch named "main-run-101" would share the version group/],
 ]) test('reject ' + label, () => {
   const value = actual(); mutate(value);

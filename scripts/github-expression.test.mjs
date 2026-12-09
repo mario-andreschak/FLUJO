@@ -43,6 +43,7 @@ test('anything this check cannot read is refused, never guessed', () => {
   assert.throws(() => evaluateWorkflowValue("${{ format('{1}', github.run_id) }}", { github }), /has no argument 1/);
   assert.throws(() => evaluateWorkflowValue("${{ format('{x}', github.run_id) }}", { github }), /brace that is not a placeholder/);
   assert.throws(() => evaluateWorkflowValue('${{ format() }}', { github }), /0 arguments instead of at least 1/);
+  assert.throws(() => evaluateWorkflowValue("${{ format('{0}', github.event) }}", { github }), /list or object cannot be used as text/);
   assert.throws(() => evaluateWorkflowValue('${{ github.run_id > 1 }}', { github }), /cannot read/);
   assert.throws(() => evaluateWorkflowValue('${{ (github.run_id }}', { github }), /missing/);
   assert.throws(() => evaluateWorkflowValue('${{ github.missing }}', { github }), /reads github.missing, which this check cannot evaluate/);

@@ -28,7 +28,11 @@ function toNumber(value) {
   if (typeof value === 'number') return value;
   return typeof value === 'string' && JSON_NUMBER.test(value) ? Number(value) : NaN;
 }
-const text = (value) => (value === null || value === undefined ? '' : String(value));
+function text(value) {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'object') throw new Error('A list or object cannot be used as text here; this check does not guess how GitHub writes it.');
+  return String(value);
+}
 
 function equal(left, right) {
   if (typeof left === 'string' && typeof right === 'string') return left.toLowerCase() === right.toLowerCase();

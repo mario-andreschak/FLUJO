@@ -19,7 +19,10 @@ What is guaranteed now:
   branch name, and run numbers are public, so a branch named like one used to
   take that run's group and cancel a release's check (#1685). Every main-side
   group name now holds a space (`main run 48400000000`, `main push`), which no
-  branch name can contain.
+  branch name can contain. This holds for every pull request that leaves
+  `verify.yml` as it is: a pull request runs the workflow file from its own
+  branch, so one that edits the group can still join a main-side group. Such a
+  change shows in its diff and fails this check.
 
 When the release supervisor starts a release at main's newer head, that commit
 is not a version commit and its waiting check can be replaced. The release
