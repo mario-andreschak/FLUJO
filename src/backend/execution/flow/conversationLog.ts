@@ -822,6 +822,10 @@ export function repairDanglingToolCalls(
     // The same for a Human step: the node applies the saved answer when it resumes.
     || !!state.humanTask?.decision;
   if (intentionallyPending) return [];
+  // Continue leaves the debugger before the run picks up its parked calls, so
+  // the run is already `running` here. Those calls are still waiting, not lost
+  // (#1649). A stopped run never runs them, so it answers them like any other.
+  const parked = new Set(state.status === 'running' ? (state.debugPendingToolCalls ?? []).map((call) => call.id) : []);
 
   const messages = state.messages ?? [];
   if (messages.length === 0) return [];
@@ -844,7 +848,7 @@ export function repairDanglingToolCalls(
     rebuilt.push(m);
     const toolCalls = (m as { tool_calls?: Array<{ id?: string }> }).tool_calls;
     if (m.role !== 'assistant' || !Array.isArray(toolCalls) || toolCalls.length === 0) continue;
-    const unanswered = toolCalls.filter((tc) => !!tc.id && !answered.has(tc.id));
+    const unanswered = toolCalls.filter((tc) => !!tc.id && !answered.has(tc.id) && !parked.has(tc.id));
     if (unanswered.length === 0) continue;
     // Copy this turn's existing contiguous tool-result block first so the
     // synthetic results are appended AFTER them.
