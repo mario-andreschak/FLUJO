@@ -1,0 +1,2535 @@
+{
+  "description": "session/cancel during a stream, a pending permission and a running tool; a second prompt while one runs (steering).",
+  "recordedWith": "agy 1.5.22 (Windows x64), API-key mode, local stand-in model",
+  "messages": [
+    {
+      "direction": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+          "protocolVersion": 1,
+          "clientCapabilities": {
+            "fs": {
+              "readTextFile": false,
+              "writeTextFile": false
+            },
+            "terminal": false
+          },
+          "clientInfo": {
+            "name": "flujo-acp-probe",
+            "title": "FLUJO ACP probe",
+            "version": "0.0.1"
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "result": {
+          "protocolVersion": 1,
+          "agentCapabilities": {
+            "loadSession": true,
+            "load_session": true,
+            "promptCapabilities": {
+              "image": true,
+              "audio": false,
+              "embeddedContext": true
+            },
+            "sessionCapabilities": {
+              "resume": {},
+              "close": {},
+              "load": {},
+              "list": {},
+              "additionalDirectories": {}
+            },
+            "session_capabilities": {
+              "resume": {},
+              "close": {},
+              "load": {},
+              "list": {},
+              "additionalDirectories": {}
+            },
+            "auth": {
+              "logout": {}
+            },
+            "_meta": {
+              "antigravity": {
+                "tier": true,
+                "systemPrompt": {
+                  "append": true
+                }
+              }
+            }
+          },
+          "agentInfo": {
+            "name": "Antigravity ACP Server",
+            "version": "1.5.22"
+          },
+          "authMethods": [
+            {
+              "id": "oauth-personal",
+              "name": "Log in with Google",
+              "description": "Log in with your Google account"
+            },
+            {
+              "id": "oauth-business",
+              "name": "Log in with Gemini Enterprise",
+              "description": "Log in with your Gemini Enterprise account"
+            },
+            {
+              "id": "gemini-api-key",
+              "name": "Gemini API key",
+              "description": "Use an API key with Gemini Developer API"
+            },
+            {
+              "id": "agent-platform",
+              "name": "Gemini Enterprise Agent Platform",
+              "description": "Use Gemini Enterprise Agent Platform (formerly Vertex AI) with Application Default Credentials"
+            }
+          ]
+        },
+        "id": 1
+      }
+    },
+    {
+      "direction": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "authenticate",
+        "params": {
+          "methodId": "gemini-api-key"
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "result": {},
+        "id": 2
+      }
+    },
+    {
+      "direction": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "session/new",
+        "params": {
+          "cwd": "<probe>\\work\\09-cancel-and-steer",
+          "mcpServers": [
+            {
+              "type": "http",
+              "name": "flujo",
+              "url": "http://127.0.0.1:59899/mcp/8ba3a51c8445acd526d3afba",
+              "headers": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "result": {
+          "sessionId": "20133063-cf62-415b-ada6-1297b44cf8a8",
+          "models": {
+            "availableModels": [
+              {
+                "modelId": "gemini-4-neon-high",
+                "name": "Gemini 4 Neon (High)"
+              },
+              {
+                "modelId": "gemini-4-neon-xhigh",
+                "name": "Gemini 4 Neon (XHigh)"
+              },
+              {
+                "modelId": "gemini-4-neon-medium",
+                "name": "Gemini 4 Neon (Medium)"
+              },
+              {
+                "modelId": "gemini-4-neon-low",
+                "name": "Gemini 4 Neon (Low)"
+              },
+              {
+                "modelId": "gemini-4-carbon-high",
+                "name": "Gemini 4 Carbon (High)"
+              },
+              {
+                "modelId": "gemini-4-carbon-medium",
+                "name": "Gemini 4 Carbon (Medium)"
+              },
+              {
+                "modelId": "gemini-4-carbon-low",
+                "name": "Gemini 4 Carbon (Low)"
+              },
+              {
+                "modelId": "gemini-4-hydrogen-high",
+                "name": "Gemini 4 Hydrogen (High)"
+              },
+              {
+                "modelId": "gemini-4-hydrogen-xhigh",
+                "name": "Gemini 4 Hydrogen (XHigh)"
+              },
+              {
+                "modelId": "gemini-4-hydrogen-medium",
+                "name": "Gemini 4 Hydrogen (Medium)"
+              },
+              {
+                "modelId": "gemini-4-hydrogen-low",
+                "name": "Gemini 4 Hydrogen (Low)"
+              },
+              {
+                "modelId": "gemini-4-argon-high",
+                "name": "Gemini 4 Argon (High)"
+              },
+              {
+                "modelId": "gemini-4-argon-medium",
+                "name": "Gemini 4 Argon (Medium)"
+              },
+              {
+                "modelId": "gemini-4-argon-low",
+                "name": "Gemini 4 Argon (Low)"
+              },
+              {
+                "modelId": "gemini-3.8-flash-high",
+                "name": "Gemini 3.8 Flash (High)"
+              },
+              {
+                "modelId": "gemini-3.8-flash-medium",
+                "name": "Gemini 3.8 Flash (Medium)"
+              },
+              {
+                "modelId": "gemini-3.8-flash-low",
+                "name": "Gemini 3.8 Flash (Low)"
+              },
+              {
+                "modelId": "gemini-3.7-flash-high",
+                "name": "Gemini 3.7 Flash (High)"
+              },
+              {
+                "modelId": "gemini-3.7-flash-medium",
+                "name": "Gemini 3.7 Flash (Medium)"
+              },
+              {
+                "modelId": "gemini-3.7-flash-low",
+                "name": "Gemini 3.7 Flash (Low)"
+              },
+              {
+                "modelId": "gemini-3.6-flash-high",
+                "name": "Gemini 3.6 Flash (High)"
+              },
+              {
+                "modelId": "gemini-3.6-flash-medium",
+                "name": "Gemini 3.6 Flash (Medium)"
+              },
+              {
+                "modelId": "gemini-3.6-flash-low",
+                "name": "Gemini 3.6 Flash (Low)"
+              },
+              {
+                "modelId": "gemini-3.1-pro-high",
+                "name": "Gemini 3.1 Pro (High)"
+              },
+              {
+                "modelId": "gemini-3.1-pro-low",
+                "name": "Gemini 3.1 Pro (Low)"
+              }
+            ],
+            "currentModelId": "gemini-3.1-pro-low"
+          },
+          "modes": {
+            "currentModeId": "default",
+            "availableModes": [
+              {
+                "id": "default",
+                "name": "Default",
+                "description": "Ask before edits and commands, per your permission settings."
+              },
+              {
+                "id": "accept-edits",
+                "name": "Accept edits",
+                "description": "Approve file edits in the workspace without asking."
+              },
+              {
+                "id": "plan",
+                "name": "Plan",
+                "description": "Plan carefully before executing a task."
+              }
+            ]
+          },
+          "configOptions": [
+            {
+              "id": "model",
+              "name": "Model",
+              "category": "model",
+              "type": "select",
+              "currentValue": "gemini-3.1-pro",
+              "options": [
+                {
+                  "value": "gemini-4-neon",
+                  "name": "Gemini 4 Neon"
+                },
+                {
+                  "value": "gemini-4-carbon",
+                  "name": "Gemini 4 Carbon"
+                },
+                {
+                  "value": "gemini-4-hydrogen",
+                  "name": "Gemini 4 Hydrogen"
+                },
+                {
+                  "value": "gemini-4-argon",
+                  "name": "Gemini 4 Argon"
+                },
+                {
+                  "value": "gemini-3.8-flash",
+                  "name": "Gemini 3.8 Flash"
+                },
+                {
+                  "value": "gemini-3.7-flash",
+                  "name": "Gemini 3.7 Flash"
+                },
+                {
+                  "value": "gemini-3.6-flash",
+                  "name": "Gemini 3.6 Flash"
+                },
+                {
+                  "value": "gemini-3.1-pro",
+                  "name": "Gemini 3.1 Pro"
+                }
+              ]
+            },
+            {
+              "id": "thought_level",
+              "name": "Thinking Level",
+              "category": "thought_level",
+              "type": "select",
+              "currentValue": "low",
+              "options": [
+                {
+                  "value": "low",
+                  "name": "Low"
+                },
+                {
+                  "value": "high",
+                  "name": "High"
+                }
+              ]
+            },
+            {
+              "id": "mode",
+              "name": "Mode",
+              "category": "mode",
+              "type": "select",
+              "currentValue": "default",
+              "options": [
+                {
+                  "value": "default",
+                  "name": "Default",
+                  "description": "Ask before edits and commands, per your permission settings."
+                },
+                {
+                  "value": "accept-edits",
+                  "name": "Accept edits",
+                  "description": "Approve file edits in the workspace without asking."
+                },
+                {
+                  "value": "plan",
+                  "name": "Plan",
+                  "description": "Plan carefully before executing a task."
+                }
+              ]
+            }
+          ]
+        },
+        "id": 3
+      }
+    },
+    {
+      "direction": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 4,
+        "method": "session/prompt",
+        "params": {
+          "sessionId": "20133063-cf62-415b-ada6-1297b44cf8a8",
+          "prompt": [
+            {
+              "type": "text",
+              "text": "CASE:hang please answer"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "20133063-cf62-415b-ada6-1297b44cf8a8",
+          "update": {
+            "sessionUpdate": "available_commands_update",
+            "availableCommands": [
+              {
+                "name": "goal",
+                "description": "Run until the specified goal is completely finished."
+              },
+              {
+                "name": "compact",
+                "description": "Compact the conversation now (summarize history to free up the context window)."
+              },
+              {
+                "name": "schedule",
+                "description": "Run an instruction on a recurring schedule or as a one-time timer."
+              },
+              {
+                "name": "browser",
+                "description": "Invoke a browser agent for web tasks."
+              },
+              {
+                "name": "plan",
+                "description": "Plan carefully before executing a task."
+              },
+              {
+                "name": "grill-me",
+                "description": "Interview me to align on a plan."
+              },
+              {
+                "name": "learn",
+                "description": "Reflect on recent successes or corrections to capture reusable skills or rules."
+              },
+              {
+                "name": "agy-customizations",
+                "description": "Comprehensive guide and reference for the Antigravity Customization System. Use to explain how customizations work, their loading priority, discovery mechanisms, and to guide the creation of skills, rules, plugins, hooks, and MCP servers."
+              },
+              {
+                "name": "antigravity-guide",
+                "description": "Provides a comprehensive guide, quick reference, and sitemap for Google Antigravity (AGY), including the Antigravity CLI (agy), Antigravity 2.0, Antigravity IDE, Python SDK, slash commands, keybindings, and customizations (skills, rules, MCP, sidecars). Activate this skill when the user asks questions about how to use, configure, or customize Antigravity, AGY, the agy CLI, the Antigravity IDE, or Antigravity 2.0."
+              },
+              {
+                "name": "run-workflow",
+                "description": "How to write and run a dynamic workflow script with the `run_workflow` tool: a Python script that orchestrates many agents with `agent`, `parallel`, `pipeline`, and `phase`. Use when a task splits into many independent or staged pieces of agent work (fan out over files, modules, bugs, or review angles, then aggregate), or when the user asks for a workflow. Don't use for a single delegated task (use a subagent) or for legacy workflow files (see migrate-workflows)."
+              },
+              {
+                "name": "swarm",
+                "description": "(Preview & Quota Heavy) Run a swarm: several agents working in parallel on one task, each in its own conversation, collaborating through a shared message board. Use when the work splits into pieces that can be done at the same time, or when a second pair of eyes should check the first pair's work."
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "20133063-cf62-415b-ada6-1297b44cf8a8",
+          "update": {
+            "sessionUpdate": "usage_update",
+            "used": 0,
+            "size": 1048576
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "20133063-cf62-415b-ada6-1297b44cf8a8",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+              "type": "text",
+              "text": "partial answer before the hang"
+            }
+          }
+        }
+      }
+    },
+    {
+      "direction": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/cancel",
+        "params": {
+          "sessionId": "20133063-cf62-415b-ada6-1297b44cf8a8"
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "result": {
+          "stopReason": "cancelled"
+        },
+        "id": 4
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "20133063-cf62-415b-ada6-1297b44cf8a8",
+          "update": {
+            "sessionUpdate": "session_info_update",
+            "title": "Cancel Probe"
+          }
+        }
+      }
+    },
+    {
+      "direction": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 5,
+        "method": "session/prompt",
+        "params": {
+          "sessionId": "20133063-cf62-415b-ada6-1297b44cf8a8",
+          "prompt": [
+            {
+              "type": "text",
+              "text": "CASE:after are you still there?"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "20133063-cf62-415b-ada6-1297b44cf8a8",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+              "type": "text",
+              "text": "After-cancel reply; history=[\"user:<USER_REQUEST>\\nCASE:hang please answer\\n</USER_REQUEST>\\n<ADDI\",\"user:<USER_REQUEST>\\nCASE:after are you still there?\\n</USER_REQUES\"]"
+            }
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "20133063-cf62-415b-ada6-1297b44cf8a8",
+          "update": {
+            "sessionUpdate": "usage_update",
+            "used": 127,
+            "size": 1048576
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "result": {
+          "stopReason": "end_turn",
+          "usage": {
+            "inputTokens": 120,
+            "outputTokens": 7,
+            "cachedReadTokens": 0,
+            "cachedWriteTokens": 0,
+            "thoughtTokens": 0,
+            "totalTokens": 127
+          }
+        },
+        "id": 5
+      }
+    },
+    {
+      "direction": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 6,
+        "method": "session/new",
+        "params": {
+          "cwd": "<probe>\\work\\09-cancel-and-steer",
+          "mcpServers": [
+            {
+              "type": "http",
+              "name": "flujo",
+              "url": "http://127.0.0.1:59899/mcp/8ba3a51c8445acd526d3afba",
+              "headers": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "result": {
+          "sessionId": "25fda0d8-f95c-40ff-9abe-fef09c802162",
+          "models": {
+            "availableModels": [
+              {
+                "modelId": "gemini-4-neon-high",
+                "name": "Gemini 4 Neon (High)"
+              },
+              {
+                "modelId": "gemini-4-neon-xhigh",
+                "name": "Gemini 4 Neon (XHigh)"
+              },
+              {
+                "modelId": "gemini-4-neon-medium",
+                "name": "Gemini 4 Neon (Medium)"
+              },
+              {
+                "modelId": "gemini-4-neon-low",
+                "name": "Gemini 4 Neon (Low)"
+              },
+              {
+                "modelId": "gemini-4-carbon-high",
+                "name": "Gemini 4 Carbon (High)"
+              },
+              {
+                "modelId": "gemini-4-carbon-medium",
+                "name": "Gemini 4 Carbon (Medium)"
+              },
+              {
+                "modelId": "gemini-4-carbon-low",
+                "name": "Gemini 4 Carbon (Low)"
+              },
+              {
+                "modelId": "gemini-4-hydrogen-high",
+                "name": "Gemini 4 Hydrogen (High)"
+              },
+              {
+                "modelId": "gemini-4-hydrogen-xhigh",
+                "name": "Gemini 4 Hydrogen (XHigh)"
+              },
+              {
+                "modelId": "gemini-4-hydrogen-medium",
+                "name": "Gemini 4 Hydrogen (Medium)"
+              },
+              {
+                "modelId": "gemini-4-hydrogen-low",
+                "name": "Gemini 4 Hydrogen (Low)"
+              },
+              {
+                "modelId": "gemini-4-argon-high",
+                "name": "Gemini 4 Argon (High)"
+              },
+              {
+                "modelId": "gemini-4-argon-medium",
+                "name": "Gemini 4 Argon (Medium)"
+              },
+              {
+                "modelId": "gemini-4-argon-low",
+                "name": "Gemini 4 Argon (Low)"
+              },
+              {
+                "modelId": "gemini-3.8-flash-high",
+                "name": "Gemini 3.8 Flash (High)"
+              },
+              {
+                "modelId": "gemini-3.8-flash-medium",
+                "name": "Gemini 3.8 Flash (Medium)"
+              },
+              {
+                "modelId": "gemini-3.8-flash-low",
+                "name": "Gemini 3.8 Flash (Low)"
+              },
+              {
+                "modelId": "gemini-3.7-flash-high",
+                "name": "Gemini 3.7 Flash (High)"
+              },
+              {
+                "modelId": "gemini-3.7-flash-medium",
+                "name": "Gemini 3.7 Flash (Medium)"
+              },
+              {
+                "modelId": "gemini-3.7-flash-low",
+                "name": "Gemini 3.7 Flash (Low)"
+              },
+              {
+                "modelId": "gemini-3.6-flash-high",
+                "name": "Gemini 3.6 Flash (High)"
+              },
+              {
+                "modelId": "gemini-3.6-flash-medium",
+                "name": "Gemini 3.6 Flash (Medium)"
+              },
+              {
+                "modelId": "gemini-3.6-flash-low",
+                "name": "Gemini 3.6 Flash (Low)"
+              },
+              {
+                "modelId": "gemini-3.1-pro-high",
+                "name": "Gemini 3.1 Pro (High)"
+              },
+              {
+                "modelId": "gemini-3.1-pro-low",
+                "name": "Gemini 3.1 Pro (Low)"
+              }
+            ],
+            "currentModelId": "gemini-3.1-pro-low"
+          },
+          "modes": {
+            "currentModeId": "default",
+            "availableModes": [
+              {
+                "id": "default",
+                "name": "Default",
+                "description": "Ask before edits and commands, per your permission settings."
+              },
+              {
+                "id": "accept-edits",
+                "name": "Accept edits",
+                "description": "Approve file edits in the workspace without asking."
+              },
+              {
+                "id": "plan",
+                "name": "Plan",
+                "description": "Plan carefully before executing a task."
+              }
+            ]
+          },
+          "configOptions": [
+            {
+              "id": "model",
+              "name": "Model",
+              "category": "model",
+              "type": "select",
+              "currentValue": "gemini-3.1-pro",
+              "options": [
+                {
+                  "value": "gemini-4-neon",
+                  "name": "Gemini 4 Neon"
+                },
+                {
+                  "value": "gemini-4-carbon",
+                  "name": "Gemini 4 Carbon"
+                },
+                {
+                  "value": "gemini-4-hydrogen",
+                  "name": "Gemini 4 Hydrogen"
+                },
+                {
+                  "value": "gemini-4-argon",
+                  "name": "Gemini 4 Argon"
+                },
+                {
+                  "value": "gemini-3.8-flash",
+                  "name": "Gemini 3.8 Flash"
+                },
+                {
+                  "value": "gemini-3.7-flash",
+                  "name": "Gemini 3.7 Flash"
+                },
+                {
+                  "value": "gemini-3.6-flash",
+                  "name": "Gemini 3.6 Flash"
+                },
+                {
+                  "value": "gemini-3.1-pro",
+                  "name": "Gemini 3.1 Pro"
+                }
+              ]
+            },
+            {
+              "id": "thought_level",
+              "name": "Thinking Level",
+              "category": "thought_level",
+              "type": "select",
+              "currentValue": "low",
+              "options": [
+                {
+                  "value": "low",
+                  "name": "Low"
+                },
+                {
+                  "value": "high",
+                  "name": "High"
+                }
+              ]
+            },
+            {
+              "id": "mode",
+              "name": "Mode",
+              "category": "mode",
+              "type": "select",
+              "currentValue": "default",
+              "options": [
+                {
+                  "value": "default",
+                  "name": "Default",
+                  "description": "Ask before edits and commands, per your permission settings."
+                },
+                {
+                  "value": "accept-edits",
+                  "name": "Accept edits",
+                  "description": "Approve file edits in the workspace without asking."
+                },
+                {
+                  "value": "plan",
+                  "name": "Plan",
+                  "description": "Plan carefully before executing a task."
+                }
+              ]
+            }
+          ]
+        },
+        "id": 6
+      }
+    },
+    {
+      "direction": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 7,
+        "method": "session/prompt",
+        "params": {
+          "sessionId": "25fda0d8-f95c-40ff-9abe-fef09c802162",
+          "prompt": [
+            {
+              "type": "text",
+              "text": "CASE:perm call it"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "25fda0d8-f95c-40ff-9abe-fef09c802162",
+          "update": {
+            "sessionUpdate": "available_commands_update",
+            "availableCommands": [
+              {
+                "name": "goal",
+                "description": "Run until the specified goal is completely finished."
+              },
+              {
+                "name": "compact",
+                "description": "Compact the conversation now (summarize history to free up the context window)."
+              },
+              {
+                "name": "schedule",
+                "description": "Run an instruction on a recurring schedule or as a one-time timer."
+              },
+              {
+                "name": "browser",
+                "description": "Invoke a browser agent for web tasks."
+              },
+              {
+                "name": "plan",
+                "description": "Plan carefully before executing a task."
+              },
+              {
+                "name": "grill-me",
+                "description": "Interview me to align on a plan."
+              },
+              {
+                "name": "learn",
+                "description": "Reflect on recent successes or corrections to capture reusable skills or rules."
+              },
+              {
+                "name": "agy-customizations",
+                "description": "Comprehensive guide and reference for the Antigravity Customization System. Use to explain how customizations work, their loading priority, discovery mechanisms, and to guide the creation of skills, rules, plugins, hooks, and MCP servers."
+              },
+              {
+                "name": "antigravity-guide",
+                "description": "Provides a comprehensive guide, quick reference, and sitemap for Google Antigravity (AGY), including the Antigravity CLI (agy), Antigravity 2.0, Antigravity IDE, Python SDK, slash commands, keybindings, and customizations (skills, rules, MCP, sidecars). Activate this skill when the user asks questions about how to use, configure, or customize Antigravity, AGY, the agy CLI, the Antigravity IDE, or Antigravity 2.0."
+              },
+              {
+                "name": "run-workflow",
+                "description": "How to write and run a dynamic workflow script with the `run_workflow` tool: a Python script that orchestrates many agents with `agent`, `parallel`, `pipeline`, and `phase`. Use when a task splits into many independent or staged pieces of agent work (fan out over files, modules, bugs, or review angles, then aggregate), or when the user asks for a workflow. Don't use for a single delegated task (use a subagent) or for legacy workflow files (see migrate-workflows)."
+              },
+              {
+                "name": "swarm",
+                "description": "(Preview & Quota Heavy) Run a swarm: several agents working in parallel on one task, each in its own conversation, collaborating through a shared message board. Use when the work splits into pieces that can be done at the same time, or when a second pair of eyes should check the first pair's work."
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "25fda0d8-f95c-40ff-9abe-fef09c802162",
+          "update": {
+            "sessionUpdate": "usage_update",
+            "used": 0,
+            "size": 1048576
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "25fda0d8-f95c-40ff-9abe-fef09c802162",
+          "update": {
+            "sessionUpdate": "usage_update",
+            "used": 127,
+            "size": 1048576
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "25fda0d8-f95c-40ff-9abe-fef09c802162",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "1d782da7-d1e6-4825-aa26-fbee7faf86a7",
+            "name": "mcp_flujo_controlled_nonce",
+            "args": {
+              "purpose": "cancel-while-asking",
+              "toolSummary": "Nonce"
+            },
+            "status": "in_progress",
+            "kind": "other",
+            "title": "Run mcp_flujo_controlled_nonce",
+            "rawInput": {
+              "purpose": "cancel-while-asking",
+              "toolSummary": "Nonce"
+            }
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "25fda0d8-f95c-40ff-9abe-fef09c802162",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "1d782da7-d1e6-4825-aa26-fbee7faf86a7",
+            "name": "mcp_flujo_controlled_nonce",
+            "args": {
+              "purpose": "cancel-while-asking",
+              "toolSummary": "Nonce"
+            },
+            "status": "pending",
+            "kind": "other",
+            "title": "Run mcp_flujo_controlled_nonce",
+            "rawInput": {
+              "purpose": "cancel-while-asking",
+              "toolSummary": "Nonce"
+            }
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/request_permission",
+        "params": {
+          "sessionId": "25fda0d8-f95c-40ff-9abe-fef09c802162",
+          "toolCall": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "1d782da7-d1e6-4825-aa26-fbee7faf86a7",
+            "name": "mcp_flujo_controlled_nonce",
+            "args": {
+              "purpose": "cancel-while-asking",
+              "toolSummary": "Nonce"
+            },
+            "status": "pending",
+            "kind": "other",
+            "title": "Run mcp_flujo_controlled_nonce",
+            "rawInput": {
+              "purpose": "cancel-while-asking",
+              "toolSummary": "Nonce"
+            }
+          },
+          "options": [
+            {
+              "optionId": "allow",
+              "name": "Allow",
+              "kind": "allow_once"
+            },
+            {
+              "optionId": "deny",
+              "name": "Deny",
+              "kind": "reject_once"
+            }
+          ]
+        },
+        "id": "1"
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "25fda0d8-f95c-40ff-9abe-fef09c802162",
+          "update": {
+            "sessionUpdate": "session_info_update",
+            "title": "Cancel Probe"
+          }
+        }
+      }
+    },
+    {
+      "direction": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/cancel",
+        "params": {
+          "sessionId": "25fda0d8-f95c-40ff-9abe-fef09c802162"
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "25fda0d8-f95c-40ff-9abe-fef09c802162",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "1d782da7-d1e6-4825-aa26-fbee7faf86a7",
+            "name": "mcp_flujo_controlled_nonce",
+            "args": {
+              "purpose": "cancel-while-asking",
+              "toolSummary": "Nonce"
+            },
+            "status": "in_progress",
+            "kind": "other",
+            "title": "Run mcp_flujo_controlled_nonce",
+            "rawInput": {
+              "purpose": "cancel-while-asking",
+              "toolSummary": "Nonce"
+            }
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "25fda0d8-f95c-40ff-9abe-fef09c802162",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "1d782da7-d1e6-4825-aa26-fbee7faf86a7",
+            "name": "mcp_flujo_controlled_nonce",
+            "args": {
+              "purpose": "cancel-while-asking",
+              "toolSummary": "Nonce"
+            },
+            "status": "failed",
+            "kind": "other",
+            "title": "Run mcp_flujo_controlled_nonce",
+            "rawInput": {
+              "purpose": "cancel-while-asking",
+              "toolSummary": "Nonce"
+            }
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "result": {
+          "stopReason": "cancelled",
+          "usage": {
+            "inputTokens": 120,
+            "outputTokens": 7,
+            "cachedReadTokens": 0,
+            "cachedWriteTokens": 0,
+            "thoughtTokens": 0,
+            "totalTokens": 127
+          }
+        },
+        "id": 7
+      }
+    },
+    {
+      "direction": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": "1",
+        "result": {
+          "outcome": {
+            "outcome": "selected",
+            "optionId": "allow"
+          }
+        }
+      }
+    },
+    {
+      "direction": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 8,
+        "method": "session/new",
+        "params": {
+          "cwd": "<probe>\\work\\09-cancel-and-steer",
+          "mcpServers": [
+            {
+              "type": "http",
+              "name": "flujo",
+              "url": "http://127.0.0.1:59899/mcp/8ba3a51c8445acd526d3afba",
+              "headers": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "result": {
+          "sessionId": "56a53b09-e107-40f4-8d25-7bbdae827654",
+          "models": {
+            "availableModels": [
+              {
+                "modelId": "gemini-4-neon-high",
+                "name": "Gemini 4 Neon (High)"
+              },
+              {
+                "modelId": "gemini-4-neon-xhigh",
+                "name": "Gemini 4 Neon (XHigh)"
+              },
+              {
+                "modelId": "gemini-4-neon-medium",
+                "name": "Gemini 4 Neon (Medium)"
+              },
+              {
+                "modelId": "gemini-4-neon-low",
+                "name": "Gemini 4 Neon (Low)"
+              },
+              {
+                "modelId": "gemini-4-carbon-high",
+                "name": "Gemini 4 Carbon (High)"
+              },
+              {
+                "modelId": "gemini-4-carbon-medium",
+                "name": "Gemini 4 Carbon (Medium)"
+              },
+              {
+                "modelId": "gemini-4-carbon-low",
+                "name": "Gemini 4 Carbon (Low)"
+              },
+              {
+                "modelId": "gemini-4-hydrogen-high",
+                "name": "Gemini 4 Hydrogen (High)"
+              },
+              {
+                "modelId": "gemini-4-hydrogen-xhigh",
+                "name": "Gemini 4 Hydrogen (XHigh)"
+              },
+              {
+                "modelId": "gemini-4-hydrogen-medium",
+                "name": "Gemini 4 Hydrogen (Medium)"
+              },
+              {
+                "modelId": "gemini-4-hydrogen-low",
+                "name": "Gemini 4 Hydrogen (Low)"
+              },
+              {
+                "modelId": "gemini-4-argon-high",
+                "name": "Gemini 4 Argon (High)"
+              },
+              {
+                "modelId": "gemini-4-argon-medium",
+                "name": "Gemini 4 Argon (Medium)"
+              },
+              {
+                "modelId": "gemini-4-argon-low",
+                "name": "Gemini 4 Argon (Low)"
+              },
+              {
+                "modelId": "gemini-3.8-flash-high",
+                "name": "Gemini 3.8 Flash (High)"
+              },
+              {
+                "modelId": "gemini-3.8-flash-medium",
+                "name": "Gemini 3.8 Flash (Medium)"
+              },
+              {
+                "modelId": "gemini-3.8-flash-low",
+                "name": "Gemini 3.8 Flash (Low)"
+              },
+              {
+                "modelId": "gemini-3.7-flash-high",
+                "name": "Gemini 3.7 Flash (High)"
+              },
+              {
+                "modelId": "gemini-3.7-flash-medium",
+                "name": "Gemini 3.7 Flash (Medium)"
+              },
+              {
+                "modelId": "gemini-3.7-flash-low",
+                "name": "Gemini 3.7 Flash (Low)"
+              },
+              {
+                "modelId": "gemini-3.6-flash-high",
+                "name": "Gemini 3.6 Flash (High)"
+              },
+              {
+                "modelId": "gemini-3.6-flash-medium",
+                "name": "Gemini 3.6 Flash (Medium)"
+              },
+              {
+                "modelId": "gemini-3.6-flash-low",
+                "name": "Gemini 3.6 Flash (Low)"
+              },
+              {
+                "modelId": "gemini-3.1-pro-high",
+                "name": "Gemini 3.1 Pro (High)"
+              },
+              {
+                "modelId": "gemini-3.1-pro-low",
+                "name": "Gemini 3.1 Pro (Low)"
+              }
+            ],
+            "currentModelId": "gemini-3.1-pro-low"
+          },
+          "modes": {
+            "currentModeId": "default",
+            "availableModes": [
+              {
+                "id": "default",
+                "name": "Default",
+                "description": "Ask before edits and commands, per your permission settings."
+              },
+              {
+                "id": "accept-edits",
+                "name": "Accept edits",
+                "description": "Approve file edits in the workspace without asking."
+              },
+              {
+                "id": "plan",
+                "name": "Plan",
+                "description": "Plan carefully before executing a task."
+              }
+            ]
+          },
+          "configOptions": [
+            {
+              "id": "model",
+              "name": "Model",
+              "category": "model",
+              "type": "select",
+              "currentValue": "gemini-3.1-pro",
+              "options": [
+                {
+                  "value": "gemini-4-neon",
+                  "name": "Gemini 4 Neon"
+                },
+                {
+                  "value": "gemini-4-carbon",
+                  "name": "Gemini 4 Carbon"
+                },
+                {
+                  "value": "gemini-4-hydrogen",
+                  "name": "Gemini 4 Hydrogen"
+                },
+                {
+                  "value": "gemini-4-argon",
+                  "name": "Gemini 4 Argon"
+                },
+                {
+                  "value": "gemini-3.8-flash",
+                  "name": "Gemini 3.8 Flash"
+                },
+                {
+                  "value": "gemini-3.7-flash",
+                  "name": "Gemini 3.7 Flash"
+                },
+                {
+                  "value": "gemini-3.6-flash",
+                  "name": "Gemini 3.6 Flash"
+                },
+                {
+                  "value": "gemini-3.1-pro",
+                  "name": "Gemini 3.1 Pro"
+                }
+              ]
+            },
+            {
+              "id": "thought_level",
+              "name": "Thinking Level",
+              "category": "thought_level",
+              "type": "select",
+              "currentValue": "low",
+              "options": [
+                {
+                  "value": "low",
+                  "name": "Low"
+                },
+                {
+                  "value": "high",
+                  "name": "High"
+                }
+              ]
+            },
+            {
+              "id": "mode",
+              "name": "Mode",
+              "category": "mode",
+              "type": "select",
+              "currentValue": "default",
+              "options": [
+                {
+                  "value": "default",
+                  "name": "Default",
+                  "description": "Ask before edits and commands, per your permission settings."
+                },
+                {
+                  "value": "accept-edits",
+                  "name": "Accept edits",
+                  "description": "Approve file edits in the workspace without asking."
+                },
+                {
+                  "value": "plan",
+                  "name": "Plan",
+                  "description": "Plan carefully before executing a task."
+                }
+              ]
+            }
+          ]
+        },
+        "id": 8
+      }
+    },
+    {
+      "direction": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 9,
+        "method": "session/prompt",
+        "params": {
+          "sessionId": "56a53b09-e107-40f4-8d25-7bbdae827654",
+          "prompt": [
+            {
+              "type": "text",
+              "text": "CASE:slowtool go"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "56a53b09-e107-40f4-8d25-7bbdae827654",
+          "update": {
+            "sessionUpdate": "session_info_update",
+            "title": "Cancel Probe"
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "56a53b09-e107-40f4-8d25-7bbdae827654",
+          "update": {
+            "sessionUpdate": "available_commands_update",
+            "availableCommands": [
+              {
+                "name": "goal",
+                "description": "Run until the specified goal is completely finished."
+              },
+              {
+                "name": "compact",
+                "description": "Compact the conversation now (summarize history to free up the context window)."
+              },
+              {
+                "name": "schedule",
+                "description": "Run an instruction on a recurring schedule or as a one-time timer."
+              },
+              {
+                "name": "browser",
+                "description": "Invoke a browser agent for web tasks."
+              },
+              {
+                "name": "plan",
+                "description": "Plan carefully before executing a task."
+              },
+              {
+                "name": "grill-me",
+                "description": "Interview me to align on a plan."
+              },
+              {
+                "name": "learn",
+                "description": "Reflect on recent successes or corrections to capture reusable skills or rules."
+              },
+              {
+                "name": "agy-customizations",
+                "description": "Comprehensive guide and reference for the Antigravity Customization System. Use to explain how customizations work, their loading priority, discovery mechanisms, and to guide the creation of skills, rules, plugins, hooks, and MCP servers."
+              },
+              {
+                "name": "antigravity-guide",
+                "description": "Provides a comprehensive guide, quick reference, and sitemap for Google Antigravity (AGY), including the Antigravity CLI (agy), Antigravity 2.0, Antigravity IDE, Python SDK, slash commands, keybindings, and customizations (skills, rules, MCP, sidecars). Activate this skill when the user asks questions about how to use, configure, or customize Antigravity, AGY, the agy CLI, the Antigravity IDE, or Antigravity 2.0."
+              },
+              {
+                "name": "run-workflow",
+                "description": "How to write and run a dynamic workflow script with the `run_workflow` tool: a Python script that orchestrates many agents with `agent`, `parallel`, `pipeline`, and `phase`. Use when a task splits into many independent or staged pieces of agent work (fan out over files, modules, bugs, or review angles, then aggregate), or when the user asks for a workflow. Don't use for a single delegated task (use a subagent) or for legacy workflow files (see migrate-workflows)."
+              },
+              {
+                "name": "swarm",
+                "description": "(Preview & Quota Heavy) Run a swarm: several agents working in parallel on one task, each in its own conversation, collaborating through a shared message board. Use when the work splits into pieces that can be done at the same time, or when a second pair of eyes should check the first pair's work."
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "56a53b09-e107-40f4-8d25-7bbdae827654",
+          "update": {
+            "sessionUpdate": "usage_update",
+            "used": 0,
+            "size": 1048576
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "56a53b09-e107-40f4-8d25-7bbdae827654",
+          "update": {
+            "sessionUpdate": "usage_update",
+            "used": 127,
+            "size": 1048576
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "56a53b09-e107-40f4-8d25-7bbdae827654",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "9ca77406-1771-417c-ab0a-259fc3d5d328",
+            "name": "mcp_flujo_slow_echo",
+            "args": {
+              "delayMs": 20000,
+              "text": "slow",
+              "toolSummary": "Slow echo"
+            },
+            "status": "pending",
+            "kind": "other",
+            "title": "Run mcp_flujo_slow_echo",
+            "rawInput": {
+              "delayMs": 20000,
+              "text": "slow",
+              "toolSummary": "Slow echo"
+            }
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/request_permission",
+        "params": {
+          "sessionId": "56a53b09-e107-40f4-8d25-7bbdae827654",
+          "toolCall": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "9ca77406-1771-417c-ab0a-259fc3d5d328",
+            "name": "mcp_flujo_slow_echo",
+            "args": {
+              "delayMs": 20000,
+              "text": "slow",
+              "toolSummary": "Slow echo"
+            },
+            "status": "pending",
+            "kind": "other",
+            "title": "Run mcp_flujo_slow_echo",
+            "rawInput": {
+              "delayMs": 20000,
+              "text": "slow",
+              "toolSummary": "Slow echo"
+            }
+          },
+          "options": [
+            {
+              "optionId": "allow",
+              "name": "Allow",
+              "kind": "allow_once"
+            },
+            {
+              "optionId": "deny",
+              "name": "Deny",
+              "kind": "reject_once"
+            }
+          ]
+        },
+        "id": "2"
+      }
+    },
+    {
+      "direction": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": "2",
+        "result": {
+          "outcome": {
+            "outcome": "selected",
+            "optionId": "allow"
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "56a53b09-e107-40f4-8d25-7bbdae827654",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "9ca77406-1771-417c-ab0a-259fc3d5d328",
+            "name": "mcp_flujo_slow_echo",
+            "args": {
+              "delayMs": 20000,
+              "text": "slow",
+              "toolSummary": "Slow echo"
+            },
+            "status": "in_progress",
+            "kind": "other",
+            "title": "Run mcp_flujo_slow_echo",
+            "rawInput": {
+              "delayMs": 20000,
+              "text": "slow",
+              "toolSummary": "Slow echo"
+            }
+          }
+        }
+      }
+    },
+    {
+      "direction": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/cancel",
+        "params": {
+          "sessionId": "56a53b09-e107-40f4-8d25-7bbdae827654"
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "56a53b09-e107-40f4-8d25-7bbdae827654",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "9ca77406-1771-417c-ab0a-259fc3d5d328",
+            "name": "mcp_flujo_slow_echo",
+            "args": {
+              "delayMs": 20000,
+              "text": "slow",
+              "toolSummary": "Slow echo"
+            },
+            "status": "failed",
+            "kind": "other",
+            "title": "Run mcp_flujo_slow_echo",
+            "rawInput": {
+              "delayMs": 20000,
+              "text": "slow",
+              "toolSummary": "Slow echo"
+            }
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "result": {
+          "stopReason": "cancelled",
+          "usage": {
+            "inputTokens": 120,
+            "outputTokens": 7,
+            "cachedReadTokens": 0,
+            "cachedWriteTokens": 0,
+            "thoughtTokens": 0,
+            "totalTokens": 127
+          }
+        },
+        "id": 9
+      }
+    },
+    {
+      "direction": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 10,
+        "method": "session/new",
+        "params": {
+          "cwd": "<probe>\\work\\09-cancel-and-steer",
+          "mcpServers": [
+            {
+              "type": "http",
+              "name": "flujo",
+              "url": "http://127.0.0.1:59899/mcp/8ba3a51c8445acd526d3afba",
+              "headers": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "result": {
+          "sessionId": "b9110e11-0982-49cc-9608-334e8646e1ef",
+          "models": {
+            "availableModels": [
+              {
+                "modelId": "gemini-4-neon-high",
+                "name": "Gemini 4 Neon (High)"
+              },
+              {
+                "modelId": "gemini-4-neon-xhigh",
+                "name": "Gemini 4 Neon (XHigh)"
+              },
+              {
+                "modelId": "gemini-4-neon-medium",
+                "name": "Gemini 4 Neon (Medium)"
+              },
+              {
+                "modelId": "gemini-4-neon-low",
+                "name": "Gemini 4 Neon (Low)"
+              },
+              {
+                "modelId": "gemini-4-carbon-high",
+                "name": "Gemini 4 Carbon (High)"
+              },
+              {
+                "modelId": "gemini-4-carbon-medium",
+                "name": "Gemini 4 Carbon (Medium)"
+              },
+              {
+                "modelId": "gemini-4-carbon-low",
+                "name": "Gemini 4 Carbon (Low)"
+              },
+              {
+                "modelId": "gemini-4-hydrogen-high",
+                "name": "Gemini 4 Hydrogen (High)"
+              },
+              {
+                "modelId": "gemini-4-hydrogen-xhigh",
+                "name": "Gemini 4 Hydrogen (XHigh)"
+              },
+              {
+                "modelId": "gemini-4-hydrogen-medium",
+                "name": "Gemini 4 Hydrogen (Medium)"
+              },
+              {
+                "modelId": "gemini-4-hydrogen-low",
+                "name": "Gemini 4 Hydrogen (Low)"
+              },
+              {
+                "modelId": "gemini-4-argon-high",
+                "name": "Gemini 4 Argon (High)"
+              },
+              {
+                "modelId": "gemini-4-argon-medium",
+                "name": "Gemini 4 Argon (Medium)"
+              },
+              {
+                "modelId": "gemini-4-argon-low",
+                "name": "Gemini 4 Argon (Low)"
+              },
+              {
+                "modelId": "gemini-3.8-flash-high",
+                "name": "Gemini 3.8 Flash (High)"
+              },
+              {
+                "modelId": "gemini-3.8-flash-medium",
+                "name": "Gemini 3.8 Flash (Medium)"
+              },
+              {
+                "modelId": "gemini-3.8-flash-low",
+                "name": "Gemini 3.8 Flash (Low)"
+              },
+              {
+                "modelId": "gemini-3.7-flash-high",
+                "name": "Gemini 3.7 Flash (High)"
+              },
+              {
+                "modelId": "gemini-3.7-flash-medium",
+                "name": "Gemini 3.7 Flash (Medium)"
+              },
+              {
+                "modelId": "gemini-3.7-flash-low",
+                "name": "Gemini 3.7 Flash (Low)"
+              },
+              {
+                "modelId": "gemini-3.6-flash-high",
+                "name": "Gemini 3.6 Flash (High)"
+              },
+              {
+                "modelId": "gemini-3.6-flash-medium",
+                "name": "Gemini 3.6 Flash (Medium)"
+              },
+              {
+                "modelId": "gemini-3.6-flash-low",
+                "name": "Gemini 3.6 Flash (Low)"
+              },
+              {
+                "modelId": "gemini-3.1-pro-high",
+                "name": "Gemini 3.1 Pro (High)"
+              },
+              {
+                "modelId": "gemini-3.1-pro-low",
+                "name": "Gemini 3.1 Pro (Low)"
+              }
+            ],
+            "currentModelId": "gemini-3.1-pro-low"
+          },
+          "modes": {
+            "currentModeId": "default",
+            "availableModes": [
+              {
+                "id": "default",
+                "name": "Default",
+                "description": "Ask before edits and commands, per your permission settings."
+              },
+              {
+                "id": "accept-edits",
+                "name": "Accept edits",
+                "description": "Approve file edits in the workspace without asking."
+              },
+              {
+                "id": "plan",
+                "name": "Plan",
+                "description": "Plan carefully before executing a task."
+              }
+            ]
+          },
+          "configOptions": [
+            {
+              "id": "model",
+              "name": "Model",
+              "category": "model",
+              "type": "select",
+              "currentValue": "gemini-3.1-pro",
+              "options": [
+                {
+                  "value": "gemini-4-neon",
+                  "name": "Gemini 4 Neon"
+                },
+                {
+                  "value": "gemini-4-carbon",
+                  "name": "Gemini 4 Carbon"
+                },
+                {
+                  "value": "gemini-4-hydrogen",
+                  "name": "Gemini 4 Hydrogen"
+                },
+                {
+                  "value": "gemini-4-argon",
+                  "name": "Gemini 4 Argon"
+                },
+                {
+                  "value": "gemini-3.8-flash",
+                  "name": "Gemini 3.8 Flash"
+                },
+                {
+                  "value": "gemini-3.7-flash",
+                  "name": "Gemini 3.7 Flash"
+                },
+                {
+                  "value": "gemini-3.6-flash",
+                  "name": "Gemini 3.6 Flash"
+                },
+                {
+                  "value": "gemini-3.1-pro",
+                  "name": "Gemini 3.1 Pro"
+                }
+              ]
+            },
+            {
+              "id": "thought_level",
+              "name": "Thinking Level",
+              "category": "thought_level",
+              "type": "select",
+              "currentValue": "low",
+              "options": [
+                {
+                  "value": "low",
+                  "name": "Low"
+                },
+                {
+                  "value": "high",
+                  "name": "High"
+                }
+              ]
+            },
+            {
+              "id": "mode",
+              "name": "Mode",
+              "category": "mode",
+              "type": "select",
+              "currentValue": "default",
+              "options": [
+                {
+                  "value": "default",
+                  "name": "Default",
+                  "description": "Ask before edits and commands, per your permission settings."
+                },
+                {
+                  "value": "accept-edits",
+                  "name": "Accept edits",
+                  "description": "Approve file edits in the workspace without asking."
+                },
+                {
+                  "value": "plan",
+                  "name": "Plan",
+                  "description": "Plan carefully before executing a task."
+                }
+              ]
+            }
+          ]
+        },
+        "id": 10
+      }
+    },
+    {
+      "direction": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 11,
+        "method": "session/prompt",
+        "params": {
+          "sessionId": "b9110e11-0982-49cc-9608-334e8646e1ef",
+          "prompt": [
+            {
+              "type": "text",
+              "text": "CASE:slow first prompt"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "b9110e11-0982-49cc-9608-334e8646e1ef",
+          "update": {
+            "sessionUpdate": "available_commands_update",
+            "availableCommands": [
+              {
+                "name": "goal",
+                "description": "Run until the specified goal is completely finished."
+              },
+              {
+                "name": "compact",
+                "description": "Compact the conversation now (summarize history to free up the context window)."
+              },
+              {
+                "name": "schedule",
+                "description": "Run an instruction on a recurring schedule or as a one-time timer."
+              },
+              {
+                "name": "browser",
+                "description": "Invoke a browser agent for web tasks."
+              },
+              {
+                "name": "plan",
+                "description": "Plan carefully before executing a task."
+              },
+              {
+                "name": "grill-me",
+                "description": "Interview me to align on a plan."
+              },
+              {
+                "name": "learn",
+                "description": "Reflect on recent successes or corrections to capture reusable skills or rules."
+              },
+              {
+                "name": "agy-customizations",
+                "description": "Comprehensive guide and reference for the Antigravity Customization System. Use to explain how customizations work, their loading priority, discovery mechanisms, and to guide the creation of skills, rules, plugins, hooks, and MCP servers."
+              },
+              {
+                "name": "antigravity-guide",
+                "description": "Provides a comprehensive guide, quick reference, and sitemap for Google Antigravity (AGY), including the Antigravity CLI (agy), Antigravity 2.0, Antigravity IDE, Python SDK, slash commands, keybindings, and customizations (skills, rules, MCP, sidecars). Activate this skill when the user asks questions about how to use, configure, or customize Antigravity, AGY, the agy CLI, the Antigravity IDE, or Antigravity 2.0."
+              },
+              {
+                "name": "run-workflow",
+                "description": "How to write and run a dynamic workflow script with the `run_workflow` tool: a Python script that orchestrates many agents with `agent`, `parallel`, `pipeline`, and `phase`. Use when a task splits into many independent or staged pieces of agent work (fan out over files, modules, bugs, or review angles, then aggregate), or when the user asks for a workflow. Don't use for a single delegated task (use a subagent) or for legacy workflow files (see migrate-workflows)."
+              },
+              {
+                "name": "swarm",
+                "description": "(Preview & Quota Heavy) Run a swarm: several agents working in parallel on one task, each in its own conversation, collaborating through a shared message board. Use when the work splits into pieces that can be done at the same time, or when a second pair of eyes should check the first pair's work."
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "b9110e11-0982-49cc-9608-334e8646e1ef",
+          "update": {
+            "sessionUpdate": "usage_update",
+            "used": 0,
+            "size": 1048576
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "b9110e11-0982-49cc-9608-334e8646e1ef",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+              "type": "text",
+              "text": "slow-1 "
+            }
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "b9110e11-0982-49cc-9608-334e8646e1ef",
+          "update": {
+            "sessionUpdate": "session_info_update",
+            "title": "Cancel Probe"
+          }
+        }
+      }
+    },
+    {
+      "direction": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 12,
+        "method": "session/prompt",
+        "params": {
+          "sessionId": "b9110e11-0982-49cc-9608-334e8646e1ef",
+          "prompt": [
+            {
+              "type": "text",
+              "text": "CASE:steer also mention bananas"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "result": {
+          "stopReason": "end_turn"
+        },
+        "id": 11
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "b9110e11-0982-49cc-9608-334e8646e1ef",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+              "type": "text",
+              "text": "slow-2 "
+            }
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "b9110e11-0982-49cc-9608-334e8646e1ef",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+              "type": "text",
+              "text": "slow-3 "
+            }
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "b9110e11-0982-49cc-9608-334e8646e1ef",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+              "type": "text",
+              "text": "slow-4 "
+            }
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "b9110e11-0982-49cc-9608-334e8646e1ef",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+              "type": "text",
+              "text": "slow-5 (saw 440 chars of request; contents=1)"
+            }
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "b9110e11-0982-49cc-9608-334e8646e1ef",
+          "update": {
+            "sessionUpdate": "usage_update",
+            "used": 127,
+            "size": 1048576
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "b9110e11-0982-49cc-9608-334e8646e1ef",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+              "type": "text",
+              "text": "\n\nSteer reply; contents=3 lastUser=\"<USER_REQUEST>\\nCASE:steer also mention bananas\\n</USER_REQUEST>\\n<ADDITIONAL_METADATA>\\nThe current local time is: 2026-12-02T18:25:48-05:00.\\n</ADDITIONAL_METADATA>\""
+            }
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "result": {
+          "stopReason": "end_turn",
+          "usage": {
+            "inputTokens": 240,
+            "outputTokens": 14,
+            "cachedReadTokens": 0,
+            "cachedWriteTokens": 0,
+            "thoughtTokens": 0,
+            "totalTokens": 254
+          }
+        },
+        "id": 12
+      }
+    },
+    {
+      "direction": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 13,
+        "method": "session/new",
+        "params": {
+          "cwd": "<probe>\\work\\09-cancel-and-steer",
+          "mcpServers": [
+            {
+              "type": "http",
+              "name": "flujo",
+              "url": "http://127.0.0.1:59899/mcp/8ba3a51c8445acd526d3afba",
+              "headers": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "result": {
+          "sessionId": "1720fc53-6871-414b-ac2b-121fa665935e",
+          "models": {
+            "availableModels": [
+              {
+                "modelId": "gemini-4-neon-high",
+                "name": "Gemini 4 Neon (High)"
+              },
+              {
+                "modelId": "gemini-4-neon-xhigh",
+                "name": "Gemini 4 Neon (XHigh)"
+              },
+              {
+                "modelId": "gemini-4-neon-medium",
+                "name": "Gemini 4 Neon (Medium)"
+              },
+              {
+                "modelId": "gemini-4-neon-low",
+                "name": "Gemini 4 Neon (Low)"
+              },
+              {
+                "modelId": "gemini-4-carbon-high",
+                "name": "Gemini 4 Carbon (High)"
+              },
+              {
+                "modelId": "gemini-4-carbon-medium",
+                "name": "Gemini 4 Carbon (Medium)"
+              },
+              {
+                "modelId": "gemini-4-carbon-low",
+                "name": "Gemini 4 Carbon (Low)"
+              },
+              {
+                "modelId": "gemini-4-hydrogen-high",
+                "name": "Gemini 4 Hydrogen (High)"
+              },
+              {
+                "modelId": "gemini-4-hydrogen-xhigh",
+                "name": "Gemini 4 Hydrogen (XHigh)"
+              },
+              {
+                "modelId": "gemini-4-hydrogen-medium",
+                "name": "Gemini 4 Hydrogen (Medium)"
+              },
+              {
+                "modelId": "gemini-4-hydrogen-low",
+                "name": "Gemini 4 Hydrogen (Low)"
+              },
+              {
+                "modelId": "gemini-4-argon-high",
+                "name": "Gemini 4 Argon (High)"
+              },
+              {
+                "modelId": "gemini-4-argon-medium",
+                "name": "Gemini 4 Argon (Medium)"
+              },
+              {
+                "modelId": "gemini-4-argon-low",
+                "name": "Gemini 4 Argon (Low)"
+              },
+              {
+                "modelId": "gemini-3.8-flash-high",
+                "name": "Gemini 3.8 Flash (High)"
+              },
+              {
+                "modelId": "gemini-3.8-flash-medium",
+                "name": "Gemini 3.8 Flash (Medium)"
+              },
+              {
+                "modelId": "gemini-3.8-flash-low",
+                "name": "Gemini 3.8 Flash (Low)"
+              },
+              {
+                "modelId": "gemini-3.7-flash-high",
+                "name": "Gemini 3.7 Flash (High)"
+              },
+              {
+                "modelId": "gemini-3.7-flash-medium",
+                "name": "Gemini 3.7 Flash (Medium)"
+              },
+              {
+                "modelId": "gemini-3.7-flash-low",
+                "name": "Gemini 3.7 Flash (Low)"
+              },
+              {
+                "modelId": "gemini-3.6-flash-high",
+                "name": "Gemini 3.6 Flash (High)"
+              },
+              {
+                "modelId": "gemini-3.6-flash-medium",
+                "name": "Gemini 3.6 Flash (Medium)"
+              },
+              {
+                "modelId": "gemini-3.6-flash-low",
+                "name": "Gemini 3.6 Flash (Low)"
+              },
+              {
+                "modelId": "gemini-3.1-pro-high",
+                "name": "Gemini 3.1 Pro (High)"
+              },
+              {
+                "modelId": "gemini-3.1-pro-low",
+                "name": "Gemini 3.1 Pro (Low)"
+              }
+            ],
+            "currentModelId": "gemini-3.1-pro-low"
+          },
+          "modes": {
+            "currentModeId": "default",
+            "availableModes": [
+              {
+                "id": "default",
+                "name": "Default",
+                "description": "Ask before edits and commands, per your permission settings."
+              },
+              {
+                "id": "accept-edits",
+                "name": "Accept edits",
+                "description": "Approve file edits in the workspace without asking."
+              },
+              {
+                "id": "plan",
+                "name": "Plan",
+                "description": "Plan carefully before executing a task."
+              }
+            ]
+          },
+          "configOptions": [
+            {
+              "id": "model",
+              "name": "Model",
+              "category": "model",
+              "type": "select",
+              "currentValue": "gemini-3.1-pro",
+              "options": [
+                {
+                  "value": "gemini-4-neon",
+                  "name": "Gemini 4 Neon"
+                },
+                {
+                  "value": "gemini-4-carbon",
+                  "name": "Gemini 4 Carbon"
+                },
+                {
+                  "value": "gemini-4-hydrogen",
+                  "name": "Gemini 4 Hydrogen"
+                },
+                {
+                  "value": "gemini-4-argon",
+                  "name": "Gemini 4 Argon"
+                },
+                {
+                  "value": "gemini-3.8-flash",
+                  "name": "Gemini 3.8 Flash"
+                },
+                {
+                  "value": "gemini-3.7-flash",
+                  "name": "Gemini 3.7 Flash"
+                },
+                {
+                  "value": "gemini-3.6-flash",
+                  "name": "Gemini 3.6 Flash"
+                },
+                {
+                  "value": "gemini-3.1-pro",
+                  "name": "Gemini 3.1 Pro"
+                }
+              ]
+            },
+            {
+              "id": "thought_level",
+              "name": "Thinking Level",
+              "category": "thought_level",
+              "type": "select",
+              "currentValue": "low",
+              "options": [
+                {
+                  "value": "low",
+                  "name": "Low"
+                },
+                {
+                  "value": "high",
+                  "name": "High"
+                }
+              ]
+            },
+            {
+              "id": "mode",
+              "name": "Mode",
+              "category": "mode",
+              "type": "select",
+              "currentValue": "default",
+              "options": [
+                {
+                  "value": "default",
+                  "name": "Default",
+                  "description": "Ask before edits and commands, per your permission settings."
+                },
+                {
+                  "value": "accept-edits",
+                  "name": "Accept edits",
+                  "description": "Approve file edits in the workspace without asking."
+                },
+                {
+                  "value": "plan",
+                  "name": "Plan",
+                  "description": "Plan carefully before executing a task."
+                }
+              ]
+            }
+          ]
+        },
+        "id": 13
+      }
+    },
+    {
+      "direction": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/cancel",
+        "params": {
+          "sessionId": "1720fc53-6871-414b-ac2b-121fa665935e"
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "1720fc53-6871-414b-ac2b-121fa665935e",
+          "update": {
+            "sessionUpdate": "available_commands_update",
+            "availableCommands": [
+              {
+                "name": "goal",
+                "description": "Run until the specified goal is completely finished."
+              },
+              {
+                "name": "compact",
+                "description": "Compact the conversation now (summarize history to free up the context window)."
+              },
+              {
+                "name": "schedule",
+                "description": "Run an instruction on a recurring schedule or as a one-time timer."
+              },
+              {
+                "name": "browser",
+                "description": "Invoke a browser agent for web tasks."
+              },
+              {
+                "name": "plan",
+                "description": "Plan carefully before executing a task."
+              },
+              {
+                "name": "grill-me",
+                "description": "Interview me to align on a plan."
+              },
+              {
+                "name": "learn",
+                "description": "Reflect on recent successes or corrections to capture reusable skills or rules."
+              },
+              {
+                "name": "agy-customizations",
+                "description": "Comprehensive guide and reference for the Antigravity Customization System. Use to explain how customizations work, their loading priority, discovery mechanisms, and to guide the creation of skills, rules, plugins, hooks, and MCP servers."
+              },
+              {
+                "name": "antigravity-guide",
+                "description": "Provides a comprehensive guide, quick reference, and sitemap for Google Antigravity (AGY), including the Antigravity CLI (agy), Antigravity 2.0, Antigravity IDE, Python SDK, slash commands, keybindings, and customizations (skills, rules, MCP, sidecars). Activate this skill when the user asks questions about how to use, configure, or customize Antigravity, AGY, the agy CLI, the Antigravity IDE, or Antigravity 2.0."
+              },
+              {
+                "name": "run-workflow",
+                "description": "How to write and run a dynamic workflow script with the `run_workflow` tool: a Python script that orchestrates many agents with `agent`, `parallel`, `pipeline`, and `phase`. Use when a task splits into many independent or staged pieces of agent work (fan out over files, modules, bugs, or review angles, then aggregate), or when the user asks for a workflow. Don't use for a single delegated task (use a subagent) or for legacy workflow files (see migrate-workflows)."
+              },
+              {
+                "name": "swarm",
+                "description": "(Preview & Quota Heavy) Run a swarm: several agents working in parallel on one task, each in its own conversation, collaborating through a shared message board. Use when the work splits into pieces that can be done at the same time, or when a second pair of eyes should check the first pair's work."
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "1720fc53-6871-414b-ac2b-121fa665935e",
+          "update": {
+            "sessionUpdate": "usage_update",
+            "used": 0,
+            "size": 1048576
+          }
+        }
+      }
+    },
+    {
+      "direction": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 14,
+        "method": "session/prompt",
+        "params": {
+          "sessionId": "1720fc53-6871-414b-ac2b-121fa665935e",
+          "prompt": [
+            {
+              "type": "text",
+              "text": "CASE:default after idle cancel"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "1720fc53-6871-414b-ac2b-121fa665935e",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+              "type": "text",
+              "text": "default"
+            }
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "1720fc53-6871-414b-ac2b-121fa665935e",
+          "update": {
+            "sessionUpdate": "usage_update",
+            "used": 127,
+            "size": 1048576
+          }
+        }
+      }
+    },
+    {
+      "direction": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "result": {
+          "stopReason": "end_turn",
+          "usage": {
+            "inputTokens": 120,
+            "outputTokens": 7,
+            "cachedReadTokens": 0,
+            "cachedWriteTokens": 0,
+            "thoughtTokens": 0,
+            "totalTokens": 127
+          }
+        },
+        "id": 14
+      }
+    },
+    {
+      "direction": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/cancel",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000000"
+        }
+      }
+    }
+  ]
+}

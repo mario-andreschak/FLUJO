@@ -88,7 +88,8 @@ servers in the isolated container profile or remote MCP servers.
 An Antigravity model without an API key runs on the Google sign-in of the
 server's Antigravity CLI, and Google does not allow sharing one person's
 Antigravity access. So only the first admin, who turned on sign-in, may run
-it, and schedules, triggers and Personas only in that admin's own workspace.
+it, sign it in to Google or out again in AI Setup, and schedules, triggers and
+Personas only in that admin's own workspace.
 Everyone else, admins and trusted people too, adds a model with their own
 Gemini API key, for example a copy of this one, and uses that. Models in a team
 workspace are shared, so a key added to the shared model would be used by

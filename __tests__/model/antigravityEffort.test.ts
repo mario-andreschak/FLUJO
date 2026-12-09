@@ -2,20 +2,17 @@ import {
   ANTIGRAVITY_EFFORT_LEVELS, antigravityEffortVariant, antigravityModelTakesEffort, groupAntigravityEfforts,
 } from '@/shared/types/model/antigravityEffort';
 import { normalizeAntigravityCatalog } from '@/backend/services/model/adapters/antigravityCliDiscovery';
-import { parseAntigravityModels } from '@/backend/services/model/adapters/antigravityCliProcess';
+import sessionNew from './fixtures/agyAcp/session-new.json';
 
-// `agy models` from the official CLI 1.4.8 with an API key (recorded on Nov 27, 2026).
-const RECORDED_CATALOG = [
-  'gemini-4-argon-high\tGemini 4 Argon (High)', 'gemini-4-argon-medium\tGemini 4 Argon (Medium)', 'gemini-4-argon-low\tGemini 4 Argon (Low)',
-  'gemini-3.8-flash-high\tGemini 3.8 Flash (High)', 'gemini-3.8-flash-medium\tGemini 3.8 Flash (Medium)', 'gemini-3.8-flash-low\tGemini 3.8 Flash (Low)',
-  'gemini-3.7-flash-high\tGemini 3.7 Flash (High)', 'gemini-3.7-flash-medium\tGemini 3.7 Flash (Medium)', 'gemini-3.7-flash-low\tGemini 3.7 Flash (Low)',
-  'gemini-3.6-flash-high\tGemini 3.6 Flash (High)', 'gemini-3.6-flash-medium\tGemini 3.6 Flash (Medium)', 'gemini-3.6-flash-low\tGemini 3.6 Flash (Low)',
-  'gemini-3.1-pro-high\tGemini 3.1 Pro (High)', 'gemini-3.1-pro-low\tGemini 3.1 Pro (Low)', '',
-].join('\n');
+// The model list agy 1.5.22 sends with session/new over ACP (recorded on Dec 2, 2026).
+const RECORDED_CATALOG = sessionNew.reply.result.models.availableModels.map(model => ({ id: model.modelId, name: model.name }));
 
-test('the recorded CLI list folds into one model per base name with the levels the CLI lists', () => {
-  expect(normalizeAntigravityCatalog(JSON.parse(parseAntigravityModels(RECORDED_CATALOG))).map(({ id, name, reasoningEfforts }) => ({ id, name, reasoningEfforts })))
+test('the recorded ACP model list folds into one model per base name with the levels agy lists', () => {
+  expect(normalizeAntigravityCatalog({ models: RECORDED_CATALOG, entitlementVerified: false }).map(({ id, name, reasoningEfforts }) => ({ id, name, reasoningEfforts })))
     .toEqual([
+      { id: 'gemini-4-neon', name: 'Gemini 4 Neon', reasoningEfforts: ['low', 'medium', 'high', 'xhigh'] },
+      { id: 'gemini-4-carbon', name: 'Gemini 4 Carbon', reasoningEfforts: ['low', 'medium', 'high'] },
+      { id: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen', reasoningEfforts: ['low', 'medium', 'high', 'xhigh'] },
       { id: 'gemini-4-argon', name: 'Gemini 4 Argon', reasoningEfforts: ['low', 'medium', 'high'] },
       { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', reasoningEfforts: ['low', 'medium', 'high'] },
       { id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', reasoningEfforts: ['low', 'medium', 'high'] },
@@ -45,7 +42,7 @@ test('entries are left apart when their names do not describe one model', () => 
   expect(groupAntigravityEfforts(unrelated)).toEqual(unrelated);
 });
 
-test('only a named model without a level in its name takes --effort', () => {
+test('only a named model without a level in its name takes an effort', () => {
   expect(antigravityEffortVariant('gemini-3.1-pro-high')).toEqual({ base: 'gemini-3.1-pro', effort: 'high' });
   expect(antigravityEffortVariant('gemini-3.1-pro')).toBeUndefined();
   expect(antigravityEffortVariant('-high')).toBeUndefined();

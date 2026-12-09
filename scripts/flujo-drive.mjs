@@ -52,13 +52,16 @@ const STATES = new Set(['checked', 'unchecked', 'disabled', 'enabled', 'filled',
 export const USAGE = `Usage: node scripts/flujo-drive.mjs <command> [options]
 
 Instance (one per checkout, never the instance on port 4200):
-  launch [--mode dev|start] [--port N] [--data-dir DIR] [--timeout SECONDS]
+  launch [--mode dev|start] [--port N] [--data-dir DIR] [--timeout SECONDS] [--real-agy]
                       Start a throwaway FLUJO with an empty data folder; returns once a page renders
                       (waits up to 30 minutes by default, and stops early if it keeps running out of memory).
                       --mode dev (default) compiles each page on its first visit and keeps it in memory: for a
                       quick look at the page you are changing. --mode start runs the production build, which
                       stays small however many pages you open: for checks that walk many pages. It reuses
                       .next when nothing it is built from changed since, and runs "npm run build" otherwise.
+                      Antigravity runs on stand-ins (scripts/agy-standin-preload.cjs): no agy on this computer
+                      runs or is updated, and the Google account shows "not signed in". FLUJO_STANDIN_AGY names a
+                      checked agy for Gemini API key models. --real-agy turns the stand-ins off.
   doctor              Read-only: is the instance this tool started alive, on its port, and serving pages,
                       and how much memory does it hold?
   warm [ROUTE...]     Load every page once (default: all pages without [params]) so dev mode compiles them
@@ -287,6 +290,20 @@ async function ensureProductionBuild(log) {
   }, { isAlive, log });
 }
 
+/**
+ * The environment of a throwaway FLUJO. It loads the agy stand-ins unless --real-agy asks for the
+ * real agy, so a check of the Antigravity screens never runs, updates or signs in the person's agy.
+ */
+export function instanceEnv(env, { dataDir, port, realAgy = false }, log = console.log) {
+  const base = { ...env, FLUJO_DATA_DIR: dataDir, FLUJO_PORT: String(port) };
+  if (realAgy) {
+    log('Warning: --real-agy starts the agy on this computer. It can update that agy and use its Google sign-in.');
+    return base;
+  }
+  const preload = `--require "${path.join(ROOT, 'scripts', 'agy-standin-preload.cjs').replaceAll('\\', '/')}"`;
+  return { ...base, NODE_OPTIONS: [env.NODE_OPTIONS, preload].filter(Boolean).join(' ') };
+}
+
 async function launch(options, log) {
   const existing = readState();
   if (existing && isAlive(existing.pid)) {
@@ -304,7 +321,7 @@ async function launch(options, log) {
   const out = openSync(logFile, 'w');
   const child = spawn(process.execPath, ['scripts/launch-next.mjs', ...nextArgs(mode, port)], {
     cwd: ROOT,
-    env: { ...process.env, FLUJO_DATA_DIR: dataDir, FLUJO_PORT: String(port) },
+    env: instanceEnv(process.env, { dataDir, port, realAgy: Boolean(options['real-agy']) }, log),
     detached: true,
     stdio: ['ignore', out, out],
     windowsHide: true,

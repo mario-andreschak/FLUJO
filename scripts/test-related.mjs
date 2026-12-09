@@ -18,7 +18,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { repositoryChecks } from './repository-checks.mjs';
+import { LINTED_FOLDERS, repositoryChecks } from './repository-checks.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RUNNER = path.join(ROOT, 'scripts', 'run-local-jest.cjs');
@@ -125,7 +125,7 @@ export function lintScope({ mergeBase, paths, git }) {
   const sources = paths.filter((file) => CODE.test(file));
   if (!sources.length) return { removed, importers: [] };
   const patterns = [...new Set(sources.map(importName))].flatMap((name) => ['-e', importPattern(name)]);
-  return { removed, importers: grepFiles(git, ['--untracked', '-l', '-E', ...patterns], ['src', '__tests__', 'scripts']) };
+  return { removed, importers: grepFiles(git, ['--untracked', '-l', '-E', ...patterns], LINTED_FOLDERS) };
 }
 
 export function testFiles(listing) {
