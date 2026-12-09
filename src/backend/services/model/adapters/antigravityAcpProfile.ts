@@ -10,8 +10,8 @@ import { antigravityProblem, runtimeProblem } from './antigravityAcpErrors';
 
 /**
  * FLUJO's own agy profiles. One persistent profile holds the computer's Google
- * sign-in (`account`); each Gemini API key gets its own (`key-<id>`, an scrypt
- * hash of the key keyed with this installation's secret). agy owns
+ * sign-in (`account`); each Gemini API key gets its own (`key-<id>`, a one-way
+ * scrypt hash of the key, salted with this installation's secret). agy owns
  * everything inside a profile's `gemini/` folder except the three files FLUJO
  * writes there (its agent, its settings and an empty MCP configuration). FLUJO
  * never reads a file agy wrote; it only deletes a closed conversation's own
