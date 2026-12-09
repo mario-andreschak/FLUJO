@@ -43,14 +43,13 @@ import OpenAI from 'openai';
 import type { FlowExecutionAuthority } from '@/backend/execution/flow/types';
 import { SubflowOutputBudget, holdSubflowOutput, retainConsumedSubflowOutput, getSubflowOutputDiagnostics } from '@/backend/execution/flow/subflowOutputBudget';
 import { FlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
+import { nextTurn, waitUntil } from '../helpers/waitFor';
 
 const toolCall = (id: string, name: string, args: object): OpenAI.ChatCompletionMessageFunctionToolCall => ({
   id,
   type: 'function',
   function: { name, arguments: JSON.stringify(args) },
 });
-
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 // Two logical servers, A and B; each key decodes to (server, tool) via toolNameMap.
 const toolNameMap: Record<string, { server: string; tool: string }> = {
@@ -141,9 +140,12 @@ describe('ModelHandler.processToolCalls concurrency (issue #252)', () => {
 
   it('returns tool-result messages in the model call order even when calls resolve out of order', async () => {
     // call #1 slowest, call #3 fastest — completion order is the reverse of call order.
+    const finished: string[] = [];
+    const waitsFor: Record<string, string> = { op1: 'op2', op2: 'op3' };
     callToolMock.mockImplementation(async (_srv: string, tool: string) => {
-      const delay = tool === 'op1' ? 40 : tool === 'op2' ? 20 : 1;
-      await sleep(delay);
+      const before = waitsFor[tool];
+      if (before) await waitUntil(() => finished.includes(before), { waitingFor: `${before} to finish first` });
+      finished.push(tool);
       return { success: true, data: { tool } };
     });
 
@@ -163,6 +165,7 @@ describe('ModelHandler.processToolCalls concurrency (issue #252)', () => {
     expect(msgs[0].content).toContain('op1');
     expect(msgs[1].content).toContain('op2');
     expect(msgs[2].content).toContain('op3');
+    expect(finished).toEqual(['op3', 'op2', 'op1']);
   });
 
   it('runs independent calls concurrently (peak in-flight > 1, capped at the default)', async () => {
@@ -171,7 +174,7 @@ describe('ModelHandler.processToolCalls concurrency (issue #252)', () => {
     callToolMock.mockImplementation(async () => {
       inFlight += 1;
       peak = Math.max(peak, inFlight);
-      await sleep(15);
+      await waitUntil(() => peak >= 3, { waitingFor: 'all three calls in flight' });
       inFlight -= 1;
       return { success: true, data: { ok: 1 } };
     });
@@ -202,7 +205,9 @@ describe('ModelHandler.processToolCalls concurrency (issue #252)', () => {
     callToolMock.mockImplementation(async (srv: string) => {
       inFlight[srv] += 1;
       peak[srv] = Math.max(peak[srv], inFlight[srv]);
-      await sleep(15);
+      // B's two calls stay busy until both run; an uncapped A would start all three at once.
+      if (srv === 'B') await waitUntil(() => peak.B >= 2, { waitingFor: 'both B calls in flight' });
+      else await nextTurn();
       inFlight[srv] -= 1;
       return { success: true, data: { ok: 1 } };
     });

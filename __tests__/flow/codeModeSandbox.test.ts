@@ -6,6 +6,19 @@
  * the bound tool functions, its time, CPU, memory and call count are bounded,
  * and only its return value and console output come back.
  */
+/** Tool calls the program has sent out, counted before the sandbox handles each one. */
+let mockCallMessages = 0;
+jest.mock('node:worker_threads', () => {
+  const actual = jest.requireActual('node:worker_threads');
+  class CountingWorker extends actual.Worker {
+    constructor(...args: ConstructorParameters<typeof actual.Worker>) {
+      super(...args);
+      this.on('message', (message: { type?: string } | null) => { if (message?.type === 'call') mockCallMessages++; });
+    }
+  }
+  return { ...actual, Worker: CountingWorker };
+});
+
 import {
   defaultScriptMemoryBytes,
   runToolScript,
@@ -13,6 +26,7 @@ import {
   type ScriptCallReply,
 } from '@/backend/execution/flow/codeMode/sandbox';
 import { buildScriptBindings } from '@/backend/execution/flow/codeMode/codeModeTool';
+import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(30_000);
 
@@ -140,6 +154,7 @@ describe('runToolScript', () => {
   it('limits the number of tool calls and makes extra parallel calls wait their turn', async () => {
     let running = 0;
     let peak = 0;
+    mockCallMessages = 0;
     const outcome = await runToolScript({
       code: [
         'const results = await Promise.allSettled(Array.from({ length: 12 }, (_, i) => tools.github.add_label({ number: i })));',
@@ -149,7 +164,9 @@ describe('runToolScript', () => {
       invoke: async () => {
         running++;
         peak = Math.max(peak, running);
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        // Stay busy until the program has asked for all twelve calls, so an
+        // unbounded pool would run more than three at once.
+        await waitUntil(() => mockCallMessages >= 12, { waitingFor: 'all twelve calls to arrive' });
         running--;
         return { ok: true, value: null };
       },

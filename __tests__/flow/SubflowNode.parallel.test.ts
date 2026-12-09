@@ -24,7 +24,8 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { ERROR_ACTION } from '@/backend/execution/flow/types';
 import type { SharedState, SubflowNodeParams, SubflowNodePrepResult } from '@/backend/execution/flow/types';
 
-const delay = (ms: number) => new Promise((res) => setTimeout(res, ms));
+import { nextTurn, waitUntil } from '../helpers/waitFor';
+
 function deferred() {
   let resolve!: () => void;
   const promise = new Promise<void>((done) => { resolve = done; });
@@ -127,7 +128,10 @@ describe('SubflowNode fan-out (issue #102)', () => {
     runFlowMock.mockImplementation(async ({ flowId }: { flowId: string }) => {
       active += 1;
       maxActive = Math.max(maxActive, active);
-      await delay(25);
+      // Stay busy until two lanes run at once (or the last one started), so an
+      // unbounded pool would show more than two.
+      await nextTurn();
+      await waitUntil(() => maxActive >= 2 || runFlowMock.mock.calls.length >= 5, { waitingFor: 'two lanes at once' });
       active -= 1;
       return { status: 'completed', outputText: `out-${flowId}` };
     });
@@ -236,9 +240,12 @@ describe('SubflowNode fan-out (issue #102)', () => {
   });
 
   it('joins lane outputs in child order regardless of completion order', async () => {
+    const finished: string[] = [];
+    const waitsFor: Record<string, string> = { a: 'c', c: 'b' }; // 'b' finishes first, then 'c', then 'a'
     runFlowMock.mockImplementation(async ({ flowId }: { flowId: string }) => {
-      const d = flowId === 'a' ? 40 : flowId === 'b' ? 5 : 20; // 'b' finishes first
-      await delay(d);
+      const before = waitsFor[flowId];
+      if (before) await waitUntil(() => finished.includes(before), { waitingFor: `lane ${before} to finish first` });
+      finished.push(flowId);
       return { status: 'completed', outputText: `OUT_${flowId}` };
     });
 
@@ -249,6 +256,7 @@ describe('SubflowNode fan-out (issue #102)', () => {
     );
     const exec = await node.execCore(prep);
 
+    expect(finished).toEqual(['b', 'c', 'a']);
     expect(exec.outputText).toBe('OUT_a|OUT_b|OUT_c'); // child order, not completion order
     expect(exec.partial).toBe(false);
   });
@@ -289,7 +297,7 @@ describe('SubflowNode fan-out (issue #102)', () => {
       if (flowId === 'a') {
         return { status: 'error', outputText: '', error: { message: 'boom-a', statusCode: 500 } };
       }
-      await delay(20);
+      await nextTurn();
       return { status: 'completed', outputText: `OUT_${flowId}` };
     });
 

@@ -106,6 +106,7 @@ import { nativeDigest } from '@/backend/execution/flow/handlers/nativeDigest';
 import { subflowExecutionAuthority } from '@/backend/execution/flow/executionAuthority';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import type { SharedState } from '@/backend/execution/flow/types';
+import { nextTurn } from '../helpers/waitFor';
 
 function genuineRoot(capturedInput = input()): FlowExecutionAuthority {
   const root = Object.freeze({ signal: controller.signal,
@@ -441,7 +442,7 @@ describe('production Native Parent using captured dispatcher authority', () => {
     await admit();
     await parent.transport.commit(context,async () => {
       expect(inCommit).toBe(true); expect(inBook).toBe(true);
-      await new Promise(resolve => setTimeout(resolve,10));
+      await nextTurn();
       expect(inCommit).toBe(true); expect(inBook).toBe(true);
     });
     approvalCurrent = false;

@@ -34,12 +34,13 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { _setConversationLogDirForTests, flushConversationLog, readConversationLog } from '@/backend/execution/flow/conversationLog';
 import { loadItem, saveItem, saveCollectionItem } from '@/utils/storage/backend';
 import { getArchiveWritePressure } from '@/backend/execution/flow/modelTurnArchiveWriteBudget';
-import { ensureWorkspaceDirs, getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
+import { ensureWorkspaceDirs, getCurrentWorkspace, getWorkspaceDataDir, normalizeWorkspaceName, runWithWorkspace } from '@/utils/workspace';
 import { withWorkspaceMutation, withWorkspaceRecoveryCapture } from '@/backend/services/workspace/workspaceMutationGate';
 import { getFlowRunAdmissionDiagnostics, isFlowRunPressureError } from '@/backend/execution/flow/runAdmission';
 import { ConversationPublicationError, getConversationPublicationDiagnostics, publishConversation } from '@/backend/execution/flow/conversationPublication';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { flushStatisticsEvents } from '@/backend/services/statistics';
+import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(180_000);
 let server: Server;
@@ -230,8 +231,12 @@ it('keeps recovery capture behind a live admitted writer', async () => {
     await admitted;
     let captured = false;
     const capture = withWorkspaceRecoveryCapture(async () => { captured = true; });
-    try { await new Promise(resolve => setTimeout(resolve, 25)); expect(captured).toBe(false); }
-    finally { release(); }
+    // The capture either waits for the writer to drain or (wrongly) runs: wait for whichever comes first.
+    const gate = globalThis.__flujoWorkspaceMutationGates?.get(normalizeWorkspaceName(getCurrentWorkspace()));
+    try {
+      await Promise.race([capture, waitUntil(() => (gate?.drainWaiters.size ?? 0) > 0, { waitingFor: 'the capture to wait for the writer' })]);
+      expect(captured).toBe(false);
+    } finally { release(); }
     await writer;
     await capture;
     expect(captured).toBe(true);
@@ -263,7 +268,9 @@ it.each([false, true])('finishes durable terminal history after an already-start
     const pending = runFlow({ conversationId: id, flowId: flow.id, prompt: 'retain this accepted input', source: 'api', mode: 'conversation' });
     try {
       await started;
-      await new Promise(resolve => setTimeout(resolve, 25));
+      // Release the holders once the run's own history write is in flight beside them.
+      await Promise.race([pending, waitUntil(() => getConversationPublicationDiagnostics().writers >= 2,
+        { waitingFor: 'the run to write its history under pressure' })]);
     } finally { release(); await Promise.all(holders); }
     const result = await pending.finally(unsubscribe);
     await flushConversationLog(id);

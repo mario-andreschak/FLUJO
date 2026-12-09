@@ -4,6 +4,7 @@ import { join } from 'path';
 import { gzipSync, gunzipSync } from 'zlib';
 import { prepareModelTurnSnapshotResponse } from '@/backend/execution/flow/modelTurnSnapshotResponse';
 import { getModelTurnArchiveReadDiagnostics, withModelTurnArchiveResponse } from '@/backend/execution/flow/modelTurnArchiveReadBudget';
+import { waitUntil } from '../helpers/waitFor';
 
 const identity = { version: 2 as const, conversationId: 'conversation', dispatchId: 'dispatch' };
 const snapshot = (history = 'original') => JSON.stringify({ version: 2,
@@ -20,7 +21,7 @@ describe('snapshot response resource lifetime', () => {
   afterEach(async () => { await fs.rm(directory, { recursive: true, force: true }); });
 
   const prepare = async (signal?: AbortSignal) => prepareModelTurnSnapshotResponse(await fs.open(file, 'r'), identity, 'completed', signal);
-  const settled = async () => { for (let i = 0; i < 100 && getModelTurnArchiveReadDiagnostics().activeReads; i++) await new Promise(resolve => setTimeout(resolve, 5)); };
+  const settled = () => waitUntil(() => getModelTurnArchiveReadDiagnostics().activeReads === 0, { waitingFor: 'archive reads to be released' });
 
   it('holds all four admissions until unread bodies are cancelled', async () => {
     const bodies = await Promise.all(Array.from({ length: 4 }, () => withModelTurnArchiveResponse(() => prepare())));
@@ -102,7 +103,8 @@ describe('snapshot response resource lifetime', () => {
     await expect(body!.cancel()).rejects.toMatchObject({ code: 'MODEL_TURN_ARCHIVE_CLEANUP_FAILED' });
     expect(getModelTurnArchiveReadDiagnostics().activeReads).toBe(1);
     expect(getModelTurnArchiveReadDiagnostics().quarantinedReads).toBe(1);
-    await new Promise(resolve => setTimeout(resolve, 650));
+    // The descriptor closes on a later retry; wait for that retry to land.
+    await waitUntil(() => handle.fd === -1, { waitingFor: 'the retried close' });
     await settled();
     expect(handle.fd).toBe(-1);
     expect(getModelTurnArchiveReadDiagnostics().activeReads).toBe(0);

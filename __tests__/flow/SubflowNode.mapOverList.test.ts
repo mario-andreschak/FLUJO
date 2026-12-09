@@ -23,7 +23,7 @@ import { SubflowNode } from '@/backend/execution/flow/nodes/SubflowNode';
 import { ERROR_ACTION } from '@/backend/execution/flow/types';
 import type { SharedState, SubflowNodeParams } from '@/backend/execution/flow/types';
 
-const delay = (ms: number) => new Promise((res) => setTimeout(res, ms));
+import { nextTurn, waitUntil } from '../helpers/waitFor';
 
 function makeShared(overrides: Record<string, unknown> = {}): SharedState {
   return {
@@ -131,7 +131,10 @@ describe('SubflowNode map-over-list (Tier 2a)', () => {
     runFlowMock.mockImplementation(async () => {
       active += 1;
       maxActive = Math.max(maxActive, active);
-      await delay(25);
+      // Stay busy until two items run at once (or the last one started), so an
+      // unbounded pool would show more than two.
+      await nextTurn();
+      await waitUntil(() => maxActive >= 2 || runFlowMock.mock.calls.length >= 5, { waitingFor: 'two items at once' });
       active -= 1;
       return { status: 'completed', outputText: 'x' };
     });
@@ -152,7 +155,8 @@ describe('SubflowNode map-over-list (Tier 2a)', () => {
     runFlowMock.mockImplementation(async ({ prompt }: { prompt: string }) => {
       active += 1;
       maxActive = Math.max(maxActive, active);
-      await delay(10);
+      // A pool wider than one would start the next item during this turn.
+      await nextTurn();
       active -= 1;
       return { status: 'completed', outputText: `OUT_${prompt}` };
     });
@@ -202,7 +206,7 @@ describe('SubflowNode map-over-list (Tier 2a)', () => {
   it('fail-fast: the first failing item fails the whole node and stops further items', async () => {
     runFlowMock.mockImplementation(async ({ prompt }: { prompt: string }) => {
       if (prompt === 'a') return { status: 'error', outputText: '', error: { message: 'boom-a', statusCode: 500 } };
-      await delay(10);
+      await nextTurn();
       return { status: 'completed', outputText: `OUT_${prompt}` };
     });
 

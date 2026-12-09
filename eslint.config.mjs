@@ -252,7 +252,12 @@ export default defineConfig([
     // A test waits for the event or state it needs, never a fixed time (#1626, #1627).
     // Each folder joins this list once its tests no longer sleep.
     files: [
+      '__tests__/engine/**/*.{js,jsx,ts,tsx,cjs,mjs}',
+      '__tests__/executionExtensions/**/*.{js,jsx,ts,tsx,cjs,mjs}',
+      '__tests__/flow/**/*.{js,jsx,ts,tsx,cjs,mjs}',
       '__tests__/helpers/**/*.{js,jsx,ts,tsx,cjs,mjs}',
+      '__tests__/messages/**/*.{js,jsx,ts,tsx,cjs,mjs}',
+      '__tests__/responses/**/*.{js,jsx,ts,tsx,cjs,mjs}',
       '__tests__/scheduler/**/*.{js,jsx,ts,tsx,cjs,mjs}',
     ],
     plugins: { flujo },
