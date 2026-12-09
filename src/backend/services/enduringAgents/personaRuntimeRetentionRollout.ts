@@ -218,7 +218,6 @@ class Sweep {
       ];
 
       const found: PersonaRuntimeRetentionAnomaly[] = [];
-      if (collections.some(({ plan }) => plan.inUse > 0)) found.push('referenced');
       if (collections.some(({ plan }) => plan.invalid > 0)) found.push('invalid');
       this.candidatesSoFar += collections.reduce((total, { plan }) => total + plan.candidateCount, 0);
       if (this.volumeBudget !== null && this.candidatesSoFar > this.volumeBudget) found.push('volume');

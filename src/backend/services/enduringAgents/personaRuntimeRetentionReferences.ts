@@ -1,7 +1,7 @@
 /**
  * Which finished Persona records unfinished work still points at (#481).
- * History cleanup never rewrites such a record, and finding one among the
- * records it would rewrite sends cleanup back to measuring only.
+ * History cleanup leaves such a record as it is and cleans up the rest; the
+ * record is cleaned up on a later sweep, once that work has finished.
  */
 
 import type {
