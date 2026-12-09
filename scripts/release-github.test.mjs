@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
   dispatchRelease, followBudget, followMoves, MainMovedError, readMainFacts, startReleaseRun, followDecision, inFlightDecision, isLoginError, jobStartedWriting, landVersionCommit,
-  QUIET_ATTEMPTS, readReleaseWorkflow, resumeRelease, staleRecordReason, validateReleaseRun, watchRelease,
+  QUIET_ATTEMPTS, readInFlight, readReleaseWorkflow, resumeRelease, staleRecordReason, validateReleaseRun, watchRelease,
 } from './release-github.mjs';
 
 const SHA = 'a'.repeat(40);
@@ -570,6 +570,14 @@ test('a version that failed again and again without publishing is left unfinishe
   assert.equal(inFlightDecision({ version: VERSION, runs: [flight({ attempt: 9 }), flight({ id: 800, wrote: true })] }).action, 'deferred');
 });
 
+test('runs the GitHub queue cancelled before they started count as no run: one is started, never left to the supervisor (#1684)', () => {
+  const queued = [flight({ id: 902, conclusion: 'cancelled', started: false }), flight({ id: 901, conclusion: 'cancelled', started: false })];
+  const decision = inFlightDecision({ version: VERSION, runs: queued });
+  assert.equal(decision.action, 'continue');
+  assert.match(decision.message, /no release run was started for it; starting one now/);
+  assert.equal(inFlightDecision({ version: VERSION, runs: queued, npm: 1 }).action, 'deferred', 'npm holding part of it is reported instead');
+});
+
 test('the run that wrote to npm decides, not a newer one', () => {
   const decision = inFlightDecision({ version: VERSION, runs: [flight({ id: 901, attempt: 5 }), flight({ id: 800, status: 'in_progress', conclusion: null, wrote: true })] });
   assert.match(decision.message, /still running: it releases bbbbbbbb in run 800/);
@@ -623,4 +631,24 @@ test('resume returns only once GitHub shows the new attempt, and the watch ignor
     if (polls === 3) Object.assign(github.runs.get(123), { status: 'completed', conclusion: 'success' });
   } });
   assert.equal(watched.runId, 123, 'the old failure was not taken for the rerun\'s');
+});
+
+test('many runs the queue cancelled never hide an older run of the version that is still going (#1684)', async () => {
+  const item = (id, fields = {}) => ({ id, head_sha: B, status: 'completed', conclusion: 'cancelled', run_attempt: 1, display_title: `Release FLUJO ${VERSION} at ${B}`, ...fields });
+  const listed = [...Array.from({ length: 7 }, (_, index) => item(910 + index)), item(900, { status: 'in_progress', conclusion: null })];
+  const run = (command, args) => {
+    if (args[0] === 'issue') return '[]';
+    const endpoint = args[1].replace('repos/mario-andreschak/FLUJO/', '');
+    if (endpoint.startsWith('git/ref/tags/')) throw Object.assign(new Error('gh: Not Found (HTTP 404)'), { stderr: 'gh: Not Found (HTTP 404)' });
+    if (endpoint === 'actions/workflows/publish-npm.yml') return JSON.stringify({ id: 7, path: '.github/workflows/publish-npm.yml', state: 'active' });
+    if (endpoint.startsWith('actions/workflows/7/runs')) return JSON.stringify({ workflow_runs: listed });
+    if (endpoint === 'actions/runs/900/jobs?filter=all&per_page=100') return JSON.stringify({ jobs: [{ name: 'prepare', status: 'in_progress', started_at: '2026-12-09T01:00:00Z' }] });
+    if (/^actions\/runs\/91\d\/jobs/.test(endpoint)) return JSON.stringify({ jobs: [] });
+    if (endpoint.startsWith('compare/')) return '0';
+    throw new Error(`Unexpected endpoint ${endpoint}`);
+  };
+  const facts = await readInFlight({ run, version: VERSION, mainSha: B, onNpm: () => [], wait: async () => {} });
+  assert.ok(facts.runs.some((entry) => entry.id === 900), 'the older run that is going is read');
+  assert.ok(facts.runs.length <= 6, 'only the newest few runs the queue cancelled are read');
+  assert.equal(inFlightDecision(facts).action, 'deferred');
 });

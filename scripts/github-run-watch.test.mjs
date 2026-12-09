@@ -144,7 +144,7 @@ test('an outage between other watch failures resets the count', async () => {
 });
 
 // One GitHub Actions run whose attempts end with the given conclusions; each attempt is seen running once first.
-function actionsRun({ conclusions, attempt = 1, annotations = [], rerun = () => {}, staleReads = 0 }) {
+function actionsRun({ conclusions, attempt = 1, annotations = [], laterAnnotations = [], rerun = () => {}, staleReads = 0 }) {
   const calls = [];
   let fresh = attempt === 1;
   let stale = 0;
@@ -173,6 +173,7 @@ function actionsRun({ conclusions, attempt = 1, annotations = [], rerun = () => 
         { id: 71, name: 'publish', conclusion: 'cancelled', started_at: '2026-12-09T04:00:00Z', completed_at: '2026-12-09T04:00:00Z' },
       ] });
     }
+    if (args[1] === `repos/${REPOSITORY}/check-runs/71/annotations?per_page=100`) return JSON.stringify(laterAnnotations);
     assert.equal(args[1], `repos/${REPOSITORY}/check-runs/70/annotations?per_page=100`);
     return JSON.stringify(annotations);
   };
@@ -217,6 +218,14 @@ test('a run that hit its time limit is rerun, whether GitHub calls it timed out 
 test('a run a person cancelled is never rerun: cancelling still stops a release (#1660)', async () => {
   const github = actionsRun({ conclusions: ['cancelled'], annotations: [{ annotation_level: 'failure', message: 'The run was canceled by @flujo-app.' }] });
   await assert.rejects(follow(github), /concluded cancelled after 1 attempt: .* It is not rerun: it was cancelled, not stopped by a time limit\./);
+  assert.equal(github.reruns().length, 0);
+});
+
+test('a person who cancels a run after one of its jobs hit its time limit still stops it: the run is not rerun (#1684)', async () => {
+  const github = actionsRun({ conclusions: ['cancelled', 'success'],
+    annotations: [{ annotation_level: 'failure', message: 'The job running on runner GitHub Actions 12 has exceeded the maximum execution time of 180 minutes.' }],
+    laterAnnotations: [{ annotation_level: 'failure', message: 'The run was canceled by @flujo-app.' }] });
+  await assert.rejects(follow(github), /concluded cancelled after 1 attempt: .* It is not rerun: it was cancelled, not stopped by a time limit./);
   assert.equal(github.reruns().length, 0);
 });
 
