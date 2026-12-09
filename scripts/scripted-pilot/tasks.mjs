@@ -340,6 +340,11 @@ export const TASKS = Object.freeze([
       await button(page, 'Continue', true).click();
       await waitForReply(page, NAMES.question, `${ANSWER_PREFIX} ${PRACTICE_PHRASE}`);
       await settle(page, log);
+      // The finished run and its recovery state arrive together, so a false warning shows by now (#1649).
+      await visible(page.getByRole('alert').filter({ hasText: 'Conversation completed' })).waitFor({ timeout: WAIT });
+      if (await page.getByRole('button', { name: 'Restart turn' }).filter({ visible: true }).count()) {
+        throw new Error('After Continue the chat says the last turn stopped and offers "Restart turn", though the run finished.');
+      }
     },
   },
   {

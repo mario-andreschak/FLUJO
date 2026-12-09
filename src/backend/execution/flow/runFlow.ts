@@ -809,24 +809,21 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         const attachArmed = hasAttachRequest(sharedState);
         if (!singleStep && (armedNodeBreakpoints.length > 0 || attachArmed)) {
           const nextNodeId = await FlowExecutor.peekNextNodeId(sharedState);
-          // '*' is a one-shot "attach" breakpoint set by the Debugger button
-          // (setBreakpoints(convId, ['*'])): pause before whatever node comes
-          // next, then consume the sentinel so a subsequent Continue resumes
-          // normally instead of re-pausing at every node.
-          const wildcard = attachArmed;
-          const hit = !!nextNodeId && (wildcard || armedNodeBreakpoints.includes(nextNodeId));
-          if (hit && (attachArmed || sharedState.lastBreakNodeId !== nextNodeId)) {
-            if (wildcard) {
-              consumeAttachRequest(sharedState);
-            }
-            log.info(`Breakpoint hit at node ${nextNodeId}${wildcard ? ' (attach)' : ''} for conv ${effectiveConvId}. Pausing.`);
+          const nodeHit = !!nextNodeId && armedNodeBreakpoints.includes(nextNodeId) && sharedState.lastBreakNodeId !== nextNodeId;
+          const modelPreview = nextNodeId && (nodeHit || hasAttachRequest(sharedState))
+            ? await previewNextModelInput(sharedState, effectiveConvId)
+            : null;
+          // An attach pauses before any next node and is used up only here, right
+          // before the pause: closing the debugger during the lookups withdraws it (#1648).
+          const attached = !!nextNodeId && consumeAttachRequest(sharedState);
+          if (nextNodeId && (attached || nodeHit)) {
+            log.info(`Breakpoint hit at node ${nextNodeId}${attached ? ' (attach)' : ''} for conv ${effectiveConvId}. Pausing.`);
             sharedState.lastBreakNodeId = nextNodeId;
-            const modelPreview = await previewNextModelInput(sharedState, effectiveConvId);
             pauseForDebug(sharedState, emit, {
               reason: 'breakpoint',
               phase: 'before-node',
               nodeId: nextNodeId,
-              kind: wildcard ? 'attach' : 'node',
+              kind: attached ? 'attach' : 'node',
               boundary: {
                 operation: 'node',
                 phase: 'before',
@@ -956,7 +953,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
           && (completedModelTurn || singleStep)
           && (singleStep || attachRequested || !!toolBreakpointName)
         ) {
-          const attached = attachRequested ? consumeAttachRequest(sharedState) : false;
           const pendingCalls = currentAction === TOOL_CALL_ACTION
             ? requireFunctionToolCalls(producedToolCalls).filter((call) => !isHandoffToolCall(call))
             : undefined;
@@ -968,6 +964,9 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
           ].includes(currentAction)
             ? await FlowExecutor.resolveHandoff(sharedState, currentAction)
             : undefined;
+          // Used up only now, right before the pause: a debugger closed during
+          // the hand-off lookup has withdrawn its attach (#1648).
+          const attached = consumeAttachRequest(sharedState);
           const isHandoff = debugHandoff?.isSuccessorEdge === true;
           // Start/static/control nodes have no meaningful internal work to stop
           // between their AFTER boundary and their outgoing edge. A Step across
@@ -980,7 +979,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
           // batch and pauses after its results. With approvals enabled, retain
           // the action instead so resuming still passes through the approval
           // approval gate rather than accidentally bypassing it.
-          if (!transparentControlHandoff) {
+          if ((singleStep || attached || !!toolBreakpointName) && !transparentControlHandoff) {
             if (pendingCalls?.length && !approvalForBatch(sharedState) && !pendingCalls.some((call) => stepRequiresApproval(sharedState, call))) {
               sharedState.debugPendingToolCalls = pendingCalls;
             } else {

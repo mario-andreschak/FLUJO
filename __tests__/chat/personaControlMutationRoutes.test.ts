@@ -61,7 +61,7 @@ jest.mock('@/backend/services/snapshot/ShadowRepoService', () => ({
 
 import { PUT as replaceBreakpoints } from '@/app/v1/chat/conversations/[conversationId]/breakpoints/route';
 import { PATCH as editState } from '@/app/v1/chat/conversations/[conversationId]/edit-state/route';
-import { POST as attachDebugger } from '@/app/v1/chat/conversations/[conversationId]/debug/attach/route';
+import { DELETE as detachDebugger, POST as attachDebugger } from '@/app/v1/chat/conversations/[conversationId]/debug/attach/route';
 import { POST as revertConversation } from '@/app/v1/chat/conversations/[conversationId]/revert/route';
 
 const context = { params: Promise.resolve({ conversationId: 'conversation-1' }) };
@@ -91,6 +91,10 @@ const controlCases = [
   )],
   ['debug attach', () => attachDebugger(
     request('/v1/chat/conversations/conversation-1/debug/attach', 'POST'),
+    context,
+  )],
+  ['debug detach', () => detachDebugger(
+    request('/v1/chat/conversations/conversation-1/debug/attach', 'DELETE'),
     context,
   )],
   ['revert', () => revertConversation(
