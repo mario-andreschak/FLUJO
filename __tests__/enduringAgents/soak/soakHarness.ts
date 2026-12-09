@@ -95,6 +95,7 @@ import {
 import { defaultFaultSchedule, type SoakFaultKind } from './faultInjector';
 import { scoreRecallPrecision } from './groundTruth';
 import {
+  median,
   percentile,
   renderSoakReport,
   retainedMemoryUsage,
@@ -1743,13 +1744,11 @@ export async function runPersonaSoak(options: PersonaSoakOptions): Promise<Perso
         numericContracts.eventAppendCost.windowDays,
         metrics.length,
       );
-      const baselineAppendMedian = percentile(
+      const baselineAppendMedian = median(
         metrics.slice(0, appendWindowDays).map(metric => metric.eventAppendP95Ms),
-        0.5,
       );
-      const finalAppendMedian = percentile(
+      const finalAppendMedian = median(
         metrics.slice(-appendWindowDays).map(metric => metric.eventAppendP95Ms),
-        0.5,
       );
       const allowedFinalAppendMedian = Math.max(
         numericContracts.eventAppendCost.finalMedianFloorMs,

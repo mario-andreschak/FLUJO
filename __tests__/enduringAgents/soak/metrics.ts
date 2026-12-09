@@ -53,6 +53,11 @@ export function minimumSamplesFor(quantile: number): number {
   return Math.ceil(1 / (1 - quantile) - 1e-9);
 }
 
+function nearestRank(values: number[], quantile: number): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * quantile) - 1)];
+}
+
 export function percentile(values: number[], quantile: number): number {
   const needed = minimumSamplesFor(quantile);
   if (values.length < needed) {
@@ -60,8 +65,13 @@ export function percentile(values: number[], quantile: number): number {
       `A p${Math.round(quantile * 100)} of ${values.length} samples is only their largest value; take at least ${needed}.`,
     );
   }
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * quantile) - 1)];
+  return nearestRank(values, quantile);
+}
+
+/** The lower middle value, for a window of daily figures that may hold a single day. */
+export function median(values: number[]): number {
+  if (values.length === 0) throw new Error('A median needs at least one value.');
+  return nearestRank(values, 0.5);
 }
 
 export interface SampledDurations {
@@ -89,6 +99,7 @@ export async function sampleDurations(
     }
   } finally {
     await new Promise(resolve => setImmediate(resolve));
+    for (const entry of observer.takeRecords()) gcPauseMs += entry.duration;
     observer.disconnect();
   }
   return { durations, gcPauseMs };

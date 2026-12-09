@@ -16,7 +16,7 @@ import {
   type SoakEvidenceDocument,
   type SoakRunIdentity,
 } from './evidence';
-import { minimumSamplesFor, percentile } from './metrics';
+import { median, minimumSamplesFor, percentile } from './metrics';
 
 function identity(): SoakRunIdentity {
   return {
@@ -156,6 +156,7 @@ describe('Persona soak evidence schema', () => {
     expect(minimumSamplesFor(0.95)).toBe(SOAK_ACCEPTANCE_NUMERIC_CONTRACTS.dailyLatencySamples.minimumPerDay);
     const daily = [...Array.from({ length: 48 }, (_, index) => 8 + (index % 4)), 210, 275];
     expect(percentile(daily, 0.95)).toBeLessThan(150);
+    expect(median([12])).toBe(12);
 
     const tooFew = document();
     tooFew.runIdentity.configuration.eventAppendSamplesPerDay = 5;
