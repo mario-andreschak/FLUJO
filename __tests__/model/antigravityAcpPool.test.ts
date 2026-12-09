@@ -166,6 +166,15 @@ test('model and effort are set after every open, and a level agy lowers on its o
   expect(antigravityPoolSnapshot().sessions).toEqual([]);
 });
 
+test('a refused level names only the levels FLUJO offers, never agy\'s "none"', async () => {
+  mockScenario = { levels: { 'gemini-3.1-pro': ['none', 'low', 'high'], 'gemini-3.6-flash': ['none'] } };
+  await expect(lease({ model: 'gemini-3.1-pro', effort: 'medium' })).rejects.toMatchObject({ code: 'effort_unavailable',
+    message: 'This Antigravity model has no "medium" effort level. It offers low, high. Choose one of them in the model settings.' });
+  await expect(lease({ model: 'gemini-3.6-flash', effort: 'low' })).rejects.toMatchObject({ code: 'effort_unavailable',
+    message: 'This Antigravity model has no effort levels. Clear the effort setting in the model settings.' });
+  expect(antigravityPoolSnapshot().sessions).toEqual([]);
+});
+
 test('agy\'s default agent instead of FLUJO\'s stops before anything is sent; no command list at all is not fatal', async () => {
   mockScenario = { defaultAgent: true };
   await expect(lease()).rejects.toMatchObject({ code: 'agent_not_applied' });

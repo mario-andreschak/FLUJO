@@ -6,7 +6,7 @@ import type { PromptResponse, RequestPermissionResponse } from '@agentclientprot
 import { createLogger } from '@/utils/logger';
 import { CapacityWaitQueue } from '@/utils/capacityWaitQueue';
 import { assertHostAccess } from '@/backend/services/accounts/hostAccess';
-import { antigravityEffortVariant, type AntigravityEffort } from '@/shared/types/model/antigravityEffort';
+import { antigravityEffortVariant, isAntigravityEffort, type AntigravityEffort } from '@/shared/types/model/antigravityEffort';
 import { startCodexToolBridge, type BridgeTool, type CodexToolBridge } from './codexToolBridge';
 import { assertAntigravitySignInUse, isAntigravityRecheck } from './antigravitySignIn';
 import {
@@ -457,7 +457,8 @@ async function applySelection(connection: AgyConnection, sessionId: string, mode
     }
   };
   let options = await set('model', model, []);
-  const levels = options.find(option => option.id === 'thought_level')?.options ?? [];
+  // A refusal names only the levels the model editor offers.
+  const levels = (options.find(option => option.id === 'thought_level')?.options ?? []).filter(isAntigravityEffort);
   if (options.find(option => option.id === 'model')?.currentValue !== (variant?.base ?? model)) {
     throw antigravityProblem('model_unavailable', { unknownModel: true });
   }
