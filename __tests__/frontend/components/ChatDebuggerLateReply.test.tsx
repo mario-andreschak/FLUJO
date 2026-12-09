@@ -164,6 +164,7 @@ jest.mock('@/frontend/contexts/AskFlujoContext', () => ({
 }));
 
 import Chat from '@/frontend/components/Chat';
+import { ChatApiError } from '@/frontend/services/chat';
 
 const CONVERSATION_ID = 'conversation-current';
 const question = { id: 'message-user', role: 'user', content: 'What is the receipt phrase?', timestamp: 1 };
@@ -331,6 +332,21 @@ describe('Closing the debugger before it attaches (#1648)', () => {
       await attachThenClose();
 
       await waitFor(() => expect(mockDebugContinue).toHaveBeenCalledWith(CONVERSATION_ID));
+    } finally { view.unmount(); }
+  });
+
+  it('shows no error when another tab resumed the run first', async () => {
+    const alreadyResumed = new ChatApiError("Cannot continue, conversation status is 'running'", 409, null);
+    Object.assign(alreadyResumed, { status: 409 });
+    mockDetachDebugger.mockResolvedValue({ paused: true });
+    mockDebugContinue.mockRejectedValue(alreadyResumed);
+    const view = render(<Chat />);
+    try {
+      await attachThenClose();
+
+      await waitFor(() => expect(mockDebugContinue).toHaveBeenCalledWith(CONVERSATION_ID));
+      await act(async () => undefined);
+      expect(screen.queryByText(/Cannot continue/)).not.toBeInTheDocument();
     } finally { view.unmount(); }
   });
 });

@@ -4707,8 +4707,9 @@ const Chat: React.FC = () => {
   // Detaching resolves that properly instead: cancel a pending attach and clear
   // the breakpoints, then let a parked run finish on its own (debug/continue)
   // while the chat view takes over the live progress. A running run that has
-  // not paused yet just keeps going. An idle/armed panel just closes; the explicit Stop
-  // button in the debugger (and the live indicator) still cancels a run.
+  // not paused yet just keeps going. An idle/armed panel just closes; the
+  // explicit Stop button in the debugger (and the live indicator) still
+  // cancels a run.
   const handleDebugClose = useCallback(async () => {
     const conversationId = currentConversationId;
     const wasPaused = isDebugPaused;
@@ -4744,9 +4745,11 @@ const Chat: React.FC = () => {
       const data = await chatService.debugContinue(conversationId);
       handleApiResponse(data, request);
     } catch (err) {
-      log.error('Failed to resume run while detaching the debugger', { conversationId, err });
       setIsLoading(false);
       markConvRunning(conversationId, false);
+      // 409: the run is no longer paused (another tab resumed it), so there is nothing to report.
+      if (err instanceof ChatApiError && err.status === 409) return;
+      log.error('Failed to resume run while detaching the debugger', { conversationId, err });
       setError(err instanceof Error ? err.message : t('chat.page.debugContinueFailed'));
     }
   }, [currentConversationId, isDebugPaused, openEventStream, handleApiResponse, markConvRunning, t]);

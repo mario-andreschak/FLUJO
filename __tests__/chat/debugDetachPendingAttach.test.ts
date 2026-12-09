@@ -23,11 +23,13 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => {
   const conversationStates = new Map();
   const ranNodes: string[] = [];
   const gate: { entered?: () => void; release?: Promise<void> } = {};
+  const lookup: { entered?: () => void; release?: Promise<void> } = {};
   return {
     FlowExecutor: {
       conversationStates,
       __ranNodes: ranNodes,
       __gate: gate,
+      __lookup: lookup,
       clearFlowCache: jest.fn(),
       executeStep: jest.fn(async (sharedState: any) => {
         const nodeId = sharedState.currentNodeId ?? S;
@@ -49,7 +51,13 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => {
           ? { isSuccessorEdge: true, targetNodeId: P }
           : { isSuccessorEdge: false, targetNodeId: null }
       )),
-      peekNextNodeId: jest.fn(async (sharedState: any) => sharedState.currentNodeId ?? S),
+      peekNextNodeId: jest.fn(async (sharedState: any) => {
+        if (lookup.release) {
+          lookup.entered?.();
+          await lookup.release;
+        }
+        return sharedState.currentNodeId ?? S;
+      }),
     },
   };
 });
@@ -77,8 +85,16 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 const conversationStates = FlowExecutor.conversationStates as Map<string, SharedState>;
 const ranNodes = (FlowExecutor as any).__ranNodes as string[];
 const gate = (FlowExecutor as any).__gate as { entered?: () => void; release?: Promise<void> };
+const lookup = (FlowExecutor as any).__lookup as { entered?: () => void; release?: Promise<void> };
 const routeContext = { params: Promise.resolve({ conversationId: CONV_ID }) };
 let openRun: { reply: Promise<any>; finish: () => void } | undefined;
+let finishLookup: (() => void) | undefined;
+
+/** Holds the run's next-node lookup, the last wait before an attach pauses; resolves once the run is in it. */
+function holdNextNodeLookup() {
+  lookup.release = new Promise<void>((done) => { finishLookup = done; });
+  return new Promise<void>((done) => { lookup.entered = done; });
+}
 
 function seedIdleConversation() {
   conversationStates.set(CONV_ID, {
@@ -120,6 +136,9 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  finishLookup?.();
+  finishLookup = undefined;
+  lookup.release = undefined;
   openRun?.finish();
   await openRun?.reply.catch(() => undefined);
   openRun = undefined;
@@ -142,6 +161,21 @@ describe('closing the debugger before an attach pauses (#1648)', () => {
     const state = conversationStates.get(CONV_ID)!;
     expect(state.debugPauseRequested).toBe(false);
     expect(state.breakpoints).toEqual([]);
+  });
+
+  it('lets the run finish when the debugger closes while the run is getting ready to pause', async () => {
+    const run = await startBusyRun();
+    await attach(makeLocalRequest(), routeContext);
+    const lookingUp = holdNextNodeLookup();
+    run.finish();
+    await lookingUp;
+
+    const closed = await detach(makeLocalRequest(), routeContext);
+    expect(await closed.json()).toEqual({ success: true, paused: false });
+    finishLookup!();
+
+    expect((await run.reply).status).toBe('completed');
+    expect(ranNodes).toEqual([START, PROCESS]);
   });
 
   it('still pauses when the debugger stays open', async () => {
