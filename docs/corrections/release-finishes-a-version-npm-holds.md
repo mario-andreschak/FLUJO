@@ -14,4 +14,4 @@ Enforced by:
 - `scripts/npm-release.test.mjs`
 - `scripts/release-github.test.mjs`
 - `scripts/release-arguments.test.mjs`
-- `assertReleaseMain` in `scripts/npm-release.mjs`
+- `assertMainContains` in `scripts/npm-release.mjs`
