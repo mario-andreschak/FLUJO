@@ -53,10 +53,19 @@ export const TAG_REFUSED = 'GitHub refused to create the release tag';
 /** The one command a person runs with their own gh login, which has the workflow scope, to create the tag. */
 export const tagCommand = (version, sha) => `gh api repos/${REPOSITORY}/git/refs --method POST -f ref=refs/tags/v${version} -f sha=${sha}`;
 // GitHub refuses the built-in token a tag whose workflow files differ from main's, whatever the tag's age (#1683).
-const NOT_ALLOWED = /Resource not accessible by integration|HTTP 403/i;
-const notAllowed = (error) => NOT_ALLOWED.test(`${error?.message ?? ''}\n${error?.stderr?.toString() ?? ''}`);
+const NOT_ALLOWED = /Resource not accessible by integration/i;
+const notAllowed = (error) => !isTransientGitHubError(error) && NOT_ALLOWED.test(`${error?.message ?? ''}\n${error?.stderr?.toString() ?? ''}`);
 /** A dispatched run can take this long to show in GitHub's run list. */
 const DISPATCH_SHOWS_MS = 3 * 60_000;
+
+/**
+ * The image or installer run of a tag that finalize and the release supervisor both follow: the first one
+ * started that nobody cancelled, so a late second dispatch never hides it, else the newest (#1683).
+ */
+export function childRunToFollow(runs) {
+  const byAge = [...runs].sort((a, b) => a.id - b.id);
+  return byAge.find((item) => item.conclusion !== 'cancelled') ?? byAge.at(-1) ?? null;
+}
 
 /** Whether a failed attempt of a release run stopped because GitHub refused its tag. */
 export function tagWasRefused({ run, runId, attempt }) {
@@ -253,28 +262,29 @@ export function assertOidcOnly(env) {
 
 async function dispatchAndFind({ run, workflow, ref, sha, fields = [], wait, now }) {
   const listArgs = ['run', 'list', '--repo', REPOSITORY, '--workflow', workflow, '--commit', sha,
-    '--event', 'workflow_dispatch', '--limit', '20', '--json', 'databaseId,headSha,headBranch,event'];
+    '--event', 'workflow_dispatch', '--limit', '20', '--json', 'databaseId,headSha,headBranch,event,status,conclusion'];
   const matchingRuns = async () => (await readGitHub(() => JSON.parse(run('gh', listArgs)), { what: `listing ${workflow} runs`, wait }))
     .filter((item) => item.headSha === sha
-      && item.headBranch === ref && item.event === 'workflow_dispatch' && Number.isSafeInteger(item.databaseId))
-    .sort((a, b) => a.databaseId - b.databaseId);
+      && item.headBranch === ref && item.event === 'workflow_dispatch' && Number.isSafeInteger(item.databaseId));
+  const toFollow = async () => childRunToFollow((await matchingRuns()).map((item) => ({ id: item.databaseId, conclusion: item.conclusion })))?.id ?? null;
   // A resumed finalizer follows and reruns the original child runs rather than compiling another installer.
-  const [existing] = await matchingRuns();
-  if (existing) return existing.databaseId;
+  const existing = await toFollow();
+  if (existing !== null) return existing;
   const hold = await releaseHold({ repo: REPOSITORY, run, wait, now });
   if (hold.held) throw new Error(`The ${workflow} run for ${ref} was not started: ${hold.reason}`);
   // A dispatch GitHub took but whose answer was lost shows up late, so it is waited for as long as a
   // dispatch that answered; starting another would build a second installer over the first (#1683).
   const shows = async () => {
     for (const stopAt = now() + DISPATCH_SHOWS_MS; ;) {
-      const [found] = await matchingRuns();
-      if (found) return found.databaseId;
+      const found = await toFollow();
+      if (found !== null) return found;
       if (now() >= stopAt) return null;
       await wait(5000);
     }
   };
+  // Only a dispatch that may have gone through is waited for; one GitHub refused outright is not.
   await writeGitHub(() => run('gh', ['workflow', 'run', workflow, '--repo', REPOSITORY, '--ref', ref, ...fields]),
-    { what: `starting ${workflow} on ${ref}`, done: async () => (await shows()) !== null, wait, now });
+    { what: `starting ${workflow} on ${ref}`, done: async (error) => (isTransientGitHubError(error) ? (await shows()) !== null : (await toFollow()) !== null), wait, now });
   const found = await shows();
   if (found === null) throw new Error(`The ${workflow} dispatch did not appear for ${sha}.`);
   return found;
@@ -284,7 +294,7 @@ async function dispatchAndFind({ run, workflow, ref, sha, fields = [], wait, now
  * Creates the tag once with the release tag app's token when there is one, else with the built-in token.
  * A refusal is not retried: the same call fails the same way, so it ends with the one step a person runs.
  */
-async function createTag({ run, tag, sha, version, tagToken, wait, now, log }) {
+async function createTag({ run, tag, sha, version, tagToken, tagAppSetUp, wait, now, log }) {
   const args = ['api', `repos/${REPOSITORY}/git/refs`, '--method', 'POST', '-f', `ref=refs/tags/${tag}`, '-f', `sha=${sha}`];
   const done = () => releaseTagCommit(run, version) === sha;
   const attempt = (token) => writeGitHub(() => (token ? run('gh', args, { env: { ...process.env, GH_TOKEN: token } }) : run('gh', args)),
@@ -302,7 +312,7 @@ async function createTag({ run, tag, sha, version, tagToken, wait, now, log }) {
     await attempt(null);
   } catch (error) {
     if (!notAllowed(error)) throw error;
-    const message = `${TAG_REFUSED} ${tag} at ${sha}. GitHub lets the built-in token create a tag only while the tag's workflow files match main's, and main's changed during the release${tagToken ? '; the release tag app was refused too' : ', and no release tag app is set up (docs/npm-release.md)'}. Run this once with a login that has the workflow scope, and the release supervisor finishes ${version} by itself: ${tagCommand(version, sha)}`;
+    const message = `${TAG_REFUSED} ${tag} at ${sha}. GitHub lets the built-in token create a tag only while the tag's workflow files match main's, and main's changed during the release${tagToken ? '; the release tag app was refused too' : tagAppSetUp ? "; the release tag app is set up, but its token could not be made (see the step before this one)" : ', and no release tag app is set up (docs/npm-release.md)'}. Run this once with a login that has the workflow scope, and the release supervisor finishes ${version} by itself: ${tagCommand(version, sha)}`;
     log(`::error::${message}`);
     throw new Error(message, { cause: error });
   }
@@ -319,7 +329,7 @@ async function refusedUnsignedImage({ run, runId, attempt, wait }) {
   return false;
 }
 
-export async function finalizeCandidate({ run, directory, sha, version, tagToken, wait = setTimeout, now = Date.now, log = console.log }) {
+export async function finalizeCandidate({ run, directory, sha, version, tagToken, tagAppSetUp = Boolean(tagToken), wait = setTimeout, now = Date.now, log = console.log }) {
   const manifest = validateCandidate({ directory, sha, version });
   for (const item of manifest.packages) {
     if (readPublishedIntegrity(run, item.name, version) !== item.integrity) throw new Error(`Cannot tag before ${item.name}@${version} matches the tested artifact.`);
@@ -331,7 +341,7 @@ export async function finalizeCandidate({ run, directory, sha, version, tagToken
   // a resumed run with the tag in place finishes from it (#1600).
   if (!tagged) {
     assertMainContains(run, sha);
-    await createTag({ run, tag, sha, version, tagToken, wait, now, log });
+    await createTag({ run, tag, sha, version, tagToken, tagAppSetUp, wait, now, log });
   }
   // GITHUB_TOKEN-created tags do not trigger push workflows. Explicit manual
   // runs preserve the tag gates without another GitHub secret. Both run on the
@@ -404,7 +414,7 @@ export async function runReleasePhase({ phase, env, version, run = exec, verifyR
     await publishCandidate({ run, directory, sha, version });
   } else {
     verifyReleaseAttestations({ run, directory, sha, version, sourceLock: readFileSync('package-lock.json') });
-    await finalizeCandidate({ run, directory, sha, version, tagToken: env.RELEASE_TAG_TOKEN || undefined });
+    await finalizeCandidate({ run, directory, sha, version, tagToken: env.RELEASE_TAG_TOKEN || undefined, tagAppSetUp: env.RELEASE_TAG_APP === 'true' });
   }
 }
 

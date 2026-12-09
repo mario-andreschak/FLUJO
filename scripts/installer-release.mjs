@@ -119,7 +119,7 @@ function readTags(run) {
  * build, so the same bytes may be attached again; a second build of the tag never replaces them (#1683).
  */
 export function assertInstallerReplaceable(release, expectedDigest) {
-  const attached = release?.assets?.find(({ name }) => name === INSTALLER_FILE);
+  const attached = release?.assets?.find(({ name, state, digest }) => name === INSTALLER_FILE && (state ?? 'uploaded') === 'uploaded' && digest);
   if (!attached) return 'none';
   if (attached.digest === `sha256:${expectedDigest}`) return 'same';
   throw new Error(`The release ${release.tag_name} already carries another ${INSTALLER_FILE} (${attached.digest ?? 'without a digest'}), and this run built ${expectedDigest}. A second build of the tag never replaces the first; follow the run that attached it.`);

@@ -260,4 +260,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG_TOKEN: ${{ steps.tag-token.outputs.token }}
+          RELEASE_TAG_APP: ${{ vars.RELEASE_TAG_APP_CLIENT_ID != '' }}
           RELEASE_ARTIFACT_DIR: ${{ runner.temp }}/flujo-npm-release

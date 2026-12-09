@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { GitHubLoginError, hitTimeLimit, readGitHub, reasonOf, rerunFailedJobs } from './github-run-watch.mjs';
 import { ATTENTION_LABEL, jobStartedWriting, packagesOnNpm, QUIET_ATTEMPTS, RELEASE_REPOSITORY, RELEASE_WORKFLOW } from './release-github.mjs';
 import { releaseHold } from './release-hold.mjs';
-import { releaseTagCommit, runReleaseCommand, TAG_REFUSED, tagCommand, tagWasRefused } from './npm-release.mjs';
+import { childRunToFollow, releaseTagCommit, runReleaseCommand, TAG_REFUSED, tagCommand, tagWasRefused } from './npm-release.mjs';
 import { PUBLIC_PACKAGES } from './release-packages.mjs';
 
 export { ATTENTION_LABEL, QUIET_ATTEMPTS };
@@ -327,8 +327,8 @@ async function workflowRuns(run, workflow, query, wait) {
   return (await api(run, `actions/workflows/${workflow}/runs?per_page=50${query}`, `listing ${workflow} runs`, wait)).workflow_runs ?? [];
 }
 
-async function newestOn({ run, workflow, tag, wait }) {
-  const [item] = (await workflowRuns(run, workflow, `&event=workflow_dispatch&branch=${tag}`, wait)).filter((entry) => entry.head_branch === tag).sort((a, b) => b.id - a.id);
+async function newestOn({ run, workflow, tag, wait, pick = (items) => [...items].sort((a, b) => b.id - a.id)[0] }) {
+  const item = pick((await workflowRuns(run, workflow, `&event=workflow_dispatch&branch=${tag}`, wait)).filter((entry) => entry.head_branch === tag));
   if (!item) return null;
   return { ...runFacts(item), label: `${workflow} run ${item.id}`, stoppedByPerson: await stoppedByPerson({ run, item, wait }) };
 }
@@ -368,7 +368,7 @@ export async function readVersionFacts({ run, version, mainSha, releaseRuns, evi
   };
   if (tag && owner && green(owner)) {
     facts.children = {};
-    for (const [key, workflow] of [['installer', 'installer.yml'], ['image', 'publish-image.yml']]) facts.children[key] = await newestOn({ run, workflow, tag: tagName, wait });
+    for (const [key, workflow] of [['installer', 'installer.yml'], ['image', 'publish-image.yml']]) facts.children[key] = await newestOn({ run, workflow, tag: tagName, wait, pick: childRunToFollow });
     facts.fullChecks = {};
     for (const workflow of FULL_CHECKS) facts.fullChecks[workflow] = await newestOn({ run, workflow, tag: tagName, wait });
     try {

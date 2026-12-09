@@ -267,3 +267,10 @@ test('a second build of a tag never replaces the installer its release already c
   const attach = steps.findIndex((step) => /action-gh-release/.test(step.uses ?? ''));
   assert.ok(keep >= 0 && keep < attach, 'the check runs before the files are attached');
 });
+
+test('a half-uploaded installer left by an earlier try never blocks a rerun (#1683)', () => {
+  const digest = 'c'.repeat(64);
+  assert.equal(assertInstallerReplaceable({ tag_name: 'v3.49.5', assets: [{ name: INSTALLER_FILE, state: 'open', digest: null }] }, digest), 'none');
+  assert.equal(assertInstallerReplaceable({ tag_name: 'v3.49.5', assets: [{ name: INSTALLER_FILE, state: 'uploaded', digest: null }] }, digest), 'none');
+  assert.throws(() => assertInstallerReplaceable({ tag_name: 'v3.49.5', assets: [{ name: INSTALLER_FILE, state: 'uploaded', digest: `sha256:${'d'.repeat(64)}` }] }, digest));
+});
