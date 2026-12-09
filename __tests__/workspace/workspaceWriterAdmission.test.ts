@@ -1,7 +1,12 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { withWorkspaceMutation, withWorkspaceRecoveryCapture } from '@/backend/services/workspace/workspaceMutationGate';
-import { runWithWorkspace } from '@/utils/workspace';
+import {
+  withWorkspaceMutation,
+  withWorkspaceRecoveryCapture,
+  workspaceMutationStatus,
+} from '@/backend/services/workspace/workspaceMutationGate';
+import { getCurrentWorkspace, runWithWorkspace } from '@/utils/workspace';
+import { nextTurn } from '../helpers/waitFor';
 
 jest.setTimeout(60_000);
 
@@ -31,7 +36,10 @@ it('admits a burst of independent writers concurrently and drains all of them be
     let captured = false;
     const snapshot = withWorkspaceRecoveryCapture(async () => { captured = true; return writes.size; });
     try {
-      await new Promise((resolve) => setTimeout(resolve, 25));
+      // The capture closed admission and waits for the 250 running writers to drain.
+      expect(workspaceMutationStatus()).toMatchObject({ activeMutations: 250, blocked: true });
+      expect(globalThis.__flujoWorkspaceMutationGates?.get(getCurrentWorkspace())?.drainWaiters.size).toBe(1);
+      await nextTurn();
       expect(captured).toBe(false);
     } finally {
       release();

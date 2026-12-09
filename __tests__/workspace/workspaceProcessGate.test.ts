@@ -5,6 +5,7 @@ import {
   type PersonaProcessClient,
   type PersonaProcessEnvironment,
 } from '../enduringAgents/personaProcessBoundaryHarness';
+import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(120_000);
 
@@ -25,8 +26,11 @@ afterEach(async () => {
 async function requestedButWaiting(client: PersonaProcessClient, token: string) {
   // Commands use independent async handlers. This receipt proves that the
   // pending request reached the second process before we release the first.
+  const status = () => client.request<{ requested: boolean; held: boolean }>({ type: 'captureGateStatus', token });
+  await waitUntil(async () => (await status()).requested, { waitingFor: `gate request ${token} to arrive` });
+  // eslint-disable-next-line flujo/no-fixed-sleep-in-tests -- the gate waits inside a child process and shows no sign that it looked again and kept waiting; this pause lets a wrong admission show
   await new Promise((resolve) => setTimeout(resolve, 100));
-  expect(await client.request({ type: 'captureGateStatus', token })).toEqual({ requested: true, held: false });
+  expect(await status()).toEqual({ requested: true, held: false });
 }
 
 it('allows concurrent writers, drains both, and holds new writers until capture finishes', async () => {

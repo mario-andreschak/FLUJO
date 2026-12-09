@@ -26,6 +26,7 @@ import { provisionOperatorSecret } from '../fixtures/operatorSecret';
 import { NextRequest } from 'next/server';
 import { createClaudeSdkRelay } from '../model/fixtures/claudeSdkStandIn';
 import { stopBackgroundWorkers } from '../helpers/backgroundWorkers';
+import { waitUntil } from '../helpers/waitFor';
 import { startAnthropicStandIn, systemTextOf, textOf } from '../../scripts/anthropic-stand-in.mjs';
 
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({ debug: () => {}, verbose: () => {}, info: () => {}, warn: () => {}, error: () => {} }) }));
@@ -111,9 +112,7 @@ async function chat(flowName: string, content: string, conversationId?: string) 
 /** Runs keep saving briefly after the reply ends; let them finish. */
 async function settle(): Promise<void> {
   const { getFlowRunAdmissionDiagnostics } = await import('@/backend/execution/flow/runAdmission');
-  for (let wait = 0; wait < 400 && getFlowRunAdmissionDiagnostics().activeRuns > 0; wait++) {
-    await new Promise(resolve => setTimeout(resolve, 25));
-  }
+  await waitUntil(() => getFlowRunAdmissionDiagnostics().activeRuns === 0, { timeoutMs: 30_000, waitingFor: 'the runs to finish saving' });
 }
 
 /** The model request records of a conversation, newest last, as the request inspector reads them. */

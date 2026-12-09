@@ -20,6 +20,7 @@ afterEach(async () => { await privateFixture?.restore(); });
 import type { SharedState } from '@/backend/execution/flow/types';
 import { NextRequest } from 'next/server';
 import { makeLocalRequest } from '../utils/localRequest';
+import { waitUntil } from '../helpers/waitFor';
 
 // The route module imports the flow engine and services at top level; none of
 // them are exercised by PATCH, so stub them to keep the test hermetic.
@@ -186,7 +187,8 @@ describe('PATCH of "Require tool approvals" while a run goes on (#1284, R8)', ()
     try {
       state.requireApproval = true; // the box was ticked before
       const patching = PATCH(patchRequest({ requireApproval: false }), { params: Promise.resolve({ conversationId }) });
-      for (let attempt = 0; attempt < 100 && !finishSave; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+      // A PATCH that answers without saving ends the wait too, and fails below.
+      await Promise.race([waitUntil(() => Boolean(finishSave), { waitingFor: 'the save to start' }), patching]);
       // Not saved yet: the next batch still asks.
       expect(approvalSettingNow(conversationId, false)).toBe(true);
       finishSave(new Error('disk full'));

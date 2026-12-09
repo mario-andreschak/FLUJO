@@ -27,6 +27,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { FINISH_ANSWER_INSTRUCTION, NO_ANSWER_TEXT } from '@/backend/execution/flow/finishAnswer';
 import { createClaudeSdkRelay, startClaudeModelStandIn, type ClaudeModelStandIn, type StandInBlock } from '../model/fixtures/claudeSdkStandIn';
 import { stopBackgroundWorkers } from '../helpers/backgroundWorkers';
+import { waitUntil } from '../helpers/waitFor';
 
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({ debug: () => {}, verbose: () => {}, info: () => {}, warn: () => {}, error: () => {} }) }));
 const queryMock = jest.fn();
@@ -216,9 +217,7 @@ beforeEach(async () => {
 /** Runs keep saving their state briefly after the reply ends; let them finish. */
 async function settle(): Promise<void> {
   const { getFlowRunAdmissionDiagnostics } = await import('@/backend/execution/flow/runAdmission');
-  for (let wait = 0; wait < 400 && getFlowRunAdmissionDiagnostics().activeRuns > 0; wait++) {
-    await new Promise(resolve => setTimeout(resolve, 25));
-  }
+  await waitUntil(() => getFlowRunAdmissionDiagnostics().activeRuns === 0, { timeoutMs: 30_000, waitingFor: 'the runs to finish saving' });
 }
 
 interface Reply {
