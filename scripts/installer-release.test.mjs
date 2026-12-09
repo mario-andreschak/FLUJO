@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
 import { INSTALLER_FILE, INSTALLER_EVIDENCE_FILE, INSTALLER_CHECKSUM_FILE, installerSourceContext,
-  writeInstallerEvidence, validateInstallerEvidence, verifyInstallerAttestations, writeInstallerDigest, isNewestRelease } from './installer-release.mjs';
+  writeInstallerEvidence, validateInstallerEvidence, verifyInstallerAttestations, writeInstallerDigest, isNewestRelease, assertInstallerReplaceable } from './installer-release.mjs';
 import { ARTIFACT_WATCH_MS } from './npm-release.mjs';
 import { assertWorkflowContract } from './workflow-contract.mjs';
 
@@ -251,3 +251,26 @@ for (const [name, change] of [
     assert.throws(() => assertWorkflowContract(files));
   });
 }
+
+test('a second build of a tag never replaces the installer its release already carries (#1683)', () => {
+  const digest = 'c'.repeat(64);
+  const release = (assets) => ({ tag_name: 'v3.49.5', assets });
+  assert.equal(assertInstallerReplaceable(null, digest), 'none');
+  assert.equal(assertInstallerReplaceable(release([{ name: 'SHA256SUMS', digest: 'sha256:x' }]), digest), 'none');
+  assert.equal(assertInstallerReplaceable(release([{ name: INSTALLER_FILE, digest: `sha256:${digest}` }]), digest), 'same', 'a rerun reuses the same build');
+  assert.throws(() => assertInstallerReplaceable(release([{ name: INSTALLER_FILE, digest: `sha256:${'d'.repeat(64)}` }]), digest), /already carries another flujo-setup\.exe/);
+  const workflow = YAML.parse(readFileSync(new URL('../.github/workflows/installer.yml', import.meta.url), 'utf8'));
+  assert.equal(workflow.concurrency['cancel-in-progress'], false);
+  assert.match(workflow.concurrency.group, /github\.ref/);
+  const steps = workflow.jobs['installer-publish'].steps;
+  const keep = steps.findIndex((step) => step.run === 'node scripts/installer-release.mjs replaceable');
+  const attach = steps.findIndex((step) => /action-gh-release/.test(step.uses ?? ''));
+  assert.ok(keep >= 0 && keep < attach, 'the check runs before the files are attached');
+});
+
+test('a half-uploaded installer left by an earlier try never blocks a rerun (#1683)', () => {
+  const digest = 'c'.repeat(64);
+  assert.equal(assertInstallerReplaceable({ tag_name: 'v3.49.5', assets: [{ name: INSTALLER_FILE, state: 'open', digest: null }] }, digest), 'none');
+  assert.equal(assertInstallerReplaceable({ tag_name: 'v3.49.5', assets: [{ name: INSTALLER_FILE, state: 'uploaded', digest: null }] }, digest), 'none');
+  assert.throws(() => assertInstallerReplaceable({ tag_name: 'v3.49.5', assets: [{ name: INSTALLER_FILE, state: 'uploaded', digest: `sha256:${'d'.repeat(64)}` }] }, digest));
+});

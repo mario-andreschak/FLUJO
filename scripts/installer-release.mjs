@@ -114,6 +114,26 @@ function readTags(run) {
   }
 }
 
+/**
+ * A tag's release keeps the first installer attached to it. A rerun of a failed job reuses the same
+ * build, so the same bytes may be attached again; a second build of the tag never replaces them (#1683).
+ */
+export function assertInstallerReplaceable(release, expectedDigest) {
+  const attached = release?.assets?.find(({ name, state, digest }) => name === INSTALLER_FILE && (state ?? 'uploaded') === 'uploaded' && digest);
+  if (!attached) return 'none';
+  if (attached.digest === `sha256:${expectedDigest}`) return 'same';
+  throw new Error(`The release ${release.tag_name} already carries another ${INSTALLER_FILE} (${attached.digest ?? 'without a digest'}), and this run built ${expectedDigest}. A second build of the tag never replaces the first; follow the run that attached it.`);
+}
+
+function readRelease(run, tag) {
+  try {
+    return JSON.parse(run('gh', ['api', `repos/${REPOSITORY}/releases/tags/${tag}`]));
+  } catch (error) {
+    if (/HTTP 404|Not Found/.test(`${error.message}\n${error.stderr ?? ''}`)) return null;
+    throw error;
+  }
+}
+
 function main() {
   const run = (command, args, options = {}) => execFileSync(command, args, {
     encoding: 'utf8', windowsHide: true, timeout: 90_000, ...options,
@@ -146,13 +166,18 @@ function main() {
     case 'prepare': writeInstallerEvidence({ directory: options.directory, context }); break;
     case 'validate': validateInstallerEvidence(options); break;
     case 'verify-signatures': verifyInstallerAttestations({ ...options, run }); break;
+    case 'replaceable': {
+      const found = assertInstallerReplaceable(readRelease(run, context.ref.replace('refs/tags/', '')), options.expectedDigest);
+      console.log(found === 'same' ? 'The release already carries these installer bytes.' : 'The release carries no installer yet.');
+      break;
+    }
     case 'latest': {
       const newest = isNewestRelease(context.version, readTags(run));
       appendFileSync(process.env.GITHUB_OUTPUT, `make_latest=${newest}\n`);
       if (!newest) console.log(`A newer version than ${context.version} is tagged; this release does not become the latest.`);
       break;
     }
-    default: throw new Error('Use digest, prepare, validate, verify-signatures, latest or verify-download.');
+    default: throw new Error('Use digest, prepare, validate, verify-signatures, replaceable, latest or verify-download.');
   }
   console.log(`Installer ${process.argv[2]} succeeded for ${context.revision} (${context.ref}).`);
 }

@@ -16,6 +16,11 @@ on:
 permissions:
   contents: read
 
+# One run per tag at a time; a second build of a tag never replaces the first one's installer (#1683).
+concurrency:
+  group: installer-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   artifact-smoke:
     if: ${{ !inputs.clean_windows }}
@@ -257,6 +262,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/require-release-verification.mjs installer
+
+      - name: Keep the installer a release already carries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/installer-release.mjs replaceable
 
       # An older version finished after a newer tag never becomes the latest release.
       - name: Decide whether this release becomes the latest
