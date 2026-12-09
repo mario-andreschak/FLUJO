@@ -1,9 +1,17 @@
 import { setTimeout } from 'node:timers/promises';
+import { readGitHub, rerunFailedJobs, writeGitHub } from './github-run-watch.mjs';
 import { readPublishedIntegrity, releaseTagCommit, runReleaseCommand } from './npm-release.mjs';
 import { PUBLIC_PACKAGES } from './release-packages.mjs';
 
 export const RELEASE_REPOSITORY = 'mario-andreschak/FLUJO';
 export const RELEASE_WORKFLOW = 'publish-npm.yml';
+export const ATTENTION_LABEL = 'release-attention';
+/** Failed attempts after which the supervisor's quick retries are used up and a person is asked to look. */
+export const QUIET_ATTEMPTS = 3;
+/** Exit code of `npm run release` when it cut no new version because the current one is still being released. */
+export const DEFERRED_EXIT_CODE = 3;
+/** GitHub's hourly rate limit resets within an hour, so landing the version waits that long for it. */
+const GITHUB_PATIENCE_MS = 65 * 60_000;
 const SHA = /^[a-f0-9]{40}$/;
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
@@ -40,10 +48,7 @@ export async function dispatchRelease({ run, sha, version, wait = setTimeout }) 
   const list = (filter) => JSON.parse(run('gh', ['api', `repos/${RELEASE_REPOSITORY}/actions/workflows/${workflow.id}/runs?${filter}event=workflow_dispatch&branch=main&per_page=30`])).workflow_runs;
   const title = `Release FLUJO ${version} at ${sha}`;
   const pending = list(`head_sha=${sha}&`).filter((item) => item.display_title === title).sort((a, b) => b.id - a.id)[0];
-  if (pending) {
-    const identity = validateReleaseRun(pending, workflow.id);
-    throw new Error(`This version already has release run ${identity.runId}. Use npm run release -- --resume ${identity.runId}.`);
-  }
+  if (pending) return validateReleaseRun(pending, workflow.id);
   // Listed by title, not by commit: a merge landing now starts the run at main's newer head (#1616).
   const seen = new Set(list('').map((item) => item.id));
   run('gh', ['workflow', 'run', RELEASE_WORKFLOW, '--repo', RELEASE_REPOSITORY, '--ref', 'main',
@@ -74,29 +79,26 @@ const npmCommand = (command, args, options) => {
 /** The public packages npm already holds at `version`. */
 export const packagesOnNpm = (version, npm = npmCommand) => PUBLIC_PACKAGES.filter((name) => readPublishedIntegrity(npm, name, version) !== null);
 
-export function resumeRelease({ run, runId, checkoutSha, checkoutVersion, onNpm = packagesOnNpm }) {
+/**
+ * Reruns the failed jobs of a release run, from any checkout, as long as main still contains the release commit
+ * and the version's tag, if any, names it. It returns once GitHub shows the new attempt, with the run's identity,
+ * done when it already succeeded, and rerunOf, the attempt that was rerun, whose result belongs to the past.
+ */
+export async function resumeRelease({ run, runId, wait = setTimeout, now = () => Date.now() }) {
   const workflow = readReleaseWorkflow(run);
   const details = JSON.parse(run('gh', ['api', `repos/${RELEASE_REPOSITORY}/actions/runs/${runId}`]));
   const identity = validateReleaseRun(details, workflow.id);
   const tagged = releaseTagCommit(run, identity.version);
   if (tagged && tagged !== identity.sha) throw new Error(`The tag v${identity.version} names ${tagged.slice(0, 8)}, not this release's ${identity.sha.slice(0, 8)}; there is nothing to resume.`);
-  const main = tagged ? null : run('gh', ['api', `repos/${RELEASE_REPOSITORY}/git/ref/heads/main`, '--jq', '.object.sha']);
-  if (main === identity.sha) {
-    if (checkoutSha !== identity.sha || checkoutVersion !== identity.version) throw new Error('The checkout must match the selected release SHA and version to resume.');
-  } else {
-    // Once npm holds part of the version (#1619) or the tag is set (#1600), the release belongs to this commit and the
-    // run finishes it from there, so main may have moved on as long as it still holds the release.
-    const published = () => api(run, `actions/runs/${identity.runId}/jobs?filter=all&per_page=100`).jobs?.some(jobStartedWriting) && onNpm(identity.version).length > 0;
-    if (!tagged && !published()) {
-      throw new Error('Official main moved away from the selected release before any of it reached npm, so it cannot be resumed. Run git pull --ff-only and npm run release: it continues the same version at the newest main commit.');
-    }
+  const main = run('gh', ['api', `repos/${RELEASE_REPOSITORY}/git/ref/heads/main`, '--jq', '.object.sha']);
+  if (main !== identity.sha) {
     const status = run('gh', ['api', `repos/${RELEASE_REPOSITORY}/compare/${identity.sha}...main`, '--jq', '.status']);
     if (!['ahead', 'identical'].includes(status)) throw new Error(`Main no longer contains ${identity.sha.slice(0, 8)} (compare status ${status}); the release cannot be resumed.`);
   }
-  if (details.status === 'completed' && details.conclusion !== 'success') {
-    run('gh', ['run', 'rerun', String(identity.runId), '--repo', RELEASE_REPOSITORY, '--failed']);
-  }
-  return identity;
+  const done = details.status === 'completed' && details.conclusion === 'success';
+  const rerunOf = details.status === 'completed' && !done ? details.run_attempt ?? 1 : 0;
+  if (rerunOf) await rerunFailedJobs({ run, repository: RELEASE_REPOSITORY, runId: identity.runId, attempt: rerunOf, wait, now });
+  return { ...identity, done, rerunOf };
 }
 
 const PR_MERGE_TIMEOUT_MS = 3 * 60 * 60_000;
@@ -115,34 +117,40 @@ export async function landVersionCommit({ git, gh, version, localSha, baseSha, w
   if (!VERSION.test(version) || !SHA.test(localSha) || !SHA.test(baseSha)) throw new Error('Invalid version commit identity.');
   const branch = releaseBranch(version);
   const repo = ['--repo', RELEASE_REPOSITORY];
-  const find = () => JSON.parse(gh(['pr', 'list', ...repo, '--head', branch, '--base', 'main', '--state', 'all', '--limit', '20',
-    '--json', 'number,state,headRefOid,mergeCommit'])).filter((pr) => pr.headRefOid === localSha).sort((a, b) => b.number - a.number)[0];
-  let pr = find();
+  const patience = { wait, now, budgetMs: GITHUB_PATIENCE_MS };
+  const find = () => readGitHub(() => JSON.parse(gh(['pr', 'list', ...repo, '--head', branch, '--base', 'main', '--state', 'all', '--limit', '20',
+    '--json', 'number,state,headRefOid,mergeCommit,autoMergeRequest'])).filter((pr) => pr.headRefOid === localSha).sort((a, b) => b.number - a.number)[0],
+  { what: `finding the release pull request for ${branch}`, ...patience });
+  const write = (args, what, done) => writeGitHub(() => gh(args), { what, done, ...patience });
+  let pr = await find();
   if (!pr || pr.state === 'CLOSED') {
     // Never force: an unrelated commit on this branch stops the release here.
-    git(['push', 'origin', `${localSha}:refs/heads/${branch}`]);
-    gh(['pr', 'create', ...repo, '--base', 'main', '--head', branch, '--title', `Release ${version}`, '--body',
-      `Version bump only: synchronizes every package and embedded version string to ${version}. Created by \`npm run release\`, which publishes the exact resulting main commit.`]);
-    pr = find();
+    await writeGitHub(() => git(['push', 'origin', `${localSha}:refs/heads/${branch}`]), { what: `pushing ${branch}`, ...patience });
+    await write(['pr', 'create', ...repo, '--base', 'main', '--head', branch, '--title', `Release ${version}`, '--body',
+      `Version bump only: synchronizes every package and embedded version string to ${version}. Created by \`npm run release\`, which publishes the exact resulting main commit.`],
+    'opening the release pull request', async () => (await find())?.state === 'OPEN');
+    pr = await find();
     if (pr?.state !== 'OPEN') throw new Error(`The release pull request for ${branch} did not appear.`);
   }
   if (pr.state === 'OPEN') {
     const merge = ['pr', 'merge', String(pr.number), ...repo, '--squash', '--subject', `Bump version to ${version} (#${pr.number})`];
-    try { gh(merge); } catch {
+    try {
+      await write(merge, `merging #${pr.number}`, async () => (await find())?.state === 'MERGED');
+    } catch {
       // Requirements are not met yet: let GitHub merge once they are.
-      gh([...merge, '--auto']);
+      await write([...merge, '--auto'], `asking GitHub to merge #${pr.number}`, async () => { const now = await find(); return now?.state === 'MERGED' || Boolean(now?.autoMergeRequest); });
       console.log(`Release pull request #${pr.number} will merge when its requirements pass.`);
     }
   }
   const deadline = now() + timeoutMs;
-  for (pr = find(); pr?.state !== 'MERGED'; pr = find()) {
+  for (pr = await find(); pr?.state !== 'MERGED'; pr = await find()) {
     if (pr?.state !== 'OPEN') throw new Error(`Release pull request for ${branch} was closed without merging.`);
     if (now() >= deadline) throw new Error(`Release pull request #${pr.number} has not merged. Merge it, then rerun npm run release to continue.`);
     await wait(15_000);
   }
   const merged = pr.mergeCommit?.oid;
   if (!SHA.test(merged ?? '')) throw new Error(`Release pull request #${pr.number} has no merge commit.`);
-  git(['fetch', 'origin', 'main']);
+  await writeGitHub(() => git(['fetch', 'origin', 'main']), { what: 'fetching main', ...patience });
   const parent = git(['rev-parse', `${merged}^`]);
   if (exactChange(git, parent, merged) !== exactChange(git, baseSha, localSha)) {
     throw new Error(`Main commit ${merged} from #${pr.number} does not introduce exactly the local version change; nothing was published.`);
@@ -234,17 +242,6 @@ export function followBudget({ run, windowMs = WATCH_TIMEOUT_MS }) {
   return { moves: Math.max(1, Math.floor(windowMs / checkMs)), checkMinutes: Math.round(checkMs / 60_000) };
 }
 
-/** Cancels a release run; one that already finished counts as cancelled. Throws when it is still running. */
-export function cancelRun(run, runId) {
-  try {
-    run('gh', ['run', 'cancel', String(runId), '--repo', RELEASE_REPOSITORY]);
-  } catch (error) {
-    if (api(run, `actions/runs/${runId}`).status !== 'completed') {
-      throw new Error(`Could not cancel release run ${runId}, so no run was started for the new main commit: ${error.message}`, { cause: error });
-    }
-  }
-}
-
 /** Counts the times one release follows main against followBudget, from its first dispatch to the end of the watch. */
 export function followMoves({ version, budget, timeoutMs = WATCH_TIMEOUT_MS }) {
   let limit;
@@ -253,8 +250,7 @@ export function followMoves({ version, budget, timeoutMs = WATCH_TIMEOUT_MS }) {
     limit ??= budget();
     if (moves >= limit.moves) {
       throw new Error(`Release ${version} stopped: main moved ${moves + 1} times during it, more than the ${limit.moves} moves that fit in `
-        + `${Math.round(timeoutMs / 60_000)} minutes of ${limit.checkMinutes}-minute check runs. Nothing was published. When merges into main have paused, `
-        + `run git pull --ff-only and npm run release again: it continues version ${version} at the newest main commit.`);
+        + `${Math.round(timeoutMs / 60_000)} minutes of ${limit.checkMinutes}-minute check runs. Nothing was published. Version ${version} is on main, so the release supervisor starts its run once merges pause.`);
     }
   };
   return {
@@ -274,8 +270,7 @@ export function followMoves({ version, budget, timeoutMs = WATCH_TIMEOUT_MS }) {
  */
 export async function startReleaseRun({ run, identity, sha = identity.sha, spendMove, retryFailures = true, readMainFirst = false, onNpm = packagesOnNpm, wait = setTimeout,
   now = () => Date.now(), deadline = now() + WATCH_TIMEOUT_MS, pollMs = WATCH_POLL_MS, log = console.log }) {
-  const gaveUp = (target, error) => new Error(`${identity.runId ? 'The old release run was cancelled, but no' : 'No'} run could be started for `
-    + `${target.slice(0, 8)} (${error.message}). Run git pull --ff-only and npm run release again: it continues version ${identity.version} at the newest main commit.`, { cause: error });
+  const gaveUp = (target, error) => new Error(`No run could be started for ${target.slice(0, 8)} (${error.message}).`, { cause: error });
   const stopped = (reason) => new Error(`Release ${identity.version} stopped: ${reason}`);
   // Commits a run proved main had left: GitHub may name one as main's head for a moment longer.
   const left = new Set();
@@ -293,13 +288,6 @@ export async function startReleaseRun({ run, identity, sha = identity.sha, spend
     }
     const decision = followDecision(facts);
     if (decision.action === 'refuse') throw stopped(decision.reason);
-    if (identity.runId && facts.main === identity.sha) {
-      throw stopped(`main went back to ${identity.sha.slice(0, 8)}, whose run ${identity.runId} was cancelled. Run git pull --ff-only and npm run release again.`);
-    }
-    if (decision.action === 'stay' && facts.writing) {
-      throw stopped(`run ${identity.runId} had started publishing ${identity.sha.slice(0, 8)} before it was cancelled, so no run is started for ${facts.main.slice(0, 8)}. `
-        + `Finish it with npm run release -- --resume ${identity.runId}.`);
-    }
     if (decision.action === 'stay' && facts.main !== identity.sha) {
       throw stopped(`${decision.reason}, so no run is started for ${facts.main.slice(0, 8)}.`);
     }
@@ -318,9 +306,6 @@ export async function startReleaseRun({ run, identity, sha = identity.sha, spend
         left.add(target);
         if (now() >= deadline) throw gaveUp(target, error);
       } else {
-        const existing = /already has release run (\d+)/.exec(error.message);
-        // After a move the run for main's head is this release's own, even when the first dispatch takes no retries.
-        if (existing && (retryFailures || target !== sha)) return validateReleaseRun(api(run, `actions/runs/${existing[1]}`), readReleaseWorkflow(run).id);
         if (!retryFailures) throw error;
         if (isLoginError(error.message) || now() >= deadline) throw gaveUp(target, error);
         if (!told) log(`Could not start the release run for ${target.slice(0, 8)} yet (${error.message}); trying again.`);
@@ -333,67 +318,114 @@ export async function startReleaseRun({ run, identity, sha = identity.sha, spend
 }
 
 /**
- * Waits for the release run to finish. When main moves on while it runs, it follows main within
- * followDecision's rules: cancels the old run, starts one for the new commit (which waits for that
- * commit's verify.yml run) and calls onFollow with the new identity. Returns the identity released.
+ * Shows the release run's progress until it ends. It never cancels the run or starts another one: GitHub finishes the
+ * release, and the release supervisor reruns what fails (docs/release-supervisor.md). Returns the identity released.
  */
-export async function watchRelease({ run, identity, onFollow = () => {}, log = console.log, wait = setTimeout, now = () => Date.now(),
-  pollMs = WATCH_POLL_MS, timeoutMs = WATCH_TIMEOUT_MS, budget = () => followBudget({ run, windowMs: timeoutMs }),
-  moves = followMoves({ version: identity.version, budget, timeoutMs }), onNpm = packagesOnNpm }) {
-  const resume = (current) => `Resume the same tested artifacts with npm run release -- --resume ${current.runId}. https://github.com/${RELEASE_REPOSITORY}/actions/runs/${current.runId}`;
+export async function watchRelease({ run, identity, afterAttempt = 0, log = console.log, wait = setTimeout, now = () => Date.now(), pollMs = WATCH_POLL_MS, timeoutMs = WATCH_TIMEOUT_MS }) {
+  const url = `https://github.com/${RELEASE_REPOSITORY}/actions/runs/${identity.runId}`;
+  const goesOn = 'The release goes on on GitHub; the release supervisor reruns failures and opens an issue if it cannot finish it.';
   const deadline = now() + timeoutMs;
-  let current = identity;
   let lastStatus;
-  let lastReason;
   let unanswered = 0;
   for (;;) {
     let details;
-    let facts;
     try {
-      details = api(run, `actions/runs/${current.runId}`);
-      if (!(details.status === 'completed' && details.conclusion === 'success')) facts = readMainFacts({ run, identity: current, onNpm });
+      details = api(run, `actions/runs/${identity.runId}`);
       unanswered = 0;
     } catch (error) {
-      // GitHub or the network may fail for a moment; keep watching until the deadline.
-      if (isLoginError(error.message)) throw new Error(`Release ${current.version} stopped: GitHub refused the login (${error.message}). Run gh auth login, then: ${resume(current)}`, { cause: error });
-      if (now() >= deadline) throw new Error(`Release ${current.version} stopped: GitHub did not answer (${error.message}). ${resume(current)}`, { cause: error });
+      if (isLoginError(error.message)) throw new Error(`Stopped showing release ${identity.version}: GitHub refused the login (${error.message}). ${goesOn} ${url}`, { cause: error });
+      if (now() >= deadline) throw new Error(`Stopped showing release ${identity.version}: GitHub did not answer (${error.message}). ${goesOn} ${url}`, { cause: error });
       if (++unanswered === 1) log(`GitHub did not answer (${error.message}); trying again.`);
       await wait(pollMs);
       continue;
     }
-    if (!facts) {
-      confirmRelease(run, current, details);
-      return current;
+    // GitHub may show the attempt that was rerun for a moment longer; its result is not this watch's.
+    const past = details.status === 'completed' && (details.run_attempt ?? 1) <= afterAttempt;
+    if (details.status === 'completed' && !past) {
+      if (details.conclusion !== 'success') throw new Error(`Release run ${identity.runId} for ${identity.version} ended ${details.conclusion}. ${goesOn} ${url}`);
+      confirmRelease(run, identity, details);
+      return identity;
     }
-    const decision = followDecision(facts);
-    if (decision.action === 'refuse') throw new Error(`Release ${current.version} stopped: ${decision.reason}`);
-    if (decision.action === 'stay' && decision.reason && decision.reason !== lastReason) log(`Main moved on during the release: ${decision.reason}.`);
-    lastReason = decision.reason;
-    if (decision.action === 'follow') {
-      moves.check();
-      try {
-        cancelRun(run, current.runId);
-      } catch (error) {
-        // Nothing changed yet: look again, and decide afresh, until the deadline.
-        if (isLoginError(error.message) || now() >= deadline) throw new Error(`Release ${current.version} stopped: ${error.message}. ${resume(current)}`, { cause: error });
-        log(`${error.message}; trying again.`);
-        await wait(pollMs);
-        continue;
-      }
-      moves.spend();
-      // Main is read once more after the cancel, so a run that wrote just before it is resumed, never replaced.
-      const next = await startReleaseRun({ run, identity: current, sha: facts.main, spendMove: moves.spend, readMainFirst: true, onNpm, wait, now, deadline, pollMs, log });
-      log(`\nMain moved on during the release: ${decision.reason}. So the release follows it: run ${current.runId} was cancelled `
-        + `and run ${next.runId} releases ${next.sha.slice(0, 8)} once that commit's checks pass (move ${moves.moves} of at most ${moves.limit}).`
-        + `\nRelease run: https://github.com/${RELEASE_REPOSITORY}/actions/runs/${next.runId}`);
-      current = next;
-      await onFollow(current);
-      continue;
-    }
-    if (details.status === 'completed') throw new Error(`Release ${current.version} failed (${details.conclusion}). ${resume(current)}`);
-    if (details.status !== lastStatus) log(`Release run ${current.runId}: ${details.status}.`);
+    if (details.status !== lastStatus) log(`Release run ${identity.runId}: ${details.status}.`);
     lastStatus = details.status;
-    if (now() >= deadline) throw new Error(`Release ${current.version} stopped waiting after ${Math.round(timeoutMs / 60_000)} minutes. ${resume(current)}`);
+    if (now() >= deadline) throw new Error(`Stopped showing release ${identity.version} after ${Math.round(timeoutMs / 60_000)} minutes. ${goesOn} ${url}`);
     await wait(pollMs);
   }
+}
+
+const compareVersions = (a, b) => {
+  const [x, y] = [a, b].map((version) => version.split('.').map(Number));
+  return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+};
+
+/**
+ * What `npm run release` does about main's version before it cuts a new one:
+ * - bump: the version is tagged, or its release failed again and again without publishing anything (it is left unfinished);
+ * - continue: the version is on main but no run was started for it, so start one at main's head;
+ * - deferred: the version is still being released; nothing new is cut, and the message says which commits wait for the next one.
+ */
+export function inFlightDecision({ version, tag, runs = [], npm = 0, issue = null, newerCommits = 0 }) {
+  if (tag) return { action: 'bump' };
+  const issueNote = issue ? ` (issue #${issue})` : '';
+  const waiting = newerCommits > 0
+    ? `${newerCommits} newer commit${newerCommits === 1 ? ' is' : 's are'} on main and not in it. Run npm run release again after ${version} finishes to release them.`
+    : 'Main has nothing newer.';
+  const sorted = [...runs].sort((a, b) => b.id - a.id);
+  // A run cancelled before it started a job, by the supervisor or GitHub's queue, did nothing.
+  const owner = sorted.find((item) => item.wrote) ?? sorted.find((item) => !(item.conclusion === 'cancelled' && !item.started)) ?? sorted[0];
+  if (!owner) {
+    if (npm === 0) return { action: 'continue', message: `Version ${version} is on main, but no release run was started for it; starting one now.` };
+    return { action: 'deferred', message: `npm holds part of ${version}, but GitHub lists no release run for it${issueNote}. The release supervisor reports it; nothing new was cut.` };
+  }
+  const at = `${owner.sha.slice(0, 8)} in run ${owner.id} (https://github.com/${RELEASE_REPOSITORY}/actions/runs/${owner.id})`;
+  if (owner.status !== 'completed') return { action: 'deferred', message: `Release ${version} is still running: it releases ${at}. ${waiting}` };
+  if (owner.conclusion === 'success') return { action: 'deferred', message: `Release ${version} finished ${at} and is being tagged. ${waiting}` };
+  if (npm === 0 && !sorted.some((item) => item.wrote) && owner.attempt >= QUIET_ATTEMPTS) {
+    return { action: 'bump', message: `Release ${version} failed ${owner.attempt} times without publishing anything${issueNote}, so it is left unfinished and the next version is cut instead.` };
+  }
+  return { action: 'deferred', message: `Release ${version} failed in ${at}, attempt ${owner.attempt}; the release supervisor reruns it${issueNote}. ${waiting}` };
+}
+
+/** What inFlightDecision needs about main's version, read from GitHub and npm; outages and rate limits are waited out. */
+export async function readInFlight({ run, version, mainSha, onNpm = packagesOnNpm, wait = setTimeout, now = () => Date.now() }) {
+  const read = (what, fn) => readGitHub(fn, { what, wait, now, budgetMs: GITHUB_PATIENCE_MS });
+  const tag = await read(`reading the tag v${version}`, () => releaseTagCommit(run, version));
+  if (tag) return { version, tag };
+  const workflow = await read('reading the release workflow', () => readReleaseWorkflow(run));
+  const listed = await read('listing release runs', () => api(run, `actions/workflows/${workflow.id}/runs?event=workflow_dispatch&branch=main&per_page=50`).workflow_runs ?? []);
+  const runs = [];
+  for (const item of listed.filter((entry) => entry.display_title?.startsWith(`Release FLUJO ${version} at `)).sort((a, b) => b.id - a.id).slice(0, 5)) {
+    const jobs = await read(`reading the jobs of run ${item.id}`, () => api(run, `actions/runs/${item.id}/jobs?filter=all&per_page=100`).jobs ?? []);
+    runs.push({ id: item.id, sha: item.head_sha, status: item.status, conclusion: item.conclusion, attempt: item.run_attempt ?? 1, wrote: jobs.some(jobStartedWriting),
+      started: jobs.some((job) => job.started_at && !['queued', 'waiting'].includes(job.status)) });
+  }
+  const npm = onNpm(version).length;
+  const issues = await read('reading the release issues', () => JSON.parse(run('gh', ['issue', 'list', '--repo', RELEASE_REPOSITORY, '--label', ATTENTION_LABEL,
+    '--state', 'open', '--limit', '50', '--json', 'number,title'])));
+  const issue = issues.find((entry) => entry.title === `Release ${version} needs attention`)?.number ?? null;
+  const owner = runs.find((item) => item.wrote) ?? runs.find((item) => !(item.conclusion === 'cancelled' && !item.started)) ?? runs[0];
+  const newerCommits = owner && owner.sha !== mainSha
+    ? Number(await read('comparing main', () => run('gh', ['api', `repos/${RELEASE_REPOSITORY}/compare/${owner.sha}...${mainSha}`, '--jq', '.ahead_by']))) || 0 : 0;
+  return { version, tag, runs, npm, issue, newerCommits };
+}
+
+/**
+ * Why a pending release record that has not landed yet belongs to a release that went on without it, such as one a
+ * second release command finished first; null while it is still this command's to finish.
+ */
+export async function staleRecordReason({ run, state, wait = setTimeout, now = () => Date.now() }) {
+  const read = (what, fn) => readGitHub(fn, { what, wait, now, budgetMs: GITHUB_PATIENCE_MS });
+  const tag = await read(`reading the tag v${state.version}`, () => releaseTagCommit(run, state.version));
+  if (tag) return `v${state.version} is already tagged at ${tag.slice(0, 8)}`;
+  const manifest = await read('reading main\'s version', () => api(run, 'contents/package.json?ref=main'));
+  const mainVersion = JSON.parse(Buffer.from(manifest.content ?? '', 'base64').toString('utf8')).version;
+  if (VERSION.test(mainVersion ?? '') && compareVersions(mainVersion, state.version) >= 0) return `main already carries version ${mainVersion}`;
+  let head = null;
+  try {
+    head = await read(`reading ${releaseBranch(state.version)}`, () => run('gh', ['api', `repos/${RELEASE_REPOSITORY}/git/ref/heads/${releaseBranch(state.version)}`, '--jq', '.object.sha']));
+  } catch (error) {
+    if (!/HTTP 404|Not Found/i.test(`${error.message} ${error.stderr ?? ''}`)) throw error;
+  }
+  if (head && head !== state.sha) return `${releaseBranch(state.version)} holds ${head.slice(0, 8)}, another release command's version commit`;
+  return null;
 }

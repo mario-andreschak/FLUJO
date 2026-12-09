@@ -103,6 +103,28 @@ export function readPublishedIntegrity(run, name, version) {
   }
 }
 
+/** npm moves "latest" to whatever is published last, so a version older than npm's latest goes out under this tag instead. */
+export const OLDER_DIST_TAG = 'previous';
+const isOlder = (version, than) => {
+  const [a, b] = [version, than].map((item) => item.split('.').map(Number));
+  return (a[0] - b[0] || a[1] - b[1] || a[2] - b[2]) < 0;
+};
+
+/** The version npm's latest tag names for `name`, or null for a package npm does not hold yet. */
+export function readLatestVersion(run, name) {
+  try {
+    const latest = JSON.parse(run('npm', ['view', name, 'dist-tags.latest', '--json', '--registry', REGISTRY,
+      '--prefer-online', '--prefer-offline=false', '--offline=false', '--fetch-retries=0', '--fetch-timeout=10000'], { timeout: 15_000 }));
+    if (!VERSION.test(latest ?? '')) throw new Error(`Invalid latest version for ${name}.`);
+    return latest;
+  } catch (error) {
+    let code;
+    try { code = JSON.parse(String(error.stdout)).error?.code; } catch { /* no structured npm error */ }
+    if (code === 'E404' || /^npm (?:error|ERR!) code E404\s*$/m.test(String(error.stderr))) return null;
+    throw error;
+  }
+}
+
 const integrityOf = (file) => `sha512-${createHash('sha512').update(readFileSync(file)).digest('base64')}`;
 
 export function validateCandidate({ directory, sha, version }) {
@@ -188,7 +210,9 @@ export async function publishCandidate({ run, directory, sha, version, assertCur
     for (const [index, item] of batch) {
       if (existing[index] !== null) continue;
       assertCurrent();
-      run('npm', ['publish', path.join(directory, item.filename), '--access', 'public', '--ignore-scripts', '--registry', REGISTRY], { stdio: 'inherit', timeout: 10 * 60_000 });
+      const latest = readLatestVersion(run, item.name);
+      const tag = latest && isOlder(version, latest) ? ['--tag', OLDER_DIST_TAG] : [];
+      run('npm', ['publish', path.join(directory, item.filename), '--access', 'public', '--ignore-scripts', ...tag, '--registry', REGISTRY], { stdio: 'inherit', timeout: 10 * 60_000 });
       deadline ??= now() + PUBLISHED_VISIBILITY_TIMEOUT_MS;
       written.push(item);
     }

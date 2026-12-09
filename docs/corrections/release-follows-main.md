@@ -1,13 +1,14 @@
-# A release follows main when a merge lands during it, instead of stopping, as long as the version, its history and its tag allow it
+# A merge into main during a release never stops or restarts it
 
 Release 3.49.0 had to be started three times on Dec 8, 2026: every merge into
 main moved main away from the released commit, and someone had to cancel the
-run and edit `.git/flujo-release.json` by hand (#1591). Asking busy sessions to
-stop merging does not hold. `npm run release` now follows main to the newest
-commit with the same version, and still stops on a changed version, an
-existing tag, rewritten history, a run that started publishing, or more moves
-than check runs fit into its watch time.
+run and edit `.git/flujo-release.json` by hand (#1591). The command then
+learned to cancel the run and follow main, which cost a full check run on every
+merge. Now the run releases the commit it started with as long as main still
+contains it (#1660), and the watch only shows progress: it never cancels a run
+or follows main. Only while a run is starting does the command move it to
+main's new head, because GitHub starts a run at main's newest commit (#1616).
 
 Enforced by:
-- `scripts/release-github.test.mjs` (follows one move, refuses on a version change, a tag, rewritten history or a publishing run, gives up after the bound)
+- `scripts/release-github.test.mjs` (a merge while the run waits never cancels it; a move while the run starts is followed within followDecision's rules)
 - `followDecision` in `scripts/release-github.mjs`

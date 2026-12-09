@@ -1,0 +1,12 @@
+# A release that failed or stalled is finished or flagged by the supervisor, not by a person
+
+Releases 3.48.5, 3.48.8 and 3.49.0 failed once and were never touched
+again, and the release evidence was red on six releases in a row with no
+issue. A person had to notice, rerun, resume or start the follow-up runs. The
+release supervisor now works out each version's next step from GitHub's own
+state every quarter hour, retries with growing pauses, and opens one
+assigned issue when retrying cannot help.
+
+Enforced by:
+- `scripts/release-supervisor.test.mjs`
+- `planVersion` in `scripts/release-supervisor.mjs`
