@@ -634,3 +634,47 @@ test('a version commit or a release tag starts the supervisor at once, even with
   const close = workflowFile('release-supervisor').jobs.supervise.steps.find((step) => /gh issue close/.test(step.run ?? ''));
   assert.equal(close.if, 'success() && !inputs.dry_run', 'a dry run never closes the issue that says the chain stopped');
 });
+
+// --- A newer complete release supersedes older releases' red checks (#1695) -----
+
+const older = (fields = {}) => released({
+  runs: [releaseRun({ conclusion: 'success', wrote: true, completedAt: ago(8 * 60), failedJobs: [] })],
+  fullChecks: { 'verify-full.yml': green({ id: 701, conclusion: 'failure', attempt: 3, label: 'verify-full.yml run 701' }), 'scorecard-source.yml': green({ id: 702 }) },
+  issue: { number: 1692, hash: 'x' }, ...fields });
+const newer = (fields = {}) => released({ version: '3.50.1', tag: H,
+  runs: [releaseRun({ id: 510, sha: H, titleSha: H, conclusion: 'success', wrote: true, completedAt: ago(60), failedJobs: [], label: 'Release run 510' })],
+  fullChecks: { 'verify-full.yml': green({ id: 711, label: 'verify-full.yml run 711' }), 'scorecard-source.yml': green({ id: 712 }) },
+  evidence: [{ ...green({ id: 811, createdAt: ago(55), completedAt: ago(20) }), ran: true }], ...fields });
+
+test('an older release whose checks can never pass is closed as superseded once a newer release is complete, and stays open until then (#1695)', () => {
+  const closed = planRelease({ ...ctx, versions: [newer(), older()] });
+  assert.deepEqual(closed.map(({ kind, issue }) => [kind, issue]), [['close-issue', 1692]]);
+  assert.match(closed[0].comment, /Superseded by 3\.50\.1, which is complete/);
+  assert.match(closed[0].comment, /actions\/runs\/711/);
+  assert.match(closed[0].comment, /actions\/runs\/811/);
+
+  const inFlight = { ...ctx, versions: [newer({ evidence: [{ ...green({ id: 811, status: 'in_progress', conclusion: null, createdAt: ago(5) }), ran: true }] }), older()] };
+  assert.deepEqual(planRelease(inFlight).filter(({ version: v }) => v === '3.50.0').map(({ kind }) => kind), ['issue'], 'the newer release is still in flight');
+  const redNewer = { ...ctx, versions: [newer({ fullChecks: { 'verify-full.yml': green({ id: 711, conclusion: 'failure', attempt: 3 }), 'scorecard-source.yml': green({ id: 712 }) } }), older()] };
+  assert.deepEqual(planRelease(redNewer).filter(({ version: v }) => v === '3.50.0').map(({ kind }) => kind), ['issue'], 'a newer release that is red supersedes nothing');
+});
+
+test('a superseded release\'s checks are no longer rerun, its flaky note is kept, and it keeps no wake-up going (#1695)', () => {
+  const rerunnable = older({ runs: [releaseRun({ conclusion: 'success', wrote: true, completedAt: ago(60), failedJobs: [] })],
+    fullChecks: { 'verify-full.yml': green({ id: 701, conclusion: 'failure', attempt: 1 }), 'scorecard-source.yml': green({ id: 702 }) },
+    children: { installer: green({ id: 601, attempt: 2, label: 'installer.yml run 601' }), image: green({ id: 602 }) }, issue: null });
+  assert.ok(kinds(planVersion(rerunnable, ctx)).includes('rerun'), 'on its own the red check is rerun');
+  const facts = { ...ctx, versions: [newer(), rerunnable] };
+  const actions = planRelease(facts);
+  assert.deepEqual(kinds(actions), ['flaky-note']);
+  assert.match(actions[0].lines[0], /installer\.yml run 601 needed 2 attempts/);
+  assert.equal(nextWake(facts, actions), null, 'nothing is left to wait for');
+});
+
+test('red evidence of a superseded release no longer opens or keeps the evidence issue (#1695)', () => {
+  const redEvidence = older({ issue: null, evidence: [{ ...green({ id: 801, createdAt: ago(10), conclusion: 'failure', attempt: 2 }), ran: true }] });
+  assert.deepEqual(kinds(planRelease({ ...ctx, versions: [redEvidence], evidenceRedIssue: null })), ['issue', 'evidence-red'], 'on its own it is reported');
+  const actions = planRelease({ ...ctx, versions: [newer(), redEvidence], evidenceRedIssue: 77 });
+  assert.deepEqual(actions.map(({ kind, issue }) => [kind, issue]), [['close-issue', 77]]);
+  assert.match(actions[0].comment, /Release evidence for 3\.50\.1 passed: .*It supersedes the red evidence of 3\.50\.0/);
+});
