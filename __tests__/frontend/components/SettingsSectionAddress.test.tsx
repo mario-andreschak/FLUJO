@@ -1,7 +1,7 @@
 /**
  * Settings keeps the open section in the address (`/settings?section=users`).
  * Turning sign-in on or off reloads the page; before, the reload dropped the
- * person back on "Network access", away from what they had just changed.
+ * person back on the first section, away from what they had just changed.
  */
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
@@ -50,7 +50,7 @@ describe('Settings section in the address', () => {
 
   it('falls back to the first section for a missing or unknown name', () => {
     renderSettings('no-such-section');
-    expect(screen.getByRole('heading', { level: 2, name: 'Network access' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Language' })).toBeInTheDocument();
   });
 
   it('writes the chosen section into the address without leaving the page', () => {
