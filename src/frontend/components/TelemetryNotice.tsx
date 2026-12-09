@@ -52,11 +52,11 @@ export default function TelemetryNotice() {
   }, [settingsHydrated]);
 
   const updateTelemetry = async (
-    patch: Partial<{ enabled: boolean; notifyDaily: boolean }>,
+    patch: Partial<{ enabled: boolean; dailyNotice: boolean }>,
   ) => {
     const current = {
       enabled: settings.telemetry?.enabled !== false,
-      notifyDaily: settings.telemetry?.notifyDaily !== false,
+      dailyNotice: settings.telemetry?.dailyNotice,
     };
     await updateSettings({
       ...settings,
@@ -94,13 +94,15 @@ export default function TelemetryNotice() {
           >
             {t('telemetry.notice.turnOff')}
           </Button>
-          <Button
-            color="inherit"
-            size="small"
-            onClick={() => updateTelemetry({ notifyDaily: false })}
-          >
-            {t('telemetry.notice.dismissForever')}
-          </Button>
+          {settings.telemetry?.dailyNotice === true && (
+            <Button
+              color="inherit"
+              size="small"
+              onClick={() => updateTelemetry({ dailyNotice: false })}
+            >
+              {t('telemetry.notice.dismissForever')}
+            </Button>
+          )}
         </Box>
       </Alert>
     </Snackbar>

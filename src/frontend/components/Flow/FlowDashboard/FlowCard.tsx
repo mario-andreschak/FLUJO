@@ -73,6 +73,8 @@ interface FlowCardProps {
   disabled?: boolean;
   /** Dashboard bulk-selection mode used by quick model replacement (#401). */
   selectionMode?: boolean;
+  /** Compact dashboard list: no step preview, so many agents fit on one screen. */
+  compact?: boolean;
 }
 
 // Styled card with hover effects
@@ -156,6 +158,7 @@ const FlowCard = ({
   selectionManaged = false,
   disabled = false,
   selectionMode = false,
+  compact = false,
 }: FlowCardProps) => {
   log.debug('Rendering FlowCard', { flowId: flow.id, flowName: flow.name });
   const theme = useTheme();
@@ -296,6 +299,7 @@ const FlowCard = ({
             const color = getNodeColor(type, theme);
             return (
               <g key={node.id}>
+                <title>{node.data?.label ?? ''}</title>
                 <rect
                   x={x}
                   y={y}
@@ -308,17 +312,6 @@ const FlowCard = ({
                   strokeWidth={2}
                   vectorEffect="non-scaling-stroke"
                 />
-                <text
-                  x={x + NODE_W / 2}
-                  y={y + NODE_H / 2}
-                  textAnchor="middle"
-                  dominantBaseline="central"
-                  fill="#fff"
-                  fontSize={NODE_H * 0.5}
-                  fontWeight="bold"
-                >
-                  {type.substring(0, 1).toUpperCase()}
-                </text>
               </g>
             );
           })}
@@ -334,7 +327,15 @@ const FlowCard = ({
       role={pickerMode ? undefined : 'article'}
       aria-label={pickerMode ? undefined : flow.name}
       aria-disabled={disabled || undefined}
-      sx={{ opacity: disabled ? 0.58 : 1 }}
+      sx={{
+        opacity: disabled ? 0.58 : 1,
+        ...(compact && {
+          gridTemplateColumns: 'minmax(0, 1fr)',
+          gridTemplateRows: 'auto auto auto auto',
+          gridTemplateAreas: '"title" "details" "primary" "footer"',
+          minHeight: 0,
+        }),
+      }}
     >
       {selectionMode && (
         <Checkbox
@@ -424,7 +425,7 @@ const FlowCard = ({
         </Typography>
       </CardActionArea>
 
-      <CardActionArea
+      {!compact && <CardActionArea
         component={selectionManaged ? 'div' : 'button'}
         tabIndex={selectionManaged ? -1 : undefined}
         onClick={handleSelect}
@@ -440,7 +441,7 @@ const FlowCard = ({
         <PreviewArea>
           {renderFlowPreview()}
         </PreviewArea>
-      </CardActionArea>
+      </CardActionArea>}
 
       <CardActionArea
         component={selectionManaged ? 'div' : 'button'}
@@ -493,12 +494,14 @@ const FlowCard = ({
                 sx={{ fontSize: '0.7rem', height: 20 }}
               />
             )}
-            <Chip
-              size="small"
-              label={tp('flows.card.signal', signalCount)}
-              variant="outlined"
-              sx={{ fontSize: '0.7rem', height: 20 }}
-            />
+            {signalCount > 0 && (
+              <Chip
+                size="small"
+                label={tp('flows.card.signal', signalCount)}
+                variant="outlined"
+                sx={{ fontSize: '0.7rem', height: 20 }}
+              />
+            )}
           </Box>
         </CardContent>
       </CardActionArea>

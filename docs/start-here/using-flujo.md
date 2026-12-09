@@ -6,7 +6,7 @@ Start with a working model connection, then add the tools your task needs. The [
 
 Open **AI Setup → Connect AI**. Choose guided setup or **Manual creation**, select a provider and supply its credentials or supported local login. Save, then use **Test model** on the card before adding it to an agent. Edit the model to replace a bad key; masked placeholders are not credentials to copy.
 
-Saved connections can be reused across agents and conversations. Folders and favorites help organize them. **Create fallback policy** lets you choose a primary connection and ordered backups for selected limits or outages. It does not restart a run after output or tool activity has begun.
+Saved connections can be reused across agents and conversations. Folders and favorites help organize them. Once two connections are saved, **Create fallback policy** lets you choose a primary connection and ordered backups for selected limits or outages. It does not restart a run after output or tool activity has begun.
 
 [Connection choices](../features/models/connecting.md) · [Model settings](../features/models/settings.md) · [Fallback policies](../features/model-fallback-policies.md)
 

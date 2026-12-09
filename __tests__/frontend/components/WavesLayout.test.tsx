@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 const mockLoad = jest.fn();
 let mockSavedView: string | undefined = 'playground';
+let mockFactoryConfigured = true;
 const mockPlaygroundCanvas = jest.fn((_props: unknown) => <div data-testid="playground-canvas" />);
 
 const emptyMap = {
@@ -25,6 +26,10 @@ jest.mock('@/frontend/hooks/useUiPreference', () => ({
     jest.requireActual<typeof import('react')>('react').useState(key === 'flujo-ui:waves:view' ? mockSavedView ?? initial : initial),
 }));
 
+jest.mock('@/frontend/components/Waves/useFactoryConfigured', () => ({
+  useFactoryConfigured: () => mockFactoryConfigured,
+}));
+
 jest.mock('@/frontend/components/Waves/FactoryObservatoryPanel', () => ({
   __esModule: true,
   default: () => <div data-testid="factory-observatory" />,
@@ -42,6 +47,17 @@ describe('Waves full-page layout (#325)', () => {
     mockLoad.mockReset();
     mockPlaygroundCanvas.mockClear();
     mockSavedView = 'playground';
+    mockFactoryConfigured = true;
+  });
+
+  it('offers the FACTORY view only where FACTORY is set up, and falls back to the calendar otherwise (#1569)', async () => {
+    mockFactoryConfigured = false;
+    mockSavedView = 'factory';
+    mockLoad.mockResolvedValue(emptyMap);
+    render(<WavesManager />);
+    expect(await screen.findByTestId('waves-day-view')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'FACTORY swarm' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('factory-observatory')).not.toBeInTheDocument();
   });
 
   it('opens the calendar with date guidance when no view has been saved', async () => {

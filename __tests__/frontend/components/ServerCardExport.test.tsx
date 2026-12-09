@@ -24,6 +24,8 @@ describe('ServerCard exposed connection clipboard', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    // "Expose to external apps" sits under the card's advanced options (#1567).
+    window.localStorage.setItem('flujo-ui:advanced:mcp-server-card:saved connection', 'true');
   });
 
   it.each(['sse', 'streamable', 'stdio', 'websocket'] as const)(

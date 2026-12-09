@@ -385,6 +385,7 @@ jobs:
       - name: Keep the biggest execution and MCP files shrinking, with no imports back into them
         run: npm run check:hotspots && npm run check:boundaries
       - run: npm run check:repo-hygiene
+      - run: npm run check:corrections
       - run: npm run check:feature-map
       - run: npm run check:dependency-engines
       # Model-checks docs/formal with the pinned official TLA+ tools; the runner image has Java 17.

@@ -58,6 +58,8 @@ import { useSetupStepFocus } from '@/frontend/hooks/useSetupStepFocus';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useLater, useTimeout } from '@/frontend/hooks/timing';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import { useModelTest } from '@/frontend/components/models/list/useModelTest';
+import ScienceRoundedIcon from '@mui/icons-material/ScienceRounded';
 
 type Experience = 'beginner' | 'familiar';
 type WizardStep =
@@ -317,6 +319,8 @@ export default function ModelConnectionWizard({
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<Model[]>([]);
   const [existing, setExisting] = useState<Model[]>([]);
+  const firstSavedModel = created[0] ?? existing[0] ?? null;
+  const { openTest, dialog: testDialog } = useModelTest(firstSavedModel);
   const [copiedCommand, setCopiedCommand] = useState<string | null>(null);
   const [installTool, setInstallTool] = useState<InstallTool | null>(null);
   const [setupHost, setSetupHost] = useState<SetupHost | null>(null);
@@ -1021,7 +1025,14 @@ export default function ModelConnectionWizard({
           <Stack direction="row" sx={{ gap: 0.8, justifyContent: "center", flexWrap: "wrap",  mb: 3 }}>
             {allNames.map((name) => <Chip icon={<SmartToyRoundedIcon />} key={name} label={name} color="primary" variant="outlined" />)}
           </Stack>
-          <Button variant="contained" size="large" onClick={onClose}>{t('models.wizard.seeModels')}</Button>
+          <Stack direction="row" sx={{ gap: 1.5, justifyContent: 'center', flexWrap: 'wrap' }}>
+            {firstSavedModel && (
+              <Button variant="outlined" size="large" startIcon={<ScienceRoundedIcon />} onClick={openTest}>
+                {t('models.wizard.testNow', { model: firstSavedModel.displayName || firstSavedModel.name })}
+              </Button>
+            )}
+            <Button variant="contained" size="large" onClick={onClose}>{t('models.wizard.seeModels')}</Button>
+          </Stack>
         </Box>
       );
     }
@@ -1030,6 +1041,7 @@ export default function ModelConnectionWizard({
   };
 
   return (
+    <>
     <Dialog open={open} onClose={busy || ollamaPulling || installTool ? undefined : onClose} fullWidth maxWidth="md" aria-labelledby={titleId}>
       <DialogContent
         data-tour="ai-setup-wizard"
@@ -1067,5 +1079,7 @@ export default function ModelConnectionWizard({
         </Box>
       </DialogContent>
     </Dialog>
+    {testDialog}
+    </>
   );
 }

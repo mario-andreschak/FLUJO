@@ -1,7 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
+  Accordion,
+  AccordionDetails,
+  AccordionSummary,
   Box,
   Button,
   Chip,
@@ -9,6 +12,7 @@ import {
   Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import PackageWizard from './PackageWizard';
 import InstalledPackagesList from './InstalledPackagesList';
@@ -30,6 +34,9 @@ export default function PackagesManager() {
   const { t } = useI18n();
   const [wizardOpen, setWizardOpen] = useState(false);
   const [installedRefreshKey, setInstalledRefreshKey] = useState(0);
+  // Only publishing needs a registry account, so its form stays folded at the bottom until asked for.
+  const [accountOpen, setAccountOpen] = useState(false);
+  const openAccount = useCallback(() => setAccountOpen(true), []);
 
   log.debug('Rendering PackagesManager', { wizardOpen });
 
@@ -77,24 +84,24 @@ export default function PackagesManager() {
           </Button>
         </Paper>
 
-        <Paper
-          variant="outlined"
-          sx={{
-            p: 3,
-            mt: 3,
-            maxWidth: { xs: '100%', md: 1100 },
-            mx: 'auto',
-          }}
-        >
-          <Typography variant="h6" gutterBottom>
-            {t('packages.page.account')}
-          </Typography>
-          <RegistryAccountSettings />
-        </Paper>
-
         <InstallPackageCard onInstalled={() => setInstalledRefreshKey((k) => k + 1)} />
 
         <InstalledPackagesList key={installedRefreshKey} />
+
+        <Accordion
+          variant="outlined"
+          expanded={accountOpen}
+          onChange={(_event, expanded) => setAccountOpen(expanded)}
+          disableGutters
+          sx={{ mt: 3, maxWidth: { xs: '100%', md: 1100 }, mx: 'auto', '&::before': { display: 'none' } }}
+        >
+          <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={{ px: 3 }}>
+            <Typography variant="h6" component="h2">{t('packages.page.account')}</Typography>
+          </AccordionSummary>
+          <AccordionDetails sx={{ px: 3, pb: 3 }}>
+            <RegistryAccountSettings onSignInResult={openAccount} />
+          </AccordionDetails>
+        </Accordion>
       </Box>
 
       {wizardOpen && <PackageWizard open={wizardOpen} onClose={() => setWizardOpen(false)} />}

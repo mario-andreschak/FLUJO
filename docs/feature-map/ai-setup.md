@@ -9,12 +9,12 @@ Here the user connects the AI that every agent and conversation uses, and manage
 - `ai-setup-list`: the cards of saved AI connections, with "Search AI connections…", "Group cards" and "Sort models". Empty state: "Your AI is not connected yet".
 - `ai-setup-wizard`: "Connect AI" opens the "Let’s connect your AI!" wizard with "No idea", "I know a bit" and "I’m an expert".
 - `ai-setup-manual`: "More AI connection options" → "Manual creation" opens the full "Connect your AI" form (Display name, Provider, API key, Technical name and more), saved with "Save".
-- `ai-setup-test`: "Test model" on a card sends a small direct request and shows the answer.
+- `ai-setup-test`: "Test model" on a card asks the AI one short question. The window says "The AI answered." with its answer, or "The AI did not answer." with the provider's reason. The technical checks sit under "Show details".
 - `ai-setup-edit`: "Edit model" opens the "Edit AI connection" form.
 - `ai-setup-card-actions`: "Duplicate model", "Move model to folder", "Delete model" and a star for favourites. "Delete model" first asks "Delete “<name>”?" ("This can’t be undone.", "Cancel", "Delete model"). With sign-in for several people on, also "Copy to a team workspace: <name>".
 - `ai-setup-shared-editing`: with sign-in for several people on, "Edit AI connection" says "<name> is editing this too…", a save after someone else's opens "Someone else saved first" ("Compare", "Load their version", "Save mine anyway", "Keep editing"), and "Who changed what" lists every change with "Restore this version". A restore never changes the stored key.
 - `ai-setup-convert-to-agent`: "Convert <model> to an agent" opens "Convert model to agent" with "Agent name", optional connected apps and "Save and open".
-- `ai-setup-fallback-policy`: "Create fallback policy" opens the "Fallback policy" dialog.
+- `ai-setup-fallback-policy`: "Create fallback policy" opens the "Fallback policy" dialog. The button appears once at least two AIs are connected.
 - `ai-setup-allowance`: the "Subscription allowance" panel shows one bar per subscription account (Claude, Codex, Antigravity) with "N% left", coloured green, amber or red, and "Refresh". Without a current number it says "No reading yet", "Outdated", "Partial reading", "Usage not exposed", "Usage check paused", "Check failed" or "FLUJO can't read usage" instead of a bar. The same bar sits on model cards, fallback policies, agents and Personas; clicking an account opens that account's windows and models. Clicking the panel's title folds it to one line ("Claude 63% left · Codex 40% left") and opens it again; FLUJO remembers the choice in this browser. A Codex bar also moves on its own while a Codex conversation runs, from the plan limits Codex reports during the run.
 
 ## How to get to it (user POV)
@@ -35,7 +35,7 @@ Preconditions: a throwaway instance from the verify-flujo skill; a fresh instanc
 ## Gotchas
 
 - Every driver command is a new browser session, so a dialog opened by one `click` is gone in the next command. Use `steps` for anything that needs more than one click, or deep links such as `/models?add=1`.
-- "Saved" does not mean "works". The wizard says so too: run "Test model" before using a connection. A test sends a real request and may use provider credits.
+- "Saved" does not mean "works". The wizard says so too, and its last step offers "Test <model>" for the first saved connection. A test sends a real request and may use provider credits.
 - The search box has only a placeholder, no label, so `fill --label` will not find it.
 - "I’m an expert" in the wizard skips the questions and opens the manual form.
 - With Provider "Ollama" the manual form needs no API key ("Not needed for Ollama or another local server. Leave it empty."); it stores the same placeholder as the wizard. Any local OpenAI-compatible server works this way (LM Studio, vLLM, llama.cpp, the stub model of `npm run journey:first-use`): the provider list heads that group "On this computer: Ollama, LM Studio, vLLM, llama.cpp" and the Base URL help gives an LM Studio example address.
@@ -45,3 +45,4 @@ Preconditions: a throwaway instance from the verify-flujo skill; a fresh instanc
 - The allowance panel appears only when a subscription connection exists, and a throwaway instance has no real subscription, so it can only show the wording states. Percentages from real accounts need the owner's own logins; `docs/features/models/subscription-allowance.md` lists what each state means.
 - The "Connect AI" button carries `data-tour="add-model"`; the page itself carries `data-tour="models-overview"`.
 - "Copy to a team workspace: <name>" appears only while sign-in for several people is on (Settings → "Users and sign-in"). Its dialog lists only workspaces the person may change; keys, passwords and sign-ins stay behind and the result lists what to enter in the team workspace. A copied app starts turned off.
+- In "Connect your AI" / "Edit AI connection" only the connection fields show at first (Display name, Provider, address, API key, Technical name). Description, creativity, effort and thinking, priority, "Context window (tokens)", turn and output limits sit under "Show advanced options"; the choice to keep it open is remembered, and it opens by itself when one of those fields has an error.

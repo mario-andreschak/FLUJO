@@ -4,7 +4,7 @@ When a model reaches a usage limit or its provider is unavailable, a fallback po
 
 ## UI
 
-Open **AI Setup → Create fallback policy**. Enter a display name and a stable API alias such as `production`. Add at least two saved models. The first is primary; the remainder are backups. The arrow buttons change the order. Select the failure conditions that should try a backup, then save. Policies appear alongside models with a **Fallback policy** badge and member count. Edit and delete them using the existing card actions. A referenced model cannot be deleted until it is removed from its policies.
+Open **AI Setup → Create fallback policy** (the button appears once at least two AI connections are saved). Enter a display name and a stable API alias such as `production`. Add at least two saved models. The first is primary; the remainder are backups. The arrow buttons change the order. Select the failure conditions that should try a backup, then save. Policies appear alongside models with a **Fallback policy** badge and member count. Edit and delete them using the existing card actions. A referenced model cannot be deleted until it is removed from its policies.
 
 Policies contain no API keys. Members must exist in the same workspace. Chains contain 2–8 unique models; nested policies are rejected. Workspace snapshots carry policies in `db/models.json` with the ordinary model records.
 

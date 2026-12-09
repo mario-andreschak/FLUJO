@@ -28,6 +28,8 @@ export const sharedMessageRows = {
   'common.create': ['Create', 'Crear', 'Erstellen', 'Créer', 'Crea', 'Criar', '创建'],
   'common.loading': ['Loading…', 'Cargando…', 'Wird geladen…', 'Chargement…', 'Caricamento…', 'Carregando…', '正在加载…'],
   'common.search': ['Search…', 'Buscar…', 'Suchen…', 'Rechercher…', 'Cerca…', 'Pesquisar…', '搜索…'],
+  'common.advanced.show': ['Show advanced options', 'Mostrar opciones avanzadas', 'Erweiterte Optionen anzeigen', 'Afficher les options avancées', 'Mostra opzioni avanzate', 'Mostrar opções avançadas', '显示高级选项'],
+  'common.advanced.hide': ['Hide advanced options', 'Ocultar opciones avanzadas', 'Erweiterte Optionen ausblenden', 'Masquer les options avancées', 'Nascondi opzioni avanzate', 'Ocultar opções avançadas', '隐藏高级选项'],
   'scrollNav.group': ['Scroll navigation', 'Navegación de desplazamiento', 'Scroll-Navigation', 'Navigation de défilement', 'Navigazione di scorrimento', 'Navegação de rolagem', '滚动导航'],
   'scrollNav.top': ['Scroll to top', 'Ir al principio', 'Nach oben scrollen', 'Aller en haut', 'Scorri in alto', 'Ir para o topo', '滚动到顶部'],
   'scrollNav.bottom': ['Scroll to bottom', 'Ir al final', 'Nach unten scrollen', 'Aller en bas', 'Scorri in basso', 'Ir para o fim', '滚动到底部'],
