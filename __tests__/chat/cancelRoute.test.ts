@@ -181,6 +181,21 @@ describe('cancel route', () => {
     expect(emitMock).toHaveBeenCalledWith(CONV_ID, { type: 'run:done', status: 'error' });
   });
 
+  it('answers the call a debugger stop parked, so the next turn finds nothing lost (#1649)', async () => {
+    const state = seedState({
+      status: 'paused_debug',
+      messages: [{ role: 'assistant', content: '', id: 'a1', timestamp: 1, tool_calls: [toolCall('tc-1')] }],
+      debugPendingToolCalls: [toolCall('tc-1')],
+    } as Partial<SharedState>);
+
+    await cancel();
+
+    expect(state.debugPendingToolCalls).toBeUndefined();
+    expect(state.messages.filter(m => m.role === 'tool').map(m => [m.tool_call_id, m.content]))
+      .toEqual([['tc-1', 'Tool execution cancelled by user before it finished.']]);
+    expect(state.recovery?.manualActionRequired).toBeFalsy();
+  });
+
   it('rejects live in-request approvals instead of finalizing (the live run winds down itself)', async () => {
     const state = seedState({ status: 'awaiting_tool_approval' });
     const resolveMock = jest.fn();
