@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
 import { INSTALLER_FILE, INSTALLER_EVIDENCE_FILE, INSTALLER_CHECKSUM_FILE, installerSourceContext,
-  writeInstallerEvidence, validateInstallerEvidence, verifyInstallerAttestations, writeInstallerDigest } from './installer-release.mjs';
+  writeInstallerEvidence, validateInstallerEvidence, verifyInstallerAttestations, writeInstallerDigest, isNewestRelease } from './installer-release.mjs';
 import { ARTIFACT_WATCH_MS } from './npm-release.mjs';
 import { assertWorkflowContract } from './workflow-contract.mjs';
 
@@ -180,6 +180,23 @@ test('every installer job has a time limit, the longest job chain fits inside th
     .filter((run) => /Install-Module|choco install|Repair-WinGetPackageManager/.test(run));
   assert.equal(downloads.length, 4);
   for (const run of downloads) assert.match(run, /for \(\$attempt = 1; ; \$attempt\+\+\)[\s\S]*\$attempt -ge 3[\s\S]*Start-Sleep -Seconds \(30 \* \$attempt\)/);
+});
+
+test('an older version finished after a newer tag never becomes the latest GitHub release', () => {
+  const tags = (...versions) => versions.map((v, i) => `${String(i).repeat(40)}\trefs/tags/v${v}`).join('\n');
+  assert.equal(isNewestRelease('3.49.5', tags('3.49.4', '3.49.5', '3.48.10')), true);
+  assert.equal(isNewestRelease('3.49.5', tags('3.49.5', '3.49.6')), false);
+  assert.equal(isNewestRelease('3.49.10', tags('3.49.9', '3.49.10')), true, 'numbers compare as numbers, not text');
+  assert.equal(isNewestRelease('3.49.9', tags('3.49.10')), false);
+  assert.equal(isNewestRelease('3.49.5', tags('3.50.0')), false);
+  assert.equal(isNewestRelease('3.49.5', `${tags('3.49.5')}\n${'f'.repeat(40)}\trefs/tags/v9.0.0-beta.1\n${'e'.repeat(40)}\trefs/tags/v3.49.5^{}`), true,
+    'only release tags count');
+  const publish = workflows()['installer.yml'].jobs['installer-publish'].steps;
+  const decide = publish.findIndex((step) => step.run === 'node scripts/installer-release.mjs latest');
+  const attach = publish.findIndex((step) => step.uses?.startsWith('softprops/action-gh-release@'));
+  assert.ok(decide >= 0 && decide < attach);
+  assert.equal(publish[decide].id, 'latest');
+  assert.equal(publish[attach].with.make_latest, '${{ steps.latest.outputs.make_latest }}');
 });
 
 test('installer validation retains explicit manual availability', () => {

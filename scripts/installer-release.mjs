@@ -86,6 +86,34 @@ export function writeInstallerDigest({ directory, outputFile }) {
   return sha256;
 }
 
+const RELEASE_TAG = /\srefs\/tags\/v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const isNewer = (candidate, version) => {
+  const index = candidate.findIndex((part, position) => part !== version[position]);
+  return index >= 0 && candidate[index] > version[index];
+};
+
+/**
+ * An older version finished after a newer one was tagged must not become GitHub's latest release,
+ * just as npm's and the image's latest never go back. `tags` is `git ls-remote --tags` output.
+ */
+export function isNewestRelease(version, tags) {
+  const own = version.split('.').map(Number);
+  return !tags.split('\n').map((line) => RELEASE_TAG.exec(line.trim())).filter(Boolean)
+    .some((match) => isNewer(match.slice(1, 4).map(Number), own));
+}
+
+/** GitHub's tag list, asked again with 15 and 30 second pauses when it fails for a moment. */
+function readTags(run) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return run('git', ['ls-remote', '--tags', `https://github.com/${REPOSITORY}.git`, 'refs/tags/v*']);
+    } catch (error) {
+      if (attempt >= 3) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15_000 * attempt);
+    }
+  }
+}
+
 function main() {
   const run = (command, args, options = {}) => execFileSync(command, args, {
     encoding: 'utf8', windowsHide: true, timeout: 90_000, ...options,
@@ -118,7 +146,13 @@ function main() {
     case 'prepare': writeInstallerEvidence({ directory: options.directory, context }); break;
     case 'validate': validateInstallerEvidence(options); break;
     case 'verify-signatures': verifyInstallerAttestations({ ...options, run }); break;
-    default: throw new Error('Use digest, prepare, validate, verify-signatures or verify-download.');
+    case 'latest': {
+      const newest = isNewestRelease(context.version, readTags(run));
+      appendFileSync(process.env.GITHUB_OUTPUT, `make_latest=${newest}\n`);
+      if (!newest) console.log(`A newer version than ${context.version} is tagged; this release does not become the latest.`);
+      break;
+    }
+    default: throw new Error('Use digest, prepare, validate, verify-signatures, latest or verify-download.');
   }
   console.log(`Installer ${process.argv[2]} succeeded for ${context.revision} (${context.ref}).`);
 }

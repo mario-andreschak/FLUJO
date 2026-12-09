@@ -258,9 +258,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/require-release-verification.mjs installer
 
+      # An older version finished after a newer tag never becomes the latest release.
+      - name: Decide whether this release becomes the latest
+        id: latest
+        run: node scripts/installer-release.mjs latest
+
       - name: Attach installer to version release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
+          make_latest: ${{ steps.latest.outputs.make_latest }}
           files: |
             ${{ env.INSTALLER_RELEASE_DIR }}/flujo-setup.exe
             ${{ env.INSTALLER_RELEASE_DIR }}/installer-release-evidence.json

@@ -11,5 +11,11 @@ least half an hour before finalize's wait and its job limit. Installing Pester,
 Inno Setup and the WinGet client is tried three times with 30 and 60 second
 pauses.
 
+An older version finished after a newer one was tagged never becomes GitHub's
+latest release: the publish job passes `make_latest: false` to the release
+step when a newer `v*` tag exists (`isNewestRelease`), just as npm's and the
+image's `latest` never go back.
+
 Enforced by:
-- `scripts/installer-release.test.mjs` (every installer job has a time limit, the longest job chain fits inside the finalize child wait, and only an explicit dispatch starts the workflow)
+- `scripts/installer-release.test.mjs` (every installer job has a time limit, the longest job chain fits inside the finalize child wait, and only an explicit dispatch starts the workflow; an older version finished after a newer tag never becomes the latest GitHub release)
+- `isNewestRelease` in `scripts/installer-release.mjs`
