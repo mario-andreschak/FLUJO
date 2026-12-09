@@ -363,6 +363,7 @@ describe('Persona history cleanup on real storage', () => {
     expect(stored).toMatchObject({ readable: true, state: { lastAnomaly: { kind: 'referenced' } } });
     const sweep = await runPersonaRuntimeRetentionSweep({ now: 2 });
     expect(sweep).toMatchObject({ stateUnreadable: false, anomalies: [] });
+    expect(await storedState()).toMatchObject({ lastAnomaly: { kind: 'referenced', at: 1 } });
   }));
 
   it('keeps cleaning up around a record that long-running work still uses, and cleans it once the work ends', async () => fresh(async () => {

@@ -316,6 +316,7 @@ async function runSweep(
     modeAfter: result.modeAfter,
     personas: result.personasExamined,
     anomalies: result.anomalies,
+    inUse: totals.reduce((total, collection) => total + collection.inUse, 0),
     durationMs: result.durationMs,
     maxLockHeldMs: result.maxLockHeldMs,
   })}`);

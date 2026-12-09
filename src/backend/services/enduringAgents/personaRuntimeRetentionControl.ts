@@ -251,7 +251,7 @@ export async function recordPersonaRuntimeRetentionSweep(
     const days = Math.floor((sweep.at - (next.state.streakStartedAt ?? sweep.at)) / DAY_MS);
     log.info(
       `Persona history cleanup is now on: ${next.state.cleanSweeps} measuring runs over ${days} days `
-      + 'found nothing in use, nothing invalid and no unusual volume.',
+      + 'found nothing invalid, no errors and no unusual volume.',
     );
   }
   return next?.state ?? null;

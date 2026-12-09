@@ -3,7 +3,7 @@
 Persona history cleanup (#481) first waited for a person to run 1% and 50%
 stages, then for a live off switch and environment variables. Instead it now
 measures, switches itself on after a clean week, and goes back to measuring on
-any anomaly (`referenced`, `invalid`, `error`, `volume`). Its stored state is
+any anomaly (`invalid`, `error`, `volume`). Its stored state is
 reserved, so the generic storage API cannot become a back-door switch.
 
 Enforced by:
