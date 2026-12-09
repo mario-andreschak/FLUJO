@@ -54,9 +54,18 @@ export async function requireSuccessfulVerification({
   const canRerun = maxAttempts > 1 && typeof rerun === 'function';
   const replaced = new Map();
   let rounds = 0;
+  let last;
+  let watched;
   const giveUp = () => {
-    const asked = [...replaced.keys()];
-    if (asked.length) return new Error(`GitHub never started the rerun of exact-commit verification ${asked.join(', ')} within the publication gate budget; publication refused.`);
+    if (last && ACTIVE.includes(last.status)) {
+      return new Error(`Exact-commit verification ${last.databaseId} was still ${last.status} when the publication gate ran out of time; publication refused.`);
+    }
+    if (last?.status === 'completed' && last.conclusion !== 'success') {
+      if ((replaced.get(last.databaseId) ?? 0) >= (last.attempt ?? 1)) {
+        return new Error(`GitHub never started the rerun of exact-commit verification ${last.databaseId} within the publication gate budget; publication refused.`);
+      }
+      return refused(last, ' and the publication gate ran out of time before it could be rerun');
+    }
     if (workflowPaused) return new Error('No exact-commit verification run appeared, and the verify workflow is disabled in GitHub Actions, so none will start. Enable it, then rerun this release; publication refused.');
     return new Error('No successful exact-commit verification appeared within the publication gate budget.');
   };
@@ -67,17 +76,24 @@ export async function requireSuccessfulVerification({
   for (;;) {
     if (searchDeadline === undefined ? rounds++ >= attempts : now() >= searchDeadline) throw giveUp();
     const run = selectVerificationRun(await listRuns(), revision, workflowId);
+    last = run ?? last;
     if (!run) {
       await pause();
       continue;
     }
     if (ACTIVE.includes(run.status)) {
+      const key = `${run.databaseId}:${run.attempt ?? 1}`;
+      // The watch already ended but the run list still says running: give the list time to catch up.
+      if (watched === key) await pause();
+      watched = key;
       try {
         await watchRun(run.databaseId);
       } catch (error) {
+        if (!canRerun || (searchDeadline !== undefined && now() >= searchDeadline)) throw error;
         // The usual path: the check is still running when the gate starts, then fails (#1656).
-        const settled = canRerun ? selectVerificationRun(await listRuns(), revision, workflowId) : undefined;
-        if (settled?.databaseId !== run.databaseId || settled.status !== 'completed' || settled.conclusion === 'success') throw error;
+        // The run list can lag behind the run itself, so a list that still says running is read again.
+        const settled = selectVerificationRun(await listRuns(), revision, workflowId);
+        if (settled?.databaseId !== run.databaseId || settled.conclusion === 'success') throw error;
       }
       // Re-read the API after watch: never trust an old success, a mocked title,
       // an unrelated check name, or a newer failed run for this same revision.
@@ -117,9 +133,9 @@ export async function requireSuccessfulVerification({
     if (hold?.held) {
       throw refused(run, ` and was not rerun: ${String(hold.reason || `release hold #${hold.issue} is open`).replace(/\.$/, '')}`);
     }
-    report(`Exact-commit verification ${run.databaseId} concluded ${run.conclusion} on attempt ${attempt} (failed jobs: ${jobList(jobs)}); rerunning failed jobs of run ${run.databaseId} (attempt ${attempt + 1} of ${maxAttempts}).`);
     await rerun(run.databaseId);
     replaced.set(run.databaseId, attempt);
+    report(`Exact-commit verification ${run.databaseId} concluded ${run.conclusion} on attempt ${attempt} (failed jobs: ${jobList(jobs)}); rerunning failed jobs of run ${run.databaseId} (attempt ${attempt + 1} of ${maxAttempts}).`);
   }
 }
 
@@ -157,8 +173,9 @@ async function main() {
   const runEndpoint = (id) => `repos/${REPOSITORY}/actions/runs/${id}`;
   const runId = await requireSuccessfulVerification({
     revision, workflowId: workflow.id, workflowPaused: workflow.state === 'disabled_manually',
-    // Only the npm gate waits this long for GitHub to create the push run; the image and installer gates keep a short search.
-    searchDeadline: publication === 'npm' ? deadline : undefined,
+    // Only the gate that may rerun (npm verify-main) waits this long for GitHub to create the push run;
+    // the later npm jobs and the image and installer gates keep a short search and refuse clearly.
+    searchDeadline: publication === 'npm' && reruns > 0 ? deadline : undefined,
     maxAttempts: reruns + 1,
     listRuns: () => read(['run', 'list', '--repo', REPOSITORY,
       '--workflow', String(workflow.id), '--commit', revision, '--branch', 'main', '--event', 'push', '--limit', '10',

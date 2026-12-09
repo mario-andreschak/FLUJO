@@ -268,11 +268,49 @@ test('a paused verify workflow with no run says so plainly', async () => {
     listRuns: () => [], watchRun: () => {} }), /verify workflow is disabled in GitHub Actions/);
 });
 
+test('a run list that still says running after the watch saw the failure is read again, and the check is still rerun', async () => {
+  const listings = [running(1), running(1), running(1), failed(1), failed(1), running(2), passed(2)];
+  const reruns = []; let waits = 0; let watches = 0;
+  const id = await requireSuccessfulVerification({ revision, workflowId, maxAttempts: 3, readRunEvidence: evidence,
+    listRuns: () => [{ ...valid, ...(listings.length > 1 ? listings.shift() : listings[0]) }],
+    watchRun: async () => { watches++; if (watches <= 2) throw new Error('Exact-commit verification 100 concluded failure: https://github.com/x'); },
+    rerun: async (runId) => { reruns.push(runId); }, report: () => {}, wait: async () => { waits++; },
+  });
+  assert.equal(id, valid.databaseId);
+  assert.deepEqual(reruns, [valid.databaseId]);
+  assert.ok(waits >= 1, 'the gate pauses before it watches the same attempt again');
+});
+
+test('a watch that ends while the run list still says running pauses instead of calling GitHub in a tight loop', async () => {
+  let time = 0; let lists = 0; let waits = 0;
+  await assert.rejects(requireSuccessfulVerification({ revision, workflowId, maxAttempts: 3, rerun: async () => {}, report: () => {},
+    now: () => time, wait: async (ms) => { waits++; time += ms; }, searchDeadline: 10 * 60_000,
+    listRuns: () => { lists++; return [{ ...valid, ...running(1) }]; }, watchRun: async () => {},
+  }), /Exact-commit verification 100 was still in_progress when the publication gate ran out of time; publication refused/);
+  assert.ok(lists <= 25 && waits >= lists - 2, `${lists} list calls with ${waits} pauses`);
+});
+
+test('a check that failed just as the gate ran out of time is reported as that failure', async () => {
+  let time = 0;
+  await assert.rejects(requireSuccessfulVerification({ revision, workflowId, maxAttempts: 3, rerun: async () => {}, report: () => {},
+    now: () => time, wait: async (ms) => { time += ms; }, searchDeadline: 60_000,
+    listRuns: () => [{ ...valid, ...(time >= 60_000 ? failed(1) : running(1)) }],
+    watchRun: async () => { time = 60_000; throw new Error('Exact-commit verification 100 concluded failure: https://github.com/x'); },
+  }), /Exact-commit verification 100 concluded failure/);
+});
+
+test('reruns depend on every main push having its own verify group, so a newer merge cannot cancel a rerun', () => {
+  const verify = YAML.parse(readFileSync(new URL('../.github/workflows/verify.yml', import.meta.url), 'utf8'));
+  assert.match(verify.concurrency.group, /\$\{\{\s*github\.head_ref\s*\|\|\s*github\.run_id\s*\}\}/,
+    'merge #1659 piece A (main-push checks always finish) before the release reruns main checks');
+});
+
 test('only the npm verify-main gate may rerun main checks, and its job limit fits the wait', () => {
   const workflow = YAML.parse(readFileSync(new URL('../.github/workflows/publish-npm.yml', import.meta.url), 'utf8'));
   const verifyMain = workflow.jobs['verify-main'];
   // actions: write reruns the check; issues: read reads the release-hold stop switch.
   assert.deepEqual(verifyMain.permissions, { contents: 'read', actions: 'write', issues: 'read' });
+  assert.equal(workflow.jobs.finalize.permissions.issues, 'read', 'finalize reads the release-hold switch before it reruns an image or installer run');
   const gate = verifyMain.steps.find((step) => step.run === 'node scripts/require-release-verification.mjs npm');
   assert.equal(gate.env.RELEASE_VERIFICATION_RERUNS, '2');
   const waitMinutes = Number(gate.env.RELEASE_VERIFICATION_WAIT_MINUTES);
