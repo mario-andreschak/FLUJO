@@ -17,6 +17,7 @@ afterEach(async () => {
  * a test — fires are driven via runNow()/reconcile() (catch-up).
  */
 import { SchedulerService } from '@/backend/services/scheduler';
+import { waitUntil } from '../helpers/waitFor';
 import type {
   PlannedExecutionsFile,
   PlannedExecutionState,
@@ -182,7 +183,8 @@ describe('SchedulerService', () => {
     const first = scheduler.fire(execution!, { kind: 'schedule', summary: 'First' });
     await firstStarted;
     const second = scheduler.fire(execution!, { kind: 'schedule', summary: 'Second' });
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await Promise.race([second, waitUntil(() => scheduler.inspectOperations([]).overlapQueued === 1)]);
+    expect(scheduler.inspectOperations([]).overlapQueued).toBe(1);
     expect(runFlowMock).toHaveBeenCalledTimes(1);
     release();
     const records = await Promise.all([first, second]);
@@ -405,8 +407,7 @@ describe('SchedulerService', () => {
     );
 
     const firstRun = scheduler.fire(execution!, { kind: 'schedule', summary: 'Schedule' });
-    // Give the first fire a tick to take the running lock.
-    await new Promise(r => setTimeout(r, 10));
+    await waitUntil(() => scheduler.isRunning(execution!.id));
     const skipped = await scheduler.fire(execution!, { kind: 'schedule', summary: 'Schedule' });
 
     expect(skipped.status).toBe('skipped');
@@ -470,8 +471,8 @@ describe('SchedulerService', () => {
     store.set(`planned-execution-state/${execution!.id}`, { lastScheduledFireAt: twoDaysAgo });
 
     await scheduler.reconcile();
-    // The catch-up fire is deliberately not awaited by reconcile; let it land.
-    await new Promise(r => setTimeout(r, 20));
+    // The catch-up fire is deliberately not awaited by reconcile; wait for its record.
+    await waitUntil(() => readRuns(execution!.id).length === 1);
 
     expect(runFlowMock).toHaveBeenCalledTimes(1);
     const runs = readRuns(execution!.id);
@@ -479,8 +480,11 @@ describe('SchedulerService', () => {
     expect(runs[0].triggerSummary).toMatch(/missed while FLUJO was closed/);
 
     // The stamp advanced, so a second reconcile must NOT fire again.
+    // A catch-up fire starts inside reconcile: wait for any it started to finish.
+    const fires = jest.spyOn(scheduler, 'fire');
     await scheduler.reconcile();
-    await new Promise(r => setTimeout(r, 20));
+    await Promise.all(fires.mock.results.map(result => result.value));
+    expect(fires).not.toHaveBeenCalled();
     expect(runFlowMock).toHaveBeenCalledTimes(1);
   });
 
@@ -489,8 +493,10 @@ describe('SchedulerService', () => {
     const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
     store.set(`planned-execution-state/${execution!.id}`, { lastScheduledFireAt: twoDaysAgo });
 
+    const fires = jest.spyOn(scheduler, 'fire');
     await scheduler.reconcile();
-    await new Promise(r => setTimeout(r, 20));
+    await Promise.all(fires.mock.results.map(result => result.value));
+    expect(fires).not.toHaveBeenCalled();
     expect(runFlowMock).not.toHaveBeenCalled();
   });
 
@@ -594,7 +600,7 @@ describe('SchedulerService', () => {
       () => new Promise((resolve) => { release = () => resolve(completedResult); })
     );
     const inFlight = scheduler.fire(execution!, { kind: 'schedule', summary: 'Schedule' });
-    await new Promise((r) => setTimeout(r, 10));
+    await waitUntil(() => scheduler.isRunning(execution!.id));
     const skipped = await scheduler.fire(execution!, { kind: 'schedule', summary: 'Schedule' });
     expect(skipped.status).toBe('skipped');
     release();

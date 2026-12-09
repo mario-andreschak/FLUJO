@@ -2,15 +2,47 @@
  * Tests for the file-watch trigger: the glob matcher (pure) and the chokidar
  * watcher behavior (real filesystem in a temp dir) — event filtering, burst
  * batching into one fire, and dispose.
+ *
+ * The tests listen to the same chokidar watcher the trigger creates. They wait
+ * for its `ready` event and for the raw file events it reports, instead of
+ * sleeping and hoping the watcher has caught up (#1627).
  */
 import os from 'os';
 import path from 'path';
 import { promises as fs, realpathSync } from 'fs';
+import type { FSWatcher } from 'chokidar';
 import {
   armFileWatch,
   globToRegExp,
 } from '@/backend/services/scheduler/triggers/fileWatch';
 import type { FileWatchFire } from '@/backend/services/scheduler/triggers/fileWatch';
+import { waitUntil } from '../helpers/waitFor';
+
+interface WatchedRoot {
+  watcher: FSWatcher;
+  ready: Promise<void>;
+  /** Every raw event chokidar reported, recorded before the trigger handles it. */
+  raw: Array<{ event: string; path: string }>;
+}
+
+const mockWatchedRoots: WatchedRoot[] = [];
+jest.mock('chokidar', () => {
+  const actual = jest.requireActual('chokidar');
+  return {
+    ...actual,
+    watch: (...args: Parameters<typeof actual.watch>) => {
+      const watcher: FSWatcher = actual.watch(...args);
+      const watched: WatchedRoot = {
+        watcher,
+        ready: new Promise<void>(resolve => watcher.once('ready', () => resolve())),
+        raw: [],
+      };
+      watcher.on('all', (event: string, filePath: string) => { watched.raw.push({ event, path: filePath }); });
+      mockWatchedRoots.push(watched);
+      return watcher;
+    },
+  };
+});
 
 describe('globToRegExp', () => {
   it.each([
@@ -34,6 +66,7 @@ describe('armFileWatch', () => {
   const triggers: Array<{ dispose(): void }> = [];
 
   beforeEach(async () => {
+    mockWatchedRoots.length = 0;
     // realpath the temp dir: os.tmpdir() can be an 8.3 short path on Windows,
     // and event paths come back long-form (armFileWatch resolves internally
     // too; this keeps the test's expected paths comparable).
@@ -49,7 +82,8 @@ describe('armFileWatch', () => {
     await fs.rm(dir, { recursive: true, force: true });
   });
 
-  const arm = (
+  /** Arm the trigger and resolve once its watcher has finished its first scan. */
+  const arm = async (
     overrides: Partial<Parameters<typeof armFileWatch>[0]> = {},
     onFire: (payload: FileWatchFire) => void | Promise<void>,
     onError: (message: string) => void = () => undefined
@@ -68,29 +102,23 @@ describe('armFileWatch', () => {
       onError
     );
     triggers.push(trigger);
-    return trigger;
+    const watched = mockWatchedRoots.at(-1)!;
+    await watched.ready;
+    return { trigger, watched };
   };
 
-  const waitFor = async (condition: () => boolean, timeoutMs = 8000) => {
-    const start = Date.now();
-    while (!condition()) {
-      if (Date.now() - start > timeoutMs) {
-        throw new Error('Timed out waiting for watcher');
-      }
-      await new Promise(r => setTimeout(r, 50));
-    }
-  };
+  /** Resolve once chokidar has reported this event, so the trigger has handled it. */
+  const sawRaw = (watched: WatchedRoot, event: string, filePath: string) =>
+    waitUntil(() => watched.raw.some(raw => raw.event === event && raw.path === filePath));
 
   it('batches a burst of new files into a single fire', async () => {
     const fires: FileWatchFire[] = [];
-    arm({}, payload => { fires.push(payload); });
-    // Give the watcher a moment to be ready before producing events.
-    await new Promise(r => setTimeout(r, 300));
+    await arm({}, payload => { fires.push(payload); });
 
     await fs.writeFile(path.join(dir, 'one.txt'), 'a');
     await fs.writeFile(path.join(dir, 'two.txt'), 'b');
 
-    await waitFor(() => fires.length > 0);
+    await waitUntil(() => fires.length > 0);
     // One batched fire containing both adds (not one fire per file).
     expect(fires).toHaveLength(1);
     const events = fires[0].events.map(e => path.basename(e.path)).sort();
@@ -100,33 +128,38 @@ describe('armFileWatch', () => {
 
   it('ignores events outside the configured kinds and glob', async () => {
     const fires: FileWatchFire[] = [];
-    arm({ events: ['unlink'], glob: '*.txt' }, payload => { fires.push(payload); });
-    await new Promise(r => setTimeout(r, 300));
+    const { watched } = await arm({ events: ['unlink'], glob: '*.txt' }, payload => { fires.push(payload); });
 
     // 'add' events (wrong kind) and a non-matching deletion must not fire.
-    await fs.writeFile(path.join(dir, 'kept.txt'), 'a');
-    await fs.writeFile(path.join(dir, 'other.log'), 'b');
-    await new Promise(r => setTimeout(r, 1200));
-    await fs.unlink(path.join(dir, 'other.log'));
-    await new Promise(r => setTimeout(r, 1200));
-    expect(fires).toHaveLength(0);
+    const kept = path.join(dir, 'kept.txt');
+    const other = path.join(dir, 'other.log');
+    await fs.writeFile(kept, 'a');
+    await fs.writeFile(other, 'b');
+    await sawRaw(watched, 'add', kept);
+    await sawRaw(watched, 'add', other);
+    await fs.unlink(other);
+    await sawRaw(watched, 'unlink', other);
 
-    // A matching deletion fires.
-    await fs.unlink(path.join(dir, 'kept.txt'));
-    await waitFor(() => fires.length > 0);
-    expect(fires[0].events).toEqual([
-      { event: 'unlink', path: path.join(dir, 'kept.txt') },
-    ]);
+    // A matching deletion fires. Anything the trigger wrongly let through
+    // earlier would fire before it or travel in the same batch.
+    await fs.unlink(kept);
+    await waitUntil(() => fires.length > 0);
+    expect(fires).toHaveLength(1);
+    expect(fires[0].events).toEqual([{ event: 'unlink', path: kept }]);
   });
 
   it('stops firing after dispose', async () => {
     const fires: FileWatchFire[] = [];
-    const trigger = arm({}, payload => { fires.push(payload); });
-    await new Promise(r => setTimeout(r, 300));
+    // No quiet window: a fire the trigger schedules runs on the next timer.
+    const { trigger, watched } = await arm({ debounceMs: 0 }, payload => { fires.push(payload); });
+
+    const listeners = watched.watcher.listeners('all') as Array<(event: string, filePath: string) => void>;
 
     trigger.dispose();
-    await fs.writeFile(path.join(dir, 'late.txt'), 'a');
-    await new Promise(r => setTimeout(r, 1500));
+    expect(watched.watcher.closed).toBe(true);
+    // An event already on its way when dispose ran must not fire.
+    for (const listener of listeners) listener('add', path.join(dir, 'late.txt'));
+    await new Promise(resolve => setTimeout(resolve, 0));
     expect(fires).toHaveLength(0);
   });
 
@@ -134,51 +167,49 @@ describe('armFileWatch', () => {
     const file = path.join(dir, 'report.txt');
     await fs.writeFile(file, 'initial');
     const fires: FileWatchFire[] = [];
-    arm({ path: file, events: ['add', 'change'], glob: '*.txt' }, payload => {
+    await arm({ path: file, events: ['add', 'change'], glob: '*.txt' }, payload => {
       fires.push(payload);
     });
-    await new Promise(r => setTimeout(r, 1200));
-    expect(fires).toHaveLength(0);
 
     for (const content of ['first save', 'second longer save']) {
       const previousCount = fires.length;
       await fs.writeFile(file, content);
-      await waitFor(() => fires.length > previousCount);
+      await waitUntil(() => fires.length > previousCount);
       expect(fires.at(-1)?.events).toEqual([{ event: 'change', path: file }]);
     }
+    // The file that was already there never fired as an 'add'.
+    expect(fires.flatMap(fire => fire.events).every(event => event.event === 'change')).toBe(true);
   });
 
   it('watches newly created nested folders while filtering their files by glob', async () => {
     const fires: FileWatchFire[] = [];
-    arm({ events: ['add', 'unlink'], glob: 'reports/**/*.csv' }, payload => {
+    await arm({ events: ['add', 'unlink'], glob: 'reports/**/*.csv' }, payload => {
       fires.push(payload);
     });
-    await new Promise(r => setTimeout(r, 300));
     const nested = path.join(dir, 'reports', '2026');
     await fs.mkdir(nested, { recursive: true });
     const file = path.join(nested, 'data.csv');
     await fs.writeFile(file, 'one,two');
     await fs.writeFile(path.join(nested, 'ignored.txt'), 'ignored');
-    await waitFor(() => fires.length > 0);
+    await waitUntil(() => fires.length > 0);
     expect(fires.flatMap(fire => fire.events)).toEqual([{ event: 'add', path: file }]);
 
     fires.length = 0;
     await fs.unlink(file);
-    await waitFor(() => fires.length > 0);
+    await waitUntil(() => fires.length > 0);
     expect(fires.flatMap(fire => fire.events)).toEqual([{ event: 'unlink', path: file }]);
   });
 
   it('retains the exact batch until its durable handoff succeeds', async () => {
     const attempts: FileWatchFire[] = [];
     const errors: string[] = [];
-    arm({}, async (payload) => {
+    await arm({}, async (payload) => {
       attempts.push(payload);
       if (attempts.length === 1) throw new Error('journal unavailable');
     }, message => errors.push(message));
-    await new Promise(r => setTimeout(r, 300));
 
     await fs.writeFile(path.join(dir, 'durable.txt'), 'content');
-    await waitFor(() => attempts.length >= 2);
+    await waitUntil(() => attempts.length >= 2);
 
     expect(errors).toContain('journal unavailable');
     expect(attempts[1]).toEqual(attempts[0]);

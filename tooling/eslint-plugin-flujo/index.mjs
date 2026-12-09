@@ -9,6 +9,7 @@ import mcpFeatureDefaults from './rules/mcp-feature-defaults.mjs';
 import noAgyCredentialAccess from './rules/no-agy-credential-access.mjs';
 import noAdhocStartupErrorMatch from './rules/no-adhoc-startup-error-match.mjs';
 import noDoubleCast from './rules/no-double-cast.mjs';
+import noFixedSleepInTests from './rules/no-fixed-sleep-in-tests.mjs';
 import noHandRolledFileRetry from './rules/no-hand-rolled-file-retry.mjs';
 import noNodeVm from './rules/no-node-vm.mjs';
 import noRawTimers from './rules/no-raw-timers.mjs';
@@ -30,6 +31,7 @@ export default {
     'no-agy-credential-access': noAgyCredentialAccess,
     'no-adhoc-startup-error-match': noAdhocStartupErrorMatch,
     'no-double-cast': noDoubleCast,
+    'no-fixed-sleep-in-tests': noFixedSleepInTests,
     'no-hand-rolled-file-retry': noHandRolledFileRetry,
     'no-node-vm': noNodeVm,
     'no-raw-timers': noRawTimers,

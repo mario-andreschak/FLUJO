@@ -18,6 +18,7 @@
 import { SchedulerService } from '@/backend/services/scheduler';
 import { StorageKey } from '@/shared/types/storage';
 import type { RunRecord } from '@/shared/types/plannedExecution';
+import { nextTurn, waitUntil } from '../helpers/waitFor';
 
 // --- in-memory storage ----------------------------------------------------
 
@@ -94,11 +95,6 @@ const input = (overrides: Record<string, unknown> = {}) => ({
 
 const readRuns = (id: string) => (store.get(`planned-execution-runs/${id}`) as RunRecord[]) ?? [];
 
-/**
- * Give a run that must NOT happen a chance to show up. Only negative checks use
- * this; a fixed pause cannot make them fail on a busy PC.
- */
-const flush = () => new Promise(resolve => setTimeout(resolve, 20));
 
 /** Wakes `until` whenever the service starts a run or records a fire. */
 let progressWaiters: Array<() => void> = [];
@@ -113,6 +109,14 @@ async function until(condition: () => boolean): Promise<void> {
 const runsStarted = (count: number) => until(() => runFlowMock.mock.calls.length >= count);
 const firesQueued = (count: number) => until(() => mockRecordStatisticsEvent.mock.calls
   .filter(([event]) => event.type === 'scheduler.fire' && event.outcome === 'queued').length >= count);
+
+/**
+ * A run that must not happen would start before the scheduler settles what it
+ * was waiting on: wait for that settlement, or for the extra run, whichever
+ * comes first, then check the count.
+ */
+const settledOrStarted = (settled: Promise<unknown>, runs: number) =>
+  Promise.race([settled, runsStarted(runs)]);
 
 /** Make runFlow hang until the test releases the Nth call via pendingRuns[n]. */
 const blockRunFlow = () =>
@@ -184,7 +188,8 @@ describe('SchedulerService overlap strategy (#121)', () => {
     const first = scheduler.fire(execution!, { kind: 'mcp-event', summary: 'first' });
     await runsStarted(1);
     const second = scheduler.fire(execution!, { kind: 'mcp-event', summary: 'second' });
-    await flush();
+    await settledOrStarted(Promise.race([second, waitUntil(() => scheduler.inspectOperations([]).overlapQueued === 1)]), 2);
+    expect(scheduler.inspectOperations([]).overlapQueued).toBe(1);
     expect(runFlowMock).toHaveBeenCalledTimes(1);
 
     pendingRuns[0](completedResult);
@@ -353,8 +358,9 @@ describe('SchedulerService overlap strategy (#121)', () => {
 
     const second = await scheduler.runNow(execution!.id);
     expect(second).toMatchObject({ busy: true, error: expect.stringContaining('already running') });
-    await flush();
+    await nextTurn();
     expect(runFlowMock).toHaveBeenCalledTimes(1);
+    expect(scheduler.inspectOperations([]).runningRuns).toBe(1);
 
     pendingRuns[0](completedResult);
     expect((await first).record?.status).toBe('completed');
@@ -401,12 +407,13 @@ describe('SchedulerService overlap strategy (#121)', () => {
     expect(runFlowMock).toHaveBeenCalledTimes(1);
 
     await scheduler.delete(id);
+    expect(scheduler.inspectOperations([]).overlapQueued).toBe(0);
 
     // Release the in-flight run; its finally → drainQueue must NOT re-fire the
     // queued fire for the just-deleted execution.
     pendingRuns[0](completedResult);
     await p1;
-    await flush();
+    await settledOrStarted(p2, 2);
 
     // The queued fire never ran.
     expect(runFlowMock).toHaveBeenCalledTimes(1);
@@ -430,10 +437,11 @@ describe('SchedulerService overlap strategy (#121)', () => {
     expect(runFlowMock).toHaveBeenCalledTimes(1);
 
     await scheduler.setPaused(true);
+    expect(scheduler.inspectOperations([]).overlapQueued).toBe(0);
 
     pendingRuns[0](completedResult);
     await p1;
-    await flush();
+    await settledOrStarted(p2, 2);
 
     // No queued fire drained while paused.
     expect(runFlowMock).toHaveBeenCalledTimes(1);
@@ -460,7 +468,7 @@ describe('SchedulerService overlap strategy (#121)', () => {
 
     pendingRuns[0](completedResult);
     await p1;
-    await flush();
+    await settledOrStarted(p2, 2);
 
     // drainQueue reloaded get(id) → null → resolved skipped, no re-fire.
     expect(runFlowMock).toHaveBeenCalledTimes(1);
@@ -483,15 +491,16 @@ describe('SchedulerService overlap strategy (#121)', () => {
     expect(runFlowMock).toHaveBeenCalledTimes(1);
 
     await scheduler.update(id, { prompt: 'NEW' });
-
-    // The queued fire (captured against the OLD snapshot) is cancelled.
+    // The queued fire (captured against the OLD snapshot) is cancelled, so
+    // nothing is left for the first run's finish to start.
+    expect(scheduler.inspectOperations([]).overlapQueued).toBe(0);
     const r2 = await p2;
     expect(r2.status).toBe('skipped');
     expect(r2.error).toBe('execution updated');
 
     pendingRuns[0](completedResult);
     await p1;
-    await flush();
+    await nextTurn();
     // No stale re-fire of the pre-update config.
     expect(runFlowMock).toHaveBeenCalledTimes(1);
   });
