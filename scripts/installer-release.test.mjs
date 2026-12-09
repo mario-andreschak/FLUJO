@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
 import { INSTALLER_FILE, INSTALLER_EVIDENCE_FILE, INSTALLER_CHECKSUM_FILE, installerSourceContext,
   writeInstallerEvidence, validateInstallerEvidence, verifyInstallerAttestations, writeInstallerDigest } from './installer-release.mjs';
+import { ARTIFACT_WATCH_MS } from './npm-release.mjs';
 import { assertWorkflowContract } from './workflow-contract.mjs';
 
 const revision = 'a'.repeat(40);
@@ -155,14 +156,6 @@ test('installer workflow reuses immutable build bytes with tag-only signing/publ
   assertWorkflowContract(workflows());
 });
 
-/** The release's finalize job waits this long for the installer run (ARTIFACT_RUN_TIMEOUT_MS in npm-release.mjs). */
-function finalizeChildWaitMinutes() {
-  const source = readFileSync(new URL('./npm-release.mjs', import.meta.url), 'utf8');
-  const product = /const ARTIFACT_RUN_TIMEOUT_MS = ([\d_ *]+);/.exec(source)?.[1];
-  assert.ok(product, 'npm-release.mjs names how long finalize waits for the installer run');
-  return product.split('*').reduce((total, factor) => total * Number(factor.trim().replaceAll('_', '')), 1) / 60_000;
-}
-
 test('every installer job has a time limit, the longest job chain fits inside the finalize child wait, and only an explicit dispatch starts the workflow', () => {
   const { on, jobs } = workflows()['installer.yml'];
   assert.deepEqual(Object.keys(on), ['workflow_dispatch'], 'finalize dispatches the installer on the tag; a pushed tag must not start a second run (#1619)');
@@ -179,7 +172,7 @@ test('every installer job has a time limit, the longest job chain fits inside th
   };
   const release = Math.max(...Object.keys(jobs).filter((id) => id !== 'clean-windows').map(longest));
   const npm = YAML.parse(readFileSync(new URL('../.github/workflows/publish-npm.yml', import.meta.url), 'utf8'));
-  assert.ok(release + 30 <= finalizeChildWaitMinutes(), `the installer jobs can run ${release} minutes, too close to finalize's ${finalizeChildWaitMinutes()}-minute wait`);
+  assert.ok(release + 30 <= ARTIFACT_WATCH_MS / 60_000, `the installer jobs can run ${release} minutes, too close to finalize's ${ARTIFACT_WATCH_MS / 60_000}-minute wait`);
   assert.ok(release + 30 <= npm.jobs.finalize['timeout-minutes'], 'the installer run must end well inside the finalize job');
   // Downloads from PowerShell Gallery and Chocolatey are tried three times before the job gives up.
   const prepare = readFileSync(new URL('./prepare-windows-installer-runner.ps1', import.meta.url), 'utf8');
