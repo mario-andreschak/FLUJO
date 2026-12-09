@@ -171,27 +171,31 @@ describe('Persona soak evidence schema', () => {
   });
 
   it('measures a day again only while its p95 reaches the limit, and keeps the lowest', async () => {
-    const pausedDuringFirstAttempt = (attempt: number, sample: number) => attempt === 1 && sample >= 18;
-    const remeasured = await sampleP95BelowLimit({ count: 20, limitMs: 150, maxAttempts: 3 }, async (attempt, sample) => {
-      await new Promise(resolve => setTimeout(resolve, pausedDuringFirstAttempt(attempt, sample) ? 200 : 0));
-    });
-    expect(remeasured.attempts).toHaveLength(2);
-    expect(remeasured.attempts[0].p95Ms).toBeGreaterThanOrEqual(150);
-    expect(remeasured.attempts[0].durationsMs).toHaveLength(20);
-    expect(remeasured.p95Ms).toBe(remeasured.attempts[1].p95Ms);
-    expect(remeasured.p95Ms).toBeLessThan(150);
+    let clockMs = 0;
+    const clock = jest.spyOn(performance, 'now').mockImplementation(() => clockMs);
+    const sampleTaking = (durationMs: (attempt: number, sample: number) => number) => (
+      async (attempt: number, sample: number) => { clockMs += durationMs(attempt, sample); }
+    );
+    const options = { count: 20, limitMs: 150, maxAttempts: 3 };
+    try {
+      const paused = await sampleP95BelowLimit(options, sampleTaking((attempt, sample) => (
+        attempt === 1 && sample >= 18 ? 209 : 10
+      )));
+      expect(paused.attempts.map(attempt => attempt.p95Ms)).toEqual([209, 10]);
+      expect(paused.attempts[0].durationsMs).toHaveLength(20);
+      expect(paused.p95Ms).toBe(10);
 
-    let steady = 0;
-    const slowEveryTime = await sampleP95BelowLimit({ count: 20, limitMs: 1, maxAttempts: 3 }, async () => {
-      steady += 1;
-      await new Promise(resolve => setTimeout(resolve, 5));
-    });
-    expect(slowEveryTime.attempts).toHaveLength(3);
-    expect(steady).toBe(60);
-    expect(slowEveryTime.p95Ms).toBeGreaterThanOrEqual(1);
+      const slowEveryTime = await sampleP95BelowLimit(options, sampleTaking((attempt, sample) => (
+        sample >= 18 ? 220 - attempt * 20 : 10
+      )));
+      expect(slowEveryTime.attempts.map(attempt => attempt.p95Ms)).toEqual([200, 180, 160]);
+      expect(slowEveryTime.p95Ms).toBe(160);
 
-    const fast = await sampleP95BelowLimit({ count: 20, limitMs: 150, maxAttempts: 3 }, async () => undefined);
-    expect(fast.attempts).toHaveLength(1);
+      const fast = await sampleP95BelowLimit(options, sampleTaking(() => 10));
+      expect(fast.attempts).toHaveLength(1);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('requires every resolved acceptance contract in infrastructure and acceptance modes', () => {
