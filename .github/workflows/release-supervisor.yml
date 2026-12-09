@@ -1,0 +1,65 @@
+name: Release supervisor
+
+# Every quarter hour, look at the current release on GitHub and npm and take its next step:
+# rerun what failed, start the follow-up checks, or open one issue when retrying cannot help.
+# It keeps nothing between runs, so running it again is always safe. How it decides:
+# docs/release-supervisor.md. An open issue labelled release-hold stops it.
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_run:
+    workflows: [Publish npm release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only print what it would do
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-supervisor
+  cancel-in-progress: false
+
+jobs:
+  supervise:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: write
+      issues: write
+      checks: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22.23.4'
+      - name: Verify exact official Node runtime
+        run: node scripts/verify-ci-node.mjs 22.23.4 --record
+      - name: Take the next step for every release in flight
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUPERVISOR_DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+        run: node scripts/release-supervisor.mjs
+      - name: Report that the supervisor itself failed
+        if: failure() || cancelled()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title='Release supervisor fails'
+          issue="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)"
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body "It failed again: $RUN_URL"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --assignee mario-andreschak \
+              --body "The release supervisor (docs/release-supervisor.md) failed or ran out of time: $RUN_URL. Its next tick runs from main's newest code, so a fix merged into main takes effect within 15 minutes. Close this issue once it runs green again."
+          fi
