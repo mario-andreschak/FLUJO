@@ -61,9 +61,16 @@ export async function dispatchRelease({ run, sha, version, wait = setTimeout }) 
 }
 
 // Windows starts npm through its .cmd shim, which only a shell runs; every argument here is a plain word.
-const npmCommand = (command, args, options) => (process.platform === 'win32'
-  ? runReleaseCommand([command, ...args].join(' '), [], { ...options, shell: true })
-  : runReleaseCommand(command, args, options));
+const npmCommand = (command, args, options) => {
+  const settings = { ...options, stdio: ['ignore', 'pipe', 'pipe'] };
+  if (process.platform !== 'win32') return runReleaseCommand(command, args, settings);
+  try {
+    return runReleaseCommand([command, ...args].join(' '), [], { ...settings, shell: true });
+  } catch (error) {
+    error.message = error.message.replace(/^Release command .*? failed:/, `Release command ${command} ${args[0]} failed:`);
+    throw error;
+  }
+};
 /** The public packages npm already holds at `version`. */
 export const packagesOnNpm = (version, npm = npmCommand) => PUBLIC_PACKAGES.filter((name) => readPublishedIntegrity(npm, name, version) !== null);
 
@@ -79,7 +86,8 @@ export function resumeRelease({ run, runId, checkoutSha, checkoutVersion, onNpm 
   } else {
     // Once npm holds part of the version (#1619) or the tag is set (#1600), the release belongs to this commit and the
     // run finishes it from there, so main may have moved on as long as it still holds the release.
-    if (!tagged && onNpm(identity.version).length === 0) {
+    const published = () => api(run, `actions/runs/${identity.runId}/jobs?filter=all&per_page=100`).jobs?.some(jobStartedWriting) && onNpm(identity.version).length > 0;
+    if (!tagged && !published()) {
       throw new Error('Official main moved away from the selected release before any of it reached npm, so it cannot be resumed. Run git pull --ff-only and npm run release: it continues the same version at the newest main commit.');
     }
     const status = run('gh', ['api', `repos/${RELEASE_REPOSITORY}/compare/${identity.sha}...main`, '--jq', '.status']);
@@ -186,7 +194,7 @@ export function followDecision({ identity, main, mainVersion, isAncestor, tagCom
   if (tagCommit) return { action: 'refuse', reason: `${moved}, but the tag v${identity.version} already names ${tagCommit.slice(0, 8)}, so this version is already released from another commit.` };
   if (!isAncestor) return { action: 'refuse', reason: `${moved}, and the version commit ${sha} is no longer part of main's history (main was rewritten).` };
   // npm versions cannot be replaced, so once the run writes, this version belongs to this commit: the run finishes it (#1619).
-  if (writing) return { action: 'stay', reason: `run ${identity.runId} started publishing ${sha} before main moved to ${main.slice(0, 8)}, and main still contains it, so that run finishes the release` };
+  if (writing) return { action: 'stay', reason: `run ${identity.runId} started publishing ${sha} before main moved to ${main.slice(0, 8)}, and main still contains it, so the release stays with that run` };
   if (mainVersion !== identity.version) {
     return { action: 'refuse', reason: `${moved}, and main now carries version ${mainVersion} instead of ${identity.version}. That is another release; nothing more was published for ${identity.version}.` };
   }
@@ -194,7 +202,7 @@ export function followDecision({ identity, main, mainVersion, isAncestor, tagCom
 }
 
 /** What followDecision needs, read from GitHub. */
-export function readMainFacts({ run, identity }) {
+export function readMainFacts({ run, identity, onNpm = packagesOnNpm }) {
   const main = run('gh', ['api', `repos/${RELEASE_REPOSITORY}/git/ref/heads/main`, '--jq', '.object.sha']);
   if (main === identity.sha) return { identity, main };
   const tagCommit = releaseTagCommit(run, identity.version);
@@ -205,7 +213,9 @@ export function readMainFacts({ run, identity }) {
   const comparison = run('gh', ['api', `repos/${RELEASE_REPOSITORY}/compare/${identity.sha}...${main}`, '--jq', '.status']);
   // Every attempt: a resumed run's earlier attempt may already have published some packages.
   const jobs = identity.runId ? api(run, `actions/runs/${identity.runId}/jobs?filter=all&per_page=100`).jobs ?? [] : [];
-  const writing = jobs.some(jobStartedWriting);
+  // A run that ended with nothing on npm released nothing, so the release may move on from it.
+  const writing = jobs.some(jobStartedWriting)
+    && (api(run, `actions/runs/${identity.runId}`).status !== 'completed' || onNpm(identity.version).length > 0);
   return { identity, main, mainVersion, isAncestor: ['ahead', 'identical'].includes(comparison), tagCommit, writing };
 }
 
@@ -262,7 +272,7 @@ export function followMoves({ version, budget, timeoutMs = WATCH_TIMEOUT_MS }) {
  * (#1616). Each such move calls spendMove. A run that appeared after an attempt seemed to fail is taken over instead
  * of starting a second one. With retryFailures off, only a move is followed and any other failure is thrown as is.
  */
-export async function startReleaseRun({ run, identity, sha = identity.sha, spendMove, retryFailures = true, readMainFirst = false, wait = setTimeout,
+export async function startReleaseRun({ run, identity, sha = identity.sha, spendMove, retryFailures = true, readMainFirst = false, onNpm = packagesOnNpm, wait = setTimeout,
   now = () => Date.now(), deadline = now() + WATCH_TIMEOUT_MS, pollMs = WATCH_POLL_MS, log = console.log }) {
   const gaveUp = (target, error) => new Error(`${identity.runId ? 'The old release run was cancelled, but no' : 'No'} run could be started for `
     + `${target.slice(0, 8)} (${error.message}). Run git pull --ff-only and npm run release again: it continues version ${identity.version} at the newest main commit.`, { cause: error });
@@ -273,7 +283,7 @@ export async function startReleaseRun({ run, identity, sha = identity.sha, spend
     let facts;
     for (;;) {
       try {
-        facts = readMainFacts({ run, identity });
+        facts = readMainFacts({ run, identity, onNpm });
         if (!left.has(facts.main)) break;
         if (now() >= deadline) throw new Error(`GitHub still names ${facts.main.slice(0, 8)} as main's head, though a run showed main had moved on`);
       } catch (error) {
@@ -329,7 +339,7 @@ export async function startReleaseRun({ run, identity, sha = identity.sha, spend
  */
 export async function watchRelease({ run, identity, onFollow = () => {}, log = console.log, wait = setTimeout, now = () => Date.now(),
   pollMs = WATCH_POLL_MS, timeoutMs = WATCH_TIMEOUT_MS, budget = () => followBudget({ run, windowMs: timeoutMs }),
-  moves = followMoves({ version: identity.version, budget, timeoutMs }) }) {
+  moves = followMoves({ version: identity.version, budget, timeoutMs }), onNpm = packagesOnNpm }) {
   const resume = (current) => `Resume the same tested artifacts with npm run release -- --resume ${current.runId}. https://github.com/${RELEASE_REPOSITORY}/actions/runs/${current.runId}`;
   const deadline = now() + timeoutMs;
   let current = identity;
@@ -341,7 +351,7 @@ export async function watchRelease({ run, identity, onFollow = () => {}, log = c
     let facts;
     try {
       details = api(run, `actions/runs/${current.runId}`);
-      if (!(details.status === 'completed' && details.conclusion === 'success')) facts = readMainFacts({ run, identity: current });
+      if (!(details.status === 'completed' && details.conclusion === 'success')) facts = readMainFacts({ run, identity: current, onNpm });
       unanswered = 0;
     } catch (error) {
       // GitHub or the network may fail for a moment; keep watching until the deadline.
@@ -371,7 +381,8 @@ export async function watchRelease({ run, identity, onFollow = () => {}, log = c
         continue;
       }
       moves.spend();
-      const next = await startReleaseRun({ run, identity: current, sha: facts.main, spendMove: moves.spend, wait, now, deadline, pollMs, log });
+      // Main is read once more after the cancel, so a run that wrote just before it is resumed, never replaced.
+      const next = await startReleaseRun({ run, identity: current, sha: facts.main, spendMove: moves.spend, readMainFirst: true, onNpm, wait, now, deadline, pollMs, log });
       log(`\nMain moved on during the release: ${decision.reason}. So the release follows it: run ${current.runId} was cancelled `
         + `and run ${next.runId} releases ${next.sha.slice(0, 8)} once that commit's checks pass (move ${moves.moves} of at most ${moves.limit}).`
         + `\nRelease run: https://github.com/${RELEASE_REPOSITORY}/actions/runs/${next.runId}`);

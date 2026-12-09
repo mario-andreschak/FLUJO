@@ -77,7 +77,7 @@ async function main() {
           writeReleaseState(statePath, state);
         } else if (decision.action === 'refuse') {
           throw new Error(`The pending release of ${state.version} cannot continue here: ${decision.reason}`);
-        } else if (decision.reason && state.runId) {
+        } else if (decision.action === 'stay' && decision.reason && state.runId) {
           throw new Error(`The pending release of ${state.version} stays at ${state.sha.slice(0, 8)}: ${decision.reason}. Finish it with npm run release -- --resume ${state.runId}.`);
         } else if (decision.action === 'follow') {
           throw new Error(`Main is at ${facts.main.slice(0, 8)} but this checkout is not; run git pull --ff-only, then npm run release again.`);
