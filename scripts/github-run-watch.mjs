@@ -42,15 +42,24 @@ export async function readGitHub(read, { what, wait = sleep, now = Date.now, bud
 
 const RERUN_CONCLUSIONS = ['failure', 'timed_out', 'cancelled'];
 const TIME_LIMIT = /exceeded the maximum execution time/i;
+const CANCELLED_BY_PERSON = /The run was cancell?ed by @/i;
 const MAX_RUN_ATTEMPTS = 50;
 const RERUN_START_MS = 10 * 60_000;
 const plural = (count) => `${count} attempt${count === 1 ? '' : 's'}`;
 
-/** GitHub reports a job that ran into its timeout-minutes as cancelled, with an annotation saying so. */
+/**
+ * GitHub reports a job that ran into its timeout-minutes as cancelled, with an annotation saying so. A person's cancel
+ * leaves "The run was canceled by @…" on the jobs it stopped, and wins even when another job hit its time limit first.
+ */
 export function hitTimeLimit({ run, repository, runId, attempt }) {
   const { jobs } = JSON.parse(run('gh', ['api', `repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`]));
-  return jobs.some((job) => job.conclusion === 'timed_out' || (job.conclusion === 'cancelled' && job.started_at !== job.completed_at
-    && JSON.parse(run('gh', ['api', `repos/${repository}/check-runs/${job.id}/annotations?per_page=100`])).some(({ message }) => TIME_LIMIT.test(message))));
+  let limited = jobs.some((job) => job.conclusion === 'timed_out');
+  for (const job of jobs.filter((entry) => entry.conclusion === 'cancelled')) {
+    const messages = JSON.parse(run('gh', ['api', `repos/${repository}/check-runs/${job.id}/annotations?per_page=100`])).map(({ message }) => message ?? '');
+    if (messages.some((message) => CANCELLED_BY_PERSON.test(message))) return false;
+    if (job.started_at !== job.completed_at && messages.some((message) => TIME_LIMIT.test(message))) limited = true;
+  }
+  return limited;
 }
 
 /**

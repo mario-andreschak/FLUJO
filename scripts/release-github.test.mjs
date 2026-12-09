@@ -570,6 +570,14 @@ test('a version that failed again and again without publishing is left unfinishe
   assert.equal(inFlightDecision({ version: VERSION, runs: [flight({ attempt: 9 }), flight({ id: 800, wrote: true })] }).action, 'deferred');
 });
 
+test('runs the GitHub queue cancelled before they started count as no run: one is started, never left to the supervisor (#1684)', () => {
+  const queued = [flight({ id: 902, conclusion: 'cancelled', started: false }), flight({ id: 901, conclusion: 'cancelled', started: false })];
+  const decision = inFlightDecision({ version: VERSION, runs: queued });
+  assert.equal(decision.action, 'continue');
+  assert.match(decision.message, /no release run was started for it; starting one now/);
+  assert.equal(inFlightDecision({ version: VERSION, runs: queued, npm: 1 }).action, 'deferred', 'npm holding part of it is reported instead');
+});
+
 test('the run that wrote to npm decides, not a newer one', () => {
   const decision = inFlightDecision({ version: VERSION, runs: [flight({ id: 901, attempt: 5 }), flight({ id: 800, status: 'in_progress', conclusion: null, wrote: true })] });
   assert.match(decision.message, /still running: it releases bbbbbbbb in run 800/);

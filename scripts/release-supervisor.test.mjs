@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import YAML from 'yaml';
-import { act, COMPLETE_WITHIN_MS, planRelease, planVersion, RETRY_PAUSES_MS } from './release-supervisor.mjs';
+import { act, COMPLETE_WITHIN_MS, planRelease, planVersion, readReleaseFacts, RETRY_PAUSES_MS } from './release-supervisor.mjs';
 
 const MINUTE = 60_000;
 const NOW = Date.parse('2026-12-10T12:00:00Z');
@@ -318,4 +318,110 @@ test('the supervisor failure issue closes itself on a green tick and is not comm
   assert.equal(close?.if, 'success()');
   const report = job.steps.find((step) => /Release supervisor fails/.test(step.run ?? ''));
   assert.doesNotMatch(report.run, /gh issue comment/);
+});
+
+// --- Reading GitHub: every recent tag, and cancels by the queue or by a person (#1684) -----
+
+const REPO = 'repos/mario-andreschak/FLUJO/';
+const iso = (minutes) => new Date(ago(minutes)).toISOString();
+const job = (fields = {}) => ({ id: 1, name: 'verify-main', status: 'completed', conclusion: 'success', started_at: iso(100), completed_at: iso(90), steps: [{}], ...fields });
+const listed = (fields = {}) => ({ id: 500, status: 'completed', conclusion: 'failure', run_attempt: 1, head_sha: S, head_branch: 'main', event: 'workflow_dispatch',
+  display_title: `Release FLUJO 3.50.0 at ${S}`, created_at: iso(120), run_started_at: iso(120), updated_at: iso(60), ...fields });
+
+/** A read-only GitHub that answers from tables; any endpoint it does not know fails the test. */
+function readOnlyGitHub({ tags = {}, runs = {}, jobs = {}, attempts = {}, annotations = {}, assets = {}, mainVersion = '3.50.0' }) {
+  const calls = [];
+  const run = (command, args) => {
+    assert.equal(command, 'gh');
+    calls.push(args.join(' '));
+    if (args[0] === 'issue' || args[0] === 'pr') return '[]';
+    const endpoint = args[1].replace(REPO, '');
+    if (endpoint === 'rate_limit') return JSON.stringify({ remaining: 5000 });
+    if (endpoint === 'labels/release-hold') return JSON.stringify({ name: 'release-hold' });
+    if (endpoint === 'git/ref/heads/main') return S;
+    if (endpoint.startsWith('contents/package.json')) return JSON.stringify({ content: Buffer.from(JSON.stringify({ version: mainVersion })).toString('base64') });
+    if (endpoint === 'git/matching-refs/tags/v') return JSON.stringify(Object.keys(tags).map((name) => ({ ref: `refs/tags/${name}` })));
+    if (endpoint.startsWith('git/ref/tags/')) {
+      const tag = tags[endpoint.slice('git/ref/tags/'.length)];
+      if (!tag) throw Object.assign(new Error('gh: Not Found'), { stderr: 'gh: Not Found (HTTP 404)' });
+      return JSON.stringify({ object: { type: 'commit', sha: tag.sha } });
+    }
+    if (endpoint.startsWith('commits/')) return JSON.stringify({ commit: { committer: { date: Object.values(tags).find((tag) => tag.sha === endpoint.slice(8)).date } } });
+    if (endpoint.startsWith('commits?')) return '[]';
+    if (endpoint.startsWith('compare/')) return 'identical';
+    const list = /^actions\/workflows\/([\w-]+\.yml)\/runs\?/.exec(endpoint);
+    if (list) return JSON.stringify({ workflow_runs: runs[list[1]] ?? [] });
+    const attempt = /^actions\/runs\/(\d+)\/attempts\/(\d+)\/jobs/.exec(endpoint);
+    if (attempt) return JSON.stringify({ jobs: attempts[`${attempt[1]}/${attempt[2]}`] ?? [] });
+    const all = /^actions\/runs\/(\d+)\/jobs/.exec(endpoint);
+    if (all) return JSON.stringify({ jobs: jobs[all[1]] ?? [] });
+    const notes = /^check-runs\/(\d+)\/annotations/.exec(endpoint);
+    if (notes) return JSON.stringify(annotations[notes[1]] ?? []);
+    if (endpoint.startsWith('releases/tags/')) return JSON.stringify({ assets: (assets[endpoint.slice('releases/tags/'.length)] ?? []).map((name) => ({ name })) });
+    throw new Error(`unexpected GitHub call: ${args.join(' ')}`);
+  };
+  return { run, calls };
+}
+const readFacts = (github, options = {}) => readReleaseFacts({ run: github.run, onNpm: () => [], published: () => [], wait: async () => {}, now: NOW, ...options });
+
+test('every recent tag stays watched, not only the newest: an older one still missing its installer is reported (#1684)', async () => {
+  const T = 'c'.repeat(40);
+  const passed = (version, sha, id) => listed({ id, conclusion: 'success', head_sha: sha, display_title: `Release FLUJO ${version} at ${sha}` });
+  const onTag = (tag, id) => ({ id, status: 'completed', conclusion: 'success', run_attempt: 1, head_branch: tag, created_at: iso(500), updated_at: iso(400) });
+  const github = readOnlyGitHub({
+    mainVersion: '3.50.1',
+    tags: { 'v3.50.1': { sha: T, date: iso(60) }, 'v3.50.0': { sha: S, date: iso(10 * 60) }, 'v3.49.0': { sha: H, date: iso(5 * 24 * 60) } },
+    runs: {
+      'publish-npm.yml': [passed('3.50.1', T, 520), passed('3.50.0', S, 500)],
+      'installer.yml': [onTag('v3.50.1', 611)],
+      'publish-image.yml': [onTag('v3.50.1', 621), onTag('v3.50.0', 622)],
+      'verify-full.yml': [onTag('v3.50.1', 711), onTag('v3.50.0', 712)],
+      'scorecard-source.yml': [onTag('v3.50.1', 721), onTag('v3.50.0', 722)],
+    },
+    jobs: { 500: [job({ name: 'publish', steps: [{ name: 'Publish packages', started_at: iso(100), conclusion: 'success' }] })] },
+  });
+  const facts = await readFacts(github);
+  assert.deepEqual(facts.versions.map((v) => v.version), ['3.50.1', '3.50.0'], 'a tag older than a day past the newest is left alone');
+  const older = facts.versions.find((v) => v.version === '3.50.0');
+  assert.equal(older.children.installer, null);
+  const late = planVersion({ ...older, runs: older.runs.map((entry) => ({ ...entry, completedAt: NOW - COMPLETE_WITHIN_MS - MINUTE })) }, facts);
+  assert.match(late.find(({ kind }) => kind === 'issue').problems[0], /still not done: the installer run, source-lock/);
+});
+
+test('a release run GitHub\'s queue cancelled before it started counts as no run, or reruns the attempt before it (#1684)', async () => {
+  // First attempt cancelled in the queue: GitHub lists no job at all.
+  const first = readOnlyGitHub({ runs: { 'publish-npm.yml': [listed({ id: 510, conclusion: 'cancelled' })] } });
+  const fresh = await readFacts(first);
+  assert.deepEqual(fresh.versions[0].runs.map(({ queueCancelled, stoppedByPerson }) => [queueCancelled, stoppedByPerson]), [[true, false]]);
+  assert.deepEqual(planRelease(fresh).map(({ kind }) => kind), ['dispatch-release'], 'nothing ran, so a new run is started');
+
+  // A rerun cancelled in the queue: the job it took over started before the attempt did, and the rerun job never ran.
+  const rerun = listed({ id: 500, conclusion: 'cancelled', run_attempt: 2, run_started_at: iso(30), updated_at: iso(1) });
+  const second = readOnlyGitHub({
+    runs: { 'publish-npm.yml': [rerun] },
+    jobs: { 500: [job({ id: 1, name: 'prepare' }), job({ id: 2, conclusion: 'failure' })] },
+    attempts: { '500/2': [job({ id: 3, name: 'prepare', started_at: iso(100) }), job({ id: 4, conclusion: 'cancelled', started_at: iso(1), completed_at: iso(1), steps: [] })] },
+  });
+  const facts = await readFacts(second);
+  assert.equal(facts.versions[0].runs[0].stoppedByPerson, false);
+  assert.deepEqual(planRelease(facts).map(({ kind, runId, attempt }) => [kind, runId, attempt]), [['rerun', 500, 2]], 'rerun at once, without another pause');
+  assert.deepEqual(kinds(planRelease({ ...facts, releaseQueued: true })), ['wait'], 'never while another release run waits in the queue, which the rerun would cancel');
+  assert.equal(second.calls.some((call) => call.includes('annotations')), false, 'a cancel in the queue needs no annotations');
+});
+
+test('a person who cancels a release run after one of its jobs hit its time limit still stops it (#1684)', async () => {
+  const github = readOnlyGitHub({
+    runs: { 'publish-npm.yml': [listed({ id: 500, conclusion: 'cancelled', updated_at: iso(1) })] },
+    jobs: { 500: [job({ id: 7, conclusion: 'cancelled' }), job({ id: 8, name: 'prepare', conclusion: 'cancelled' })] },
+    attempts: { '500/1': [job({ id: 7, conclusion: 'cancelled' }), job({ id: 8, name: 'prepare', conclusion: 'cancelled' })] },
+    annotations: {
+      7: [{ message: 'The job running on runner GitHub Actions 12 has exceeded the maximum execution time of 90 minutes.' }],
+      8: [{ message: 'The run was canceled by @flujo-app.' }],
+    },
+  });
+  const facts = await readFacts(github);
+  assert.equal(facts.versions[0].runs[0].stoppedByPerson, true);
+  const actions = planRelease(facts);
+  assert.deepEqual(kinds(actions), ['issue']);
+  assert.match(actions[0].problems[0], /cancelled, not stopped by a time limit, so it is not restarted/);
 });
