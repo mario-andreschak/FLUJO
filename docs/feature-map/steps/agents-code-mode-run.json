@@ -1,0 +1,9 @@
+[
+  { "do": "wait-for", "role": "textbox", "name": "Message", "timeout": 120000 },
+  { "do": "fill", "label": "Message", "value": "run_tool_script: const greeting = await tools.hello_app.hello({ name: \"code mode\" }); return \"The script got: \" + greeting;", "exact": true },
+  { "do": "click", "role": "button", "name": "Send message", "exact": true },
+  { "do": "expect-text", "text": "The script got: Hello, code mode!", "timeout": 120000 },
+  { "do": "expect-no-text", "text": "The script sandbox is not installed", "timeout": 1000 },
+  { "do": "shot", "out": "agents/code-mode-run.png" },
+  { "do": "aria", "out": "agents/code-mode-run.yml" }
+]

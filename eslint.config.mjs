@@ -115,6 +115,7 @@ export default defineConfig([
       'flujo/disable-needs-reason': 'error',
       'flujo/no-double-cast': 'error',
       'flujo/no-node-vm': 'error',
+      'flujo/create-require-through-reflect': 'error',
       'flujo/no-sync-fs': 'error',
       'flujo/single-tool-approval-gate': 'error',
       'flujo/mcp-feature-defaults': 'error',

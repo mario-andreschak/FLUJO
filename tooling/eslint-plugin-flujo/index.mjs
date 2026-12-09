@@ -2,6 +2,7 @@
 // same mistake more than once. See "Corrections become checks" in AGENTS.md.
 import actionIconsFromTable from './rules/action-icons-from-table.mjs';
 import contentDispositionThroughHelper from './rules/content-disposition-through-helper.mjs';
+import createRequireThroughReflect from './rules/create-require-through-reflect.mjs';
 import disableNeedsReason from './rules/disable-needs-reason.mjs';
 import jsonBodyThroughHelper from './rules/json-body-through-helper.mjs';
 import lazyLoadNeedsBoundary from './rules/lazy-load-needs-boundary.mjs';
@@ -24,6 +25,7 @@ export default {
   rules: {
     'action-icons-from-table': actionIconsFromTable,
     'content-disposition-through-helper': contentDispositionThroughHelper,
+    'create-require-through-reflect': createRequireThroughReflect,
     'disable-needs-reason': disableNeedsReason,
     'json-body-through-helper': jsonBodyThroughHelper,
     'lazy-load-needs-boundary': lazyLoadNeedsBoundary,

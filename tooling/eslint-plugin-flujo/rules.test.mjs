@@ -72,7 +72,21 @@ tester.run('no-node-vm', rules['no-node-vm'], {
   ],
 });
 
-tester.run('no-agy-credential-access', rules['no-agy-credential-access'], {
+tester.run('create-require-through-reflect', rules['create-require-through-reflect'], {
+  valid: [
+    "import * as nodeModule from 'node:module';\nconst nativeCreateRequire = Reflect.get(nodeModule, 'createRequire');",
+    "import { builtinModules } from 'node:module';",
+    "import type { createRequire } from 'node:module';",
+    "import { createRequire } from './localHelpers';",
+  ],
+  invalid: [
+    { code: "import { createRequire } from 'node:module';", errors: [{ messageId: 'namedCreateRequire' }] },
+    { code: "import { createRequire as makeRequire } from 'module';", errors: [{ messageId: 'namedCreateRequire' }] },
+    { code: "import { builtinModules, createRequire } from 'node:module';", errors: [{ messageId: 'namedCreateRequire' }] },
+  ],
+});
+
+tester.run('no-agy-credential-access',rules['no-agy-credential-access'], {
   valid: [
     "const reasonCode = 'saved-oauth-token-required';",
     "spawn(binary, ['acp', '--gemini-dir', dir, '--agent', 'flujo']);",
