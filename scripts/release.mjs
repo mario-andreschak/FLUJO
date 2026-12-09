@@ -112,9 +112,9 @@ async function main() {
     else onFollow(identity);
   }
   console.log(`\nRelease run: https://github.com/${RELEASE_REPOSITORY}/actions/runs/${identity.runId}`);
-  console.log(`Merges into main may wait until the npm packages are out and v${identity.version} is tagged; the Docker image and the installer build from that tag, so merges after it are fine.`
-    + `\nIf its image run fails, rerun that run's failed jobs (find it with: gh run list --repo ${RELEASE_REPOSITORY} --workflow publish-image.yml --branch v${identity.version};`
-    + ` then: gh run rerun <image-run-id> --repo ${RELEASE_REPOSITORY} --failed), then resume this release.`
+  console.log(`Merges into main no longer stop the release run; until the release supervisor takes over (#1662), this command still restarts the run for a merge that lands before publishing.`
+    + `\nIt reruns a failed image or installer run up to twice by itself. If one still fails, rerun that run's failed jobs (find it with: gh run list --repo ${RELEASE_REPOSITORY} --workflow publish-image.yml --branch v${identity.version};`
+    + ` then: gh run rerun <run-id> --repo ${RELEASE_REPOSITORY} --failed), then resume this release.`
     + ` Start a new image run only when there is none for the tag: npm run dockerbuild -- v${identity.version}`);
   identity = await watchRelease({ run: gh, identity, onFollow, moves });
   const pending = readReleaseState(statePath);
