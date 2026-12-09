@@ -250,6 +250,12 @@ choice and names that already end in a level (such as `gemini-3.1-pro-high`,
 from connections saved earlier) keep their level and have no **Effort**
 setting. If agy refuses a choice, FLUJO says which levels the model offers.
 
+The command line `agy` 1.5.27 also accepts `--effort none`. No model lists a
+`none` level over ACP (checked with agy 1.5.27 on Dec 9, 2026), and Google's
+model pages name low to max only, so FLUJO does not offer it. A `…-none` entry
+in a later list folds into its base model like the other levels and is not
+shown as a separate model.
+
 ## Continuing a conversation
 
 Each conversation node keeps one agy conversation. Later turns continue it and
