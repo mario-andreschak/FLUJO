@@ -39,13 +39,16 @@ for (const [label, mutate] of [
   ['a group keyed on the commit', value => { value.concurrency.group = 'verify-${{ github.sha }}'; }],
   ['a group that falls back to the run id only by name', value => { value.concurrency.group = 'verify-${{ github.ref }}-github.run_id'; }],
   ['a job that cancels its older main-push run', value => { value.jobs.test.concurrency = { group: 'test-${{ github.ref }}', 'cancel-in-progress': true }; }],
+  // GitHub keeps one waiting run per group and drops it when a newer one queues, whatever cancel-in-progress says.
+  ['a shared group that only queues', value => { value.concurrency = { group: 'verify-${{ github.ref }}', 'cancel-in-progress': false }; }],
+  ['a shared group as a plain string', value => { value.concurrency = 'verify-${{ github.ref }}'; }],
+  ['a job sharing one group without cancel-in-progress', value => { value.jobs.test.concurrency = { group: 'test-${{ github.ref }}' }; }],
 ]) test('reject ' + label, () => { const value = actual(); mutate(value); assert.throws(() => assertRequiredCheckWorkflow(value), MAIN_PUSH_CANCELS); });
 
-for (const [label, mutate] of [
-  ['no concurrency at all', value => { delete value.concurrency; }],
-  ['a shared group that queues instead of cancelling', value => { value.concurrency = { group: 'verify-${{ github.ref }}', 'cancel-in-progress': false }; }],
-  ['a shared group as a plain string, which never cancels', value => { value.concurrency = 'verify-${{ github.ref }}'; }],
-]) test('accept ' + label, () => { const value = actual(); mutate(value); assertRequiredCheckWorkflow(value); });
+test('accept no concurrency at all', () => { const value = actual(); delete value.concurrency; assertRequiredCheckWorkflow(value); });
+test('accept a plain-string group with its own key per main run', () => {
+  const value = actual(); value.concurrency = 'verify-${{ github.head_ref || github.run_id }}'; assertRequiredCheckWorkflow(value);
+});
 
 test('a second PR workflow is refused even when integration verification passes', () => {
  const files = Object.fromEntries(fs.readdirSync(directory).filter(file => /\.ya?ml$/.test(file)).map(file => [file, YAML.parse(fs.readFileSync(new URL(file, directory), 'utf8'))]));

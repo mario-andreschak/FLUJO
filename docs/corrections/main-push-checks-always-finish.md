@@ -8,7 +8,9 @@ sessions were asked to hold their merges (#1659).
 
 Each main push and each manual run now gets its own group
 (`github.head_ref || github.run_id`). A newer push to the same pull request
-still replaces that pull request's older run.
+still replaces that pull request's older run. Switching off
+`cancel-in-progress` is not enough: GitHub keeps only one waiting run per
+group and drops it when a newer one queues.
 
 Enforced by:
 - `assertMainPushRunsFinish` in `scripts/required-check-workflow.mjs`

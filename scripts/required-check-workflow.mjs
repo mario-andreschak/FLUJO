@@ -74,13 +74,16 @@ export const CRITICAL_FRONTEND_TEST_FILES = Object.freeze([
 export const CRITICAL_FRONTEND_TEST_COMMAND = 'node scripts/run-local-jest.cjs --ci --selectProjects jsdom --runInBand --runTestsByPath ' + CRITICAL_FRONTEND_TEST_FILES.join(' ');
 const OWN_GROUP_PER_MAIN_RUN = /\$\{\{\s*github\.head_ref\s*\|\|\s*github\.run_id\s*\}\}/;
 
-/** A release needs a finished check on its exact commit, so a newer main push must never cancel an older one. */
+/**
+ * A release needs a finished check on its exact commit, so a newer main push must never cancel an older one.
+ * A shared group cancels even without cancel-in-progress: GitHub keeps one waiting run and drops it when a newer one queues.
+ */
 export function assertMainPushRunsFinish(workflow) {
   const settings = [['the workflow', workflow?.concurrency], ...Object.entries(workflow?.jobs ?? {}).map(([id, job]) => [`job ${id}`, job?.concurrency])];
   for (const [where, concurrency] of settings) {
-    if (concurrency === undefined || concurrency === null || typeof concurrency === 'string') continue;
-    if (concurrency['cancel-in-progress'] === false || concurrency['cancel-in-progress'] === undefined) continue;
-    if (!OWN_GROUP_PER_MAIN_RUN.test(String(concurrency.group ?? ''))) {
+    if (concurrency === undefined || concurrency === null) continue;
+    const group = typeof concurrency === 'string' ? concurrency : concurrency.group;
+    if (!OWN_GROUP_PER_MAIN_RUN.test(String(group ?? ''))) {
       throw new Error(`Main-push verification must never cancel another main-push run: a release needs a finished check on its exact commit. Key the group on github.head_ref || github.run_id (${where}).`);
     }
   }
