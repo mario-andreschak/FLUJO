@@ -8,4 +8,5 @@ exists, never counts as lifted.
 
 Enforced by:
 - `scripts/release-hold.test.mjs`
+- `scripts/npm-release.test.mjs`
 - `releaseHold` in `scripts/release-hold.mjs`

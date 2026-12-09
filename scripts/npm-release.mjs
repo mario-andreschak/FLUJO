@@ -4,7 +4,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { readGitHub, watchRunToSuccess } from './github-run-watch.mjs';
+import { followRunToSuccess, readGitHub } from './github-run-watch.mjs';
+import { releaseHold } from './release-hold.mjs';
 import { assertVerifiedRevision, verifyReleaseRevision } from './release-verification.mjs';
 import { PUBLIC_PACKAGES } from './release-packages.mjs';
 import {
@@ -24,7 +25,10 @@ export const PUBLISHED_VISIBILITY_MINIMUM_MS = 30 * 60_000;
 const PUBLISHED_INTEGRITY_QUICK_MS = 15 * 60_000;
 const PUBLISHED_INTEGRITY_DELAY_MS = 10_000;
 const PUBLISHED_INTEGRITY_SLOW_DELAY_MS = 60_000;
-const ARTIFACT_RUN_TIMEOUT_MS = 5 * 60 * 60_000;
+// Both children share one deadline inside finalize's job limit (publish-npm.yml), leaving time for setup and the upload.
+export const ARTIFACT_WATCH_MS = 300 * 60_000;
+export const ARTIFACT_RERUNS = 2;
+const UNSIGNED_IMAGE_REFUSAL = /cannot reuse an unsigned image/;
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const SHA = /^[a-f0-9]{40}$/;
 export const runReleaseCommand = (command, args, options = {}) => {
@@ -55,26 +59,16 @@ export function assertReleaseContext({ env, run, version }) {
   }
 }
 
-export function assertCurrentMain(run, sha) {
-  if (!SHA.test(sha) || run('gh', ['api', `repos/${REPOSITORY}/git/ref/heads/main`, '--jq', '.object.sha']) !== sha) {
-    throw new Error('Official main moved away from this release; publication refused.');
-  }
-}
-
-/** Main may move on, but only by adding commits: GitHub must find the release commit in main's history. */
+/**
+ * Main may move on, but only by adding commits: GitHub must find the release commit in main's history.
+ * Every phase checks only this, so a release finishes the commit it started with while others merge (#1660).
+ */
 export function assertMainContains(run, sha) {
   const status = SHA.test(sha) ? run('gh', ['api', `repos/${REPOSITORY}/compare/${sha}...main`, '--jq', '.status']) : 'invalid';
   if (!['ahead', 'identical'].includes(status)) {
     throw new Error(`Official main no longer contains this release (compare status ${status}): main was rewritten, so publication refused.`);
   }
 }
-
-/**
- * Until npm holds any package of this version, main must be the release commit, so a release can still move to a
- * newer main. After that the version belongs to this commit on npm for good, and stopping would only leave half a
- * release, so main need only still contain it (#1619).
- */
-export const assertReleaseMain = (run, sha, { onNpm }) => (onNpm ? assertMainContains : assertCurrentMain)(run, sha);
 
 /** The commit the release tag names on GitHub (an annotated tag is followed), or null when there is no tag. */
 export function releaseTagCommit(run, version) {
@@ -174,7 +168,7 @@ async function confirmPublishedBatch({ run, items, version, wait, now, deadline 
   if (failure) throw failure.reason;
 }
 
-export async function publishCandidate({ run, directory, sha, version, assertCurrent = (facts) => assertReleaseMain(run, sha, facts), wait = setTimeout, now = () => performance.now() }) {
+export async function publishCandidate({ run, directory, sha, version, assertCurrent = () => assertMainContains(run, sha), wait = setTimeout, now = () => performance.now() }) {
   const manifest = validateCandidate({ directory, sha, version });
   // Check every existing version before making any new immutable publication.
   const existing = manifest.packages.map((item) => {
@@ -187,17 +181,15 @@ export async function publishCandidate({ run, directory, sha, version, assertCur
   // write them back to back and wait for their registry propagation together.
   const entries = [...manifest.packages.entries()];
   const batches = [entries.filter(([, item]) => item.name !== 'flujo-ai'), entries.filter(([, item]) => item.name === 'flujo-ai')];
-  let onNpm = existing.some((integrity) => integrity !== null);
   // One visibility deadline for the whole step, counted from the first accepted upload.
   let deadline;
   for (const batch of batches) {
     const written = [];
     for (const [index, item] of batch) {
       if (existing[index] !== null) continue;
-      assertCurrent({ onNpm });
+      assertCurrent();
       run('npm', ['publish', path.join(directory, item.filename), '--access', 'public', '--ignore-scripts', '--registry', REGISTRY], { stdio: 'inherit', timeout: 10 * 60_000 });
       deadline ??= now() + PUBLISHED_VISIBILITY_TIMEOUT_MS;
-      onNpm = true;
       written.push(item);
     }
     if (written.length === 0) continue;
@@ -222,9 +214,7 @@ async function dispatchAndFind({ run, workflow, ref, sha, fields = [], wait }) {
     .filter((item) => item.headSha === sha
       && item.headBranch === ref && item.event === 'workflow_dispatch' && Number.isSafeInteger(item.databaseId))
     .sort((a, b) => b.databaseId - a.databaseId);
-  // A resumed finalizer must watch the original child runs rather than compile
-  // another installer. Rerun a failed child's jobs before resuming this job;
-  // the watch below still refuses a failed or cancelled child.
+  // A resumed finalizer follows and reruns the original child runs rather than compiling another installer.
   const [existing] = await matchingRuns();
   if (existing) return existing.databaseId;
   run('gh', ['workflow', 'run', workflow, '--repo', REPOSITORY, '--ref', ref, ...fields]);
@@ -238,7 +228,17 @@ async function dispatchAndFind({ run, workflow, ref, sha, fields = [], wait }) {
   throw new Error(`The ${workflow} dispatch did not appear for ${sha}.`);
 }
 
-export async function finalizeCandidate({ run, directory, sha, version, wait = setTimeout, now = Date.now }) {
+async function refusedUnsignedImage({ run, runId, attempt, wait }) {
+  const { jobs } = await readGitHub(() => JSON.parse(run('gh', ['api', `repos/${REPOSITORY}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`])),
+    { what: `reading the jobs of image run ${runId}`, wait });
+  for (const job of jobs.filter(({ conclusion }) => conclusion === 'failure')) {
+    const logText = await readGitHub(() => run('gh', ['api', `repos/${REPOSITORY}/actions/jobs/${job.id}/logs`]), { what: `reading the log of image job ${job.id}`, wait });
+    if (UNSIGNED_IMAGE_REFUSAL.test(logText)) return true;
+  }
+  return false;
+}
+
+export async function finalizeCandidate({ run, directory, sha, version, wait = setTimeout, now = Date.now, log = console.log }) {
   const manifest = validateCandidate({ directory, sha, version });
   for (const item of manifest.packages) {
     if (readPublishedIntegrity(run, item.name, version) !== item.integrity) throw new Error(`Cannot tag before ${item.name}@${version} matches the tested artifact.`);
@@ -259,9 +259,20 @@ export async function finalizeCandidate({ run, directory, sha, version, wait = s
     dispatchAndFind({ run, workflow: 'installer.yml', ref: tag, sha, wait }),
     dispatchAndFind({ run, workflow: 'publish-image.yml', ref: tag, sha, fields: ['-f', `expected_sha=${sha}`, '-f', `expected_version=${version}`], wait }),
   ]);
-  for (const [runId, label] of [[installerRun, `Installer run ${installerRun}`], [imageRun, `Image run ${imageRun}`]]) {
-    await watchRunToSuccess({ run, repository: REPOSITORY, runId, label, deadline: now() + ARTIFACT_RUN_TIMEOUT_MS, wait, now });
-  }
+  const deadline = now() + ARTIFACT_WATCH_MS;
+  const whyNotRerun = (image, runId) => async (state) => {
+    const hold = await releaseHold({ repo: REPOSITORY, run, wait, now });
+    if (hold.held) return hold.reason;
+    if (image && await refusedUnsignedImage({ run, runId, attempt: state.run_attempt, wait })) {
+      return 'it stopped on an image an earlier attempt pushed but could not sign, and a rerun would stop on it again (#1661).';
+    }
+    return null;
+  };
+  const outcomes = await Promise.allSettled([[installerRun, 'Installer', false], [imageRun, 'Image', true]].map(([runId, kind, image]) => followRunToSuccess({
+    run, repository: REPOSITORY, runId, label: `${kind} run ${runId}`, deadline, reruns: ARTIFACT_RERUNS, whyNotRerun: whyNotRerun(image, runId), wait, now, log,
+  })));
+  const failed = outcomes.find(({ status }) => status === 'rejected');
+  if (failed) throw failed.reason;
   // The installer run creates the GitHub release. Attach the dependency list
   // (SBOM) and the signed evidence that covers it, so every release offers one
   // downloadable inventory. Replacing same-named files keeps a resumed run safe.
@@ -269,37 +280,37 @@ export async function finalizeCandidate({ run, directory, sha, version, wait = s
     '--repo', REPOSITORY, '--clobber']);
 }
 
-async function main() {
-  const phase = process.argv[2];
+const verifyPreparedRevision = ({ run, directory, version, env }) => verifyReleaseRevision({
+  run: (command) => execFileSync(command, { shell: true, encoding: 'utf8', timeout: 60_000 }).trim(),
+  show: (command) => { console.log(`> ${command}`); execFileSync(command, { shell: true, stdio: 'inherit', timeout: 3 * 60 * 60_000 }); },
+  consumerSmoke: ({ revision }) => {
+    prepareCandidate({ run, directory, sha: revision, version });
+    prepareReleaseEvidence({ run, directory, sha: revision, version, env });
+    run('node', ['scripts/smoke-mcp-artifacts.mjs', '--candidate-dir', directory], { stdio: 'inherit', timeout: 3 * 60 * 60_000 });
+    validateReleaseEvidence({ directory, sha: revision, version, sourceLock: readFileSync('package-lock.json') });
+  },
+});
+const assertPreparedRevision = (sha) => assertVerifiedRevision((command) => execFileSync(command, { shell: true, encoding: 'utf8' }).trim(), sha);
+
+export async function runReleasePhase({ phase, env, version, run = exec, verifyRevision = verifyPreparedRevision, assertVerified = assertPreparedRevision }) {
   if (!['check', 'prepare', 'verify-evidence', 'publish', 'finalize'].includes(phase)) throw new Error('Expected check, prepare, verify-evidence, publish, or finalize phase.');
-  const env = process.env;
-  const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
   const sha = env.RELEASE_SHA;
-  assertReleaseContext({ env, run: exec, version });
+  assertReleaseContext({ env, run, version });
   // Publishing checks main before every write itself, and the tag needs only a main that still contains the release.
-  if (!['publish', 'finalize'].includes(phase)) assertCurrentMain(exec, sha);
+  if (!['publish', 'finalize'].includes(phase)) assertMainContains(run, sha);
   if (phase === 'check') return;
   const directory = env.RELEASE_ARTIFACT_DIR;
   if (!directory || !path.isAbsolute(directory)) throw new Error('An absolute release artifact directory is required.');
   if (phase === 'prepare') {
-    verifyReleaseRevision({
-      run: (command) => execFileSync(command, { shell: true, encoding: 'utf8', timeout: 60_000 }).trim(),
-      show: (command) => { console.log(`> ${command}`); execFileSync(command, { shell: true, stdio: 'inherit', timeout: 3 * 60 * 60_000 }); },
-      consumerSmoke: ({ revision }) => {
-        prepareCandidate({ run: exec, directory, sha: revision, version });
-        prepareReleaseEvidence({ run: exec, directory, sha: revision, version, env });
-        exec('node', ['scripts/smoke-mcp-artifacts.mjs', '--candidate-dir', directory], { stdio: 'inherit', timeout: 3 * 60 * 60_000 });
-        validateReleaseEvidence({ directory, sha: revision, version, sourceLock: readFileSync('package-lock.json') });
-      },
-    });
-    assertCurrentMain(exec, sha);
-    assertVerifiedRevision((command) => execFileSync(command, { shell: true, encoding: 'utf8' }).trim(), sha);
+    verifyRevision({ run, directory, version, env });
+    assertMainContains(run, sha);
+    assertVerified(sha);
   } else if (phase === 'verify-evidence') {
     validateCandidate({ directory, sha, version });
     validateReleaseEvidence({ directory, sha, version, sourceLock: readFileSync('package-lock.json') });
   } else if (phase === 'publish') {
     assertOidcOnly(env);
-    verifyReleaseAttestations({ run: exec, directory, sha, version, sourceLock: readFileSync('package-lock.json') });
+    verifyReleaseAttestations({ run, directory, sha, version, sourceLock: readFileSync('package-lock.json') });
     // A fresh config and empty token environment prevent runner configuration
     // from silently substituting npm credentials if OIDC is misconfigured.
     const config = path.join(env.RUNNER_TEMP, 'flujo-npm-oidc.npmrc');
@@ -308,12 +319,14 @@ async function main() {
     writeFileSync(globalConfig, '');
     env.NPM_CONFIG_USERCONFIG = config;
     env.NPM_CONFIG_GLOBALCONFIG = globalConfig;
-    await publishCandidate({ run: exec, directory, sha, version });
+    await publishCandidate({ run, directory, sha, version });
   } else {
-    verifyReleaseAttestations({ run: exec, directory, sha, version, sourceLock: readFileSync('package-lock.json') });
-    await finalizeCandidate({ run: exec, directory, sha, version });
+    verifyReleaseAttestations({ run, directory, sha, version, sourceLock: readFileSync('package-lock.json') });
+    await finalizeCandidate({ run, directory, sha, version });
   }
 }
+
+const main = () => runReleasePhase({ phase: process.argv[2], env: process.env, version: JSON.parse(readFileSync('package.json', 'utf8')).version });
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((error) => { console.error(`Release refused: ${error.message}`); process.exitCode = 1; });

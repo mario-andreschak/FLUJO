@@ -40,6 +40,71 @@ export async function readGitHub(read, { what, wait = sleep, now = Date.now, bud
   }
 }
 
+const RERUN_CONCLUSIONS = ['failure', 'timed_out', 'cancelled'];
+const TIME_LIMIT = /exceeded the maximum execution time/i;
+const MAX_RUN_ATTEMPTS = 50;
+const RERUN_START_MS = 10 * 60_000;
+const plural = (count) => `${count} attempt${count === 1 ? '' : 's'}`;
+
+/** GitHub reports a job that ran into its timeout-minutes as cancelled, with an annotation saying so. */
+function hitTimeLimit({ run, repository, runId, attempt }) {
+  const { jobs } = JSON.parse(run('gh', ['api', `repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`]));
+  return jobs.some((job) => job.conclusion === 'timed_out' || (job.conclusion === 'cancelled' && job.started_at !== job.completed_at
+    && JSON.parse(run('gh', ['api', `repos/${repository}/check-runs/${job.id}/annotations`])).some(({ message }) => TIME_LIMIT.test(message))));
+}
+
+/**
+ * Polls a run until it succeeds, rerunning its failed jobs up to `reruns` times. Polling instead of
+ * gh run watch keeps the event loop free, so several runs can be followed at once (#1660). A run a
+ * person cancelled is never rerun, and `whyNotRerun(state)` may refuse a rerun with its reason.
+ */
+export async function followRunToSuccess({ run, repository, runId, label = `Run ${runId}`, deadline, reruns = 0, whyNotRerun = async () => null,
+  wait = sleep, now = Date.now, pause = 60_000, log = console.log }) {
+  const url = `https://github.com/${repository}/actions/runs/${runId}`;
+  const tooLate = (why) => new Error(`${label} did not finish in time: ${url}${why ? ` Last GitHub error: ${why}` : ''}`);
+  const read = (what, action) => readGitHub(action, { what, wait, now, deadline, budgetMs: Infinity }).catch((error) => {
+    throw isTransientGitHubError(error) ? tooLate(reasonOf(error)) : error;
+  });
+  const readRun = () => read(`reading ${label}`, () => JSON.parse(run('gh', ['api', `repos/${repository}/actions/runs/${runId}`])));
+  let rerunsLeft = reruns;
+  let rerunOf = 0;
+  let rerunAt = 0;
+  let shown = '';
+  for (;;) {
+    if (deadline - now() <= 0) throw tooLate();
+    const state = await readRun();
+    const attempt = state?.run_attempt ?? 1;
+    const waitingForRerun = state?.status === 'completed' && attempt <= rerunOf;
+    if (waitingForRerun && now() - rerunAt > RERUN_START_MS) throw new Error(`${label} was rerun, but GitHub did not start attempt ${rerunOf + 1} within ten minutes: ${url}`);
+    if (state?.status === 'completed' && !waitingForRerun) {
+      if (state.conclusion === 'success') return { attempts: attempt };
+      const ended = `${label} concluded ${state.conclusion} after ${plural(attempt)}: ${url}`;
+      if (rerunsLeft <= 0 || !RERUN_CONCLUSIONS.includes(state.conclusion)) throw new Error(ended);
+      const refusal = attempt >= MAX_RUN_ATTEMPTS ? `GitHub allows at most ${MAX_RUN_ATTEMPTS} attempts.`
+        : state.conclusion === 'cancelled' && !(await read(`reading the jobs of ${label}`, () => hitTimeLimit({ run, repository, runId, attempt })))
+          ? 'it was cancelled, not stopped by a time limit.' : await whyNotRerun(state);
+      if (refusal) throw new Error(`${ended} It is not rerun: ${refusal}`);
+      log(`::warning::${label} concluded ${state.conclusion} on attempt ${attempt}; rerunning its failed jobs: ${url}`);
+      try {
+        await read(`rerunning ${label}`, () => run('gh', ['run', 'rerun', String(runId), '--repo', repository, '--failed']));
+      } catch (error) {
+        if (error instanceof GitHubLoginError) throw error;
+        const after = await readRun();
+        if (!((after?.run_attempt ?? 1) > attempt || ACTIVE.includes(after?.status))) throw new Error(`${ended} Its rerun failed: ${reasonOf(error)}`, { cause: error });
+      }
+      rerunsLeft--;
+      rerunOf = attempt;
+      rerunAt = now();
+      continue;
+    }
+    if (!waitingForRerun && !ACTIVE.includes(state?.status)) throw new Error(`${label} has an unexpected status ${state?.status}: ${url}`);
+    const progress = `${state.status}, attempt ${attempt}`;
+    if (progress !== shown) log(`${label} is ${progress}: ${url}`);
+    shown = progress;
+    await wait(Math.max(0, Math.min(pause, deadline - now())));
+  }
+}
+
 // gh run watch --exit-status also fails when one of its own API calls fails, so a
 // failed watch is settled by the run's own status: still going → watch again (#1624).
 export async function watchRunToSuccess({ run, repository, runId, label = `Run ${runId}`, deadline, late, wait = sleep, now = Date.now, pause = 15_000 }) {

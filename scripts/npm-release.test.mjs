@@ -10,8 +10,10 @@ import {
   PUBLIC_PACKAGES,
   PUBLISHED_VISIBILITY_MINIMUM_MS,
   PUBLISHED_VISIBILITY_TIMEOUT_MS,
+  ARTIFACT_RERUNS,
+  ARTIFACT_WATCH_MS,
   RELEASE_INVENTORY_ASSETS,
-  assertCurrentMain,
+  assertMainContains,
   assertOidcOnly,
   assertReleaseContext,
   finalizeCandidate,
@@ -20,6 +22,7 @@ import {
   readPublishedIntegrity,
   releaseTagCommit,
   runReleaseCommand,
+  runReleasePhase,
   validateCandidate,
 } from './npm-release.mjs';
 
@@ -253,14 +256,49 @@ test('OIDC diagnostics retain successful results and continue after transport, J
   }
 });
 
-test('current-main verification queries the official repository and stops when main advances', () => {
+test('main may move on by adding commits, but a rewritten main or a bad commit id refuses (#1660)', () => {
+  const asked = [];
+  const answering = (status) => (command, args) => { asked.push([command, ...args]); return status; };
+  for (const status of ['identical', 'ahead']) assertMainContains(answering(status), SHA);
+  assert.deepEqual(asked[0], ['gh', 'api', `repos/${REPOSITORY}/compare/${SHA}...main`, '--jq', '.status']);
+  for (const status of ['diverged', 'behind', '']) {
+    assert.throws(() => assertMainContains(answering(status), SHA), /no longer contains this release/);
+  }
+  assert.throws(() => assertMainContains(() => assert.fail('a bad id is never sent to GitHub'), 'main'), /compare status invalid/);
+});
+
+// The phases before publishing run while others keep merging; only a rewritten main stops them (#1660).
+function phaseRunner(compare) {
+  const asked = [];
   const run = (command, args) => {
-    assert.equal(command, 'gh');
-    assert.ok(args.some((argument) => argument.includes(`${REPOSITORY}/`) && argument.includes('main')));
-    return SHA;
+    asked.push([command, ...args]);
+    if (command === 'git') return SHA;
+    assert.equal(args[1], `repos/${REPOSITORY}/compare/${SHA}...main`);
+    return typeof compare === 'function' ? compare() : compare;
   };
-  assertCurrentMain(run, SHA);
-  assert.throws(() => assertCurrentMain(() => 'b'.repeat(40), SHA));
+  return { run, compares: () => asked.filter(([command]) => command === 'gh').length };
+}
+
+test('the check and prepare phases go on when main moved ahead and refuse when main was rewritten (#1660)', async () => {
+  const env = { ...releaseEnvironment(), RELEASE_ARTIFACT_DIR: path.resolve(tmpdir(), 'flujo-npm-phase') };
+  for (const compare of ['identical', 'ahead']) {
+    await runReleasePhase({ phase: 'check', env, version: VERSION, run: phaseRunner(compare).run });
+    const steps = [];
+    const github = phaseRunner(compare);
+    await runReleasePhase({ phase: 'prepare', env, version: VERSION, run: github.run,
+      verifyRevision: ({ directory, version }) => steps.push(['verify', directory, version]), assertVerified: (sha) => steps.push(['verified', sha]) });
+    assert.deepEqual(steps, [['verify', env.RELEASE_ARTIFACT_DIR, VERSION], ['verified', SHA]]);
+    assert.equal(github.compares(), 2, 'main is checked before and after the long preparation');
+  }
+  for (const compare of ['diverged', 'behind']) {
+    await assert.rejects(runReleasePhase({ phase: 'check', env, version: VERSION, run: phaseRunner(compare).run }), /no longer contains this release/);
+    const answers = ['ahead', compare];
+    const steps = [];
+    await assert.rejects(runReleasePhase({ phase: 'prepare', env, version: VERSION, run: phaseRunner(() => answers.shift()).run,
+      verifyRevision: () => steps.push('verify'), assertVerified: () => steps.push('verified') }), new RegExp(`compare status ${compare}`));
+    assert.deepEqual(steps, ['verify'], 'main rewritten during preparation still refuses before the revision counts as verified');
+  }
+  await assert.rejects(runReleasePhase({ phase: 'bogus', env, version: VERSION, run: phaseRunner('ahead').run }), /Expected check, prepare/);
 });
 
 test('only an explicit npm E404 means an unpublished immutable version', () => {
@@ -661,12 +699,23 @@ function mergeDuringReadback(t, compare) {
   return { candidate, registry, publishing };
 }
 
-test('main moving before any package of the version is on npm stops publishing before the first write', async (t) => {
+test('main moving on before any package is on npm still publishes all five packages while main contains the release (#1660)', async (t) => {
+  const candidate = fixture(t);
+  const registry = registryRunner(candidate.manifest);
+  const published = await publishCandidate({
+    run: withMain(registry.run, { head: 'b'.repeat(40), compare: 'ahead' }), directory: candidate.directory, sha: SHA, version: VERSION,
+  });
+  assert.deepEqual(published, PUBLIC_PACKAGES.map((name) => ({ name, published: true })));
+  const written = registry.commands.filter(({ args }) => args[0] === 'publish').map(({ args }) => path.basename(args.find((argument) => argument.endsWith('.tgz'))));
+  assert.deepEqual(written, candidate.manifest.packages.map(({ filename }) => filename));
+});
+
+test('a main rewritten before any package is on npm stops publishing before the first write', async (t) => {
   const candidate = fixture(t);
   const registry = registryRunner(candidate.manifest);
   await assert.rejects(() => publishCandidate({
-    run: withMain(registry.run, { head: 'b'.repeat(40), compare: 'ahead' }), directory: candidate.directory, sha: SHA, version: VERSION,
-  }), /moved away from this release/);
+    run: withMain(registry.run, { head: 'b'.repeat(40), compare: 'diverged' }), directory: candidate.directory, sha: SHA, version: VERSION,
+  }), /no longer contains this release/);
   assert.equal(registry.commands.some(({ args }) => args[0] === 'publish'), false);
 });
 
@@ -696,9 +745,11 @@ test('candidate checksum failure never reaches a registry write', async (t) => {
   assert.equal(registry.commands.length, 0);
 });
 
-function finalizationRunner(manifest, { missing = false, tag = null, existingRuns = {}, main = SHA, compare = 'identical', watches = [], runStates = [] } = {}) {
+// Each child run answers its queued states in turn, then success; a rerun moves it to its next attempt.
+function finalizationRunner(manifest, { missing = false, tag = null, existingRuns = {}, main = SHA, compare = 'identical', runStates = {}, holds = [], jobs = {}, logs = {} } = {}) {
   const commands = [];
   const dispatched = new Map();
+  const attempts = {};
   let nextRunId = 123;
   const run = (command, args) => {
     commands.push({ command, args });
@@ -713,11 +764,19 @@ function finalizationRunner(manifest, { missing = false, tag = null, existingRun
     if (args[0] === 'api') {
       if (args[1].endsWith('/git/ref/heads/main')) return main;
       if (args[1] === `repos/${REPOSITORY}/compare/${SHA}...main`) return compare;
-      if (/\/actions\/runs\/\d+$/.test(args[1])) {
-        const state = runStates.shift();
+      const runRead = args[1].match(/\/actions\/runs\/(\d+)$/);
+      if (runRead) {
+        const id = runRead[1];
+        const state = runStates[id]?.length ? runStates[id].shift() : { status: 'completed', conclusion: 'success' };
         if (typeof state === 'function') throw state();
-        return JSON.stringify(state);
+        attempts[id] = state.run_attempt ?? attempts[id] ?? 1;
+        return JSON.stringify({ id: Number(id), run_attempt: attempts[id], ...state });
       }
+      const jobsRead = args[1].match(/\/actions\/runs\/(\d+)\/attempts\/\d+\/jobs/);
+      if (jobsRead) return JSON.stringify({ jobs: jobs[jobsRead[1]] ?? [] });
+      const logRead = args[1].match(/\/actions\/jobs\/(\d+)\/logs$/);
+      if (logRead) return logs[logRead[1]] ?? '';
+      if (args[1].endsWith('/labels/release-hold')) return JSON.stringify({ name: 'release-hold' });
       if (args[1].includes('/git/ref/tags/')) {
         if (tag) return JSON.stringify({ object: tag });
         throw Object.assign(new Error('tag not found'), { stderr: 'HTTP 404' });
@@ -736,18 +795,24 @@ function finalizationRunner(manifest, { missing = false, tag = null, existingRun
       return JSON.stringify(id ? [{ databaseId: id, headSha: SHA, headBranch, event: 'workflow_dispatch' }] : (existingRuns[workflow] ?? []));
     }
     if (args[0] === 'release' && args[1] === 'upload') return '';
-    assert.ok(args[0] === 'run' && args[1] === 'watch' && args.includes('--exit-status'));
-    const failure = watches.shift();
-    if (failure) throw failure();
+    if (args[0] === 'issue' && args[1] === 'list') return JSON.stringify(holds);
+    assert.deepEqual([args[0], args[1], ...args.slice(3)], ['run', 'rerun', '--repo', REPOSITORY, '--failed']);
+    attempts[args[2]] = (attempts[args[2]] ?? 1) + 1;
     return '';
   };
   return { run, commands };
 }
 
+const finalize = (github, candidate, options = {}) => finalizeCandidate({ run: github.run, directory: candidate.directory, sha: SHA, version: VERSION,
+  log: () => {}, ...instantClock(), ...options });
+const followedRuns = (github) => [...new Set(github.commands.map(({ args }) => args[1]?.match?.(/\/actions\/runs\/(\d+)$/)?.[1]).filter(Boolean))];
+const rerunRuns = (github) => github.commands.filter(({ args }) => args[0] === 'run' && args[1] === 'rerun').map(({ args }) => args[2]);
+const failedAttempt = { status: 'completed', conclusion: 'failure' };
+
 test('GitHub tags, installer and image runs begin only after all registry artifacts match', async (t) => {
   const candidate = fixture(t);
   const github = finalizationRunner(candidate.manifest);
-  await finalizeCandidate({ run: github.run, directory: candidate.directory, sha: SHA, version: VERSION });
+  await finalize(github, candidate);
   const tagCreation = github.commands.findIndex(({ command, args }) => command === 'gh' && args.includes('POST'));
   assert.ok(tagCreation >= 0);
   assert.equal(github.commands.slice(0, tagCreation).filter(({ command }) => command === 'npm').length, PUBLIC_PACKAGES.length);
@@ -758,10 +823,10 @@ test('GitHub tags, installer and image runs begin only after all registry artifa
   const image = dispatches.find(({ args }) => args[2] === 'publish-image.yml').args;
   assert.equal(image[image.indexOf('--ref') + 1], `v${VERSION}`, 'the image builds on the tag, so merges into main after it cannot stop it (#1600)');
   assert.ok(image.includes(`expected_sha=${SHA}`) && image.includes(`expected_version=${VERSION}`));
-  assert.equal(github.commands.filter(({ args }) => args[0] === 'run' && args[1] === 'watch').length, 2);
-  const firstWatch = github.commands.findIndex(({ args }) => args[0] === 'run' && args[1] === 'watch');
-  assert.equal(github.commands.slice(0, firstWatch).filter(({ args }) => args[0] === 'workflow' && args[1] === 'run').length, 2,
-    'both builds must be dispatched before a synchronous wait can block the second dispatch');
+  assert.deepEqual(followedRuns(github).sort(), ['123', '124']);
+  const firstRead = github.commands.findIndex(({ args }) => /\/actions\/runs\/\d+$/.test(args[1] ?? ''));
+  assert.equal(github.commands.slice(0, firstRead).filter(({ args }) => args[0] === 'workflow' && args[1] === 'run').length, 2,
+    'both builds are dispatched before either is followed');
 });
 
 test('a merge into main between npm publishing and the tag still tags the release commit (#1619)', async (t) => {
@@ -798,43 +863,36 @@ test('every release gets the signed dependency inventory after the installer and
   assert.deepEqual(RELEASE_INVENTORY_ASSETS, ['source-lock.sbom.cdx.json', 'release-evidence.json', 'SHA256SUMS']);
   assert.ok(args.includes('--clobber') && args[args.indexOf('--repo') + 1] === REPOSITORY);
 
-  const failed = finalizationRunner(candidate.manifest, { watches: [childFailed], runStates: [{ status: 'completed', conclusion: 'failure' }] });
-  await assert.rejects(finalizeCandidate({ run: failed.run, directory: candidate.directory, sha: SHA, version: VERSION, ...instantClock() }),
-    new RegExp(`Installer run 123 concluded failure: https://github.com/${REPOSITORY}/actions/runs/123`));
+  const failed = finalizationRunner(candidate.manifest, { runStates: { 123: Array(3).fill(failedAttempt) } });
+  await assert.rejects(finalize(failed, candidate),
+    new RegExp(`^Error: Installer run 123 concluded failure after 3 attempts: https://github.com/${REPOSITORY}/actions/runs/123$`));
+  assert.deepEqual(rerunRuns(failed), ['123', '123']);
   assert.equal(failed.commands.some(({ args: commandArgs }) => commandArgs[0] === 'release'), false);
 });
 
-const childFailed = () => Object.assign(new Error('Command failed: gh run watch'), { stderr: 'X Run failed' });
-const badGateway = () => Object.assign(new Error('Command failed: gh run watch'),
+const badGateway = () => Object.assign(new Error('Command failed: gh api'),
   { stderr: 'failed to get jobs: HTTP 502: Server Error (https://api.github.com/repos/x/actions/runs/123/jobs?per_page=100)' });
-const instantClock = () => {
+function instantClock() {
   let time = 0;
   return { now: () => time, wait: async (ms) => { time += ms; } };
-};
-const watchedRuns = (github) => github.commands.filter(({ args }) => args[0] === 'run' && args[1] === 'watch').map(({ args }) => args[2]);
+}
 
-test('a brief GitHub 502 while watching the installer keeps watching, and the release finishes (#1624)', async (t) => {
+test('a brief GitHub 502 while following the installer keeps following, and the release finishes (#1624)', async (t) => {
   const candidate = fixture(t);
-  const github = finalizationRunner(candidate.manifest, { watches: [badGateway], runStates: [badGateway, { status: 'in_progress', conclusion: null }] });
-  await finalizeCandidate({ run: github.run, directory: candidate.directory, sha: SHA, version: VERSION, ...instantClock() });
-  assert.deepEqual(watchedRuns(github), ['123', '123', '124']);
+  const github = finalizationRunner(candidate.manifest, { runStates: { 123: [badGateway, { status: 'in_progress', conclusion: null }, badGateway] } });
+  await finalize(github, candidate);
+  assert.deepEqual(followedRuns(github).sort(), ['123', '124']);
+  assert.equal(github.commands.filter(({ args }) => /\/actions\/runs\/123$/.test(args[1] ?? '')).length, 4);
   assert.equal(github.commands.filter(({ args }) => args[0] === 'release' && args[1] === 'upload').length, 1);
-});
-
-test('a 502 that hid a green installer run lets the release go on to the image', async (t) => {
-  const candidate = fixture(t);
-  const github = finalizationRunner(candidate.manifest, { watches: [badGateway], runStates: [{ status: 'completed', conclusion: 'success' }] });
-  await finalizeCandidate({ run: github.run, directory: candidate.directory, sha: SHA, version: VERSION, ...instantClock() });
-  assert.deepEqual(watchedRuns(github), ['123', '124']);
 });
 
 test('a login error while checking a child run stops at once with the login message (#1624)', async (t) => {
   const candidate = fixture(t);
   const badLogin = () => Object.assign(new Error('Command failed: gh api'), { stderr: 'HTTP 401: Bad credentials' });
-  const github = finalizationRunner(candidate.manifest, { watches: [badGateway], runStates: [badLogin] });
-  await assert.rejects(finalizeCandidate({ run: github.run, directory: candidate.directory, sha: SHA, version: VERSION, ...instantClock() }),
+  const github = finalizationRunner(candidate.manifest, { runStates: { 123: [badLogin] } });
+  await assert.rejects(finalize(github, candidate),
     /GitHub refused the login while reading Installer run 123 \(HTTP 401: Bad credentials\)\. Sign in again with gh auth login/);
-  assert.deepEqual(watchedRuns(github), ['123']);
+  assert.deepEqual(rerunRuns(github), []);
   assert.equal(github.commands.some(({ args }) => args[0] === 'release'), false);
 });
 
@@ -842,11 +900,11 @@ test('a brief GitHub 502 while finding the dispatched runs is retried', async (t
   const candidate = fixture(t);
   const github = finalizationRunner(candidate.manifest);
   let failures = 1;
-  await finalizeCandidate({ directory: candidate.directory, sha: SHA, version: VERSION, ...instantClock(), run: (command, args, options) => {
+  await finalize({ run: (command, args, options) => {
     if (args[0] === 'run' && args[1] === 'list' && failures-- > 0) throw badGateway();
     return github.run(command, args, options);
-  } });
-  assert.deepEqual(watchedRuns(github).sort(), ['123', '124']);
+  } }, candidate);
+  assert.deepEqual(followedRuns(github).sort(), ['123', '124']);
   assert.equal(github.commands.filter(({ args }) => args[0] === 'workflow' && args[1] === 'run').length, 2);
 });
 
@@ -875,10 +933,10 @@ test('an existing tag for another commit cannot be overwritten or trigger releas
 test('finalization retry reuses the existing exact tag and still waits for both artifacts', async (t) => {
   const candidate = fixture(t);
   const github = finalizationRunner(candidate.manifest, { tag: { type: 'commit', sha: SHA } });
-  await finalizeCandidate({ run: github.run, directory: candidate.directory, sha: SHA, version: VERSION });
+  await finalize(github, candidate);
   assert.equal(github.commands.some(({ args }) => args.includes('POST')), false);
   assert.equal(github.commands.filter(({ args }) => args[0] === 'workflow' && args[1] === 'run').length, 2);
-  assert.equal(github.commands.filter(({ args }) => args[0] === 'run' && args[1] === 'watch').length, 2);
+  assert.deepEqual(followedRuns(github).sort(), ['123', '124']);
 });
 
 test('resumed finalization watches the original exact-source child runs without rebuilding artifacts', async (t) => {
@@ -888,9 +946,9 @@ test('resumed finalization watches the original exact-source child runs without 
     'publish-image.yml': [{ databaseId: 102, headSha: SHA, headBranch: `v${VERSION}`, event: 'workflow_dispatch' }],
   };
   const github = finalizationRunner(candidate.manifest, { tag: { type: 'commit', sha: SHA }, existingRuns });
-  await finalizeCandidate({ run: github.run, directory: candidate.directory, sha: SHA, version: VERSION });
+  await finalize(github, candidate);
   assert.equal(github.commands.some(({ args }) => args.includes('POST') || args[0] === 'workflow'), false);
-  assert.deepEqual(github.commands.filter(({ args }) => args[0] === 'run' && args[1] === 'watch').map(({ args }) => args[2]), ['101', '102']);
+  assert.deepEqual(followedRuns(github), ['101', '102']);
 });
 
 test('child reuse rejects another source, ref or event', async (t) => {
@@ -904,22 +962,80 @@ test('child reuse rejects another source, ref or event', async (t) => {
     ]];
   }));
   const github = finalizationRunner(candidate.manifest, { existingRuns });
-  await finalizeCandidate({ run: github.run, directory: candidate.directory, sha: SHA, version: VERSION });
+  await finalize(github, candidate);
   assert.equal(github.commands.filter(({ args }) => args[0] === 'workflow' && args[1] === 'run').length, 2);
-  assert.deepEqual(github.commands.filter(({ args }) => args[0] === 'run' && args[1] === 'watch').map(({ args }) => args[2]), ['123', '124']);
+  assert.deepEqual(followedRuns(github), ['123', '124']);
 });
 
-test('an existing failed child remains a release failure instead of triggering another artifact build', async (t) => {
+const resumedChildren = {
+  'installer.yml': [{ databaseId: 101, headSha: SHA, headBranch: `v${VERSION}`, event: 'workflow_dispatch' }],
+  'publish-image.yml': [{ databaseId: 102, headSha: SHA, headBranch: `v${VERSION}`, event: 'workflow_dispatch' }],
+};
+const resumed = (manifest, options) => finalizationRunner(manifest, { tag: { type: 'commit', sha: SHA }, existingRuns: resumedChildren, ...options });
+
+test('a failed installer child is rerun and finalize finishes when the rerun passes, without dispatching another build (#1660)', async (t) => {
   const candidate = fixture(t);
-  const existingRuns = {
-    'installer.yml': [{ databaseId: 101, headSha: SHA, headBranch: `v${VERSION}`, event: 'workflow_dispatch' }],
-    'publish-image.yml': [{ databaseId: 102, headSha: SHA, headBranch: `v${VERSION}`, event: 'workflow_dispatch' }],
-  };
-  const github = finalizationRunner(candidate.manifest, { tag: { type: 'commit', sha: SHA }, existingRuns,
-    watches: [childFailed], runStates: [{ status: 'completed', conclusion: 'failure' }] });
-  await assert.rejects(finalizeCandidate({ run: github.run, directory: candidate.directory, sha: SHA, version: VERSION, ...instantClock() }),
-    /Installer run 101 concluded failure/);
+  const github = resumed(candidate.manifest, { runStates: { 101: [failedAttempt] } });
+  await finalize(github, candidate);
+  assert.deepEqual(rerunRuns(github), ['101']);
   assert.equal(github.commands.some(({ args }) => args[0] === 'workflow'), false);
+  assert.equal(github.commands.filter(({ args }) => args[0] === 'release' && args[1] === 'upload').length, 1);
+});
+
+test('a child that failed three times is rerun again when finalize is resumed (#1660)', async (t) => {
+  const candidate = fixture(t);
+  const github = resumed(candidate.manifest, { runStates: { 101: [{ ...failedAttempt, run_attempt: 3 }] } });
+  await finalize(github, candidate);
+  assert.deepEqual(rerunRuns(github), ['101']);
+  assert.equal(github.commands.filter(({ args }) => args[0] === 'release' && args[1] === 'upload').length, 1);
+});
+
+test('a failed image run is rerun while the installer is still running: both are followed together (#1660)', async (t) => {
+  const candidate = fixture(t);
+  const running = { status: 'in_progress', conclusion: null };
+  const github = resumed(candidate.manifest, { runStates: { 101: Array(20).fill(running), 102: [failedAttempt] } });
+  await finalize(github, candidate);
+  const rerun = github.commands.findIndex(({ args }) => args[0] === 'run' && args[1] === 'rerun');
+  const installerDone = github.commands.findLastIndex(({ args }) => /\/actions\/runs\/101$/.test(args[1] ?? ''));
+  assert.equal(github.commands[rerun].args[2], '102');
+  assert.ok(rerun < installerDone, 'the image is rerun before the installer finishes');
+});
+
+test('a release hold stops finalize from rerunning a failed child, and says so (#1660)', async (t) => {
+  const candidate = fixture(t);
+  const holds = [{ number: 1690, title: 'Bad installer runner', url: `https://github.com/${REPOSITORY}/issues/1690` }];
+  const github = resumed(candidate.manifest, { runStates: { 101: [failedAttempt] }, holds });
+  await assert.rejects(finalize(github, candidate), /Installer run 101 concluded failure after 1 attempt: .* It is not rerun: Releases are on hold by #1690 "Bad installer runner"/);
+  assert.deepEqual(rerunRuns(github), []);
+  assert.equal(github.commands.some(({ args }) => args[0] === 'release'), false);
+});
+
+test('a person cancelling a child run is never undone by a rerun (#1660)', async (t) => {
+  const candidate = fixture(t);
+  const github = resumed(candidate.manifest, { runStates: { 102: [{ status: 'completed', conclusion: 'cancelled' }] },
+    jobs: { 102: [{ id: 9, conclusion: 'cancelled', started_at: '2026-12-09T01:00:00Z', completed_at: '2026-12-09T01:10:00Z' }] } });
+  await assert.rejects(finalize(github, candidate, { run: (command, args, options) => (args[1]?.endsWith?.('/check-runs/9/annotations')
+    ? JSON.stringify([{ message: 'The run was canceled by @flujo-app.' }]) : github.run(command, args, options)) }),
+  /Image run 102 concluded cancelled after 1 attempt: .* It is not rerun: it was cancelled, not stopped by a time limit/);
+  assert.deepEqual(rerunRuns(github), []);
+});
+
+test('an image run that stopped on an unsigned earlier image is not rerun, since a rerun would stop on it again (#1660)', async (t) => {
+  const candidate = fixture(t);
+  const github = resumed(candidate.manifest, { runStates: { 102: [failedAttempt] }, jobs: { 102: [{ id: 9, conclusion: 'failure' }, { id: 8, conclusion: 'success' }] },
+    logs: { 9: `Release refused: ghcr.io/x:sha-${SHA} was pushed by an earlier image run, and its signature could not be confirmed (no signature). A new run cannot reuse an unsigned image: rerun` } });
+  await assert.rejects(finalize(github, candidate), /Image run 102 concluded failure after 1 attempt: .* It is not rerun: it stopped on an image an earlier attempt pushed but could not sign/);
+  assert.deepEqual(rerunRuns(github), []);
+  assert.ok(github.commands.some(({ args }) => args[1] === `repos/${REPOSITORY}/actions/jobs/9/logs`));
+  assert.equal(github.commands.some(({ args }) => args[1] === `repos/${REPOSITORY}/actions/jobs/8/logs`), false, 'only failed jobs are read');
+});
+
+test('the image and installer reruns fit one deadline inside the finalize job limit (#1660)', () => {
+  const workflow = YAML.parse(readFileSync(new URL('../.github/workflows/publish-npm.yml', import.meta.url), 'utf8'));
+  const limitMinutes = workflow.jobs.finalize['timeout-minutes'];
+  assert.equal(ARTIFACT_RERUNS, 2, 'three tries per child for each finalize attempt');
+  assert.ok(ARTIFACT_WATCH_MS / 60_000 + 20 <= limitMinutes,
+    `setup, the npm and attestation checks and the upload need 20 of finalize's ${limitMinutes} minutes`);
 });
 
 test('the Actions graph isolates npm identity and publishes only the tested artifacts from the original run', () => {
