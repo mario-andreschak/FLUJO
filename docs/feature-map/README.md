@@ -62,7 +62,10 @@ fails when an entry has no bullet the sweep can run.
 - After `→`, a leading `heading "X"`, `dialog "X"` or `"quoted text"` is
   checked. Put conditional alternatives in parentheses after it.
 - `(needs …)` right after the bold label, or a `<placeholder>` in a route or
-  value, marks a bullet a fresh instance cannot run.
+  value, marks a bullet a fresh instance cannot run. Other wordings of a
+  condition are not understood: the sweep runs that bullet and fails.
+  `npm run check:feature-map` rejects asides that start with "only", "requires",
+  "if", "when" or "unless".
 - The sweep never presses "Send", "Update now", "Delete permanently", the
   sign-in or encryption password switches, or "Public" / "Local Network".
 

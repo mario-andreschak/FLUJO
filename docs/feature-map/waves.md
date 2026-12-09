@@ -26,7 +26,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. A fresh instanc
 - **Open the page**: `node scripts/flujo-drive.mjs open /automation/waves` → heading "Waves", the Day view.
 - **Switch to the map**: `node scripts/flujo-drive.mjs click /automation/waves --role button --name "Playground" --then-shot waves-playground.png` → the Playground with "Simple" and "Expert" buttons and flow and connection counts.
 - **Show more detail**: use `steps`: click button "Playground", click button "Expert", then shot.
-- **Check the FACTORY view** (only on an instance started with the FACTORY settings): `node scripts/flujo-drive.mjs click /automation/waves --role button --name "FACTORY swarm" --then-aria waves-factory.aria.txt` → the FACTORY cells and tasks. On a normal instance there is no "FACTORY swarm" button.
+- **Check the FACTORY view** (needs a FLUJO started with the FACTORY observatory settings: an address on 127.0.0.1, a token and an ID; the release sweep skips it): `node scripts/flujo-drive.mjs click /automation/waves --role button --name "FACTORY swarm" --then-aria waves-factory.aria.txt` → the FACTORY cells and tasks. On a normal instance there is no "FACTORY swarm" button.
 - **Proof**: an ARIA snapshot and a screenshot of the Day view and of the Playground.
 
 ## Gotchas
