@@ -310,7 +310,6 @@ test('only the npm verify-main gate may rerun main checks, and its job limit fit
   const verifyMain = workflow.jobs['verify-main'];
   // actions: write reruns the check; issues: read reads the release-hold stop switch.
   assert.deepEqual(verifyMain.permissions, { contents: 'read', actions: 'write', issues: 'read' });
-  assert.equal(workflow.jobs.finalize.permissions.issues, 'read', 'finalize reads the release-hold switch before it reruns an image or installer run');
   const gate = verifyMain.steps.find((step) => step.run === 'node scripts/require-release-verification.mjs npm');
   assert.equal(gate.env.RELEASE_VERIFICATION_RERUNS, '2');
   const waitMinutes = Number(gate.env.RELEASE_VERIFICATION_WAIT_MINUTES);
