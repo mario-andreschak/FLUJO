@@ -67,6 +67,7 @@ import * as configModule from '@/backend/services/mcp/config';
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { SchedulerService } from '@/backend/services/scheduler';
 import { loadRunRecords } from '@/backend/services/scheduler/runHistory';
+import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(120_000);
 
@@ -83,18 +84,22 @@ interface SourceState {
 }
 
 async function waitFor<T>(what: string, check: () => Promise<T | undefined | null | false> | T | undefined | null | false, timeoutMs = 30_000): Promise<T> {
-  const deadline = Date.now() + timeoutMs;
+  let reached: { value: T } | undefined;
   let last: unknown;
-  while (Date.now() < deadline) {
-    try {
-      const value = await check();
-      if (value) return value;
-    } catch (error) {
-      last = error;
-    }
-    await new Promise(resolve => setTimeout(resolve, 50));
+  try {
+    await waitUntil(async () => {
+      try {
+        const value = await check();
+        if (value) reached = { value };
+      } catch (error) {
+        last = error;
+      }
+      return reached !== undefined;
+    }, { timeoutMs, waitingFor: what });
+  } catch (error) {
+    throw new Error(`${error instanceof Error ? error.message : String(error)}${last ? `: ${last instanceof Error ? last.message : String(last)}` : ''}`);
   }
-  throw new Error(`Timed out waiting for ${what}${last ? `: ${last instanceof Error ? last.message : String(last)}` : ''}`);
+  return reached!.value;
 }
 
 function alive(pid: number): boolean {
