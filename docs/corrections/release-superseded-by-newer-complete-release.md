@@ -6,8 +6,8 @@ no rerun and no person could make those checks pass, and the issues would stay
 open for ever (#1695).
 
 Once a newer version is complete (npm, tag, image, installer, signed
-inventory, full checks and release evidence green), an older published version
-that is not complete is superseded: its issue closes with a note naming the
+inventory, full checks green, and an evidence run that passed after its release
+run), an older tagged version that is not complete is superseded: its issue closes with a note naming the
 newer version, its checks are no longer rerun, its red evidence no longer
 keeps the evidence issue open, and its flaky note is still written.
 

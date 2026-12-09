@@ -678,3 +678,22 @@ test('red evidence of a superseded release no longer opens or keeps the evidence
   assert.deepEqual(actions.map(({ kind, issue }) => [kind, issue]), [['close-issue', 77]]);
   assert.match(actions[0].comment, /Release evidence for 3\.50\.1 passed: .*It supersedes the red evidence of 3\.50\.0/);
 });
+
+test('a newer release stays complete when a later evidence run fails, and supersedes only tagged releases that are older (#1695)', () => {
+  const laterRed = newer({ evidence: [{ ...green({ id: 812, createdAt: ago(10), conclusion: 'failure', attempt: 2 }), ran: true }, { ...green({ id: 811, createdAt: ago(55), completedAt: ago(20) }), ran: true }] });
+  assert.deepEqual(planRelease({ ...ctx, versions: [laterRed, older()] }).filter(({ version: v }) => v === '3.50.0').map(({ kind, issue }) => [kind, issue]), [['close-issue', 1692]],
+    'an issue closed as superseded is not opened again');
+  const halfPublished = version({ npm: 3, runs: [releaseRun({ attempt: 2, wrote: true, completedAt: ago(20) })] });
+  assert.deepEqual(kinds(planRelease({ ...ctx, versions: [newer(), halfPublished] })), ['rerun'], 'a version without its tag keeps being finished');
+  const failedNewer = newer({ runs: [releaseRun({ id: 510, sha: H, titleSha: H, attempt: 2, wrote: true, completedAt: ago(5) })] });
+  assert.ok(kinds(planRelease({ ...ctx, versions: [failedNewer, older()] })).includes('issue'), 'a newer release that failed supersedes nothing');
+  const newest = released({ version: '3.50.2', tag: 'c'.repeat(40), issue: { number: 1700, hash: 'x' }, runs: [releaseRun({ id: 520, sha: 'c'.repeat(40), titleSha: 'c'.repeat(40), conclusion: 'success', wrote: true, completedAt: ago(8 * 60), failedJobs: [] })],
+    fullChecks: { 'verify-full.yml': green({ id: 721, conclusion: 'failure', attempt: 3 }), 'scorecard-source.yml': green({ id: 722 }) } });
+  assert.deepEqual(planRelease({ ...ctx, versions: [newest, newer()] }).map(({ kind }) => kind), ['issue'], 'a version newer than the complete one is not superseded');
+});
+
+test('the evidence issue names only superseded releases whose evidence was red (#1695)', () => {
+  const actions = planRelease({ ...ctx, versions: [newer(), older({ issue: null })], evidenceRedIssue: 77 });
+  assert.deepEqual(actions.map(({ kind, issue }) => [kind, issue]), [['close-issue', 77]]);
+  assert.doesNotMatch(actions[0].comment, /supersedes/);
+});

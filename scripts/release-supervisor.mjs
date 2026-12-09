@@ -91,7 +91,7 @@ export function planVersion(v, { now, mainSha, mainVersion, complete = null }) {
   }
   const owner = releaseOwner(runs);
   const raced = owner && failed(owner) && owner.titleSha !== owner.sha && !everWrote;
-  if (supersededBy(v, complete)) return planSuperseded(v, owner, complete);
+  if (supersededBy(v, complete)) return planSuperseded(actions, v, owner, complete);
 
   if (v.releasePr && now - v.releasePr.createdAt >= RELEASE_PR_GRACE_MS) {
     problems.push(`The release pull request #${v.releasePr.number} has been open for more than an hour (since ${new Date(v.releasePr.createdAt).toISOString()}); it merges the version commit before the release can start.`);
@@ -213,11 +213,15 @@ function missingPieces(v, owner) {
 const releaseDone = (v, owner) => missingPieces(v, owner).length === 0;
 const newestEvidence = (v) => (v.evidence ?? []).filter((run) => run.ran && run.status === 'completed').sort((a, b) => b.createdAt - a.createdAt)[0];
 
-/** Every piece of the release is green, its release evidence included. */
+/**
+ * Every piece of the release is green, its release evidence included. Evidence that passed once after the release run
+ * counts, so a later evidence run that fails does not bring back the older versions this one superseded.
+ */
+const passedEvidence = (v, owner) => (v.evidence ?? []).filter((run) => run.ran && green(run) && run.createdAt >= owner.completedAt)
+  .sort((a, b) => b.createdAt - a.createdAt)[0];
 function isComplete(v) {
   const owner = releaseOwner(v.runs ?? []);
-  const evidence = newestEvidence(v);
-  return green(owner) && releaseDone(v, owner) && green(evidence) && evidence.createdAt >= owner.completedAt;
+  return green(owner) && releaseDone(v, owner) && Boolean(passedEvidence(v, owner));
 }
 
 /** The newest watched version that is complete; it supersedes every older published version that is not. */
@@ -227,13 +231,13 @@ export const newestComplete = (versions) => [...versions].filter(isComplete).sor
  * A tag runs its own code for ever, so an older release's check that failed on a bug fixed later can never pass. Once a
  * newer version is complete, an older published version that is not is left as it is.
  */
-const supersededBy = (v, complete) => Boolean(complete) && compareVersions(complete.version, v.version) > 0 && (Boolean(v.tag) || v.npm > 0)
+const supersededBy = (v, complete) => Boolean(complete) && compareVersions(complete.version, v.version) > 0 && Boolean(v.tag)
   && !isActive(releaseOwner(v.runs ?? [])) && !isComplete(v);
 
-function planSuperseded(v, owner, complete) {
-  const actions = [];
+function planSuperseded(actions, v, owner, complete) {
   if (v.issue) {
-    const proof = [releaseOwner(complete.runs), ...FULL_CHECKS.map((workflow) => complete.fullChecks?.[workflow]), newestEvidence(complete)]
+    const completeOwner = releaseOwner(complete.runs);
+    const proof = [completeOwner, ...FULL_CHECKS.map((workflow) => complete.fullChecks?.[workflow]), passedEvidence(complete, completeOwner)]
       .map((run) => `- ${run.label ?? `Run ${run.id}`}: ${runUrl(run.id)}`);
     actions.push({ kind: 'close-issue', version: v.version, issue: v.issue.number,
       comment: `Superseded by ${complete.version}, which is complete: npm, its tag, image, installer, signed inventory, full checks and release evidence are green. `
@@ -300,7 +304,8 @@ export function planRelease(facts) {
   if (failed(evidence) && evidence.attempt >= EVIDENCE_ATTEMPTS) {
     actions.push({ kind: 'evidence-red', version: evidence.version, runId: evidence.id, why: `release evidence for ${evidence.version} is still red after ${evidence.attempt} attempts` });
   } else if (green(evidence) && facts.evidenceRedIssue) {
-    const older = superseded.length > 0 ? ` It supersedes the red evidence of ${superseded.map((v) => v.version).join(', ')}.` : '';
+    const red = superseded.filter((v) => failed(newestEvidence(v))).map((v) => v.version);
+    const older = red.length > 0 ? ` It supersedes the red evidence of ${red.join(', ')}.` : '';
     actions.push({ kind: 'close-issue', issue: facts.evidenceRedIssue, comment: `Release evidence for ${evidence.version} passed: ${runUrl(evidence.id)}.${older}` });
   }
   return actions;
