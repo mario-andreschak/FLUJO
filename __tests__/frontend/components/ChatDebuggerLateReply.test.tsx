@@ -13,6 +13,9 @@ const mockGetConversation = jest.fn();
 const mockSubscribeToEvents = jest.fn();
 const mockStartCompletion = jest.fn();
 const mockRespondToToolCall = jest.fn();
+const mockAttachDebugger = jest.fn();
+const mockDetachDebugger = jest.fn();
+const mockDebugContinue = jest.fn();
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
@@ -70,10 +73,11 @@ jest.mock('@/frontend/services/chat', () => {
       cancel: jest.fn(),
       injectMessage: jest.fn(async () => ({ delivered: false })),
       respondToToolCall: (...args: unknown[]) => mockRespondToToolCall(...args),
-      debugContinue: jest.fn(),
+      debugContinue: (...args: unknown[]) => mockDebugContinue(...args),
       debugStep: jest.fn(),
       getDebugState: jest.fn(async () => null),
-      attachDebugger: jest.fn(),
+      attachDebugger: (...args: unknown[]) => mockAttachDebugger(...args),
+      detachDebugger: (...args: unknown[]) => mockDetachDebugger(...args),
       setBreakpoints: jest.fn(async () => undefined),
       synthesizeQuickChat: jest.fn(),
       getChatGoal: jest.fn(async () => null),
@@ -227,19 +231,26 @@ async function rejectThenArmAndSend() {
   return { rejectReply, sendReply };
 }
 
+function resetMocks() {
+  Object.defineProperty(globalThis, 'TextDecoder', { value: TextDecoder, configurable: true });
+  Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: jest.fn() });
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: jest.fn() });
+  mockSubscribeToEvents.mockReset().mockImplementation((_id: string, handlers: EventStreamHandlers) => {
+    queueMicrotask(() => handlers.onOpen?.());
+    return { close: jest.fn() };
+  });
+  mockStartCompletion.mockReset();
+  mockRespondToToolCall.mockReset();
+  mockAttachDebugger.mockReset().mockResolvedValue(undefined);
+  mockDetachDebugger.mockReset().mockResolvedValue({ paused: false });
+  mockDebugContinue.mockReset().mockResolvedValue({ status: 'completed', conversation_id: CONVERSATION_ID, messages: [question] });
+}
+
 describe('Debugger armed for the next question (#1451)', () => {
   beforeEach(() => {
-    Object.defineProperty(globalThis, 'TextDecoder', { value: TextDecoder, configurable: true });
-    Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: jest.fn() });
-    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: jest.fn() });
+    resetMocks();
     mockListConversations.mockReset().mockResolvedValue([waitingOnTool]);
     mockGetConversation.mockReset().mockResolvedValue(waitingOnTool);
-    mockSubscribeToEvents.mockReset().mockImplementation((_id: string, handlers: EventStreamHandlers) => {
-      queueMicrotask(() => handlers.onOpen?.());
-      return { close: jest.fn() };
-    });
-    mockStartCompletion.mockReset();
-    mockRespondToToolCall.mockReset();
   });
 
   it('stays armed when the earlier run’s reply lands after the next question was sent', async () => {
@@ -278,6 +289,48 @@ describe('Debugger armed for the next question (#1451)', () => {
       await act(async () => sendReply.resolve({ status: 'completed', conversation_id: CONVERSATION_ID, messages: pausedReply.debugState.messages, updatedAt: 6 }));
       expect(screen.queryByTestId('debugger-pending')).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Debugger' })).toBeInTheDocument();
+    } finally { view.unmount(); }
+  });
+});
+
+// #1648: closing the debugger while it is still waiting to attach to a running
+// agent must cancel that attach on the server, or the run stops later in a
+// debugger nobody has open.
+describe('Closing the debugger before it attaches (#1648)', () => {
+  const running = { ...waitingOnTool, status: 'running', pendingToolCalls: undefined };
+
+  beforeEach(() => {
+    resetMocks();
+    mockListConversations.mockReset().mockResolvedValue([running]);
+    mockGetConversation.mockReset().mockResolvedValue(running);
+  });
+
+  async function attachThenClose() {
+    await waitFor(() => expect(document.querySelector('[data-tutorial-chat-status="running"]')).not.toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Debugger' }));
+    await waitFor(() => expect(mockAttachDebugger).toHaveBeenCalledWith(CONVERSATION_ID));
+    expect(screen.getByTestId('debugger-pending')).toHaveTextContent('attaching');
+    fireEvent.click(screen.getByRole('button', { name: 'Close the debugger' }));
+    await waitFor(() => expect(mockDetachDebugger).toHaveBeenCalledWith(CONVERSATION_ID));
+  }
+
+  it('cancels the pending attach and lets the run keep going', async () => {
+    const view = render(<Chat />);
+    try {
+      await attachThenClose();
+
+      expect(screen.queryByTestId('debugger-pending')).not.toBeInTheDocument();
+      expect(mockDebugContinue).not.toHaveBeenCalled();
+    } finally { view.unmount(); }
+  });
+
+  it('resumes the run when the pause landed just before the close', async () => {
+    mockDetachDebugger.mockResolvedValue({ paused: true });
+    const view = render(<Chat />);
+    try {
+      await attachThenClose();
+
+      await waitFor(() => expect(mockDebugContinue).toHaveBeenCalledWith(CONVERSATION_ID));
     } finally { view.unmount(); }
   });
 });

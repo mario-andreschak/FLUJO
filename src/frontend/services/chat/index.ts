@@ -564,6 +564,20 @@ class ChatService {
   }
 
   /**
+   * DELETE /v1/chat/conversations/{id}/debug/attach — the debugger was closed:
+   * cancel a pause that has not landed yet and clear every stop point.
+   * `paused` is true when the run had already stopped in the debugger.
+   */
+  async detachDebugger(id: string): Promise<{ paused: boolean }> {
+    log.debug('detachDebugger: Entering method', { conversationId: id });
+    const response = await fetch(`${BASE}/${encodeURIComponent(id)}/debug/attach`, {
+      method: 'DELETE',
+    });
+    const { paused } = await parse<{ paused?: boolean }>(response);
+    return { paused: paused === true };
+  }
+
+  /**
    * GET /v1/chat/conversations/{id}/debug/state — read the current debug state.
    * Lets the debugger panel attach to a run this tab did not start (or one that
    * paused after its POST had already resolved) instead of waiting forever.
