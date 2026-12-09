@@ -2,14 +2,14 @@ import { performance } from 'node:perf_hooks';
 
 export interface ProgressClock {
   monotonicNow(): number;
-  setTimer(fn: () => void, ms: number): { clear(): void };
+  setTimer(fn: () => void, ms: number): { clear(): void; unref?(): void };
 }
 
 const systemClock: ProgressClock = {
   monotonicNow: () => performance.now(),
   setTimer(fn, ms) {
     const timer = setTimeout(fn, ms);
-    return { clear: () => clearTimeout(timer) };
+    return { clear: () => clearTimeout(timer), unref: () => timer.unref() };
   },
 };
 
@@ -59,7 +59,7 @@ export async function waitWhileProgressing<T>(
   let lastAdvance = clock.monotonicNow();
   let lastTick = lastAdvance;
   let frozenMs = 0;
-  let timer: { clear(): void } | undefined;
+  let timer: { clear(): void; unref?(): void } | undefined;
   let giveUp!: (outcome: ProgressWaitOutcome<T>) => void;
   const quiet = new Promise<ProgressWaitOutcome<T>>(resolve => { giveUp = resolve; });
   const check = () => {
@@ -71,9 +71,9 @@ export async function waitWhileProgressing<T>(
       giveUp({ settled: false, quietMs });
       return;
     }
-    timer = clock.setTimer(check, tickMs);
+    timer = clock.setTimer(check, tickMs); timer.unref?.();
   };
-  timer = clock.setTimer(check, tickMs);
+  timer = clock.setTimer(check, tickMs); timer.unref?.();
   const unsubscribe = options.progress?.subscribe(() => {
     lastAdvance = clock.monotonicNow();
     frozenMs = 0;

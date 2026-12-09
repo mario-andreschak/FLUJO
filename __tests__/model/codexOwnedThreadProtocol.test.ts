@@ -17,7 +17,8 @@ function protocol(cacheWrite: unknown = absent, echo: { threadId?: string; turnI
   const close = new Promise<void>(resolve => { closeProcess = resolve; });
   start.mockImplementation(async input => {
     const notify = (method: string, params: Record<string, unknown>) => input.onNotification?.({ method, params });
-    return { registration: { exit: Promise.resolve({ code: 0, signal: null }), close },
+    return { registration: { exit: Promise.resolve({ code: 0, signal: null }), close,
+        settle: async () => { await close; return { code: 0, signal: null }; } },
       stop: jest.fn(async () => { closeProcess(); }), notify: jest.fn(), request: jest.fn(async method => {
         if (method === 'initialize') return {};
         if (method === 'thread/start') return { model: 'gpt-6-luna', thread: { id: 'thread' } };

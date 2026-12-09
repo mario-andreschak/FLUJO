@@ -47,12 +47,15 @@ export async function settleChildProcess(child: ChildProcess, input: {
   log.warn(`${input.what} made no progress for ${Math.round(first.quietMs / 1000)} s `
     + (exited ? 'after exiting: a leftover helper still holds its output pipes. ' : 'while stopping. ')
     + 'Ending its process tree and closing its pipes.', { pid: child.pid });
-  killProcessTree(child);
+  // Windows may already have given an exited child's PID to another process;
+  // a POSIX process group keeps its ID for as long as any member lives.
+  const cancelEscalation = exited && process.platform === 'win32' ? undefined : killProcessTree(child);
   if (!exited) child.kill('SIGKILL');
   for (const stream of [child.stdin, child.stdout, child.stderr]) stream?.destroy();
 
   const second = await waitWhileProgressing(settled, { allowedQuietMs, progress: input.progress });
   if (second.settled) {
+    cancelEscalation?.();
     log.info(`${input.what} settled after its process tree was ended.`, { pid: child.pid });
     return second.value;
   }

@@ -40,6 +40,7 @@ const REVIEWED: Readonly<Record<string, string>> = {
   'src/backend/services/ollama/capability.ts': 'fixed `nvidia-smi` probe for model suggestions',
   'src/backend/services/snapshot/openSnapshotFolder.ts': 'only reachable from /api/snapshots/open-folder, a host route',
   'src/utils/process/killProcessTree.ts': 'stops FLUJO\'s own child processes',
+  'src/utils/process/settleChildProcess.ts': 'ends FLUJO\'s own stuck child processes',
   'src/utils/encryption/systemKeyStore.ts': 'keeps FLUJO\'s own encryption key in the system key store with the system\'s fixed tools '
     + '(PowerShell data protection, macOS `security`, `secret-tool`); nobody chooses what runs, and every person needs that key to open FLUJO',
   'src/utils/mcp/directExecution.ts': 'not called anywhere; a caller must add assertHostAccess',

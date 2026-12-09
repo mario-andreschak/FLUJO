@@ -12,7 +12,14 @@ stderr, its exit). Once the child has been quiet for five times as long as it
 took to start on this machine, and never less than 15 seconds, it ends the
 process tree, closes this side of the pipes and waits once more. Then it gives
 up with an error. Every step is logged. A child that exited cleanly keeps its
-real exit code, so its reservation is released and the next turn runs.
+real exit code, so its reservation is released and the next turn runs. Codex's
+own `stop()` ends in the same step instead of throwing. On Windows an exited
+child's process number may already belong to another program, so only its
+pipes are closed there.
+
+A child that had to be killed, or that still never closes, keeps its
+reservation held on purpose: its effects are unknown. The turn still ends
+instead of hanging.
 
 The Persona heartbeat had the same flaw: a lease renewal that never answered
 blocked `stop()` forever. A renewal or heartbeat round that outlives the

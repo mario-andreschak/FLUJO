@@ -208,17 +208,18 @@ export async function startOwnedCodexAppServer(input: {
     // The pinned app-server drains RPC/session work after stdin EOF and bounds
     // its own shutdown at 45s. Do not kill a successful normal drain at 2s.
     // Cancellation still calls requestStop immediately through the abort hook.
-    if (!await waitClose(45000)) {requestStop();if(!await waitClose(5000))throw new Error('Owned Codex process close remains unconfirmed.');}
+    if (!await waitClose(45000)) {requestStop();await settle();}
   };
+  let startupMs=0;
+  const settle=()=>settleChildProcess(child,{what:'Codex app-server process',exit,close,startupMs,progress});
   try {
     await new Promise<void>((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject);});
     // The shared identity capture owns the bounded startup warmup. Retrying
     // that entire sequence here would multiply exhausted OS probes by three.
     const identity=Object.freeze(await captureRuntimeChildIdentity(child.pid!));
     if (exited || closed || stopping || input.signal?.aborted) throw unavailable();
-    const startupMs=performance.now()-spawnedAt;
-    const registration=Object.freeze({identity,requestStop,exit,close,
-      settle:()=>settleChildProcess(child,{what:'Codex app-server process',exit,close,startupMs,progress})});
+    startupMs=performance.now()-spawnedAt;
+    const registration=Object.freeze({identity,requestStop,exit,close,settle});
     registrations.set(registration,input.owner);
     probes.set(registration,async()=>{
       if(exited||closed||stopping||input.signal?.aborted)return false;
