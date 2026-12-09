@@ -203,13 +203,14 @@ describe('the line filter in front of the SDK', () => {
   });
 
   test('output that is not UTF-8 stops agy with a protocol problem', async () => {
-    mockScenario = { invalidUtf8: true, delays: { initialize: 500 } };
+    // agy answers right after the bad output; FLUJO must not read on past it.
+    mockScenario = { invalidUtf8: true };
     await expect(openAgyConnection(await antigravityProfileFor('synthetic-key'), 'session', { apiKey: 'synthetic-key' }))
       .rejects.toMatchObject({ code: 'protocol', transient: true });
   });
 
   test('a line above 64 MiB stops agy with a protocol problem', async () => {
-    mockScenario = { oversizedLineBytes: 64 * 1024 * 1024 + 16, delays: { initialize: 2000 } };
+    mockScenario = { oversizedLineBytes: 64 * 1024 * 1024 + 16 };
     await expect(openAgyConnection(await antigravityProfileFor('synthetic-key'), 'session', { apiKey: 'synthetic-key' }))
       .rejects.toMatchObject({ code: 'protocol' });
   }, 60_000);
@@ -255,7 +256,7 @@ describe('sessions on one agy', () => {
   });
 
   test('updates that arrive before a session/new reply are kept for that session', async () => {
-    mockScenario = { commandsBeforeReply: true, commandsDelayMs: 0 };
+    mockScenario = { commandsBeforeReply: true };
     const connection = await connect(mockScenario);
     await connection.authenticate();
     const updates: string[] = [];
@@ -263,7 +264,6 @@ describe('sessions on one agy', () => {
       const { sessionId } = await connection.request<{ sessionId: string }>('session/new', { cwd: mockRoot, mcpServers: [] });
       connection.attach(sessionId, { update: update => updates.push(update.sessionUpdate), permission: async () => ({ outcome: { outcome: 'cancelled' } }) });
     });
-    await new Promise(resolve => setTimeout(resolve, 100));
     expect(updates).toContain('available_commands_update');
   });
 

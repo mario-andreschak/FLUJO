@@ -253,6 +253,7 @@ export default defineConfig([
     // Each folder joins this list once its tests no longer sleep.
     files: [
       '__tests__/helpers/**/*.{js,jsx,ts,tsx,cjs,mjs}',
+      '__tests__/model/**/*.{js,jsx,ts,tsx,cjs,mjs}',
       '__tests__/scheduler/**/*.{js,jsx,ts,tsx,cjs,mjs}',
     ],
     plugins: { flujo },

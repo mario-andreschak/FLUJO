@@ -15,6 +15,7 @@ import { CodexAdapter } from '@/backend/services/model/adapters/codexAdapter';
 import { registerPendingApproval, listPendingToolCalls, clearPendingApprovals } from '@/backend/execution/flow/toolApprovalRegistry';
 import { NATIVE_COMPACTION_CARRY_HEADING } from '@/backend/execution/flow/compaction/nativeCompactionCarry';
 import { readAllowanceSnapshot } from '@/backend/services/model/allowance/store';
+import { waitUntil } from '../helpers/waitFor';
 import { bundledCodex, descendantProcessIds, listProcesses, offeredTool, prepareStandInHome, RESET_AT, startStandInModel, STAND_IN_MODEL } from '../../scripts/codex-stand-in.mjs';
 
 const mockRuntime: { executable?: string; home?: string; workspace?: string; env?: Record<string, string> } = {};
@@ -82,14 +83,6 @@ const input = (overrides: Partial<CompletionInput>): CompletionInput => ({
   ...overrides,
 } as unknown as CompletionInput);
 
-async function waitUntil(check: () => boolean | Promise<boolean>, label: string, milliseconds = 60_000) {
-  const deadline = Date.now() + milliseconds;
-  while (!await check()) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${label}.`);
-    await new Promise(resolve => setTimeout(resolve, 100));
-  }
-}
-
 /** Starts a run, waits for `ready`, notes every process the run started,
  * cancels, and returns what was still alive afterwards. */
 async function cancelDuringTool(overrides: Partial<CompletionInput>, ready: () => boolean) {
@@ -99,7 +92,7 @@ async function cancelDuringTool(overrides: Partial<CompletionInput>, ready: () =
   const running = new CodexAdapter().createCompletion(input({ signal: controller.signal,
     onTranscriptMessage: message => { transcript.push(message); }, ...overrides }));
   const outcome = running.then(() => 'returned', error => (error as Error).message);
-  await waitUntil(ready, 'the tool call to reach FLUJO');
+  await waitUntil(ready, { waitingFor: 'the tool call to reach FLUJO' });
   const started = [...await descendantProcessIds()].filter(pid => !before.has(pid));
   controller.abort();
   const settled = await outcome;
@@ -108,7 +101,7 @@ async function cancelDuringTool(overrides: Partial<CompletionInput>, ready: () =
     const table = await listProcesses();
     alive = started.filter(pid => table.has(pid));
     return alive.length === 0;
-  }, 'every process the run started to end', 20_000).catch(() => {});
+  }, { timeoutMs: 20_000, waitingFor: 'every process the run started to end' }).catch(() => {});
   const leftover = [...await descendantProcessIds()].filter(pid => !before.has(pid));
   return { started, alive, leftover, settled, transcript };
 }
@@ -187,7 +180,7 @@ it('shows on the allowance bar the plan numbers Codex itself received, as its ow
   const result = await new CodexAdapter().createCompletion(input({ tools: undefined, toolNameMap: undefined,
     messages: [{ role: 'user', content: 'Say hello.' }] }));
   expect(result.completion.choices[0].message.content).toBeTruthy();
-  await waitUntil(() => Boolean(readAllowanceSnapshot('codex-stand-in-account')), 'the plan numbers to reach the allowance bar', 10_000);
+  await waitUntil(() => Boolean(readAllowanceSnapshot('codex-stand-in-account')), { timeoutMs: 10_000, waitingFor: 'the plan numbers to reach the allowance bar' });
   // The stand-in's plan headers: 42% of the five hours and 12% of the week used.
   expect(readAllowanceSnapshot('codex-stand-in-account')!.windows.map(window => [window.label, window.remainingPercent, window.resetAt])).toEqual([
     [expect.stringContaining('300 minutes'), 58, new Date(RESET_AT * 1000).toISOString()],

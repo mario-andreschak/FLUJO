@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { startOwnedCodexAppServer, assertCodexOwnedProcessRegistration } from '@/backend/services/model/adapters/codexAppServerProcess';
+import { waitUntil } from '../helpers/waitFor';
 
 // Opt-in provider qualification. Normal CI skips this test; it never creates an
 // auth profile, transfers credentials or counts qualification as swarm work.
@@ -16,23 +17,17 @@ live('qualifies the Source-owned public app-server with exact Luna/medium and or
   for(const key of ['PATH','Path','SystemRoot','WINDIR','COMSPEC','PATHEXT','SSL_CERT_FILE','SSL_CERT_DIR'])if(process.env[key])env[key]=process.env[key];
   Object.assign(env,{CODEX_HOME:home,HOME:home,USERPROFILE:home,APPDATA:path.join(home!,'AppData','Roaming'),LOCALAPPDATA:path.join(home!,'AppData','Local'),TEMP:path.join(home!,'tmp'),TMP:path.join(home!,'tmp')});
   const notifications: Array<{method?:string;params?:unknown}>=[];
-  let wake: (()=>void)|undefined;
   const owner={};
   const receipt: Record<string,unknown>={kind:'source-owned-app-server-live-qualification',startedAt:new Date().toISOString(),model:'gpt-6-luna',reasoningEffort:'medium',countsAsRequestedSwarm:false,billedSpendUsd:null};
   let primaryError: unknown;
   const child=await startOwnedCodexAppServer({executable:executable!,env,cwd:path.join(home!,'workspace'),owner,
     args:['app-server','--stdio','-c','features.shell_tool=false','-c','features.multi_agent=false','-c','features.apps=false','-c','features.plugins=false','-c','features.memories=false','-c','features.goals=false','-c','web_search="disabled"','-c','project_doc_max_bytes=0'],
     register:async registration=>{assertCodexOwnedProcessRegistration(registration,owner);receipt.registration={pid:registration.identity.pid,birthIdentityObserved:Boolean(registration.identity.processBirthMarkerV2)};},
-    onNotification:message=>{if(notifications.length>=1000)throw new Error('Qualification notification bound exceeded');notifications.push(message);wake?.();}
+    onNotification:message=>{if(notifications.length>=1000)throw new Error('Qualification notification bound exceeded');notifications.push(message);}
   });
   const wait=async(predicate:(message:typeof notifications[number])=>boolean)=>{
-    const started=Date.now();
-    while(true){const found=notifications.find(predicate);if(found)return found;
-      if(Date.now()-started>45000)throw new Error('Qualification notification timed out');
-      let timer:NodeJS.Timeout|undefined;
-      try {await new Promise<void>(resolve=>{wake=resolve;timer=setTimeout(resolve,200);});}
-      finally{wake=undefined;if(timer)clearTimeout(timer);}
-    }
+    await waitUntil(()=>notifications.some(predicate),{timeoutMs:45000,waitingFor:'the qualification notification'});
+    return notifications.find(predicate)!;
   };
   try {
     await child.request('initialize',{clientInfo:{name:'flujo_source_qualification',title:'FLUJO Source qualification',version:'3.46.3'}});

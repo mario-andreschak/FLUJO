@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { startOwnedCodexAppServer, assertCodexOwnedProcessRegistration, probeCodexOwnedProcessRegistration, type CodexOwnedProcessRegistration } from '@/backend/services/model/adapters/codexAppServerProcess';
 import { probeRuntimeProcessIdentity, _setPersonaRuntimeLockProcessBirthProbeForTests } from '@/backend/services/enduringAgents/runtimeLock';
+import { waitForCalls, waitUntil } from '../helpers/waitFor';
 let uncertainProbe=false;
 let birthReads=0,lastBirthPid=0;
 jest.mock('@/backend/services/enduringAgents/runtimeLock',()=>{
@@ -151,10 +152,7 @@ it('does not multiply exhausted startup probes and closes without registration o
 it('keeps native/default admission requests refused without an input callback',async()=>{
   const child=await startOwnedCodexAppServer(options('incoming'));children.push(child);
   await child.request('initialize',{});
-  for(let attempt=0;attempt<40;attempt++) {
-    if((await wire()).includes('input-1'))break;
-    await new Promise(resolve=>setTimeout(resolve,10));
-  }
+  await waitUntil(async()=>(await wire()).includes('input-1'));
   expect((await wire()).trim().split('\n').map(line=>JSON.parse(line)).at(-1)).toEqual({id:'input-1',error:{code:-32601,message:'Server action is not authorized by this transport'}});
 });
 
@@ -163,10 +161,7 @@ it('responds once through the explicitly installed ordinary input callback',asyn
   const callback=jest.fn(async()=>{accepted();return {answers:{choice:{answers:['Blue']}}};});
   const child=await startOwnedCodexAppServer({...options('incoming'),onRequest:callback});children.push(child);
   await child.request('initialize',{});await seen;
-  for(let attempt=0;attempt<40;attempt++) {
-    if((await wire()).includes('input-1'))break;
-    await new Promise(resolve=>setTimeout(resolve,10));
-  }
+  await waitUntil(async()=>(await wire()).includes('input-1'));
   expect(callback).toHaveBeenCalledTimes(1);
   expect((await wire()).trim().split('\n').map(line=>JSON.parse(line)).at(-1)).toEqual({id:'input-1',result:{answers:{choice:{answers:['Blue']}}}});
 });
@@ -176,10 +171,12 @@ it('does not dispatch or answer an input already cleared in the same frame batch
   const notification=jest.fn();
   const child=await startOwnedCodexAppServer({...options('incoming-resolved'),onRequest:callback,onNotification:notification});children.push(child);
   await child.request('initialize',{});
-  await new Promise(resolve=>setTimeout(resolve,40));
+  await waitForCalls(notification);
   expect(notification).toHaveBeenCalledWith(expect.objectContaining({method:'serverRequest/resolved'}));
+  // A round trip: anything FLUJO wrote for input-1 reaches the child before this request does.
+  await child.request('initialize',{});
   expect(callback).not.toHaveBeenCalled();
-  expect((await wire()).trim().split('\n')).toHaveLength(1);
+  expect((await wire()).trim().split('\n').map(line=>JSON.parse(line).method)).toEqual(['initialize','initialize']);
 });
 
 it('aborts a deferred matching input on terminal arrival and never writes its stale answer',async()=>{
@@ -191,7 +188,10 @@ it('aborts a deferred matching input on terminal arrival and never writes its st
   const child=await startOwnedCodexAppServer({...options('incoming-terminal'),onRequest:callback});children.push(child);
   await child.request('initialize',{});await seen;
   await child.request('turn/interrupt',{threadId:'thread-1',turnId:'turn-1'});
-  await new Promise(resolve=>setTimeout(resolve,40));
+  await waitUntil(()=>callback.mock.calls[0][1].aborted);
+  // The callback now returns its stale answer; a second round trip shows whether FLUJO wrote it.
+  await callback.mock.results[0].value;
+  await child.request('turn/interrupt',{threadId:'thread-1',turnId:'turn-1'});
   expect(callback.mock.calls[0][1].aborted).toBe(true);
   expect((await wire()).trim().split('\n').map(line=>JSON.parse(line)).some(message=>message.id==='input-1')).toBe(false);
 });
@@ -224,8 +224,7 @@ it('a forced stop also ends the helpers Codex started, so cancelling leaves no o
   expect(()=>process.kill(helperPid,0)).not.toThrow();
   child.registration.requestStop();
   await child.registration.close;
-  const deadline=Date.now()+10000;
-  while(Date.now()<deadline){try{process.kill(helperPid,0);}catch{break;}await new Promise(resolve=>setTimeout(resolve,50));}
+  await waitUntil(()=>{try{process.kill(helperPid,0);return false;}catch{return true;}},{waitingFor:'the helper process to end'});
   expect(()=>process.kill(helperPid,0)).toThrow();
 });
 
