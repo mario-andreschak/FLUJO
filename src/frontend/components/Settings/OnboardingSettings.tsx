@@ -33,10 +33,10 @@ export default function OnboardingSettings() {
 
         <Box>
           <Typography variant="subtitle2" sx={{ fontWeight: 800 }} gutterBottom>
-            Big tutorial · Stage 1
+            {t('tour.big.stage')}
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-            Improve your Chat agent by connecting an app that can search the internet. Your place is saved after every step.
+            {t('tour.big.settings.description')}
           </Typography>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: "flex-start" }}>
             <Button
@@ -46,19 +46,19 @@ export default function OnboardingSettings() {
               onClick={bigTutorialProgress.status === 'paused' ? resumeBigTutorial : startBigTutorial}
             >
               {isBigTutorialActive
-                ? 'Tutorial is running'
+                ? t('tour.big.settings.running')
                 : bigTutorialProgress.status === 'paused'
-                  ? 'Continue Stage 1'
+                  ? t('tour.big.settings.continue')
                   : bigTutorialProgress.status === 'completed'
-                    ? 'Replay Stage 1'
-                    : 'Start Stage 1'}
+                    ? t('tour.big.settings.replay')
+                    : t('tour.big.settings.start')}
             </Button>
             <Button
               variant="outlined"
               disabled={isBigTutorialActive}
               onClick={() => void restartBigTutorial()}
             >
-              Restart from beginning
+              {t('tour.big.settings.restart')}
             </Button>
           </Stack>
         </Box>

@@ -20,6 +20,7 @@ import {
 import CloseIcon from '@mui/icons-material/Close';
 import { usePathname, useRouter } from 'next/navigation';
 import { useTour } from '@/frontend/contexts/TourContext';
+import { useI18n } from '@/frontend/contexts/I18nContext';
 import {
   BIG_TUTORIAL_STEPS,
   BIG_TUTORIAL_STEP_BY_ID,
@@ -100,6 +101,7 @@ export default function BigTutorialOverlay() {
     pauseBigTutorial,
     restartBigTutorial,
   } = useTour();
+  const { t } = useI18n();
   const pathname = usePathname();
   const router = useRouter();
   const [rect, setRect] = useState<Rect | null>(null);
@@ -267,8 +269,10 @@ export default function BigTutorialOverlay() {
   const hasBack = !!step.back;
   const waiting = !!step.waitFor;
   const runFailed = waiting && (failedRunStep === step.id || bigTutorialRunStatus === 'error');
-  const title = resolveBigTutorialText(step.title, bigTutorialProgress);
-  const body = resolveBigTutorialText(step.body, bigTutorialProgress);
+  const titleText = resolveBigTutorialText(step.title, bigTutorialProgress);
+  const bodyText = resolveBigTutorialText(step.body, bigTutorialProgress);
+  const title = t(titleText.key, titleText.values);
+  const body = t(bodyText.key, bodyText.values);
 
   return createPortal((
     <Box sx={{ position: 'fixed', inset: 0, zIndex: theme => theme.zIndex.modal + 220, pointerEvents: 'none' }}>
@@ -299,15 +303,15 @@ export default function BigTutorialOverlay() {
         position: 'absolute', width: CARD_WIDTH, maxWidth: 'calc(100vw - 28px)', p: 2.5,
         pointerEvents: 'auto', borderRadius: 3, ...position,
       }}>
-        <IconButton aria-label="Continue tutorial later" size="small" onClick={pauseBigTutorial}
+        <IconButton aria-label={t('tour.big.continueLater')} size="small" onClick={pauseBigTutorial}
           sx={{ position: 'absolute', top: 6, right: 6 }}>
           <CloseIcon fontSize="small" />
         </IconButton>
 
         <Typography variant="overline" color="primary.main" sx={{ fontWeight: 800 }}>
           {step.nested
-            ? `Stage 1  ›  ${step.nested === 'install-web-app' ? 'Add a web app' : 'Turn on a web app'}`
-            : 'Big tutorial · Stage 1'}
+            ? t(step.nested === 'install-web-app' ? 'tour.big.nested.installWebApp' : 'tour.big.nested.enableWebApp')
+            : t('tour.big.stage')}
         </Typography>
         <Typography variant="h6" sx={{ pr: 3, mb: 1 }}>{title}</Typography>
         {body.split('\n\n').map((paragraph, index) => (
@@ -319,13 +323,13 @@ export default function BigTutorialOverlay() {
         {bigTutorialError && <Alert severity="warning" sx={{ mt: 1, mb: 1 }}>{bigTutorialError}</Alert>}
         {runFailed && (
           <Alert severity="error" sx={{ mt: 1, mb: 1 }}>
-            The agent could not finish this question. Check the error in Chat, fix the AI connection or app, then retry.
+            {t('tour.big.runFailed')}
             <Button size="small" onClick={() => void pauseBigTutorial().then(() => router.push('/models'))}>
-              Check AI setup
+              {t('tour.big.checkAiSetup')}
             </Button>
             {bigTutorialProgress.flowId && (
               <Button size="small" onClick={() => void pauseBigTutorial().then(() => router.push(`/flows?flow=${encodeURIComponent(bigTutorialProgress.flowId!)}&mode=edit`))}>
-                Edit agent and apps
+                {t('tour.big.editAgentApps')}
               </Button>
             )}
           </Alert>
@@ -335,53 +339,53 @@ export default function BigTutorialOverlay() {
           <Box sx={{ mt: 1.5 }}>
             <LinearProgress variant="determinate" value={Math.min(100, ((mainIndex + 1) / mainSteps.length) * 100)} />
             <Typography variant="caption" color="text.secondary">
-              {mainIndex + 1} of {mainSteps.length}
+              {t('tour.big.progress', { current: mainIndex + 1, total: mainSteps.length })}
             </Typography>
           </Box>
         )}
 
         <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, mt: 1.5 }}>
-          <Button size="small" onClick={() => void backBigTutorial()} disabled={!hasBack || bigTutorialBusy}>Back</Button>
+          <Button size="small" onClick={() => void backBigTutorial()} disabled={!hasBack || bigTutorialBusy}>{t('common.back')}</Button>
           {step.advanceOnTargetClick ? (
             <Typography variant="caption" color="primary.main" sx={{ alignSelf: 'center', fontWeight: 750 }}>
-              Click the highlighted area
+              {t('tour.big.clickHighlighted')}
             </Typography>
           ) : runFailed ? (
-            <Button size="small" variant="contained" onClick={() => void backBigTutorial()}>Retry question</Button>
+            <Button size="small" variant="contained" onClick={() => void backBigTutorial()}>{t('tour.big.retryQuestion')}</Button>
           ) : waiting ? (
-            <Button size="small" disabled startIcon={<CircularProgress size={14} />}>Waiting</Button>
+            <Button size="small" disabled startIcon={<CircularProgress size={14} />}>{t('tour.big.waiting')}</Button>
           ) : step.action ? (
             <Button size="small" variant="contained" disabled={bigTutorialBusy} onClick={() => void runBigTutorialAction()}
               startIcon={bigTutorialBusy ? <CircularProgress size={14} color="inherit" /> : undefined}>
-              {step.actionLabel ?? 'Continue'}
+              {t(step.actionLabel ?? 'tour.big.continue')}
             </Button>
           ) : (
-            <Button size="small" variant="contained" disabled={bigTutorialBusy} onClick={() => void nextBigTutorial()}>Next</Button>
+            <Button size="small" variant="contained" disabled={bigTutorialBusy} onClick={() => void nextBigTutorial()}>{t('common.next')}</Button>
           )}
         </Box>
 
         <Box sx={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: 0.5, mt: 1 }}>
           <Button size="small" color="inherit" onClick={() => void pauseBigTutorial()} sx={{ opacity: 0.75 }}>
-            Continue tutorial later
+            {t('tour.big.continueLater')}
           </Button>
           <Button size="small" color="inherit" onClick={() => setConfirmRestart(true)}>
-            Restart from beginning
+            {t('tour.big.restart')}
           </Button>
           <Button size="small" color="inherit" disabled={!step.next || bigTutorialBusy || waiting || step.action === 'start' || step.action === 'send-example'} onClick={() => void nextBigTutorial()}>
-            Skip
+            {t('tour.big.skip')}
           </Button>
         </Box>
       </Paper>
 
       <Dialog open={confirmRestart} onClose={() => setConfirmRestart(false)} sx={{ pointerEvents: 'auto' }}>
-        <DialogTitle>Restart Stage 1?</DialogTitle>
+        <DialogTitle>{t('tour.big.restartTitle')}</DialogTitle>
         <DialogContent>
           <DialogContentText>
-            This clears your saved place and starts the tutorial again from the beginning. It does not delete your agent, conversations, or connected apps.
+            {t('tour.big.restartBody')}
           </DialogContentText>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setConfirmRestart(false)}>Keep tutorial</Button>
+          <Button onClick={() => setConfirmRestart(false)}>{t('tour.big.keepTutorial')}</Button>
           <Button
             color="primary"
             variant="contained"
@@ -390,7 +394,7 @@ export default function BigTutorialOverlay() {
               void restartBigTutorial();
             }}
           >
-            Restart tutorial
+            {t('tour.big.restartConfirm')}
           </Button>
         </DialogActions>
       </Dialog>

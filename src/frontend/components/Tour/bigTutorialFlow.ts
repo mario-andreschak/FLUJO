@@ -1,5 +1,8 @@
 import type { Edge } from '@xyflow/react';
 import type { Flow, FlowNode } from '@/shared/types/flow';
+import type { TranslationKey } from '@/frontend/i18n/messages';
+import { translate, type TranslationValues } from '@/frontend/i18n/core';
+import { DEFAULT_LOCALE } from '@/frontend/i18n/locales';
 
 export const TUTORIAL_CHAT_NAME = 'Chat';
 export const TUTORIAL_CHAT_PROMPT = 'Reply helpfully to the user.';
@@ -10,12 +13,18 @@ export interface TutorialChatFlowResult {
   processNodeId: string;
 }
 
+export class BigTutorialError extends Error {
+  constructor(readonly key: TranslationKey, readonly values?: TranslationValues) {
+    super(translate(DEFAULT_LOCALE, key, values));
+  }
+}
+
 /** Build the small, readable Start → Ask AI → Finish agent used by Stage 1. */
 export function buildTutorialChatFlow(
   modelId: string,
   idFactory: () => string,
 ): TutorialChatFlowResult {
-  if (!modelId.trim()) throw new Error('Connect an AI before creating the tutorial agent.');
+  if (!modelId.trim()) throw new BigTutorialError('tour.big.error.needsAiForAgent');
   const now = Date.now();
   const flowId = idFactory();
   const startId = idFactory();

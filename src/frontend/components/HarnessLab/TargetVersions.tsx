@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Box, Button, Chip, FormControlLabel, MenuItem, Paper, Stack, Switch, TextField, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useLatest } from '@/frontend/hooks/useLatest';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { HarnessPolicySchema, type HarnessPolicy, type HarnessProfile, type HarnessTarget, type HarnessVersion } from '@/shared/types/harnessIntegration';
 
@@ -14,7 +15,7 @@ interface ProfileView extends Omit<HarnessProfile, 'versions'> {
 async function readTargets(workspace: string, signal?: AbortSignal): Promise<{ targets: TargetOption[]; profiles: ProfileView[] }> {
   const response = await fetch(withWorkspaceUrl('/api/harness/profiles', workspace), { signal });
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'Could not load improvement targets.');
+  if (!response.ok) throw new Error(data.error ?? '');
   return data as { targets: TargetOption[]; profiles: ProfileView[] };
 }
 
@@ -23,6 +24,7 @@ export default function TargetVersions({ workspace, enabled, models, onSelect, o
   onSelect: (option: TargetOption | undefined) => void; onExperiment: (id: string) => void;
 }) {
   const { t } = useI18n();
+  const tRef = useLatest(t);
   const [targets, setTargets] = useState<TargetOption[]>([]);
   const [profiles, setProfiles] = useState<ProfileView[]>([]);
   const [selected, setSelected] = useState('');
@@ -50,7 +52,7 @@ export default function TargetVersions({ workspace, enabled, models, onSelect, o
         setPolicyRevision(data.profiles.find(item => item.id === match.id)?.updatedAt);
         onSelect(match);
       }
-    }).catch(cause => { if (!controller.signal.aborted) setError(cause.message); });
+    }).catch(cause => { if (!controller.signal.aborted) setError(cause.message || tRef.current('harness.loadTargetsFailed')); });
     return () => controller.abort();
   }, [refresh, onSelect]);
   async function mutate(body: unknown) {
@@ -60,13 +62,13 @@ export default function TargetVersions({ workspace, enabled, models, onSelect, o
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Improvement settings could not be saved.');
+      if (!response.ok) throw new Error(data.error || t('harness.saveSettingsFailed'));
       const updated = await refresh();
       const current = updated.profiles.find(item => item.id === selected);
       if (current) { setPolicy(current.policy); setPolicyRevision(current.updatedAt); }
       const target = updated.targets.find(item => item.id === selected);
       if (target) onSelect(target);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Request failed.'); }
+    } catch (cause) { setError(cause instanceof Error ? cause.message : t('harness.requestFailed')); }
     finally { setBusy(false); }
   }
   return <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 } }}>
@@ -106,7 +108,7 @@ export default function TargetVersions({ workspace, enabled, models, onSelect, o
           <Button disabled={busy} onClick={() => void refresh().then(data => {
             const current = data.profiles.find(item => item.id === selected);
             if (current) { setPolicy(current.policy); setPolicyRevision(current.updatedAt); }
-          }).catch(cause => setError(cause.message))}>{t('harness.refresh')}</Button>
+          }).catch(cause => setError(cause.message || t('harness.loadTargetsFailed')))}>{t('harness.refresh')}</Button>
           {profile && <Chip color={profile.policy.automatic ? 'success' : 'default'} label={t(profile.policy.automatic ? 'harness.autoOn' : 'harness.autoOff')} />}
         </Stack>
         {profile && <>

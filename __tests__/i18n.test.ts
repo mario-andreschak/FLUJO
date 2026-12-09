@@ -1,6 +1,11 @@
 import { formatDate, formatNumber, translate, translatePlural } from '@/frontend/i18n/core';
 import { catalogs } from '@/frontend/i18n/messages';
 import { localizeFlowIssue } from '@/frontend/i18n/flowValidation';
+import { askFlujoMessageRows } from '@/frontend/i18n/catalogs/askFlujo';
+import { meetingsMessageRows } from '@/frontend/i18n/catalogs/meetings';
+import { tourMessageRows } from '@/frontend/i18n/catalogs/tour';
+import { userAccountsMessageRows } from '@/frontend/i18n/catalogs/userAccounts';
+import { worldMessageRows } from '@/frontend/i18n/catalogs/world';
 import {
   DEFAULT_LOCALE,
   SUPPORTED_LOCALES,
@@ -61,5 +66,23 @@ describe('i18n core', () => {
     };
     expect(localizeFlowIssue(issue, (key, values) => translate('de', key, values)))
       .toBe('Dem Prozessknoten „Writer“ ist kein Modell zugewiesen.');
+  });
+});
+
+describe('screens that used to be English-only (#1563)', () => {
+  const withoutNames = (text: string) => text.replace(/\{\w+\}|\bPersonas?\b/g, '');
+  const catalogsToCheck = {
+    askFlujo: askFlujoMessageRows,
+    meetings: meetingsMessageRows,
+    tour: tourMessageRows,
+    userAccounts: userAccountsMessageRows,
+    world: worldMessageRows,
+  };
+
+  it.each(Object.entries(catalogsToCheck))('%s has no row that copies English into every language', (_name, rows) => {
+    const copied = Object.entries(rows)
+      .filter(([, [english, ...others]]) => /[a-z]{3}/i.test(withoutNames(english)) && others.every(text => text === english))
+      .map(([key]) => key);
+    expect(copied).toEqual([]);
   });
 });

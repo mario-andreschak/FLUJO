@@ -2,8 +2,10 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import { useI18n } from '@/frontend/contexts/I18nContext';
 
 export default function FirstOwnerPairing() {
+  const { t } = useI18n();
   const router = useRouter();
   const [proof, setProof] = useState('');
   const [confirmed, setConfirmed] = useState(false);
@@ -37,25 +39,29 @@ export default function FirstOwnerPairing() {
     }
   };
   return <section className="mt-8 border-t pt-4">
-    <h2 className="text-lg font-semibold">Pair the first owner</h2>
-    <p>Only a locally provisioned, unexpired pairing capability can enroll an owner. Existing authority is never overwritten.</p>
+    <h2 className="text-lg font-semibold">{t('signIn.owner.pairing.title')}</h2>
+    <p>{t('signIn.owner.pairing.intro')}</p>
     {ownerToken ? <>
-      <p>Save this new owner credential privately. It is shown once and is not stored in your browser.</p>
-      <label htmlFor="new-owner-credential">New owner credential</label>
+      <p>{t('signIn.owner.pairing.save')}</p>
+      <label htmlFor="new-owner-credential">{t('signIn.owner.pairing.newCredential')}</label>
       <input id="new-owner-credential" readOnly type="password" autoComplete="off" value={ownerToken} className="w-full rounded border p-2" />
       <button type="button" onClick={() => {
         setOwnerToken('');
         if (authenticated) { router.replace('/'); router.refresh(); }
-      }}>I saved the credential{authenticated ? '; continue' : '; sign in above'}</button>
+      }}>{t(authenticated ? 'signIn.owner.pairing.savedContinue' : 'signIn.owner.pairing.savedSignIn')}</button>
     </> : <form onSubmit={pair}>
-      <label htmlFor="owner-pairing-capability">Local pairing capability</label>
+      <label htmlFor="owner-pairing-capability">{t('signIn.owner.pairing.capability')}</label>
       <input id="owner-pairing-capability" type="password" autoComplete="off" value={proof} disabled={busy}
         onChange={event => setProof(event.target.value)} className="my-2 w-full rounded border p-2" />
       <label><input type="checkbox" checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)} />
-        I authorize enrollment of the first owner, including review of MCP host access. Each host requires separate approval.</label>
-      <button disabled={busy || !confirmed || !/^flo_v1_[A-Za-z0-9_-]{43}$/.test(proof)} type="submit" className="mt-2 rounded border px-4 py-2">Pair owner</button>
+        {t('signIn.owner.pairing.confirm')}</label>
+      <button disabled={busy || !confirmed || !/^flo_v1_[A-Za-z0-9_-]{43}$/.test(proof)} type="submit" className="mt-2 rounded border px-4 py-2">
+        {t('signIn.owner.pairing.submit')}
+      </button>
     </form>}
-    {busy && <button type="button" onClick={() => { setProof(''); setConfirmed(false); setError(true); requestRef.current?.abort(); }}>Cancel pairing request</button>}
-    {error && <p role="status">Pairing could not finish. Preserve existing authority. Check local origin, capability expiry and the private configuration. If enrollment committed, use owner-controlled offline recovery instead of retrying an overwrite.</p>}
+    {busy && <button type="button" onClick={() => { setProof(''); setConfirmed(false); setError(true); requestRef.current?.abort(); }}>
+      {t('signIn.owner.pairing.cancel')}
+    </button>}
+    {error && <p role="status">{t('signIn.owner.pairing.failed')}</p>}
   </section>;
 }

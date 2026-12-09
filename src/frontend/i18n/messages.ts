@@ -21,6 +21,10 @@ import { personasMessageRows } from './catalogs/personas';
 import { rolesMessageRows } from './catalogs/roles';
 import { harnessMessageRows } from './catalogs/harness';
 import { projectsMessageRows } from './catalogs/projects';
+import { userAccountsMessageRows } from './catalogs/userAccounts';
+import { tourMessageRows } from './catalogs/tour';
+import { worldMessageRows } from './catalogs/world';
+import { askFlujoMessageRows } from './catalogs/askFlujo';
 import type { MessageRow } from './schema';
 
 /**
@@ -36,6 +40,17 @@ const messageRows = {
   'shell.loading.theme': ['Lighting up FLUJO', 'Iluminando FLUJO', 'FLUJO wird beleuchtet', 'Mise en lumière de FLUJO', 'Illuminazione di FLUJO', 'Iluminando o FLUJO', '正在点亮 FLUJO'],
   'shell.loading.workspace': ['Opening your workspace', 'Abriendo tu espacio de trabajo', 'Arbeitsbereich wird geöffnet', 'Ouverture de votre espace de travail', 'Apertura dello spazio di lavoro', 'Abrindo seu espaço de trabalho', '正在打开工作区'],
   'shell.loading.navigation': ['Loading navigation', 'Cargando navegación', 'Navigation wird geladen', 'Chargement de la navigation', 'Caricamento della navigazione', 'Carregando a navegação', '正在加载导航'],
+  'shell.bootstrap.noAnswer': ['FLUJO did not answer for a minute. Check that it is still running, then retry.', 'FLUJO no respondió durante un minuto. Comprueba que sigue en marcha y vuelve a intentarlo.', 'FLUJO hat eine Minute lang nicht geantwortet. Prüfe, ob es noch läuft, und versuche es dann erneut.', 'FLUJO n’a pas répondu pendant une minute. Vérifiez qu’il fonctionne toujours, puis réessayez.', 'FLUJO non ha risposto per un minuto. Controlla che sia ancora in esecuzione, poi riprova.', 'O FLUJO não respondeu por um minuto. Verifique se ele ainda está em execução e tente novamente.', 'FLUJO 已有一分钟没有响应。请确认它仍在运行，然后重试。'],
+  'shell.bootstrap.storage': ['FLUJO cannot open its workspace folders yet. It keeps trying by itself, so retry in a minute. If this stays, check the FLUJO server log.', 'FLUJO todavía no puede abrir las carpetas de su espacio de trabajo. Lo sigue intentando por sí solo, así que vuelve a intentarlo en un minuto. Si esto continúa, revisa el registro del servidor de FLUJO.', 'FLUJO kann seine Arbeitsbereich-Ordner noch nicht öffnen. Es versucht es selbst weiter, also versuche es in einer Minute erneut. Wenn das so bleibt, sieh im Serverprotokoll von FLUJO nach.', 'FLUJO ne peut pas encore ouvrir les dossiers de son espace de travail. Il continue d’essayer tout seul : réessayez dans une minute. Si cela persiste, consultez le journal du serveur FLUJO.', 'FLUJO non riesce ancora ad aprire le cartelle dello spazio di lavoro. Continua a provare da solo, quindi riprova tra un minuto. Se il problema persiste, controlla il log del server di FLUJO.', 'O FLUJO ainda não consegue abrir as pastas do espaço de trabalho. Ele continua tentando sozinho, então tente novamente em um minuto. Se continuar assim, verifique o log do servidor do FLUJO.', 'FLUJO 暂时无法打开其工作区文件夹。它会自动继续尝试，请一分钟后重试。如果问题持续，请查看 FLUJO 服务器日志。'],
+  'shell.bootstrap.slow': ['FLUJO is taking longer than usual to answer. Still trying…', 'FLUJO está tardando más de lo habitual en responder. Seguimos intentándolo…', 'FLUJO braucht länger als sonst für eine Antwort. Wir versuchen es weiter…', 'FLUJO met plus de temps que d’habitude à répondre. Nouvel essai en cours…', 'FLUJO sta impiegando più del solito a rispondere. Continuiamo a provare…', 'O FLUJO está demorando mais que o normal para responder. Ainda tentando…', 'FLUJO 的响应时间比平时长，仍在重试…'],
+  'shell.bootstrap.migrating': ['Verifying and migrating workspace data. Your files are safe; the first upgrade can take a while.', 'Verificando y migrando los datos del espacio de trabajo. Tus archivos están a salvo; la primera actualización puede tardar un poco.', 'Arbeitsbereichsdaten werden geprüft und übertragen. Deine Dateien sind sicher; die erste Aktualisierung kann eine Weile dauern.', 'Vérification et migration des données de l’espace de travail. Vos fichiers sont en sécurité ; la première mise à niveau peut prendre un moment.', 'Verifica e migrazione dei dati dello spazio di lavoro. I tuoi file sono al sicuro; il primo aggiornamento può richiedere un po’ di tempo.', 'Verificando e migrando os dados do espaço de trabalho. Seus arquivos estão seguros; a primeira atualização pode demorar um pouco.', '正在验证并迁移工作区数据。你的文件是安全的；首次升级可能需要一些时间。'],
+  'shell.bootstrap.ownerSignIn': ['Sign in as the owner to open this workspace.', 'Inicia sesión como propietario para abrir este espacio de trabajo.', 'Melde dich als Eigentümer an, um diesen Arbeitsbereich zu öffnen.', 'Connectez-vous en tant que propriétaire pour ouvrir cet espace de travail.', 'Accedi come proprietario per aprire questo spazio di lavoro.', 'Entre como proprietário para abrir este espaço de trabalho.', '请以所有者身份登录以打开此工作区。'],
+  'shell.bootstrap.accountSignIn': ['Sign in to open FLUJO.', 'Inicia sesión para abrir FLUJO.', 'Melde dich an, um FLUJO zu öffnen.', 'Connectez-vous pour ouvrir FLUJO.', 'Accedi per aprire FLUJO.', 'Entre para abrir o FLUJO.', '登录以打开 FLUJO。'],
+  'shell.bootstrap.ownerSignInLink': ['Owner sign in', 'Inicio de sesión del propietario', 'Anmeldung für Eigentümer', 'Connexion du propriétaire', 'Accesso del proprietario', 'Acesso do proprietário', '所有者登录'],
+  'shell.bootstrap.signInLink': ['Sign in', 'Iniciar sesión', 'Anmelden', 'Se connecter', 'Accedi', 'Entrar', '登录'],
+  'shell.bootstrap.noWorkspace': ['You do not have a workspace yet. Ask an admin to give you one.', 'Todavía no tienes un espacio de trabajo. Pide a un administrador que te dé uno.', 'Du hast noch keinen Arbeitsbereich. Bitte jemanden mit Admin-Rechten, dir einen zu geben.', 'Vous n’avez pas encore d’espace de travail. Demandez-en un à un administrateur.', 'Non hai ancora uno spazio di lavoro. Chiedine uno a un amministratore.', 'Você ainda não tem um espaço de trabalho. Peça um a um administrador.', '你还没有工作区。请让管理员为你分配一个。'],
+  'shell.bootstrap.retry': ['Retry', 'Reintentar', 'Erneut versuchen', 'Réessayer', 'Riprova', 'Tentar novamente', '重试'],
+  'shell.bootstrap.otherPerson': ['Sign in as someone else', 'Iniciar sesión como otra persona', 'Als andere Person anmelden', 'Se connecter avec un autre compte', 'Accedi come un’altra persona', 'Entrar como outra pessoa', '以其他身份登录'],
   'shell.workspaceElsewhere.body': ['This tab is still on workspace “{current}”. Another tab switched to “{next}”.', 'Esta pestaña sigue en el espacio de trabajo «{current}». Otra pestaña cambió a «{next}».', 'Dieser Tab ist noch im Arbeitsbereich „{current}“. Ein anderer Tab hat zu „{next}“ gewechselt.', 'Cet onglet est toujours sur l’espace de travail « {current} ». Un autre onglet est passé à « {next} ».', 'Questa scheda è ancora nello spazio di lavoro “{current}”. Un’altra scheda è passata a “{next}”.', 'Esta aba ainda está no espaço de trabalho “{current}”. Outra aba mudou para “{next}”.', '此标签页仍在工作区“{current}”。另一个标签页已切换到“{next}”。'],
   'shell.workspaceElsewhere.switch': ['Switch this tab', 'Cambiar esta pestaña', 'Diesen Tab wechseln', 'Basculer cet onglet', 'Cambia questa scheda', 'Mudar esta aba', '切换此标签页'],
   'shell.workspaceElsewhere.stay': ['Stay here', 'Quedarse aquí', 'Hier bleiben', 'Rester ici', 'Resta qui', 'Ficar aqui', '留在这里'],
@@ -248,6 +263,10 @@ const messageRows = {
   ...rolesMessageRows,
   ...harnessMessageRows,
   ...projectsMessageRows,
+  ...userAccountsMessageRows,
+  ...tourMessageRows,
+  ...worldMessageRows,
+  ...askFlujoMessageRows,
 } satisfies Record<string, MessageRow>;
 
 export type TranslationKey = keyof typeof messageRows;

@@ -7,7 +7,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 jest.mock('@/frontend/components/AvatarWorld/WorldScene', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/AvatarWorld/Eyes', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/AvatarWorld/Watershed', () => ({
-  __esModule: true, default: () => null, PLACE_ROUTES: {}, PLACE_KINDS: {}, LANDMARK_POSITIONS: {},
+  __esModule: true, default: () => null, usePlaceLabels: () => ({}), PLACE_ROUTES: {}, PLACE_KINDS: {}, LANDMARK_POSITIONS: {},
 }));
 jest.mock('@/frontend/components/AvatarWorld/ConnectionSetup', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/AvatarWorld/ResourcePreview', () => ({ __esModule: true, default: () => null }));
@@ -18,13 +18,14 @@ jest.mock('@/frontend/components/AvatarWorld/WorldLink', () => ({ __esModule: tr
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: ReactNode }) => <>{children}</> }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => {} }));
 jest.mock('@/frontend/contexts/I18nContext', () => {
+  const { translate } = jest.requireActual('@/frontend/i18n/core');
+  const t = (key: string, values?: Record<string, string | number>) => translate('en', key, values);
   const setLocale = jest.fn();
-  return { useI18n: () => ({ setLocale }) };
+  return { useI18n: () => ({ locale: 'en', setLocale, t }) };
 });
 jest.mock('@/frontend/components/AvatarWorld/useAvatarWork', () => ({ useAvatarWork: jest.fn() }));
 jest.mock('@/frontend/components/AvatarWorld/useWorldPanel', () => ({ useWorldPanel: jest.fn() }));
 jest.mock('@flujo-ai/avatar-sdk/native-voice', () => ({
-  DEFAULT_LOCALE: 'en',
   usePocketSpeech: jest.requireActual('@flujo-ai/avatar-sdk/native-voice').usePocketSpeech,
   useNativeRouterVoice: jest.fn(),
   voiceHeaders: () => ({ 'Content-Type': 'application/json', 'x-flujo-avatar-client': '00000000-0000-4000-8000-000000000001' }),
@@ -35,6 +36,7 @@ import { useAvatarWork } from '@/frontend/components/AvatarWorld/useAvatarWork';
 import { useWorldPanel } from '@/frontend/components/AvatarWorld/useWorldPanel';
 import { useNativeRouterVoice, type NativeVoiceTransport } from '@flujo-ai/avatar-sdk/native-voice';
 import type { AvatarWorldSnapshot } from '@/shared/types/avatar';
+import { useI18n } from '@/frontend/contexts/I18nContext';
 
 const snapshot: AvatarWorldSnapshot = { checkedAt: 1, workModel: { modelId: 'model', label: 'My AI', verifiedAt: 1, ready: true },
   objects: [], unavailable: [], truncated: [] };
@@ -107,6 +109,7 @@ test('injected transport handles availability and a canonical receipt across an 
   expect(fetchMock.mock.calls.some(([url]) => url === '/api/avatar/voice' || url === '/api/avatar/native-result-receipt')).toBe(false);
   const pending = request.mock.calls.find(([endpoint]) => endpoint === 'native-result-receipt')![1];
   expect(JSON.parse(String(pending.body))).toEqual({ conversationId: 'conversation', messageId: 'reply', locale: 'en' });
+  expect(useI18n().setLocale).not.toHaveBeenCalled();
   await waitFor(() => expect(screen.getByRole('button', { name: 'Talk' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Explore my world' }));
   // A canonical refresh recreates projection objects without changing the reply.

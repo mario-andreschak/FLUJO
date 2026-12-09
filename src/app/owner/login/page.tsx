@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import FirstOwnerPairing from '@/frontend/components/FirstOwnerPairing';
+import { I18nProvider, useI18n } from '@/frontend/contexts/I18nContext';
 import { useRouter } from 'next/navigation';
 
 /** `off` shows the owner credential page, also while the check is still running; `on` and `damaged` belong to multi-user mode. */
@@ -40,7 +41,13 @@ async function readAccountMode(signal: AbortSignal): Promise<{ mode: AccountMode
   };
 }
 
+/** The app shell skips its providers on this page, so the page brings its own language. */
 export default function OwnerLoginPage() {
+  return <I18nProvider><OwnerLogin /></I18nProvider>;
+}
+
+function OwnerLogin() {
+  const { t } = useI18n();
   const router = useRouter();
   const [token, setToken] = useState('');
   const [name, setName] = useState('');
@@ -80,11 +87,10 @@ export default function OwnerLoginPage() {
       });
       if (!current()) return;
       if (response.ok) { router.replace(returnDestination()); router.refresh(); }
-      else setMessage(response.status === 403
-        ? 'This credential or browser origin is not authorized.'
-        : response.status === 401 ? 'The credential is invalid, expired or revoked.'
-          : 'Owner authentication is unavailable. Check the owner policy and browser origin configuration.');
-    } catch { if (current()) setMessage('Could not reach owner authentication.'); }
+      else setMessage(t(response.status === 403
+        ? 'signIn.owner.notAuthorized'
+        : response.status === 401 ? 'signIn.owner.invalid' : 'signIn.owner.unavailable'));
+    } catch { if (current()) setMessage(t('signIn.owner.unreachable')); }
     finally {
       if (captured === generation.current) { setToken(''); setBusy(false); requestRef.current = null; }
     }
@@ -99,8 +105,8 @@ export default function OwnerLoginPage() {
     try {
       const response = await fetch('/api/owner/session', { method: 'DELETE', credentials: 'same-origin', signal: request.signal });
       if (!current()) return;
-      setMessage(response.ok ? 'Signed out.' : 'Could not sign out.');
-    } catch { if (current()) setMessage('Could not reach owner authentication.'); }
+      setMessage(t(response.ok ? 'signIn.owner.signedOut' : 'signIn.owner.signOutFailed'));
+    } catch { if (current()) setMessage(t('signIn.owner.unreachable')); }
     finally { if (captured === generation.current) { setBusy(false); requestRef.current = null; } }
   }
 
@@ -122,8 +128,8 @@ export default function OwnerLoginPage() {
       if (response.ok) { router.replace(returnDestination()); router.refresh(); return; }
       const body = await readBody(response);
       if (!current()) return;
-      setMessage(typeof body.error === 'string' && body.error ? body.error : 'Could not sign in. Try again.');
-    } catch { if (current()) setMessage('Could not reach FLUJO. Check that it is still running.'); }
+      setMessage(typeof body.error === 'string' && body.error ? body.error : t('signIn.owner.account.failed'));
+    } catch { if (current()) setMessage(t('signIn.owner.account.unreachable')); }
     finally {
       if (captured === generation.current) { setPassword(''); setBusy(false); requestRef.current = null; }
     }
@@ -139,51 +145,53 @@ export default function OwnerLoginPage() {
       const response = await fetch('/api/accounts/session', { method: 'DELETE', credentials: 'same-origin', signal: request.signal });
       if (!current()) return;
       if (response.ok) setSignedInAs(null);
-      setMessage(response.ok ? 'Signed out.' : 'Could not sign out.');
-    } catch { if (current()) setMessage('Could not reach FLUJO. Check that it is still running.'); }
+      setMessage(t(response.ok ? 'signIn.owner.signedOut' : 'signIn.owner.signOutFailed'));
+    } catch { if (current()) setMessage(t('signIn.owner.account.unreachable')); }
     finally { if (captured === generation.current) { setBusy(false); requestRef.current = null; } }
   }
 
   if (mode === 'damaged') {
     return <main className="mx-auto max-w-md p-8">
-      <h1 className="mb-4 text-2xl font-semibold">Sign in to FLUJO</h1>
-      <p role="alert">
-        Sign-in is unavailable because the accounts file on the server is damaged. An admin must fix that file on the server.
-      </p>
+      <h1 className="mb-4 text-2xl font-semibold">{t('signIn.owner.account.title')}</h1>
+      <p role="alert">{t('signIn.owner.account.damaged')}</p>
     </main>;
   }
 
   if (mode === 'on') {
     return <main className="mx-auto max-w-md p-8">
-      <h1 className="mb-4 text-2xl font-semibold">Sign in to FLUJO</h1>
-      <p className="mb-4">{signedInAs ? `Signed in as ${signedInAs}.` : 'Sign in with your name and password.'}</p>
+      <h1 className="mb-4 text-2xl font-semibold">{t('signIn.owner.account.title')}</h1>
+      <p className="mb-4">
+        {signedInAs ? t('signIn.owner.account.signedInAs', { name: signedInAs }) : t('signIn.owner.account.prompt')}
+      </p>
       <form onSubmit={accountSignIn}>
-        <label htmlFor="account-name">Name</label>
+        <label htmlFor="account-name">{t('signIn.owner.account.name')}</label>
         <input id="account-name" autoComplete="username" autoCapitalize="none" spellCheck={false} required value={name}
           onChange={event => setName(event.target.value)} disabled={busy}
           className="mb-4 mt-1 w-full rounded border p-2" />
-        <label htmlFor="account-password">Password</label>
+        <label htmlFor="account-password">{t('signIn.owner.account.password')}</label>
         <input id="account-password" type="password" autoComplete="current-password" required value={password}
           onChange={event => setPassword(event.target.value)} disabled={busy}
           className="mb-4 mt-1 w-full rounded border p-2" />
-        <button type="submit" disabled={busy} className="rounded border px-4 py-2">Sign in</button>
+        <button type="submit" disabled={busy} className="rounded border px-4 py-2">{t('signIn.owner.submit')}</button>
       </form>
-      <button type="button" disabled={busy} onClick={accountSignOut} className="mt-4 rounded border px-4 py-2">Sign out</button>
+      <button type="button" disabled={busy} onClick={accountSignOut} className="mt-4 rounded border px-4 py-2">
+        {t('signIn.owner.signOut')}
+      </button>
       {message && <p role="status" className="mt-4">{message}</p>}
     </main>;
   }
 
   return <main className="mx-auto max-w-md p-8">
-    <h1 className="mb-4 text-2xl font-semibold">Owner sign in</h1>
-    <p className="mb-4">Use an owner credential to sign in to this browser. Your credential is cleared after the request.</p>
+    <h1 className="mb-4 text-2xl font-semibold">{t('signIn.owner.title')}</h1>
+    <p className="mb-4">{t('signIn.owner.intro')}</p>
     <form onSubmit={login}>
-      <label htmlFor="owner-credential">Owner credential</label>
+      <label htmlFor="owner-credential">{t('signIn.owner.credential')}</label>
       <input id="owner-credential" type="password" autoComplete="off" required value={token}
         onChange={event => setToken(event.target.value)} disabled={busy}
         className="mb-4 mt-1 w-full rounded border p-2" />
-      <button type="submit" disabled={busy} className="rounded border px-4 py-2">Sign in</button>
+      <button type="submit" disabled={busy} className="rounded border px-4 py-2">{t('signIn.owner.submit')}</button>
     </form>
-    <button type="button" disabled={busy} onClick={logout} className="mt-4 rounded border px-4 py-2">Sign out</button>
+    <button type="button" disabled={busy} onClick={logout} className="mt-4 rounded border px-4 py-2">{t('signIn.owner.signOut')}</button>
     {message && <p role="status" className="mt-4">{message}</p>}
     <FirstOwnerPairing />
   </main>;

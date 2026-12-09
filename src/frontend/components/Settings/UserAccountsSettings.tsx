@@ -18,6 +18,9 @@ import {
   Typography,
 } from '@mui/material';
 import Link from 'next/link';
+import Trans from '@/frontend/components/shared/Trans';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { TranslationKey } from '@/frontend/i18n';
 import {
   PASSWORD_MIN_LENGTH, TEAM_ROLES, type InstallationRole, type TeamMemberState, type TeamRole,
 } from '@/shared/types/accounts';
@@ -88,9 +91,13 @@ interface TeamsList {
   people: TeamCandidate[];
 }
 
+/** A server error text, or `null` when the server gave none and the panel shows its own words. */
+type ServerError = string | null;
+
 type Loaded =
   | { kind: 'loading' }
-  | { kind: 'failed'; message: string }
+  | { kind: 'unreachable' }
+  | { kind: 'failed'; message: ServerError }
   | {
     kind: 'ready';
     mode: 'off' | 'on' | 'damaged';
@@ -99,29 +106,44 @@ type Loaded =
     people: PeopleList | null;
     teams: TeamsList | null;
     loadedAt: number;
-    problem: string | null;
+    problem: { message: ServerError } | null;
   };
 
 interface ApiResult {
   ok: boolean;
   status: number;
   body: Record<string, unknown>;
-  error: string;
+  error: ServerError;
   code: string | null;
 }
 
 type Notice = { severity: 'error' | 'success'; text: string };
 
-const UNREACHABLE = 'Could not reach FLUJO. Check that it is still running, then try again.';
-const DAMAGED = 'Sign-in is unavailable because the accounts file on the server is damaged. An admin must fix that file on the server.';
-const HOST_ACCESS_WARNING = 'Host access lets a person run programs and read every file on the server. Give it only to people you fully trust. Admins always have it.';
-const TEAMS_CHANGED = 'Someone else changed the teams just now. They are up to date again; try once more.';
-
-/** Team roles in plain words (#575). */
-const TEAM_ROLE_WORDS: Readonly<Record<TeamRole, { label: string; help: string }>> = {
-  owner: { label: 'Owner', help: 'can do everything, also manage the team' },
-  member: { label: 'Member', help: 'can change and run things' },
-  viewer: { label: 'Viewer', help: 'can only look' },
+/** Team roles in plain words (#575), each sentence whole so every language can order it. */
+const TEAM_ROLE_WORDS: Readonly<Record<TeamRole, {
+  label: TranslationKey; option: TranslationKey; yours: TranslationKey; invited: TranslationKey; now: TranslationKey;
+}>> = {
+  owner: {
+    label: 'settings.users.teamRole.owner',
+    option: 'settings.users.teamRole.ownerOption',
+    yours: 'settings.users.teamRole.yourOwner',
+    invited: 'settings.users.teamRole.inviteOwner',
+    now: 'settings.users.teamRole.nowOwner',
+  },
+  member: {
+    label: 'settings.users.teamRole.member',
+    option: 'settings.users.teamRole.memberOption',
+    yours: 'settings.users.teamRole.yourMember',
+    invited: 'settings.users.teamRole.inviteMember',
+    now: 'settings.users.teamRole.nowMember',
+  },
+  viewer: {
+    label: 'settings.users.teamRole.viewer',
+    option: 'settings.users.teamRole.viewerOption',
+    yours: 'settings.users.teamRole.yourViewer',
+    invited: 'settings.users.teamRole.inviteViewer',
+    now: 'settings.users.teamRole.nowViewer',
+  },
 };
 
 async function callApi(url: string, method: string, body: unknown, signal: AbortSignal): Promise<ApiResult> {
@@ -143,7 +165,7 @@ async function callApi(url: string, method: string, body: unknown, signal: Abort
     ok: response.ok,
     status: response.status,
     body: parsed,
-    error: typeof parsed.error === 'string' && parsed.error ? parsed.error : 'Something went wrong. Try again.',
+    error: typeof parsed.error === 'string' && parsed.error ? parsed.error : null,
     code: typeof parsed.code === 'string' ? parsed.code : null,
   };
 }
@@ -236,12 +258,13 @@ async function loadAccounts(signal: AbortSignal): Promise<Loaded> {
       : null,
     teams: teams.ok ? teamsListFrom(teams.body) : null,
     loadedAt,
-    problem: problems[0]?.error ?? null,
+    problem: problems[0] ? { message: problems[0].error } : null,
   };
 }
 
 /** One request at a time per panel, with its own busy flag and message. Requests stop when the panel goes away. */
 function useAccountRequest() {
+  const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const active = useRef<AbortController | null>(null);
@@ -256,16 +279,16 @@ function useAccountRequest() {
     try {
       const result = await callApi(url, method, body, controller.signal);
       if (controller.signal.aborted) return null;
-      if (!result.ok) setNotice({ severity: 'error', text: result.error });
+      if (!result.ok) setNotice({ severity: 'error', text: result.error ?? t('settings.users.failed') });
       return result;
     } catch {
-      if (!controller.signal.aborted) setNotice({ severity: 'error', text: UNREACHABLE });
+      if (!controller.signal.aborted) setNotice({ severity: 'error', text: t('settings.users.unreachable') });
       return null;
     } finally {
       if (active.current === controller) active.current = null;
       if (!controller.signal.aborted) setBusy(false);
     }
-  }, []);
+  }, [t]);
 
   return { busy, notice, setNotice, send };
 }
@@ -276,6 +299,7 @@ function NoticeAlert({ notice }: { notice: Notice | null }) {
 }
 
 function TurnOnForm({ reloadPage }: { reloadPage: () => void }) {
+  const { t } = useI18n();
   const { busy, notice, setNotice, send } = useAccountRequest();
   const [name, setName] = useState('owner');
   const [displayName, setDisplayName] = useState('');
@@ -285,11 +309,11 @@ function TurnOnForm({ reloadPage }: { reloadPage: () => void }) {
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (password.length < PASSWORD_MIN_LENGTH) {
-      setNotice({ severity: 'error', text: `Use a password of at least ${PASSWORD_MIN_LENGTH} characters.` });
+      setNotice({ severity: 'error', text: t('settings.users.passwordTooShort', { min: PASSWORD_MIN_LENGTH }) });
       return;
     }
     if (password !== repeat) {
-      setNotice({ severity: 'error', text: 'The two passwords are not the same.' });
+      setNotice({ severity: 'error', text: t('settings.users.turnOn.mismatch') });
       return;
     }
     const result = await send('/api/accounts/mode', 'POST', {
@@ -303,27 +327,22 @@ function TurnOnForm({ reloadPage }: { reloadPage: () => void }) {
 
   return (
     <Stack spacing={2}>
-      <Typography>
-        Sign-in is off: anyone who can open FLUJO in a browser on this computer can use it. Turn on sign-in to require a
-        password, also if you are the only person using FLUJO. Later you can add more people, each with their own private
-        workspaces.
-      </Typography>
-      <Alert severity="warning">
-        After you turn this on, everyone must sign in to use FLUJO, including you. All workspaces that exist now will
-        belong to you, the first admin. You can turn it off again here; nothing is deleted.
-      </Alert>
+      <Typography>{t('settings.users.turnOn.intro')}</Typography>
+      <Alert severity="warning">{t('settings.users.turnOn.warning')}</Alert>
       <Box component="form" onSubmit={submit} sx={{ display: 'flex', flexDirection: 'column', gap: 2, maxWidth: 480 }}>
-        <TextField label="Your sign-in name" value={name} disabled={busy} autoComplete="username"
-          helperText="Lower-case letters, digits, dots, dashes or underscores."
+        <TextField label={t('settings.users.turnOn.name')} value={name} disabled={busy} autoComplete="username"
+          helperText={t('settings.users.nameHelp')}
           onChange={event => setName(event.target.value)} />
-        <TextField label="Display name" value={displayName} disabled={busy} helperText="Optional. Shown to other people."
+        <TextField label={t('settings.users.displayName')} value={displayName} disabled={busy}
+          helperText={t('settings.users.turnOn.displayNameHelp')}
           onChange={event => setDisplayName(event.target.value)} />
-        <TextField label="Password" type="password" value={password} disabled={busy} autoComplete="new-password"
-          helperText={`At least ${PASSWORD_MIN_LENGTH} characters.`} onChange={event => setPassword(event.target.value)} />
-        <TextField label="Repeat password" type="password" value={repeat} disabled={busy} autoComplete="new-password"
+        <TextField label={t('settings.users.password')} type="password" value={password} disabled={busy} autoComplete="new-password"
+          helperText={t('settings.users.passwordHelp', { min: PASSWORD_MIN_LENGTH })}
+          onChange={event => setPassword(event.target.value)} />
+        <TextField label={t('settings.users.turnOn.repeat')} type="password" value={repeat} disabled={busy} autoComplete="new-password"
           onChange={event => setRepeat(event.target.value)} />
         <Box>
-          <Button type="submit" variant="contained" disabled={busy}>Turn on sign-in</Button>
+          <Button type="submit" variant="contained" disabled={busy}>{t('settings.users.turnOn.submit')}</Button>
         </Box>
       </Box>
       <NoticeAlert notice={notice} />
@@ -332,6 +351,7 @@ function TurnOnForm({ reloadPage }: { reloadPage: () => void }) {
 }
 
 function SignedInPanel({ user }: { user: Person }) {
+  const { t } = useI18n();
   const { busy, notice, send } = useAccountRequest();
   const signOut = async () => {
     const result = await send('/api/accounts/session', 'DELETE');
@@ -341,10 +361,11 @@ function SignedInPanel({ user }: { user: Person }) {
   return (
     <Stack spacing={1.5}>
       <Typography>
-        Signed in as <strong>{user.displayName}</strong>{user.role === 'admin' ? ' (admin)' : ''}.
+        <Trans message={user.role === 'admin' ? 'settings.users.signedIn.asAdmin' : 'settings.users.signedIn.as'}
+          values={{ name: <strong>{user.displayName}</strong> }} />
       </Typography>
       <Box>
-        <Button variant="outlined" disabled={busy} onClick={() => void signOut()}>Sign out</Button>
+        <Button variant="outlined" disabled={busy} onClick={() => void signOut()}>{t('settings.users.signedIn.signOut')}</Button>
       </Box>
       <NoticeAlert notice={notice} />
     </Stack>
@@ -352,6 +373,7 @@ function SignedInPanel({ user }: { user: Person }) {
 }
 
 function TokensPanel({ tokens, loadedAt, reload }: { tokens: ApiToken[]; loadedAt: number; reload: () => void }) {
+  const { t, formatDate } = useI18n();
   const { busy, notice, setNotice, send } = useAccountRequest();
   const [label, setLabel] = useState('');
   const [newToken, setNewToken] = useState<string | null>(null);
@@ -368,31 +390,39 @@ function TokensPanel({ tokens, loadedAt, reload }: { tokens: ApiToken[]; loadedA
   const revoke = async (token: ApiToken) => {
     const result = await send('/api/accounts/tokens', 'DELETE', { id: token.id });
     if (!result?.ok) return;
-    setNotice({ severity: 'success', text: `Revoked ${token.label ?? 'the token'}.` });
+    setNotice({
+      severity: 'success',
+      text: token.label === undefined
+        ? t('settings.users.tokens.revokedUnlabelled')
+        : t('settings.users.tokens.revoked', { label: token.label }),
+    });
     reload();
   };
 
   return (
     <Stack spacing={1.5}>
-      <Typography variant="h6" component="h3">Your API tokens</Typography>
-      <Typography variant="body2" color="text.secondary">
-        Programs and scripts can use an API token to act as you. Treat a token like a password.
-      </Typography>
+      <Typography variant="h6" component="h3">{t('settings.users.tokens.title')}</Typography>
+      <Typography variant="body2" color="text.secondary">{t('settings.users.tokens.intro')}</Typography>
       {shown.length === 0
-        ? <Typography variant="body2">You have no API tokens.</Typography>
+        ? <Typography variant="body2">{t('settings.users.tokens.none')}</Typography>
         : (
           <Stack component="ul" spacing={1} sx={{ listStyle: 'none', p: 0, m: 0 }}>
             {shown.map(token => {
-              const expired = token.expiresAt <= loadedAt;
+              const date = formatDate(token.expiresAt, { dateStyle: 'medium' });
               return (
                 <Box component="li" key={token.id} sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
-                  <Typography sx={{ fontWeight: 600 }}>{token.label ?? 'Token without a label'}</Typography>
+                  <Typography sx={{ fontWeight: 600 }}>{token.label ?? t('settings.users.tokens.noLabel')}</Typography>
                   <Typography variant="body2" color="text.secondary">
-                    {expired ? 'Expired on' : 'Expires on'} {new Date(token.expiresAt).toLocaleDateString()}
+                    {token.expiresAt <= loadedAt
+                      ? t('settings.users.tokens.expiredOn', { date })
+                      : t('settings.users.tokens.expiresOn', { date })}
                   </Typography>
                   <Button size="small" color="error" variant="outlined" disabled={busy}
-                    aria-label={`Revoke ${token.label ?? 'token without a label'}`} onClick={() => void revoke(token)}>
-                    Revoke
+                    aria-label={token.label === undefined
+                      ? t('settings.users.tokens.revokeUnlabelled')
+                      : t('settings.users.tokens.revokeLabel', { label: token.label })}
+                    onClick={() => void revoke(token)}>
+                    {t('settings.users.tokens.revoke')}
                   </Button>
                 </Box>
               );
@@ -402,16 +432,17 @@ function TokensPanel({ tokens, loadedAt, reload }: { tokens: ApiToken[]; loadedA
       {newToken && (
         <Alert severity="success" role="status">
           <Stack spacing={1}>
-            <span>Copy this token now. It is not shown again.</span>
-            <TextField label="New token" value={newToken} size="small" slotProps={{ htmlInput: { readOnly: true } }}
-              onFocus={event => event.target.select()} />
-            <Box><Button size="small" onClick={() => setNewToken(null)}>Done</Button></Box>
+            <span>{t('settings.users.tokens.copyNow')}</span>
+            <TextField label={t('settings.users.tokens.newToken')} value={newToken} size="small"
+              slotProps={{ htmlInput: { readOnly: true } }} onFocus={event => event.target.select()} />
+            <Box><Button size="small" onClick={() => setNewToken(null)}>{t('settings.users.tokens.done')}</Button></Box>
           </Stack>
         </Alert>
       )}
       <Box component="form" onSubmit={create} sx={{ display: 'flex', gap: 1, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-        <TextField label="Token label" size="small" value={label} disabled={busy} onChange={event => setLabel(event.target.value)} />
-        <Button type="submit" variant="outlined" disabled={busy}>Create token</Button>
+        <TextField label={t('settings.users.tokens.label')} size="small" value={label} disabled={busy}
+          onChange={event => setLabel(event.target.value)} />
+        <Button type="submit" variant="outlined" disabled={busy}>{t('settings.users.tokens.create')}</Button>
       </Box>
       <NoticeAlert notice={notice} />
     </Stack>
@@ -419,6 +450,7 @@ function TokensPanel({ tokens, loadedAt, reload }: { tokens: ApiToken[]; loadedA
 }
 
 function PeoplePanel({ people, reload }: { people: PeopleList; reload: () => void }) {
+  const { t } = useI18n();
   const { busy, notice, setNotice, send } = useAccountRequest();
   const [passwordFor, setPasswordFor] = useState<string | null>(null);
   const [newPassword, setNewPassword] = useState('');
@@ -426,7 +458,7 @@ function PeoplePanel({ people, reload }: { people: PeopleList; reload: () => voi
   const change = async (person: Person, patch: Record<string, unknown>, done: string) => {
     const result = await send('/api/accounts/users', 'PATCH', { id: person.id, ...patch, expectedRevision: people.revision });
     if (result?.code === 'ACCOUNTS_CHANGED') {
-      setNotice({ severity: 'error', text: 'Someone else changed the people list just now. It is up to date again; try once more.' });
+      setNotice({ severity: 'error', text: t('settings.users.people.changed') });
       reload();
       return false;
     }
@@ -438,10 +470,10 @@ function PeoplePanel({ people, reload }: { people: PeopleList; reload: () => voi
   const savePassword = async (event: FormEvent<HTMLFormElement>, person: Person) => {
     event.preventDefault();
     if (newPassword.length < PASSWORD_MIN_LENGTH) {
-      setNotice({ severity: 'error', text: `Use a password of at least ${PASSWORD_MIN_LENGTH} characters.` });
+      setNotice({ severity: 'error', text: t('settings.users.passwordTooShort', { min: PASSWORD_MIN_LENGTH }) });
       return;
     }
-    if (await change(person, { password: newPassword }, `Saved a new password for ${person.displayName}.`)) {
+    if (await change(person, { password: newPassword }, t('settings.users.people.passwordSaved', { name: person.displayName }))) {
       setPasswordFor(null);
       setNewPassword('');
     }
@@ -449,58 +481,64 @@ function PeoplePanel({ people, reload }: { people: PeopleList; reload: () => voi
 
   return (
     <Stack spacing={1.5}>
-      <Typography variant="h6" component="h3">People</Typography>
-      <Alert severity="warning">{HOST_ACCESS_WARNING}</Alert>
+      <Typography variant="h6" component="h3">{t('settings.users.people.title')}</Typography>
+      <Alert severity="warning">{t('settings.users.people.hostAccessWarning')}</Alert>
       <TableContainer>
-        <Table size="small" aria-label="People">
+        <Table size="small" aria-label={t('settings.users.people.title')}>
           <TableHead>
             <TableRow>
-              <TableCell>Name</TableCell>
-              <TableCell>Display name</TableCell>
-              <TableCell>Role</TableCell>
-              <TableCell>Host access</TableCell>
-              <TableCell>Status</TableCell>
-              <TableCell>Actions</TableCell>
+              <TableCell>{t('settings.users.people.name')}</TableCell>
+              <TableCell>{t('settings.users.displayName')}</TableCell>
+              <TableCell>{t('settings.users.people.role')}</TableCell>
+              <TableCell>{t('settings.users.people.hostAccess')}</TableCell>
+              <TableCell>{t('settings.users.people.status')}</TableCell>
+              <TableCell>{t('settings.users.people.actions')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {people.users.map(person => (
               <TableRow key={person.id}>
-                <TableCell>{person.name}{person.id === people.me ? ' (you)' : ''}</TableCell>
+                <TableCell>{person.id === people.me ? t('settings.users.people.you', { name: person.name }) : person.name}</TableCell>
                 <TableCell>{person.displayName}</TableCell>
-                <TableCell>{person.role === 'admin' ? 'Admin' : 'Member'}</TableCell>
-                <TableCell>{person.hostAccess ? 'Yes' : 'No'}</TableCell>
-                <TableCell>{person.disabled ? 'Turned off' : 'Active'}</TableCell>
+                <TableCell>{t(person.role === 'admin' ? 'settings.users.people.admin' : 'settings.users.people.member')}</TableCell>
+                <TableCell>{t(person.hostAccess ? 'settings.users.people.yes' : 'settings.users.people.no')}</TableCell>
+                <TableCell>{t(person.disabled ? 'settings.users.people.statusOff' : 'settings.users.people.statusActive')}</TableCell>
                 <TableCell>
                   <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
                     <Button size="small" disabled={busy} onClick={() => void change(person, { disabled: !person.disabled },
-                      person.disabled ? `Turned on ${person.displayName}.` : `Turned off ${person.displayName}.`)}>
-                      {person.disabled ? 'Turn on' : 'Turn off'}
+                      t(person.disabled ? 'settings.users.people.turnedOn' : 'settings.users.people.turnedOff', { name: person.displayName }))}>
+                      {t(person.disabled ? 'settings.users.people.turnOn' : 'settings.users.people.turnOff')}
                     </Button>
                     <Button size="small" disabled={busy} onClick={() => void change(person,
                       { role: person.role === 'admin' ? 'member' : 'admin' },
-                      person.role === 'admin' ? `${person.displayName} is now a member.` : `${person.displayName} is now an admin.`)}>
-                      {person.role === 'admin' ? 'Make member' : 'Make admin'}
+                      t(person.role === 'admin' ? 'settings.users.people.nowMember' : 'settings.users.people.nowAdmin', { name: person.displayName }))}>
+                      {t(person.role === 'admin' ? 'settings.users.people.makeMember' : 'settings.users.people.makeAdmin')}
                     </Button>
                     {person.role === 'member' && (
                       <Button size="small" disabled={busy} color={person.hostAccess ? 'primary' : 'warning'}
                         onClick={() => void change(person, { hostAccess: !person.hostAccess },
-                          person.hostAccess ? `Removed host access for ${person.displayName}.` : `Allowed host access for ${person.displayName}.`)}>
-                        {person.hostAccess ? 'Remove host access' : 'Allow host access'}
+                          t(person.hostAccess ? 'settings.users.people.hostAccessRemoved' : 'settings.users.people.hostAccessAllowed',
+                            { name: person.displayName }))}>
+                        {t(person.hostAccess ? 'settings.users.people.removeHostAccess' : 'settings.users.people.allowHostAccess')}
                       </Button>
                     )}
                     <Button size="small" disabled={busy} onClick={() => { setPasswordFor(person.id); setNewPassword(''); }}>
-                      Set new password
+                      {t('settings.users.people.setPassword')}
                     </Button>
                   </Box>
                   {passwordFor === person.id && (
                     <Box component="form" onSubmit={event => void savePassword(event, person)}
                       sx={{ display: 'flex', gap: 1, mt: 1, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-                      <TextField label={`New password for ${person.name}`} type="password" size="small" autoComplete="new-password"
-                        value={newPassword} disabled={busy} helperText={`At least ${PASSWORD_MIN_LENGTH} characters.`}
+                      <TextField label={t('settings.users.people.newPasswordFor', { name: person.name })} type="password" size="small"
+                        autoComplete="new-password" value={newPassword} disabled={busy}
+                        helperText={t('settings.users.passwordHelp', { min: PASSWORD_MIN_LENGTH })}
                         onChange={event => setNewPassword(event.target.value)} />
-                      <Button type="submit" size="small" variant="contained" disabled={busy}>Save password</Button>
-                      <Button size="small" disabled={busy} onClick={() => { setPasswordFor(null); setNewPassword(''); }}>Cancel</Button>
+                      <Button type="submit" size="small" variant="contained" disabled={busy}>
+                        {t('settings.users.people.savePassword')}
+                      </Button>
+                      <Button size="small" disabled={busy} onClick={() => { setPasswordFor(null); setNewPassword(''); }}>
+                        {t('settings.users.cancel')}
+                      </Button>
                     </Box>
                   )}
                 </TableCell>
@@ -515,6 +553,7 @@ function PeoplePanel({ people, reload }: { people: PeopleList; reload: () => voi
 }
 
 function AddPersonForm({ reload }: { reload: () => void }) {
+  const { t } = useI18n();
   const { busy, notice, setNotice, send } = useAccountRequest();
   const [name, setName] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -525,7 +564,7 @@ function AddPersonForm({ reload }: { reload: () => void }) {
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (password.length < PASSWORD_MIN_LENGTH) {
-      setNotice({ severity: 'error', text: `Use a password of at least ${PASSWORD_MIN_LENGTH} characters.` });
+      setNotice({ severity: 'error', text: t('settings.users.passwordTooShort', { min: PASSWORD_MIN_LENGTH }) });
       return;
     }
     const result = await send('/api/accounts/users', 'POST', {
@@ -536,36 +575,38 @@ function AddPersonForm({ reload }: { reload: () => void }) {
       hostAccess: role === 'member' && hostAccess,
     });
     if (!result?.ok) return;
-    setNotice({ severity: 'success', text: `Added ${name.trim()}. They can sign in now.` });
+    setNotice({ severity: 'success', text: t('settings.users.add.added', { name: name.trim() }) });
     setName(''); setDisplayName(''); setPassword(''); setRole('member'); setHostAccess(false);
     reload();
   };
 
   return (
     <Stack spacing={1.5}>
-      <Typography variant="h6" component="h3">Add a person</Typography>
-      <Box component="form" aria-label="Add a person" onSubmit={submit} sx={{ display: 'flex', flexDirection: 'column', gap: 2, maxWidth: 480 }}>
-        <TextField label="Sign-in name" value={name} disabled={busy} autoComplete="off"
-          helperText="Lower-case letters, digits, dots, dashes or underscores."
+      <Typography variant="h6" component="h3">{t('settings.users.add.title')}</Typography>
+      <Box component="form" aria-label={t('settings.users.add.title')} onSubmit={submit}
+        sx={{ display: 'flex', flexDirection: 'column', gap: 2, maxWidth: 480 }}>
+        <TextField label={t('settings.users.add.name')} value={name} disabled={busy} autoComplete="off"
+          helperText={t('settings.users.nameHelp')}
           onChange={event => setName(event.target.value)} />
-        <TextField label="Display name" value={displayName} disabled={busy} helperText="Optional."
+        <TextField label={t('settings.users.displayName')} value={displayName} disabled={busy}
+          helperText={t('settings.users.add.displayNameHelp')}
           onChange={event => setDisplayName(event.target.value)} />
-        <TextField label="Password" type="password" value={password} disabled={busy} autoComplete="new-password"
-          helperText={`At least ${PASSWORD_MIN_LENGTH} characters. Tell it to the person privately.`}
+        <TextField label={t('settings.users.password')} type="password" value={password} disabled={busy} autoComplete="new-password"
+          helperText={t('settings.users.add.passwordHelp', { min: PASSWORD_MIN_LENGTH })}
           onChange={event => setPassword(event.target.value)} />
-        <TextField select label="Role" value={role} disabled={busy} slotProps={{ select: { native: true } }}
+        <TextField select label={t('settings.users.people.role')} value={role} disabled={busy} slotProps={{ select: { native: true } }}
           onChange={event => setRole(event.target.value === 'admin' ? 'admin' : 'member')}>
-          <option value="member">Member</option>
-          <option value="admin">Admin</option>
+          <option value="member">{t('settings.users.people.member')}</option>
+          <option value="admin">{t('settings.users.people.admin')}</option>
         </TextField>
         {role === 'member' && (
           <FormControlLabel
             control={<Checkbox checked={hostAccess} disabled={busy} onChange={event => setHostAccess(event.target.checked)} />}
-            label="Host access (can run programs and read every file on the server)"
+            label={t('settings.users.add.hostAccess')}
           />
         )}
         <Box>
-          <Button type="submit" variant="contained" disabled={busy}>Add person</Button>
+          <Button type="submit" variant="contained" disabled={busy}>{t('settings.users.add.submit')}</Button>
         </Box>
       </Box>
       <NoticeAlert notice={notice} />
@@ -579,20 +620,21 @@ function ownerKey(ownerType: string | null, ownerId: string | null): string {
 }
 
 function WorkspaceOwnersPanel({ people, reload }: { people: PeopleList; reload: () => void }) {
+  const { t } = useI18n();
   const { busy, notice, setNotice, send } = useAccountRequest();
   const [choice, setChoice] = useState<Record<string, string>>({});
   const personName = (id: string | null) => {
     const person = people.users.find(candidate => candidate.id === id);
-    return person ? `${person.displayName} (${person.name})` : 'Someone who no longer exists';
+    return person ? `${person.displayName} (${person.name})` : t('settings.users.workspaces.goneUser');
   };
   const teamName = (id: string | null) => {
     const team = people.teams.find(candidate => candidate.id === id);
-    return team ? `Team: ${team.name}` : 'A team that no longer exists';
+    return team ? t('settings.users.workspaces.team', { name: team.name }) : t('settings.users.workspaces.goneTeam');
   };
   const ownerName = (key: string) => key.startsWith('team:') ? teamName(key.slice(5)) : personName(key.slice(5));
   const ownerText = (workspace: WorkspaceOwnerRow) => workspace.ownerType === 'user'
     ? personName(workspace.ownerId)
-    : workspace.ownerType === 'team' ? teamName(workspace.ownerId) : 'Unassigned (admins only)';
+    : workspace.ownerType === 'team' ? teamName(workspace.ownerId) : t('settings.users.workspaces.unassigned');
   const chosen = (workspace: WorkspaceOwnerRow) => choice[workspace.name]
     ?? (ownerKey(workspace.ownerType, workspace.ownerId) || (people.users[0] ? `user:${people.users[0].id}` : ''));
 
@@ -602,24 +644,21 @@ function WorkspaceOwnersPanel({ people, reload }: { people: PeopleList; reload: 
     const ownerType = key.startsWith('team:') ? 'team' : 'user';
     const result = await send('/api/accounts/users', 'PUT', { workspace: workspace.name, ownerId: key.slice(5), ownerType });
     if (!result?.ok) return;
-    setNotice({ severity: 'success', text: `${workspace.name} now belongs to ${ownerName(key)}.` });
+    setNotice({ severity: 'success', text: t('settings.users.workspaces.moved', { workspace: workspace.name, owner: ownerName(key) }) });
     reload();
   };
 
   return (
     <Stack spacing={1.5}>
-      <Typography variant="h6" component="h3">Workspaces</Typography>
-      <Typography variant="body2" color="text.secondary">
-        Each workspace belongs to one person or one team. Only that person, the people in that team, and admins can
-        open it.
-      </Typography>
+      <Typography variant="h6" component="h3">{t('settings.users.workspaces.title')}</Typography>
+      <Typography variant="body2" color="text.secondary">{t('settings.users.workspaces.intro')}</Typography>
       <TableContainer>
-        <Table size="small" aria-label="Workspaces">
+        <Table size="small" aria-label={t('settings.users.workspaces.title')}>
           <TableHead>
             <TableRow>
-              <TableCell>Workspace</TableCell>
-              <TableCell>Owner</TableCell>
-              <TableCell>Give it to someone else</TableCell>
+              <TableCell>{t('settings.users.workspaces.workspace')}</TableCell>
+              <TableCell>{t('settings.users.workspaces.owner')}</TableCell>
+              <TableCell>{t('settings.users.workspaces.giveColumn')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -629,21 +668,26 @@ function WorkspaceOwnersPanel({ people, reload }: { people: PeopleList; reload: 
                 <TableCell>{ownerText(workspace)}</TableCell>
                 <TableCell>
                   <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <TextField select size="small" label={`New owner of ${workspace.name}`} value={chosen(workspace)}
-                      disabled={busy} slotProps={{ select: { native: true } }}
+                    <TextField select size="small" label={t('settings.users.workspaces.newOwner', { workspace: workspace.name })}
+                      value={chosen(workspace)} disabled={busy} slotProps={{ select: { native: true } }}
                       onChange={event => setChoice(current => ({ ...current, [workspace.name]: event.target.value }))}>
-                      {people.users.map(person => (
-                        <option key={person.id} value={`user:${person.id}`}>
-                          {person.displayName} ({person.name}){person.disabled ? ', turned off' : ''}
-                        </option>
-                      ))}
+                      {people.users.map(person => {
+                        const shown = `${person.displayName} (${person.name})`;
+                        return (
+                          <option key={person.id} value={`user:${person.id}`}>
+                            {person.disabled ? t('settings.users.workspaces.personTurnedOff', { person: shown }) : shown}
+                          </option>
+                        );
+                      })}
                       {people.teams.map(team => (
-                        <option key={team.id} value={`team:${team.id}`}>Team: {team.name}</option>
+                        <option key={team.id} value={`team:${team.id}`}>
+                          {t('settings.users.workspaces.team', { name: team.name })}
+                        </option>
                       ))}
                     </TextField>
                     <Button size="small" variant="outlined" disabled={busy || !chosen(workspace)}
                       onClick={() => void give(workspace)}>
-                      Give to
+                      {t('settings.users.workspaces.give')}
                     </Button>
                   </Box>
                 </TableCell>
@@ -657,20 +701,18 @@ function WorkspaceOwnersPanel({ people, reload }: { people: PeopleList; reload: 
   );
 }
 
-function roleWords(role: TeamRole): string {
-  return `${TEAM_ROLE_WORDS[role].label} (${TEAM_ROLE_WORDS[role].help})`;
-}
-
 function RoleOptions() {
+  const { t } = useI18n();
   return (
     <>
-      {TEAM_ROLES.map(role => <option key={role} value={role}>{roleWords(role)}</option>)}
+      {TEAM_ROLES.map(role => <option key={role} value={role}>{t(TEAM_ROLE_WORDS[role].option)}</option>)}
     </>
   );
 }
 
 /** One invitation the signed-in person has not answered yet. */
 function InvitationNotice({ team, reload }: { team: TeamRow; reload: () => void }) {
+  const { t } = useI18n();
   const { busy, notice, send } = useAccountRequest();
   const answer = async (value: 'accept' | 'decline') => {
     const result = await send('/api/accounts/teams', 'PATCH', { teamId: team.id, answer: value });
@@ -682,17 +724,18 @@ function InvitationNotice({ team, reload }: { team: TeamRow; reload: () => void 
       <Alert severity="info">
         <Stack spacing={1}>
           <span>
-            You are invited to the team <strong>{team.name}</strong> as {TEAM_ROLE_WORDS[role].label.toLowerCase()}:
-            you {TEAM_ROLE_WORDS[role].help}.
+            <Trans message={TEAM_ROLE_WORDS[role].invited} values={{ team: <strong>{team.name}</strong> }} />
           </span>
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-            <Button size="small" variant="contained" disabled={busy} aria-label={`Accept the invitation to ${team.name}`}
+            <Button size="small" variant="contained" disabled={busy}
+              aria-label={t('settings.users.invitation.acceptLabel', { team: team.name })}
               onClick={() => void answer('accept')}>
-              Accept
+              {t('settings.users.invitation.accept')}
             </Button>
-            <Button size="small" disabled={busy} aria-label={`Decline the invitation to ${team.name}`}
+            <Button size="small" disabled={busy}
+              aria-label={t('settings.users.invitation.declineLabel', { team: team.name })}
               onClick={() => void answer('decline')}>
-              Decline
+              {t('settings.users.invitation.decline')}
             </Button>
           </Box>
         </Stack>
@@ -717,6 +760,7 @@ interface TeamCardProps {
 
 /** One team: its members, its workspaces and, for its owners and admins, the controls to change it. */
 function TeamCard({ team, people, isAdmin, reload, announce }: TeamCardProps) {
+  const { t, formatList } = useI18n();
   const { busy, notice, setNotice, send } = useAccountRequest();
   const [personId, setPersonId] = useState('');
   const [role, setRole] = useState<TeamRole>('member');
@@ -733,7 +777,7 @@ function TeamCard({ team, people, isAdmin, reload, announce }: TeamCardProps) {
   const run = async (url: string, method: string, body: unknown, done: string): Promise<boolean> => {
     const result = await send(url, method, body);
     if (result?.code === 'ACCOUNTS_CHANGED') {
-      setNotice({ severity: 'error', text: TEAMS_CHANGED });
+      setNotice({ severity: 'error', text: t('settings.users.team.changed') });
       reload();
       return false;
     }
@@ -751,7 +795,9 @@ function TeamCard({ team, people, isAdmin, reload, announce }: TeamCardProps) {
     if (!person) return;
     const invite = how === 'invite';
     if (await changeMember(person.id, { role, ...(invite ? { invite: true } : {}) },
-      invite ? `Invited ${person.displayName}. They join once they accept.` : `Added ${person.displayName} to ${team.name}.`)) {
+      invite
+        ? t('settings.users.team.invitedDone', { name: person.displayName })
+        : t('settings.users.team.addedDone', { name: person.displayName, team: team.name }))) {
       setPersonId('');
       setRole('member');
       setHow('add');
@@ -760,7 +806,8 @@ function TeamCard({ team, people, isAdmin, reload, announce }: TeamCardProps) {
   const rename = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!newName.trim()) return;
-    if (await run('/api/accounts/teams', 'PATCH', { teamId: team.id, name: newName.trim() }, `The team is now called ${newName.trim()}.`)) {
+    if (await run('/api/accounts/teams', 'PATCH', { teamId: team.id, name: newName.trim() },
+      t('settings.users.team.renamed', { name: newName.trim() }))) {
       setNewName('');
     }
   };
@@ -768,7 +815,8 @@ function TeamCard({ team, people, isAdmin, reload, announce }: TeamCardProps) {
     event.preventDefault();
     const name = workspaceName.trim();
     if (!name) return;
-    if (await run('/api/workspaces', 'POST', { name, teamId: team.id }, `Made the workspace ${name} for ${team.name}.`)) {
+    if (await run('/api/workspaces', 'POST', { name, teamId: team.id },
+      t('settings.users.team.workspaceMade', { workspace: name, team: team.name }))) {
       setWorkspaceName('');
       setMadeWorkspace(name);
     }
@@ -776,38 +824,37 @@ function TeamCard({ team, people, isAdmin, reload, announce }: TeamCardProps) {
   const remove = async () => {
     const result = await send('/api/accounts/teams', 'DELETE', { teamId: team.id });
     if (!result?.ok) return;
-    announce({ severity: 'success', text: `Deleted the team ${team.name}.` });
+    announce({ severity: 'success', text: t('settings.users.team.deleted', { team: team.name }) });
     reload();
   };
 
   return (
-    <Box component="section" aria-label={`Team ${team.name}`} sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 2 }}>
+    <Box component="section" aria-label={t('settings.users.team.region', { team: team.name })}
+      sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 2 }}>
       <Stack spacing={1.5}>
         <Typography variant="subtitle1" component="h4" sx={{ fontWeight: 600 }}>{team.name}</Typography>
         <Typography variant="body2">
-          {team.myRole
-            ? `Your role: ${TEAM_ROLE_WORDS[team.myRole].label}. You ${TEAM_ROLE_WORDS[team.myRole].help}.`
-            : 'You are not in this team. As an admin you can still manage it.'}
+          {team.myRole ? t(TEAM_ROLE_WORDS[team.myRole].yours) : t('settings.users.team.notMember')}
         </Typography>
         <Typography variant="body2">
           {team.workspaces.length > 0
-            ? `Workspaces of this team: ${team.workspaces.join(', ')}.`
-            : 'This team has no workspace yet.'}
+            ? t('settings.users.team.workspaces', { list: formatList(team.workspaces) })
+            : t('settings.users.team.noWorkspace')}
         </Typography>
         <TableContainer>
-          <Table size="small" aria-label={`Members of ${team.name}`}>
+          <Table size="small" aria-label={t('settings.users.team.members', { team: team.name })}>
             <TableHead>
               <TableRow>
-                <TableCell>Name</TableCell>
-                <TableCell>Role</TableCell>
-                <TableCell>Status</TableCell>
-                {team.mayManage && <TableCell>Actions</TableCell>}
+                <TableCell>{t('settings.users.people.name')}</TableCell>
+                <TableCell>{t('settings.users.people.role')}</TableCell>
+                <TableCell>{t('settings.users.people.status')}</TableCell>
+                {team.mayManage && <TableCell>{t('settings.users.people.actions')}</TableCell>}
               </TableRow>
             </TableHead>
             <TableBody>
               {team.members.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={team.mayManage ? 4 : 3}>Nobody is in this team yet.</TableCell>
+                  <TableCell colSpan={team.mayManage ? 4 : 3}>{t('settings.users.team.empty')}</TableCell>
                 </TableRow>
               )}
               {team.members.map(member => (
@@ -816,41 +863,45 @@ function TeamCard({ team, people, isAdmin, reload, announce }: TeamCardProps) {
                   <TableCell>
                     {team.mayManage
                       ? (
-                        <TextField select size="small" label={`Role of ${member.name} in ${team.name}`} value={member.role}
-                          disabled={busy} slotProps={{ select: { native: true } }}
+                        <TextField select size="small" label={t('settings.users.team.roleOf', { name: member.name, team: team.name })}
+                          value={member.role} disabled={busy} slotProps={{ select: { native: true } }}
                           onChange={event => {
                             const next = event.target.value;
                             if (isTeamRole(next) && next !== member.role) {
                               void changeMember(member.userId, { role: next },
-                                `${member.displayName} is now ${TEAM_ROLE_WORDS[next].label.toLowerCase()} in ${team.name}.`);
+                                t(TEAM_ROLE_WORDS[next].now, { name: member.displayName, team: team.name }));
                             }
                           }}>
                           <RoleOptions />
                         </TextField>
                       )
-                      : TEAM_ROLE_WORDS[member.role].label}
+                      : t(TEAM_ROLE_WORDS[member.role].label)}
                   </TableCell>
-                  <TableCell>{member.state === 'invited' ? 'Invited, has not answered yet' : 'In the team'}</TableCell>
+                  <TableCell>{t(member.state === 'invited' ? 'settings.users.team.invited' : 'settings.users.team.inTeam')}</TableCell>
                   {team.mayManage && (
                     <TableCell>
                       {removing === member.userId
                         ? (
                           <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
-                            <Typography variant="body2">Remove {member.displayName} from {team.name}?</Typography>
+                            <Typography variant="body2">
+                              {t('settings.users.team.removeQuestion', { name: member.displayName, team: team.name })}
+                            </Typography>
                             <Button size="small" color="error" variant="contained" disabled={busy}
                               onClick={() => {
                                 setRemoving(null);
-                                void changeMember(member.userId, { remove: true }, `Removed ${member.displayName} from ${team.name}.`);
+                                void changeMember(member.userId, { remove: true },
+                                  t('settings.users.team.removed', { name: member.displayName, team: team.name }));
                               }}>
-                              Yes, remove
+                              {t('settings.users.team.yesRemove')}
                             </Button>
-                            <Button size="small" disabled={busy} onClick={() => setRemoving(null)}>Cancel</Button>
+                            <Button size="small" disabled={busy} onClick={() => setRemoving(null)}>{t('settings.users.cancel')}</Button>
                           </Box>
                         )
                         : (
                           <Button size="small" color="error" disabled={busy}
-                            aria-label={`Remove ${member.name} from ${team.name}`} onClick={() => setRemoving(member.userId)}>
-                            Remove
+                            aria-label={t('settings.users.team.removeLabel', { name: member.name, team: team.name })}
+                            onClick={() => setRemoving(member.userId)}>
+                            {t('settings.users.team.remove')}
                           </Button>
                         )}
                     </TableCell>
@@ -865,42 +916,47 @@ function TeamCard({ team, people, isAdmin, reload, announce }: TeamCardProps) {
             {candidates.length > 0
               ? (
                 <Box component="form" onSubmit={add} sx={{ display: 'flex', gap: 1, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-                  <TextField select size="small" label={`Person to add to ${team.name}`} value={chosenPerson} disabled={busy}
+                  <TextField select size="small" label={t('settings.users.team.personToAdd', { team: team.name })}
+                    value={chosenPerson} disabled={busy}
                     slotProps={{ select: { native: true } }} onChange={event => setPersonId(event.target.value)}>
                     {candidates.map(person => (
                       <option key={person.id} value={person.id}>{person.displayName} ({person.name})</option>
                     ))}
                   </TextField>
-                  <TextField select size="small" label={`Role in ${team.name}`} value={role} disabled={busy}
-                    slotProps={{ select: { native: true } }}
+                  <TextField select size="small" label={t('settings.users.team.roleIn', { team: team.name })} value={role}
+                    disabled={busy} slotProps={{ select: { native: true } }}
                     onChange={event => { if (isTeamRole(event.target.value)) setRole(event.target.value); }}>
                     <RoleOptions />
                   </TextField>
-                  <TextField select size="small" label={`How to add to ${team.name}`} value={how} disabled={busy}
-                    slotProps={{ select: { native: true } }}
+                  <TextField select size="small" label={t('settings.users.team.howToAdd', { team: team.name })} value={how}
+                    disabled={busy} slotProps={{ select: { native: true } }}
                     onChange={event => setHow(event.target.value === 'invite' ? 'invite' : 'add')}>
-                    <option value="add">Add now</option>
-                    <option value="invite">Invite (they accept first)</option>
+                    <option value="add">{t('settings.users.team.addNow')}</option>
+                    <option value="invite">{t('settings.users.team.invite')}</option>
                   </TextField>
-                  <Button type="submit" variant="outlined" disabled={busy || !chosenPerson}>Add to team</Button>
+                  <Button type="submit" variant="outlined" disabled={busy || !chosenPerson}>{t('settings.users.team.addSubmit')}</Button>
                 </Box>
               )
-              : <Typography variant="body2">Everyone who can sign in is already in this team.</Typography>}
+              : <Typography variant="body2">{t('settings.users.team.everyoneIn')}</Typography>}
             <Box component="form" onSubmit={makeWorkspace} sx={{ display: 'flex', gap: 1, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-              <TextField size="small" label={`New workspace for ${team.name}`} value={workspaceName} disabled={busy}
-                helperText="Letters, digits, dashes or underscores. Everyone in the team can open it."
+              <TextField size="small" label={t('settings.users.team.newWorkspace', { team: team.name })} value={workspaceName}
+                disabled={busy} helperText={t('settings.users.team.workspaceHelp')}
                 onChange={event => setWorkspaceName(event.target.value)} />
-              <Button type="submit" variant="outlined" disabled={busy || !workspaceName.trim()}>Make team workspace</Button>
+              <Button type="submit" variant="outlined" disabled={busy || !workspaceName.trim()}>
+                {t('settings.users.team.makeWorkspace')}
+              </Button>
             </Box>
             {madeWorkspace && (
               <Box>
-                <Button size="small" onClick={() => openWorkspace(madeWorkspace)}>Open {madeWorkspace}</Button>
+                <Button size="small" onClick={() => openWorkspace(madeWorkspace)}>
+                  {t('settings.users.team.open', { workspace: madeWorkspace })}
+                </Button>
               </Box>
             )}
             <Box component="form" onSubmit={rename} sx={{ display: 'flex', gap: 1, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-              <TextField size="small" label={`New name for ${team.name}`} value={newName} disabled={busy}
+              <TextField size="small" label={t('settings.users.team.newName', { team: team.name })} value={newName} disabled={busy}
                 onChange={event => setNewName(event.target.value)} />
-              <Button type="submit" variant="outlined" disabled={busy || !newName.trim()}>Rename team</Button>
+              <Button type="submit" variant="outlined" disabled={busy || !newName.trim()}>{t('settings.users.team.rename')}</Button>
             </Box>
           </>
         )}
@@ -908,16 +964,13 @@ function TeamCard({ team, people, isAdmin, reload, announce }: TeamCardProps) {
           ? (
             <Alert severity="warning">
               <Stack spacing={1}>
-                <span>
-                  Delete the team {team.name}? Its people keep their own accounts and workspaces. A team that still owns
-                  workspaces cannot be deleted: give those workspaces to someone else first.
-                </span>
+                <span>{t('settings.users.team.deleteConfirm', { team: team.name })}</span>
                 <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
                   <Button color="error" variant="contained" disabled={busy}
                     onClick={() => { setDeleting(false); void remove(); }}>
-                    Yes, delete team
+                    {t('settings.users.team.yesDelete')}
                   </Button>
-                  <Button disabled={busy} onClick={() => setDeleting(false)}>Cancel</Button>
+                  <Button disabled={busy} onClick={() => setDeleting(false)}>{t('settings.users.cancel')}</Button>
                 </Box>
               </Stack>
             </Alert>
@@ -925,8 +978,8 @@ function TeamCard({ team, people, isAdmin, reload, announce }: TeamCardProps) {
           : (
             <Box>
               <Button size="small" color="error" variant="outlined" disabled={busy}
-                aria-label={`Delete the team ${team.name}`} onClick={() => setDeleting(true)}>
-                Delete team
+                aria-label={t('settings.users.team.deleteLabel', { team: team.name })} onClick={() => setDeleting(true)}>
+                {t('settings.users.team.delete')}
               </Button>
             </Box>
           ))}
@@ -938,6 +991,7 @@ function TeamCard({ team, people, isAdmin, reload, announce }: TeamCardProps) {
 
 /** Admins make teams; the first owner is optional because an admin can manage any team. */
 function MakeTeamForm({ people, reload }: { people: TeamCandidate[]; reload: () => void }) {
+  const { t } = useI18n();
   const { busy, notice, setNotice, send } = useAccountRequest();
   const [name, setName] = useState('');
   const [ownerId, setOwnerId] = useState('');
@@ -945,29 +999,29 @@ function MakeTeamForm({ people, reload }: { people: TeamCandidate[]; reload: () 
     event.preventDefault();
     const teamName = name.trim();
     if (!teamName) {
-      setNotice({ severity: 'error', text: 'Give the team a name.' });
+      setNotice({ severity: 'error', text: t('settings.users.makeTeam.nameRequired') });
       return;
     }
     const result = await send('/api/accounts/teams', 'POST', { name: teamName, ...(ownerId ? { ownerUserId: ownerId } : {}) });
     if (!result?.ok) return;
-    setNotice({ severity: 'success', text: `Made the team ${teamName}.` });
+    setNotice({ severity: 'success', text: t('settings.users.makeTeam.made', { team: teamName }) });
     setName('');
     setOwnerId('');
     reload();
   };
   return (
     <Stack spacing={1.5}>
-      <Typography variant="subtitle1" component="h4" sx={{ fontWeight: 600 }}>Make a team</Typography>
+      <Typography variant="subtitle1" component="h4" sx={{ fontWeight: 600 }}>{t('settings.users.makeTeam.title')}</Typography>
       <Box component="form" onSubmit={submit} sx={{ display: 'flex', flexDirection: 'column', gap: 2, maxWidth: 480 }}>
-        <TextField label="Team name" value={name} disabled={busy} onChange={event => setName(event.target.value)} />
-        <TextField select label="First owner (optional)" value={ownerId} disabled={busy}
-          helperText="The owner can add people and make workspaces for the team. You can manage every team anyway."
+        <TextField label={t('settings.users.makeTeam.name')} value={name} disabled={busy} onChange={event => setName(event.target.value)} />
+        <TextField select label={t('settings.users.makeTeam.firstOwner')} value={ownerId} disabled={busy}
+          helperText={t('settings.users.makeTeam.firstOwnerHelp')}
           slotProps={{ select: { native: true } }} onChange={event => setOwnerId(event.target.value)}>
-          <option value="">Nobody yet</option>
+          <option value="">{t('settings.users.makeTeam.nobody')}</option>
           {people.map(person => <option key={person.id} value={person.id}>{person.displayName} ({person.name})</option>)}
         </TextField>
         <Box>
-          <Button type="submit" variant="contained" disabled={busy}>Make team</Button>
+          <Button type="submit" variant="contained" disabled={busy}>{t('settings.users.makeTeam.submit')}</Button>
         </Box>
       </Box>
       <NoticeAlert notice={notice} />
@@ -981,21 +1035,18 @@ function MakeTeamForm({ people, reload }: { people: TeamCandidate[]; reload: () 
  * make and delete teams.
  */
 function TeamsPanel({ teams, isAdmin, reload }: { teams: TeamsList; isAdmin: boolean; reload: () => void }) {
+  const { t } = useI18n();
   const [notice, setNotice] = useState<Notice | null>(null);
   const invitations = teams.teams.filter(team => team.myState === 'invited');
   const shown = teams.teams.filter(team => team.myState === 'member' || (isAdmin && team.myState === null));
   return (
     <Stack spacing={1.5}>
-      <Typography variant="h6" component="h3">Teams</Typography>
-      <Typography variant="body2" color="text.secondary">
-        A team owns its own workspaces, and everyone in the team can open them. Owners can do everything, also manage
-        the team. Members can change and run things. Viewers can only look. Only owners and admins can show saved keys
-        and passwords.
-      </Typography>
+      <Typography variant="h6" component="h3">{t('settings.users.teams.title')}</Typography>
+      <Typography variant="body2" color="text.secondary">{t('settings.users.teams.intro')}</Typography>
       {invitations.map(team => <InvitationNotice key={team.id} team={team} reload={reload} />)}
       {shown.length === 0 && (
         <Typography variant="body2">
-          {isAdmin ? 'There are no teams yet.' : 'You are not in a team yet. An admin or a team owner can add you.'}
+          {t(isAdmin ? 'settings.users.teams.none' : 'settings.users.teams.notInTeam')}
         </Typography>
       )}
       {shown.map(team => (
@@ -1008,6 +1059,7 @@ function TeamsPanel({ teams, isAdmin, reload }: { teams: TeamsList; isAdmin: boo
 }
 
 function TurnOffPanel({ reloadPage }: { reloadPage: () => void }) {
+  const { t } = useI18n();
   const { busy, notice, send } = useAccountRequest();
   const [confirming, setConfirming] = useState(false);
   const turnOff = async () => {
@@ -1016,18 +1068,17 @@ function TurnOffPanel({ reloadPage }: { reloadPage: () => void }) {
   };
   return (
     <Stack spacing={1.5}>
-      <Typography variant="h6" component="h3">Turn off sign-in</Typography>
+      <Typography variant="h6" component="h3">{t('settings.users.turnOff.title')}</Typography>
       {confirming
         ? (
           <Alert severity="warning">
             <Stack spacing={1}>
-              <span>
-                Nothing is deleted. Everyone is signed out, and FLUJO works without sign-in again, as before. People and
-                workspace owners are kept in case you turn it on again.
-              </span>
+              <span>{t('settings.users.turnOff.confirm')}</span>
               <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                <Button color="warning" variant="contained" disabled={busy} onClick={() => void turnOff()}>Yes, turn it off</Button>
-                <Button disabled={busy} onClick={() => setConfirming(false)}>Cancel</Button>
+                <Button color="warning" variant="contained" disabled={busy} onClick={() => void turnOff()}>
+                  {t('settings.users.turnOff.yes')}
+                </Button>
+                <Button disabled={busy} onClick={() => setConfirming(false)}>{t('settings.users.cancel')}</Button>
               </Box>
             </Stack>
           </Alert>
@@ -1035,7 +1086,7 @@ function TurnOffPanel({ reloadPage }: { reloadPage: () => void }) {
         : (
           <Box>
             <Button color="warning" variant="outlined" onClick={() => setConfirming(true)}>
-              Turn off sign-in for several people
+              {t('settings.users.turnOff.open')}
             </Button>
           </Box>
         )}
@@ -1054,6 +1105,7 @@ function reloadWholePage() {
  * the page so every part of the app checks sign-in again.
  */
 export default function UserAccountsSettings({ reloadPage = reloadWholePage }: { reloadPage?: () => void }) {
+  const { t } = useI18n();
   const [reloadKey, setReloadKey] = useState(0);
   const [loaded, setLoaded] = useState<Loaded>({ kind: 'loading' });
   const reload = useCallback(() => setReloadKey(key => key + 1), []);
@@ -1062,32 +1114,35 @@ export default function UserAccountsSettings({ reloadPage = reloadWholePage }: {
     const controller = new AbortController();
     loadAccounts(controller.signal)
       .then(result => { if (!controller.signal.aborted) setLoaded(result); })
-      .catch(() => { if (!controller.signal.aborted) setLoaded({ kind: 'failed', message: UNREACHABLE }); });
+      .catch(() => { if (!controller.signal.aborted) setLoaded({ kind: 'unreachable' }); });
     return () => controller.abort();
   }, [reloadKey]);
 
-  if (loaded.kind === 'loading') return <Typography role="status">Loading…</Typography>;
-  if (loaded.kind === 'failed') {
+  if (loaded.kind === 'loading') return <Typography role="status">{t('settings.users.loading')}</Typography>;
+  if (loaded.kind === 'failed' || loaded.kind === 'unreachable') {
     return (
       <Stack spacing={1.5}>
-        <Alert severity="error">{loaded.message}</Alert>
-        <Box><Button variant="outlined" onClick={reload}>Try again</Button></Box>
+        <Alert severity="error">
+          {loaded.kind === 'unreachable' ? t('settings.users.unreachable') : loaded.message ?? t('settings.users.failed')}
+        </Alert>
+        <Box><Button variant="outlined" onClick={reload}>{t('settings.users.tryAgain')}</Button></Box>
       </Stack>
     );
   }
-  if (loaded.mode === 'damaged') return <Alert severity="error">{DAMAGED}</Alert>;
+  if (loaded.mode === 'damaged') return <Alert severity="error">{t('settings.users.damaged')}</Alert>;
   if (loaded.mode === 'off') return <TurnOnForm reloadPage={reloadPage} />;
   if (!loaded.user) {
     return (
       <Alert severity="info">
-        Sign-in for several people is on. <Link href="/owner/login?returnTo=%2Fsettings">Sign in</Link> to manage it.
+        <Trans message="settings.users.signInToManage"
+          values={{ signIn: <Link href="/owner/login?returnTo=%2Fsettings">{t('settings.users.signInLink')}</Link> }} />
       </Alert>
     );
   }
   return (
     <Stack spacing={4}>
       <SignedInPanel user={loaded.user} />
-      {loaded.problem && <Alert severity="error">{loaded.problem}</Alert>}
+      {loaded.problem && <Alert severity="error">{loaded.problem.message ?? t('settings.users.failed')}</Alert>}
       <TokensPanel tokens={loaded.tokens} loadedAt={loaded.loadedAt} reload={reload} />
       {loaded.teams && <TeamsPanel teams={loaded.teams} isAdmin={loaded.user.role === 'admin'} reload={reload} />}
       {loaded.people && (
