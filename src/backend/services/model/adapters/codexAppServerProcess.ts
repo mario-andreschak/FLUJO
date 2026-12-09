@@ -1,13 +1,18 @@
 import { spawn } from 'node:child_process';
+import { performance } from 'node:perf_hooks';
 import { killProcessTree } from '@/utils/process/killProcessTree';
+import { createProgressSignal } from '@/utils/progressWait';
+import { settleChildProcess, type ChildExit } from '@/utils/process/settleChildProcess';
 import { assertHostAccess } from '@/backend/services/accounts/hostAccess';
 import { captureRuntimeChildIdentity, probeRuntimeProcessIdentity, type RuntimeProcessIdentity } from '@/backend/services/enduringAgents/runtimeLock';
 
 export interface CodexOwnedProcessRegistration {
   readonly identity: Readonly<RuntimeProcessIdentity>;
   requestStop(): void;
-  readonly exit: Promise<Readonly<{code: number | null; signal: NodeJS.Signals | null}>>;
+  readonly exit: Promise<ChildExit>;
   readonly close: Promise<void>;
+  /** Exit and pipe close, bounded: a silent child's process tree is ended (settleChildProcess). */
+  settle(): Promise<ChildExit>;
 }
 
 const registrationRoot = globalThis as typeof globalThis & { __flujoCodexOwnedRegistrations?: WeakMap<object, object> };
@@ -61,6 +66,8 @@ export async function startOwnedCodexAppServer(input: {
   if(!Number.isInteger(admissionTimeoutMs) || admissionTimeoutMs<1 || admissionTimeoutMs>30000)throw new Error('Invalid Codex admission timeout.');
   // Codex starts helpers of its own (git, tool servers). On POSIX it leads its
   // own process group so a forced stop reaches them; Windows stops the tree.
+  const spawnedAt = performance.now();
+  const progress = createProgressSignal();
   const child = spawn(input.executable, input.args ?? ['app-server', '--stdio'], {
     env: input.env, cwd: input.cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32',
   });
@@ -77,8 +84,8 @@ export async function startOwnedCodexAppServer(input: {
     for (const entry of pending.values()) {clearTimeout(entry.timer);entry.reject(error);}
     pending.clear();
   };
-  const exit = new Promise<Readonly<{code: number | null; signal: NodeJS.Signals | null}>>(resolve => {
-    child.once('exit', (code, signal) => {exited=true;resolve(Object.freeze({code,signal}));});
+  const exit = new Promise<ChildExit>(resolve => {
+    child.once('exit', (code, signal) => {exited=true;progress.advance();resolve(Object.freeze({code,signal}));});
   });
   let cancelEscalation: (() => void) | undefined;
   const close = new Promise<void>(resolve => child.once('close', () => {
@@ -99,7 +106,7 @@ export async function startOwnedCodexAppServer(input: {
   child.on('error', error => {rejectPending(error);requestStop();});
   child.stdin.on('error', error => {rejectPending(error);requestStop();});
   // Drain diagnostics without forwarding auth, arguments or unbounded output.
-  child.stderr.on('data', () => {});
+  child.stderr.on('data', () => progress.advance());
   const write = (message: Message) => {
     if (!registered || exited || closed || stopping || input.signal?.aborted) throw unavailable();
     const bytes = Buffer.from(JSON.stringify(message)+'\n');
@@ -107,6 +114,7 @@ export async function startOwnedCodexAppServer(input: {
     child.stdin.write(bytes);
   };
   child.stdout.on('data', (chunk: Buffer) => {
+    progress.advance();
     // Child output is not authority: unsolicited frames before admission or
     // after refusal must never reach a callback, even in one coalesced chunk.
     if (!registered || exited || closed || stopping || input.signal?.aborted) {
@@ -208,7 +216,9 @@ export async function startOwnedCodexAppServer(input: {
     // that entire sequence here would multiply exhausted OS probes by three.
     const identity=Object.freeze(await captureRuntimeChildIdentity(child.pid!));
     if (exited || closed || stopping || input.signal?.aborted) throw unavailable();
-    const registration=Object.freeze({identity,requestStop,exit,close});
+    const startupMs=performance.now()-spawnedAt;
+    const registration=Object.freeze({identity,requestStop,exit,close,
+      settle:()=>settleChildProcess(child,{what:'Codex app-server process',exit,close,startupMs,progress})});
     registrations.set(registration,input.owner);
     probes.set(registration,async()=>{
       if(exited||closed||stopping||input.signal?.aborted)return false;

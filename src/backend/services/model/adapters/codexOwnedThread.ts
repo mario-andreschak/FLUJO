@@ -150,8 +150,7 @@ export function createOwnedCodexThread(input: {
         } finally {
           try {
             await child.stop();
-            const outcome = await child.registration.exit;
-            await child.registration.close;
+            const outcome = await child.registration.settle();
             closed = true;
             if (outcome.code !== 0 || outcome.signal) return unavailable();
           } catch (closureError) {

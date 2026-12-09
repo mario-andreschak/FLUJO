@@ -90,7 +90,7 @@ export async function qualifyCodexNativeInventory(input:{executable:string;catal
       if(event.type==='turn.failed'||event.type==='error')throw refused();
     }
     if(!completed||posts!==2||!denied||inventories.length!==2||!registration)throw refused();
-    await thread.close();const exit=await registration.exit;await registration.close;
+    await thread.close();const exit=await registration.settle();
     await input.assertCurrent();input.signal.throwIfAborted();
     return {kind:'offline-pinned-binary-inventory',posts,advertisedTools:inventories[0],forcedCalls:probes,
       forcedCallsDenied:true,processIdentity:registration.identity,exit,closeObserved:true,

@@ -104,6 +104,6 @@ export async function collectClaudeAccountAllowance(credential: string, options:
     releaseInput(); query?.close(); controller.abort();
     // Hold ownership until the SDK's child and its pipes have actually closed.
     if (query && !registration) await owned.ready.catch(() => {});
-    if (registration) await registration.close;
+    if (registration) await registration.settle();
   }
 }

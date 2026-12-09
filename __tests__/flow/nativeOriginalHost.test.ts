@@ -145,6 +145,7 @@ const activeDispatchers = new Set<{ dispatcher: PersonaFlowDispatcher; personaId
 let fixtureCleanupStarted = false;
 let beforePrompt: (() => Promise<void>) | undefined;
 let emitHandoff = false;
+let pipeHolderPidFile: string | undefined;
 let codexHandoffQueuedItem = false;
 let afterHandoffStop: (() => Promise<void>) | undefined;
 let afterPrompt: (() => Promise<void>) | undefined;
@@ -261,6 +262,7 @@ beforeEach(async () => {
   process.env.FLUJO_DATA_DIR = directory;
   selectedModel = { ...modelFixture };
   promptCount = 0; children = []; childCloses = []; beforePrompt = undefined; emitHandoff = false; afterHandoffStop = undefined;
+  pipeHolderPidFile = undefined;
   afterPrompt = undefined; transcriptText = 'done';
   lateResultFirst = false; offeredLateUsage = undefined;
   observedPrompt = undefined;
@@ -273,7 +275,11 @@ beforeEach(async () => {
   }) => {
     if (fixtureCleanupStarted) throw new Error('Native fixture is closing.');
     const forwarded = new AbortController();
-    const childScript = emitHandoff
+    const pipeHolder = pipeHolderPidFile
+      && `require("node:fs").writeFileSync(${JSON.stringify(pipeHolderPidFile)},String(process.pid));setTimeout(()=>{},600000)`;
+    const childScript = pipeHolder
+      ? `process.stdin.resume();process.stdin.on("end",()=>{require("node:child_process").spawn(process.execPath,["-e",${JSON.stringify(pipeHolder)}],{stdio:["ignore",process.stdout,process.stderr],windowsHide:true});process.exit(0)});`
+      : emitHandoff
       ? 'process.stdin.resume();process.stdin.on("end",()=>{require("node:child_process").spawn(process.execPath,["-e","setTimeout(()=>{},700)"],{stdio:["ignore",process.stdout,process.stderr],windowsHide:true});process.exit(0)});'
       : 'process.stdin.resume();process.stdin.on("end",()=>setTimeout(()=>process.exit(0),150));';
     const child = options.spawnClaudeCodeProcess({ command: process.execPath,
@@ -1207,6 +1213,24 @@ describe('Original host with real Persona lease and actual child / offline SDK e
         `${reservation.invocationId}.outcome.json`), 'utf8'))).toMatchObject({
         archiveVersion: 2, dispatchId: reservation.invocationId, outcome: 'completed' });
     }, 'no-handoff');
+  }, NATIVE_CASE_CEILING_MS);
+
+  it('releases a Claude Original whose leftover helper keeps the output pipes open after it exits (#1675)', async () => {
+    const holderDir = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-pipe-holder-'));
+    pipeHolderPidFile = path.join(holderDir, 'pid');
+    try {
+      await withClaim(async () => undefined, async () => {
+        phase('claim settled');
+        const reservation = (await ledger()).reservations[0];
+        // Released is what admits the next turn of this conversation.
+        expect(reservation).toMatchObject({ state: 'released', exit: { code: 0, signal: null } });
+        await expect(childCloses[0]).resolves.toBeUndefined();
+      }, 'no-handoff');
+    } finally {
+      const holder = Number(await fs.readFile(pipeHolderPidFile, 'utf8').catch(() => ''));
+      if (holder) try { process.kill(holder); } catch { /* already ended by the bounded settle */ }
+      await fs.rm(holderDir, { recursive: true, force: true });
+    }
   }, NATIVE_CASE_CEILING_MS);
 
   it('routes an ordinary Core handoff only after the original owned SDK child exits and its pipes close', async () => {
