@@ -21,7 +21,7 @@ The policy values are checked-in constants in `compactRuntime.ts`. They are deli
 
 Age and rank are joined by OR: an eligible record is compacted when its timestamp is strictly older than the cutoff (`timestamp < now - retentionMs`) or its zero-based newest-first rank is at least the configured cap. A record exactly at the cutoff remains detailed. Equal timestamps are ordered by descending record ID, which makes repeated sweeps deterministic.
 
-A record is rewritten only when nothing unfinished still uses it, its cleaned-up form passes the stored schema with every identity field unchanged, and it gets smaller. Each sweep writes at most 100 records per collection and Persona. Partial sweeps are safe to retry because compacted records are excluded from later writes.
+A record is rewritten only when nothing unfinished still uses it and its cleaned-up form passes the stored schema with every identity field unchanged. Size does not matter: a record with little detail grows slightly when it gains its marker, and skipping it would keep it detailed forever (#1658). Each sweep writes at most 100 records per collection and Persona. Partial sweeps are safe to retry because compacted records are excluded from later writes.
 
 ## Execution and persistence
 

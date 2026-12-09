@@ -56,9 +56,11 @@ An anomaly is stored the moment it is found. Every write re-reads the stored
 state first, so a running cleanup in any process stops before its next write.
 Nothing needs a restart: the next clean week switches cleanup on again.
 
-**Never rewritten**, whatever the mode: a record still in use, a record whose
-cleaned-up form is invalid, and a record that would not get smaller (a mailbox
-item with a short summary grows, because it gains a fingerprint). In-progress
+**Never rewritten**, whatever the mode: a record still in use and a record whose
+cleaned-up form is invalid. A record that would not get smaller is still
+cleaned up (a mailbox item with a short summary grows a little, because it
+gains a fingerprint): skipping it kept it detailed forever, so a long-running
+Persona's detailed records grew past their limits (#1658). In-progress
 states are not candidates at all: a coalesced input whose delivery is pending
 (it returns to the queue when its target ends) and a dispatch whose projections
 are not settled yet.

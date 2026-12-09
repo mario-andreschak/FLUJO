@@ -62,8 +62,6 @@ export interface RetentionPlan<T> {
   inUse: number;
   /** Old enough, but the cleaned-up form would not be valid. */
   invalid: number;
-  /** Old enough, but cleaning up would not make the record smaller. */
-  notSmaller: number;
   alreadyCompacted: number;
   /** Candidates left for a later sweep by the write cap. */
   overCap: number;
@@ -93,8 +91,10 @@ function serializedBytes(value: unknown): number {
 
 /**
  * Build the deterministic age/rank plan without performing persistence.
- * A record is rewritten only when nothing still uses it, its cleaned-up form
- * is valid, and it gets smaller.
+ * A record is rewritten only when nothing still uses it and its cleaned-up
+ * form is valid. Size is no reason to keep one detailed: a record with little
+ * detail grows slightly when it gains its marker, but skipping it would leave
+ * it detailed forever and the detailed count would grow without a bound.
  */
 export function planRetention<T extends { id: string }>(
   records: readonly T[],
@@ -113,7 +113,6 @@ export function planRetention<T extends { id: string }>(
   const writeSet: RetentionCandidate<T>[] = [];
   let inUse = 0;
   let invalid = 0;
-  let notSmaller = 0;
 
   for (const [rank, record] of uncompacted.entries()) {
     const expired = policy.timestampOf(record) < cutoff;
@@ -128,19 +127,13 @@ export function planRetention<T extends { id: string }>(
       invalid += 1;
       continue;
     }
-    const bytesBefore = serializedBytes(record);
-    const bytesAfter = serializedBytes(projected);
-    if (bytesAfter >= bytesBefore) {
-      notSmaller += 1;
-      continue;
-    }
     writeSet.push({
       record,
       projected,
       rank,
       reason: expired && beyondDetailedLimit ? 'age-and-rank' : expired ? 'age' : 'rank',
-      bytesBefore,
-      bytesAfter,
+      bytesBefore: serializedBytes(record),
+      bytesAfter: serializedBytes(projected),
     });
   }
 
@@ -159,7 +152,6 @@ export function planRetention<T extends { id: string }>(
     candidates,
     inUse,
     invalid,
-    notSmaller,
     alreadyCompacted,
     overCap: writeSet.length - candidates.length,
     remaining: uncompacted.length,

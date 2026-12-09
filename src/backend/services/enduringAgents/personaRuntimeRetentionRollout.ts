@@ -62,7 +62,6 @@ export interface PersonaRuntimeRetentionCollectionTotals {
   candidates: number;
   inUse: number;
   invalid: number;
-  notSmaller: number;
   alreadyCompacted: number;
   overCap: number;
   selected: number;
@@ -107,7 +106,6 @@ function emptyTotals(): PersonaRuntimeRetentionCollectionTotals {
     candidates: 0,
     inUse: 0,
     invalid: 0,
-    notSmaller: 0,
     alreadyCompacted: 0,
     overCap: 0,
     selected: 0,
@@ -245,7 +243,6 @@ class Sweep {
     totals.candidates += plan.candidateCount;
     totals.inUse += plan.inUse;
     totals.invalid += plan.invalid;
-    totals.notSmaller += plan.notSmaller;
     totals.alreadyCompacted += plan.alreadyCompacted;
     totals.overCap += plan.overCap;
     totals.selected += execution.selected;
