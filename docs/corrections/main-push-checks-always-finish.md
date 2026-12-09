@@ -9,8 +9,8 @@ started a full 13-job check, and they piled up: on Dec 9 eight waited, and
 
 What is guaranteed now:
 
-- A version commit's check (`Bump version to …`), every rerun and every manual
-  run has a group of its own. Nothing cancels or replaces it.
+- A version commit's check (`Bump version to …`), every rerun of a main check and
+  every manual run has a group of its own. Nothing cancels or replaces it.
 - A running main check is never cancelled.
 - All other main pushes share one group, so at most one of them waits. A newer
   merge replaces only the waiting one. Only main's newest commit needs a check.

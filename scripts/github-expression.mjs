@@ -21,7 +21,13 @@ function tokenize(source) {
 }
 
 const truthy = (value) => !(value === false || value === null || value === undefined || value === 0 || value === '' || Number.isNaN(value));
-const toNumber = (value) => (value === null || value === undefined || value === '' ? 0 : value === true ? 1 : value === false ? 0 : Number(value));
+const JSON_NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+function toNumber(value) {
+  if (value === null || value === undefined || value === '' || value === false) return 0;
+  if (value === true) return 1;
+  if (typeof value === 'number') return value;
+  return typeof value === 'string' && JSON_NUMBER.test(value) ? Number(value) : NaN;
+}
 const text = (value) => (value === null || value === undefined ? '' : String(value));
 
 function equal(left, right) {
@@ -30,6 +36,7 @@ function equal(left, right) {
   return toNumber(left) === toNumber(right);
 }
 
+// Each function takes exactly two arguments, as GitHub requires.
 const FUNCTIONS = {
   startswith: (value, prefix) => text(value).toLowerCase().startsWith(text(prefix).toLowerCase()),
   endswith: (value, suffix) => text(value).toLowerCase().endsWith(text(suffix).toLowerCase()),
@@ -44,7 +51,19 @@ function evaluateExpression(source, context) {
     if (!peek(op)) throw new Error(`The expression "${source}" is missing "${op}".`);
     index += 1;
   };
-  const lookup = (path) => path.split('.').reduce((value, key) => (value == null ? undefined : value[key]), context);
+  // Names are read without regard to case, as GitHub does. A name the simulated run lacks is refused,
+  // except inside github.event, whose fields differ from one event to the next.
+  const lookup = (path) => {
+    const keys = path.split('.');
+    let value = context;
+    keys.forEach((key, depth) => {
+      const found = value !== null && typeof value === 'object' ? Object.keys(value).find((name) => name.toLowerCase() === key.toLowerCase()) : undefined;
+      if (found !== undefined) value = value[found];
+      else if (depth >= 2 && keys[0].toLowerCase() === 'github' && keys[1].toLowerCase() === 'event') value = null;
+      else throw new Error(`The expression "${source}" reads ${path}, which this check cannot evaluate.`);
+    });
+    return value;
+  };
   const primary = () => {
     const token = tokens[index++];
     if (!token) throw new Error(`The expression "${source}" ends too early.`);
@@ -70,6 +89,7 @@ function evaluateExpression(source, context) {
           if (!peek(')')) expect(',');
         }
         expect(')');
+        if (args.length !== 2) throw new Error(`The expression "${source}" calls ${token.name} with ${args.length} arguments instead of 2.`);
         return fn(...args);
       }
       return lookup(token.name);

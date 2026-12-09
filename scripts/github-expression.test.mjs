@@ -18,8 +18,15 @@ test('comparisons ignore case and compare a number with its text', () => {
 
 test('text around an expression makes the result text', () => {
   assert.equal(evaluateWorkflowValue("verify-${{ github.run_attempt != '1' }}-${{ github.run_id }}", { github }), 'verify-false-42');
-  assert.equal(evaluateWorkflowValue('${{ github.missing.deeper }}x', { github }), 'x');
+  assert.equal(evaluateWorkflowValue('${{ github.event.pull_request.number }}x', { github }), 'x');
   assert.equal(evaluateWorkflowValue(true, { github }), true);
+});
+
+test('names ignore case, and only JSON-style text counts as a number', () => {
+  assert.equal(evaluateWorkflowValue('${{ GitHub.Run_ID }}', { github }), '42');
+  assert.equal(evaluateWorkflowValue("${{ ' 1 ' == 1 }}", { github }), false);
+  assert.equal(evaluateWorkflowValue("${{ '0x1' == 1 }}", { github }), false);
+  assert.equal(evaluateWorkflowValue("${{ '1e0' == 1 }}", { github }), true);
 });
 
 test('quotes inside a string are doubled', () => {
@@ -30,5 +37,8 @@ test('anything this check cannot read is refused, never guessed', () => {
   assert.throws(() => evaluateWorkflowValue("${{ format('{0}', github.run_id) }}", { github }), /cannot evaluate/);
   assert.throws(() => evaluateWorkflowValue('${{ github.run_id > 1 }}', { github }), /cannot read/);
   assert.throws(() => evaluateWorkflowValue('${{ (github.run_id }}', { github }), /missing/);
+  assert.throws(() => evaluateWorkflowValue('${{ github.missing }}', { github }), /reads github.missing, which this check cannot evaluate/);
+  assert.throws(() => evaluateWorkflowValue('${{ vars.GROUP }}', { github }), /reads vars.GROUP/);
+  assert.throws(() => evaluateWorkflowValue("${{ startsWith(github.event_name) }}", { github }), /1 arguments instead of 2/);
   assert.throws(() => evaluateWorkflowValue('${{ github.run_id github.head_ref }}', { github }), /more after its end/);
 });

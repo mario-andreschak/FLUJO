@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs, { readFileSync } from 'node:fs';
 import test from 'node:test';
 import YAML from 'yaml';
-import { requireSuccessfulVerification, selectVerificationRun, validatePublicationContext, validateVerificationWorkflow, watchVerificationRun } from './require-release-verification.mjs';
+import { requireSuccessfulVerification, selectVerificationRun, validatePublicationContext, validateVerificationWorkflow, wasReplacedByNewerMerge, watchVerificationRun } from './require-release-verification.mjs';
 import { REQUIRED_CHECK_NAMES } from './verification-contract.mjs';
 import { assertMainCheckConcurrency } from './required-check-workflow.mjs';
 
@@ -264,6 +264,30 @@ test('a waiting check that a newer merge replaced is started again, in full, wit
   assert.deepEqual(reruns, [true, false, false]);
   assert.match(gh.calls.reports[0], /^Exact-commit verification 100 was waiting when a newer merge to main replaced it; starting all of its jobs again\.$/);
   assert.match(gh.calls.reports[2], /attempt 3 of 3\)\.$/);
+});
+
+test('a restarted check that then fails keeps its retries, even in a resumed release run', async () => {
+  const gh = flakyMain([failed(2), running(3), passed(3)]);
+  const id = await requireSuccessfulVerification({ revision, workflowId, maxAttempts: 3, ...gh, firstTryNeverRan: async () => true });
+  assert.equal(id, valid.databaseId);
+  assert.match(gh.calls.reports[0], /attempt 2 of 3\)\.$/);
+});
+
+// Real runs: 48187347169 waited, and 48187367201 (an ordinary merge) replaced it on Dec 8.
+const waitingRun = { databaseId: 48187347169 };
+const replacedAt = { updated_at: '2026-12-08T23:30:43Z' };
+const replacing = { databaseId: 48187367201, displayTitle: 'Smooth newcomer rough edges (#1569) (#1606)', createdAt: '2026-12-08T23:30:42Z' };
+const replacedBy = (runs, { noJobs = true, run = replacedAt } = {}) => wasReplacedByNewerMerge(waitingRun, {
+  firstTryNeverRan: async () => noJobs, readRun: async () => run, listMainPushRuns: async () => runs,
+});
+
+test('a waiting check counts as replaced only by an ordinary merge created by the time it was cancelled', async () => {
+  assert.equal(await replacedBy([replacing]), true);
+  assert.equal(await replacedBy([replacing], { noJobs: false }), false, 'a check that started jobs was stopped some other way');
+  assert.equal(await replacedBy([{ ...replacing, displayTitle: 'Bump version to 3.49.6 (#1700)' }]), false, 'a version commit has its own group');
+  assert.equal(await replacedBy([{ ...replacing, createdAt: '2026-12-08T23:45:00Z' }]), false, 'a merge after a cancel did not cause it');
+  assert.equal(await replacedBy([{ ...replacing, databaseId: 48187000000 }]), false, 'an older run cannot replace a newer one');
+  assert.equal(await replacedBy([replacing], { run: {} }), false);
 });
 
 test('a replaced check is not started again while a release hold is open', async () => {
