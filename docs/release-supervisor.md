@@ -18,7 +18,7 @@ it again is always safe, and a fix to the supervisor merged into main takes effe
   dropped.
 
 For each version it acts on the run that wrote to npm, if there is one, otherwise on the newest run.
-It never acts on two runs of one version.
+It never acts on two runs of one version. After each rerun it waits until GitHub shows the new attempt, and a run already past the attempt it planned for is not rerun again.
 
 ## What it does
 
