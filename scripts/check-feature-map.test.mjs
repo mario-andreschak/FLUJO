@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkFeatureMap, checkStepFiles, pageRoutes, parseEntry, SECTIONS } from './check-feature-map.mjs';
+import { checkConditionalSteps, checkFeatureMap, checkStepFiles, pageRoutes, parseEntry, SECTIONS } from './check-feature-map.mjs';
 
 const entry = (title, routes, sections = SECTIONS) => [
   `# ${title}`,
@@ -61,4 +61,20 @@ test('step files run only through the one bullet that names them, and must be va
   assert.match(twice.join('\n'), /is named by .*\("One"\) and .*\("Two"\)/);
   const broken = checkStepFiles([{ name: 'apps.md', content: driving(named('Drop', 'gone.json')) }], [], () => { throw new Error('the step file does not exist'); });
   assert.match(broken.join('\n'), /apps\.md \("Drop"\): the step file does not exist/);
+});
+
+const drivingEntry = (bullet) => [
+  '# Waves', '', 'Routes: `/waves`', '', 'One page.', '',
+  '## Driving it with flujo-drive', '', bullet, '', '## Gotchas', '', '- None.',
+].join('\n');
+
+test('a driving step that works only under a condition must say "(needs …)", or the release sweep runs it anyway', () => {
+  const conditional = drivingEntry('- **Check the FACTORY view** (only on an instance started with the FACTORY settings): `node scripts/flujo-drive.mjs click /waves --role button --name "FACTORY swarm"`.');
+  const [problem, ...rest] = checkConditionalSteps([{ name: 'waves.md', content: conditional }]);
+  assert.deepEqual(rest, []);
+  assert.match(problem, /waves\.md \("Check the FACTORY view"\)/);
+  assert.match(problem, /\(needs …\)/);
+  const marked = drivingEntry('- **Check the FACTORY view** (needs a FLUJO started with the FACTORY settings): `node scripts/flujo-drive.mjs click /waves --role button --name "FACTORY swarm"`.');
+  const note = drivingEntry('- **Build and save** (one session, because a draft is lost between commands): `node scripts/flujo-drive.mjs open /waves`.');
+  assert.deepEqual(checkConditionalSteps([{ name: 'waves.md', content: marked }, { name: 'other.md', content: note }]), []);
 });

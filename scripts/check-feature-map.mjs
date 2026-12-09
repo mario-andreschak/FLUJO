@@ -3,7 +3,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { STEP_FILE_DIR, parseEntryChecks, readStepFile } from './release-sweep/steps.mjs';
+import { STEP_FILE_DIR, drivingBullets, parseEntryChecks, readStepFile } from './release-sweep/steps.mjs';
 
 export const MAP_DIR = 'docs/feature-map';
 export const SECTIONS = ['Sub-features', 'How to get to it (user POV)', 'Driving it with flujo-drive', 'Gotchas'];
@@ -98,6 +98,21 @@ export function checkSweepCoverage(entries, readSteps) {
       + `\`node scripts/flujo-drive.mjs open <route>\` (see "Steps the release sweep can run" in ${MAP_DIR}/README.md).`);
 }
 
+const CONDITIONAL_ASIDE = /^- \*\*(.+?)\*\*\s*\(\s*((?:only|requires?|if|when|unless|once)\b[^)]*)\)/i;
+
+/**
+ * The release sweep skips a driving step only when "(needs …)" follows its bold label; any other
+ * wording of a condition ("only on …", "when …") lets the sweep run it on a fresh instance and fail.
+ */
+export function checkConditionalSteps(entries) {
+  return entries.flatMap(({ name, content }) => drivingBullets(content).bullets.flatMap((bullet) => {
+    const match = CONDITIONAL_ASIDE.exec(bullet.trim());
+    return match ? [`${MAP_DIR}/${name} ("${match[1].replace(/:$/, '')}"): "(${match[2].trim()})" says when this step works, `
+      + 'but the release sweep only skips steps marked "(needs …)", so it runs this one on a fresh instance. '
+      + `Start the parentheses with "needs", for example "(needs ${match[2].trim().replace(/^\w+\s+(?:on|with|in)?\s*/i, '')})".`] : [];
+  }));
+}
+
 export function findPages(directory, prefix = '') {
   const found = [];
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
@@ -118,6 +133,7 @@ export function run({ cwd = process.cwd(), log = console.log, error = console.er
   const stepProblems = checkStepFiles(entries, stepFiles, readSteps);
   const problems = [
     ...checkFeatureMap(routes, entries, readFileSync(path.join(mapDir, 'README.md'), 'utf8')),
+    ...checkConditionalSteps(entries),
     ...stepProblems,
     ...(stepProblems.length ? [] : checkSweepCoverage(entries, readSteps)),
   ];
