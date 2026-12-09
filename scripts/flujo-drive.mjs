@@ -225,7 +225,25 @@ export function startupProblem(logText) {
     + 'the launcher then picks a size that fits this computer.';
 }
 
-function readLog(file) {
+const STARTUP_FAILED = 'workspace initialization failed';
+const STARTUP_SUCCEEDED = 'Server startup: all workspaces initialized';
+export const STARTUP_RECOVERY_MS = 3 * 60_000;
+
+/**
+ * True while the last word in the log on starting the workspaces is a failure. The pages still
+ * answer, but MCP servers, automations and the startup checks never ran (#1642). FLUJO tries again
+ * on its own, so a failure followed by a success is fine.
+ */
+export function startupStillFailing(logText) {
+  return logText.lastIndexOf(STARTUP_FAILED) > logText.lastIndexOf(STARTUP_SUCCEEDED);
+}
+
+export function startupFailure(minutes) {
+  return `FLUJO answers, but starting its workspaces failed and had not worked ${minutes} minutes later, `
+    + 'so MCP servers and automations never started. Look for "workspace initialization failed" in the log.';
+}
+
+export function readLog(file) {
   try {
     return readFileSync(file, 'utf8');
   } catch {
@@ -337,14 +355,21 @@ async function launch(options, log) {
   const started = Date.now();
   const deadline = started + Number(options.timeout || 1800) * 1000;
   let minutes = 0;
+  let answeredAt;
   while (Date.now() < deadline) {
     if (!isAlive(child.pid)) throw new Error(`FLUJO exited during startup. Last log lines:\n${tail(logFile)}`);
     const problem = startupProblem(readLog(logFile));
     if (problem) throw new Error(`${problem} It is still running; use "stop".`);
     const { api, page } = await probe(baseUrl);
     if (api && page) {
-      log(`Ready: ${baseUrl}\nLog: ${logFile}`);
-      return 0;
+      if (!startupStillFailing(readLog(logFile))) {
+        log(`Ready: ${baseUrl}\nLog: ${logFile}`);
+        return 0;
+      }
+      answeredAt ??= Date.now();
+      if (Date.now() - answeredAt > STARTUP_RECOVERY_MS) {
+        throw new Error(`${startupFailure(STARTUP_RECOVERY_MS / 60_000)} It is still running; use "stop". Log: ${logFile}`);
+      }
     }
     if (Date.now() - started >= (minutes + 1) * 60_000) log(`Still ${mode === 'dev' ? 'compiling' : 'starting'} (${++minutes} min so far).`);
     await new Promise((resolve) => { setTimeout(resolve, 2_000); });

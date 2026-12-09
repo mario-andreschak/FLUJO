@@ -32,10 +32,12 @@ async function freePort() {
 
 const SERVER = `import http from 'node:http';
 if (process.argv[3] === 'ignore-ctrl-c') process.on('SIGINT', () => {});
-http.createServer((request, response) => {
+if (process.argv[3]?.startsWith('startup-')) console.error('Server startup: workspace initialization failed (attempt 1); trying again in 1 s');
+if (process.argv[3] === 'startup-recovers') setTimeout(() => console.log('Server startup: all workspaces initialized'), 1500);
+setTimeout(() => http.createServer((request, response) => {
   if (request.url === '/api/cwd') response.end(JSON.stringify({ success: true }));
   else response.end('<html><body>FLUJO</body></html>');
-}).listen(Number(process.argv[2]), '127.0.0.1');
+}).listen(Number(process.argv[2]), '127.0.0.1'), 300);
 `;
 
 test('the walkthrough follows every Linux and macOS step of the real guide, from clone to dev server and type check', () => {
@@ -134,6 +136,10 @@ test('a server step waits for the guide\'s address to answer, presses Ctrl+C and
   const restart = "console.log('Server is approaching the used memory threshold, restarting...')";
   const looping = { script: `node -e "${restart}; ${restart}; setTimeout(() => {}, 30000)"`, url: silent.url };
   await assert.rejects(runServerStep(looping, state, { logFile: path.join(dir, 'looping.log'), readyMs: 20_000, stopMs: 1_000 }), /ran out of memory while compiling/);
+  const recovers = { script: `node server.mjs ${port} startup-recovers`, url: step.url };
+  await runServerStep(recovers, state, { logFile: path.join(dir, 'recovers.log'), readyMs: 20_000, stopMs: 5_000, recoveryMs: 10_000 });
+  const broken = { script: `node server.mjs ${port} startup-fails`, url: step.url };
+  await assert.rejects(runServerStep(broken, state, { logFile: path.join(dir, 'broken.log'), readyMs: 20_000, stopMs: 5_000, recoveryMs: 3_000 }), /starting its workspaces failed/);
   const crashed = { script: 'node -e "process.exit(3)"', url: silent.url };
   await assert.rejects(runServerStep(crashed, state, { logFile: path.join(dir, 'crashed.log'), readyMs: 20_000, stopMs: 1_000 }), /stopped before it answered at http:\/\/127\.0\.0\.1:\d+\/ \(exit 3\)/);
 });

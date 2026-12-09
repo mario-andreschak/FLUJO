@@ -7,12 +7,34 @@
  * bundle. Importing it at module scope here is fine - the module itself only
  * runs in the Node.js runtime.
  */
-import { createLogger } from '@/utils/logger';
+import { createLogger, LOG_LEVEL } from '@/utils/logger';
 import { ensureWorkspaceLayoutReady } from '@/backend/services/workspace/migration';
 import { waitForWorkspaceLayoutReady } from '@/backend/services/workspace/layoutReadiness';
 import { assertOwnerStartup } from '@/backend/services/security/ownerStartup';
 
 const log = createLogger('instrumentation');
+const announce = createLogger('instrumentation', LOG_LEVEL.INFO);
+
+export const STARTUP_SUCCESS = 'Server startup: all workspaces initialized';
+const FIRST_RETRY_MS = 1_000;
+const LONGEST_RETRY_MS = 30_000;
+
+export function startupRetryDelay(failures: number): number {
+  return Math.min(LONGEST_RETRY_MS, FIRST_RETRY_MS * 2 ** Math.max(0, failures - 1));
+}
+
+async function untilItWorks(step: string, run: () => Promise<void>): Promise<void> {
+  for (let failures = 1; ; failures += 1) {
+    try {
+      await run();
+      return;
+    } catch (error) {
+      const wait = startupRetryDelay(failures);
+      log.error(`Server startup: ${step} failed (attempt ${failures}); trying again in ${wait / 1000} s`, error);
+      await new Promise(resolve => { setTimeout(resolve, wait).unref?.(); });
+    }
+  }
+}
 
 export async function initializeNodeRuntime(): Promise<void> {
   await assertOwnerStartup();
@@ -32,21 +54,22 @@ export async function initializeNodeRuntime(): Promise<void> {
 
   // A failed preparation is tried again on its own (#1452); the startup sweep
   // waits for the attempt that succeeds instead of giving up with the first.
-  void waitForWorkspaceLayoutReady({ deadline: Number.POSITIVE_INFINITY }).then(async () => {
+  void waitForWorkspaceLayoutReady({ deadline: Number.POSITIVE_INFINITY }).then(() => {
     // MCP Apps (#97): bring up the separate-origin sandbox proxy listener only
     // after the storage barrier. If its port is unavailable, the main app stays
     // usable and reports the sandbox error normally.
-    try {
+    void untilItWorks('MCP Apps sandbox proxy start', async () => {
       const { startSandboxServer } = await import('@/backend/mcpApps/sandboxServer');
       startSandboxServer();
-    } catch (error) {
-      log.error('Failed to start MCP Apps sandbox proxy', error);
-    }
+    });
 
     // Enumerating all workspaces ensures inactive workspaces still arm
     // automations; slow MCP connections do not hold Next's readiness gate open.
-    const { ensureAllWorkspacesInitialized } = await import('@/backend/init');
-    await ensureAllWorkspacesInitialized();
-    log.info('Server startup: all workspace initialization complete');
+    // In development the import can hit a chunk file that a parallel compile is
+    // still rewriting (#1642); the next attempt reads the finished file.
+    return untilItWorks('workspace initialization', async () => {
+      const { ensureAllWorkspacesInitialized } = await import('@/backend/init');
+      await ensureAllWorkspacesInitialized();
+    }).then(() => announce.info(STARTUP_SUCCESS));
   }).catch(error => log.error('Server startup: workspace initialization failed', error));
 }
