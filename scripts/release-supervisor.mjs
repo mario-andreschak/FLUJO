@@ -79,7 +79,7 @@ export const retryPause = (attempt) => RETRY_PAUSES_MS[Math.min(Math.max(attempt
  * The next steps for one version, from GitHub's own state alone, so running it again is always safe.
  * `v` is what readVersionFacts returns; every rule is in docs/release-supervisor.md.
  */
-export function planVersion(v, { now, mainSha, mainVersion }) {
+export function planVersion(v, { now, mainSha, mainVersion, complete = null }) {
   const actions = [];
   const problems = [];
   const say = (why, dueAt) => actions.push({ kind: 'wait', version: v.version, why, ...(dueAt ? { dueAt } : {}) });
@@ -91,6 +91,7 @@ export function planVersion(v, { now, mainSha, mainVersion }) {
   }
   const owner = releaseOwner(runs);
   const raced = owner && failed(owner) && owner.titleSha !== owner.sha && !everWrote;
+  if (supersededBy(v, complete)) return planSuperseded(actions, v, owner, complete);
 
   if (v.releasePr && now - v.releasePr.createdAt >= RELEASE_PR_GRACE_MS) {
     problems.push(`The release pull request #${v.releasePr.number} has been open for more than an hour (since ${new Date(v.releasePr.createdAt).toISOString()}); it merges the version commit before the release can start.`);
@@ -210,6 +211,52 @@ function missingPieces(v, owner) {
   ];
 }
 const releaseDone = (v, owner) => missingPieces(v, owner).length === 0;
+const newestEvidence = (v) => (v.evidence ?? []).filter((run) => run.ran && run.status === 'completed').sort((a, b) => b.createdAt - a.createdAt)[0];
+
+/**
+ * Every piece of the release is green, its release evidence included. Evidence that passed once after the release run
+ * counts, so a later evidence run that fails does not bring back the older versions this one superseded.
+ */
+const passedEvidence = (v, owner) => (v.evidence ?? []).filter((run) => run.ran && green(run) && run.createdAt >= owner.completedAt)
+  .sort((a, b) => b.createdAt - a.createdAt)[0];
+function isComplete(v) {
+  const owner = releaseOwner(v.runs ?? []);
+  return green(owner) && releaseDone(v, owner) && Boolean(passedEvidence(v, owner));
+}
+
+/** The newest watched version that is complete; it supersedes every older published version that is not. */
+export const newestComplete = (versions) => [...versions].filter(isComplete).sort((a, b) => compareVersions(b.version, a.version))[0] ?? null;
+
+/**
+ * A tag runs its own code for ever, so an older release's check that failed on a bug fixed later can never pass. Once a
+ * newer version is complete, an older published version that is not is left as it is.
+ */
+const supersededBy = (v, complete) => Boolean(complete) && compareVersions(complete.version, v.version) > 0 && Boolean(v.tag)
+  && !isActive(releaseOwner(v.runs ?? [])) && !isComplete(v);
+
+function planSuperseded(actions, v, owner, complete) {
+  if (v.issue) {
+    const completeOwner = releaseOwner(complete.runs);
+    const proof = [completeOwner, ...FULL_CHECKS.map((workflow) => complete.fullChecks?.[workflow]), passedEvidence(complete, completeOwner)]
+      .map((run) => `- ${run.label ?? `Run ${run.id}`}: ${runUrl(run.id)}`);
+    actions.push({ kind: 'close-issue', version: v.version, issue: v.issue.number,
+      comment: `Superseded by ${complete.version}, which is complete: npm, its tag, image, installer, signed inventory, full checks and release evidence are green. `
+        + `${v.version}'s checks are no longer rerun: a tag always runs its own code, so a check that failed on a bug fixed later cannot pass.\n\n${proof.join('\n')}` });
+  }
+  const note = flakyNote(v, owner);
+  if (note) actions.push(note);
+  return actions;
+}
+
+/** Checks of the version that went green only on a rerun: one note each, because a rerun may hide a real race. */
+function flakyNote(v, owner) {
+  if (v.flakyNoted || !green(owner)) return null;
+  const reruns = [owner, v.children?.installer, v.children?.image, ...FULL_CHECKS.map((workflow) => v.fullChecks?.[workflow])]
+    .filter((run) => green(run) && run.attempt > 1);
+  if (reruns.length === 0) return null;
+  return { kind: 'flaky-note', version: v.version, lines: reruns.map((run) => `${run.label ?? `Run ${run.id}`} needed ${run.attempt} attempts`
+    + `${run.earlierFailures?.length ? ` (failed before: ${run.earlierFailures.join(', ')})` : ''}: ${runUrl(run.id)}`) };
+}
 
 /**
  * The run that wrote to npm, else the newest run that did something. A run cancelled before it started a job did nothing,
@@ -229,12 +276,8 @@ function withIssue(actions, v, problems, now, owner) {
       actions.push({ kind: 'close-issue', version: v.version, issue: v.issue.number,
         comment: `Release ${v.version} is complete: npm, the tag v${v.version}, the image, the installer, the signed inventory and the full checks are green.` });
     }
-    const reruns = [owner, v.children?.installer, v.children?.image, ...FULL_CHECKS.map((workflow) => v.fullChecks?.[workflow])]
-      .filter((run) => run?.attempt > 1);
-    if (reruns.length > 0 && !v.flakyNoted) {
-      actions.push({ kind: 'flaky-note', version: v.version, lines: reruns.map((run) => `${run.label ?? `Run ${run.id}`} needed ${run.attempt} attempts`
-        + `${run.earlierFailures?.length ? ` (failed before: ${run.earlierFailures.join(', ')})` : ''}: ${runUrl(run.id)}`) });
-    }
+    const note = flakyNote(v, owner);
+    if (note) actions.push(note);
   }
   return actions;
 }
@@ -248,18 +291,22 @@ export function planRelease(facts) {
   // GitHub keeps one release run waiting per group and cancels it when the next one joins, so one joins per tick, and none
   // while another waits; the rest wait for the next tick.
   let queueTaken = Boolean(facts.releaseQueued);
-  const actions = facts.versions.flatMap((v) => planVersion(v, facts)).map((action) => {
+  const complete = newestComplete(facts.versions);
+  const actions = facts.versions.flatMap((v) => planVersion(v, { ...facts, complete })).map((action) => {
     if (!action.joinsQueue) return action;
     if (!queueTaken) { queueTaken = true; return action; }
     return { kind: 'wait', version: action.version, why: `another release run ${facts.releaseQueued ? 'waits in' : 'joins'} GitHub's queue, which this one would cancel; next tick: ${action.why}` };
   });
-  const newestEvidence = facts.versions
+  const superseded = facts.versions.filter((v) => supersededBy(v, complete));
+  const evidence = facts.versions.filter((v) => !superseded.includes(v))
     .flatMap((v) => (v.evidence ?? []).filter((run) => run.ran && run.status === 'completed').map((run) => ({ ...run, version: v.version })))
     .sort((a, b) => b.createdAt - a.createdAt)[0];
-  if (failed(newestEvidence) && newestEvidence.attempt >= EVIDENCE_ATTEMPTS) {
-    actions.push({ kind: 'evidence-red', version: newestEvidence.version, runId: newestEvidence.id, why: `release evidence for ${newestEvidence.version} is still red after ${newestEvidence.attempt} attempts` });
-  } else if (green(newestEvidence) && facts.evidenceRedIssue) {
-    actions.push({ kind: 'close-issue', issue: facts.evidenceRedIssue, comment: `Release evidence for ${newestEvidence.version} passed: ${runUrl(newestEvidence.id)}` });
+  if (failed(evidence) && evidence.attempt >= EVIDENCE_ATTEMPTS) {
+    actions.push({ kind: 'evidence-red', version: evidence.version, runId: evidence.id, why: `release evidence for ${evidence.version} is still red after ${evidence.attempt} attempts` });
+  } else if (green(evidence) && facts.evidenceRedIssue) {
+    const red = superseded.filter((v) => failed(newestEvidence(v))).map((v) => v.version);
+    const older = red.length > 0 ? ` It supersedes the red evidence of ${red.join(', ')}.` : '';
+    actions.push({ kind: 'close-issue', issue: facts.evidenceRedIssue, comment: `Release evidence for ${evidence.version} passed: ${runUrl(evidence.id)}.${older}` });
   }
   return actions;
 }
@@ -274,9 +321,10 @@ const STEPS = ['wait', 'rerun', 'dispatch-release', 'cancel'];
 export function nextWake(facts, actions) {
   const due = actions.filter((action) => action.dueAt).map((action) => action.dueAt);
   let inFlight = actions.some((action) => STEPS.includes(action.kind));
+  const complete = newestComplete(facts.versions ?? []);
   for (const v of facts.versions ?? []) {
     const owner = releaseOwner(v.runs ?? []);
-    if (!green(owner)) continue;
+    if (!green(owner) || supersededBy(v, complete)) continue;
     const running = [v.children?.installer, v.children?.image, ...FULL_CHECKS.map((workflow) => v.fullChecks?.[workflow]), ...(v.evidence ?? []), ...(v.sweeps ?? [])].some(isActive);
     const recent = facts.now - owner.completedAt < COMPLETE_WITHIN_MS;
     const followUps = recent && ['evidence', 'sweeps'].some((kind) => !(v[kind] ?? []).some((run) => run.ran && run.createdAt >= owner.completedAt));
