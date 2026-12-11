@@ -96,6 +96,23 @@ tester.run('no-node-vm', rules['no-node-vm'], {
   ],
 });
 
+tester.run('no-literal-output-cap', rules['no-literal-output-cap'], {
+  valid: [
+    'call({ maxTokens: internalOutputCap(model, 400) });',
+    'call({ answerTokens: 400 });',
+    'call({ maxTokens: normalizeMaxTokens(model.maxTokens) });',
+    'type Input = { maxTokens: 4000 };',
+    'const { maxTokens = 400 } = options;',
+  ],
+  invalid: [
+    { code: 'call({ maxTokens: 400 });', errors: [{ messageId: 'literalCap' }] },
+    { code: "call({ 'max_tokens': 4096 });", errors: [{ messageId: 'literalCap' }] },
+    { code: 'call({ max_completion_tokens: 4096, maxOutputTokens: 8192 });', errors: [{ messageId: 'literalCap' }, { messageId: 'literalCap' }] },
+    { code: 'call({ maxTokens: Math.min(4000, window / 32) });', errors: [{ messageId: 'literalCap' }] },
+    { code: 'call({ options: { num_predict: 128 } });', errors: [{ messageId: 'literalCap' }] },
+  ],
+});
+
 tester.run('create-require-through-reflect', rules['create-require-through-reflect'], {
   valid: [
     "import * as nodeModule from 'node:module';\nconst nativeCreateRequire = Reflect.get(nodeModule, 'createRequire');",

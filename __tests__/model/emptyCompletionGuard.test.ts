@@ -292,6 +292,17 @@ describe('empty stopped completion guard (#288)', () => {
     }
   );
 
+  it('never raises the temperature of a model without a Creativity control (#1701)', async () => {
+    getModelMock.mockResolvedValue({ id: 'model-1', name: 'gpt-6', provider: 'openai', adapter: 'openai' });
+    createCompletionMock.mockResolvedValue(completion(''));
+    seedState('conv-empty-no-creativity');
+
+    await callModel('conv-empty-no-creativity');
+
+    expect(createCompletionMock).toHaveBeenCalledTimes(7);
+    expect(createCompletionMock.mock.calls.map(([input]) => input.temperature)).toEqual(Array(7).fill(undefined));
+  });
+
   it('returns a successful identical retry without adding the synthetic user message', async () => {
     createCompletionMock
       .mockResolvedValueOnce(completion(''))

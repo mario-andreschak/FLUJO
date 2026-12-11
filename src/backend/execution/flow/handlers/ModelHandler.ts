@@ -42,7 +42,7 @@ import { modelService } from '@/backend/services/model';
 import { assertCatalogAdmissionCurrent, assertModelCatalogLeaseOwned, withModelCatalogLease, type ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
 import { hydrateRunResourceMedia } from '@/backend/services/model/mediaHandoff';
 import { resolveEffectiveMaxTurns } from './maxTurns';
-import { resolveOutputCap } from './maxTokens';
+import { internalOutputCap, resolveOutputCap } from './maxTokens';
 import {
   EMPTY_LENGTH_COMPLETION_REASON, EMPTY_STOP_COMPLETION_REASON, EMPTY_STOP_RETRIES_BEFORE_SYNTHETIC_MESSAGE,
   EMPTY_STOP_RETRY_TEMPERATURE, EMPTY_STOP_SYNTHETIC_USER_MESSAGE, EMPTY_STOP_TEMPERATURE_RETRY,
@@ -52,6 +52,7 @@ import { withExactSourceRecall } from '../compaction/exactSourceRecall';
 import { isOwnerCredentialBoundModel, normalizeMaxTokens, validateOwnerCredentialBinding, type Model } from '@/shared/types/model';
 import {
   normalizeModelTemperature,
+  requestTemperature,
   resolveModelAdapter,
   supportsLocalModelAuth,
   type ModelAdapter,
@@ -164,7 +165,7 @@ export class ModelHandler {
       { id: uuidv4(), role: 'user', content: prompt.user, timestamp: Date.now() } as FlujoChatMessage,
     ];
     const response = await ModelHandler.generateCompletion(modelId, '', callMessages, undefined, {
-      maxTokens: 4000,
+      answerTokens: 4000,
       beforeModelDispatch: executionAuthority?.assertCurrent,
       durableContext: { executionAuthority },
     });
@@ -183,7 +184,7 @@ export class ModelHandler {
       system: string;
       user: string;
       outputSchema?: Record<string, unknown>;
-      maxTokens?: number;
+      answerTokens?: number;
       shouldAbort?: () => boolean;
       onModelRouted?: (modelId: string) => void;
       durableContext?: FlowDurableMutationContext;
@@ -199,7 +200,7 @@ export class ModelHandler {
     ];
     return ModelHandler.generateCompletion(model.id, '', callMessages, undefined, {
       modelCatalogAdmission: admission,
-      maxTokens: input.maxTokens,
+      answerTokens: input.answerTokens,
       temperatureOverride: 0,
       ...(supportsSchema && input.outputSchema ? { outputSchema: input.outputSchema } : {}),
       shouldAbort: input.shouldAbort,
@@ -327,7 +328,7 @@ export class ModelHandler {
     // per-node override → bound-model maxTokens → adapter default. `undefined`
     // here means "let the adapter decide" (there is no numeric system default).
     const { maxTokens: effectiveMaxTokens, isDefault: outputCapIsDefault } = resolveOutputCap(
-      { nodeOverride: maxTokens, modelSetting: modelMaxTokens, contextWindow: modelContextWindow, adapter: modelAdapter, reasoningEffort: modelReasoningEffort });
+      { nodeOverride: maxTokens, modelSetting: modelMaxTokens, contextWindow: modelContextWindow, adapter: modelAdapter, reasoningEffort: modelReasoningEffort, modelName: modelTechnicalName });
 
     log.info(`callModel - Single execution`, {
       modelId,
@@ -630,6 +631,7 @@ export class ModelHandler {
           )
         };
       }
+      if (opts?.answerTokens !== undefined) Object.assign(opts, { maxTokens: internalOutputCap(model, opts.answerTokens), outputCapIsDefault: true });
       if (opts?.nativeBrokerAuthority) {
         assertNativeBrokerAuthority(opts.nativeBrokerAuthority);
         if (!opts.conversationId || !opts.runId || !opts.nodeId || opts.executionExtensionContext && !opts.nativeOriginalProcessHost
@@ -664,15 +666,7 @@ export class ModelHandler {
         : opts?.executionExtensionContext;
       singlePhysicalAttempt = await executionExtensionSinglePhysicalAttempt(modelStepContext, model);
 
-      // Extract model settings. Malformed persisted values are omitted so NaN
-      // never reaches an adapter; truly unset legacy values retain the old 0.0 default.
-      const configuredTemperature = opts?.temperatureOverride ?? model.temperature;
-      const temperature = normalizeModelTemperature(
-        configuredTemperature,
-        model.provider,
-        model.adapter,
-        model.name,
-      ) ?? (configuredTemperature === undefined || configuredTemperature === '' ? 0.0 : undefined);
+      const temperature = requestTemperature(opts?.temperatureOverride ?? model.temperature, model.provider, model.adapter, model.name);
 
       // Resolve and decrypt the API key. Local-auth adapters accept an empty
       // key to use the host CLI's supported login; each adapter owns that auth.
@@ -1575,7 +1569,7 @@ export class ModelHandler {
         for (let retry = 1; retry <= EMPTY_STOP_RETRIES_BEFORE_SYNTHETIC_MESSAGE; retry++) {
           if (abortController.signal.aborted || opts?.shouldAbort?.() || attemptProducedOutput) break;
           if (planEmptyLengthRecovery(result, model, opts?.outputCapIsDefault, recovery) === 'stop') break;
-          const retryTemperature = retry === EMPTY_STOP_TEMPERATURE_RETRY
+          const retryTemperature = retry === EMPTY_STOP_TEMPERATURE_RETRY && temperature !== undefined
             ? EMPTY_STOP_RETRY_TEMPERATURE
             : temperature;
           log.warn('Model returned an empty stopped completion; retrying the same request', { modelId, retry, temperatureRaised: retry === EMPTY_STOP_TEMPERATURE_RETRY });

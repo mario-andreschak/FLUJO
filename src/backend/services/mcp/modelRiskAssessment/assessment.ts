@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { modelService } from '@/backend/services/model';
 import { getCompletionAdapter } from '@/backend/services/model/adapters';
+import { internalOutputCap } from '@/backend/execution/flow/handlers/maxTokens';
 import { resolveAndDecryptApiKey } from '@/backend/services/model/encryption';
 import { supportsMcpModelRiskAssessment, type McpModelRiskAssessment, type McpModelRiskEvidence } from '@/shared/mcpModelRiskAssessment';
 import type { Model } from '@/shared/types/model';
@@ -87,7 +88,7 @@ export async function assessMcpGithubRisk(repositoryUrl: string, modelId: string
     }
     stageTimer = setTimeout(() => { timeout = true; deadline.abort(); }, ASSESSMENT_LIMITS.modelMs);
     const result = await getCompletionAdapter(model).createCompletion({
-      model, apiKey, signal, maxTokens: ASSESSMENT_LIMITS.outputTokens,
+      model, apiKey, signal, maxTokens: internalOutputCap(model, ASSESSMENT_LIMITS.outputTokens),
       maxTurns: 1, directCompletion: true, readOnlyAssessment: true,
       messages: [{ role: 'system', content: RISK_ASSESSMENT_INSTRUCTIONS }, { role: 'user', content: input }],
       // Deliberately omit tools, native ports, executors, conversation identity,

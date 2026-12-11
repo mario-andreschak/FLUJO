@@ -267,7 +267,7 @@ export async function promoteHarnessRun(id: string, automatic = false) {
           { id: 'agent', type: 'process', position: { x: 200, y: 160 }, data: { label: 'Agent', type: 'process', properties: {
             boundModel: run.input.modelId, promptTemplate: selected.prompt, excludeModelPrompt: true,
             excludeStartNodePrompt: true, excludeSystemPrompt: true, inputMode: 'latest-message',
-            maxTurns: 1, maxTokens: 4096, harnessExperimentId: run.id, harnessPromptHash: selected.promptHash,
+            maxTurns: 1, harnessExperimentId: run.id, harnessPromptHash: selected.promptHash,
           } } },
           { id: 'finish', type: 'finish', position: { x: 200, y: 320 }, data: { label: 'Finish', type: 'finish', properties: {} } },
         ],

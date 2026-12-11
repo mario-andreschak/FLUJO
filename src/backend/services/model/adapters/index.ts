@@ -1,7 +1,7 @@
 import type { Model } from '@/shared/types/model';
 import { guardHarnessAdapter } from '@/backend/services/harness/executionScope';
-import { resolveModelAdapter } from '@/shared/types/model/provider';
-import { CompletionAdapter } from './types';
+import { getModelConfigurationCapabilities, resolveModelAdapter } from '@/shared/types/model/provider';
+import type { CompletionAdapter, CompletionInput } from './types';
 import { OpenAiAdapter } from './openaiAdapter';
 import { OpenAiResponsesAdapter } from './openaiResponsesAdapter';
 import { OpenRouterAgentAdapter } from './openrouterAgentAdapter';
@@ -60,7 +60,25 @@ export type {
  * Gateway profiles also resolve older Chat Completions records to Responses.
  */
 export function getCompletionAdapter(model: Model, requiredRoute?: CompletionAdapterRoute): CompletionAdapter {
-  return guardHarnessAdapter(guardCutOffToolCalls(createCompletionAdapter(model, requiredRoute)));
+  return guardHarnessAdapter(guardCutOffToolCalls(withoutUnusedTemperature(model, createCompletionAdapter(model, requiredRoute))));
+}
+
+/**
+ * A model without a Creativity control never receives a temperature, whoever
+ * asked for one: OpenAI's reasoning models refuse it. A fallback policy passes
+ * each member's own value to that member's adapter, which is guarded too.
+ */
+function withoutUnusedTemperature(model: Model, adapter: CompletionAdapter): CompletionAdapter {
+  if (resolveCompletionAdapterRoute(model) === 'fallback-policy'
+    || getModelConfigurationCapabilities(model.provider, model.adapter, model.name).creativity) return adapter;
+  const strip = <T extends CompletionInput>({ temperature: _temperature, temperatureOverride: _override, ...input }: T) => input;
+  const createCompletion = adapter.createCompletion.bind(adapter);
+  adapter.createCompletion = input => createCompletion(strip(input));
+  if (adapter.createStreamCompletion) {
+    const createStreamCompletion = adapter.createStreamCompletion.bind(adapter);
+    adapter.createStreamCompletion = input => createStreamCompletion(strip(input));
+  }
+  return adapter;
 }
 
 function createCompletionAdapter(model: Model, requiredRoute?: CompletionAdapterRoute): CompletionAdapter {

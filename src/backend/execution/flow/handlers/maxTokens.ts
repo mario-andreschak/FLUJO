@@ -1,7 +1,8 @@
 import { normalizeMaxTokens } from '@/shared/types/model/model';
 import type { Model } from '@/shared/types/model';
-import type { ModelAdapter } from '@/shared/types/model/provider';
-import { anthropicDefaultMaxTokens } from '@/backend/services/model/adapters/anthropicOutputCap';
+import { getModelConfigurationCapabilities, resolveModelAdapter, type ModelAdapter } from '@/shared/types/model/provider';
+import { claudeTakesEffort, isOpenAiReasoningModel } from '@/shared/types/model/modelGenerations';
+import { anthropicDefaultMaxTokens, thinkingRoomTokens } from '@/backend/services/model/adapters/anthropicOutputCap';
 
 /**
  * Resolve the effective per-completion output-token cap for a Process-node
@@ -57,9 +58,43 @@ export function resolveOutputCap(input: {
   contextWindow?: number;
   adapter?: ModelAdapter;
   reasoningEffort?: Model['reasoningEffort'];
+  modelName?: string;
 }): { maxTokens: number | undefined; isDefault: boolean } {
-  const providerDefault = input.adapter === 'anthropic' ? anthropicDefaultMaxTokens(input.reasoningEffort) : undefined;
+  const providerDefault = input.adapter === 'anthropic' ? anthropicDefaultMaxTokens(input.reasoningEffort, input.modelName) : undefined;
   const maxTokens = resolveEffectiveMaxTokens(input.nodeOverride, input.modelSetting, input.contextWindow, providerDefault);
   const configured = normalizeMaxTokens(input.nodeOverride) !== undefined || normalizeMaxTokens(input.modelSetting) !== undefined;
   return { maxTokens, isDefault: maxTokens !== undefined && !configured };
+}
+
+const REASONING_PARAMETERS = ['reasoning', 'include_reasoning'];
+
+/** True when the model's reasoning counts inside the output cap a request sends. */
+function thinksInsideOutputCap(model: Pick<Model, 'provider' | 'adapter' | 'name' | 'reasoningEffort' | 'thinkingLevel' | 'supportedParameters'>): boolean {
+  const capabilities = getModelConfigurationCapabilities(model.provider, model.adapter, model.name);
+  return Boolean(model.reasoningEffort || model.thinkingLevel || capabilities.effortLevels?.length || capabilities.thinkingLevels?.length
+    || claudeTakesEffort(model.name) || isOpenAiReasoningModel(model.name)
+    || model.supportedParameters?.some(parameter => REASONING_PARAMETERS.includes(parameter)));
+}
+
+/**
+ * The output cap for one of FLUJO's own calls on the side: a decision, a
+ * summary, a Harness Lab operation. `answerTokens` is the room the answer
+ * needs. A model that thinks inside the cap also gets the room its thinking
+ * level needs, as the Process-step default does, so it does not come back empty
+ * (#1701); the cap is never below the answer's room. A cap the user set for
+ * replies does not apply here: it is for answers people read, not FLUJO's
+ * internal calls. Callers pass `outputCapIsDefault` so a reply that still ends
+ * at the cap is retried with a larger one.
+ */
+export function internalOutputCap(
+  model: Pick<Model, 'provider' | 'adapter' | 'name' | 'reasoningEffort' | 'thinkingLevel' | 'supportedParameters' | 'contextWindow'>,
+  answerTokens: number,
+): number {
+  if (!thinksInsideOutputCap(model)) return answerTokens;
+  const thinkingRoom = resolveModelAdapter(model.provider, model.adapter) === 'anthropic'
+    ? anthropicDefaultMaxTokens(model.reasoningEffort, model.name)
+    : thinkingRoomTokens(model.reasoningEffort ?? model.thinkingLevel);
+  const room = Math.max(answerTokens, thinkingRoom);
+  const window = model.contextWindow;
+  return Number.isFinite(window) && window! > 0 ? Math.max(answerTokens, Math.min(room, Math.floor(window! / 4))) : room;
 }

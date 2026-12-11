@@ -267,7 +267,7 @@ export async function compactWireProjection(
       const response = await deps.generateCompletion(model.id, '', callMessages, undefined, {
         modelCatalogAdmission,
         shouldAbort: () => cancelled() || (deadline !== undefined && Date.now() >= deadline),
-        maxTokens: summaryTokenLimit,
+        answerTokens: summaryTokenLimit,
         ...(supportsSummarySchema ? { outputSchema: {
           type: 'object', additionalProperties: false, required: ['summary', 'protectedUserIds'],
           properties: { summary: { type: 'string' }, protectedUserIds: { type: 'array', items: { type: 'string' } } },

@@ -1,4 +1,5 @@
-import { getModelConfigurationCapabilities, validateModelConfiguration } from '@/shared/types/model/provider';
+import { getModelConfigurationCapabilities, requestTemperature, validateModelConfiguration } from '@/shared/types/model/provider';
+import { claudeTakesEffort, claudeThinksAdaptively, isOpenAiReasoningModel } from '@/shared/types/model/modelGenerations';
 
 describe('provider-aware model configuration capabilities (#329)', () => {
   it('offers the Antigravity CLI effort vocabulary only where agy offers effort levels', () => {
@@ -106,5 +107,47 @@ describe('provider-aware model configuration capabilities (#329)', () => {
     expect(validateModelConfiguration(model)).toBeUndefined();
     expect(validateModelConfiguration({ ...model, reasoningEffort: 'ultra' })).toBeDefined();
     expect(getModelConfigurationCapabilities(model.provider, model.adapter, model.name).creativity).toBeUndefined();
+  });
+
+  it('keeps Effort for newer versions of a Claude family, matched by family and version (#1701)', () => {
+    for (const name of ['claude-sonnet-5', 'claude-sonnet-5-5', 'claude-opus-6', 'claude-opus-6-1-20270301', 'claude-haiku-5-5',
+      'anthropic/claude-haiku-5.5', 'claude-fable-5-2', 'claude-mythos-5-2', 'claude-opus-4-6', 'claude-sonnet-4.6', 'opus', 'sonnet', 'haiku', 'fable']) {
+      expect([name, claudeTakesEffort(name)]).toEqual([name, true]);
+      expect(getModelConfigurationCapabilities('claude-subscription', 'claude-cli', name).effortLevels).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
+    }
+    for (const name of ['claude-opus-4-5', 'claude-sonnet-4-5-20250929', 'claude-opus-4-20250514', 'claude-haiku-4-5', 'claude-3-5-sonnet-20241022', 'gpt-6']) {
+      expect([name, claudeTakesEffort(name)]).toEqual([name, false]);
+    }
+    expect(getModelConfigurationCapabilities('anthropic', 'anthropic', 'claude-sonnet-5').effortLevels).toBeDefined();
+    expect(validateModelConfiguration({ provider: 'anthropic', adapter: 'anthropic', name: 'claude-opus-6', reasoningEffort: 'xhigh' })).toBeUndefined();
+    expect(claudeThinksAdaptively('claude-haiku-5-5')).toBe(true);
+    expect(claudeThinksAdaptively('claude-opus-4-6')).toBe(false);
+    expect(getModelConfigurationCapabilities('openrouter', 'openrouter-agent', 'anthropic/claude-sonnet-5.5').creativity).toBeUndefined();
+  });
+
+  it('treats GPT-5 onwards as OpenAI reasoning models, so gpt-6 gets Effort and no Creativity (#1701)', () => {
+    for (const name of ['gpt-6', 'gpt-6-luna', 'openai/gpt-6-sol', 'gpt-5.5', 'o3-mini']) expect([name, isOpenAiReasoningModel(name)]).toEqual([name, true]);
+    for (const name of ['gpt-4.1', 'gpt-35-turbo', 'gpt-oss-120b', 'gpt-4o-mini']) expect([name, isOpenAiReasoningModel(name)]).toEqual([name, false]);
+    const capabilities = getModelConfigurationCapabilities('openai', 'openai', 'gpt-6');
+    expect(capabilities.effortLevels).toEqual(['low', 'medium', 'high']);
+    expect(capabilities.creativity).toBeUndefined();
+  });
+
+  it('re-saves a model that lost its Creativity control with the temperature it had, and never sends it (#1701)', () => {
+    const gpt6 = { provider: 'openai' as const, adapter: 'openai' as const, name: 'gpt-6', temperature: 0.7 };
+    expect(validateModelConfiguration(gpt6, { temperature: 0.7 })).toBeUndefined();
+    expect(validateModelConfiguration(gpt6, { temperature: 0.2 })).toMatch(/not supported/);
+    expect(validateModelConfiguration(gpt6)).toMatch(/not supported/);
+    expect(requestTemperature(gpt6.temperature, gpt6.provider, gpt6.adapter, gpt6.name)).toBeUndefined();
+    expect(requestTemperature(undefined, gpt6.provider, gpt6.adapter, gpt6.name)).toBeUndefined();
+  });
+
+  it('sends the old 0.0 only to models with a Creativity control, and leaves a malformed value out', () => {
+    expect(requestTemperature(undefined, 'ollama', 'openai', 'qwen3:30b')).toBe(0);
+    expect(requestTemperature('', 'ollama', 'openai', 'qwen3:30b')).toBe(0);
+    expect(requestTemperature(0.4, 'ollama', 'openai', 'qwen3:30b')).toBe(0.4);
+    expect(requestTemperature('warm', 'ollama', 'openai', 'qwen3:30b')).toBeUndefined();
+    expect(requestTemperature(undefined, 'anthropic', 'anthropic', 'claude-opus-5-5')).toBeUndefined();
+    expect(requestTemperature(1, 'codex', 'codex-cli', 'gpt-6-sol')).toBeUndefined();
   });
 });
