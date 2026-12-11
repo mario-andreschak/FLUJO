@@ -12,7 +12,7 @@ The start page walks a new user through three steps in order: connect an AI, cre
 - `home-talk`: step 3 button. "Finish AI setup first" or "Create an agent first" (disabled), then "Start talking" (opens Talk).
 - `home-dismiss-card`: close buttons on each card, for example "Dismiss Connect your AI card" and "Dismiss connected apps notice". Dismissals are saved.
 - `home-connected-apps-card`: "Connected Apps are optional" card with a "Connected Apps" link to `/mcp`.
-- `home-tickets`: "Tickets for you" section with "See all (N)". Hidden when there are no tickets.
+- `home-tickets`: "Tickets for you" section with "See all (N)". Hidden when there are no tickets. Opening `/?tickets=<label>` (for example from an automation run's "See the ticket on Home") opens the full list filtered to that label.
 - `home-password-notice`: notice that links to "Settings" to add a private password for stored credentials. While no password is set it is only a hint: "Close" hides it for good in this browser.
 - `home-update-banner`: "A FLUJO update is ready …" with "Update now". Only shown when update checks on startup are switched on and an update exists.
 - `home-setup-guide`: "Open setup guide" replays the guided tour.

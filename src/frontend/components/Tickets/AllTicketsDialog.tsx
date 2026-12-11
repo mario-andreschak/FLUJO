@@ -39,12 +39,14 @@ type StatusFilter = 'all' | TicketStatus;
 
 export interface AllTicketsDialogProps {
   open: boolean;
+  /** Label filter to start with, from a `/?tickets=<label>` link. */
+  initialLabel?: string;
   onClose: () => void;
   onChanged: () => void;
 }
 
 /** Full ticket list with search, status/label filters, multi-select and bulk delete. */
-export function AllTicketsDialog({ open, onClose, onChanged }: AllTicketsDialogProps) {
+export function AllTicketsDialog({ open, initialLabel, onClose, onChanged }: AllTicketsDialogProps) {
   const { t } = useI18n();
   const [items, setItems] = useState<Ticket[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
@@ -93,7 +95,10 @@ export function AllTicketsDialog({ open, onClose, onChanged }: AllTicketsDialogP
   }, [open, load, status, search, label]);
 
   useResetOnChange(open, (isOpen) => {
-    if (isOpen) return;
+    if (isOpen) {
+      if (initialLabel) setLabel(initialLabel);
+      return;
+    }
     setSelected([]);
     setPendingDelete(null);
   });

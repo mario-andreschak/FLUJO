@@ -9,7 +9,7 @@ Statistics shows how the user's agents have been behaving: how many runs there w
 - `statistics-summary`: summary cards "Logical runs", "Success rate", "Tokens", "Run wall-clock time", "Failed tool calls" and "Cache hit rate". When model calls ran but their AI server sent no token counts, "Tokens" says "Not reported" instead of 0.
 - `statistics-filters`: "Shared filters" with "From (UTC)", "To (UTC)", "Sources", "Statuses", "Subflow mode", "Cache outcome", "Content category", "Sort by" and "Direction"; "Reset" and "Refresh" buttons.
 - `statistics-tabs`: views "Overview", "Agents", "Executions", "Models", "Providers & Keys", "Nodes", "Tools", "Subflows", "Compare".
-- `statistics-nudges`: on "Overview", the "FLUJO nudges" box counts each time FLUJO stepped in to keep a model going (a repeated tool call, an unattended step that stopped early, a step that reached its round limit, a missing answer, a request sent again after an empty reply), by kind. It lists nothing when FLUJO did not step in.
+- `statistics-nudges`: on "Overview", the "FLUJO nudges" box counts each time FLUJO stepped in to keep a model going (a repeated tool call, an unattended step that stopped early, a step that reached its round limit, a missing answer, a request sent again after an empty reply), by kind. It says "FLUJO did not need to step in." when there were none.
 - `statistics-drilldown`: choosing a row in a ranking, or a day in a chart, applies it as a filter for the whole page.
 - `statistics-details`: "Open metadata details" buttons open a side panel listing single runs, tool calls or subflow calls, with "Load more" and "Close".
 - `statistics-compare`: "Revision comparison" with "Baseline revision", "Candidate revision" and "Compare revisions".

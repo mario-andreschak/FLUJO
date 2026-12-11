@@ -1,7 +1,7 @@
 'use client';
 
 import { Alert, Badge, Box, Button, Stack, Typography } from '@mui/material';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ticketService } from '@/frontend/services/ticket';
@@ -23,6 +23,9 @@ export function TicketsSection() {
   const [total, setTotal] = useState(0);
   const [allOpen, setAllOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // `/?tickets=<label>` opens the full list filtered to that label (#1701: links from run history).
+  const [linkedLabel, setLinkedLabel] = useState<string | undefined>();
+  const linkRead = useRef(false);
 
   const load = useCallback(() => ticketService.listTickets({ status: 'open', limit: DASHBOARD_TICKET_LIMIT })
     .then((page) => {
@@ -33,6 +36,14 @@ export function TicketsSection() {
       setItems(list);
       setTotal(typeof page?.total === 'number' && Number.isFinite(page.total) ? page.total : list.length);
       setError(null);
+      if (!linkRead.current) {
+        linkRead.current = true;
+        const label = new URLSearchParams(window.location.search).get('tickets')?.trim();
+        if (label) {
+          setLinkedLabel(label);
+          setAllOpen(true);
+        }
+      }
     })
     .catch((loadError) => {
       log.warn('Failed to load tickets', loadError);
@@ -105,7 +116,7 @@ export function TicketsSection() {
         )}
       </Stack>
 
-      <AllTicketsDialog open={allOpen} onClose={() => setAllOpen(false)} onChanged={() => void load()} />
+      <AllTicketsDialog open={allOpen} initialLabel={linkedLabel} onClose={() => setAllOpen(false)} onChanged={() => void load()} />
     </Box>
   );
 }
