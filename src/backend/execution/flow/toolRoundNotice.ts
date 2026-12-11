@@ -16,7 +16,7 @@ import type { SharedState } from './types';
 export function toolRoundNotice(round: number, cap: number, requestAt?: number, now: number = Date.now()): string | undefined {
   if (!Number.isFinite(cap) || cap < 2 || round < 1) return undefined;
   if (round < cap - Math.max(1, Math.ceil(cap / 10))) return undefined;
-  const minutes = requestAt && requestAt <= now ? `, ${Math.floor((now - requestAt) / 60_000)} min since this request` : '';
+  const minutes = typeof requestAt === 'number' && requestAt <= now ? `, ${Math.floor((now - requestAt) / 60_000)} min since this request` : '';
   return `[FLUJO] Tool round ${round} of ${cap}${minutes}.`;
 }
 

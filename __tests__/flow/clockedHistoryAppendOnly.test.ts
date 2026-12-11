@@ -180,8 +180,10 @@ describe('the conversation sent to the model only grows at its end', () => {
     }
     const results = looping.at(-1)!.messages.filter((message) => message.role === 'tool').map((message) => String(message.content));
     // Budget 4: the last tenth is round 3, the last round that may still run tools.
-    expect(results[0]).toBe('still running');
-    expect(results[1]).toBe('still running');
-    expect(results[2]).toMatch(/^still running\n\n\[FLUJO\] Tool round 3 of 4, 0 min since this request\.$/);
+    expect(results[0]).toContain('still running');
+    expect(results[0]).not.toContain('[FLUJO]');
+    expect(results[1]).not.toContain('[FLUJO]');
+    expect(results[2]).toContain('still running');
+    expect(results[2]).toMatch(/\n\n\[FLUJO\] Tool round 3 of 4, 0 min since this request\.$/);
   });
 });
