@@ -9,6 +9,7 @@ Statistics shows how the user's agents have been behaving: how many runs there w
 - `statistics-summary`: summary cards "Logical runs", "Success rate", "Tokens", "Run wall-clock time", "Failed tool calls" and "Cache hit rate". When model calls ran but their AI server sent no token counts, "Tokens" says "Not reported" instead of 0.
 - `statistics-filters`: "Shared filters" with "From (UTC)", "To (UTC)", "Sources", "Statuses", "Subflow mode", "Cache outcome", "Content category", "Sort by" and "Direction"; "Reset" and "Refresh" buttons.
 - `statistics-tabs`: views "Overview", "Agents", "Executions", "Models", "Providers & Keys", "Nodes", "Tools", "Subflows", "Compare".
+- `statistics-nudges`: on "Overview", the "FLUJO nudges" box counts each time FLUJO stepped in to keep a model going (a repeated tool call, an unattended step that stopped early, a step that reached its round limit, a missing answer, a request sent again after an empty reply), by kind. It lists nothing when FLUJO did not step in.
 - `statistics-drilldown`: choosing a row in a ranking, or a day in a chart, applies it as a filter for the whole page.
 - `statistics-details`: "Open metadata details" buttons open a side panel listing single runs, tool calls or subflow calls, with "Load more" and "Close".
 - `statistics-compare`: "Revision comparison" with "Baseline revision", "Candidate revision" and "Compare revisions".
@@ -28,6 +29,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. Numbers only ap
 - **See the empty state on a fresh instance**: `node scripts/flujo-drive.mjs text /statistics` → "No telemetry for this selection" (the tabs and detail buttons below stay hidden until there is data).
 - **Look at one view** (needs runs in the chosen date range; a fresh instance has none): `node scripts/flujo-drive.mjs click /statistics --role tab --name "Agents" --then-shot statistics-flows.png` → the agent ranking table.
 - **Open run details** (needs runs in the chosen date range; a fresh instance has none): `node scripts/flujo-drive.mjs click /statistics --role button --name "Open metadata details: Runs" --then-aria statistics-runs.aria.txt` → the "Details · Runs" side panel.
+- **See the nudge counts** (needs a run in which FLUJO stepped in, for example an unattended run whose step stopped early): `node scripts/flujo-drive.mjs text /statistics` → "FLUJO nudges" with one row per kind.
 - **Proof**: an ARIA snapshot and a screenshot of the Statistics page with the summary cards.
 
 ## Gotchas

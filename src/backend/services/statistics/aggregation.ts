@@ -8,6 +8,7 @@ import {
   STATISTICS_CONTENT_CATEGORIES,
   STATISTICS_SUBFLOW_MODES,
   type ModelAttemptStatisticsEvent,
+  type ModelSteeringStatisticsEvent,
   type NodeVisitStatisticsEvent,
   type StatisticsAggregateRequest,
   type StatisticsAggregateResponse,
@@ -422,8 +423,9 @@ interface MutableCache {
 
 type MutableSummary = Omit<
   StatisticsSummary,
-  DurationKey | 'usage' | 'cache' | 'toolPayload' | 'errorClasses' | 'contentCategories' | 'phases'
+  DurationKey | 'usage' | 'cache' | 'toolPayload' | 'errorClasses' | 'contentCategories' | 'phases' | 'steering'
 > & {
+  steering: NonNullable<StatisticsSummary['steering']>;
   usage: StatisticsUsageTotals;
   durations: Record<DurationKey, number[]>;
   cache: MutableCache;
@@ -458,6 +460,7 @@ type SubflowContribution = Pick<
   'timestamp' | 'subflow' | 'node' | 'mode' | 'outcome' | 'durationMs' | 'waitMs'
   | 'childRunId' | 'invocationId' | 'errorClass' | 'phases'
 >;
+type SteeringContribution = Pick<ModelSteeringStatisticsEvent, 'timestamp' | 'kind' | 'node' | 'model'>;
 type SkipContribution = Pick<
   Extract<StatisticsEvent, { type: 'scheduler.skip' }>,
   'timestamp' | 'source' | 'plannedExecution'
@@ -484,6 +487,7 @@ interface RunBundle {
   nodes: NodeContribution[];
   tools: ToolContribution[];
   subflows: SubflowContribution[];
+  steering: SteeringContribution[];
   /** Logical invocation ids already recorded, so duplicates cannot double count. */
   toolInvocationIds: Set<string>;
   subflowInvocationIds: Set<string>;
@@ -548,6 +552,7 @@ function emptyMutableSummary(): MutableSummary {
     errorClasses: {},
     contentCategories: {},
     phases: {},
+    steering: {},
   };
 }
 
@@ -637,6 +642,7 @@ function finalizeSummary(value: MutableSummary): StatisticsSummary {
     errorClasses: { ...value.errorClasses },
     contentCategories: { ...value.contentCategories },
     phases,
+    ...(Object.keys(value.steering).length > 0 ? { steering: { ...value.steering } } : {}),
   };
 }
 
@@ -718,6 +724,9 @@ function mergeSummary(target: MutableSummary, source: MutableSummary): void {
   target.subflowFailures += source.subflowFailures;
   target.subflowIncomplete += source.subflowIncomplete;
   target.runsIncomplete += source.runsIncomplete;
+  for (const [kind, count] of Object.entries(source.steering) as [keyof MutableSummary['steering'], number][]) {
+    target.steering[kind] = (target.steering[kind] ?? 0) + count;
+  }
   for (const key of TOKEN_TOTAL_KEYS) {
     target.usage[key] += source.usage[key];
   }
@@ -777,6 +786,10 @@ function recordRunOutcome(target: MutableSummary, run: RunBundle): void {
   if (!run.outcome && !run.paused) target.runsIncomplete += 1;
   if (run.outcome === 'error') addErrorClass(target, run.errorClass);
   if (run.durationMs !== undefined) target.durations.runDuration.push(run.durationMs);
+}
+
+function addSteering(target: MutableSummary, steering: SteeringContribution): void {
+  target.steering[steering.kind] = (target.steering[steering.kind] ?? 0) + 1;
 }
 
 function addAttempt(target: MutableSummary, attempt: AttemptContribution): void {
@@ -868,6 +881,14 @@ function matchingTools(run: RunBundle, filters: StatisticsFilters): ToolContribu
       tool.payload?.requestCategory,
       tool.payload?.responseCategory,
     ].some(category => category !== undefined && filters.contentCategories!.includes(category)))
+  ));
+}
+
+/** Nudges carry a step and model but no provider or credential, so those filters exclude them. */
+function matchingSteering(run: RunBundle, filters: StatisticsFilters): SteeringContribution[] {
+  if (filters.providerIds || filters.credentialIds || filters.toolIds || filters.subflowIds) return [];
+  return run.steering.filter(steering => (
+    matches(filters.modelIds, steering.model?.id) && attemptNodeMatches(filters, steering.node?.id)
   ));
 }
 
@@ -1135,6 +1156,14 @@ function updateRun(bundle: RunBundle, event: Exclude<StatisticsEvent, { type: 's
       });
       break;
     }
+    case 'model.steering':
+      bundle.steering.push({
+        timestamp: event.timestamp,
+        kind: event.kind,
+        ...(event.node ? { node: event.node } : {}),
+        ...(event.model ? { model: event.model } : {}),
+      });
+      break;
     case 'subflow.invocation': {
       if (event.invocationId) {
         if (bundle.subflowInvocationIds.has(event.invocationId)) break;
@@ -1250,6 +1279,7 @@ async function loadEvents(days: readonly string[]): Promise<LoadedEvents> {
           nodes: [],
           tools: [],
           subflows: [],
+          steering: [],
           toolInvocationIds: new Set<string>(),
           subflowInvocationIds: new Set<string>(),
           attemptIds: new Set<string>(),
@@ -1372,6 +1402,14 @@ export async function aggregateStatistics(
         addSubflow(rankingEntry(nodeRankings, subflow.node.id, subflow.node.name).summary, subflow);
         nodesSeen.add(subflow.node.id);
       }
+    }
+
+    for (const steering of matchingSteering(run, filters)) {
+      addSteering(runSummary, steering);
+      const steeringDaily = daily.get(steering.timestamp.slice(0, 10));
+      if (steeringDaily) addSteering(steeringDaily, steering);
+      if (steering.model) addSteering(rankingEntry(modelRankings, steering.model.id, steering.model.name).summary, steering);
+      if (steering.node) addSteering(rankingEntry(nodeRankings, steering.node.id, steering.node.name).summary, steering);
     }
 
     for (const id of modelsSeen) recordRunOutcome(modelRankings.get(id)!.summary, run);

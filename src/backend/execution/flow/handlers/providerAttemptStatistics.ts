@@ -1,7 +1,8 @@
 // Statistics for each provider attempt of one logical model call.
 import { type Model } from '@/shared/types/model';
 import { classifyStatisticsError, createStatisticsEvent, recordStatisticsEvent } from '@/backend/services/statistics';
-import { statisticsAttemptId, statisticsCacheOutcomeFromUsage } from '@/backend/services/statistics/metadata';
+import { statisticsAttemptId, statisticsCacheOutcomeFromUsage, statisticsRevisionId } from '@/backend/services/statistics/metadata';
+import type { StatisticsRevisions } from '@/shared/types/statistics';
 
 /** Token usage a provider result reports (Chat Completions or Responses names), or undefined. */
 export function usageFromProviderResult(value: unknown, contextWindow: number | undefined) {
@@ -48,7 +49,26 @@ export type ProviderAttemptContext = {
   contextWindow?: number;
   /** The fallback member and credential currently in use. */
   routing: () => { model: Model; credentialId?: string };
+  /** The request's messages and tools; their system prompt and tool list are fingerprinted. */
+  revisionMaterial?: { messages: readonly { role: string; content?: unknown }[]; tools?: unknown };
 };
+
+/**
+ * Opaque fingerprints of the system prompt and tool list a call sent, so runs
+ * can be grouped by the exact FLUJO text a model saw (#1701). Never the text.
+ */
+export async function wireRevisions(material: NonNullable<ProviderAttemptContext['revisionMaterial']>): Promise<StatisticsRevisions | undefined> {
+  const systemPrompt = material.messages.filter((message) => message.role === 'system').map((message) => message.content);
+  const [promptRevisionId, toolDefinitionRevisionId] = await Promise.all([
+    systemPrompt.length > 0 ? statisticsRevisionId('prompt', systemPrompt) : undefined,
+    Array.isArray(material.tools) && material.tools.length > 0 ? statisticsRevisionId('tools', material.tools) : undefined,
+  ]);
+  const revisions = {
+    ...(promptRevisionId ? { promptRevisionId } : {}),
+    ...(toolDefinitionRevisionId ? { toolDefinitionRevisionId } : {}),
+  };
+  return Object.keys(revisions).length > 0 ? revisions : undefined;
+}
 
 /**
  * Records `model.attempt` statistics for one logical provider call. Attempts
@@ -57,6 +77,12 @@ export type ProviderAttemptContext = {
  */
 export function createProviderAttemptRecorder(context: ProviderAttemptContext): (observation: ProviderAttemptObservation) => void {
   let providerAttemptOrdinal = 0;
+  // Fingerprinting finishes long before a provider answers; an attempt that
+  // ends sooner is recorded without it rather than waiting.
+  let revisions: StatisticsRevisions | undefined;
+  if (context.runId && context.revisionMaterial) {
+    void wireRevisions(context.revisionMaterial).then((value) => { revisions = value; }, () => undefined);
+  }
   return (observation) => {
     if (!context.runId) return;
     try {
@@ -91,6 +117,7 @@ export function createProviderAttemptRecorder(context: ProviderAttemptContext): 
           ? statisticsCacheOutcomeFromUsage(attemptUsage)
           : undefined,
         usage: attemptUsage,
+        ...(revisions ? { revisions } : {}),
       }));
     } catch {
       // Metadata instrumentation is never allowed to affect a provider call.

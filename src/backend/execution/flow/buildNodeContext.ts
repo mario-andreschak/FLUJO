@@ -519,7 +519,7 @@ export function toApiMessages(
   for (let index = 0; index < stripped.length; index++) {
     const message = stripped[index];
     const sourceIndex = strippedIndexes?.[index];
-    const { id, timestamp, disabled, processNodeId, depth, usage, usageNotReported, discardedUsage, contextUsage, cutOff, noAnswer, injected, agentMessage, triggerEvent, goalTurn, media, providerMetadata, ...wire } = message;
+    const { id, timestamp, disabled, processNodeId, depth, usage, usageNotReported, discardedUsage, contextUsage, cutOff, noAnswer, injected, flujoNotice, agentMessage, triggerEvent, goalTurn, media, providerMetadata, ...wire } = message;
     const kept = preserveProviderMetadata === true ? providerMetadata
       : preserveProviderMetadata && providerMetadata?.[preserveProviderMetadata]
         ? { [preserveProviderMetadata]: providerMetadata[preserveProviderMetadata] } : undefined;

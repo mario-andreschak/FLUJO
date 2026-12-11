@@ -1,4 +1,5 @@
 import type { PersonaAttribution } from './enduringAgent/enduringAgent';
+import { isFlujoNoticeKind, type FlujoNoticeKind } from './flujoNotice';
 
 export const STATISTICS_SCHEMA_VERSION = 1 as const;
 
@@ -255,6 +256,14 @@ export interface SubflowInvocationStatisticsEvent extends StatisticsEventBase {
   phases?: StatisticsPhaseTimings;
 }
 
+/** FLUJO steered a model mid-run (#1701): one record per nudge or retry. */
+export interface ModelSteeringStatisticsEvent extends StatisticsEventBase {
+  type: 'model.steering';
+  kind: FlujoNoticeKind;
+  node?: StatisticsSnapshot;
+  model?: StatisticsSnapshot;
+}
+
 export interface SchedulerFireStatisticsEvent extends StatisticsEventBase {
   type: 'scheduler.fire';
   source: 'schedule';
@@ -278,6 +287,7 @@ export type StatisticsEvent =
   | ModelAttemptStatisticsEvent
   | ToolInvocationStatisticsEvent
   | SubflowInvocationStatisticsEvent
+  | ModelSteeringStatisticsEvent
   | SchedulerFireStatisticsEvent
   | SchedulerSkipStatisticsEvent;
 
@@ -560,6 +570,12 @@ export function sanitizeStatisticsEvent(value: unknown): StatisticsEvent | undef
       const waitMs = boundedNumber(record.waitMs);
       return { ...common, type: record.type, subflow, mode, outcome, durationMs, ...(node ? { node } : {}), ...(childRunId ? { childRunId } : {}), ...(invocationId ? { invocationId } : {}), ...(waitMs !== undefined ? { waitMs } : {}), ...(errorClass ? { errorClass } : {}), ...(phases ? { phases } : {}) };
     }
+    case 'model.steering': {
+      if (!isFlujoNoticeKind(record.kind)) return undefined;
+      const node = snapshot(record.node);
+      const model = snapshot(record.model);
+      return { ...common, type: record.type, kind: record.kind, ...(node ? { node } : {}), ...(model ? { model } : {}) };
+    }
     case 'scheduler.fire': {
       const plannedExecution = snapshot(record.plannedExecution);
       const outcome = record.outcome === 'fired' || record.outcome === 'queued'
@@ -737,6 +753,8 @@ export interface StatisticsSummary {
   errorClasses: StatisticsErrorClassTotals;
   contentCategories: StatisticsContentCategoryTotals;
   phases: StatisticsPhaseTotals;
+  /** FLUJO nudges and retries by kind; absent when there were none. */
+  steering?: Partial<Record<FlujoNoticeKind, number>>;
 }
 
 export interface StatisticsDailyBucket {

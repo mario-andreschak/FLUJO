@@ -57,6 +57,7 @@ import {
   StatisticsSubflowMode,
   StatisticsUsageTotals,
 } from '@/shared/types/statistics';
+import { FLUJO_NOTICE_KINDS } from '@/shared/types/flujoNotice';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { useResetOnChange, useStateFromProp } from '@/frontend/hooks/useResetOnChange';
@@ -757,6 +758,11 @@ export default function Statistics() {
     .map(([key, count]) => ({ label: key as StatisticsContentCategory, value: count as number }))
     .sort((left, right) => right.value - left.value)
     .map((row) => ({ label: row.label, value: formatNumber(row.value) }));
+  const steeringRows = FLUJO_NOTICE_KINDS
+    .map((kind) => ({ kind, value: data?.summary.steering?.[kind] ?? 0 }))
+    .filter((row) => row.value > 0)
+    .sort((left, right) => right.value - left.value)
+    .map((row) => ({ label: t(`statistics.steering.${row.kind}`), value: formatNumber(row.value) }));
   const phaseRows = Object.entries(data?.summary.phases ?? {})
     .map(([key, metrics]) => ({
       phase: key as StatisticsPhase,
@@ -1156,6 +1162,12 @@ export default function Statistics() {
                     title={t('statistics.contentCategories')}
                     description={t('statistics.contentCategoriesDescription')}
                     rows={contentCategoryRows}
+                    emptyLabel={t('statistics.noRankedItems')}
+                  />
+                  <Breakdown
+                    title={t('statistics.steering')}
+                    description={t('statistics.steeringDescription')}
+                    rows={steeringRows}
                     emptyLabel={t('statistics.noRankedItems')}
                   />
                   <Paper component="section" variant="outlined" sx={{ p: 2, minWidth: 0 }}>

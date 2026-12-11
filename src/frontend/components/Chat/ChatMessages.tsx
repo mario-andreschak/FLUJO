@@ -1255,8 +1255,9 @@ const MessageBubble = React.memo<MessageBubbleProps>(function MessageBubble({
   const agentMessage = message.agentMessage;
   const triggerEvent = message.triggerEvent;
   const goalTurn = message.goalTurn;
-  const isHumanMessage = message.role === 'user' && !agentMessage && !triggerEvent && !goalTurn;
-  const hasNeutralBubble = Boolean(agentMessage) || Boolean(triggerEvent) || Boolean(goalTurn)
+  const flujoNotice = message.flujoNotice;
+  const isHumanMessage = message.role === 'user' && !agentMessage && !triggerEvent && !goalTurn && !flujoNotice;
+  const hasNeutralBubble = Boolean(agentMessage) || Boolean(triggerEvent) || Boolean(goalTurn) || Boolean(flujoNotice)
     || message.role === 'assistant' || message.role === 'tool';
   const senderLabel = agentMessage
     ? t(agentMessage.kind === 'completion' ? 'chat.messages.agentCompletion' : 'chat.messages.agentMessage', {
@@ -1266,6 +1267,8 @@ const MessageBubble = React.memo<MessageBubbleProps>(function MessageBubble({
       ? t('chat.messages.triggerEvent', { server: triggerEvent.serverName })
     : goalTurn
       ? t('chat.messages.goalTurn', { round: goalTurn.round })
+    : flujoNotice
+      ? t('chat.messages.flujoNotice')
     : message.role === 'user'
       ? t('chat.messages.you')
       : message.role === 'assistant'

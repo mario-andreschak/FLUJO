@@ -190,6 +190,14 @@ export type FlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
    */
   injected?: boolean;
 
+  /**
+   * FLUJO wrote this message to steer the running step (a repeat hint, the
+   * unattended nudge, the turn-limit landing). It is also `injected`, so it
+   * reaches isolated and latest-message steps, but it is not the person's
+   * correction. Shown as a FLUJO note; stripped from provider wire messages.
+   */
+  flujoNotice?: import('./flujoNotice').FlujoNoticeKind;
+
   /** Latest model request's context. null explicitly means unavailable. */
   contextUsage?: import('./model/contextUsage').ModelContextUsage | null;
 

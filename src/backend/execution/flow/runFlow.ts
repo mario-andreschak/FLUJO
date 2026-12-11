@@ -55,7 +55,7 @@ import { MAX_SUBFLOW_DEPTH } from '@/backend/execution/flow/constants';
 import { isCancelledByAncestry, isConversationDeleted } from '@/backend/execution/flow/cancellation';
 import { buildConversationTitle, isDefaultConversationTitle } from '@/utils/shared/conversationTitle';
 import { setElicitationContext, clearElicitationContext } from '@/backend/services/mcp/elicitationContext';
-import { GRACEFUL_CAP_SUMMARY_INSTRUCTION, GRACEFUL_CAP_TOOL_RESULT } from '@/backend/execution/flow/handlers/gracefulCap';
+import { countStepNotice, pushStepNotice, turnLimitMessages } from './flujoControlMessage';
 import { isMeetingTurnSilent } from '@/backend/execution/flow/handlers/meetingTools';
 import { DEFAULT_AGENTIC_MAX_TURNS } from '@/shared/types/model/model';
 import {
@@ -407,20 +407,10 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     const decision = applyToolRepeatGuard(guardState, processedCalls);
     if (decision.raiseTemperature) {
       sharedState.temperatureOverrideOnce = TOOL_REPEAT_TEMPERATURE;
+      countStepNotice(sharedState, 'repeat_temperature');
       log.info(`Repeated-tool guard raised the next model turn temperature for ${effectiveConvId}.`);
     }
-    for (const content of decision.hints) {
-      sharedState.messages.push({
-        id: crypto.randomUUID(),
-        role: 'user',
-        content,
-        timestamp: Date.now(),
-        processNodeId: sharedState.currentNodeId,
-        // Synthetic control-plane guidance must survive latest-message and
-        // isolated input scoping so it reaches the very next model turn.
-        injected: true,
-      } as FlujoChatMessage);
-    }
+    for (const content of decision.hints) pushStepNotice(sharedState, 'repeat_hint', content);
   };
 
   // --- Elicitation context: bind active run to each MCP server in this flow ---
@@ -647,6 +637,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
 
         if (internalIterations > MAX_INTERNAL_ITERATIONS) {
           log.warn(`Max internal iterations (${MAX_INTERNAL_ITERATIONS}) reached for conv ${effectiveConvId}. Breaking loop.`);
+          countStepNotice(sharedState, 'run_limit');
           if (currentAction !== ERROR_ACTION) {
             sharedState.lastResponse = { success: false, error: `Maximum internal iterations (${MAX_INTERNAL_ITERATIONS}) reached.` };
             currentAction = ERROR_ACTION;
@@ -1169,25 +1160,11 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
                 const cap = sharedState.turnBudgets?.[capNodeId] ?? DEFAULT_AGENTIC_MAX_TURNS;
                 if (turns >= cap) {
                   log.info(`[#253] Turn budget (${cap}) reached for node ${capNodeId} on conv ${effectiveConvId}; forcing a graceful summary turn instead of executing tools.`);
-                  const nowTs = Date.now();
                   // Answer every still-pending tool call synthetically so the
                   // transcript stays well-formed (unanswered tool_calls 400).
-                  const cappedToolResults: FlujoChatMessage[] = ordinaryToolCalls.map((tc) => ({
-                    id: crypto.randomUUID(),
-                    role: 'tool',
-                    tool_call_id: tc.id,
-                    content: GRACEFUL_CAP_TOOL_RESULT,
-                    timestamp: nowTs,
-                    processNodeId: capNodeId,
-                  } as FlujoChatMessage));
-                  const summaryInstruction: FlujoChatMessage = {
-                    id: crypto.randomUUID(),
-                    role: 'user',
-                    content: GRACEFUL_CAP_SUMMARY_INSTRUCTION,
-                    timestamp: nowTs + 1,
-                    processNodeId: capNodeId,
-                  } as FlujoChatMessage;
-                  sharedState.messages.push(...cappedToolResults, summaryInstruction);
+                  const landingMessages = turnLimitMessages(ordinaryToolCalls, capNodeId);
+                  sharedState.messages.push(...landingMessages);
+                  countStepNotice(sharedState, 'turn_limit', capNodeId);
                   sharedState.forceSummaryTurn = true;
                   sharedState.cappedReason = 'maxTurns';
                   FlowExecutor.conversationStates.set(effectiveConvId, sharedState);
@@ -1196,7 +1173,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
                     try {
                       await appendRawForState(
                         sharedState,
-                        [...cappedToolResults, summaryInstruction].map((m) => ({ type: 'message', message: m, messageOrigin: 'internal' })),
+                        landingMessages.map((m) => ({ type: 'message', message: m, messageOrigin: 'internal' })),
                       );
                     } catch (err) {
                       log.warn(`Failed to append graceful-cap messages to log for ${effectiveConvId}`, err);
@@ -1605,6 +1582,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
               } else {
                 log.info(`[#1419] Hand-off to Finish without an answer for conv ${effectiveConvId}; asking node ${sharedState.currentNodeId} once more without tools.`);
                 sharedState.finishAnswerTurn = { nodeId: sharedState.currentNodeId, edgeId: currentAction };
+                countStepNotice(sharedState, 'finish_answer');
                 sharedState.handoffRequested = undefined;
                 emitNewMessages();
                 FlowExecutor.conversationStates.set(effectiveConvId, sharedState);

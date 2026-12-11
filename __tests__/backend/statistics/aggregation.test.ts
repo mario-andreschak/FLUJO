@@ -186,6 +186,38 @@ describe('statistics aggregation', () => {
     expect(response.rankings.models.find(row => row.id === 'model-1')?.usage).not.toHaveProperty('unreportedCalls');
   });
 
+  it('counts FLUJO nudges by kind for the run, its model and its step (#1701)', async () => {
+    await seedRun();
+    const nudges = [['unattended_nudge', 'model-1'], ['repeat_hint', 'model-1'], ['repeat_hint', undefined]] as const;
+    for (const [index, [kind, model]] of nudges.entries()) {
+      await appendStatisticsEvent(createStatisticsEvent({
+        type: 'model.steering',
+        runId: 'run-1',
+        timestamp: `2026-07-30T10:00:1${index}.000Z`,
+        kind,
+        node: { id: 'node-1' },
+        ...(model ? { model: { id: model } } : {}),
+      }));
+    }
+
+    const response = await aggregateStatistics({ range: { from: '2026-07-30', to: '2026-07-30' }, filters: {} });
+    expect(response.summary.steering).toEqual({ unattended_nudge: 1, repeat_hint: 2 });
+    expect(response.daily[0].summary.steering).toEqual({ unattended_nudge: 1, repeat_hint: 2 });
+    expect(response.rankings.models.find(row => row.id === 'model-1')?.steering).toEqual({ unattended_nudge: 1, repeat_hint: 1 });
+    expect(response.rankings.nodes.find(row => row.id === 'node-1')?.steering).toEqual({ unattended_nudge: 1, repeat_hint: 2 });
+    expect(response.rankings.flows.find(row => row.id === 'flow-1')?.steering).toEqual({ unattended_nudge: 1, repeat_hint: 2 });
+
+    _clearStatisticsAggregateCacheForTests();
+    const byModel = await aggregateStatistics({ range: { from: '2026-07-30', to: '2026-07-30' }, filters: { modelIds: ['model-1'] } });
+    expect(byModel.summary.steering).toEqual({ unattended_nudge: 1, repeat_hint: 1 });
+  });
+
+  it('leaves out the nudge counts when FLUJO did not step in', async () => {
+    await seedRun();
+    const response = await aggregateStatistics({ range: { from: '2026-07-30', to: '2026-07-30' }, filters: {} });
+    expect(response.summary).not.toHaveProperty('steering');
+  });
+
   it('applies linked filters consistently and returns stable empty buckets and rankings', async () => {
     await seedRun();
 

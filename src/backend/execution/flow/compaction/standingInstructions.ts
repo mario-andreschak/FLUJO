@@ -74,7 +74,7 @@ export function userText(message: FlujoChatMessage): string {
 
 /** The first matching kind for a user turn, or undefined for plain requests. */
 export function classifyStandingInstruction(message: FlujoChatMessage): StandingInstructionKind | undefined {
-  if (message.role !== 'user') return undefined;
+  if (message.role !== 'user' || message.flujoNotice) return undefined;
   if (message.injected) return 'correction';
   const text = userText(message);
   if (!text) return undefined;
