@@ -28,10 +28,13 @@ const appPort = Number(process.env.COMPACTION_ACCEPTANCE_PORT ?? 5481);
 const base = `http://127.0.0.1:${appPort}`;
 const selectedModelId = process.env.COMPACTION_ACCEPTANCE_ACCOUNT_ID;
 const requestedModel = process.env.COMPACTION_ACCEPTANCE_MODEL ?? 'nvidia/nemotron-3-super-120b-a12b:free';
+// Models that think before they answer need room for it, or they come back empty (#1701);
+// the allowance is recorded in the evidence, so runs stay comparable.
+const THINKING_MODELS = ['anthropic/claude-opus-5.5', 'anthropic/claude-sonnet-5.5', 'anthropic/claude-fable-5.2', 'openai/gpt-6-sol', 'openai/gpt-6.1-terra'];
 const maxOutputTokens = Number(process.env.COMPACTION_ACCEPTANCE_MAX_TOKENS
-  ?? (requestedModel === 'deepseek/deepseek-v4-flash' ? 8000 : 4000));
+  ?? (THINKING_MODELS.includes(requestedModel) ? 32000 : requestedModel === 'deepseek/deepseek-v4-flash' ? 8000 : 4000));
 assert(Number.isSafeInteger(maxOutputTokens) && maxOutputTokens > 0, 'Set a positive model output-token allowance');
-assert(['openrouter/free', 'nvidia/nemotron-3-super-120b-a12b:free', 'deepseek/deepseek-v4-flash', 'deepseek/deepseek-v4.1-flash', 'anthropic/claude-haiku-5.5', 'openai/gpt-6-luna'].includes(requestedModel),
+assert(['openrouter/free', 'nvidia/nemotron-3-super-120b-a12b:free', 'deepseek/deepseek-v4-flash', 'deepseek/deepseek-v4.1-flash', 'anthropic/claude-haiku-5.5', 'openai/gpt-6-luna', ...THINKING_MODELS].includes(requestedModel),
   'Only these explicit approved OpenRouter options may be used; no fallback');
 const adapter = process.env.COMPACTION_ACCEPTANCE_ADAPTER ?? 'openai';
 assert(['openai', 'openai-responses', 'openrouter-agent'].includes(adapter), 'Select an existing Responses adapter');

@@ -1,0 +1,47 @@
+{
+  "about": "Model tiers for #1701 measuring rounds. A model whose sign-in or window check fails runs as its labelled OpenRouter stand-in when one is named and an OpenRouter model to copy was given (--openrouter-from); otherwise it is reported as not run. Route group: 'direct' sends FLUJO's prompt as the whole system prompt, 'wrapped' adds the harness's own.",
+  "tiers": {
+    "local": {
+      "repeats": 5,
+      "models": [
+        { "label": "Qwen3-30B-A3B Instruct 2507 (Ollama)", "provider": "ollama", "name": "hf.co/Qwen/Qwen3-30B-A3B-Instruct-2507-GGUF:Q8_0", "baseUrl": "http://127.0.0.1:11434",
+          "standIn": { "label": "Qwen3-30B-A3B Instruct 2507 (OpenRouter stand-in)", "name": "qwen/qwen3-30b-a3b-instruct-2507" } }
+      ]
+    },
+    "free": {
+      "repeats": 5,
+      "models": [
+        { "label": "Nemotron 3 Super (OpenRouter)", "provider": "openrouter", "name": "nvidia/nemotron-3-super-120b-a12b" },
+        { "label": "DeepSeek V4 Flash (OpenRouter)", "provider": "openrouter", "name": "deepseek/deepseek-v4-flash" }
+      ]
+    },
+    "small": {
+      "repeats": 3,
+      "models": [
+        { "label": "Claude Haiku 5.5 (OpenRouter)", "provider": "openrouter", "name": "anthropic/claude-haiku-5.5" },
+        { "label": "GPT-6 Luna (OpenRouter)", "provider": "openrouter", "name": "openai/gpt-6-luna" },
+        { "label": "GPT-6 Luna (Codex)", "provider": "codex", "name": "gpt-6-luna" }
+      ]
+    },
+    "mid": {
+      "repeats": 3,
+      "models": [
+        { "label": "Claude Sonnet 5.5 (Claude subscription)", "provider": "claude-subscription", "name": "claude-sonnet-5-5",
+          "standIn": { "label": "Claude Sonnet 5.5 (OpenRouter stand-in)", "name": "anthropic/claude-sonnet-5.5" } },
+        { "label": "GPT-6 Terra (Codex)", "provider": "codex", "name": "gpt-6-terra",
+          "standIn": { "label": "GPT-6.1 Terra (OpenRouter stand-in)", "name": "openai/gpt-6.1-terra" } }
+      ]
+    },
+    "top": {
+      "repeats": 3,
+      "models": [
+        { "label": "Claude Opus 5.5 (Claude subscription)", "provider": "claude-subscription", "name": "claude-opus-5-5",
+          "standIn": { "label": "Claude Opus 5.5 (OpenRouter stand-in)", "name": "anthropic/claude-opus-5.5" } },
+        { "label": "Claude Fable 5.2 (Claude subscription)", "provider": "claude-subscription", "name": "claude-fable-5-2",
+          "standIn": { "label": "Claude Fable 5.2 (OpenRouter stand-in)", "name": "anthropic/claude-fable-5.2" } },
+        { "label": "GPT-6 Sol (Codex)", "provider": "codex", "name": "gpt-6-sol",
+          "standIn": { "label": "GPT-6 Sol (OpenRouter stand-in)", "name": "openai/gpt-6-sol" } }
+      ]
+    }
+  }
+}

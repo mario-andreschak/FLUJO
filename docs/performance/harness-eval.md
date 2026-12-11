@@ -1,0 +1,84 @@
+# Harness eval: score and cost before and after a change to FLUJO's own text
+
+`npm run eval:harness` measures how well models do small tasks that each touch a piece of
+the text and tools FLUJO adds to every step, and what that costs (#1701). Run it on the
+commit before a change and on the commit after, then compare the two summaries.
+
+It starts a throwaway FLUJO with `scripts/flujo-drive.mjs` (never the instance on port
+4200), a stand-in MCP server that only lists the case set's tools, and imports the eval
+flows. Every case runs as a [Harness Lab comparison](../features/harness-lab.md#compare-models-or-flows):
+FLUJO's own tools (tool search, stored results, the task list) run for real, MCP and
+sub-agent tools answer from the case, and nothing has a real effect. Results go to a folder
+outside the checkout (default `../flujo-evals/1701/<date>-<commit>/`): every comparison's
+results per model and `summary.json`.
+
+## Commands
+
+```
+npm run eval:harness -- --stub
+```
+Dry run with a stand-in model that plays every case perfectly. It checks the runner, the
+flows and the case set, spends nothing, and fails unless every case passes and no tool
+call reached the MCP server.
+
+```
+npm run eval:harness -- --tiers small,mid,top --label before --out ../flujo-evals/1701/before
+  [--seed-from <FLUJO data folder> --credential openrouter=<model id> --credential claude-subscription=<model id>]
+  [--groups F0,F1] [--repeats 3] [--max-usd 20] [--mode dev|start] [--keep]
+```
+A live round over the tiers in `scripts/harness-eval/tiers.json` (local, free, small, mid,
+top). Credentials are copied still encrypted from a FLUJO data folder that uses FLUJO's
+default encryption: the named model entry is cloned for each model of that provider, and its
+key never leaves the file. Codex models use this computer's Codex login, as FLUJO does.
+
+Before measuring, each model answers one sign-in check. A failed check, or a local model
+whose window is below 200,000 tokens, runs the model's OpenRouter stand-in instead when an
+OpenRouter credential was given, labelled as a stand-in with the reason; otherwise the model
+is listed as not run, with the reason. A usage limit pauses that model and retries the
+cases that did not finish (`--limit-wait-minutes`, `--max-limit-hours`). The round stops
+when OpenRouter's reported cost passes `--max-usd` (default 20).
+
+```
+npm run eval:harness -- --compare ../flujo-evals/1701/before/summary.json ../flujo-evals/1701/after/summary.json
+```
+Prints both runs model by model and group by group, with "after minus before" and its 95%
+range, found by resampling cases. Comparing two runs of the same commit shows how much
+results move by chance (the wobble).
+
+## The case set
+
+`scripts/harness-eval/unhobble-core.json` holds 46 cases in groups. Each group touches one
+piece of FLUJO's text:
+
+| Group | Checks |
+|---|---|
+| F0 | Ordinary tasks no FLUJO line is about: they must not move. |
+| F1 | Answer and stop without inventing user lines or acting on text inside a tool result (#1190). |
+| F2 | Reply with an exact ID, not the whole record (#1191). |
+| F3 | Finish all five parts of a task: the cost of "answer, then stop". |
+| F4 | Give an isolated step a brief that holds what it needs. |
+| F5 | Find a hidden tool through tool search; read a stored result. |
+| F8 | Dates made at run time (placeholders become the day of the run). |
+| F9 | Keep checking a background job until it is done, with nobody watching. |
+| F10 | Wait for one sub-agent lookup, run independent ones side by side, answer trivial questions directly. |
+
+Problem reports in unattended runs (F6) arrive with the `report_problem` tool. Unattended
+hand-off and GOAL lines (F7) need a real-run mode with saved chats, which comparisons skip.
+
+## Reading a summary
+
+Each model row holds pass counts per group and per case, tokens (input, output, cache
+reads and writes, calls without usage), cost with its source (`provider-reported`,
+`sdk-estimate`, `subscription`, `local`, `unknown`), cost per passed run only when every call
+had a dollar figure, and the characters of system text and tool descriptions sent.
+`node scripts/harness-eval/validate-summary.mjs summary.json --commit <sha>` checks a summary
+before it is quoted in a pull request. A summary is evidence, not a merge gate: CI has no
+model keys.
+
+## Crash test
+
+`scripts/compaction-action-acceptance.mjs` (crash and cancel, 10 rounds, where #1190 and
+#1191 came from) also accepts `anthropic/claude-opus-5.5`, `anthropic/claude-sonnet-5.5`,
+`anthropic/claude-fable-5.2`, `openai/gpt-6-sol` and `openai/gpt-6.1-terra`. These think
+before they answer, so they get a 32,000-token reply allowance (recorded in the evidence)
+instead of 4,000. It runs only through OpenRouter.
