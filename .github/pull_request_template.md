@@ -12,5 +12,5 @@
 - [ ] Lint is clean on the files I changed (`npx eslint <files>`) and `npm run lint:ratchet` holds
 - [ ] No passwords, API keys or personal data in the code, logs or screenshots
 
-<!-- "Fixes #123" when this fully solves an issue, otherwise "Refs #123". -->
+<!-- "Fixes #123" when this fully solves an issue, otherwise "Refs #123": the push to main then leaves the issue open. -->
 Fixes #
