@@ -27,7 +27,9 @@ export type GuidanceReason =
   | { kind: 'belowMeasuredEffort'; evidence: GuidanceEvidenceRow }
   | { kind: 'measured'; evidence: GuidanceEvidenceRow }
   | { kind: 'newerVersion'; evidence: GuidanceEvidenceRow }
-  | { kind: 'notMeasured' };
+  | { kind: 'notMeasured' }
+  /** A Harness Lab comparison variant runs at this level; never saved. */
+  | { kind: 'comparison' };
 
 export interface ResolvedGuidance {
   level: GuidanceLevel;

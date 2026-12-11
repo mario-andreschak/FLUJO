@@ -10,6 +10,7 @@ import { ExecutionExtensionError } from '@/backend/execution/extensions';
 import { hasOwnerBoundFallbackMember, materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import type { Model } from '@/shared/types/model';
 import { resolveModelGuidance, type ResolvedGuidance } from '@/shared/types/model/guidance';
+import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { StorageKey } from '@/shared/types/storage';
 import { loadItem } from '@/utils/storage/backend';
 import { getWorkspaceDataDir } from '@/utils/workspace';
@@ -70,7 +71,9 @@ export async function admitCatalogModel(modelId: string): Promise<ModelCatalogAd
     throw new ExecutionExtensionError('execution_model_not_found');
   }
   const model = materializeFallbackPolicy(stored, models);
-  return freezeSnapshot({ model: structuredClone(model), generation, guidance: resolveModelGuidance(stored, models) });
+  const comparison = getHarnessExecution()?.comparison?.guidance;
+  const guidance = comparison ? { level: comparison, reason: { kind: 'comparison' as const } } : resolveModelGuidance(stored, models);
+  return freezeSnapshot({ model: structuredClone(model), generation, guidance });
 }
 
 /** Must be called under the same lease immediately before local key and send work. */

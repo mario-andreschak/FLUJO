@@ -220,6 +220,25 @@ describe('comparisons measure score and cost', () => {
     expect(summary.costPerPassed).toBeCloseTo(0.0012, 10);
   });
 
+  it('runs a variant at Light or Full guidance without saving it, side by side on the same cases (#1701)', async () => {
+    stepFlow('assistant', 'billed');
+    script.billed = [{ say: 'All done.' }];
+
+    const done = await compare({
+      variants: [{ flowId: 'assistant', guidance: 'full', label: 'Full' }, { flowId: 'assistant', guidance: 'light', label: 'Light' }],
+      cases: [{ id: 'report', input: 'Run the report.', required: ['done'] }],
+    });
+
+    expect(done.status).toBe('completed');
+    const system = (index: number) => JSON.stringify(requests[index].messages.filter((message) => message.role === 'system'));
+    expect(system(0)).toContain('Answer the current user request, then stop.');
+    expect(system(1)).toContain('Do not invent user messages, tool results or review rounds.');
+    expect(system(1)).not.toContain('then stop');
+    expect(done.summary.map((variant) => variant.guidance)).toEqual(['full', 'light']);
+    expect(done.results[1].sentChars!.system).toBeLessThan(done.results[0].sentChars!.system);
+    expect(mockModels.every((model) => model.guidance === undefined)).toBe(true);
+  });
+
   it('finds a deferred tool for real, calls it, and gets the case replies in order', async () => {
     stepFlow('assistant', 'unbilled', { toolLoading: 'on-demand' });
     script.unbilled = [
