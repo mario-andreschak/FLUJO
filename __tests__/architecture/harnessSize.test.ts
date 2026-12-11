@@ -53,6 +53,8 @@ function measureHarnessText(): Record<string, number> {
       buildSearchToolsTool([], { callThrough: true }), ...buildSubflowCommunicationTools(), ...buildMeetingTools(),
     ]).length,
     chatGoalTurns: (chatGoalTurnText({ text: 'Goal', quietRounds: 0 }, 1) + chatGoalTurnText({ text: 'Goal', quietRounds: 1 }, 2)).length,
+    systemPromptLight: buildFlujoSystemPrompt({ ...EVERYTHING, guidance: 'light' }).length,
+    chatGoalTurnsLight: (chatGoalTurnText({ text: 'Goal', quietRounds: 0 }, 1, true) + chatGoalTurnText({ text: 'Goal', quietRounds: 1 }, 2, true)).length,
     turnBudgetLanding: (GRACEFUL_CAP_SUMMARY_INSTRUCTION + GRACEFUL_CAP_TOOL_RESULT).length,
     askFlujoSystemPrompt: ASK_FLUJO_SYSTEM_PROMPT.length,
   };
