@@ -1,5 +1,5 @@
 import { ModelHandler } from '@/backend/execution/flow/handlers/ModelHandler';
-import { admitCatalogModel, withModelCatalogLease, withModelCatalogWriteLease } from '@/backend/services/model/catalogAdmission';
+import { admitCatalogModel, assertCatalogAdmissionCurrent, withModelCatalogLease, withModelCatalogWriteLease } from '@/backend/services/model/catalogAdmission';
 import { modelService } from '@/backend/services/model';
 import { saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
@@ -33,4 +33,19 @@ it('refuses a late owner-binding edit before credential resolution or adapter cr
   expect(result.success ? '' : result.error.message).toContain('execution_model_catalog_changed');
   expect(key).not.toHaveBeenCalled();
   expect(mockAdapterCalled).not.toHaveBeenCalled();
+});
+
+it('admits a model with its guidance level beside the snapshot the catalog check compares (#1701)', async () => {
+  const opus = { id: 'guidance-opus', name: 'claude-opus-5-5', provider: 'anthropic' as const, adapter: 'anthropic' as const, ApiKey: 'encrypted:fixture' };
+  const local = { id: 'guidance-local', name: 'qwen3:30b', provider: 'ollama' as const, ApiKey: '' };
+  const policy = { id: 'guidance-policy', name: 'policy/guided', ApiKey: '', fallbackPolicy: { modelIds: [opus.id, local.id] } };
+  await withModelCatalogWriteLease(() => saveItem(StorageKey.MODELS, [opus, local, policy]));
+
+  const admitted = await withModelCatalogLease(() => admitCatalogModel(opus.id));
+  expect(admitted.guidance).toEqual({ level: 'full', reason: { kind: 'notMeasured' } });
+  expect(admitted.model).toEqual(opus);
+  await expect(withModelCatalogLease(() => assertCatalogAdmissionCurrent(admitted))).resolves.toBeUndefined();
+
+  const viaPolicy = await withModelCatalogLease(() => admitCatalogModel(policy.id));
+  expect(viaPolicy.guidance).toEqual({ level: 'full', reason: { kind: 'policyMember', modelId: opus.id } });
 });

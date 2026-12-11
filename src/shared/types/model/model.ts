@@ -56,6 +56,11 @@ export interface Model {
      */
     adapter?: ModelAdapter;
     promptTemplate?: string;
+    /**
+     * How much of FLUJO's own guidance the model gets (#1701). Unset is
+     * automatic; see `resolveModelGuidance` in guidance.ts. Never packaged.
+     */
+    guidance?: import('./guidanceChoice').GuidanceChoice;
     // New fields
     reasoningSchema?: string;
     temperature?: string;

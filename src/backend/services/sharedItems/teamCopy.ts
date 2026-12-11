@@ -53,6 +53,7 @@ export const MODEL_FIELDS = {
   provider: 'copy',
   adapter: 'copy',
   promptTemplate: 'copy',
+  guidance: 'copy',
   reasoningSchema: 'copy',
   temperature: 'copy',
   reasoningEffort: 'copy',

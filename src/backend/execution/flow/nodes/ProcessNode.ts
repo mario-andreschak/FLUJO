@@ -25,7 +25,7 @@ import {
 import { buildListMCPResourcesTool, LIST_MCP_RESOURCES_TOOL_NAME } from '../handlers/mcpResourceTools';
 import { RUN_RESOURCE_SCHEME } from '@/shared/types/runResources';
 import { prepareModelInputMaterialization, finalizeModelInputMaterialization } from '../materializeModelInput';
-import { resolveFrozenSystemPrompt } from '../systemPromptFreeze';
+import { resolveFrozenStepPrompt } from '../systemPromptFreeze';
 import { buildHandoffDescription } from '../buildHandoffDescription';
 import { FINISH_ANSWER_INSTRUCTION } from '../finishAnswer';
 import { buildHandoffToolNameMap, buildSubflowToolNameMap, HANDOFF_TOOL_PREFIX, SUBFLOW_TOOL_PREFIX } from '@/shared/utils/handoffNaming';
@@ -861,6 +861,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
           targetType: sharedState.handoffTargetTypes?.[sharedState.handoffNameMap?.[tool.name] ?? ''] ?? 'unknown',
         })),
       startedByAgent: Boolean(sharedState.parentRunId || sharedState.parentConversationId),
+      guidance: admission.guidance?.level ?? 'full',
     }, excludedSystemSections));
 
   // Create a properly typed PrepResult
@@ -952,21 +953,21 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     // injection) must NOT mutate the frozen prefix — that would invalidate the
     // provider's prefix cache — and adds no message to the conversation (#1333):
     // live values come from tools, and `per-turn` steps re-render every turn.
-    // Re-frozen only at a compaction boundary (where the prefix is rebuilt anyway).
+    // Rebuilt when the step's model changes or its guidance level drops to Full (#1701).
     const requestedPromptPolicy = node_params?.properties?.systemPromptPolicy;
     if (requestedPromptPolicy !== undefined && requestedPromptPolicy !== 'stable' && requestedPromptPolicy !== 'per-turn') {
       throw new Error('Choose stable or per-turn system instructions for this step.');
     }
     const systemPromptPolicy = requestedPromptPolicy ?? 'stable';
     prepResult.systemPromptPolicy = systemPromptPolicy;
+    const fresh = { content: completePrompt, modelId: boundModel, level: admission.guidance?.level ?? 'full' as const };
     const freeze = systemPromptPolicy === 'per-turn'
-      ? { content: completePrompt, frozenSystemPrompts: sharedState.frozenSystemPrompts ?? {}, frozeNow: false }
-      : resolveFrozenSystemPrompt(
-      nodeId,
-      completePrompt,
-      sharedState.frozenSystemPrompts
-    );
+      ? { content: completePrompt, frozenSystemPrompts: sharedState.frozenSystemPrompts ?? {}, frozeNow: false, level: fresh.level,
+        frozenSystemPromptGuidance: { ...sharedState.frozenSystemPromptGuidance, [nodeId]: { modelId: boundModel, level: fresh.level } } }
+      : resolveFrozenStepPrompt(nodeId, fresh, sharedState);
     sharedState.frozenSystemPrompts = freeze.frozenSystemPrompts;
+    sharedState.frozenSystemPromptGuidance = freeze.frozenSystemPromptGuidance;
+    prepResult.guidanceLevel = freeze.level;
     const systemPromptContent = freeze.content;
     if (freeze.frozeNow) {
       log.info('Froze system prompt for node (first render)', {

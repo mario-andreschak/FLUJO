@@ -125,6 +125,7 @@ async function buildPreviewSystemPrompt(
     excludeSystemPrompt: properties.excludeSystemPrompt ?? false,
     excludeSystemPromptSections: properties.excludeSystemPromptSections ?? [],
     flowSnapshot: flow,
+    guidance: state.frozenSystemPromptGuidance?.[node.id]?.level ?? (state.frozenSystemPrompts?.[node.id] !== undefined ? 'full' : undefined),
   });
 
   const personaContext = state.personaInstructionContext;

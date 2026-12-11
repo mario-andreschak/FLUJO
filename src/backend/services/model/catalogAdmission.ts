@@ -9,6 +9,7 @@ import {
 import { ExecutionExtensionError } from '@/backend/execution/extensions';
 import { hasOwnerBoundFallbackMember, materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import type { Model } from '@/shared/types/model';
+import { resolveModelGuidance, type ResolvedGuidance } from '@/shared/types/model/guidance';
 import { StorageKey } from '@/shared/types/storage';
 import { loadItem } from '@/utils/storage/backend';
 import { getWorkspaceDataDir } from '@/utils/workspace';
@@ -18,6 +19,12 @@ import { withStoredModelIds } from './storedModels';
 export interface ModelCatalogAdmission {
   readonly model: Model;
   readonly generation: string;
+  /**
+   * The model's guidance level, decided with the whole catalog at hand so a
+   * fallback policy sees its members. Kept beside `model`, which the catalog
+   * check compares as JSON. Absent counts as Full.
+   */
+  readonly guidance?: ResolvedGuidance;
 }
 
 function freezeSnapshot<T>(value: T): T {
@@ -63,7 +70,7 @@ export async function admitCatalogModel(modelId: string): Promise<ModelCatalogAd
     throw new ExecutionExtensionError('execution_model_not_found');
   }
   const model = materializeFallbackPolicy(stored, models);
-  return freezeSnapshot({ model: structuredClone(model), generation });
+  return freezeSnapshot({ model: structuredClone(model), generation, guidance: resolveModelGuidance(stored, models) });
 }
 
 /** Must be called under the same lease immediately before local key and send work. */

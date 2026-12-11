@@ -8,6 +8,8 @@ import { ExecutionExtensionError } from '@/backend/execution/extensions';
 import type { MCPNodeReference } from '@/backend/execution/flow/types';
 import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
+import { resolveModelGuidance } from '@/shared/types/model/guidance';
+import type { GuidanceLevel } from '@/shared/types/model/guidanceChoice';
 import type { ReadResourceResult } from '@modelcontextprotocol/sdk/types.js';
 import {
   FLUJO_SYSTEM_SECTIONS_SLOT,
@@ -46,6 +48,11 @@ export interface PromptRenderOptions {
    * learns its tools after rendering. Omitted: estimated from the flow graph.
    */
   systemPromptContext?: FlujoSystemPromptContext | 'deferred';
+  /**
+   * The guidance level of a conversation's saved instructions. Omitted: the
+   * level the step's model gets now, as a new conversation would.
+   */
+  guidance?: GuidanceLevel;
   /** Reject resource pills before any MCP connection in protected execution. */
   rejectResourceBindings?: boolean;
   /**
@@ -209,11 +216,12 @@ export class PromptRenderer {
         const excludedSections = options?.excludeSystemPromptSections !== undefined
           ? normalizeExcludedSystemPromptSections(options.excludeSystemPromptSections)
           : nodeExcludedSections;
+        const flow = options?.flowSnapshot ?? await flowService.getFlow(flowId);
         completePrompt += buildFlujoSystemPrompt(
-          context ?? estimateFlujoSystemPromptContext(
-            options?.flowSnapshot ?? await flowService.getFlow(flowId),
-            nodeId,
-          ),
+          context ?? {
+            ...estimateFlujoSystemPromptContext(flow, nodeId),
+            guidance: options?.guidance ?? await this.previewGuidance(flow, nodeId),
+          },
           excludedSections,
         );
       }
@@ -281,6 +289,15 @@ export class PromptRenderer {
     });
 
     return promptTemplate;
+  }
+
+  /** The guidance level the step's model gets now, decided where the run decides it. */
+  private async previewGuidance(flow: Flow | null | undefined, nodeId: string): Promise<GuidanceLevel> {
+    const boundModel = (flow?.nodes.find(node => node.id === nodeId)?.data.properties as PromptNodeProperties | undefined)?.boundModel;
+    if (typeof boundModel !== 'string') return 'full';
+    const model = await modelService.getModel(boundModel);
+    if (!model) return 'full';
+    return resolveModelGuidance(model, model.fallbackPolicy ? await modelService.loadModels() : []).level;
   }
 
   /**

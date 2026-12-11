@@ -150,4 +150,12 @@ describe('provider-aware model configuration capabilities (#329)', () => {
     expect(requestTemperature(undefined, 'anthropic', 'anthropic', 'claude-opus-5-5')).toBeUndefined();
     expect(requestTemperature(1, 'codex', 'codex-cli', 'gpt-6-sol')).toBeUndefined();
   });
+
+  it('accepts Automatic or Full guidance, and nothing else until Light has its text (#1701)', () => {
+    const opus = { provider: 'anthropic' as const, adapter: 'anthropic' as const, name: 'claude-opus-5-5' };
+    expect(validateModelConfiguration({ ...opus, guidance: 'automatic' })).toBeUndefined();
+    expect(validateModelConfiguration({ ...opus, guidance: 'full' })).toBeUndefined();
+    expect(validateModelConfiguration({ ...opus, guidance: 'light' })).toMatch(/Automatic or Full/);
+    expect(validateModelConfiguration({ ...opus, guidance: 'minimal' })).toMatch(/Automatic or Full/);
+  });
 });

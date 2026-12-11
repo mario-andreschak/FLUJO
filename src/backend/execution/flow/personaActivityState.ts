@@ -1,6 +1,7 @@
 // Persona Activity state: normalize recovered Behavior rules and install a new Activity's snapshot.
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import type { SharedState } from '@/backend/execution/flow/types';
+import { clearFrozenSystemPrompts } from '@/backend/execution/flow/systemPromptFreeze';
 import { type Flow, normalizeBehaviorRulesInput } from '@/shared/types/flow';
 import { FlowSnapshotSchema } from '@/shared/types/enduringAgent';
 
@@ -72,7 +73,7 @@ export function installPersonaActivitySnapshot(
   // from stale graph-derived rules or an unguarded empty policy.
   sharedState.behaviorRules = structuredClone(canonicalFlow.behaviorRules ?? []);
   sharedState.savedBehaviorRules = structuredClone(canonicalFlow.behaviorRules ?? []);
-  sharedState.frozenSystemPrompts = undefined;
+  clearFrozenSystemPrompts(sharedState);
   sharedState.codexSessions = undefined;
   sharedState.responsesSessions = undefined;
   sharedState.turnBudgets = undefined;

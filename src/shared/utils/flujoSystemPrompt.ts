@@ -18,6 +18,7 @@ import {
   buildHandoffToolNameMap,
   buildSubflowToolNameMap,
 } from './handoffNaming';
+import type { GuidanceLevel } from '@/shared/types/model/guidanceChoice';
 
 export const FLUJO_SYSTEM_PROMPT_HEADING = '# GENERAL INFORMATION:';
 
@@ -66,6 +67,8 @@ export interface FlujoSystemPromptContext {
   handoffs: readonly FlujoPromptHandoff[];
   /** Another agent started this run and receives its final answer. */
   startedByAgent: boolean;
+  /** The model's guidance level (#1701). Absent counts as Full. */
+  guidance?: GuidanceLevel;
 }
 
 const START_SUBFLOW_PREFIX = 'start_subflow_';
