@@ -157,7 +157,7 @@ it('removes reconciled local tasks from admission counts and lets the orchestrat
     .toMatchObject({ success: true, data: { reason: 'completed', agents: [{ status: 'failed' }] } });
   expect(await waitForActiveSubflows(state)).toBe(true);
   expect((await listTasks({ status: 'working' })).map(task => task.taskId)).toEqual([copied.taskId]);
-  const started = await executeDetachedSubflowStart('start_subflow_child', {}, { conversationId: 'parent' });
+  const started = await executeDetachedSubflowStart('start_subflow_child', { task: 'next job' }, { conversationId: 'parent' });
   expect(started.success).toBe(true);
   const handle = started.data as { taskId: string };
   await detachedJobRegistry.get(workspaceCacheKey(handle.taskId))?.promise;
