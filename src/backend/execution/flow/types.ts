@@ -226,6 +226,8 @@ export interface ProcessNodeProperties {
     toolSets?: string[];
     /** #1706: offer `run_workflow` (Ultracode). 'off' (default), 'when-asked' or 'always'. */
     ultracode?: import('@/shared/types/workflow').UltracodeSetting;
+    /** #1706: a saved workflow ("Save as agent"): the step runs this script with its input as `args`. */
+    workflowScript?: string;
     /** #1448: how MCP tool descriptions reach the model. 'auto' (default) sends
      *  names first and loads full descriptions on demand once they would fill
      *  a noticeable share of the context window; 'on-demand' always does;
@@ -1200,6 +1202,10 @@ export interface SharedState extends DebuggerStateView {
      * workers cannot scribble over the parent's plan (non-inheritance AC).
      */
     todos?: TodoItem[];
+    /** #1706: `/ultracode on` keeps workflows on for this chat (read from the chat's setting at each run). */
+    ultracodeChat?: 'on';
+    /** #1706: the person typed "ultracode" in this turn's message, so this turn offers workflows. */
+    ultracodeTurn?: boolean;
     // MCP context for tool handling
     mcpContext?: MCPContext;
     /** Issue #239: the MCP node references for the currently executing ProcessNode.

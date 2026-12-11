@@ -256,9 +256,11 @@ async function runAgentCall(run: LiveRun, payload: Record<string, unknown>): Pro
   const logged = run.record.calls.find((call) => call.key === key && call.kind === 'agent');
   if (!run.diverged && logged?.state === 'completed') {
     logged.position = position;
+    logged.replayed = true;
     if (options.label) logged.label = options.label;
     if (options.phase) logged.phase = options.phase;
-    emit(run, { change: 'helper', helper: helperView(logged, true) });
+    void persist(run);
+    emit(run, { change: 'helper', helper: helperView(logged) });
     return { value: logged.value ?? null, ...(logged.usage ? { usage: logged.usage } : {}) };
   }
   run.diverged = true;
@@ -350,6 +352,7 @@ async function runToolCall(run: LiveRun, name: string, args: Record<string, unkn
   const logged = run.record.calls.find((call) => call.key === key && call.kind === 'tool');
   if (!run.diverged && logged?.state === 'completed') {
     logged.position = position;
+    logged.replayed = true;
     return { ok: true, value: logged.value };
   }
   run.diverged = true;
@@ -455,7 +458,7 @@ async function execute(run: LiveRun): Promise<void> {
         ? { status: 'cancelled', failureReason: 'cancelled', cancelRequestedAt: Date.now() }
         : { status: 'failed', failureReason: 'child-error', error: record.error }, { ifStatus: 'working' }).catch(() => null);
   }
-  if (record.status === 'completed' || record.status === 'failed') {
+  if ((record.status === 'completed' || record.status === 'failed') && record.deliver !== false) {
     try {
       if (await deliverWorkflowResult(record)) {
         record.deliveredExecution = record.executions;
@@ -509,6 +512,8 @@ export interface StartWorkflowInput {
   budget?: number | null;
   stepTools?: StepToolsSnapshot;
   approve?: ApproveFn;
+  /** Send the result to the chat when it ends (default true); a saved agent's step answers with it itself. */
+  deliver?: boolean;
 }
 
 export type StartWorkflowResult = { ok: true; run: WorkflowRunView } | { ok: false; error: string };
@@ -561,6 +566,7 @@ export async function startWorkflowRun(input: StartWorkflowInput): Promise<Start
     ...(task ? { taskId: task.taskId } : {}),
     ownerId: await currentOwner(),
     executions: 0,
+    ...(input.deliver === false ? { deliver: false } : {}),
     createdAt: now,
     updatedAt: now,
   };
@@ -700,7 +706,10 @@ export async function resumeInterruptedWorkflowRuns(): Promise<{ resumed: number
   return { resumed };
 }
 
-/** For tests: wait until a live run has finished. */
-export async function _waitForWorkflowRun(runId: string): Promise<void> {
+/** Wait until a live run has finished (it may be paused or wait for a go-ahead meanwhile). */
+export async function waitForWorkflowRun(runId: string): Promise<void> {
   await runs.get(runKey(runId))?.done;
 }
+
+/** For tests. */
+export const _waitForWorkflowRun = waitForWorkflowRun;

@@ -199,6 +199,8 @@ return [a, b, c];`;
     // "first" ran once; "second" ran again after the stop; "third" ran once.
     expect(promptsAsked()).toEqual(['first', 'second', 'second', 'third']);
     expect(view.helpers.map((helper) => helper.state)).toEqual(['completed', 'completed', 'completed']);
+    // The card reads the run again, so it must still say which answer came from the log.
+    expect(view.helpers.map((helper) => Boolean(helper.replayed))).toEqual([true, false, false]);
   });
 
   it('reruns the first changed call and every call after it', async () => {

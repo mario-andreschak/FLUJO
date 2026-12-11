@@ -7,7 +7,7 @@ import type { TranslationKey } from '@/frontend/i18n/messages';
  * an unknown "/word", a path like "/usr/bin" or a known name glued to more
  * letters, is ordinary text and is sent to the AI unchanged.
  */
-export const SLASH_COMMAND_IDS = ['goal', 'compact', 'new', 'fork', 'context', 'status', 'help'] as const;
+export const SLASH_COMMAND_IDS = ['goal', 'ultracode', 'workflows', 'compact', 'new', 'fork', 'context', 'status', 'help', 'workflow-command'] as const;
 export type SlashCommandId = typeof SLASH_COMMAND_IDS[number];
 
 export interface SlashCommandSpec {
@@ -17,11 +17,15 @@ export interface SlashCommandSpec {
   /** True when text may follow the name, as in "/goal <text>". */
   acceptsArgs: boolean;
   description: TranslationKey;
+  /** A saved workflow's own description, shown instead of `description` (#1706). */
+  descriptionText?: string;
   argsHint?: TranslationKey;
 }
 
 export const SLASH_COMMANDS: readonly SlashCommandSpec[] = [
   { id: 'goal', name: 'goal', acceptsArgs: true, description: 'chat.slash.goal.description', argsHint: 'chat.slash.goal.args' },
+  { id: 'ultracode', name: 'ultracode', acceptsArgs: true, description: 'chat.slash.ultracode.description', argsHint: 'chat.slash.ultracode.args' },
+  { id: 'workflows', name: 'workflows', acceptsArgs: false, description: 'chat.slash.workflows.description' },
   { id: 'compact', name: 'compact', acceptsArgs: false, description: 'chat.slash.compact.description' },
   { id: 'new', name: 'new', acceptsArgs: false, description: 'chat.slash.new.description' },
   { id: 'fork', name: 'fork', acceptsArgs: false, description: 'chat.slash.fork.description' },
@@ -119,5 +123,12 @@ export type SlashCommandAvailability =
 /** What the chat page offers the message box for running commands. */
 export interface SlashCommandHost {
   availability: (id: SlashCommandId) => SlashCommandAvailability;
-  run: (id: SlashCommandId, args: string) => Promise<SlashCommandNotice | null>;
+  run: (id: SlashCommandId, args: string, name?: string) => Promise<SlashCommandNotice | null>;
+  /** Every command the message box knows, the built-in ones plus saved workflows (#1706). */
+  commands?: readonly SlashCommandSpec[];
+}
+
+/** A command's description in the person's language, or a saved workflow's own text. */
+export function describeSlashCommand(command: SlashCommandSpec, t: (key: TranslationKey) => string): string {
+  return command.descriptionText ?? t(command.description);
 }

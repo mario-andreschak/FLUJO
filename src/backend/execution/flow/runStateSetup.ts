@@ -1,6 +1,7 @@
 // Opens the state object a run works on and installs this invocation's inputs on it.
 import { recordVariableSource } from '@/utils/shared/edgeConditions';
 import { seedTodoItems } from './handlers/todoTool';
+import { installUltracodeTurn } from './ultracode/ultracodeTurn';
 import { installExecutionExtensionContext } from '@/backend/execution/extensions';
 import { createLogger } from '@/utils/logger';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
@@ -213,6 +214,7 @@ export async function installRunInputs(installation: RunInputInstallation): Prom
   }
   const harnessInitialVariables = structuredClone(sharedState.variables ?? {});
   if (input.todos?.length && !sharedState.todos?.length) sharedState.todos = seedTodoItems(input.todos);
+  await installUltracodeTurn(sharedState, input, userTurn);
 
   // MCP Apps: each ui/update-model-context request overwrites that app's
   // previous value in the frontend-owned map. When the map accompanies a

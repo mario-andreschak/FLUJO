@@ -13,6 +13,7 @@ import React, {
 import { Box, Paper, Typography } from '@mui/material';
 import {
   BaseEditor,
+  type NodeEntry,
   createEditor,
   Descendant,
   Editor,
@@ -22,7 +23,7 @@ import {
   Transforms,
 } from 'slate';
 import { withHistory } from 'slate-history';
-import { Editable, ReactEditor, Slate, useSlate, withReact, type RenderElementProps } from 'slate-react';
+import { Editable, ReactEditor, Slate, useSlate, withReact, type RenderElementProps, type RenderLeafProps } from 'slate-react';
 import {
   findPromptRefs,
   parsePromptRefPill,
@@ -83,6 +84,8 @@ export interface GlobalReferenceEditorProps {
   hitlistPlacement?: 'top' | 'bottom';
   /** Optional roots used by `@@` file search; configured MCP roots are the fallback. */
   workspaceRoots?: string[];
+  /** Words shown highlighted as they are typed, e.g. "ultracode" in the chat (#1706). */
+  highlightWords?: RegExp;
 }
 
 interface ReferenceElement {
@@ -100,6 +103,8 @@ interface ParagraphElement {
 
 interface CustomText {
   text: string;
+  /** A word the caller asked to highlight (a decoration, never saved). */
+  highlighted?: true;
 }
 
 declare module 'slate' {
@@ -532,6 +537,7 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
   enhancedHitlist = false,
   hitlistPlacement = 'bottom',
   workspaceRoots,
+  highlightWords,
 }, ref) => {
   const { t } = useI18n();
   const editor = useMemo(() => withHistory(withReferencePills(withReact(createEditor()))), []);
@@ -818,6 +824,20 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
     onKeyDown?.(event);
   };
 
+  const decorate = useCallback(([node, path]: NodeEntry) => {
+    if (!highlightWords || !Text.isText(node)) return [];
+    const pattern = new RegExp(highlightWords.source, highlightWords.flags.includes('g') ? highlightWords.flags : `${highlightWords.flags}g`);
+    return [...node.text.matchAll(pattern)].map((match) => ({
+      anchor: { path, offset: match.index ?? 0 },
+      focus: { path, offset: (match.index ?? 0) + match[0].length },
+      highlighted: true as const,
+    }));
+  }, [highlightWords]);
+
+  const renderLeaf = useCallback(({ attributes, children, leaf }: RenderLeafProps) => (leaf.highlighted
+    ? <span {...attributes} className="highlighted-word" data-highlighted-word="true">{children}</span>
+    : <span {...attributes}>{children}</span>), []);
+
   const renderElement = useCallback(({ attributes, children, element }: RenderElementProps) => {
     if (element.type === 'binding-reference') {
       const reference = element as ReferenceElement;
@@ -890,6 +910,7 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
           <Editable
             className="slate-editor global-reference-editable"
             renderElement={renderElement}
+            {...(highlightWords ? { decorate, renderLeaf } : {})}
             placeholder={placeholder}
             readOnly={disabled}
             autoFocus={autoFocus}

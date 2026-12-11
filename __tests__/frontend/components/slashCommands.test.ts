@@ -48,7 +48,7 @@ describe('slash command parsing (#1225)', () => {
   it('lists name matches first, then description matches', () => {
     const describe = (command: (typeof SLASH_COMMANDS)[number]) => translate('en', command.description);
     expect(filterSlashCommands(SLASH_COMMANDS, '').map(c => c.id)).toEqual(SLASH_COMMANDS.map(c => c.id));
-    expect(filterSlashCommands(SLASH_COMMANDS, 'co', describe).map(c => c.id)).toEqual(['compact', 'context']);
+    expect(filterSlashCommands(SLASH_COMMANDS, 'co', describe).map(c => c.id)).toEqual(['compact', 'context', 'ultracode']);
     expect(filterSlashCommands(SLASH_COMMANDS, 'summar', describe).map(c => c.id)).toEqual(['compact']);
     expect(filterSlashCommands(SLASH_COMMANDS, 'zzz', describe)).toEqual([]);
   });

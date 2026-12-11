@@ -49,6 +49,8 @@ export interface WorkflowCallEntry {
   startedAt: number;
   endedAt?: number;
   attempts: number;
+  /** The last execution took this result from the log instead of running it again. */
+  replayed?: boolean;
 }
 
 export interface WorkflowRunRecord {
@@ -83,6 +85,8 @@ export interface WorkflowRunRecord {
   finishedAt?: number;
   /** The chat already got this execution's result. */
   deliveredExecution?: number;
+  /** False for a saved agent's step, which answers with the result itself. */
+  deliver?: false;
 }
 
 export function callHash(kind: 'agent' | 'tool', name: string, payload: unknown): string {
@@ -136,7 +140,7 @@ export function summarizeWorkflowResult(record: WorkflowRunRecord): string {
   return text.length > 12_000 ? `${text.slice(0, 12_000)}\n…` : text;
 }
 
-export function helperView(entry: WorkflowCallEntry, replayed = false): WorkflowHelperView {
+export function helperView(entry: WorkflowCallEntry, replayed = entry.replayed === true): WorkflowHelperView {
   return {
     position: entry.position,
     kind: entry.kind,

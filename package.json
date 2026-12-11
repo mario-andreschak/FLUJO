@@ -106,6 +106,7 @@
     "journey:tool-approval": "node scripts/tool-approval-journey/run.mjs",
     "pilot:scripted": "node scripts/scripted-pilot/run.mjs",
     "journey:goal": "node scripts/first-journey/goal-check.mjs",
+    "journey:ultracode": "node scripts/first-journey/ultracode-check.mjs",
     "release:sweep": "node scripts/release-sweep/run.mjs",
     "release:sweep:issues": "node scripts/release-sweep/report-issues.mjs",
     "test": "node scripts/run-local-jest.cjs",

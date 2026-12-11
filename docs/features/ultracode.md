@@ -1,0 +1,78 @@
+# Ultracode: workflows that run many helper agents
+
+Issue [#1706](https://github.com/mario-andreschak/FLUJO/issues/1706). Ultracode lets the AI in a chat write a short
+script that starts many helper agents, lets them work at the same time, and collects their answers. It follows the
+shape of Claude Code's dynamic workflows, so AI models already know how to write one.
+
+## Turning it on
+
+- **For one message:** type the word `ultracode` in your message. The word is highlighted in the message box. Only
+  messages a person types count; automations, `/v1` and other apps never switch it on.
+- **For a chat:** `/ultracode on` keeps workflows on and lets the AI decide when one helps; `/ultracode off` switches
+  them off again. `/status` says which.
+- **For an agent:** open the agent's AI step and pick "Ultracode": "Off" (the default for saved agents), "When asked"
+  (only when the person asks for a workflow or parallel helpers, or typed "ultracode") or "Always (the AI decides)".
+  Quick Chat uses "When asked". In a FlowSpec this is the step field `ultracode`.
+
+## What happens
+
+1. When "Require tool approvals" is ticked, a card shows the workflow's name, its planned phases and three buttons
+   before it runs: "Run it", "Show script" and "No". With approvals off, as in automations and `/v1`, it runs without
+   asking.
+2. The workflow runs in the background, so you can keep chatting. A card above the message box shows its phases and
+   every helper with its state, time and tokens. From there you can pause and continue the run, stop or restart one
+   helper, or stop everything. Above 25 helpers or about 1.5 million tokens the card notes that the workflow is large.
+3. Each helper is its own conversation: Chain Chat shows them, and their approval cards appear in your chat and in the
+   approval inbox. When you stop the chat, its helpers stop too.
+4. When the workflow ends, its result arrives in the chat as "Result from Workflow: …" and the AI answers with it, even
+   if it had already finished its turn.
+
+`/workflows` lists the chat's workflows.
+
+## Nothing waits for a restart
+
+- Helpers never get "limit reached". When many work at once, a new one waits for a free place ("waiting for a free
+  place") and starts by itself. How many work at once grows with the computer (up to 16) and follows each AI: an agent
+  program such as Claude Code or Codex, or a model on this computer, gets a smaller share. Settings → "Running many
+  agents" shows and changes the numbers.
+- A helper that shows no progress for 20 minutes is restarted; after five stalls its answer is empty and the workflow
+  goes on.
+- When an AI reaches its usage limit, the workflow pauses and goes on after the reset. When an AI has no credits left,
+  it pauses until you continue it.
+- After every 1,000 helpers the workflow waits for one go-ahead: "Continue" on the card, or ask the AI to continue it.
+- Every helper's answer is kept in the workflow's run log. "Continue" on a stopped or failed workflow, or FLUJO itself
+  after a restart, runs the script again: answers that did not change are taken from the log ("from the run log"),
+  and only the first changed, failed or unfinished helper and those after it run again.
+
+## Saving a workflow
+
+- **Save as command:** gives the workflow a name such as `review`. Then `/review the rest of the message` runs it in any
+  chat of the workspace, with the rest of the message as its input (`args`).
+- **Save as agent:** creates a saved agent whose step runs the workflow with its input as `args`, so it also works in
+  automations, Waves, `/v1` and over MCP. Its helpers use the agent's AI and apps.
+
+## For script authors
+
+```js
+export const meta = { name: 'Review the release', description: 'Checks each change', phases: [{ title: 'Read' }, { title: 'Check' }] };
+phase('Read');
+const notes = await parallel(args.files.map((file) => () => agent(`Summarize the changes in ${file}`, { label: file })));
+phase('Check');
+const verdict = await agent(`Is this release safe? ${notes.join('\n')}`, {
+  schema: { type: 'object', properties: { safe: { type: 'boolean' }, why: { type: 'string' } }, required: ['safe', 'why'] },
+});
+return verdict;
+```
+
+- `agent(prompt, { label, phase, schema, model, effort, apps, flow, checklist })` starts one helper and resolves to its
+  answer: text, or JSON that matches `schema`. It resolves to `null` when the helper failed or was stopped. By default
+  a helper uses the step's AI and apps; `apps` can only narrow them, `model` picks any connected AI, `flow` runs a
+  saved agent and `checklist` gives the helper a to-do list.
+- `parallel(functions)` waits for all; a failed one gives `null`. `pipeline(items, ...stages)` moves every item through
+  the stages without waiting for the others; a stage gets `(previous, item, index)`, and a stage that throws gives
+  `null` for that item.
+- `phase(title)`, `log(message)`, `args` and `budget` (`total`, `spent()`, `remaining()` in tokens), plus
+  `tools.<app>.<tool>(args)` and `callTool(name, args)` for the step's apps.
+- The script runs in FLUJO's locked sandbox: no network, no files, no `import`. `Date.now()`, `Math.random()` and
+  `new Date()` without arguments are switched off so a continued run replays exactly; pass times in `args`. There is
+  no time limit, only a limit on busy computing without a pause.

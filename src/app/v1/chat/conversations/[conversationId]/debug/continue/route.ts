@@ -126,7 +126,8 @@ async function POST_handler(
     // 3. Prepare data for processChatCompletion: a ChatCompletionRequest built
     // from the current messages. A flow's model name is "flow-<flow name>", so
     // it comes from the flow definition named in the shared state.
-    const flow = await flowService.getFlow(sharedState.flowId);
+    // A Quick Chat or a helper runs a snapshot that is not in the saved agents (#1706).
+    const flow = sharedState.flowSnapshot ?? await flowService.getFlow(sharedState.flowId);
     if (!flow) {
         log.error(`Flow definition not found for flowId ${sharedState.flowId}`, { requestId, conversationId });
         return NextResponse.json({ error: `Flow definition not found for ID ${sharedState.flowId}` }, { status: 500 });

@@ -5,6 +5,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
 import { personasService } from '@/frontend/services/personas';
+import { workflowService } from '@/frontend/services/workflows';
 import {
   createChatSlashCommands,
   type ChatSlashActions,
@@ -22,6 +23,9 @@ const services: ChatSlashServices = {
   setChatGoal: (conversationId, text) => chatService.setChatGoal(conversationId, text),
   updateChatGoal: (conversationId, action) => chatService.updateChatGoal(conversationId, action),
   clearChatGoal: (conversationId) => chatService.clearChatGoal(conversationId),
+  setChatUltracode: (conversationId, mode) => workflowService.setChatUltracode(conversationId, mode),
+  listWorkflows: (conversationId) => workflowService.listRuns(conversationId),
+  runWorkflowCommand: (conversationId, name, args) => workflowService.runCommand(conversationId, name, args),
   newId: () => uuidv4(),
 };
 

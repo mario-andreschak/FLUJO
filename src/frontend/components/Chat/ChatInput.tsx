@@ -57,6 +57,7 @@ import { useKeyedState } from './hooks/useKeyedState';
 import { useInterval } from '@/frontend/hooks/timing';
 import {
   SLASH_COMMANDS,
+  describeSlashCommand,
   filterSlashCommands,
   findSlashQuery,
   literalSlashText,
@@ -67,6 +68,9 @@ import {
 } from './slashCommands';
 import SlashCommandMenu, { SLASH_MENU_ID, SlashCommandNoticeBanner, slashOptionId } from './SlashCommandMenu';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+
+/** "ultracode" in a typed message turns workflows on for that message (#1706). */
+const ULTRACODE_HIGHLIGHT = /\bultracode\b/gi;
 
 const COMPOSER_HEIGHT_KEY = 'flujo-chat-composer-height';
 const MIN_EDITOR_HEIGHT = 24;
@@ -435,17 +439,17 @@ const ChatInput: React.FC<ChatInputProps> = ({
   const slashQuery = slashEnabled ? findSlashQuery(message) : null;
   const slashMatches = useMemo<SlashCommandSpec[]>(() => {
     if (slashQuery === null || !slashCommands) return [];
-    const available = SLASH_COMMANDS.filter(command => slashCommands.availability(command.id).available);
-    return filterSlashCommands(available, slashQuery, command => t(command.description));
+    const available = (slashCommands.commands ?? SLASH_COMMANDS).filter(command => slashCommands.availability(command.id).available);
+    return filterSlashCommands(available, slashQuery, command => describeSlashCommand(command, t));
   }, [slashCommands, slashQuery, t]);
   const slashMenuOpen = slashQuery !== null && slashDismissedText !== message;
   const unavailableSlash = slashCommands && slashQuery && slashMatches.length === 0
-    ? SLASH_COMMANDS.find(command => command.name === slashQuery)
+    ? (slashCommands.commands ?? SLASH_COMMANDS).find(command => command.name === slashQuery)
     : undefined;
   const unavailableSlashState = unavailableSlash ? slashCommands?.availability(unavailableSlash.id) : undefined;
   const slashEmptyText = unavailableSlashState && !unavailableSlashState.available ? unavailableSlashState.reason : undefined;
   const activeSlashIndex = Math.min(slashIndex, Math.max(0, slashMatches.length - 1));
-  const pendingSlashCommand = slashEnabled ? parseSlashCommand(message) : null;
+  const pendingSlashCommand = slashEnabled ? parseSlashCommand(message, slashCommands?.commands ?? SLASH_COMMANDS) : null;
   const visibleSlashNotice = slashNotice && slashNotice.key === slashNoticeKey ? slashNotice.notice : null;
 
   // Handle text input change (routes to the parent while editing).
@@ -476,7 +480,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
     setSlashNotice(null);
     let notice: SlashCommandNotice | null;
     try {
-      notice = await slashCommands.run(command.id, args);
+      notice = await slashCommands.run(command.id, args, command.name);
     } catch (error) {
       log.warn('Slash command failed', { command: command.id, error });
       notice = {
@@ -515,7 +519,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
     if (disabled || attachmentsPending) return;
     if (message.trim() || attachments.length > 0) {
       log.debug('Sending message', { messageLength: message.length, attachmentsCount: attachments.length });
-      onSendMessage((slashEnabled ? literalSlashText(message) : null) ?? message, attachments);
+      onSendMessage((slashEnabled ? literalSlashText(message, slashCommands?.commands ?? SLASH_COMMANDS) : null) ?? message, attachments);
       setMessage('');
       setAttachments([]);
       setSlashNotice(null);
@@ -1211,10 +1215,11 @@ const ChatInput: React.FC<ChatInputProps> = ({
             maxRows={isEditing ? 12 : 4}
             height={editorHeight}
             dataTour="chat-input"
+            highlightWords={isEditing ? undefined : ULTRACODE_HIGHLIGHT}
             ariaLabel={isEditing ? t('chat.input.editMessage') : t('chat.input.message')}
             ariaControls={slashMenuOpen ? SLASH_MENU_ID : undefined}
             ariaActiveDescendant={slashMenuOpen && slashMatches[activeSlashIndex]
-              ? slashOptionId(slashMatches[activeSlashIndex].id) : undefined}
+              ? slashOptionId(slashMatches[activeSlashIndex].name) : undefined}
             placeholder={isEditing ? t('chat.input.editPlaceholder') : (placeholder || t('chat.input.placeholder'))}
             onKeyDown={handleKeyPress}
             onPaste={handlePaste}

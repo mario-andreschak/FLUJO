@@ -110,7 +110,8 @@ async function POST_handler(
     }
 
     // 3. Reconstruct the model name from the flow (SharedState doesn't store it).
-    const flow = await flowService.getFlow(sharedState.flowId);
+    // A Quick Chat or a helper runs a snapshot that is not in the saved agents (#1706).
+    const flow = sharedState.flowSnapshot ?? await flowService.getFlow(sharedState.flowId);
     if (!flow) {
       log.error(`Flow definition not found for flowId ${sharedState.flowId}`, { requestId, conversationId });
       return NextResponse.json({ error: `Flow definition not found for ID ${sharedState.flowId}` }, { status: 500 });

@@ -200,3 +200,12 @@ code.tool-reference.global {
 .tool-reference.invalid {
   color: #c62828;
 }
+
+/* A word the message box highlights as it is typed, e.g. "ultracode" (#1706). */
+.slate-editor .highlighted-word {
+  border-radius: 4px;
+  padding: 0 2px;
+  font-weight: 600;
+  color: var(--mui-palette-secondary-main, #7b1fa2);
+  background: rgba(123, 31, 162, 0.12);
+}

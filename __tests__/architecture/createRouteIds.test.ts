@@ -23,6 +23,7 @@ const CREATE_ROUTES: Record<string, IdSource> = {
   'api/harness': { reason: 'The caller must send a UUID; it is also the retry key, so a missing one is refused.' },
   'api/harness/comparisons': { reason: 'The caller must send a UUID; it is also the retry key, so a missing one is refused.' },
   'v1/chat/conversations': { reason: 'The caller must send a safe id; a missing one is refused with 400.' },
+  'v1/chat/conversations/[conversationId]/workflows': { reason: 'startWorkflowRun makes the run id; the caller only names a saved command.' },
   'v1/meetings': { reason: 'createMeetingRecord makes the id when the caller sends none.' },
   'v1/personas': { reason: 'The Persona schema checks a sent id; otherwise one is made from the retry key or at random.' },
   'v1/persona-drafts': { reason: 'The draft schema checks a sent id; otherwise randomEnduringAgentId makes one.' },

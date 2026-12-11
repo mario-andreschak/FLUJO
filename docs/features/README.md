@@ -6,6 +6,8 @@ This section provides detailed documentation for Flujo's features.
 
 - **[Chat commands and dynamic tool parameters](./dynamic-references.md)**: Current context, entity pickers, tool/resource references, and hidden parameter presets
 
+- **[Ultracode: workflows that run many helper agents](./ultracode.md)**: Type "ultracode" or use `/ultracode on`, and the AI writes a short script that starts helper agents, runs them side by side and collects their answers; a live card shows each helper, stopped runs continue from their run log, and a workflow can be saved as a chat command or an agent.
+
 - **[Tool result size limit](./tool-result-size-limit.md)**: Tool results go to the model whole by default; a slider can move larger ones to a run resource (automatic or 32 KB to 1 MB), with a safety net that keeps runs going.
 
 - **[Codex and the Responses API](./responses-api.md)**: Use a flow or a configured model from Codex, ChatGPT Desktop and other Responses API clients through `POST /v1/responses`, with streaming and tool calls.
@@ -33,7 +35,9 @@ Choose a model and describe your request. Quick Chat automatically exposes
 `discover_capabilities`, `list_mcp_servers`, `list_mcp_server_tools`,
 `call_mcp_tool`, `list_flows`, `explain_flow`, `read_flow`, and `execute_flow`.
 The model finds relevant connected apps or saved agents, inspects their schemas
-or definitions, and invokes them as needed. Setup no longer requires choosing
+or definitions, and invokes them as needed. It keeps a checklist for multi-step
+work ("1 of 3 done") and writes an [Ultracode workflow](./ultracode.md) when the
+person asks for one. Setup no longer requires choosing
 servers or individual tools. Optional system instructions remain available.
 
 The backend resolves the bundled FLUJO connection by package identity, including

@@ -38,6 +38,8 @@ import ModelBinding from './ProcessNodePropertiesModal/ModelBinding/index'; // A
 import ServerTools from './ProcessNodePropertiesModal/ServerTools/ServerTools'; // Adjusted path
 import ServerResources from './ProcessNodePropertiesModal/ServerTools/ServerResources'; // Adjusted path
 import WiredResources, { WiredResource } from './ProcessNodePropertiesModal/ServerTools/WiredResources';
+import UltracodeControl from './ProcessNodePropertiesModal/UltracodeControl';
+import { normalizeUltracodeSetting, type UltracodeSetting } from '@/shared/types/workflow';
 import ToolLoadingControls from './ProcessNodePropertiesModal/ToolLoadingControls';
 import ToolResultLimitControl, {
   toolResultLimitFormValues,
@@ -163,6 +165,7 @@ export const ProcessNodePropertiesModal = ({
   // #1448: deferred MCP tool descriptions and code mode.
   const [toolLoading, setToolLoading] = useState<ToolLoadingMode>('auto');
   const [codeMode, setCodeMode] = useState<CodeModeSetting>('auto');
+  const [ultracode, setUltracode] = useState<UltracodeSetting>('off');
   // #1226: this step's own tool result size limit.
   const [toolResultLimitChoice, setToolResultLimitChoice] = useState<ToolResultLimitChoice>('workspace');
   const [toolResultLimitKb, setToolResultLimitKb] = useState('');
@@ -425,6 +428,7 @@ export const ProcessNodePropertiesModal = ({
         setEnableTodoTool(properties.enableTodoTool ?? false);
         setToolLoading(normalizeToolLoadingMode(properties.toolLoading));
         setCodeMode(normalizeCodeModeSetting(properties.codeMode));
+        setUltracode(normalizeUltracodeSetting(properties.ultracode));
         const toolResultLimitForm = toolResultLimitFormValues(properties.toolResultLimit);
         setToolResultLimitChoice(toolResultLimitForm.choice);
         setToolResultLimitKb(toolResultLimitForm.sizeKb);
@@ -610,6 +614,9 @@ export const ProcessNodePropertiesModal = ({
         ...nodeData.properties,
         promptTemplate: promptTemplate,
       };
+
+      // #1706: shown in the Simple and the Expert view; only a choice other than off is stored.
+      if (ultracode !== 'off') properties.ultracode = ultracode; else delete properties.ultracode;
 
       if (authoringMode === 'advanced') {
         Object.assign(properties, {
@@ -843,6 +850,7 @@ export const ProcessNodePropertiesModal = ({
               isModelBound={isModelBound}
               handleUnbindModel={handleUnbindModel}
             />
+            <UltracodeControl value={ultracode} onChange={setUltracode} />
           </Box>
 
           {/* Input/Output */}

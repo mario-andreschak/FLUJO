@@ -81,7 +81,7 @@ describe('ChatInput slash commands (#1225)', () => {
 
     type('/co');
     const options = within(screen.getByRole('listbox')).getAllByRole('option');
-    expect(options.map(option => option.id.replace('chat-slash-command-menu-', ''))).toEqual(['compact', 'context']);
+    expect(options.map(option => option.id.replace('chat-slash-command-menu-', ''))).toEqual(['compact', 'context', 'ultracode']);
     expect(options[0]).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByLabelText('Message')).toHaveAttribute('aria-activedescendant', options[0].id);
 
@@ -90,7 +90,7 @@ describe('ChatInput slash commands (#1225)', () => {
     press('Enter');
     await flush();
 
-    expect(commands.run).toHaveBeenCalledWith('context', '');
+    expect(commands.run).toHaveBeenCalledWith('context', '', 'context');
     expect(onSendMessage).not.toHaveBeenCalled();
     expect(screen.getByLabelText('Message')).toHaveValue('');
     expect(screen.getByRole('status')).toHaveTextContent('Ran context');
@@ -106,7 +106,7 @@ describe('ChatInput slash commands (#1225)', () => {
     type('/goal Ship the release');
     press('Enter');
     await flush();
-    expect(commands.run).toHaveBeenCalledWith('goal', 'Ship the release');
+    expect(commands.run).toHaveBeenCalledWith('goal', 'Ship the release', 'goal');
   });
 
   it('closes the list with Escape and keeps the typed text', () => {
@@ -164,7 +164,7 @@ describe('ChatInput slash commands (#1225)', () => {
     type('/status');
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
     await flush();
-    expect(commands.run).toHaveBeenCalledWith('status', '');
+    expect(commands.run).toHaveBeenCalledWith('status', '', 'status');
     type('plain text');
     press('Enter');
     expect(onSendMessage).not.toHaveBeenCalled();

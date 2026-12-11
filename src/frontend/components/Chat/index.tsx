@@ -77,6 +77,8 @@ import TodoDock from './TodoDock';
 import ConversationStats from './ConversationStats';
 import { useChatSlashCommands } from './useChatSlashCommands';
 import ChatGoalBar from './ChatGoalBar';
+import WorkflowDock from './WorkflowDock';
+import { useChatWorkflows } from './useChatWorkflows';
 import type { ChatSlashContext } from './chatSlashCommands';
 import ChatTargetSelector from './ChatTargetSelector';
 import { personaChatRoutingMetadata } from './personaChatTarget';
@@ -2116,6 +2118,8 @@ const Chat: React.FC = () => {
   );
 
   // Apply a single execution event from the SSE stream to local UI state.
+  const chatWorkflows = useChatWorkflows(currentConversationId);
+  const refreshWorkflows = chatWorkflows.refresh;
   const applyExecutionEvent = useCallback((event: ExecutionEvent) => {
     // Ordered dedupe: ignore anything we've already applied (e.g. replayed on
     // reconnect). usage accumulation depends on this to avoid double counting.
@@ -2443,6 +2447,9 @@ const Chat: React.FC = () => {
         touch({});
         break;
       }
+      case 'workflow:update':
+        refreshWorkflows();
+        break;
       case 'todo:update':
         // Full current list (not a delta) — replace wholesale so a late-joining
         // client rebuilds the checklist from the ring buffer (issue #259).
@@ -2592,7 +2599,7 @@ const Chat: React.FC = () => {
         touch({});
         break;
     }
-  }, [closeEventStream, enqueueModelDelta, enqueueToolProgress, fetchDetailedConversation, fetchConversations, flushModelDeltas, flushToolProgress, markConvRunning, patchConversationStatus, markConversationStopped, refreshPendingInputs, t]);
+  }, [closeEventStream, enqueueModelDelta, enqueueToolProgress, fetchDetailedConversation, fetchConversations, flushModelDeltas, flushToolProgress, markConvRunning, patchConversationStatus, markConversationStopped, refreshPendingInputs, refreshWorkflows, t]);
 
   // Open the SSE stream for a conversation and resolve once it is connected
   // (or after a short timeout). Callers await this BEFORE issuing the run's POST
@@ -5112,7 +5119,8 @@ const Chat: React.FC = () => {
     startNewConversation: slashStartNewConversation,
     forkConversation: slashForkConversation,
     goalChanged: slashGoalChanged,
-  }), [slashStartNewConversation, slashForkConversation, slashGoalChanged]);
+    workflowsChanged: refreshWorkflows,
+  }), [slashStartNewConversation, slashForkConversation, slashGoalChanged, refreshWorkflows]);
   const slashPersonaId = detailedConversation?.personaId ?? currentConversationSummary?.personaId;
   const slashFlowId = detailedConversation?.flowId ?? currentConversationSummary?.flowId ?? null;
   const slashContext = useMemo<ChatSlashContext>(() => ({
@@ -5133,10 +5141,12 @@ const Chat: React.FC = () => {
     requireApproval,
     usage: detailedConversation?.usage,
     contextInfo: detailedConversation?.contextInfo,
+    ultracode: chatWorkflows.ultracode,
+    workflowCommands: chatWorkflows.commands,
   }), [
     availableNodes, currentConversationId, currentConversationSummary, currentNodeId, detailedConversation,
     flowNames, isDebugPaused, isLoadingDetails, personaNames, queuedMessages, requireApproval, slashFlowId,
-    slashPersonaId, viewedConversationAwaitingApproval, viewedConversationRunning,
+    slashPersonaId, viewedConversationAwaitingApproval, viewedConversationRunning, chatWorkflows.ultracode, chatWorkflows.commands,
   ]);
   const slashCommands = useChatSlashCommands(slashContext, slashActions);
 
@@ -6240,6 +6250,15 @@ const Chat: React.FC = () => {
             <ChatGoalBar
               conversationId={currentConversationId}
               refreshKey={`${currentConversationSummary?.status ?? ''}|${viewedConversationRunning}|${goalVersion}`}
+              onProgress={refreshAfterGoalProgress}
+            />
+          )}
+
+          {currentConversationId && !slashPersonaId && (
+            <WorkflowDock
+              conversationId={currentConversationId}
+              version={chatWorkflows.version}
+              onOpenConversation={setCurrentConversationId}
               onProgress={refreshAfterGoalProgress}
             />
           )}

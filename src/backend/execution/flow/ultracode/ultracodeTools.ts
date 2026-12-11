@@ -11,6 +11,7 @@ import {
   startWorkflowRun,
   stopWorkflowRun,
 } from './workflowEngine';
+import { parseWorkflowScript } from './workflowScript';
 
 /**
  * The `run_workflow` and `workflow_control` tools (#1706), offered by a
@@ -115,9 +116,14 @@ function compact(run: WorkflowRunView): Record<string, unknown> {
 
 async function runWorkflowCall(args: Record<string, unknown>, context: ToolSetCallContext): Promise<ToolSetOutcome> {
   if (typeof args.script !== 'string' || !args.script.trim()) return { success: false, error: 'Give the workflow `script`.' };
-  if (context.approve) {
+  const parsed = parseWorkflowScript(args.script);
+  if (!parsed.ok) return { success: false, error: parsed.error };
+  // With tool approvals on, the person sees the plan (Run it, Show script, No) before it runs:
+  // FLUJO's own loop holds the call for that; agent CLIs ask here. With approvals off
+  // (automations, /v1) the gate lets it run without asking.
+  if (context.approve && !context.approvalHandledByRun) {
     const approved = await context.approve({ id: context.toolCallId ?? `call_${randomUUID()}`, name: RUN_WORKFLOW_TOOL_NAME, args });
-    if (!approved) return { success: false, error: 'The person did not approve this workflow, so it did not run.' };
+    if (!approved) return { success: false, error: 'The person chose not to run this workflow. Do the work another way or ask what they want.' };
   }
   const started = await startWorkflowRun({
     conversationId: context.conversationId,
