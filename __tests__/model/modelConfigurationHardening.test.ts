@@ -10,11 +10,12 @@ import {
  * hold on the persistence and execution paths.
  */
 describe('generation settings validation (#329)', () => {
-  it('rejects native generation settings on Antigravity CLI connections', () => {
+  it('rejects native generation settings on Antigravity CLI connections, and keeps an unused creativity without sending it', () => {
     const model = { provider: 'antigravity-cli' as const, adapter: 'antigravity-cli' as const, name: 'default' };
     expect(validateModelConfiguration(model)).toBeUndefined();
+    expect(validateModelConfiguration({ ...model, temperature: '0.5' })).toBeUndefined();
     for (const setting of [
-      { temperature: '0.5' }, { reasoningEffort: 'high' },
+      { reasoningEffort: 'high' },
       { thinkingLevel: 'high' }, { thinkingBudget: 1024 }, { serviceTier: 'priority' },
     ]) {
       expect(validateModelConfiguration({ ...model, ...setting })).toBeDefined();
@@ -53,10 +54,11 @@ describe('generation settings validation (#329)', () => {
     }
   });
 
-  it('rejects creativity for models that expose effort instead', () => {
+  it('keeps a creativity value on a model that exposes effort instead, and never sends it (#1701)', () => {
     expect(validateModelConfiguration({
       provider: 'openai', adapter: 'openai-responses', name: 'gpt-5', temperature: '0.7',
-    })).toMatch(/not supported/);
+    })).toBeUndefined();
+    expect(normalizeModelTemperature('0.7', 'openai', 'openai-responses', 'gpt-5')).toBeUndefined();
   });
 
   it('rejects an effort level the selected model does not advertise', () => {

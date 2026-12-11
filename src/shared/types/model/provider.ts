@@ -145,7 +145,6 @@ export function validateModelConfiguration(
     serviceTier?: unknown;
     guidance?: unknown;
   },
-  saved?: { temperature?: unknown },
 ): string | undefined {
   if (model.adapter === 'azure' || model.provider === 'azure') {
     if (!model.name?.trim()) return 'Azure OpenAI deployment name is required';
@@ -162,18 +161,16 @@ export function validateModelConfiguration(
 
   const capabilities = getModelConfigurationCapabilities(model.provider, model.adapter, model.name ?? '');
 
-  // A model that lost its Creativity control, such as a newer version of the
-  // same model, keeps the value saved earlier but never sends it.
-  const keptUnusedCreativity = !capabilities.creativity && saved !== undefined && model.temperature === saved.temperature;
-  if (model.temperature !== undefined && model.temperature !== '' && !capabilities.keepsUnusedCreativity && !keptUnusedCreativity) {
+  // A model without a Creativity control, such as a newer version of a model
+  // that had one, keeps a value saved or copied with it but never sends it, so
+  // saving, copying or installing such a model never fails on it.
+  if (model.temperature !== undefined && model.temperature !== '' && capabilities.creativity) {
     const temperature = typeof model.temperature === 'number'
       ? model.temperature
       : typeof model.temperature === 'string' ? Number(model.temperature) : NaN;
-    if (!capabilities.creativity || !Number.isFinite(temperature) ||
+    if (!Number.isFinite(temperature) ||
       temperature < capabilities.creativity.min || temperature > capabilities.creativity.max) {
-      return capabilities.creativity
-        ? `Creativity must be between ${capabilities.creativity.min} and ${capabilities.creativity.max}`
-        : 'Creativity is not supported by this model';
+      return `Creativity must be between ${capabilities.creativity.min} and ${capabilities.creativity.max}`;
     }
   }
 

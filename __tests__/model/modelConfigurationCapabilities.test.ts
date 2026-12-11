@@ -20,7 +20,7 @@ describe('provider-aware model configuration capabilities (#329)', () => {
     expect(validateModelConfiguration({ ...antigravity, name: 'gemini-3.1-pro-high', reasoningEffort: 'low' })).toMatch(/not supported/);
     expect(validateModelConfiguration({ ...antigravity, name: 'default', reasoningEffort: 'high' })).toMatch(/not supported/);
     expect(validateModelConfiguration({ ...antigravity, name: 'gemini-3.1-pro', reasoningEffort: 'ultra' })).toMatch(/not supported/);
-    expect(validateModelConfiguration({ ...antigravity, name: 'gemini-3.1-pro', temperature: '0.2' })).toMatch(/not supported/);
+    expect(validateModelConfiguration({ ...antigravity, name: 'gemini-3.1-pro', temperature: '0.2' })).toBeUndefined();
   });
   it('exposes effort and priority for Codex while hiding sampling/output caps', () => {
     expect(getModelConfigurationCapabilities('codex', 'codex-cli', 'gpt-6-astra')).toEqual({
@@ -133,11 +133,13 @@ describe('provider-aware model configuration capabilities (#329)', () => {
     expect(capabilities.creativity).toBeUndefined();
   });
 
-  it('re-saves a model that lost its Creativity control with the temperature it had, and never sends it (#1701)', () => {
+  it('saves, copies or installs a model that lost its Creativity control with the temperature it carries, and never sends it (#1701)', () => {
     const gpt6 = { provider: 'openai' as const, adapter: 'openai' as const, name: 'gpt-6', temperature: 0.7 };
-    expect(validateModelConfiguration(gpt6, { temperature: 0.7 })).toBeUndefined();
-    expect(validateModelConfiguration(gpt6, { temperature: 0.2 })).toMatch(/not supported/);
-    expect(validateModelConfiguration(gpt6)).toMatch(/not supported/);
+    expect(validateModelConfiguration(gpt6)).toBeUndefined();
+    const haikuOnOpenRouter = { provider: 'openrouter' as const, adapter: 'openrouter-agent' as const, name: 'anthropic/claude-haiku-5.5', temperature: '0.0' };
+    expect(validateModelConfiguration(haikuOnOpenRouter)).toBeUndefined();
+    expect(requestTemperature(haikuOnOpenRouter.temperature, haikuOnOpenRouter.provider, haikuOnOpenRouter.adapter, haikuOnOpenRouter.name)).toBeUndefined();
+    expect(validateModelConfiguration({ provider: 'openai', adapter: 'openai', name: 'gpt-4.1', temperature: 3 })).toMatch(/between 0 and 2/);
     expect(requestTemperature(gpt6.temperature, gpt6.provider, gpt6.adapter, gpt6.name)).toBeUndefined();
     expect(requestTemperature(undefined, gpt6.provider, gpt6.adapter, gpt6.name)).toBeUndefined();
   });
