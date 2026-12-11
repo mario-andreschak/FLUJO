@@ -224,6 +224,8 @@ export interface ProcessNodeProperties {
     enableTodoTool?: boolean;
     /** #1706: FLUJO tool sets registered by code that this step offers (src/backend/execution/flow/toolSets.ts). */
     toolSets?: string[];
+    /** #1706: offer `run_workflow` (Ultracode). 'off' (default), 'when-asked' or 'always'. */
+    ultracode?: import('@/shared/types/workflow').UltracodeSetting;
     /** #1448: how MCP tool descriptions reach the model. 'auto' (default) sends
      *  names first and loads full descriptions on demand once they would fill
      *  a noticeable share of the context window; 'on-demand' always does;

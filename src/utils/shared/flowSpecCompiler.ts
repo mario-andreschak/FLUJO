@@ -45,6 +45,7 @@ import { HUMAN_ROUTE_HANDLES, HUMAN_ROUTES, humanRouteOfEdge, humanStepIssues, t
 import { CONDITION_SOURCE_NODE_TYPES, defaultConditionTarget, EDGE_CONDITION_TARGETS, EdgeCondition, EdgeConditionTarget, isValidConditionKind, isRegexCompilable } from './edgeConditions';
 import { buildHandoffToolNameMap, type HandoffTargetRef } from '@/shared/utils/handoffNaming';
 import { normalizeExcludedSystemPromptSections } from '@/shared/utils/flujoSystemPrompt';
+import { ULTRACODE_SETTINGS, normalizeUltracodeSetting, type UltracodeSetting } from '@/shared/types/workflow';
 import { CODE_MODE_SETTINGS, TOOL_LOADING_MODES, normalizeCodeModeSetting, normalizeToolLoadingMode, type CodeModeSetting, type ToolLoadingMode } from '@/shared/types/flow/toolLoading';
 import { TOOL_RESULT_CUSTOM_MAX_KB, TOOL_RESULT_CUSTOM_MIN_KB, kilobytesToToolResultBytes, normalizeStepToolResultLimit, toolResultBytesToKilobytes } from '@/shared/toolResultLimit';
 
@@ -232,6 +233,8 @@ export interface FlowSpecNode extends FlowSpecHumanFields {
   codeMode?: CodeModeSetting;
   /** process only (#259, #1706): offer the `todo` checklist tool. */
   enableTodoTool?: boolean;
+  /** process only (#1706): offer `run_workflow` (Ultracode): off (default), when-asked or always. */
+  ultracode?: UltracodeSetting;
   /** process only (#1226): this step's tool result size limit, as "auto", "off" or whole kilobytes. */
   toolResultLimit?: 'auto' | 'off' | number;
   /** process only: drop the bound model's base/system prompt from the rendered prompt. */
@@ -888,6 +891,13 @@ export function compileFlowSpec(
         // Prompt-composition flags (1c): copy through only when boolean.
         if (typeof specNode.excludeModelPrompt === 'boolean') properties.excludeModelPrompt = specNode.excludeModelPrompt;
         if (specNode.enableTodoTool === true) properties.enableTodoTool = true;
+        if (specNode.ultracode !== undefined) {
+          if (ULTRACODE_SETTINGS.includes(specNode.ultracode)) {
+            if (specNode.ultracode !== 'off') properties.ultracode = specNode.ultracode;
+          } else {
+            warn('invalid-ultracode', `Node "${key}": ultracode must be one of ${ULTRACODE_SETTINGS.join(', ')}; workflows stay off.`, key);
+          }
+        }
         else if (specNode.enableTodoTool !== undefined && specNode.enableTodoTool !== false) {
           warn('invalid-enable-todo-tool', `Node "${key}": enableTodoTool must be true or false; the checklist stays off.`, key);
         }
@@ -1858,6 +1868,8 @@ export function flowToSpec(flow: Flow): FlowSpec {
       const codeMode = normalizeCodeModeSetting(props.codeMode);
       if (codeMode !== 'auto') specNode.codeMode = codeMode;
       if (props.enableTodoTool === true) specNode.enableTodoTool = true;
+      const ultracode = normalizeUltracodeSetting(props.ultracode);
+      if (ultracode !== 'off') specNode.ultracode = ultracode;
       const toolResultLimit = normalizeStepToolResultLimit(props.toolResultLimit);
       if (toolResultLimit) {
         specNode.toolResultLimit = toolResultLimit.mode === 'custom' ? toolResultBytesToKilobytes(toolResultLimit.maxBytes) : toolResultLimit.mode;

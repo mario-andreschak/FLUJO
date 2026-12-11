@@ -204,11 +204,13 @@ describe('synthesizeQuickChatFlow', () => {
   });
 });
 
-describe('Quick Chat checklist (#1706)', () => {
+describe('Quick Chat checklist and workflows (#1706)', () => {
   it('switches the todo tool on for a Quick Chat, but not for an agent saved from a model', () => {
     const quick = synthesizeQuickChatFlow({ conversationId: 'c', modelId: 'model-1' }, context).flow!;
     expect(chatNode(quick).data.properties?.enableTodoTool).toBe(true);
+    expect(chatNode(quick).data.properties?.ultracode).toBe('when-asked');
     const saved = synthesizeQuickChatFlow({ modelId: 'model-1' }, context, { flowId: '11111111-1111-4111-8111-111111111111', flowName: 'Saved' }).flow!;
     expect(chatNode(saved).data.properties?.enableTodoTool).toBeUndefined();
+    expect(chatNode(saved).data.properties?.ultracode).toBeUndefined();
   });
 });

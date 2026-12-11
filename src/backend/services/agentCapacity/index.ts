@@ -11,6 +11,7 @@ import {
   type AgentCapacitySettings,
   type EffectiveAgentCapacity,
 } from '@/shared/agentCapacity';
+import { WORKFLOW_SIZE_GUIDES, type WorkflowSizeGuide } from '@/shared/types/workflow';
 import { machineFacts, savedAgentCapacitySettings, setAgentCapacitySettings } from '@/backend/execution/flow/agentCapacityNow';
 
 /**
@@ -28,6 +29,8 @@ function onlyKnownFields(stored: unknown): AgentCapacitySettings {
     const value = (stored as Record<string, unknown>)[field];
     if (typeof value === 'number' && Number.isSafeInteger(value)) settings[field] = value;
   }
+  const size = (stored as Record<string, unknown>).workflowSize;
+  if (WORKFLOW_SIZE_GUIDES.includes(size as WorkflowSizeGuide)) settings.workflowSize = size as WorkflowSizeGuide;
   return settings;
 }
 
@@ -54,7 +57,7 @@ export async function updateAgentCapacitySettings(patch: AgentCapacityPatch): Pr
 
 export interface AgentCapacityView {
   saved: AgentCapacitySettings;
-  automatic: Required<AgentCapacitySettings>;
+  automatic: ReturnType<typeof automaticAgentCapacity>;
   effective: EffectiveAgentCapacity;
 }
 

@@ -156,6 +156,7 @@ export type ExecutionEventType =
   | 'resource:read'
   | 'resource:write'
   | 'todo:update'
+  | 'workflow:update'
   | 'breakpoint:hit'
   | 'error';
 
@@ -595,6 +596,26 @@ export interface TodoUpdateEvent extends ExecutionEventBase {
   node?: NodeRef;
   todos: TodoEventItem[];
 }
+/**
+ * An Ultracode workflow of this chat changed (#1706): it started, entered a
+ * phase, a helper changed state (with its time and tokens), it logged a line,
+ * or its status changed or it finished. Live-view only; the run log is the
+ * authoritative copy (GET /v1/chat/conversations/:id/workflows).
+ */
+export interface WorkflowUpdateEvent extends ExecutionEventBase {
+  type: 'workflow:update';
+  runId: string;
+  change: import('../workflow').WorkflowUpdateChange;
+  name?: string;
+  status?: import('../workflow').WorkflowRunStatus;
+  phase?: string;
+  phases?: import('../workflow').WorkflowPhaseMeta[];
+  helper?: import('../workflow').WorkflowHelperView;
+  message?: string;
+  usage?: import('../workflow').WorkflowUsage;
+  helperCount?: number;
+  error?: string;
+}
 export interface ErrorEvent extends ExecutionEventBase {
   type: 'error';
   node?: NodeRef;
@@ -638,6 +659,7 @@ export type ExecutionEvent =
   | ResourceReadEvent
   | ResourceWriteEvent
   | TodoUpdateEvent
+  | WorkflowUpdateEvent
   | BreakpointHitEvent
   | ErrorEvent;
 

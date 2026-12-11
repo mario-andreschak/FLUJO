@@ -206,7 +206,8 @@ export function synthesizeQuickChatFlow(
         model: resolvedModelId,
         // A Quick Chat keeps a checklist for multi-step work (#1706); saved
         // agents converted from a model keep their authored setting.
-        ...(identity ? {} : { enableTodoTool: true }),
+        // ... and offers workflows when the person asks for them (#1706).
+        ...(identity ? {} : { enableTodoTool: true, ultracode: 'when-asked' as const }),
         ...(discoveryServer ? { prompt: DISCOVERY_PROMPT } : {}),
         ...(serverRefs.length > 0 ? { servers: serverRefs } : {}),
       },

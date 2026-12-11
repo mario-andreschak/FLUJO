@@ -90,7 +90,14 @@ export interface HelperFlowInput {
   outputSchema?: Record<string, unknown>;
   enableTodoTool: boolean;
   toolSets?: string[];
+  effort?: 'low' | 'medium' | 'high';
 }
+
+const EFFORT_HINT: Record<NonNullable<HelperFlowInput['effort']>, string> = {
+  low: 'Keep it quick: do only what the task needs and answer briefly.',
+  medium: 'Work carefully, but do not go beyond the task.',
+  high: 'Take the time the task needs: check your work and look at it from more than one side before you answer.',
+};
 
 export type HelperFlowResult = { flow: Flow } | { error: string };
 
@@ -105,7 +112,8 @@ export function buildHelperFlow(input: HelperFlowInput): HelperFlowResult {
         type: 'process',
         label,
         model: input.model.id,
-        prompt: input.outputSchema ? `${HELPER_PROMPT}\n\n${schemaPrompt(input.outputSchema)}` : HELPER_PROMPT,
+        prompt: [HELPER_PROMPT, input.effort ? EFFORT_HINT[input.effort] : '', input.outputSchema ? schemaPrompt(input.outputSchema) : '']
+          .filter(Boolean).join('\n\n'),
         ...(input.servers.length ? { servers: input.servers } : {}),
         ...(input.enableTodoTool ? { enableTodoTool: true } : {}),
       },

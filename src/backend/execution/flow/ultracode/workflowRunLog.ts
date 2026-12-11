@@ -1,0 +1,176 @@
+import { createHash } from 'node:crypto';
+import { createLogger } from '@/utils/logger';
+import {
+  assertSafeCollectionId,
+  listCollectionItems,
+  loadCollectionItem,
+  runInWriteChain,
+  saveCollectionItem,
+} from '@/utils/storage/backend';
+import type {
+  WorkflowHelperState,
+  WorkflowHelperView,
+  WorkflowMeta,
+  WorkflowRunStatus,
+  WorkflowRunView,
+  WorkflowUsage,
+} from '@/shared/types/workflow';
+
+/**
+ * The run log of an Ultracode workflow (#1706), stored in the workspace next
+ * to the chat's conversation, one record per run. It keeps every agent() and
+ * tool call's position, a hash of what was asked and the result, so a run
+ * that was stopped, crashed or outlived a FLUJO restart replays its unchanged
+ * start without running those helpers again.
+ *
+ * It is its own collection: writing it never waits for, fences or releases a
+ * conversation save, so docs/formal/ConversationWriteHealing.tla is unchanged.
+ */
+
+const log = createLogger('backend/execution/flow/ultracode/workflowRunLog');
+const COLLECTION = 'conversation-workflows';
+export const MAX_RUN_LOG_LINES = 200;
+
+export interface WorkflowCallEntry {
+  /** Order in which the script asked for it in the execution that wrote it. */
+  position: number;
+  /** `<hash>#<n>`: the nth call with this exact prompt and options. */
+  key: string;
+  kind: 'agent' | 'tool';
+  label?: string;
+  phase?: string;
+  state: WorkflowHelperState;
+  /** What the script got back: the helper's text or JSON, or the tool's value. */
+  value?: unknown;
+  error?: string;
+  childConversationId?: string;
+  taskId?: string;
+  usage?: WorkflowUsage;
+  startedAt: number;
+  endedAt?: number;
+  attempts: number;
+}
+
+export interface WorkflowRunRecord {
+  version: 1;
+  runId: string;
+  conversationId: string;
+  nodeId?: string;
+  script: string;
+  meta: WorkflowMeta;
+  args: unknown;
+  budgetTotal: number | null;
+  status: WorkflowRunStatus;
+  pauseReason?: string;
+  pausedUntil?: number;
+  calls: WorkflowCallEntry[];
+  enteredPhases: string[];
+  logs: Array<{ at: number; message: string }>;
+  /** Helpers started (not replayed) over the whole run, for the go-ahead every 1,000. */
+  helpersStarted: number;
+  /** The helper count at which the run next waits for a go-ahead. */
+  goAheadAt: number;
+  usage: WorkflowUsage;
+  /** The background task record that carries the result to the chat. */
+  taskId?: string;
+  /** The process that runs it; another owner after a restart means it was interrupted. */
+  ownerId: string;
+  executions: number;
+  result?: unknown;
+  error?: string;
+  createdAt: number;
+  updatedAt: number;
+  finishedAt?: number;
+  /** The chat already got this execution's result. */
+  deliveredExecution?: number;
+}
+
+export function callHash(kind: 'agent' | 'tool', name: string, payload: unknown): string {
+  return createHash('sha256').update(JSON.stringify([kind, name, canonical(payload)])).digest('hex').slice(0, 32);
+}
+
+/** JSON with sorted keys, so the same options always hash the same. */
+export function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.keys(value as Record<string, unknown>).sort()
+      .filter((key) => (value as Record<string, unknown>)[key] !== undefined)
+      .map((key) => [key, canonical((value as Record<string, unknown>)[key])]));
+  }
+  return value;
+}
+
+export async function loadWorkflowRun(runId: string): Promise<WorkflowRunRecord | null> {
+  try {
+    assertSafeCollectionId(runId);
+    return await loadCollectionItem<WorkflowRunRecord | null>(COLLECTION, runId, null);
+  } catch (error) {
+    log.warn('Could not read a workflow run log', { runId, error });
+    return null;
+  }
+}
+
+/** Write one run's record; writes of one run never overtake each other. */
+export async function saveWorkflowRun(record: WorkflowRunRecord): Promise<void> {
+  assertSafeCollectionId(record.runId);
+  await runInWriteChain(`workflow-run:${record.runId}`, () => saveCollectionItem(COLLECTION, record.runId, { ...record, updatedAt: Date.now() }));
+}
+
+export async function listWorkflowRuns(options: { conversationId?: string } = {}): Promise<WorkflowRunRecord[]> {
+  try {
+    const all = await listCollectionItems<WorkflowRunRecord>(COLLECTION);
+    return all
+      .filter((run) => run && run.version === 1 && (!options.conversationId || run.conversationId === options.conversationId))
+      .sort((a, b) => b.createdAt - a.createdAt);
+  } catch (error) {
+    log.warn('Could not list workflow runs', error);
+    return [];
+  }
+}
+
+/** The script's result as text for the chat, or why the run did not finish. */
+export function summarizeWorkflowResult(record: WorkflowRunRecord): string {
+  if (record.status !== 'completed') return record.error ?? 'The workflow did not finish.';
+  const value = record.result;
+  const text = typeof value === 'string' ? value : JSON.stringify(value ?? null, null, 2);
+  return text.length > 12_000 ? `${text.slice(0, 12_000)}\n…` : text;
+}
+
+export function helperView(entry: WorkflowCallEntry, replayed = false): WorkflowHelperView {
+  return {
+    position: entry.position,
+    kind: entry.kind,
+    ...(entry.label ? { label: entry.label } : {}),
+    ...(entry.phase ? { phase: entry.phase } : {}),
+    state: entry.state,
+    ...(entry.childConversationId ? { childConversationId: entry.childConversationId } : {}),
+    startedAt: entry.startedAt,
+    ...(entry.endedAt ? { endedAt: entry.endedAt } : {}),
+    ...(entry.usage ? { usage: entry.usage } : {}),
+    ...(replayed ? { replayed: true } : {}),
+    ...(entry.error ? { error: entry.error.slice(0, 500) } : {}),
+  };
+}
+
+export function workflowRunView(record: WorkflowRunRecord): WorkflowRunView {
+  return {
+    runId: record.runId,
+    conversationId: record.conversationId,
+    name: record.meta.name,
+    ...(record.meta.description ? { description: record.meta.description } : {}),
+    phases: record.meta.phases ?? [],
+    enteredPhases: record.enteredPhases,
+    status: record.status,
+    ...(record.pauseReason ? { pauseReason: record.pauseReason } : {}),
+    ...(record.pausedUntil ? { pausedUntil: record.pausedUntil } : {}),
+    helpers: record.calls.filter((call) => call.kind === 'agent').map((call) => helperView(call)),
+    helperCount: record.helpersStarted,
+    usage: record.usage,
+    logs: record.logs.slice(-50),
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    ...(record.finishedAt ? { finishedAt: record.finishedAt } : {}),
+    ...(record.error ? { error: record.error } : {}),
+    ...(record.status === 'completed' ? { result: record.result } : {}),
+  };
+}
