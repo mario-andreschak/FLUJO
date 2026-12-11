@@ -19,7 +19,9 @@ npm run eval:harness -- --stub
 ```
 Dry run with a stand-in model that plays every case perfectly. It checks the runner, the
 flows and the case set, spends nothing, and fails unless every case passes and no tool
-call reached the MCP server.
+call reached the MCP server. The same check of the case set runs in CI without a throwaway
+FLUJO (`__tests__/harness/evalCaseSet.test.ts`), so a case that cannot pass is caught before
+any round.
 
 ```
 npm run eval:harness -- --tiers small,mid,top --label before --out ../flujo-evals/1701/before

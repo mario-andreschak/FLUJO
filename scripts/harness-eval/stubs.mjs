@@ -68,9 +68,13 @@ export async function startStubMcp(tools) {
 const text = (content) => (typeof content === 'string' ? content : Array.isArray(content)
   ? content.map((part) => part?.text ?? '').join('') : '');
 
-/** The offered name of a tool: its own name, or FLUJO's `mcp_<tool>_<hash>` spelling. */
+/**
+ * The offered name of a tool: its own name, FLUJO's `mcp_<tool>_<hash>` spelling, or the
+ * `<server>_<tool>` name a provider gets on the wire.
+ */
 function offered(tools, wanted) {
-  return tools.find((name) => name === wanted || new RegExp(`^mcp_${wanted}_[a-z0-9]+$`).test(name));
+  return tools.find((name) => name === wanted || new RegExp(`^mcp_${wanted}_[a-z0-9]+$`).test(name)
+    || new RegExp(`^[a-z0-9-]+_${wanted}$`).test(name));
 }
 
 function argumentsFor(tool, schema, item, messages) {
