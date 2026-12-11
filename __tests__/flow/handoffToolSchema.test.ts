@@ -91,7 +91,9 @@ describe('ProcessNode.generateHandoffTools — Signal body (#307)', () => {
     expect(tools).toHaveLength(1);
     expect(tools[0].inputSchema.properties.body).toMatchObject({ type: 'string', minLength: 1 });
     expect(tools[0].inputSchema.required).toEqual(['body']);
-    expect(tools[0].description).toContain('MUST');
+    // A plain fact, not a shout: an empty body is refused at run time (handoffArgumentCheck.test.ts).
+    expect(tools[0].description).toContain('Pass the signal data as "body"');
+    expect(tools[0].description).not.toMatch(/\bMUST\b|REQUIRED/);
   });
 });
 
@@ -104,8 +106,8 @@ describe('ProcessNode.generateHandoffTools — queued Subflow jobs', () => {
     const tools = await (proc as any).generateHandoffTools({ flowId: 'flow-1', flowSnapshot, executionExtensionContext: context } as unknown as SharedState);
     const handoff = tools.find((tool: any) => tool.name.startsWith('handoff_to_'));
     expect(capacity).toHaveBeenCalledWith(context, 'sub-child');
-    expect(handoff.description).toContain('exactly ONCE');
-    expect(handoff.description).not.toContain('MULTIPLE TIMES');
+    expect(handoff.description).toContain('call this tool once with one complete task');
+    expect(handoff.description).not.toContain('several times');
     expect(handoff.inputSchema.properties.task).toBeDefined();
     capacity.mockResolvedValue(0);
     const exhausted = await (proc as any).generateHandoffTools({ flowId: 'flow-1', flowSnapshot, executionExtensionContext: context } as unknown as SharedState);
@@ -262,7 +264,8 @@ describe('ProcessNode.generateHandoffTools — caller-prompt for an ISOLATED PRO
     const tools = await (proc as any).generateHandoffTools({ flowId: 'flow-1' } as SharedState);
     expect(tools[0].inputSchema.properties.prompt.type).toBe('string');
     expect(tools[0].inputSchema.required).toEqual(['prompt']);
-    expect(tools[0].description).toContain('MUST');
+    expect(tools[0].description).toContain('Pass the brief as "prompt"');
+    expect(tools[0].description).not.toMatch(/\bMUST\b|REQUIRED/);
   });
 
   it('keeps the empty schema for a full-history process target', async () => {

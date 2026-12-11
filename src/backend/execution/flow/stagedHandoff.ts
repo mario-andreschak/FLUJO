@@ -26,6 +26,6 @@ export function unansweredOrdinaryCalls(
       .map((message) => (message as { tool_call_id: string }).tool_call_id),
   );
   return requireFunctionToolCalls(assistant.tool_calls).filter(
-    (call) => !isHandoffToolCall(call) && !answeredIds.has(call.id),
+    (call) => (!isHandoffToolCall(call) || Boolean(state.refusedHandoffs?.[call.id])) && !answeredIds.has(call.id),
   );
 }

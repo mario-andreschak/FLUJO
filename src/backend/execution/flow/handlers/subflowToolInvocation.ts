@@ -25,6 +25,7 @@ import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { normalizeSessionKey, normalizeSessionTurnCap } from '../sessionManagement';
 import { retainConsumedSubflowOutput, isSubflowOutputPressureError } from '../subflowOutputBudget';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { emptyBriefError } from '../handoffArgumentCheck';
 
 /**
  * Callable-subflow TOOL invocation (issue #385, deferred Part B of #359).
@@ -233,6 +234,9 @@ export async function executeSubflowToolCall(
     const rawTask = typeof args?.task === 'string' ? args.task.trim() : '';
     const task = rawTask.length > 0 ? rawTask : undefined;
     const isolatedMessage = task ?? props?.promptTemplate;
+    if (props?.inputMode === 'isolated' && !isolatedMessage?.trim()) {
+      return { success: false, error: emptyBriefError('task', name) };
+    }
 
     const lane: SubflowLanePlan = {
       subflowId,

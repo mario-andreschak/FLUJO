@@ -293,6 +293,13 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
         noteHarnessToolRun(name, args);
         // Check if it's a handoff tool
         if (name.startsWith('handoff_to_') || name === 'handoff') {
+          const refusal = input.refusedHandoffs?.[id];
+          if (refusal) {
+            emit?.({ type: 'tool:result', toolCallId: id, name, result: refusal, isError: true });
+            toolCallMessages.push({ id: uuidv4(), role: 'tool', tool_call_id: id, content: refusal, timestamp: Date.now(), refusedHandoff: true });
+            processedToolCalls.push({ name, args, id, result: refusal });
+            return;
+          }
           // Process handoff tool directly
           log.info(`Processing handoff tool: ${name}`);
 

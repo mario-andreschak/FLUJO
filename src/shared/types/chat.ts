@@ -216,6 +216,13 @@ export type FlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
   afterCutOff?: true;
 
   /**
+   * This tool result refused a hand-off whose required brief was empty (#1701).
+   * Hand-off calls are routing, not tool work, and are left out of what the model
+   * sees; a refused one stays, so the model can read why and call again.
+   */
+  refusedHandoff?: true;
+
+  /**
    * Display-only: this reply is complete as far as it goes, but stopped early
    * because it reached the model's output length limit. The chat shows a soft
    * notice instead of an error; never sent to a model.
