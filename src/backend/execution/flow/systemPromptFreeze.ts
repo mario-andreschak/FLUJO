@@ -14,6 +14,7 @@
  * from the heavily-mocked `ProcessNode.prep()`; the caller persists the
  * returned frozen map.
  */
+import type { GuidanceLevel } from '@/shared/types/model/guidanceChoice';
 
 /** Outcome of the pure freeze decision. */
 export interface FreezeDecision {
@@ -50,4 +51,50 @@ export function resolveFrozenSystemPrompt(
   }
 
   return { content: frozen, frozenSystemPrompts: current, frozeNow: false };
+}
+
+/** The model and guidance level a step's frozen prompt was built for (#1701). */
+export interface FrozenPromptGuidance {
+  modelId: string;
+  level: GuidanceLevel;
+}
+
+export interface StepFreezeDecision extends FreezeDecision {
+  frozenSystemPromptGuidance: Record<string, FrozenPromptGuidance>;
+  /** The level of the prompt sent this turn. */
+  level: GuidanceLevel;
+}
+
+/**
+ * The freeze decision for a step whose prompt depends on its model and
+ * guidance level. The frozen prompt is rebuilt when the step's model changed
+ * (its provider cache is cold then anyway) or when its level dropped from
+ * Light to Full, so Full is never withheld. A Light upgrade waits for the next
+ * chat or Persona Activity, so no update empties every cache at once. A prompt
+ * frozen before guidance levels existed is kept and counts as Full; from then
+ * on its model is tracked.
+ */
+export function resolveFrozenStepPrompt(
+  nodeId: string,
+  fresh: { content: string; modelId: string; level: GuidanceLevel },
+  state: { frozenSystemPrompts?: Record<string, string>; frozenSystemPromptGuidance?: Record<string, FrozenPromptGuidance> },
+): StepFreezeDecision {
+  const prompts = state.frozenSystemPrompts ?? {};
+  const guidance = state.frozenSystemPromptGuidance ?? {};
+  const saved = guidance[nodeId];
+  const rebuild = saved !== undefined && (saved.modelId !== fresh.modelId || (saved.level === 'light' && fresh.level === 'full'));
+  const { [nodeId]: _dropped, ...kept } = prompts;
+  const decision = resolveFrozenSystemPrompt(nodeId, fresh.content, rebuild ? kept : prompts);
+  const level = decision.frozeNow ? fresh.level : saved?.level ?? 'full';
+  return {
+    ...decision,
+    frozenSystemPromptGuidance: { ...guidance, [nodeId]: { modelId: fresh.modelId, level } },
+    level,
+  };
+}
+
+/** Forget every step's frozen prompt and the level it was built with, so the next turn builds them anew. */
+export function clearFrozenSystemPrompts(state: { frozenSystemPrompts?: Record<string, string>; frozenSystemPromptGuidance?: Record<string, FrozenPromptGuidance> }): void {
+  state.frozenSystemPrompts = undefined;
+  state.frozenSystemPromptGuidance = undefined;
 }

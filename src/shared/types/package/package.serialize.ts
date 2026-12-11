@@ -113,10 +113,14 @@ export interface SerializePackageInput {
   personaTemplates?: PackagedPersonaTemplate[];
 }
 
-/** Strip `ApiKey` from a live model, attaching an explicit apiKeyRef. */
+/**
+ * Strip `ApiKey` from a live model, attaching an explicit apiKeyRef. The
+ * guidance choice stays in the workspace, so older FLUJO versions, whose
+ * strict model schema has no such field, still accept the package.
+ */
 function packModel({ model, apiKeyRef }: PackageModelInput): PackagedModel {
-  const { ApiKey: _dropped, ...rest } = model;
-  return { ...(rest as Omit<Model, 'ApiKey'>), apiKeyRef: apiKeyRef ?? { kind: 'none' } };
+  const { ApiKey: _dropped, guidance: _workspaceChoice, ...rest } = model;
+  return { ...(rest as Omit<Model, 'ApiKey' | 'guidance'>), apiKeyRef: apiKeyRef ?? { kind: 'none' } };
 }
 
 /** Deep JSON clone (data-only structures). */

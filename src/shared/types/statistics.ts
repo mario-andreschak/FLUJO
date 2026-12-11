@@ -220,6 +220,8 @@ export interface ModelAttemptStatisticsEvent extends StatisticsEventBase {
   payload?: StatisticsPayloadMetadata;
   phases?: StatisticsPhaseTimings;
   revisions?: StatisticsRevisions;
+  /** The guidance level of the instructions the step sent (#1701). */
+  guidance?: 'full' | 'light';
 }
 
 export interface ToolInvocationStatisticsEvent extends StatisticsEventBase {
@@ -545,7 +547,8 @@ export function sanitizeStatisticsEvent(value: unknown): StatisticsEvent | undef
       const credentialId = stringValue(record.credentialId);
       const attemptId = metadataId(record.attemptId);
       const eventUsage = usage(record.usage);
-      return { ...common, type: record.type, model, provider, attempt: attempt as number, outcome, durationMs, ...(node ? { node } : {}), ...(credentialId ? { credentialId } : {}), ...(errorClass ? { errorClass } : {}), ...(eventUsage ? { usage: eventUsage } : {}), ...(invocationId ? { invocationId } : {}), ...(attemptId ? { attemptId } : {}), ...(cacheOutcome ? { cacheOutcome } : {}), ...(payload ? { payload } : {}), ...(phases ? { phases } : {}), ...(revisions ? { revisions } : {}) };
+      const guidance = record.guidance === 'full' || record.guidance === 'light' ? record.guidance : undefined;
+      return { ...common, type: record.type, model, provider, attempt: attempt as number, outcome, durationMs, ...(guidance ? { guidance } : {}), ...(node ? { node } : {}), ...(credentialId ? { credentialId } : {}), ...(errorClass ? { errorClass } : {}), ...(eventUsage ? { usage: eventUsage } : {}), ...(invocationId ? { invocationId } : {}), ...(attemptId ? { attemptId } : {}), ...(cacheOutcome ? { cacheOutcome } : {}), ...(payload ? { payload } : {}), ...(phases ? { phases } : {}), ...(revisions ? { revisions } : {}) };
     }
     case 'tool.invocation': {
       const toolBase = snapshot(record.tool);

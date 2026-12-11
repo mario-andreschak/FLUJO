@@ -3,6 +3,7 @@ import { type Model } from '@/shared/types/model';
 import { classifyStatisticsError, createStatisticsEvent, recordStatisticsEvent } from '@/backend/services/statistics';
 import { statisticsAttemptId, statisticsCacheOutcomeFromUsage, statisticsRevisionId } from '@/backend/services/statistics/metadata';
 import type { StatisticsRevisions } from '@/shared/types/statistics';
+import type { GuidanceLevel } from '@/shared/types/model/guidanceChoice';
 
 /** Token usage a provider result reports (Chat Completions or Responses names), or undefined. */
 export function usageFromProviderResult(value: unknown, contextWindow: number | undefined) {
@@ -51,6 +52,8 @@ export type ProviderAttemptContext = {
   routing: () => { model: Model; credentialId?: string };
   /** The request's messages and tools; their system prompt and tool list are fingerprinted. */
   revisionMaterial?: { messages: readonly { role: string; content?: unknown }[]; tools?: unknown };
+  /** The guidance level of the step's instructions (#1701). */
+  guidance?: GuidanceLevel;
 };
 
 /**
@@ -117,6 +120,7 @@ export function createProviderAttemptRecorder(context: ProviderAttemptContext): 
           ? statisticsCacheOutcomeFromUsage(attemptUsage)
           : undefined,
         usage: attemptUsage,
+        ...(context.guidance ? { guidance: context.guidance } : {}),
         ...(revisions ? { revisions } : {}),
       }));
     } catch {

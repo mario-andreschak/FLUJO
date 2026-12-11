@@ -30,9 +30,10 @@ const ADAPTIVE_FROM: Readonly<Record<ClaudeFamily, Version>> = {
   opus: [4, 7], sonnet: [5, 0], haiku: [5, 0], fable: [5, 0], mythos: [5, 0],
 };
 
-function claudeVersion(name: string): { family: ClaudeFamily; version: Version } | 'newest' | undefined {
+function claudeVersion(name: string): { family: ClaudeFamily; version: Version | 'newest' } | undefined {
   const trimmed = name.trim();
-  if (CLAUDE_CODE_ALIAS.test(trimmed)) return 'newest';
+  const alias = CLAUDE_CODE_ALIAS.exec(trimmed);
+  if (alias) return { family: alias[1].toLowerCase() as ClaudeFamily, version: 'newest' };
   const match = CLAUDE_NAME.exec(trimmed);
   if (!match) return undefined;
   return { family: match[1].toLowerCase() as ClaudeFamily, version: [Number(match[2]), Number(match[3] ?? 0)] };
@@ -44,8 +45,8 @@ function atLeast(version: Version, from: Version): boolean {
 
 function claudeFrom(name: string, table: Readonly<Record<ClaudeFamily, Version>>): boolean {
   const parsed = claudeVersion(name);
-  if (parsed === 'newest') return true;
-  return parsed !== undefined && atLeast(parsed.version, table[parsed.family]);
+  if (!parsed) return false;
+  return parsed.version === 'newest' || atLeast(parsed.version, table[parsed.family]);
 }
 
 /** True for a Claude model that takes the Effort control (`output_config.effort`). */
@@ -67,4 +68,29 @@ const OPENAI_REASONING_NAME = /(?:^|[/_-])(?:o[1-9]|gpt-(?:[5-9]|[12]\d))(?:[./_
 
 export function isOpenAiReasoningModel(name: string): boolean {
   return OPENAI_REASONING_NAME.test(name.trim());
+}
+
+/** `gpt-6-sol`, `openai/gpt-6.1-terra`: one family per OpenAI tier. */
+const GPT_TIER_NAME = /(?:^|[/_-])gpt-(\d{1,2})(?:\.(\d{1,2}))?-([a-z]+)(?=$|[-:/.])/i;
+
+export type ModelVersion = readonly number[];
+
+/**
+ * A model's family and version, for guidance evidence: `claude-opus` 5.5,
+ * `gpt-sol` 6. Claude Code's aliases are the newest version of their family.
+ */
+export function modelFamilyVersion(name: string): { family: string; version: ModelVersion | 'newest' } | undefined {
+  const claude = claudeVersion(name);
+  if (claude) return { family: `claude-${claude.family}`, version: claude.version };
+  const gpt = GPT_TIER_NAME.exec(name.trim());
+  if (gpt) return { family: `gpt-${gpt[3].toLowerCase()}`, version: [Number(gpt[1]), Number(gpt[2] ?? 0)] };
+  return undefined;
+}
+
+export function compareModelVersions(a: ModelVersion, b: ModelVersion): number {
+  for (let index = 0; index < Math.max(a.length, b.length); index++) {
+    const difference = (a[index] ?? 0) - (b[index] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  return 0;
 }

@@ -15,6 +15,7 @@ import { installPersonaActivitySnapshot } from './personaActivityState';
 import type { RunStateSource } from './runStateLoading';
 import type { PersonaInstructionContext } from '@/shared/types/enduringAgent';
 import { approvalSettingForRun } from './approvalSetting';
+import { clearFrozenSystemPrompts } from './systemPromptFreeze';
 
 const log = createLogger('backend/execution/flow/runStateSetup');
 
@@ -285,7 +286,7 @@ export async function installRunInputs(installation: RunInputInstallation): Prom
     // The frozen prompt and native session were created with the meeting
     // protocol, so both must be rebuilt before normal conversation continues.
     if (sharedState.meetingParticipant) {
-      sharedState.frozenSystemPrompts = undefined;
+      clearFrozenSystemPrompts(sharedState);
       sharedState.codexSessions = undefined;
       sharedState.responsesSessions = undefined;
     }

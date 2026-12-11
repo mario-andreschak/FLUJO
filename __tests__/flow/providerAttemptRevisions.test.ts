@@ -46,3 +46,14 @@ it('puts the fingerprints on each attempt of the call', async () => {
   expect(recorded[0].revisions).toEqual(await wireRevisions({ messages, tools }));
   expect(recorded[1].revisions).toEqual(recorded[0].revisions);
 });
+
+it('names the guidance level of the step on each attempt, and keeps it through validation (#1701 plan PR 11a)', async () => {
+  const record = createProviderAttemptRecorder({ runId: 'run-2', invocationId: 'inv-2', routing: () => ({ model }), guidance: 'full' });
+  record({ outcome: 'completed', durationMs: 5 });
+  expect(recorded[0].guidance).toBe('full');
+  const { sanitizeStatisticsEvent, STATISTICS_SCHEMA_VERSION } = jest.requireActual('@/shared/types/statistics') as typeof import('@/shared/types/statistics');
+  const event = { schemaVersion: STATISTICS_SCHEMA_VERSION, eventId: 'evt_1', type: 'model.attempt', timestamp: '2026-12-11T00:00:00.000Z', runId: 'run-2',
+    model: { id: 'model-a' }, provider: { id: 'openai' }, attempt: 1, outcome: 'completed', durationMs: 5 };
+  expect(sanitizeStatisticsEvent({ ...event, guidance: 'light' })).toMatchObject({ guidance: 'light' });
+  expect(sanitizeStatisticsEvent({ ...event, guidance: 'shouty' })).not.toHaveProperty('guidance');
+});

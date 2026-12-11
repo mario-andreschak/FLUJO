@@ -1280,12 +1280,17 @@ export interface SharedState extends DebuggerStateView {
      * a conversation and re-sent byte-identically thereafter (#249). Keyed by
      * nodeId because one run can visit multiple process nodes via handoffs.
      * Persisted with the conversation state (plain serializable field, like
-     * armedSyntheticTools); only replaced at a compaction boundary. Freezing the
-     * system prompt makes it a stable provider cache prefix; drift in
-     * `${resource:}` / `${kv:}` pills is surfaced as a synthetic `[System
-     * update]` tail message instead of mutating the frozen prefix.
+     * armedSyntheticTools). Freezing the system prompt makes it a stable
+     * provider cache prefix; drift in `${resource:}` / `${kv:}` pills does not
+     * change it (#1333).
      */
     frozenSystemPrompts?: Record<string, string>;
+    /**
+     * The model and guidance level each step's instructions were built with
+     * (#1701). A step without an entry froze its prompt before guidance levels
+     * and counts as Full. Cleared together with `frozenSystemPrompts`.
+     */
+    frozenSystemPromptGuidance?: Record<string, import('./systemPromptFreeze').FrozenPromptGuidance>;
     // Current node ID for stateful execution
     currentNodeId?: string;
     // Flag to indicate if handoff was requested
@@ -1710,6 +1715,8 @@ export interface ProcessNodePrepResult extends BasePrepResult {
     nativeFlowSnapshot?: Flow;
     currentPrompt: string;
     systemPromptPolicy?: 'stable' | 'per-turn';
+    /** The guidance level of the instructions this turn sends (#1701). */
+    guidanceLevel?: import('@/shared/types/model/guidanceChoice').GuidanceLevel;
     boundModel: string;
     /** Detached model and catalog generation admitted before preparation effects. */
     modelCatalogAdmission?: import('@/backend/services/model/catalogAdmission').ModelCatalogAdmission;

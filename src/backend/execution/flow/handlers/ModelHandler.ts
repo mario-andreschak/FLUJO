@@ -465,7 +465,7 @@ export class ModelHandler {
       shouldEndAgenticTurn,
       runResourceMarkers, toolResults: input.toolResults,
       sessionResume,
-      systemPromptPolicy: input.systemPromptPolicy,
+      systemPromptPolicy: input.systemPromptPolicy, guidanceLevel: input.guidanceLevel,
       onSessionEvent: event => {
         if (!live.isAccepting() || (event.kind !== 'accounting' && shouldAbort?.())) return;
         enqueueLiveProjection(async () => {
@@ -788,7 +788,7 @@ export class ModelHandler {
         invocationId: providerInvocationId,
         contextWindow: model.contextWindow,
         routing: () => ({ model: routingModel, credentialId: opaqueCredentialId }),
-        revisionMaterial: { messages: apiMessages, tools: sanitizedTools },
+        revisionMaterial: { messages: apiMessages, tools: sanitizedTools }, guidance: opts?.guidanceLevel,
       });
 
       // One retryable attempt at the provider call. Extracted into a closure so

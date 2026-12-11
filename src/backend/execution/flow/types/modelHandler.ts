@@ -22,6 +22,8 @@ export interface ModelCallInput {
   modelCatalogAdmission?: import('@/backend/services/model/catalogAdmission').ModelCatalogAdmission;
   prompt: string;
   systemPromptPolicy?: 'stable' | 'per-turn';
+  /** The guidance level of `prompt`, recorded on each model attempt (#1701). */
+  guidanceLevel?: import('@/shared/types/model/guidanceChoice').GuidanceLevel;
   messages: FlujoChatMessage[]; // Use FlujoChatMessage
   /**
    * Optional scoped view to send to the provider instead of `messages`. Lets a

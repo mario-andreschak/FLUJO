@@ -114,6 +114,16 @@ describe('serializePackage / parsePackage round-trip', () => {
     expect(json).not.toContain('DEADBEEF');
   });
 
+  it('leaves the workspace\'s guidance choice out of a package, so older FLUJO versions still accept it (#1701)', () => {
+    const { json, package: pkg } = serializePackage({
+      ...baseInput,
+      models: (baseInput.models ?? []).map((entry) => ({ ...entry, model: { ...entry.model, guidance: 'full' as const } })),
+    });
+    expect(pkg.models[0]).not.toHaveProperty('guidance');
+    expect(json).not.toContain('"guidance"');
+    expect(validatePackage(JSON.parse(json)).success).toBe(true);
+  });
+
   it('preserves provider-specific model controls', () => {
     const { package: pkg } = serializePackage(baseInput);
     expect(pkg.models[0]).toEqual(

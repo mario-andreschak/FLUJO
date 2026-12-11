@@ -1,5 +1,6 @@
 import { ANTIGRAVITY_EFFORT_LEVELS, antigravityModelTakesEffort } from './antigravityEffort';
 import { claudeTakesEffort, claudeThinksAdaptively, isOpenAiReasoningModel } from './modelGenerations';
+import { isGuidanceChoice } from './guidanceChoice';
 
 /**
  * Supported model providers (the vendor / endpoint identity).
@@ -142,6 +143,7 @@ export function validateModelConfiguration(
     thinkingLevel?: unknown;
     thinkingBudget?: unknown;
     serviceTier?: unknown;
+    guidance?: unknown;
   },
   saved?: { temperature?: unknown },
 ): string | undefined {
@@ -193,6 +195,9 @@ export function validateModelConfiguration(
       !Number.isInteger(model.thinkingBudget) || model.thinkingBudget < -1) {
       return 'Thinking budget must be an integer greater than or equal to -1 for this model';
     }
+  }
+  if (model.guidance !== undefined && !isGuidanceChoice(model.guidance)) {
+    return 'Choose Automatic or Full guidance for this model';
   }
   if (model.serviceTier !== undefined && model.serviceTier !== '') {
     if (!capabilities.priority ||
