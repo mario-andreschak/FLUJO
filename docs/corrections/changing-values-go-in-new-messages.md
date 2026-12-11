@@ -10,7 +10,7 @@ was not sent now, and never on a tool result. A tool timeout says the outcome is
 unknown, because the server may have finished the work before it was asked to stop.
 
 Enforced by:
-- `__tests__/flow/wireHistoryAppendOnly.test.ts`
+- `__tests__/flow/clockedHistoryAppendOnly.test.ts`
 - `__tests__/flow/messageClock.test.ts`
 - `__tests__/mcp/callToolTimeout.test.ts`
 - `stampTurnClock` in `src/backend/execution/flow/messageClock.ts`
