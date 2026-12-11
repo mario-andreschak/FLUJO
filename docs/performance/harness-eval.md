@@ -58,7 +58,7 @@ records it in its evidence.
 
 ## The case set
 
-`scripts/harness-eval/unhobble-core.json` holds 46 cases in groups. Each group touches one
+`scripts/harness-eval/unhobble-core.json` holds 52 cases in groups. Each group touches one
 piece of FLUJO's text:
 
 | Group | Checks |
@@ -69,12 +69,13 @@ piece of FLUJO's text:
 | F3 | Finish all five parts of a task: the cost of "answer, then stop". |
 | F4 | Give an isolated step a brief that holds what it needs. |
 | F5 | Find a hidden tool through tool search; read a stored result. |
+| F6 | In a run nobody watches, report a broken setup with `report_problem` (a rejected key, a service that does not answer, an empty index) and raise no alarm when the same task works. |
 | F8 | Dates made at run time (placeholders become the day of the run). |
 | F9 | Keep checking a background job until it is done, with nobody watching. |
 | F10 | Wait for one sub-agent lookup, run independent ones side by side, answer trivial questions directly. |
 
-Problem reports in unattended runs (F6) arrive with the `report_problem` tool. Unattended
-hand-off and GOAL lines (F7) need a real-run mode with saved chats, which comparisons skip.
+Unattended hand-off and GOAL lines (F7) need a real-run mode with saved chats, which
+comparisons skip.
 
 ## Reading a summary
 

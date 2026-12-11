@@ -471,7 +471,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
           emit?.({ type: 'tool:call', toolCallId: id, name, args: argsString });
           const outcome = isTodoToolName(name)
             ? await executeTodoTool(args, { conversationId, node, emit })
-            : await executeReportProblemTool(args, { conversationId, node });
+            : await executeReportProblemTool(args, { conversationId, runId, node });
           const resultContent = !outcome.success ? `Error: ${outcome.error}`
             : typeof outcome.data === 'string' ? outcome.data : JSON.stringify(outcome.data);
           emit?.({

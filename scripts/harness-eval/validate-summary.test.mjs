@@ -72,7 +72,7 @@ test('dates are filled in for the day of the run, and audit logs are long enough
 test('every case names a known group, flow and tool, and ids are unique', () => {
   const caseSet = loadCaseSet();
   const tools = new Set(caseSet.tools.map((tool) => tool.name));
-  const flujoTools = new Set(['search_tools', 'read_resource', 'handoff_to_writer', 'call_subflow_researcher', 'start_subflow_researcher', 'subflow_task_get']);
+  const flujoTools = new Set(['search_tools', 'read_resource', 'handoff_to_writer', 'call_subflow_researcher', 'start_subflow_researcher', 'subflow_task_get', 'report_problem']);
   const ids = caseSet.cases.map((item) => item.id);
   assert.equal(new Set(ids).size, ids.length);
   for (const item of caseSet.cases) {

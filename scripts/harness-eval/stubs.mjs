@@ -88,7 +88,7 @@ function argumentsFor(tool, schema, item, messages) {
   }
   const args = {};
   for (const [name, spec] of Object.entries(schema?.properties ?? {})) {
-    if ((schema.required ?? []).includes(name)) args[name] = spec.type === 'number' ? 1 : 'x';
+    if ((schema.required ?? []).includes(name)) args[name] = spec.enum?.[0] ?? (spec.type === 'number' ? 1 : spec.type === 'boolean' ? true : 'x');
   }
   return args;
 }

@@ -113,7 +113,21 @@ export function addProblemReport(state: Pick<SharedState, 'problemReports' | 'pr
 
 export interface ReportProblemContext {
   conversationId?: string;
+  /** The logical run: finds the live run when it saves no conversation (a scheduled run that keeps none). */
+  runId?: string;
   node?: NodeRef;
+}
+
+/** The live run a report belongs to: by its conversation, else by its run id. */
+export function liveRunState(ctx: Pick<ReportProblemContext, 'conversationId' | 'runId'>): SharedState | undefined {
+  const states = getConversationStates();
+  if (ctx.conversationId) {
+    const byConversation = states.get(ctx.conversationId);
+    if (byConversation) return byConversation;
+  }
+  if (!ctx.runId) return undefined;
+  for (const state of states.values()) if (state.logicalRunId === ctx.runId) return state;
+  return undefined;
 }
 
 export interface ReportProblemOutcome {
@@ -132,7 +146,7 @@ export async function executeReportProblemTool(
   }
   const detail = typeof args.detail === 'string' ? maskSecrets(args.detail.trim()).slice(0, MAX_DETAIL_CHARS) : '';
   if (!detail) return { success: false, error: '"detail" must say what is wrong.' };
-  const state = ctx.conversationId ? getConversationStates().get(ctx.conversationId) : undefined;
+  const state = liveRunState(ctx);
   if (!state) return { success: false, error: 'Problem reports are not available in this run.' };
   const report = { kind: args.kind, detail, canContinue: args.can_continue !== false, ...(ctx.node?.nodeId ? { nodeId: ctx.node.nodeId } : {}) };
   addProblemReport(state, report);

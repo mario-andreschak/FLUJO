@@ -65,7 +65,7 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
   const hasMCPResourceTool = conversationId && (tools ?? []).some((t) => t.type === 'function' && isMCPResourceToolName(t.function.name));
   const hasQuestionTool = conversationId && (tools ?? []).some((t) => t.type === 'function' && isQuestionToolName(t.function.name));
   const hasTodoTool = conversationId && (tools ?? []).some((t) => t.type === 'function' && isTodoToolName(t.function.name));
-  const hasReportProblemTool = conversationId && (tools ?? []).some((t) => t.type === 'function' && isReportProblemToolName(t.function.name));
+  const hasReportProblemTool = (conversationId || runId) && (tools ?? []).some((t) => t.type === 'function' && isReportProblemToolName(t.function.name));
   const hasMcpSkillTool = conversationId && (tools ?? []).some((t) => t.type === 'function' && isMcpSkillToolName(t.function.name));
   const personaToolCallNames = conversationId
     ? (tools ?? [])
@@ -178,7 +178,7 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
           },
           // report_problem (#1701): records a problem on the run, same as the request/response path.
           [REPORT_PROBLEM_TOOL_NAME]: async (args: Record<string, unknown>): Promise<unknown> => {
-            const outcome = await executeReportProblemTool(args, { conversationId, node: runResourceNode });
+            const outcome = await executeReportProblemTool(args, { conversationId, runId, node: runResourceNode });
             if (!outcome.success) throw new Error(outcome.error ?? 'report_problem failed');
             return outcome.data;
           },

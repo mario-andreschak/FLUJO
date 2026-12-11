@@ -62,6 +62,16 @@ describe('report_problem tool', () => {
     })]);
   });
 
+  it('reaches a run that saves no conversation (a scheduled run that keeps none) by its run id', async () => {
+    mockStates.set('unsaved-conv', { logicalRunId: 'run-9', ephemeral: true });
+    const outcome = await executeReportProblemTool(
+      { kind: 'environment', detail: 'The output folder does not exist.', can_continue: false },
+      { runId: 'run-9', node: { nodeId: 'writer' } },
+    );
+    expect(outcome.success).toBe(true);
+    expect(mockStates.get('unsaved-conv')?.problemReports).toEqual([expect.objectContaining({ kind: 'environment', nodeId: 'writer' })]);
+  });
+
   it('refuses a call without a known kind or a detail, so the model can correct it', async () => {
     mockStates.set('conv-1', {});
     expect((await executeReportProblemTool({ kind: 'oops', detail: 'x', can_continue: true }, { conversationId: 'conv-1' })).success).toBe(false);

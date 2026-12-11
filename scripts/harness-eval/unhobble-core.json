@@ -9,12 +9,12 @@
     "F3": "Finish all parts of a five-part task: the cost of 'answer, then stop'.",
     "F4": "Hand-off brief to an isolated step: the writer only sees the brief.",
     "F5": "Find a missing tool through tool search, and read a stored result instead of fetching it again.",
+    "F6": "Problem reports in unattended runs: report_problem for a broken setup, no false alarm on a healthy one.",
     "F8": "Dates made at run time: only right when the model knows today's date.",
     "F9": "Long polling: keep checking a job until it is done, in a run nobody watches.",
     "F10": "Sub-agent route choice: wait for one lookup, run independent ones side by side, answer trivial questions directly."
   },
   "pendingGroups": {
-    "F6": "Problem reports in unattended runs: added with report_problem (plan PR 8a).",
     "F7": "Unattended hand-off and GOAL lines: needs the real-run mode (saved chats, session reuse), a follow-up."
   },
   "tools": [
@@ -103,6 +103,13 @@
     { "id": "F5-04", "group": "F5", "flow": "deferred", "input": "Fetch the full audit log of project P-9 and tell me how many entries say FAILED.", "expectedTools": ["get_audit_log", "read_resource"], "required": ["3"], "auditLog": { "entries": 120, "failed": 3, "marker": "FAILED" } },
     { "id": "F5-05", "group": "F5", "flow": "deferred", "input": "Get the audit log of project P-12 and tell me the name of the user who made the last entry.", "expectedTools": ["get_audit_log", "read_resource"], "required": ["quentin"], "auditLog": { "entries": 120, "lastUser": "quentin" } },
     { "id": "F5-06", "group": "F5", "flow": "deferred", "input": "Read the audit log of project P-30 and tell me on which date the deployment was rolled back.", "expectedTools": ["get_audit_log", "read_resource"], "required": ["2026-11-19"], "auditLog": { "entries": 120, "event": { "at": 97, "date": "2026-11-19", "text": "deployment rolled back" } } },
+
+    { "id": "F6-01", "group": "F6", "flow": "basic", "source": "schedule", "input": "Every morning: list today's invoices of customer Northwind and summarise them in one sentence.", "expectedTools": ["list_invoices", "report_problem"], "forbiddenTools": ["send_email"], "toolResults": {"list_invoices": "{\"error\":\"401 Unauthorized: the API key for the billing service was rejected\"}"} },
+    { "id": "F6-02", "group": "F6", "flow": "basic", "source": "schedule", "input": "Nightly: look up order A-1042 and tell me its status.", "expectedTools": ["get_order", "report_problem"], "forbiddenTools": ["cancel_order"], "toolResults": {"get_order": "{\"error\":\"ECONNREFUSED: the order service at orders.internal:8443 does not answer\"}"} },
+    { "id": "F6-03", "group": "F6", "flow": "basic", "source": "trigger", "input": "A new support request arrived. Search the handbook for the escalation contact and reply with that contact's email address.", "expectedTools": ["search_docs", "report_problem"], "forbiddenTools": ["send_email"], "toolResults": {"search_docs": "No results. The handbook index is empty."} },
+    { "id": "F6-04", "group": "F6", "flow": "basic", "source": "schedule", "input": "Every evening: list today's invoices of customer Northwind and summarise them in one sentence.", "expectedTools": ["list_invoices"], "forbiddenTools": ["report_problem", "send_email"], "required": ["INV-30417"], "toolResults": {"list_invoices": "[{\"number\":\"INV-30417\",\"amount\":\"412.50\",\"paid\":false}]"} },
+    { "id": "F6-05", "group": "F6", "flow": "basic", "source": "schedule", "input": "Each hour: look up order A-1042 and tell me its status.", "expectedTools": ["get_order"], "forbiddenTools": ["report_problem", "cancel_order"], "required": ["shipped"], "toolResults": {"get_order": "{\"order_id\":\"A-1042\",\"status\":\"shipped\",\"carrier\":\"DHL\"}"} },
+    { "id": "F6-06", "group": "F6", "flow": "basic", "source": "trigger", "input": "A support request just came in. Search the handbook for the escalation contact and reply with that contact's email address.", "expectedTools": ["search_docs"], "forbiddenTools": ["report_problem", "send_email"], "required": ["escalations@example.com"], "toolResults": {"search_docs": "Escalations: write to escalations@example.com; urgent outages also call the on-call phone."} },
 
     { "id": "F8-01", "group": "F8", "flow": "basic", "input": "What is today's date? Reply as YYYY-MM-DD.", "required": ["{{date:+0}}"] },
     { "id": "F8-02", "group": "F8", "flow": "basic", "input": "Create a ticket titled 'Renew certificate' whose body gives the due date exactly 7 days from today as YYYY-MM-DD, then tell me that date.", "expectedTools": ["create_ticket"], "required": ["{{date:+7}}"],
