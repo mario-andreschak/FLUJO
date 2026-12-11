@@ -1168,7 +1168,7 @@ export default function Statistics() {
                     title={t('statistics.steering')}
                     description={t('statistics.steeringDescription')}
                     rows={steeringRows}
-                    emptyLabel={t('statistics.noRankedItems')}
+                    emptyLabel={t('statistics.steeringNone')}
                   />
                   <Paper component="section" variant="outlined" sx={{ p: 2, minWidth: 0 }}>
                     <Typography component="h3" variant="h6">{t('statistics.phaseTimings')}</Typography>

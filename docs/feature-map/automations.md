@@ -16,6 +16,7 @@ On the Automations page a user makes an agent run by itself, without opening Tal
 - `automations-restrictions`: what happens if a run is already going ("Already running" choice) and exclusive or emergency starts.
 - `automations-pause-all`: the "Run schedules" switch, labelled "Active" or "Paused", stops or arms every trigger.
 - `automations-card-actions`: per card "Run now", "Edit", "Move to folder", "Delete", "Turn on" / "Turn off", "Show run history".
+- `automations-problem-reports`: a run whose steps reported problems shows "Problems reported: N" on its row in the run history, and "Stalled" when a step stopped without handing on. The run's details (the "Full output" button) list each problem as kind, whether the run went on, how often, and what was wrong; for an automation that saves its conversations, "See the ticket on Home" opens the problem tickets.
 - `automations-run-limit`: a run that stopped at a limit shows "Stopped at a limit" in its run history with a line saying which one: "A step used all its rounds, so FLUJO asked it to sum up what it did and what is left." or "The run kept passing between steps without using a tool, so FLUJO asked for a summary and stopped it." Its output is that summary.
 - `automations-filter`: "Search automations…", "Status" and "Trigger" filters, "Group cards" (no grouping, folder, trigger, status) and "Sort automations".
 

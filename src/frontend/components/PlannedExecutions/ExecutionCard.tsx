@@ -14,6 +14,7 @@ import {
   DialogContent,
   DialogTitle,
   IconButton,
+  Link,
   Paper,
   Switch,
   Tooltip,
@@ -82,6 +83,45 @@ const runStatusLabel = (status: RunRecordStatus, t: Translator) => {
     case 'capped': return t('automations.card.status.capped');
     default: return t('automations.card.status.running');
   }
+};
+
+/** Chips for what a run reported (#1701): how many problems, and whether it stalled. */
+const RunReportChips = ({ record, t }: { record: RunRecord; t: Translator }) => {
+  const problems = record.problemReports?.length ?? 0;
+  if (problems === 0 && !record.stalled) return null;
+  return (
+    <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', mt: 0.5 }}>
+      {problems > 0 && (
+        <Chip size="small" color="warning" variant="outlined" label={t('automations.card.problemsReported', { count: problems })} />
+      )}
+      {record.stalled && <Chip size="small" color="warning" label={t('automations.card.stalled')} />}
+    </Box>
+  );
+};
+
+/** The problems a run reported, one per line, with a link to their ticket on Home. */
+const RunProblemList = ({ record, t, linksTicket }: { record: RunRecord; t: Translator; linksTicket: boolean }) => {
+  if (!record.problemReports?.length) return null;
+  return (
+    <Box component="section" aria-label={t('automations.card.problemsTitle')} sx={{ mb: 1.5 }}>
+      <Typography variant="subtitle2">{t('automations.card.problemsTitle')}</Typography>
+      {record.problemReports.map((report) => (
+        <Typography key={`${report.kind}:${report.detail}`} variant="body2" sx={{ whiteSpace: 'pre-wrap', mt: 0.5 }}>
+          {[
+            t(`automations.card.problem.kind.${report.kind}`),
+            t(report.canContinue ? 'automations.card.problem.wentOn' : 'automations.card.problem.stopped'),
+            ...(report.count > 1 ? [t('automations.card.problem.times', { count: report.count })] : []),
+          ].join(' · ')}
+          {`: ${report.detail}`}
+        </Typography>
+      ))}
+      {linksTicket && (
+        <Link href="/?tickets=problem-report" variant="body2" sx={{ display: 'inline-block', mt: 0.5 }}>
+          {t('automations.card.problem.ticketLink')}
+        </Link>
+      )}
+    </Box>
+  );
 };
 
 /** Why a capped run stopped, in words; nothing for any other run. */
@@ -854,6 +894,7 @@ const ExecutionCard = ({
                     {cappedReasonText(record, t)}
                   </Typography>
                 )}
+                <RunReportChips record={record} t={t} />
                 {record.outputText && (
                   <Typography
                     variant="body2"
@@ -945,6 +986,7 @@ const ExecutionCard = ({
                   {cappedReasonText(detail, t)}
                 </Typography>
               )}
+              <RunProblemList record={detail} t={t} linksTicket={execution.saveConversations === true} />
               {detail.outputText ? (
                 <Box
                   sx={{
