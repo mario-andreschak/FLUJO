@@ -22,7 +22,8 @@
  *       FLUJO's default encryption, or a key the operating system keeps): the named model entry
  *       and the global variables it names are cloned for each model of that provider, asking
  *       for the tier's model name and, with --seed-reasoning, that effort; no key leaves its file.
- *       Codex uses this computer's Codex login as FLUJO does.
+ *       A throwaway FLUJO never uses this computer's own sign-ins: Codex rows are not run,
+ *       and a Claude subscription row needs a seeded entry with a stored token.
  *       Each model is checked first; a failed sign-in or a local window below 200k runs
  *       the model's OpenRouter stand-in (labelled) when an OpenRouter credential was given,
  *       otherwise the model is reported as not run. --parallel measures that many models at
@@ -91,6 +92,20 @@ export function claudeModelProblem(model) {
     : undefined;
 }
 
+/**
+ * A throwaway FLUJO never signs in with this computer's own logins: a copy that refreshes
+ * rotates the owner's token and breaks the owner's own sign-in.
+ */
+export function hostLoginProblem(spec, seeded) {
+  if (spec.provider === 'codex') {
+    return 'Codex rows are not run: a throwaway FLUJO would copy this computer\'s Codex login, and a refresh there rotates the owner\'s token.';
+  }
+  if (spec.provider === 'claude-subscription' && seeded['claude-subscription'] && !seeded['claude-subscription'].ApiKey) {
+    return 'The seeded Claude subscription entry has no stored token, so it would use this computer\'s Claude login; seed one with a token.';
+  }
+  return undefined;
+}
+
 /** Names of the `${global:NAME}` variables a model entry's settings refer to. */
 export function referencedGlobals(entries) {
   return new Set(entries.flatMap((entry) => Object.values(entry)
@@ -116,7 +131,7 @@ function dataFolderOf(seedFrom) {
  * all still encrypted, into the throwaway data folder. A key the operating system keeps
  * brings its system key record along; FLUJO decrypts in memory, as it does for the owner.
  */
-async function seedCredentials(seedFrom, credentials, data) {
+export async function seedCredentials(seedFrom, credentials, data) {
   if (!credentials.size) return {};
   assert.ok(seedFrom, '--credential needs --seed-from');
   const sourceRoot = path.resolve(seedFrom);
@@ -186,7 +201,6 @@ class Flujo {
 
 function modelEntry(spec, id, seeded) {
   const base = { id, name: spec.name, displayName: spec.label, provider: spec.provider };
-  if (spec.provider === 'codex') return { ...base, adapter: 'codex-cli', ApiKey: '' };
   if (spec.provider === 'ollama') return { ...base, adapter: 'openai', ApiKey: '', baseUrl: `${spec.baseUrl.replace(/\/$/, '')}/v1` };
   if (spec.provider === 'stub') return { ...base, provider: 'openai', adapter: 'openai', ApiKey: STUB_KEY, baseUrl: spec.baseUrl };
   const copy = seeded[spec.provider];
@@ -239,6 +253,8 @@ async function prepareModel(flujo, spec, seeded, budget, log) {
       ? prepareModel(flujo, fallback, seeded, budget, log).then((prepared) => ({ ...prepared, notRunReason: reason }))
       : { spec, route, status: 'not-run', reason };
   };
+  const refused = hostLoginProblem(spec, seeded);
+  if (refused) return notRun(refused);
   if (spec.provider === 'ollama') {
     const window = await localWindow(spec);
     if (!window.ok) return notRun(window.reason);

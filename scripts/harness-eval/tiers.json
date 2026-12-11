@@ -1,5 +1,5 @@
 {
-  "about": "Model tiers for #1701 measuring rounds. Claude is measured on Haiku 5.5 only, on every route that works; GPT-6 on Luna, with Terra and Sol optional. Numbers from a generation's smallest model on a route group stand for its larger siblings on that route group. A model whose sign-in or window check fails runs as its labelled OpenRouter stand-in when one is named and an OpenRouter credential was given; otherwise it is reported as not run. Route group: 'direct' sends FLUJO's prompt as the whole system prompt, 'wrapped' adds the harness's own.",
+  "about": "Model tiers for #1701 measuring rounds. Claude is measured on Haiku 5.5 only, on every route that works; GPT-6 on Luna, with Terra and Sol optional. Codex rows are listed as not run: a throwaway FLUJO never copies this computer's Codex login. Numbers from a generation's smallest model on a route group stand for its larger siblings on that route group. A model whose sign-in or window check fails runs as its labelled OpenRouter stand-in when one is named and an OpenRouter credential was given; otherwise it is reported as not run. Route group: 'direct' sends FLUJO's prompt as the whole system prompt, 'wrapped' adds the harness's own.",
   "tiers": {
     "local": {
       "repeats": 5,

@@ -32,7 +32,7 @@ npm run eval:harness -- --tiers local,free,small --label before --out ../flujo-e
 ```
 A live round over the tiers in `scripts/harness-eval/tiers.json`: local, free, small and the
 optional larger tier. Claude runs as Haiku 5.5 only, on each route: the Anthropic API, the
-Claude subscription and OpenRouter. GPT-6 runs as Luna, through Codex and OpenRouter; Terra
+Claude subscription and OpenRouter. GPT-6 runs as Luna, through OpenRouter (Codex rows are not run, see below); Terra
 and Sol are in `larger`. Numbers from a generation's smallest model on a route group stand
 for its larger siblings there (Haiku 5.5 for Sonnet 5.5 and Opus 5.5, Luna for Terra and Sol),
 and the runner refuses a tier list that asks for another Claude model.
@@ -42,8 +42,11 @@ default encryption, or a key the operating system keeps (its system key record c
 The named model entry is cloned for each model of that provider, asking for the tier's model
 name; the global variables it names (`${global:NAME}`) come along still encrypted, and no key
 leaves its file. `--seed-reasoning` sets the effort of every model; a tier can set its own.
-A saved window below 200,000 tokens is not copied. Codex models use this computer's Codex
-login, as FLUJO does.
+A saved window below 200,000 tokens is not copied.
+
+A throwaway FLUJO never signs in with this computer's own logins: a copy that refreshes
+rotates the owner's token and breaks the owner's own sign-in. Codex rows are listed as not
+run, and a Claude subscription row runs only from a seeded entry with a stored token.
 
 Before measuring, each model answers one sign-in check. A failed check, or a local model
 whose window is below 200,000 tokens, runs the model's OpenRouter stand-in instead when an
