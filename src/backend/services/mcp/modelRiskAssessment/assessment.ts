@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { modelService } from '@/backend/services/model';
 import { getCompletionAdapter } from '@/backend/services/model/adapters';
+import { internalOutputCap } from '@/backend/execution/flow/handlers/maxTokens';
 import { resolveAndDecryptApiKey } from '@/backend/services/model/encryption';
 import { supportsMcpModelRiskAssessment, type McpModelRiskAssessment, type McpModelRiskEvidence } from '@/shared/mcpModelRiskAssessment';
 import type { Model } from '@/shared/types/model';

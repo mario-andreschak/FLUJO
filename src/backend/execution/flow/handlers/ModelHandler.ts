@@ -631,7 +631,7 @@ export class ModelHandler {
           )
         };
       }
-      if (opts?.answerTokens !== undefined) opts = { ...opts, maxTokens: internalOutputCap(model, opts.answerTokens), outputCapIsDefault: true };
+      if (opts?.answerTokens !== undefined) Object.assign(opts, { maxTokens: internalOutputCap(model, opts.answerTokens), outputCapIsDefault: true });
       if (opts?.nativeBrokerAuthority) {
         assertNativeBrokerAuthority(opts.nativeBrokerAuthority);
         if (!opts.conversationId || !opts.runId || !opts.nodeId || opts.executionExtensionContext && !opts.nativeOriginalProcessHost
