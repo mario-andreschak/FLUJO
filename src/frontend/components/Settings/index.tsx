@@ -55,6 +55,7 @@ import FolderAccessSettings from './FolderAccessSettings';
 import ChatFilesSettings from './ChatFilesSettings';
 import UserAccountsSettings from './UserAccountsSettings';
 import AgentCapacitySettings from './AgentCapacitySettings';
+import UltrateamSettings from './UltrateamSettings';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 
@@ -66,6 +67,7 @@ type SettingsSectionId =
   | 'runtimeEnv'
   | 'mcpStartup'
   | 'agentCapacity'
+  | 'ultrateam'
   | 'globalEnv'
   | 'encryption'
   | 'backup'
@@ -214,6 +216,13 @@ const SETTINGS_SECTIONS: SettingsSection[] = [
     component: AgentCapacitySettings,
   },
   {
+    id: 'ultrateam',
+    titleKey: 'settings.section.ultrateam',
+    descriptionKey: 'settings.section.ultrateamDescription',
+    icon: TuneRoundedIcon,
+    component: UltrateamSettings,
+  },
+  {
     id: 'experimental',
     titleKey: 'settings.section.experimental',
     descriptionKey: 'settings.section.experimentalDescription',
@@ -240,7 +249,7 @@ const SETTINGS_CATEGORIES: SettingsCategory[] = [
     id: 'advanced',
     titleKey: 'settings.category.advanced',
     descriptionKey: 'settings.category.advancedDescription',
-    sectionIds: ['modelAccess', 'folderAccess', 'runtimeEnv', 'globalEnv', 'mcpStartup', 'agentCapacity', 'experimental'],
+    sectionIds: ['modelAccess', 'folderAccess', 'runtimeEnv', 'globalEnv', 'mcpStartup', 'agentCapacity', 'ultrateam', 'experimental'],
   },
 ];
 

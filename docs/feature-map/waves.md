@@ -10,7 +10,7 @@ Waves is a read-only picture of the user's automations. The "Day" view shows wha
 - `waves-day-jump`: choosing an item in the day view switches to the Playground with that wave selected.
 - `waves-playground`: the "Playground" map with "Simple" and "Expert" detail, counts of flows and connections, and a warning chip for unlinked event triggers.
 - `waves-package-filter`: the "All packages" chip ("Filter packages" tooltip) narrows the map to chosen packages.
-- `waves-factory`: the "FACTORY" view, a read-only list of FACTORY swarm cells and tasks with its own "Refresh" button.
+- `waves-factory`: the "FACTORY" view, a read-only list of FACTORY swarm cells and tasks with its own "Refresh" button. It starts with "Chat teams": every Ultrateam of the workspace (see `talk-ultrateam`) with its goal, status, members ("<name> · <role> · <state>"), how many tasks are in each column and "Open chat"; live while a team works. The view is offered when FLUJO has the FACTORY observatory settings or the workspace has a chat team; without the settings only "Chat teams" shows.
 - `waves-paused-badge`: a "Scheduler paused" badge when all triggers are paused on the Automations page.
 
 ## How to get to it (user POV)
@@ -26,7 +26,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. A fresh instanc
 - **Open the page**: `node scripts/flujo-drive.mjs open /automation/waves` → heading "Waves", the Day view.
 - **Switch to the map**: `node scripts/flujo-drive.mjs click /automation/waves --role button --name "Playground" --then-shot waves-playground.png` → the Playground with "Simple" and "Expert" buttons and flow and connection counts.
 - **Show more detail**: use `steps`: click button "Playground", click button "Expert", then shot.
-- **Check the FACTORY view** (needs a FLUJO started with the FACTORY observatory settings: an address on 127.0.0.1, a token and an ID; the release sweep skips it): `node scripts/flujo-drive.mjs click /automation/waves --role button --name "FACTORY swarm" --then-aria waves-factory.aria.txt` → the FACTORY cells and tasks. On a normal instance there is no "FACTORY swarm" button.
+- **Check the FACTORY view** (needs a FLUJO started with the FACTORY observatory settings: an address on 127.0.0.1, a token and an ID; the release sweep skips it): `node scripts/flujo-drive.mjs click /automation/waves --role button --name "FACTORY swarm" --then-aria waves-factory.aria.txt` → the FACTORY cells and tasks. On a normal instance there is no "FACTORY swarm" button until a chat has a team (then the view shows only "Chat teams"; `npm run journey:team` checks that).
 - **Proof**: an ARIA snapshot and a screenshot of the Day view and of the Playground.
 
 ## Gotchas

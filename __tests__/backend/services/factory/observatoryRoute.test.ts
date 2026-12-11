@@ -1,6 +1,7 @@
 const localGuard = jest.fn();
 const readSnapshot = jest.fn();
 const configured = jest.fn();
+const chatTeams = jest.fn(async (): Promise<unknown[]> => []);
 
 jest.mock('@/app/api/_workspace', () => ({ withWorkspaceRoute: (handler: unknown) => handler }));
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: jest.fn(async () => null) }));
@@ -11,6 +12,7 @@ jest.mock('@/backend/services/factory/observatorySnapshot', () => ({
   readFactoryObservatorySnapshot: () => readSnapshot(),
   factoryObservatoryConfigured: () => configured(),
 }));
+jest.mock('@/backend/services/ultrateam/teamStore', () => ({ listUltrateams: () => chatTeams() }));
 
 import { GET } from '@/app/api/factory-observatory/route';
 
@@ -47,7 +49,17 @@ test('says whether FACTORY is set up without reaching it, so Waves can hide the 
     configured.mockReturnValueOnce(value);
     const response = await GET(status);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ configured: value });
+    expect(await response.json()).toEqual({ configured: value, chatTeams: 0 });
   }
   expect(readSnapshot).not.toHaveBeenCalled();
+});
+
+test('counts the chat teams of the workspace, which show in the FACTORY view without the settings (#1706)', async () => {
+  const status = new Request('http://127.0.0.1/api/factory-observatory?status', { headers: { host: '127.0.0.1' } });
+  configured.mockReturnValueOnce(false);
+  chatTeams.mockResolvedValueOnce([{ teamId: 'a' }, { teamId: 'b' }]);
+  expect(await (await GET(status)).json()).toEqual({ configured: false, chatTeams: 2 });
+  configured.mockReturnValueOnce(false);
+  chatTeams.mockRejectedValueOnce(new Error('EBUSY'));
+  expect(await (await GET(status)).json()).toEqual({ configured: false, chatTeams: 0 });
 });

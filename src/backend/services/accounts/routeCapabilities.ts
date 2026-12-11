@@ -186,6 +186,9 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/tickets/[id]': 'workspace',
   '/api/tool-result-limit': 'workspace', // the workspace's tool result size limit (#1226)
   '/api/transcription': 'workspace',
+  '/api/ultrateam': 'workspace', // a chat's teams of agents and their boards (#1706)
+  '/api/ultrateam/[teamId]': 'workspace',
+  '/api/ultrateam/settings': 'host', // outside team members run Claude Code or Codex on the server (#1706)
   '/api/update': 'admin', // updates the installation
   '/api/waves': 'workspace',
   '/api/webhooks/[id]': 'protocol', // webhook secret

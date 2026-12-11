@@ -128,7 +128,7 @@ export const STAGES = [
       const list = visible(page.getByRole('listbox', { name: 'Commands' }));
       await list.waitFor({ timeout: WAIT });
       notes.commands = (await list.getByRole('option').allInnerTexts()).map((option) => option.split(/\s/)[0]);
-      for (const name of ['/goal', '/compact', '/new', '/fork', '/context', '/status', '/help']) {
+      for (const name of ['/goal', '/ultrateam', '/compact', '/new', '/fork', '/context', '/status', '/help']) {
         if (!notes.commands.includes(name)) throw new Error(`The command list does not offer ${name}: ${notes.commands.join(', ')}`);
       }
       await command(page, '/sta');

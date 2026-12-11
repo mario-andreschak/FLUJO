@@ -51,6 +51,8 @@ export interface ChatSlashActions {
   goalChanged?: () => void;
   /** The chat's Ultracode setting or its workflows changed, so the workflow card refreshes. */
   workflowsChanged?: () => void;
+  /** Send this text as the person's message, as the Send button does. */
+  sendMessage?: (text: string) => Promise<unknown> | unknown;
 }
 
 /** Existing APIs, with their own permission checks. */
@@ -127,6 +129,10 @@ export function createChatSlashCommands(
         return context.messageCount > 0 ? ok : unavailable('chat.slash.unavailable.forkEmpty');
       case 'goal':
         if (!context.personaId && !context.conversationId) return unavailable('chat.slash.unavailable.noConversation');
+        return context.readOnly ? unavailable('chat.slash.unavailable.readOnly') : ok;
+      case 'ultrateam':
+        // A team is made of helpers, which Persona chats do not start (#1706).
+        if (context.personaId) return unavailable('chat.slash.unavailable.ultrateamPersona');
         return context.readOnly ? unavailable('chat.slash.unavailable.readOnly') : ok;
       case 'compact':
         if (!context.conversationId) return unavailable('chat.slash.unavailable.noConversation');
@@ -411,6 +417,11 @@ export function createChatSlashCommands(
           return await workflows(context.conversationId!);
         case 'workflow-command':
           return await workflowCommand(context.conversationId!, name ?? '', args);
+        case 'ultrateam':
+          // The typed line goes to the agent as it is; FLUJO then offers it the team tools.
+          if (!args || !actions.sendMessage) return { tone: 'info', title: '/ultrateam', lines: [t('chat.slash.ultrateam.howTo')] };
+          await actions.sendMessage(`/ultrateam ${args}`);
+          return null;
       }
     } catch (error) {
       return { tone: 'error', title: `/${id}`, lines: [t('chat.slash.failed', { error: errorText(error) })] };

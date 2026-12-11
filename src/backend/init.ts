@@ -63,6 +63,7 @@ declare global {
   // Every-minute chat goal sweep (#1225): goals to pick up after a restart or a wait.
   var __flujo_chat_goal_cron: Cron | undefined;
   var __flujo_workflow_cron: Cron | undefined;
+  var __flujo_ultrateam_cron: Cron | undefined;
   var __flujo_subflow_task_retention_cron: Cron | undefined;
   // Hourly retention/expiry sweep for durable REMOTE MCP task records (#404).
   var __flujo_mcp_remote_task_retention_cron: Cron | undefined;
@@ -256,6 +257,16 @@ function armRetentionSweep(): void {
     global.__flujo_workflow_cron = new Cron('* * * * *', { unref: true }, () => { void sweepWorkflows(); });
     void sweepWorkflows();
     log.info('Armed workflow sweep (every minute)');
+  }
+  // Ultrateams (#1706): a team goes on after a restart, and its messages reach their chat. Once now, then every minute.
+  if (!global.__flujo_ultrateam_cron) {
+    const sweepTeams = () => sweepEveryWorkspace('Ultrateam', async () => {
+      const { sweepUltrateamRuntime } = await import('@/backend/services/ultrateam');
+      return sweepUltrateamRuntime();
+    });
+    global.__flujo_ultrateam_cron = new Cron('* * * * *', { unref: true }, () => { void sweepTeams(); });
+    void sweepTeams();
+    log.info('Armed Ultrateam sweep (every minute)');
   }
   if (!global.__flujo_retention_cron) {
     // Antigravity before #1478 copied the Google sign-in into each workspace; a crashed run could leave a copy.

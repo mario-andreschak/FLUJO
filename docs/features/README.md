@@ -2,6 +2,8 @@
 
 This section provides detailed documentation for Flujo's features.
 
+- **[Ultrateam](./ultrateam.md)**: Type `/ultrateam` and a job in a chat: a lead, builders and one reviewer do it together on a FACTORY board, with messages, checklists and a team card. Work counts only once the reviewer accepts it.
+
 - **[Harness Lab — experimental](./harness-lab.md)**: Evolve plain-text agent instructions with comparative probes, held-out checks, scoped lessons and reviewable agent copies. Off by default.
 
 - **[Chat commands and dynamic tool parameters](./dynamic-references.md)**: Current context, entity pickers, tool/resource references, and hidden parameter presets

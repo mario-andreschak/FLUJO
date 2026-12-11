@@ -64,6 +64,8 @@ export interface HelperRequest {
   childConversationId?: string;
   /** How much effort the helper should spend; a hint in its instructions. */
   effort?: 'low' | 'medium' | 'high';
+  /** With `childConversationId`: add the prompt as a new turn of that conversation instead of starting it over (an Ultrateam member's next turn). */
+  continueConversation?: boolean;
 }
 
 export interface HelperUsage {
@@ -345,7 +347,9 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
     run: async ({ signal, touch, restart }) => {
       const first = await runChild(signal, touch, restart
         ? {}
-        : { prompt, ...(request.checklist?.length ? { todos: request.checklist } : {}) });
+        : request.continueConversation && request.childConversationId
+          ? { prompt, resumeAsNewTurn: true }
+          : { prompt, ...(request.checklist?.length ? { todos: request.checklist } : {}) });
       if (first.status !== 'completed' && first.status !== 'capped') {
         if (signal.aborted) return { status: 'cancelled' };
         return { status: 'failed', error: first.error?.message ?? 'The helper stopped before it answered.' };

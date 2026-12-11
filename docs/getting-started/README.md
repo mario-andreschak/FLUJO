@@ -62,4 +62,8 @@ Open **Connected Apps → Connect App**. Choose a known server, review its comma
 
 Data is stored locally, but cloud models and remote tools receive the content needed for your requests. Configure a private encryption password and telemetry choices in **Settings**. Keep Network access on **Localhost** unless you deliberately configure authentication and network controls.
 
+## Hand a big job to a team
+
+For a job with several parts, type `/ultrateam` and the job in a chat. The agent sets up a team: a lead who splits the job, builders who each do a part, and one reviewer who checks every part and the whole. A card above the message box shows the team at work, and the final answer comes back into the chat. See [Ultrateam](../features/ultrateam.md).
+
 Next: [run and debug an agent](../features/flows/running-flows.md), [connect apps](../features/mcp/overview.md), or [check feature maturity](../project-status.md).

@@ -51,7 +51,7 @@ const nextConfig = {
   // unpdf loads its PDF.js build with a runtime import, and @hyzyla/pdfium
   // reads its WebAssembly file from next to itself. Keep Node's
   // installed-package lookup when the built app moves machines.
-  serverExternalPackages: ['@openai/codex-sdk', '@anthropic-ai/claude-agent-sdk', 'unpdf', '@hyzyla/pdfium'],
+  serverExternalPackages: ['@openai/codex-sdk', '@anthropic-ai/claude-agent-sdk', 'unpdf', '@hyzyla/pdfium', 'flujo-factory'],
   // Runtime workspace data can contain Windows junctions such as the legacy
   // Content.IE5 cache link. It is never a deployable application dependency,
   // so keep it out of Next's output traces.
