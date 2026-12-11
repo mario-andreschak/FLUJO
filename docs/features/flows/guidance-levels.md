@@ -11,6 +11,14 @@ So each model gets one of two **guidance levels**:
 - **Full**: FLUJO's text as it has always been, word for word.
 - **Light**: the same, without the lines added for small models.
 
+At Light, a chat goal's turn message is one plain instruction instead of
+"take the next step and check what it did" every round, once every step of
+the chat uses Light. The GOAL ACHIEVED and GOAL BLOCKED lines stay the same.
+A Persona's goal round leaves out its generic opening and the repeated "verify"
+once every AI step of every Behavior of the Persona gets Light; the goal,
+success criteria, completion policy, task list and the lines about owner
+choices, repeating work and asking a person stay word for word.
+
 Your own instructions, approvals, safety boundaries, tool texts and limits are
 the same at both levels.
 
@@ -18,7 +26,8 @@ the same at both levels.
 
 FLUJO decides automatically, and the first rule that matches wins:
 
-1. **Your choice** in the model's settings: Automatic (the default) or Full.
+1. **Your choice** in the model's settings: Automatic (the default), Full or
+   Light. Choose Light to try it on a model nobody measured yet.
 2. **A fallback policy** gets its own choice, else the level of its most
    careful model: if any model in it gets Full, the policy gets Full.
 3. **A server you run** (Ollama, LiteLLM, LM Studio, vLLM or another address

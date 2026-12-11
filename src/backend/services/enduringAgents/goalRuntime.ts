@@ -12,6 +12,7 @@ import { workspaceMutationStatus } from '@/backend/services/workspace/workspaceM
 import { PersonaDomainConflictError } from './domainMutation';
 import { stableEnduringAgentId } from './ids';
 import { appendPersonaRuntimeEvent } from './runtimeEvents';
+import { personaGuidanceIsLight } from './personaGuidance';
 import {
   getPersonaFlowDispatch,
   personaFlowDispatchId,
@@ -172,12 +173,22 @@ export function projectPersonaGoalOutcome(
 /** The round limits that can stop this goal, so the Persona plans to them (#1701). */
 interface RoundLimits { round: number; maxRounds?: number; today: number; perDay: number }
 
-function roundPrompt(root: PersonaWorkItem, task: PersonaWorkItem, records: PersonaWorkItem[], limits: RoundLimits): string {
+/**
+ * A goal round's message. `light` is true only when every AI step of the
+ * Persona gets Light guidance (#1701): it leaves out the generic opening and
+ * the repeated "verify"; goal, criteria, completion policy, task, progress,
+ * failed approaches, task list and the owner, repeat and human-input lines stay
+ * word for word.
+ */
+function roundPrompt(root: PersonaWorkItem, task: PersonaWorkItem, records: PersonaWorkItem[], limits: RoundLimits, light = false): string {
   return [
-    'Advance this ongoing Persona goal autonomously. Perform concrete useful work, verify results, and preserve the next step.',
-    'When available, call report_activity_outcome before finishing. succeeded means this round/task succeeded, not that the entire goal is done. Set goal_achieved:true only in a goal round after verifying all success criteria and completing all goal tasks. For ongoing responsibilities without a finite end, leave goal_achieved false.',
+    light ? '' : 'Advance this ongoing Persona goal autonomously. Perform concrete useful work, verify results, and preserve the next step.',
+    light
+      ? 'When available, call report_activity_outcome before finishing. succeeded means this round/task succeeded, not that the entire goal is done. Set goal_achieved:true only in a goal round after completing all goal tasks. For ongoing responsibilities without a finite end, leave goal_achieved false.'
+      : 'When available, call report_activity_outcome before finishing. succeeded means this round/task succeeded, not that the entire goal is done. Set goal_achieved:true only in a goal round after verifying all success criteria and completing all goal tasks. For ongoing responsibilities without a finite end, leave goal_achieved false.',
     'Use partial with the concrete progress and next_action when more work remains; use transient/external blocker_kind and retry_after_ms when waiting can resolve a problem. The runtime will continue without another user prompt.',
-    'If this immutable Flow does not expose report_activity_outcome, include a legacy outcome tag in your final assistant output instead: <persona_activity_outcome>{"resolution":"partial","summary":"Describe actual verified progress","nextAction":"Describe the next concrete action","goalAchieved":false}</persona_activity_outcome>. Replace the example values with your actual outcome; use camelCase nextAction, blockerKind, retryAfterMs, and goalAchieved in this legacy JSON. Use succeeded only for a successful round/task and goalAchieved:true only for verified completion of the entire goal.',
+    'If this immutable Flow does not expose report_activity_outcome, include a legacy outcome tag in your final assistant output instead: <persona_activity_outcome>{"resolution":"partial","summary":"Describe actual verified progress","nextAction":"Describe the next concrete action","goalAchieved":false}</persona_activity_outcome>. Replace the example values with your actual outcome; use camelCase nextAction, blockerKind, retryAfterMs, and goalAchieved in this legacy JSON.'
+      + (light ? '' : ' Use succeeded only for a successful round/task and goalAchieved:true only for verified completion of the entire goal.'),
     `Goal ID: ${root.id}`,
     `Goal: ${root.title}`,
     `Round ${limits.round}${limits.maxRounds !== undefined ? ` of ${limits.maxRounds}` : ''}; round ${limits.today} of ${limits.perDay} allowed today.`,
@@ -410,7 +421,8 @@ async function reserveRound(personaId: string): Promise<PersonaWorkItem | null> 
           pendingAttemptKey: attemptKey,
           pendingDispatchId: personaFlowDispatchId(personaId, attemptKey),
           pendingPrompt: roundPrompt(root, task, records,
-            { round, maxRounds: goal.maxRounds, today: goal.roundsInWindow + 1, perDay: goal.maxRoundsPerDay }),
+            { round, maxRounds: goal.maxRounds, today: goal.roundsInWindow + 1, perDay: goal.maxRoundsPerDay },
+            await personaGuidanceIsLight(personaId)),
           pendingPriority: task.priority,
           pendingRoundCause: roundCause,
           ...(goal.pendingRoundControlId

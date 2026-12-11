@@ -10,7 +10,8 @@ type Translate = ReturnType<typeof useI18n>['t'];
 /** "not measured for this model yet", "measured on 2026-12-12", … */
 export function guidanceReasonText(t: Translate, reason: GuidanceReason, models: readonly Model[] = []): string {
   switch (reason.kind) {
-    case 'choice': return t('models.modal.guidance.reason.choice');
+    case 'choice':
+    case 'comparison': return t('models.modal.guidance.reason.choice');
     case 'policyMember': {
       const member = models.find((item) => item.id === reason.modelId);
       return t('models.modal.guidance.reason.policyMember', { model: member?.displayName || member?.name || reason.modelId });

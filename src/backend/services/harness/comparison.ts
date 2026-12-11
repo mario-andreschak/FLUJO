@@ -38,6 +38,7 @@ import {
   FIRST_QUIET_ALLOWANCE_MS, QUIET_FACTOR, watchQuiet, type QuietRecord,
 } from './comparisonTools';
 import { assertHarnessEnabled, HarnessError } from './service';
+import type { GuidanceLevel } from '@/shared/types/model/guidanceChoice';
 
 const log = createLogger('backend/services/harness/comparison');
 
@@ -101,6 +102,7 @@ interface CaseRun {
   flow: Flow;
   example: HarnessComparisonCase;
   variant: number;
+  guidance?: GuidanceLevel;
   id: string;
   repeat: number;
   maxModelCalls: number;
@@ -108,7 +110,7 @@ interface CaseRun {
   signal: AbortSignal;
 }
 
-async function runCase({ flow, example, variant, id, repeat, maxModelCalls, quiet, signal }: CaseRun): Promise<HarnessComparisonResult> {
+async function runCase({ flow, example, variant, guidance, id, repeat, maxModelCalls, quiet, signal }: CaseRun): Promise<HarnessComparisonResult> {
   const controller = new AbortController();
   const cancel = () => controller.abort();
   signal.addEventListener('abort', cancel, { once: true });
@@ -154,6 +156,7 @@ async function runCase({ flow, example, variant, id, repeat, maxModelCalls, quie
         sentChars.tools += call.toolChars;
       },
       activity: watch.activity,
+      ...(guidance ? { guidance } : {}),
     },
   };
 
@@ -262,6 +265,7 @@ function summarize(comparison: HarnessComparison): HarnessComparisonVariantSumma
       label: variant.label ?? (variant.modelId ? `${variant.flowId} on ${variant.modelId}` : variant.flowId),
       flowId: variant.flowId,
       ...(variant.modelId ? { modelId: variant.modelId } : {}),
+      ...(variant.guidance ? { guidance: variant.guidance } : {}),
       passed,
       failed: results.filter((result) => result.status === 'failed').length,
       errors: results.filter((result) => result.status === 'error').length,
@@ -302,7 +306,7 @@ async function runComparison(comparison: HarnessComparison, flows: Flow[], signa
           signal.throwIfAborted();
           const example = comparison.input.cases[index];
           comparison.results.push(await runCase({
-            flow: flows[variant], example, variant, id: caseId(example, index), repeat,
+            flow: flows[variant], example, variant, guidance: comparison.input.variants[variant]?.guidance, id: caseId(example, index), repeat,
             maxModelCalls: comparison.input.maxModelCallsPerCase, quiet, signal,
           }));
           await saveProgress(comparison);

@@ -197,7 +197,7 @@ export function validateModelConfiguration(
     }
   }
   if (model.guidance !== undefined && !isGuidanceChoice(model.guidance)) {
-    return 'Choose Automatic or Full guidance for this model';
+    return 'Choose Automatic, Full or Light guidance for this model';
   }
   if (model.serviceTier !== undefined && model.serviceTier !== '') {
     if (!capabilities.priority ||

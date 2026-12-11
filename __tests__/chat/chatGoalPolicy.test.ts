@@ -42,6 +42,19 @@ describe('the goal turn the agent receives', () => {
     expect(chatGoalTurnText(goal({ quietRounds: 1 }), 3)).toMatch(/^Goal \(round 3\):[\s\S]*Your last reply took no action; the goal pauses after 3 in a row\./);
     expect(chatGoalTurnText(goal({ quietRounds: 2 }), 4)).toContain('Your last 2 replies took no action; the goal pauses after 3 in a row.');
   });
+
+  it('keeps the Full turn word for word and gives Light one plain instruction with the same GOAL lines (#1701)', () => {
+    expect(chatGoalTurnText(goal(), 1, false)).toBe(chatGoalTurnText(goal(), 1));
+    const light = chatGoalTurnText(goal(), 2, true);
+    expect(light).toBe([
+      'Goal (round 2): Make the tests pass',
+      '',
+      'Work on this goal on your own; take as many steps as you need in one reply. Before you write GOAL ACHIEVED, compare the result with the goal.',
+      'When the goal is met, end your reply with the line GOAL ACHIEVED.',
+      'If it cannot be met, or you need something only the person can give, end your reply with GOAL BLOCKED: and what you need.',
+    ].join('\n'));
+    expect(light).not.toContain('check what it did');
+  });
 });
 
 describe('the verdict line', () => {

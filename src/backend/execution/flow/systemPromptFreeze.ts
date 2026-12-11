@@ -8,7 +8,8 @@
  * the conversation (issue #1333 removed the synthetic `[System update]`
  * messages). Live values belong in tools, such as FLUJO MCP's conversation
  * tools; steps that must see a fresh prompt every turn use the `per-turn`
- * policy instead. The frozen prompt is rebuilt at a compaction boundary.
+ * policy instead. Compaction keeps the frozen prompt; it is rebuilt only when
+ * the step's model changes or its guidance level drops to Full (#1701).
  *
  * The freeze decision is a PURE function so it can be unit-tested in isolation
  * from the heavily-mocked `ProcessNode.prep()`; the caller persists the
@@ -97,4 +98,10 @@ export function resolveFrozenStepPrompt(
 export function clearFrozenSystemPrompts(state: { frozenSystemPrompts?: Record<string, string>; frozenSystemPromptGuidance?: Record<string, FrozenPromptGuidance> }): void {
   state.frozenSystemPrompts = undefined;
   state.frozenSystemPromptGuidance = undefined;
+}
+
+/** True when the conversation has steps and every one saved its instructions at Light guidance. */
+export function savedGuidanceIsLight(state: { frozenSystemPromptGuidance?: Record<string, FrozenPromptGuidance> }): boolean {
+  const levels = Object.values(state.frozenSystemPromptGuidance ?? {});
+  return levels.length > 0 && levels.every((saved) => saved.level === 'light');
 }

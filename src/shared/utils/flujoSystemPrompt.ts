@@ -120,9 +120,22 @@ function finder(tools: readonly FlujoPromptTool[]) {
 
 type Finder = ReturnType<typeof finder>;
 
+/**
+ * Full keeps every line word for word: "answer, then stop" and the exact-ID
+ * line came from crash-recovery failures on small models (#1190, #1191).
+ * Light, for models with recorded evidence or by the person's choice (#1701),
+ * keeps the rule against invented turns without capping long work.
+ */
 function basics(context: FlujoSystemPromptContext, find: Finder): string[] {
+  const intro = 'You are an AI agent in FLUJO. The flow author\'s instructions take priority over this section.';
+  if (context.guidance === 'light') {
+    return [
+      intro,
+      'Do not invent user messages, tool results or review rounds. When processing returns to you, continue from the latest input and do not repeat completed actions.',
+    ];
+  }
   return [
-    'You are an AI agent in FLUJO. The flow author\'s instructions take priority over this section.',
+    intro,
     'Answer the current user request, then stop. Do not invent future user messages, observations or review rounds. If processing returns to you in a loop, use the latest actual input and completed-action evidence; do not repeat completed actions.',
     'For a requested identifier, select the exact ID field from its source record. Match the record to the requested entity and preserve the field\'s value and type. Return a full record only when requested.',
     ...(find.any || context.handoffs.length > 0 ? ['You may do multiple tool calls.'] : []),

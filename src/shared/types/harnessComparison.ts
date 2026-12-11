@@ -30,6 +30,8 @@ const ComparisonVariantSchema = z.object({
   flowId: z.string().trim().min(1).max(256),
   /** Runs every Process step of the flow on this model instead of its own. */
   modelId: z.string().trim().min(1).max(256).optional(),
+  /** Runs every Process step at this guidance level instead of the one its model gets (#1701). Never saved. */
+  guidance: z.enum(['full', 'light']).optional(),
   label: z.string().trim().min(1).max(200).optional(),
 }).strict();
 
@@ -122,6 +124,7 @@ export interface HarnessComparisonVariantSummary {
   label: string;
   flowId: string;
   modelId?: string;
+  guidance?: 'full' | 'light';
   passed: number;
   failed: number;
   errors: number;

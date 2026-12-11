@@ -5,7 +5,7 @@ import { validatePersonaGoalAcceptance } from './validate-persona-goal-acceptanc
 import { hashPersonaAcceptanceSourceDiff } from './persona-acceptance-source.mjs';
 
 const options = new Map();
-const allowed = new Set(['mode', 'model', 'output', 'timeout-seconds', 'preflight', 'tools']);
+const allowed = new Set(['mode', 'model', 'output', 'timeout-seconds', 'preflight', 'tools', 'guidance']);
 for (const value of process.argv.slice(2)) {
   const match = /^--([^=]+)=(.+)$/.exec(value);
   if (!match || !allowed.has(match[1]) || options.has(match[1])) throw new Error(`Unknown, duplicate or malformed argument: ${value}. Use --name=value.`);
@@ -14,6 +14,9 @@ for (const value of process.argv.slice(2)) {
 const mode = options.get('mode') ?? 'offline';
 const toolsMode = options.get('tools') ?? 'structured';
 if (!['structured', 'terminal-only'].includes(toolsMode)) throw new Error('--tools must be structured or terminal-only.');
+// The guidance level saved on the acceptance model (#1701): full is FLUJO's text as it always was.
+const guidance = options.get('guidance') ?? 'full';
+if (!['full', 'light'].includes(guidance)) throw new Error('--guidance must be full or light.');
 if (toolsMode === 'terminal-only' && mode !== 'live') throw new Error('Terminal-only acceptance requires --mode=live: browser installation/use must be real and model-driven.');
 if (options.has('preflight') && options.get('preflight') !== 'true') throw new Error('--preflight only accepts true.');
 if (!['offline', 'live'].includes(mode)) throw new Error('Mode must be offline or live. Live mode invokes the configured Codex account.');
@@ -26,7 +29,7 @@ const output = path.resolve(options.get('output') ?? path.join('goal-acceptance-
 await fs.mkdir(output, { recursive: true });
 if ((await fs.readdir(output)).length) throw new Error(`Output directory must be empty to preserve prior evidence: ${output}`);
 const sourceDiffSha256 = await hashPersonaAcceptanceSourceDiff();
-process.stdout.write(`Goal acceptance ${runId}\nMode: ${mode}; tools: ${toolsMode}; model: ${options.get('model') ?? 'gpt-6-astra'}; commit: ${commit}\nEvidence: ${output}\n`);
+process.stdout.write(`Goal acceptance ${runId}\nMode: ${mode}; tools: ${toolsMode}; guidance: ${guidance}; model: ${options.get('model') ?? 'gpt-6-astra'}; commit: ${commit}\nEvidence: ${output}\n`);
 const child = spawn(process.execPath, [
   path.resolve('scripts/run-local-jest.cjs'), '--selectProjects', 'node', '--runInBand', '--runTestsByPath',
   `--env=${path.resolve('scripts/persona-goal-acceptance/jest-environment.cjs')}`,
@@ -37,6 +40,7 @@ const child = spawn(process.execPath, [
   env: { ...process.env,
     PERSONA_GOAL_ACCEPTANCE_MODE: mode,
     PERSONA_GOAL_ACCEPTANCE_TOOLS: toolsMode,
+    PERSONA_GOAL_ACCEPTANCE_GUIDANCE: guidance,
     PERSONA_GOAL_ACCEPTANCE_MODEL: options.get('model') ?? 'gpt-6-astra',
     PERSONA_GOAL_ACCEPTANCE_OUTPUT: output,
     PERSONA_GOAL_ACCEPTANCE_TIMEOUT_MS: String(timeoutSeconds * 1000),

@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import type { CompletionAdapter, CompletionInput } from '@/backend/services/model/adapters/types';
 import type { Model } from '@/shared/types/model';
+import type { GuidanceLevel } from '@/shared/types/model/guidanceChoice';
 import type { HarnessPersonaToolPolicy, HarnessRuntimeSnapshot, HarnessToolReplay } from '@/shared/types/harnessIntegration';
 
 export interface HarnessExecutionScope {
@@ -39,6 +40,8 @@ export interface HarnessComparisonHooks {
   recordCall?: (call: HarnessComparisonCall) => void;
   /** A reply arrived, a call started or ended, or a tool ran: the case has not gone quiet. */
   activity?: () => void;
+  /** The guidance level every step uses in this variant, instead of the one its model gets (#1701). */
+  guidance?: GuidanceLevel;
 }
 
 export interface HarnessComparisonCall {

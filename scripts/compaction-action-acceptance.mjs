@@ -36,6 +36,10 @@ const maxOutputTokens = Number(process.env.COMPACTION_ACCEPTANCE_MAX_TOKENS
 assert(Number.isSafeInteger(maxOutputTokens) && maxOutputTokens > 0, 'Set a positive model output-token allowance');
 assert(['openrouter/free', 'nvidia/nemotron-3-super-120b-a12b:free', 'deepseek/deepseek-v4-flash', 'deepseek/deepseek-v4.1-flash', 'anthropic/claude-haiku-5.5', 'openai/gpt-6-luna', ...THINKING_MODELS].includes(requestedModel),
   'Only these explicit approved OpenRouter options may be used; no fallback');
+// The guidance level saved on the model this run creates (#1701): full is FLUJO's text
+// as it always was, light leaves out the lines added after #1190 and #1191.
+const guidance = process.env.COMPACTION_ACCEPTANCE_GUIDANCE ?? 'full';
+assert(['full', 'light'].includes(guidance), 'Set COMPACTION_ACCEPTANCE_GUIDANCE to full or light');
 const adapter = process.env.COMPACTION_ACCEPTANCE_ADAPTER ?? 'openai';
 assert(['openai', 'openai-responses', 'openrouter-agent'].includes(adapter), 'Select an existing Responses adapter');
 const nativeMode = adapter !== 'openai';
@@ -49,7 +53,7 @@ const parallelBatch = scenario !== 'sequential' && !semanticMode;
 const hash = value => createHash('sha256').update(value).digest('hex');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const evidence = { startedUtc: new Date().toISOString(), status: 'running',
-  issue: 1091, scope: recoveryMode
+  issue: 1091, guidance, scope: recoveryMode
     ? `Genuine parallel local MCP writes with an unresolved acknowledgement, ${recoveryMode === 'cancel' ? 'user cancellation' : 'abrupt application termination'}, compaction and restart reconciliation`
     : `${semanticMode ? 'Changing external MCP observations and sequential' : parallelBatch ? 'Parallel, out-of-order' : 'Sequential'} genuine local MCP writes with deliberately suppressed acknowledgement, compaction, reconciliation and process restart`, roundsTarget, scenario,
   adapter, maxOutputTokens, rotatedState: nativeMode && !semanticMode, protocol: semanticMode ? 'external-observations-and-effects-v2-action-unknown' : 'native-window-and-review-recording-v4',
@@ -286,7 +290,7 @@ try {
       ...(nativeMode ? { historyKeepRecentMessages: 1000 } : {}) } } });
   const model = await request('/api/model', { id: 'compaction-action-free', name: requestedModel, provider: 'openrouter',
     adapter, displayName: 'Existing compaction acceptance', ApiKey: relayToken, baseUrl: `${evidence.relay}/api/v1`,
-    maxTokens: maxOutputTokens,
+    maxTokens: maxOutputTokens, guidance,
     compactionThreshold: nativeMode && !semanticMode ? 32768 : 512 }, { expected: [201] });
   const now = Date.now();
   const flow = { id: randomUUID(), name: 'Compaction actions existing1091', description: 'Existing1091 completed and uncertain local tool actions',

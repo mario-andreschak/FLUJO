@@ -44,21 +44,29 @@ export interface ChatTurnReview {
   note?: string;
 }
 
-/** What FLUJO sends the agent to start goal turn `round`. */
-export function chatGoalTurnText(goal: Pick<ChatGoal, 'text' | 'quietRounds'>, round: number): string {
+/**
+ * What FLUJO sends the agent to start goal turn `round`. `light` is true only
+ * when every step of the chat saved its instructions at Light guidance
+ * (#1701); the GOAL lines stay exact at both levels.
+ */
+export function chatGoalTurnText(goal: Pick<ChatGoal, 'text' | 'quietRounds'>, round: number, light = false): string {
   const lines = [
     `Goal (round ${round}): ${goal.text}`,
     '',
-    round === 1
-      ? 'Work on this goal on your own. After each reply FLUJO asks you to go on until the goal is met, so do not wait for the person. In each turn, take the next useful step and check what it did.'
-      : 'Keep going: take the next useful step toward the goal and check what it did.',
+    light
+      ? 'Work on this goal on your own; take as many steps as you need in one reply. Before you write GOAL ACHIEVED, compare the result with the goal.'
+      : round === 1
+        ? 'Work on this goal on your own. After each reply FLUJO asks you to go on until the goal is met, so do not wait for the person. In each turn, take the next useful step and check what it did.'
+        : 'Keep going: take the next useful step toward the goal and check what it did.',
   ];
   if (goal.quietRounds > 0) {
     lines.push(`Your last ${goal.quietRounds === 1 ? 'reply' : `${goal.quietRounds} replies`} took no action; the goal pauses after `
       + `${CHAT_GOAL_QUIET_ROUNDS} in a row. Do something concrete now, for example with your tools, or say what blocks you.`);
   }
   lines.push(
-    `When the goal is met and you have checked it, end your reply with the line ${GOAL_ACHIEVED_LINE}.`,
+    light
+      ? `When the goal is met, end your reply with the line ${GOAL_ACHIEVED_LINE}.`
+      : `When the goal is met and you have checked it, end your reply with the line ${GOAL_ACHIEVED_LINE}.`,
     `If it cannot be met, or you need something only the person can give, end your reply with ${GOAL_BLOCKED_LINE}: and what you need.`,
   );
   return lines.join('\n');
