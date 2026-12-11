@@ -20,7 +20,7 @@
  *       run once with full and once with light, then --compare the two summaries.
  *       Credentials are copied still encrypted from DATA_DIR (a data folder without a password:
  *       FLUJO's default encryption, or a key the operating system keeps): the named model entry
- *       and the global variables it names are cloned for each model of that provider, asking
+ *       and the global variables it names lend their connection to each model of that provider, asking
  *       for the tier's model name and, with --seed-reasoning, that effort; no key leaves its file.
  *       A throwaway FLUJO never uses this computer's own sign-ins: Codex rows are not run,
  *       and a Claude subscription row needs a seeded entry with a stored token.
@@ -199,18 +199,19 @@ class Flujo {
   }
 }
 
-function modelEntry(spec, id, seeded) {
+/** What a seeded entry lends its clones: how to reach the provider, never one model's own settings. */
+const CONNECTION_FIELDS = ['provider', 'adapter', 'ApiKey', 'baseUrl', 'azureApiVersion'];
+
+export function modelEntry(spec, id, seeded) {
   const base = { id, name: spec.name, displayName: spec.label, provider: spec.provider };
   if (spec.provider === 'ollama') return { ...base, adapter: 'openai', ApiKey: '', baseUrl: `${spec.baseUrl.replace(/\/$/, '')}/v1` };
   if (spec.provider === 'stub') return { ...base, provider: 'openai', adapter: 'openai', ApiKey: STUB_KEY, baseUrl: spec.baseUrl };
   const copy = seeded[spec.provider];
   if (!copy) return undefined;
-  // A clone of the seeded entry: the encrypted key and connection settings stay as stored.
-  // A saved window below 200k is never copied; FLUJO then uses the model's own.
-  const { contextWindow, ...settings } = copy;
-  return { ...settings, ...base, label: undefined,
-    ...(contextWindow >= MIN_LOCAL_WINDOW ? { contextWindow } : {}),
-    ...(spec.reasoningEffort ? { reasoningEffort: spec.reasoningEffort } : {}) };
+  // The encrypted key stays as stored. Temperature, effort, reply and window sizes belong to the
+  // seeded model, so a clone runs at its own model's defaults unless its tier says otherwise.
+  const connection = Object.fromEntries(CONNECTION_FIELDS.filter((field) => copy[field] !== undefined).map((field) => [field, copy[field]]));
+  return { ...connection, ...base, supportsTools: true, ...(spec.reasoningEffort ? { reasoningEffort: spec.reasoningEffort } : {}) };
 }
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
@@ -261,7 +262,11 @@ async function prepareModel(flujo, spec, seeded, budget, log) {
   }
   const entry = modelEntry(spec, id, seeded);
   if (!entry) return notRun(`No ${spec.provider} credential was given (--credential ${spec.provider}=MODEL_ID).`);
-  await flujo.api('/api/model', entry);
+  try {
+    await flujo.api('/api/model', entry);
+  } catch (error) {
+    return notRun(`FLUJO refused the model entry: ${error.message}`.slice(0, 400));
+  }
   const probe = await flujo.compare(probeInput(FLOW_IDS.basic, id));
   const result = probe.results?.[0];
   budget.spent += reportedUsd(result);
