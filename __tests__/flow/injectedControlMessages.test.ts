@@ -91,6 +91,31 @@ describe('FLUJO notices reach every step', () => {
     expect(sanitizeStatisticsEvent({ ...(recorded[0] as object), kind: 'made_up' })).toBeUndefined();
   });
 
+  it('the reminder names the hand-off tools, offers report_problem where it exists, and never shouts (#1701 PR 8c)', async () => {
+    const state = stateWithTwoSuccessors([system, request, { id: 'r1', role: 'assistant', content: 'done', timestamp: 5 }]);
+    state.source = 'schedule';
+    state.handoffNameMap = { handoff_to_b: 'next-b', handoff_to_a: 'next-a', handoff_to_elsewhere: 'other' };
+    await unattendedDriveForward(state, jest.fn(), new Map());
+    const nudge = String(state.messages.at(-1)?.content);
+    expect(nudge).toContain('(handoff_to_a, handoff_to_b)');
+    expect(nudge).not.toContain('handoff_to_elsewhere');
+    expect(nudge).toContain('call report_problem');
+    expect(nudge).toContain('No one is waiting on this run; take the rounds you need within the limits shown.');
+    expect(nudge).not.toMatch(/\bMUST\b/);
+  });
+
+  it('a step that still does not hand off after the reminder ends the run as stalled, with a report', async () => {
+    const state = stateWithTwoSuccessors([system, request, { id: 'r1', role: 'assistant', content: 'done', timestamp: 5 }]);
+    const nudges = new Map<string, number>();
+    await expect(unattendedDriveForward(state, jest.fn(), nudges)).resolves.toBe('nudged');
+    await expect(unattendedDriveForward(state, jest.fn(), nudges)).resolves.toBe('complete');
+    expect(state.stalled).toEqual({ nodeId: STEP });
+    expect(state.problemReports).toEqual([expect.objectContaining({
+      kind: 'other', canContinue: false, nodeId: STEP,
+      detail: '"Worker" ended without handing off, even after a reminder, so the run stopped there.',
+    })]);
+  });
+
   it('a FLUJO note is not the person correcting the agent, and never reaches the provider as a field', () => {
     const note = flujoControlMessage('repeat_hint', 'You already called list_mail with these arguments.', STEP);
     const correction: FlujoChatMessage = { id: 'c', role: 'user', content: 'Use the archive folder instead.', timestamp: 9, injected: true };

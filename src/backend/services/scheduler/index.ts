@@ -3490,6 +3490,7 @@ export class SchedulerService {
       status: result.status === 'completed' ? 'completed' : result.status === 'capped' ? 'capped' : 'error',
       ...(result.status === 'capped' ? { cappedReason: result.sharedState?.cappedReason ?? 'maxTurns' } : {}),
       ...(result.problemReports?.length ? { problemReports: problemReportsForHistory(result.problemReports) } : {}),
+      ...(result.sharedState?.stalled ? { stalled: true as const } : {}),
       triggerSummary: payload.summary,
       outputText: this.truncateOutput(result.outputText),
       usage: result.usage,

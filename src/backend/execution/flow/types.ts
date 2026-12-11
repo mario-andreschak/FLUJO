@@ -1372,6 +1372,9 @@ export interface SharedState extends DebuggerStateView {
     // many distinct ones did not fit. Reset at the start of every run.
     problemReports?: import('@/shared/types/execution/problemReport').ProblemReport[];
     problemReportsLeftOut?: number;
+    // Set when an unattended step still did not hand off after its reminder and
+    // the run ended there (#1701). Reset at the start of every run.
+    stalled?: { nodeId: string };
     // Why the run was capped: a step's round budget, or the run limit (#1701).
     cappedReason?: import('@/shared/types/plannedExecution/plannedExecution').RunCappedReason;
     // Per-Process-node effective agentic-turn cap, resolved by ModelHandler and

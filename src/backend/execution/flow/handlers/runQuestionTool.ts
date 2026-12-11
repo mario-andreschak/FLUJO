@@ -8,6 +8,7 @@ import {
   type QuestionResolution,
 } from '@/backend/services/questionRegistry';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
+import { addProblemReport, liveRunState, maskSecrets, offersReportProblem } from './reportProblemTool';
 
 /**
  * The synthetic `question` tool (issue #258).
@@ -131,6 +132,8 @@ export interface QuestionToolContext {
   unattended?: boolean;
   /** Override the registry wait timeout (tests). */
   timeoutMs?: number;
+  /** The logical run: an unattended run that saves no conversation is found by it. */
+  runId?: string;
 }
 
 export interface QuestionToolOutcome {
@@ -176,6 +179,25 @@ function parseQuestions(args: Record<string, unknown>): { questions: QuestionSpe
   return { questions };
 }
 
+export const UNATTENDED_QUESTION_REPLY = 'Nobody can answer during this run. Continue with your best option and say which one you chose.';
+const UNATTENDED_QUESTION_REPORT_CLAUSE = ' If this blocks you, call report_problem.';
+
+/**
+ * Keeps an unattended question on the run as a problem report, so its owner
+ * sees what the step wanted to know, and says how to go on. The pointer to
+ * report_problem appears only where that tool is offered.
+ */
+function recordUnattendedQuestion(ctx: QuestionToolContext, questions: QuestionSpec[]): string {
+  const state = liveRunState(ctx);
+  const nodeId = ctx.node?.nodeId;
+  if (!state) return UNATTENDED_QUESTION_REPLY;
+  const asked = questions
+    .map((question) => `${question.prompt} (${question.options.filter((option) => option !== CUSTOM_OPTION_LABEL).join(' / ') || 'free answer'})`)
+    .join('; ');
+  addProblemReport(state, { kind: 'missing_input', detail: maskSecrets(`Asked while nobody could answer: ${asked}`).slice(0, 2000), canContinue: true, ...(nodeId ? { nodeId } : {}) });
+  return offersReportProblem(state) ? UNATTENDED_QUESTION_REPLY + UNATTENDED_QUESTION_REPORT_CLAUSE : UNATTENDED_QUESTION_REPLY;
+}
+
 /** Format the user's answers as prose the model can act on directly. */
 export function formatAnswers(questions: QuestionSpec[], answers: string[][]): string {
   const parts = questions.map((q, i) => {
@@ -211,7 +233,7 @@ async function executeQuestionToolImpl(
   ctx: QuestionToolContext,
   observer?: QuestionObserver,
 ): Promise<QuestionToolOutcome> {
-  if (!ctx.conversationId) {
+  if (!ctx.conversationId && !(ctx.unattended && ctx.runId)) {
     return { success: false, error: 'The question tool is not available in this run.' };
   }
   const parsed = parseQuestions(args);
@@ -220,27 +242,22 @@ async function executeQuestionToolImpl(
   }
   const { questions } = parsed;
 
-  // Headless / unattended: no interactive user — degrade to a clear tool error
-  // instead of blocking the run (AC: denied/unanswered headless must not stall
-  // silently).
+  // Headless / unattended: nobody can answer, so the run never blocks. The
+  // question is kept with the run for its owner (#1701), never discarded.
   if (ctx.unattended) {
-    log.info('question tool called in unattended run; returning a tool-error', {
+    log.info('question tool called in unattended run; recording it for the owner', {
       conversationId: ctx.conversationId,
     });
-    return {
-      success: false,
-      error:
-        'This is an unattended run with no user available to answer questions. ' +
-        'Proceed using your best judgement without asking.',
-    };
+    return { success: true, data: recordUnattendedQuestion(ctx, questions) };
   }
 
+  const conversationId = ctx.conversationId;
+  if (!conversationId) return { success: false, error: 'The question tool is not available in this run.' };
   const questionId = crypto.randomUUID();
-  log.info('Suspending for question', { conversationId: ctx.conversationId, questionId, count: questions.length });
+  log.info('Suspending for question', { conversationId, questionId, count: questions.length });
 
   let result: QuestionResolution;
   let installed = false;
-  const conversationId = ctx.conversationId;
   const cancel = bindToCurrentWorkspace(() => installed && declinePendingQuestion(conversationId, questionId));
   try {
     // The mailbox must exist before a synchronous event listener can answer.
