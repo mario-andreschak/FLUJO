@@ -31,6 +31,8 @@ import {
 import type { HarnessRuntimeSnapshot } from '@/shared/types/harnessIntegration';
 import type { HarnessCase } from '@/shared/types/harness';
 import { isUnattendedFlowInvocation } from '@/shared/types/execution/invocation';
+import type { FlujoChatMessage } from '@/shared/types/chat';
+import { isHandoffToolCall } from '@/backend/execution/flow/stagedHandoff';
 import { scoreHarnessOutput } from './evaluation';
 import { withHarnessExecution, type HarnessExecutionScope } from './executionScope';
 import {
@@ -161,8 +163,11 @@ async function runCase({ flow, example, variant, guidance, id, repeat, maxModelC
   };
 
   const started = Date.now();
-  const measured = () => {
-    const names = scope.trace.map((call) => toolNameFromCall(call.name));
+  // Hand-offs route the run instead of reaching the tool layer, so they are read from the transcript.
+  const measured = (messages: FlujoChatMessage[] = []) => {
+    const handoffs = messages.flatMap((message) => (message.role === 'assistant' ? message.tool_calls ?? [] : []))
+      .filter(isHandoffToolCall).map((call) => call.function.name);
+    const names = [...scope.trace.map((call) => toolNameFromCall(call.name)), ...handoffs];
     const toolCalls: Record<string, number> = {};
     for (const name of names) toolCalls[name] = (toolCalls[name] ?? 0) + 1;
     return { toolsCalled: [...new Set(names)], toolCalls, modelCalls: scope.calls, tokens, usage, cost, sentChars, durationMs: Date.now() - started };
@@ -191,7 +196,7 @@ async function runCase({ flow, example, variant, guidance, id, repeat, maxModelC
     }));
     const shared = {
       ...base,
-      ...measured(),
+      ...measured(result.messages),
       output: result.outputText.slice(0, MAX_OUTPUT_CHARS),
       modelsUsed: result.modelsUsed ?? [],
       reportedModels: [...reportedModels],

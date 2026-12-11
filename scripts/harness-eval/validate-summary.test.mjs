@@ -103,6 +103,8 @@ test('the dry-run model searches for a hidden tool, then calls it, then answers 
   assert.equal(oracleTurn([item], { messages: [user, searched], tools: tools(['search_tools', 'mcp_convert_currency_ab12']) }).call.name, 'mcp_convert_currency_ab12');
   const converted = { role: 'assistant', tool_calls: [{ function: { name: 'mcp_convert_currency_ab12' } }] };
   assert.deepEqual(oracleTurn([item], { messages: [user, searched, converted], tools: tools(['search_tools']) }), { say: '231.5' });
+  // Providers get `<server>_<tool>` names on the wire.
+  assert.equal(oracleTurn([item], { messages: [user, searched], tools: tools(['search_tools', 'eval_convert_currency']) }).call.name, 'eval_convert_currency');
 });
 
 test('results stay outside the checkout; usage limits are told apart from FLUJO\'s own call budget', () => {

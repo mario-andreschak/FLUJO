@@ -296,6 +296,9 @@ async function round(options) {
     if (!encryption.initialized) await flujo.api('/api/encryption/secure', { action: 'initialize_default' });
     await flujo.api('/api/storage', { key: 'speech_settings', value: { onboarding: { completed: true }, telemetry: { enabled: false } } }).catch(() => undefined);
     await flujo.api('/api/mcp/servers', { name: SERVER_NAME, transport: 'streamable', serverUrl: mcp.url, disabled: false });
+    const listed = await flujo.api(`/api/mcp/servers/${SERVER_NAME}/tools`);
+    assert.equal(listed.tools?.length, caseSet.tools.length,
+      `FLUJO lists ${listed.tools?.length ?? 0} of the eval server's ${caseSet.tools.length} tools${listed.error ? `: ${listed.error}` : ''}.`);
 
     const specs = options.stub
       ? [{ label: 'Oracle stand-in (dry run)', provider: 'stub', name: 'oracle', baseUrl: oracle.baseUrl, tier: 'stub', repeats: 1 }]
