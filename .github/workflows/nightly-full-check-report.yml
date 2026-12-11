@@ -1,7 +1,8 @@
 name: Nightly full check report
 
 # After the nightly run of verify-full.yml on main, keep one issue labelled nightly-full-check in step:
-# open it on a failure, comment when it fails again, close it when a run passes (#1640).
+# open it on a failure, comment when it fails again, close it when a run passes (#1640). A run whose only
+# trouble is that GitHub found no machine for some jobs runs those jobs again instead (#1700).
 
 on:
   workflow_run:
@@ -20,10 +21,11 @@ jobs:
   report:
     if: github.event.workflow_run.event == 'schedule'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 30
     permissions:
       contents: read
-      actions: read
+      actions: write
+      checks: read
       issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -34,10 +36,11 @@ jobs:
           node-version: '22.23.4'
       - name: Verify exact official Node runtime
         run: node scripts/verify-ci-node.mjs 22.23.4 --record
-      - name: Open, update or close the nightly full check issue
+      - name: Open, update or close the nightly full check issue, or rerun jobs GitHub found no machine for
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           CONCLUSION: ${{ github.event.workflow_run.conclusion }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
