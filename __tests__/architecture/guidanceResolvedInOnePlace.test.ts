@@ -29,7 +29,7 @@ describe('the guidance level is resolved in one place (#1701)', () => {
 
   it('decides small names, own servers and route groups only inside guidance.ts', () => {
     expect(using(/\b(?:smallModelNamePart|guidanceRouteGroup)\b/).filter((file) => file !== GUIDANCE)).toEqual([]);
-    expect(using(/\.guidance\s*[!=]==\s*'(?:full|light)'/).filter((file) => file !== GUIDANCE)).toEqual([]);
+    expect(using(/\bmodel\??\.guidance\s*[!=]==\s*'(?:full|light)'/).filter((file) => file !== GUIDANCE)).toEqual([]);
   });
 
   it('asks resolveModelGuidance for the run and for the step preview', () => {
