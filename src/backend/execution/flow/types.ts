@@ -1366,8 +1366,8 @@ export interface SharedState extends DebuggerStateView {
     finishAnswerTurn?: { nodeId: string; edgeId: string };
     // True once the run landed at the turn cap; carried onto the run result.
     capped?: boolean;
-    // Why the run was capped (currently only 'maxTurns').
-    cappedReason?: 'maxTurns';
+    // Why the run was capped: a step's round budget, or the run limit (#1701).
+    cappedReason?: import('@/shared/types/plannedExecution/plannedExecution').RunCappedReason;
     // Per-Process-node effective agentic-turn cap, resolved by ModelHandler and
     // written back in ProcessNode.post, keyed by node id. runFlow reads it to
     // drive the per-node turn counter on the request/response tool loop.

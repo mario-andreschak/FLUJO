@@ -55,8 +55,9 @@ import { MAX_SUBFLOW_DEPTH } from '@/backend/execution/flow/constants';
 import { isCancelledByAncestry, isConversationDeleted } from '@/backend/execution/flow/cancellation';
 import { buildConversationTitle, isDefaultConversationTitle } from '@/utils/shared/conversationTitle';
 import { setElicitationContext, clearElicitationContext } from '@/backend/services/mcp/elicitationContext';
-import { countStepNotice, pushStepNotice, turnLimitMessages } from './flujoControlMessage';
+import { countStepNotice, logLandingMessages, pushStepNotice, turnLimitMessages } from './flujoControlMessage';
 import { withToolRoundNotice } from './toolRoundNotice';
+import { createRunPassGuard, landAfterRuntimeTurnLimit, landAtRunLimit, stopAtRunLimit } from './runPassGuard';
 import { isMeetingTurnSilent } from '@/backend/execution/flow/handlers/meetingTools';
 import { DEFAULT_AGENTIC_MAX_TURNS } from '@/shared/types/model/model';
 import {
@@ -317,7 +318,8 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   // Set when the pre-run consistency check below fails. The execution loop is
   // skipped and the standard terminal/error path reports it.
   let preflightError = false;
-  const MAX_INTERNAL_ITERATIONS = 150;
+  // Run limit (#1701): only passes without tool work count, scaled to the flow.
+  const runPassGuard = createRunPassGuard(() => sharedState);
   let internalIterations = 0;
   // Unattended drive-forward (issue #218): per-node nudge counter, run-scoped
   // (a resume starts fresh). Keyed by the Process node id that stalled.
@@ -636,15 +638,9 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         internalIterations++;
         log.debug(`--- Starting Execution Step ${internalIterations} for Conv ${effectiveConvId} ---`);
 
-        if (internalIterations > MAX_INTERNAL_ITERATIONS) {
-          log.warn(`Max internal iterations (${MAX_INTERNAL_ITERATIONS}) reached for conv ${effectiveConvId}. Breaking loop.`);
-          countStepNotice(sharedState, 'run_limit');
-          if (currentAction !== ERROR_ACTION) {
-            sharedState.lastResponse = { success: false, error: `Maximum internal iterations (${MAX_INTERNAL_ITERATIONS}) reached.` };
-            currentAction = ERROR_ACTION;
-          }
-          break;
-        }
+        const passDecision = runPassGuard.next();
+        if (passDecision === 'stop') { stopAtRunLimit(sharedState); break; }
+        if (passDecision === 'land') { await landAtRunLimit(sharedState); emitNewMessages(); }
 
         if (runCancelled()) {
           log.info(`Cancellation flag detected for conv ${effectiveConvId}. Terminating execution.`);
@@ -1042,6 +1038,10 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         }
 
         // 2b. Handle the action returned by the step
+        if (currentAction === ERROR_ACTION && await landAfterRuntimeTurnLimit(sharedState, sharedState.lastResponse)) {
+          emitNewMessages();
+          continue;
+        }
         if (currentAction === ERROR_ACTION) {
           log.info(`[Action Handling] Step ${internalIterations}: Handling ERROR_ACTION for conv ${effectiveConvId}`);
           log.error(`Error action received during step ${internalIterations} for conv ${effectiveConvId}`, { error: sharedState.lastResponse });
@@ -1064,7 +1064,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
 
         if (currentAction === FINAL_RESPONSE_ACTION) {
           log.info(`[Action Handling] Step ${internalIterations}: Handling FINAL_RESPONSE_ACTION for conv ${effectiveConvId}`);
-          log.info(`Final response action received at step ${internalIterations} for conv ${effectiveConvId}`);
 
           // Self-orchestrating adapters execute meeting_control locally inside
           // one provider call. When they return, do not let unattended routing,
@@ -1130,7 +1129,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
 
         if (currentAction === TOOL_CALL_ACTION) {
           log.info(`[Action Handling] Step ${internalIterations}: Handling TOOL_CALL_ACTION for conv ${effectiveConvId}`);
-          log.info(`Tool call action received at step ${internalIterations} for conv ${effectiveConvId}`);
           // In a staged handoff, approvals or prior tool results may follow the
           // owning assistant turn. Locate that turn explicitly and execute only
           // unanswered ordinary calls; handoff tools are control flow, never MCP
@@ -1169,16 +1167,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
                   sharedState.cappedReason = 'maxTurns';
                   FlowExecutor.conversationStates.set(effectiveConvId, sharedState);
                   emitNewMessages();
-                  if (!sharedState.ephemeral) {
-                    try {
-                      await appendRawForState(
-                        sharedState,
-                        landingMessages.map((m) => ({ type: 'message', message: m, messageOrigin: 'internal' })),
-                      );
-                    } catch (err) {
-                      log.warn(`Failed to append graceful-cap messages to log for ${effectiveConvId}`, err);
-                    }
-                  }
+                  await logLandingMessages(sharedState, landingMessages);
                   continue;
                 }
               }
@@ -1210,6 +1199,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
                   break;
                 }
 
+                runPassGuard.progressed();
                 if (isMeetingTurnSilent(sharedState.meetingTurn)) {
                   sharedState.status = 'completed';
                   currentAction = FINAL_RESPONSE_ACTION;
@@ -1277,6 +1267,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
                 }
 
                 log.info(`Continuing loop for conv ${effectiveConvId} after internal tool processing (flujo=false).`);
+                runPassGuard.progressed();
                 continue;
 
               } else if (externalTools.length > 0) {
