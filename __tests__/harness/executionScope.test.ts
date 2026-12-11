@@ -48,6 +48,8 @@ it('never retries a provider after an uncertain failure even when the engine inv
   });
   expect(dispatch).toHaveBeenCalledTimes(1);
   expect(scope.beforeCall).toHaveBeenCalledTimes(1);
+  // The case's error keeps the provider's own words, so a refused sign-in says so.
+  expect(scope.failed).toContain('transport closed');
 });
 
 it('consumes all aliases of one recorded tool call together', async () => {

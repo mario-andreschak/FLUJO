@@ -1,5 +1,5 @@
 {
-  "about": "Model tiers for #1701 measuring rounds. A model whose sign-in or window check fails runs as its labelled OpenRouter stand-in when one is named and an OpenRouter model to copy was given (--openrouter-from); otherwise it is reported as not run. Route group: 'direct' sends FLUJO's prompt as the whole system prompt, 'wrapped' adds the harness's own.",
+  "about": "Model tiers for #1701 measuring rounds. Claude is measured on Haiku 5.5 only, on every route that works; GPT-6 on Luna, with Terra and Sol optional. Codex rows are listed as not run: a throwaway FLUJO never copies this computer's Codex login. Numbers from a generation's smallest model on a route group stand for its larger siblings on that route group. A model whose sign-in or window check fails runs as its labelled OpenRouter stand-in when one is named and an OpenRouter credential was given; otherwise it is reported as not run. Route group: 'direct' sends FLUJO's prompt as the whole system prompt, 'wrapped' adds the harness's own.",
   "tiers": {
     "local": {
       "repeats": 5,
@@ -18,29 +18,18 @@
     "small": {
       "repeats": 3,
       "models": [
-        { "label": "Claude Haiku 5.5 (OpenRouter)", "provider": "openrouter", "name": "anthropic/claude-haiku-5.5" },
-        { "label": "GPT-6 Luna (OpenRouter)", "provider": "openrouter", "name": "openai/gpt-6-luna" },
-        { "label": "GPT-6 Luna (Codex)", "provider": "codex", "name": "gpt-6-luna" }
+        { "label": "Claude Haiku 5.5 (Anthropic API)", "provider": "anthropic", "name": "claude-haiku-5-5", "reasoningEffort": "low" },
+        { "label": "Claude Haiku 5.5 (Claude subscription)", "provider": "claude-subscription", "name": "claude-haiku-5-5", "reasoningEffort": "low" },
+        { "label": "Claude Haiku 5.5 (OpenRouter)", "provider": "openrouter", "name": "anthropic/claude-haiku-5.5", "reasoningEffort": "low" },
+        { "label": "GPT-6 Luna (Codex)", "provider": "codex", "name": "gpt-6-luna" },
+        { "label": "GPT-6 Luna (OpenRouter)", "provider": "openrouter", "name": "openai/gpt-6-luna" }
       ]
     },
-    "mid": {
+    "larger": {
       "repeats": 3,
       "models": [
-        { "label": "Claude Sonnet 5.5 (Claude subscription)", "provider": "claude-subscription", "name": "claude-sonnet-5-5",
-          "standIn": { "label": "Claude Sonnet 5.5 (OpenRouter stand-in)", "name": "anthropic/claude-sonnet-5.5" } },
-        { "label": "GPT-6 Terra (Codex)", "provider": "codex", "name": "gpt-6-terra",
-          "standIn": { "label": "GPT-6.1 Terra (OpenRouter stand-in)", "name": "openai/gpt-6.1-terra" } }
-      ]
-    },
-    "top": {
-      "repeats": 3,
-      "models": [
-        { "label": "Claude Opus 5.5 (Claude subscription)", "provider": "claude-subscription", "name": "claude-opus-5-5",
-          "standIn": { "label": "Claude Opus 5.5 (OpenRouter stand-in)", "name": "anthropic/claude-opus-5.5" } },
-        { "label": "Claude Fable 5.2 (Claude subscription)", "provider": "claude-subscription", "name": "claude-fable-5-2",
-          "standIn": { "label": "Claude Fable 5.2 (OpenRouter stand-in)", "name": "anthropic/claude-fable-5.2" } },
-        { "label": "GPT-6 Sol (Codex)", "provider": "codex", "name": "gpt-6-sol",
-          "standIn": { "label": "GPT-6 Sol (OpenRouter stand-in)", "name": "openai/gpt-6-sol" } }
+        { "label": "GPT-6 Terra (Codex)", "provider": "codex", "name": "gpt-6-terra" },
+        { "label": "GPT-6 Sol (Codex)", "provider": "codex", "name": "gpt-6-sol" }
       ]
     }
   }

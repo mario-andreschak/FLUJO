@@ -24,21 +24,38 @@ FLUJO (`__tests__/harness/evalCaseSet.test.ts`), so a case that cannot pass is c
 any round.
 
 ```
-npm run eval:harness -- --tiers small,mid,top --label before --out ../flujo-evals/1701/before
-  [--seed-from <FLUJO data folder> --credential openrouter=<model id> --credential claude-subscription=<model id>]
-  [--groups F0,F1] [--repeats 3] [--max-usd 20] [--mode dev|start] [--keep]
+npm run eval:harness -- --tiers local,free,small --label before --out ../flujo-evals/1701/before
+  [--seed-from <FLUJO data folder> --credential openrouter=<model id>
+   --credential anthropic=<model id> --credential claude-subscription=<model id>]
+  [--seed-reasoning low] [--groups F0,F1] [--repeats 3] [--parallel 4] [--max-usd 20]
+  [--mode dev|start] [--keep]
 ```
-A live round over the tiers in `scripts/harness-eval/tiers.json` (local, free, small, mid,
-top). Credentials are copied still encrypted from a FLUJO data folder that uses FLUJO's
-default encryption: the named model entry is cloned for each model of that provider, and its
-key never leaves the file. Codex models use this computer's Codex login, as FLUJO does.
+A live round over the tiers in `scripts/harness-eval/tiers.json`: local, free, small and the
+optional larger tier. Claude runs as Haiku 5.5 only, on each route: the Anthropic API, the
+Claude subscription and OpenRouter. GPT-6 runs as Luna, through OpenRouter (Codex rows are not run, see below); Terra
+and Sol are in `larger`. Numbers from a generation's smallest model on a route group stand
+for its larger siblings there (Haiku 5.5 for Sonnet 5.5 and Opus 5.5, Luna for Terra and Sol),
+and the runner refuses a tier list that asks for another Claude model.
+
+Credentials are copied still encrypted from a FLUJO data folder without a password: FLUJO's
+default encryption, or a key the operating system keeps (its system key record comes along).
+The named model entry is cloned for each model of that provider, asking for the tier's model
+name; the global variables it names (`${global:NAME}`) come along still encrypted, and no key
+leaves its file. `--seed-reasoning` sets the effort of every model; a tier can set its own.
+A saved window below 200,000 tokens is not copied.
+
+A throwaway FLUJO never signs in with this computer's own logins: a copy that refreshes
+rotates the owner's token and breaks the owner's own sign-in. Codex rows are listed as not
+run, and a Claude subscription row runs only from a seeded entry with a stored token.
 
 Before measuring, each model answers one sign-in check. A failed check, or a local model
 whose window is below 200,000 tokens, runs the model's OpenRouter stand-in instead when an
 OpenRouter credential was given, labelled as a stand-in with the reason; otherwise the model
-is listed as not run, with the reason. A usage limit pauses that model and retries the
-cases that did not finish (`--limit-wait-minutes`, `--max-limit-hours`). The round stops
-when OpenRouter's reported cost passes `--max-usd` (default 20).
+is listed as not run, with the provider's own message. `--parallel` measures that many models
+at once in the same throwaway FLUJO. A usage limit pauses that model and retries the cases
+that did not finish (`--limit-wait-minutes`, `--max-limit-hours`). The round stops when
+OpenRouter's reported cost, counting the comparisons still running, passes `--max-usd`
+(default 20); an OpenRouter model whose sign-in check came back without a price is not run.
 
 ```
 npm run eval:harness -- --compare ../flujo-evals/1701/before/summary.json ../flujo-evals/1701/after/summary.json
@@ -90,7 +107,8 @@ model keys.
 ## Crash test
 
 `scripts/compaction-action-acceptance.mjs` (crash and cancel, 10 rounds, where #1190 and
-#1191 came from) also accepts `anthropic/claude-opus-5.5`, `anthropic/claude-sonnet-5.5`,
-`anthropic/claude-fable-5.2`, `openai/gpt-6-sol` and `openai/gpt-6.1-terra`. These think
-before they answer, so they get a 32,000-token reply allowance (recorded in the evidence)
-instead of 4,000. It runs only through OpenRouter.
+#1191 came from) runs only through OpenRouter. For #1701 it runs on Claude Haiku 5.5 and
+GPT-6 Luna, the smallest of their generations. It still accepts `anthropic/claude-opus-5.5`,
+`anthropic/claude-sonnet-5.5`, `anthropic/claude-fable-5.2`, `openai/gpt-6-sol` and
+`openai/gpt-6.1-terra`; these think before they answer, so they get a 32,000-token reply
+allowance (recorded in the evidence) instead of 4,000.

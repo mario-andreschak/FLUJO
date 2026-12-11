@@ -213,7 +213,7 @@ export function guardHarnessAdapter(adapter: CompletionAdapter): CompletionAdapt
       return result;
     } catch (error) {
       // An outer engine retry must never issue a second physical request after an uncertain result.
-      current.failed ??= 'The evaluation dispatch failed or its context changed.';
+      current.failed ??= `The evaluation dispatch failed or its context changed: ${(error instanceof Error ? error.message : String(error)).slice(0, 400)}`;
       current.failureKind ??= 'dispatch';
       throw error;
     }

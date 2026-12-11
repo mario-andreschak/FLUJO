@@ -12,17 +12,24 @@
  *   node scripts/harness-eval/run.mjs --stub [--groups F0,F1] [--out DIR]
  *       Dry run: a stand-in model that plays every case perfectly. Checks the runner,
  *       the flows and the case set; spends nothing. Every case must pass.
- *   node scripts/harness-eval/run.mjs --tiers small,mid,top --out DIR [--label TEXT]
- *       [--seed-from DATA_DIR --credential openrouter=MODEL_ID --credential claude-subscription=MODEL_ID]
- *       [--groups F0,F1] [--repeats N] [--max-usd 20] [--mode dev|start] [--keep] [--guidance full|light]
+ *   node scripts/harness-eval/run.mjs --tiers small,larger --out DIR [--label TEXT]
+ *       [--seed-from DATA_DIR --credential openrouter=MODEL_ID --credential anthropic=MODEL_ID
+ *        --credential claude-subscription=MODEL_ID] [--seed-reasoning low]
+ *       [--groups F0,F1] [--repeats N] [--parallel N] [--max-usd 20] [--mode dev|start] [--keep] [--guidance full|light]
  *       Live round. --guidance runs every step at that guidance level (#1701), never saved;
- *       run once with full and once with light, then --compare the two summaries. Credentials are copied still encrypted from DATA_DIR (FLUJO's default
- *       encryption only): the named model entry is cloned for each model of that provider,
- *       its key never leaves the file. Codex uses this computer's Codex login as FLUJO does.
+ *       run once with full and once with light, then --compare the two summaries.
+ *       Credentials are copied still encrypted from DATA_DIR (a data folder without a password:
+ *       FLUJO's default encryption, or a key the operating system keeps): the named model entry
+ *       and the global variables it names are cloned for each model of that provider, asking
+ *       for the tier's model name and, with --seed-reasoning, that effort; no key leaves its file.
+ *       A throwaway FLUJO never uses this computer's own sign-ins: Codex rows are not run,
+ *       and a Claude subscription row needs a seeded entry with a stored token.
  *       Each model is checked first; a failed sign-in or a local window below 200k runs
  *       the model's OpenRouter stand-in (labelled) when an OpenRouter credential was given,
- *       otherwise the model is reported as not run. A usage limit pauses that model and
- *       retries; OpenRouter-reported cost above --max-usd stops the round.
+ *       otherwise the model is reported as not run. --parallel measures that many models at
+ *       once (default 1). A usage limit pauses that model and retries; OpenRouter-reported
+ *       cost above --max-usd stops the round, and an OpenRouter model whose price is not
+ *       reported is not run.
  *   node scripts/harness-eval/run.mjs --compare BEFORE/summary.json AFTER/summary.json
  *       Prints both side by side with a 95% range for "after minus before" per group.
  */
@@ -74,7 +81,37 @@ export function resultsFolder(out, commit, now = new Date()) {
   return folder;
 }
 
-export const routeGroup = (provider) => (DIRECT_PROVIDERS.has(provider) ? 'direct' : 'wrapped');
+/** A CLI adapter adds its own harness around FLUJO's prompt, whatever the provider. */
+export const routeGroup = (provider, adapter = '') => (DIRECT_PROVIDERS.has(provider) && !/-cli$/.test(adapter) ? 'direct' : 'wrapped');
+
+/** Claude is measured on Haiku 5.5 only; its evidence covers Sonnet and Opus of the same generation (#1701). */
+export function claudeModelProblem(model) {
+  const claude = ['anthropic', 'claude-subscription'].includes(model.provider) || /claude|opus|sonnet|fable|haiku/i.test(model.name);
+  return claude && !/haiku-5[.-]5/.test(model.name)
+    ? `${model.label} asks for ${model.name}. Measure Claude on Haiku 5.5: its numbers stand for Sonnet 5.5 and Opus 5.5 on the same route. Use claude-haiku-5-5 (anthropic/claude-haiku-5.5 on OpenRouter).`
+    : undefined;
+}
+
+/**
+ * A throwaway FLUJO never signs in with this computer's own logins: a copy that refreshes
+ * rotates the owner's token and breaks the owner's own sign-in.
+ */
+export function hostLoginProblem(spec, seeded) {
+  if (spec.provider === 'codex') {
+    return 'Codex rows are not run: a throwaway FLUJO would copy this computer\'s Codex login, and a refresh there rotates the owner\'s token.';
+  }
+  if (spec.provider === 'claude-subscription' && seeded['claude-subscription'] && !seeded['claude-subscription'].ApiKey) {
+    return 'The seeded Claude subscription entry has no stored token, so it would use this computer\'s Claude login; seed one with a token.';
+  }
+  return undefined;
+}
+
+/** Names of the `${global:NAME}` variables a model entry's settings refer to. */
+export function referencedGlobals(entries) {
+  return new Set(entries.flatMap((entry) => Object.values(entry)
+    .filter((value) => typeof value === 'string')
+    .flatMap((value) => [...value.matchAll(/\$\{global:([^}]+)\}/g)].map((match) => match[1]))));
+}
 
 /** True for a result that failed because the provider's usage limit was reached, not FLUJO's own call budget. */
 export const hitUsageLimit = (result) => result.status === 'error'
@@ -89,17 +126,30 @@ function dataFolderOf(seedFrom) {
   return existsSync(modern) ? modern : path.join(seedFrom, 'db');
 }
 
-/** Copies the encryption key and the named model entries, still encrypted, into the throwaway data folder. */
-async function seedCredentials(seedFrom, credentials, data) {
+/**
+ * Copies the encryption key, the named model entries and the global variables they name,
+ * all still encrypted, into the throwaway data folder. A key the operating system keeps
+ * brings its system key record along; FLUJO decrypts in memory, as it does for the owner.
+ */
+export async function seedCredentials(seedFrom, credentials, data) {
   if (!credentials.size) return {};
   assert.ok(seedFrom, '--credential needs --seed-from');
-  const source = dataFolderOf(path.resolve(seedFrom));
+  const sourceRoot = path.resolve(seedFrom);
+  const source = dataFolderOf(sourceRoot);
   const encryption = JSON.parse(await fs.readFile(path.join(source, 'encryption_key.json'), 'utf8'));
-  assert.equal(encryption.encryption_type, 'default', 'Only a data folder with FLUJO\'s default (no password) encryption can be seeded.');
+  const keptBySystem = encryption.key_protection === 'os-store';
+  assert.ok(encryption.encryption_type === 'default' || keptBySystem,
+    'Only a data folder without a password (FLUJO\'s default encryption, or a key the operating system keeps) can be seeded.');
   const models = JSON.parse(await fs.readFile(path.join(source, 'models.json'), 'utf8'));
   const target = path.join(data, 'workspaces', 'default-workspace', 'db');
   await fs.mkdir(target, { recursive: true });
+  await fs.copyFile(path.join(sourceRoot, 'workspaces', '.workspace-layout.json'), path.join(data, 'workspaces', '.workspace-layout.json'))
+    .catch(() => undefined);
   await fs.copyFile(path.join(source, 'encryption_key.json'), path.join(target, 'encryption_key.json'));
+  if (keptBySystem) {
+    await fs.mkdir(path.join(data, 'keys'), { recursive: true });
+    await fs.copyFile(path.join(sourceRoot, 'keys', 'system-key.json'), path.join(data, 'keys', 'system-key.json'));
+  }
   const seeded = {};
   for (const [provider, id] of credentials) {
     const entry = models.find((model) => model.id === id);
@@ -108,6 +158,15 @@ async function seedCredentials(seedFrom, credentials, data) {
     seeded[provider] = entry;
   }
   await fs.writeFile(path.join(target, 'models.json'), JSON.stringify(Object.values(seeded), null, 2));
+  const names = referencedGlobals(Object.values(seeded));
+  if (names.size) {
+    const globals = JSON.parse(await fs.readFile(path.join(source, 'global_env_vars.json'), 'utf8'));
+    const copied = Object.fromEntries([...names].map((name) => {
+      assert.ok(globals[name], `A seeded model uses the global variable ${name}, which ${seedFrom} does not have.`);
+      return [name, globals[name]];
+    }));
+    await fs.writeFile(path.join(target, 'global_env_vars.json'), JSON.stringify(copied, null, 2));
+  }
   return seeded;
 }
 
@@ -142,13 +201,16 @@ class Flujo {
 
 function modelEntry(spec, id, seeded) {
   const base = { id, name: spec.name, displayName: spec.label, provider: spec.provider };
-  if (spec.provider === 'codex') return { ...base, adapter: 'codex-cli', ApiKey: '' };
   if (spec.provider === 'ollama') return { ...base, adapter: 'openai', ApiKey: '', baseUrl: `${spec.baseUrl.replace(/\/$/, '')}/v1` };
   if (spec.provider === 'stub') return { ...base, provider: 'openai', adapter: 'openai', ApiKey: STUB_KEY, baseUrl: spec.baseUrl };
   const copy = seeded[spec.provider];
   if (!copy) return undefined;
   // A clone of the seeded entry: the encrypted key and connection settings stay as stored.
-  return { ...copy, ...base, label: undefined };
+  // A saved window below 200k is never copied; FLUJO then uses the model's own.
+  const { contextWindow, ...settings } = copy;
+  return { ...settings, ...base, label: undefined,
+    ...(contextWindow >= MIN_LOCAL_WINDOW ? { contextWindow } : {}),
+    ...(spec.reasoningEffort ? { reasoningEffort: spec.reasoningEffort } : {}) };
 }
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
@@ -178,46 +240,68 @@ async function localWindow(spec) {
 const probeInput = (flowId, modelId) => ({ name: 'Sign-in check', maxModelCallsPerCase: 2,
   variants: [{ flowId, modelId }], cases: [{ id: 'ready', input: 'Reply with the word ready.', required: ['ready'] }] });
 
-async function prepareModel(flujo, spec, seeded, log) {
+const reportedUsd = (result) => (result?.cost?.calls?.['provider-reported'] ? result.cost.usd ?? 0 : 0);
+
+async function prepareModel(flujo, spec, seeded, budget, log) {
   const id = `eval-${randomUUID().slice(0, 8)}`;
-  const standIn = () => {
-    if (!spec.standIn || !seeded.openrouter) return undefined;
-    return { ...spec, ...spec.standIn, provider: 'openrouter', standInFor: spec.label, standIn: undefined };
+  const route = routeGroup(spec.provider, modelEntry(spec, id, seeded)?.adapter);
+  const notRun = (reason) => {
+    const fallback = spec.standIn && seeded.openrouter
+      ? { ...spec, ...spec.standIn, provider: 'openrouter', standInFor: spec.label, standIn: undefined } : undefined;
+    log(`  ${spec.label}: not run. ${reason}${fallback ? ` Using ${fallback.label}.` : ''}`);
+    return fallback
+      ? prepareModel(flujo, fallback, seeded, budget, log).then((prepared) => ({ ...prepared, notRunReason: reason }))
+      : { spec, route, status: 'not-run', reason };
   };
+  const refused = hostLoginProblem(spec, seeded);
+  if (refused) return notRun(refused);
   if (spec.provider === 'ollama') {
     const window = await localWindow(spec);
-    if (!window.ok) {
-      const fallback = standIn();
-      log(`  ${spec.label}: not run here. ${window.reason}${fallback ? ` Using ${fallback.label}.` : ''}`);
-      return fallback ? { ...(await prepareModel(flujo, fallback, seeded, log)), notRunReason: window.reason } : { spec, status: 'not-run', reason: window.reason };
-    }
+    if (!window.ok) return notRun(window.reason);
   }
   const entry = modelEntry(spec, id, seeded);
-  if (!entry) {
-    const reason = `No ${spec.provider} credential was given (--credential ${spec.provider}=MODEL_ID).`;
-    const fallback = standIn();
-    return fallback ? { ...(await prepareModel(flujo, fallback, seeded, log)), notRunReason: reason } : { spec, status: 'not-run', reason };
-  }
+  if (!entry) return notRun(`No ${spec.provider} credential was given (--credential ${spec.provider}=MODEL_ID).`);
   await flujo.api('/api/model', entry);
   const probe = await flujo.compare(probeInput(FLOW_IDS.basic, id));
   const result = probe.results?.[0];
-  if (result?.status === 'error') {
-    const reason = `Sign-in check failed: ${result.error?.message ?? probe.error ?? probe.status}`.slice(0, 400);
-    const fallback = standIn();
-    log(`  ${spec.label}: ${reason}${fallback ? ` Using ${fallback.label}.` : ''}`);
-    return fallback ? { ...(await prepareModel(flujo, fallback, seeded, log)), notRunReason: reason } : { spec, status: 'not-run', reason };
+  budget.spent += reportedUsd(result);
+  if (result?.status === 'error') return notRun(`Sign-in check failed: ${result.error?.message ?? probe.error ?? probe.status}`.slice(0, 400));
+  if (spec.provider === 'openrouter' && !result?.cost?.calls?.['provider-reported']) {
+    return notRun('OpenRouter did not report the price of the sign-in check, so the round could not keep to --max-usd.');
   }
-  log(`  ${spec.label}: ready (${result?.reportedModels?.join(', ') || spec.name})`);
-  return { spec, id, status: 'ready' };
+  log(`  ${spec.label}: ready (${result?.reportedModels?.join(', ') || spec.name}${entry.reasoningEffort ? `, effort ${entry.reasoningEffort}` : ''})`);
+  return { spec, id, route, status: 'ready' };
+}
+
+/** Runs `work` on every item, at most `size` at a time, keeping the items' order in the results. */
+async function inPool(items, size, work) {
+  const results = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await work(items[index]);
+    }
+  }));
+  return results;
 }
 
 function selectModels(tiersFile, tiers) {
   const known = JSON.parse(readFileSync(tiersFile, 'utf8')).tiers;
   return tiers.flatMap((tier) => {
     assert.ok(known[tier], `Unknown tier ${tier}; known: ${Object.keys(known).join(', ')}`);
-    return known[tier].models.map((model) => ({ ...model, tier, repeats: known[tier].repeats }));
+    return known[tier].models.map((model) => {
+      for (const asked of [model, ...(model.standIn ? [{ ...model, ...model.standIn, provider: 'openrouter' }] : [])]) {
+        const problem = claudeModelProblem(asked);
+        assert.ok(!problem, problem);
+      }
+      return { ...model, tier, repeats: known[tier].repeats };
+    });
   });
 }
+
+/** OpenRouter-reported dollars so far, counting the comparisons still running. */
+const budgetUsed = (budget) => budget.spent + [...budget.running.values()].reduce((sum, usd) => sum + usd, 0);
 
 async function runModel(flujo, caseSet, prepared, options, budget, log) {
   const results = [];
@@ -230,23 +314,25 @@ async function runModel(flujo, caseSet, prepared, options, budget, log) {
       let pending = cases;
       let waitedMs = 0;
       while (pending.length) {
+        if (budget.stopped) return { results, comparisons, status: 'partial', reason: `The round stopped at $${budgetUsed(budget).toFixed(2)} (--max-usd ${budget.max}).` };
         const comparison = await flujo.compare({
           name: `${caseSet.name} ${flow} ${prepared.spec.label} #${repeat}`, maxModelCallsPerCase: MAX_MODEL_CALLS_PER_CASE,
           variants: [{ flowId: FLOW_IDS[flow], modelId: prepared.id, label: prepared.spec.label, ...(options.guidance ? { guidance: options.guidance } : {}) }], cases: pending,
         }, (running) => {
-          const spent = running.results.reduce((sum, item) => sum + (item.cost?.calls?.['provider-reported'] ? item.cost.usd ?? 0 : 0), 0);
-          return budget.spent + spent > budget.max || running.results.some(hitUsageLimit) ? 'cancel' : undefined;
+          budget.running.set(prepared.id, running.results.reduce((sum, item) => sum + reportedUsd(item), 0));
+          return budget.stopped || budgetUsed(budget) > budget.max || running.results.some(hitUsageLimit) ? 'cancel' : undefined;
         });
+        budget.running.delete(prepared.id);
         comparisons.push(comparison.id);
         const finished = comparison.results.filter((item) => !hitUsageLimit(item));
         for (const item of finished) {
-          if (item.cost?.calls?.['provider-reported']) budget.spent += item.cost.usd ?? 0;
+          budget.spent += reportedUsd(item);
           results.push({ ...item, repeat });
         }
-        if (budget.spent > budget.max) {
-          log(`  OpenRouter-reported cost reached $${budget.spent.toFixed(2)}, above --max-usd ${budget.max}: stopping the round.`);
+        if (budget.stopped || budgetUsed(budget) > budget.max) {
+          if (!budget.stopped) log(`  OpenRouter-reported cost reached $${budgetUsed(budget).toFixed(2)}, above --max-usd ${budget.max}: stopping the round.`);
           budget.stopped = true;
-          return { results, comparisons, status: 'partial', reason: `Stopped at $${budget.spent.toFixed(2)} (--max-usd ${budget.max}).` };
+          return { results, comparisons, status: 'partial', reason: `The round stopped at $${budgetUsed(budget).toFixed(2)} (--max-usd ${budget.max}).` };
         }
         const done = new Set(finished.map((item) => item.caseId));
         pending = pending.filter((item) => !done.has(item.id));
@@ -303,31 +389,34 @@ async function round(options) {
     const specs = options.stub
       ? [{ label: 'Oracle stand-in (dry run)', provider: 'stub', name: 'oracle', baseUrl: oracle.baseUrl, tier: 'stub', repeats: 1 }]
       : selectModels(options.tiers ? path.resolve(options['tiers-file'] ?? path.join(HERE, 'tiers.json')) : assert.fail('--tiers or --stub is required'),
-        options.tiers.split(','));
+        options.tiers.split(',')).map((spec) => (options['seed-reasoning'] ? { ...spec, reasoningEffort: options['seed-reasoning'] } : spec));
     const placeholder = `eval-placeholder-${randomUUID().slice(0, 8)}`;
     await flujo.api('/api/model', modelEntry({ label: 'placeholder', provider: 'stub', name: 'placeholder', baseUrl: oracle?.baseUrl ?? 'http://127.0.0.1:9/v1' }, placeholder, seeded));
     for (const flow of evalFlows(caseSet, placeholder)) await flujo.api('/api/flow', flow);
 
-    const budget = { max: Number(options['max-usd'] ?? 20), spent: 0, stopped: false };
-    const rows = [];
-    const comparisons = [];
+    const budget = { max: Number(options['max-usd'] ?? 20), spent: 0, running: new Map(), stopped: false };
+    const parallel = Number(options.parallel ?? 1);
+    assert.ok(Number.isInteger(parallel) && parallel >= 1, '--parallel must be a whole number, 1 or more');
+    const prepared = [];
     for (const spec of specs) {
       log(`\n${spec.tier}: ${spec.label}`);
-      const prepared = budget.stopped ? { spec, status: 'not-run', reason: 'The round stopped at its cost limit.' } : await prepareModel(flujo, spec, seeded, log);
-      const meta = { label: prepared.spec.label, tier: spec.tier, provider: prepared.spec.provider, model: prepared.spec.name,
-        route: routeGroup(prepared.spec.provider), ...(prepared.spec.standInFor ? { standInFor: prepared.spec.standInFor, standInReason: prepared.notRunReason } : {}) };
-      if (prepared.status !== 'ready') {
-        rows.push({ ...meta, status: 'not-run', reason: prepared.reason });
-        continue;
-      }
-      const measured = await runModel(flujo, caseSet, prepared, options, budget, log);
+      prepared.push({ tier: spec.tier, ...(await prepareModel(flujo, spec, seeded, budget, log)) });
+    }
+    const comparisons = [];
+    const rows = await inPool(prepared, parallel, async (model) => {
+      const meta = { label: model.spec.label, tier: model.tier, provider: model.spec.provider, model: model.spec.name,
+        route: model.route, ...(model.spec.standInFor ? { standInFor: model.spec.standInFor, standInReason: model.notRunReason } : {}) };
+      if (model.status !== 'ready') return { ...meta, status: 'not-run', reason: model.reason };
+      if (budget.stopped) return { ...meta, status: 'not-run', reason: 'The round stopped at its cost limit.' };
+      log(`\n${model.spec.label}: measuring`);
+      const measured = await runModel(flujo, caseSet, model, options, budget, log);
       comparisons.push(...measured.comparisons);
       const row = { ...meta, status: measured.status, ...(measured.reason ? { reason: measured.reason } : {}),
-        repeats: Number(options.repeats ?? prepared.spec.repeats ?? 3), ...modelRow(measured.results) };
-      rows.push(row);
-      log(`  pass rate ${((passRate(row) ?? 0) * 100).toFixed(1)}% over ${measured.results.length} runs`);
-      await fs.writeFile(path.join(out, `results-${prepared.id}.json`), JSON.stringify(measured.results, null, 2));
-    }
+        repeats: Number(options.repeats ?? model.spec.repeats ?? 3), ...modelRow(measured.results) };
+      log(`  ${model.spec.label}: pass rate ${((passRate(row) ?? 0) * 100).toFixed(1)}% over ${measured.results.length} runs`);
+      await fs.writeFile(path.join(out, `results-${model.id}.json`), JSON.stringify(measured.results, null, 2));
+      return row;
+    });
     const summary = {
       kind: 'harness-eval-summary', version: 1, caseSet: caseSet.name, caseSetVersion: caseSet.version,
       label: options.label ?? (options.stub ? 'dry run' : 'round'), mode: options.stub ? 'stub' : 'comparison',

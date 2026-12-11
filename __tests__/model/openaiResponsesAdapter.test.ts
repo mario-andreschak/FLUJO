@@ -323,6 +323,12 @@ describe('fromResponse', () => {
     });
   });
 
+  it('keeps the price OpenRouter reports with the usage, and never makes one up', () => {
+    const priced = responseWithToolCall({ usage: { input_tokens: 10, output_tokens: 2, total_tokens: 12, cost: 0.00042 } });
+    expect(fromResponse(priced as never, 'anthropic/claude-haiku-5.5').completion.usage).toMatchObject({ cost: 0.00042 });
+    expect(fromResponse(responseWithToolCall() as never, 'gpt-5').completion.usage).not.toHaveProperty('cost');
+  });
+
   it('maps an output-token-capped response to finish_reason "length"', () => {
     const { completion } = fromResponse(
       responseWithToolCall({

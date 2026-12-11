@@ -612,6 +612,7 @@ export function fromResponse(
   }
 
   const usage = response.usage;
+  const reportedCost = (usage as { cost?: unknown } | undefined)?.cost;
   const completion: OpenAI.Chat.Completions.ChatCompletion = {
     id: response.id,
     object: 'chat.completion',
@@ -651,6 +652,7 @@ export function fromResponse(
                   },
                 }
               : {}),
+            ...(typeof reportedCost === 'number' && Number.isFinite(reportedCost) ? { cost: reportedCost } : {}),
           },
         }
       : {}),
