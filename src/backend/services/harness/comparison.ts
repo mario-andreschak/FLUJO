@@ -24,19 +24,24 @@ import {
   HarnessComparisonInputSchema,
   type HarnessComparison,
   type HarnessComparisonCase,
+  type HarnessComparisonGroupSummary,
   type HarnessComparisonResult,
   type HarnessComparisonVariantSummary,
 } from '@/shared/types/harnessComparison';
 import type { HarnessRuntimeSnapshot } from '@/shared/types/harnessIntegration';
 import type { HarnessCase } from '@/shared/types/harness';
+import { isUnattendedFlowInvocation } from '@/shared/types/execution/invocation';
 import { scoreHarnessOutput } from './evaluation';
 import { withHarnessExecution, type HarnessExecutionScope } from './executionScope';
+import {
+  addCall, addCost, addUsage, comparisonRunsToolForReal, costPerPassed, emptyCost, emptyUsage,
+  FIRST_QUIET_ALLOWANCE_MS, QUIET_FACTOR, watchQuiet, type QuietRecord,
+} from './comparisonTools';
 import { assertHarnessEnabled, HarnessError } from './service';
 
 const log = createLogger('backend/services/harness/comparison');
 
 const COLLECTION = 'harness-comparisons';
-const CASE_DEADLINE_MS = 180_000;
 const MAX_OUTPUT_CHARS = 16_000;
 const NOT_RUN_RESULT = 'This is a comparison run, so the tool did not run and returned nothing.';
 
@@ -67,9 +72,15 @@ function isSameTool(called: string, wanted: string): boolean {
   return called === wanted || called === clean || (called.length >= 40 && clean.startsWith(called));
 }
 
-function resultForTool(example: HarnessComparisonCase, called: string): string {
+/** A list of replies answers call by call, then keeps giving its last entry. */
+function resultForTool(example: HarnessComparisonCase, called: string, served: Map<string, number>): string {
   const match = Object.entries(example.toolResults ?? {}).find(([name]) => isSameTool(called, name));
-  return match?.[1] ?? NOT_RUN_RESULT;
+  if (!match) return NOT_RUN_RESULT;
+  const [name, reply] = match;
+  if (typeof reply === 'string') return reply;
+  const index = served.get(name) ?? 0;
+  served.set(name, index + 1);
+  return reply[Math.min(index, reply.length - 1)];
 }
 
 /** The flow as this variant runs it, leaving the saved flow untouched. */
@@ -86,20 +97,34 @@ function caseId(example: HarnessComparisonCase, index: number): string {
   return example.id ?? `case-${index + 1}`;
 }
 
-async function runCase(
-  flow: Flow,
-  example: HarnessComparisonCase,
-  variant: number,
-  id: string,
-  maxModelCalls: number,
-  signal: AbortSignal,
-): Promise<HarnessComparisonResult> {
+interface CaseRun {
+  flow: Flow;
+  example: HarnessComparisonCase;
+  variant: number;
+  id: string;
+  repeat: number;
+  maxModelCalls: number;
+  quiet: QuietRecord;
+  signal: AbortSignal;
+}
+
+async function runCase({ flow, example, variant, id, repeat, maxModelCalls, quiet, signal }: CaseRun): Promise<HarnessComparisonResult> {
   const controller = new AbortController();
   const cancel = () => controller.abort();
   signal.addEventListener('abort', cancel, { once: true });
-  const timeout = setTimeout(cancel, CASE_DEADLINE_MS);
   let tokens: number | null = null;
   const reportedModels = new Set<string>();
+  const source = example.source ?? 'chat';
+  const unattended = isUnattendedFlowInvocation(source);
+  const served = new Map<string, number>();
+  const usage = emptyUsage();
+  const cost = emptyCost();
+  const sentChars = { system: 0, tools: 0 };
+  const watch = watchQuiet(quiet, (allowanceMs) => {
+    scope.failed ??= `The case went quiet: nothing happened for ${Math.round(allowanceMs / 1000)} s, the longer of `
+      + `${FIRST_QUIET_ALLOWANCE_MS / 1000} s and ${QUIET_FACTOR} times the longest quiet stretch seen in this comparison.`;
+    controller.abort();
+  });
   const scope: HarnessExecutionScope = {
     runtime: {
       target: { kind: 'flow', flowId: flow.id, nodeId: '' },
@@ -120,15 +145,31 @@ async function runCase(
     afterCall: async (used) => { if (used !== null) tokens = (tokens ?? 0) + used; },
     authorize: async () => { controller.signal.throwIfAborted(); },
     comparison: {
-      toolResult: (name) => resultForTool(example, toolNameFromCall(name)),
+      toolResult: (name) => resultForTool(example, toolNameFromCall(name), served),
       reportedModels,
+      runsForReal: (name) => comparisonRunsToolForReal(name, unattended),
+      recordCall: (call) => {
+        addCall(usage, cost, call);
+        sentChars.system += call.systemChars;
+        sentChars.tools += call.toolChars;
+      },
+      activity: watch.activity,
     },
   };
 
   const started = Date.now();
+  const measured = () => {
+    const names = scope.trace.map((call) => toolNameFromCall(call.name));
+    const toolCalls: Record<string, number> = {};
+    for (const name of names) toolCalls[name] = (toolCalls[name] ?? 0) + 1;
+    return { toolsCalled: [...new Set(names)], toolCalls, modelCalls: scope.calls, tokens, usage, cost, sentChars, durationMs: Date.now() - started };
+  };
   const base = {
     variant,
     caseId: id,
+    ...(example.group ? { group: example.group } : {}),
+    repeat,
+    source,
     missing: [],
     violations: [],
     missingTools: [],
@@ -140,22 +181,19 @@ async function runCase(
     const result = await withHarnessExecution(scope, () => runFlow({
       flowDefinition: flow,
       prompt: example.input,
-      source: 'chat',
+      source,
       mode: 'ephemeral',
       abortSignal: controller.signal,
       requireApproval: false,
     }));
-    const toolsCalled = [...new Set(scope.trace.map((call) => toolNameFromCall(call.name)))];
     const shared = {
       ...base,
+      ...measured(),
       output: result.outputText.slice(0, MAX_OUTPUT_CHARS),
-      toolsCalled,
       modelsUsed: result.modelsUsed ?? [],
       reportedModels: [...reportedModels],
-      modelCalls: scope.calls,
-      tokens,
-      durationMs: Date.now() - started,
     };
+    const { toolsCalled } = shared;
     if (result.status !== 'completed' || scope.failed) {
       return {
         ...shared,
@@ -185,16 +223,14 @@ async function runCase(
   } catch (error) {
     return {
       ...base,
+      ...measured(),
       status: 'error',
       output: '',
-      toolsCalled: [...new Set(scope.trace.map((call) => toolNameFromCall(call.name)))],
-      modelCalls: scope.calls,
-      tokens,
-      durationMs: Date.now() - started,
+      reportedModels: [...reportedModels],
       error: { message: scope.failed ?? (error instanceof Error ? error.message : String(error)) },
     };
   } finally {
-    clearTimeout(timeout);
+    watch.stop();
     signal.removeEventListener('abort', cancel);
   }
 }
@@ -202,16 +238,41 @@ async function runCase(
 function summarize(comparison: HarnessComparison): HarnessComparisonVariantSummary[] {
   return comparison.input.variants.map((variant, index) => {
     const results = comparison.results.filter((result) => result.variant === index);
+    const usage = emptyUsage();
+    const cost = emptyCost();
+    const sentChars = { system: 0, tools: 0 };
+    const toolCalls: Record<string, number> = {};
+    const groups: Record<string, HarnessComparisonGroupSummary> = {};
+    for (const result of results) {
+      addUsage(usage, result.usage);
+      addCost(cost, result.cost);
+      sentChars.system += result.sentChars?.system ?? 0;
+      sentChars.tools += result.sentChars?.tools ?? 0;
+      for (const [name, calls] of Object.entries(result.toolCalls ?? {})) toolCalls[name] = (toolCalls[name] ?? 0) + calls;
+      if (result.group) {
+        const group = groups[result.group] ??= { passed: 0, failed: 0, errors: 0 };
+        if (result.status === 'passed') group.passed++;
+        else if (result.status === 'failed') group.failed++;
+        else group.errors++;
+      }
+    }
+    const passed = results.filter((result) => result.status === 'passed').length;
     return {
       variant: index,
       label: variant.label ?? (variant.modelId ? `${variant.flowId} on ${variant.modelId}` : variant.flowId),
       flowId: variant.flowId,
       ...(variant.modelId ? { modelId: variant.modelId } : {}),
-      passed: results.filter((result) => result.status === 'passed').length,
+      passed,
       failed: results.filter((result) => result.status === 'failed').length,
       errors: results.filter((result) => result.status === 'error').length,
       modelCalls: results.reduce((sum, result) => sum + result.modelCalls, 0),
       tokens: results.reduce((sum, result) => sum + (result.tokens ?? 0), 0),
+      usage,
+      cost,
+      costPerPassed: costPerPassed(cost, passed),
+      sentChars,
+      toolCalls,
+      ...(Object.keys(groups).length ? { groups } : {}),
       durationMs: results.reduce((sum, result) => sum + result.durationMs, 0),
     };
   });
@@ -228,16 +289,24 @@ async function saveProgress(comparison: HarnessComparison): Promise<void> {
   }
 }
 
+/**
+ * Repeats go round all variants in turn, so a provider that slows down for a while
+ * slows every variant, not only the one that happened to run then.
+ */
 async function runComparison(comparison: HarnessComparison, flows: Flow[], signal: AbortSignal): Promise<void> {
+  const quiet: QuietRecord = { longestMs: 0 };
   try {
-    for (let variant = 0; variant < flows.length; variant++) {
-      for (let index = 0; index < comparison.input.cases.length; index++) {
-        signal.throwIfAborted();
-        const example = comparison.input.cases[index];
-        comparison.results.push(await runCase(
-          flows[variant], example, variant, caseId(example, index), comparison.input.maxModelCallsPerCase, signal,
-        ));
-        await saveProgress(comparison);
+    for (let repeat = 1; repeat <= (comparison.input.repeats ?? 1); repeat++) {
+      for (let variant = 0; variant < flows.length; variant++) {
+        for (let index = 0; index < comparison.input.cases.length; index++) {
+          signal.throwIfAborted();
+          const example = comparison.input.cases[index];
+          comparison.results.push(await runCase({
+            flow: flows[variant], example, variant, id: caseId(example, index), repeat,
+            maxModelCalls: comparison.input.maxModelCallsPerCase, quiet, signal,
+          }));
+          await saveProgress(comparison);
+        }
       }
     }
     comparison.status = 'completed';

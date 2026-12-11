@@ -88,3 +88,28 @@ it('freezes resource responses across probes and does not share scope with ordin
   await harnessResourceSnapshot('resource', read);
   expect(read).toHaveBeenCalledTimes(2);
 });
+
+it('lets a comparison run FLUJO tools and pass MCP calls to the MCP service, answering only sub-agent tools from the case', async () => {
+  const scope = context();
+  const calls: unknown[] = [];
+  scope.comparison = { toolResult: name => `case answer for ${name}`, reportedModels: new Set(), runsForReal: name => name === 'todo',
+    recordCall: call => calls.push(call) };
+  const todo = jest.fn(async () => ({ updated: true }));
+  const subflow = jest.fn();
+  const adapter = { createCompletion: jest.fn(async (actual: CompletionInput) => {
+    expect(await actual.localToolExecutors!.todo({ items: [] })).toEqual({ updated: true });
+    expect(await actual.localToolExecutors!.call_subflow_writer({ prompt: 'x' })).toBe('case answer for call_subflow_writer');
+    expect(actual.localToolExecutors!.mcp_fetch_abc123).toBeUndefined();
+    actual.onSessionEvent?.({ kind: 'accounting', accounting: { scope: 'completion', costBasis: 'sdk-estimate', estimatedCostUsd: 0.02 } });
+    return { completion: { ...response().completion, usage: { prompt_tokens: 5, completion_tokens: 2, total_tokens: 7 } } };
+  }) } as unknown as CompletionAdapter;
+  await withHarnessExecution(scope, () => guardHarnessAdapter(adapter).createCompletion({ ...input,
+    tools: [...input.tools!, { type: 'function', function: { name: 'mcp_fetch_abc123', parameters: { type: 'object' } } }],
+    toolNameMap: { mcp_fetch_abc123: { server: 'srv', tool: 'fetch' } },
+    localToolExecutors: { todo, call_subflow_writer: subflow } }));
+  expect(todo).toHaveBeenCalled();
+  expect(subflow).not.toHaveBeenCalled();
+  expect(scope.trace.map(call => call.name)).toEqual(['todo', 'call_subflow_writer']);
+  expect(calls).toEqual([expect.objectContaining({ dispatched: 1, sdkEstimateUsd: 0.02, usage: { prompt_tokens: 5, completion_tokens: 2, total_tokens: 7 },
+    systemChars: 'Actual FLUJO system prompt'.length })]);
+});
