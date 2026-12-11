@@ -379,3 +379,22 @@ test('a nightly run of the full checks on the release commit is not the release 
   assert.equal(check(evidence, 'ci-verify-full').status, 'missing');
   assert.deepEqual(evidence.readErrors, []);
 });
+
+test('a full check a push to main started on the release commit is a nightly one, and only a full check on the tag is evidence (#1704)', async () => {
+  const fullCheck = (id, headBranch, conclusion) => ({
+    id, name: 'verify-full', path: '.github/workflows/verify-full.yml', event: 'workflow_dispatch', headBranch, status: 'completed',
+    conclusion, createdAt: `2026-12-01T0${id}:00:00Z`, url: `https://github.com/o/r/actions/runs/${id}`, attempt: 1,
+  });
+  const onMain = await collect(answersWith((answers) => {
+    answers[`runs("${COMMIT}")`].value.push(fullCheck(3, 'main', 'failure'));
+    answers['jobs(3)'] = { value: [{ name: 'verification', status: 'completed', conclusion: 'failure' }] };
+  }));
+  assert.equal(check(onMain, 'ci-verify-full').status, 'missing');
+  const onTag = await collect(answersWith((answers) => {
+    answers[`runs("${COMMIT}")`].value.push(fullCheck(4, 'v3.48.10', 'success'), fullCheck(5, 'main', 'failure'));
+    answers['jobs(4)'] = { value: [{ name: 'verification', status: 'completed', conclusion: 'success' }] };
+    answers['jobs(5)'] = { value: [{ name: 'verification', status: 'completed', conclusion: 'failure' }] };
+  }));
+  assert.equal(check(onTag, 'ci-verify-full').status, 'ok', check(onTag, 'ci-verify-full').detail);
+  assert.deepEqual(onTag.ci.runs.filter((run) => run.path === '.github/workflows/verify-full.yml').map((run) => run.id), [4]);
+});

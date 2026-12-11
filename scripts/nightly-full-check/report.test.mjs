@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import YAML from 'yaml';
-import { LABEL, main, NO_MACHINE_ATTEMPTS, planReport, TITLE } from './report.mjs';
+import { FINISH_WAIT_MS, GATE_JOB, LABEL, main, NO_MACHINE_ATTEMPTS, planReport, TITLE } from './report.mjs';
 
 const runUrl = 'https://github.com/o/r/actions/runs/7';
 const sha = 'abcdef0123456789';
-const env = { GITHUB_REPOSITORY: 'o/r', RUN_ID: '7', RUN_ATTEMPT: '1', CONCLUSION: 'failure', HEAD_SHA: sha, RUN_URL: runUrl };
+const env = { GITHUB_REPOSITORY: 'o/r', RUN_ID: '7', RUN_ATTEMPT: '1' };
 const quiet = { log: () => {}, wait: async () => {} };
 
 test('a failed nightly run opens the issue, names the failed jobs and links the run', () => {
@@ -21,8 +21,8 @@ test('a failed nightly run opens the issue, names the failed jobs and links the 
 test('failing again comments on the open issue; passing closes it; a cancelled run changes nothing', () => {
   const open = { number: 12 };
   assert.deepEqual(planReport({ conclusion: 'failure', failed: [], runUrl, sha, open }).type, 'comment');
-  assert.deepEqual(planReport({ conclusion: 'success', failed: [], runUrl, sha, open }), { type: 'close', number: 12, body: `The nightly full check passed on abcdef01: ${runUrl}` });
-  assert.deepEqual(planReport({ conclusion: 'success', failed: [], runUrl, sha }), { type: 'none' });
+  assert.deepEqual(planReport({ conclusion: 'success', verified: true, failed: [], runUrl, sha, open }), { type: 'close', number: 12, body: `The nightly full check passed on abcdef01: ${runUrl}` });
+  assert.deepEqual(planReport({ conclusion: 'success', verified: true, failed: [], runUrl, sha }), { type: 'none' });
   assert.deepEqual(planReport({ conclusion: 'cancelled', failed: [], runUrl, sha, open }), { type: 'none' });
   assert.equal(planReport({ conclusion: 'startup_failure', failed: [], runUrl, sha }).type, 'create', 'a workflow that cannot even start is reported');
 });
@@ -74,15 +74,24 @@ const summary = { id: 90, name: 'verification', status: 'completed', conclusion:
 const passed = { id: 91, name: 'test', status: 'completed', conclusion: 'success', runner_name: 'GitHub Actions 2', steps: [{ name: 'Run tests', conclusion: 'success' }] };
 const lastNight = [passed, waited(11, macs[0]), waited(12, macs[1]), waited(13, 'System key store (macos-latest)'), summary];
 
-/** A stand-in for gh: run 7 at attempt 1, whose jobs, annotations, open issues and rerun the test chooses. */
-function github({ jobs, annotations = {}, open = [], rerun = () => {} }) {
+const nightly = { path: '.github/workflows/verify-full.yml', head_branch: 'main', event: 'schedule', status: 'completed', conclusion: 'failure',
+  head_sha: sha, html_url: runUrl };
+
+/**
+ * A stand-in for gh: run 7 at attempt 1 (`state`, or one state per read while it finishes), whose jobs, annotations,
+ * open issues and rerun the test chooses.
+ */
+function github({ jobs, state = nightly, annotations = {}, open = [], rerun = () => {} }) {
   const calls = [];
+  const states = [state].flat();
   let attempt = 1;
   const run = (command, args) => {
     assert.equal(command, 'gh');
     calls.push(args.join(' '));
     const [verb, target] = args;
-    if (verb === 'api' && target === 'repos/o/r/actions/runs/7/attempts/1/jobs?per_page=100') return typeof jobs === 'function' ? jobs() : JSON.stringify({ jobs });
+    const attemptRead = /^repos\/o\/r\/actions\/runs\/7\/attempts\/(\d+)$/.exec(verb === 'api' ? target : '');
+    if (attemptRead) return JSON.stringify({ run_attempt: Number(attemptRead[1]), ...(states.length > 1 ? states.shift() : states[0]) });
+    if (verb === 'api' && /^repos\/o\/r\/actions\/runs\/7\/attempts\/\d+\/jobs\?per_page=100$/.test(target)) return typeof jobs === 'function' ? jobs() : JSON.stringify({ jobs });
     const job = /^repos\/o\/r\/check-runs\/(\d+)\/annotations/.exec(target ?? '')?.[1];
     if (job) return JSON.stringify(annotations[job] ?? []);
     if (verb === 'api' && target === 'repos/o/r/actions/runs/7') return JSON.stringify({ run_attempt: attempt, status: attempt > 1 ? 'queued' : 'completed' });
@@ -151,26 +160,79 @@ test('when GitHub will not list the jobs, the failure is still filed', async () 
   assert.match(action.body, /GitHub did not say which: gh: Not Found \(HTTP 404\)/);
 });
 
-test('main needs the attempt it reports on, and a passing run closes the open issue without reading its jobs', async () => {
+const gatePassed = { id: 92, name: GATE_JOB, status: 'completed', conclusion: 'success', runner_name: 'GitHub Actions 3', steps: [] };
+
+test('main needs the attempt it reports on, and a passing run closes the open issue once its verification job passed', async () => {
   await assert.rejects(main({ env: { ...env, RUN_ATTEMPT: '' }, run: github({ jobs: [] }).run, ...quiet }), /RUN_ATTEMPT/);
-  const gh = github({ jobs: [], open: [{ number: 12 }] });
-  const action = await main({ env: { ...env, RUN_ATTEMPT: '2', CONCLUSION: 'success' }, run: gh.run, ...quiet });
+  const gh = github({ jobs: [passed, gatePassed], state: { ...nightly, conclusion: 'success' }, open: [{ number: 12 }] });
+  const action = await main({ env: { ...env, RUN_ATTEMPT: '2' }, run: gh.run, ...quiet });
   assert.equal(action.type, 'close');
-  assert.deepEqual(gh.calls.map((call) => call.split(' ').slice(0, 2).join(' ')), ['issue list', 'issue close']);
+  assert.deepEqual(gh.calls.map((call) => call.split(' ').slice(0, 2).join(' ')),
+    ['api repos/o/r/actions/runs/7/attempts/2', 'api repos/o/r/actions/runs/7/attempts/2/jobs?per_page=100', 'issue list', 'issue close']);
 });
 
-test('verify-full runs every night on main and the report workflow files, or reruns, only after a scheduled run', () => {
+// --- A full check a push to main started reaches the report, and only full checks on main count (#1704) -----
+
+test('a passing run whose verification job was skipped, or whose jobs GitHub would not list, never closes the issue as passed', async () => {
+  assert.equal(planReport({ conclusion: 'success', failed: [], runUrl, sha, open: { number: 12 } }).type, 'none', 'passed only when proven');
+  const skipped = github({ jobs: [passed, { ...gatePassed, conclusion: 'skipped' }], state: { ...nightly, conclusion: 'success' }, open: [{ number: 12 }] });
+  const logs = [];
+  assert.equal((await main({ env, run: skipped.run, wait: async () => {}, log: (line) => logs.push(line) })).type, 'none');
+  assert.deepEqual(skipped.wrote(), []);
+  assert.match(logs.at(-1), /Nothing to report \(success: its verification job did not pass/);
+  const unlisted = github({ jobs: () => { throw Object.assign(new Error('gh api'), { stderr: 'gh: Not Found (HTTP 404)' }); },
+    state: { ...nightly, conclusion: 'success' }, open: [{ number: 12 }] });
+  assert.equal((await main({ env, run: unlisted.run, ...quiet })).type, 'none');
+  assert.deepEqual(unlisted.wrote(), []);
+});
+
+test('a run on a release tag, a pull-request branch or another workflow is no nightly run, and nothing is read or written for it', async () => {
+  for (const state of [{ ...nightly, event: 'workflow_dispatch', head_branch: 'v3.49.6' }, { ...nightly, event: 'workflow_dispatch', head_branch: 'fix/1647' },
+    { ...nightly, path: '.github/workflows/scorecard-source.yml' }]) {
+    const gh = github({ jobs: lastNight, state });
+    assert.deepEqual(await main({ env, run: gh.run, ...quiet }), { type: 'none' });
+    assert.deepEqual(gh.calls, ['api repos/o/r/actions/runs/7/attempts/1']);
+  }
+});
+
+test('a full check a push to main started is handed over while it still finishes, and the report waits for its end (#1704)', async () => {
+  const finishing = { ...nightly, event: 'workflow_dispatch', status: 'in_progress', conclusion: null };
+  const gh = github({ jobs: lastNight, annotations: { 11: NOT_ACQUIRED, 12: NOT_ACQUIRED, 13: NOT_ACQUIRED },
+    state: [finishing, finishing, { ...nightly, event: 'workflow_dispatch' }] });
+  let waited = 0;
+  const action = await main({ env, run: gh.run, log: () => {}, wait: async (ms) => { waited += ms; } });
+  assert.deepEqual(action, { type: 'rerun', attempt: 1 }, 'a push-started run reruns jobs GitHub found no machine for like a scheduled one');
+  assert.equal(gh.calls.filter((call) => call === 'api repos/o/r/actions/runs/7/attempts/1').length, 3);
+  assert.ok(waited >= 30_000);
+
+  let time = 0;
+  const stuck = github({ jobs: [], state: finishing });
+  await assert.rejects(main({ env, run: stuck.run, log: () => {}, now: () => time, wait: async (ms) => { time += ms; } }),
+    new RegExp(`Attempt 1 of run 7 is still in_progress after ${FINISH_WAIT_MS / 60_000} minutes`));
+  assert.deepEqual(stuck.wrote(), []);
+});
+
+test('verify-full runs every night on main, and the report hears of every full check on main exactly once', () => {
   const full = YAML.parse(readFileSync(new URL('../../.github/workflows/verify-full.yml', import.meta.url), 'utf8'));
   assert.ok(full.on.schedule?.length, 'verify-full.yml needs a schedule, so a broken journey shows up the next morning');
   const report = YAML.parse(readFileSync(new URL('../../.github/workflows/nightly-full-check-report.yml', import.meta.url), 'utf8'));
   assert.deepEqual(report.on.workflow_run.workflows, [full.name]);
+  assert.deepEqual(Object.keys(report.on.workflow_dispatch.inputs), ['run_id', 'run_attempt'], 'nightly-report in verify-full.yml starts it with these');
   const job = report.jobs.report;
-  assert.match(job.if, /github\.event\.workflow_run\.event == 'schedule'/);
+  assert.match(job.if, /github\.event_name == 'workflow_dispatch'/);
+  assert.match(job.if, /github\.event\.workflow_run\.head_branch == 'main'/);
+  assert.match(job.if, /github\.event\.workflow_run\.event == 'schedule' \|\| github\.event\.workflow_run\.event == 'workflow_dispatch'/);
+  assert.match(job.if, /github\.event\.workflow_run\.actor\.login != 'github-actions\[bot\]'/, 'a run the built-in token started reports through nightly-report');
+  assert.match(full.jobs['nightly-report'].if, /github\.actor == 'github-actions\[bot\]'/, 'the same runs, from the other side');
+  assert.equal(report.concurrency, undefined, 'skipped reports must not take the queue');
+  assert.deepEqual(job.concurrency, { group: 'nightly-full-check-report', 'cancel-in-progress': false });
+  assert.ok(job['timeout-minutes'] * 60_000 > FINISH_WAIT_MS + 10 * 60_000, 'the job outlasts waiting for the run and for a rerun to start');
   assert.equal(job.permissions.issues, 'write');
   assert.equal(job.permissions.actions, 'write', 'the report reruns the jobs GitHub found no machine for');
   assert.equal(job.permissions.checks, 'read', 'GitHub says why a job never started in its check run annotations');
   const step = job.steps.find((entry) => entry.run?.includes('scripts/nightly-full-check/report.mjs'));
   assert.ok(step);
-  assert.equal(step.env.RUN_ATTEMPT, '${{ github.event.workflow_run.run_attempt }}');
+  assert.equal(step.env.RUN_ID, '${{ inputs.run_id || github.event.workflow_run.id }}');
+  assert.equal(step.env.RUN_ATTEMPT, '${{ inputs.run_attempt || github.event.workflow_run.run_attempt }}');
   assert.equal(LABEL, 'nightly-full-check');
 });

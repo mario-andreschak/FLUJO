@@ -48,8 +48,8 @@ export const RELEASE_WORKFLOWS = Object.freeze([
   { path: '.github/workflows/publish-npm.yml', required: true, role: 'Builds, signs and publishes the npm packages' },
   { path: '.github/workflows/publish-image.yml', required: true, role: 'Builds, tests, signs and publishes the Docker image' },
   { path: '.github/workflows/installer.yml', required: true, role: 'Builds, tests on Windows and signs the installer' },
-  { path: '.github/workflows/verify-full.yml', required: false, role: 'Full pull-request checks; release-evidence.yml starts them on each release tag' },
-  { path: '.github/workflows/scorecard-source.yml', required: false, role: 'Scorecard contract and docs link checks; release-evidence.yml starts them on each release tag' },
+  { path: '.github/workflows/verify-full.yml', required: false, onTag: true, role: 'Full pull-request checks; release-evidence.yml starts them on each release tag' },
+  { path: '.github/workflows/scorecard-source.yml', required: false, onTag: true, role: 'Scorecard contract and docs link checks; release-evidence.yml starts them on each release tag' },
 ]);
 
 /** Jest result files the verify workflow uploads, one per test stage. */
@@ -289,7 +289,7 @@ export function liveSources({ repository = REPOSITORY, run = runFile, fetchImpl 
         .map(([stage, floor]) => [stage, { minSuites: floor.minSuites ?? null, minTests: floor.minTests ?? null }]));
     },
     runs: (sha) => ghLines(`${repo}/actions/runs?head_sha=${sha}&per_page=100`,
-      '.workflow_runs[] | {id, name, path, event, status, conclusion, createdAt: .created_at, url: .html_url, attempt: .run_attempt} | @json'),
+      '.workflow_runs[] | {id, name, path, event, headBranch: .head_branch, status, conclusion, createdAt: .created_at, url: .html_url, attempt: .run_attempt} | @json'),
     jobs: (runId) => ghLines(`${repo}/actions/runs/${runId}/jobs?filter=latest&per_page=100`,
       '.jobs[] | {name, status, conclusion} | @json'),
     artifacts: (runId) => ghLines(`${repo}/actions/runs/${runId}/artifacts?per_page=100`,
@@ -465,10 +465,12 @@ export async function collectReleaseEvidence({ version, sources, now = new Date(
   const main = sha ? await read('main branch', () => sources.mainContains(sha)) : null;
   const packageVersion = sha ? await read('package.json', () => sources.packageVersionAt(sha)) : null;
 
-  // CI on the exact commit
+  // CI on the exact commit. A full check counts only when it ran on the tag, never a nightly one on main.
   const allRuns = sha ? await read('CI runs', () => sources.runs(sha), []) : [];
   const runs = [];
-  for (const run of allRuns.filter((item) => item.event !== 'schedule' && RELEASE_WORKFLOWS.some((workflow) => workflow.path === item.path))
+  const ofRelease = (item) => item.event !== 'schedule'
+    && RELEASE_WORKFLOWS.some((workflow) => workflow.path === item.path && (!workflow.onTag || item.headBranch === tag));
+  for (const run of allRuns.filter(ofRelease)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
     const jobs = await read(`jobs of run ${run.id}`, () => sources.jobs(run.id));
     runs.push({ ...run, jobs: summarizeJobs(jobs) });

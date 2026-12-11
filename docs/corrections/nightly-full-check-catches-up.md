@@ -1,0 +1,34 @@
+# A push to main starts the nightly full check when GitHub skips its schedule, and its last job hands the result to the report
+
+GitHub runs this repository's schedules rarely and late. In the two days after
+the nightly full check got its 02:23 UTC schedule (#1645), it ran once, 14.5
+hours late, and the release supervisor's 15-minute schedule ran three times
+(#1704). A change that broke a journey would again have shown up only at the
+release.
+
+Every push to main now asks whether the night's full check on main has started
+(`node scripts/nightly-full-check/catch-up.mjs`, run by
+`close-issues-on-push.yml`). An hour after 02:23 UTC, when no full check on main
+has started since then, the push starts one. It never starts one while a full
+check runs on main, because the new run would cancel it, and that includes a
+rerun of jobs GitHub found no machine for. A cancelled run does not count, and a
+version commit leaves the start to the next push, because its release tag gets
+a full check of the same commit. On a day without a push to main nothing new
+needs checking.
+
+GitHub starts no `workflow_run` follow-up for a run started with the built-in
+token: the full checks the release started on v3.49.4 to v3.49.6 produced no
+report runs. So such a run's last job, `nightly-report` in `verify-full.yml`,
+starts `nightly-full-check-report.yml` itself, on every rerun too. The report
+reads the run from GitHub, waits until it has finished, and reports only on a
+full check on main. Runs the schedule or a person started still arrive by
+`workflow_run`. A run passes only when its `verification` job passed, so a run
+whose checks were skipped never closes the issue. The release evidence counts a
+full check only when it ran on the release tag, never a nightly one on main.
+
+Enforced by:
+- `scripts/nightly-full-check/catch-up.test.mjs`
+- `scripts/nightly-full-check/report.test.mjs`
+- `scripts/collect-release-evidence.test.mjs`
+- `planCatchUp` in `scripts/nightly-full-check/catch-up.mjs`
+- `finishedAttempt` in `scripts/nightly-full-check/report.mjs`

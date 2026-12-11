@@ -3,25 +3,41 @@ name: Nightly full check report
 # After the nightly run of verify-full.yml on main, keep one issue labelled nightly-full-check in step:
 # open it on a failure, comment when it fails again, close it when a run passes (#1640). A run whose only
 # trouble is that GitHub found no machine for some jobs runs those jobs again instead (#1700).
+#
+# GitHub skips most scheduled runs here, so a push to main starts the night's full check when GitHub did not
+# (#1704). GitHub sends no workflow_run for a run started with the built-in token, so that run's last job
+# (nightly-report) starts this report by hand. Runs the schedule or a person started arrive by workflow_run.
 
 on:
   workflow_run:
     workflows: [verify-full]
     types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: The verify-full run on main to report on
+        required: true
+      run_attempt:
+        description: The attempt of that run
+        required: true
 
 permissions:
   contents: read
 
-# One report at a time, so two runs finishing together never open two issues.
-concurrency:
-  group: nightly-full-check-report
-  cancel-in-progress: false
-
 jobs:
   report:
-    if: github.event.workflow_run.event == 'schedule'
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event.workflow_run.head_branch == 'main'
+      && (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch')
+      && github.event.workflow_run.actor.login != 'github-actions[bot]')
+    # One report at a time, so two runs finishing together never open two issues. Set on the job, so the skipped
+    # reports of pull-request branch runs never push a waiting report out of the queue.
+    concurrency:
+      group: nightly-full-check-report
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
       actions: write
@@ -39,9 +55,6 @@ jobs:
       - name: Open, update or close the nightly full check issue, or rerun jobs GitHub found no machine for
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
-          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
-          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          RUN_ID: ${{ inputs.run_id || github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ inputs.run_attempt || github.event.workflow_run.run_attempt }}
         run: node scripts/nightly-full-check/report.mjs
