@@ -12,6 +12,10 @@ with other agents, and a tool is named only when the step offers it.
 Your own prompts are never changed. FLUJO's part says that your instructions
 take priority over it.
 
+How much of FLUJO's part a model gets depends on its guidance level, shown as
+**FLUJO guidance** in the model's settings: see
+[How much guidance FLUJO gives a model](guidance-levels.md).
+
 ## The parts
 
 | Part | Added when the step | What it tells the AI |

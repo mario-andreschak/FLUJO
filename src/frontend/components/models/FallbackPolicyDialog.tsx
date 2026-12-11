@@ -15,6 +15,7 @@ import type { ModelResult } from '@/frontend/services/model';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import AllowanceBar from '@/frontend/components/shared/AllowanceBar';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import { GuidanceField } from '@/frontend/components/models/modal/GuidanceField';
 
 export default function FallbackPolicyDialog({ model, models, onSave, onClose }: {
   model: Model;
@@ -28,6 +29,7 @@ export default function FallbackPolicyDialog({ model, models, onSave, onClose }:
   const [ids, setIds] = useState(model.fallbackPolicy?.modelIds ?? []);
   const [triggers, setTriggers] = useState<FallbackTrigger[]>(model.fallbackPolicy?.triggers ?? DEFAULT_FALLBACK_TRIGGERS);
   const [cooldown, setCooldown] = useState(model.fallbackPolicy?.cooldownSeconds ?? 60);
+  const [guidance, setGuidance] = useState(model.guidance);
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const available = models.filter(item => !item.fallbackPolicy && item.id !== model.id && !ids.includes(item.id));
@@ -39,7 +41,7 @@ export default function FallbackPolicyDialog({ model, models, onSave, onClose }:
   const save = async () => {
     const draft: Model = {
       id: model.id, name: `policy/${alias}`, displayName: name.trim(), ApiKey: '',
-      folder: model.folder, favorite: model.favorite,
+      folder: model.folder, favorite: model.favorite, guidance: guidance ?? 'automatic',
       fallbackPolicy: { modelIds: ids, triggers, cooldownSeconds: cooldown },
     };
     const invalid = validateFallbackPolicy(draft, models);
@@ -94,6 +96,8 @@ export default function FallbackPolicyDialog({ model, models, onSave, onClose }:
               control={<Checkbox checked={triggers.includes(trigger)} disabled={saving} onChange={(_, checked) =>
                 setTriggers(checked ? [...triggers, trigger] : triggers.filter(item => item !== trigger))} />} />)}
           </Box>
+          {ids.length > 0 && <GuidanceField draft={{ ...model, name: `policy/${alias}`, fallbackPolicy: { modelIds: ids } }}
+            models={models} value={guidance} onChange={setGuidance} disabled={saving} />}
           <TextField label={t('models.policy.cooldown')} type="number" value={cooldown}
             helperText={t('models.policy.cooldownHelp')} disabled={saving} slotProps={{ htmlInput: { min: 0, max: 3600 } }}
             onChange={event => setCooldown(Number(event.target.value))} />

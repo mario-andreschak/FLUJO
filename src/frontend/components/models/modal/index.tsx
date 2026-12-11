@@ -53,6 +53,7 @@ import type { AskFlujoUiAction } from '@/frontend/types/askFlujo';
 import { highlightAskFlujoElement } from '@/frontend/utils/askFlujoActions';
 import DialogHeaderActions from '@/frontend/components/shared/DialogHeaderActions';
 import AdvancedSection from '@/frontend/components/shared/AdvancedSection';
+import { GuidanceField, ReasoningPatternNotice } from './GuidanceField';
 
 const log = createLogger('frontend/components/models/modal');
 
@@ -562,6 +563,8 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
         ),
         maxTurns: formState.maxTurns,
         maxTokens: configurationCapabilities.maxOutputTokens ? formState.maxTokens : undefined,
+        guidance: formState.guidance ?? 'automatic',
+        reasoningSchema: formState.reasoningSchema,
       } as Model;
       const result: ModelResult = await onSave(submitted);
 
@@ -1095,6 +1098,16 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
                       </Typography>
                     </FormControl>
                   )}
+
+                  <GuidanceField
+                    draft={{ ...formState, id: model.id, name: formState.name ?? '', ApiKey: '' } as Model}
+                    value={formState.guidance}
+                    onChange={(guidance) => setFormState(prev => ({ ...prev, guidance }))}
+                  />
+                  <ReasoningPatternNotice
+                    pattern={formState.reasoningSchema}
+                    onRemove={() => setFormState(prev => ({ ...prev, reasoningSchema: '' }))}
+                  />
 
                   <TextField
                     name="contextWindow"
