@@ -14,5 +14,5 @@ before it started for any other reason still counts as failed.
 
 Enforced by:
 - `scripts/release-supervisor.test.mjs`
-- `attemptFailures` in `scripts/release-supervisor.mjs`
+- `attemptFailures` in `scripts/github-run-watch.mjs`, which the supervisor and the nightly report share
 - `flakyNoteText` in `scripts/release-supervisor.mjs`

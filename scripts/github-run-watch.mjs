@@ -61,6 +61,49 @@ export function hitTimeLimit({ run, repository, runId, attempt, jobs = JSON.pars
   return limited;
 }
 
+const FAILED_JOB = ['failure', 'timed_out', 'cancelled'];
+// GitHub's own words when it gave up finding a hosted machine for a job (#1697). Its "capacity constraints" notice is
+// on every Mac job, also on those that ran, so it says nothing about why one was cancelled.
+const NO_MACHINE = /not acquired by Runner/i;
+// A job that only reports on the others, and the step in which it fails when one of them did not run.
+const SUMMARY_JOBS = Object.freeze({ 'verify-full.yml': { name: 'verification', step: 'Refuse missing, skipped, cancelled or failed prerequisites' } });
+const neverStarted = (job) => job.conclusion === 'cancelled' && !job.runner_name && !(job.steps?.length);
+const failedOnlyIn = (job, step) => {
+  const failedSteps = (job.steps ?? []).filter((entry) => FAILED_JOB.includes(entry.conclusion));
+  return failedSteps.length > 0 && failedSteps.every((entry) => entry.name === step);
+};
+
+/** The names of the jobs that failed, ran out of time or were cancelled. */
+export const failedJobNames = (jobs) => jobs.filter((job) => FAILED_JOB.includes(job.conclusion)).map((job) => job.name);
+
+/** Every job of one attempt of a run, also those it took over from the attempt before. */
+export const attemptJobs = async ({ run, repository, runId, attempt, wait }) => (await readGitHub(
+  () => JSON.parse(run('gh', ['api', `repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`])),
+  { what: `reading the jobs of run ${runId}`, wait })).jobs ?? [];
+
+/**
+ * What failed in one attempt: the jobs that ran and failed, and apart from them the jobs that never got a machine
+ * because GitHub had none free. Only a job that never started is asked about, so that costs one call per such job.
+ * When that question cannot be answered, the job counts as failed. The workflow's summary job does not count when it
+ * failed only because a job without a machine never ran.
+ */
+export async function attemptFailures({ run, repository, runId, attempt, workflow, wait }) {
+  const jobs = await attemptJobs({ run, repository, runId, attempt, wait });
+  const noMachine = [];
+  for (const job of jobs.filter(neverStarted)) {
+    try {
+      const notes = await readGitHub(() => JSON.parse(run('gh', ['api', `repos/${repository}/check-runs/${job.id}/annotations?per_page=100`])),
+        { what: `reading why job ${job.id} did not start`, wait });
+      if (notes.some(({ message }) => NO_MACHINE.test(message ?? ''))) noMachine.push(job.name);
+    } catch (error) {
+      if (error instanceof GitHubLoginError) throw error;
+    }
+  }
+  const summary = SUMMARY_JOBS[workflow];
+  const onlyReported = (job) => noMachine.length > 0 && job.name === summary?.name && failedOnlyIn(job, summary.step);
+  return { failed: failedJobNames(jobs.filter((job) => !noMachine.includes(job.name) && !onlyReported(job))), noMachine };
+}
+
 /**
  * Polls a run until it succeeds, rerunning its failed jobs up to `reruns` times. Polling instead of
  * gh run watch keeps the event loop free, so several runs can be followed at once (#1660). A run a
