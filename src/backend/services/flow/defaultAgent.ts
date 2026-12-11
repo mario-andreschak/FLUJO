@@ -12,7 +12,7 @@ import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
 import { flowService } from './index';
 
 export { DEFAULT_FLUJO_AGENT_ID };
-export const DEFAULT_FLUJO_AGENT_VERSION = 2;
+export const DEFAULT_FLUJO_AGENT_VERSION = 3;
 export const DEFAULT_FLUJO_AGENT_SERVERS = [
   'bash',
   'browser',
@@ -29,6 +29,7 @@ export const DEFAULT_FLUJO_AGENT_TOOLS = {
     'kill',
     'list_sessions',
     'write_stdin',
+    'shell_info',
   ],
   browser: [
     'browser_open',
@@ -204,11 +205,40 @@ export async function adoptFirstModelForDefaultAgent(model: Pick<Model, 'id' | '
   return true;
 }
 
+/** The bash tools version 2 shipped. `run` tells the model to call `shell_info`, which it lacked (#1701). */
+const VERSION_2_BASH_TOOLS = DEFAULT_FLUJO_AGENT_TOOLS.bash.filter((tool) => tool !== 'shell_info');
+
+/**
+ * Give version 2 the `shell_info` tool its `run` description names. Only an
+ * Agent whose bash tools are still exactly the shipped version 2 list changes;
+ * any edited selection is the user's and stays as it is.
+ */
+function addShellInfo(flow: Flow): Flow | null {
+  const process = flow.nodes.find((node) => node.type === 'process');
+  if (Number(process?.data.properties?.defaultAgentVersion ?? 0) !== 2) return null;
+  const bash = flow.nodes.find((node) => node.type === 'mcp' && node.data.properties?.boundServer === 'bash');
+  const enabled = bash?.data.properties?.enabledTools;
+  if (!process || !bash || !Array.isArray(enabled) || enabled.length !== VERSION_2_BASH_TOOLS.length
+    || !VERSION_2_BASH_TOOLS.every((tool) => enabled.includes(tool))) return null;
+  return {
+    ...flow,
+    nodes: flow.nodes.map((node) => {
+      if (node.id === process.id) {
+        return { ...node, data: { ...node.data, properties: { ...(node.data.properties ?? {}), defaultAgentVersion: DEFAULT_FLUJO_AGENT_VERSION } } };
+      }
+      if (node.id === bash.id) {
+        return { ...node, data: { ...node.data, properties: { ...(node.data.properties ?? {}), enabledTools: [...enabled, 'shell_info'] } } };
+      }
+      return node;
+    }),
+  };
+}
+
 /** Seed the shipped Agent when missing and apply narrow bundled-version repairs. */
 export async function ensureDefaultFlujoAgent(): Promise<Flow> {
   const existing = await flowService.getFlow(DEFAULT_FLUJO_AGENT_ID);
   if (existing) {
-    const upgraded = upgradeToollessDefaultAgent(existing);
+    const upgraded = upgradeToollessDefaultAgent(existing) ?? addShellInfo(existing);
     if (!upgraded) return existing;
     const saved = await flowService.saveFlow(upgraded);
     if (!saved.success) {

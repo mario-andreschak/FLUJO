@@ -154,4 +154,37 @@ describe('default FLUJO Agent', () => {
     saveFlowMock.mockResolvedValueOnce({ success: false, error: 'disk full' });
     await expect(adoptFirstModelForDefaultAgent({ id: 'first-ai' })).rejects.toThrow('disk full');
   });
+
+  describe('version 3 adds shell_info, which the bash run tool tells the model to call (#1701)', () => {
+    const version2 = () => {
+      const flow = buildDefaultFlujoAgent();
+      const process = flow.nodes.find((node) => node.type === 'process')!;
+      process.data.properties = { ...process.data.properties, defaultAgentVersion: 2, promptTemplate: 'Mine' };
+      const bash = flow.nodes.find((node) => node.data.properties?.boundServer === 'bash')!;
+      bash.data.properties = { ...bash.data.properties, enabledTools: DEFAULT_FLUJO_AGENT_TOOLS.bash.filter((tool) => tool !== 'shell_info') };
+      return flow;
+    };
+
+    it('ships shell_info with the other bash tools', () => {
+      expect(DEFAULT_FLUJO_AGENT_TOOLS.bash).toContain('shell_info');
+      expect(DEFAULT_FLUJO_AGENT_VERSION).toBe(3);
+    });
+
+    it('gives an install with exactly the shipped version 2 bash list the tool, keeping everything else', async () => {
+      getFlowMock.mockResolvedValueOnce(version2());
+      const upgraded = await ensureDefaultFlujoAgent();
+      expect(upgraded.nodes.find((node) => node.data.properties?.boundServer === 'bash')?.data.properties?.enabledTools).toContain('shell_info');
+      expect(upgraded.nodes.find((node) => node.type === 'process')?.data.properties).toMatchObject({ defaultAgentVersion: 3, promptTemplate: 'Mine' });
+      expect(saveFlowMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves an edited bash selection alone', async () => {
+      const edited = version2();
+      const bash = edited.nodes.find((node) => node.data.properties?.boundServer === 'bash')!;
+      bash.data.properties = { ...bash.data.properties, enabledTools: ['run', 'status'] };
+      getFlowMock.mockResolvedValueOnce(edited);
+      expect(await ensureDefaultFlujoAgent()).toBe(edited);
+      expect(saveFlowMock).not.toHaveBeenCalled();
+    });
+  });
 });
