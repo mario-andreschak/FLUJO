@@ -24,6 +24,10 @@ export type GenerateCompletionOptions = {
   /** True when `maxTokens` is a provider default nobody configured, so a reply
    *  that ends at the cap with no answer may be retried with a larger one. */
   outputCapIsDefault?: boolean;
+  /** For FLUJO's own calls on the side: the room the answer needs. The cap
+   *  sent adds the room the model's thinking needs (`internalOutputCap`) and
+   *  may be raised when a reply still ends at it. Replaces `maxTokens`. */
+  answerTokens?: number;
   /** Internal structured replies, forwarded only to adapters supporting them. */
   outputSchema?: Record<string, unknown>;
   /** A provider-side summary of exactly these messages instead of a reply (#1091). */

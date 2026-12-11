@@ -1,4 +1,5 @@
 import { ANTIGRAVITY_EFFORT_LEVELS, antigravityModelTakesEffort } from './antigravityEffort';
+import { claudeTakesEffort, claudeThinksAdaptively, isOpenAiReasoningModel } from './modelGenerations';
 
 /**
  * Supported model providers (the vendor / endpoint identity).
@@ -141,7 +142,8 @@ export function validateModelConfiguration(
     thinkingLevel?: unknown;
     thinkingBudget?: unknown;
     serviceTier?: unknown;
-  }
+  },
+  saved?: { temperature?: unknown },
 ): string | undefined {
   if (model.adapter === 'azure' || model.provider === 'azure') {
     if (!model.name?.trim()) return 'Azure OpenAI deployment name is required';
@@ -158,7 +160,10 @@ export function validateModelConfiguration(
 
   const capabilities = getModelConfigurationCapabilities(model.provider, model.adapter, model.name ?? '');
 
-  if (model.temperature !== undefined && model.temperature !== '' && !capabilities.keepsUnusedCreativity) {
+  // A model that lost its Creativity control, such as a newer version of the
+  // same model, keeps the value saved earlier but never sends it.
+  const keptUnusedCreativity = !capabilities.creativity && saved !== undefined && model.temperature === saved.temperature;
+  if (model.temperature !== undefined && model.temperature !== '' && !capabilities.keepsUnusedCreativity && !keptUnusedCreativity) {
     const temperature = typeof model.temperature === 'number'
       ? model.temperature
       : typeof model.temperature === 'string' ? Number(model.temperature) : NaN;
@@ -218,11 +223,20 @@ export function normalizeModelTemperature(
   return Math.min(capabilities.creativity.max, Math.max(capabilities.creativity.min, temperature));
 }
 
-const OPENAI_REASONING_MODEL = /(^|[/_-])(o[1-9]|gpt-5)(?:[./_-]|$)/i;
-const ANTHROPIC_ADAPTIVE_MODEL =
-  /claude-(?:opus|fable|mythos)-5|claude-opus-4[.-](?:[7-9]|\d{2,})|claude-sonnet-5/i;
-const ANTHROPIC_EFFORT_MODEL =
-  /^(?:opus|sonnet|fable)$|claude-(?:opus|fable|mythos)-5|claude-opus-4[.-](?:[6-9]|\d{2,})|claude-sonnet-4[.-]6/i;
+/**
+ * The temperature a request carries. A model without a Creativity control gets
+ * none, whatever was saved or asked for. A model with one keeps the old 0.0 when
+ * nothing was configured, and a malformed saved value is left out.
+ */
+export function requestTemperature(
+  value: unknown,
+  provider?: ModelProvider,
+  adapter?: ModelAdapter,
+  modelName = ''
+): number | undefined {
+  if (!getModelConfigurationCapabilities(provider, adapter, modelName).creativity) return undefined;
+  return value === undefined || value === '' ? 0 : normalizeModelTemperature(value, provider, adapter, modelName);
+}
 
 /**
  * Resolve the controls that have a real request/runtime mapping for a selected
@@ -241,7 +255,7 @@ export function getModelConfigurationCapabilities(
 
   if (resolvedAdapter === 'openrouter-agent') {
     return {
-      ...(!ANTHROPIC_ADAPTIVE_MODEL.test(name) && !OPENAI_REASONING_MODEL.test(name)
+      ...(!claudeThinksAdaptively(name) && !isOpenAiReasoningModel(name)
         ? { creativity: { min: 0, max: 2, step: 0.1 } }
         : {}),
       effortLevels: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
@@ -273,7 +287,7 @@ export function getModelConfigurationCapabilities(
 
   if (resolvedAdapter === 'claude-cli') {
     return {
-      ...(ANTHROPIC_EFFORT_MODEL.test(name)
+      ...(claudeTakesEffort(name)
         ? { effortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] as ModelReasoningEffort[] }
         : {}),
       maxOutputTokens: false,
@@ -283,7 +297,7 @@ export function getModelConfigurationCapabilities(
   if (resolvedAdapter === 'anthropic') {
     return {
       keepsUnusedCreativity: true,
-      ...(ANTHROPIC_EFFORT_MODEL.test(name)
+      ...(claudeTakesEffort(name)
         ? { effortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] as ModelReasoningEffort[] }
         : {}),
       maxOutputTokens: true,
@@ -303,7 +317,7 @@ export function getModelConfigurationCapabilities(
   }
 
   const isOpenAIReasoningModel =
-    resolvedProvider === 'openai' && OPENAI_REASONING_MODEL.test(name);
+    resolvedProvider === 'openai' && isOpenAiReasoningModel(name);
   return {
     ...(!isOpenAIReasoningModel
       ? { creativity: { min: 0, max: 2, step: 0.1 } }

@@ -31,7 +31,7 @@ const fixtureModel = (id: string): Model => ({
 jest.mock('@/backend/services/model', () => ({
   modelService: {
     getModel: async (id: string): Promise<Model> => fixtureModel(id),
-    loadModels: async () => ['main-model', 'small-model'].map(fixtureModel),
+    loadModels: async () => ['main-model', 'small-model', 'gpt-6-checker'].map(fixtureModel),
     resolveAndDecryptApiKey: async () => 'loopback-fixture-key',
   },
 }));
@@ -140,7 +140,7 @@ describe('real runs', () => {
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     mockBaseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
-    await saveItem(StorageKey.MODELS, ['main-model', 'small-model'].map(fixtureModel));
+    await saveItem(StorageKey.MODELS, ['main-model', 'small-model', 'gpt-6-checker'].map(fixtureModel));
   });
   afterAll(async () => {
     server.closeAllConnections();
@@ -219,6 +219,15 @@ describe('real runs', () => {
     expect(request.messages).toHaveLength(2);
     expect(request.tools ?? []).toHaveLength(0);
     expect(request.temperature).toBe(0);
+    expect(request.max_tokens).toBe(400);
+  });
+
+  it('gives a checking model that thinks room to think, and no temperature it would refuse (#1701)', async () => {
+    await start('thinking', checkedFlow('thinking', check({ boundModel: 'gpt-6-checker' })));
+
+    const request = calls('gpt-6-checker')[0];
+    expect(request.max_tokens).toBe(16_000);
+    expect(request).not.toHaveProperty('temperature');
   });
 
   it('stays out of the conversation', async () => {

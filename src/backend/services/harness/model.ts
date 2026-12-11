@@ -7,6 +7,10 @@ import { harnessModelRoute } from '@/shared/harnessModelPolicy';
 import type { Model } from '@/shared/types/model';
 import type { HarnessOperation } from './engine';
 import { testSetting } from '@/shared/testSetting';
+import { internalOutputCap } from '@/backend/execution/flow/handlers/maxTokens';
+
+/** Room for one Harness Lab answer; a thinking model also gets room to think (`internalOutputCap`). */
+const HARNESS_ANSWER_TOKENS = 4096;
 
 export const modelFingerprint = (model: Model) => createHash('sha256').update(JSON.stringify(model)).digest('hex');
 
@@ -42,7 +46,7 @@ export async function completeHarnessOperation(model: Model, operation: HarnessO
     const result = await adapter.createCompletion({
       model, apiKey, signal: controller.signal,
       messages: [{ role: 'system', content: operation.system }, { role: 'user', content: operation.user }],
-      maxTokens: 4096, maxTurns: 1, temperature: 0,
+      maxTokens: internalOutputCap(model, HARNESS_ANSWER_TOKENS), maxTurns: 1, temperature: 0,
       ...(route === 'codex-subscription' ? { harnessTextOnly: true } : { readOnlyAssessment: true }),
       onModelDelta: delta => {
         outputChars += delta.contentDelta?.length ?? 0;

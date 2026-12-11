@@ -349,7 +349,7 @@ class ModelService {
         return { success: false, error: 'Provider is required' };
       }
 
-      const configurationError = validateModelConfiguration(model);
+      const configurationError = validateModelConfiguration(model, existingModel);
       if (configurationError) {
         return { success: false, error: configurationError };
       }
@@ -744,7 +744,9 @@ class ModelService {
           const result = await this.generateChatCompletion({
             caller: 'flujo',
             modelIdentifier: storedModel.name,
-            messages: [{ role: 'user', content: 'Reply with OK.' }], maxTokens: 16,
+            messages: [{ role: 'user', content: 'Reply with OK.' }],
+            // eslint-disable-next-line flujo/no-literal-output-cap -- the connection check asks for one word, so a short cap keeps it quick and cheap
+            maxTokens: 16,
           });
           const attempt = result.success
             ? { ok: true, durationMs: Date.now() - started, content: result.completion.choices[0]?.message.content ?? undefined }

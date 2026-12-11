@@ -87,7 +87,7 @@ export async function assessMcpGithubRisk(repositoryUrl: string, modelId: string
     }
     stageTimer = setTimeout(() => { timeout = true; deadline.abort(); }, ASSESSMENT_LIMITS.modelMs);
     const result = await getCompletionAdapter(model).createCompletion({
-      model, apiKey, signal, maxTokens: ASSESSMENT_LIMITS.outputTokens,
+      model, apiKey, signal, maxTokens: internalOutputCap(model, ASSESSMENT_LIMITS.outputTokens),
       maxTurns: 1, directCompletion: true, readOnlyAssessment: true,
       messages: [{ role: 'system', content: RISK_ASSESSMENT_INSTRUCTIONS }, { role: 'user', content: input }],
       // Deliberately omit tools, native ports, executors, conversation identity,

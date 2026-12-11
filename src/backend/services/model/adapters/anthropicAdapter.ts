@@ -736,7 +736,7 @@ export class AnthropicAdapter implements CompletionAdapter {
     const plain = withBlock.compaction ? toAnthropicMessages(messages, { compactionBlock: false, keepTrailingAssistant }) : withBlock;
     const anthropicTools = toAnthropicTools(tools);
     const endpoint = endpointKey(model.provider, model.baseUrl);
-    const defaultMaxTokens = anthropicDefaultMaxTokens(reasoningEffort);
+    const defaultMaxTokens = anthropicDefaultMaxTokens(reasoningEffort, model.name);
 
     // Each attempt builds its own body from the untouched translation output, so
     // the params already handed to the SDK are never rewritten underneath it.

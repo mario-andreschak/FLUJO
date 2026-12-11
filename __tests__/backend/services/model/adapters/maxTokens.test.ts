@@ -1,5 +1,6 @@
 import OpenAI from 'openai';
 import { Model, normalizeMaxTokens } from '@/shared/types/model';
+import { internalOutputCap, resolveOutputCap } from '@/backend/execution/flow/handlers/maxTokens';
 
 // Shared logger stub (built inside the factory to dodge jest.mock hoisting).
 jest.mock('@/utils/logger', () => {
@@ -272,8 +273,17 @@ describe('Anthropic default output cap leaves room for thinking (issues #1495, #
     expect(anthropicCreate).toHaveBeenLastCalledWith(expect.objectContaining({ max_tokens: cap }), undefined);
   });
 
-  test('keeps 8192 for a model without a thinking level', async () => {
+  test('keeps 8192 for an older model without Effort or a thinking level', async () => {
     await ask();
+    expect(anthropicCreate).toHaveBeenLastCalledWith(expect.objectContaining({ max_tokens: 8192 }), undefined);
+  });
+
+  test('gives a model that takes Effort the high room when no Effort is set, since it thinks on its own (#1701)', async () => {
+    for (const name of ['claude-opus-5-5', 'claude-sonnet-5', 'claude-haiku-5-5']) {
+      await new AnthropicAdapter().createCompletion({ model: { ...MODEL, name }, apiKey: 'k', messages: MESSAGES });
+      expect(anthropicCreate).toHaveBeenLastCalledWith(expect.objectContaining({ max_tokens: 32_000 }), undefined);
+    }
+    await new AnthropicAdapter().createCompletion({ model: { ...MODEL, name: 'claude-haiku-4-5' }, apiKey: 'k', messages: MESSAGES });
     expect(anthropicCreate).toHaveBeenLastCalledWith(expect.objectContaining({ max_tokens: 8192 }), undefined);
   });
 
@@ -282,5 +292,29 @@ describe('Anthropic default output cap leaves room for thinking (issues #1495, #
       model: { ...MODEL, reasoningEffort: 'xhigh' }, apiKey: 'k', messages: MESSAGES, temperature: 0, maxTokens: 4_000,
     });
     expect(anthropicCreate).toHaveBeenLastCalledWith(expect.objectContaining({ max_tokens: 4_000 }), undefined);
+  });
+});
+
+describe('FLUJO\'s own calls on the side leave room for thinking (#1701)', () => {
+  const opus = { provider: 'anthropic', adapter: 'anthropic', name: 'claude-opus-5-5' } as const;
+
+  test('a Process step on Opus without Effort sends 32000 when nobody set a cap', () => {
+    expect(resolveOutputCap({ adapter: 'anthropic', modelName: opus.name })).toEqual({ maxTokens: 32_000, isDefault: true });
+    expect(resolveOutputCap({ adapter: 'anthropic', modelName: opus.name, modelSetting: 2_000 })).toEqual({ maxTokens: 2_000, isDefault: false });
+  });
+
+  test('a model that thinks gets the room of its thinking level on top of a short answer', () => {
+    expect(internalOutputCap(opus, 400)).toBe(32_000);
+    expect(internalOutputCap({ ...opus, reasoningEffort: 'xhigh' }, 400)).toBe(64_000);
+    expect(internalOutputCap({ provider: 'openai', adapter: 'openai', name: 'gpt-6' }, 400)).toBe(16_000);
+    expect(internalOutputCap({ provider: 'openrouter', name: 'deepseek/deepseek-v4-flash', supportedParameters: ['reasoning'] }, 4096)).toBe(16_000);
+    expect(internalOutputCap({ provider: 'gemini', adapter: 'gemini', name: 'gemini-3.1-pro', thinkingLevel: 'high' }, 400)).toBe(32_000);
+  });
+
+  test('a model that does not think keeps the room of its answer, and a small window is not spent on output', () => {
+    expect(internalOutputCap({ provider: 'ollama', name: 'qwen2.5:7b' }, 400)).toBe(400);
+    expect(internalOutputCap({ provider: 'openai', adapter: 'openai', name: 'gpt-4.1' }, 4000)).toBe(4000);
+    expect(internalOutputCap({ ...opus, contextWindow: 40_000 }, 400)).toBe(10_000);
+    expect(internalOutputCap({ ...opus, contextWindow: 8_000 }, 4000)).toBe(4000);
   });
 });
