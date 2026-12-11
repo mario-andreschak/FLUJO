@@ -418,6 +418,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
           emit?.({ type: 'tool:call', toolCallId: id, name, args: argsString });
           const outcome = await executeQuestionTool(args, {
             conversationId,
+            runId,
             node,
             emit,
             unattended: input.unattended,

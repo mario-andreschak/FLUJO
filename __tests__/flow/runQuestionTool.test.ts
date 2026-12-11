@@ -103,6 +103,17 @@ describe('executeQuestionTool — guards', () => {
         detail: 'Asked while nobody could answer: Which folder holds the invoices? (inbox / archive)',
       })]);
 
+      getConversationStates().delete('c-unattended');
+      getConversationStates().set('unsaved', { ...live, logicalRunId: 'run-7', ephemeral: true } as SharedState);
+      const unsaved = await executeQuestionTool(
+        { questions: [{ prompt: 'Which printer?', options: ['A'] }] },
+        { runId: 'run-7', unattended: true },
+      );
+      expect(unsaved.success).toBe(true);
+      expect(getConversationStates().get('unsaved')?.problemReports?.at(-1)).toMatchObject({ kind: 'missing_input' });
+      getConversationStates().delete('unsaved');
+      getConversationStates().set('c-unattended', live);
+
       live.source = 'chat';
       const continued = await executeQuestionTool(
         { questions: [{ prompt: 'Again?', options: ['yes'] }] },

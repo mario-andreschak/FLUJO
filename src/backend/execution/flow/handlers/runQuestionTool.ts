@@ -8,8 +8,7 @@ import {
   type QuestionResolution,
 } from '@/backend/services/questionRegistry';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
-import { getConversationStates } from '../conversationStateRegistry';
-import { addProblemReport, maskSecrets, offersReportProblem } from './reportProblemTool';
+import { addProblemReport, liveRunState, maskSecrets, offersReportProblem } from './reportProblemTool';
 
 /**
  * The synthetic `question` tool (issue #258).
@@ -133,6 +132,8 @@ export interface QuestionToolContext {
   unattended?: boolean;
   /** Override the registry wait timeout (tests). */
   timeoutMs?: number;
+  /** The logical run: an unattended run that saves no conversation is found by it. */
+  runId?: string;
 }
 
 export interface QuestionToolOutcome {
@@ -186,8 +187,9 @@ const UNATTENDED_QUESTION_REPORT_CLAUSE = ' If this blocks you, call report_prob
  * sees what the step wanted to know, and says how to go on. The pointer to
  * report_problem appears only where that tool is offered.
  */
-function recordUnattendedQuestion(conversationId: string, questions: QuestionSpec[], nodeId?: string): string {
-  const state = getConversationStates().get(conversationId);
+function recordUnattendedQuestion(ctx: QuestionToolContext, questions: QuestionSpec[]): string {
+  const state = liveRunState(ctx);
+  const nodeId = ctx.node?.nodeId;
   if (!state) return UNATTENDED_QUESTION_REPLY;
   const asked = questions
     .map((question) => `${question.prompt} (${question.options.filter((option) => option !== CUSTOM_OPTION_LABEL).join(' / ') || 'free answer'})`)
@@ -231,7 +233,7 @@ async function executeQuestionToolImpl(
   ctx: QuestionToolContext,
   observer?: QuestionObserver,
 ): Promise<QuestionToolOutcome> {
-  if (!ctx.conversationId) {
+  if (!ctx.conversationId && !(ctx.unattended && ctx.runId)) {
     return { success: false, error: 'The question tool is not available in this run.' };
   }
   const parsed = parseQuestions(args);
@@ -246,15 +248,16 @@ async function executeQuestionToolImpl(
     log.info('question tool called in unattended run; recording it for the owner', {
       conversationId: ctx.conversationId,
     });
-    return { success: true, data: recordUnattendedQuestion(ctx.conversationId, questions, ctx.node?.nodeId) };
+    return { success: true, data: recordUnattendedQuestion(ctx, questions) };
   }
 
+  const conversationId = ctx.conversationId;
+  if (!conversationId) return { success: false, error: 'The question tool is not available in this run.' };
   const questionId = crypto.randomUUID();
-  log.info('Suspending for question', { conversationId: ctx.conversationId, questionId, count: questions.length });
+  log.info('Suspending for question', { conversationId, questionId, count: questions.length });
 
   let result: QuestionResolution;
   let installed = false;
-  const conversationId = ctx.conversationId;
   const cancel = bindToCurrentWorkspace(() => installed && declinePendingQuestion(conversationId, questionId));
   try {
     // The mailbox must exist before a synchronous event listener can answer.

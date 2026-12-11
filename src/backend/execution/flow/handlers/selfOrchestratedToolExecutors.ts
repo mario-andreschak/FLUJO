@@ -63,7 +63,7 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
   const resourceConversationId = input.toolResults?.store ?? conversationId;
   const hasRunResourceTool = resourceConversationId && (tools ?? []).some((t) => t.type === 'function' && isRunResourceToolName(t.function.name));
   const hasMCPResourceTool = conversationId && (tools ?? []).some((t) => t.type === 'function' && isMCPResourceToolName(t.function.name));
-  const hasQuestionTool = conversationId && (tools ?? []).some((t) => t.type === 'function' && isQuestionToolName(t.function.name));
+  const hasQuestionTool = (conversationId || (input.unattended && runId)) && (tools ?? []).some((t) => t.type === 'function' && isQuestionToolName(t.function.name));
   const hasTodoTool = conversationId && (tools ?? []).some((t) => t.type === 'function' && isTodoToolName(t.function.name));
   const hasReportProblemTool = (conversationId || runId) && (tools ?? []).some((t) => t.type === 'function' && isReportProblemToolName(t.function.name));
   const hasMcpSkillTool = conversationId && (tools ?? []).some((t) => t.type === 'function' && isMcpSkillToolName(t.function.name));
@@ -158,6 +158,7 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
           [QUESTION_TOOL_NAME]: async (args: Record<string, unknown>): Promise<unknown> => {
             const outcome = await executeQuestionTool(args, {
               conversationId,
+              runId,
               node: runResourceNode,
               emit,
               unattended: input.unattended,
