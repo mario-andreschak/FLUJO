@@ -184,8 +184,8 @@ describe('ProcessNode.generateHandoffTools — queued Subflow jobs', () => {
       expect(tool.inputSchema.properties.parallelFlows).toBeUndefined();
       expect(tool.inputSchema.properties.concurrencyLimit).toBeUndefined();
       expect(tool.inputSchema.required).toEqual([]);
-      expect(tool.description).toContain('MULTIPLE TIMES');
-      expect(tool.description).toContain('queued');
+      expect(tool.description).toContain('several times in one response');
+      expect(tool.description).toContain('queues one child run');
     }
   });
 
