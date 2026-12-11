@@ -1424,6 +1424,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
             modelCatalogAdmission: prepResult.modelCatalogAdmission,
             prompt: prepResult.currentPrompt,
             systemPromptPolicy: prepResult.systemPromptPolicy,
+            guidanceLevel: prepResult.guidanceLevel,
             messages: prepResult.messages,
             // Scoped view for latest-message / isolated inputMode; when unset the
             // model sees `messages` verbatim (full-history). Persistence always uses

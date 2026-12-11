@@ -28,6 +28,8 @@ export type GenerateCompletionOptions = {
    *  sent adds the room the model's thinking needs (`internalOutputCap`) and
    *  may be raised when a reply still ends at it. Replaces `maxTokens`. */
   answerTokens?: number;
+  /** The guidance level of the step's instructions, recorded on each model attempt (#1701). */
+  guidanceLevel?: import('@/shared/types/model/guidanceChoice').GuidanceLevel;
   /** Internal structured replies, forwarded only to adapters supporting them. */
   outputSchema?: Record<string, unknown>;
   /** A provider-side summary of exactly these messages instead of a reply (#1091). */
