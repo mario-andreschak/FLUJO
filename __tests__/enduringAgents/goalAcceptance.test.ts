@@ -141,6 +141,7 @@ function offlineCompletion(directory: string) {
       id: 'goal-acceptance-model', name: mode === 'live' ? process.env.PERSONA_GOAL_ACCEPTANCE_MODEL ?? 'gpt-6-astra' : 'offline-goal-fixture',
       displayName: 'Goal acceptance model', adapter: mode === 'live' ? 'codex-cli' : 'openai', provider: 'openai',
       ApiKey: mode === 'live' ? '' : 'offline-fixture', supportsTools: true, maxTurns: terminalOnly ? 25 : 12, reasoningEffort: 'medium',
+      guidance: process.env.PERSONA_GOAL_ACCEPTANCE_GUIDANCE === 'light' ? 'light' : 'full',
     };
     const modelCalls: Array<{ model: string; adapter: string | undefined; conversationId?: string; at: number }> = [];
     const scripted = offlineCompletion(fixtureDir);
