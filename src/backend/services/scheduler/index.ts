@@ -110,6 +110,7 @@ import {
 } from '@/backend/services/statistics';
 import { removePendingApprovalsForPersonaId } from './pendingApprovals';
 import { isWorkerMode, getWorkerBootstrapStatus } from '@/backend/services/workspace/workerMode';
+import { problemReportsForHistory } from '@/shared/types/execution/problemReport';
 import {
   assertWorkerOccurrenceCurrent, claimWorkerOccurrence, enrollWorkerRecovery,
   inspectWorkerRecovery, observeWorkerOccurrence, recordWorkerLocalCreation,
@@ -3459,6 +3460,7 @@ export class SchedulerService {
         finishedAt,
         status: 'needs_approval',
         triggerSummary: payload.summary,
+        ...(result.problemReports?.length ? { problemReports: problemReportsForHistory(result.problemReports) } : {}),
         outputText: this.truncateOutput(result.outputText),
         usage: result.usage,
         error: isFailFast
@@ -3487,6 +3489,7 @@ export class SchedulerService {
       // so record it distinctly ('capped') rather than collapsing it into 'error'.
       status: result.status === 'completed' ? 'completed' : result.status === 'capped' ? 'capped' : 'error',
       ...(result.status === 'capped' ? { cappedReason: result.sharedState?.cappedReason ?? 'maxTurns' } : {}),
+      ...(result.problemReports?.length ? { problemReports: problemReportsForHistory(result.problemReports) } : {}),
       triggerSummary: payload.summary,
       outputText: this.truncateOutput(result.outputText),
       usage: result.usage,

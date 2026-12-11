@@ -451,6 +451,8 @@ export interface RunRecord {
   status: RunRecordStatus;
   /** Set with status 'capped': which limit the run reached. */
   cappedReason?: RunCappedReason;
+  /** Problems the run's steps reported with report_problem (#1701). */
+  problemReports?: import('@/shared/types/execution/problemReport').ProblemReport[];
   /** A valid negative verdict consumes a watched change without running work. */
   conditionRejected?: boolean;
   /** Short human-readable description of what fired ("Schedule", "Webhook", ...). */

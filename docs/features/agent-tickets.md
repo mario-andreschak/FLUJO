@@ -7,6 +7,12 @@ and capped at 12.
 Optional `conversation_id`, `message_id` and `flow_id` arguments create internal deep links (`/chat?conversation=…`,
 `/chat?conversation=…&message=…` and `/flows?flow=…`) so the human can jump back to the originating work.
 
+FLUJO files tickets of its own, too. When a saved run that nobody watched (a schedule, a trigger, an MCP client)
+reports problems with `report_problem`, it gets one ticket labelled `problem-report`, linked to its conversation and
+agent. When the same conversation reports again, FLUJO rewrites that ticket and opens it again instead of filing
+another. Unsaved runs keep their reports in the automation's run history. A ticket that cannot be filed (for example
+at the open-ticket limit) never stops the run.
+
 ## Dashboard
 
 The home page shows the four newest open tickets. **See all** opens the full list with free-text search, an

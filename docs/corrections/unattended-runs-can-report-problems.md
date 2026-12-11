@@ -8,6 +8,11 @@ tool list never flips; meetings, Persona steps and extension runs keep their
 own channels. It has one fixed definition and one fixed reply, masks values
 that look like keys, counts repeats, and keeps a bounded list per run that
 starts empty every run. A sub-agent's reports reach its parent's result and run.
+A saved top-level run files them as one ticket per conversation, rewritten on
+repeats; run history keeps them for every scheduled run; a ticket that cannot
+be filed never fails the run.
 
 Enforced by:
 - `__tests__/flow/reportProblemTool.test.ts`
+- `__tests__/flow/problemReportTickets.test.ts`
+- `__tests__/scheduler/approvalPolicy.test.ts`

@@ -27,6 +27,16 @@ export interface ProblemReport {
   count: number;
 }
 
+/** Characters of a report's detail kept in run history, which keeps many runs. */
+const HISTORY_DETAIL_CHARS = 500;
+
+/** Reports as run history keeps them: the same reports with shorter details. */
+export function problemReportsForHistory(reports: readonly ProblemReport[]): ProblemReport[] {
+  return reports.map((report) => report.detail.length > HISTORY_DETAIL_CHARS
+    ? { ...report, detail: `${report.detail.slice(0, HISTORY_DETAIL_CHARS)}…` }
+    : { ...report });
+}
+
 export function isProblemReportKind(value: unknown): value is ProblemReportKind {
   return typeof value === 'string' && (PROBLEM_REPORT_KINDS as readonly string[]).includes(value);
 }
