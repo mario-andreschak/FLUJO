@@ -23,6 +23,7 @@ import type { FlowRunInput, FlowRunResult } from '../runFlowContract';
 import type { SharedState } from '../types';
 import { buildHelperFlow, findParentStep, narrowApps, resolveHelperModel, helperFlowId, type HelperAppChoice } from './helperFlow';
 import { checkAgainstSchema, MAX_SCHEMA_ATTEMPTS, schemaRetryPrompt } from './helperAnswer';
+import { linkHandedDownTodo } from '../handedDownTodos';
 
 /**
  * Helpers from a prompt (#1706): the one engine call behind Ultracode's
@@ -252,6 +253,10 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
     },
   });
   if (!task) return failed('Could not save the helper\'s task record.');
+  // A handed-down checklist: an item of the parent's own list follows the helper's progress (#1706 step 6).
+  if (request.checklist?.length) {
+    linkHandedDownTodo({ parentConversationId: parent.conversationId, childConversationId, childName: prepared.label, task: prompt, checklist: request.checklist });
+  }
   if (deliverToParent && parentRunning) {
     parent.launchedTaskIds = [...new Set([...(parent.launchedTaskIds ?? []), task.taskId])];
   }

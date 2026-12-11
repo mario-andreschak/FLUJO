@@ -584,6 +584,8 @@ export interface TodoEventItem {
   status: 'pending' | 'in_progress' | 'done' | 'cancelled';
   createdAt: number;
   updatedAt: number;
+  /** #1706: handed down to a child; "2 of 4 done by researcher". */
+  delegated?: { childConversationId: string; name?: string; done: number; total: number };
 }
 /**
  * The run-scoped `todo` list was created/updated by a model via the synthetic

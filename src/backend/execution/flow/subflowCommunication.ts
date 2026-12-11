@@ -9,6 +9,9 @@ import { FlowExecutor } from './FlowExecutor';
 import { isCancelledByAncestry } from './cancellation';
 import { commitFlowDurableMutation, assertFlowExecutionCurrent, rethrowFlowExecutionAuthorityError } from './executionAuthority';
 import { enqueueSteeringMessage, peekSteeringMessages } from './steeringInbox';
+import { agentMessageReceipts, trackAgentMessage } from './agentMessageReceipts';
+import { settleHandedDownTodo, unfinishedItemsText } from './handedDownTodos';
+import type { AgentMessageReceipt } from '@/shared/types/subflowTasks';
 import type { SharedState, ToolDefinition } from './types';
 
 const TOOL_NAMES = ['subflow_list', 'subflow_send_message', 'subflow_wait'] as const;
@@ -23,12 +26,12 @@ export function buildSubflowCommunicationTools(): ToolDefinition[] {
   return [
     {
       name: 'subflow_list',
-      description: 'Discover your parent and child agents, their conversation IDs, task IDs and current status. Use these IDs with subflow_send_message. Available automatically inside subflows and to their orchestrators.',
+      description: 'Discover your family: parent, children and siblings (helpers included), with names, conversation IDs, task IDs, status and whether your last message to each was delivered.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     },
     {
       name: 'subflow_send_message',
-      description: 'Send a progress update, question, or steering instruction to your parent (target: "parent") or one of your children (conversation ID or task ID from subflow_list/start_subflow). Delivery is queued for the recipient\'s next safe model boundary; a receipt does not mean it has read or answered. Children can reply without ending their work. Terminal recipients return an error. Synchronous handoffs/calls hold the parent until the child returns: use start_subflow_* for an ongoing exchange.',
+      description: 'Send a progress update, question, or instruction to "parent", a child or sibling (name, conversation ID or task ID), or "family" (every running member; write @name to point at one). Queued for the recipient\'s next safe model boundary; subflow_list shows when it was delivered, which does not mean answered. Children can reply without ending their work. Terminal recipients return an error. Synchronous handoffs/calls hold the parent until the child returns: use start_subflow_* for an ongoing exchange.',
       inputSchema: {
         type: 'object', properties: {
           target: { type: 'string', minLength: 1 },
@@ -41,7 +44,7 @@ export function buildSubflowCommunicationTools(): ToolDefinition[] {
       description: 'Wait for an incoming agent message or for a selected child to finish (up to 60 seconds). The tool returns before the message is folded into your context. Omit target to watch all children and incoming messages; use "parent" to wait for a parent reply. Use while background children work instead of ending your turn or repeatedly polling; on timeout continue independent work or wait again.',
       inputSchema: {
         type: 'object', properties: {
-          target: { type: 'string', description: 'Optional parent, child conversation ID, or task ID.' },
+          target: { type: 'string', description: 'Optional parent, or a child or sibling by name or ID.' },
           timeoutMs: { type: 'number', minimum: 0, maximum: 60000, description: 'Defaults to 30000.' },
         }, additionalProperties: false,
       },
@@ -51,13 +54,15 @@ export function buildSubflowCommunicationTools(): ToolDefinition[] {
 
 interface AgentRef extends Partial<TaskTiming> {
   conversationId: string;
-  relation: 'parent' | 'child';
+  relation: 'parent' | 'child' | 'sibling';
   name?: string;
   status: string;
   taskId?: string;
   /** For example "waiting for a free place" (#1706). */
   statusMessage?: string;
   replyAvailability?: 'while_running' | 'after_child_returns';
+  /** Your latest message to this agent and whether it reached it (#1706). */
+  lastMessage?: AgentMessageReceipt;
 }
 
 function parentId(state: SharedState): string | undefined {
@@ -66,6 +71,13 @@ function parentId(state: SharedState): string | undefined {
 
 function nameOf(state: SharedState | undefined): string | undefined {
   return state?.flowSnapshot?.name ?? state?.title ?? state?.flowId;
+}
+
+/** The saved agent's own name, so agents can call a child or sibling "editor" (#1706); best effort. */
+async function agentName(flowId: string | undefined, state?: SharedState): Promise<string | undefined> {
+  if (state?.flowSnapshot?.name) return state.flowSnapshot.name;
+  if (!flowId) return undefined;
+  try { return (await flowService.getFlow(flowId))?.name ?? undefined; } catch { return undefined; }
 }
 
 async function familyOf(conversationId: string, state: SharedState): Promise<AgentRef[]> {
@@ -82,7 +94,25 @@ async function familyOf(conversationId: string, state: SharedState): Promise<Age
   }
   for (const [id, child] of states) {
     if (parentId(child) !== conversationId || (child.parentLogicalRunId && child.parentLogicalRunId !== state.logicalRunId)) continue;
-    family.set(id, { conversationId: id, relation: 'child', name: nameOf(child), status: child.status ?? 'unavailable' });
+    family.set(id, { conversationId: id, relation: 'child', name: await agentName(child.flowId, child) ?? nameOf(child), status: child.status ?? 'unavailable' });
+  }
+  // Siblings (#1706): the other children of my parent, live ones and background tasks (helpers included).
+  if (parent) {
+    const parentState = states.get(parent);
+    for (const [id, other] of states) {
+      if (id === conversationId || family.has(id) || parentId(other) !== parent) continue;
+      if (other.parentLogicalRunId && parentState?.logicalRunId && other.parentLogicalRunId !== parentState.logicalRunId) continue;
+      family.set(id, { conversationId: id, relation: 'sibling', name: await agentName(other.flowId, other) ?? nameOf(other), status: other.status ?? 'unavailable' });
+    }
+    for (const task of await listTasks({ conversationId: parent, limit: 500 })) {
+      if (task.childConversationId === conversationId || (task.originLogicalRunId && parentState?.logicalRunId && task.originLogicalRunId !== parentState.logicalRunId)) continue;
+      const live = states.get(task.childConversationId);
+      family.set(task.childConversationId, {
+        conversationId: task.childConversationId, relation: 'sibling', taskId: task.taskId,
+        name: task.helper?.label ?? task.flowName ?? await agentName(task.flowId, live) ?? nameOf(live) ?? task.flowId,
+        status: TERMINAL_TASKS.has(task.status) ? task.status : live?.status ?? task.status,
+      });
+    }
   }
   for (const task of await listTasks({ conversationId, limit: 500 })) {
     // Do not adopt an earlier logical run's background work into a fresh run.
@@ -90,7 +120,7 @@ async function familyOf(conversationId: string, state: SharedState): Promise<Age
     const live = states.get(task.childConversationId);
     family.set(task.childConversationId, {
       conversationId: task.childConversationId, relation: 'child', taskId: task.taskId,
-      name: task.flowName ?? nameOf(live) ?? task.flowId,
+      name: task.helper?.label ?? task.flowName ?? await agentName(task.flowId, live) ?? nameOf(live) ?? task.flowId,
       status: TERMINAL_TASKS.has(task.status) ? task.status : live?.status ?? task.status,
       ...taskTiming(task),
       ...(task.status === 'working' && task.statusMessage ? { statusMessage: task.statusMessage } : {}),
@@ -99,18 +129,34 @@ async function familyOf(conversationId: string, state: SharedState): Promise<Age
   return [...family.values()];
 }
 
-async function resolveRecipient(conversationId: string, state: SharedState, target: string): Promise<AgentRef | undefined> {
+async function resolveRecipient(conversationId: string, state: SharedState, target: string): Promise<AgentRef | undefined | { ambiguous: AgentRef[] }> {
   const family = await familyOf(conversationId, state);
-  return family.find(agent => target === 'parent'
-    ? agent.relation === 'parent'
-    : agent.conversationId === target || agent.taskId === target);
+  if (target === 'parent') return family.find(agent => agent.relation === 'parent');
+  const exact = family.find(agent => agent.conversationId === target || agent.taskId === target);
+  if (exact) return exact;
+  // By name, as agents call each other ("researcher", "@writer").
+  const name = target.replace(/^@/, '').trim().toLowerCase();
+  const named = family.filter(agent => agent.name?.trim().toLowerCase() === name);
+  return named.length === 1 ? named[0] : named.length > 1 ? { ambiguous: named } : undefined;
 }
 
-function makeMessage(senderId: string, recipientId: string, sender: SharedState | undefined, content: string, kind: 'message' | 'completion', id: string = randomUUID()): FlujoChatMessage {
+/** The names a message points at with @name, matched against the family. */
+function mentionsIn(content: string, family: AgentRef[]): Set<string> {
+  const words = new Set([...content.matchAll(/(?:^|[^\w.-])@([\w.-]+)/g)].map(match => match[1].toLowerCase()));
+  return new Set(family.filter(agent => agent.name && words.has(agent.name.trim().toLowerCase().replace(/\s+/g, ''))).map(agent => agent.conversationId));
+}
+
+const isRunningConversation = (id: string): boolean => {
+  const live = FlowExecutor.conversationStates.get(id);
+  return Boolean(live && !live.isCancelled && ACTIVE.has(live.status ?? ''));
+};
+
+function makeMessage(senderId: string, recipientId: string, sender: SharedState | undefined, content: string, kind: 'message' | 'completion', id: string = randomUUID(), options: { family?: boolean; mentioned?: boolean } = {}): FlujoChatMessage {
   const senderName = nameOf(sender);
+  const to = options.family ? ` to the family${options.mentioned ? ', mentioning you' : ''}` : options.mentioned ? ', mentioning you' : '';
   return {
     id, role: 'user', timestamp: Date.now(), injected: true,
-    content: `[Agent ${kind === 'completion' ? 'result' : 'message'} from ${senderName ?? senderId} (${senderId})]\n${content}`,
+    content: `[Agent ${kind === 'completion' ? 'result' : 'message'} from ${senderName ?? senderId} (${senderId})${to}]\n${content}`,
     agentMessage: { senderConversationId: senderId, senderName, recipientConversationId: recipientId, kind },
   };
 }
@@ -122,8 +168,11 @@ export async function publishSubflowCompletion(task: SubflowTaskRecord): Promise
   if (task.originLogicalRunId && task.originLogicalRunId !== parent.logicalRunId) return;
   await commitFlowDurableMutation(parent, async () => {
     if (parent.messages.some(message => message.id === `subflow-result-${task.taskId}`)) return;
-    const content = `Task ${task.taskId} ${task.status}.\n${task.error ?? task.outputText ?? ''}`.slice(0, 12000);
     const child = FlowExecutor.conversationStates.get(task.childConversationId);
+    // Items of a handed-down checklist the child left open come back with its result (#1706).
+    const unfinished = unfinishedItemsText(task.childConversationId, child?.todos);
+    settleHandedDownTodo(task.originConversationId, task.childConversationId, child?.todos);
+    const content = `Task ${task.taskId} ${task.status}.\n${task.error ?? task.outputText ?? ''}`.slice(0, 12000) + (unfinished ? `\n${unfinished}` : '');
     enqueueSteeringMessage(task.originConversationId, makeMessage(task.childConversationId, task.originConversationId, child, content, 'completion', `subflow-result-${task.taskId}`));
   });
 }
@@ -175,39 +224,73 @@ export async function executeSubflowCommunicationTool(
   try {
     await assertFlowExecutionCurrent(state);
     if (name === 'subflow_list') {
-      return { success: true, data: { conversationId, agents: await familyOf(conversationId, state) } };
+      const receipts = agentMessageReceipts(conversationId, isRunningConversation);
+      const agents = (await familyOf(conversationId, state)).map(agent => {
+        const lastMessage = [...receipts].reverse().find(receipt => receipt.to === agent.conversationId);
+        return lastMessage ? { ...agent, lastMessage } : agent;
+      });
+      return { success: true, data: { conversationId, agents } };
     }
     if (name === 'subflow_send_message') {
       const target = typeof args.target === 'string' ? args.target.trim() : '';
       const content = typeof args.message === 'string' ? args.message.trim() : '';
       if (!target || !content || content.length > 32000) return { success: false, error: 'Provide target and a non-empty message of at most 32000 characters.' };
-      const recipient = await resolveRecipient(conversationId, state, target);
-      if (!recipient) return { success: false, error: 'Recipient is not your parent or child in this workspace. Use subflow_list to discover recipients.' };
-      const live = FlowExecutor.conversationStates.get(recipient.conversationId);
-      // A durable task can be queued while its runFlow initializes. Its exact
-      // preallocated conversation ID is already authorized by the task owner.
-      const startingTask = !live && recipient.taskId ? await getTask(recipient.taskId) : undefined;
-      if (live?.isCancelled || (!live && startingTask?.status !== 'working') || (live && !ACTIVE.has(live.status ?? ''))) {
-        return { success: false, error: `Recipient is not running (status: ${recipient.status}). No message was queued.` };
-      }
-      const id = ctx.toolCallId
+      const family = await familyOf(conversationId, state);
+      const mentioned = mentionsIn(content, family);
+      const baseId = ctx.toolCallId
         ? `agent-${createHash('sha256').update(`${conversationId}:${ctx.toolCallId}`).digest('hex')}`
         : randomUUID();
-      // Parent and child can share a Persona authority. Check the recipient
-      // before taking the sender's commit lock to avoid recursively taking it.
-      if (live) await assertFlowExecutionCurrent(live);
-      await commitFlowDurableMutation(state, async () => {
-        if (live?.isCancelled || (live && !ACTIVE.has(live.status ?? ''))) throw new Error('Recipient stopped before delivery.');
-        const alreadyFolded = live?.messages.some(message => message.id === id);
-        if (!alreadyFolded) enqueueSteeringMessage(recipient.conversationId, makeMessage(conversationId, recipient.conversationId, state, content, 'message', id));
-      });
-      return { success: true, data: { status: 'queued', messageId: id, recipientConversationId: recipient.conversationId, delivery: 'next_safe_boundary',
+      const myTask = family.find(agent => agent.relation === 'parent')
+        ? (await listTasks({ conversationId: parentId(state)!, limit: 500 })).find(task => task.childConversationId === conversationId)?.taskId
+        : undefined;
+      /** Queue one message for one family member; undefined when that member is not running. */
+      const deliver = async (recipient: AgentRef, id: string, everyone: boolean): Promise<AgentMessageReceipt | undefined> => {
+        const live = FlowExecutor.conversationStates.get(recipient.conversationId);
+        // A durable task can be queued while its runFlow initializes. Its exact
+        // preallocated conversation ID is already authorized by the task owner.
+        const startingTask = !live && recipient.taskId ? await getTask(recipient.taskId) : undefined;
+        if (live?.isCancelled || (!live && startingTask?.status !== 'working') || (live && !ACTIVE.has(live.status ?? ''))) return undefined;
+        // Parent and child can share a Persona authority. Check the recipient
+        // before taking the sender's commit lock to avoid recursively taking it.
+        if (live) await assertFlowExecutionCurrent(live);
+        await commitFlowDurableMutation(state, async () => {
+          if (live?.isCancelled || (live && !ACTIVE.has(live.status ?? ''))) throw new Error('Recipient stopped before delivery.');
+          const alreadyFolded = live?.messages.some(message => message.id === id);
+          if (!alreadyFolded) enqueueSteeringMessage(recipient.conversationId, makeMessage(conversationId, recipient.conversationId, state, content, 'message', id,
+            { family: everyone, mentioned: mentioned.has(recipient.conversationId) }));
+        });
+        return trackAgentMessage({ messageId: id, from: conversationId, to: recipient.conversationId, toName: recipient.name,
+          audience: everyone ? 'family' : 'direct', taskIds: [recipient.taskId, myTask].filter((taskId): taskId is string => Boolean(taskId)) });
+      };
+      if (target.toLowerCase() === 'family') {
+        const members = family.filter(agent => agent.conversationId !== conversationId);
+        const receipts: AgentMessageReceipt[] = [];
+        for (const member of members) {
+          const receipt = await deliver(member, `${baseId}-${createHash('sha256').update(member.conversationId).digest('hex').slice(0, 12)}`, true);
+          if (receipt) receipts.push(receipt);
+        }
+        if (!receipts.length) return { success: false, error: 'No one else in your family is running right now. No message was queued.' };
+        return { success: true, data: { status: 'queued', audience: 'family', delivery: 'next_safe_boundary',
+          recipients: receipts.map(receipt => ({ conversationId: receipt.to, name: receipt.toName, messageId: receipt.messageId, mentioned: mentioned.has(receipt.to) })),
+          note: 'subflow_list shows "delivered" for each once it reached them.' } };
+      }
+      const recipient = await resolveRecipient(conversationId, state, target);
+      if (recipient && 'ambiguous' in recipient) {
+        return { success: false, error: `Several family members are called "${target}": ${recipient.ambiguous.map(agent => `${agent.name} (${agent.conversationId})`).join(', ')}. Use a conversation ID.` };
+      }
+      if (!recipient) return { success: false, error: 'Recipient is not in your family (parent, child or sibling) in this workspace. Use subflow_list to discover recipients, or "family" for everyone.' };
+      const receipt = await deliver(recipient, baseId, false);
+      if (!receipt) return { success: false, error: `Recipient is not running (status: ${recipient.status}). No message was queued.` };
+      return { success: true, data: { status: 'queued', messageId: baseId, recipientConversationId: recipient.conversationId, delivery: 'next_safe_boundary',
+        ...(mentioned.size ? { mentioned: [...mentioned] } : {}),
         ...(recipient.replyAvailability ? { replyAvailability: recipient.replyAvailability } : {}) } };
     }
     if (name === 'subflow_wait') {
       const target = typeof args.target === 'string' ? args.target.trim() : undefined;
-      const recipient = target ? await resolveRecipient(conversationId, state, target) : undefined;
-      if (target && !recipient) return { success: false, error: 'Recipient is not your parent or child in this workspace.' };
+      const found = target ? await resolveRecipient(conversationId, state, target) : undefined;
+      if (found && 'ambiguous' in found) return { success: false, error: `Several family members are called "${target}". Use a conversation ID.` };
+      const recipient = found;
+      if (target && !recipient) return { success: false, error: 'Recipient is not in your family (parent, child or sibling) in this workspace.' };
       if (recipient?.replyAvailability === 'after_child_returns') {
         return { success: false, error: 'Your parent is waiting for this synchronous subflow to return. Send your update and continue or return your result; waiting here cannot get a reply. Use background subflows for an ongoing exchange.' };
       }

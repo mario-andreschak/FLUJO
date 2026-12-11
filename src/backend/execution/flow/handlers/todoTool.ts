@@ -1,7 +1,8 @@
 import { createLogger } from '@/utils/logger';
 import { getConversationStates } from '../conversationStateRegistry';
-import { ToolDefinition, TodoItem, TodoStatus } from '../types';
+import { SharedState, ToolDefinition, TodoItem, TodoStatus } from '../types';
 import { EmitFn, NodeRef } from '@/shared/types/execution/events';
+import { syncHandedDownProgress } from '../handedDownTodos';
 
 /**
  * The synthetic `todo` tool (issue #259).
@@ -41,6 +42,11 @@ const TODO_STATUSES: TodoStatus[] = ['pending', 'in_progress', 'done', 'cancelle
 /** True for the synthetic `todo` tool (dispatched here, not via mcpService). */
 export function isTodoToolName(name: string): boolean {
   return name === TODO_TOOL_NAME;
+}
+
+/** A step offers `todo` when its node opts in, or when its conversation's list is shared with its family (#1706). */
+export function offersTodoTool(properties: { enableTodoTool?: boolean } | undefined, state: Pick<SharedState, 'familyTodos'>): boolean {
+  return properties?.enableTodoTool === true || state.familyTodos === true;
 }
 
 /**
@@ -117,6 +123,8 @@ export function normalizeTodos(
       status,
       createdAt: prev?.createdAt ?? now,
       updatedAt: now,
+      // An item handed down to a child keeps following it when the list is rewritten (#1706).
+      ...(prev?.delegated ? { delegated: prev.delegated } : {}),
     });
   }
   return { todos };
@@ -138,7 +146,7 @@ export function formatTodoBlock(todos: TodoItem[] | undefined): string {
   if (!todos || todos.length === 0) return '';
   const mark = (s: TodoStatus): string =>
     s === 'done' ? '[x]' : s === 'in_progress' ? '[~]' : s === 'cancelled' ? '[-]' : '[ ]';
-  const lines = todos.map((t) => `${mark(t.status)} ${t.content}`);
+  const lines = todos.map((t) => `${mark(t.status)} ${t.content}${t.delegated ? ` (${t.delegated.done} of ${t.delegated.total} done by ${t.delegated.name ?? 'a child agent'})` : ''}`);
   const done = todos.filter((t) => t.status === 'done').length;
   return `## Current task list (${done} of ${todos.length} done)\n${lines.join('\n')}`;
 }
@@ -162,7 +170,7 @@ export interface TodoToolOutcome {
  * the static import cycle (FlowExecutor -> ProcessNode -> ModelHandler ->
  * todoTool), mirroring ModelHandler.isConversationCancelled.
  */
-function getLiveSharedState(conversationId: string): { todos?: TodoItem[] } | undefined {
+function getLiveSharedState(conversationId: string): { todos?: TodoItem[]; parentRunId?: string; parentConversationId?: string } | undefined {
   try {
     return getConversationStates().get(conversationId);
   } catch (err) {
@@ -193,6 +201,8 @@ export async function executeTodoTool(
     return { success: false, error: normalized.error };
   }
   state.todos = normalized.todos;
+  // A list handed down by the parent: its item there shows this progress (#1706).
+  syncHandedDownProgress(ctx.conversationId, normalized.todos, state.parentRunId ?? state.parentConversationId);
 
   ctx.emit?.({
     type: 'todo:update',

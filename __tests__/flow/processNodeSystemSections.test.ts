@@ -37,7 +37,7 @@ function flowWith(properties: Partial<ProcessNodeProperties>): Flow {
   } as unknown as Flow;
 }
 
-async function systemPrompt(properties: Partial<ProcessNodeProperties>, extra: Partial<SharedState> = {}): Promise<string> {
+async function prepare(properties: Partial<ProcessNodeProperties>, extra: Partial<SharedState> = {}) {
   const flow = flowWith(properties);
   const state = {
     trackingInfo: { executionId: 'sections', startTime: 1, nodeExecutionTracker: [] },
@@ -55,7 +55,11 @@ async function systemPrompt(properties: Partial<ProcessNodeProperties>, extra: P
   const finish = new FinishNode();
   finish.setParams({}, { id: 'finish', label: 'Finish', type: 'finish', properties: {} });
   step.addSuccessor(finish, 'e-finish');
-  const prep = await step.prep(state, params);
+  return step.prep(state, params);
+}
+
+async function systemPrompt(properties: Partial<ProcessNodeProperties>, extra: Partial<SharedState> = {}): Promise<string> {
+  const prep = await prepare(properties, extra);
   const system = prep.messages.find((message) => message.role === 'system')?.content;
   expect(system).toBe(prep.currentPrompt);
   expect(prep.currentPrompt).not.toContain('\u0000');
@@ -98,4 +102,14 @@ it('adds nothing of FLUJO\'s when the whole system prompt is excluded', async ()
   expect(prompt).not.toContain(FLUJO_SYSTEM_PROMPT_HEADING);
   expect(prompt).not.toContain('## ');
   expect(prompt).toContain(AUTHOR_PROMPT);
+});
+
+it('shows a list shared with the family, with the todo tool, without the step\'s switch (#1706)', async () => {
+  const todos: NonNullable<SharedState['todos']> = [{ id: 'item-1', content: 'Find two sources', status: 'pending', createdAt: 1, updatedAt: 1 }];
+  const child = await prepare({}, { todos, familyTodos: true, parentRunId: 'parent-run', parentConversationId: 'parent-conversation' });
+  expect((child.availableTools ?? []).map((tool) => tool.name)).toContain('todo');
+  expect(JSON.stringify(child.wireMessages)).toContain('Find two sources');
+  const ownList = await prepare({}, { todos });
+  expect((ownList.availableTools ?? []).map((tool) => tool.name)).not.toContain('todo');
+  expect(ownList.wireMessages).toBeUndefined();
 });

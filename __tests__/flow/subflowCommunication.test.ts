@@ -15,10 +15,18 @@ jest.mock('@/backend/services/subflowTasks', () => ({
   getTask: jest.fn(async (id: string) => tasks.get(`${getCurrentWorkspace()}:${id}`) ?? null),
   listTasks: jest.fn(async ({ conversationId }: { conversationId: string }) =>
     [...tasks.entries()].filter(([key, task]) => key.startsWith(`${getCurrentWorkspace()}:`) && task.originConversationId === conversationId).map(([, task]) => task)),
+  patchTask: jest.fn(async (id: string, patch: Partial<SubflowTaskRecord>) => {
+    const key = `${getCurrentWorkspace()}:${id}`;
+    const current = tasks.get(key);
+    if (!current) return null;
+    const next = { ...current, ...patch };
+    tasks.set(key, next);
+    return next;
+  }),
 }));
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { executeSubflowCommunicationTool as execute, waitForActiveSubflows, publishSubflowCompletion, resumeSubflowOrchestrator } from '@/backend/execution/flow/subflowCommunication';
-import { takeSteeringMessages, peekSteeringMessages, clearSteeringInbox } from '@/backend/execution/flow/steeringInbox';
+import { takeSteeringMessages, peekSteeringMessages, clearSteeringInbox, markSteeringDelivered } from '@/backend/execution/flow/steeringInbox';
 import { toApiMessages } from '@/backend/execution/flow/buildNodeContext';
 
 function state(id: string, parent?: string): SharedState {
@@ -36,7 +44,7 @@ function task(status: SubflowTaskRecord['status'] = 'working'): SubflowTaskRecor
 beforeEach(() => {
   states.clear(); tasks.clear();
   for (const workspace of ['default-workspace', 'other']) runWithWorkspace(workspace, () => {
-    for (const id of ['parent', 'child', 'stranger']) clearSteeringInbox(id);
+    for (const id of ['parent', 'child', 'stranger', 'writer-a', 'writer-b']) clearSteeringInbox(id);
   });
 });
 
@@ -146,4 +154,67 @@ it('prevents a synchronous child from deadlocking on a parent that is waiting fo
     .toMatchObject({ success: true, data: { replyAvailability: 'after_child_returns' } });
   expect(await execute('subflow_wait', { target: 'parent' }, { conversationId: 'child' }))
     .toMatchObject({ success: false, error: expect.stringContaining('synchronous subflow') });
+});
+
+describe('family messages (#1706 step 6)', () => {
+  function sibling(id: string, title: string): SharedState {
+    const value = state(id, 'parent');
+    (value as { title?: string }).title = title;
+    return value;
+  }
+
+  it('lets children of one parent message each other by name or id, and lists them as siblings', async () => {
+    state('parent'); sibling('writer-a', 'researcher'); sibling('writer-b', 'editor');
+    const listed = await execute('subflow_list', {}, { conversationId: 'writer-a' });
+    expect(listed).toMatchObject({ success: true });
+    const agents = (listed.data as { agents: Array<{ conversationId: string; relation: string; name?: string }> }).agents;
+    expect(agents).toEqual(expect.arrayContaining([
+      expect.objectContaining({ conversationId: 'parent', relation: 'parent' }),
+      expect.objectContaining({ conversationId: 'writer-b', relation: 'sibling', name: 'editor' }),
+    ]));
+    expect(await execute('subflow_send_message', { target: 'editor', message: 'Can you check my outline?' }, { conversationId: 'writer-a', toolCallId: 'call-a' })).toMatchObject({ success: true, data: { recipientConversationId: 'writer-b' } });
+    expect(takeSteeringMessages('writer-b')[0].content).toMatch(/^\[Agent message from researcher \(writer-a\)\]\nCan you check my outline\?/);
+    expect(await execute('subflow_send_message', { target: 'writer-a', message: 'Done.' }, { conversationId: 'writer-b' })).toMatchObject({ success: true });
+    expect(takeSteeringMessages('writer-a')[0].content).toContain('Done.');
+  });
+
+  it('reaches every running family member with "family", shows @mentions, and says when each message arrived', async () => {
+    state('parent'); sibling('writer-a', 'researcher'); sibling('writer-b', 'editor');
+    const sent = await execute('subflow_send_message', { target: 'family', message: 'Draft is ready, @editor please look first.' }, { conversationId: 'writer-a', toolCallId: 'call-family' });
+    expect(sent).toMatchObject({ success: true, data: { audience: 'family' } });
+    const recipients = (sent.data as { recipients: Array<{ conversationId: string; messageId: string; mentioned: boolean }> }).recipients;
+    expect(recipients.map((recipient) => [recipient.conversationId, recipient.mentioned]).sort()).toEqual([['parent', false], ['writer-b', true]]);
+    const toEditor = takeSteeringMessages('writer-b')[0];
+    expect(toEditor.content).toMatch(/to the family, mentioning you\]/);
+    expect(takeSteeringMessages('parent')[0].content).toMatch(/to the family\]/);
+    const before = await execute('subflow_list', {}, { conversationId: 'writer-a' });
+    const editor = () => (before.data as { agents: Array<{ conversationId: string; lastMessage?: { status: string } }> }).agents.find((agent) => agent.conversationId === 'writer-b');
+    expect(editor()?.lastMessage?.status).toBe('queued');
+    markSteeringDelivered('writer-b', [toEditor.id!]);
+    await new Promise((resolve) => setImmediate(resolve));
+    const after = await execute('subflow_list', {}, { conversationId: 'writer-a' });
+    expect((after.data as { agents: Array<{ conversationId: string; lastMessage?: { status: string; deliveredAt?: number } }> }).agents.find((agent) => agent.conversationId === 'writer-b')?.lastMessage).toMatchObject({ status: 'delivered', deliveredAt: expect.any(Number) });
+  });
+
+  it('marks a message to an agent that ended before reading it as not delivered, and keeps receipts on the child\'s task', async () => {
+    state('parent'); task(); state('child', 'parent');
+    const sent = await execute('subflow_send_message', { target: 'task-child', message: 'One more thing' }, { conversationId: 'parent', toolCallId: 'call-late' });
+    expect(sent).toMatchObject({ success: true });
+    for (let step = 0; step < 100 && !tasks.get(`${getCurrentWorkspace()}:task-child`)?.messageReceipts; step += 1) await new Promise((resolve) => setImmediate(resolve));
+    expect(tasks.get(`${getCurrentWorkspace()}:task-child`)?.messageReceipts?.[0]).toMatchObject({ from: 'parent', to: 'child', status: 'queued' });
+    takeSteeringMessages('child');
+    FlowExecutor.conversationStates.get('child')!.status = 'completed';
+    const listed = await execute('subflow_list', {}, { conversationId: 'parent' });
+    expect((listed.data as { agents: Array<{ conversationId: string; lastMessage?: { status: string } }> }).agents.find((agent) => agent.conversationId === 'child')?.lastMessage?.status).toBe('not_delivered');
+  });
+
+  it('brings a child\'s unfinished checklist items back with its result', async () => {
+    state('parent'); const child = state('child', 'parent');
+    child.todos = [
+      { id: '1', content: 'Read the sources', status: 'done', createdAt: 1, updatedAt: 1 },
+      { id: '2', content: 'Write the summary', status: 'in_progress', createdAt: 1, updatedAt: 1 },
+    ];
+    await publishSubflowCompletion({ ...task('completed'), outputText: 'Half done.' });
+    expect(takeSteeringMessages('parent')[0].content).toMatch(/Half done\.\nUnfinished checklist items: Write the summary/);
+  });
 });

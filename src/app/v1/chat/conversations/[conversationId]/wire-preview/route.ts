@@ -1,7 +1,7 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
 import { materializeModelInput } from '@/backend/execution/flow/materializeModelInput';
-import { formatTodoBlock } from '@/backend/execution/flow/handlers/todoTool';
+import { formatTodoBlock, offersTodoTool } from '@/backend/execution/flow/handlers/todoTool';
 import type {
   ProcessNodeParams,
   ProcessNodeProperties,
@@ -225,7 +225,7 @@ async function POST_handler(
     content: prompt.content,
     timestamp: 0,
   };
-  const todoBlock = node.properties.enableTodoTool
+  const todoBlock = offersTodoTool(node.properties, targetState)
     ? formatTodoBlock(targetState.todos ?? [])
     : '';
   const additionalWireMessages: FlujoChatMessage[] = todoBlock
