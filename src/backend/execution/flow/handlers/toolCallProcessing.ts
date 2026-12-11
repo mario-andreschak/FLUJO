@@ -1,5 +1,5 @@
 // Runs one model turn's tool calls: approval, MCP and internal tools, subflows, results in call order.
-import { getHarnessExecution, replayHarnessTool } from '@/backend/services/harness/executionScope';
+import { harnessAnswersTool, noteHarnessToolRun, replayHarnessTool } from '@/backend/services/harness/executionScope';
 import { createHash } from 'node:crypto';
 import { assertExecutionModelTool, ExecutionExtensionError } from '@/backend/execution/extensions';
 import { ToolCallProcessingInput, ToolCallProcessingResult } from '../types/modelHandler';
@@ -284,12 +284,13 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
         // Parse the arguments
         let args = JSON.parse(argsString) as Record<string, unknown>;
         log.info("trying to call tool", name)
-        if (getHarnessExecution() && !name.startsWith('handoff_to_') && name !== 'handoff') {
+        if (harnessAnswersTool(name, Boolean(toolNameMap && Object.hasOwn(toolNameMap, name)))) {
           const resultContent = replayHarnessTool(name, args);
           toolCallMessages.push({ id: uuidv4(), role: 'tool', tool_call_id: id, content: resultContent, timestamp: Date.now() });
           processedToolCalls.push({ name, args, id, result: resultContent });
           return;
         }
+        noteHarnessToolRun(name, args);
         // Check if it's a handoff tool
         if (name.startsWith('handoff_to_') || name === 'handoff') {
           // Process handoff tool directly

@@ -44,7 +44,7 @@ An experiment improves one instruction on one fixed model, and it needs a model 
 }
 ```
 
-A variant is a flow, optionally with every Process step moved to another model. It can run up to 200 examples across up to 8 variants. Each case is checked by fixed rules only:
+A variant is a flow, optionally with every Process step moved to another model. It can run up to 200 examples across up to 8 variants, and `repeats` (1 to 10) runs every case that many times, to show how much results move by chance. Repeats take turns across variants, so a provider that slows down for a while slows every variant. A case can name a `group`, counted together in the summary, and a `source` (`chat`, `api`, `schedule`, `trigger`, `subflow`, `mcp` or `internal`): anything but `chat` and `api` runs as nobody watching, as a schedule would. `maxModelCallsPerCase` may go up to the step's turn budget of 255. Each case is checked by fixed rules only:
 
 | Check | Passes when |
 |---|---|
@@ -53,9 +53,21 @@ A variant is a flow, optionally with every Process step moved to another model. 
 | `expectedTools` | The run called every named tool. |
 | `forbiddenTools` | The run called none of the named tools. |
 
-A case that passes these is `passed`, and one that misses any is `failed`. If the run itself did not finish, the case is `error`, and its checks say nothing. `summary` totals passes, model calls, tokens and time per variant.
+A case that passes these is `passed`, and one that misses any is `failed`. If the run itself did not finish, the case is `error`, and its checks say nothing. `summary` totals passes, model calls, tokens and time per variant, with passes per group.
 
-**Tools do not run.** Like an experiment, a comparison goes through the real engine with no real effects. A called tool answers with the case's `toolResults` for that tool, or with a fixed note. A flow's own limits still apply, including conditions before the model and allowed models. A wait for a person is skipped, because there is nobody to ask, so a comparison says nothing about what a person would decide.
+**Score and cost.** Each result and each summary row carries:
+
+| Field | Holds |
+|---|---|
+| `usage` | Input, output, cache-read and cache-write tokens as the providers reported them, and `callsWithoutUsage`: calls whose provider reported nothing, so their tokens are missing, not zero. |
+| `cost` | `usd` from the calls that had a dollar figure, and `calls` counted by where the figure came from: `provider-reported` (OpenRouter's own bill), `sdk-estimate` (the Claude Agent SDK's estimate), `subscription` (Codex and Claude sign-ins, no price per call), `local` (Ollama, 0) or `unknown`. An unknown cost is never counted as 0. |
+| `costPerPassed` | Dollars per passed run, only when every call had a dollar figure. |
+| `sentChars` | Characters of system text and of tool descriptions sent, summed over calls. The author's own text is the same in every variant, so a difference between variants is FLUJO's added text. |
+| `toolCalls` | Calls per tool name, FLUJO's own tools included. |
+
+A case stops only when it has gone quiet: no reply, call or tool for three times the longest quiet stretch seen so far in the comparison, and never sooner than 180 seconds. A slow model that keeps answering is not cut off.
+
+**MCP and sub-agent tools do not run.** Like an experiment, a comparison goes through the real engine with no real effects. A called MCP or sub-agent tool answers with the case's `toolResults` for that tool, or with a fixed note. A list of replies answers call by call and then keeps giving its last entry, so `"status": ["running", "running", "done"]` tests polling. MCP calls pass through the step's result limit as in a real run, so a long reply is moved to a stored result. FLUJO's own tools run for real, since they only touch the run: tool search and the calls it makes, stored results, MCP resource lists and the task list, and `question` where nobody watches, where it answers at once. A flow's own limits still apply, including conditions before the model and allowed models. A wait for a person is skipped, because there is nobody to ask, so a comparison says nothing about what a person would decide.
 
 A comparison stops being able to continue after a restart. It then reads as `interrupted` and keeps the results so far. `DELETE /api/harness/comparisons/{id}` stops a running one, and otherwise removes its record. There is no page for comparisons yet.
 
