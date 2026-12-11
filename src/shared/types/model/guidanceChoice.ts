@@ -7,7 +7,7 @@ export const GUIDANCE_LEVELS = ['full', 'light'] as const;
 export type GuidanceLevel = typeof GUIDANCE_LEVELS[number];
 
 /** What a person can choose in model settings. Unset means automatic. */
-export const GUIDANCE_CHOICES = ['automatic', 'full'] as const;
+export const GUIDANCE_CHOICES = ['automatic', 'full', 'light'] as const;
 export type GuidanceChoice = typeof GUIDANCE_CHOICES[number];
 
 export function isGuidanceChoice(value: unknown): value is GuidanceChoice {

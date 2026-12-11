@@ -18,7 +18,8 @@ the same at both levels.
 
 FLUJO decides automatically, and the first rule that matches wins:
 
-1. **Your choice** in the model's settings: Automatic (the default) or Full.
+1. **Your choice** in the model's settings: Automatic (the default), Full or
+   Light. Choose Light to try it on a model nobody measured yet.
 2. **A fallback policy** gets its own choice, else the level of its most
    careful model: if any model in it gets Full, the policy gets Full.
 3. **A server you run** (Ollama, LiteLLM, LM Studio, vLLM or another address

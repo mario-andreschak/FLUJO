@@ -119,7 +119,7 @@ export function resolveModelGuidance(
   models: readonly Model[] = [],
   evidence: readonly GuidanceEvidenceRow[] = GUIDANCE_EVIDENCE,
 ): ResolvedGuidance {
-  if (model.guidance === 'full') return { level: 'full', reason: { kind: 'choice' } };
+  if (model.guidance === 'full' || model.guidance === 'light') return { level: model.guidance, reason: { kind: 'choice' } };
   if (model.fallbackPolicy) {
     let lightest: ResolvedGuidance | undefined;
     for (const id of model.fallbackPolicy.modelIds) {

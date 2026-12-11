@@ -20,7 +20,7 @@ How much of FLUJO's part a model gets depends on its guidance level, shown as
 
 | Part | Added when the step | What it tells the AI |
 |---|---|---|
-| Basic rules | always | Answer the current request and stop; copy requested IDs exactly. With tools: it may make several tool calls. |
+| Basic rules | always | Full guidance: answer the current request and stop; copy requested IDs exactly; with tools, it may make several tool calls. Light guidance: do not invent user messages, tool results or review rounds, and carry on from the latest input without repeating finished actions. |
 | Workflow and hand-offs | has a hand-off (an edge to another step, Finish or a Human step) | Which hand-off tools it has. With another AI step or Subflow: it is one step of a team and should do its own part. With Finish: write the answer before handing off. |
 | Other agents | can call or start a sub-agent (Subflow), message its parent or children, or was started by another agent | How to run a sub-agent and wait, start one in the background, check or stop it, list and message agents, and that its final answer goes back to the agent that started it. |
 | Asking people | can ask the user a question, hands off to a Human step, or can create a ticket | When to ask the user, which hand-off waits for a person, and that a ticket does not wait. |
@@ -97,5 +97,22 @@ say, such as how the tools fit together and when to stop. Tool descriptions stat
 facts the same way: a hand-off to a step that has no instruction of its own says
 the step sees only the brief, and a call that leaves the brief empty is answered
 with an error and tried again instead of starting the step with nothing. The two basic rules
-about stopping and copying IDs are kept word for word, because recorded runs
-showed they fix real mistakes.
+about stopping and copying IDs are kept word for word at Full guidance,
+because recorded runs showed they fix real mistakes on small models (#1190,
+#1191). Light guidance leaves them out for models measured without them (see
+[How much guidance FLUJO gives a model](guidance-levels.md)).
+
+## Writing step instructions
+
+FLUJO's part says what the step can do. Your step prompt says what it should
+do. Strong models do best with a prompt that gives:
+
+- **The goal**: what the step is for and who reads its answer.
+- **The reason**: why it matters, or what goes wrong otherwise, so the model
+  can handle cases you did not list.
+- **When it is done**: what a finished answer looks like, for example "a
+  table with one row per open ticket".
+
+If a model works too shallowly, raise its **Effort** in the model's settings
+before adding IMPORTANT or MUST to the prompt: shouted rules make newer
+models overdo them, while Effort lets the model think longer.

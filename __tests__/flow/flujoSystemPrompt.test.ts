@@ -208,6 +208,30 @@ describe('FLUJO system prompt sections', () => {
     expect(approxTokens(buildFlujoSystemPrompt(EVERYTHING))).toBeLessThanOrEqual(720);
   });
 
+  it('gives Full the basic rules word for word, whatever else the step has (#1701)', () => {
+    expect(buildFlujoSystemPrompt({ ...NOTHING, guidance: 'full' })).toBe(buildFlujoSystemPrompt(NOTHING));
+    expect(buildFlujoSystemPrompt({ ...EVERYTHING, guidance: 'full' })).toBe(buildFlujoSystemPrompt(EVERYTHING));
+  });
+
+  it('gives Light the rule against invented turns without "then stop", the exact-ID line or the tool-call line (#1701)', () => {
+    const light = buildFlujoSystemPrompt({ ...NOTHING, guidance: 'light' });
+    expect(light).toBe([
+      FLUJO_SYSTEM_PROMPT_HEADING,
+      BASIC_RULES[0],
+      'Do not invent user messages, tool results or review rounds. When processing returns to you, continue from the latest input and do not repeat completed actions.',
+      '',
+      '',
+    ].join('\n'));
+    expect(light.length).toBe(278);
+    expect(buildFlujoSystemPrompt(NOTHING).length - light.length).toBe(285);
+  });
+
+  it('changes only the basic rules between the levels; tool texts stay the same (#1701)', () => {
+    const sections = (guidance: 'full' | 'light') => buildFlujoSystemPrompt({ ...EVERYTHING, guidance }, ['basics']);
+    expect(sections('light')).toBe(sections('full'));
+    expect(buildFlujoSystemPrompt({ ...EVERYTHING, guidance: 'light' })).not.toContain('You may do multiple tool calls.');
+  });
+
   it('keeps only known section ids in their fixed order', () => {
     expect(normalizeExcludedSystemPromptSections(['people', 'nope', 'basics', 'people', 7])).toEqual(['basics', 'people']);
     expect(normalizeExcludedSystemPromptSections('basics')).toEqual([]);

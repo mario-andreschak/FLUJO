@@ -67,6 +67,11 @@ describe('guidance level, first match wins (#1701)', () => {
     expect(resolveModelGuidance({ ...onlyOpus, guidance: 'full' }, [opus, opus6], evidence)).toEqual({ level: 'full', reason: { kind: 'choice' } });
   });
 
+  it('honours the person\'s choice of Light, even for a small model', () => {
+    expect(resolveModelGuidance(model({ name: 'claude-haiku-5-5', provider: 'anthropic', adapter: 'anthropic', guidance: 'light' }), [], evidence))
+      .toEqual({ level: 'light', reason: { kind: 'choice' } });
+  });
+
   it('honours the person\'s choice of Full', () => {
     expect(resolveModelGuidance(model({ name: 'claude-opus-5-5', provider: 'anthropic', adapter: 'anthropic', guidance: 'full' }), [], evidence))
       .toEqual({ level: 'full', reason: { kind: 'choice' } });
