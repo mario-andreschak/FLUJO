@@ -145,12 +145,19 @@ function renderLines(summary: HandoffNodeSummary, depth: number, lines: string[]
  * bounded string (<= {@link MAX_HANDOFF_DESCRIPTION_CHARS}). A user-authored
  * description wins verbatim (still bounded).
  */
-export function formatHandoffDescription(summary: HandoffNodeSummary): string {
+/** A hand-off passes control on; calling or starting a sub-agent does not, so its header says only what it is. */
+export type HandoffToolUse = 'handoff' | 'call' | 'start';
+
+export function handoffDescriptionHeader(label: string, type: string, use: HandoffToolUse = 'handoff'): string {
+  return use === 'handoff' ? `Hand off execution to ${label} (${type}).` : `${label} (${type}).`;
+}
+
+export function formatHandoffDescription(summary: HandoffNodeSummary, use: HandoffToolUse = 'handoff'): string {
   if (summary.userDescription && summary.userDescription.trim()) {
     return truncate(summary.userDescription, MAX_HANDOFF_DESCRIPTION_CHARS);
   }
 
-  const header = `Hand off execution to ${summary.label} (${summary.type}).`;
+  const header = handoffDescriptionHeader(summary.label, summary.type, use);
   const lines: string[] = [];
   renderLines(summary, 0, lines);
 

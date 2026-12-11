@@ -88,6 +88,7 @@
     "check:corrections": "node scripts/check-corrections.mjs",
     "eval:harness": "node scripts/harness-eval/run.mjs",
     "check:hotspots": "node scripts/check-hotspot-sizes.mjs",
+    "check:harness-size": "node scripts/check-harness-size.mjs",
     "check:boundaries": "node scripts/check-import-boundaries.cjs",
     "check:formal": "node scripts/check-formal.mjs",
     "check:routes": "node scripts/generate-api-inventory.mjs --check && node scripts/run-local-jest.cjs --selectProjects node --maxWorkers=2 --runTestsByPath __tests__/encryption/lockGate.test.ts __tests__/accounts/routeCapabilities.test.ts __tests__/architecture/createRouteIds.test.ts",

@@ -222,7 +222,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
         const toolName = detachedNameMap.get(target.id) || `${SUBFLOW_DETACHED_TOOL_PREFIX}${target.id}`;
         sharedState.subflowDetachedToolNameMap[toolName] = target.id;
         const description = !protectedPreparation && flowNodeForTarget
-          ? await buildHandoffDescription(flowNodeForTarget, sharedState.personaAttribution ? sharedState.flowSnapshot : undefined)
+          ? await buildHandoffDescription(flowNodeForTarget, sharedState.personaAttribution ? sharedState.flowSnapshot : undefined, 'start')
           : `Start ${target.label} as a detached subflow`;
         const props = flowNodeForTarget?.data?.properties as SubflowNodeProperties | undefined;
         handoffTools.push(buildDetachedSubflowTool(toolName, { id: target.id, label: target.label }, description, !(props?.promptTemplate?.trim())));
@@ -233,7 +233,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
         const toolName = subflowNameMap.get(target.id) || `${SUBFLOW_TOOL_PREFIX}${target.id}`;
         sharedState.subflowToolNameMap[toolName] = target.id;
         const description = !protectedPreparation && flowNodeForTarget
-          ? await buildHandoffDescription(flowNodeForTarget, sharedState.personaAttribution ? sharedState.flowSnapshot : undefined)
+          ? await buildHandoffDescription(flowNodeForTarget, sharedState.personaAttribution ? sharedState.flowSnapshot : undefined, 'call')
           : `Run ${target.label} as a callable subflow tool`;
         const subflowToolProps = flowNodeForTarget?.data?.properties as SubflowNodeProperties | undefined;
         const taskMandatory = !(subflowToolProps?.promptTemplate?.trim());
