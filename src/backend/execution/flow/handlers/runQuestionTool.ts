@@ -8,6 +8,8 @@ import {
   type QuestionResolution,
 } from '@/backend/services/questionRegistry';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
+import { getConversationStates } from '../conversationStateRegistry';
+import { addProblemReport, maskSecrets, offersReportProblem } from './reportProblemTool';
 
 /**
  * The synthetic `question` tool (issue #258).
@@ -176,6 +178,24 @@ function parseQuestions(args: Record<string, unknown>): { questions: QuestionSpe
   return { questions };
 }
 
+export const UNATTENDED_QUESTION_REPLY = 'Nobody can answer during this run. Continue with your best option and say which one you chose.';
+const UNATTENDED_QUESTION_REPORT_CLAUSE = ' If this blocks you, call report_problem.';
+
+/**
+ * Keeps an unattended question on the run as a problem report, so its owner
+ * sees what the step wanted to know, and says how to go on. The pointer to
+ * report_problem appears only where that tool is offered.
+ */
+function recordUnattendedQuestion(conversationId: string, questions: QuestionSpec[], nodeId?: string): string {
+  const state = getConversationStates().get(conversationId);
+  if (!state) return UNATTENDED_QUESTION_REPLY;
+  const asked = questions
+    .map((question) => `${question.prompt} (${question.options.filter((option) => option !== CUSTOM_OPTION_LABEL).join(' / ') || 'free answer'})`)
+    .join('; ');
+  addProblemReport(state, { kind: 'missing_input', detail: maskSecrets(`Asked while nobody could answer: ${asked}`).slice(0, 2000), canContinue: true, ...(nodeId ? { nodeId } : {}) });
+  return offersReportProblem(state) ? UNATTENDED_QUESTION_REPLY + UNATTENDED_QUESTION_REPORT_CLAUSE : UNATTENDED_QUESTION_REPLY;
+}
+
 /** Format the user's answers as prose the model can act on directly. */
 export function formatAnswers(questions: QuestionSpec[], answers: string[][]): string {
   const parts = questions.map((q, i) => {
@@ -220,19 +240,13 @@ async function executeQuestionToolImpl(
   }
   const { questions } = parsed;
 
-  // Headless / unattended: no interactive user — degrade to a clear tool error
-  // instead of blocking the run (AC: denied/unanswered headless must not stall
-  // silently).
+  // Headless / unattended: nobody can answer, so the run never blocks. The
+  // question is kept with the run for its owner (#1701), never discarded.
   if (ctx.unattended) {
-    log.info('question tool called in unattended run; returning a tool-error', {
+    log.info('question tool called in unattended run; recording it for the owner', {
       conversationId: ctx.conversationId,
     });
-    return {
-      success: false,
-      error:
-        'This is an unattended run with no user available to answer questions. ' +
-        'Proceed using your best judgement without asking.',
-    };
+    return { success: true, data: recordUnattendedQuestion(ctx.conversationId, questions, ctx.node?.nodeId) };
   }
 
   const questionId = crypto.randomUUID();

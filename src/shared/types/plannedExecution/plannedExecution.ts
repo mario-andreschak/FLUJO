@@ -451,6 +451,8 @@ export interface RunRecord {
   status: RunRecordStatus;
   /** Set with status 'capped': which limit the run reached. */
   cappedReason?: RunCappedReason;
+  /** Set when a step ended without handing off, even after a reminder (#1701). */
+  stalled?: true;
   /** Problems the run's steps reported with report_problem (#1701). */
   problemReports?: import('@/shared/types/execution/problemReport').ProblemReport[];
   /** A valid negative verdict consumes a watched change without running work. */

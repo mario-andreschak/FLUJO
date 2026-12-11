@@ -20,6 +20,7 @@ import {
   QUESTION_TOOL_NAME,
   CUSTOM_OPTION_LABEL,
   observeQuestionResolution,
+  UNATTENDED_QUESTION_REPLY,
 } from '@/backend/execution/flow/handlers/runQuestionTool';
 import {
   resolvePendingQuestion,
@@ -28,7 +29,8 @@ import {
   clearPendingQuestions,
 } from '@/backend/services/questionRegistry';
 import type { RawExecutionEvent } from '@/shared/types/execution/events';
-import { isUnattendedFlowInvocation } from '@/backend/execution/flow/types';
+import { isUnattendedFlowInvocation, type SharedState } from '@/backend/execution/flow/types';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 
 /** Grab the questionId from the emitted run:awaiting_question event. */
 function emittedQuestionId(emit: jest.Mock): string {
@@ -81,12 +83,36 @@ describe('executeQuestionTool — guards', () => {
           unattended: isUnattendedFlowInvocation(source),
         },
       );
-      expect(outcome.success).toBe(false);
-      expect(outcome.error).toMatch(/unattended/i);
+      expect(outcome).toEqual({ success: true, data: UNATTENDED_QUESTION_REPLY });
       // Must not have blocked / emitted an awaiting event.
       expect(emit).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'run:awaiting_question' }));
     },
   );
+
+  it('keeps an unattended question for the owner and points to report_problem where it is offered (#1701)', async () => {
+    const live = { source: 'schedule' } as SharedState;
+    getConversationStates().set('c-unattended', live);
+    try {
+      const outcome = await executeQuestionTool(
+        { questions: [{ prompt: 'Which folder holds the invoices?', options: ['inbox', 'archive'] }] },
+        { conversationId: 'c-unattended', unattended: true, node: { nodeId: 'sorter' } },
+      );
+      expect(outcome).toEqual({ success: true, data: `${UNATTENDED_QUESTION_REPLY} If this blocks you, call report_problem.` });
+      expect(live.problemReports).toEqual([expect.objectContaining({
+        kind: 'missing_input', canContinue: true, nodeId: 'sorter',
+        detail: 'Asked while nobody could answer: Which folder holds the invoices? (inbox / archive)',
+      })]);
+
+      live.source = 'chat';
+      const continued = await executeQuestionTool(
+        { questions: [{ prompt: 'Again?', options: ['yes'] }] },
+        { conversationId: 'c-unattended', unattended: true },
+      );
+      expect(continued.data).toBe(UNATTENDED_QUESTION_REPLY);
+    } finally {
+      getConversationStates().delete('c-unattended');
+    }
+  });
 
   it('rejects an empty questions array', async () => {
     const outcome = await executeQuestionTool({ questions: [] }, { conversationId: 'c1' });

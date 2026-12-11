@@ -10,9 +10,14 @@ that look like keys, counts repeats, and keeps a bounded list per run that
 starts empty every run. A sub-agent's reports reach its parent's result and run.
 A saved top-level run files them as one ticket per conversation, rewritten on
 repeats; run history keeps them for every scheduled run; a ticket that cannot
-be filed never fails the run.
+be filed never fails the run. Nothing an unattended run says is dropped: a
+`question` nobody can answer is kept as a report, and a step that does not
+hand off even after its reminder marks the run `stalled` instead of passing
+as a success.
 
 Enforced by:
 - `__tests__/flow/reportProblemTool.test.ts`
 - `__tests__/flow/problemReportTickets.test.ts`
 - `__tests__/scheduler/approvalPolicy.test.ts`
+- `__tests__/flow/runQuestionTool.test.ts`
+- `__tests__/flow/injectedControlMessages.test.ts`

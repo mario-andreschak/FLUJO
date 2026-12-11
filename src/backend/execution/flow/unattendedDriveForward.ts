@@ -5,6 +5,7 @@ import type { SharedState } from '@/backend/execution/flow/types';
 import { flowService } from '@/backend/services/flow/index';
 import type { Flow } from '@/shared/types/flow';
 import { pushStepNotice } from './flujoControlMessage';
+import { addProblemReport, offersReportProblem } from './handlers/reportProblemTool';
 
 const log = createLogger('backend/execution/flow/unattendedDriveForward');
 
@@ -15,6 +16,39 @@ const log = createLogger('backend/execution/flow/unattendedDriveForward');
 const UNATTENDED_MAX_NUDGES = 1;
 
 export type UnattendedOutcome = 'advanced' | 'nudged' | 'complete';
+
+/**
+ * The reminder for a step that ended without handing off while nobody
+ * watches: it names the step's hand-off tools and, where offered, the way to
+ * report a blocker. Plain facts, no capitals (#1701).
+ */
+export function unattendedNudgeText(state: SharedState, forwardTargets: readonly string[]): string {
+  const handoffTools = Object.entries(state.handoffNameMap ?? {})
+    .filter(([, targetId]) => forwardTargets.includes(targetId))
+    .map(([toolName]) => toolName)
+    .sort();
+  const route = handoffTools.length > 0
+    ? `Hand off with one of your hand-off tools (${handoffTools.join(', ')}) when this step is done.`
+    : 'Hand off with one of your hand-off tools when this step is done.';
+  const report = offersReportProblem(state) ? ' If something blocks you, call report_problem and say what.' : '';
+  return 'You ended your turn without handing off. This run goes on without a person, so it cannot stop at this step. '
+    + `${route}${report} No one is waiting on this run; take the rounds you need within the limits shown.`;
+}
+
+/**
+ * A step that still did not hand off after its reminder: the run ends there,
+ * marked stalled and with a problem report, instead of passing as a success.
+ */
+function markStalled(state: SharedState, nodeId: string, label: unknown): void {
+  state.stalled = { nodeId };
+  const step = typeof label === 'string' && label.trim() ? `"${label.trim().slice(0, 80)}"` : 'A step';
+  addProblemReport(state, {
+    kind: 'other',
+    detail: `${step} ended without handing off, even after a reminder, so the run stopped there.`,
+    canContinue: false,
+    nodeId,
+  });
+}
 
 /**
  * Unattended drive-forward (issue #218). Called when a step returned
@@ -125,17 +159,13 @@ export async function unattendedDriveForward(
       log.info(
         `[Unattended] Process node ${nodeId} ended on plain text with ${forwardTargets.length} forward successors; nudging to hand off (attempt ${count + 1}/${UNATTENDED_MAX_NUDGES}).`,
       );
-      pushStepNotice(
-        state,
-        'unattended_nudge',
-        'You ended your turn without calling a tool or handing off, but this is an unattended run that cannot stop at this step. To continue you MUST call one of your handoff tools to route to the next step. If your work at this step is complete, hand off to the finishing/next step now.',
-        nodeId,
-      );
+      pushStepNotice(state, 'unattended_nudge', unattendedNudgeText(state, forwardTargets), nodeId);
       return 'nudged';
     }
     log.warn(
-      `[Unattended] Process node ${nodeId} still did not hand off after ${UNATTENDED_MAX_NUDGES} nudge(s); completing the run to avoid a loop.`,
+      `[Unattended] Process node ${nodeId} still did not hand off after ${UNATTENDED_MAX_NUDGES} nudge(s); ending the run as stalled.`,
     );
+    markStalled(state, nodeId, node.data?.label);
     return 'complete';
   }
 
