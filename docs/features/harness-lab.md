@@ -44,7 +44,7 @@ An experiment improves one instruction on one fixed model, and it needs a model 
 }
 ```
 
-A variant is a flow, optionally with every Process step moved to another model. It can run up to 200 examples across up to 8 variants, and `repeats` (1 to 10) runs every case that many times, to show how much results move by chance. Repeats take turns across variants, so a provider that slows down for a while slows every variant. A case can name a `group`, counted together in the summary, and a `source` (`chat`, `api`, `schedule`, `trigger`, `subflow`, `mcp` or `internal`): anything but `chat` and `api` runs as nobody watching, as a schedule would. `maxModelCallsPerCase` may go up to the step's turn budget of 255. Each case is checked by fixed rules only:
+A variant is a flow, optionally with every Process step moved to another model, and optionally at a `guidance` level (`full` or `light`, see [guidance levels](flows/guidance-levels.md)) instead of the one each model gets; neither is saved. It can run up to 200 examples across up to 8 variants, and `repeats` (1 to 10) runs every case that many times, to show how much results move by chance. Repeats take turns across variants, so a provider that slows down for a while slows every variant. A case can name a `group`, counted together in the summary, and a `source` (`chat`, `api`, `schedule`, `trigger`, `subflow`, `mcp` or `internal`): anything but `chat` and `api` runs as nobody watching, as a schedule would. `maxModelCallsPerCase` may go up to the step's turn budget of 255. Each case is checked by fixed rules only:
 
 | Check | Passes when |
 |---|---|
