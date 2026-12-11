@@ -26,6 +26,8 @@ const opus: Model = {
 function showModel(metadata: Partial<Model> = {}) {
   const onSave = jest.fn(async (saved: Model) => ({ success: true, model: saved }));
   render(<ThemeProvider theme={createTheme()}><ModelModal open model={{ ...opus, ...metadata }} onSave={onSave} onClose={jest.fn()} /></ThemeProvider>);
+  const showAdvanced = screen.queryByRole('button', { name: 'Show advanced options' });
+  if (showAdvanced) fireEvent.click(showAdvanced);
   return onSave;
 }
 
