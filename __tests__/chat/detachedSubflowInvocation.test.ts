@@ -197,7 +197,10 @@ describe('executeDetachedSubflowStart', () => {
     expect(started.data).toMatchObject({ childConversationId: prep.lanes![0].conversationId, parentConversationId: 'conv-parent' });
     expect((await getTask(handle.taskId))!.originLogicalRunId).toBe('parent-run-1');
     expect(prep.abortSignal).toBe(detachedJobRegistry.get(handle.taskId)!.controller.signal);
-    expect(prep.lanes![0].input).toEqual({ prompt: 'crunch the numbers' });
+    // The job is told its runtime limit with its task (#1701), and the parent sees it on the handle.
+    expect(prep.lanes![0].input).toEqual({ prompt: 'crunch the numbers\n\n[FLUJO] You run as a background job. It stops after 30 min if you have not finished by then.' });
+    expect(started.data).toMatchObject({ elapsedMinutes: 0, stopsAfterMinutes: 30 });
+    expect(polled.data).toMatchObject({ stopsAfterMinutes: 30 });
 
     child.resolve({ success: true, outputText: 'the answer is 42' });
     await detachedJobRegistry.get(handle.taskId)?.promise;
@@ -219,7 +222,7 @@ describe('executeDetachedSubflowStart', () => {
     // The worker is launched without being awaited, so let the job settle first.
     await detachedJobRegistry.get((started.data as { taskId: string }).taskId)?.promise;
     const prep = runSubflowLanesMock.mock.calls[0][0] as SubflowNodePrepResult;
-    expect(prep.lanes![0].input).toEqual({ prompt: 'default task' });
+    expect(prep.lanes![0].input).toEqual({ prompt: 'default task\n\n[FLUJO] You run as a background job. It stops after 30 min if you have not finished by then.' });
   });
 
   it('records a child failure as failed/child-error instead of throwing', async () => {

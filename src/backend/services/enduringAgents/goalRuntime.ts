@@ -169,7 +169,10 @@ export function projectPersonaGoalOutcome(
   };
 }
 
-function roundPrompt(root: PersonaWorkItem, task: PersonaWorkItem, records: PersonaWorkItem[]): string {
+/** The round limits that can stop this goal, so the Persona plans to them (#1701). */
+interface RoundLimits { round: number; maxRounds?: number; today: number; perDay: number }
+
+function roundPrompt(root: PersonaWorkItem, task: PersonaWorkItem, records: PersonaWorkItem[], limits: RoundLimits): string {
   return [
     'Advance this ongoing Persona goal autonomously. Perform concrete useful work, verify results, and preserve the next step.',
     'When available, call report_activity_outcome before finishing. succeeded means this round/task succeeded, not that the entire goal is done. Set goal_achieved:true only in a goal round after verifying all success criteria and completing all goal tasks. For ongoing responsibilities without a finite end, leave goal_achieved false.',
@@ -177,6 +180,7 @@ function roundPrompt(root: PersonaWorkItem, task: PersonaWorkItem, records: Pers
     'If this immutable Flow does not expose report_activity_outcome, include a legacy outcome tag in your final assistant output instead: <persona_activity_outcome>{"resolution":"partial","summary":"Describe actual verified progress","nextAction":"Describe the next concrete action","goalAchieved":false}</persona_activity_outcome>. Replace the example values with your actual outcome; use camelCase nextAction, blockerKind, retryAfterMs, and goalAchieved in this legacy JSON. Use succeeded only for a successful round/task and goalAchieved:true only for verified completion of the entire goal.',
     `Goal ID: ${root.id}`,
     `Goal: ${root.title}`,
+    `Round ${limits.round}${limits.maxRounds !== undefined ? ` of ${limits.maxRounds}` : ''}; round ${limits.today} of ${limits.perDay} allowed today.`,
     root.description ? `Goal details: ${root.description.slice(0, 10_000)}` : '',
     `Success criteria: ${root.goal!.successCriteria}`,
     root.goal!.completionPolicy === 'until_stopped'
@@ -405,7 +409,8 @@ async function reserveRound(personaId: string): Promise<PersonaWorkItem | null> 
           pendingTaskId: task.id,
           pendingAttemptKey: attemptKey,
           pendingDispatchId: personaFlowDispatchId(personaId, attemptKey),
-          pendingPrompt: roundPrompt(root, task, records),
+          pendingPrompt: roundPrompt(root, task, records,
+            { round, maxRounds: goal.maxRounds, today: goal.roundsInWindow + 1, perDay: goal.maxRoundsPerDay }),
           pendingPriority: task.priority,
           pendingRoundCause: roundCause,
           ...(goal.pendingRoundControlId

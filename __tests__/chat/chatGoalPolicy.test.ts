@@ -39,7 +39,8 @@ describe('the goal turn the agent receives', () => {
     expect(first).toContain('end your reply with the line GOAL ACHIEVED');
     expect(first).toContain('GOAL BLOCKED:');
     expect(first).not.toContain('took no action');
-    expect(chatGoalTurnText(goal({ quietRounds: 1 }), 3)).toMatch(/^Goal \(round 3\):[\s\S]*Your last reply took no action\./);
+    expect(chatGoalTurnText(goal({ quietRounds: 1 }), 3)).toMatch(/^Goal \(round 3\):[\s\S]*Your last reply took no action; the goal pauses after 3 in a row\./);
+    expect(chatGoalTurnText(goal({ quietRounds: 2 }), 4)).toContain('Your last 2 replies took no action; the goal pauses after 3 in a row.');
   });
 });
 

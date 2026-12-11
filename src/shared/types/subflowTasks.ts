@@ -56,6 +56,8 @@ export interface SubflowTaskRecord extends SubflowTaskHandle {
   failureReason?: 'child-error' | 'cancelled' | 'process-restart' | 'timeout';
   expiresAt?: number;
   cancelRequestedAt?: number;
+  /** The runtime limit the job started with; missing for older jobs and jobs with no limit. */
+  maxRuntimeMs?: number;
 }
 
 export interface SubflowTaskSettings {

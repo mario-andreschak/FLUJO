@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'crypto';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { SubflowTaskRecord } from '@/shared/types/subflowTasks';
 import { getTask, listTasks } from '@/backend/services/subflowTasks';
+import { taskTiming, type TaskTiming } from '@/backend/services/subflowTasks/timing';
 import { flowService } from '@/backend/services/flow';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { FlowExecutor } from './FlowExecutor';
@@ -48,7 +49,7 @@ export function buildSubflowCommunicationTools(): ToolDefinition[] {
   ];
 }
 
-interface AgentRef {
+interface AgentRef extends Partial<TaskTiming> {
   conversationId: string;
   relation: 'parent' | 'child';
   name?: string;
@@ -89,6 +90,7 @@ async function familyOf(conversationId: string, state: SharedState): Promise<Age
       conversationId: task.childConversationId, relation: 'child', taskId: task.taskId,
       name: task.flowName ?? nameOf(live) ?? task.flowId,
       status: TERMINAL_TASKS.has(task.status) ? task.status : live?.status ?? task.status,
+      ...taskTiming(task),
     });
   }
   return [...family.values()];
