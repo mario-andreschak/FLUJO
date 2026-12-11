@@ -349,7 +349,7 @@ class ModelService {
         return { success: false, error: 'Provider is required' };
       }
 
-      const configurationError = validateModelConfiguration(model, existingModel);
+      const configurationError = validateModelConfiguration(model);
       if (configurationError) {
         return { success: false, error: configurationError };
       }
