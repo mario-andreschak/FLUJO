@@ -3,7 +3,7 @@
   "hotspots": [
     {
       "file": "src/backend/execution/flow/runFlow.ts",
-      "maxLines": 2019,
+      "maxLines": 2010,
       "modules": [
         "src/backend/execution/flow/runFlowContract.ts",
         "src/backend/execution/flow/runFlowEvents.ts",
@@ -24,7 +24,8 @@
         "src/backend/execution/flow/runTurnAdmission.ts",
         "src/backend/execution/flow/stepToolResults.ts",
         "src/backend/execution/flow/flujoControlMessage.ts",
-        "src/backend/execution/flow/toolRoundNotice.ts"
+        "src/backend/execution/flow/toolRoundNotice.ts",
+        "src/backend/execution/flow/runPassGuard.ts"
       ]
     },
     {

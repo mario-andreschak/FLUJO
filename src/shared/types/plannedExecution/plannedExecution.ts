@@ -435,6 +435,10 @@ export interface PlannedExecutionsFile {
 // state, distinct from 'error', so run history shows it apart from a failure.
 export type RunRecordStatus = 'completed' | 'error' | 'skipped' | 'needs_approval' | 'capped';
 
+/** Why a run stopped at a limit: a step used all its rounds, or the run kept
+ *  passing between steps without tool work (#1701). Both end with a summary. */
+export type RunCappedReason = 'maxTurns' | 'runLimit';
+
 /** One entry in an execution's run history (ring buffer, newest last). */
 export interface RunRecord {
   runId: string;
@@ -445,6 +449,8 @@ export interface RunRecord {
   firedAt: string;
   finishedAt?: string;
   status: RunRecordStatus;
+  /** Set with status 'capped': which limit the run reached. */
+  cappedReason?: RunCappedReason;
   /** A valid negative verdict consumes a watched change without running work. */
   conditionRejected?: boolean;
   /** Short human-readable description of what fired ("Schedule", "Webhook", ...). */

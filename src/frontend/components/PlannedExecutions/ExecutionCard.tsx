@@ -59,6 +59,7 @@ const statusColor = (status: RunRecordStatus) => {
     case 'completed': return 'success.main';
     case 'error': return 'error.main';
     case 'skipped': return 'warning.main';
+    case 'capped': return 'info.main';
     default: return 'transparent';
   }
 };
@@ -78,8 +79,17 @@ const runStatusLabel = (status: RunRecordStatus, t: Translator) => {
     case 'completed': return t('automations.card.status.completed');
     case 'error': return t('automations.card.status.error');
     case 'skipped': return t('automations.card.status.skipped');
+    case 'capped': return t('automations.card.status.capped');
     default: return t('automations.card.status.running');
   }
+};
+
+/** Why a capped run stopped, in words; nothing for any other run. */
+const cappedReasonText = (record: RunRecord, t: Translator) => {
+  if (record.status !== 'capped') return undefined;
+  return record.cappedReason === 'runLimit'
+    ? t('automations.card.capped.runLimit')
+    : t('automations.card.capped.maxTurns');
 };
 
 /**
@@ -266,7 +276,9 @@ const ExecutionCard = ({
       ? muiTheme.palette.error.main
       : lastRun?.status === 'skipped'
         ? muiTheme.palette.warning.main
-        : muiTheme.palette.primary.main;
+        : lastRun?.status === 'capped'
+          ? muiTheme.palette.info.main
+          : muiTheme.palette.primary.main;
 
   return (
     <Paper
@@ -837,6 +849,11 @@ const ExecutionCard = ({
                     {record.error}
                   </Typography>
                 )}
+                {cappedReasonText(record, t) && (
+                  <Typography variant="body2" color="info.main">
+                    {cappedReasonText(record, t)}
+                  </Typography>
+                )}
                 {record.outputText && (
                   <Typography
                     variant="body2"
@@ -921,6 +938,11 @@ const ExecutionCard = ({
               {detail.error && (
                 <Typography variant="body2" color="error" sx={{ mb: 1.5, whiteSpace: 'pre-wrap' }}>
                   {detail.error}
+                </Typography>
+              )}
+              {cappedReasonText(detail, t) && (
+                <Typography variant="body2" color="info.main" sx={{ mb: 1.5 }}>
+                  {cappedReasonText(detail, t)}
                 </Typography>
               )}
               {detail.outputText ? (

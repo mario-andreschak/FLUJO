@@ -3486,6 +3486,7 @@ export class SchedulerService {
       // A capped run (issue #253) is success-like: it produced a forced summary,
       // so record it distinctly ('capped') rather than collapsing it into 'error'.
       status: result.status === 'completed' ? 'completed' : result.status === 'capped' ? 'capped' : 'error',
+      ...(result.status === 'capped' ? { cappedReason: result.sharedState?.cappedReason ?? 'maxTurns' } : {}),
       triggerSummary: payload.summary,
       outputText: this.truncateOutput(result.outputText),
       usage: result.usage,

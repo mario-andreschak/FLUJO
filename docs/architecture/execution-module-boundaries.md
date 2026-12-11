@@ -113,6 +113,7 @@ client and transport registries.
 | `runUsage.ts` | Token usage totals and the usage event | A call without reported usage is counted as not reported. |
 | `unattendedDriveForward.ts` | Pushing an unattended run on after a plain-text answer | Unchanged decision rules (#218). |
 | `flujoControlMessage.ts` | Every message FLUJO adds to steer a step (repeat hint, unattended nudge, turn-limit landing) and the `model.steering` statistic for each nudge or retry (#1701) | Messages are `injected` and carry the step id, so isolated and latest-message steps receive them after their own tool round; `flujoNotice` keeps them out of the person's corrections. Counting never affects the run. |
+| `runPassGuard.ts` | The run-level limit: how many passes without tool work a run may take and how many passes in all, both scaled to the flow's steps and round budgets; the calm landing at that limit, and after a runtime that used every round of its own tool loop (#1701) | A pass after tool work restarts the idle count; every new run starts from zero. Reaching a limit asks the current step once more, without tools, for a summary and ends `capped`; if no summary comes within three passes the run still ends `capped`, never as an error. |
 | `stagedHandoff.ts` | Finding a staged hand-off and its unanswered calls | Pure. |
 | `personaActivityState.ts` | Installing a new Persona Activity snapshot | Only when a new Activity rebuilds the prompt prefix. |
 | `runFlowEvents.ts` | Announcing finished runs on the flow-run event bus | Fire and forget. |

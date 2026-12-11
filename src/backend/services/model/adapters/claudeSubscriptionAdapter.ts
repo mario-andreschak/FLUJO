@@ -1864,7 +1864,9 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
             const errorResult = message.is_error ? (message as { result?: string }).result : undefined;
             const rawDetail = Array.isArray(errs) && errs.length ? errs.join('; ')
               : errorResult?.trim() || (message.is_error ? 'SDK reported an error result' : message.subtype);
-            const detail = apiKey ? rawDetail.split(apiKey).join('[credential redacted]') : rawDetail;
+            const redacted = apiKey ? rawDetail.split(apiKey).join('[credential redacted]') : rawDetail;
+            // The run loop lands a step whose rounds ran out calmly; it reads the subtype from this text.
+            const detail = message.subtype === 'error_max_turns' && !redacted.includes('max_turns') ? `${redacted} (error_max_turns)` : redacted;
             throw claudeTerminalError(`Claude subscription run failed: ${detail}`, message, limitResetsAt);
           }
           await watcher.poll();

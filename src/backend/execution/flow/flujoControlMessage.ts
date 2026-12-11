@@ -6,6 +6,10 @@ import type { StatisticsSnapshot } from '@/shared/types/statistics';
 import { createStatisticsEvent, recordStatisticsEvent } from '@/backend/services/statistics';
 import type { SharedState } from './types';
 import { GRACEFUL_CAP_SUMMARY_INSTRUCTION, GRACEFUL_CAP_TOOL_RESULT } from './handlers/gracefulCap';
+import { appendRawForState } from './conversationLog';
+import { createLogger } from '@/utils/logger';
+
+const log = createLogger('backend/execution/flow/flujoControlMessage');
 
 /**
  * A message FLUJO adds to steer the running step. It is `injected`, so a step
@@ -78,13 +82,15 @@ export function pushStepNotice(
 }
 
 /**
- * The turn-limit landing (#253): every pending call gets a result saying it
+ * A limit landing (#253, #1701): every pending call gets a result saying it
  * did not run, then one notice asks for the closing summary. The notice comes
  * last and is injected, so the step keeps its tool round on the wire.
  */
-export function turnLimitMessages(
+export function limitLandingMessages(
+  kind: Extract<FlujoNoticeKind, 'turn_limit' | 'run_limit'>,
+  instruction: string,
   pendingCalls: readonly OpenAI.ChatCompletionMessageToolCall[],
-  nodeId: string,
+  nodeId: string | undefined,
 ): FlujoChatMessage[] {
   const now = Date.now();
   return [
@@ -94,8 +100,26 @@ export function turnLimitMessages(
       tool_call_id: call.id,
       content: GRACEFUL_CAP_TOOL_RESULT,
       timestamp: now,
-      processNodeId: nodeId,
+      ...(nodeId ? { processNodeId: nodeId } : {}),
     })),
-    flujoControlMessage('turn_limit', GRACEFUL_CAP_SUMMARY_INSTRUCTION, nodeId, now + 1),
+    flujoControlMessage(kind, instruction, nodeId, now + 1),
   ];
+}
+
+/** The turn-limit landing of a step that used its whole round budget. */
+export function turnLimitMessages(
+  pendingCalls: readonly OpenAI.ChatCompletionMessageToolCall[],
+  nodeId: string,
+): FlujoChatMessage[] {
+  return limitLandingMessages('turn_limit', GRACEFUL_CAP_SUMMARY_INSTRUCTION, pendingCalls, nodeId);
+}
+
+/** Saves a landing's messages to the conversation log; a failed write never stops the landing. */
+export async function logLandingMessages(state: SharedState, messages: FlujoChatMessage[]): Promise<void> {
+  if (state.ephemeral || messages.length === 0) return;
+  try {
+    await appendRawForState(state, messages.map((message) => ({ type: 'message', message, messageOrigin: 'internal' })));
+  } catch (error) {
+    log.warn(`Failed to append limit-landing messages to the log for ${state.conversationId}`, error);
+  }
 }
