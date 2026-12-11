@@ -43,6 +43,10 @@ FLUJO decides automatically, and the first rule that matches wins:
 6. **A newer version of a measured family** on the same route (for example
    claude-opus-6 after Opus 5.5) gets Light too, and the monthly check
    measures it.
+   A generation's smallest model covers its larger siblings: once Haiku 5.5
+   holds up with Light on a route, Sonnet 5.5 and Opus 5.5 on that route get
+   Light too (and GPT-6 Luna covers Terra and Sol). The small models are where
+   the old failures happened, so they are the harder test.
 7. **Everything else** gets Full.
 
 Until the first measuring round is recorded, every model gets Full.

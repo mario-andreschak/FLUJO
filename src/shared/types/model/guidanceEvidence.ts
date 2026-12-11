@@ -41,6 +41,14 @@ export interface GuidanceEvidenceRow {
   lowestEffort: ModelReasoningEffort;
   /** True when runs with no Effort set were measured too. */
   measuredWithoutEffort: boolean;
+  /**
+   * Larger families of the same generation on the same route group that this
+   * row covers: Light measured on a generation's smallest model (where #1190
+   * and #1191 failed) holds for its larger siblings, such as claude-haiku 5.5
+   * covering claude-sonnet and claude-opus 5.5, or gpt-luna 6 covering
+   * gpt-terra and gpt-sol 6. Only that exact version, never a newer one.
+   */
+  covers: readonly string[];
   run: GuidanceEvidenceRun;
 }
 

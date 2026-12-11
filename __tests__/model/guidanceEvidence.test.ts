@@ -10,6 +10,10 @@ function problems(row: GuidanceEvidenceRow): string[] {
   const found: string[] = [];
   if (!/^[a-z]+(?:-[a-z]+)+$/.test(row.family)) found.push('family is not a lower-case family name such as claude-opus');
   if (!row.version.every((part) => Number.isInteger(part) && part >= 0)) found.push('version is not whole numbers');
+  if (row.covers.some((family) => family === row.family || !/^[a-z]+(?:-[a-z]+)+$/.test(family)) || new Set(row.covers).size !== row.covers.length) {
+    found.push('covers must name other families, once each');
+  }
+  if (row.covers.some((family) => family.split('-')[0] !== row.family.split('-')[0])) found.push('covers must stay with the same maker');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(run.date) || Number.isNaN(Date.parse(run.date))) found.push('date is not YYYY-MM-DD');
   if (!/^[0-9a-f]{7,40}$/.test(run.commit)) found.push('commit is not a git hash');
   for (const rate of [run.lightPassRate, run.fullPassRate]) {
@@ -37,13 +41,15 @@ describe('guidance evidence rows (#1701)', () => {
 
   it('rejects a row that does not meet the rule', () => {
     const row: GuidanceEvidenceRow = {
-      family: 'claude-opus', version: [5, 5], routeGroup: 'direct', lowestEffort: 'medium', measuredWithoutEffort: true,
+      family: 'claude-opus', version: [5, 5], routeGroup: 'direct', lowestEffort: 'medium', measuredWithoutEffort: true, covers: ['claude-opus', 'gpt-sol'],
       run: {
         date: '2026-12-12', commit: 'abc1234', lightPassRate: 0.9, fullPassRate: 0.95,
         lightMinusFull: [-0.09, -0.01], wobble: [-0.03, 0.03], crashRounds: [19, 20], costPerPassedCase: { light: 0.02, full: 0.01 },
       },
     };
     expect(problems(row)).toEqual([
+      'covers must name other families, once each',
+      'covers must stay with the same maker',
       'Light minus Full falls below the wobble of Full against itself',
       'not every crash and cancel round passed at Light (at least 20)',
       'cost per passed case rose with Light',

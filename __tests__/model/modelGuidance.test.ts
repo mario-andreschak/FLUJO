@@ -9,10 +9,10 @@ const run = {
   lightMinusFull: [-0.02, 0.04], wobble: [-0.03, 0.03], crashRounds: [20, 20], costPerPassedCase: { light: 0.01, full: 0.012 },
 } as const;
 const opusRow: GuidanceEvidenceRow = {
-  family: 'claude-opus', version: [5, 5], routeGroup: 'direct', lowestEffort: 'medium', measuredWithoutEffort: true, run,
+  family: 'claude-opus', version: [5, 5], routeGroup: 'direct', lowestEffort: 'medium', measuredWithoutEffort: true, covers: [], run,
 };
 const solCodexRow: GuidanceEvidenceRow = {
-  family: 'gpt-sol', version: [6, 0], routeGroup: 'codex', lowestEffort: 'medium', measuredWithoutEffort: true, run,
+  family: 'gpt-sol', version: [6, 0], routeGroup: 'codex', lowestEffort: 'medium', measuredWithoutEffort: true, covers: [], run,
 };
 const evidence = [opusRow, solCodexRow];
 
@@ -75,6 +75,31 @@ describe('guidance level, first match wins (#1701)', () => {
   it('honours the person\'s choice of Full', () => {
     expect(resolveModelGuidance(model({ name: 'claude-opus-5-5', provider: 'anthropic', adapter: 'anthropic', guidance: 'full' }), [], evidence))
       .toEqual({ level: 'full', reason: { kind: 'choice' } });
+  });
+
+  it('lets a generation\'s smallest measured model cover its larger siblings, only in that generation and route group', () => {
+    const haiku: GuidanceEvidenceRow = { ...opusRow, family: 'claude-haiku', covers: ['claude-sonnet', 'claude-opus'] };
+    const luna: GuidanceEvidenceRow = { ...solCodexRow, family: 'gpt-luna', covers: ['gpt-terra', 'gpt-sol'] };
+    const level = (fields: Partial<Model> & Pick<Model, 'name'>) => resolveModelGuidance(model(fields), [], [haiku, luna]);
+    const anthropic = { provider: 'anthropic', adapter: 'anthropic' } as const;
+    const codex = { provider: 'codex', adapter: 'codex-cli' } as const;
+
+    expect(level({ name: 'claude-haiku-5-5', ...anthropic })).toEqual({ level: 'light', reason: { kind: 'measured', evidence: haiku } });
+    expect(level({ name: 'claude-opus-5-5', ...anthropic })).toEqual({ level: 'light', reason: { kind: 'covered', evidence: haiku } });
+    expect(level({ name: 'anthropic/claude-sonnet-5.5', provider: 'openrouter' })).toEqual({ level: 'light', reason: { kind: 'covered', evidence: haiku } });
+    expect(level({ name: 'gpt-6-sol', ...codex })).toEqual({ level: 'light', reason: { kind: 'covered', evidence: luna } });
+
+    // Another generation, another route group, or a family the row does not name: Full.
+    expect(level({ name: 'claude-opus-6', ...anthropic }).reason).toEqual({ kind: 'notMeasured' });
+    expect(level({ name: 'claude-sonnet-5', ...anthropic }).reason).toEqual({ kind: 'notMeasured' });
+    expect(level({ name: 'claude-opus-5-5', provider: 'codex', adapter: 'codex-cli' }).reason).toEqual({ kind: 'notMeasured' });
+    expect(level({ name: 'claude-fable-5-5', ...anthropic }).reason).toEqual({ kind: 'notMeasured' });
+    expect(level({ name: 'openai/gpt-6.1-terra', provider: 'openrouter' }).reason).toEqual({ kind: 'notMeasured' });
+    expect(level({ name: 'gpt-6-sol', provider: 'openrouter' }).reason).toEqual({ kind: 'notMeasured' });
+    expect(level({ name: 'opus', provider: 'claude-subscription', adapter: 'claude-cli' }).reason).toEqual({ kind: 'notMeasured' });
+
+    // Effort below the level measured still means Full.
+    expect(level({ name: 'claude-opus-5-5', ...anthropic, reasoningEffort: 'low' })).toEqual({ level: 'full', reason: { kind: 'belowMeasuredEffort', evidence: haiku } });
   });
 
   it('gives every model Full while no evidence is recorded', () => {

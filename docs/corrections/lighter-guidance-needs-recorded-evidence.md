@@ -7,6 +7,14 @@ place; small, local and unknown models keep Full, and a row in
 `guidanceEvidence.ts` names the date, commit and numbers of the round behind it
 and must meet the decision rule.
 
+Smallest sibling covers the generation: Light measured on a generation's
+smallest model on a route group covers its larger siblings of that same
+generation on that route group, listed in the row's `covers` (claude-haiku 5.5
+covers claude-sonnet and claude-opus 5.5; gpt-luna 6 covers gpt-terra and
+gpt-sol 6), because #1190 and #1191 failed on exactly those small models. It
+never reaches another version, another route group or a family the row does not
+name, and Effort below the level measured still means Full.
+
 Enforced by:
 - `__tests__/model/modelGuidance.test.ts`
 - `__tests__/model/guidanceEvidence.test.ts`
