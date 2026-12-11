@@ -23,7 +23,8 @@
         "src/backend/execution/flow/runStateSetup.ts",
         "src/backend/execution/flow/runTurnAdmission.ts",
         "src/backend/execution/flow/stepToolResults.ts",
-        "src/backend/execution/flow/flujoControlMessage.ts"
+        "src/backend/execution/flow/flujoControlMessage.ts",
+        "src/backend/execution/flow/toolRoundNotice.ts"
       ]
     },
     {

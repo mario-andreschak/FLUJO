@@ -613,6 +613,8 @@ async function buildTurnMessages(
     `You are ${participant.name}${participant.role === 'moderator' ? ', the moderator' : ''}.`,
     `Meeting: ${meeting.title}`,
     `Participants: ${roster}`,
+    `Rounds: at most ${meeting.policy.maxRounds} discussion rounds`
+      + `${meeting.policy.moderatorMode !== 'none' && meeting.moderatorParticipantId ? ', plus the moderator\'s opening and closing' : ''}.`,
     round.number === 1 || participant.lastDeliveredSeq < 0
       ? `Opening brief:\n${meeting.openingPrompt}`
       : undefined,

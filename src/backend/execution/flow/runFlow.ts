@@ -56,6 +56,7 @@ import { isCancelledByAncestry, isConversationDeleted } from '@/backend/executio
 import { buildConversationTitle, isDefaultConversationTitle } from '@/utils/shared/conversationTitle';
 import { setElicitationContext, clearElicitationContext } from '@/backend/services/mcp/elicitationContext';
 import { countStepNotice, pushStepNotice, turnLimitMessages } from './flujoControlMessage';
+import { withToolRoundNotice } from './toolRoundNotice';
 import { isMeetingTurnSilent } from '@/backend/execution/flow/handlers/meetingTools';
 import { DEFAULT_AGENTIC_MAX_TURNS } from '@/shared/types/model/model';
 import {
@@ -516,7 +517,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
       const messages: FlujoChatMessage[] = result.value.toolCallMessages.map(msg => ({
         ...msg, id: crypto.randomUUID(), timestamp: Date.now(), processNodeId: sharedState.currentNodeId,
       }));
-      sharedState.messages.push(...messages);
+      sharedState.messages.push(...withToolRoundNotice(messages, sharedState, nodeTurnCounts));
       applyRepeatGuard(result.value.processedToolCalls);
       FlowExecutor.conversationStates.set(effectiveConvId, sharedState);
       emitNewMessages();
@@ -754,8 +755,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
           log.info(`[Debug Step] Executing ${callsToExecute.length} pending tool call(s) for conv ${effectiveConvId}.`);
           const toolProcessingResult = await processToolCallsRecoverably({
             toolCalls: callsToExecute, toolNameMap: sharedState.toolNameMap, offeredToolNames: sharedState.offeredToolNames, emit,
-            // Run-resource auto-capture: ephemeral (subflow-child) runs never
-            // write resources — same policy as persistConversationState.
+            // Ephemeral runs never write run resources, like persistConversationState.
             conversationId: sharedState.ephemeral ? undefined : sharedState.conversationId,
             runId: logicalRunId,
             node: sharedState.currentNodeId ? { nodeId: sharedState.currentNodeId } : undefined,

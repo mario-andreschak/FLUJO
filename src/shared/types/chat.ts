@@ -210,6 +210,12 @@ export type FlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
   clock?: string;
 
   /**
+   * The reply before this message stopped at its output limit. The model is told
+   * so with this message, since a tool call that reply was writing never ran.
+   */
+  afterCutOff?: true;
+
+  /**
    * Display-only: this reply is complete as far as it goes, but stopped early
    * because it reached the model's output length limit. The chat shows a soft
    * notice instead of an error; never sent to a model.

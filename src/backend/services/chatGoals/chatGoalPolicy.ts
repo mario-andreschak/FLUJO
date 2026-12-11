@@ -54,7 +54,8 @@ export function chatGoalTurnText(goal: Pick<ChatGoal, 'text' | 'quietRounds'>, r
       : 'Keep going: take the next useful step toward the goal and check what it did.',
   ];
   if (goal.quietRounds > 0) {
-    lines.push('Your last reply took no action. Do something concrete now, for example with your tools, or say what blocks you.');
+    lines.push(`Your last ${goal.quietRounds === 1 ? 'reply' : `${goal.quietRounds} replies`} took no action; the goal pauses after `
+      + `${CHAT_GOAL_QUIET_ROUNDS} in a row. Do something concrete now, for example with your tools, or say what blocks you.`);
   }
   lines.push(
     `When the goal is met and you have checked it, end your reply with the line ${GOAL_ACHIEVED_LINE}.`,

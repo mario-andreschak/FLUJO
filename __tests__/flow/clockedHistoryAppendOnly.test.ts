@@ -16,6 +16,17 @@ import type { Model } from '@/shared/types/model';
 import { StorageKey } from '@/shared/types/storage';
 
 let mockModels: Model[] = [];
+jest.mock('@/backend/services/mcp', () => {
+  const known: Record<string, unknown> = {
+    callTool: async () => ({ success: true, data: { content: [{ type: 'text', text: 'still running' }] } }),
+    loadServerConfigs: async () => [{ name: 'srv' }],
+    setNodeRoots: () => undefined,
+    getClient: () => ({}),
+    getClientGeneration: () => 0,
+    getToolSchemaHash: () => undefined,
+  };
+  return { mcpService: new Proxy(known, { get: (target, name: string) => target[name] ?? (async () => ({})) }) };
+});
 jest.mock('@/backend/services/model', () => ({
   modelService: {
     getModel: async (id: string) => mockModels.find((model) => model.id === id) ?? null,
@@ -30,11 +41,14 @@ jest.mock('@/backend/execution/flow/validateFlowForRun', () => ({
 
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { clockLine } from '@/backend/execution/flow/messageClock';
+import { ToolHandler } from '@/backend/execution/flow/handlers/ToolHandler';
+import { encodeToolName } from '@/backend/execution/flow/handlers/toolNamespace';
 import { saveItem } from '@/utils/storage/backend';
 
 jest.setTimeout(60_000);
 
-type Sent = { messages: Array<{ role: string; content: unknown }> };
+type Sent = { model: string; messages: Array<{ role: string; content: unknown }> };
+const CHECK = encodeToolName('srv', 'check_status');
 
 function node(id: string, type: string, properties: Record<string, unknown> = {}): FlowNode {
   return { id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } } as FlowNode;
@@ -56,6 +70,17 @@ describe('the conversation sent to the model only grows at its end', () => {
         requests.push(body);
         replies++;
         const usage = { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 };
+        const toolRounds = body.messages.filter((message: { role: string }) => message.role === 'tool').length;
+        if (body.model === 'looping' && toolRounds < 3) {
+          const call = { index: 0, id: `call_${toolRounds}`, type: 'function', function: { name: CHECK, arguments: '{}' } };
+          response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+          const chunk = (choices: unknown[], extra = {}) => `data: ${JSON.stringify({ id: `c${replies}`, object: 'chat.completion.chunk', created: 1, model: 'looping', choices, ...extra })}\n\n`;
+          response.write(chunk([{ index: 0, delta: { role: 'assistant', tool_calls: [call] }, finish_reason: null }]));
+          response.write(chunk([{ index: 0, delta: {}, finish_reason: 'tool_calls' }]));
+          response.write(chunk([], { usage }));
+          response.end('data: [DONE]\n\n');
+          return;
+        }
         if (body.stream) {
           response.writeHead(200, { 'Content-Type': 'text/event-stream' });
           const chunk = (choices: unknown[], extra = {}) => `data: ${JSON.stringify({ id: `c${replies}`, object: 'chat.completion.chunk', created: 1, model: 'steady', choices, ...extra })}\n\n`;
@@ -74,8 +99,8 @@ describe('the conversation sent to the model only grows at its end', () => {
       });
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    mockModels = [{ id: 'steady', name: 'steady', provider: 'openai', adapter: 'openai', ApiKey: 'loopback-fixture-key',
-      baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1` } as Model];
+    mockModels = ['steady', 'looping'].map((id) => ({ id, name: id, provider: 'openai', adapter: 'openai', ApiKey: 'loopback-fixture-key',
+      baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1` } as Model));
     previousDataDir = process.env.FLUJO_DATA_DIR;
     dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-append-only-'));
     process.env.FLUJO_DATA_DIR = dataDir;
@@ -124,5 +149,39 @@ describe('the conversation sent to the model only grows at its end', () => {
     expect(request2.messages.at(-1)).toEqual({ role: 'user', content: `And tomorrow?\n\n${clockLine(second)}` });
     // The frozen system prompt carries no time at all.
     expect(JSON.stringify(request2.messages.filter((message) => message.role === 'system'))).not.toContain('[FLUJO] Sent');
+  });
+
+  it('shows the real tool budget in its last tenth on that round\'s last tool result, and still only appends', async () => {
+    jest.spyOn(ToolHandler, 'processMCPNodes').mockImplementation(async () => ({
+      success: true,
+      value: { availableTools: [{ name: CHECK, originalName: 'check_status', server: 'srv', description: 'Status of the job.', inputSchema: { type: 'object', properties: {} } }] },
+    }));
+    const flow = {
+      id: 'budgeted', name: 'budgeted',
+      nodes: [
+        node('start', 'start'),
+        node('step', 'process', { boundModel: 'looping', promptTemplate: 'Wait for the job.', maxTurns: 4 }),
+        node('tools', 'mcp', { boundServer: 'srv', enabledTools: ['check_status'] }),
+      ],
+      edges: [
+        { id: 'e', source: 'start', target: 'step', data: { edgeType: 'standard' } },
+        { id: 't', source: 'step', target: 'tools', data: { edgeType: 'mcp' } },
+      ],
+    } as unknown as Flow;
+    requests.length = 0;
+
+    const run = await runFlow({ flowDefinition: flow, mode: 'conversation', source: 'schedule', prompt: 'Check the job until it is done.' });
+    expect(run.status).toBe('completed');
+
+    const looping = requests.filter((request) => request.model === 'looping');
+    expect(looping).toHaveLength(4);
+    for (let index = 1; index < looping.length; index++) {
+      expect(looping[index].messages.slice(0, looping[index - 1].messages.length)).toEqual(looping[index - 1].messages);
+    }
+    const results = looping.at(-1)!.messages.filter((message) => message.role === 'tool').map((message) => String(message.content));
+    // Budget 4: the last tenth is round 3, the last round that may still run tools.
+    expect(results[0]).toBe('still running');
+    expect(results[1]).toBe('still running');
+    expect(results[2]).toMatch(/^still running\n\n\[FLUJO\] Tool round 3 of 4, 0 min since this request\.$/);
   });
 });

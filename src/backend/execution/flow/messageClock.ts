@@ -46,8 +46,15 @@ export function stampTurnClock(
     if (kept) message.clock = kept;
     if (message.role === 'user' && !known.has(message.id)) newest = message;
   }
-  if (newest && !newest.clock) newest.clock = clockLine(now);
+  if (newest && !newest.clock) {
+    newest.clock = clockLine(now);
+    if (previous.findLast((message) => message.role === 'assistant')?.cutOff === 'length') newest.afterCutOff = true;
+  }
 }
+
+/** Sent before the time line of the message that follows a cut-off reply. */
+export const AFTER_CUT_OFF_LINE = '[FLUJO] Your previous reply reached its output limit and was cut off. '
+  + 'If it was writing a tool call, that call did not run.';
 
 /** A message that arrives while a run is working (a correction, an event) gets its line when it arrives. */
 export function stampArrival(message: FlujoChatMessage, now: Date = new Date(Date.now())): FlujoChatMessage {
@@ -55,14 +62,16 @@ export function stampArrival(message: FlujoChatMessage, now: Date = new Date(Dat
   return message;
 }
 
-/** A user message's content as the model gets it: its own text, then its time line. */
+/** A user message's content as the model gets it: its own text, then FLUJO's lines. */
 export function withClock(
   content: OpenAI.ChatCompletionUserMessageParam['content'],
   clock: string | undefined,
+  afterCutOff?: boolean,
 ): OpenAI.ChatCompletionUserMessageParam['content'] {
-  if (!isClockLine(clock)) return content;
-  if (typeof content === 'string') return content ? `${content}\n\n${clock}` : clock;
-  return [...content, { type: 'text', text: clock }];
+  const lines = [afterCutOff ? AFTER_CUT_OFF_LINE : undefined, isClockLine(clock) ? clock : undefined].filter(Boolean).join('\n');
+  if (!lines) return content;
+  if (typeof content === 'string') return content ? `${content}\n\n${lines}` : lines;
+  return [...content, { type: 'text', text: lines }];
 }
 
 /** The line of the newest user message that has one: an isolated step's brief was sent then. */

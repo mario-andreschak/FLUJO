@@ -118,6 +118,7 @@ client and transport registries.
 | `runFlowEvents.ts` | Announcing finished runs on the flow-run event bus | Fire and forget. |
 | `runFlowResult.ts` | Shaping the final error or output | Pure. |
 | `stepToolResults.ts` | The tool result size limit of the step whose tools run, and where its moved results are kept (#1226) | Reads the step and its model through cached lookups; any gap uses the workspace setting and a 128K-token window. Releasing a finished run's own store never throws. |
+| `toolRoundNotice.ts` | The step's tool budget in its last tenth of rounds (#1701) | A fixed suffix on that round's last tool result, written once; never a message of its own. |
 
 ### ModelHandler.ts (`src/backend/execution/flow/handlers/`)
 

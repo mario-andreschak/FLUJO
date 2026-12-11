@@ -33,6 +33,7 @@ import { publishSubflowCompletion } from '../subflowCommunication';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { outsideAntigravityRun } from '@/backend/services/model/adapters/antigravitySignIn';
+import { jobLimitLine, taskTiming } from '@/backend/services/subflowTasks/timing';
 
 const log = createLogger('backend/flow/execution/handlers/subflowDetachedInvocation');
 export const SUBFLOW_DETACHED_TOOL_PREFIX = 'start_subflow_';
@@ -226,6 +227,7 @@ async function startDetachedSubflow(
       flowId: props.subflowId!,
       childConversationId: crypto.randomUUID(),
       input: { prompt },
+      maxRuntimeMs: settings.maxJobRuntimeMs,
       ...(pinned.flowDefinition ? { flowSnapshot: pinned.flowDefinition, personaAttribution: shared.personaAttribution } : {}),
     }));
     if (!task) return { success: false, error: 'Unable to persist detached subflow task.' };
@@ -233,7 +235,9 @@ async function startDetachedSubflow(
     shared.launchedTaskIds = [...new Set([...(shared.launchedTaskIds ?? []), task.taskId])];
     shared.subflowOrchestratorNodeId = shared.currentNodeId;
     const controller = new AbortController();
-    const lane: SubflowLanePlan = { subflowId: props.subflowId, conversationId: task.childConversationId, input: { prompt }, laneTitle: buildConversationTitle(prompt || 'Detached subflow') };
+    const limitLine = jobLimitLine(settings.maxJobRuntimeMs);
+    const childPrompt = limitLine ? (prompt ? `${prompt}\n\n${limitLine}` : limitLine) : prompt;
+    const lane: SubflowLanePlan = { subflowId: props.subflowId, conversationId: task.childConversationId, input: { prompt: childPrompt }, laneTitle: buildConversationTitle(prompt || 'Detached subflow') };
     const prep: SubflowNodePrepResult = {
       nodeId: targetNodeId, nodeType: 'subflow', subflowId: props.subflowId,
       nodeName: node?.data?.label, depth: (shared.runDepth ?? 0) + 1,
@@ -271,14 +275,14 @@ async function startDetachedSubflow(
       task,
       prep,
       { nodeId: targetNodeId, nodeName: node?.data?.label, nodeType: 'subflow' },
-      { prompt },
+      { prompt: childPrompt },
       controller,
       settings.maxJobRuntimeMs,
       telemetry,
     ));
     detachedJobRegistry.set(detachedJobKey(task.taskId), { controller, promise: job });
     void job;
-    return { success: true, data: { ...toTaskHandle(task), childConversationId: task.childConversationId, parentConversationId: task.originConversationId } };
+    return { success: true, data: { ...toTaskHandle(task), ...taskTiming(task), childConversationId: task.childConversationId, parentConversationId: task.originConversationId } };
   } catch (error) {
     rethrowFlowExecutionAuthorityError(error);
     log.warn('Failed to start detached subflow', error);
@@ -299,7 +303,7 @@ async function canAccessTask(task: SubflowTaskRecord, ctx: { conversationId?: st
 
 export async function executeTaskGet(taskId: string, ctx: { conversationId?: string } = {}) {
   const task = await getTask(taskId);
-  return task && await canAccessTask(task, ctx, true) ? { success: true, data: { task: toTaskHandle(task), childConversationId: task.childConversationId, parentConversationId: task.originConversationId, ...(task.status === 'completed' ? { result: task.outputText } : {}), ...(task.error ? { error: task.error } : {}) } } : { success: false, error: 'Task not found.' };
+  return task && await canAccessTask(task, ctx, true) ? { success: true, data: { task: toTaskHandle(task), ...taskTiming(task), childConversationId: task.childConversationId, parentConversationId: task.originConversationId, ...(task.status === 'completed' ? { result: task.outputText } : {}), ...(task.error ? { error: task.error } : {}) } } : { success: false, error: 'Task not found.' };
 }
 
 /** Trusted local-user API; model callers must use the relationship-checked wrapper. */

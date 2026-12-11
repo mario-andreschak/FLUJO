@@ -46,6 +46,22 @@ When a tool call runs out of time, the AI is told that FLUJO asked the server to
 stop but the tool may already have done its work, so it checks before trying
 again.
 
+## The limits that can stop it
+
+The AI learns the real limits before they hit, so it can plan for them:
+
+- In the last tenth of a step's tool rounds, the last tool result of each round
+  ends with a line like `[FLUJO] Tool round 232 of 255, 41 min since this request.`
+  (255 is the default budget; a step or model can set its own).
+- A background job's first message says when it stops (for example after 30
+  minutes), and the parent sees when each job started, how long it has run and
+  when it stops.
+- Persona goal rounds say `Round 4 of 10; round 2 of 6 allowed today.`, a chat
+  goal says how many replies in a row may take no action before it pauses, and a
+  meeting says how many discussion rounds it has.
+- After a reply stopped at its output limit, the next new message says so, since
+  a tool call that reply was writing never ran.
+
 ## Leave parts out
 
 1. Open the agent in **Expert view**, select the AI step and choose **Full

@@ -255,7 +255,7 @@ describe('goals in a chat with an agent', () => {
     const paused = await waitFor(() => goalOf(id), (value) => value?.state === 'paused', 'the goal to pause');
     expect(paused).toMatchObject({ rounds: 3, quietRounds: 3, pause: { reason: 'no_progress' } });
     // The later goal turns nudge the agent to act.
-    expect(text(requests[1].messages?.at(-1)?.content)).toContain('Your last reply took no action.');
+    expect(text(requests[1].messages?.at(-1)?.content)).toContain('Your last reply took no action; the goal pauses after 3 in a row.');
     await expectNoNextGoalTurn(id, 'paused');
     expect(requests).toHaveLength(3);
 

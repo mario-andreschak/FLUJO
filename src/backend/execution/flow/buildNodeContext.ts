@@ -521,12 +521,12 @@ export function toApiMessages(
   for (let index = 0; index < stripped.length; index++) {
     const message = stripped[index];
     const sourceIndex = strippedIndexes?.[index];
-    const { id, timestamp, disabled, processNodeId, depth, usage, usageNotReported, discardedUsage, contextUsage, cutOff, noAnswer, injected, flujoNotice, agentMessage, triggerEvent, goalTurn, media, providerMetadata, clock, ...wire } = message;
+    const { id, timestamp, disabled, processNodeId, depth, usage, usageNotReported, discardedUsage, contextUsage, cutOff, noAnswer, injected, flujoNotice, agentMessage, triggerEvent, goalTurn, media, providerMetadata, clock, afterCutOff, ...wire } = message;
     const kept = preserveProviderMetadata === true ? providerMetadata
       : preserveProviderMetadata && providerMetadata?.[preserveProviderMetadata]
         ? { [preserveProviderMetadata]: providerMetadata[preserveProviderMetadata] } : undefined;
     const rest = kept ? { ...wire, providerMetadata: kept } : wire;
-    if (rest.role === 'user' && clock) rest.content = withClock(rest.content, clock);
+    if (rest.role === 'user' && (clock || afterCutOff)) rest.content = withClock(rest.content, clock, afterCutOff);
 
     if (rest.role === 'tool') {
       // Tool-produced media (captureToolResult) rides on the tool message but
