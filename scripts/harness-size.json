@@ -3,7 +3,7 @@
   "ceilings": {
     "systemPromptAllSections": 2769,
     "ownToolDefinitions": 9381,
-    "chatGoalTurns": 844,
+    "chatGoalTurns": 878,
     "turnBudgetLanding": 621,
     "askFlujoSystemPrompt": 1580
   }

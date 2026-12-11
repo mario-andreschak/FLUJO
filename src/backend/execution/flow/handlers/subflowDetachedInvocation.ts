@@ -58,7 +58,7 @@ export function buildDetachedSubflowTool(
     description: `${description}\n\nStarts "${target.label}" in the background and returns a task handle at once, so you can keep working while it runs. When many children already work, it waits for a free place (its status says so) and starts by itself. subflow_send_message steers it or answers it, subflow_wait waits for news, subflow_task_get reads its result and subflow_task_cancel stops it.`,
     inputSchema: {
       type: 'object',
-      properties: { task: { type: 'string', description: taskMandatory ? 'Required task for the detached subflow.' : 'Optional task; defaults to the subflow configuration.' } },
+      properties: { task: { type: 'string', description: taskMandatory ? 'Task for the background job. The subflow has no input of its own, so a start without a task is refused.' : 'Optional task; defaults to the subflow configuration.' } },
       required: taskMandatory ? ['task'] : [],
     },
   };
