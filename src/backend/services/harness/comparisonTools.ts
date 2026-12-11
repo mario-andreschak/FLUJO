@@ -19,10 +19,11 @@ import type {
   HarnessComparisonUsage,
 } from '@/shared/types/harnessComparison';
 import type { HarnessComparisonCall } from './executionScope';
+import { isReportProblemToolName } from '@/backend/execution/flow/handlers/reportProblemTool';
 
 export function comparisonRunsToolForReal(name: string, unattended: boolean): boolean {
   return isToolLoadingToolName(name) || isRunResourceToolName(name) || isMCPResourceToolName(name)
-    || isTodoToolName(name) || (unattended && isQuestionToolName(name));
+    || isTodoToolName(name) || isReportProblemToolName(name) || (unattended && isQuestionToolName(name));
 }
 
 type UsageBlock = Record<string, unknown>;

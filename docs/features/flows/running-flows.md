@@ -12,3 +12,9 @@ Enable tool approvals to review actions before they run. The debugger can pause 
 For advanced composition, review [node types](README.md), [static nodes](static-node.md), [subflow sessions](../subflow-session-scope.md), and [tool approvals](../tool-approval.md).
 
 Schedules and triggers run while the FLUJO server is running. Start with a successful interactive run before adding unattended triggers. Persistent Personas are a separate experimental capability; see [project status](../../project-status.md).
+
+## When nobody watches the run
+
+A conversation that began from a schedule, a trigger, another agent (a sub-agent), an MCP client or FLUJO itself gives its AI steps one extra tool, `report_problem`. A step uses it to say what it cannot fix by itself: missing input, a sign-in or key that fails, a tool that errors or returns nothing, a broken environment or an unclear task. The report is saved with the run, with anything that looks like a key or token hidden; a sub-agent's reports also go into the result its parent sees. The tool stays the same for the whole conversation, even when a person continues it later. Chats you start yourself, meetings and Persona steps do not get it: they have their own ways to ask you.
+
+A run also stops calmly at its limits. A step that used all its rounds, or a run that keeps passing between steps without using a tool, is asked once more, without tools, for a summary of what it did and what is left; the run then ends as "Stopped at a limit" instead of with an error.

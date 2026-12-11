@@ -16,6 +16,7 @@ import { ResourceHandler } from '../handlers/ResourceHandler';
 import { buildRunResourceTools, buildReadResourceTool, READ_RESOURCE_TOOL_NAME, WRITE_RESOURCE_TOOL_NAME } from '../handlers/runResourceTools';
 import { buildQuestionTool, QUESTION_TOOL_NAME } from '../handlers/runQuestionTool';
 import { buildTodoTool, TODO_TOOL_NAME, formatTodoBlock } from '../handlers/todoTool';
+import { buildReportProblemTool, offersReportProblem, REPORT_PROBLEM_TOOL_NAME } from '../handlers/reportProblemTool';
 import {
   appendMeetingParticipantProtocol,
   buildMeetingTools,
@@ -749,6 +750,10 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     if (node_params?.properties?.enableTodoTool === true &&
         !availableTools.some((t) => t.name === TODO_TOOL_NAME)) {
       availableTools = [...availableTools, buildTodoTool()];
+    }
+    // report_problem (#1701): offered by the conversation's first origin, which never changes, so the tool list never flips.
+    if (offersReportProblem(sharedState) && !availableTools.some((t) => t.name === REPORT_PROBLEM_TOOL_NAME)) {
+      availableTools = [...availableTools, buildReportProblemTool()];
     }
 
     // Meeting tools are coordinator-owned capabilities. Replace any colliding

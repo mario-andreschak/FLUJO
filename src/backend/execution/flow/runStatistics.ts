@@ -114,7 +114,8 @@ export function createRunStatistics(context: RunStatisticsContext): {
       }));
       state().statisticsRunFinished = true;
     }
-    const finalized = { ...result, runId: logicalRunId };
+    const reports = state().problemReports;
+    const finalized = { ...result, runId: logicalRunId, ...(reports?.length ? { problemReports: reports } : {}) };
     queueSubflowRunOutcome(finalized, runFlow);
     return finalized;
   };

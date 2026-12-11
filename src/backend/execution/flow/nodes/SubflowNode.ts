@@ -2277,6 +2277,7 @@ async function runSubflowLanesAdmitted(
                 laneId: lane.laneId,
                 conversationId: laneConversationId,
                 sessionKey: lane.sessionKey,
+                ...(r.problemReports?.length ? { problemReports: r.problemReports } : {}),
               }
             : {
                 subflowId: lane.subflowId,
@@ -2288,6 +2289,7 @@ async function runSubflowLanesAdmitted(
                 laneId: lane.laneId,
                 conversationId: laneConversationId,
                 sessionKey: lane.sessionKey,
+                ...(r.problemReports?.length ? { problemReports: r.problemReports } : {}),
               };
         if (durableLane) {
           durableLane.status = r.status === 'error' ? (cancelled ? 'cancelled' : 'error') : 'completed';

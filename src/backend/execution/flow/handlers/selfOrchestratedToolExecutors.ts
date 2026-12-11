@@ -4,6 +4,7 @@ import { mcpService } from '@/backend/services/mcp';
 import { isRunResourceToolName, executeRunResourceTool, nativeRunResourceResult, WRITE_RESOURCE_TOOL_NAME, READ_RESOURCE_TOOL_NAME } from './runResourceTools';
 import { isQuestionToolName, executeQuestionTool, QUESTION_TOOL_NAME } from './runQuestionTool';
 import { isTodoToolName, executeTodoTool, TODO_TOOL_NAME } from './todoTool';
+import { executeReportProblemTool, isReportProblemToolName, REPORT_PROBLEM_TOOL_NAME } from './reportProblemTool';
 import { executeToolLoadingTool, isToolLoadingToolName, toolLoadingResultValue } from '../toolLoading/toolLoadingExecutors';
 import { isMcpSkillToolName, executeMcpSkillTool, LOAD_MCP_SKILL_TOOL_NAME } from './mcpSkillTools';
 import { isPersonaToolName, executePersonaTool } from './personaTools';
@@ -64,6 +65,7 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
   const hasMCPResourceTool = conversationId && (tools ?? []).some((t) => t.type === 'function' && isMCPResourceToolName(t.function.name));
   const hasQuestionTool = conversationId && (tools ?? []).some((t) => t.type === 'function' && isQuestionToolName(t.function.name));
   const hasTodoTool = conversationId && (tools ?? []).some((t) => t.type === 'function' && isTodoToolName(t.function.name));
+  const hasReportProblemTool = conversationId && (tools ?? []).some((t) => t.type === 'function' && isReportProblemToolName(t.function.name));
   const hasMcpSkillTool = conversationId && (tools ?? []).some((t) => t.type === 'function' && isMcpSkillToolName(t.function.name));
   const personaToolCallNames = conversationId
     ? (tools ?? [])
@@ -112,7 +114,7 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
     .filter((t) => t.type === 'function' && isToolLoadingToolName(t.function.name))
     .map((t) => t.function.name);
   const localToolExecutors: Record<string, (args: Record<string, unknown>) => Promise<unknown>> | undefined =
-    (hasRunResourceTool || hasMCPResourceTool || hasQuestionTool || hasTodoTool || hasMcpSkillTool || hasPersonaTool || hasMeetingTool || hasSubflowTool || hasBehaviorTool || hasDetachedSubflowTool || communicationToolNames.length > 0 || toolLoadingCallNames.length > 0)
+    (hasRunResourceTool || hasMCPResourceTool || hasQuestionTool || hasTodoTool || hasReportProblemTool || hasMcpSkillTool || hasPersonaTool || hasMeetingTool || hasSubflowTool || hasBehaviorTool || hasDetachedSubflowTool || communicationToolNames.length > 0 || toolLoadingCallNames.length > 0)
       ? {
           [WRITE_RESOURCE_TOOL_NAME]: async (args: Record<string, unknown>): Promise<unknown> => {
             const outcome = await executeRunResourceTool(WRITE_RESOURCE_TOOL_NAME, args, {
@@ -172,6 +174,12 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
               emit,
             });
             if (!outcome.success) throw new Error(outcome.error ?? 'todo failed');
+            return outcome.data;
+          },
+          // report_problem (#1701): records a problem on the run, same as the request/response path.
+          [REPORT_PROBLEM_TOOL_NAME]: async (args: Record<string, unknown>): Promise<unknown> => {
+            const outcome = await executeReportProblemTool(args, { conversationId, node: runResourceNode });
+            if (!outcome.success) throw new Error(outcome.error ?? 'report_problem failed');
             return outcome.data;
           },
           // load_mcp_skill: load a skill a bound MCP server offers (Skills over MCP).
