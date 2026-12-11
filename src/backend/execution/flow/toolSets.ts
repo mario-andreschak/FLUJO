@@ -1,6 +1,7 @@
 import type { EmitFn, NodeRef } from '@/shared/types/execution/events';
 import type { ProcessNodeProperties, SharedState, ToolDefinition } from './types';
 import { workspaceCacheKey } from '@/utils/workspace';
+import { normalizeUltracodeSetting, ultracodeToolSetName } from '@/shared/types/workflow';
 
 /**
  * FLUJO tool sets registered by code (#1706).
@@ -22,6 +23,14 @@ export interface ToolSetCallContext {
   node?: NodeRef;
   /** Asks the person through the conversation's approval card, as for any tool call. */
   approve?: (call: { id: string; name: string; args: Record<string, unknown> }) => Promise<boolean>;
+  /** The step's own app tools, for a set that calls them (Ultracode's `tools.<app>.<tool>()`). */
+  stepTools?: StepToolsSnapshot;
+}
+
+export interface StepToolsSnapshot {
+  toolNameMap: Readonly<Record<string, import('./handlers/toolNamespace').DecodedTool>>;
+  catalog?: import('./toolLoading/toolLoadingExecutors').StepToolCatalog;
+  offeredToolNames?: readonly string[];
 }
 
 export interface ToolSetOutcome {
@@ -56,12 +65,15 @@ export function registerToolSet(name: string, provider: ToolSetProvider): () => 
   };
 }
 
-/** The sets a Process step offers on this turn. */
+/** The sets a Process step offers on this turn: its own, plus Ultracode's when the step offers workflows. */
 export function stepToolSetNames(
-  properties: Pick<ProcessNodeProperties, 'toolSets'> | undefined,
+  properties: Pick<ProcessNodeProperties, 'toolSets' | 'ultracode'> | undefined,
   _state: Pick<SharedState, 'conversationId'>,
 ): string[] | undefined {
-  return properties?.toolSets?.filter((name) => typeof name === 'string' && SET_NAME.test(name));
+  const own = properties?.toolSets?.filter((name) => typeof name === 'string' && SET_NAME.test(name)) ?? [];
+  const ultracode = normalizeUltracodeSetting(properties?.ultracode);
+  const names = ultracode === 'off' ? own : [...own, ultracodeToolSetName(ultracode)];
+  return names.length ? names : undefined;
 }
 
 export function isToolSetRegistered(name: string): boolean {

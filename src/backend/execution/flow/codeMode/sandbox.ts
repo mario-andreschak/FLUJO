@@ -77,6 +77,10 @@ export interface ScriptRunInput {
   invoke: (name: string, args: Record<string, unknown>) => Promise<ScriptCallReply>;
   signal?: AbortSignal;
   limits?: Partial<ScriptLimits>;
+  /** JavaScript run after code mode's prelude, before the program (Ultracode's workflow API). */
+  prelude?: string;
+  /** Workflow scripts use their own slots and wait for one without a time limit. */
+  slotPool?: 'tools' | 'workflow';
 }
 
 export interface ScriptRunOutcome {
@@ -120,11 +124,11 @@ class ScriptSlots {
         cleanup();
         reject(new Error('The run stopped before the program started.'));
       };
-      const timer = setTimeout(() => {
+      const timer = Number.isFinite(waitMs) ? setTimeout(() => {
         cleanup();
         reject(new Error(`FLUJO is running ${this.capacity()} programs already and none finished within ${Math.round(waitMs / 1000)} seconds. Try again shortly.`));
-      }, waitMs);
-      timer.unref?.();
+      }, waitMs) : undefined;
+      timer?.unref?.();
       signal?.addEventListener('abort', onAbort, { once: true });
       this.waiters.push(waiter);
     });
@@ -143,6 +147,17 @@ class ScriptSlots {
 }
 
 const slots = new ScriptSlots(() => scriptSlotCount());
+
+/**
+ * Workflow scripts (#1706) mostly wait for their helpers, so they have their
+ * own slots and never take a code-mode program's: one per 512 MB of memory,
+ * at least four. A workflow waits for a slot as long as it takes (until it is
+ * stopped), because it runs in the background.
+ */
+export function workflowSlotCount(totalMemory = os.totalmem()): number {
+  return Math.max(4, Math.floor(totalMemory / (512 * MB)));
+}
+const workflowSlots = new ScriptSlots(() => workflowSlotCount());
 
 interface SandboxModulePaths {
   corePath: string;
@@ -191,7 +206,9 @@ export async function runToolScript(input: ScriptRunInput): Promise<ScriptRunOut
 
   let release: () => void;
   try {
-    release = await slots.acquire(SCRIPT_SLOT_WAIT_MS, input.signal);
+    release = input.slotPool === 'workflow'
+      ? await workflowSlots.acquire(Number.POSITIVE_INFINITY, input.signal)
+      : await slots.acquire(SCRIPT_SLOT_WAIT_MS, input.signal);
   } catch (error) {
     return failed(error instanceof Error ? error.message : String(error));
   }
@@ -218,6 +235,7 @@ export async function runToolScript(input: ScriptRunInput): Promise<ScriptRunOut
         stackBytes: limits.stackBytes,
         sliceMs: limits.busyMs,
         maxLogChars: limits.maxLogChars,
+        extraPrelude: input.prelude ?? '',
       },
       resourceLimits: { maxOldGenerationSizeMb: 128, maxYoungGenerationSizeMb: 16 },
     });
@@ -233,13 +251,14 @@ export async function runToolScript(input: ScriptRunInput): Promise<ScriptRunOut
       resolve({ ...outcome, calls, durationMs: Date.now() - started });
     };
 
-    const timer = setTimeout(() => finish({
+    // Workflow scripts have no wall-clock limit, only the busy-CPU limit (#1706).
+    const timer = Number.isFinite(limits.timeoutMs) ? setTimeout(() => finish({
       ok: false,
       error: `The program ran longer than ${Math.round(limits.timeoutMs / 1000)} seconds and was stopped.`,
       logs: '',
       logsTrimmed: false,
-    }), limits.timeoutMs);
-    timer.unref?.();
+    }), limits.timeoutMs) : undefined;
+    timer?.unref?.();
 
     const onAbort = () => finish({ ok: false, error: 'The run stopped, so the program was stopped.', logs: '', logsTrimmed: false });
     input.signal?.addEventListener('abort', onAbort, { once: true });

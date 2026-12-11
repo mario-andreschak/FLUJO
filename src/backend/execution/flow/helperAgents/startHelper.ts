@@ -62,6 +62,8 @@ export interface HelperRequest {
   deliverToParent?: boolean;
   /** A child conversation id chosen by the caller, e.g. to resume a workflow's helper. */
   childConversationId?: string;
+  /** How much effort the helper should spend; a hint in its instructions. */
+  effort?: 'low' | 'medium' | 'high';
 }
 
 export interface HelperUsage {
@@ -88,6 +90,8 @@ export interface HelperResult {
   childConversationId: string;
   usage?: HelperUsage;
   taskId?: string;
+  /** Why it failed, e.g. `stalled` when it showed no progress (a workflow restarts those). */
+  failureReason?: SubflowTaskRecord['failureReason'];
 }
 
 type RunFlow = (input: FlowRunInput) => Promise<FlowRunResult>;
@@ -180,6 +184,7 @@ async function prepareHelper(request: HelperRequest, parent: SharedState, childC
     outputSchema: request.outputSchema,
     enableTodoTool: Boolean(request.checklist?.length),
     toolSets,
+    effort: request.effort,
   });
   if ('error' in built) return built;
   return { flowId: built.flow.id, flowDefinition: built.flow, model, label: built.flow.name, nodeId: step?.nodeId };
@@ -368,5 +373,6 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
     return { ...base, status: 'completed', text: finished.outputText ?? '', ...(json !== undefined ? { json } : {}) };
   }
   if (finished.status === 'cancelled') return { ...base, status: 'cancelled' };
-  return { ...base, status: 'failed', error: schemaFailure ?? finished.error ?? 'The helper failed.' };
+  return { ...base, status: 'failed', error: schemaFailure ?? finished.error ?? 'The helper failed.',
+    ...(finished.failureReason ? { failureReason: finished.failureReason } : {}) };
 }

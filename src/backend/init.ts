@@ -62,6 +62,7 @@ declare global {
   var __flujo_human_task_cron: Cron | undefined;
   // Every-minute chat goal sweep (#1225): goals to pick up after a restart or a wait.
   var __flujo_chat_goal_cron: Cron | undefined;
+  var __flujo_workflow_cron: Cron | undefined;
   var __flujo_subflow_task_retention_cron: Cron | undefined;
   // Hourly retention/expiry sweep for durable REMOTE MCP task records (#404).
   var __flujo_mcp_remote_task_retention_cron: Cron | undefined;
@@ -244,6 +245,17 @@ function armRetentionSweep(): void {
     global.__flujo_chat_goal_cron = new Cron('* * * * *', { unref: true }, () => { void sweepGoals(); });
     void sweepGoals();
     log.info('Armed chat goal sweep (every minute)');
+  }
+  // Ultracode workflows (#1706): a run FLUJO was running when it stopped goes on by
+  // itself, replaying its finished helpers from the run log. Once now, then every minute.
+  if (!global.__flujo_workflow_cron) {
+    const sweepWorkflows = () => sweepEveryWorkspace('workflow', async () => {
+      const { resumeInterruptedWorkflowRuns } = await import('@/backend/execution/flow/ultracode/workflowEngine');
+      return resumeInterruptedWorkflowRuns();
+    });
+    global.__flujo_workflow_cron = new Cron('* * * * *', { unref: true }, () => { void sweepWorkflows(); });
+    void sweepWorkflows();
+    log.info('Armed workflow sweep (every minute)');
   }
   if (!global.__flujo_retention_cron) {
     // Antigravity before #1478 copied the Google sign-in into each workspace; a crashed run could leave a copy.
@@ -475,6 +487,10 @@ async function runInitialization(): Promise<void> {
   );
   // The capacity numbers from Settings (#1706); until they load, the automatic ones apply.
   void loadAgentCapacitySettings();
+  // Ultracode's run_workflow tools (#1706), offered by steps whose `ultracode` setting is on.
+  void import('@/backend/execution/flow/ultracode/ultracodeTools')
+    .then(({ registerUltracodeToolSets }) => registerUltracodeToolSets())
+    .catch(error => log.warn('Could not register the workflow tools:', error));
 
   // Refresh the Spotlight curated-server cache in the background. Deliberately
   // NOT awaited: the registry can be slow/unreachable and must never delay

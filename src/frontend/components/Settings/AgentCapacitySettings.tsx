@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from 'react';
-import { Alert, Box, Button, CircularProgress, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, CircularProgress, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import {
@@ -11,13 +11,21 @@ import {
   type AgentCapacityPatch,
   type AgentCapacitySettings as SavedCapacity,
 } from '@/shared/agentCapacity';
+import { WORKFLOW_SIZE_GUIDES, type WorkflowSizeGuide } from '@/shared/types/workflow';
 
 const ENDPOINT = '/api/agent-capacity';
 
 interface CapacityView {
   saved: SavedCapacity;
-  automatic: Required<SavedCapacity>;
+  automatic: Record<AgentCapacityField, number>;
 }
+
+const SIZE_LABELS: Record<WorkflowSizeGuide, TranslationKey> = {
+  small: 'settings.agentCapacity.sizeSmall',
+  medium: 'settings.agentCapacity.sizeMedium',
+  large: 'settings.agentCapacity.sizeLarge',
+  none: 'settings.agentCapacity.sizeNone',
+};
 
 type Status = 'loading' | 'idle' | 'saving' | 'saved' | 'load-failed' | 'save-failed';
 
@@ -50,6 +58,7 @@ export default function AgentCapacitySettings() {
   const { t, formatNumber } = useI18n();
   const [view, setView] = useState<CapacityView | null>(null);
   const [fields, setFields] = useState<Record<AgentCapacityField, string> | null>(null);
+  const [size, setSize] = useState<WorkflowSizeGuide>('medium');
   const [status, setStatus] = useState<Status>('loading');
 
   useEffect(() => {
@@ -62,6 +71,7 @@ export default function AgentCapacitySettings() {
         if (cancelled) return;
         setView(data);
         setFields(fieldsFrom(data.saved));
+        setSize(data.saved.workflowSize ?? 'medium');
         setStatus('idle');
       } catch {
         if (!cancelled) setStatus('load-failed');
@@ -75,11 +85,13 @@ export default function AgentCapacitySettings() {
 
   const values = AGENT_CAPACITY_FIELDS.map((field) => [field, parsed(field, fields[field])] as const);
   const invalid = values.some(([, value]) => value === 'invalid');
-  const changed = values.some(([field, value]) => value !== 'invalid' && (value ?? undefined) !== view.saved[field]);
+  const changed = values.some(([field, value]) => value !== 'invalid' && (value ?? undefined) !== view.saved[field])
+    || size !== (view.saved.workflowSize ?? 'medium');
 
   const save = async () => {
     const patch: AgentCapacityPatch = {};
     for (const [field, value] of values) if (value !== 'invalid') patch[field] = value;
+    patch.workflowSize = size === 'medium' ? null : size;
     setStatus('saving');
     try {
       const response = await fetch(ENDPOINT, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
@@ -87,6 +99,7 @@ export default function AgentCapacitySettings() {
       const data = await response.json() as CapacityView;
       setView(data);
       setFields(fieldsFrom(data.saved));
+      setSize(data.saved.workflowSize ?? 'medium');
       setStatus('saved');
     } catch {
       setStatus('save-failed');
@@ -118,6 +131,17 @@ export default function AgentCapacitySettings() {
             />
           );
         })}
+        <TextField
+          select
+          name="workflowSize"
+          label={t('settings.agentCapacity.workflowSize')}
+          value={size}
+          onChange={(event) => { setSize(event.target.value as WorkflowSizeGuide); if (status !== 'saving') setStatus('idle'); }}
+          helperText={t('settings.agentCapacity.workflowSizeHelp')}
+          size="small"
+        >
+          {WORKFLOW_SIZE_GUIDES.map((guide) => <MenuItem key={guide} value={guide}>{t(SIZE_LABELS[guide])}</MenuItem>)}
+        </TextField>
         <Box>
           <Button variant="contained" onClick={() => void save()} disabled={invalid || !changed || status === 'saving'}>
             {t('settings.agentCapacity.save')}

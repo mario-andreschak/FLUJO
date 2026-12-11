@@ -1,3 +1,5 @@
+import { WORKFLOW_SIZE_GUIDES, type WorkflowSizeGuide } from './types/workflow';
+
 /**
  * How much work FLUJO runs at once (#1706). Every number grows with the
  * machine unless the person sets it in Settings; a field left empty goes back
@@ -16,9 +18,11 @@ export interface AgentCapacitySettings {
   maxHelpers?: number;
   /** Minutes a helper may show no progress before it is restarted once. */
   stallMinutes?: number;
+  /** How large workflows the AI is advised to write (advice only); default medium. */
+  workflowSize?: WorkflowSizeGuide;
 }
 
-export type AgentCapacityField = keyof AgentCapacitySettings;
+export type AgentCapacityField = Exclude<keyof AgentCapacitySettings, 'workflowSize'>;
 
 export const AGENT_CAPACITY_FIELDS: readonly AgentCapacityField[] = [
   'maxRuns', 'maxWorkspaceRuns', 'maxWorkspaceStreams', 'maxHelpers', 'stallMinutes',
@@ -38,7 +42,7 @@ export interface MachineFacts {
   processors: number;
 }
 
-export interface EffectiveAgentCapacity extends Required<AgentCapacitySettings> {
+export interface EffectiveAgentCapacity extends Required<Omit<AgentCapacitySettings, 'workflowSize'>> {
   /** Live chat views across all workspaces; follows the per-workspace number. */
   maxProcessStreams: number;
 }
@@ -55,7 +59,7 @@ function clamp(value: number, min: number, max: number): number {
  * per workspace), and helpers follow Claude Code's default of up to 16 at once,
  * fewer on small machines.
  */
-export function automaticAgentCapacity(facts: MachineFacts): Required<AgentCapacitySettings> {
+export function automaticAgentCapacity(facts: MachineFacts): Required<Pick<AgentCapacitySettings, AgentCapacityField>> {
   const memoryGiB = Math.max(0, facts.totalMemoryBytes) / GiB;
   const processors = Math.max(1, facts.processors);
   const maxRuns = clamp(memoryGiB * 4, 64, 1024);
@@ -89,7 +93,7 @@ export function effectiveAgentCapacity(settings: AgentCapacitySettings, facts: M
   };
 }
 
-export type AgentCapacityPatch = { [K in AgentCapacityField]?: number | null };
+export type AgentCapacityPatch = { [K in AgentCapacityField]?: number | null } & { workflowSize?: WorkflowSizeGuide | null };
 
 export type AgentCapacityValidation =
   | { ok: true; patch: AgentCapacityPatch }
@@ -100,6 +104,13 @@ export function validateAgentCapacityPatch(body: unknown): AgentCapacityValidati
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, error: 'Send an object.' };
   const patch: AgentCapacityPatch = {};
   for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
+    if (key === 'workflowSize') {
+      if (value !== null && !WORKFLOW_SIZE_GUIDES.includes(value as WorkflowSizeGuide)) {
+        return { ok: false, error: `Use one of ${WORKFLOW_SIZE_GUIDES.join(', ')}.` };
+      }
+      patch.workflowSize = value as WorkflowSizeGuide | null;
+      continue;
+    }
     if (!(AGENT_CAPACITY_FIELDS as readonly string[]).includes(key)) return { ok: false, error: `Unknown field "${key}".` };
     const field = key as AgentCapacityField;
     if (value === null) { patch[field] = null; continue; }
@@ -115,6 +126,10 @@ export function validateAgentCapacityPatch(body: unknown): AgentCapacityValidati
 /** Apply a validated patch: `null` removes the saved choice. */
 export function applyAgentCapacityPatch(current: AgentCapacitySettings, patch: AgentCapacityPatch): AgentCapacitySettings {
   const next: AgentCapacitySettings = { ...current };
+  if ('workflowSize' in patch) {
+    if (patch.workflowSize) next.workflowSize = patch.workflowSize;
+    else delete next.workflowSize;
+  }
   for (const field of AGENT_CAPACITY_FIELDS) {
     if (!(field in patch)) continue;
     const value = patch[field];

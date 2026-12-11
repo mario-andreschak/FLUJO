@@ -1792,3 +1792,30 @@ describe('enableTodoTool (#1706)', () => {
     expect(odd.issues.map((issue) => issue.code)).toContain('invalid-enable-todo-tool');
   });
 });
+
+describe('ultracode (#1706)', () => {
+  const { compileFlowSpec: compile, flowToSpec: toSpec } = jest.requireActual('@/utils/shared/flowSpecCompiler') as typeof import('@/utils/shared/flowSpecCompiler');
+  const spec = (ultracode?: unknown) => ({
+    name: 'Workflows',
+    nodes: [
+      { key: 'start', type: 'start' as const },
+      { key: 'step', type: 'process' as const, model: 'm1', ...(ultracode === undefined ? {} : { ultracode }) },
+      { key: 'finish', type: 'finish' as const },
+    ],
+    edges: [{ from: 'start', to: 'step' }, { from: 'step', to: 'finish' }],
+  });
+  const stepOf = (flow: NonNullable<ReturnType<typeof compile>['flow']>) => flow.nodes.find((node) => node.type === 'process')!;
+
+  it.each(['when-asked', 'always'])('compiles %s onto the step and back again', (setting) => {
+    const compiled = compile(spec(setting) as never, { models: [{ id: 'm1' }] });
+    expect(stepOf(compiled.flow!).data.properties?.ultracode).toBe(setting);
+    expect(toSpec(compiled.flow!).nodes.find((node) => node.type === 'process')?.ultracode).toBe(setting);
+  });
+
+  it('keeps off implicit and warns about unknown values', () => {
+    expect(stepOf(compile(spec('off') as never, { models: [{ id: 'm1' }] }).flow!).data.properties?.ultracode).toBeUndefined();
+    const odd = compile(spec('sometimes') as never, { models: [{ id: 'm1' }] });
+    expect(stepOf(odd.flow!).data.properties?.ultracode).toBeUndefined();
+    expect(odd.issues.map((issue) => issue.code)).toContain('invalid-ultracode');
+  });
+});

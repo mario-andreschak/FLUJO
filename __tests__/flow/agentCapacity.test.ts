@@ -44,6 +44,12 @@ describe('patches from Settings', () => {
     expect(applyAgentCapacityPatch({ maxHelpers: 2, stallMinutes: 5 }, { maxHelpers: 8, stallMinutes: null })).toEqual({ maxHelpers: 8 });
   });
 
+  it('carry the workflow size guide, null going back to medium', () => {
+    expect(validateAgentCapacityPatch({ workflowSize: 'large' })).toEqual({ ok: true, patch: { workflowSize: 'large' } });
+    expect(validateAgentCapacityPatch({ workflowSize: 'huge' })).toMatchObject({ ok: false });
+    expect(applyAgentCapacityPatch({ workflowSize: 'small', maxHelpers: 3 }, { workflowSize: null })).toEqual({ maxHelpers: 3 });
+  });
+
   it('refuse unknown fields and numbers out of range with the field name', () => {
     expect(validateAgentCapacityPatch({ maxHelpers: 0 })).toMatchObject({ ok: false, field: 'maxHelpers' });
     expect(validateAgentCapacityPatch({ maxHelpers: '4' })).toMatchObject({ ok: false, field: 'maxHelpers' });

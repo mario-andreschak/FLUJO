@@ -8,6 +8,9 @@
  * `__flujoCall`, which posts a message to the parent; the parent checks and
  * runs the tool and posts the answer back.
  *
+ * A caller may add its own prelude (`extraPrelude`, Ultracode's workflow API,
+ * #1706); it runs after this one and uses the same `__flujoCall` channel.
+ *
  * Messages:
  *   worker -> parent  { type: 'call', id, name, args }   args is JSON text
  *   parent -> worker  { type: 'result', id, ok, value?, error? }   value is JSON text
@@ -124,6 +127,11 @@ function textOf(value) {
   const preludeResult = vm.evalCode(prelude, 'flujo-prelude.js');
   if (preludeResult.error) { failWith(preludeResult.error); return; }
   preludeResult.value.dispose();
+  if (typeof workerData.extraPrelude === 'string' && workerData.extraPrelude) {
+    const extraResult = vm.evalCode(workerData.extraPrelude, 'flujo-workflow-prelude.js');
+    if (extraResult.error) { failWith(extraResult.error); return; }
+    extraResult.value.dispose();
+  }
 
   sliceStart = Date.now();
   const program = '(async () => { const __flujoResult = await (async () => {\n' + workerData.code +
