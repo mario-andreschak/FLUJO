@@ -117,7 +117,7 @@ describe('serializePackage / parsePackage round-trip', () => {
   it('leaves the workspace\'s guidance choice out of a package, so older FLUJO versions still accept it (#1701)', () => {
     const { json, package: pkg } = serializePackage({
       ...baseInput,
-      models: baseInput.models.map((entry) => ({ ...entry, model: { ...entry.model, guidance: 'full' as const } })),
+      models: (baseInput.models ?? []).map((entry) => ({ ...entry, model: { ...entry.model, guidance: 'full' as const } })),
     });
     expect(pkg.models[0]).not.toHaveProperty('guidance');
     expect(json).not.toContain('"guidance"');
