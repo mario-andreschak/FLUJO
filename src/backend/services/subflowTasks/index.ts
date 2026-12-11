@@ -185,6 +185,14 @@ async function reconcileTaskInterruption(task: SubflowTaskRecord): Promise<Subfl
       assertSafeCollectionId(current.childConversationId);
       const key = `conversations/${current.childConversationId}` as StorageKey;
       let child = await loadItem<SharedState | undefined>(key, undefined);
+      if (!child && current.waitingSince) {
+        // It waited in line for a free place when FLUJO stopped and never started.
+        const now = Date.now();
+        const never: SubflowTaskRecord = { ...current, status: 'failed', failureReason: 'process-restart', statusMessage: undefined, waitingSince: undefined,
+          error: 'FLUJO stopped while this background child waited for a free place, so it never started.', completedAt: current.completedAt ?? now, updatedAt: now };
+        await saveCollectionItem(COLLECTION, current.taskId, never);
+        return never;
+      }
       if (!child || child.conversationId !== current.childConversationId || child.flowId !== current.flowId
         || child.parentRunId !== current.originConversationId
         || (current.originLogicalRunId && child.parentLogicalRunId !== current.originLogicalRunId)
@@ -244,6 +252,7 @@ export async function reconcileOrphanedTasks(): Promise<{ failed: number }> {
 }
 
 export function toTaskHandle(task: SubflowTaskRecord): SubflowTaskHandle {
-  const { version, taskId, uri, status, pollInterval, createdAt, updatedAt, completedAt } = task;
-  return { version, taskId, uri, status, pollInterval, createdAt, updatedAt, ...(completedAt ? { completedAt } : {}) };
+  const { version, taskId, uri, status, pollInterval, createdAt, updatedAt, completedAt, statusMessage } = task;
+  return { version, taskId, uri, status, pollInterval, createdAt, updatedAt, ...(completedAt ? { completedAt } : {}),
+    ...(status === 'working' && statusMessage ? { statusMessage } : {}) };
 }

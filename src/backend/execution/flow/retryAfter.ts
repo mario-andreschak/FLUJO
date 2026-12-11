@@ -18,8 +18,11 @@
  * - the number of automatic attempts is capped
  *   ({@link MAX_AUTOMATIC_MODEL_RETRIES});
  * - only a session/rate-limit *signature* (or an explicit 429) with such a
- *   delay is eligible. A generic transport failure or a 429 without a usable
- *   delay keeps the existing terminal-error behaviour.
+ *   delay is eligible. A generic transport failure keeps the existing
+ *   terminal-error behaviour;
+ * - a provider that is only too busy right now (Anthropic's organization
+ *   concurrency 429, an "overloaded" 529) and sends no usable delay is retried
+ *   with growing pauses (#1706). Used-up credits or a usage limit stay final.
  *
  * Nothing here performs I/O, emits events, or touches persisted state: callers
  * own that. Only sanitized timing metadata leaves this module.
@@ -47,6 +50,19 @@ const LIMIT_SIGNATURE =
  */
 const UNAVAILABLE_STATUSES = new Set([502, 503, 504]);
 const UNAVAILABLE_DELAYS_MS = [5_000, 15_000, 40_000];
+
+/**
+ * A provider that is too busy right now, as opposed to an account that ran out.
+ * Anthropic answers 429 with "concurrent connections" when an organization runs
+ * more requests at once than it may (#1706, load tests on December 10), and 529
+ * "overloaded" when the service itself is busy. Neither sends a Retry-After.
+ */
+const BUSY_SIGNATURE = /concurren|overload|too many requests|rate[\s_-]?limit|throttl|try again (later|shortly)|server is busy|capacity/i;
+const NOT_BUSY_SIGNATURE = /insufficient[\s_-]?(quota|credits?|balance)|out of credits|credit balance|quota exceeded|exceeded your [a-z ]{0,24}quota|(usage|session|message|token)[\s_-]{0,3}limit|reached your limit|resets? (at|in|on)\b/i;
+const BUSY_STATUSES = new Set([429, 529]);
+/** Growing pauses for a busy provider: about eight minutes across all retries. */
+const BUSY_DELAYS_MS = [5_000, 15_000, 30_000, 60_000, 120_000, 240_000];
+export const MAX_BUSY_RETRIES = BUSY_DELAYS_MS.length;
 
 /** Purely numeric delta-seconds, per RFC 9110 (integers; we tolerate decimals). */
 const DELTA_SECONDS = /^\d+(?:\.\d+)?$/;
@@ -205,6 +221,22 @@ export interface AutomaticRetryPlan {
   status?: number;
   /** Provider code/type, when present. */
   code?: string;
+  /** Automatic retries this kind of failure may use in all. */
+  maxRetries: number;
+}
+
+/** True when the provider is only busy right now, so waiting and asking again helps. */
+export function isProviderBusyFailure(error: unknown): boolean {
+  const facts = extractRetryErrorFacts(error);
+  const text = `${facts.code ?? ''} ${facts.message}`;
+  if (NOT_BUSY_SIGNATURE.test(text)) return false;
+  return (facts.status !== undefined && BUSY_STATUSES.has(facts.status)) || BUSY_SIGNATURE.test(text);
+}
+
+/** The pause before busy retry number `retriesUsed + 1`, spread a little so many helpers do not ask at once. */
+export function busyRetryDelayMs(retriesUsed: number, spread: number = Math.random()): number {
+  const base = BUSY_DELAYS_MS[Math.min(Math.max(0, retriesUsed), BUSY_DELAYS_MS.length - 1)];
+  return Math.round(base * (0.8 + 0.4 * Math.min(1, Math.max(0, spread))));
 }
 
 /**
@@ -226,7 +258,7 @@ export function planAutomaticRetry(
     const delayMs = announced !== undefined
       ? Math.min(announced, longest)
       : UNAVAILABLE_DELAYS_MS[Math.min(options.retriesUsed ?? 0, UNAVAILABLE_DELAYS_MS.length - 1)];
-    return { delayMs, retryAt: now + delayMs, reason: 'provider_interruption', status: facts.status, code: facts.code };
+    return { delayMs, retryAt: now + delayMs, reason: 'provider_interruption', status: facts.status, code: facts.code, maxRetries: MAX_AUTOMATIC_MODEL_RETRIES };
   }
   // Responses endpoints can fail inside an HTTP 200 envelope. These codes
   // describe interrupted inference, not invalid credentials/input or an
@@ -237,9 +269,10 @@ export function planAutomaticRetry(
     'server_error', 'internal_server_error', 'temporarily_unavailable',
   ].includes(facts.code ?? '')) {
     const delayMs = Math.min(8_000, 1_000 * 2 ** (options.retriesUsed ?? 0));
-    return { delayMs, retryAt: now + delayMs, reason: 'provider_interruption', status: facts.status, code: facts.code };
+    return { delayMs, retryAt: now + delayMs, reason: 'provider_interruption', status: facts.status, code: facts.code, maxRetries: MAX_AUTOMATIC_MODEL_RETRIES };
   }
-  if (!isSessionLimitFailure(error)) return undefined;
+  const busy = isProviderBusyFailure(error);
+  if (!busy && !isSessionLimitFailure(error)) return undefined;
 
   const delayMs =
     facts.retryAfterMs !== undefined && facts.retryAfterMs >= 0
@@ -248,7 +281,11 @@ export function planAutomaticRetry(
           : undefined)
       : resolveAutomaticRetryDelayMs(facts.retryAfter, now, options.maxDelayMs);
 
-  if (delayMs === undefined) return undefined;
+  if (delayMs === undefined) {
+    if (!busy) return undefined;
+    const pause = busyRetryDelayMs(options.retriesUsed ?? 0);
+    return { delayMs: pause, retryAt: now + pause, reason: 'session_limit', status: facts.status, code: facts.code, maxRetries: MAX_BUSY_RETRIES };
+  }
 
   return {
     delayMs,
@@ -256,6 +293,7 @@ export function planAutomaticRetry(
     reason: 'session_limit',
     status: facts.status,
     code: facts.code,
+    maxRetries: busy ? Math.max(MAX_AUTOMATIC_MODEL_RETRIES, MAX_BUSY_RETRIES) : MAX_AUTOMATIC_MODEL_RETRIES,
   };
 }
 

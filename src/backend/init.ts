@@ -6,6 +6,7 @@ import { sweepOldRunResources } from '@/backend/services/runResources';
 import { sweepUnsavedRunStores } from '@/backend/execution/flow/stepToolResults';
 import { snapshotStore } from '@/backend/services/snapshot/SnapshotStore';
 import { reconcileOrphanedTasks, sweepOldSubflowTasks } from '@/backend/services/subflowTasks';
+import { loadAgentCapacitySettings } from '@/backend/services/agentCapacity';
 import { refreshSpotlightServers } from '@/backend/services/spotlight';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { describeWorkerEncryptionLock, getEncryptionStatus, hasUnlockStep, isEncryptionLocked } from '@/utils/encryption/secure';
@@ -472,6 +473,8 @@ async function runInitialization(): Promise<void> {
   reconcileOrphanedTasks().catch(error =>
     log.warn('Detached subflow task reconciliation failed at startup:', error)
   );
+  // The capacity numbers from Settings (#1706); until they load, the automatic ones apply.
+  void loadAgentCapacitySettings();
 
   // Refresh the Spotlight curated-server cache in the background. Deliberately
   // NOT awaited: the registry can be slow/unreachable and must never delay

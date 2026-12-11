@@ -55,6 +55,8 @@ interface AgentRef extends Partial<TaskTiming> {
   name?: string;
   status: string;
   taskId?: string;
+  /** For example "waiting for a free place" (#1706). */
+  statusMessage?: string;
   replyAvailability?: 'while_running' | 'after_child_returns';
 }
 
@@ -91,6 +93,7 @@ async function familyOf(conversationId: string, state: SharedState): Promise<Age
       name: task.flowName ?? nameOf(live) ?? task.flowId,
       status: TERMINAL_TASKS.has(task.status) ? task.status : live?.status ?? task.status,
       ...taskTiming(task),
+      ...(task.status === 'working' && task.statusMessage ? { statusMessage: task.statusMessage } : {}),
     });
   }
   return [...family.values()];

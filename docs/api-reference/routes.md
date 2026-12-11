@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 257.
+Route files: 258.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -13,6 +13,7 @@ Route files: 257.
 | `/api/accounts/teams` | DELETE, GET, PATCH, POST | [source](../../src/app/api/accounts/teams/route.ts) |
 | `/api/accounts/tokens` | DELETE, GET, POST | [source](../../src/app/api/accounts/tokens/route.ts) |
 | `/api/accounts/users` | GET, PATCH, POST, PUT | [source](../../src/app/api/accounts/users/route.ts) |
+| `/api/agent-capacity` | GET, PATCH | [source](../../src/app/api/agent-capacity/route.ts) |
 | `/api/approvals` | GET | [source](../../src/app/api/approvals/route.ts) |
 | `/api/approvals/{id}` | POST | [source](../../src/app/api/approvals/[id]/route.ts) |
 | `/api/automation-map` | GET | [source](../../src/app/api/automation-map/route.ts) |

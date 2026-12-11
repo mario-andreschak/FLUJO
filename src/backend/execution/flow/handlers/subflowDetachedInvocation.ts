@@ -4,10 +4,7 @@ import type { EmitFn, NodeRef } from '@/shared/types/execution/events';
 import type { SubflowTaskRecord } from '@/shared/types/subflowTasks';
 import {
   createTask,
-  getSubflowTaskSettings,
   getTask,
-  listTasks,
-  patchTask,
   requestCancel,
   toTaskHandle,
 } from '@/backend/services/subflowTasks';
@@ -28,12 +25,14 @@ import { bindToCurrentWorkspace, DEFAULT_WORKSPACE, getCurrentWorkspace, workspa
 import { runInWriteChain } from '@/utils/storage/backend';
 import { assertFlowExecutionCurrent, commitFlowDurableMutation, rethrowFlowExecutionAuthorityError, subflowExecutionAuthority } from '../executionAuthority';
 import { pinnedSubflowDefinition } from '../subflowDependencies';
-import { isCancelledByAncestry } from '../cancellation';
-import { publishSubflowCompletion } from '../subflowCommunication';
+import { runBackgroundChildJob, WAITING_FOR_A_PLACE } from '../backgroundChildJob';
+import { backgroundPlaceDiagnostics } from '../backgroundPlaces';
+import { agentCapacityNow } from '../agentCapacityNow';
+import { requireApprovalOf } from '../toolApprovalGate';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { outsideAntigravityRun } from '@/backend/services/model/adapters/antigravitySignIn';
-import { jobLimitLine, taskTiming } from '@/backend/services/subflowTasks/timing';
+import { taskTiming } from '@/backend/services/subflowTasks/timing';
 import { emptyBriefError } from '../handoffArgumentCheck';
 
 const log = createLogger('backend/flow/execution/handlers/subflowDetachedInvocation');
@@ -42,9 +41,9 @@ export const SUBFLOW_DETACHED_TOOL_PREFIX = 'start_subflow_';
 export interface DetachedJobEntry { controller: AbortController; promise: Promise<void>; }
 const runtime = globalThis as typeof globalThis & { __flujoDetachedJobs?: Map<string, DetachedJobEntry> };
 export const detachedJobRegistry = runtime.__flujoDetachedJobs ??= new Map<string, DetachedJobEntry>();
-const TASK_TIMEOUT = 'subflow-task-runtime-timeout';
 
-function detachedJobKey(taskId: string): string {
+/** Registry key of a running background job, so a task cancel can stop it. */
+export function detachedJobKey(taskId: string): string {
   return getCurrentWorkspace() === DEFAULT_WORKSPACE ? taskId : workspaceCacheKey(taskId);
 }
 
@@ -56,7 +55,7 @@ export function buildDetachedSubflowTool(
 ): ToolDefinition {
   return {
     name,
-    description: `${description}\n\nDETACHED SUBFLOW: starts "${target.label}" in the background and returns a durable task handle immediately. Keep working while it runs. Use subflow_send_message for steering/replies and subflow_wait to wait for updates. subflow_task_get reads its result; subflow_task_cancel stops it.`,
+    description: `${description}\n\nDETACHED SUBFLOW: starts "${target.label}" in the background and returns a durable task handle immediately. When many children already work, it waits for a free place (its status says so) and starts by itself. Keep working while it runs. Use subflow_send_message for steering/replies and subflow_wait to wait for updates. subflow_task_get reads its result; subflow_task_cancel stops it.`,
     inputSchema: {
       type: 'object',
       properties: { task: { type: 'string', description: taskMandatory ? 'Required task for the detached subflow.' : 'Optional task; defaults to the subflow configuration.' } },
@@ -86,7 +85,6 @@ async function runDetachedJob(
   nodeRef: NodeRef,
   input: { prompt: string },
   controller: AbortController,
-  maxRuntimeMs: number,
   telemetry?: DetachedSubflowTelemetry,
 ): Promise<void> {
   const timer = startStatisticsTimer();
@@ -116,56 +114,46 @@ async function runDetachedJob(
       // Metadata instrumentation never changes detached subflow behaviour.
     }
   };
-  const timeout = Number.isFinite(maxRuntimeMs) && maxRuntimeMs > 0
-    ? setTimeout(() => controller.abort(TASK_TIMEOUT), maxRuntimeMs)
-    : undefined;
-  timeout?.unref?.();
-  const terminal = async (patch: Parameters<typeof patchTask>[1]): Promise<void> => {
-    const updated = await patchTask(task.taskId, patch, { ifStatus: 'working' });
-    if (updated && ['completed', 'failed', 'cancelled'].includes(updated.status)) {
-      try { await publishSubflowCompletion(updated); }
-      catch (error) { log.warn('Could not notify the parent of a completed subflow task', { taskId: task.taskId, error }); }
-    }
-  };
-  const cancelled = async (): Promise<boolean> => {
-    return controller.signal.aborted || Boolean(prep.executionAuthority?.signal.aborted)
-      || isCancelledByAncestry(task.originConversationId, getConversationStates());
-  };
-  const finishCancellation = async (): Promise<void> => {
-    const timedOut = controller.signal.reason === TASK_TIMEOUT;
-    record(timedOut ? 'error' : 'cancelled', timedOut ? new Error('Detached subflow timed out.') : undefined);
-    await terminal(timedOut
-      ? { status: 'failed', failureReason: 'timeout', error: 'Detached subflow exceeded its maximum runtime.' }
-      : { status: 'cancelled', failureReason: 'cancelled', cancelRequestedAt: Date.now() });
-  };
+  const parentEmit = prep.emit;
+  prep.executionAuthority?.signal.addEventListener('abort', () => controller.abort(), { once: true });
   try {
-    const { runFlow } = await import('../runFlow');
-    const { runSubflowLanes } = await import('../nodes/SubflowNode');
-    const result = await runSubflowLanes(prep, runFlow, nodeRef, input);
-    try {
-    const current = await getTask(task.taskId);
-    if (await cancelled() || current?.status === 'cancelled') {
-      await finishCancellation();
-      return;
-    }
-    record(result.success ? 'completed' : 'error', result.error);
-    await terminal(result.success
-      ? { status: 'completed', outputText: result.outputText }
-      : { status: 'failed', error: result.error ?? 'Detached subflow failed.', failureReason: 'child-error' });
-    } finally { releaseSubflowOutput(result); }
+    const finished = await runBackgroundChildJob({
+      task,
+      owner: task.originConversationId,
+      controller,
+      stallMs: agentCapacityNow().stallMinutes * 60_000,
+      deliverToParent: true,
+      canRestart: async () => !prep.personaAttribution
+        && !getConversationStates().get(task.childConversationId)?.recovery?.manualActionRequired,
+      run: async (attempt) => {
+        const emit: EmitFn | undefined = parentEmit ? (event) => { attempt.touch(); parentEmit(event); } : undefined;
+        const { runFlow } = await import('../runFlow');
+        if (attempt.restart) {
+          // Continue the stalled child where it stopped; it gets no new input.
+          const outcome = await runFlow({
+            conversationId: task.childConversationId, mode: 'conversation', source: 'subflow', flujo: true,
+            requireApproval: requireApprovalOf(prep.requireApproval), userTurn: false,
+            depth: prep.depth, chainDepth: prep.chainDepth, parentRunId: prep.parentRunId, abortSignal: attempt.signal,
+            ...(prep.executionAuthority ? { executionAuthority: prep.executionAuthority } : {}),
+          });
+          return outcome.status === 'completed' || outcome.status === 'capped'
+            ? { status: 'completed', outputText: outcome.outputText }
+            : { status: 'failed', error: outcome.error?.message ?? 'Detached subflow failed.' };
+        }
+        const { runSubflowLanes } = await import('../nodes/SubflowNode');
+        const result = await runSubflowLanes({ ...prep, abortSignal: attempt.signal, emit }, runFlow, nodeRef, input);
+        try {
+          return result.success
+            ? { status: 'completed', outputText: result.outputText }
+            : { status: 'failed', error: result.error ?? 'Detached subflow failed.' };
+        } finally { releaseSubflowOutput(result); }
+      },
+    });
+    record(finished.status === 'completed' ? 'completed' : finished.status === 'cancelled' ? 'cancelled' : 'error',
+      finished.status === 'failed' ? new Error(finished.error ?? 'Detached subflow failed.') : undefined);
   } catch (error) {
-    if (await cancelled()) {
-      await finishCancellation();
-    } else {
-      record('error', error);
-      await terminal({
-        status: 'failed',
-        error: error instanceof Error ? error.message : String(error),
-        failureReason: 'child-error',
-      });
-    }
+    record('error', error);
   } finally {
-    if (timeout) clearTimeout(timeout);
     // A job that ends without any terminal record (process death, unexpected
     // early return) is reported as incomplete instead of a success or failure.
     record('incomplete');
@@ -203,11 +191,6 @@ async function startDetachedSubflow(
       return { success: false, error: 'The launching conversation was cancelled.' };
     }
 
-    const [settings, active] = await Promise.all([getSubflowTaskSettings(), listTasks({ status: 'working', limit: 500 })]);
-    if (active.length >= settings.maxConcurrentDetachedJobs) {
-      return { success: false, error: `Detached job limit reached (${settings.maxConcurrentDetachedJobs}).` };
-    }
-
     const flow = shared.flowSnapshot
       ?? await flowService.getFlow(shared.flowId);
     const node = flow?.nodes.find(item => item.id === targetNodeId);
@@ -229,7 +212,6 @@ async function startDetachedSubflow(
       flowId: props.subflowId!,
       childConversationId: crypto.randomUUID(),
       input: { prompt },
-      maxRuntimeMs: settings.maxJobRuntimeMs,
       ...(pinned.flowDefinition ? { flowSnapshot: pinned.flowDefinition, personaAttribution: shared.personaAttribution } : {}),
     }));
     if (!task) return { success: false, error: 'Unable to persist detached subflow task.' };
@@ -237,9 +219,7 @@ async function startDetachedSubflow(
     shared.launchedTaskIds = [...new Set([...(shared.launchedTaskIds ?? []), task.taskId])];
     shared.subflowOrchestratorNodeId = shared.currentNodeId;
     const controller = new AbortController();
-    const limitLine = jobLimitLine(settings.maxJobRuntimeMs);
-    const childPrompt = limitLine ? (prompt ? `${prompt}\n\n${limitLine}` : limitLine) : prompt;
-    const lane: SubflowLanePlan = { subflowId: props.subflowId, conversationId: task.childConversationId, input: { prompt: childPrompt }, laneTitle: buildConversationTitle(prompt || 'Detached subflow') };
+    const lane: SubflowLanePlan = { subflowId: props.subflowId, conversationId: task.childConversationId, input: { prompt: prompt }, laneTitle: buildConversationTitle(prompt || 'Detached subflow') };
     const prep: SubflowNodePrepResult = {
       nodeId: targetNodeId, nodeType: 'subflow', subflowId: props.subflowId,
       nodeName: node?.data?.label, depth: (shared.runDepth ?? 0) + 1,
@@ -277,14 +257,16 @@ async function startDetachedSubflow(
       task,
       prep,
       { nodeId: targetNodeId, nodeName: node?.data?.label, nodeType: 'subflow' },
-      { prompt: childPrompt },
+      { prompt: prompt },
       controller,
-      settings.maxJobRuntimeMs,
       telemetry,
     ));
     detachedJobRegistry.set(detachedJobKey(task.taskId), { controller, promise: job });
     void job;
-    return { success: true, data: { ...toTaskHandle(task), ...taskTiming(task), childConversationId: task.childConversationId, parentConversationId: task.originConversationId } };
+    const places = backgroundPlaceDiagnostics();
+    const waits = places.waiting > 0 || places.running >= places.capacity;
+    return { success: true, data: { ...toTaskHandle(task), ...taskTiming(task), ...(waits ? { statusMessage: WAITING_FOR_A_PLACE } : {}),
+      childConversationId: task.childConversationId, parentConversationId: task.originConversationId } };
   } catch (error) {
     rethrowFlowExecutionAuthorityError(error);
     log.warn('Failed to start detached subflow', error);

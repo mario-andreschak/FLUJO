@@ -10,7 +10,8 @@
  *    already persisted (a crash before completion is visible, not invisible);
  *  - the child's terminal state is written back to the store;
  *  - a child error becomes `failed` + `child-error`, never a thrown exception;
- *  - the concurrency cap refuses the (N+1)th launch instead of queueing silently;
+ *  - past the number of places a launch waits for a free place and says so
+ *    (#1706), instead of being refused;
  *  - cancel aborts the worker and a late child completion cannot resurrect the
  *    task to `completed`;
  *  - child identity, parent lineage and runtime authority follow the handle.
@@ -88,6 +89,8 @@ import { getCurrentWorkspace } from '@/utils/workspace';
 import { DEFAULT_SUBFLOW_TASK_SETTINGS, SUBFLOW_TASK_SCHEME } from '@/shared/types/subflowTasks';
 import type { SharedState, SubflowNodePrepResult } from '@/backend/execution/flow/types';
 import * as backend from '@/utils/storage/backend';
+import { setAgentCapacitySettings } from '@/backend/execution/flow/agentCapacityNow';
+import { WAITING_FOR_A_PLACE } from '@/backend/execution/flow/backgroundChildJob';
 import {
   ANTIGRAVITY_SIGN_IN_PARALLEL_RUNS, antigravitySignInRunCount, withAntigravitySignInRun, _resetAntigravitySignInForTests,
 } from '@/backend/services/model/adapters/antigravitySignIn';
@@ -126,7 +129,14 @@ const flush = async () => {
   await Promise.resolve();
 };
 
+/** The job starts the child after it took its place, a few storage reads later. */
+const until = async (condition: () => boolean) => {
+  for (let tries = 0; tries < 500 && !condition(); tries++) await new Promise(resolve => setImmediate(resolve));
+  expect(condition()).toBe(true);
+};
+
 beforeEach(() => {
+  setAgentCapacitySettings({ maxHelpers: 4 });
   (backend as unknown as { __reset: () => void }).__reset();
   _clearSubflowTaskSettingsCache();
   conversationStates.clear();
@@ -189,6 +199,7 @@ describe('executeDetachedSubflowStart', () => {
     expect((polled.data as { task: { status: string } }).task.status).toBe('working');
 
     // The handle must address the real child and preserve cancellation ancestry.
+    await until(() => runSubflowLanesMock.mock.calls.length === 1);
     const prep = runSubflowLanesMock.mock.calls[0][0] as SubflowNodePrepResult & { parentRunId?: string };
     expect(prep.persistConversation).toBe(true);
     expect(prep.parentRunId).toBe('conv-parent');
@@ -196,11 +207,11 @@ describe('executeDetachedSubflowStart', () => {
     expect(prep.lanes![0].conversationId).toBe((await getTask(handle.taskId))!.childConversationId);
     expect(started.data).toMatchObject({ childConversationId: prep.lanes![0].conversationId, parentConversationId: 'conv-parent' });
     expect((await getTask(handle.taskId))!.originLogicalRunId).toBe('parent-run-1');
-    expect(prep.abortSignal).toBe(detachedJobRegistry.get(handle.taskId)!.controller.signal);
-    // The job is told its runtime limit with its task (#1701), and the parent sees it on the handle.
-    expect(prep.lanes![0].input).toEqual({ prompt: 'crunch the numbers\n\n[FLUJO] You run as a background job. It stops after 30 min if you have not finished by then.' });
-    expect(started.data).toMatchObject({ elapsedMinutes: 0, stopsAfterMinutes: 30 });
-    expect(polled.data).toMatchObject({ stopsAfterMinutes: 30 });
+    // The child stops with its job (Stop, cancel) and when it stalls; there is no runtime limit any more (#1706).
+    expect(prep.abortSignal?.aborted).toBe(false);
+    expect(prep.lanes![0].input).toEqual({ prompt: 'crunch the numbers' });
+    expect(started.data).toMatchObject({ elapsedMinutes: 0 });
+    expect(started.data).not.toHaveProperty('stopsAfterMinutes');
 
     child.resolve({ success: true, outputText: 'the answer is 42' });
     await detachedJobRegistry.get(handle.taskId)?.promise;
@@ -222,7 +233,7 @@ describe('executeDetachedSubflowStart', () => {
     // The worker is launched without being awaited, so let the job settle first.
     await detachedJobRegistry.get((started.data as { taskId: string }).taskId)?.promise;
     const prep = runSubflowLanesMock.mock.calls[0][0] as SubflowNodePrepResult;
-    expect(prep.lanes![0].input).toEqual({ prompt: 'default task\n\n[FLUJO] You run as a background job. It stops after 30 min if you have not finished by then.' });
+    expect(prep.lanes![0].input).toEqual({ prompt: 'default task' });
   });
 
   it('refuses a start with no task when the subflow has no input of its own (#1701)', async () => {
@@ -265,24 +276,30 @@ describe('executeDetachedSubflowStart', () => {
     expect(failed!.failureReason).toBe('child-error');
   });
 
-  it('refuses to launch past the concurrency cap rather than queueing silently', async () => {
+  it('waits for a free place past the number of places instead of refusing (#1706)', async () => {
+    setAgentCapacitySettings({ maxHelpers: 1 });
     seedParent();
-    for (let i = 0; i < DEFAULT_SUBFLOW_TASK_SETTINGS.maxConcurrentDetachedJobs; i += 1) {
-      await createTask({
-        status: 'working',
-        originConversationId: 'conv-parent',
-        flowId: 'flow-child',
-        childConversationId: `conv-child-${i}`,
-        input: { prompt: 'busy' },
-      } as Parameters<typeof createTask>[0]);
-    }
+    const first = deferred<{ success: boolean; outputText?: string }>();
+    runSubflowLanesMock.mockReturnValueOnce(first.promise).mockResolvedValueOnce({ success: true, outputText: 'second done' });
 
-    const refused = await executeDetachedSubflowStart(TOOL, { task: 'one too many' }, {
-      conversationId: 'conv-parent',
-    });
-    expect(refused.success).toBe(false);
-    expect(refused.error).toContain('Detached job limit reached');
-    expect(runSubflowLanesMock).not.toHaveBeenCalled();
+    const one = await executeDetachedSubflowStart(TOOL, { task: 'first' }, { conversationId: 'conv-parent' });
+    await until(() => runSubflowLanesMock.mock.calls.length === 1);
+    const two = await executeDetachedSubflowStart(TOOL, { task: 'second' }, { conversationId: 'conv-parent' });
+    expect(two.success).toBe(true);
+    expect(two.data).toMatchObject({ status: 'working', statusMessage: WAITING_FOR_A_PLACE });
+    const secondId = (two.data as { taskId: string }).taskId;
+    await until(() => Boolean(detachedJobRegistry.get(secondId)));
+    await flush();
+    expect(runSubflowLanesMock).toHaveBeenCalledTimes(1);
+    const polled = await executeTaskGet(secondId, { conversationId: 'conv-parent' });
+    expect((polled.data as { task: { statusMessage?: string } }).task.statusMessage).toBe(WAITING_FOR_A_PLACE);
+
+    first.resolve({ success: true, outputText: 'first done' });
+    await detachedJobRegistry.get((one.data as { taskId: string }).taskId)?.promise;
+    await detachedJobRegistry.get(secondId)?.promise;
+    expect(runSubflowLanesMock).toHaveBeenCalledTimes(2);
+    expect(await getTask(secondId)).toMatchObject({ status: 'completed', outputText: 'second done' });
+    expect((await getTask(secondId))!.statusMessage).toBeUndefined();
   });
 
   it('refuses an unknown tool name and a conversation-less call', async () => {
@@ -458,13 +475,17 @@ describe('subflow_task_get / subflow_task_cancel', () => {
 });
 
 
-it('serializes concurrent launches before admitting them to the worker limit', async () => {
+it('accepts every concurrent launch and runs only as many at once as there are places', async () => {
   seedParent();
   const child = deferred<{ success: boolean; outputText?: string }>();
   runSubflowLanesMock.mockReturnValue(child.promise);
   const results = await Promise.all(Array.from({ length: 6 }, () => executeDetachedSubflowStart(TOOL, { task: 'work' }, { conversationId: 'conv-parent' })));
-  expect(results.filter(result => result.success)).toHaveLength(4);
+  expect(results.filter(result => result.success)).toHaveLength(6);
+  await until(() => runSubflowLanesMock.mock.calls.length === 4);
+  await flush();
+  expect(runSubflowLanesMock).toHaveBeenCalledTimes(4);
   const jobs = [...detachedJobRegistry.values()].map(entry => entry.promise);
   child.resolve({ success: true, outputText: 'done' });
   await Promise.all(jobs);
+  expect(runSubflowLanesMock).toHaveBeenCalledTimes(6);
 });

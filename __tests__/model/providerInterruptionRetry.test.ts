@@ -12,7 +12,8 @@ it.each(['invalid_prompt', 'insufficient_quota', 'context_length_exceeded', 'inv
     expect(planAutomaticRetry({ message: 'failed', details: { code } })).toBeUndefined();
   });
 
-it.each([400, 401, 402, 403, 429])('does not turn HTTP %s into an interruption retry', status => {
+// A 429 is a busy answer: it is retried with growing pauses (#1706, retryAfterBusy.test.ts).
+it.each([400, 401, 402, 403])('does not turn HTTP %s into an interruption retry', status => {
   expect(planAutomaticRetry({ message: 'failed', details: { code: 'server_error', status } })).toBeUndefined();
 });
 

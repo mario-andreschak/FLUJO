@@ -1764,3 +1764,31 @@ describe('compileFlowSpec — keepPills option (issue #264)', () => {
     expect(issues).not.toContainEqual(expect.objectContaining({ code: 'pill-unresolved' }));
   });
 });
+
+describe('enableTodoTool (#1706)', () => {
+  const { compileFlowSpec: compile, flowToSpec: toSpec } = jest.requireActual('@/utils/shared/flowSpecCompiler') as typeof import('@/utils/shared/flowSpecCompiler');
+  const spec = (enableTodoTool?: unknown) => ({
+    name: 'Todo',
+    nodes: [
+      { key: 'start', type: 'start' as const },
+      { key: 'step', type: 'process' as const, model: 'm1', ...(enableTodoTool === undefined ? {} : { enableTodoTool }) },
+      { key: 'finish', type: 'finish' as const },
+    ],
+    edges: [{ from: 'start', to: 'step' }, { from: 'step', to: 'finish' }],
+  });
+  const step = (flow: NonNullable<ReturnType<typeof compile>['flow']>) => flow.nodes.find((node) => node.type === 'process')!;
+
+  it('compiles true onto the step and back again', () => {
+    const compiled = compile(spec(true) as never, { models: [{ id: 'm1' }] });
+    expect(step(compiled.flow!).data.properties?.enableTodoTool).toBe(true);
+    expect(toSpec(compiled.flow!).nodes.find((node) => node.type === 'process')?.enableTodoTool).toBe(true);
+  });
+
+  it('stores nothing for false or a missing field, and warns about other values', () => {
+    expect(step(compile(spec(false) as never, { models: [{ id: 'm1' }] }).flow!).data.properties?.enableTodoTool).toBeUndefined();
+    expect(toSpec(compile(spec() as never, { models: [{ id: 'm1' }] }).flow!).nodes.find((node) => node.type === 'process')?.enableTodoTool).toBeUndefined();
+    const odd = compile(spec('yes') as never, { models: [{ id: 'm1' }] });
+    expect(step(odd.flow!).data.properties?.enableTodoTool).toBeUndefined();
+    expect(odd.issues.map((issue) => issue.code)).toContain('invalid-enable-todo-tool');
+  });
+});

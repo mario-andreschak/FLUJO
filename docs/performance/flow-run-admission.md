@@ -14,12 +14,15 @@ permit. A private authority-delegation hop shares its existing reservation.
 ## Operational limits
 
 The defaults are admission policy, not a measurement of total application memory.
-These limits are fixed. Only tests can change them.
+The two run counts grow with the machine and can be changed in Settings →
+Running many agents (#1706); a change applies to the next admission without a
+restart, and a waiting caller is let in as soon as it fits. The other limits are
+fixed. Only tests can change them (the environment variables below).
 
 | Suffix | Default | Resource |
 | --- | ---: | --- |
-| `MAX_PROCESS_RUNS` | 64 | Admitted setup, waiting and executing calls, all workspaces |
-| `MAX_WORKSPACE_RUNS` | 32 | The same calls in one workspace |
+| `MAX_PROCESS_RUNS` | 4 per GB of memory, from 64 to 1,024 (Settings) | Admitted setup, waiting and executing calls, all workspaces |
+| `MAX_WORKSPACE_RUNS` | half of the above, from 32 to 512 (Settings) | The same calls in one workspace |
 | `MAX_CONVERSATION_RUNS` | 4 | The same calls for one workspace/conversation |
 | `MAX_PROCESS_BYTES` | 512 MiB | Combined conservative input reservations |
 | `MAX_WORKSPACE_BYTES` | 256 MiB | Reservations in one workspace |

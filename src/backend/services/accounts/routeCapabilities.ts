@@ -27,6 +27,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/accounts/teams': 'account', // teams the signed-in person is in; each change checks the team (#575)
   '/api/accounts/tokens': 'account', // the signed-in person's own API tokens
   '/api/accounts/users': 'admin', // people and workspace owners
+  '/api/agent-capacity': 'admin', // how many runs and helpers the whole process handles at once (#1706)
   '/api/approvals': 'workspace',
   '/api/approvals/[id]': 'workspace',
   '/api/automation-map': 'workspace',

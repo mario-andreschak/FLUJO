@@ -230,6 +230,8 @@ export interface FlowSpecNode extends FlowSpecHumanFields {
   toolLoading?: ToolLoadingMode;
   /** process only (#1448): offer `run_tool_script`. */
   codeMode?: CodeModeSetting;
+  /** process only (#259, #1706): offer the `todo` checklist tool. */
+  enableTodoTool?: boolean;
   /** process only (#1226): this step's tool result size limit, as "auto", "off" or whole kilobytes. */
   toolResultLimit?: 'auto' | 'off' | number;
   /** process only: drop the bound model's base/system prompt from the rendered prompt. */
@@ -885,6 +887,10 @@ export function compileFlowSpec(
 
         // Prompt-composition flags (1c): copy through only when boolean.
         if (typeof specNode.excludeModelPrompt === 'boolean') properties.excludeModelPrompt = specNode.excludeModelPrompt;
+        if (specNode.enableTodoTool === true) properties.enableTodoTool = true;
+        else if (specNode.enableTodoTool !== undefined && specNode.enableTodoTool !== false) {
+          warn('invalid-enable-todo-tool', `Node "${key}": enableTodoTool must be true or false; the checklist stays off.`, key);
+        }
         if (typeof specNode.excludeStartNodePrompt === 'boolean') properties.excludeStartNodePrompt = specNode.excludeStartNodePrompt;
         if (typeof specNode.excludeSystemPrompt === 'boolean') properties.excludeSystemPrompt = specNode.excludeSystemPrompt;
         const excludedSections = normalizeExcludedSystemPromptSections(specNode.excludeSystemPromptSections);
@@ -1851,6 +1857,7 @@ export function flowToSpec(flow: Flow): FlowSpec {
       if (toolLoading !== 'auto') specNode.toolLoading = toolLoading;
       const codeMode = normalizeCodeModeSetting(props.codeMode);
       if (codeMode !== 'auto') specNode.codeMode = codeMode;
+      if (props.enableTodoTool === true) specNode.enableTodoTool = true;
       const toolResultLimit = normalizeStepToolResultLimit(props.toolResultLimit);
       if (toolResultLimit) {
         specNode.toolResultLimit = toolResultLimit.mode === 'custom' ? toolResultBytesToKilobytes(toolResultLimit.maxBytes) : toolResultLimit.mode;
