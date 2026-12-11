@@ -6,7 +6,7 @@
  * the next chat or Persona Activity, and a prompt frozen before guidance
  * levels existed is kept and counts as Full.
  */
-import { clearFrozenSystemPrompts, resolveFrozenStepPrompt } from '@/backend/execution/flow/systemPromptFreeze';
+import { clearFrozenSystemPrompts, resolveFrozenStepPrompt, savedGuidanceIsLight } from '@/backend/execution/flow/systemPromptFreeze';
 
 const NODE = 'step';
 const fresh = (content: string, modelId = 'opus', level: 'full' | 'light' = 'full') => ({ content, modelId, level });
@@ -65,5 +65,12 @@ describe('resolveFrozenStepPrompt (#1701)', () => {
     const state = { frozenSystemPrompts: { a: 'A' }, frozenSystemPromptGuidance: { a: { modelId: 'opus', level: 'full' as const } } };
     clearFrozenSystemPrompts(state);
     expect(state).toEqual({ frozenSystemPrompts: undefined, frozenSystemPromptGuidance: undefined });
+  });
+
+  it('calls a conversation Light only when it has steps and every one saved Light', () => {
+    const light = { modelId: 'opus', level: 'light' as const };
+    expect(savedGuidanceIsLight({})).toBe(false);
+    expect(savedGuidanceIsLight({ frozenSystemPromptGuidance: { a: light, b: light } })).toBe(true);
+    expect(savedGuidanceIsLight({ frozenSystemPromptGuidance: { a: light, b: { modelId: 'qwen', level: 'full' } } })).toBe(false);
   });
 });

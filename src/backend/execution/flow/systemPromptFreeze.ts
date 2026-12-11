@@ -98,3 +98,9 @@ export function clearFrozenSystemPrompts(state: { frozenSystemPrompts?: Record<s
   state.frozenSystemPrompts = undefined;
   state.frozenSystemPromptGuidance = undefined;
 }
+
+/** True when the conversation has steps and every one saved its instructions at Light guidance. */
+export function savedGuidanceIsLight(state: { frozenSystemPromptGuidance?: Record<string, FrozenPromptGuidance> }): boolean {
+  const levels = Object.values(state.frozenSystemPromptGuidance ?? {});
+  return levels.length > 0 && levels.every((saved) => saved.level === 'light');
+}

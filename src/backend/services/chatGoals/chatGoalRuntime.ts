@@ -19,6 +19,7 @@ import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { getFlowRunEventBus, isFlowSignalEvent } from '@/backend/services/scheduler/flowRunEventBus';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { listChatGoals, loadChatGoal, mutateChatGoal } from './chatGoalStore';
+import { savedGuidanceIsLight } from '@/backend/execution/flow/systemPromptFreeze';
 
 export { clearChatGoal, loadChatGoal as getChatGoal, pauseChatGoal } from './chatGoalStore';
 import {
@@ -196,7 +197,7 @@ export async function checkChatGoal(conversationId: string): Promise<ChatGoalChe
           message: {
             id: messageId,
             role: 'user',
-            content: chatGoalTurnText(settled, next.rounds),
+            content: chatGoalTurnText(settled, next.rounds, savedGuidanceIsLight(state)),
             timestamp: now,
             goalTurn: { goalId: next.id, round: next.rounds },
           },
