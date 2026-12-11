@@ -27,6 +27,8 @@ export type GuidanceReason =
   | { kind: 'belowMeasuredEffort'; evidence: GuidanceEvidenceRow }
   | { kind: 'measured'; evidence: GuidanceEvidenceRow }
   | { kind: 'newerVersion'; evidence: GuidanceEvidenceRow }
+  /** A smaller model of the same generation on the same route group was measured. */
+  | { kind: 'covered'; evidence: GuidanceEvidenceRow }
   | { kind: 'notMeasured' }
   /** A Harness Lab comparison variant runs at this level; never saved. */
   | { kind: 'comparison' };
@@ -98,12 +100,16 @@ function evidenceFor(model: Model, evidence: readonly GuidanceEvidenceRow[]): Gu
   if (!parsed) return undefined;
   const { family, version } = parsed;
   const group = guidanceRouteGroup(model);
-  const row = evidence
+  const own = evidence
     .filter((candidate) => candidate.family === family && candidate.routeGroup === group)
     .sort((a, b) => compareModelVersions(b.version, a.version))
     .find((candidate) => version === 'newest' || compareModelVersions(version, candidate.version) >= 0);
+  const sibling = own || version === 'newest' ? undefined : evidence.find((candidate) => candidate.routeGroup === group
+    && candidate.covers.includes(family) && compareModelVersions(version, candidate.version) === 0);
+  const row = own ?? sibling;
   if (!row) return undefined;
   if (belowMeasuredEffort(model.reasoningEffort, row)) return { kind: 'belowMeasuredEffort', evidence: row };
+  if (sibling) return { kind: 'covered', evidence: row };
   return version === 'newest' || compareModelVersions(version, row.version) > 0
     ? { kind: 'newerVersion', evidence: row }
     : { kind: 'measured', evidence: row };

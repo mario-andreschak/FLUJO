@@ -21,6 +21,7 @@ export function guidanceReasonText(t: Translate, reason: GuidanceReason, models:
     case 'belowMeasuredEffort': return t('models.modal.guidance.reason.belowMeasuredEffort', { date: reason.evidence.run.date });
     case 'measured': return t('models.modal.guidance.reason.measured', { date: reason.evidence.run.date });
     case 'newerVersion': return t('models.modal.guidance.reason.newerVersion', { date: reason.evidence.run.date });
+    case 'covered': return t('models.modal.guidance.reason.covered', { date: reason.evidence.run.date });
     case 'notMeasured': return t('models.modal.guidance.reason.notMeasured');
   }
 }
