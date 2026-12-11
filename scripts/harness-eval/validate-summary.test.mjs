@@ -3,7 +3,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { auditLog, comparisonCases, fillDates, loadCaseSet } from './cases.mjs';
 import { DEFERRED_RESULT_LIMIT_BYTES, evalFlows, FLOW_IDS } from './flows.mjs';
-import { hitUsageLimit, MIN_LOCAL_WINDOW, resultsFolder, routeGroup } from './run.mjs';
+import { hitUsageLimit, localOllamaUrl, MIN_LOCAL_WINDOW, resultsFolder, routeGroup } from './run.mjs';
 import { costPerPassed, modelRow, passRateDifference } from './stats.mjs';
 import { oracleTurn } from './stubs.mjs';
 import { summaryProblems } from './validate-summary.mjs';
@@ -105,4 +105,6 @@ test('results stay outside the checkout; usage limits are told apart from FLUJO\
   assert.equal(routeGroup('codex'), 'wrapped');
   assert.equal(routeGroup('claude-subscription'), 'direct');
   assert.equal(MIN_LOCAL_WINDOW, 200_000);
+  assert.equal(localOllamaUrl('http://127.0.0.1:11434').href, 'http://127.0.0.1:11434/api/show');
+  assert.throws(() => localOllamaUrl('https://example.com'), /on this computer/);
 });

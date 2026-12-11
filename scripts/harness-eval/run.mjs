@@ -150,10 +150,19 @@ function modelEntry(spec, id, seeded) {
   return { ...copy, ...base, label: undefined };
 }
 
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+/** The local tier runs on this computer; its window check never talks to another host. */
+export function localOllamaUrl(baseUrl) {
+  const url = new URL('/api/show', baseUrl);
+  assert.ok(LOOPBACK_HOSTS.has(url.hostname) && url.protocol === 'http:', `The local tier must run on this computer, not ${url.host}.`);
+  return url;
+}
+
 /** Ollama's window is the Modelfile's num_ctx; FLUJO never sets one. Below 200k the tier is not run. */
 async function localWindow(spec) {
   try {
-    const response = await fetch(new URL('/api/show', spec.baseUrl), { method: 'POST', body: JSON.stringify({ model: spec.name }), signal: AbortSignal.timeout(20_000) });
+    const response = await fetch(localOllamaUrl(spec.baseUrl), { method: 'POST', body: JSON.stringify({ model: spec.name }), signal: AbortSignal.timeout(20_000) });
     if (!response.ok) return { ok: false, reason: `Ollama does not have ${spec.name} (${response.status}); the official weights need the owner's OK to download.` };
     const shown = await response.json();
     const numCtx = Number(/num_ctx\s+(\d+)/.exec(shown.parameters ?? '')?.[1] ?? 0);

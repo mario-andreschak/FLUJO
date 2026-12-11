@@ -151,9 +151,9 @@ export async function startOracleModel(cases) {
       }
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(JSON.stringify(completion));
-    } catch (error) {
+    } catch {
       if (!response.headersSent) response.writeHead(500, { 'content-type': 'application/json' });
-      response.end(JSON.stringify({ error: { message: String(error?.message ?? error) } }));
+      response.end(JSON.stringify({ error: { message: 'The dry-run model could not answer this request.' } }));
     }
   });
   const port = await listen(server);
