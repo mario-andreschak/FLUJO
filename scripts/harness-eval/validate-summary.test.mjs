@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { auditLog, comparisonCases, fillDates, loadCaseSet } from './cases.mjs';
 import { DEFERRED_RESULT_LIMIT_BYTES, evalFlows, FLOW_IDS } from './flows.mjs';
-import { hitUsageLimit, localOllamaUrl, MIN_LOCAL_WINDOW, resultsFolder, routeGroup } from './run.mjs';
+import { claudeModelProblem, hitUsageLimit, localOllamaUrl, MIN_LOCAL_WINDOW, referencedGlobals, resultsFolder, routeGroup } from './run.mjs';
 import { costPerPassed, modelRow, passRateDifference } from './stats.mjs';
 import { oracleTurn } from './stubs.mjs';
 import { summaryProblems } from './validate-summary.mjs';
@@ -114,8 +115,21 @@ test('results stay outside the checkout; usage limits are told apart from FLUJO\
   assert.equal(hitUsageLimit({ status: 'error', error: { message: 'The evaluation model-call limit was reached.' } }), false);
   assert.equal(hitUsageLimit({ status: 'failed' }), false);
   assert.equal(routeGroup('codex'), 'wrapped');
-  assert.equal(routeGroup('claude-subscription'), 'direct');
+  assert.equal(routeGroup('claude-subscription', 'claude-cli'), 'wrapped');
+  assert.equal(routeGroup('anthropic', 'anthropic'), 'direct');
+  assert.equal(routeGroup('openrouter', 'openrouter-agent'), 'direct');
   assert.equal(MIN_LOCAL_WINDOW, 200_000);
   assert.equal(localOllamaUrl('http://127.0.0.1:11434').href, 'http://127.0.0.1:11434/api/show');
   assert.throws(() => localOllamaUrl('https://example.com'), /on this computer/);
+});
+
+test('Claude is measured on Haiku 5.5 only, and seeded entries bring the global variables they name', () => {
+  const tiers = JSON.parse(readFileSync(path.join(import.meta.dirname, 'tiers.json'), 'utf8')).tiers;
+  const asked = Object.values(tiers).flatMap((tier) => tier.models.flatMap((model) => [model, ...(model.standIn ? [{ ...model, ...model.standIn, provider: 'openrouter' }] : [])]));
+  assert.deepEqual(asked.map(claudeModelProblem).filter(Boolean), []);
+  assert.ok(asked.filter((model) => /haiku/.test(model.name)).length >= 3, 'Haiku 5.5 runs on the Anthropic API, the Claude subscription and OpenRouter.');
+  assert.match(claudeModelProblem({ label: 'Opus', provider: 'claude-subscription', name: 'claude-opus-5-5' }), /Haiku 5\.5/);
+  assert.match(claudeModelProblem({ label: 'Sonnet', provider: 'openrouter', name: 'anthropic/claude-sonnet-5.5' }), /Haiku 5\.5/);
+  assert.equal(claudeModelProblem({ label: 'Luna', provider: 'codex', name: 'gpt-6-luna' }), undefined);
+  assert.deepEqual([...referencedGlobals([{ ApiKey: '${global:or_key}', baseUrl: 'https://openrouter.ai/api/v1' }, { ApiKey: 'encrypted:abc' }])], ['or_key']);
 });
