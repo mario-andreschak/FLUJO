@@ -6,6 +6,7 @@ import { decodeToolName } from '@/backend/execution/flow/handlers/toolNamespace'
 import OpenAI from 'openai';
 import { v4 as uuidv4 } from 'uuid';
 import { applyToolRepeatGuard, TOOL_REPEAT_TEMPERATURE } from './toolRepeatGuard';
+import { countStepNotice, pushStepNotice } from './flujoControlMessage';
 import type { HumanAnswer } from '@/utils/shared/humanStep';
 import { approvalActionFor, decideHumanTask, type HumanTaskReceipt } from './humanTask';
 import type { HumanTaskDecision } from './types';
@@ -288,18 +289,10 @@ export async function applyApprovalDecision(
       );
       if (repeatDecision.raiseTemperature) {
         sharedState.temperatureOverrideOnce = TOOL_REPEAT_TEMPERATURE;
+        countStepNotice(sharedState, 'repeat_temperature');
       }
       for (const content of repeatDecision.hints) {
-        const hint: FlujoChatMessage = {
-          role: 'user',
-          content,
-          id: uuidv4(),
-          timestamp: Date.now(),
-          processNodeId: sharedState.currentNodeId,
-          injected: true,
-        };
-        sharedState.messages.push(hint);
-        appendedMessages.push(hint);
+        appendedMessages.push(pushStepNotice(sharedState, 'repeat_hint', content));
       }
       sharedState.pendingToolCalls = (sharedState.pendingToolCalls ?? []).filter(tc => tc.id !== toolCallId);
       if (storageKey) await commitToolCheckpoint(storageKey, sharedState, [toolCallToProcess], 'completed');

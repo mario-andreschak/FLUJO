@@ -3,7 +3,7 @@
   "hotspots": [
     {
       "file": "src/backend/execution/flow/runFlow.ts",
-      "maxLines": 2041,
+      "maxLines": 2019,
       "modules": [
         "src/backend/execution/flow/runFlowContract.ts",
         "src/backend/execution/flow/runFlowEvents.ts",
@@ -22,12 +22,13 @@
         "src/backend/execution/flow/runToolApproval.ts",
         "src/backend/execution/flow/runStateSetup.ts",
         "src/backend/execution/flow/runTurnAdmission.ts",
-        "src/backend/execution/flow/stepToolResults.ts"
+        "src/backend/execution/flow/stepToolResults.ts",
+        "src/backend/execution/flow/flujoControlMessage.ts"
       ]
     },
     {
       "file": "src/backend/execution/flow/handlers/ModelHandler.ts",
-      "maxLines": 1662,
+      "maxLines": 1659,
       "modules": [
         "src/backend/execution/flow/handlers/toolCallProcessing.ts",
         "src/backend/execution/flow/handlers/modelMedia.ts",

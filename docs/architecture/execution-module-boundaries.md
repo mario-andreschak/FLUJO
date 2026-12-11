@@ -112,6 +112,7 @@ client and transport registries.
 | `approvalSetting.ts` | The "Require tool approvals" value a batch uses (`approvalForBatch`), the value a run starts with, and saving a change into a running conversation | Reads the live state map only; never pauses a run or decides a call. While a change is being saved, the next batch asks. |
 | `runUsage.ts` | Token usage totals and the usage event | A call without reported usage is counted as not reported. |
 | `unattendedDriveForward.ts` | Pushing an unattended run on after a plain-text answer | Unchanged decision rules (#218). |
+| `flujoControlMessage.ts` | Every message FLUJO adds to steer a step (repeat hint, unattended nudge, turn-limit landing) and the `model.steering` statistic for each nudge or retry (#1701) | Messages are `injected` and carry the step id, so isolated and latest-message steps receive them after their own tool round; `flujoNotice` keeps them out of the person's corrections. Counting never affects the run. |
 | `stagedHandoff.ts` | Finding a staged hand-off and its unanswered calls | Pure. |
 | `personaActivityState.ts` | Installing a new Persona Activity snapshot | Only when a new Activity rebuilds the prompt prefix. |
 | `runFlowEvents.ts` | Announcing finished runs on the flow-run event bus | Fire and forget. |

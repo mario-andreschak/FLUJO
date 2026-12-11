@@ -1,0 +1,48 @@
+/**
+ * #1701 plan PR 1: each model.attempt names the exact system prompt and tool
+ * list it sent, as opaque fingerprints, so runs can be grouped by the FLUJO
+ * text a model saw. The text itself is never stored.
+ */
+const recorded: Array<Record<string, unknown>> = [];
+jest.mock('@/backend/services/statistics', () => ({
+  classifyStatisticsError: () => 'unknown',
+  createStatisticsEvent: (input: Record<string, unknown>) => input,
+  recordStatisticsEvent: (event: Record<string, unknown>) => { recorded.push(event); },
+  credentialFingerprint: async (value: string) => `cred_${jest.requireActual('node:crypto').createHash('sha256').update(value).digest('hex').slice(0, 24)}`,
+}));
+
+import { createProviderAttemptRecorder, wireRevisions } from '@/backend/execution/flow/handlers/providerAttemptStatistics';
+import type { Model } from '@/shared/types/model';
+
+const model = { id: 'model-a', name: 'Model A', provider: 'openai', adapter: 'openai' } as Model;
+const tools = [{ type: 'function', function: { name: 'list_mail', parameters: {} } }];
+const messages = [
+  { role: 'system', content: 'FLUJO system prompt' },
+  { role: 'user', content: 'private request text' },
+];
+
+beforeEach(() => { recorded.length = 0; });
+
+it('records prompt and tool fingerprints that change with the text and never contain it', async () => {
+  const same = await wireRevisions({ messages, tools });
+  const otherPrompt = await wireRevisions({ messages: [{ role: 'system', content: 'Other prompt' }], tools });
+  const otherRequest = await wireRevisions({ messages: [messages[0], { role: 'user', content: 'different request' }], tools });
+  expect(same).toEqual({ promptRevisionId: expect.stringMatching(/^rev_/), toolDefinitionRevisionId: expect.stringMatching(/^rev_/) });
+  expect(otherPrompt?.promptRevisionId).not.toBe(same?.promptRevisionId);
+  expect(otherPrompt?.toolDefinitionRevisionId).toBe(same?.toolDefinitionRevisionId);
+  expect(otherRequest).toEqual(same);
+  expect(JSON.stringify(same)).not.toContain('FLUJO system prompt');
+  expect(await wireRevisions({ messages: [messages[1]] })).toBeUndefined();
+});
+
+it('puts the fingerprints on each attempt of the call', async () => {
+  const record = createProviderAttemptRecorder({
+    runId: 'run-1', invocationId: 'inv-1', routing: () => ({ model }), revisionMaterial: { messages, tools },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  record({ outcome: 'completed', durationMs: 5 });
+  record({ outcome: 'completed', durationMs: 6 });
+  expect(recorded).toHaveLength(2);
+  expect(recorded[0].revisions).toEqual(await wireRevisions({ messages, tools }));
+  expect(recorded[1].revisions).toEqual(recorded[0].revisions);
+});

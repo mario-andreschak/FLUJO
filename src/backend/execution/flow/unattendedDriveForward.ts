@@ -4,6 +4,7 @@ import type { EmitFn } from '@/shared/types/execution/events';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { flowService } from '@/backend/services/flow/index';
 import type { Flow } from '@/shared/types/flow';
+import { pushStepNotice } from './flujoControlMessage';
 
 const log = createLogger('backend/execution/flow/unattendedDriveForward');
 
@@ -124,14 +125,12 @@ export async function unattendedDriveForward(
       log.info(
         `[Unattended] Process node ${nodeId} ended on plain text with ${forwardTargets.length} forward successors; nudging to hand off (attempt ${count + 1}/${UNATTENDED_MAX_NUDGES}).`,
       );
-      state.messages.push({
-        id: crypto.randomUUID(),
-        role: 'user',
-        content:
-          'You ended your turn without calling a tool or handing off, but this is an unattended run that cannot stop at this step. To continue you MUST call one of your handoff tools to route to the next step. If your work at this step is complete, hand off to the finishing/next step now.',
-        timestamp: Date.now(),
-        processNodeId: nodeId,
-      });
+      pushStepNotice(
+        state,
+        'unattended_nudge',
+        'You ended your turn without calling a tool or handing off, but this is an unattended run that cannot stop at this step. To continue you MUST call one of your handoff tools to route to the next step. If your work at this step is complete, hand off to the finishing/next step now.',
+        nodeId,
+      );
       return 'nudged';
     }
     log.warn(

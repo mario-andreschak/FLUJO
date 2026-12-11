@@ -103,6 +103,7 @@ import { materializeModelTurn } from './modelTurnResult';
 import { prepareProviderWire } from './providerWire';
 import { refitWireAfterContextOverflow } from './contextOverflowRetry';
 import { createProviderAttemptRecorder } from './providerAttemptStatistics';
+import { recordFlujoNotice } from '../flujoControlMessage';
 import { publishNativeOriginalSession } from './nativeOriginalPublication';
 
 export { extractGeneratedImageParts } from './modelMedia';
@@ -793,6 +794,7 @@ export class ModelHandler {
         invocationId: providerInvocationId,
         contextWindow: model.contextWindow,
         routing: () => ({ model: routingModel, credentialId: opaqueCredentialId }),
+        revisionMaterial: { messages: apiMessages, tools: sanitizedTools },
       });
 
       // One retryable attempt at the provider call. Extracted into a closure so
@@ -1576,12 +1578,8 @@ export class ModelHandler {
           const retryTemperature = retry === EMPTY_STOP_TEMPERATURE_RETRY
             ? EMPTY_STOP_RETRY_TEMPERATURE
             : temperature;
-          log.warn('Model returned an empty stopped completion; retrying the same request', {
-            modelId,
-            retry,
-            maxRetriesBeforeSyntheticMessage: EMPTY_STOP_RETRIES_BEFORE_SYNTHETIC_MESSAGE,
-            temperatureRaised: retry === EMPTY_STOP_TEMPERATURE_RETRY,
-          });
+          log.warn('Model returned an empty stopped completion; retrying the same request', { modelId, retry, temperatureRaised: retry === EMPTY_STOP_TEMPERATURE_RETRY });
+          recordFlujoNotice({ runId: opts?.runId, nodeId: opts?.nodeId, kind: 'empty_reply_retry', model: { id: routingModel.id } });
           result = await attemptWithLimitRetry(apiMessages, sanitizedTools, retryTemperature);
           if (result.success || !isEmptyStoppedCompletionError(result.error)) break;
         }
@@ -1598,9 +1596,8 @@ export class ModelHandler {
             ...apiMessages,
             { role: 'user', content: EMPTY_STOP_SYNTHETIC_USER_MESSAGE },
           ];
-          log.warn('Model repeatedly returned an empty stopped completion; retrying once with a synthetic user message', {
-            modelId,
-          });
+          log.warn('Model repeatedly returned an empty stopped completion; retrying once with a synthetic user message', { modelId });
+          recordFlujoNotice({ runId: opts?.runId, nodeId: opts?.nodeId, kind: 'empty_reply_nudge', model: { id: routingModel.id } });
           try {
             opts?.onFinalWire?.(syntheticRetryMessages, modelInputForArchive);
           } catch (error) {
