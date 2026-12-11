@@ -1,5 +1,6 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { workspaceCacheKey } from '@/utils/workspace';
+import { stampArrival } from './messageClock';
 
 /**
  * Mid-run steering inbox: user messages submitted while a run is ALREADY in
@@ -65,6 +66,7 @@ export function enqueueSteeringMessage(conversationId: string, message: FlujoCha
   const key = workspaceCacheKey(conversationId);
   const existing = inbox.get(key);
   if (message.id && existing?.some(candidate => candidate.id === message.id)) return;
+  stampArrival(message);
   if (existing) {
     existing.push(message);
   } else {

@@ -11,6 +11,7 @@ import { StorageKey } from '@/shared/types/storage';
 import { buildConversationTitle, isDefaultConversationTitle } from '@/utils/shared/conversationTitle';
 import type { FlowRunInput, FlowRunMessageInput, FlowRunResult } from './runFlowContract';
 import type { RunStateSource } from './runStateLoading';
+import { stampTurnClock } from './messageClock';
 
 const log = createLogger('backend/execution/flow/runTurnAdmission');
 
@@ -114,6 +115,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
         admittedMessageIds.add(normalized.id);
         return normalized;
       });
+    stampTurnClock(initialMessages, []);
     sharedState.messages = initialMessages;
     // Stamp lastUserMessageAt for the initial user turn
     const _initLastUser = [...initialMessages].reverse().find(m => m.role === 'user');
@@ -154,6 +156,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
           admittedMessageIds.add(flujoMsg.id);
           return flujoMsg;
         });
+      stampTurnClock(normalizedInputMessages, sharedState.messages);
       if (input.resumeAsNewTurn) {
         sharedState.messages.push(...normalizedInputMessages);
         const lastUser = [...normalizedInputMessages].reverse().find(m => m.role === 'user');

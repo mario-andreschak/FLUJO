@@ -1,0 +1,75 @@
+/**
+ * The time a message arrived, told to the model (#1701).
+ *
+ * The system prompt is frozen per conversation and step so the provider's prompt
+ * cache keeps repeats cheap (#249), so a changing value such as the time can never
+ * go there. Instead FLUJO writes one line when a new message enters the
+ * conversation, saves it on the message, and sends it after the message's own
+ * text on every request: the same bytes each time, so the history stays
+ * append-only. Older messages without a line are sent as they always were.
+ */
+import type OpenAI from 'openai';
+import type { FlujoChatMessage } from '@/shared/types/chat';
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const CLOCK_LINE = /^\[FLUJO\] Sent (Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{4}-\d{2}-\d{2} \d{2}:\d{2} \(UTC[+-]\d{2}:\d{2}\)$/;
+
+const pad = (value: number) => String(value).padStart(2, '0');
+
+/** `[FLUJO] Sent Thu 2026-12-11 14:03 (UTC-06:00)`, in this computer's time zone. */
+export function clockLine(date: Date = new Date(Date.now())): string {
+  const offset = -date.getTimezoneOffset();
+  const sign = offset < 0 ? '-' : '+';
+  const zone = `UTC${sign}${pad(Math.floor(Math.abs(offset) / 60))}:${pad(Math.abs(offset) % 60)}`;
+  return `[FLUJO] Sent ${WEEKDAYS[date.getDay()]} ${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} `
+    + `${pad(date.getHours())}:${pad(date.getMinutes())} (${zone})`;
+}
+
+export const isClockLine = (value: unknown): value is string => typeof value === 'string' && CLOCK_LINE.test(value);
+
+/**
+ * Keeps the lines saved earlier (a client may send history without them) and writes
+ * one on the newest user message this turn brings. Only that one: messages a caller
+ * resends as history were not sent now, and a wrong time is worse than none.
+ */
+export function stampTurnClock(
+  incoming: FlujoChatMessage[],
+  previous: readonly FlujoChatMessage[],
+  now: Date = new Date(Date.now()),
+): void {
+  const saved = new Map(previous.filter((message) => message.id && isClockLine(message.clock)).map((message) => [message.id, message.clock]));
+  const known = new Set(previous.map((message) => message.id));
+  let newest: FlujoChatMessage | undefined;
+  for (const message of incoming) {
+    if (!isClockLine(message.clock)) delete message.clock;
+    const kept = message.id ? saved.get(message.id) : undefined;
+    if (kept) message.clock = kept;
+    if (message.role === 'user' && !known.has(message.id)) newest = message;
+  }
+  if (newest && !newest.clock) newest.clock = clockLine(now);
+}
+
+/** A message that arrives while a run is working (a correction, an event) gets its line when it arrives. */
+export function stampArrival(message: FlujoChatMessage, now: Date = new Date(Date.now())): FlujoChatMessage {
+  if (message.role === 'user' && !isClockLine(message.clock)) message.clock = clockLine(now);
+  return message;
+}
+
+/** A user message's content as the model gets it: its own text, then its time line. */
+export function withClock(
+  content: OpenAI.ChatCompletionUserMessageParam['content'],
+  clock: string | undefined,
+): OpenAI.ChatCompletionUserMessageParam['content'] {
+  if (!isClockLine(clock)) return content;
+  if (typeof content === 'string') return content ? `${content}\n\n${clock}` : clock;
+  return [...content, { type: 'text', text: clock }];
+}
+
+/** The line of the newest user message that has one: an isolated step's brief was sent then. */
+export function latestClock(messages: readonly FlujoChatMessage[]): string | undefined {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index];
+    if (message.role === 'user' && isClockLine(message.clock)) return message.clock;
+  }
+  return undefined;
+}

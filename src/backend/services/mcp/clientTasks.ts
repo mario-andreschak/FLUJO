@@ -1,6 +1,7 @@
 import { mcpProtocolError } from './protocolErrors';
 import { taskToolOutputValidator } from './tasksExtensionSession';
 import { listCompleteTools } from './toolDiscovery';
+import { toolTimeoutMessage } from './toolTimeout';
 /**
  * Client-side MCP task lifecycle (issue #404, plan steps 4 & 5).
  *
@@ -326,7 +327,7 @@ export async function runRemoteTaskLifecycle(
         const timeoutSeconds = Math.round(timeoutMs / 1000);
         return {
           success: false,
-          error: `Tool execution timed out after ${timeoutSeconds} seconds`,
+          error: toolTimeoutMessage(timeoutSeconds),
           errorType: 'timeout',
           timeout: timeoutSeconds,
           statusCode: 408,
