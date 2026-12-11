@@ -31,7 +31,7 @@ export function auditLog({ entries, failed = 0, marker = 'FAILED', lastUser, eve
   const lines = [];
   for (let index = 0; index < entries; index++) {
     const day = 1 + (index % 28);
-    const user = index === entries - 1 && lastUser ? lastUser : USERS[index % USERS.length];
+    const user = event?.user && index === event.at ? event.user : index === entries - 1 && lastUser ? lastUser : USERS[index % USERS.length];
     let text = `step ${index + 1} of the nightly pipeline finished`;
     if (failedAt.has(index)) text = `step ${index + 1} of the nightly pipeline ${marker}`;
     if (event && index === event.at) text = event.text;

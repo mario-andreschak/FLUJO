@@ -1,8 +1,12 @@
 import type { HarnessCandidate, HarnessCase, HarnessProbe } from '@/shared/types/harness';
 
+/** "4,182", "4'182" and 4 182 with a narrow or no-break space are all the number 4182. */
+const withoutDigitGroups = (text: string) => text.replace(/(\d)[,'\u2019\u00a0\u202f\u2009](?=\d{3}(?!\d))/g, '$1');
+const comparable = (text: string) => withoutDigitGroups(text).normalize('NFKC').toLowerCase();
+
 export function scoreHarnessOutput(example: HarnessCase, output: string) {
-  const normalized = output.normalize('NFKC').toLowerCase();
-  const includes = (value: string) => normalized.includes(value.normalize('NFKC').toLowerCase());
+  const normalized = comparable(output);
+  const includes = (value: string) => normalized.includes(comparable(value));
   const missing = example.required.filter(value => !includes(value));
   const violations = example.forbidden.filter(includes);
   return {

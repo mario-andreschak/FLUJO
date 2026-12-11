@@ -145,6 +145,11 @@ describe('Harness experiment evidence boundary', () => {
   it('scores explicit text checks without calling a model judge', () => {
     expect(scoreHarnessOutput(input.cases[0], 'The PROBLEM is described.')).toMatchObject({ quality: 1, compliance: 1 });
     expect(scoreHarnessOutput(input.cases[0], 'Problem done')).toMatchObject({ quality: 1, compliance: 0, violations: ['done'] });
+    // A number is the same number with or without digit groups (#1701: every model wrote "4,182").
+    const counted = { ...input.cases[0], required: ['4182', '1234567'], forbidden: ['98311'] };
+    expect(scoreHarnessOutput(counted, 'Final count: **4,182**; total 1\u202f234\u202f567.')).toMatchObject({ quality: 1, compliance: 1 });
+    expect(scoreHarnessOutput(counted, "Indexed 98'311 documents, count 4182, total 1,234,567")).toMatchObject({ quality: 1, compliance: 0, violations: ['98311'] });
+    expect(scoreHarnessOutput(counted, 'Steps 41, 82 and 1234.567')).toMatchObject({ missing: ['4182', '1234567'] });
     expect(harnessCallLimit(input)).toBe(16);
   });
 });

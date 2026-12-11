@@ -1,6 +1,7 @@
-// The eval flows the case set names, built for one throwaway FLUJO. Each Process step
-// is moved to the model under test by the comparison itself, so `placeholderModel`
-// only has to exist.
+// The eval flows the case set names, built for one throwaway FLUJO. A comparison moves
+// the Process steps of the flow it runs to the model under test, so `placeholderModel`
+// only has to exist. A sub-flow that flow calls keeps its own steps: each model gets its
+// own researcher (subagentFlows), and a step left on the placeholder fails.
 
 export const SERVER_NAME = 'eval';
 export const FLOW_IDS = {
@@ -48,16 +49,28 @@ export function evalFlows(caseSet, placeholderModel) {
   const handoff = flow(FLOW_IDS.handoff, 'Eval hand-off to an isolated writer', [handoffStart, triage, writer],
     [edge(handoffStart, triage), edge(triage, writer)]);
 
+  return [basic, deferred, handoff];
+}
+
+/** The flow a case group runs for one model. */
+export const flowIdFor = (flow, modelId) => (flow === 'subagents' ? `${FLOW_IDS.subagents}-${modelId}` : FLOW_IDS[flow]);
+
+/**
+ * The sub-agent flows for one model. A comparison moves only the flow it runs to the model,
+ * so a hand-off into the researcher would run whatever model the researcher's own step has:
+ * here that is the model under test.
+ */
+export function subagentFlows(modelId) {
+  const researcherId = `${FLOW_IDS.researcher}-${modelId}`;
   const researcherStart = node('start', 'start', 'Start');
-  const researcherStep = node('step', 'process', 'research', { boundModel: placeholderModel, promptTemplate: 'Research the question and answer briefly.' });
-  const researcher = flow(FLOW_IDS.researcher, 'Eval researcher', [researcherStart, researcherStep], [edge(researcherStart, researcherStep)]);
+  const researcherStep = node('step', 'process', 'research', { boundModel: modelId, promptTemplate: 'Research the question and answer briefly.' });
+  const researcher = flow(researcherId, `Eval researcher ${modelId}`, [researcherStart, researcherStep], [edge(researcherStart, researcherStep)]);
 
   const subStart = node('start', 'start', 'Start', { promptTemplate: SHOP });
-  const lead = node('step', 'process', 'lead', { boundModel: placeholderModel, promptTemplate: 'Help with the request.' });
-  const sub = node('researcher', 'subflow', 'researcher', { subflowId: FLOW_IDS.researcher, name: 'researcher', inputMode: 'isolated' });
-  const subagents = flow(FLOW_IDS.subagents, 'Eval sub-agent routes', [subStart, lead, sub], [edge(subStart, lead), edge(lead, sub)]);
-
-  return [basic, deferred, handoff, researcher, subagents];
+  const lead = node('step', 'process', 'lead', { boundModel: modelId, promptTemplate: 'Help with the request.' });
+  const sub = node('researcher', 'subflow', 'researcher', { subflowId: researcherId, name: 'researcher', inputMode: 'isolated' });
+  const subagents = flow(flowIdFor('subagents', modelId), `Eval sub-agent routes ${modelId}`, [subStart, lead, sub], [edge(subStart, lead), edge(lead, sub)]);
+  return [researcher, subagents];
 }
 
 /** MCP tool definitions the stub server lists, from the case set. */

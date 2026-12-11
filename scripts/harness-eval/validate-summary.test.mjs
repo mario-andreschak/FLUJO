@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { auditLog, comparisonCases, fillDates, loadCaseSet } from './cases.mjs';
-import { DEFERRED_RESULT_LIMIT_BYTES, evalFlows, FLOW_IDS } from './flows.mjs';
+import { DEFERRED_RESULT_LIMIT_BYTES, evalFlows, FLOW_IDS, flowIdFor, subagentFlows } from './flows.mjs';
 import { claudeModelProblem, hitUsageLimit, hostLoginProblem, localOllamaUrl, MIN_LOCAL_WINDOW, modelEntry, referencedGlobals, resultsFolder, routeGroup, seedCredentials } from './run.mjs';
 import { costPerPassed, modelRow, passRateDifference } from './stats.mjs';
 import { oracleTurn } from './stubs.mjs';
@@ -91,8 +91,14 @@ test('every case names a known group, flow and tool, and ids are unique', () => 
   const cases = comparisonCases(caseSet, 'deferred');
   assert.ok(cases.every((item) => !('flow' in item) && !('auditLog' in item)));
   assert.ok(cases.find((item) => item.id === 'F5-04').toolResults.get_audit_log.includes('FAILED'));
-  const flows = evalFlows(caseSet, 'placeholder');
+  const flows = [...evalFlows(caseSet, 'placeholder'), ...subagentFlows('eval-1a2b3c4d')];
   assert.equal(flows.length, 5);
+  // A comparison moves only the flow it runs: the researcher a model hands off to runs that model too.
+  const [researcher, subagents] = subagentFlows('eval-1a2b3c4d');
+  assert.equal(subagents.id, flowIdFor('subagents', 'eval-1a2b3c4d'));
+  assert.equal(subagents.nodes.find((item) => item.type === 'subflow').data.properties.subflowId, researcher.id);
+  assert.deepEqual(researcher.nodes.filter((item) => item.type === 'process').map((item) => item.data.properties.boundModel), ['eval-1a2b3c4d']);
+  assert.equal(flowIdFor('basic', 'eval-1a2b3c4d'), FLOW_IDS.basic);
   // FLUJO saves a flow only under a name of letters, digits, spaces, '-' and '_' (src/utils/shared/flowNamePolicy.ts).
   for (const flow of flows) assert.match(flow.name, /^[\p{L}\p{N}_ -]+$/u, `${flow.name} is not a name FLUJO accepts`);
 });
