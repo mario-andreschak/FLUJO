@@ -10,6 +10,7 @@ import type { FlowRunInput, FlowRunResult } from './runFlowContract';
 import { traceSpan } from './turnTrace';
 import { flowService } from '@/backend/services/flow/index';
 import { statisticsRevisionId } from '@/backend/services/statistics/metadata';
+import { fileProblemReportTicket } from './problemReportTickets';
 
 /** What the run statistics need from runFlow. `state` returns the run's current state object. */
 export type RunStatisticsContext = {
@@ -113,6 +114,8 @@ export function createRunStatistics(context: RunStatisticsContext): {
         } : undefined,
       }));
       state().statisticsRunFinished = true;
+      // A finished run files what it reported as one ticket per conversation; never awaited.
+      void fileProblemReportTicket(state());
     }
     const reports = state().problemReports;
     const finalized = { ...result, runId: logicalRunId, ...(reports?.length ? { problemReports: reports } : {}) };

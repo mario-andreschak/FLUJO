@@ -177,6 +177,19 @@ describe('headless approval policy (#115) — scheduler', () => {
     expect(args.mode).toBe('conversation');
   });
 
+  it('keeps what a run reported and which limit it reached in run history (#1701)', async () => {
+    const report = { kind: 'credential', detail: 'x'.repeat(800), canContinue: false, reportedAt: '2026-12-11T09:00:00.000Z', count: 2 };
+    runFlowMock.mockResolvedValue({ ...completedResult, status: 'capped', sharedState: { cappedReason: 'runLimit' }, problemReports: [report] });
+    const { execution } = await scheduler.create(input());
+
+    const record = await scheduler.fire(execution!, { kind: 'schedule', summary: 'Schedule' });
+
+    expect(record).toMatchObject({ status: 'capped', cappedReason: 'runLimit' });
+    expect(record.problemReports).toEqual([expect.objectContaining({ kind: 'credential', count: 2, canContinue: false })]);
+    expect(record.problemReports?.[0].detail.length).toBeLessThanOrEqual(501);
+    expect(readRuns(execution!.id)[0].problemReports).toHaveLength(1);
+  });
+
   it("policy 'auto' (default) runs tools without a gate (legacy behavior)", async () => {
     runFlowMock.mockResolvedValue(completedResult);
     const { execution } = await scheduler.create(input());

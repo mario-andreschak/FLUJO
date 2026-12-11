@@ -82,31 +82,65 @@ export class TicketService {
     const parsed = CreateTicketInputSchema.safeParse(input);
     if (!parsed.success) return { success: false, error: 'Ticket message or context is invalid.' };
     try {
-      return await withTicketMutationLock(async (lock) => {
-        const openCount = (await this.listTickets({ status: 'open', limit: 1 })).total;
-        if (openCount >= MAX_OPEN_TICKETS) return { success: false, error: 'Open ticket limit reached.' };
-        const now = Date.now();
-        const ticket: Ticket = {
-          id: uuidv4(),
-          message: parsed.data.message,
-          labels: normalizeTicketLabels(parsed.data.labels),
-          status: 'open',
-          createdAt: now,
-          updatedAt: now,
-          ...(parsed.data.title ? { title: parsed.data.title } : {}),
-          ...(parsed.data.conversationId ? { conversationId: parsed.data.conversationId } : {}),
-          ...(parsed.data.messageId ? { messageId: parsed.data.messageId } : {}),
-          ...(parsed.data.flowId ? { flowId: parsed.data.flowId } : {}),
-          ...(parsed.data.nodeId ? { nodeId: parsed.data.nodeId } : {}),
-          ...(parsed.data.source ? { source: parsed.data.source } : {}),
-        };
-        await lock.assertOwned();
-        await saveCollectionItem(TICKETS_COLLECTION, ticket.id, ticket);
-        return { success: true, ticket };
-      });
+      return await withTicketMutationLock((lock) => this.createUnderLock(lock, parsed.data));
     } catch (error) {
       log.error('Failed to create ticket', error);
       return { success: false, error: 'Failed to create ticket.' };
+    }
+  }
+
+  private async createUnderLock(lock: PersonaRuntimeLock, data: CreateTicketInput & { labels?: string | string[] }): Promise<TicketServiceResponse> {
+    const openCount = (await this.listTickets({ status: 'open', limit: 1 })).total;
+    if (openCount >= MAX_OPEN_TICKETS) return { success: false, error: 'Open ticket limit reached.' };
+    const now = Date.now();
+    const ticket: Ticket = {
+      id: uuidv4(),
+      message: data.message,
+      labels: normalizeTicketLabels(data.labels),
+      status: 'open',
+      createdAt: now,
+      updatedAt: now,
+      ...(data.title ? { title: data.title } : {}),
+      ...(data.conversationId ? { conversationId: data.conversationId } : {}),
+      ...(data.messageId ? { messageId: data.messageId } : {}),
+      ...(data.flowId ? { flowId: data.flowId } : {}),
+      ...(data.nodeId ? { nodeId: data.nodeId } : {}),
+      ...(data.source ? { source: data.source } : {}),
+    };
+    await lock.assertOwned();
+    await saveCollectionItem(TICKETS_COLLECTION, ticket.id, ticket);
+    return { success: true, ticket };
+  }
+
+  /**
+   * One ticket per conversation and label: the first call files it, later
+   * calls rewrite its message and open it again. Used for the problems a run
+   * nobody watched reported (#1701), so repeats never pile up tickets.
+   */
+  async upsertConversationTicket(input: CreateTicketInput & { conversationId: string; label: string }): Promise<TicketServiceResponse> {
+    const parsed = CreateTicketInputSchema.safeParse(input);
+    if (!parsed.success) return { success: false, error: 'Ticket message or context is invalid.' };
+    try {
+      return await withTicketMutationLock(async (lock) => {
+        const existing = (await listCollectionItems<Ticket>(TICKETS_COLLECTION)).find((ticket) => ticket
+          && SAFE_TICKET_ID_RE.test(ticket.id)
+          && ticket.conversationId === input.conversationId
+          && Array.isArray(ticket.labels) && ticket.labels.includes(input.label));
+        if (!existing) return this.createUnderLock(lock, parsed.data);
+        const updated: Ticket = {
+          ...existing,
+          message: parsed.data.message,
+          ...(parsed.data.title ? { title: parsed.data.title } : {}),
+          status: 'open',
+          updatedAt: Date.now(),
+        };
+        await lock.assertOwned();
+        await saveCollectionItem(TICKETS_COLLECTION, existing.id, updated);
+        return { success: true, ticket: updated };
+      });
+    } catch (error) {
+      log.error('Failed to file a conversation ticket', error);
+      return { success: false, error: 'Failed to file the ticket.' };
     }
   }
 
