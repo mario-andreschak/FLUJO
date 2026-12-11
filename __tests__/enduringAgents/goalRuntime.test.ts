@@ -15,6 +15,8 @@ jest.mock('@/utils/logger', () => {
 const dispatches = new Map<string, import('@/backend/services/enduringAgents/personaDispatcher').PersonaFlowDispatchRecord>();
 const dispatchIdentity = (_personaId: string, key: string) => `dispatch_${key.slice(-40)}`;
 
+const mockGuidanceIsLight = jest.fn(async () => false);
+jest.mock('@/backend/services/enduringAgents/personaGuidance', () => ({ personaGuidanceIsLight: () => mockGuidanceIsLight() }));
 jest.mock('@/backend/services/enduringAgents/personaDispatcher', () => ({
   personaFlowDispatchId: (...args: [string, string]) => dispatchIdentity(...args),
   submitPersonaFlowDispatch: (...args: unknown[]) => submitMock(...args),
@@ -337,6 +339,23 @@ describe('ongoing Persona goal runtime', () => {
       configs.mockRestore();
     }
   }, 30_000);
+
+  it('writes a Light round only when every AI step of the Persona gets Light, keeping the goal lines word for word (#1701)', async () => {
+    await inWorkspace(async () => {
+      mockGuidanceIsLight.mockResolvedValueOnce(true);
+      const { task } = await goal();
+      await reconcilePersonaGoals(task.personaId);
+      const light = submitMock.mock.calls[0][0].flowInput.messages[0].content as string;
+      expect(light).not.toContain('Advance this ongoing Persona goal autonomously');
+      expect(light).not.toContain('after verifying all success criteria');
+      expect(light).not.toContain('verified completion of the entire goal');
+      expect(light).toMatch(/^Success criteria: /m);
+      expect(light).toMatch(/^Completion policy: /m);
+      expect(light).toContain('Respect owner-paused and owner-stopped Tasks.');
+      expect(light).toContain('Before repeating an interrupted or failed operation, inspect persisted artifacts');
+      expect(light).toContain('Ask for human input only when required information');
+    });
+  });
 
   it('continues partial/successful rounds from one goal, and completes only on verified goal success', async () => {
     await inWorkspace(async () => {
