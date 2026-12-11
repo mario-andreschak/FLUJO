@@ -4,9 +4,11 @@ import type { ManualCompactionResponse } from '@/shared/types/contextCompaction'
 import { CHAT_GOAL_TEXT_LIMIT, type ChatGoal, type ChatGoalAction, type ChatGoalUpdate } from '@/shared/types/chatGoal';
 import type { CreatePersonaWorkItemInput, PersonaGoalLifecycleState, PersonaWorkItem } from '@/shared/types/enduringAgent';
 import type { ConversationContextInfo } from '@/shared/types/model/contextUsage';
+import type { WorkflowRunView } from '@/shared/types/workflow';
 import { chatGoalLines, shortGoalText } from './chatGoalText';
 import {
   SLASH_COMMANDS,
+  type SlashCommandSpec,
   type SlashCommandAvailability,
   type SlashCommandHost,
   type SlashCommandId,
@@ -33,6 +35,10 @@ export interface ChatSlashContext {
   requireApproval: boolean;
   usage?: { promptTokens: number; completionTokens: number };
   contextInfo?: ConversationContextInfo;
+  /** `/ultracode on` keeps workflows on for this chat (#1706). */
+  ultracode?: 'on' | 'off';
+  /** Workflows saved as chat commands in this workspace. */
+  workflowCommands?: ReadonlyArray<{ name: string; description?: string }>;
 }
 
 /** Existing chat page features the commands call. */
@@ -43,6 +49,8 @@ export interface ChatSlashActions {
   forkConversation: () => Promise<string | null> | string | null;
   /** The chat's goal changed, so the goal bar shows it right away. */
   goalChanged?: () => void;
+  /** The chat's Ultracode setting or its workflows changed, so the workflow card refreshes. */
+  workflowsChanged?: () => void;
 }
 
 /** Existing APIs, with their own permission checks. */
@@ -55,6 +63,9 @@ export interface ChatSlashServices {
   setChatGoal: (conversationId: string, text: string) => Promise<ChatGoalUpdate>;
   updateChatGoal: (conversationId: string, action: ChatGoalAction) => Promise<ChatGoalUpdate>;
   clearChatGoal: (conversationId: string) => Promise<ChatGoal | null>;
+  setChatUltracode?: (conversationId: string, mode: 'on' | 'off') => Promise<'on' | 'off'>;
+  listWorkflows?: (conversationId: string) => Promise<WorkflowRunView[]>;
+  runWorkflowCommand?: (conversationId: string, name: string, args: string) => Promise<WorkflowRunView>;
   newId: () => string;
 }
 
@@ -121,15 +132,31 @@ export function createChatSlashCommands(
         if (!context.conversationId) return unavailable('chat.slash.unavailable.noConversation');
         if (context.personaId) return unavailable('chat.slash.unavailable.compactPersona');
         return context.messageCount > 0 ? ok : unavailable('chat.slash.unavailable.compactEmpty');
+      case 'ultracode':
+      case 'workflows':
+      case 'workflow-command':
+        if (!context.conversationId) return unavailable('chat.slash.unavailable.noConversation');
+        if (context.personaId) return unavailable('chat.slash.unavailable.workflowsPersona');
+        return context.readOnly ? unavailable('chat.slash.unavailable.readOnly') : ok;
     }
   };
+
+  const commands: SlashCommandSpec[] = [
+    ...SLASH_COMMANDS,
+    ...(context.workflowCommands ?? []).map((command): SlashCommandSpec => ({
+      id: 'workflow-command', name: command.name, acceptsArgs: true,
+      description: 'chat.slash.workflowCommand.description',
+      ...(command.description ? { descriptionText: command.description } : {}),
+      argsHint: 'chat.slash.workflowCommand.args',
+    })),
+  ];
 
   const help = (): SlashCommandNotice => ({
     tone: 'info',
     title: t('chat.slash.help.title'),
     lines: [
-      ...SLASH_COMMANDS.filter(command => availability(command.id).available).map(command =>
-        `/${command.name}${command.argsHint ? ` ${t(command.argsHint)}` : ''} — ${t(command.description)}`),
+      ...commands.filter(command => availability(command.id).available).map(command =>
+        `/${command.name}${command.argsHint ? ` ${t(command.argsHint)}` : ''} — ${command.descriptionText ?? t(command.description)}`),
       t('chat.slash.help.literal'),
     ],
   });
@@ -174,6 +201,7 @@ export function createChatSlashCommands(
     }
     if (!context.personaId) {
       lines.push(t(context.requireApproval ? 'chat.slash.status.approvalOn' : 'chat.slash.status.approvalOff'));
+      lines.push(t(context.ultracode === 'on' ? 'chat.slash.status.ultracodeOn' : 'chat.slash.status.ultracodeOff'));
     }
     return { tone: 'info', title: t('chat.slash.status.title'), lines };
   };
@@ -313,7 +341,40 @@ export function createChatSlashCommands(
     return { tone: 'success', title: t('chat.slash.compact.title'), lines };
   };
 
-  const run = async (id: SlashCommandId, args: string): Promise<SlashCommandNotice | null> => {
+  /** "/ultracode on|off" keeps workflows on for this chat; "/ultracode" alone says whether they are. */
+  const ultracode = async (conversationId: string, args: string): Promise<SlashCommandNotice> => {
+    const word = args.toLowerCase();
+    if (!word) {
+      return { tone: 'info', title: '/ultracode', lines: [t(context.ultracode === 'on' ? 'chat.slash.ultracode.isOn' : 'chat.slash.ultracode.isOff'), t('chat.slash.ultracode.howTo')] };
+    }
+    if (word !== 'on' && word !== 'off') return { tone: 'warning', title: '/ultracode', lines: [t('chat.slash.ultracode.usage')] };
+    const mode = await services.setChatUltracode!(conversationId, word);
+    actions.workflowsChanged?.();
+    return { tone: 'success', title: '/ultracode', lines: [t(mode === 'on' ? 'chat.slash.ultracode.turnedOn' : 'chat.slash.ultracode.turnedOff')] };
+  };
+
+  /** "/workflows" lists the chat's runs. */
+  const workflows = async (conversationId: string): Promise<SlashCommandNotice> => {
+    const runs = await services.listWorkflows!(conversationId);
+    if (runs.length === 0) return { tone: 'info', title: t('chat.slash.workflows.title'), lines: [t('chat.slash.workflows.none')] };
+    const lines = runs.slice(0, 10).map((run) => t('chat.slash.workflows.item', {
+      name: run.name,
+      status: t(`chat.workflow.status.${run.status}`),
+      helpers: formatNumber(run.helperCount),
+      tokens: formatNumber(run.usage.inputTokens + run.usage.outputTokens),
+    }));
+    if (runs.length > 10) lines.push(tp('chat.slash.workflows.more', runs.length - 10, { count: formatNumber(runs.length - 10) }));
+    return { tone: 'info', title: t('chat.slash.workflows.title'), lines };
+  };
+
+  /** "/<saved name> rest of the message" runs a saved workflow with the rest as args. */
+  const workflowCommand = async (conversationId: string, name: string, args: string): Promise<SlashCommandNotice> => {
+    const run = await services.runWorkflowCommand!(conversationId, name, args);
+    actions.workflowsChanged?.();
+    return { tone: 'success', title: `/${name}`, lines: [t('chat.slash.workflowCommand.started', { name: run.name })] };
+  };
+
+  const run = async (id: SlashCommandId, args: string, name?: string): Promise<SlashCommandNotice | null> => {
     const allowed = availability(id);
     if (!allowed.available) return { tone: 'warning', title: `/${id}`, lines: [allowed.reason] };
     try {
@@ -344,11 +405,17 @@ export function createChatSlashCommands(
           return args ? await createGoal(context.personaId, args) : await listGoals(context.personaId);
         case 'compact':
           return await compact(context.conversationId!);
+        case 'ultracode':
+          return await ultracode(context.conversationId!, args);
+        case 'workflows':
+          return await workflows(context.conversationId!);
+        case 'workflow-command':
+          return await workflowCommand(context.conversationId!, name ?? '', args);
       }
     } catch (error) {
       return { tone: 'error', title: `/${id}`, lines: [t('chat.slash.failed', { error: errorText(error) })] };
     }
   };
 
-  return { availability, run };
+  return { availability, run, commands };
 }

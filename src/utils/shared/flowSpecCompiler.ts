@@ -235,6 +235,8 @@ export interface FlowSpecNode extends FlowSpecHumanFields {
   enableTodoTool?: boolean;
   /** process only (#1706): offer `run_workflow` (Ultracode): off (default), when-asked or always. */
   ultracode?: UltracodeSetting;
+  /** process only (#1706): a saved workflow; the step runs this script with its input as `args`. */
+  workflowScript?: string;
   /** process only (#1226): this step's tool result size limit, as "auto", "off" or whole kilobytes. */
   toolResultLimit?: 'auto' | 'off' | number;
   /** process only: drop the bound model's base/system prompt from the rendered prompt. */
@@ -891,6 +893,7 @@ export function compileFlowSpec(
         // Prompt-composition flags (1c): copy through only when boolean.
         if (typeof specNode.excludeModelPrompt === 'boolean') properties.excludeModelPrompt = specNode.excludeModelPrompt;
         if (specNode.enableTodoTool === true) properties.enableTodoTool = true;
+        if (typeof specNode.workflowScript === 'string' && specNode.workflowScript.trim()) properties.workflowScript = specNode.workflowScript;
         if (specNode.ultracode !== undefined) {
           if (ULTRACODE_SETTINGS.includes(specNode.ultracode)) {
             if (specNode.ultracode !== 'off') properties.ultracode = specNode.ultracode;
@@ -1870,6 +1873,7 @@ export function flowToSpec(flow: Flow): FlowSpec {
       if (props.enableTodoTool === true) specNode.enableTodoTool = true;
       const ultracode = normalizeUltracodeSetting(props.ultracode);
       if (ultracode !== 'off') specNode.ultracode = ultracode;
+      if (typeof props.workflowScript === 'string' && props.workflowScript) specNode.workflowScript = props.workflowScript;
       const toolResultLimit = normalizeStepToolResultLimit(props.toolResultLimit);
       if (toolResultLimit) {
         specNode.toolResultLimit = toolResultLimit.mode === 'custom' ? toolResultBytesToKilobytes(toolResultLimit.maxBytes) : toolResultLimit.mode;

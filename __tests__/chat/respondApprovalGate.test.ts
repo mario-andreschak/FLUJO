@@ -37,7 +37,8 @@ const processChatCompletionMock = jest.fn(async (..._args: unknown[]) => new Res
 jest.mock('@/app/v1/chat/completions/chatCompletionService', () => ({
   processChatCompletion: (...args: unknown[]) => processChatCompletionMock(...args),
 }));
-jest.mock('@/backend/services/flow/index', () => ({ flowService: { getFlow: async (id: string) => ({ id, name: 'Flow' }) } }));
+// Quick Chat and helper agents run snapshots that are not in the saved agents (#1706).
+jest.mock('@/backend/services/flow/index', () => ({ flowService: { getFlow: async (id: string) => (id.startsWith('quickchat-') ? null : { id, name: 'Flow' }) } }));
 jest.mock('@/backend/services/enduringAgents/personaDispatcher', () => ({ resumePersonaFlowDispatch: jest.fn() }));
 
 import { POST } from '@/app/v1/chat/conversations/[conversationId]/respond/route';
@@ -136,4 +137,13 @@ it('does not run a call again whose approved attempt failed half way', async () 
   expect(saved.status).toBe('error');
   expect(saved.messages.at(-1)).toMatchObject({ role: 'tool', tool_call_id: 'c1' });
   expect(String(saved.messages.at(-1)?.content)).toContain('did not run it again');
+});
+
+it('resumes a Quick Chat after an approval from its flow snapshot (#1706)', async () => {
+  saveWaiting('quick-1', ['c1'], true);
+  const saved = disk.get('quick-1')!;
+  disk.set('quick-1', { ...saved, flowId: 'quickchat-quick-1', flowSnapshot: { id: 'quickchat-quick-1', name: 'Quick Chat', nodes: [], edges: [] } } as unknown as SharedState);
+  const response = await respond('quick-1', { toolCallId: 'c1', action: 'approve' });
+  expect(response.status).not.toBe(500);
+  expect(processChatCompletionMock.mock.calls[0][0]).toMatchObject({ model: 'flow-Quick Chat' });
 });

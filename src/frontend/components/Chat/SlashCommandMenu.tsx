@@ -3,11 +3,12 @@
 import React, { useEffect, useRef } from 'react';
 import { Alert, AlertTitle, Box, Paper, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import type { SlashCommandId, SlashCommandNotice, SlashCommandSpec } from './slashCommands';
+import { describeSlashCommand, type SlashCommandNotice, type SlashCommandSpec } from './slashCommands';
 
 export const SLASH_MENU_ID = 'chat-slash-command-menu';
 
-export const slashOptionId = (id: SlashCommandId): string => `${SLASH_MENU_ID}-${id}`;
+/** Saved workflows share one command id, so an option is named after its command (#1706). */
+export const slashOptionId = (name: string): string => `${SLASH_MENU_ID}-${name}`;
 
 /**
  * The command list above the message box. The message box keeps focus; the
@@ -58,9 +59,9 @@ export default function SlashCommandMenu({
       >
         {commands.map((command, index) => (
           <Box
-            key={command.id}
+            key={command.name}
             ref={index === activeIndex ? activeRef : undefined}
-            id={slashOptionId(command.id)}
+            id={slashOptionId(command.name)}
             role="option"
             aria-selected={index === activeIndex}
             onMouseDown={(event) => event.preventDefault()}
@@ -82,7 +83,7 @@ export default function SlashCommandMenu({
                 </Typography>
               )}
             </Typography>
-            <Typography variant="caption" color="text.secondary">{t(command.description)}</Typography>
+            <Typography variant="caption" color="text.secondary">{describeSlashCommand(command, t)}</Typography>
           </Box>
         ))}
       </Box>

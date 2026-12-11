@@ -18,6 +18,7 @@ const ADVANCED_PROCESS_PROPERTIES = new Set([
   'isolatedPrompt',
   'allowCallerPrompt',
   'enableTodoTool',
+  'workflowScript',
   'toolLoading',
   'codeMode',
   'toolResultLimit',

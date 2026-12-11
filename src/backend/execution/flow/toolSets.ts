@@ -25,6 +25,8 @@ export interface ToolSetCallContext {
   approve?: (call: { id: string; name: string; args: Record<string, unknown> }) => Promise<boolean>;
   /** The step's own app tools, for a set that calls them (Ultracode's `tools.<app>.<tool>()`). */
   stepTools?: StepToolsSnapshot;
+  /** FLUJO's own tool loop already held this call for the person when approvals are on. */
+  approvalHandledByRun?: true;
 }
 
 export interface StepToolsSnapshot {
@@ -68,10 +70,12 @@ export function registerToolSet(name: string, provider: ToolSetProvider): () => 
 /** The sets a Process step offers on this turn: its own, plus Ultracode's when the step offers workflows. */
 export function stepToolSetNames(
   properties: Pick<ProcessNodeProperties, 'toolSets' | 'ultracode'> | undefined,
-  _state: Pick<SharedState, 'conversationId'>,
+  state: Pick<SharedState, 'conversationId' | 'ultracodeChat' | 'ultracodeTurn'>,
 ): string[] | undefined {
   const own = properties?.toolSets?.filter((name) => typeof name === 'string' && SET_NAME.test(name)) ?? [];
-  const ultracode = normalizeUltracodeSetting(properties?.ultracode);
+  const stepSetting = normalizeUltracodeSetting(properties?.ultracode);
+  // `/ultracode on` lets the AI decide per task; "ultracode" in the message asks for one.
+  const ultracode = state.ultracodeChat === 'on' ? 'always' : stepSetting === 'off' && state.ultracodeTurn ? 'when-asked' : stepSetting;
   const names = ultracode === 'off' ? own : [...own, ultracodeToolSetName(ultracode)];
   return names.length ? names : undefined;
 }

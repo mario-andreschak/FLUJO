@@ -76,6 +76,7 @@ import {
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import SubflowLaneChip from './SubflowLaneChip';
 import HumanTaskCard, { type HumanTaskAnswerResult } from './HumanTaskCard';
+import WorkflowPlanCard from './WorkflowPlanCard';
 import { ElicitationCard, type PendingElicitation } from './ElicitationCard';
 import { parseHumanTaskCall, type HumanAnswer } from '@/utils/shared/humanStep';
 import { formatPartialJson } from '@/frontend/utils/partialJson';
@@ -2290,6 +2291,17 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
             {t('chat.approval.help')}
           </Typography>
           {toolCallsToApprove.map((toolCall, ptcIndex) => { // Added index for key
+            if (toolCall.function.name === 'run_workflow') {
+              return (
+                <WorkflowPlanCard
+                  key={toolCall.id || `ptc-${ptcIndex}`}
+                  toolCallId={toolCall.id}
+                  argumentsJson={toolCall.function.arguments}
+                  onApprove={onApproveToolCall}
+                  onReject={onRejectToolCall}
+                />
+              );
+            }
             const toolName = displayToolName(toolCall.function.name);
             let formattedArgs = toolCall.function.arguments;
             try {

@@ -499,7 +499,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
         if (conversationId && isToolSetTool(name, conversationId)) {
           emit?.({ type: 'tool:call', toolCallId: id, name, args: argsString });
           const outcome = await executeToolSetTool(name, args, { conversationId, nodeId: node?.nodeId, node, toolCallId: id, signal, emit, approve: approveStepTool,
-            stepTools: { toolNameMap: toolNameMap ?? {}, catalog: input.toolCatalog, offeredToolNames: input.offeredToolNames } });
+            stepTools: { toolNameMap: toolNameMap ?? {}, catalog: input.toolCatalog, offeredToolNames: input.offeredToolNames }, approvalHandledByRun: true });
           const resultContent = outcome.success ? JSON.stringify(outcome.data ?? null) : `Error: ${outcome.error}`;
           emit?.({ type: 'tool:result', toolCallId: id, name, result: resultContent.length > 500 ? `${resultContent.slice(0, 500)}…` : resultContent, isError: !outcome.success });
           toolCallMessages.push({ id: uuidv4(), role: 'tool', tool_call_id: id, content: resultContent, timestamp: Date.now() });

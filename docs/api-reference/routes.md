@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 258.
+Route files: 262.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -177,6 +177,7 @@ Route files: 258.
 | `/api/webhooks/mcp/{id}` | POST | [source](../../src/app/api/webhooks/mcp/[id]/route.ts) |
 | `/api/webhooks/{id}` | POST | [source](../../src/app/api/webhooks/[id]/route.ts) |
 | `/api/worker/status` | GET | [source](../../src/app/api/worker/status/route.ts) |
+| `/api/workflow-commands` | DELETE, GET | [source](../../src/app/api/workflow-commands/route.ts) |
 | `/api/workspaces` | DELETE, GET, PATCH, POST | [source](../../src/app/api/workspaces/route.ts) |
 | `/mcp-flows` | DELETE, GET, POST | [source](../../src/app/mcp-flows/route.ts) |
 | `/mcp-proxy/{server}` | DELETE, GET, POST | [source](../../src/app/mcp-proxy/[server]/route.ts) |
@@ -203,7 +204,10 @@ Route files: 258.
 | `/v1/chat/conversations/{conversationId}/resources/{resourceId}/content` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/resources/[resourceId]/content/route.ts) |
 | `/v1/chat/conversations/{conversationId}/respond` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/respond/route.ts) |
 | `/v1/chat/conversations/{conversationId}/revert` | GET, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/revert/route.ts) |
+| `/v1/chat/conversations/{conversationId}/ultracode` | GET, PUT | [source](../../src/app/v1/chat/conversations/[conversationId]/ultracode/route.ts) |
 | `/v1/chat/conversations/{conversationId}/wire-preview` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/wire-preview/route.ts) |
+| `/v1/chat/conversations/{conversationId}/workflows` | GET, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/workflows/route.ts) |
+| `/v1/chat/conversations/{conversationId}/workflows/{runId}` | GET, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/workflows/[runId]/route.ts) |
 | `/v1/chat/events` | GET | [source](../../src/app/v1/chat/events/route.ts) |
 | `/v1/flows/{flowRef}/readiness` | GET | [source](../../src/app/v1/flows/[flowRef]/readiness/route.ts) |
 | `/v1/meetings` | GET, POST | [source](../../src/app/v1/meetings/route.ts) |

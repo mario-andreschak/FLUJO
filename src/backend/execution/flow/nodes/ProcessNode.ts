@@ -1345,6 +1345,8 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
 
     // Add verbose logging of the entire prepResult
     log.debug('execCore() prepResult', prepResult);
+    const storedWorkflow = node_params?.properties?.workflowScript;
+    if (storedWorkflow) return (await import('../ultracode/workflowStep')).runWorkflowStep(prepResult, storedWorkflow);
 
     try {
       if (prepResult.executionExtensionContext && !prepResult.mcpNodesForDispatch) {

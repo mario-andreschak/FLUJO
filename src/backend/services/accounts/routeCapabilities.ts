@@ -191,6 +191,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/webhooks/[id]': 'protocol', // webhook secret
   '/api/webhooks/mcp/[id]': 'protocol', // signed MCP event
   '/api/worker/status': 'protocol', // worker bearer
+  '/api/workflow-commands': 'workspace', // workflows saved as chat commands (#1706)
   '/api/workspaces': 'account', // the own workspace list; rename and delete check the named workspace
   '/mcp-flows': 'workspace',
   '/mcp-proxy/[server]': 'workspace',
@@ -208,6 +209,9 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/chat/conversations/[conversationId]/edit-state': 'workspace',
   '/v1/chat/conversations/[conversationId]/events': 'workspace',
   '/v1/chat/conversations/[conversationId]/goal': 'workspace',
+  '/v1/chat/conversations/[conversationId]/ultracode': 'workspace', // keeps workflows on for one chat (#1706)
+  '/v1/chat/conversations/[conversationId]/workflows': 'workspace', // the chat's workflow runs; runs a saved workflow command (#1706)
+  '/v1/chat/conversations/[conversationId]/workflows/[runId]': 'workspace', // a run's card: pause, continue, stop, helpers, save (#1706)
   '/v1/chat/conversations/[conversationId]/inject': 'workspace',
   '/v1/chat/conversations/[conversationId]/model-turns': 'workspace',
   '/v1/chat/conversations/[conversationId]/model-turns/[dispatchId]': 'workspace',
