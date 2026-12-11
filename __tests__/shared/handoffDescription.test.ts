@@ -114,9 +114,10 @@ describe('formatHandoffDescription', () => {
 
 describe('sub-agent call and start tools are not hand-offs (#1701)', () => {
   it('say what the target is without "Hand off execution"', () => {
-    const summary = { label: 'Researcher', type: 'subflow' };
-    expect(formatHandoffDescription(summary, 'call')).toBe('Researcher (subflow).');
-    expect(formatHandoffDescription(summary, 'start')).toBe('Researcher (subflow).');
-    expect(formatHandoffDescription(summary)).toBe('Hand off execution to Researcher (subflow).');
+    const summary = { label: 'Researcher', type: 'process' };
+    expect(formatHandoffDescription(summary, 'call')).toBe('Researcher (process).');
+    expect(formatHandoffDescription(summary, 'start')).toBe('Researcher (process).');
+    expect(formatHandoffDescription(summary)).toBe('Hand off execution to Researcher (process).');
+    expect(formatHandoffDescription({ label: 'Worker', type: 'subflow', subflowName: 'Nightly' }, 'call')).toMatch(/^Worker \(subflow\)\.\n/);
   });
 });

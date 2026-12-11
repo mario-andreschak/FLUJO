@@ -1,4 +1,10 @@
 {
   "about": "Characters of FLUJO's own model-facing text, measured by __tests__/architecture/harnessSize.test.ts (#1701). A ceiling only goes up with a visible edit here and the reason in the pull request; npm run check:harness-size -- --write lowers it after a text got shorter.",
-  "ceilings": {}
+  "ceilings": {
+    "systemPromptAllSections": 2769,
+    "ownToolDefinitions": 9381,
+    "chatGoalTurns": 844,
+    "turnBudgetLanding": 621,
+    "askFlujoSystemPrompt": 1580
+  }
 }
