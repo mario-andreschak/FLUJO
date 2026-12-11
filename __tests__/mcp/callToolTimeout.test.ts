@@ -79,7 +79,7 @@ describe('callTool timeout handling', () => {
     expect(result.success).toBe(false);
     expect(result.statusCode).toBe(408);
     expect(result.errorType).toBe('timeout');
-    expect(result.error).toBe('Tool execution timed out after 30 seconds');
+    expect(result.error).toBe('Tool execution timed out after 30 seconds. FLUJO asked the server to stop, but the tool may already have done its work, so the outcome is unknown. Check the result before calling it again.');
   });
 
   it('forwards SDK progress notifications to the onProgress callback', async () => {

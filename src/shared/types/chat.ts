@@ -202,6 +202,14 @@ export type FlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
   contextUsage?: import('./model/contextUsage').ModelContextUsage | null;
 
   /**
+   * When this message arrived, as one line FLUJO wrote then (`[FLUJO] Sent Thu
+   * 2026-12-11 14:03 (UTC-06:00)`). Sent after the content on every request, the
+   * same bytes each time, so the prompt cache holds; never on tool results. See
+   * backend/execution/flow/messageClock.ts.
+   */
+  clock?: string;
+
+  /**
    * Display-only: this reply is complete as far as it goes, but stopped early
    * because it reached the model's output length limit. The chat shows a soft
    * notice instead of an error; never sent to a model.

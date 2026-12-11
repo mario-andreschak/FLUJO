@@ -1,0 +1,128 @@
+/**
+ * Changing values go in new messages (#1701): the time a message arrived rides on
+ * that message, so request N still starts with request N-1 byte for byte, across
+ * two different clock times, and the provider's prompt cache keeps working.
+ *
+ * Everything real runs except the model, which is a loopback provider recording what
+ * it was sent.
+ */
+import { promises as fs } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import type { Flow, FlowNode } from '@/shared/types/flow';
+import type { Model } from '@/shared/types/model';
+import { StorageKey } from '@/shared/types/storage';
+
+let mockModels: Model[] = [];
+jest.mock('@/backend/services/model', () => ({
+  modelService: {
+    getModel: async (id: string) => mockModels.find((model) => model.id === id) ?? null,
+    loadModels: async () => mockModels,
+    resolveAndDecryptApiKey: async () => 'loopback-fixture-key',
+  },
+}));
+jest.mock('@/backend/execution/flow/validateFlowForRun', () => ({
+  validateFlowForRun: async () => ({ isRunnable: true, issues: [] }),
+  validateFlowObjectForRun: async () => ({ isRunnable: true, issues: [] }),
+}));
+
+import { runFlow } from '@/backend/execution/flow/runFlow';
+import { clockLine } from '@/backend/execution/flow/messageClock';
+import { saveItem } from '@/utils/storage/backend';
+
+jest.setTimeout(60_000);
+
+type Sent = { messages: Array<{ role: string; content: unknown }> };
+
+function node(id: string, type: string, properties: Record<string, unknown> = {}): FlowNode {
+  return { id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } } as FlowNode;
+}
+
+describe('the conversation sent to the model only grows at its end', () => {
+  let server: Server;
+  let dataDir: string;
+  let previousDataDir: string | undefined;
+  const requests: Sent[] = [];
+  let replies = 0;
+
+  beforeAll(async () => {
+    server = createServer((request, response) => {
+      const chunks: Buffer[] = [];
+      request.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
+      request.on('end', () => {
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        requests.push(body);
+        replies++;
+        const usage = { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 };
+        if (body.stream) {
+          response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+          const chunk = (choices: unknown[], extra = {}) => `data: ${JSON.stringify({ id: `c${replies}`, object: 'chat.completion.chunk', created: 1, model: 'steady', choices, ...extra })}\n\n`;
+          response.write(chunk([{ index: 0, delta: { role: 'assistant', content: `Answer ${replies}` }, finish_reason: null }]));
+          response.write(chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]));
+          response.write(chunk([], { usage }));
+          response.end('data: [DONE]\n\n');
+          return;
+        }
+        response.writeHead(200, { 'Content-Type': 'application/json' });
+        response.end(JSON.stringify({
+          id: `c${replies}`, object: 'chat.completion', created: 1, model: 'steady',
+          choices: [{ index: 0, finish_reason: 'stop', logprobs: null, message: { role: 'assistant', content: `Answer ${replies}`, refusal: null } }],
+          usage,
+        }));
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    mockModels = [{ id: 'steady', name: 'steady', provider: 'openai', adapter: 'openai', ApiKey: 'loopback-fixture-key',
+      baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1` } as Model];
+    previousDataDir = process.env.FLUJO_DATA_DIR;
+    dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-append-only-'));
+    process.env.FLUJO_DATA_DIR = dataDir;
+    await fs.mkdir(path.join(dataDir, 'workspaces', 'default-workspace', 'db'), { recursive: true });
+    await saveItem(StorageKey.MODELS, mockModels);
+  });
+
+  afterAll(async () => {
+    jest.restoreAllMocks();
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    if (previousDataDir === undefined) delete process.env.FLUJO_DATA_DIR;
+    else process.env.FLUJO_DATA_DIR = previousDataDir;
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 5 }).catch(() => undefined);
+  });
+
+  it('keeps request N-1 as the start of request N, each new message with the time it arrived', async () => {
+    const flow = {
+      id: 'clocked', name: 'clocked',
+      nodes: [node('start', 'start', { promptTemplate: 'You help.' }), node('step', 'process', { boundModel: 'steady', promptTemplate: 'Answer briefly.' })],
+      edges: [{ id: 'e', source: 'start', target: 'step', data: { edgeType: 'standard' } }],
+    } as unknown as Flow;
+    const first = new Date('2026-12-11T09:15:00Z');
+    const second = new Date('2026-12-11T17:42:00Z');
+    const now = jest.spyOn(Date, 'now').mockReturnValue(first.getTime());
+
+    const turn1 = await runFlow({ flowDefinition: flow, mode: 'conversation', source: 'chat', userTurn: true,
+      messages: [{ id: 'u1', role: 'user', content: 'What is on my list?' }] });
+    expect(turn1.status).toBe('completed');
+
+    now.mockReturnValue(second.getTime());
+    // The chat client sends the whole history back, without FLUJO's time lines.
+    const history = turn1.messages.map((message) => {
+      const copy = { ...message } as Record<string, unknown>;
+      delete copy.clock;
+      return copy;
+    });
+    const turn2 = await runFlow({ flowDefinition: flow, mode: 'conversation', source: 'chat', userTurn: true, conversationId: turn1.conversationId,
+      messages: [...history, { id: 'u2', role: 'user', content: 'And tomorrow?' }] as never });
+    expect(turn2.status).toBe('completed');
+    now.mockRestore();
+
+    const [request1, request2] = requests;
+    expect(request2.messages.slice(0, request1.messages.length)).toEqual(request1.messages);
+    expect(request1.messages.at(-1)).toEqual({ role: 'user', content: `What is on my list?\n\n${clockLine(first)}` });
+    expect(request2.messages.at(-1)).toEqual({ role: 'user', content: `And tomorrow?\n\n${clockLine(second)}` });
+    // The frozen system prompt carries no time at all.
+    expect(JSON.stringify(request2.messages.filter((message) => message.role === 'system'))).not.toContain('[FLUJO] Sent');
+  });
+});

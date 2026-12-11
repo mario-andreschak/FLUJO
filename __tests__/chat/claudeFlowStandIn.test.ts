@@ -200,7 +200,8 @@ it('#1096: a step on "use current instructions each turn" follows each turn\'s k
   expect(records).toHaveLength(3);
   for (const record of records.slice(1)) {
     expect(record.lifecycle).toMatchObject({ requestedPromptPolicy: 'per-turn', snapshot: false, resumeReason: 'compatible-history-and-transcript' });
-    expect(record.sent).toBe('Which ticket?');
+    // The new message carries the time it arrived (#1701).
+    expect(record.sent).toMatch(/^Which ticket\?\n\n\[FLUJO\] Sent \w{3} \d{4}-\d{2}-\d{2} \d{2}:\d{2} \(UTC[+-]\d{2}:\d{2}\)$/);
   }
   expect(records[2].lifecycle.resumedSession).toBe(records[1].lifecycle.resumedSession);
   // What reached Claude: each turn's own language only, and the conversation once.

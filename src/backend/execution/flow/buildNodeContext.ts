@@ -4,6 +4,7 @@ import type { ModelInputSnapshot, ModelInputProvenanceEntry } from './types';
 import { mediaDataUrl, type ModelMediaPart } from '@/shared/types/model/media';
 import { requireFunctionToolCalls, type ModelProviderMetadata } from '@/shared/types/openai';
 import { propertyOf } from '@/shared/utils/records';
+import { latestClock, withClock } from './messageClock';
 
 /** True when this assistant turn is mid-action (made tool calls). */
 function isToolCallTurn(
@@ -110,6 +111,7 @@ export function scopeMessagesForInput(
       // shape valid.
       id: 'isolated-input',
       timestamp: 0,
+      clock: latestClock(messages_),
     };
     return [...system, userMsg, ...currentToolTail(messages_), ...injectedTail];
   }
@@ -519,11 +521,12 @@ export function toApiMessages(
   for (let index = 0; index < stripped.length; index++) {
     const message = stripped[index];
     const sourceIndex = strippedIndexes?.[index];
-    const { id, timestamp, disabled, processNodeId, depth, usage, usageNotReported, discardedUsage, contextUsage, cutOff, noAnswer, injected, flujoNotice, agentMessage, triggerEvent, goalTurn, media, providerMetadata, ...wire } = message;
+    const { id, timestamp, disabled, processNodeId, depth, usage, usageNotReported, discardedUsage, contextUsage, cutOff, noAnswer, injected, flujoNotice, agentMessage, triggerEvent, goalTurn, media, providerMetadata, clock, ...wire } = message;
     const kept = preserveProviderMetadata === true ? providerMetadata
       : preserveProviderMetadata && providerMetadata?.[preserveProviderMetadata]
         ? { [preserveProviderMetadata]: providerMetadata[preserveProviderMetadata] } : undefined;
     const rest = kept ? { ...wire, providerMetadata: kept } : wire;
+    if (rest.role === 'user' && clock) rest.content = withClock(rest.content, clock);
 
     if (rest.role === 'tool') {
       // Tool-produced media (captureToolResult) rides on the tool message but

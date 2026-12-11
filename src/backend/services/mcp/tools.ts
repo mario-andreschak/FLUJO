@@ -40,6 +40,7 @@ import { McpIsolationError } from '../security/isolatedMcp';
 import { TrustedHostMcpError } from '../security/trustedHostMcp';
 import { getManagedTrustedHost } from './trustedHost';
 import type { ToolCallFolders } from './roots';
+import { toolTimeoutMessage } from './toolTimeout';
 import {
   assertExecutionToolDispatch,
   assertExecutionExtensionCurrent,
@@ -441,7 +442,7 @@ export async function callTool(
       );
       return {
         success: false,
-        error: `Tool execution timed out after ${timeoutSeconds} seconds`,
+        error: toolTimeoutMessage(timeoutSeconds),
         errorType: "timeout",
         toolName,
         timeout: timeoutSeconds,

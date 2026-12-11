@@ -26,6 +26,22 @@ take priority over it.
 A meeting participant also gets the meeting rules. They are needed for the
 meeting to work, so the switches below do not remove them.
 
+## The time each message arrived
+
+FLUJO's part never holds the date or time: it is kept the same for the whole
+chat, so the AI provider can reuse it cheaply. Instead, each new message from a
+person, a schedule, a trigger, a goal round or a meeting gets one line at its
+end when it arrives, for example `[FLUJO] Sent Thu 2026-12-11 14:03 (UTC-06:00)`,
+in the time zone of the computer FLUJO runs on. The line is saved with the
+message and sent the same way every time; tool results never get one. A step
+that only sees a hand-off brief gets the line of the message that led to it.
+Messages from before this change have no line. The chat shows your message
+without it.
+
+When a tool call runs out of time, the AI is told that FLUJO asked the server to
+stop but the tool may already have done its work, so it checks before trying
+again.
+
 ## Leave parts out
 
 1. Open the agent in **Expert view**, select the AI step and choose **Full
