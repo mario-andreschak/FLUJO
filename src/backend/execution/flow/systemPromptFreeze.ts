@@ -8,7 +8,8 @@
  * the conversation (issue #1333 removed the synthetic `[System update]`
  * messages). Live values belong in tools, such as FLUJO MCP's conversation
  * tools; steps that must see a fresh prompt every turn use the `per-turn`
- * policy instead. The frozen prompt is rebuilt at a compaction boundary.
+ * policy instead. Compaction keeps the frozen prompt; it is rebuilt only when
+ * the step's model changes or its guidance level drops to Full (#1701).
  *
  * The freeze decision is a PURE function so it can be unit-tested in isolation
  * from the heavily-mocked `ProcessNode.prep()`; the caller persists the
