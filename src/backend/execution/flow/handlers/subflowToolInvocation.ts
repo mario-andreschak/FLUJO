@@ -83,18 +83,16 @@ export function buildSubflowTool(
     name: toolName,
     description:
       `${description}\n\n` +
-      'CALLABLE SUBFLOW TOOL (not a handoff): calling this runs the ' +
-      `"${target.label}" subflow right now and returns its result as structured JSON ` +
-      '(success/output/error per lane) — you stay on the current step and can keep working ' +
-      'with the answer. Saved child conversation memory applies when configured. ' +
-      'An interrupted call has no checkpointed graph join and must be retried.',
+      `Calling this runs the "${target.label}" subflow now and returns its result as JSON ` +
+      '(success, output or error per lane); you stay on this step and can keep working with the answer. ' +
+      'Saved child conversation memory applies when configured. A call cut off by a restart is not resumed, so call it again.',
     inputSchema: {
       type: 'object',
       properties: {
         task: {
           type: 'string',
           description: taskMandatory
-            ? 'REQUIRED task/instruction for this subflow call. It has no default input configured.'
+            ? 'Task for this subflow call. It has no input of its own, so a call without a task is refused.'
             : "Task/instruction for this subflow call. Optional; omitted falls back to the subflow's configured input.",
         },
         ...(sessionScope === 'per-key' ? { sessionKey: {

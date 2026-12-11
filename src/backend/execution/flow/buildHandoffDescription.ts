@@ -23,12 +23,7 @@ import { mcpService } from '@/backend/services/mcp';
 import { createLogger } from '@/utils/logger';
 import { MAX_SUBFLOW_DEPTH } from '@/backend/execution/flow/constants';
 import { verifyBehaviorDependencies } from '@/backend/services/enduringAgents/behaviorRevisions';
-import {
-  HandoffNodeSummary,
-  HandoffServerSummary,
-  formatHandoffDescription,
-  formatFlowToolDescription,
-} from '@/shared/utils/handoffDescription';
+import { HandoffNodeSummary, HandoffServerSummary, formatHandoffDescription, formatFlowToolDescription, handoffDescriptionHeader, type HandoffToolUse } from '@/shared/utils/handoffDescription';
 
 const log = createLogger('backend/execution/flow/buildHandoffDescription');
 
@@ -192,15 +187,15 @@ async function summariseNode(
  * to the plain `Hand off execution to <label> (<type>)` header on any error so a
  * synthesis failure can never break tool generation.
  */
-export async function buildHandoffDescription(targetNode: FlowNode, pinnedParent?: Flow): Promise<string> {
+export async function buildHandoffDescription(targetNode: FlowNode, pinnedParent?: Flow, use: HandoffToolUse = 'handoff'): Promise<string> {
   try {
     const summary = await summariseNode(targetNode, 0, newCaches(pinnedParent), new Set());
-    return formatHandoffDescription(summary);
+    return formatHandoffDescription(summary, use);
   } catch (err) {
     const label = targetNode.data?.label || 'Unknown Node';
     const type = (targetNode.data?.type || targetNode.type || 'unknown') as string;
     log.warn('buildHandoffDescription failed; falling back to basic description', { label, type, err });
-    return `Hand off execution to ${label} (${type})`;
+    return handoffDescriptionHeader(label, type, use).replace(/\.$/, '');
   }
 }
 

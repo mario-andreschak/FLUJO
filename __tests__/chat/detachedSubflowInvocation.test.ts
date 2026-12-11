@@ -163,7 +163,7 @@ describe('detached subflow tool definition', () => {
   it('advertises the durable handle contract and the poll/cancel companions', () => {
     const tool = buildDetachedSubflowTool(TOOL, { id: 'flow-child', label: 'Worker' }, 'Run the worker.', true);
     expect(tool.name).toBe(TOOL);
-    expect(tool.description).toContain('DETACHED SUBFLOW');
+    expect(tool.description).toContain('in the background and returns a task handle at once');
     expect(tool.description).toContain('subflow_task_get');
     expect(tool.description).toContain('subflow_task_cancel');
     expect(tool.inputSchema.required).toEqual(['task']);
