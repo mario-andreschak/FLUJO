@@ -79,6 +79,7 @@ import { useChatSlashCommands } from './useChatSlashCommands';
 import ChatGoalBar from './ChatGoalBar';
 import WorkflowDock from './WorkflowDock';
 import { useChatWorkflows } from './useChatWorkflows';
+import UltrateamCard from './UltrateamCard';
 import type { ChatSlashContext } from './chatSlashCommands';
 import ChatTargetSelector from './ChatTargetSelector';
 import { personaChatRoutingMetadata } from './personaChatTarget';
@@ -5115,12 +5116,14 @@ const Chat: React.FC = () => {
     const viewed = currentConversationIdRef.current;
     if (viewed) void fetchDetailedConversation(viewed);
   });
+  const slashSendMessage = useStableCallback((text: string) => handleSendMessageRef.current?.(text));
   const slashActions = useMemo(() => ({
     startNewConversation: slashStartNewConversation,
     forkConversation: slashForkConversation,
     goalChanged: slashGoalChanged,
     workflowsChanged: refreshWorkflows,
-  }), [slashStartNewConversation, slashForkConversation, slashGoalChanged, refreshWorkflows]);
+    sendMessage: slashSendMessage,
+  }), [slashStartNewConversation, slashForkConversation, slashGoalChanged, refreshWorkflows, slashSendMessage]);
   const slashPersonaId = detailedConversation?.personaId ?? currentConversationSummary?.personaId;
   const slashFlowId = detailedConversation?.flowId ?? currentConversationSummary?.flowId ?? null;
   const slashContext = useMemo<ChatSlashContext>(() => ({
@@ -6259,6 +6262,14 @@ const Chat: React.FC = () => {
               conversationId={currentConversationId}
               version={chatWorkflows.version}
               onOpenConversation={setCurrentConversationId}
+              onProgress={refreshAfterGoalProgress}
+            />
+          )}
+
+          {currentConversationId && !slashPersonaId && (
+            <UltrateamCard
+              conversationId={currentConversationId}
+              refreshKey={`${currentConversationSummary?.status ?? ''}|${viewedConversationRunning}|${detailedConversation?.messages.length ?? 0}`}
               onProgress={refreshAfterGoalProgress}
             />
           )}

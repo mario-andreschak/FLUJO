@@ -47,14 +47,30 @@ export interface ToolSetProvider {
   execute(toolName: string, args: Record<string, unknown>, context: ToolSetCallContext): Promise<ToolSetOutcome>;
 }
 
+/** Code that adds sets to a step by what it is, not by what it lists (an Ultrateam chat gets the team tools). */
+export type StepToolSetResolver = (step: {
+  properties: Pick<ProcessNodeProperties, 'toolSets' | 'ultracode'> | undefined;
+  state: Pick<SharedState, 'conversationId'> & Partial<Pick<SharedState, 'messages'>>;
+  /** The step's Ultracode setting on this turn; "always" lets the AI decide per task. */
+  ultracode: ReturnType<typeof normalizeUltracodeSetting>;
+}) => string[] | undefined;
+
 interface ToolSetRegistry {
   sets: Map<string, ToolSetProvider>;
   /** What each conversation's current step offers: conversation key -> tool name -> set name. */
   offered: Map<string, Map<string, string>>;
+  resolvers?: Set<StepToolSetResolver>;
 }
 
 const host = globalThis as typeof globalThis & { __flujoToolSets?: ToolSetRegistry };
 const registry: ToolSetRegistry = host.__flujoToolSets ??= { sets: new Map(), offered: new Map() };
+const resolvers = (): Set<StepToolSetResolver> => (registry.resolvers ??= new Set());
+
+/** Add sets to steps by a rule. Returns a function that removes exactly this rule. */
+export function addStepToolSetResolver(resolver: StepToolSetResolver): () => void {
+  resolvers().add(resolver);
+  return () => { resolvers().delete(resolver); };
+}
 
 const SET_NAME = /^[A-Za-z0-9][A-Za-z0-9:_.-]{0,127}$/;
 
@@ -70,14 +86,19 @@ export function registerToolSet(name: string, provider: ToolSetProvider): () => 
 /** The sets a Process step offers on this turn: its own, plus Ultracode's when the step offers workflows. */
 export function stepToolSetNames(
   properties: Pick<ProcessNodeProperties, 'toolSets' | 'ultracode'> | undefined,
-  state: Pick<SharedState, 'conversationId' | 'ultracodeChat' | 'ultracodeTurn'>,
+  state: Pick<SharedState, 'conversationId' | 'ultracodeChat' | 'ultracodeTurn'> & Partial<Pick<SharedState, 'messages'>>,
 ): string[] | undefined {
   const own = properties?.toolSets?.filter((name) => typeof name === 'string' && SET_NAME.test(name)) ?? [];
   const stepSetting = normalizeUltracodeSetting(properties?.ultracode);
   // `/ultracode on` lets the AI decide per task; "ultracode" in the message asks for one.
   const ultracode = state.ultracodeChat === 'on' ? 'always' : stepSetting === 'off' && state.ultracodeTurn ? 'when-asked' : stepSetting;
   const names = ultracode === 'off' ? own : [...own, ultracodeToolSetName(ultracode)];
-  return names.length ? names : undefined;
+  for (const resolve of resolvers()) {
+    try { names.push(...(resolve({ properties, state, ultracode }) ?? []).filter((name) => SET_NAME.test(name))); }
+    catch { /* a rule that fails adds nothing */ }
+  }
+  const unique = [...new Set(names)];
+  return unique.length ? unique : undefined;
 }
 
 export function isToolSetRegistered(name: string): boolean {

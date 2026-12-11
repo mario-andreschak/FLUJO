@@ -1,5 +1,10 @@
 # FACTORY in the Wave Observatory
 
+The **FACTORY** view first lists the workspace's **chat teams**: every
+[Ultrateam](./ultrateam.md) started from a chat, with its members, what each is
+doing and how far its board is, live while it works and with a link to its chat.
+These need no configuration: they run on FACTORY boards inside the workspace.
+
 The Wave Observatory has a separate **FACTORY** view for the durable swarm
 controlled by FACTORY. The existing Playground and Day views continue to show
 FLUJO planned executions, flows, and automation relationships. A FLUJO

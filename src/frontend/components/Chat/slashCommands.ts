@@ -7,7 +7,7 @@ import type { TranslationKey } from '@/frontend/i18n/messages';
  * an unknown "/word", a path like "/usr/bin" or a known name glued to more
  * letters, is ordinary text and is sent to the AI unchanged.
  */
-export const SLASH_COMMAND_IDS = ['goal', 'ultracode', 'workflows', 'compact', 'new', 'fork', 'context', 'status', 'help', 'workflow-command'] as const;
+export const SLASH_COMMAND_IDS = ['goal', 'ultracode', 'ultrateam', 'workflows', 'compact', 'new', 'fork', 'context', 'status', 'help', 'workflow-command'] as const;
 export type SlashCommandId = typeof SLASH_COMMAND_IDS[number];
 
 export interface SlashCommandSpec {
@@ -26,6 +26,7 @@ export const SLASH_COMMANDS: readonly SlashCommandSpec[] = [
   { id: 'goal', name: 'goal', acceptsArgs: true, description: 'chat.slash.goal.description', argsHint: 'chat.slash.goal.args' },
   { id: 'ultracode', name: 'ultracode', acceptsArgs: true, description: 'chat.slash.ultracode.description', argsHint: 'chat.slash.ultracode.args' },
   { id: 'workflows', name: 'workflows', acceptsArgs: false, description: 'chat.slash.workflows.description' },
+  { id: 'ultrateam', name: 'ultrateam', acceptsArgs: true, description: 'chat.slash.ultrateam.description', argsHint: 'chat.slash.ultrateam.args' },
   { id: 'compact', name: 'compact', acceptsArgs: false, description: 'chat.slash.compact.description' },
   { id: 'new', name: 'new', acceptsArgs: false, description: 'chat.slash.new.description' },
   { id: 'fork', name: 'fork', acceptsArgs: false, description: 'chat.slash.fork.description' },

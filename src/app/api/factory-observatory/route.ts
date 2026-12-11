@@ -1,5 +1,6 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { factoryObservatoryConfigured, readFactoryObservatorySnapshot } from '@/backend/services/factory/observatorySnapshot';
+import { listUltrateams } from '@/backend/services/ultrateam/teamStore';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 
@@ -10,7 +11,9 @@ async function GET_handler(request: Request): Promise<Response> {
   const locked = await assertUnlocked();
   if (locked) return locked;
   if (new URL(request.url).searchParams.has('status')) {
-    return Response.json({ configured: factoryObservatoryConfigured() }, { headers: { 'Cache-Control': 'no-store' } });
+    // Chat teams (#1706) run on FACTORY boards inside the workspace, so the view also shows without the settings.
+    const chatTeams = (await listUltrateams().catch(() => [])).length;
+    return Response.json({ configured: factoryObservatoryConfigured(), chatTeams }, { headers: { 'Cache-Control': 'no-store' } });
   }
   try {
     const snapshot = await readFactoryObservatorySnapshot();

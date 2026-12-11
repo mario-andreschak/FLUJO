@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Box, Button, Chip, Paper, Stack, Typography } from '@mui/material';
 import type { FactoryObservatorySnapshot } from '@/shared/types/factoryObservatory';
 import { useInterval } from '@/frontend/hooks/timing';
+import ChatTeamsPanel from './ChatTeamsPanel';
 
 const POLL_MS = 30_000;
 
@@ -25,12 +26,17 @@ function treeOrder(cells: FactoryObservatorySnapshot['cells']) {
   return ordered;
 }
 
+/** No FACTORY settings: the view then shows only the chat teams (#1706). */
+class FactoryNotConfigured extends Error {
+  constructor() { super('FACTORY is not configured for this FLUJO instance.'); }
+}
+
 async function loadSnapshot(): Promise<FactoryObservatorySnapshot> {
   const response = await fetch('/api/factory-observatory', { cache: 'no-store' });
   if (!response.ok) {
     const body = await response.json().catch(() => null) as { error?: string } | null;
-    throw new Error(body?.error === 'FACTORY_NOT_CONFIGURED' ? 'FACTORY is not configured for this FLUJO instance.'
-      : 'FACTORY is unavailable.');
+    if (body?.error === 'FACTORY_NOT_CONFIGURED') throw new FactoryNotConfigured();
+    throw new Error('FACTORY is unavailable.');
   }
   return await response.json() as FactoryObservatorySnapshot;
 }
@@ -38,16 +44,18 @@ async function loadSnapshot(): Promise<FactoryObservatorySnapshot> {
 export default function FactoryObservatoryPanel() {
   const [snapshot, setSnapshot] = useState<FactoryObservatorySnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [configured, setConfigured] = useState(true);
   const refresh = useCallback(() => loadSnapshot().then((next) => {
     setSnapshot(next);
     setError(null);
   }, (failure) => {
+    if (failure instanceof FactoryNotConfigured) { setConfigured(false); return; }
     setError(failure instanceof Error ? failure.message : 'FACTORY is unavailable.');
   }), []);
   useEffect(() => {
     void refresh();
   }, [refresh]);
-  useInterval(() => { void refresh(); }, POLL_MS);
+  useInterval(() => { void refresh(); }, configured ? POLL_MS : null);
   const cells = useMemo(() => treeOrder(snapshot?.cells ?? []), [snapshot]);
   const taskCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -57,38 +65,41 @@ export default function FactoryObservatoryPanel() {
 
   return (
     <Paper variant="outlined" data-testid="factory-observatory" sx={{ flex: 1, minHeight: 0, overflow: 'auto', borderRadius: 4, p: 2 }}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap", mb: 1 }}>
-        <Typography variant="h6">FACTORY swarm</Typography>
-        {snapshot && <Chip size="small" label={snapshot.factoryId} />}
-        {snapshot && <Chip size="small" color={snapshot.status === 'paused' ? 'warning' : 'success'} label={snapshot.status} />}
-        <Box sx={{ flex: 1 }} />
-        <Button size="small" onClick={() => { void refresh(); }}>Refresh</Button>
-      </Stack>
-      {error && <Alert severity="warning" sx={{ mb: 1 }}>{error}{snapshot ? ' Showing the last received snapshot.' : ''}</Alert>}
-      {!snapshot && !error && <Typography color="text.secondary">Connecting to FACTORY…</Typography>}
-      {snapshot && (
-        <>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-            {snapshot.mission} · {snapshot.cells.length} {snapshot.cells.length === 1 ? 'cell' : 'cells'} · {snapshot.tasks.length} {snapshot.tasks.length === 1 ? 'task' : 'tasks'} · {snapshot.unresolvedEffects} unresolved effects
-          </Typography>
-          <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
-            Observed {new Date(snapshot.observedAt).toLocaleString()} · revision {snapshot.revision} · read only
-          </Typography>
-          <Stack spacing={0.75}>
-            {cells.map((cell) => (
-              <Paper key={cell.id} variant="outlined" sx={{ ml: Math.min(cell.depth, 12) * 2, px: 1.5, py: 0.75 }}>
-                <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap" }}>
-                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{cell.id}</Typography>
-                  <Chip size="small" variant="outlined" label={cell.role} />
-                  <Chip size="small" color={cell.status === 'ready' ? 'success' : 'default'} label={cell.status} />
-                  {(taskCounts.get(cell.id) ?? 0) > 0 && <Chip size="small" label={`${taskCounts.get(cell.id)} ${taskCounts.get(cell.id) === 1 ? 'task' : 'tasks'}`} />}
-                  <Typography variant="caption" color="text.secondary">{cell.purpose}</Typography>
-                </Stack>
-              </Paper>
-            ))}
-          </Stack>
-        </>
-      )}
+      <ChatTeamsPanel />
+      {configured && (<>
+        <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap", mb: 1 }}>
+          <Typography variant="h6">FACTORY swarm</Typography>
+          {snapshot && <Chip size="small" label={snapshot.factoryId} />}
+          {snapshot && <Chip size="small" color={snapshot.status === 'paused' ? 'warning' : 'success'} label={snapshot.status} />}
+          <Box sx={{ flex: 1 }} />
+          <Button size="small" onClick={() => { void refresh(); }}>Refresh</Button>
+        </Stack>
+        {error && <Alert severity="warning" sx={{ mb: 1 }}>{error}{snapshot ? ' Showing the last received snapshot.' : ''}</Alert>}
+        {!snapshot && !error && <Typography color="text.secondary">Connecting to FACTORY…</Typography>}
+        {snapshot && (
+          <>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+              {snapshot.mission} · {snapshot.cells.length} {snapshot.cells.length === 1 ? 'cell' : 'cells'} · {snapshot.tasks.length} {snapshot.tasks.length === 1 ? 'task' : 'tasks'} · {snapshot.unresolvedEffects} unresolved effects
+            </Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
+              Observed {new Date(snapshot.observedAt).toLocaleString()} · revision {snapshot.revision} · read only
+            </Typography>
+            <Stack spacing={0.75}>
+              {cells.map((cell) => (
+                <Paper key={cell.id} variant="outlined" sx={{ ml: Math.min(cell.depth, 12) * 2, px: 1.5, py: 0.75 }}>
+                  <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                    <Typography variant="body2" sx={{ fontWeight: 700 }}>{cell.id}</Typography>
+                    <Chip size="small" variant="outlined" label={cell.role} />
+                    <Chip size="small" color={cell.status === 'ready' ? 'success' : 'default'} label={cell.status} />
+                    {(taskCounts.get(cell.id) ?? 0) > 0 && <Chip size="small" label={`${taskCounts.get(cell.id)} ${taskCounts.get(cell.id) === 1 ? 'task' : 'tasks'}`} />}
+                    <Typography variant="caption" color="text.secondary">{cell.purpose}</Typography>
+                  </Stack>
+                </Paper>
+              ))}
+            </Stack>
+          </>
+        )}
+      </>)}
     </Paper>
   );
 }

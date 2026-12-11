@@ -1,0 +1,193 @@
+#!/usr/bin/env node
+// Ultrateam (#1706 step 5) as one repeatable browser check, with free local stand-in AIs: type
+// "/ultrateam …" in an agent chat and watch a lead, two builders and a reviewer finish a two-part
+// guide on a FACTORY board. One part is sent back and fixed, and the two builders message each other.
+// It drives a throwaway FLUJO (`npm run drive -- launch`) like a user. How to run it:
+// docs/feature-map/talk.md ("Ultrateam").
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  EVIDENCE_DIR, gotoWithRetry, closeSharingNoticeWhenShown, loadChromium, parseArgs, parseViewport, readState, routeUrl, save, settle,
+} from '../flujo-drive.mjs';
+import { STUB_MODEL_ID, startStubModel } from '../first-journey/stub-model.mjs';
+import { ANSWER, FINAL_PREFIX, PARTS, QUESTION, TEAM, planTeamCompletion } from './team-brain.mjs';
+
+export const JOB = 'Write a short guide for new bakers in two parts: why bread rises, and how to knead.';
+const WAIT = 300_000;
+
+export const USAGE = `Usage: node scripts/team-journey/run.mjs [--viewport WxH] [--base-url URL] [--out FOLDER]
+
+Starts an Ultrateam in an agent chat on a throwaway FLUJO started with "npm run drive -- launch" (fresh
+data folder, never port 4200), with a local stand-in AI it starts itself, and checks that the team (a
+lead, two builders and a reviewer) finishes: one part is sent back and fixed, the builders message each
+other, and the chat writes the final answer. Screenshots and accessibility snapshots of every stage,
+plus report.json, are saved under ${path.join(EVIDENCE_DIR, 'team-journey')}. Exit code 0 means every
+stage passed.`;
+
+const visible = (locator) => locator.filter({ visible: true }).first();
+const seeText = (scope, text, timeout = WAIT) => scope.getByText(text).filter({ visible: true }).first().waitFor({ timeout });
+const card = (page) => visible(page.getByRole('region', { name: 'Ultrateam' }));
+
+async function postJson(baseUrl, route, body, log, attempts = 3) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      const response = await fetch(routeUrl(baseUrl, route), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(WAIT),
+      });
+      const text = await response.text();
+      if (!response.ok) throw new Error(`POST ${route}: ${response.status} ${text.slice(0, 300)}`);
+      return JSON.parse(text);
+    } catch (error) {
+      if (attempt >= attempts || /: 4\d\d /.test(String(error?.message))) throw error;
+      log(`! POST ${route} failed (${error.message}); trying again.`);
+    }
+  }
+}
+
+async function teamOf(baseUrl, conversationId) {
+  const response = await fetch(routeUrl(baseUrl, `api/ultrateam?conversationId=${encodeURIComponent(conversationId)}`), { signal: AbortSignal.timeout(30_000) });
+  if (!response.ok) throw new Error(`GET api/ultrateam: ${response.status}`);
+  return (await response.json()).teams.at(-1) ?? null;
+}
+
+export const STAGES = [
+  {
+    id: 'setup',
+    title: 'Connect the stand-in AI, create an agent and open its chat',
+    async run({ page, baseUrl, log, stub, notes }) {
+      const run = randomUUID().slice(0, 8);
+      const model = await postJson(baseUrl, 'api/model', { name: STUB_MODEL_ID, displayName: `Team stand-in AI ${run}`, provider: 'ollama', baseUrl: stub.url, ApiKey: 'ollama' }, log);
+      const agent = await postJson(baseUrl, 'api/flow/model-agent', { creationId: randomUUID(), modelId: model.id, name: `Team chat ${run}`, servers: [] }, log);
+      notes.flowId = agent.flowId;
+      await gotoWithRetry(page, routeUrl(baseUrl, `chat?flow=${encodeURIComponent(agent.flowId)}`), log);
+      await settle(page, log);
+      await visible(page.getByRole('textbox', { name: 'Message' })).waitFor({ timeout: WAIT });
+      // The saved agent's name (FLUJO may have tidied it) shows on the chat's agent chip once the chat has loaded.
+      await seeText(page, agent.name);
+      await page.getByText('Loading chat…').waitFor({ state: 'hidden', timeout: WAIT });
+    },
+  },
+  {
+    id: 'ultrateam-command',
+    title: 'The command list offers /ultrateam; typing it starts a team and its card shows',
+    async run({ page, log }) {
+      const box = visible(page.getByRole('textbox', { name: 'Message' }));
+      await box.fill('/ult');
+      await visible(page.getByRole('listbox', { name: 'Commands' })).getByText('/ultrateam').waitFor({ timeout: WAIT });
+      await box.fill(`/ultrateam ${JOB}`);
+      await page.keyboard.press('Enter');
+      await card(page).waitFor({ timeout: WAIT });
+      for (const member of [TEAM.lead, ...TEAM.builders, TEAM.reviewer]) await seeText(card(page), member);
+      await settle(page, log);
+    },
+  },
+  {
+    id: 'team-works',
+    title: 'The team finishes: part two is sent back and fixed, and the builders message each other',
+    async run({ page, baseUrl, log, notes }) {
+      await seeText(card(page), 'Done: the reviewer accepted the whole job');
+      const url = new URL(page.url());
+      const conversationId = url.searchParams.get('conversation');
+      if (!conversationId) throw new Error(`The chat has no conversation id in its address: ${page.url()}`);
+      const team = await teamOf(baseUrl, conversationId);
+      notes.team = { teamId: team.teamId, status: team.status, tasks: team.tasks.map((task) => [task.taskId, task.status, task.round ?? 1]), members: team.members.map((member) => [member.name, member.role, member.turns]) };
+      if (team.status !== 'finished') throw new Error(`The team is ${team.status}, not finished.`);
+      const sentBack = team.tasks.find((task) => task.taskId === PARTS[1].taskId);
+      if (sentBack?.round !== 2) throw new Error(`Part two should have been handed in twice: ${JSON.stringify(sentBack)}`);
+      if (!team.tasks.every((task) => task.column === 'done')) throw new Error(`Not every task is accepted: ${JSON.stringify(notes.team.tasks)}`);
+      const said = (from, to, text) => team.messages.some((message) => message.from === from && message.to === to && message.text === text);
+      if (!said('ana', 'ben', QUESTION) || !said('ben', 'ana', ANSWER)) throw new Error(`The builders did not message each other: ${JSON.stringify(team.messages)}`);
+      await seeText(card(page), QUESTION);
+      await seeText(card(page), ANSWER);
+      await seeText(card(page), 'round 2');
+      await settle(page, log);
+    },
+  },
+  {
+    id: 'final-answer',
+    title: 'The lead\'s accepted answer comes back into the chat and the chat writes the final answer',
+    async run({ page, log }) {
+      await seeText(page, FINAL_PREFIX);
+      await seeText(page, 'Why bread rises');
+      await settle(page, log);
+    },
+  },
+  {
+    id: 'waves-factory',
+    title: 'The Waves "FACTORY" view shows the chat team',
+    async run({ page, baseUrl, log }) {
+      await gotoWithRetry(page, routeUrl(baseUrl, 'automation/waves'), log);
+      await settle(page, log);
+      // A workspace with a chat team offers the FACTORY view even without FACTORY's observatory settings.
+      await visible(page.getByRole('button', { name: 'FACTORY swarm' })).click({ timeout: WAIT });
+      await visible(page.getByTestId('factory-chat-teams')).waitFor({ timeout: WAIT });
+      await seeText(page.getByTestId('factory-chat-teams'), JOB.slice(0, 40));
+    },
+  },
+];
+
+export async function runTeamJourney({ baseUrl, viewport, out, log = console.log }) {
+  const stub = await startStubModel({ plan: planTeamCompletion });
+  const evidence = path.join('team-journey', out);
+  const report = { startedAt: new Date().toISOString(), baseUrl, viewport, stubModel: stub.url, stages: [], notes: {}, problems: [] };
+  const browser = await loadChromium();
+  let failed = false;
+  try {
+    const context = await browser.newContext({ viewport, locale: 'en-US' });
+    await context.addInitScript(() => { try { localStorage.setItem('flujo.locale', 'en'); } catch { /* storage blocked */ } });
+    const page = await context.newPage();
+    await closeSharingNoticeWhenShown(page);
+    page.on('pageerror', (error) => report.problems.push(`page error: ${error.message}`));
+    page.on('console', (message) => { if (message.type() === 'error') report.problems.push(`console error: ${message.text().slice(0, 300)}`); });
+    for (const stage of STAGES) {
+      const started = Date.now();
+      try {
+        await stage.run({ page, baseUrl, log, stub, notes: report.notes });
+        await save(page, 'shot', path.join(evidence, `${stage.id}.png`), log);
+        await save(page, 'aria', path.join(evidence, `${stage.id}.yml`), log);
+        report.stages.push({ id: stage.id, ok: true, seconds: (Date.now() - started) / 1000 });
+        log(`✓ ${stage.title} (${((Date.now() - started) / 1000).toFixed(1)}s)`);
+      } catch (error) {
+        failed = true;
+        report.stages.push({ id: stage.id, ok: false, seconds: (Date.now() - started) / 1000, error: error.message.split('\n')[0] });
+        log(`✗ ${stage.title}: ${error.message.split('\n')[0]}`);
+        await save(page, 'shot', path.join(evidence, `${stage.id}-failed.png`), log).catch(() => undefined);
+        await save(page, 'aria', path.join(evidence, `${stage.id}-failed.yml`), log).catch(() => undefined);
+        break;
+      }
+    }
+  } finally {
+    await browser.close();
+    report.stubCalls = stub.events.map(({ kind, offeredTools, calledTools, answered }) => ({ kind, offeredTools, calledTools, answered }));
+    await stub.close();
+    const target = path.join(EVIDENCE_DIR, evidence, 'report.json');
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, `${JSON.stringify({ ...report, finishedAt: new Date().toISOString(), passed: !failed }, null, 2)}\n`);
+    log(`Report: ${target}`);
+  }
+  for (const problem of report.problems.slice(0, 20)) log(`! ${problem}`);
+  return failed ? 1 : 0;
+}
+
+export async function main(argv = process.argv.slice(2), log = console.log) {
+  const { command: name, options } = parseArgs(['run', ...argv]);
+  if (name !== 'run' || options.help) {
+    log(USAGE);
+    return options.help ? 0 : 1;
+  }
+  const baseUrl = options['base-url'] || readState()?.baseUrl;
+  if (!baseUrl) throw new Error('No instance to drive. Run "npm run drive -- launch" first, or pass --base-url.');
+  if (new URL(baseUrl).port === '4200') throw new Error('Refusing to drive port 4200: it is the everyday FLUJO with real data.');
+  const viewport = parseViewport(options.viewport);
+  const out = typeof options.out === 'string' ? options.out : `${viewport.width}x${viewport.height}`;
+  return runTeamJourney({ baseUrl, viewport, out, log });
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().then((code) => { process.exitCode = code; }, (error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}
