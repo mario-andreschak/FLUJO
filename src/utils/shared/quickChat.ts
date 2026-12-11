@@ -204,6 +204,9 @@ export function synthesizeQuickChatFlow(
         type: 'process',
         label: 'Chat',
         model: resolvedModelId,
+        // A Quick Chat keeps a checklist for multi-step work (#1706); saved
+        // agents converted from a model keep their authored setting.
+        ...(identity ? {} : { enableTodoTool: true }),
         ...(discoveryServer ? { prompt: DISCOVERY_PROMPT } : {}),
         ...(serverRefs.length > 0 ? { servers: serverRefs } : {}),
       },

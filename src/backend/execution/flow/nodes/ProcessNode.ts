@@ -17,6 +17,7 @@ import { buildRunResourceTools, buildReadResourceTool, READ_RESOURCE_TOOL_NAME, 
 import { buildQuestionTool, QUESTION_TOOL_NAME } from '../handlers/runQuestionTool';
 import { buildTodoTool, TODO_TOOL_NAME, formatTodoBlock } from '../handlers/todoTool';
 import { buildReportProblemTool, offersReportProblem, REPORT_PROBLEM_TOOL_NAME } from '../handlers/reportProblemTool';
+import { stepToolSetNames, toolSetToolsFor } from '../toolSets';
 import {
   appendMeetingParticipantProtocol,
   buildMeetingTools,
@@ -755,6 +756,8 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     if (offersReportProblem(sharedState) && !availableTools.some((t) => t.name === REPORT_PROBLEM_TOOL_NAME)) {
       availableTools = [...availableTools, buildReportProblemTool()];
     }
+    availableTools = [...availableTools, ...toolSetToolsFor(stepToolSetNames(node_params?.properties, sharedState),
+      { conversationId: sharedState.conversationId, nodeId }, new Set(availableTools.map((tool) => tool.name)))];
 
     // Meeting tools are coordinator-owned capabilities. Replace any colliding
     // advertised names with our fixed definitions, both to keep the block

@@ -222,6 +222,8 @@ export interface ProcessNodeProperties {
      *  visit. The list is re-injected into the system prompt each turn and shown
      *  live in the UI. Off by default (undefined/false = off). */
     enableTodoTool?: boolean;
+    /** #1706: FLUJO tool sets registered by code that this step offers (src/backend/execution/flow/toolSets.ts). */
+    toolSets?: string[];
     /** #1448: how MCP tool descriptions reach the model. 'auto' (default) sends
      *  names first and loads full descriptions on demand once they would fill
      *  a noticeable share of the context window; 'on-demand' always does;

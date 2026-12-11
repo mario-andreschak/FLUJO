@@ -5,6 +5,7 @@ import { isRunResourceToolName, executeRunResourceTool, nativeRunResourceResult,
 import { isQuestionToolName, executeQuestionTool, QUESTION_TOOL_NAME } from './runQuestionTool';
 import { isTodoToolName, executeTodoTool, TODO_TOOL_NAME } from './todoTool';
 import { executeReportProblemTool, isReportProblemToolName, REPORT_PROBLEM_TOOL_NAME } from './reportProblemTool';
+import { executeToolSetTool, isToolSetTool } from '../toolSets';
 import { executeToolLoadingTool, isToolLoadingToolName, toolLoadingResultValue } from '../toolLoading/toolLoadingExecutors';
 import { isMcpSkillToolName, executeMcpSkillTool, LOAD_MCP_SKILL_TOOL_NAME } from './mcpSkillTools';
 import { isPersonaToolName, executePersonaTool } from './personaTools';
@@ -109,12 +110,16 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
         .map((t) => t.function.name)
     : [];
   const hasBehaviorTool = behaviorToolCallNames.length > 0;
+  // #1706: tools of sets registered by code (toolSets.ts).
+  const toolSetCallNames = conversationId
+    ? (tools ?? []).filter((t) => t.type === 'function' && isToolSetTool(t.function.name, conversationId)).map((t) => t.function.name)
+    : [];
   // #1448: search_tools, call_tool and run_tool_script run in-loop too.
   const toolLoadingCallNames = (tools ?? [])
     .filter((t) => t.type === 'function' && isToolLoadingToolName(t.function.name))
     .map((t) => t.function.name);
   const localToolExecutors: Record<string, (args: Record<string, unknown>) => Promise<unknown>> | undefined =
-    (hasRunResourceTool || hasMCPResourceTool || hasQuestionTool || hasTodoTool || hasReportProblemTool || hasMcpSkillTool || hasPersonaTool || hasMeetingTool || hasSubflowTool || hasBehaviorTool || hasDetachedSubflowTool || communicationToolNames.length > 0 || toolLoadingCallNames.length > 0)
+    (hasRunResourceTool || hasMCPResourceTool || hasQuestionTool || hasTodoTool || hasReportProblemTool || hasMcpSkillTool || hasPersonaTool || hasMeetingTool || hasSubflowTool || hasBehaviorTool || hasDetachedSubflowTool || communicationToolNames.length > 0 || toolLoadingCallNames.length > 0 || toolSetCallNames.length > 0)
       ? {
           [WRITE_RESOURCE_TOOL_NAME]: async (args: Record<string, unknown>): Promise<unknown> => {
             const outcome = await executeRunResourceTool(WRITE_RESOURCE_TOOL_NAME, args, {
@@ -290,6 +295,18 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
         });
         if (!outcome.success) throw new Error(outcome.content);
         return toolLoadingResultValue(outcome.content);
+      };
+    }
+  }
+
+  if (localToolExecutors && conversationId) {
+    for (const toolName of toolSetCallNames) {
+      localToolExecutors[toolName] = async (args: Record<string, unknown>): Promise<unknown> => {
+        const outcome = await executeToolSetTool(toolName, args, {
+          conversationId, nodeId, emit, signal: input.signal ?? input.executionAuthority?.signal, approve: requestToolApproval,
+        });
+        if (!outcome.success) throw new Error(outcome.error ?? `${toolName} failed`);
+        return outcome.data;
       };
     }
   }

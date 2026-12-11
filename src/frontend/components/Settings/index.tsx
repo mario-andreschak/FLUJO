@@ -54,6 +54,7 @@ import McpStartupSettings from './McpStartupSettings';
 import FolderAccessSettings from './FolderAccessSettings';
 import ChatFilesSettings from './ChatFilesSettings';
 import UserAccountsSettings from './UserAccountsSettings';
+import AgentCapacitySettings from './AgentCapacitySettings';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 
@@ -64,6 +65,7 @@ type SettingsSectionId =
   | 'folderAccess'
   | 'runtimeEnv'
   | 'mcpStartup'
+  | 'agentCapacity'
   | 'globalEnv'
   | 'encryption'
   | 'backup'
@@ -205,6 +207,13 @@ const SETTINGS_SECTIONS: SettingsSection[] = [
     component: McpStartupSettings,
   },
   {
+    id: 'agentCapacity',
+    titleKey: 'settings.section.agentCapacity',
+    descriptionKey: 'settings.section.agentCapacityDescription',
+    icon: TuneRoundedIcon,
+    component: AgentCapacitySettings,
+  },
+  {
     id: 'experimental',
     titleKey: 'settings.section.experimental',
     descriptionKey: 'settings.section.experimentalDescription',
@@ -231,7 +240,7 @@ const SETTINGS_CATEGORIES: SettingsCategory[] = [
     id: 'advanced',
     titleKey: 'settings.category.advanced',
     descriptionKey: 'settings.category.advancedDescription',
-    sectionIds: ['modelAccess', 'folderAccess', 'runtimeEnv', 'globalEnv', 'mcpStartup', 'experimental'],
+    sectionIds: ['modelAccess', 'folderAccess', 'runtimeEnv', 'globalEnv', 'mcpStartup', 'agentCapacity', 'experimental'],
   },
 ];
 

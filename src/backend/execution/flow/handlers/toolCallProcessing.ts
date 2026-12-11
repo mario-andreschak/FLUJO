@@ -28,6 +28,7 @@ import { isRunResourceToolName, executeRunResourceTool } from './runResourceTool
 import { isQuestionToolName, executeQuestionTool } from './runQuestionTool';
 import { isTodoToolName, executeTodoTool } from './todoTool';
 import { executeReportProblemTool, isReportProblemToolName } from './reportProblemTool';
+import { executeToolSetTool, isToolSetTool } from '../toolSets';
 import { executeToolLoadingTool, isToolLoadingToolName } from '../toolLoading/toolLoadingExecutors';
 import { isMcpSkillToolName, executeMcpSkillTool } from './mcpSkillTools';
 import { isPersonaToolName, executePersonaTool } from './personaTools';
@@ -173,6 +174,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
       if (isRunResourceToolName(toolName)) return LOCAL_GROUP;
       if (isQuestionToolName(toolName)) return LOCAL_GROUP;
       if (isTodoToolName(toolName) || isReportProblemToolName(toolName)) return LOCAL_GROUP;
+      if (isToolSetTool(toolName, conversationId)) return LOCAL_GROUP;
       if (isToolLoadingToolName(toolName)) return LOCAL_GROUP;
       if (isMcpSkillToolName(toolName)) return LOCAL_GROUP;
       if (isPersonaToolName(toolName)) return LOCAL_GROUP;
@@ -489,6 +491,17 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
             content: resultContent,
             timestamp: Date.now(),
           });
+          processedToolCalls.push({ name, args, id, result: resultContent });
+          return;
+        }
+
+        // #1706: tools of a set registered by code (toolSets.ts).
+        if (conversationId && isToolSetTool(name, conversationId)) {
+          emit?.({ type: 'tool:call', toolCallId: id, name, args: argsString });
+          const outcome = await executeToolSetTool(name, args, { conversationId, nodeId: node?.nodeId, node, toolCallId: id, signal, emit, approve: approveStepTool });
+          const resultContent = outcome.success ? JSON.stringify(outcome.data ?? null) : `Error: ${outcome.error}`;
+          emit?.({ type: 'tool:result', toolCallId: id, name, result: resultContent.length > 500 ? `${resultContent.slice(0, 500)}…` : resultContent, isError: !outcome.success });
+          toolCallMessages.push({ id: uuidv4(), role: 'tool', tool_call_id: id, content: resultContent, timestamp: Date.now() });
           processedToolCalls.push({ name, args, id, result: resultContent });
           return;
         }
@@ -1167,7 +1180,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
             ? 'handoff' as const
             : isRunResourceToolName(name) || isMCPResourceToolName(name)
               ? 'resource' as const
-              : isQuestionToolName(name) || isTodoToolName(name) || isReportProblemToolName(name) || isToolLoadingToolName(name) || isMcpSkillToolName(name) || isPersonaToolName(name) || isMeetingToolName(name) || isSubflowToolName(name) || isBehaviorToolName(name) || isSubflowCommunicationTool(name) || name.startsWith(SUBFLOW_DETACHED_TOOL_PREFIX) || name === 'subflow_task_get' || name === 'subflow_task_cancel'
+              : isQuestionToolName(name) || isTodoToolName(name) || isReportProblemToolName(name) || isToolLoadingToolName(name) || isMcpSkillToolName(name) || isPersonaToolName(name) || isMeetingToolName(name) || isSubflowToolName(name) || isBehaviorToolName(name) || isSubflowCommunicationTool(name) || name.startsWith(SUBFLOW_DETACHED_TOOL_PREFIX) || name === 'subflow_task_get' || name === 'subflow_task_cancel' || isToolSetTool(name, conversationId)
                 ? 'synthetic' as const
                 : decodedForUi
                   ? 'mcp' as const

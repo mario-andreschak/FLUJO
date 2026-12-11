@@ -1,6 +1,7 @@
 jest.mock('node:v8', () => ({ getHeapStatistics: jest.fn() }));
 
 import os from 'node:os';
+import { agentCapacityNow } from '@/backend/execution/flow/agentCapacityNow';
 import { getHeapStatistics } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import {
@@ -217,7 +218,11 @@ it('falls back to defaults for unsafe, zero, fractional and invalid configuratio
   process.env.FLUJO_RUN_ADMISSION_MAX_PROCESS_BYTES = 'Infinity';
   process.env.FLUJO_RUN_ADMISSION_MAX_RSS_BYTES = '-1';
   const usable = Math.min(os.totalmem(), process.constrainedMemory?.() || Infinity);
-  expect(getFlowRunAdmissionDiagnostics()).toMatchObject({ maxProcessRuns: 64, maxWorkspaceRuns: 32,
+  // Run counts fall back to the numbers that grow with the machine (#1706), never below 64 and 32.
+  const capacity = agentCapacityNow();
+  expect(capacity.maxRuns).toBeGreaterThanOrEqual(64);
+  expect(capacity.maxWorkspaceRuns).toBeGreaterThanOrEqual(32);
+  expect(getFlowRunAdmissionDiagnostics()).toMatchObject({ maxProcessRuns: capacity.maxRuns, maxWorkspaceRuns: capacity.maxWorkspaceRuns,
     maxProcessBytes: 512 * MiB, maxRssBytes: Math.max(2048 * MiB, Math.floor(usable * 0.75)) });
 });
 

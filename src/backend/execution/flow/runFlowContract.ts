@@ -47,6 +47,8 @@ export interface FlowRunInput extends FlowReplayInputs {
    *  transcript, then re-enter the child flow from its Start node. Ignored for
    *  a fresh conversation. */
   resumeAsNewTurn?: boolean;
+  /** #1706: a NEW conversation's `todo` list starts with these items (a helper's checklist). */
+  todos?: string[];
   /** Edit support: reset execution to this node (mirrors the legacy processNodeId). */
   processNodeId?: string;
   /** 'ephemeral' runs in transient state and never writes to the conversations/*

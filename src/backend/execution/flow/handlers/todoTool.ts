@@ -122,6 +122,14 @@ export function normalizeTodos(
   return { todos };
 }
 
+/** A starting list from plain item texts (a helper's checklist, #1706): all pending, empty texts dropped. */
+export function seedTodoItems(items: readonly string[], now: number = Date.now()): TodoItem[] {
+  return items
+    .map((item) => (typeof item === 'string' ? item.trim() : ''))
+    .filter(Boolean)
+    .map((content) => ({ id: crypto.randomUUID(), content, status: 'pending' as const, createdAt: now, updatedAt: now }));
+}
+
 /**
  * Render a compact, stable checklist block for per-turn injection into the
  * system prompt. Small and deterministic; the list is expected to be short.

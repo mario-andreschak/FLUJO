@@ -7,6 +7,7 @@ import { pendingAllocationBytes, setAllocationReservation } from './allocationRe
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { CapacityWaitQueue, type CapacityWaitOptions } from '@/utils/capacityWaitQueue';
 import { testSetting } from '@/shared/testSetting';
+import { agentCapacityNow } from './agentCapacityNow';
 
 const MiB = 1024 * 1024;
 const MIN_RESERVATION_BYTES = MiB;
@@ -94,10 +95,12 @@ function defaultMaxRssBytes(): number {
   return Math.max(2048 * MiB, Math.floor(usable * 0.75));
 }
 
+/** Run counts grow with the machine and follow Settings (#1706); waiters are let in as runs finish. */
 function limits() {
+  const capacity = agentCapacityNow();
   return {
-    maxProcessRuns: configured('MAX_PROCESS_RUNS', 64),
-    maxWorkspaceRuns: configured('MAX_WORKSPACE_RUNS', 32),
+    maxProcessRuns: configured('MAX_PROCESS_RUNS', capacity.maxRuns),
+    maxWorkspaceRuns: configured('MAX_WORKSPACE_RUNS', capacity.maxWorkspaceRuns),
     maxConversationRuns: configured('MAX_CONVERSATION_RUNS', 4),
     maxProcessBytes: configured('MAX_PROCESS_BYTES', 512 * MiB),
     maxWorkspaceBytes: configured('MAX_WORKSPACE_BYTES', 256 * MiB),
@@ -279,12 +282,12 @@ export function acquireFlowRunAdmission<T extends FlowRunAdmissionInput>(input: 
 const runWaitRules = {
   waitable: (error: unknown) => isFlowRunPressureError(error) && error.code !== 'FLOW_RUN_INPUT_TOO_LARGE',
   // Every run is full: no later waiter, of any workspace, fits until one finishes.
-  blocksAll: () => runtime.active >= configured('MAX_PROCESS_RUNS', 64),
+  blocksAll: () => runtime.active >= limits().maxProcessRuns,
   group: getCurrentWorkspace,
   // Every run of the workspace is taken: none of its later waiters fits either.
   // A full conversation, or memory a smaller input still fits, blocks nobody else.
   blocksGroup: (_error: unknown, workspace: string) =>
-    (runtime.workspaces.get(workspace)?.active ?? 0) >= configured('MAX_WORKSPACE_RUNS', 32),
+    (runtime.workspaces.get(workspace)?.active ?? 0) >= limits().maxWorkspaceRuns,
 };
 
 /**

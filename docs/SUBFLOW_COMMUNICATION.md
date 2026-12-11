@@ -10,6 +10,8 @@ A direct Subflow node, a synchronous handoff, and `call_subflow_*` wait for the 
 
 For an ongoing exchange, use `start_subflow_*`. It starts the child in the background and immediately returns a task handle with `taskId`, `childConversationId`, and `parentConversationId`. The parent can keep working, send a follow-up instruction, and use `subflow_wait` to wait for a reply. If the parent tries to finish while its background children are still working, FLUJO keeps it available and brings their next message or result back to the model automatically. This avoids needing a special orchestration prompt just to receive replies.
 
+Background children never get "limit reached" (#1706). When as many already work as there are places (it grows with the computer; Settings → Running many agents), a new one waits for a free place: its task status is still `working` and its `statusMessage` (and `subflow_list`) says "waiting for a free place". It starts by itself when a place frees, and the chat with the fewest running children goes first. A background child has no fixed time limit any more: one that shows no progress for 20 minutes (Settings) is continued once, and if it stalls again it ends as `failed` with a message that says so. Time spent waiting for a person never counts.
+
 ## Tools
 
 | Tool | Arguments | Purpose |

@@ -64,11 +64,7 @@ import { prepareOpenAiPromptCacheWire } from '@/backend/services/model/adapters/
 import { fingerprintPrefix, classifyDrift, logCacheOutcome, derivePromptCacheKey } from './promptCacheMetrics';
 import { mcpService } from '@/backend/services/mcp';
 import { registerToolCall, releaseToolCall } from '../toolCancelRegistry';
-import {
-  MAX_AUTOMATIC_MODEL_RETRIES,
-  planAutomaticRetry,
-  waitForRetryWindow,
-} from '../retryAfter';
+import { planAutomaticRetry, waitForRetryWindow } from '../retryAfter';
 import { executeRunResourceTool, nativeRunResourceResult, READ_RESOURCE_TOOL_NAME } from './runResourceTools';
 import { withSubflowOutputConsumption } from '../subflowOutputBudget';
 import type { ModelStreamDelta, ModelToolProgress, SdkRequestSnapshot } from '@/backend/services/model/adapters/types';
@@ -1499,16 +1495,15 @@ export class ModelHandler {
           // a disabled trigger or steering/approval activity observed inside it).
           if (model.fallbackPolicy) return attemptResult;
           if (supportsLocalModelAuth(resolveModelAdapter(model.provider, model.adapter))) return attemptResult;
-          if (automaticRetriesUsed >= MAX_AUTOMATIC_MODEL_RETRIES) {
+          const plan = planAutomaticRetry(attemptResult.error, { retriesUsed: automaticRetriesUsed });
+          if (!plan) return attemptResult;
+          if (automaticRetriesUsed >= plan.maxRetries) {
             log.warn('Automatic session-limit retries exhausted; returning the provider error', {
               modelId,
               retries: automaticRetriesUsed,
             });
             return attemptResult;
           }
-
-          const plan = planAutomaticRetry(attemptResult.error, { retriesUsed: automaticRetriesUsed });
-          if (!plan) return attemptResult;
 
           automaticRetriesUsed += 1;
           const nextAttempt = automaticRetriesUsed + 1;
@@ -1524,7 +1519,7 @@ export class ModelHandler {
             opts?.onRecoveryRetry?.({
               attempt: nextAttempt,
               retryAt: plan.retryAt,
-              maxAttempts: MAX_AUTOMATIC_MODEL_RETRIES + 1,
+              maxAttempts: plan.maxRetries + 1,
               failure: {
                 category: plan.reason === 'session_limit' ? 'rate_limit' : 'provider_failure',
                 message: attemptResult.error.message,

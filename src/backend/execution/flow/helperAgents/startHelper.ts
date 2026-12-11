@@ -1,0 +1,372 @@
+import { randomUUID } from 'node:crypto';
+import { createLogger } from '@/utils/logger';
+import type { Flow } from '@/shared/types/flow';
+import type { Model } from '@/shared/types/model';
+import type { SubflowTaskRecord } from '@/shared/types/subflowTasks';
+import { materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
+import { buildConversationTitle } from '@/utils/shared/conversationTitle';
+import { bindToCurrentWorkspace } from '@/utils/workspace';
+import { createTask } from '@/backend/services/subflowTasks';
+import { modelService } from '@/backend/services/model';
+import { mcpService } from '@/backend/services/mcp';
+import { flowService } from '@/backend/services/flow';
+import { isExecutionProtectedState } from '@/backend/execution/extensions';
+import { executionEventBus } from '../engine/ExecutionEventBus';
+import { getConversationStates } from '../conversationStateRegistry';
+import { loadConversationState } from '../loadConversationState';
+import { requireApprovalOf } from '../toolApprovalGate';
+import { agentCapacityNow } from '../agentCapacityNow';
+import { providerPlaceKey } from '../backgroundPlaces';
+import { runBackgroundChildJob, type BackgroundJobState } from '../backgroundChildJob';
+import { detachedJobKey, detachedJobRegistry } from '../handlers/subflowDetachedInvocation';
+import type { FlowRunInput, FlowRunResult } from '../runFlowContract';
+import type { SharedState } from '../types';
+import { buildHelperFlow, findParentStep, narrowApps, resolveHelperModel, helperFlowId, type HelperAppChoice } from './helperFlow';
+import { checkAgainstSchema, MAX_SCHEMA_ATTEMPTS, schemaRetryPrompt } from './helperAnswer';
+
+/**
+ * Helpers from a prompt (#1706): the one engine call behind Ultracode's
+ * `agent()`, Ultrateam members and any other code that needs "an agent with
+ * this prompt and this AI".
+ *
+ * A helper is a real child conversation: it shows in Chain Chat, its approval
+ * cards reach the chat the person is looking at and the approval inbox, and it
+ * stops when its parent stops. It is a background task record like a
+ * `start_subflow_*` child, so it waits for a free place instead of being
+ * refused, gets the stall check, and (unless the caller collects the result
+ * itself) its result reaches the parent like any background child's.
+ */
+
+const log = createLogger('backend/execution/flow/helperAgents/startHelper');
+
+export interface HelperRequest {
+  parentConversationId: string;
+  prompt: string;
+  label?: string;
+  /** AI id, display name or name; defaults to the parent step's AI. */
+  model?: string;
+  /** Defaults to the parent step's apps; can only narrow them. */
+  apps?: HelperAppChoice[];
+  /** A saved agent (id or name) to run instead of a one-step helper. */
+  flow?: string;
+  /** The answer must be JSON matching this schema. */
+  outputSchema?: Record<string, unknown>;
+  /** Switches the helper's `todo` tool on and starts its list with these items. */
+  checklist?: string[];
+  /** FLUJO tool sets registered by code (toolSets.ts); stored on the helper's step. */
+  toolSets?: string[];
+  signal?: AbortSignal;
+  /** The step whose AI and apps a helper inherits; defaults to the parent's current step. */
+  parentNodeId?: string;
+  /** Also send the result to the parent conversation like a background child's (default true). */
+  deliverToParent?: boolean;
+  /** A child conversation id chosen by the caller, e.g. to resume a workflow's helper. */
+  childConversationId?: string;
+}
+
+export interface HelperUsage {
+  inputTokens: number;
+  outputTokens: number;
+}
+
+export interface HelperProgressEvent {
+  childConversationId: string;
+  state: 'waiting' | 'running' | 'completed' | 'failed' | 'cancelled';
+  usage?: HelperUsage;
+  taskId?: string;
+}
+
+export interface HelperHooks {
+  onProgress?(event: HelperProgressEvent): void;
+}
+
+export interface HelperResult {
+  status: 'completed' | 'failed' | 'cancelled';
+  text?: string;
+  json?: unknown;
+  error?: string;
+  childConversationId: string;
+  usage?: HelperUsage;
+  taskId?: string;
+}
+
+type RunFlow = (input: FlowRunInput) => Promise<FlowRunResult>;
+
+async function loadRunFlow(): Promise<RunFlow> {
+  return (await import('../runFlow')).runFlow;
+}
+
+function addUsage(total: HelperUsage, result: Pick<FlowRunResult, 'usage'>): void {
+  total.inputTokens += result.usage?.promptTokens ?? 0;
+  total.outputTokens += result.usage?.completionTokens ?? 0;
+}
+
+/** Native structured output, as `ModelHandler.askOnce` decides it. */
+export function modelHasStructuredOutput(model: Pick<Model, 'adapter' | 'supportedParameters'>): boolean {
+  return model.adapter === 'codex-cli'
+    || ((!model.adapter || model.adapter === 'openai' || model.adapter === 'openai-responses')
+      && Boolean(model.supportedParameters?.includes('structured_outputs')));
+}
+
+async function serverToolNames(servers: Array<{ name: string; tools?: string[] }>): Promise<{ tools: Record<string, string[]> } | { error: string }> {
+  const tools: Record<string, string[]> = {};
+  for (const server of servers) {
+    if (server.tools) { tools[server.name] = [...server.tools]; continue; }
+    const listed = await mcpService.listServerTools(server.name);
+    if (listed.error) return { error: `Could not read the tools of "${server.name}": ${listed.error}` };
+    tools[server.name] = listed.tools.map((tool) => tool.name);
+  }
+  return { tools };
+}
+
+async function findSavedAgent(ref: string): Promise<Flow | null> {
+  const byId = await flowService.getFlow(ref).catch(() => null);
+  if (byId) return byId;
+  const lower = ref.trim().toLowerCase();
+  const flows = await flowService.loadFlows();
+  return flows.find((flow) => flow.name?.trim().toLowerCase() === lower) ?? null;
+}
+
+interface PreparedHelper {
+  flowId: string;
+  flowDefinition?: Flow;
+  model?: Model;
+  label: string;
+  nodeId?: string;
+}
+
+async function prepareHelper(request: HelperRequest, parent: SharedState, childConversationId: string): Promise<PreparedHelper | { error: string }> {
+  const stored = await modelService.loadModels();
+  const models = stored.map((model) => materializeFallbackPolicy(model, stored));
+  const toolSets = request.toolSets?.length ? [...new Set(request.toolSets)] : undefined;
+  if (request.flow) {
+    const saved = await findSavedAgent(request.flow);
+    if (!saved) return { error: `There is no saved agent called "${request.flow}".` };
+    const firstModel = saved.nodes.find((node) => node.type === 'process')?.data?.properties?.boundModel as string | undefined;
+    const label = request.label?.trim() || saved.name || 'Helper';
+    if (!toolSets) return { flowId: saved.id, model: resolveHelperModel(firstModel, models), label };
+    // Tool sets live on the helper's own copy of the agent, never on the saved one.
+    const copy: Flow = structuredClone(saved);
+    copy.id = helperFlowId(childConversationId);
+    for (const node of copy.nodes) {
+      if (node.type === 'process') node.data.properties = { ...(node.data.properties ?? {}), toolSets };
+    }
+    return { flowId: copy.id, flowDefinition: copy, model: resolveHelperModel(firstModel, models), label };
+  }
+
+  const parentFlow = parent.flowSnapshot ?? await flowService.getFlow(parent.flowId).catch(() => null) ?? undefined;
+  const step = findParentStep(parentFlow, [request.parentNodeId, parent.currentNodeId]);
+  const modelRef = request.model?.trim() || step?.model;
+  if (!modelRef) return { error: 'This step has no AI a helper could use. Name one with "model".' };
+  const model = resolveHelperModel(modelRef, models);
+  if (!model) return { error: `There is no AI called "${modelRef}".` };
+  const apps = narrowApps(step?.servers ?? [], request.apps);
+  if (!apps.ok) return { error: apps.error };
+  const configs = await mcpService.loadServerConfigs();
+  if (!Array.isArray(configs)) return { error: configs.error ?? 'Could not load the connected apps.' };
+  const enabled = configs.filter((config) => !config.disabled).map((config) => config.name);
+  const missing = apps.servers.find((server) => !enabled.includes(server.name));
+  if (missing) return { error: `The app "${missing.name}" is not connected right now.` };
+  const listed = await serverToolNames(apps.servers);
+  if ('error' in listed) return listed;
+  const built = buildHelperFlow({
+    childConversationId,
+    label: request.label,
+    model,
+    servers: apps.servers,
+    serverTools: listed.tools,
+    knownServers: enabled,
+    models,
+    outputSchema: request.outputSchema,
+    enableTodoTool: Boolean(request.checklist?.length),
+    toolSets,
+  });
+  if ('error' in built) return built;
+  return { flowId: built.flow.id, flowDefinition: built.flow, model, label: built.flow.name, nodeId: step?.nodeId };
+}
+
+/** The chat a person looks at for this parent: where approval cards and the waiting line's fairness belong. */
+function chatOf(parent: SharedState): { approvalConversationId?: string; owner: string } {
+  const own = parent.conversationId!;
+  return {
+    approvalConversationId: parent.approvalConversationId ?? (parent.ephemeral ? undefined : own),
+    owner: parent.rootConversationId ?? own,
+  };
+}
+
+/**
+ * Start a helper and wait for its result. Never refused for lack of room: it
+ * waits for a free place and reports `waiting` meanwhile.
+ */
+export async function startHelper(request: HelperRequest, hooks: HelperHooks = {}): Promise<HelperResult> {
+  const childConversationId = request.childConversationId ?? randomUUID();
+  const usage: HelperUsage = { inputTokens: 0, outputTokens: 0 };
+  const failed = (error: string): HelperResult => {
+    try { hooks.onProgress?.({ childConversationId, state: 'failed' }); } catch { /* progress is advisory */ }
+    return { status: 'failed', error, childConversationId };
+  };
+  const prompt = typeof request.prompt === 'string' ? request.prompt.trim() : '';
+  if (!prompt) return failed('A helper needs a prompt.');
+  if (request.signal?.aborted) return { status: 'cancelled', childConversationId };
+
+  const parent = getConversationStates().get(request.parentConversationId)
+    ?? await loadConversationState(request.parentConversationId).catch(() => undefined);
+  if (!parent?.conversationId) return failed('The conversation that starts the helper was not found.');
+  if (parent.executionExtensionContext || isExecutionProtectedState(parent) || parent.personaAttribution) {
+    return failed('Helpers cannot be started from a Persona or extension conversation.');
+  }
+
+  let prepared: PreparedHelper | { error: string };
+  try {
+    prepared = await prepareHelper(request, parent, childConversationId);
+  } catch (error) {
+    return failed(error instanceof Error ? error.message : String(error));
+  }
+  if ('error' in prepared) return failed(prepared.error);
+
+  const deliverToParent = request.deliverToParent !== false;
+  const parentRunning = parent.status === 'running' && !parent.isCancelled;
+  const task = await createTask({
+    status: 'working',
+    originConversationId: parent.conversationId,
+    ...(prepared.nodeId ? { originNodeId: prepared.nodeId } : {}),
+    ...(parentRunning && parent.logicalRunId ? { originLogicalRunId: parent.logicalRunId } : {}),
+    flowId: prepared.flowId,
+    flowName: prepared.label,
+    childConversationId,
+    input: { prompt },
+    ...(prepared.flowDefinition ? { flowSnapshot: prepared.flowDefinition } : {}),
+    helper: {
+      ...(request.label ? { label: request.label } : {}),
+      ...(request.toolSets?.length ? { toolSets: [...new Set(request.toolSets)] } : {}),
+      ...(request.outputSchema ? { outputSchema: request.outputSchema } : {}),
+      ...(request.checklist?.length ? { checklist: request.checklist } : {}),
+      deliverToParent,
+    },
+  });
+  if (!task) return failed('Could not save the helper\'s task record.');
+  if (deliverToParent && parentRunning) {
+    parent.launchedTaskIds = [...new Set([...(parent.launchedTaskIds ?? []), task.taskId])];
+  }
+
+  const controller = new AbortController();
+  const stopWithCaller = () => controller.abort();
+  request.signal?.addEventListener('abort', stopWithCaller, { once: true });
+  const { approvalConversationId, owner } = chatOf(parent);
+  const childEmit = executionEventBus.emitterFor(childConversationId);
+  const progress = (state: BackgroundJobState) => {
+    try { hooks.onProgress?.({ childConversationId, state, usage: { ...usage }, taskId: task.taskId }); }
+    catch (error) { log.warn('A helper progress listener failed', { taskId: task.taskId, error }); }
+  };
+  let json: unknown;
+  let schemaFailure: string | undefined;
+
+  const runChild = async (signal: AbortSignal, touch: () => void, input: Partial<FlowRunInput>): Promise<FlowRunResult> => {
+    const runFlow = await loadRunFlow();
+    const result = await runFlow({
+      ...(prepared.flowDefinition ? { flowDefinition: prepared.flowDefinition } : { flowId: prepared.flowId }),
+      ...input,
+      source: 'subflow',
+      mode: 'conversation',
+      conversationId: childConversationId,
+      title: prepared.label || buildConversationTitle(prompt),
+      flujo: true,
+      requireApproval: requireApprovalOf(parent.requireApproval),
+      ...(approvalConversationId ? { approvalConversationId } : {}),
+      onApprovalRequired: parent.onApprovalRequired,
+      debug: false,
+      userTurn: false,
+      depth: (parent.runDepth ?? 0) + 1,
+      chainDepth: parent.chainDepth ?? 0,
+      parentRunId: parent.conversationId,
+      abortSignal: signal,
+      emit: (event) => { touch(); childEmit(event); },
+    });
+    addUsage(usage, result);
+    progress('running');
+    return result;
+  };
+
+  const settleSchema = async (signal: AbortSignal, touch: () => void, answer: string): Promise<{ ok: true; text: string } | { ok: false; error: string }> => {
+    const schema = request.outputSchema!;
+    let text = answer;
+    let check = checkAgainstSchema(text, schema);
+    if (check.ok) { json = check.json; return { ok: true, text }; }
+    if (prepared.model && modelHasStructuredOutput(prepared.model)) {
+      // The AI's own structured output: ask it to put its answer into the schema.
+      try {
+        const [{ ModelHandler }, { admitCatalogModel }] = await Promise.all([
+          import('../handlers/ModelHandler'), import('@/backend/services/model/catalogAdmission'),
+        ]);
+        const reply = await ModelHandler.askOnce(await admitCatalogModel(prepared.model.id), {
+          system: 'Put the answer below into JSON that matches the given schema. Keep every fact; invent nothing.',
+          user: `Schema:\n${JSON.stringify(schema)}\n\nAnswer:\n${text}`,
+          outputSchema: schema,
+          shouldAbort: () => signal.aborted,
+        });
+        if (reply.success && reply.value.content) {
+          const structured = checkAgainstSchema(reply.value.content, schema);
+          if (structured.ok) { json = structured.json; return { ok: true, text: reply.value.content }; }
+        }
+      } catch (error) {
+        log.info('Structured output was not available; asking again in the conversation', { error });
+      }
+    }
+    for (let attempt = 2; attempt <= MAX_SCHEMA_ATTEMPTS && !check.ok; attempt++) {
+      if (signal.aborted) return { ok: false, error: 'Stopped.' };
+      const reasons = check.reasons;
+      const again = await runChild(signal, touch, {
+        messages: [{ role: 'user', content: schemaRetryPrompt(reasons, schema) }],
+        resumeAsNewTurn: true,
+      });
+      if (again.status !== 'completed' && again.status !== 'capped') return { ok: false, error: again.error?.message ?? 'The helper stopped.' };
+      text = again.outputText;
+      check = checkAgainstSchema(text, schema);
+    }
+    if (check.ok) { json = check.json; return { ok: true, text }; }
+    return { ok: false, error: `The answer did not match the schema after ${MAX_SCHEMA_ATTEMPTS} tries: ${check.reasons.join('; ')}` };
+  };
+
+  const launch = bindToCurrentWorkspace(() => runBackgroundChildJob({
+    task,
+    owner,
+    provider: providerPlaceKey(prepared.model),
+    controller,
+    stallMs: agentCapacityNow().stallMinutes * 60_000,
+    approvalConversationId,
+    deliverToParent,
+    canRestart: async () => !getConversationStates().get(childConversationId)?.recovery?.manualActionRequired,
+    onState: (state) => progress(state),
+    run: async ({ signal, touch, restart }) => {
+      const first = await runChild(signal, touch, restart
+        ? {}
+        : { prompt, ...(request.checklist?.length ? { todos: request.checklist } : {}) });
+      if (first.status !== 'completed' && first.status !== 'capped') {
+        if (signal.aborted) return { status: 'cancelled' };
+        return { status: 'failed', error: first.error?.message ?? 'The helper stopped before it answered.' };
+      }
+      if (!request.outputSchema) return { status: 'completed', outputText: first.outputText };
+      const settled = await settleSchema(signal, touch, first.outputText);
+      if (settled.ok) return { status: 'completed', outputText: settled.text };
+      schemaFailure = settled.error;
+      return { status: 'failed', error: settled.error };
+    },
+  }));
+
+  const job = launch();
+  const registryKey = detachedJobKey(task.taskId);
+  detachedJobRegistry.set(registryKey, { controller, promise: job.then(() => undefined) });
+  let finished: SubflowTaskRecord;
+  try {
+    finished = await job;
+  } finally {
+    detachedJobRegistry.delete(registryKey);
+    request.signal?.removeEventListener('abort', stopWithCaller);
+  }
+  const base = { childConversationId, usage: { ...usage }, taskId: task.taskId };
+  if (finished.status === 'completed') {
+    return { ...base, status: 'completed', text: finished.outputText ?? '', ...(json !== undefined ? { json } : {}) };
+  }
+  if (finished.status === 'cancelled') return { ...base, status: 'cancelled' };
+  return { ...base, status: 'failed', error: schemaFailure ?? finished.error ?? 'The helper failed.' };
+}

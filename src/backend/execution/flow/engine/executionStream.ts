@@ -3,12 +3,27 @@ import { EXECUTION_STREAM_CONTROL_EVENT, type ExecutionStreamControl } from '@/s
 import { getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { MAX_EXECUTION_EVENT_WIRE_BYTES, snapshotEventPayload } from './eventPayload';
 import { CapacityWaitQueue, type CapacityWaitOptions } from '@/utils/capacityWaitQueue';
+import { agentCapacityNow } from '../agentCapacityNow';
 
+/** The smallest numbers; the live ones grow with the machine and follow Settings (#1706). */
 export const EXECUTION_STREAM_LIMITS = Object.freeze({
   maxProcess: 64, maxWorkspace: 16, maxConversation: 4, maxReplayReads: 4, maxQueueBytes: 1024 * 1024,
 });
 const CONTROL_RESERVE_BYTES = 1024;
 type StreamLimits = { [K in keyof typeof EXECUTION_STREAM_LIMITS]: number };
+
+/** Live views across workspaces and per workspace, read again on every reservation. */
+export function currentExecutionStreamLimits(): StreamLimits {
+  const capacity = agentCapacityNow();
+  return { ...EXECUTION_STREAM_LIMITS, maxProcess: capacity.maxProcessStreams, maxWorkspace: capacity.maxWorkspaceStreams };
+}
+
+function validLimits(limits: StreamLimits): StreamLimits {
+  for (const value of Object.values(limits)) {
+    if (!Number.isSafeInteger(value) || value < 1) throw new Error('Invalid execution stream limit');
+  }
+  return limits;
+}
 
 class ExecutionStreamBusy extends Error {}
 const STREAM_BUSY = new ExecutionStreamBusy('Execution stream capacity is busy.');
@@ -21,10 +36,18 @@ export class ExecutionStreamAdmission {
   private rejected = 0;
   private replayReads = 0;
   private readonly waiting = new CapacityWaitQueue();
-  constructor(private limits: StreamLimits = EXECUTION_STREAM_LIMITS) {
-    for (const value of Object.values(limits)) {
-      if (!Number.isSafeInteger(value) || value < 1) throw new Error('Invalid execution stream limit');
+  private readonly readLimits: () => StreamLimits;
+  constructor(limits: StreamLimits | (() => StreamLimits) = currentExecutionStreamLimits) {
+    if (typeof limits === 'function') {
+      this.readLimits = () => validLimits(limits());
+    } else {
+      const fixed = validLimits(limits);
+      this.readLimits = () => fixed;
     }
+    this.readLimits();
+  }
+  private get limits(): StreamLimits {
+    return this.readLimits();
   }
   reserve(conversationId?: string): (() => void) | undefined {
     const workspace = getCurrentWorkspace();

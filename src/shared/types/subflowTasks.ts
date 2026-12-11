@@ -19,6 +19,20 @@ export interface SubflowTaskHandle {
   createdAt: number;
   updatedAt: number;
   completedAt?: number;
+  /** What a working task is doing right now, e.g. "waiting for a free place" (#1706). */
+  statusMessage?: string;
+}
+
+/** A helper started from a prompt rather than a saved agent's Subflow step (#1706). */
+export interface HelperTaskDetails {
+  label?: string;
+  /** FLUJO tool sets registered by code that the helper's step offers. */
+  toolSets?: string[];
+  /** The JSON Schema its answer must match. */
+  outputSchema?: Record<string, unknown>;
+  checklist?: string[];
+  /** Whether the result goes to the parent conversation like a background child's. */
+  deliverToParent: boolean;
 }
 
 export interface SubflowTaskRecord extends SubflowTaskHandle {
@@ -53,23 +67,28 @@ export interface SubflowTaskRecord extends SubflowTaskHandle {
   outputMedia?: ModelMediaPart[];
   outputResourceUris?: string[];
   error?: string;
-  failureReason?: 'child-error' | 'cancelled' | 'process-restart' | 'timeout';
+  /** `timeout` is kept for records written before the stall check replaced the 30-minute stop. */
+  failureReason?: 'child-error' | 'cancelled' | 'process-restart' | 'timeout' | 'stalled';
   expiresAt?: number;
   cancelRequestedAt?: number;
-  /** The runtime limit the job started with; missing for older jobs and jobs with no limit. */
+  /** The runtime limit an older job started with; jobs now have a stall check instead (#1706). */
   maxRuntimeMs?: number;
+  /** Set while the task waits in line for a free place. */
+  waitingSince?: number;
+  helper?: HelperTaskDetails;
 }
 
+/**
+ * How many background children run at once and how long a quiet one may stay
+ * quiet now live in the capacity settings (`src/shared/agentCapacity.ts`): they
+ * grow with the machine, and extra children wait instead of being refused.
+ */
 export interface SubflowTaskSettings {
-  maxConcurrentDetachedJobs: number;
   retentionAgeDays: number;
   defaultPollIntervalMs: number;
-  maxJobRuntimeMs: number;
 }
 
 export const DEFAULT_SUBFLOW_TASK_SETTINGS: SubflowTaskSettings = {
-  maxConcurrentDetachedJobs: 4,
   retentionAgeDays: 7,
   defaultPollIntervalMs: 2_000,
-  maxJobRuntimeMs: 30 * 60 * 1_000,
 };
