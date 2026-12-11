@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { auditLog, comparisonCases, fillDates, loadCaseSet } from './cases.mjs';
 import { DEFERRED_RESULT_LIMIT_BYTES, evalFlows, FLOW_IDS } from './flows.mjs';
-import { claudeModelProblem, hitUsageLimit, hostLoginProblem, localOllamaUrl, MIN_LOCAL_WINDOW, referencedGlobals, resultsFolder, routeGroup, seedCredentials } from './run.mjs';
+import { claudeModelProblem, hitUsageLimit, hostLoginProblem, localOllamaUrl, MIN_LOCAL_WINDOW, modelEntry, referencedGlobals, resultsFolder, routeGroup, seedCredentials } from './run.mjs';
 import { costPerPassed, modelRow, passRateDifference } from './stats.mjs';
 import { oracleTurn } from './stubs.mjs';
 import { summaryProblems } from './validate-summary.mjs';
@@ -168,4 +168,14 @@ test('a throwaway FLUJO never signs in with this computer\'s Codex or Claude log
   assert.match(hostLoginProblem({ provider: 'claude-subscription' }, { 'claude-subscription': { ApiKey: '' } }), /no stored token/);
   assert.equal(hostLoginProblem({ provider: 'claude-subscription' }, { 'claude-subscription': { ApiKey: '${global:claude_stx}' } }), undefined);
   assert.equal(hostLoginProblem({ provider: 'openrouter' }, {}), undefined);
+});
+
+test('a clone takes only the seeded entry\'s connection, never its model\'s own settings', () => {
+  const seeded = { openrouter: { id: 'or', provider: 'openrouter', adapter: 'openrouter-agent', ApiKey: '${global:or_key}', baseUrl: 'https://openrouter.ai/api/v1',
+    name: 'anthropic/claude-haiku-5.5', temperature: '0.0', reasoningEffort: 'max', maxTokens: 128000, contextWindow: 100000, supportedParameters: ['reasoning'] } };
+  const clone = modelEntry({ label: 'Qwen', provider: 'openrouter', name: 'qwen/qwen3-30b-a3b-instruct-2507' }, 'eval-1', seeded);
+  assert.deepEqual(clone, { provider: 'openrouter', adapter: 'openrouter-agent', ApiKey: '${global:or_key}', baseUrl: 'https://openrouter.ai/api/v1',
+    id: 'eval-1', name: 'qwen/qwen3-30b-a3b-instruct-2507', displayName: 'Qwen', supportsTools: true });
+  assert.equal(modelEntry({ label: 'Haiku', provider: 'openrouter', name: 'anthropic/claude-haiku-5.5', reasoningEffort: 'low' }, 'eval-2', seeded).reasoningEffort, 'low');
+  assert.equal(modelEntry({ label: 'Luna', provider: 'codex', name: 'gpt-6-luna' }, 'eval-3', seeded), undefined);
 });
