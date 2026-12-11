@@ -11,6 +11,10 @@ So each model gets one of two **guidance levels**:
 - **Full**: FLUJO's text as it has always been, word for word.
 - **Light**: the same, without the lines added for small models.
 
+At Light, a chat goal's turn message is one plain instruction instead of
+"take the next step and check what it did" every round, once every step of
+the chat uses Light. The GOAL ACHIEVED and GOAL BLOCKED lines stay the same.
+
 Your own instructions, approvals, safety boundaries, tool texts and limits are
 the same at both levels.
 
