@@ -1,0 +1,13 @@
+# A run nobody watches can always say what blocks it: every AI step of a conversation that began unattended gets the fixed `report_problem` tool, and its reports are kept with the run
+
+Scheduled, triggered, sub-agent, MCP and internal runs had no channel for a
+broken setup (#1701): a missing file or a failing sign-in ended in a guess or a
+silent "success". `report_problem` (`src/backend/execution/flow/handlers/reportProblemTool.ts`)
+is offered by the conversation's first origin, which never changes, so the
+tool list never flips; meetings, Persona steps and extension runs keep their
+own channels. It has one fixed definition and one fixed reply, masks values
+that look like keys, counts repeats, and keeps a bounded list per run that
+starts empty every run. A sub-agent's reports reach its parent's result and run.
+
+Enforced by:
+- `__tests__/flow/reportProblemTool.test.ts`

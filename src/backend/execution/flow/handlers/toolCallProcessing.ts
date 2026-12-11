@@ -27,6 +27,7 @@ import { resolveToolResultBound } from '@/shared/toolResultLimit';
 import { isRunResourceToolName, executeRunResourceTool } from './runResourceTools';
 import { isQuestionToolName, executeQuestionTool } from './runQuestionTool';
 import { isTodoToolName, executeTodoTool } from './todoTool';
+import { executeReportProblemTool, isReportProblemToolName } from './reportProblemTool';
 import { executeToolLoadingTool, isToolLoadingToolName } from '../toolLoading/toolLoadingExecutors';
 import { isMcpSkillToolName, executeMcpSkillTool } from './mcpSkillTools';
 import { isPersonaToolName, executePersonaTool } from './personaTools';
@@ -171,7 +172,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
       if (isMCPResourceToolName(toolName)) return LOCAL_GROUP;
       if (isRunResourceToolName(toolName)) return LOCAL_GROUP;
       if (isQuestionToolName(toolName)) return LOCAL_GROUP;
-      if (isTodoToolName(toolName)) return LOCAL_GROUP;
+      if (isTodoToolName(toolName) || isReportProblemToolName(toolName)) return LOCAL_GROUP;
       if (isToolLoadingToolName(toolName)) return LOCAL_GROUP;
       if (isMcpSkillToolName(toolName)) return LOCAL_GROUP;
       if (isPersonaToolName(toolName)) return LOCAL_GROUP;
@@ -466,12 +467,13 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
         // run-scoped task list on the live SharedState and emits a todo:update
         // event for the live view. Only offered when the node opted in
         // (ProcessNode.prep enableTodoTool), so this branch is inert otherwise.
-        if (isTodoToolName(name)) {
+        if (isTodoToolName(name) || isReportProblemToolName(name)) {
           emit?.({ type: 'tool:call', toolCallId: id, name, args: argsString });
-          const outcome = await executeTodoTool(args, { conversationId, node, emit });
-          const resultContent = outcome.success
-            ? JSON.stringify(outcome.data)
-            : `Error: ${outcome.error}`;
+          const outcome = isTodoToolName(name)
+            ? await executeTodoTool(args, { conversationId, node, emit })
+            : await executeReportProblemTool(args, { conversationId, runId, node });
+          const resultContent = !outcome.success ? `Error: ${outcome.error}`
+            : typeof outcome.data === 'string' ? outcome.data : JSON.stringify(outcome.data);
           emit?.({
             type: 'tool:result',
             toolCallId: id,
@@ -1164,7 +1166,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
             ? 'handoff' as const
             : isRunResourceToolName(name) || isMCPResourceToolName(name)
               ? 'resource' as const
-              : isQuestionToolName(name) || isTodoToolName(name) || isToolLoadingToolName(name) || isMcpSkillToolName(name) || isPersonaToolName(name) || isMeetingToolName(name) || isSubflowToolName(name) || isBehaviorToolName(name) || isSubflowCommunicationTool(name) || name.startsWith(SUBFLOW_DETACHED_TOOL_PREFIX) || name === 'subflow_task_get' || name === 'subflow_task_cancel'
+              : isQuestionToolName(name) || isTodoToolName(name) || isReportProblemToolName(name) || isToolLoadingToolName(name) || isMcpSkillToolName(name) || isPersonaToolName(name) || isMeetingToolName(name) || isSubflowToolName(name) || isBehaviorToolName(name) || isSubflowCommunicationTool(name) || name.startsWith(SUBFLOW_DETACHED_TOOL_PREFIX) || name === 'subflow_task_get' || name === 'subflow_task_cancel'
                 ? 'synthetic' as const
                 : decodedForUi
                   ? 'mcp' as const

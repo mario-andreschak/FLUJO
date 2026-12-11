@@ -26,6 +26,7 @@ import { normalizeSessionKey, normalizeSessionTurnCap } from '../sessionManageme
 import { retainConsumedSubflowOutput, isSubflowOutputPressureError } from '../subflowOutputBudget';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { emptyBriefError } from '../handoffArgumentCheck';
+import { addProblemReport } from './reportProblemTool';
 
 /**
  * Callable-subflow TOOL invocation (issue #385, deferred Part B of #359).
@@ -313,6 +314,9 @@ export async function executeSubflowToolCall(
       isolatedMessage ? { prompt: isolatedMessage } : { prompt: '' },
     );
     retainConsumedSubflowOutput(result);
+    for (const lane of result.lanes ?? []) {
+      for (const report of lane.problemReports ?? []) addProblemReport(sharedState, { ...report, nodeId: report.nodeId ?? targetNodeId });
+    }
 
     recordSubflowOutcome(
       sharedState.isCancelled

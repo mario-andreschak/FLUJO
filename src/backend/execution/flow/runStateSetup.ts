@@ -380,6 +380,8 @@ export async function installRunInputs(installation: RunInputInstallation): Prom
       ?? (input.modelName?.startsWith('flow-') ? input.modelName.slice(5) : undefined);
     // Each run records the flow it actually ran, not the one the chat began on.
     sharedState.statisticsFlowRevisionId = undefined;
+    sharedState.problemReports = undefined;
+    sharedState.problemReportsLeftOut = undefined;
     sharedState.statisticsPlannedExecutionName = input.plannedExecutionName;
   }
   const logicalRunId = sharedState.logicalRunId ?? input.runId ?? crypto.randomUUID();

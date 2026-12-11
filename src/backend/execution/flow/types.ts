@@ -571,6 +571,8 @@ export interface SubflowLaneResult {
     sessionKey?: string;
     /** The child stopped at a Human step and waits, saved, for a person (#1095). */
     waiting?: SubflowHumanWait[];
+    /** Problems the child reported with report_problem (#1701). */
+    problemReports?: import('@/shared/types/execution/problemReport').ProblemReport[];
 }
 
 /** A sub-flow child that waits for a person: its step and the call the parent shows for it. */
@@ -1366,6 +1368,10 @@ export interface SharedState extends DebuggerStateView {
     finishAnswerTurn?: { nodeId: string; edgeId: string };
     // True once the run landed at the turn cap; carried onto the run result.
     capped?: boolean;
+    // Problems a step reported with report_problem in this run (#1701), and how
+    // many distinct ones did not fit. Reset at the start of every run.
+    problemReports?: import('@/shared/types/execution/problemReport').ProblemReport[];
+    problemReportsLeftOut?: number;
     // Why the run was capped: a step's round budget, or the run limit (#1701).
     cappedReason?: import('@/shared/types/plannedExecution/plannedExecution').RunCappedReason;
     // Per-Process-node effective agentic-turn cap, resolved by ModelHandler and

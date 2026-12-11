@@ -174,6 +174,8 @@ export interface FlowRunResult {
   modelsUsed?: string[];
   /** What the flow's rules decided in this stretch of the run, and why. */
   decisions?: FlowDecision[];
+  /** Problems a step reported with report_problem in this run (#1701). */
+  problemReports?: import('@/shared/types/execution/problemReport').ProblemReport[];
   error?: { message: string; details?: ErrorDetails; statusCode: number };
   /** Set when flow resolution failed (the adapter maps this to a 400). */
   flowNotFound?: { name: string };
