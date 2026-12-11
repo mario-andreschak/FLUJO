@@ -29,6 +29,12 @@ test('a summary built from results is valid, and a made-up cost is not', () => {
   assert.match(summaryProblems(summary([invented])).join('\n'), /dollar figure without a call/);
 });
 
+test('a summary names a guidance level only as full or light (#1701)', () => {
+  const row = { label: 'Model', status: 'measured', route: 'direct', repeats: 1, ...modelRow([result('F1-01', 'F1', 'passed')]) };
+  assert.deepEqual(summaryProblems({ ...summary([row]), guidance: 'light' }), []);
+  assert.deepEqual(summaryProblems({ ...summary([row]), guidance: 'minimal' }), ['The guidance level must be full or light.']);
+});
+
 test('a model that did not run, or ran as a stand-in, says why', () => {
   assert.match(summaryProblems(summary([{ label: 'Local', status: 'not-run', route: 'direct' }])).join('\n'), /says why/);
   assert.deepEqual(summaryProblems(summary([{ label: 'Local', status: 'not-run', route: 'direct', reason: 'Window 4096 is below 200000.' }])), []);

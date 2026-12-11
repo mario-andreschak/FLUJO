@@ -17,6 +17,7 @@ export function summaryProblems(summary, { commit } = {}) {
   check(/^[a-f0-9]{40}$/.test(summary?.commit ?? ''), 'The summary names no full commit.');
   if (commit) check(summary?.commit === commit, `The summary measured ${summary?.commit}, not ${commit}.`);
   check(['stub', 'comparison', 'real-run'].includes(summary?.mode), 'Unknown mode.');
+  check(summary?.guidance === undefined || ['full', 'light'].includes(summary.guidance), 'The guidance level must be full or light.');
   check(Number.isFinite(Date.parse(summary?.startedAt)) && Date.parse(summary?.finishedAt) >= Date.parse(summary?.startedAt), 'Start and finish times are missing or out of order.');
   check(Array.isArray(summary?.models) && summary.models.length > 0, 'The summary holds no models.');
   for (const model of summary?.models ?? []) {

@@ -45,6 +45,15 @@ Prints both runs model by model and group by group, with "after minus before" an
 range, found by resampling cases. Comparing two runs of the same commit shows how much
 results move by chance (the wobble).
 
+### Full against Light guidance
+
+`--guidance full` or `--guidance light` runs every step at that
+[guidance level](../features/flows/guidance-levels.md) for this round only; nothing is saved.
+Run the same tiers, cases and repeats once at each level and `--compare` the two summaries:
+"after minus before" is then Light minus Full. Two runs at `full` show the wobble. The crash
+test takes the level from `COMPACTION_ACCEPTANCE_GUIDANCE=full|light` (default `full`) and
+records it in its evidence.
+
 ## The case set
 
 `scripts/harness-eval/unhobble-core.json` holds 46 cases in groups. Each group touches one

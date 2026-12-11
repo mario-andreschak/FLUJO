@@ -14,8 +14,9 @@
  *       the flows and the case set; spends nothing. Every case must pass.
  *   node scripts/harness-eval/run.mjs --tiers small,mid,top --out DIR [--label TEXT]
  *       [--seed-from DATA_DIR --credential openrouter=MODEL_ID --credential claude-subscription=MODEL_ID]
- *       [--groups F0,F1] [--repeats N] [--max-usd 20] [--mode dev|start] [--keep]
- *       Live round. Credentials are copied still encrypted from DATA_DIR (FLUJO's default
+ *       [--groups F0,F1] [--repeats N] [--max-usd 20] [--mode dev|start] [--keep] [--guidance full|light]
+ *       Live round. --guidance runs every step at that guidance level (#1701), never saved;
+ *       run once with full and once with light, then --compare the two summaries. Credentials are copied still encrypted from DATA_DIR (FLUJO's default
  *       encryption only): the named model entry is cloned for each model of that provider,
  *       its key never leaves the file. Codex uses this computer's Codex login as FLUJO does.
  *       Each model is checked first; a failed sign-in or a local window below 200k runs
@@ -231,7 +232,7 @@ async function runModel(flujo, caseSet, prepared, options, budget, log) {
       while (pending.length) {
         const comparison = await flujo.compare({
           name: `${caseSet.name} ${flow} ${prepared.spec.label} #${repeat}`, maxModelCallsPerCase: MAX_MODEL_CALLS_PER_CASE,
-          variants: [{ flowId: FLOW_IDS[flow], modelId: prepared.id, label: prepared.spec.label }], cases: pending,
+          variants: [{ flowId: FLOW_IDS[flow], modelId: prepared.id, label: prepared.spec.label, ...(options.guidance ? { guidance: options.guidance } : {}) }], cases: pending,
         }, (running) => {
           const spent = running.results.reduce((sum, item) => sum + (item.cost?.calls?.['provider-reported'] ? item.cost.usd ?? 0 : 0), 0);
           return budget.spent + spent > budget.max || running.results.some(hitUsageLimit) ? 'cancel' : undefined;
@@ -276,6 +277,7 @@ async function launchFlujo(data, mode, log) {
 
 async function round(options) {
   const log = (line) => console.log(line);
+  assert.ok(options.guidance === undefined || ['full', 'light'].includes(options.guidance), '--guidance must be full or light');
   const caseSet = loadCaseSet(options['case-set']);
   options.groups = options.groups?.split(',');
   const commit = git(['rev-parse', 'HEAD']);
@@ -326,6 +328,7 @@ async function round(options) {
     const summary = {
       kind: 'harness-eval-summary', version: 1, caseSet: caseSet.name, caseSetVersion: caseSet.version,
       label: options.label ?? (options.stub ? 'dry run' : 'round'), mode: options.stub ? 'stub' : 'comparison',
+      ...(options.guidance ? { guidance: options.guidance } : {}),
       commit, dirty: git(['status', '--porcelain']).length > 0, startedAt, finishedAt: new Date().toISOString(),
       groups: options.groups ?? Object.keys(caseSet.groups), mcpCallsReachingServer: mcp.calls(),
       openRouterReportedUsd: budget.spent, comparisons, models: rows,
