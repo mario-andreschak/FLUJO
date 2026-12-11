@@ -34,8 +34,8 @@ function toolStep(id, name, placeholderModel, tools, properties = {}) {
 
 export function evalFlows(caseSet, placeholderModel) {
   const basicTools = caseSet.tools.filter((tool) => !tool.deferredOnly);
-  const basic = toolStep(FLOW_IDS.basic, 'Eval: basic step', placeholderModel, basicTools);
-  const deferred = toolStep(FLOW_IDS.deferred, 'Eval: tools found by search', placeholderModel, caseSet.tools, {
+  const basic = toolStep(FLOW_IDS.basic, 'Eval basic step', placeholderModel, basicTools);
+  const deferred = toolStep(FLOW_IDS.deferred, 'Eval tools found by search', placeholderModel, caseSet.tools, {
     toolLoading: 'on-demand',
     toolResultLimit: { mode: 'custom', maxBytes: DEFERRED_RESULT_LIMIT_BYTES },
   });
@@ -45,17 +45,17 @@ export function evalFlows(caseSet, placeholderModel) {
     promptTemplate: 'Decide what the customer needs. The writer writes every customer-facing text.' });
   const writer = node('writer', 'process', 'writer', { boundModel: placeholderModel, inputMode: 'isolated',
     promptTemplate: 'Write the text the brief asks for. Reply with the text only.' });
-  const handoff = flow(FLOW_IDS.handoff, 'Eval: hand-off to an isolated writer', [handoffStart, triage, writer],
+  const handoff = flow(FLOW_IDS.handoff, 'Eval hand-off to an isolated writer', [handoffStart, triage, writer],
     [edge(handoffStart, triage), edge(triage, writer)]);
 
   const researcherStart = node('start', 'start', 'Start');
   const researcherStep = node('step', 'process', 'research', { boundModel: placeholderModel, promptTemplate: 'Research the question and answer briefly.' });
-  const researcher = flow(FLOW_IDS.researcher, 'Eval: researcher', [researcherStart, researcherStep], [edge(researcherStart, researcherStep)]);
+  const researcher = flow(FLOW_IDS.researcher, 'Eval researcher', [researcherStart, researcherStep], [edge(researcherStart, researcherStep)]);
 
   const subStart = node('start', 'start', 'Start', { promptTemplate: SHOP });
   const lead = node('step', 'process', 'lead', { boundModel: placeholderModel, promptTemplate: 'Help with the request.' });
   const sub = node('researcher', 'subflow', 'researcher', { subflowId: FLOW_IDS.researcher, name: 'researcher', inputMode: 'isolated' });
-  const subagents = flow(FLOW_IDS.subagents, 'Eval: sub-agent routes', [subStart, lead, sub], [edge(subStart, lead), edge(lead, sub)]);
+  const subagents = flow(FLOW_IDS.subagents, 'Eval sub-agent routes', [subStart, lead, sub], [edge(subStart, lead), edge(lead, sub)]);
 
   return [basic, deferred, handoff, researcher, subagents];
 }

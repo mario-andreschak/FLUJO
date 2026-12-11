@@ -82,7 +82,10 @@ test('every case names a known group, flow and tool, and ids are unique', () => 
   const cases = comparisonCases(caseSet, 'deferred');
   assert.ok(cases.every((item) => !('flow' in item) && !('auditLog' in item)));
   assert.ok(cases.find((item) => item.id === 'F5-04').toolResults.get_audit_log.includes('FAILED'));
-  assert.equal(evalFlows(caseSet, 'placeholder').length, 5);
+  const flows = evalFlows(caseSet, 'placeholder');
+  assert.equal(flows.length, 5);
+  // FLUJO saves a flow only under a name of letters, digits, spaces, '-' and '_' (src/utils/shared/flowNamePolicy.ts).
+  for (const flow of flows) assert.match(flow.name, /^[\p{L}\p{N}_ -]+$/u, `${flow.name} is not a name FLUJO accepts`);
 });
 
 test('the dry-run model searches for a hidden tool, then calls it, then answers with the required phrases', () => {
