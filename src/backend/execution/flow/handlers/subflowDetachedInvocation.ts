@@ -34,6 +34,7 @@ import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { outsideAntigravityRun } from '@/backend/services/model/adapters/antigravitySignIn';
 import { jobLimitLine, taskTiming } from '@/backend/services/subflowTasks/timing';
+import { emptyBriefError } from '../handoffArgumentCheck';
 
 const log = createLogger('backend/flow/execution/handlers/subflowDetachedInvocation');
 export const SUBFLOW_DETACHED_TOOL_PREFIX = 'start_subflow_';
@@ -215,6 +216,7 @@ async function startDetachedSubflow(
     const pinned = pinnedSubflowDefinition({ personaAttribution: shared.personaAttribution, parentFlowSnapshot: shared.flowSnapshot, nodeId: targetNodeId }, props.subflowId);
     const rawTask = typeof args.task === 'string' ? args.task.trim() : '';
     const prompt = rawTask || props.promptTemplate || '';
+    if (!prompt.trim()) return { success: false, error: emptyBriefError('task', name) };
     const task = await commitFlowDurableMutation(shared, () => createTask({
       status: 'working',
       pollInterval: props.detachedPollIntervalMs,

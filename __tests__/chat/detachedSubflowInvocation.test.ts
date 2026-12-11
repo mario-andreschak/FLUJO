@@ -225,6 +225,16 @@ describe('executeDetachedSubflowStart', () => {
     expect(prep.lanes![0].input).toEqual({ prompt: 'default task\n\n[FLUJO] You run as a background job. It stops after 30 min if you have not finished by then.' });
   });
 
+  it('refuses a start with no task when the subflow has no input of its own (#1701)', async () => {
+    seedParent();
+    getFlowMock.mockResolvedValue({ id: 'flow-parent', nodes: [{ id: 'subflow-node-1', type: 'subflow',
+      data: { label: 'Worker', properties: { subflowId: 'flow-child' } } }], edges: [] });
+    await expect(executeDetachedSubflowStart(TOOL, { task: '  ' }, { conversationId: 'conv-parent' })).resolves.toEqual({
+      success: false, error: expect.stringMatching(/^The "task" argument is empty; .+ has no instruction of its own\. Call again with the brief\.$/),
+    });
+    expect(runSubflowLanesMock).not.toHaveBeenCalled();
+  });
+
   it('records a child failure as failed/child-error instead of throwing', async () => {
     runSubflowLanesMock.mockResolvedValue({ success: false, error: 'child blew up' });
     seedParent();
@@ -410,7 +420,7 @@ describe('subflow_task_get / subflow_task_cancel', () => {
     getFlowMock.mockClear().mockRejectedValue(new Error('The mutable source worker was deleted.'));
     runSubflowLanesMock.mockResolvedValue({ success: true, outputText: 'done' });
     publishCompletionMock.mockRejectedValue(new Error('parent lease expired'));
-    const started = await executeDetachedSubflowStart(TOOL, {}, { conversationId: 'conv-parent' });
+    const started = await executeDetachedSubflowStart(TOOL, { task: 'Do the pinned work.' }, { conversationId: 'conv-parent' });
     expect(started.success).toBe(true);
     const taskId = (started.data as { taskId: string }).taskId;
     await detachedJobRegistry.get(taskId)?.promise;

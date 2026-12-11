@@ -151,6 +151,8 @@ export interface ModelCallResult {
 // Tool call processing input
 export interface ToolCallProcessingInput {
   toolCalls: OpenAI.ChatCompletionMessageFunctionToolCall[];
+  /** Hand-off calls refused for an empty required brief, by call id, with their error (#1701). */
+  refusedHandoffs?: Readonly<Record<string, string>>;
   content?: string;
   /**
    * Maps model-facing MCP tool names back to (server, tool). Built from the

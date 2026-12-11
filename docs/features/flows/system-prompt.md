@@ -93,6 +93,9 @@ avoid shouting words like "MUST" (see Anthropic's
 [prompting best practices](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices)
 and OpenAI's [prompt guidance](https://developers.openai.com/api/docs/guides/prompt-guidance)).
 FLUJO's part follows that: it only adds what no single tool description can
-say, such as how the tools fit together and when to stop. The two basic rules
+say, such as how the tools fit together and when to stop. Tool descriptions state
+facts the same way: a hand-off to a step that has no instruction of its own says
+the step sees only the brief, and a call that leaves the brief empty is answered
+with an error and tried again instead of starting the step with nothing. The two basic rules
 about stopping and copying IDs are kept word for word, because recorded runs
 showed they fix real mistakes.

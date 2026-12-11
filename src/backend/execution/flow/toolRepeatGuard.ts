@@ -103,7 +103,7 @@ export function applyToolRepeatGuard(
     if (entry.count >= hintThreshold && !entry.hintSent) {
       entry.hintSent = true;
       hints.push(
-        `System-Hint: You repeated the same tool call ${hintThreshold} times with the same result. Try something else.`,
+        `[FLUJO] The same tool call with the same arguments has returned the same result ${hintThreshold} times in a row.`,
       );
     }
   }

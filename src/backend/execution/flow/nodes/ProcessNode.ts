@@ -72,6 +72,7 @@ import { upsertMessageById } from '../conversationMessages';
 import type { DecodedTool } from '../handlers/toolNamespace';
 import { addLoadedDeferredTools, attachRuntimeOnly, planStepTools } from '../toolLoading/planStepTools';
 import { stepToolResultsFor } from '../stepToolResults';
+import { refusedHandoffCalls } from '../handoffArgumentCheck';
 import OpenAI from 'openai';
 import { v4 as uuidv4 } from 'uuid'; // Import uuid
 
@@ -304,35 +305,35 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
         paramProps.body = {
           type: "string",
           minLength: 1,
-          description: "REQUIRED non-empty payload body to emit with the signal. You MUST supply the signal data for this handoff."
+          description: "The payload the signal emits. A call without it is refused."
         };
         requiredParams.push('body');
-        descExtras.push('You MUST pass a non-empty "body" argument; it becomes the emitted signal payload.');
+        descExtras.push('Pass the signal data as "body"; it becomes the emitted payload.');
       } else if (acceptsCallerSpawn) {
         // `task` subsumes `prompt` for Subflow targets. One call is a normal
         // handoff; repeated calls form a queue of independently briefed jobs.
         paramProps.task = {
           type: "string",
           description: taskIsMandatory
-            ? "REQUIRED task for this child run. This isolated subflow has no default instruction."
+            ? "Task for this child run. This isolated subflow has no instruction of its own, so a call without a task is refused."
             : "Task for this child run. Optional; omit it (and call the tool once) to use the subflow's configured input."
         };
         if (taskIsMandatory) requiredParams.push('task');
         descExtras.push(
           installedCapacity === 1
-            ? 'SINGLE CHILD: This installed worker has one child conversation. Call this tool exactly ONCE with one complete task. Repeated calls exceed its capacity and are refused.'
-            : 'QUEUED SUB-AGENT: You may call this tool MULTIPLE TIMES in the SAME response — each call queues one child run with its own "task". The Subflow runs up to its configured maximum simultaneously, keeps pulling queued jobs until all are finished, and merges results in call order. To split work, make one call per self-contained task.'
+            ? 'This installed worker has one child conversation, so call this tool once with one complete task; more calls exceed its capacity and are refused.'
+            : 'Each call queues one child run with its own "task", so you can call this tool several times in one response to split work into self-contained tasks. Up to the configured number run at once, and the results come back merged in call order.'
         );
       } else if (acceptsCallerPrompt) {
         paramProps.prompt = {
           type: "string",
           description: promptIsMandatory
-            ? "REQUIRED initial brief/instruction for the target node (isolated mode). It has no authored message of its own, so you MUST supply what it should work on — omitting it makes the target start with an empty prompt and stall."
+            ? "Brief for the target step. It sees only this (isolated mode) and has no instruction of its own, so a call without a brief is refused."
             : "Instruction/prompt to run the target node with (isolated mode). Optional; omitted falls back to the target's default prompt."
         };
         if (promptIsMandatory) {
           requiredParams.push('prompt');
-          descExtras.push('You MUST pass a "prompt" argument instructing the target node — it has no authored message of its own.');
+          descExtras.push('Pass the brief as "prompt": the target sees only that.');
         } else {
           descExtras.push('Optionally pass a "prompt" argument to instruct the target node; omit it to use its default prompt.');
         }
@@ -2015,11 +2016,15 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
 
     // Process tool calls to check for handoff requests FIRST, except when the
     // same response explicitly ended this meeting turn silently.
+    // A hand-off whose required brief is empty never routes: the run answers it
+    // with a tool error like an ordinary call and asks the model again.
+    const refused = refusedHandoffCalls(execResult.toolCalls, prepResult.availableTools);
+    sharedState.refusedHandoffs = refused;
     const handoffRequested = silentMeetingControlRequested
       ? false
-      : this.processHandoffToolCalls(execResult.toolCalls, sharedState); // Uses the modified processHandoffToolCalls
+      : this.processHandoffToolCalls(execResult.toolCalls?.filter((call) => !refused?.[call.id]), sharedState);
     const nonHandoffToolCalls = execResult.toolCalls?.filter(
-      tc => tc.name !== 'handoff' && !tc.name.startsWith('handoff_to_'),
+      tc => (tc.name !== 'handoff' && !tc.name.startsWith('handoff_to_')) || refused?.[tc.id],
     );
     // A mixed response is a staged operation: execute every ordinary call,
     // then commit the already-selected handoff. Keeping handoffRequested in

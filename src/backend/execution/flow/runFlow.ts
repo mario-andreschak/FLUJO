@@ -496,7 +496,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         ...(args.modelContextWindow === undefined ? await resolveStepToolResults(sharedState) : {}),
         signal: combineAbortSignals(args.signal, runtimeAbortSignal),
         beforeToolDispatch: input.executionAuthority?.assertCurrent,
-        executionAuthority: sharedState.executionAuthority,
+        executionAuthority: sharedState.executionAuthority, refusedHandoffs: sharedState.refusedHandoffs,
         executionExtensionContext: sharedState.executionExtensionContext,
         personaAttribution: sharedState.personaAttribution,
         // #1448: deferred tool descriptions and code mode.

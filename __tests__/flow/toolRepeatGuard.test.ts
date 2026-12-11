@@ -25,7 +25,7 @@ describe('toolRepeatGuard', () => {
     expect(applyToolRepeatGuard(guard, [call()])).toEqual({ raiseTemperature: false, hints: [] });
     expect(applyToolRepeatGuard(guard, [call()])).toEqual({
       raiseTemperature: false,
-      hints: ['System-Hint: You repeated the same tool call 5 times with the same result. Try something else.'],
+      hints: ['[FLUJO] The same tool call with the same arguments has returned the same result 5 times in a row.'],
     });
     expect(applyToolRepeatGuard(guard, [call()])).toEqual({ raiseTemperature: false, hints: [] });
   });
@@ -37,7 +37,7 @@ describe('toolRepeatGuard', () => {
     expect(applyToolRepeatGuard(guard, [failed()])).toEqual({ raiseTemperature: true, hints: [] });
     expect(applyToolRepeatGuard(guard, [failed()])).toEqual({
       raiseTemperature: false,
-      hints: ['System-Hint: You repeated the same tool call 3 times with the same result. Try something else.'],
+      hints: ['[FLUJO] The same tool call with the same arguments has returned the same result 3 times in a row.'],
     });
   });
 

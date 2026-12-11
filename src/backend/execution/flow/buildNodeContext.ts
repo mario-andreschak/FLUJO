@@ -312,13 +312,14 @@ function hasTextContent(m: FlujoChatMessage): boolean {
  * System messages pass through. Never mutates the input messages.
  */
 export function stripHandoffPlumbing(messages: FlujoChatMessage[], sourceIndexes?: number[]): FlujoChatMessage[] {
+  const refused = new Set(messages.filter((m) => m.role === 'tool' && m.refusedHandoff).map((m) => (m as { tool_call_id: string }).tool_call_id));
+  const isRouting = (tc: { type: string; id: string; function?: { name: string } }) =>
+    tc.type === 'function' && isHandoffToolName(tc.function!.name) && !refused.has(tc.id);
   const handoffToolCallIds = new Set<string>();
   for (const m of messages) {
     if (m.role === 'assistant' && Array.isArray(m.tool_calls)) {
       for (const tc of m.tool_calls) {
-        if (tc.type === 'function' && isHandoffToolName(tc.function.name)) {
-          handoffToolCallIds.add(tc.id);
-        }
+        if (isRouting(tc)) handoffToolCallIds.add(tc.id);
       }
     }
   }
@@ -332,14 +333,8 @@ export function stripHandoffPlumbing(messages: FlujoChatMessage[], sourceIndexes
     if (m.role === 'tool' && m.tool_call_id && handoffToolCallIds.has(m.tool_call_id)) {
       continue;
     }
-    if (
-      m.role === 'assistant' &&
-      Array.isArray(m.tool_calls) &&
-      m.tool_calls.some((tc) => tc.type === 'function' && isHandoffToolName(tc.function.name))
-    ) {
-      const realToolCalls = requireFunctionToolCalls(m.tool_calls).filter(
-        (tc) => !(tc.type === 'function' && isHandoffToolName(tc.function.name)),
-      );
+    if (m.role === 'assistant' && Array.isArray(m.tool_calls) && m.tool_calls.some(isRouting)) {
+      const realToolCalls = requireFunctionToolCalls(m.tool_calls).filter((tc) => !isRouting(tc));
       if (realToolCalls.length > 0) {
         out.push({ ...m, tool_calls: realToolCalls });
         sourceIndexes?.push(sourceIndex);
@@ -521,7 +516,7 @@ export function toApiMessages(
   for (let index = 0; index < stripped.length; index++) {
     const message = stripped[index];
     const sourceIndex = strippedIndexes?.[index];
-    const { id, timestamp, disabled, processNodeId, depth, usage, usageNotReported, discardedUsage, contextUsage, cutOff, noAnswer, injected, flujoNotice, agentMessage, triggerEvent, goalTurn, media, providerMetadata, clock, afterCutOff, ...wire } = message;
+    const { id, timestamp, disabled, processNodeId, depth, usage, usageNotReported, discardedUsage, contextUsage, cutOff, noAnswer, injected, flujoNotice, agentMessage, triggerEvent, goalTurn, media, providerMetadata, clock, afterCutOff, refusedHandoff, ...wire } = message;
     const kept = preserveProviderMetadata === true ? providerMetadata
       : preserveProviderMetadata && providerMetadata?.[preserveProviderMetadata]
         ? { [preserveProviderMetadata]: providerMetadata[preserveProviderMetadata] } : undefined;

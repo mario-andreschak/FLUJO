@@ -1299,6 +1299,12 @@ export interface SharedState extends DebuggerStateView {
         targetNodeId?: string;
     };
     /**
+     * Hand-off calls of the last model turn refused because their required brief
+     * was empty, each with the tool error that answers it (#1701). The run answers
+     * them like ordinary calls and asks the model again; it never routes through them.
+     */
+    refusedHandoffs?: Record<string, string>;
+    /**
      * Runtime-only call/return marker for a Process -> terminal Subflow handoff.
      * A one-way Subflow with no explicit successor is semantically a sub-agent:
      * after its child flow completes it returns to the Process node that actually
