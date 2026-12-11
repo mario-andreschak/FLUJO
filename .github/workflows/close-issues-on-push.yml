@@ -119,3 +119,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: node scripts/release-supervisor.mjs --check-awake
+
+  nightly-full-check-catch-up:
+    name: Nightly full check ran
+    # GitHub skips most scheduled runs here (#1704). When the night's full check on main has not started an hour after
+    # its 02:23 UTC slot, this push starts it; its last job hands the result to the nightly report. It never fails.
+    if: github.repository == 'mario-andreschak/FLUJO' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    continue-on-error: true
+    # Two pushes close together would otherwise both start one, and the second would cancel the first.
+    concurrency:
+      group: nightly-full-check-catch-up
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22.23.4'
+      - name: Verify exact official Node runtime
+        run: node scripts/verify-ci-node.mjs 22.23.4 --record
+      - name: Start the night's full check on main if GitHub skipped it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: node scripts/nightly-full-check/catch-up.mjs

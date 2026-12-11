@@ -7,14 +7,24 @@
 // A job GitHub found no machine for never started, so no FLUJO code failed in it. When that is all that went wrong,
 // the failed jobs run again instead, and the rerun reports itself when it ends (#1700). See
 // docs/corrections/nightly-full-check-reruns-no-machine.md.
+//
+// GitHub skips most of this repository's scheduled runs, so a push to main starts the night's full check when GitHub did
+// not (catch-up.mjs). GitHub sends no workflow_run for such a run, so its last job starts this report by hand, while it
+// is still finishing (#1704). Either way the report reads the run from GitHub, waits until it has finished, and reports
+// only on a full check on main. See docs/corrections/nightly-full-check-catches-up.md.
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { attemptFailures, GitHubLoginError, readGitHub, reasonOf, rerunFailedJobs } from '../github-run-watch.mjs';
+import { attemptFailures, attemptJobs, GitHubLoginError, readGitHub, reasonOf, rerunFailedJobs } from '../github-run-watch.mjs';
+import { isMainFullCheck, WORKFLOW } from './catch-up.mjs';
 
 export const LABEL = 'nightly-full-check';
 export const TITLE = 'Nightly full check fails on main';
-const WORKFLOW = 'verify-full.yml';
+/** The job in verify-full.yml that passes only when every check it needs passed. Only a run in which it passed closes the issue. */
+export const GATE_JOB = 'verification';
+/** How long the report waits for the run it was handed to finish: its last job hands it over a few seconds before the end. */
+export const FINISH_WAIT_MS = 20 * 60_000;
 /**
  * Attempts in all for a run whose only trouble is that GitHub found no machine. GitHub gives up on such a job after
  * waiting 15 to 45 minutes, so this keeps trying for one to four hours. Past that the issue says so, the next night's
@@ -50,15 +60,17 @@ function noMachineBody({ attempt, noMachine, rerunFailed, runUrl, commit }) {
 }
 
 /**
- * What to do with the one tracking issue. A cancelled run (a newer run on main replaced it) changes nothing. A run whose
- * only trouble is that GitHub found no machine for some jobs runs those again, until it has used its attempts or a
- * rerun did not work; then the issue says that no FLUJO code failed.
- * @param {{ conclusion: string, attempt?: number, failed: string[], noMachine?: string[], unread?: string, rerunFailed?: string,
- *   runUrl: string, sha: string, open?: { number: number } }} input
+ * What to do with the one tracking issue. A cancelled run (a newer run on main replaced it) changes nothing. A passing run
+ * closes the issue only when its verification job passed, so a run whose checks were skipped never counts as passed. A
+ * run whose only trouble is that GitHub found no machine for some jobs runs those again, until it has used its attempts
+ * or a rerun did not work; then the issue says that no FLUJO code failed.
+ * @param {{ conclusion: string, attempt?: number, verified?: boolean, failed: string[], noMachine?: string[], unread?: string,
+ *   rerunFailed?: string, runUrl: string, sha: string, open?: { number: number } }} input
  */
-export function planReport({ conclusion, attempt = 1, failed, noMachine = [], unread, rerunFailed, runUrl, sha, open }) {
+export function planReport({ conclusion, attempt = 1, verified = false, failed, noMachine = [], unread, rerunFailed, runUrl, sha, open }) {
   const commit = sha.slice(0, 8);
   if (conclusion === 'success') {
+    if (!verified) return { type: 'none', why: `its ${GATE_JOB} job did not pass, so it is no proof that the full check passed` };
     return open ? { type: 'close', number: open.number, body: `The nightly full check passed on ${commit}: ${runUrl}` } : { type: 'none' };
   }
   if (!FAILED.includes(conclusion)) return { type: 'none' };
@@ -72,14 +84,40 @@ export function planReport({ conclusion, attempt = 1, failed, noMachine = [], un
 const runCommand = (command, args, options = {}) => execFileSync(command, args,
   { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 60_000, maxBuffer: 64 * 1024 * 1024, ...options });
 
-export async function main({ env = process.env, run = runCommand, wait, log = console.log } = {}) {
-  const { GITHUB_REPOSITORY: repo, RUN_ID: runId, CONCLUSION: conclusion, HEAD_SHA: sha, RUN_URL: runUrl } = env;
-  const attempt = Number(env.RUN_ATTEMPT);
-  if (!repo || !runId || !(Number.isSafeInteger(attempt) && attempt >= 1) || !conclusion || !sha || !runUrl) {
-    throw new Error('Set GITHUB_REPOSITORY, RUN_ID, RUN_ATTEMPT, CONCLUSION, HEAD_SHA and RUN_URL.');
+/** One attempt of a run once GitHub has finished it. A run handed over by its own last job is still finishing then. */
+export async function finishedAttempt({ run, repository, runId, attempt, wait = sleep, now = Date.now, pause = 15_000, limitMs = FINISH_WAIT_MS }) {
+  const stopAt = now() + limitMs;
+  for (;;) {
+    const state = await readGitHub(() => JSON.parse(run('gh', ['api', `repos/${repository}/actions/runs/${runId}/attempts/${attempt}`])),
+      { what: `reading attempt ${attempt} of run ${runId}`, wait, now });
+    if (state?.status === 'completed') return state;
+    if (now() >= stopAt) {
+      throw new Error(`Attempt ${attempt} of run ${runId} is still ${state?.status} after ${limitMs / 60_000} minutes: https://github.com/${repository}/actions/runs/${runId}`);
+    }
+    await wait(pause);
   }
+}
+
+export async function main({ env = process.env, run = runCommand, wait, now, log = console.log } = {}) {
+  const { GITHUB_REPOSITORY: repo, RUN_ID: runId } = env;
+  const attempt = Number(env.RUN_ATTEMPT);
+  if (!repo || !runId || !(Number.isSafeInteger(attempt) && attempt >= 1)) throw new Error('Set GITHUB_REPOSITORY, RUN_ID and RUN_ATTEMPT.');
+  const state = await finishedAttempt({ run, repository: repo, runId, attempt, wait, now });
+  if (!isMainFullCheck(state)) {
+    log(`Run ${runId} is no full check on main (${state.path}, ${state.event} on ${state.head_branch}); nothing to report.`);
+    return { type: 'none' };
+  }
+  const { conclusion, head_sha: sha, html_url: runUrl } = state;
   let found = { failed: [], noMachine: [] };
-  if (FAILED.includes(conclusion)) {
+  let verified = false;
+  if (conclusion === 'success') {
+    try {
+      verified = (await attemptJobs({ run, repository: repo, runId, attempt, wait })).some((job) => job.name === GATE_JOB && job.conclusion === 'success');
+    } catch (error) {
+      if (error instanceof GitHubLoginError) throw error;
+      log(`::warning::Could not read the jobs of run ${runId} (${reasonOf(error)}), so it does not count as passed.`);
+    }
+  } else if (FAILED.includes(conclusion)) {
     try {
       found = await attemptFailures({ run, repository: repo, runId, attempt, workflow: WORKFLOW, wait });
     } catch (error) {
@@ -89,7 +127,7 @@ export async function main({ env = process.env, run = runCommand, wait, log = co
   }
   const [open] = JSON.parse(await readGitHub(() => run('gh', ['issue', 'list', '--repo', repo, '--label', LABEL, '--state', 'open', '--json', 'number', '--limit', '1']),
     { what: 'listing the open nightly full check issue', wait }));
-  const plan = (extra = {}) => planReport({ conclusion, attempt, ...found, ...extra, runUrl, sha, open });
+  const plan = (extra = {}) => planReport({ conclusion, attempt, verified, ...found, ...extra, runUrl, sha, open });
   let action = plan();
   if (action.type === 'rerun') {
     try {
@@ -111,7 +149,7 @@ export async function main({ env = process.env, run = runCommand, wait, log = co
   } else if (action.type === 'close') {
     gh(['issue', 'close', String(action.number), '--repo', repo, '--comment', action.body]);
   }
-  log(action.type === 'none' ? `Nothing to report (${conclusion}).` : `${action.type}${action.number ? ` #${action.number}` : ''}`);
+  log(action.type === 'none' ? `Nothing to report (${conclusion}${action.why ? `: ${action.why}` : ''}).` : `${action.type}${action.number ? ` #${action.number}` : ''}`);
   return action;
 }
 
