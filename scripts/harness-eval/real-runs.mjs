@@ -272,7 +272,7 @@ async function round(options) {
         }
       }
       const row = { ...meta, status: budget.stopped ? 'partial' : 'measured', ...(budget.stopped ? { reason: 'The round stopped at its limit.' } : {}),
-        repeats, ...modelRow(results) };
+        repeats, resultsFile: `results-${id}.json`, ...modelRow(results) };
       log(`  ${spec.label}: pass rate ${((passRate(row) ?? 0) * 100).toFixed(1)}% over ${results.length} runs`);
       await fs.writeFile(path.join(out, `results-${id}.json`), JSON.stringify(results, null, 2));
       rows.push(row);
@@ -282,7 +282,7 @@ async function round(options) {
       label: options.label ?? (options.stub ? 'F7 dry run' : 'F7 round'), mode: 'real-run',
       ...(options.guidance ? { guidance: options.guidance } : {}),
       commit, dirty: git(['status', '--porcelain']).length > 0, startedAt, finishedAt: new Date().toISOString(),
-      groups: ['F7'], mcpCallsReachingServer: mcp.calls().length, openRouterReportedUsd: budget.usd, totalTokens: budget.tokens,
+      flujoMode: options.mode ?? 'start', parallel: 1, groups: ['F7'], mcpCallsReachingServer: mcp.calls().length, openRouterReportedUsd: budget.usd, totalTokens: budget.tokens,
       comparisons: [], models: rows,
     };
     validateSummary(summary);
