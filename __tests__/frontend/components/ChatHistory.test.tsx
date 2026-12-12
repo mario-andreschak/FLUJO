@@ -86,6 +86,16 @@ describe('ChatHistory', () => {
     expect(screen.queryByText('Parent run')).not.toBeInTheDocument();
   });
 
+  it('names workflow helpers and team members "Helper" instead of an unknown agent (#1706)', () => {
+    const conversations: ConversationListItem[] = [
+      { ...recent, id: 'lisbon', title: 'Lisbon', flowId: 'helper-lisbon', parentConversationId: 'parent', rootConversationId: 'parent' },
+      parent,
+    ];
+    render(<ChatHistory {...pinProps} conversations={conversations} flowNames={{ 'flow-a': 'Writer' }} />);
+    expect(screen.getByText('Helper')).toBeInTheDocument();
+    expect(screen.queryByText('Unknown agent')).not.toBeInTheDocument();
+  });
+
   it('keeps Persona grouping stable before names load and after the Persona is renamed', () => {
     writeWorkspaceUiPreference('flujo-ui:chat-sidebar:group', 'flow');
     const conversations: ConversationListItem[] = [

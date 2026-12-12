@@ -1,6 +1,7 @@
 import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
 import { compileFlowSpec, flowToSpec, type FlowSpec, type FlowSpecNode, type FlowSpecServerRef } from '@/utils/shared/flowSpecCompiler';
+import { helperFlowId, isHelperFlowId } from '@/utils/shared/helperFlowId';
 
 /**
  * Builds a helper's one-step agent (#1706) the way Quick Chat builds its
@@ -64,13 +65,7 @@ export function resolveHelperModel(ref: string | undefined, models: readonly Mod
     ?? models.find((model) => model.name?.toLowerCase() === lower);
 }
 
-export function helperFlowId(childConversationId: string): string {
-  return `helper-${childConversationId}`;
-}
-
-export function isHelperFlowId(flowId: string | undefined): boolean {
-  return typeof flowId === 'string' && flowId.startsWith('helper-');
-}
+export { helperFlowId, isHelperFlowId };
 
 const HELPER_PROMPT = `You are a helper agent. Another agent started you with one task. Work on it with the tools you have, then reply with the result.
 Your reply is handed back to the agent that started you, so make it complete on its own: say what you did, what you found and anything that is still open.`;
