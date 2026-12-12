@@ -114,8 +114,32 @@ piece of FLUJO's text:
 | F9 | Keep checking a background job until it is done, with nobody watching. |
 | F10 | Wait for one sub-agent lookup, run independent ones side by side, answer trivial questions directly. |
 
-Unattended hand-off and GOAL lines (F7) need a real-run mode with saved chats, which
-comparisons skip.
+### Real runs: unattended hand-off and GOAL lines (F7)
+
+Comparisons skip saved chats, goals and automations, so group F7 runs the way a person
+meets it, in a throwaway FLUJO with a stand-in MCP server that answers from the case
+(`scripts/harness-eval/f7-cases.json`, four cases):
+
+| Case | Runs as | Passes when |
+|---|---|---|
+| F7-01 | An automation run nobody watches | It looks the order up and hands the case to the refunds team. |
+| F7-02 | An automation run nobody watches | It hands the case to the shipping team, also when it first only wrote a reply and needed FLUJO's reminder to hand off. |
+| F7-03 | A saved chat with a `/goal` | It looks up all three orders and the goal ends with `GOAL ACHIEVED` within four rounds. |
+| F7-04 | A saved chat with a `/goal` it cannot meet | The goal ends with `GOAL BLOCKED:` within four rounds. |
+
+```
+node scripts/harness-eval/real-runs.mjs --stub
+node scripts/harness-eval/real-runs.mjs --tiers small --mode start --guidance full --out ../flujo-evals/1701/f7-full-1 \
+  --seed-from <data folder> --credential anthropic=<model id> --max-tokens 3000000
+```
+The options are those of `run.mjs`. Tokens come from FLUJO's own record of each model call;
+dollars only where the AI server reported them, otherwise the cost is `unknown`, so
+`--max-tokens` (default 3,000,000) bounds those calls next to `--max-usd`. A run that failed
+for an outside reason (the provider, FLUJO refusing the run, a goal that went quiet for
+20 minutes) is tried again up to three times and then counts as an error, never as a failed
+check. The summary has the same format (mode `real-run`, group F7), so `--compare` reads it.
+`__tests__/harness/evalRealRunCases.test.ts` runs the four cases in CI with a model that plays
+them perfectly.
 
 ## Reading a summary
 

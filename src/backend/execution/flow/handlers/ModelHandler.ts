@@ -99,7 +99,7 @@ import { createModelSteering } from './modelSteering';
 import { materializeModelTurn } from './modelTurnResult';
 import { prepareProviderWire } from './providerWire';
 import { refitWireAfterContextOverflow } from './contextOverflowRetry';
-import { createProviderAttemptRecorder } from './providerAttemptStatistics';
+import { createProviderAttemptRecorder, usageFromProviderResult } from './providerAttemptStatistics';
 import { recordFlujoNotice } from '../flujoControlMessage';
 import { publishNativeOriginalSession } from './nativeOriginalPublication';
 
@@ -1437,14 +1437,7 @@ export class ModelHandler {
               outcome: attemptOutcome,
               durationMs: Math.max(0, Date.now() - attemptStartedAt),
               error: attemptError,
-              usage: attemptUsage ? {
-                inputTokens: attemptUsage.prompt_tokens,
-                outputTokens: attemptUsage.completion_tokens,
-                totalTokens: attemptUsage.total_tokens,
-                cachedInputTokens: attemptUsage.prompt_tokens_details?.cached_tokens,
-                cacheWriteTokens: attemptUsage.prompt_tokens_details?.cache_write_tokens,
-                contextWindow: model.contextWindow,
-              } : undefined,
+              usage: attemptUsage ? usageFromProviderResult({ usage: attemptUsage }, model.contextWindow) : undefined,
             });
           }
         }

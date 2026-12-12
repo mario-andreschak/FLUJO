@@ -27,6 +27,8 @@ export function usageFromProviderResult(value: unknown, contextWindow: number | 
     cachedInputTokens: numeric(cachedInputTokens),
     cacheWriteTokens: numeric(cacheWriteTokens),
     contextWindow,
+    // OpenRouter reports what the call cost; nothing is estimated here (#1701).
+    reportedCostUsd: numeric(raw.cost),
   };
   return Object.values(usage).some(item => item !== undefined) ? usage : undefined;
 }

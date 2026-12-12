@@ -11,7 +11,7 @@ jest.mock('@/backend/services/statistics', () => ({
   credentialFingerprint: async (value: string) => `cred_${jest.requireActual('node:crypto').createHash('sha256').update(value).digest('hex').slice(0, 24)}`,
 }));
 
-import { createProviderAttemptRecorder, wireRevisions } from '@/backend/execution/flow/handlers/providerAttemptStatistics';
+import { createProviderAttemptRecorder, usageFromProviderResult, wireRevisions } from '@/backend/execution/flow/handlers/providerAttemptStatistics';
 import type { Model } from '@/shared/types/model';
 
 const model = { id: 'model-a', name: 'Model A', provider: 'openai', adapter: 'openai' } as Model;
@@ -56,4 +56,16 @@ it('names the guidance level of the step on each attempt, and keeps it through v
     model: { id: 'model-a' }, provider: { id: 'openai' }, attempt: 1, outcome: 'completed', durationMs: 5 };
   expect(sanitizeStatisticsEvent({ ...event, guidance: 'light' })).toMatchObject({ guidance: 'light' });
   expect(sanitizeStatisticsEvent({ ...event, guidance: 'shouty' })).not.toHaveProperty('guidance');
+});
+
+it('keeps the dollars the AI server reported for a call, and never makes one up (#1701 F7 real runs)', () => {
+  expect(usageFromProviderResult({ usage: { prompt_tokens: 10, completion_tokens: 2, cost: 0.00042 } }, undefined)).toMatchObject({ inputTokens: 10, outputTokens: 2, reportedCostUsd: 0.00042 });
+  expect(usageFromProviderResult({ usage: { prompt_tokens: 10, completion_tokens: 2 } }, undefined)?.reportedCostUsd).toBeUndefined();
+  const { sanitizeStatisticsEvent, STATISTICS_SCHEMA_VERSION } = jest.requireActual('@/shared/types/statistics') as typeof import('@/shared/types/statistics');
+  const event = { schemaVersion: STATISTICS_SCHEMA_VERSION, eventId: 'evt_2', type: 'model.attempt', timestamp: '2026-12-11T00:00:00.000Z', runId: 'run-3',
+    model: { id: 'model-a' }, provider: { id: 'openrouter' }, attempt: 1, outcome: 'completed', durationMs: 5 };
+  expect(sanitizeStatisticsEvent({ ...event, usage: { inputTokens: 10, reportedCostUsd: 0.00042 } })).toMatchObject({ usage: { reportedCostUsd: 0.00042 } });
+  const dropped = sanitizeStatisticsEvent({ ...event, usage: { inputTokens: 10, reportedCostUsd: 'free' } });
+  expect(dropped).toMatchObject({ usage: { inputTokens: 10 } });
+  expect(dropped && 'usage' in dropped ? dropped.usage : undefined).not.toHaveProperty('reportedCostUsd');
 });
