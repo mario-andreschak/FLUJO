@@ -439,6 +439,18 @@ absolute `COMPACTION_ACCEPTANCE_PROVIDER_MODULE` exporting
 `COMPACTION_ACCEPTANCE_ACCOUNT_ID`; that loader decrypts one selected existing
 OpenRouter Free account only in memory.
 
+To run on an owner's saved OpenRouter entry without any script holding its key,
+set `COMPACTION_ACCEPTANCE_SEED_FROM` to that FLUJO data folder and
+`COMPACTION_ACCEPTANCE_ACCOUNT_ID` to the entry's id. The entry is copied still
+encrypted, with `keys/system-key.json` when the operating system keeps the key,
+as the eval runner seeds it; the application starts without an operator secret
+file, so FLUJO opens the key itself. The relay is then reached through a random
+path segment and forwards FLUJO's headers unread, keeps none of them and makes
+no price lookups: cost comes only from each reply, and `totalUsage.reportedCost`
+is `null` when a reply had none. Every run ends by scanning its evidence files
+(`scripts/evidence-secret-scan.mjs`); an Authorization header or anything shaped
+like a key fails the run with status `failed-secret-scan`.
+
 The default model is explicitly
 `nvidia/nemotron-3-super-120b-a12b:free`. The harness allows only that Free model
 or `openrouter/free`, rejects relay requests changing the selected model, and

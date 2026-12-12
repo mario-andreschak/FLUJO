@@ -89,7 +89,9 @@ change. Summaries record the FLUJO mode and the `--parallel` count.
 Run the same tiers, cases and repeats once at each level and `--compare` the two summaries:
 "after minus before" is then Light minus Full. Two runs at `full` show the wobble. The crash
 test takes the level from `COMPACTION_ACCEPTANCE_GUIDANCE=full|light` (default `full`) and
-records it in its evidence.
+records it in its evidence. It runs on the same seeded OpenRouter entry with
+`COMPACTION_ACCEPTANCE_SEED_FROM` and `COMPACTION_ACCEPTANCE_ACCOUNT_ID`
+([how](protected-context-compaction.md)), so no script holds the key.
 
 ## The case set
 
