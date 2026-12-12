@@ -24,6 +24,29 @@ export function parseProviderResponse(raw) {
   }), sseEvents: events.length, eventTypes: [...new Set(events.map(event => event.type))] };
 }
 
+/** An Anthropic reply, whole or streamed, with the status and token counts the checks read. */
+export function parseAnthropicReply(raw) {
+  let message;
+  try { message = JSON.parse(raw); } catch { /* streamed */ }
+  if (!message) {
+    const events = raw.split(/\r?\n/).filter(line => line.startsWith('data: '))
+      .map(line => { try { return JSON.parse(line.slice(6)); } catch { return null; } }).filter(Boolean);
+    const failure = events.find(event => event.type === 'error');
+    const deltas = events.filter(event => event.type === 'message_delta');
+    const start = events.find(event => event.type === 'message_start')?.message ?? {};
+    message = { ...start, type: failure ? 'error' : 'message', ...(failure ? { error: failure.error } : {}),
+      stop_reason: deltas.at(-1)?.delta?.stop_reason ?? start.stop_reason,
+      usage: Object.assign({ ...start.usage }, ...deltas.map(event => event.usage ?? {})),
+      content: events.filter(event => event.delta?.type === 'text_delta').map(event => event.delta.text).join(''),
+      sseEvents: events.length };
+  }
+  // A native summary reports its tokens per iteration; the top-level counts are zero there.
+  const iterations = message.usage?.iterations ?? [];
+  const add = field => (message.usage?.[field] ?? 0) + iterations.reduce((sum, item) => sum + (item[field] ?? 0), 0);
+  return { ...message, status: message.type === 'message' && message.stop_reason && !message.error ? 'completed'
+    : message.type === 'error' ? 'failed' : 'unresolved',
+    ...(message.usage ? { usage: { ...message.usage, input_tokens: add('input_tokens'), output_tokens: add('output_tokens') } } : {}) };
+}
 /** A provider can return HTTP 200 with a failed Responses envelope, then the
  * actual adapter retries. Require one completed result, without mistaking that
  * recovery for a second successful summary or hiding duplicate completions. */

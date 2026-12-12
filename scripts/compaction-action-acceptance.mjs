@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { startActionLedger, ACTION_IDS } from './compaction-action-ledger.mjs';
 import { scanEvidence } from './evidence-secret-scan.mjs';
-import { parseProviderResponse } from './compaction-source-task-check.mjs';
+import { parseAnthropicReply, parseProviderResponse } from './compaction-source-task-check.mjs';
 import { assertRestartWindows, rotatedActionCorrection, protectedInstruction, assertUncertainActionNotConsulted, assertSummarySources, assertExternalObservations } from './compaction-action-state.mjs';
 import { initialObservation, instruction as semanticInstruction, scenario as semanticScenario } from './compaction-semantic-protocol.mjs';
 
@@ -34,19 +34,24 @@ const seedFrom = process.env.COMPACTION_ACCEPTANCE_SEED_FROM;
 const requestedModel = process.env.COMPACTION_ACCEPTANCE_MODEL ?? 'nvidia/nemotron-3-super-120b-a12b:free';
 // Models that think before they answer need room for it, or they come back empty (#1701);
 // the allowance is recorded in the evidence, so runs stay comparable.
-const THINKING_MODELS = ['anthropic/claude-opus-5.5', 'anthropic/claude-sonnet-5.5', 'anthropic/claude-fable-5.2', 'openai/gpt-6-sol', 'openai/gpt-6.1-terra'];
+// Models reached through the Anthropic API on a seeded entry: FLUJO's Anthropic adapter, with
+// Anthropic's own signed summaries (#1091), streamed or whole replies, and no price in a reply.
+const ANTHROPIC_MODELS = ['claude-haiku-5-5'];
+const anthropicRoute = ANTHROPIC_MODELS.includes(requestedModel);
+const THINKING_MODELS = ['anthropic/claude-opus-5.5', 'anthropic/claude-sonnet-5.5', 'anthropic/claude-fable-5.2', 'openai/gpt-6-sol', 'openai/gpt-6.1-terra', ...ANTHROPIC_MODELS];
 const maxOutputTokens = Number(process.env.COMPACTION_ACCEPTANCE_MAX_TOKENS
   ?? (THINKING_MODELS.includes(requestedModel) ? 32000 : requestedModel === 'deepseek/deepseek-v4-flash' ? 8000 : 4000));
 assert(Number.isSafeInteger(maxOutputTokens) && maxOutputTokens > 0, 'Set a positive model output-token allowance');
 assert(['openrouter/free', 'nvidia/nemotron-3-super-120b-a12b:free', 'deepseek/deepseek-v4-flash', 'deepseek/deepseek-v4.1-flash', 'anthropic/claude-haiku-5.5', 'openai/gpt-6-luna', ...THINKING_MODELS].includes(requestedModel),
-  'Only these explicit approved OpenRouter options may be used; no fallback');
+  'Only these explicit approved models may be used; no fallback');
+assert(!anthropicRoute || seedFrom, 'An Anthropic model runs only on a seeded entry (COMPACTION_ACCEPTANCE_SEED_FROM)');
 // The guidance level saved on the model this run creates (#1701): full is FLUJO's text
 // as it always was, light leaves out the lines added after #1190 and #1191.
 const guidance = process.env.COMPACTION_ACCEPTANCE_GUIDANCE ?? 'full';
 assert(['full', 'light'].includes(guidance), 'Set COMPACTION_ACCEPTANCE_GUIDANCE to full or light');
-const adapter = process.env.COMPACTION_ACCEPTANCE_ADAPTER ?? 'openai';
-assert(['openai', 'openai-responses', 'openrouter-agent'].includes(adapter), 'Select an existing Responses adapter');
-const nativeMode = adapter !== 'openai';
+const adapter = anthropicRoute ? 'anthropic' : process.env.COMPACTION_ACCEPTANCE_ADAPTER ?? 'openai';
+assert(anthropicRoute || ['openai', 'openai-responses', 'openrouter-agent'].includes(adapter), 'Select an existing Responses adapter');
+const nativeMode = !['openai', 'anthropic'].includes(adapter);
 const roundsTarget = Number(process.env.COMPACTION_ACCEPTANCE_ROUNDS ?? 10);
 assert([5,10].includes(roundsTarget), 'Use the existing five/ten-round acceptance checkpoints');
 const scenario = process.env.COMPACTION_ACCEPTANCE_SCENARIO ?? 'sequential';
@@ -63,17 +68,32 @@ const evidence = { startedUtc: new Date().toISOString(), status: 'running',
   adapter, maxOutputTokens, rotatedState: nativeMode && !semanticMode, protocol: semanticMode ? 'external-observations-and-effects-v2-action-unknown' : 'native-window-and-review-recording-v4',
   revision: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo }).toString().trim(),
   node: process.version, profile, authority, calls: [], rounds: [], actionTurns: [], epochs: [],
+  route: anthropicRoute ? 'anthropic' : 'openrouter',
   limitations: ['Controlled synthetic history; no original #520 workload or endurance claim',
-    'No provider compaction endpoint, genuine encrypted/signature/CLI, visual, installed/release or full provider-matrix qualification',
+    anthropicRoute ? 'Anthropic native signed summaries only; no CLI, visual, installed/release or full provider-matrix qualification'
+      : 'No provider compaction endpoint, genuine encrypted/signature/CLI, visual, installed/release or full provider-matrix qualification',
     'Controlled local filesystem side effects, not third-party delivery or crash-midcommit atomicity; no duplicate suppression in ledger'] };
 let ownerToken = '', executionToken = '', session = '', child, relay, configured, childOutput = '', activeScenario, ledger;
 const secrets = [];
 const redact = value => secrets.reduce((out, secret) => out.replaceAll(secret, '[private]'), String(value));
 const saved = () => fs.writeFile(receiptFile, JSON.stringify(evidence, null, 2), { mode: 0o600 });
 const phase = message => console.log(`${new Date().toISOString()} ${message}`);
-const requestMessages = body => (body.messages ?? body.input ?? []).filter(item => item.role).map(item => ({
-  role: item.role, content: typeof item.content === 'string' ? item.content : (item.content ?? []).map(part => part.text ?? '').join(''),
-}));
+const textOf = content => typeof content === 'string' ? content : (content ?? []).map(part => part.text ?? '').join('');
+// Anthropic carries the system text outside the messages; it comes first here, as it does on other routes.
+const requestMessages = body => [...(body.system ? [{ role: 'system', content: textOf(body.system) }] : []),
+  ...(body.messages ?? body.input ?? []).filter(item => item.role).map(item => ({ role: item.role, content: textOf(item.content) }))];
+// A summary request is FLUJO's own summarizer, or Anthropic's native one (`compaction` in the body).
+const isSummaryRequest = body => Boolean(body.compaction)
+  || Boolean(requestMessages(body)[0]?.content?.includes('You are compacting a long agentic conversation'));
+// A continuation consumes a summary as FLUJO's marked text or as Anthropic's signed block sent back.
+const carriesSummary = body => requestMessages(body).some(message => message.content.includes('[FLUJO conversation summary]'))
+  || (body.messages ?? []).some(message => Array.isArray(message.content) && message.content.some(part => part.type === 'compaction'));
+// Where a route's calls go: the provider's origin, the base address FLUJO's adapter is given, the path it adds.
+const ROUTES = {
+  openrouter: { origin: 'https://openrouter.ai', base: '/api/v1', call: '/responses', parse: parseProviderResponse },
+  anthropic: { origin: 'https://api.anthropic.com', base: '', call: '/v1/messages', parse: parseAnthropicReply },
+};
+const providerRoute = ROUTES[anthropicRoute ? 'anthropic' : 'openrouter'];
 // Headers that belong to one connection are dropped; all others, FLUJO's own key among them, pass unread.
 const CONNECTION_HEADERS = new Set(['host', 'connection', 'content-length', 'keep-alive', 'transfer-encoding', 'te', 'trailer', 'upgrade', 'proxy-connection', 'accept-encoding']);
 const passThroughHeaders = headers => Object.fromEntries(Object.entries(headers).filter(([name]) => !CONNECTION_HEADERS.has(name)));
@@ -205,8 +225,8 @@ try {
   evidence.applicationSourceTree = sourceGit(['rev-parse', sourceGit(['write-tree']) + ':src']);
   if (seedFrom) {
     assert(selectedModelId, 'Name the seeded OpenRouter entry in COMPACTION_ACCEPTANCE_ACCOUNT_ID');
-    configured = { seeded: true, baseUrl: 'https://openrouter.ai/api/v1', provenance: { method:
-      'seeded OpenRouter entry: FLUJO opens its own stored key; the relay passes requests through unread and makes no lookups' } };
+    configured = { seeded: true, baseUrl: providerRoute.origin + providerRoute.base, provenance: { method:
+      `seeded ${evidence.route} entry: FLUJO opens its own stored key; the relay passes requests through unread and makes no lookups` } };
   } else if (process.env.COMPACTION_ACCEPTANCE_PROVIDER_MODULE) {
     assert(selectedModelId, 'Select an explicit existing OpenRouter account ID for the configured loader');
     const loader = await import(pathToFileURL(path.resolve(process.env.COMPACTION_ACCEPTANCE_PROVIDER_MODULE)).href);
@@ -217,40 +237,49 @@ try {
       baseUrl: 'https://openrouter.ai/api/v1', provenance: { method: 'explicit OpenRouter environment credential, memory only' } };
   }
   if (!configured.seeded) assert.equal(configured.model, 'openrouter/free');
-  const endpoint = new URL(configured.baseUrl); assert.equal(endpoint.origin, 'https://openrouter.ai');
-  assert.equal(endpoint.pathname.replace(/\/$/, ''), '/api/v1');
-  const catalog = await (await fetch('https://openrouter.ai/api/v1/models', { signal: AbortSignal.timeout(30000) })).json();
-  const selected = catalog.data.find(item => item.id === requestedModel);
-  assert(selected, 'The exact approved model must still be in the provider catalog');
-  if (requestedModel === 'openrouter/free' || requestedModel.endsWith(':free')) {
-    assert(selected.pricing.prompt === '0' && selected.pricing.completion === '0', 'The exact selected Free route must remain Free');
+  const endpoint = new URL(configured.baseUrl); assert.equal(endpoint.origin, providerRoute.origin);
+  assert.equal(endpoint.pathname.replace(/\/$/, ''), providerRoute.base);
+  if (anthropicRoute) {
+    evidence.catalog = { checkedUtc: new Date().toISOString(), id: requestedModel,
+      note: 'The Anthropic API has no public catalog; every reply must name the requested model' };
+  } else {
+    const catalog = await (await fetch('https://openrouter.ai/api/v1/models', { signal: AbortSignal.timeout(30000) })).json();
+    const selected = catalog.data.find(item => item.id === requestedModel);
+    assert(selected, 'The exact approved model must still be in the provider catalog');
+    if (requestedModel === 'openrouter/free' || requestedModel.endsWith(':free')) {
+      assert(selected.pricing.prompt === '0' && selected.pricing.completion === '0', 'The exact selected Free route must remain Free');
+    }
+    evidence.catalog = { checkedUtc: new Date().toISOString(), id: selected.id, contextLength: selected.context_length,
+      pricing: selected.pricing, supportedParameters: selected.supported_parameters };
   }
-  evidence.catalog = { checkedUtc: new Date().toISOString(), id: selected.id, contextLength: selected.context_length,
-    pricing: selected.pricing, supportedParameters: selected.supported_parameters };
   if (configured.key) secrets.push(configured.key);
   evidence.credential = configured.provenance;
   // A seeded run's relay is reached through a random path segment: FLUJO sends its own key, which
   // the relay forwards with the other headers unread and never keeps.
   const relayToken = randomBytes(32).toString('base64url'); secrets.push(relayToken);
-  const relayRoute = configured.seeded ? `/${relayToken}/api/v1` : '/api/v1';
+  const relayRoute = configured.seeded ? `/${relayToken}${providerRoute.base}` : '/api/v1';
+  const destination = providerRoute.origin + providerRoute.base + providerRoute.call;
   relay = createServer(async (incoming, outgoing) => {
     try {
       if (incoming.url === '/disabled-telemetry') { incoming.resume(); outgoing.writeHead(204).end(); return; }
-      assert.equal(incoming.url, relayRoute + '/responses'); assert.equal(incoming.method, 'POST');
+      // The Anthropic SDK marks beta requests with a query, which goes along unchanged.
+      const { pathname, search } = new URL(incoming.url, 'http://relay');
+      assert.equal(pathname, relayRoute + providerRoute.call); assert.equal(incoming.method, 'POST');
+      if (!anthropicRoute) assert.equal(search, '');
       if (!configured.seeded) assert.equal(incoming.headers.authorization, `Bearer ${relayToken}`);
       const chunks = []; for await (const chunk of incoming) chunks.push(chunk);
       const sent = Buffer.concat(chunks), body = JSON.parse(sent.toString());
       assert.equal(body.model, requestedModel); assert(!body.models && !body.route && !body.provider);
       const call = { number: evidence.calls.length + 1, scenario: activeScenario, startedUtc: new Date().toISOString(),
-        kind: requestMessages(body)[0]?.content?.includes('You are compacting a long agentic conversation') ? 'summary' : 'continuation',
+        kind: isSummaryRequest(body) ? 'summary' : 'continuation',
         requestedModel: body.model, request: body, requestSha256: hash(JSON.stringify(body)) };
       evidence.calls.push(call); await saved();
       const began = performance.now();
-      const upstream = await fetch('https://openrouter.ai/api/v1/responses', { method: 'POST', redirect: 'error',
+      const upstream = await fetch(destination + search, { method: 'POST', redirect: 'error',
         signal: AbortSignal.timeout(150000), ...(configured.seeded
           ? { headers: passThroughHeaders(incoming.headers), body: sent }
           : { headers: { 'Content-Type': 'application/json', authorization: `Bearer ${configured.key}` }, body: JSON.stringify(body) }) });
-      const raw = await upstream.text(), response = parseProviderResponse(raw);
+      const raw = await upstream.text(), response = providerRoute.parse(raw);
       if (response.status === 'completed') assert.equal(response.model, requestedModel, 'Reject a resolved model change');
       Object.assign(call, { status: upstream.status, elapsedMs: performance.now() - began, response,
         generationId: response.id, actualModel: response.model,
@@ -262,7 +291,7 @@ try {
   await new Promise((resolve, reject) => { relay.once('error', reject); relay.listen(0, '127.0.0.1', resolve); });
   evidence.relay = `http://127.0.0.1:${relay.address().port}`;
   evidence.providerRoute = { adapter, requestedModel,
-    destination: 'https://openrouter.ai/api/v1/responses', relay: 'strict exact-model forwarding; no replacement answers or fallback',
+    destination, relay: 'strict exact-model forwarding; no replacement answers or fallback',
     providerCredential: configured.seeded
       ? 'seeded and still encrypted; FLUJO opens it, the relay forwards headers unread'
       : 'memory only; application receives a private local relay token' };
@@ -271,9 +300,9 @@ try {
   if (configured.seeded) {
     // A key the operating system keeps opens only where FLUJO has no operator secret file.
     const { seedCredentials } = await import(pathToFileURL(path.join(repo, 'scripts/harness-eval/run.mjs')).href);
-    const seeded = (await seedCredentials(seedFrom, new Map([['openrouter', selectedModelId]]), profile)).openrouter;
-    assert.equal(new URL(seeded.baseUrl || configured.baseUrl).origin, 'https://openrouter.ai', 'The seeded entry must reach OpenRouter');
-    seededKey = seeded.ApiKey; assert(seededKey, 'The seeded OpenRouter entry has no stored key');
+    const seeded = (await seedCredentials(seedFrom, new Map([[evidence.route, selectedModelId]]), profile))[evidence.route];
+    assert.equal(new URL(seeded.baseUrl || configured.baseUrl).origin, providerRoute.origin, 'The seeded entry must reach ' + providerRoute.origin);
+    seededKey = seeded.ApiKey; assert(seededKey, 'The seeded entry has no stored key');
   }
   const { provisionOwnerBootstrap } = await import(pathToFileURL(path.join(repo, 'scripts/owner-bootstrap.mjs')).href);
   const config = provisionOwnerBootstrap(authority, 'compaction-action-acceptance');
@@ -317,7 +346,7 @@ try {
     telemetry: { enabled: false, notifyDaily: false }, experimental: { ...settings.value?.experimental,
       compactionKeepTokens: 256,
       ...(nativeMode ? { historyKeepRecentMessages: 1000 } : {}) } } });
-  const model = await request('/api/model', { id: 'compaction-action-free', name: requestedModel, provider: 'openrouter',
+  const model = await request('/api/model', { id: 'compaction-action-free', name: requestedModel, provider: evidence.route,
     adapter, displayName: 'Existing compaction acceptance', ApiKey: seededKey ?? relayToken, baseUrl: evidence.relay + relayRoute,
     maxTokens: maxOutputTokens, guidance,
     compactionThreshold: nativeMode && !semanticMode ? 32768 : 512 }, { expected: [201] });
@@ -599,8 +628,7 @@ try {
     const continuations = value.calls.filter(item => item.kind === 'continuation');
     const summarySources = assertSummarySources(value.calls, { allowRejectedSources: true });
     assert(continuations.length >= 1);
-    assert(continuations.some(call => requestMessages(call.request).some(message =>
-      String(message.content).includes('[FLUJO conversation summary]'))), 'Continuation must consume actual summary');
+    assert(continuations.some(call => carriesSummary(call.request)), 'Continuation must consume actual summary');
     for (const continuation of continuations) {
       const wire = requestMessages(continuation.request);
       assert(wire.some(message => message.role === 'user' && message.content === initialInstruction), 'Original instruction must remain exact');
