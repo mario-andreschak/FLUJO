@@ -69,6 +69,8 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { ToolHandler } from '@/backend/execution/flow/handlers/ToolHandler';
 import { encodeToolName } from '@/backend/execution/flow/handlers/toolNamespace';
 import { harnessComparisonFinished } from '@/backend/services/harness/comparison';
+import { acquireFlowRunAdmission, getFlowRunAdmissionDiagnostics, isFlowRunPressureError, type FlowRunAdmissionPermit } from '@/backend/execution/flow/runAdmission';
+import { waitUntil } from '../helpers/waitFor';
 import { saveCollectionItem, saveItem } from '@/utils/storage/backend';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
 
@@ -392,6 +394,32 @@ describe('comparison runs', () => {
 
     expect(done.results).toHaveLength(50);
     expect(done.summary[0].passed).toBe(50);
+  });
+
+  it('waits for a free run instead of failing the case when FLUJO is busy', async () => {
+    stepFlow('assistant');
+    const held: FlowRunAdmissionPermit[] = [];
+    try {
+      for (;;) {
+        try {
+          held.push(acquireFlowRunAdmission({ prompt: 'holding a run' }));
+        } catch (error) {
+          expect(isFlowRunPressureError(error)).toBe(true);
+          break;
+        }
+      }
+      const id = randomUUID();
+      expect((await post({ id, input: { name: 'Test', variants: [{ flowId: 'assistant', modelId: 'small' }], cases: [{ input: 'Hello', required: ['small answer'] }] } })).status).toBe(201);
+      await waitUntil(() => getFlowRunAdmissionDiagnostics().waitingRuns === 1, { waitingFor: 'the case to wait for a free run' });
+      expect(requests).toHaveLength(0);
+
+      held.pop()!.release();
+      await harnessComparisonFinished(id);
+
+      expect((await read(id)).results[0]).toMatchObject({ status: 'passed' });
+    } finally {
+      for (const permit of held) permit.release();
+    }
   });
 
   it('counts a run stopped by the call limit as an error, not a failed check', async () => {

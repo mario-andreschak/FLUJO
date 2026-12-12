@@ -12,6 +12,7 @@ import { createLogger } from '@/utils/logger';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
 import { runFlow } from '@/backend/execution/flow/runFlow';
+import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission, type FlowRunAdmissionPermit } from '@/backend/execution/flow/runAdmission';
 import type { Flow } from '@/shared/types/flow';
 import {
   assertSafeCollectionId,
@@ -112,7 +113,37 @@ interface CaseRun {
   signal: AbortSignal;
 }
 
-async function runCase({ flow, example, variant, guidance, id, repeat, maxModelCalls, quiet, signal }: CaseRun): Promise<HarnessComparisonResult> {
+/**
+ * How long a case waits for FLUJO to admit its run when runs or memory are full. Nobody watches a
+ * comparison case live, so it waits longer than a chat; at the deadline it ends with the same
+ * retryable refusal, recorded as the case's error, and the next case waits afresh.
+ */
+const CASE_ADMISSION_WAIT_MS = 10 * 60_000;
+
+/** A case waits for its run to be admitted before its quiet clock starts, so the wait never reads as a quiet model. */
+async function runCase(run: CaseRun): Promise<HarnessComparisonResult> {
+  const waitStarted = Date.now();
+  let permit: FlowRunAdmissionPermit;
+  try {
+    permit = await acquireFlowRunAdmissionWhenAvailable({ prompt: run.example.input, flowDefinition: run.flow },
+      { deadline: waitStarted + CASE_ADMISSION_WAIT_MS, signal: run.signal });
+  } catch (error) {
+    return notAdmitted(run, error, Date.now() - waitStarted);
+  }
+  return withFlowRunAdmission(permit, () => runAdmittedCase(run));
+}
+
+function notAdmitted({ example, variant, id, repeat }: CaseRun, error: unknown, durationMs: number): HarnessComparisonResult {
+  return {
+    variant, caseId: id, ...(example.group ? { group: example.group } : {}), repeat, source: example.source ?? 'chat',
+    status: 'error', output: '', missing: [], violations: [], missingTools: [], forbiddenToolsCalled: [], toolsCalled: [],
+    toolCalls: {}, modelsUsed: [], reportedModels: [], modelCalls: 0, tokens: null, usage: emptyUsage(), cost: emptyCost(),
+    sentChars: { system: 0, tools: 0 }, durationMs,
+    error: { message: error instanceof Error ? error.message : String(error), ...(isFlowRunPressureError(error) ? { code: error.code } : {}) },
+  };
+}
+
+async function runAdmittedCase({ flow, example, variant, guidance, id, repeat, maxModelCalls, quiet, signal }: CaseRun): Promise<HarnessComparisonResult> {
   const controller = new AbortController();
   const cancel = () => controller.abort();
   signal.addEventListener('abort', cancel, { once: true });
