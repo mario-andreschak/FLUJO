@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { auditLog, comparisonCases, fillDates, loadCaseSet } from './cases.mjs';
 import { DEFERRED_RESULT_LIMIT_BYTES, evalFlows, FLOW_IDS, flowIdFor, subagentFlows } from './flows.mjs';
-import { claudeModelProblem, hitUsageLimit, hostLoginProblem, loadForCompare, localOllamaUrl, MIN_LOCAL_WINDOW, modelEntry, referencedGlobals, resultsFolder, routeGroup, runModel, seedCredentials } from './run.mjs';
+import { claudeModelProblem, hitUsageLimit, hostLoginProblem, loadForCompare, localOllamaUrl, MIN_LOCAL_WINDOW, modelEntry, referencedGlobals, resultsFolder, routeGroup, runModel, seedCredentials, standInOf } from './run.mjs';
 import { compareSummaries, comparisonProblems, costPerPassed, groupDecided, modelRow, outsideError, passRate, passRateDifference } from './stats.mjs';
 import { oracleTurn } from './stubs.mjs';
 import { summaryProblems } from './validate-summary.mjs';
@@ -277,4 +277,37 @@ test('the runner tries a run that errored for an outside reason again and record
   assert.equal(measured.results.length, caseSet.cases.filter((item) => item.group === 'F0').length);
   assert.equal(budget.spent, 0.01, 'a retried run still costs what it cost');
   assert.equal(modelRow(measured.results).retries, 1);
+});
+
+test('a throwaway FLUJO gets only the credentials named with --credential, and no OpenRouter key unless one is named', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'harness-eval-named-'));
+  try {
+    const source = path.join(root, 'source');
+    const db = path.join(source, 'workspaces', 'default-workspace', 'db');
+    await mkdir(db, { recursive: true });
+    await writeFile(path.join(db, 'encryption_key.json'), JSON.stringify({ encryption_type: 'default' }));
+    await writeFile(path.join(db, 'models.json'), JSON.stringify([
+      { id: 'anthropic-token', provider: 'anthropic', adapter: 'anthropic', ApiKey: 'encrypted:token' },
+      { id: 'openrouter-shop', provider: 'openrouter', adapter: 'openrouter-agent', ApiKey: '${global:or_key}' },
+      { id: 'claude-cli', provider: 'claude-subscription', adapter: 'claude-cli', ApiKey: '${global:claude_stx}' },
+    ]));
+    await writeFile(path.join(db, 'global_env_vars.json'), JSON.stringify({ or_key: { value: 'encrypted:or' }, claude_stx: { value: 'encrypted:cli' } }));
+    await writeFile(path.join(db, 'flows.json'), '[]');
+
+    const data = path.join(root, 'copy');
+    const seeded = await seedCredentials(source, new Map([['anthropic', 'anthropic-token']]), data);
+    const copied = path.join(data, 'workspaces', 'default-workspace', 'db');
+    assert.deepEqual((await readdir(copied)).sort(), ['encryption_key.json', 'models.json']);
+    const copiedText = await readFile(path.join(copied, 'models.json'), 'utf8');
+    assert.deepEqual(JSON.parse(copiedText).map((entry) => entry.id), ['anthropic-token']);
+    assert.doesNotMatch(copiedText, /openrouter|or_key|claude_stx/);
+
+    // No tier row or stand-in reaches OpenRouter without an OpenRouter credential.
+    assert.equal(modelEntry({ label: 'Haiku (OpenRouter)', provider: 'openrouter', name: 'anthropic/claude-haiku-5.5' }, 'eval-1', seeded), undefined);
+    const local = { label: 'Qwen (Ollama)', provider: 'ollama', name: 'qwen', standIn: { label: 'Qwen (OpenRouter stand-in)', name: 'qwen/qwen3' } };
+    assert.equal(standInOf(local, seeded), undefined);
+    assert.equal(standInOf(local, { openrouter: { provider: 'openrouter' } }).provider, 'openrouter');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

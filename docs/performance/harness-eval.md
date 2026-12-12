@@ -41,7 +41,9 @@ Credentials are copied still encrypted from a FLUJO data folder without a passwo
 default encryption, or a key the operating system keeps (its system key record comes along).
 The named model entry lends its connection (adapter, address and key) to each model of that
 provider, which asks for the tier's model name; the global variables it names
-(`${global:NAME}`) come along still encrypted, and no key leaves its file. Settings saved for
+(`${global:NAME}`) come along still encrypted, and no key leaves its file. Nothing else
+leaves the owner's folder: no other model entry, variable or file. Without
+`--credential openrouter=…`, OpenRouter rows and stand-ins are listed as not run. Settings saved for
 that one model (temperature, effort, reply and window sizes) are not copied: each model runs
 at its own defaults. `--seed-reasoning` sets the effort of every model; a tier can set its
 own. A model entry FLUJO refuses to save is listed as not run, with FLUJO's reason.
