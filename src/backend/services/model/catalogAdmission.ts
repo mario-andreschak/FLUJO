@@ -63,9 +63,10 @@ function leadingNames(model: Partial<Model> | null | undefined): string[] {
  * running call sees it. Nothing in the catalog lists the new id as a fallback
  * member. The new id and display name are not the id or a name of another
  * model, and the new technical name is not another model's id, display name or
- * policy alias. A copy may share an ordinary model's technical name: lookups
- * by id or display name come first, and one by technical name finds the model
- * saved first, so every lookup that found a model before finds the same one.
+ * policy alias. A copy may share an ordinary model's technical name: the
+ * lookups a running call makes (its admitted model, fallback members, helper
+ * models) go by id, display name or alias first and take the model saved
+ * first, so they find the same model as before.
  */
 export function isIndependentAddition(model: Model, catalog: readonly Model[]): boolean {
   const id = normalized(model.id);
