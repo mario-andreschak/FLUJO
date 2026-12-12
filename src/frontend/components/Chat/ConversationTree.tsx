@@ -70,24 +70,24 @@ export default function ConversationTree({
             data-tree-depth={depth}
             sx={{
               position: 'relative',
-              pl: depth > 0 ? 3.25 : 0,
+              pl: depth > 0 ? 1.75 : 0,
               ...(depth > 0 ? {
                 '&::before': {
                   content: '""',
                   position: 'absolute',
-                  left: 12,
+                  left: 8,
                   top: 0,
-                  bottom: isLastSibling ? 'calc(100% - 31px)' : 0,
-                  borderLeft: `2px solid ${connectorColor}`,
+                  bottom: isLastSibling ? 'calc(100% - 19px)' : 0,
+                  borderLeft: `1px solid ${connectorColor}`,
                 },
                 '&::after': {
                   content: '""',
                   position: 'absolute',
-                  left: 12,
-                  top: 30,
-                  width: 14,
-                  borderTop: `2px solid ${connectorColor}`,
-                  borderTopLeftRadius: 6,
+                  left: 8,
+                  top: 18,
+                  width: 6,
+                  borderTop: `1px solid ${connectorColor}`,
+                  borderTopLeftRadius: 4,
                 },
               } : {}),
             }}
@@ -99,19 +99,22 @@ export default function ConversationTree({
                   onClick={() => onToggle(node.id)}
                   aria-label={isExpanded ? t('chat.chain.collapse') : t('chat.chain.expand')}
                   sx={{
-                    mt: 0.5,
+                    mt: 1.1,
+                    width: 18,
+                    height: 18,
+                    p: 0,
                     flexShrink: 0,
                     zIndex: 1,
-                    border: '1px solid',
-                    borderColor: connectorColor,
+                    color: 'text.secondary',
                     bgcolor: 'background.paper',
                     '&:hover': { bgcolor: 'action.hover' },
+                    '& .MuiSvgIcon-root': { fontSize: 15 },
                   }}
                 >
                   {isExpanded ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
                 </IconButton>
               ) : (
-                <Box sx={{ width: 34, flexShrink: 0 }} />
+                <Box sx={{ width: 18, flexShrink: 0 }} />
               )}
               <Box sx={{ flex: 1, minWidth: 0 }}>{renderItem(node, depth)}</Box>
             </Box>

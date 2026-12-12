@@ -111,7 +111,7 @@ describe('four visual theme presets', () => {
   it('keeps the public modern builder and the dedicated legacy builder distinct', () => {
     expect(createAppTheme('light').palette.primary.main).toBe('#6355E8');
     expect(createLegacyAppTheme('light').palette.primary.main).toBe('#0069d9');
-    expect(createAppTheme('dark').shape.borderRadius).toBe(14);
+    expect(createAppTheme('dark').shape.borderRadius).toBe(8);
     expect(createLegacyAppTheme('dark').shape.borderRadius).toBe(4);
   });
 });

@@ -5379,6 +5379,7 @@ const Chat: React.FC = () => {
           height: '100%',
           position: 'relative',
           boxSizing: 'border-box',
+          bgcolor: 'background.paper',
           pl: canvasDockLayout.placement === 'left' && canvasDockLayout.reservedWidth > 0
             ? `min(${canvasDockLayout.reservedWidth}px, calc(100% - 320px))`
             : 0,
@@ -5394,18 +5395,21 @@ const Chat: React.FC = () => {
               title) to edit; Enter/blur saves, Escape cancels. */}
           {currentConversationId && (
             <Box
+              data-chat-header
               sx={{
-                px: { xs: 1, sm: 1.5, md: 2 },
-                py: { xs: 0.5, sm: 0.75 },
+                px: { xs: 1, sm: 1.5 },
+                py: 0.5,
+                minHeight: 42,
                 display: 'flex',
                 alignItems: 'center',
                 flexWrap: 'wrap',
-                gap: 1,
+                columnGap: 0.75,
+                rowGap: 0.5,
                 minWidth: 0,
                 borderBottom: 1,
                 borderColor: 'divider',
-                bgcolor: 'var(--surface-glass)',
-                backdropFilter: 'blur(16px)',
+                bgcolor: 'background.paper',
+                '& .MuiIconButton-sizeSmall': { width: 28, height: 28 },
               }}
             >
               {isPhoneLayout && (
@@ -5438,7 +5442,7 @@ const Chat: React.FC = () => {
                     noWrap
                     onClick={beginEditTitle}
                     title={detailedConversation?.title || currentConversationSummary?.title || ''}
-                    sx={{ flex: 1, minWidth: 0, cursor: 'text' }}
+                    sx={{ flex: '1 1 160px', minWidth: 0, cursor: 'text', fontSize: '0.88rem', fontWeight: 650 }}
                   >
                     {detailedConversation?.title || currentConversationSummary?.title || t('chat.page.untitled')}
                   </Typography>
@@ -5460,27 +5464,10 @@ const Chat: React.FC = () => {
                   </Tooltip>
                 </>
               )}
-            </Box>
-          )}
-
-          {/* Flow selector - Use summary data. Only shown once a conversation is
-              selected; with no conversation it's confusing (nothing to assign a
-              flow to). */}
-          {currentConversationId && (
-            <Box
-              sx={{
-                px: { xs: 1, sm: 1.5, md: 2 },
-                py: { xs: 0.5, sm: 0.75 },
-                borderBottom: 1,
-                borderColor: 'divider',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 1,
-                bgcolor: 'var(--surface-glass)',
-                backdropFilter: 'blur(16px)',
-              }}
-            >
-              <Box sx={{ flex: 1, minWidth: 0 }}>
+              {/* Flow selector - Use summary data. Only shown once a conversation
+                  is selected; with no conversation there is nothing to assign a
+                  flow to. */}
+              <Box sx={{ flex: '0 1 auto', minWidth: 0 }}>
                 {isQuickChatFlowId(currentConversationSummary?.flowId || detailedConversation?.flowId) ? (
                   // Quick chats have no stored flow to select — the flow lives on
                   // the conversation as a snapshot. Show a badge instead of the
@@ -5561,15 +5548,17 @@ const Chat: React.FC = () => {
                   aria-label={t('chat.page.transcriptView')}
                   sx={{
                     flexShrink: 0,
-                    p: '3px',
+                    p: '2px',
                     gap: '2px',
                     borderRadius: 999,
                     bgcolor: 'action.hover',
                     '& .MuiToggleButton-root': {
                       gap: 0.5,
-                      minWidth: { xs: 36, sm: 'auto' },
-                      px: { xs: 0.75, sm: 1.25 },
-                      py: 0.35,
+                      minWidth: { xs: 32, sm: 'auto' },
+                      px: { xs: 0.75, sm: 1 },
+                      py: 0.15,
+                      fontSize: '0.75rem',
+                      '& .MuiSvgIcon-root': { fontSize: 15 },
                       border: 0,
                       borderRadius: '999px !important',
                       textTransform: 'none',
@@ -5615,11 +5604,11 @@ const Chat: React.FC = () => {
           sx={{
             flex: 1,
             overflow: 'auto',
-            px: { xs: 1.5, sm: 2.5, lg: 4 },
-            py: { xs: 1.25, sm: 2.5 },
+            px: { xs: 1.25, sm: 2 },
+            py: { xs: 1, sm: 1.5 },
             '& > *': {
               width: '100%',
-              maxWidth: { xs: 960, lg: 'none' },
+              maxWidth: 1000,
               mx: 'auto',
             },
           }}

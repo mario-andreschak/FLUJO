@@ -41,7 +41,7 @@ export default function AskFlujoButton() {
       startIcon={<AutoAwesomeRounded fontSize="small" />}
       onClick={toggleDock}
       aria-expanded={open}
-      sx={{ height: 36, whiteSpace: 'nowrap', borderRadius: 2.5 }}
+      sx={{ height: 30, whiteSpace: 'nowrap', borderRadius: 1 }}
     >
       {t('askFlujo.name')}
     </Button>

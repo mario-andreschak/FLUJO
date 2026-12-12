@@ -1028,15 +1028,17 @@ const ChatInput: React.FC<ChatInputProps> = ({
           width: '100%',
           maxWidth: 'none',
           mx: 0,
-          p: { xs: 1, sm: 1.25 },
-          pb: { xs: 'max(8px, env(safe-area-inset-bottom))', sm: 1.25 },
+          px: { xs: 1, sm: 2 },
+          pt: 0.75,
+          pb: { xs: 'max(6px, env(safe-area-inset-bottom))', sm: 0.75 },
           display: 'flex', 
           flexDirection: 'column',
-          border: `1px solid ${alpha(theme.palette.primary.main, 0.24)}`,
+          border: 0,
+          borderTop: `1px solid ${theme.palette.divider}`,
           borderRadius: 0,
-          bgcolor: alpha(theme.palette.background.paper, theme.palette.mode === 'dark' ? 0.82 : 0.92),
-          boxShadow: `0 22px 70px ${alpha(theme.palette.common.black, theme.palette.mode === 'dark' ? 0.34 : 0.12)}, 0 0 0 1px ${alpha(theme.palette.common.white, 0.03)} inset`,
-          backdropFilter: 'blur(24px) saturate(145%)',
+          bgcolor: 'background.paper',
+          boxShadow: 'none',
+          '& > :not([role="separator"])': { width: '100%', maxWidth: 1000, mx: 'auto' },
           position: 'relative',
           transition: theme.transitions.create(['border-color', 'background-color', 'box-shadow']),
           ...(isDraggingFiles && {
@@ -1240,6 +1242,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
           <Tooltip title={t('chat.input.attach')}>
             <IconButton
               color="primary"
+              size="small"
               onClick={handleFileSelect}
               disabled={disabled || isRecording}
             >
@@ -1261,6 +1264,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
           <Tooltip title={isRecording ? t('chat.input.stopRecording') : t('chat.input.recordAudio')}>
             <IconButton
               color={isRecording ? "error" : "primary"}
+              size="small"
               onClick={isRecording ? stopRecording : startRecording}
               disabled={disabled || isProcessing}
               aria-label={isRecording ? t('chat.input.stopRecording') : t('chat.input.recordAudio')}
@@ -1327,14 +1331,15 @@ const ChatInput: React.FC<ChatInputProps> = ({
                   disabled={!pendingSlashCommand && (disabled || attachmentsPending || (!message.trim() && attachments.length === 0))}
                   aria-label={t('chat.input.send')}
                   sx={{
-                    width: 44,
-                    height: 44,
+                    width: 34,
+                    height: 34,
                     color: '#fff',
                     background: `linear-gradient(135deg, ${theme.palette.primary.light}, ${theme.palette.primary.main} 58%, ${theme.palette.secondary.main})`,
-                    boxShadow: `0 10px 24px ${alpha(theme.palette.primary.main, 0.28)}`,
+                    boxShadow: `0 4px 12px ${alpha(theme.palette.primary.main, 0.24)}`,
+                    '& .MuiSvgIcon-root': { fontSize: 18 },
                     '&:hover': {
                       background: `linear-gradient(135deg, ${theme.palette.primary.light}, ${theme.palette.primary.main} 48%, ${theme.palette.secondary.main})`,
-                      boxShadow: `0 14px 30px ${alpha(theme.palette.primary.main, 0.38)}`,
+                      boxShadow: `0 6px 16px ${alpha(theme.palette.primary.main, 0.32)}`,
                     },
                     '&.Mui-disabled': {
                       color: 'text.disabled',
@@ -1354,15 +1359,17 @@ const ChatInput: React.FC<ChatInputProps> = ({
         {!isPhoneLayout && hasRunOptions && (
           <Box
             sx={{
-              mt: 1,
-              pt: 1,
+              mt: 0.5,
               display: 'flex',
               justifyContent: 'flex-start',
               alignItems: 'center',
               flexWrap: 'wrap',
-              gap: 1,
-              borderTop: 1,
-              borderColor: 'divider',
+              gap: 0.75,
+              '& .MuiChip-root': { height: 22, fontSize: '0.72rem' },
+              '& .MuiChip-icon': { fontSize: 14 },
+              '& .MuiFormControlLabel-root': { ml: 0 },
+              '& .MuiCheckbox-root': { p: 0.25, mr: 0.5 },
+              '& .MuiCheckbox-root .MuiSvgIcon-root': { fontSize: 16 },
             }}
           >
             {/* Where this chat's agents work: project folder, branch, worktree. */}

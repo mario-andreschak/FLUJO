@@ -3,7 +3,7 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { ThemeProvider } from '@mui/material/styles';
+import { ThemeProvider, alpha } from '@mui/material/styles';
 import ChatMessages from '@/frontend/components/Chat/ChatMessages';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -87,8 +87,7 @@ describe('chat message header actions', () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('First part\nSecond part'));
   });
 
-  it('adds a high-contrast selection override to modern light user bubbles', () => {
-    document.documentElement.classList.add('modern-theme');
+  it('shows the person\'s own message on a light tint, so text and selection keep their normal colours', () => {
     renderChat([{
       id: 'user-selection',
       timestamp: 3,
@@ -97,10 +96,8 @@ describe('chat message header actions', () => {
     } as FlujoChatMessage]);
 
     const css = injectedCss();
-    expect(css).toContain('modern-theme');
-    expect(css).toContain('::selection');
-    expect(css).toContain(createAppTheme('light').palette.primary.dark);
-    document.documentElement.classList.remove('modern-theme');
+    expect(css).toContain(alpha(createAppTheme('light').palette.primary.main, 0.06));
+    expect(css).not.toContain('::selection');
   });
 
   it('loads durable history only after the user asks for it', () => {

@@ -16,7 +16,7 @@ import MemoryRoundedIcon from '@mui/icons-material/MemoryRounded';
 import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
 import NoteAddIcon from '@mui/icons-material/NoteAdd';
 import FrontHandRoundedIcon from '@mui/icons-material/FrontHandRounded';
-import { RESOURCE_COLOR, SIGNAL_COLOR, TRIGGER_COLOR, TRIGGER_COLOR_LIGHT, STATIC_COLOR, STATIC_COLOR_LIGHT, HUMAN_COLOR, HUMAN_COLOR_LIGHT } from './CustomNodes';
+import { RESOURCE_COLOR, SIGNAL_COLOR, TRIGGER_COLOR, STATIC_COLOR, HUMAN_COLOR } from './CustomNodes';
 import type { FlowAuthoringMode } from '@/utils/shared/flowAuthoringProfile';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { getNodeTypes } from './nodeTypeCatalog';
@@ -27,23 +27,21 @@ const log = createLogger('components/flow/FlowBuilder/NodePalette.tsx');
 const COMPONENT_NAME = 'NodePalette';
 
 const PaletteContainer = styled(Paper)(({ theme }) => ({
-  padding: theme.spacing(1.4),
-  width: '218px',
+  padding: theme.spacing(0.75),
+  width: '196px',
   height: '100%',
   minHeight: 0,
   flexShrink: 0,
   display: 'flex',
   flexDirection: 'column',
-  gap: theme.spacing(1.2),
+  gap: theme.spacing(0.6),
   overflowY: 'auto',
   border: `1px solid ${theme.palette.divider}`,
-  borderRadius: 16,
+  borderRadius: 10,
   backgroundColor: theme.palette.mode === 'dark'
     ? 'rgba(17, 22, 41, 0.86)'
     : 'rgba(255, 255, 255, 0.9)',
-  boxShadow: theme.palette.mode === 'dark'
-    ? '0 16px 45px rgba(0,0,0,.22)'
-    : '0 16px 45px rgba(49,45,99,.09)',
+  boxShadow: 'none',
   backdropFilter: 'blur(18px)',
   [theme.breakpoints.down('md')]: {
     width: '100%',
@@ -59,12 +57,12 @@ const PaletteContainer = styled(Paper)(({ theme }) => ({
 const NodeItem = styled(Paper, {
   shouldForwardProp: (prop) => prop !== 'nodeType',
 })<{ nodeType: NodeType }>(({ theme, nodeType }) => ({
-  padding: theme.spacing(1.25),
+  padding: theme.spacing(0.45, 0.75),
   width: '100%',
   minWidth: 0,
-  borderRadius: '12px',
-  backgroundColor: alpha(theme.palette.background.paper, 0.72),
-  border: `1px solid ${theme.palette.divider}`,
+  borderRadius: '7px',
+  backgroundColor: 'transparent',
+  border: '1px solid transparent',
   borderLeft: `3px solid ${
     nodeType === 'process'
       ? theme.palette.primary.main
@@ -88,7 +86,7 @@ const NodeItem = styled(Paper, {
   transition: 'transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease',
   cursor: 'grab',
   '&:hover': {
-    transform: 'translateY(-2px)',
+    backgroundColor: alpha(theme.palette.primary.main, 0.05),
     borderColor: alpha(
       nodeType === 'process'
         ? theme.palette.primary.main
@@ -127,7 +125,7 @@ const NodeItem = styled(Paper, {
         : nodeType === 'human'
         ? HUMAN_COLOR
         : theme.palette.info.main
-    }, 0 14px 30px rgba(0,0,0,0.12)`
+    }`
   },
   '&:active': {
     cursor: 'grabbing',
@@ -147,36 +145,13 @@ const NodeItem = styled(Paper, {
 
 const NodeHeader = styled(Box, {
   shouldForwardProp: (prop) => prop !== 'nodeType',
-})<{ nodeType: NodeType }>(({ theme, nodeType }) => ({
+})<{ nodeType: NodeType }>(({ theme }) => ({
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-between',
-  borderBottom: `1px solid ${
-    nodeType === 'process'
-      ? theme.palette.primary.light
-      : nodeType === 'finish'
-      ? theme.palette.success.light
-      : nodeType === 'subflow'
-      ? theme.palette.warning.light
-      : nodeType === 'resource'
-      ? '#4DB6AC' // RESOURCE_COLOR light
-      : nodeType === 'signal'
-      ? '#B39DDB' // SIGNAL_COLOR light
-      : nodeType === 'trigger'
-      ? TRIGGER_COLOR_LIGHT
-      : nodeType === 'static'
-      ? STATIC_COLOR_LIGHT
-      : nodeType === 'human'
-      ? HUMAN_COLOR_LIGHT
-      : theme.palette.info.light
-  }`,
-  marginBottom: theme.spacing(1),
-  paddingBottom: theme.spacing(0.5),
+  '& .MuiSvgIcon-root': { fontSize: 17 },
   [theme.breakpoints.down('md')]: {
     width: '100%',
-    marginBottom: 0,
-    paddingBottom: 0,
-    borderBottom: 0,
     justifyContent: 'center',
   },
 }));
@@ -312,8 +287,8 @@ export const NodePalette: React.FC<{
   log.debug(`${COMPONENT_NAME}: Rendering component`);
   return (
     <PaletteContainer elevation={2}>
-      <Box sx={{ display: { xs: 'none', md: 'flex' }, alignItems: 'baseline', justifyContent: 'space-between' }}>
-        <Typography className="node-palette-title" variant="subtitle1" sx={{ fontWeight: 800 }}>
+      <Box sx={{ display: { xs: 'none', md: 'flex' }, alignItems: 'baseline', justifyContent: 'space-between', px: 0.5 }}>
+        <Typography className="node-palette-title" variant="subtitle2" sx={{ fontWeight: 700, fontSize: '0.8rem' }}>
           {t('flows.palette.title')}
         </Typography>
         <Typography variant="caption" color="text.secondary">A</Typography>
@@ -331,10 +306,10 @@ export const NodePalette: React.FC<{
             </InputAdornment>
           ),
         } }}
-        sx={{ display: { xs: 'none', md: 'flex' } }}
+        sx={{ display: { xs: 'none', md: 'flex' }, '& .MuiOutlinedInput-root': { minHeight: 28, fontSize: '0.78rem' }, '& .MuiOutlinedInput-input': { py: 0.4 } }}
       />
       <Box
-        sx={{ display: "flex", flexDirection: { xs: 'row', md: 'column' }, gap: { xs: 0.75, md: 1 }, width: { xs: 'max-content', md: '100%' } }}
+        sx={{ display: "flex", flexDirection: { xs: 'row', md: 'column' }, gap: { xs: 0.75, md: 0.25 }, width: { xs: 'max-content', md: '100%' } }}
       >
         {visibleNodeTypes.map((node) => (
           <NodeItem
@@ -375,14 +350,11 @@ export const NodePalette: React.FC<{
                 >
                   {node.shortLabel}
                 </Typography>
-                <Typography variant="subtitle2" sx={{ fontWeight: "bold",  display: { xs: 'none', md: 'block' } }}>
+                <Typography variant="subtitle2" noWrap sx={{ fontWeight: 600, fontSize: '0.78rem', display: { xs: 'none', md: 'block' } }}>
                   {node.label}
                 </Typography>
               </NodeContent>
             </NodeHeader>
-            <Typography variant="caption" color="text.secondary" sx={{ display: { xs: 'none', md: 'block' } }}>
-              {node.description}
-            </Typography>
           </NodeItem>
         ))}
         {visibleNodeTypes.length === 0 && (

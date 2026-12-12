@@ -493,11 +493,9 @@ html.modern-theme.living-world-active[data-living-scene='home'] [aria-label='Get
   }
 }
 
-/* The location plaque is desktop ambience, not compact-workspace chrome. */
-@media (max-width: 1279px), (max-height: 620px) {
-  :root.modern-theme.living-world-active .living-watershed__location {
-    display: none;
-  }
+/* The location plaque is ambience; the slim navigation bar has no room for it. */
+:root.modern-theme.living-world-active .living-watershed__location {
+  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
