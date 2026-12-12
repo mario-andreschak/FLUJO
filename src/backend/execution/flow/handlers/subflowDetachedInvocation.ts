@@ -34,6 +34,8 @@ import { getConversationStates } from '@/backend/execution/flow/conversationStat
 import { outsideAntigravityRun } from '@/backend/services/model/adapters/antigravitySignIn';
 import { taskTiming } from '@/backend/services/subflowTasks/timing';
 import { emptyBriefError } from '../handoffArgumentCheck';
+import { checklistFrom, linkHandedDownTodo, withChecklist } from '../handedDownTodos';
+import { HANDED_DOWN_CHECKLIST_PROPERTIES } from '../handedDownTodoSchema';
 
 const log = createLogger('backend/flow/execution/handlers/subflowDetachedInvocation');
 export const SUBFLOW_DETACHED_TOOL_PREFIX = 'start_subflow_';
@@ -58,7 +60,10 @@ export function buildDetachedSubflowTool(
     description: `${description}\n\nStarts "${target.label}" in the background and returns a task handle at once, so you can keep working while it runs. When many children already work, it waits for a free place (its status says so) and starts by itself. subflow_send_message steers it or answers it, subflow_wait waits for news, subflow_task_get reads its result and subflow_task_cancel stops it.`,
     inputSchema: {
       type: 'object',
-      properties: { task: { type: 'string', description: taskMandatory ? 'Task for the background job. The subflow has no input of its own, so a start without a task is refused.' : 'Optional task; defaults to the subflow configuration.' } },
+      properties: {
+        task: { type: 'string', description: taskMandatory ? 'Task for the background job. The subflow has no input of its own, so a start without a task is refused.' : 'Optional task; defaults to the subflow configuration.' },
+        ...HANDED_DOWN_CHECKLIST_PROPERTIES,
+      },
       required: taskMandatory ? ['task'] : [],
     },
   };
@@ -86,6 +91,7 @@ async function runDetachedJob(
   input: { prompt: string },
   controller: AbortController,
   telemetry?: DetachedSubflowTelemetry,
+  checklist?: string[],
 ): Promise<void> {
   const timer = startStatisticsTimer();
   let recorded = false;
@@ -141,7 +147,7 @@ async function runDetachedJob(
             : { status: 'failed', error: outcome.error?.message ?? 'Detached subflow failed.' };
         }
         const { runSubflowLanes } = await import('../nodes/SubflowNode');
-        const result = await runSubflowLanes({ ...prep, abortSignal: attempt.signal, emit }, runFlow, nodeRef, input);
+        const result = await runSubflowLanes({ ...prep, abortSignal: attempt.signal, emit }, withChecklist(runFlow, checklist), nodeRef, input);
         try {
           return result.success
             ? { status: 'completed', outputText: result.outputText }
@@ -200,6 +206,8 @@ async function startDetachedSubflow(
     const rawTask = typeof args.task === 'string' ? args.task.trim() : '';
     const prompt = rawTask || props.promptTemplate || '';
     if (!prompt.trim()) return { success: false, error: emptyBriefError('task', name) };
+    const checklist = checklistFrom(args.checklist);
+    if (checklist && 'error' in checklist) return { success: false, error: checklist.error };
     const task = await commitFlowDurableMutation(shared, () => createTask({
       status: 'working',
       pollInterval: props.detachedPollIntervalMs,
@@ -242,6 +250,11 @@ async function startDetachedSubflow(
     // launched it and every storage/cache operation must retain that workspace.
     // It also outlives this tool call, so it does not use the Antigravity run
     // of the model that called the tool.
+    // A handed-down checklist: the child's list starts with it and an item of this agent's list follows it (#1706).
+    if (checklist?.length) {
+      linkHandedDownTodo({ parentConversationId: task.originConversationId, childConversationId: task.childConversationId,
+        childName: subflowName ?? node?.data?.label, task: prompt, checklist, todoItem: args.todoItem });
+    }
     const launchDetachedJob = bindToCurrentWorkspace(runDetachedJob);
     const telemetry: DetachedSubflowTelemetry = {
       parentRunId: shared.logicalRunId,
@@ -260,6 +273,7 @@ async function startDetachedSubflow(
       { prompt: prompt },
       controller,
       telemetry,
+      checklist,
     ));
     detachedJobRegistry.set(detachedJobKey(task.taskId), { controller, promise: job });
     void job;

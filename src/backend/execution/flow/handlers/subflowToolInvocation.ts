@@ -27,6 +27,8 @@ import { retainConsumedSubflowOutput, isSubflowOutputPressureError } from '../su
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { emptyBriefError } from '../handoffArgumentCheck';
 import { addProblemReport } from './reportProblemTool';
+import { checklistFrom, linkHandedDownTodo, settleHandedDownTodo, unfinishedItems, withChecklist } from '../handedDownTodos';
+import { HANDED_DOWN_CHECKLIST_PROPERTIES } from '../handedDownTodoSchema';
 
 /**
  * Callable-subflow TOOL invocation (issue #385, deferred Part B of #359).
@@ -95,6 +97,7 @@ export function buildSubflowTool(
             ? 'Task for this subflow call. It has no input of its own, so a call without a task is refused.'
             : "Task/instruction for this subflow call. Optional; omitted falls back to the subflow's configured input.",
         },
+        ...HANDED_DOWN_CHECKLIST_PROPERTIES,
         ...(sessionScope === 'per-key' ? { sessionKey: {
           type: 'string', minLength: 1, maxLength: 128,
           description: 'Stable child-conversation handle. Equal keys resume the same child; this overrides the saved key template.',
@@ -236,6 +239,9 @@ export async function executeSubflowToolCall(
     if (props?.inputMode === 'isolated' && !isolatedMessage?.trim()) {
       return { success: false, error: emptyBriefError('task', name) };
     }
+    const checklist = checklistFrom(args?.checklist);
+    if (checklist && 'error' in checklist) return { success: false, error: checklist.error };
+    let childConversationId: string | undefined;
 
     const lane: SubflowLanePlan = {
       subflowId,
@@ -307,7 +313,11 @@ export async function executeSubflowToolCall(
 
     const result = await runSubflowLanes(
       prepResultLike,
-      runFlow,
+      // A handed-down checklist (#1706): the child's list starts with it and an item of this agent's list follows it.
+      withChecklist(runFlow, checklist, (childId) => {
+        childConversationId = childId;
+        linkHandedDownTodo({ parentConversationId: conversationId, childConversationId: childId, childName: subflowName ?? flowNode?.data?.label, task: isolatedMessage ?? '', checklist: checklist!, todoItem: args?.todoItem });
+      }),
       nodeRef,
       isolatedMessage ? { prompt: isolatedMessage } : { prompt: '' },
     );
@@ -315,6 +325,8 @@ export async function executeSubflowToolCall(
     for (const lane of result.lanes ?? []) {
       for (const report of lane.problemReports ?? []) addProblemReport(sharedState, { ...report, nodeId: report.nodeId ?? targetNodeId });
     }
+    const unfinished = childConversationId ? unfinishedItems(childConversationId) : [];
+    if (childConversationId) settleHandedDownTodo(conversationId, childConversationId);
 
     recordSubflowOutcome(
       sharedState.isCancelled
@@ -330,6 +342,7 @@ export async function executeSubflowToolCall(
         outputText: result.outputText,
         error: result.error,
         lanes: result.lanes,
+        ...(unfinished.length ? { unfinishedChecklist: unfinished } : {}),
       },
       error: result.success ? undefined : result.error,
     };

@@ -35,6 +35,19 @@ export interface HelperTaskDetails {
   deliverToParent: boolean;
 }
 
+/** A message between agents and whether it reached the recipient (#1706). */
+export interface AgentMessageReceipt {
+  messageId: string;
+  from: string;
+  to: string;
+  toName?: string;
+  /** Sent to the whole family at once. */
+  audience?: 'family';
+  status: 'queued' | 'delivered' | 'not_delivered';
+  sentAt: number;
+  deliveredAt?: number;
+}
+
 export interface SubflowTaskRecord extends SubflowTaskHandle {
   /** Trusted immutable child graph and audit triple captured before admission. */
   flowSnapshot?: import('./flow').Flow;
@@ -76,6 +89,8 @@ export interface SubflowTaskRecord extends SubflowTaskHandle {
   /** Set while the task waits in line for a free place. */
   waitingSince?: number;
   helper?: HelperTaskDetails;
+  /** The latest messages to or from this child and whether each reached its recipient (#1706). */
+  messageReceipts?: AgentMessageReceipt[];
 }
 
 /**

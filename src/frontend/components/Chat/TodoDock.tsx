@@ -34,6 +34,7 @@ function statusIcon(status: TodoEventItem['status']) {
 
 const TodoDock: React.FC<TodoDockProps> = ({ todos }) => {
   const { t, formatNumber } = useI18n();
+  const translate = t;
   if (!todos || todos.length === 0) return null;
   const done = todos.filter((t) => t.status === 'done').length;
   const pct = todos.length > 0 ? Math.round((done / todos.length) * 100) : 0;
@@ -70,6 +71,15 @@ const TodoDock: React.FC<TodoDockProps> = ({ todos }) => {
             >
               {t.content}
             </Typography>
+            {t.delegated && (
+              <Typography variant="caption" color="text.secondary">
+                {translate('chat.todo.delegated', {
+                  done: formatNumber(t.delegated.done),
+                  total: formatNumber(t.delegated.total),
+                  name: t.delegated.name ?? translate('chat.todo.delegatedSomeone'),
+                })}
+              </Typography>
+            )}
           </Box>
         ))}
       </Box>

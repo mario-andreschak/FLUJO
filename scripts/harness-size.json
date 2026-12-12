@@ -3,7 +3,7 @@
   "ceilings": {
     "systemPromptAllSections": 2769,
     "systemPromptLight": 2452,
-    "ownToolDefinitions": 9381,
+    "ownToolDefinitions": 9369,
     "chatGoalTurns": 878,
     "chatGoalTurnsLight": 848,
     "turnBudgetLanding": 621,

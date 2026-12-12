@@ -15,7 +15,7 @@ import { createProcessNativeOriginalHost } from '../handlers/nativeOriginalHost'
 import { ResourceHandler } from '../handlers/ResourceHandler';
 import { buildRunResourceTools, buildReadResourceTool, READ_RESOURCE_TOOL_NAME, WRITE_RESOURCE_TOOL_NAME } from '../handlers/runResourceTools';
 import { buildQuestionTool, QUESTION_TOOL_NAME } from '../handlers/runQuestionTool';
-import { buildTodoTool, TODO_TOOL_NAME, formatTodoBlock } from '../handlers/todoTool';
+import { buildTodoTool, TODO_TOOL_NAME, formatTodoBlock, offersTodoTool } from '../handlers/todoTool';
 import { buildReportProblemTool, offersReportProblem, REPORT_PROBLEM_TOOL_NAME } from '../handlers/reportProblemTool';
 import { stepToolSetNames, toolSetToolsFor } from '../toolSets';
 import {
@@ -484,7 +484,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
       }
       const props = node_params?.properties;
       if (props?.mcpNodes?.length || props?.resourceNodes?.length || props?.personaTools?.length
-          || props?.allowQuestion || props?.enableTodoTool || sharedState.mcpContext?.availableTools?.length
+          || props?.allowQuestion || offersTodoTool(props, sharedState) || sharedState.mcpContext?.availableTools?.length
           || sharedState.armedSyntheticTools?.length || (sharedState.meetingParticipant && sharedState.meetingTurn)) {
         throw new Error('Tool-free terminal routing cannot authorize executable tools');
       }
@@ -745,10 +745,11 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     }
 
     // Todo tool (issue #259): offer the synthetic `todo` tool only when this
-    // Process node opts in (`enableTodoTool`). Like the question tool, it is
+    // Process node opts in (`enableTodoTool`) or its list is shared with its
+    // family (#1706, set once, never cleared). Like the question tool, it is
     // offered iff enabled (not sticky-armed), so flows that don't use it keep a
     // byte-identical tool set (preserving the #89 prefix-cache).
-    if (node_params?.properties?.enableTodoTool === true &&
+    if (offersTodoTool(node_params?.properties, sharedState) &&
         !availableTools.some((t) => t.name === TODO_TOOL_NAME)) {
       availableTools = [...availableTools, buildTodoTool()];
     }
@@ -1227,7 +1228,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     // Todo state is plain data supplied to the shared immutable finalizer.
     // The canonical transcript remains untouched.
     const additionalWireMessages: FlujoChatMessage[] = [];
-    if (node_params?.properties?.enableTodoTool === true && (sharedState.todos?.length ?? 0) > 0) {
+    if (offersTodoTool(node_params?.properties, sharedState) && (sharedState.todos?.length ?? 0) > 0) {
       const todoBlock = formatTodoBlock(sharedState.todos);
       if (todoBlock) {
         additionalWireMessages.push({

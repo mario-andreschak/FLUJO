@@ -152,6 +152,15 @@ export interface TodoItem {
     status: TodoStatus;
     createdAt: number;
     updatedAt: number;
+    /** #1706: handed down to a child with a checklist; the child's progress on it. */
+    delegated?: TodoDelegation;
+}
+
+export interface TodoDelegation {
+    childConversationId: string;
+    name?: string;
+    done: number;
+    total: number;
 }
 
 export interface ProcessNodeProperties {
@@ -1202,6 +1211,8 @@ export interface SharedState extends DebuggerStateView {
      * workers cannot scribble over the parent's plan (non-inheritance AC).
      */
     todos?: TodoItem[];
+    /** #1706: this list is shared with the family (a parent handed it down, or an item follows a child), so every step offers `todo` and shows it. */
+    familyTodos?: true;
     /** #1706: `/ultracode on` keeps workflows on for this chat (read from the chat's setting at each run). */
     ultracodeChat?: 'on';
     /** #1706: the person typed "ultracode" in this turn's message, so this turn offers workflows. */
