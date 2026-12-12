@@ -25,24 +25,47 @@ export function issueRefsIn(message) {
   return { finished: named.filter((number) => !isPart(number)), onlyPart: named.filter(isPart) };
 }
 
+/**
+ * The text of the merged pull request a pushed commit came from. A squash merge keeps only the PR title in the commit,
+ * so a "Refs #N" written in the PR description has to be read from the PR itself. `null` when GitHub can't say.
+ */
+async function mergedPullRequestText({ github, owner, repo, sha, core }) {
+  try {
+    const { data } = await github.rest.repos.listPullRequestsAssociatedWithCommit({ owner, repo, commit_sha: sha });
+    return data.filter((pr) => pr.merged_at).map((pr) => `${pr.title ?? ''}\n\n${pr.body ?? ''}`).join('\n\n');
+  } catch (error) {
+    core.info(`${sha.slice(0, 8)}: could not read its pull request (${error.status ?? error.message}).`);
+    return null;
+  }
+}
+
 /** Marks the issues a push to main finishes live and closes them. An issue the push does only part of stays open. */
 export async function markIssuesLive({ github, context, core }) {
+  const { owner, repo } = context.repo;
   const finished = new Set();
   const onlyPart = new Set();
+  const unread = new Set();
   for (const commit of context.payload.commits ?? []) {
-    const refs = issueRefsIn(commit.message ?? '');
-    refs.finished.forEach((number) => finished.add(number));
+    const message = commit.message ?? '';
+    const pullRequest = commit.id ? await mergedPullRequestText({ github, owner, repo, sha: commit.id, core }) : '';
+    const refs = issueRefsIn(pullRequest ? `${message}\n\n${pullRequest}` : message);
+    const saysFinished = new Set(numbersIn(message, FINISHES));
+    for (const number of refs.finished) {
+      (pullRequest === null && !saysFinished.has(number) ? unread : finished).add(number);
+    }
     refs.onlyPart.forEach((number) => onlyPart.add(number));
   }
   for (const number of onlyPart) {
     if (!finished.has(number)) core.info(`#${number}: only part of it landed; leaving it open.`);
+  }
+  for (const number of unread) {
+    if (!finished.has(number)) core.info(`#${number}: its pull request could not be read; leaving it open.`);
   }
   if (finished.size === 0) {
     core.info('No pushed commit heading names an issue it finishes; nothing to do.');
     return;
   }
 
-  const { owner, repo } = context.repo;
   for (const number of finished) {
     let issue;
     try {
