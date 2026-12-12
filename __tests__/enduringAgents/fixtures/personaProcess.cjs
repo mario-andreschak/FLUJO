@@ -105,7 +105,8 @@ filesystemClock.sleep = (ms) => {
 const { StorageKey } = require(path.join(repositoryRoot, 'src/shared/types/storage/index.ts'));
 const { loadItem, saveItem } = require(path.join(repositoryRoot, 'src/utils/storage/backend.ts'));
 const {
-  admitCatalogModel, assertCatalogAdmissionCurrent, withModelCatalogAdditionLease, withModelCatalogLease,
+  admitCatalogModel, assertCatalogAdmissionCurrent, isIndependentAddition, withModelCatalogAdditionLease,
+  withModelCatalogLease,
   withModelCatalogWriteLease,
 } = require(path.join(repositoryRoot, 'src/backend/services/model/catalogAdmission.ts'));
 const { runWithWorkspace, getWorkspaceDataDir } = require(path.join(repositoryRoot, 'src/utils/workspace.ts'));
@@ -263,7 +264,9 @@ async function execute(command) {
         });
       case 'catalogAdd':
         return withModelCatalogAdditionLease(async () => {
-          await saveItem(StorageKey.MODELS, [...await loadItem(StorageKey.MODELS, []), command.model]);
+          const models = await loadItem(StorageKey.MODELS, []);
+          if (!isIndependentAddition(command.model, models)) return { saved: false };
+          await saveItem(StorageKey.MODELS, [...models, command.model]);
           return { saved: true };
         });
       case 'catalogGateCheck': {

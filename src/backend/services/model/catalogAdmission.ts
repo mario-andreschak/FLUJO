@@ -48,25 +48,36 @@ export const withModelCatalogWriteLease = withModelCatalogFilesystemWriteLease;
 export const withModelCatalogAdditionLease = withModelCatalogFilesystemAdditionLease;
 export const assertModelCatalogLeaseOwned = assertModelCatalogFilesystemLeaseOwned;
 
-function catalogNames(model: Partial<Model> | null | undefined): string[] {
-  return [model?.id, model?.displayName, model?.name]
-    .filter((value): value is string => typeof value === 'string' && value.trim() !== '')
-    .map(value => value.trim().toLowerCase());
+function normalized(value: unknown): string {
+  return typeof value === 'string' ? value.trim().toLowerCase() : '';
+}
+
+/** What lookups check before technical names: the id, the display name and a fallback policy's alias. */
+function leadingNames(model: Partial<Model> | null | undefined): string[] {
+  return [model?.id, model?.displayName, ...(model?.fallbackPolicy ? [model.name] : [])]
+    .map(normalized).filter(Boolean);
 }
 
 /**
  * Whether adding `model` to `catalog` leaves every model already in it as a
- * model call sees it: nothing in the catalog lists the new id as a fallback
- * member, and none of the new id, display name and technical name is already
- * the id or a name of another model. Every lookup by id or name that found a
- * model before then finds the same model afterwards.
+ * running call sees it. Nothing in the catalog lists the new id as a fallback
+ * member. The new id and display name are not the id or a name of another
+ * model, and the new technical name is not another model's id, display name or
+ * policy alias. A copy may share an ordinary model's technical name: lookups
+ * by id or display name come first, and one by technical name finds the model
+ * saved first, so every lookup that found a model before finds the same one.
  */
 export function isIndependentAddition(model: Model, catalog: readonly Model[]): boolean {
-  const names = catalogNames(model);
-  const id = typeof model.id === 'string' ? model.id.trim().toLowerCase() : '';
-  return id !== '' && !catalog.some(existing => catalogNames(existing).some(name => names.includes(name))
-    || (Array.isArray(existing?.fallbackPolicy?.modelIds) && existing.fallbackPolicy.modelIds.some(member =>
-      typeof member === 'string' && member.trim().toLowerCase() === id)));
+  const id = normalized(model.id);
+  const names = [id, normalized(model.displayName)].filter(Boolean);
+  const technical = normalized(model.name);
+  return id !== '' && !catalog.some(existing => {
+    const leading = leadingNames(existing);
+    return names.some(name => leading.includes(name) || name === normalized(existing?.name))
+      || (technical !== '' && leading.includes(technical))
+      || (Array.isArray(existing?.fallbackPolicy?.modelIds)
+        && existing.fallbackPolicy.modelIds.some(member => normalized(member) === id));
+  });
 }
 
 function catalogGeneration(models: readonly Model[]): string {

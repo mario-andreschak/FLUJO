@@ -105,6 +105,18 @@ describe('adding a model while a model call runs', () => {
     await expect(call.finish()).resolves.toBeUndefined();
   });
 
+  it('saves a copy that shares a technical name at once, as the Duplicate button and guided setup make', async () => {
+    await saveItem(StorageKey.MODELS, [inUse]);
+    const call = startLongCall(inUse.id);
+    const admission = await call.admission;
+
+    const copy = { ...inUse, id: 'copy', displayName: 'Lead copy' };
+    expect((await createModel(request(copy))).status).toBe(201);
+    expect((await stored()).map(model => model.id)).toEqual([inUse.id, copy.id]);
+    await expect(changed(admission)).resolves.toBeUndefined();
+    await expect(call.finish()).resolves.toBeUndefined();
+  });
+
   it('still refuses to edit or delete a model while the call runs, and edits it once the call ends', async () => {
     await saveItem(StorageKey.MODELS, [inUse]);
     const call = startLongCall(inUse.id);
@@ -125,8 +137,9 @@ describe('adding a model while a model call runs', () => {
   });
 
   it.each([
-    ['shares a technical name', { name: inUse.name }],
     ['has a display name that is another model\'s technical name', { displayName: inUse.name }],
+    ['has a technical name that is another model\'s display name', { name: 'Lead' }],
+    ['has a technical name that is a fallback policy\'s alias', { name: policy.name }],
     ['has the id a fallback policy still lists', { id: 'missing-member' }],
   ])('waits for the call like an edit when the new model %s', async (_label, change) => {
     await saveItem(StorageKey.MODELS, [inUse, policy]);
@@ -192,7 +205,8 @@ describe('isIndependentAddition', () => {
     ['a new id and new names', added, true],
     ['an id already used', { ...added, id: other.id }, false],
     ['an id a fallback policy lists', { ...added, id: 'missing-member' }, false],
-    ['a technical name already used', { ...added, name: 'OPENAI/GPT-6' }, false],
+    ['a technical name an ordinary model already uses', { ...added, name: 'OPENAI/GPT-6' }, true],
+    ['a technical name that is a fallback policy\'s alias', { ...added, name: 'POLICY/LEAD' }, false],
     ['a display name already used', { ...added, displayName: ' reviewer ' }, false],
     ['a display name that is another model\'s technical name', { ...added, displayName: other.name }, false],
     ['a technical name that is another model\'s display name', { ...added, name: 'Lead' }, false],

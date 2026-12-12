@@ -239,6 +239,8 @@ class ModelService {
         model.displayName = normalizedDisplayName;
       }
 
+      if (!maySave(model, models)) return { success: false, error: 'The model catalog is busy' };
+
       // Encrypt the API key before persisting. A brand-new model's first save arrives here
       // with the plaintext key the user typed (or a "${global:VAR}" binding), so this is the
       // point that prevents an unencrypted key from being written to disk. A duplicate
@@ -251,7 +253,6 @@ class ModelService {
         ApiKey: await this.resolveApiKeyForSave(incoming.ApiKey, credentialSource?.ApiKey)
       };
 
-      if (!maySave(modelToSave, models)) return { success: false, error: 'The model catalog is busy' };
       await saveItem(StorageKey.MODELS, [...models, modelToSave]);
 
       return { success: true, model: modelToSave };

@@ -57,6 +57,8 @@ it('adds a new model while another process runs a model call, which stays curren
   await reader.request({ type: 'catalogGateEnter', mode: 'reader', token: 'long-call', modelId: ordinary.id });
 
   await expect(writer.request({ type: 'catalogAdd', model: added }, 5_000)).resolves.toEqual({ saved: true });
+  await expect(writer.request({ type: 'catalogAdd', model: { ...added, id: 'named-like-ordinary', name: ordinary.id } }))
+    .resolves.toEqual({ saved: false });
   await expect(reader.request({ type: 'catalogGateCheck', token: 'long-call' })).resolves.toEqual({ current: true });
   await expect(reader.request({ type: 'catalogAdmissionProbe', modelId: added.id }))
     .resolves.toMatchObject({ modelId: added.id });
