@@ -318,7 +318,7 @@ const LiveRunIndicator: React.FC<LiveRunIndicatorProps> = ({ liveStats, onStop, 
                 {summary.text}
               </Typography>
               {laneRows.map(lane => (
-                <LaneRow key={lane.laneIndex} lane={lane} onOpenLane={onOpenLane} />
+                <LaneRow key={lane.key} lane={lane} onOpenLane={onOpenLane} />
               ))}
             </Box>
           </Collapse>
@@ -402,7 +402,7 @@ const LiveRunIndicator: React.FC<LiveRunIndicatorProps> = ({ liveStats, onStop, 
             {summary.text}
           </Typography>
           {laneRows.map(lane => (
-            <LaneRow key={lane.laneIndex} lane={lane} onOpenLane={onOpenLane} />
+            <LaneRow key={lane.key} lane={lane} onOpenLane={onOpenLane} />
           ))}
         </Box>
       )}

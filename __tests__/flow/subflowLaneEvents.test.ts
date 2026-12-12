@@ -145,6 +145,29 @@ describe('lane identity on subflow boundary events (issue #157)', () => {
       expect(msg.laneTitle).toBeUndefined();
       expect(msg.laneConversationId).toBeUndefined();
     }
+    // One queue: every event of both lanes names the same laneRun.
+    expect(new Set(events.filter((e) => e.laneIndex !== undefined).map((e) => e.laneRun)).size).toBe(1);
+    expect(typeof events.find((e) => e.laneIndex !== undefined)?.laneRun).toBe('string');
+  });
+
+  it('gives every queue its own laneRun, so two one-job queues (background children) stay apart (#1749)', async () => {
+    respondingChild();
+
+    const events: Array<Record<string, unknown>> = [];
+    for (const subflowId of ['researcher', 'editor']) {
+      const node = makeNode();
+      const shared = makeShared({ emit: (e: Record<string, unknown>) => events.push(e) });
+      const prep = await node.prep(shared, makeParams({ parallelSubflowIds: [subflowId], concurrencyLimit: 1 }));
+      await node.execCore(prep);
+    }
+
+    const starts = events.filter((e) => e.type === 'subflow:start');
+    expect(starts.map((e) => [e.laneIndex, e.laneCount])).toEqual([[0, 1], [0, 1]]);
+    expect(new Set(starts.map((e) => e.laneRun)).size).toBe(2);
+    for (const start of starts) {
+      const own = events.filter((e) => e.laneRun === start.laneRun);
+      expect(own.map((e) => e.type)).toEqual(['subflow:start', 'message', 'subflow:done']);
+    }
   });
 
   it('saveConversation: false preserves stable live lane ids without making children persistent', async () => {

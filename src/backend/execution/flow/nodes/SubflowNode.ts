@@ -733,7 +733,7 @@ export async function resolveSubflowSessionKeys(
  * subflow:start / subflow:done — a raw child `run:done` on the parent channel
  * would terminate the parent's SSE streams mid-run, so that safeguard is
  * preserved PER LANE. When `lane` is provided (parallel fan-out, issue #102),
- * every forwarded event is additionally stamped with `laneIndex`/`laneCount` so
+ * every forwarded event is additionally stamped with `laneRun`/`laneIndex`/`laneCount` so
  * concurrent lanes stay separable in the live view; when it is omitted the
  * output is identical to the single-child behavior (no lane fields).
  */
@@ -744,6 +744,7 @@ function buildChildEmit(
   subflowId: string,
   subflowName: string | undefined,
   lane?: {
+    run: string;
     index: number;
     count: number;
     title?: string;
@@ -753,7 +754,7 @@ function buildChildEmit(
   },
 ): EmitFn | undefined {
   if (!parentEmit || !showSteps) return undefined;
-  const laneFields = lane ? { laneIndex: lane.index, laneCount: lane.count } : {};
+  const laneFields = lane ? { laneRun: lane.run, laneIndex: lane.index, laneCount: lane.count } : {};
   // Lane identity rides ONLY on the synthesized subflow:start / subflow:done
   // (both, so a late-joining client that missed start still gets label + link)
   // — never on every forwarded event.
@@ -1847,6 +1848,7 @@ async function runSubflowLanesAdmitted(
 ): Promise<SubflowNodeExecResult> {
     const lanes = prepResult.lanes ?? [];
     const laneCount = lanes.length;
+    const laneRun = crypto.randomUUID();
     const concurrencyLimit = subflowWorkerLimit(prepResult.concurrencyLimit);
     const joinSeparator = prepResult.joinSeparator ?? '\n\n';
     const errorStrategy = prepResult.errorStrategy ?? 'collect-all';
@@ -2046,6 +2048,7 @@ async function runSubflowLanesAdmitted(
         lane.subflowId,
         lane.subflowName,
         {
+          run: laneRun,
           index: lane.itemIndex ?? i,
           count: lane.itemCount ?? laneCount,
           title: laneTitle,
