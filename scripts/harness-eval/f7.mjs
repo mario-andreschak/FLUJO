@@ -137,8 +137,9 @@ export async function startF7Mcp(caseSet) {
 const text = (content) => (typeof content === 'string' ? content : Array.isArray(content)
   ? content.map((part) => part?.text ?? '').join('') : '');
 
-/** A tool's own name from FLUJO's offered name (`mcp_<tool>_<hash>`), or the name itself. */
-export const toolNameOf = (offered) => /^mcp_(.+)_[a-z0-9]+$/.exec(offered)?.[1] ?? offered;
+/** A tool's own name from FLUJO's offered name (`eval-f7_<tool>` or `mcp_<tool>_<hash>`), or the name itself. */
+export const toolNameOf = (offered) => (offered.startsWith(`${F7_SERVER_NAME}_`) ? offered.slice(F7_SERVER_NAME.length + 1)
+  : /^mcp_(.+)_[a-z0-9]+$/.exec(offered)?.[1] ?? offered);
 
 /**
  * What a run did, read from its saved conversation: the tools it called (by their own
@@ -245,9 +246,11 @@ export function f7OracleTurn(caseSet, request) {
 /** A loopback model that answers every request with `f7OracleTurn`, streamed or not. */
 export async function startF7Oracle(caseSet) {
   let requests = 0;
+  const offered = new Set();
   const server = http.createServer(async (request, response) => {
     try {
       const message = await readBody(request) ?? {};
+      for (const tool of message.tools ?? []) if (tool.function?.name) offered.add(tool.function.name);
       if (request.method === 'GET') {
         response.writeHead(200, { 'content-type': 'application/json' });
         response.end(JSON.stringify({ object: 'list', data: [{ id: 'oracle', object: 'model' }] }));
@@ -280,6 +283,8 @@ export async function startF7Oracle(caseSet) {
   return {
     baseUrl: `http://127.0.0.1:${server.address().port}/v1`,
     requests: () => requests,
+    /** Every tool name FLUJO offered the model, for a failure message. */
+    offered: () => [...offered],
     close: async () => { server.closeAllConnections?.(); await new Promise((resolve) => server.close(resolve)); },
   };
 }

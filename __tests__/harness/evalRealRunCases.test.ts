@@ -45,7 +45,7 @@ type F7Module = {
   f7Flows: (caseSet: unknown, modelId: string) => Flow[];
   f7FlowId: (flow: string, modelId: string) => string;
   startF7Mcp: (caseSet: unknown) => Promise<{ url: string; setCase: (item: F7Case) => void; calls: () => unknown[]; close: () => Promise<void> }>;
-  startF7Oracle: (caseSet: unknown) => Promise<{ baseUrl: string; close: () => Promise<void> }>;
+  startF7Oracle: (caseSet: unknown) => Promise<{ baseUrl: string; offered: () => string[]; close: () => Promise<void> }>;
   observeConversation: (messages: unknown[]) => Record<string, unknown>;
   scoreF7: (item: F7Case, observation: unknown) => { status: string };
   F7_SERVER_NAME: string;
@@ -114,7 +114,7 @@ describe('group F7, run for real', () => {
         await clearChatGoal(conversationId).catch(() => undefined);
       }
       const score = f7.scoreF7(item, observation);
-      if (score.status !== 'passed') failing.push(`${item.id}: ${JSON.stringify({ score, observation })}`);
+      if (score.status !== 'passed') failing.push(`${item.id}: ${JSON.stringify({ score, observation, offered: oracle?.offered() })}`);
       // F7-02's stand-in hands off only after FLUJO's reminder, so the drive-forward path ran.
       if (item.id === 'F7-02') expect(observation.nudges).toBe(1);
     }
