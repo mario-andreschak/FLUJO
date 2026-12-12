@@ -73,7 +73,7 @@ export function ProjectsPanel() {
   const removing = projects.find(project => project.path === removeTarget);
 
   return (
-    <Box data-chat-projects-panel sx={{ px: 1.5, pt: 1.2, pb: 0.6 }}>
+    <Box data-chat-projects-panel sx={{ px: 1, pt: 0.25, pb: 0.25 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
         <Button
           size="small"
@@ -82,7 +82,7 @@ export function ProjectsPanel() {
           aria-expanded={!collapsed}
           aria-label={collapsed ? t('projects.show') : t('projects.hide')}
           endIcon={collapsed ? <ExpandMoreRounded /> : <ExpandLessRounded />}
-          sx={{ flex: 1, justifyContent: 'flex-start', color: 'text.secondary', fontWeight: 760, letterSpacing: '.08em', fontSize: '0.72rem' }}
+          sx={{ flex: 1, minHeight: 24, py: 0, justifyContent: 'flex-start', color: 'text.secondary', fontWeight: 700, letterSpacing: '.08em', fontSize: '0.66rem' }}
         >
           {t('projects.title').toUpperCase()}
           {projects.length > 0 && <Box component="span" sx={{ ml: 0.8, fontWeight: 600 }}>{projects.length}</Box>}
@@ -98,7 +98,7 @@ export function ProjectsPanel() {
       {error && <Alert severity="error" onClose={() => setError(null)} sx={{ my: 0.8, wordBreak: 'break-word' }}>{error}</Alert>}
       <Collapse in={!collapsed}>
         {state && projects.length === 0 && (
-          <Typography variant="caption" color="text.secondary" component="p" sx={{ px: 1, pb: 0.8 }}>
+          <Typography variant="caption" color="text.secondary" component="p" sx={{ px: 1, pb: 0.5, fontSize: '0.68rem', lineHeight: 1.35 }}>
             {t('projects.empty')}
           </Typography>
         )}

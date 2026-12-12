@@ -79,55 +79,61 @@ export default function PageHeader({
           width: '100%',
           maxWidth,
           mx: 'auto',
-          px: { xs: 2, sm: 3, lg: 4 },
-          py: compact ? { xs: 1.8, sm: 2 } : { xs: 2.2, sm: 2.8 },
-          alignItems: { xs: 'flex-start', md: 'center' },
+          px: compact ? { xs: 1, sm: 1.5 } : { xs: 2, sm: 3, lg: 4 },
+          py: compact ? 0.5 : { xs: 1.4, sm: 1.75 },
+          minHeight: compact ? 40 : undefined,
+          alignItems: compact ? 'center' : { xs: 'flex-start', md: 'center' },
           justifyContent: 'space-between',
-          flexDirection: { xs: 'column', md: 'row' },
-          gap: 2,
+          flexDirection: compact ? 'row' : { xs: 'column', md: 'row' },
+          gap: compact ? 1 : 1.5,
         }}
       >
         <Stack
           data-page-header-heading
           direction="row"
-          spacing={1.5}
-          sx={{ alignItems: "center",  minWidth: 0 }}
+          spacing={compact ? 1 : 1.5}
+          sx={{ alignItems: "center",  minWidth: 0, '& > .MuiIconButton-root': compact ? { width: 30, height: 30 } : undefined }}
         >
           {leading}
-          {Icon && (
+          {Icon && !compact && (
             <Box
               data-page-header-icon
               aria-hidden="true"
               sx={{
                 display: 'grid',
-                width: compact ? 40 : 46,
-                height: compact ? 40 : 46,
+                width: 36,
+                height: 36,
                 flexShrink: 0,
                 placeItems: 'center',
                 border: `1px solid ${alpha(theme.palette.primary.main, 0.24)}`,
-                borderRadius: compact ? 2.8 : 3.2,
+                borderRadius: 1.25,
                 color: 'primary.light',
                 bgcolor: alpha(theme.palette.primary.main, 0.1),
                 boxShadow: `inset 0 1px 0 ${alpha(theme.palette.common.white, 0.08)}, 0 10px 30px ${alpha(theme.palette.primary.main, 0.12)}`,
               }}
             >
-              <Icon sx={{ fontSize: compact ? 21 : 24 }} />
+              <Icon sx={{ fontSize: 20 }} />
             </Box>
           )}
 
-          <Box data-page-header-title-block sx={{ minWidth: 0 }}>
+          <Box
+            data-page-header-title-block
+            sx={compact
+              ? { minWidth: 0, display: 'flex', alignItems: 'baseline', gap: 1 }
+              : { minWidth: 0 }}
+          >
             {(eyebrow || badge) && (
               <Stack
                 data-page-header-meta
                 direction="row"
                 spacing={1}
-                sx={{ alignItems: "center",  mb: 0.35 }}
+                sx={{ alignItems: "center",  mb: compact ? 0 : 0.35, flexShrink: 0 }}
               >
           {resolvedEyebrow && (
                   <Typography
                     sx={{
-                      color: 'primary.light',
-                      fontSize: '0.67rem',
+                      color: compact ? 'text.secondary' : 'primary.light',
+                      fontSize: compact ? '0.64rem' : '0.67rem',
                       fontWeight: 780,
                       letterSpacing: '0.13em',
                       textTransform: 'uppercase',
@@ -146,8 +152,11 @@ export default function PageHeader({
               sx={{
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
-                fontSize: compact ? '1.2rem' : undefined,
-                whiteSpace: { xs: 'normal', sm: 'nowrap' },
+                fontSize: compact ? '0.92rem' : undefined,
+                fontWeight: compact ? 650 : undefined,
+                flexShrink: compact ? 0 : undefined,
+                maxWidth: compact ? '60%' : undefined,
+                whiteSpace: compact ? 'nowrap' : { xs: 'normal', sm: 'nowrap' },
               }}
             >
             {resolvedTitle}
@@ -157,11 +166,11 @@ export default function PageHeader({
                 data-page-header-description
                 variant="body2"
                 color="text.secondary"
-                sx={{
-                  mt: 0.45,
-                  maxWidth: 720,
-                  textWrap: 'balance',
-                }}
+                noWrap={compact}
+                title={compact && typeof resolvedDescription === 'string' ? resolvedDescription : undefined}
+                sx={compact
+                  ? { minWidth: 0, fontSize: '0.75rem' }
+                  : { mt: 0.45, maxWidth: 720, textWrap: 'balance' }}
               >
               {resolvedDescription}
               </Typography>
@@ -174,7 +183,7 @@ export default function PageHeader({
             data-page-header-actions
             sx={{
               display: 'flex',
-              width: { xs: '100%', md: 'auto' },
+              width: compact ? 'auto' : { xs: '100%', md: 'auto' },
               flexShrink: 0,
               flexWrap: 'wrap',
               alignItems: 'center',

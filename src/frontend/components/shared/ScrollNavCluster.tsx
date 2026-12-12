@@ -73,12 +73,12 @@ export default function ScrollNavCluster({
   return (
     <Fade in={show} timeout={reducedMotion ? 0 : undefined} unmountOnExit>
       <Stack
-        spacing={1}
+        spacing={0.5}
         role="group"
         aria-label={t('scrollNav.group')}
         data-scroll-nav-cluster
         style={{ position: positionMode }}
-        sx={{ right: 24, bottom: 24, zIndex: 1200, ...sx }}
+        sx={{ right: 12, bottom: 12, zIndex: 1200, ...sx }}
       >
         {actions.map(action => {
           const label = labelFor(action);
@@ -93,6 +93,7 @@ export default function ScrollNavCluster({
               disabled={isDisabled}
               data-scroll-nav-action={action}
               onClick={() => onAction(action)}
+              sx={{ width: 30, height: 30, minHeight: 30, boxShadow: 2, '& .MuiSvgIcon-root': { fontSize: 18 } }}
             >
               {ICONS[action]}
             </Fab>

@@ -186,7 +186,7 @@ export function WorkspaceTabs({ variant = 'bar', onSwitch }: WorkspaceTabsProps)
             ? <CircularProgress size={12} color="inherit" />
             : <ExpandMoreRounded sx={{ fontSize: '1rem !important' }} />}
           sx={{
-            minHeight: 34,
+            minHeight: 30,
             width: isDrawer ? '100%' : 'auto',
             justifyContent: isDrawer ? 'space-between' : 'center',
             borderRadius: 2.2,

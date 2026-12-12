@@ -40,22 +40,23 @@ import InspectorModelBinding from './InspectorModelBinding';
 import GuidedAgentConnections, { type GuidedAgentConnection } from './GuidedAgentConnections';
 
 const InspectorSurface = styled(Paper)(({ theme }) => ({
-  width: 320,
-  minWidth: 320,
+  width: 300,
+  minWidth: 300,
   height: '100%',
   minHeight: 0,
   display: 'flex',
   flexDirection: 'column',
   overflow: 'hidden',
   border: `1px solid ${theme.palette.divider}`,
-  borderRadius: 16,
+  borderRadius: 10,
   backgroundColor: theme.palette.mode === 'dark'
     ? 'rgba(17, 22, 41, 0.9)'
     : 'rgba(255, 255, 255, 0.92)',
-  boxShadow: theme.palette.mode === 'dark'
-    ? '0 18px 55px rgba(0,0,0,.24)'
-    : '0 18px 55px rgba(49,45,99,.1)',
+  boxShadow: 'none',
   backdropFilter: 'blur(20px) saturate(140%)',
+  '& .MuiInputBase-input': { fontSize: '0.8rem' },
+  '& .MuiInputLabel-root': { fontSize: '0.8rem' },
+  '& .MuiFormHelperText-root': { fontSize: '0.68rem', marginInline: 2 },
   [theme.breakpoints.down('lg')]: {
     width: 286,
     minWidth: 286,
@@ -290,15 +291,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       elevation={0}
       aria-label={beginnerMode && selectedNode ? t('flows.inspector.stepSettings') : t('flows.inspector.agentSettings')}
     >
-      <Box sx={{ px: 1.5, pt: 1.25 }}>
+      <Box sx={{ px: 1.25, pt: 0.75 }}>
         <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", gap: 1 }}>
           <Box sx={{ minWidth: 0 }}>
-            <Typography variant="overline" color="text.secondary" sx={{ letterSpacing: '.12em' }}>
+            <Typography variant="overline" color="text.secondary" sx={{ letterSpacing: '.12em', fontSize: '0.6rem', lineHeight: 1.8 }}>
               {beginnerMode
                 ? selectedNode ? t('flows.inspector.editStep') : t('flows.inspector.agentSettings')
                 : t('flows.inspector.inspector')}
             </Typography>
-            <Typography variant="subtitle1" sx={{ fontWeight: 800 }} noWrap>
+            <Typography variant="subtitle1" sx={{ fontWeight: 700, fontSize: '0.88rem', lineHeight: 1.3 }} noWrap>
               {selectedNode ? selectedNode.data.label : flowName}
             </Typography>
           </Box>
@@ -316,7 +317,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             value={tab}
             onChange={(_event, value: InspectorTab) => setTab(value)}
             variant="fullWidth"
-            sx={{ mt: 0.5, minHeight: 38, '& .MuiTab-root': { minHeight: 38 } }}
+            sx={{ mt: 0.25, minHeight: 30, '& .MuiTab-root': { minHeight: 30, py: 0.25, fontSize: '0.78rem' } }}
           >
             <Tab value="node" label={t('flows.inspector.node')} disabled={!selectedNode} />
             <Tab value="flow" label={t('flows.inspector.flow')} />
@@ -326,9 +327,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
       <Divider />
 
-      <Box sx={{ p: 1.5, overflowY: 'auto', flex: 1 }}>
+      <Box sx={{ p: 1.25, overflowY: 'auto', flex: 1 }}>
         {tab === 'node' && selectedNode ? (
-          <Stack spacing={1.5}>
+          <Stack spacing={1}>
             <Stack direction="row" sx={{ alignItems: "center", gap: 1,  minWidth: 0 }}>
               <Chip
                 size="small"
@@ -366,7 +367,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 the variable-length connection sections further down. */}
             <Button
               data-tour="flow-full-settings"
-              variant={beginnerMode ? 'outlined' : 'contained'}
+              variant="outlined"
+              size="small"
               startIcon={<TuneRoundedIcon />}
               endIcon={<OpenInNewRoundedIcon />}
               onClick={() => {
@@ -401,7 +403,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   size="small"
                   fullWidth
                   multiline
-                  minRows={5}
+                  minRows={4}
                   maxRows={12}
                   value={promptTemplate}
                   onChange={(event) => setPromptTemplate(event.target.value)}
@@ -425,9 +427,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 />
                 {selectedNode.data.type === 'process' && onImprovePrompt && (
                   <Button
-                    variant="outlined"
+                    variant="text"
                     size="small"
-                    startIcon={improvingPrompt ? <CircularProgress size={16} /> : <AutoFixHighRoundedIcon />}
+                    sx={{ alignSelf: 'flex-start' }}
+                    startIcon={improvingPrompt ? <CircularProgress size={14} /> : <AutoFixHighRoundedIcon />}
                     disabled={improvingPrompt}
                     onClick={() => { void improvePrompt(); }}
                   >
@@ -443,14 +446,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             {!beginnerMode && nodeSummary.length > 0 && (
               <Box
                 sx={(theme) => ({
-                  p: 1.25,
-                  borderRadius: 2.5,
+                  px: 1,
+                  py: 0.75,
+                  borderRadius: 1,
                   border: `1px solid ${theme.palette.divider}`,
-                  bgcolor: alpha(theme.palette.primary.main, 0.05),
+                  bgcolor: alpha(theme.palette.primary.main, 0.04),
                 })}
               >
                 {nodeSummary.map((item) => (
-                  <Stack key={item.label} direction="row" sx={{ justifyContent: "space-between", gap: 1, mb: 0.5 }}>
+                  <Stack key={item.label} direction="row" sx={{ justifyContent: "space-between", gap: 1, mb: 0.25 }}>
                     <Typography variant="caption" color="text.secondary">{item.label}</Typography>
                     <Typography variant="caption" sx={{ fontWeight: 700 }} noWrap>{item.value}</Typography>
                   </Stack>
@@ -521,30 +525,35 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 />
               )}
 
-            {selectedNode.data.type === 'process' && onSuggestTools && (
-              <Button
-                variant="contained"
-                startIcon={<AutoAwesomeRoundedIcon />}
-                onClick={() => {
-                  const updatedNode = commitNode();
-                  if (updatedNode) onSuggestTools(updatedNode);
-                }}
-              >
-                {t('flows.inspector.suggestTools')}
-              </Button>
-            )}
-
-            {selectedNode.data.type === 'process' && onSuggestAgents && (
-              <Button
-                variant="contained"
-                startIcon={<AutoAwesomeRoundedIcon />}
-                onClick={() => {
-                  const updatedNode = commitNode();
-                  if (updatedNode) onSuggestAgents(updatedNode);
-                }}
-              >
-                {t('flows.inspector.suggestAgents')}
-              </Button>
+            {selectedNode.data.type === 'process' && (onSuggestTools || onSuggestAgents) && (
+              <Stack direction="row" sx={{ gap: 0.75, flexWrap: 'wrap' }}>
+                {onSuggestTools && (
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    startIcon={<AutoAwesomeRoundedIcon />}
+                    onClick={() => {
+                      const updatedNode = commitNode();
+                      if (updatedNode) onSuggestTools(updatedNode);
+                    }}
+                  >
+                    {t('flows.inspector.suggestTools')}
+                  </Button>
+                )}
+                {onSuggestAgents && (
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    startIcon={<AutoAwesomeRoundedIcon />}
+                    onClick={() => {
+                      const updatedNode = commitNode();
+                      if (updatedNode) onSuggestAgents(updatedNode);
+                    }}
+                  >
+                    {t('flows.inspector.suggestAgents')}
+                  </Button>
+                )}
+              </Stack>
             )}
 
             {/* Technical details are the LAST actionable option for a selected
@@ -571,7 +580,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </Typography>
           </Stack>
         ) : (
-          <Stack spacing={1.5}>
+          <Stack spacing={1}>
             <Stack direction="row" sx={{ gap: 1, alignItems: "center" }}>
               <SettingsSuggestRoundedIcon color="primary" fontSize="small" />
               <Box>

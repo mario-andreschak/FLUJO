@@ -1,4 +1,4 @@
-import { alpha, type Theme } from '@mui/material/styles';
+import type { Theme } from '@mui/material/styles';
 
 import { flowNodeColors } from '@/frontend/utils/flowPaletteTokens';
 import type { ConversationOriginKey } from './conversationOrigin';
@@ -45,15 +45,4 @@ export function conversationStatusColor(
     case 'error': return theme.palette.error.main;
     default: return theme.palette.text.disabled;
   }
-}
-
-/** A restrained 90/10 surface split: invocation origin first, current status second. */
-export function conversationCardSplitBackground(
-  originColor: string,
-  statusColor: string,
-  strength: number,
-): string {
-  const origin = alpha(originColor, strength);
-  const status = alpha(statusColor, strength);
-  return `linear-gradient(90deg, ${origin} 0%, ${origin} 90%, ${status} 90%, ${status} 100%)`;
 }

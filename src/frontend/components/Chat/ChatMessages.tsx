@@ -32,6 +32,7 @@ import {
   DialogContentText,
   DialogActions,
 } from '@mui/material';
+import { alpha } from '@mui/material/styles';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
@@ -1046,10 +1047,10 @@ export const ToolCallTimeline: React.FC<{
   const expandedPair = expandedPairIndex >= 0 ? pairs[expandedPairIndex] : undefined;
 
   return (
-    <Box sx={{ mt: 1, pt: 1, borderTop: '1px solid', borderColor: 'divider' }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', color: 'primary.main', mb: 1 }}>
-        <HandymanIcon fontSize="small" sx={{ mr: 1 }} />
-        <Typography variant="body2">
+    <Box sx={{ mt: 0.75, pt: 0.75, borderTop: '1px solid', borderColor: 'divider' }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', color: 'primary.main', mb: 0.5 }}>
+        <HandymanIcon sx={{ mr: 0.75, fontSize: 15 }} />
+        <Typography variant="caption" sx={{ fontWeight: 600 }}>
           {tp('chat.messages.toolUsed', pairs.length)}
         </Typography>
       </Box>
@@ -1286,7 +1287,7 @@ const MessageBubble = React.memo<MessageBubbleProps>(function MessageBubble({
         // accessibility/search semantics.
         contentVisibility: 'auto',
         contain: 'layout paint style',
-        containIntrinsicSize: '0 140px',
+        containIntrinsicSize: '0 80px',
         display: 'flex',
         flexDirection: 'column',
         alignItems: isHumanMessage ? 'flex-end' : 'flex-start',
@@ -1306,11 +1307,23 @@ const MessageBubble = React.memo<MessageBubbleProps>(function MessageBubble({
         }),
       }}
     >
-      <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', mb: 0.5 }}>
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 0.5,
+          mb: 0.25,
+          minHeight: 22,
+          '& .MuiChip-root': { height: 18, mr: 0 },
+          '& .MuiIconButton-root': { width: 22, height: 22, p: 0.25, ml: 0 },
+          '& .MuiIconButton-root .MuiSvgIcon-root': { fontSize: 15 },
+        }}
+      >
         <Typography
           variant="caption"
           color="text.secondary"
-          sx={{ mr: 1, overflowWrap: 'anywhere' }}
+          sx={{ mr: 0.5, overflowWrap: 'anywhere', fontSize: '0.7rem' }}
           title={agentMessage?.senderConversationId ?? triggerEvent?.executionName}
         >
           {senderLabel} • {typeof message.timestamp === 'number' && !Number.isNaN(message.timestamp)
@@ -1402,46 +1415,37 @@ const MessageBubble = React.memo<MessageBubbleProps>(function MessageBubble({
       </Box>
 
       <Paper
-        elevation={1}
+        elevation={0}
         sx={(theme) => ({
-          p: 2,
-          maxWidth: '75vw', // Set max width to 75% of viewport width
-          borderRadius: 2,
+          px: 1.5,
+          py: 1,
+          maxWidth: isHumanMessage ? '88%' : '100%',
+          borderRadius: 1.25,
+          border: '1px solid',
           // Markdown links read the `--flujo-link-color` var. Accent-filled
           // bubbles (user / system) can't carry a brand tint - a violet link on
           // the violet user bubble was ~1.05:1 contrast in the light modern
           // theme - so there links inherit the bubble's contrast text color and
           // stay recognizable via the underline. Neutral paper bubbles keep a
           // brand-tinted link that actually contrasts with the surface.
-          ...markdownLinkVars(theme, !hasNeutralBubble),
+          ...markdownLinkVars(theme, !hasNeutralBubble && !isHumanMessage),
           bgcolor: isHumanMessage
-            ? 'primary.light'
+            ? alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.14 : 0.06)
             : hasNeutralBubble
               ? 'background.paper'
               : 'info.light',
-          color: isHumanMessage
-            ? 'primary.contrastText'
-            : hasNeutralBubble
-              ? 'text.primary'
-              : 'info.contrastText',
+          color: isHumanMessage || hasNeutralBubble ? 'text.primary' : 'info.contrastText',
           position: 'relative',
-          borderLeft: message.role === 'tool' ? '4px solid' : 'none',
-          borderColor: message.role === 'tool' ? 'grey.400' : 'transparent',
+          borderLeftWidth: message.role === 'tool' ? 3 : 1,
+          borderColor: isHumanMessage
+            ? alpha(theme.palette.primary.main, 0.2)
+            : message.role === 'tool' ? 'grey.400' : 'divider',
           // Dim + outline the bubble whose content is being edited in the input.
           opacity: isBeingEdited ? 0.55 : 1,
           outline: isBeingEdited ? '2px dashed' : 'none',
           outlineColor: 'warning.main',
           overflowWrap: 'break-word', // Ensure long words break
           wordBreak: 'break-word', // Ensure words break correctly
-          // The default white-on-violet selection is effectively invisible on
-          // the modern light user bubble. Reverse those colors locally so the
-          // selected range has a clear light block and dark-violet text.
-          ...(isHumanMessage && {
-            ':root.modern-theme:not(.dark-theme) & ::selection': {
-              color: theme.palette.primary.dark,
-              backgroundColor: theme.palette.common.white,
-            },
-          }),
           // NOTE: do NOT set white-space: pre-wrap here. react-markdown emits
           // literal "\n" text nodes *between* block elements; a pre-wrap
           // container renders those as visible blank lines on top of the
@@ -1523,8 +1527,9 @@ const MessageBubble = React.memo<MessageBubbleProps>(function MessageBubble({
           // Restyled (issue #134): a proper outlined chip instead of small grey
           // italic text, so a routing handoff reads as a distinct, compact
           // element rather than looking like an error/aside.
+          if (allHandoffs.length === 0) return null;
           return (
-            <Box sx={{ mt: 1, display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
+            <Box sx={{ mt: 0.75, display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
               {allHandoffs.map((toolCall, hIndex) => (
                 <Chip
                   key={toolCall.id || `handoff-${message.id}-${hIndex}`}
@@ -2049,7 +2054,7 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
   }, [activeMessageId, messages]);
 
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
       {/* Older messages are kept out of the DOM until requested */}
       {(hiddenCount > 0 || hasEarlierMessages) && (
         <Box sx={{ display: 'flex', justifyContent: 'center' }}>

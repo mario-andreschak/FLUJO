@@ -226,11 +226,11 @@ export function createAppTheme(mode: PaletteMode): Theme {
       },
     },
     shape: {
-      borderRadius: 14,
+      borderRadius: 8,
     },
     typography: {
       fontFamily: 'var(--font-geist-sans), Inter, ui-sans-serif, system-ui, -apple-system, sans-serif',
-      fontSize: 14,
+      fontSize: 13,
       h1: {
         fontSize: 'clamp(2.6rem, 6vw, 5.5rem)',
         fontWeight: 780,
@@ -256,13 +256,13 @@ export function createAppTheme(mode: PaletteMode): Theme {
         letterSpacing: '-0.028em',
       },
       h5: {
-        fontSize: '1.35rem',
+        fontSize: '1.15rem',
         fontWeight: 700,
         lineHeight: 1.24,
         letterSpacing: '-0.022em',
       },
       h6: {
-        fontSize: '1.05rem',
+        fontSize: '0.95rem',
         fontWeight: 680,
         lineHeight: 1.35,
         letterSpacing: '-0.012em',
@@ -275,10 +275,10 @@ export function createAppTheme(mode: PaletteMode): Theme {
         letterSpacing: '-0.01em',
       },
       body1: {
-        lineHeight: 1.62,
+        lineHeight: 1.5,
       },
       body2: {
-        lineHeight: 1.55,
+        lineHeight: 1.45,
       },
       caption: {
         fontSize: '0.74rem',
@@ -346,9 +346,9 @@ export function createAppTheme(mode: PaletteMode): Theme {
         },
         styleOverrides: {
           root: ({ theme }) => ({
-            minHeight: 40,
-            paddingInline: 16,
-            borderRadius: 12,
+            minHeight: 32,
+            paddingInline: 12,
+            borderRadius: 8,
             textTransform: 'none',
             transition: 'transform 180ms ease, box-shadow 180ms ease, background-color 180ms ease, border-color 180ms ease',
             '&:active': {
@@ -390,18 +390,23 @@ export function createAppTheme(mode: PaletteMode): Theme {
               },
             },
           }),
+          sizeSmall: {
+            minHeight: 28,
+            paddingInline: 9,
+            borderRadius: 7,
+          },
           sizeLarge: {
-            minHeight: 48,
-            paddingInline: 22,
-            borderRadius: 14,
-            fontSize: '0.95rem',
+            minHeight: 38,
+            paddingInline: 16,
+            borderRadius: 10,
+            fontSize: '0.88rem',
           },
         },
       },
       MuiPaper: {
         styleOverrides: {
           root: {
-            borderRadius: 18,
+            borderRadius: 12,
             backgroundColor: colors.surface,
             backgroundImage: 'none',
           },
@@ -423,7 +428,7 @@ export function createAppTheme(mode: PaletteMode): Theme {
           root: {
             overflow: 'hidden',
             border: `1px solid ${colors.border}`,
-            borderRadius: 18,
+            borderRadius: 12,
             backgroundColor: colors.surface,
             backgroundImage: isDark
               ? 'linear-gradient(150deg, rgba(255,255,255,0.028), transparent 42%)'
@@ -446,8 +451,8 @@ export function createAppTheme(mode: PaletteMode): Theme {
       MuiOutlinedInput: {
         styleOverrides: {
           root: {
-            minHeight: 42,
-            borderRadius: 12,
+            minHeight: 34,
+            borderRadius: 8,
             backgroundColor: alpha(colors.surfaceRaised, isDark ? 0.6 : 0.74),
             transition: 'box-shadow 180ms ease, background-color 180ms ease',
             '& .MuiOutlinedInput-notchedOutline': {
@@ -489,7 +494,7 @@ export function createAppTheme(mode: PaletteMode): Theme {
         styleOverrides: {
           paper: {
             border: `1px solid ${colors.border}`,
-            borderRadius: 24,
+            borderRadius: 16,
             // Dialog text must keep its contrast regardless of the page behind it.
             backgroundColor: colors.surface,
             boxShadow: liftedShadow,
@@ -499,7 +504,7 @@ export function createAppTheme(mode: PaletteMode): Theme {
       MuiDialogTitle: {
         styleOverrides: {
           root: {
-            padding: '24px 24px 10px',
+            padding: '16px 20px 8px',
             fontWeight: 720,
             letterSpacing: '-0.025em',
           },
@@ -521,22 +526,22 @@ export function createAppTheme(mode: PaletteMode): Theme {
           paper: {
             marginTop: 8,
             border: `1px solid ${colors.border}`,
-            borderRadius: 15,
+            borderRadius: 10,
             backgroundColor: colors.surfaceRaised,
             backgroundImage: 'none',
             boxShadow: liftedShadow,
             backdropFilter: 'blur(24px) saturate(140%)',
           },
           list: {
-            padding: 7,
+            padding: 4,
           },
         },
       },
       MuiMenuItem: {
         styleOverrides: {
           root: {
-            minHeight: 40,
-            borderRadius: 9,
+            minHeight: 32,
+            borderRadius: 6,
             '&.Mui-selected': {
               backgroundColor: alpha(primary, 0.14),
               '&:hover': {
@@ -574,16 +579,17 @@ export function createAppTheme(mode: PaletteMode): Theme {
       MuiChip: {
         styleOverrides: {
           root: {
-            height: 30,
-            borderRadius: 9,
-            fontWeight: 650,
+            height: 24,
+            borderRadius: 6,
+            fontWeight: 600,
           },
         },
       },
       MuiIconButton: {
         styleOverrides: {
           root: {
-            borderRadius: 11,
+            padding: 6,
+            borderRadius: 8,
             transition: 'transform 160ms ease, background-color 160ms ease, color 160ms ease',
             '&:hover': {
               backgroundColor: alpha(primary, 0.1),
@@ -599,10 +605,10 @@ export function createAppTheme(mode: PaletteMode): Theme {
       MuiTabs: {
         styleOverrides: {
           root: {
-            minHeight: 42,
+            minHeight: 34,
           },
           indicator: {
-            height: 3,
+            height: 2,
             borderRadius: '3px 3px 0 0',
             backgroundImage: `linear-gradient(90deg, ${primary}, ${secondary})`,
           },
@@ -612,8 +618,8 @@ export function createAppTheme(mode: PaletteMode): Theme {
         styleOverrides: {
           root: {
             minWidth: 0,
-            minHeight: 42,
-            padding: '8px 14px',
+            minHeight: 34,
+            padding: '6px 12px',
             color: colors.textSecondary,
             fontWeight: 640,
             textTransform: 'none',
@@ -628,11 +634,11 @@ export function createAppTheme(mode: PaletteMode): Theme {
           root: {
             alignItems: 'center',
             border: '1px solid currentColor',
-            borderRadius: 14,
+            borderRadius: 10,
             backgroundImage: 'none',
           },
           message: {
-            paddingBlock: 7,
+            paddingBlock: 4,
           },
         },
       },
@@ -641,7 +647,7 @@ export function createAppTheme(mode: PaletteMode): Theme {
           root: {
             overflow: 'hidden',
             border: `1px solid ${colors.border}`,
-            borderRadius: '16px !important',
+            borderRadius: '10px !important',
             backgroundColor: colors.surface,
             boxShadow: 'none',
             '&::before': {
@@ -660,16 +666,16 @@ export function createAppTheme(mode: PaletteMode): Theme {
       MuiAccordionSummary: {
         styleOverrides: {
           root: {
-            minHeight: 58,
-            paddingInline: 18,
+            minHeight: 40,
+            paddingInline: 12,
             '&.Mui-expanded': {
-              minHeight: 58,
+              minHeight: 40,
             },
           },
           content: {
-            marginBlock: 12,
+            marginBlock: 8,
             '&.Mui-expanded': {
-              marginBlock: 12,
+              marginBlock: 8,
             },
           },
         },
@@ -677,8 +683,8 @@ export function createAppTheme(mode: PaletteMode): Theme {
       MuiListItemButton: {
         styleOverrides: {
           root: {
-            minHeight: 42,
-            borderRadius: 11,
+            minHeight: 32,
+            borderRadius: 7,
             '&.Mui-selected': {
               backgroundColor: alpha(primary, 0.14),
               '&:hover': {

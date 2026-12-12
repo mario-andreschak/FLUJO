@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo } from 'react';
+import { useInterval } from '@/frontend/hooks/timing';
 import { isRepeatClick } from '@/frontend/utils/repeatClick';
 import {
   Box,
@@ -45,7 +46,6 @@ import ExtensionRoundedIcon from '@mui/icons-material/ExtensionRounded';
 import AutoAwesomeRoundedIcon from '@mui/icons-material/AutoAwesomeRounded';
 import GroupsRoundedIcon from '@mui/icons-material/GroupsRounded';
 import HelpOutlineRoundedIcon from '@mui/icons-material/HelpOutlineRounded';
-import AccessTimeRoundedIcon from '@mui/icons-material/AccessTimeRounded';
 import LinkOffRoundedIcon from '@mui/icons-material/LinkOffRounded';
 import FilterListRoundedIcon from '@mui/icons-material/FilterListRounded';
 import UnfoldMoreRoundedIcon from '@mui/icons-material/UnfoldMoreRounded';
@@ -76,7 +76,6 @@ import { useTheme as useAppTheme } from '@/frontend/contexts/ThemeContext';
 import { getConversationOrigin } from './conversationOrigin';
 import type { ConversationOriginKey } from './conversationOrigin';
 import {
-  conversationCardSplitBackground,
   conversationOriginColor,
   conversationStatusColor,
 } from './conversationCardPalette';
@@ -133,6 +132,8 @@ interface ChatHistoryProps {
 }
 
 type GroupMode = 'none' | 'date' | 'flow' | 'origin' | 'wave' | 'chain';
+const RECENT_WEEKDAY_MS = 6 * 24 * 60 * 60 * 1000;
+
 type StatusFilter = 'all' | NonNullable<ConversationListItem['status']>;
 type DateFilter = 'all' | 'today' | '7d' | '30d';
 type SearchDimension = 'title' | 'content';
@@ -392,13 +393,24 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
   }, [currentSearchPage, isLoadingMoreSearch, originFilter, searchDimension, searchKey, trimmedSearch]);
 
   // Format date for display
-  const formatTimestamp = (timestamp: number) =>
+  const [now, setNow] = React.useState<number>(() => Date.now());
+  useInterval(() => setNow(Date.now()), 60_000);
+
+  const formatFullTimestamp = (timestamp: number) =>
     formatLocalizedDate(timestamp, {
       month: 'short',
       day: 'numeric',
       hour: '2-digit',
       minute: '2-digit'
     });
+
+  const formatTimestamp = (timestamp: number) => {
+    if (new Date(timestamp).toDateString() === new Date(now).toDateString()) {
+      return formatLocalizedDate(timestamp, { hour: '2-digit', minute: '2-digit' });
+    }
+    if (now - timestamp < RECENT_WEEKDAY_MS) return formatLocalizedDate(timestamp, { weekday: 'short' });
+    return formatLocalizedDate(timestamp, { month: 'short', day: 'numeric' });
+  };
 
   const statusLabel = (status: StatusFilter) => ({
     all: t('chat.status.any'),
@@ -782,9 +794,8 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
     const OriginIcon = ORIGIN_ICONS[origin.key];
     const originColor = conversationOriginColor(origin.key, muiTheme);
     const statusColor = conversationStatusColor(conversation.status, muiTheme);
-    const surfaceStrength = selected
-      ? (muiTheme.palette.mode === 'dark' ? 0.38 : 0.3)
-      : (muiTheme.palette.mode === 'dark' ? 0.3 : 0.23);
+    const live = conversation.status === 'running' || conversation.status === 'awaiting_tool_approval';
+    const metaTextSx = { display: 'inline-flex', alignItems: 'center', gap: 0.4, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' } as const;
 
     return (
       <ListItem
@@ -798,17 +809,17 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
         secondaryAction={
           <Box
             className="conversation-card-actions"
-            sx={modern ? {
+            sx={{
               display: 'flex',
               zIndex: 2,
-              gap: 0.25,
-              opacity: selected ? 1 : 0,
-              transition: 'opacity 160ms ease',
-              bgcolor: alpha(muiTheme.palette.background.paper, 0.72),
-              borderRadius: 2,
-              backdropFilter: 'blur(12px)',
-              '& .MuiIconButton-root': { width: 30, height: 30 },
-            } : { display: 'flex' }}
+              gap: 0.1,
+              opacity: 0,
+              transition: 'opacity 140ms ease',
+              bgcolor: alpha(muiTheme.palette.background.paper, 0.9),
+              borderRadius: 1,
+              '& .MuiIconButton-root': { width: 24, height: 24, p: 0.25 },
+              '& .MuiSvgIcon-root': { fontSize: 15 },
+            }}
           >
             <Tooltip title={pinLabel}>
               <IconButton
@@ -856,70 +867,42 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
                 }}
               >
                 {deleteLookupId === conversation.id
-                  ? <CircularProgress size={16} />
+                  ? <CircularProgress size={14} />
                   : <ActionIcon.Delete fontSize="small" />}
               </IconButton>
             </Tooltip>
           </Box>
         }
-        sx={modern ? {
+        sx={{
           // Keep the 50-row hierarchy searchable and scrollable without paying
-          // layout/paint costs for cards far outside the sidebar viewport.
+          // layout/paint costs for rows far outside the sidebar viewport.
           contentVisibility: 'auto',
           contain: 'layout paint style',
-          containIntrinsicSize: '0 104px',
+          containIntrinsicSize: '0 40px',
           position: 'relative',
-          mb: 0.9,
-          border: '1px solid',
-          borderColor: selected
-            ? alpha(originColor, 0.68)
-            : alpha(originColor, 0.32),
-          borderRadius: 2.5,
+          mb: 0.25,
+          borderRadius: 1,
           overflow: 'hidden',
-          opacity: 1,
-          bgcolor: alpha(muiTheme.palette.background.paper, muiTheme.palette.mode === 'dark' ? 0.72 : 0.82),
-          backgroundImage: conversationCardSplitBackground(originColor, statusColor, surfaceStrength),
-          boxShadow: selected
-            ? `0 10px 30px ${alpha(originColor, 0.24)}`
-            : `0 5px 20px ${alpha(originColor, muiTheme.palette.mode === 'dark' ? 0.12 : 0.08)}`,
-          transition: 'transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease',
+          bgcolor: selected ? alpha(muiTheme.palette.primary.main, modern ? 0.12 : 0.08) : 'transparent',
+          transition: 'background-color 140ms ease',
           '&::before': {
             content: '""',
             position: 'absolute',
-            inset: '10px auto 10px 0',
-            width: selected ? 4 : 3,
-            borderRadius: '0 4px 4px 0',
+            inset: '8px auto 8px 0',
+            width: 3,
+            borderRadius: '0 3px 3px 0',
             bgcolor: originColor,
-          },
-          '&::after': {
-            content: '""',
-            position: 'absolute',
-            zIndex: 0,
-            top: 0,
-            bottom: 0,
-            left: '90%',
-            width: 1,
-            bgcolor: alpha(statusColor, 0.5),
-            pointerEvents: 'none',
+            opacity: selected ? 1 : 0.75,
           },
           '&:hover': {
-            transform: 'translateY(-1px)',
-            borderColor: alpha(originColor, 0.58),
-            boxShadow: `0 10px 28px ${alpha(originColor, muiTheme.palette.mode === 'dark' ? 0.2 : 0.14)}`,
+            bgcolor: alpha(muiTheme.palette.primary.main, selected ? 0.16 : 0.05),
             '& .conversation-card-actions': { opacity: 1 },
           },
           '&:focus-within .conversation-card-actions': { opacity: 1 },
           '@media (hover: none)': { '& .conversation-card-actions': { opacity: 1 } },
-          // The row button is deliberately raised above the decorative card
-          // layers. Raise MUI's absolutely-positioned secondary-action wrapper
-          // one step further so it remains the pointer target over that button.
-          '& > .MuiListItemSecondaryAction-root': { zIndex: 2 },
-        } : {
-          contentVisibility: 'auto',
-          contain: 'layout paint style',
-          containIntrinsicSize: '0 88px',
-          opacity: selected ? 1 : 0.7,
-          '& > .MuiListItemSecondaryAction-root': { zIndex: 2 },
+          // Raise MUI's absolutely-positioned secondary-action wrapper above
+          // the row button so it remains the pointer target over it.
+          '& > .MuiListItemSecondaryAction-root': { zIndex: 2, right: 6 },
         }}
       >
         <ListItemButton
@@ -933,88 +916,99 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
           sx={{
             position: 'relative',
             zIndex: 1,
-            px: modern ? 1.5 : 2,
-            pr: stoppable ? 17 : 13,
-            py: modern ? 1.25 : 1,
-            alignItems: 'flex-start',
+            minHeight: 0,
+            pl: 1.25,
+            pr: 1,
+            py: 0.45,
             borderRadius: 'inherit',
-            '&.Mui-selected': { bgcolor: 'transparent' },
-            '&.Mui-selected:hover': { bgcolor: alpha(muiTheme.palette.primary.main, 0.04) },
+            '&.Mui-selected, &.Mui-selected:hover, &:hover': { bgcolor: 'transparent' },
           }}
         >
           <ListItemText
             sx={{ my: 0, minWidth: 0 }}
             primary={
-              <Box sx={{ display: 'flex', alignItems: 'center' }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+                <Box
+                  component="span"
+                  aria-hidden="true"
+                  sx={{
+                    width: 7,
+                    height: 7,
+                    flexShrink: 0,
+                    borderRadius: '50%',
+                    bgcolor: statusColor,
+                    boxShadow: live ? `0 0 0 3px ${alpha(statusColor, 0.2)}` : 'none',
+                  }}
+                />
                 <Tooltip title={conversation.title} enterDelay={500}>
                   <Typography
                     component="span"
-                    sx={{ fontWeight: selected ? 760 : modern ? 650 : 'normal',
-                      // Allow the title to wrap to two lines with an
-                      // ellipsis (issue #134) instead of the old single-
-                      // line clamp, so longer generated titles are
-                      // readable; the tooltip shows the full title.
-                      display: '-webkit-box',
-                      WebkitLineClamp: 2,
-                      WebkitBoxOrient: 'vertical',
+                    sx={{
+                      flex: 1,
+                      minWidth: 0,
                       overflow: 'hidden',
-                      wordBreak: 'break-word',
-                      fontSize: modern ? '0.9rem' : undefined,
-                      lineHeight: modern ? 1.35 : undefined,
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                      fontSize: '0.8rem',
+                      lineHeight: 1.35,
+                      fontWeight: selected ? 650 : 520,
+                      color: selected ? 'primary.main' : 'text.primary',
                     }}
                   >
                     {conversation.title}
                   </Typography>
                 </Tooltip>
+                <Typography
+                  component="span"
+                  title={formatFullTimestamp(conversation.updatedAt)}
+                  sx={{ flexShrink: 0, whiteSpace: 'nowrap', fontSize: '0.68rem', color: 'text.secondary' }}
+                >
+                  {formatTimestamp(conversation.updatedAt)}
+                </Typography>
               </Box>
             }
             secondary={
               <Box
                 component="span"
-                sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mt: 0.8, flexWrap: 'wrap' }}
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 0.9,
+                  minWidth: 0,
+                  pl: '13px',
+                  mt: 0.1,
+                  overflow: 'hidden',
+                  whiteSpace: 'nowrap',
+                  fontSize: '0.7rem',
+                  lineHeight: 1.3,
+                  color: 'text.secondary',
+                }}
               >
+                {/* Which flow this conversation used (issue #147) — hidden when
+                    grouping by flow to avoid redundancy with the section header. */}
+                {groupMode !== 'flow' && (
+                  <Tooltip title={isQuickChat ? t('chat.history.quickNoAgent') : isPersona ? t('chat.history.personaNamed', { persona: meta.label }) : t('chat.history.agentNamed', { agent: meta.label })}>
+                    <Box component="span" sx={{ ...metaTextSx, color: isQuickChat ? 'secondary.main' : undefined }}>
+                      {isQuickChat && <BoltIcon sx={{ fontSize: 12 }} />}
+                      <span>{meta.label}</span>
+                    </Box>
+                  </Tooltip>
+                )}
                 {groupMode !== 'origin' && (
                   <Tooltip
                     title={`${localizedOriginDescription}${origin.inferred ? ` (${t('chat.history.inferred')})` : ''}`}
                   >
-                    <Chip
-                      icon={<OriginIcon />}
-                      label={localizedOriginLabel}
-                      size="small"
-                      variant="outlined"
-                      sx={{
-                        height: modern ? 22 : 20,
-                        color: modern ? originColor : undefined,
-                        borderColor: modern ? alpha(originColor, 0.72) : undefined,
-                        bgcolor: modern ? alpha(originColor, 0.13) : undefined,
-                        '& .MuiChip-icon': { fontSize: 14, color: modern ? originColor : undefined },
-                        '& .MuiChip-label': {
-                          px: 0.75,
-                          fontSize: '0.68rem',
-                          fontWeight: modern ? 700 : 500,
-                        },
-                      }}
-                    />
+                    <Box component="span" sx={{ ...metaTextSx, flexShrink: 0, color: originColor }}>
+                      <OriginIcon sx={{ fontSize: 12 }} />
+                      <span>{localizedOriginLabel}</span>
+                    </Box>
                   </Tooltip>
                 )}
                 {conversation.sessionKey && (
                   <Tooltip title={t('chat.history.session', { key: conversation.sessionKey })}>
-                    <Chip
-                      label={t('chat.history.session', { key: conversation.sessionKey })}
-                      size="small"
-                      variant="outlined"
-                      sx={{
-                        minWidth: 0,
-                        maxWidth: '100%',
-                        height: modern ? 22 : 20,
-                        '& .MuiChip-label': {
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          px: 0.75,
-                          fontSize: '0.68rem',
-                        },
-                      }}
-                    />
+                    <Box component="span" sx={metaTextSx}>
+                      {t('chat.history.session', { key: conversation.sessionKey })}
+                    </Box>
                   </Tooltip>
                 )}
                 {/* Parent chain unresolved in this view (paginated off the page,
@@ -1023,64 +1017,12 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
                     from a genuine top-level automation/user chat. */}
                 {detached && (
                   <Tooltip title={t('chat.chain.detachedHelp')}>
-                    <Chip
-                      icon={<LinkOffRoundedIcon />}
-                      label={t('chat.chain.detached')}
-                      size="small"
-                      variant="outlined"
-                      sx={{
-                        height: modern ? 22 : 20,
-                        color: muiTheme.palette.text.secondary,
-                        borderColor: alpha(muiTheme.palette.text.secondary, 0.45),
-                        borderStyle: 'dashed',
-                        '& .MuiChip-icon': { fontSize: 14, color: muiTheme.palette.text.secondary },
-                        '& .MuiChip-label': {
-                          px: 0.75,
-                          fontSize: '0.68rem',
-                          fontWeight: modern ? 700 : 500,
-                        },
-                      }}
-                    />
+                    <Box component="span" sx={{ ...metaTextSx, flexShrink: 0, fontStyle: 'italic' }}>
+                      <LinkOffRoundedIcon sx={{ fontSize: 12 }} />
+                      <span>{t('chat.chain.detached')}</span>
+                    </Box>
                   </Tooltip>
                 )}
-                {/* Which flow this conversation used (issue #147) — hidden when
-                    grouping by flow to avoid redundancy with the section header. */}
-                {groupMode !== 'flow' && (
-                  <Tooltip title={isQuickChat ? t('chat.history.quickNoAgent') : isPersona ? t('chat.history.personaNamed', { persona: meta.label }) : t('chat.history.agentNamed', { agent: meta.label })}>
-                    <Chip
-                      icon={isQuickChat ? <BoltIcon /> : undefined}
-                      label={meta.label}
-                      size="small"
-                      variant="outlined"
-                      color={isQuickChat ? 'secondary' : 'default'}
-                      sx={{
-                        maxWidth: '100%',
-                        height: modern ? 22 : 20,
-                        '& .MuiChip-icon': { fontSize: 14 },
-                        '& .MuiChip-label': { px: 0.75, fontSize: '0.68rem' },
-                      }}
-                    />
-                  </Tooltip>
-                )}
-                <Box
-                  component="span"
-                  sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.35, ml: 'auto' }}
-                >
-                  {modern && (
-                    <AccessTimeRoundedIcon
-                      aria-hidden="true"
-                      sx={{ fontSize: 13, color: 'text.disabled' }}
-                    />
-                  )}
-                  <Typography
-                    component="span"
-                    variant="caption"
-                    color="text.secondary"
-                    sx={{ whiteSpace: 'nowrap' }}
-                  >
-                    {formatTimestamp(conversation.updatedAt)}
-                  </Typography>
-                </Box>
               </Box>
             }
             slotProps={{ secondary: { component: 'div' } }}
@@ -1173,14 +1115,14 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
     <>
       <Box
         sx={{
-          p: modern ? 2 : 1.5,
+          px: 1.25,
+          py: 0.6,
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
-          gap: modern ? 1 : 0.7,
-          background: modern
-            ? `linear-gradient(135deg, ${alpha(muiTheme.palette.primary.main, 0.14)}, ${alpha(muiTheme.palette.secondary.main, 0.05)} 58%, transparent)`
-            : 'linear-gradient(120deg, rgba(139,124,255,.09), transparent 62%)',
+          gap: 0.5,
+          '& .MuiButton-root': { minHeight: 26, px: 1, fontSize: '0.75rem' },
+          '& .MuiButton-startIcon': { mr: 0.5, '& > *:nth-of-type(1)': { fontSize: 16 } },
         }}
       >
         {onCollapse && (
@@ -1190,11 +1132,15 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
             </IconButton>
           </Tooltip>
         )}
-        <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Typography variant="caption" sx={{ display: 'block', color: 'primary.light', fontWeight: 760, letterSpacing: '.1em' }}>
-            {t('chat.history.agentRuns')}
+        <Box sx={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'baseline', gap: 0.75 }}>
+          <Typography noWrap title={t('chat.history.agentRuns')} sx={{ fontSize: '0.85rem', fontWeight: 650 }}>
+            {t('chat.history.title')}
           </Typography>
-          <Typography variant="h6" noWrap>{t('chat.history.title')}</Typography>
+          {totalConversations > 0 && (
+            <Typography component="span" sx={{ fontSize: '0.7rem', color: 'text.secondary' }}>
+              {totalConversations}
+            </Typography>
+          )}
         </Box>
         {totalConversations > 0 && (
           <Tooltip title={t('chat.history.deleteAll')}>
@@ -1228,15 +1174,15 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
         )}
         {onQuickChat && (
           <Tooltip title={t('chat.history.quickHelp')}>
-            <Button
-              variant="outlined"
+            <IconButton
               color="primary"
-              startIcon={<BoltIcon />}
+              aria-label={t('chat.history.quick')}
               onClick={onQuickChat}
               size="small"
+              sx={{ border: 1, borderColor: 'divider', width: 26, height: 26 }}
             >
-              {t('chat.history.quick')}
-            </Button>
+              <BoltIcon sx={{ fontSize: 16 }} />
+            </IconButton>
           </Tooltip>
         )}
         <Button
@@ -1261,13 +1207,14 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
       {/* Search + filter + group controls (issue #147). */}
       <Box
         sx={{
-          px: 1.5,
-          pt: 1.5,
-          pb: 1.2,
+          px: 1,
+          pt: 0.75,
+          pb: 0.5,
           display: 'flex',
           flexDirection: 'column',
-          gap: 1,
-          bgcolor: modern ? alpha(muiTheme.palette.background.paper, 0.22) : 'rgba(127,127,160,.035)',
+          gap: 0.5,
+          '& .MuiOutlinedInput-root': { minHeight: 30, fontSize: '0.78rem' },
+          '& .MuiOutlinedInput-input': { py: 0.5 },
         }}
       >
         <StickySearchBar mode="container">
@@ -1317,7 +1264,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
           aria-expanded={filtersOpen}
           aria-controls="chat-sidebar-filter-controls"
           onClick={() => setFiltersOpen((open) => !open)}
-          sx={{ alignSelf: 'stretch', justifyContent: 'flex-start', color: 'text.secondary' }}
+          sx={{ alignSelf: 'stretch', justifyContent: 'flex-start', color: 'text.secondary', minHeight: 24, py: 0, fontSize: '0.72rem', fontWeight: 600 }}
         >
           {t('chat.history.filters')}
           {activeControlCount > 0 && (
@@ -1419,13 +1366,13 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
       {showHierarchyControls && (
         <Box
           sx={{
-            px: 1.5,
-            py: 0.75,
+            px: 1.25,
+            py: 0.25,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 1,
-            bgcolor: alpha(muiTheme.palette.primary.main, modern ? 0.055 : 0.025),
+            '& .MuiButton-root': { minHeight: 24, py: 0, fontSize: '0.7rem' },
           }}
         >
           <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>
@@ -1457,15 +1404,15 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
         sx={{
           overflow: 'auto',
           flex: 1,
-          px: modern ? 1.25 : 1,
-          py: modern ? 1.5 : 1,
+          px: 0.75,
+          py: 0.5,
           scrollbarGutter: 'stable',
         }}
       >
         {pinnedConversations.length > 0 && !searchPending && !isSearching && (
-          <Box role="group" aria-label={t('chat.history.pinned')} sx={{ mb: 1 }}>
-            <Typography variant="overline" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, px: 1, mb: 0.5 }}>
-              <PushPinRoundedIcon sx={{ fontSize: 16 }} />
+          <Box role="group" aria-label={t('chat.history.pinned')} sx={{ mb: 0.5 }}>
+            <Typography variant="overline" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, px: 0.75, fontSize: '0.64rem', lineHeight: 2, color: 'text.secondary' }}>
+              <PushPinRoundedIcon sx={{ fontSize: 12 }} />
               {t('chat.history.pinned')}
             </Typography>
             <ConversationTree
@@ -1475,7 +1422,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
               expanded={expandedChains}
               onToggle={toggleChain}
             />
-            {unpinnedConversations.length > 0 && <Divider sx={{ my: 1 }} />}
+            {unpinnedConversations.length > 0 && <Divider sx={{ my: 0.5 }} />}
           </Box>
         )}
         {searchPending || isSearching ? (
@@ -1530,17 +1477,17 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
               <Box key={group.key}>
                 <ListItemButton
                   onClick={() => toggleGroup(group.key)}
-                  sx={{ py: 0.5, bgcolor: 'action.hover' }}
+                  sx={{ minHeight: 24, py: 0, px: 0.75, color: 'text.secondary', '& .MuiSvgIcon-root': { fontSize: 14 } }}
                 >
                   {collapsed ? <ExpandMoreIcon fontSize="small" /> : <ExpandLessIcon fontSize="small" />}
                   <Typography
                     variant="overline"
-                    sx={{ ml: 0.5, flex: 1, lineHeight: 1.6 }}
+                    sx={{ ml: 0.5, flex: 1, fontSize: '0.64rem', lineHeight: 2 }}
                     noWrap
                   >
                     {group.label}
                   </Typography>
-                  <Chip label={group.items.length} size="small" sx={{ height: 18, '& .MuiChip-label': { px: 0.75, fontSize: '0.7rem' } }} />
+                  <Typography component="span" sx={{ fontSize: '0.66rem' }}>{group.items.length}</Typography>
                 </ListItemButton>
                 <Collapse in={!collapsed} timeout="auto" unmountOnExit>
                   {waveChain ? (

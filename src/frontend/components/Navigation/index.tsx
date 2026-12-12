@@ -277,17 +277,17 @@ function NavigationEntries({ items, pathname, mobile = false, onNavigate, onStar
           position: 'relative',
           display: 'inline-flex',
           alignItems: 'center',
-          gap: 0.7,
-          minHeight: 42,
-          px: 1.35,
+          gap: 0.6,
+          minHeight: 32,
+          px: 1.1,
           border: '1px solid',
           borderColor: active ? alpha(theme.palette.primary.main, 0.26) : 'transparent',
-          borderRadius: 2.5,
+          borderRadius: 1,
           color: active ? 'text.primary' : 'text.secondary',
           bgcolor: active ? alpha(theme.palette.primary.main, 0.11) : 'transparent',
           textDecoration: 'none',
-          fontSize: '0.88rem',
-          fontWeight: active ? 720 : 620,
+          fontSize: '0.82rem',
+          fontWeight: active ? 680 : 580,
           whiteSpace: 'nowrap',
           transition: 'all 170ms ease',
           ...LAPTOP_LINK_SX,
@@ -309,7 +309,7 @@ function NavigationEntries({ items, pathname, mobile = false, onNavigate, onStar
           },
         }}
       >
-        <Icon sx={{ fontSize: 17, color: active ? 'primary.light' : 'text.secondary' }} />
+        <Icon sx={{ fontSize: 15, color: active ? 'primary.light' : 'text.secondary' }} />
         {t(item.label)}
       </Box>
     );
@@ -532,8 +532,8 @@ export default function Navigation() {
       <Toolbar
         data-app-navigation-toolbar
         sx={{
-          gap: { xs: 0.5, sm: 1.5 },
-          px: { xs: 1, sm: 2.5, xl: 3.5 },
+          gap: { xs: 0.5, sm: 1 },
+          px: { xs: 1, sm: 1.5 },
           minHeight: 'var(--app-bar-height) !important',
         }}
       >
@@ -560,9 +560,9 @@ export default function Navigation() {
           sx={{
             display: 'flex',
             alignItems: 'center',
-            gap: 1.1,
-            minWidth: 38,
-            minHeight: 38,
+            gap: 0.9,
+            minWidth: 30,
+            minHeight: 30,
             flexShrink: 0,
             mr: { xs: 0, xl: 0.75 },
             color: 'text.primary',
@@ -576,15 +576,16 @@ export default function Navigation() {
             sx={{
               position: 'relative',
               display: 'grid',
-              width: 38,
-              height: 38,
+              width: 28,
+              height: 28,
               placeItems: 'center',
               overflow: 'hidden',
               border: `1px solid ${alpha(theme.palette.common.white, 0.18)}`,
-              borderRadius: '13px',
+              borderRadius: '8px',
               color: '#fff',
               background: `linear-gradient(145deg, ${theme.palette.primary.light}, ${theme.palette.primary.main} 48%, ${theme.palette.secondary.main})`,
-              boxShadow: `0 10px 28px ${alpha(theme.palette.primary.main, 0.32)}`,
+              boxShadow: `0 4px 12px ${alpha(theme.palette.primary.main, 0.28)}`,
+              fontSize: '0.85rem',
               fontWeight: 850,
               letterSpacing: '-0.06em',
               '&::after': {
@@ -601,11 +602,8 @@ export default function Navigation() {
             data-app-brand-copy
             sx={{ display: { xs: 'none', sm: 'block' }, lineHeight: 1, '@media (min-width:1200px) and (max-width:1439px)': { display: 'none' } }}
           >
-            <Typography sx={{ fontSize: '0.98rem', fontWeight: 810, letterSpacing: '-0.045em' }}>
+            <Typography title={t('nav.tagline')} sx={{ fontSize: '0.86rem', fontWeight: 800, letterSpacing: '-0.04em' }}>
               FLUJO.COM.CO
-            </Typography>
-            <Typography sx={{ mt: 0.4, color: 'text.secondary', fontSize: '0.59rem', fontWeight: 700, letterSpacing: '0.13em', textTransform: 'uppercase' }}>
-              {t('nav.tagline')}
             </Typography>
           </Box>
         </Box>
@@ -635,7 +633,7 @@ export default function Navigation() {
 
         {/* The chat link adds a fifth action. Keep each control's hit area and
             use smaller gaps on phones so the whole row fits at 320px. */}
-        <Stack direction="row" spacing={{ xs: 0.25, sm: 0.7 }} sx={{ alignItems: "center" }}>
+        <Stack direction="row" spacing={{ xs: 0.25, sm: 0.5 }} sx={{ alignItems: "center", '& .MuiIconButton-root': { width: 32, height: 32 } }}>
           {/* The workspace menu owns namespace selection and management. It is
               always visible so a single-workspace install can create another. */}
           {!isCompact && <WorkspaceTabs />}
@@ -912,8 +910,8 @@ export default function Navigation() {
         data-app-quick-actions-dock
         sx={{
           position: 'fixed',
-          bottom: 24,
-          left: 24,
+          bottom: 12,
+          left: 12,
           zIndex: theme.zIndex.drawer - 1,
         }}
       >

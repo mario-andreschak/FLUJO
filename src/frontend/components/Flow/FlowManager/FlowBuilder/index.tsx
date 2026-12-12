@@ -128,8 +128,8 @@ const FlowBuilderContainer = styled(Box)(({ theme }) => ({
   display: 'flex',
   height: '100%',
   minHeight: 0,
-  gap: '12px',
-  padding: '12px',
+  gap: '8px',
+  padding: '8px',
   overflow: 'hidden',
   backgroundColor: 'transparent',
   [theme.breakpoints.down('md')]: {
@@ -142,20 +142,21 @@ const FlowBuilderContainer = styled(Box)(({ theme }) => ({
 }));
 
 const ToolbarContainer = styled(Paper)(({ theme }) => ({
-  padding: theme.spacing(1.1),
+  padding: theme.spacing(0.5, 0.75),
   display: 'flex',
   flexWrap: 'wrap',
-  gap: theme.spacing(1),
+  gap: theme.spacing(0.75),
   border: `1px solid ${theme.palette.divider}`,
-  borderRadius: 14,
+  borderRadius: 10,
   alignItems: 'center',
-  marginBottom: theme.spacing(1),
+  marginBottom: theme.spacing(0.75),
+  '& .MuiButton-root': { minHeight: 28, paddingInline: 10, fontSize: '0.78rem' },
+  '& .MuiIconButton-root': { width: 28, height: 28 },
+  '& .MuiSvgIcon-root': { fontSize: 18 },
   backgroundColor: theme.palette.mode === 'dark'
     ? 'rgba(17, 22, 41, 0.86)'
     : 'rgba(255, 255, 255, 0.9)',
-  boxShadow: theme.palette.mode === 'dark'
-    ? '0 16px 45px rgba(0,0,0,.25)'
-    : '0 16px 45px rgba(49,45,99,.1)',
+  boxShadow: 'none',
   backdropFilter: 'blur(20px) saturate(140%)',
 }));
 
@@ -2188,9 +2189,9 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
         <ReactFlowProvider>
         <MainContent>
           <ToolbarContainer elevation={1}>
-            <Box sx={{ minWidth: 0, flex: '1 1 180px', display: { xs: 'none', md: 'block' } }}>
-              <Typography data-ask-flujo-flow-field="name" variant="subtitle2" sx={{ fontWeight: 850 }} noWrap>{flowName}</Typography>
-              <Typography variant="caption" color="text.secondary">
+            <Box sx={{ minWidth: 0, flex: '1 1 180px', display: { xs: 'none', md: 'flex' }, alignItems: 'baseline', gap: 1, pl: 0.5 }}>
+              <Typography data-ask-flujo-flow-field="name" variant="subtitle2" sx={{ fontWeight: 700, fontSize: '0.84rem' }} noWrap>{flowName}</Typography>
+              <Typography variant="caption" color="text.secondary" noWrap sx={{ flexShrink: 0 }}>
                 {authoringMode === 'guided'
                   ? tp('flows.builder.step', nodes.filter(node => GUIDED_STEP_TYPES.includes(node.data.type)).length)
                   : `${tp('flows.builder.node', nodes.length)} · ${tp('flows.builder.connection', edges.length)}`}

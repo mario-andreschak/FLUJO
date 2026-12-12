@@ -370,13 +370,14 @@ export default function QuickActionsMenu({
       aria-expanded={open}
       aria-controls={open ? menuId : undefined}
       data-app-quick-actions
+      size="small"
       sx={{
-        px: 2,
-        py: 1.1,
+        px: 1.25,
         borderRadius: 999,
-        fontWeight: 750,
+        fontSize: '0.76rem',
+        fontWeight: 700,
         textTransform: 'none',
-        boxShadow: `0 12px 30px ${alpha(theme.palette.primary.main, 0.34)}`,
+        boxShadow: `0 6px 16px ${alpha(theme.palette.primary.main, 0.28)}`,
       }}
     >
       {t('nav.quickActions')}

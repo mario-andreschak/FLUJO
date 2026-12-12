@@ -35,37 +35,29 @@ import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 // Resource, signal, and trigger nodes use shared semantic tokens because the
 // MUI palette slots are already occupied by the other FlowBuilder node types.
 export const RESOURCE_COLOR = flowNodeColors.light.resource;
-const RESOURCE_COLOR_LIGHT = flowNodeLightColors.resource;
-
 export const SIGNAL_COLOR = flowNodeColors.light.signal;
-const SIGNAL_COLOR_LIGHT = flowNodeLightColors.signal;
-
 export const TRIGGER_COLOR = flowNodeColors.light.trigger;
 export const TRIGGER_COLOR_LIGHT = flowNodeLightColors.trigger;
-
 export const STATIC_COLOR = flowNodeColors.light.static;
 export const STATIC_COLOR_LIGHT = flowNodeLightColors.static;
-
 export const HUMAN_COLOR = flowNodeColors.light.human;
 export const HUMAN_COLOR_LIGHT = flowNodeLightColors.human;
 
-// One authority for per-type node colors instead of five repeated ternary
-// chains. `main` styles borders/icons; `light` styles the header divider.
-const NODE_TYPE_COLORS: Record<NodeType, { main: (theme: Theme) => string; light: (theme: Theme) => string }> = {
-  start: { main: () => flowNodeColors.light.start, light: () => flowNodeColors.dark.start },
-  process: { main: (t) => t.palette.primary.main, light: (t) => t.palette.primary.light },
-  finish: { main: (t) => t.palette.success.main, light: (t) => t.palette.success.light },
-  mcp: { main: (t) => t.palette.info.main, light: (t) => t.palette.info.light },
-  subflow: { main: (t) => t.palette.warning.main, light: (t) => t.palette.warning.light },
-  resource: { main: () => RESOURCE_COLOR, light: () => RESOURCE_COLOR_LIGHT },
-  signal: { main: () => SIGNAL_COLOR, light: () => SIGNAL_COLOR_LIGHT },
-  trigger: { main: () => TRIGGER_COLOR, light: () => TRIGGER_COLOR_LIGHT },
-  static: { main: () => STATIC_COLOR, light: () => STATIC_COLOR_LIGHT },
-  human: { main: () => HUMAN_COLOR, light: () => HUMAN_COLOR_LIGHT },
+// One authority for per-type node colors instead of repeated ternary chains.
+const NODE_TYPE_COLORS: Record<NodeType, (theme: Theme) => string> = {
+  start: () => flowNodeColors.light.start,
+  process: (t) => t.palette.primary.main,
+  finish: (t) => t.palette.success.main,
+  mcp: (t) => t.palette.info.main,
+  subflow: (t) => t.palette.warning.main,
+  resource: () => RESOURCE_COLOR,
+  signal: () => SIGNAL_COLOR,
+  trigger: () => TRIGGER_COLOR,
+  static: () => STATIC_COLOR,
+  human: () => HUMAN_COLOR,
 };
 
-const nodeMainColor = (type: NodeType, theme: Theme) => (NODE_TYPE_COLORS[type] ?? NODE_TYPE_COLORS.start).main(theme);
-const nodeLightColor = (type: NodeType, theme: Theme) => (NODE_TYPE_COLORS[type] ?? NODE_TYPE_COLORS.start).light(theme);
+const nodeMainColor = (type: NodeType, theme: Theme) => (NODE_TYPE_COLORS[type] ?? NODE_TYPE_COLORS.start)(theme);
 
 const NodeContainer = styled(Paper, {
   shouldForwardProp: (prop) => !['nodeType', 'selected'].includes(prop as string),
@@ -73,26 +65,26 @@ const NodeContainer = styled(Paper, {
   nodeType: NodeType;
   selected?: boolean;
 }>(({ theme, nodeType, selected }) => ({
-  padding: theme.spacing(1.6),
+  padding: theme.spacing(0.75, 1.1),
   // Fixed (not min) width so every node is the same size: with equal widths and
   // grid snapping, node centers line up vertically, so top/bottom handles align
   // and edges run straight instead of jogging "around the corner".
   width: '210px',
   position: 'relative',
   overflow: 'visible',
-  borderRadius: '16px',
+  borderRadius: '10px',
   backgroundColor: theme.palette.background.paper,
-  backgroundImage: `linear-gradient(145deg, ${alpha(nodeMainColor(nodeType, theme), 0.08)}, transparent 42%)`,
+  backgroundImage: `linear-gradient(145deg, ${alpha(nodeMainColor(nodeType, theme), 0.06)}, transparent 42%)`,
   border: `1px solid ${theme.palette.divider}`,
   borderLeft: `3px solid ${nodeMainColor(nodeType, theme)}`,
   boxShadow: selected
-    ? `0 0 0 3px ${alpha(theme.palette.secondary.main, 0.28)}, 0 18px 45px ${alpha(nodeMainColor(nodeType, theme), 0.18)}`
-    : `0 12px 34px ${alpha(theme.palette.common.black, theme.palette.mode === 'dark' ? 0.28 : 0.1)}`,
+    ? `0 0 0 2px ${alpha(theme.palette.primary.main, 0.4)}, 0 6px 18px ${alpha(nodeMainColor(nodeType, theme), 0.18)}`
+    : `0 1px 3px ${alpha(theme.palette.common.black, theme.palette.mode === 'dark' ? 0.3 : 0.08)}`,
   transition: 'transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease',
   '&:hover': {
     borderColor: alpha(nodeMainColor(nodeType, theme), 0.58),
-    boxShadow: `0 0 0 1px ${alpha(nodeMainColor(nodeType, theme), 0.35)}, 0 18px 45px ${alpha(nodeMainColor(nodeType, theme), 0.16)}`,
-    transform: 'translateY(-2px)',
+    boxShadow: `0 0 0 1px ${alpha(nodeMainColor(nodeType, theme), 0.35)}, 0 6px 16px ${alpha(nodeMainColor(nodeType, theme), 0.14)}`,
+    transform: 'translateY(-1px)',
   },
   // Keep the visible connector compact while giving fingers and slightly
   // imprecise mouse drops a much larger interactive target.
@@ -115,20 +107,22 @@ const NodeHeader = styled(Box, {
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-between',
-  borderBottom: `1px solid ${alpha(nodeLightColor(nodeType, theme), 0.28)}`,
-  marginBottom: theme.spacing(1),
-  paddingBottom: theme.spacing(0.5),
+  minWidth: 0,
+  '& .MuiSvgIcon-root': { fontSize: 17, color: nodeMainColor(nodeType, theme) },
 }));
 
 const NodeContent = styled(Box)({
   display: 'flex',
   alignItems: 'center',
-  gap: '8px',
+  gap: '7px',
+  minWidth: 0,
 });
 
 const NodeDetails = styled(Box)(({ theme }) => ({
-  marginTop: theme.spacing(1),
-  fontSize: '0.8rem',
+  marginTop: theme.spacing(0.25),
+  paddingLeft: 24,
+  fontSize: '0.7rem',
+  lineHeight: 1.35,
 }));
 
 interface CustomNodeProps extends NodeProps {
@@ -222,37 +216,37 @@ export const getNodeColor = (type: NodeType, theme: Theme) => nodeMainColor(type
 const getMCPHandleStyle = (theme: Theme) => ({
   backgroundColor: theme.palette.info.main,
   borderColor: theme.palette.mode === 'dark' ? theme.palette.background.paper : 'white',
-  width: 16,
-  height: 16,
-  borderRadius: 8,
-  borderWidth: 2
+  width: 10,
+  height: 10,
+  borderRadius: 5,
+  borderWidth: 1.5
 });
 
 const getProcessHandleStyle = (theme: Theme) => ({
   backgroundColor: theme.palette.primary.main,
   borderColor: theme.palette.mode === 'dark' ? theme.palette.background.paper : 'white',
-  width: 16,
-  height: 16,
-  borderRadius: 8,
-  borderWidth: 2
+  width: 10,
+  height: 10,
+  borderRadius: 5,
+  borderWidth: 1.5
 });
 
 const getMCPConnectionHandleStyle = (theme: Theme) => ({
   backgroundColor: theme.palette.info.main,
   borderColor: theme.palette.mode === 'dark' ? theme.palette.background.paper : 'white',
-  width: 16,
-  height: 16,
-  borderRadius: 8,
-  borderWidth: 2
+  width: 10,
+  height: 10,
+  borderRadius: 5,
+  borderWidth: 1.5
 });
 
 const getResourceHandleStyle = (theme: Theme) => ({
   backgroundColor: RESOURCE_COLOR,
   borderColor: theme.palette.mode === 'dark' ? theme.palette.background.paper : 'white',
-  width: 16,
-  height: 16,
-  borderRadius: 8,
-  borderWidth: 2
+  width: 10,
+  height: 10,
+  borderRadius: 5,
+  borderWidth: 1.5
 });
 
 const CustomNode = ({ id, data, nodeType, selected }: CustomNodeProps & { selected?: boolean }) => {
@@ -600,14 +594,15 @@ const CustomNode = ({ id, data, nodeType, selected }: CustomNodeProps & { select
               onPointerDown={stopNodeInteraction}
               onClick={(event) => requestQuickConnect(event, quickConnect)}
               sx={{
-                width: 32,
-                height: 32,
+                width: 24,
+                height: 24,
                 p: 0,
                 color: theme.palette.getContrastText(controlColor),
                 bgcolor: controlColor,
                 border: '2px solid',
                 borderColor: 'background.paper',
-                boxShadow: 3,
+                boxShadow: 2,
+                '& .MuiSvgIcon-root': { fontSize: '14px !important' },
                 transition: 'transform 140ms ease, filter 140ms ease',
                 '&:hover, &:focus-visible': {
                   bgcolor: controlColor,
@@ -638,7 +633,7 @@ const CustomNode = ({ id, data, nodeType, selected }: CustomNodeProps & { select
                 sx={{
                   position: 'absolute',
                   top: quickConnect.anchor,
-                  ...(quickConnect.side === 'left' ? { left: -50 } : { right: -50 }),
+                  ...(quickConnect.side === 'left' ? { left: -38 } : { right: -38 }),
                   transform: 'translateY(-50%)',
                   zIndex: 5,
                 }}
@@ -655,7 +650,7 @@ const CustomNode = ({ id, data, nodeType, selected }: CustomNodeProps & { select
               isVisible={quickConnectVisible}
               position={Position[quickConnect.side.charAt(0).toUpperCase() + quickConnect.side.slice(1) as keyof typeof Position]}
               align={quickConnect.align ?? 'center'}
-              offset={10}
+              offset={8}
               onMouseEnter={startHoverReveal}
               onMouseLeave={stopHoverReveal}
             >
@@ -667,7 +662,12 @@ const CustomNode = ({ id, data, nodeType, selected }: CustomNodeProps & { select
         <NodeHeader nodeType={nodeType}>
           <NodeContent>
             {getNodeIcon(nodeType)}
-            <Typography variant="subtitle2" sx={{ fontWeight: "bold" }}>
+            <Typography
+              variant="subtitle2"
+              noWrap
+              title={information.label}
+              sx={{ fontWeight: 650, fontSize: '0.8rem', lineHeight: 1.35 }}
+            >
               {information.label}
             </Typography>
           </NodeContent>
@@ -676,22 +676,21 @@ const CustomNode = ({ id, data, nodeType, selected }: CustomNodeProps & { select
         {information.summary.length > 0 && (
           <NodeDetails aria-label={t('flows.nodeInfo.summary')}>
             {information.summary.map((entry) => (
-              <Box key={entry.key} sx={{ mb: 0.5 }}>
+              <Box
+                key={entry.key}
+                title={`${entry.label}: ${entry.value}`}
+                sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+              >
                 <Typography
                   component="span"
-                  variant="caption"
-                  sx={{ fontWeight: 'bold', mr: 0.5 }}
+                  sx={{ fontSize: 'inherit', fontWeight: 600, mr: 0.5 }}
                 >
                   {entry.label}:
                 </Typography>
                 <Typography
                   component="span"
-                  variant="caption"
                   color="text.secondary"
-                  sx={{
-                    whiteSpace: entry.multiline ? 'pre-line' : 'normal',
-                    overflowWrap: 'anywhere',
-                  }}
+                  sx={{ fontSize: 'inherit' }}
                 >
                   {entry.value}
                 </Typography>
