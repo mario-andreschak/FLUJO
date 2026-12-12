@@ -52,7 +52,7 @@ export async function planUltracode(body, { slowHelpers }) {
   const userText = lastUserIndex >= 0 ? text(messages[lastUserIndex].content) : '';
   const since = lastUserIndex >= 0 ? messages.slice(lastUserIndex + 1) : [];
   const toolResult = since.filter((message) => message.role === 'tool').at(-1);
-  const check = /^Check (.+)$/.exec(userText.trim());
+  const check = /^Check (.+)$/.exec(userText.trim().split(/\r?\n/)[0]);
   if (check) {
     const name = check[1];
     if (/slow/.test(name) && slowHelpers.has(name)) await new Promise((resolve) => setTimeout(resolve, 45_000));
@@ -226,6 +226,18 @@ export const STAGES = [
       await card.getByText('finished').waitFor({ timeout: WAIT });
       await card.getByText('from the run log').first().waitFor({ timeout: WAIT });
       await seeText(page, 'Result from Workflow: Slow checks');
+    },
+  },
+  {
+    id: 'reload-run-log',
+    title: 'After the page reloads, the card still says which helpers came from the run log',
+    async run({ page }) {
+      await page.reload();
+      await settle(page);
+      const card = workflowCard(page, SECOND_WORKFLOW);
+      await card.waitFor({ timeout: WAIT });
+      await card.getByText('finished').waitFor({ timeout: WAIT });
+      await card.getByText('from the run log').first().waitFor({ timeout: WAIT });
     },
   },
   {
