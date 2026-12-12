@@ -27,6 +27,7 @@ import {
 } from "./skills";
 import { getApprovedMcpSkill } from "./skillApprovalRegistry";
 import { McpRuntimeAuthorityRetirementError } from "./connection";
+import { withLiveConnection } from "./liveConnection";
 
 /** What the skills functions use from the MCP service. */
 export type McpSkillsHost = {
@@ -155,14 +156,17 @@ export async function listServerSkills(
     };
   }
 
-  const attempt = async (client: Client) => listMcpSkills(client, true, cursor);
   try {
-    const result = await attempt(prepared.data.client);
+    // A server that still answers a ping keeps its connection: restarting it
+    // would make every tool call planned against it stale.
+    const result = await withLiveConnection(host, serverName,
+      () => listMcpSkills(host.getClient(serverName), true, cursor));
+    const capability = getMcpSkillsCapability(host.getClient(serverName), true);
     return {
       ...result,
       serverName,
       availability: "available",
-      capability: prepared.data.capability,
+      ...(capability ? { capability } : {}),
     };
   } catch (error) {
     if (error instanceof BundledFlujoWorkloadError || error instanceof McpRuntimeAuthorityRetirementError) throw error;
@@ -173,23 +177,6 @@ export async function listServerSkills(
         serverName,
         availability: "unsupported",
       };
-    }
-
-    const reconnect = await host.forceReconnect(serverName);
-    if (reconnect.success) {
-      const retryClient = host.getClient(serverName);
-      try {
-        const result = await attempt(retryClient as Client);
-        const capability = getMcpSkillsCapability(retryClient, true);
-        return {
-          ...result,
-          serverName,
-          availability: "available",
-          ...(capability ? { capability } : {}),
-        };
-      } catch (retryError) {
-        error = retryError;
-      }
     }
 
     return {
