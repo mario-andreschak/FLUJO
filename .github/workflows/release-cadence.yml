@@ -1,0 +1,107 @@
+name: Release cadence
+# Cuts a version on its own, so releases no longer wait for someone to run `npm run release` on a computer:
+# a patch release every day, and a minor release when the last minor release is a week old or more.
+# It runs the same `npm run release` command a person would, and the release run and the release
+# supervisor take it from there. See docs/npm-release.md, "Release cadence".
+#
+# It needs the release tag app's token: a merge made with the built-in token would not start main's
+# check (verify.yml), which the release run requires. Without the app, it says so and cuts nothing.
+
+on:
+  schedule:
+    - cron: '41 3 * * *'
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: auto picks minor when the last minor release is 7 days old or more, otherwise patch
+        type: choice
+        options: [auto, patch, minor]
+        default: auto
+
+concurrency:
+  group: release-cadence
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  cut:
+    if: github.repository == 'mario-andreschak/FLUJO'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      issues: read
+      checks: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.22.1'
+          package-manager-cache: false
+      - name: Decide whether to cut a version, and which
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_BUMP: ${{ inputs.bump || 'auto' }}
+        run: |
+          set -euo pipefail
+          git fetch --quiet origin '+refs/tags/v*:refs/tags/v*'
+          if ! node scripts/release-hold.mjs; then
+            echo "Releases are held (an open release-hold issue). Nothing is cut."
+            echo "cut=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          latest=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' origin/main)
+          new_commits=$(git rev-list --count "$latest..origin/main")
+          if [ "$new_commits" = "0" ]; then
+            echo "Nothing merged since $latest. Nothing is cut."
+            echo "cut=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          bump="$REQUESTED_BUMP"
+          if [ "$bump" = "auto" ]; then
+            last_minor=$(git for-each-ref --sort=-creatordate --count=1 --format='%(creatordate:unix)' 'refs/tags/v*.0')
+            age_days=$(( ( $(date +%s) - ${last_minor:-0} ) / 86400 ))
+            if [ "$age_days" -ge 7 ]; then bump=minor; else bump=patch; fi
+            echo "The last minor release is $age_days days old."
+          fi
+          echo "$new_commits commits since $latest: cutting a $bump release."
+          echo "cut=true" >> "$GITHUB_OUTPUT"
+          echo "bump=$bump" >> "$GITHUB_OUTPUT"
+      - name: Make the release app's token
+        id: app-token
+        if: steps.decide.outputs.cut == 'true' && vars.RELEASE_TAG_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_TAG_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_TAG_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-actions: write
+      - name: Say why nothing can be cut without the app
+        if: steps.decide.outputs.cut == 'true' && steps.app-token.outputs.token == ''
+        run: |
+          echo "::error::The release app is not set up (see docs/npm-release.md, 'Release cadence'). Run npm run release -- ${{ steps.decide.outputs.bump }} by hand."
+          exit 1
+      - run: npm ci --include=dev
+        if: steps.app-token.outputs.token != ''
+      - name: Cut the version with the release command
+        if: steps.app-token.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BUMP: ${{ steps.decide.outputs.bump }}
+        run: |
+          set -uo pipefail
+          gh auth setup-git
+          git config user.name flujo-app
+          git config user.email 300233937+flujo-app@users.noreply.github.com
+          npm run release -- "$BUMP"
+          status=$?
+          # 3: the previous version is still being released; the release command cut nothing on purpose.
+          if [ "$status" = "3" ]; then echo "The previous version is still in flight. Nothing new is cut today."; exit 0; fi
+          exit "$status"
