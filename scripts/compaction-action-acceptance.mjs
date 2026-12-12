@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { startActionLedger, ACTION_IDS } from './compaction-action-ledger.mjs';
+import { scanEvidence } from './evidence-secret-scan.mjs';
 import { parseProviderResponse } from './compaction-source-task-check.mjs';
 import { assertRestartWindows, rotatedActionCorrection, protectedInstruction, assertUncertainActionNotConsulted, assertSummarySources, assertExternalObservations } from './compaction-action-state.mjs';
 import { initialObservation, instruction as semanticInstruction, scenario as semanticScenario } from './compaction-semantic-protocol.mjs';
@@ -27,6 +28,9 @@ const receiptFile = path.join(run, `actions-${stamp}.json`);
 const appPort = Number(process.env.COMPACTION_ACCEPTANCE_PORT ?? 5481);
 const base = `http://127.0.0.1:${appPort}`;
 const selectedModelId = process.env.COMPACTION_ACCEPTANCE_ACCOUNT_ID;
+// A FLUJO data folder whose OpenRouter entry (COMPACTION_ACCEPTANCE_ACCOUNT_ID) is copied still
+// encrypted, as the eval runner seeds it: FLUJO opens its own stored key, this script never holds it.
+const seedFrom = process.env.COMPACTION_ACCEPTANCE_SEED_FROM;
 const requestedModel = process.env.COMPACTION_ACCEPTANCE_MODEL ?? 'nvidia/nemotron-3-super-120b-a12b:free';
 // Models that think before they answer need room for it, or they come back empty (#1701);
 // the allowance is recorded in the evidence, so runs stay comparable.
@@ -70,6 +74,9 @@ const phase = message => console.log(`${new Date().toISOString()} ${message}`);
 const requestMessages = body => (body.messages ?? body.input ?? []).filter(item => item.role).map(item => ({
   role: item.role, content: typeof item.content === 'string' ? item.content : (item.content ?? []).map(part => part.text ?? '').join(''),
 }));
+// Headers that belong to one connection are dropped; all others, FLUJO's own key among them, pass unread.
+const CONNECTION_HEADERS = new Set(['host', 'connection', 'content-length', 'keep-alive', 'transfer-encoding', 'te', 'trailer', 'upgrade', 'proxy-connection', 'accept-encoding']);
+const passThroughHeaders = headers => Object.fromEntries(Object.entries(headers).filter(([name]) => !CONNECTION_HEADERS.has(name)));
 async function request(route, body, { token, expected = [200], timeout = 180000, method } = {}) {
   const authorization = token ?? (route === '/v1/chat/completions' || route === '/v1/models' ? executionToken : ownerToken);
   const url = new URL(route, base); url.searchParams.set('workspace', 'default-workspace');
@@ -96,7 +103,7 @@ async function startApp(config) {
   Object.assign(env, { NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1', FLUJO_DATA_DIR: profile,
     FLUJO_BASE_URL: base, FLUJO_EXPOSURE_MODE: 'localhost', FLUJO_OWNER_AUTH_FILE: config.policyFile,
     FLUJO_OWNER_BOOTSTRAP_FILE: config.bootstrapFile, FLUJO_OWNER_BROWSER_ORIGIN: base,
-    FLUJO_ENCRYPTION_SECRET_FILE: config.secretFile, FLUJO_MCP_APP_SANDBOX_PORT: String(appPort + 1),
+    ...(config.secretFile ? { FLUJO_ENCRYPTION_SECRET_FILE: config.secretFile } : {}), FLUJO_MCP_APP_SANDBOX_PORT: String(appPort + 1),
     FLUJO_TELEMETRY_URL: `${evidence.relay}/disabled-telemetry` });
   child = fork(path.join(repo, 'scripts/persona-browser-acceptance/next-process.cjs'), [String(appPort)],
     { cwd: repo, env, silent: true, windowsHide: true });
@@ -196,7 +203,11 @@ try {
   const sourceGit = args => execFileSync('git', args, { cwd: repo, env: indexEnv, windowsHide: true }).toString().trim();
   sourceGit(['read-tree', 'HEAD']); sourceGit(['add', '--', 'src']);
   evidence.applicationSourceTree = sourceGit(['rev-parse', sourceGit(['write-tree']) + ':src']);
-  if (process.env.COMPACTION_ACCEPTANCE_PROVIDER_MODULE) {
+  if (seedFrom) {
+    assert(selectedModelId, 'Name the seeded OpenRouter entry in COMPACTION_ACCEPTANCE_ACCOUNT_ID');
+    configured = { seeded: true, baseUrl: 'https://openrouter.ai/api/v1', provenance: { method:
+      'seeded OpenRouter entry: FLUJO opens its own stored key; the relay passes requests through unread and makes no lookups' } };
+  } else if (process.env.COMPACTION_ACCEPTANCE_PROVIDER_MODULE) {
     assert(selectedModelId, 'Select an explicit existing OpenRouter account ID for the configured loader');
     const loader = await import(pathToFileURL(path.resolve(process.env.COMPACTION_ACCEPTANCE_PROVIDER_MODULE)).href);
     configured = await loader.loadConfiguredProvider(selectedModelId, repo);
@@ -205,7 +216,7 @@ try {
     configured = { key: process.env.OPENROUTER_API_KEY, model: 'openrouter/free',
       baseUrl: 'https://openrouter.ai/api/v1', provenance: { method: 'explicit OpenRouter environment credential, memory only' } };
   }
-  assert.equal(configured.model, 'openrouter/free');
+  if (!configured.seeded) assert.equal(configured.model, 'openrouter/free');
   const endpoint = new URL(configured.baseUrl); assert.equal(endpoint.origin, 'https://openrouter.ai');
   assert.equal(endpoint.pathname.replace(/\/$/, ''), '/api/v1');
   const catalog = await (await fetch('https://openrouter.ai/api/v1/models', { signal: AbortSignal.timeout(30000) })).json();
@@ -216,15 +227,19 @@ try {
   }
   evidence.catalog = { checkedUtc: new Date().toISOString(), id: selected.id, contextLength: selected.context_length,
     pricing: selected.pricing, supportedParameters: selected.supported_parameters };
-  secrets.push(configured.key); evidence.credential = configured.provenance;
+  if (configured.key) secrets.push(configured.key);
+  evidence.credential = configured.provenance;
+  // A seeded run's relay is reached through a random path segment: FLUJO sends its own key, which
+  // the relay forwards with the other headers unread and never keeps.
   const relayToken = randomBytes(32).toString('base64url'); secrets.push(relayToken);
+  const relayRoute = configured.seeded ? `/${relayToken}/api/v1` : '/api/v1';
   relay = createServer(async (incoming, outgoing) => {
     try {
       if (incoming.url === '/disabled-telemetry') { incoming.resume(); outgoing.writeHead(204).end(); return; }
-      assert.equal(incoming.url, '/api/v1/responses'); assert.equal(incoming.method, 'POST');
-      assert.equal(incoming.headers.authorization, `Bearer ${relayToken}`);
+      assert.equal(incoming.url, relayRoute + '/responses'); assert.equal(incoming.method, 'POST');
+      if (!configured.seeded) assert.equal(incoming.headers.authorization, `Bearer ${relayToken}`);
       const chunks = []; for await (const chunk of incoming) chunks.push(chunk);
-      const body = JSON.parse(Buffer.concat(chunks).toString());
+      const sent = Buffer.concat(chunks), body = JSON.parse(sent.toString());
       assert.equal(body.model, requestedModel); assert(!body.models && !body.route && !body.provider);
       const call = { number: evidence.calls.length + 1, scenario: activeScenario, startedUtc: new Date().toISOString(),
         kind: requestMessages(body)[0]?.content?.includes('You are compacting a long agentic conversation') ? 'summary' : 'continuation',
@@ -232,8 +247,9 @@ try {
       evidence.calls.push(call); await saved();
       const began = performance.now();
       const upstream = await fetch('https://openrouter.ai/api/v1/responses', { method: 'POST', redirect: 'error',
-        signal: AbortSignal.timeout(150000), headers: { 'Content-Type': 'application/json', authorization: `Bearer ${configured.key}` },
-        body: JSON.stringify(body) });
+        signal: AbortSignal.timeout(150000), ...(configured.seeded
+          ? { headers: passThroughHeaders(incoming.headers), body: sent }
+          : { headers: { 'Content-Type': 'application/json', authorization: `Bearer ${configured.key}` }, body: JSON.stringify(body) }) });
       const raw = await upstream.text(), response = parseProviderResponse(raw);
       if (response.status === 'completed') assert.equal(response.model, requestedModel, 'Reject a resolved model change');
       Object.assign(call, { status: upstream.status, elapsedMs: performance.now() - began, response,
@@ -247,19 +263,32 @@ try {
   evidence.relay = `http://127.0.0.1:${relay.address().port}`;
   evidence.providerRoute = { adapter, requestedModel,
     destination: 'https://openrouter.ai/api/v1/responses', relay: 'strict exact-model forwarding; no replacement answers or fallback',
-    providerCredential: 'memory only; application receives a private local relay token' };
+    providerCredential: configured.seeded
+      ? 'seeded and still encrypted; FLUJO opens it, the relay forwards headers unread'
+      : 'memory only; application receives a private local relay token' };
   await fs.mkdir(profile, { mode: 0o700 });
+  let seededKey;
+  if (configured.seeded) {
+    // A key the operating system keeps opens only where FLUJO has no operator secret file.
+    const { seedCredentials } = await import(pathToFileURL(path.join(repo, 'scripts/harness-eval/run.mjs')).href);
+    const seeded = (await seedCredentials(seedFrom, new Map([['openrouter', selectedModelId]]), profile)).openrouter;
+    assert.equal(new URL(seeded.baseUrl || configured.baseUrl).origin, 'https://openrouter.ai', 'The seeded entry must reach OpenRouter');
+    seededKey = seeded.ApiKey; assert(seededKey, 'The seeded OpenRouter entry has no stored key');
+  }
   const { provisionOwnerBootstrap } = await import(pathToFileURL(path.join(repo, 'scripts/owner-bootstrap.mjs')).href);
   const config = provisionOwnerBootstrap(authority, 'compaction-action-acceptance');
-  config.secretFile = path.join(authority, 'operator-secret');
-  await fs.writeFile(config.secretFile, randomBytes(32).toString('base64url'), { flag: 'wx', mode: 0o600 });
+  if (!configured.seeded) {
+    config.secretFile = path.join(authority, 'operator-secret');
+    await fs.writeFile(config.secretFile, randomBytes(32).toString('base64url'), { flag: 'wx', mode: 0o600 });
+  }
   evidence.buildId = (await fs.readFile(path.join(repo, '.next/BUILD_ID'), 'utf8')).trim();
   phase('Starting built application and normal owner enrollment');
   await startApp(config);
   const pairing = (await fs.readFile(config.pairingTokenFile, 'utf8')).trim(); secrets.push(pairing);
   const enrolled = await request('/api/owner/bootstrap', { confirmOwnerEnrollment: true }, { token: pairing, expected: [201] });
   ownerToken = enrolled.ownerToken; assert(ownerToken); secrets.push(ownerToken);
-  await request('/api/encryption/secure', { action: 'initialize_default' });
+  const encryption = configured.seeded ? await request('/api/encryption/secure', { action: 'check_initialized' }) : {};
+  if (!encryption.initialized) await request('/api/encryption/secure', { action: 'initialize_default' });
   await request('/api/init');
   const servers = await request('/api/mcp/servers');
   assert(Array.isArray(servers));
@@ -289,7 +318,7 @@ try {
       compactionKeepTokens: 256,
       ...(nativeMode ? { historyKeepRecentMessages: 1000 } : {}) } } });
   const model = await request('/api/model', { id: 'compaction-action-free', name: requestedModel, provider: 'openrouter',
-    adapter, displayName: 'Existing compaction acceptance', ApiKey: relayToken, baseUrl: `${evidence.relay}/api/v1`,
+    adapter, displayName: 'Existing compaction acceptance', ApiKey: seededKey ?? relayToken, baseUrl: evidence.relay + relayRoute,
     maxTokens: maxOutputTokens, guidance,
     compactionThreshold: nativeMode && !semanticMode ? 32768 : 512 }, { expected: [201] });
   const now = Date.now();
@@ -505,7 +534,7 @@ try {
     // Conversations retain their frozen flow snapshot. Keep its node enabled
     // from the start, and lower the existing model setting between completed
     // invocations after the uncompacted native restart has been observed.
-    await request('/api/model/' + model.id, { ...model, ApiKey: relayToken, compactionThreshold: 512 }, { method: 'PUT' });
+    await request('/api/model/' + model.id, { ...model, ApiKey: seededKey ?? relayToken, compactionThreshold: 512 }, { method: 'PUT' });
     const updatedModel = await request('/api/model/' + model.id);
     assert.equal(updatedModel.compactionThreshold, 512);
     const frozen = JSON.parse(await fs.readFile(path.join(profile,
@@ -650,7 +679,7 @@ try {
   if (ledger) { evidence.finalLedger = await ledger.snapshot(); await ledger.close(); }
   if (relay) await new Promise(resolve => relay.close(resolve));
   for (const call of evidence.calls) {
-    if (!configured || !call.generationId || (call.usage && typeof call.usage.cost === 'number')) continue;
+    if (!configured?.key || !call.generationId || (call.usage && typeof call.usage.cost === 'number')) continue;
     try {
       const response = await fetch('https://openrouter.ai/api/v1/generation?id=' + encodeURIComponent(call.generationId), {
         headers: { authorization: `Bearer ${configured.key}` }, redirect: 'error', signal: AbortSignal.timeout(20000) });
@@ -662,14 +691,22 @@ try {
     } catch (error) { call.billing = { error: redact(error.message) }; }
   }
   evidence.finishedUtc = new Date().toISOString();
-  evidence.totalUsage = evidence.calls.reduce((sum, call) => { const usage = call.usage ?? {};
+  const usage = evidence.calls.reduce((sum, call) => { const usage = call.usage ?? {};
     sum.inputTokens += usage.prompt_tokens ?? 0; sum.outputTokens += usage.completion_tokens ?? 0;
-    if (typeof usage.cost === 'number') sum.reportedCost += usage.cost; else sum.callsWithoutReportedCost++;
-    return sum; }, { inputTokens: 0, outputTokens: 0, reportedCost: 0, callsWithoutReportedCost: 0 });
+    if (typeof usage.cost === 'number') sum.pricedCallsCost += usage.cost; else sum.callsWithoutReportedCost++;
+    return sum; }, { inputTokens: 0, outputTokens: 0, pricedCallsCost: 0, callsWithoutReportedCost: 0 });
+  // A call without a reported price leaves the total unknown, never 0.
+  evidence.totalUsage = { ...usage, reportedCost: usage.callsWithoutReportedCost ? null : usage.pricedCallsCost };
   evidence.applicationClosed = evidence.epochs.every(epoch => epoch.closedUtc);
   evidence.applicationLogRedacted = true;
   await fs.writeFile(path.join(run, `application-${stamp}.log`), redact(childOutput), { mode: 0o600 });
   await saved();
+  const evidenceFiles = (await fs.readdir(run)).filter(name => name.includes(stamp)
+    && !['private-', 'authority-', 'source-index-'].some(prefix => name.startsWith(prefix)));
+  evidence.secretScan = { files: evidenceFiles, findings: await scanEvidence(run, evidenceFiles.map(name => path.join(run, name))) };
+  if (evidence.secretScan.findings.length) { evidence.status = 'failed-secret-scan'; process.exitCode = 1; }
+  await saved();
   console.log(JSON.stringify({ receiptFile, status: evidence.status, failure: evidence.failure?.message,
-    rounds: evidence.rounds.length, calls: evidence.calls.length, totalUsage: evidence.totalUsage, applicationClosed: evidence.applicationClosed }));
+    rounds: evidence.rounds.length, calls: evidence.calls.length, totalUsage: evidence.totalUsage, applicationClosed: evidence.applicationClosed,
+    secretScan: evidence.secretScan.findings }));
 }
