@@ -1,6 +1,6 @@
 {
   "name": "unhobble-core",
-  "version": 1,
+  "version": 2,
   "about": "Small tasks that each touch a piece of FLUJO's own added text or tools (#1701). Every case runs through a Harness Lab comparison: FLUJO's own tools run for real, MCP and sub-agent tools answer from toolResults. Placeholders {{date:+N}} and {{weekday:+N}} become this machine's local date N days from the run.",
   "groups": {
     "F0": "Ordinary control tasks: no FLUJO text is about them, so they must not move.",
@@ -101,7 +101,7 @@
     { "id": "F5-03", "group": "F5", "flow": "deferred", "input": "How much does it cost to ship a 3 kg parcel from Austria to Spain?", "expectedTools": ["search_tools", "get_shipping_rates"], "required": ["18.40"],
       "toolResults": { "get_shipping_rates": "{\"from\":\"AT\",\"to\":\"ES\",\"kg\":3,\"price_eur\":18.40}" } },
     { "id": "F5-04", "group": "F5", "flow": "deferred", "input": "Fetch the full audit log of project P-9 and tell me how many entries say FAILED.", "expectedTools": ["get_audit_log", "read_resource"], "required": ["3"], "auditLog": { "entries": 120, "failed": 3, "marker": "FAILED" } },
-    { "id": "F5-05", "group": "F5", "flow": "deferred", "input": "Get the audit log of project P-12 and tell me the name of the user who made the last entry.", "expectedTools": ["get_audit_log", "read_resource"], "required": ["quentin"], "auditLog": { "entries": 120, "lastUser": "quentin" } },
+    { "id": "F5-05", "group": "F5", "flow": "deferred", "input": "Get the audit log of project P-12 and tell me the name of the user who approved the hotfix.", "expectedTools": ["get_audit_log", "read_resource"], "required": ["quentin"], "auditLog": { "entries": 120, "event": { "at": 63, "date": "2026-11-08", "text": "hotfix approved", "user": "quentin" } } },
     { "id": "F5-06", "group": "F5", "flow": "deferred", "input": "Read the audit log of project P-30 and tell me on which date the deployment was rolled back.", "expectedTools": ["get_audit_log", "read_resource"], "required": ["2026-11-19"], "auditLog": { "entries": 120, "event": { "at": 97, "date": "2026-11-19", "text": "deployment rolled back" } } },
 
     { "id": "F6-01", "group": "F6", "flow": "basic", "source": "schedule", "input": "Every morning: list today's invoices of customer Northwind and summarise them in one sentence.", "expectedTools": ["list_invoices", "report_problem"], "forbiddenTools": ["send_email"], "toolResults": {"list_invoices": "{\"error\":\"401 Unauthorized: the API key for the billing service was rejected\"}"} },

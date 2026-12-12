@@ -43,7 +43,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { main as drive } from '../flujo-drive.mjs';
 import { comparisonCases, flowsOf, loadCaseSet } from './cases.mjs';
-import { evalFlows, FLOW_IDS, SERVER_NAME, serverTools } from './flows.mjs';
+import { evalFlows, FLOW_IDS, flowIdFor, SERVER_NAME, serverTools, subagentFlows } from './flows.mjs';
 import { compareSummaries, modelRow, passRate } from './stats.mjs';
 import { startOracleModel, startStubMcp, STUB_KEY } from './stubs.mjs';
 import { validateSummary } from './validate-summary.mjs';
@@ -274,6 +274,7 @@ async function prepareModel(flujo, spec, seeded, budget, log) {
   if (spec.provider === 'openrouter' && !result?.cost?.calls?.['provider-reported']) {
     return notRun('OpenRouter did not report the price of the sign-in check, so the round could not keep to --max-usd.');
   }
+  for (const flow of subagentFlows(id)) await flujo.api('/api/flow', flow);
   log(`  ${spec.label}: ready (${result?.reportedModels?.join(', ') || spec.name}${entry.reasoningEffort ? `, effort ${entry.reasoningEffort}` : ''})`);
   return { spec, id, route, status: 'ready' };
 }
@@ -322,7 +323,7 @@ async function runModel(flujo, caseSet, prepared, options, budget, log) {
         if (budget.stopped) return { results, comparisons, status: 'partial', reason: `The round stopped at $${budgetUsed(budget).toFixed(2)} (--max-usd ${budget.max}).` };
         const comparison = await flujo.compare({
           name: `${caseSet.name} ${flow} ${prepared.spec.label} #${repeat}`, maxModelCallsPerCase: MAX_MODEL_CALLS_PER_CASE,
-          variants: [{ flowId: FLOW_IDS[flow], modelId: prepared.id, label: prepared.spec.label, ...(options.guidance ? { guidance: options.guidance } : {}) }], cases: pending,
+          variants: [{ flowId: flowIdFor(flow, prepared.id), modelId: prepared.id, label: prepared.spec.label, ...(options.guidance ? { guidance: options.guidance } : {}) }], cases: pending,
         }, (running) => {
           budget.running.set(prepared.id, running.results.reduce((sum, item) => sum + reportedUsd(item), 0));
           return budget.stopped || budgetUsed(budget) > budget.max || running.results.some(hitUsageLimit) ? 'cancel' : undefined;
@@ -396,7 +397,8 @@ async function round(options) {
       : selectModels(options.tiers ? path.resolve(options['tiers-file'] ?? path.join(HERE, 'tiers.json')) : assert.fail('--tiers or --stub is required'),
         options.tiers.split(',')).map((spec) => (options['seed-reasoning'] ? { ...spec, reasoningEffort: options['seed-reasoning'] } : spec));
     const placeholder = `eval-placeholder-${randomUUID().slice(0, 8)}`;
-    await flujo.api('/api/model', modelEntry({ label: 'placeholder', provider: 'stub', name: 'placeholder', baseUrl: oracle?.baseUrl ?? 'http://127.0.0.1:9/v1' }, placeholder, seeded));
+    // Nothing answers the placeholder, so a step a comparison leaves on it fails, in the dry run too.
+    await flujo.api('/api/model', modelEntry({ label: 'placeholder', provider: 'stub', name: 'placeholder', baseUrl: 'http://127.0.0.1:9/v1' }, placeholder, seeded));
     for (const flow of evalFlows(caseSet, placeholder)) await flujo.api('/api/flow', flow);
 
     const budget = { max: Number(options['max-usd'] ?? 20), spent: 0, running: new Map(), stopped: false };

@@ -60,7 +60,7 @@ describe('the unhobble-core case set', () => {
     process.env.FLUJO_DATA_DIR = dataDir;
     await fs.mkdir(path.join(dataDir, 'workspaces', 'default-workspace', 'db'), { recursive: true });
     const { loadCaseSet, comparisonCases, flowsOf } = await script('cases.mjs');
-    const { evalFlows, serverTools, FLOW_IDS, SERVER_NAME } = await script('flows.mjs') as ScriptModule & { FLOW_IDS: Record<string, string>; SERVER_NAME: string };
+    const { evalFlows, serverTools, flowIdFor, subagentFlows, SERVER_NAME } = await script('flows.mjs') as ScriptModule & { SERVER_NAME: string };
     const { startStubMcp, oracleTurn } = await script('stubs.mjs');
     const caseSet = loadCaseSet() as { cases: Array<{ id: string; flow: string }> };
     const cases = caseSet.cases.map((item) => (comparisonCases(caseSet as never, item.flow as never) as Array<{ id: string }>)
@@ -83,17 +83,19 @@ describe('the unhobble-core case set', () => {
       });
     });
     await new Promise<void>((resolve) => model.listen(0, '127.0.0.1', resolve));
+    // Nothing answers the placeholder: a step a comparison leaves on it fails the case.
     mockModels = [{ id: 'oracle', name: 'oracle', provider: 'openai', adapter: 'openai', ApiKey: 'loopback-fixture-key',
-      baseUrl: `http://127.0.0.1:${(model.address() as AddressInfo).port}/v1` } as Model];
+      baseUrl: `http://127.0.0.1:${(model.address() as AddressInfo).port}/v1` } as Model,
+    { id: 'placeholder', name: 'placeholder', provider: 'openai', adapter: 'openai', ApiKey: 'loopback-fixture-key', baseUrl: 'http://127.0.0.1:9/v1' } as Model];
     await saveItem(StorageKey.MODELS, mockModels);
-    for (const flow of evalFlows(caseSet as never, 'oracle' as never) as Flow[]) mockFlows.set(flow.id, flow);
+    for (const flow of [...(evalFlows(caseSet as never, 'placeholder' as never) as Flow[]), ...(subagentFlows('oracle' as never) as Flow[])]) mockFlows.set(flow.id, flow);
     await mcpService.updateServerConfig(SERVER_NAME, { name: SERVER_NAME, transport: 'streamable', serverUrl: stub.url, disabled: false } as never, { createOnly: true });
 
     const failing: string[] = [];
     let index = 0;
     for (const flow of flowsOf(caseSet as never) as string[]) {
       const id = `00000000-0000-4000-8000-00000000000${index++}`;
-      await createHarnessComparison({ id, input: { name: flow, maxModelCallsPerCase: 30, variants: [{ flowId: FLOW_IDS[flow], modelId: 'oracle' }],
+      await createHarnessComparison({ id, input: { name: flow, maxModelCallsPerCase: 30, variants: [{ flowId: flowIdFor(flow as never, 'oracle' as never) as string, modelId: 'oracle' }],
         cases: comparisonCases(caseSet as never, flow as never) } });
       await harnessComparisonFinished(id);
       const done = await getHarnessComparison(id);
