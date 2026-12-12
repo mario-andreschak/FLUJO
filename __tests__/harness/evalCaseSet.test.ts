@@ -88,7 +88,7 @@ describe('the unhobble-core case set', () => {
       baseUrl: `http://127.0.0.1:${(model.address() as AddressInfo).port}/v1` } as Model,
     { id: 'placeholder', name: 'placeholder', provider: 'openai', adapter: 'openai', ApiKey: 'loopback-fixture-key', baseUrl: 'http://127.0.0.1:9/v1' } as Model];
     await saveItem(StorageKey.MODELS, mockModels);
-    for (const flow of [...evalFlows(caseSet as never, 'placeholder' as never), ...subagentFlows('oracle' as never)] as Flow[]) mockFlows.set(flow.id, flow);
+    for (const flow of [...(evalFlows(caseSet as never, 'placeholder' as never) as Flow[]), ...(subagentFlows('oracle' as never) as Flow[])]) mockFlows.set(flow.id, flow);
     await mcpService.updateServerConfig(SERVER_NAME, { name: SERVER_NAME, transport: 'streamable', serverUrl: stub.url, disabled: false } as never, { createOnly: true });
 
     const failing: string[] = [];
