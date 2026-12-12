@@ -13,6 +13,8 @@ import { loadConversationState } from '../loadConversationState';
 import { runToolScript, type ScriptCallReply } from '../codeMode/sandbox';
 import { allowedStepToolNames, scriptBindingsFor } from '../toolLoading/toolLoadingExecutors';
 import { invokeStepTool } from '../toolLoading/stepToolInvoker';
+import { liveSessionToolIdentities } from '../handlers/liveToolIdentities';
+import type { SessionToolIdentities } from '../handlers/toolNamespace';
 import { combineAbortSignals } from '../combineAbortSignals';
 import type { StepToolsSnapshot } from '../toolSets';
 import { startHelper, type HelperRequest } from '../helperAgents/startHelper';
@@ -75,6 +77,8 @@ interface LiveRun {
   diverged: boolean;
   visited: Set<string>;
   stepTools?: StepToolsSnapshot;
+  /** The script's app calls keep the step's tool map for the whole run; this brings a reconnected server's tools back. */
+  toolIdentities?: SessionToolIdentities;
   approve?: ApproveFn;
   stopRequested: boolean;
   persist: { dirty: boolean; writing?: Promise<void> };
@@ -362,8 +366,10 @@ async function runToolCall(run: LiveRun, name: string, args: Record<string, unkn
   if (!await mayStart(run, false)) return { ok: false, error: 'The workflow was stopped.' };
   const entry: WorkflowCallEntry = { position, key, kind: 'tool', label: name, state: 'running', startedAt: Date.now(), attempts: 1 };
   putEntry(run, entry);
+  run.toolIdentities ??= liveSessionToolIdentities(run.stepTools.toolNameMap);
   const outcome = await invokeStepTool({
     toolNameMap: run.stepTools.toolNameMap,
+    identities: run.toolIdentities,
     allowedNames: allowedStepToolNames(run.stepTools),
     approve: run.approve,
     service: mcpService,
