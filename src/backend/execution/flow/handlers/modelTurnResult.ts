@@ -9,6 +9,7 @@ import OpenAI from 'openai';
 import { mapOpenAiUsage } from '@/backend/services/model/adapters/openaiUsage';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
 import { extractAssistantMedia } from '@/backend/services/model/adapters/messageUtils';
+import { createRecordedAt } from '@/backend/services/model/adapters/recordedAt';
 import { type FlowDurableMutationContext } from '@/backend/execution/flow/executionAuthority';
 import { v4 as uuidv4 } from 'uuid';
 import { classifyStatisticsError } from '@/backend/services/statistics';
@@ -93,7 +94,7 @@ export async function materializeModelTurn(
     // the agentic tool loop in-process and handed back the full assistant/tool
     // sequence. Materialize each into the conversation so the tool calls +
     // results are visible, attaching usage to the final message.
-    const baseTs = Date.now();
+    const nextMessageTime = createRecordedAt();
     const transcript = modelResponse.transcript;
     for (let idx = 0; idx < transcript.length; idx++) {
       const msg = transcript[idx];
@@ -107,7 +108,7 @@ export async function materializeModelTurn(
         // onTranscriptMessage) so the persisted message dedupes against the
         // already-streamed copy instead of duplicating it in the UI.
         id: msg.id ?? uuidv4(),
-        timestamp: msg.timestamp ?? baseTs + idx, // keep ordering stable
+        timestamp: msg.timestamp ?? nextMessageTime(),
         processNodeId: nodeId,
         ...(projectMcpToolCalls((msg as { tool_calls?: unknown }).tool_calls)
           ? { mcpToolCalls: projectMcpToolCalls((msg as { tool_calls?: unknown }).tool_calls) }

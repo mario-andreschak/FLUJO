@@ -55,6 +55,7 @@ import {
   invalidateCodexSession,
 } from './codexSessionStore';
 import { extractMediaParts, extractNativeMediaParts } from './messageUtils';
+import { createRecordedAt } from './recordedAt';
 import {
   classifyStatisticsError,
   createStatisticsEvent,
@@ -322,19 +323,18 @@ export class CodexAdapter implements CompletionAdapter {
     // ids, streamed live as produced, returned for persistence.
     const transcript: FlujoChatMessage[] = [];
     const unansweredTools = new Set<string>();
-    const baseTs = Date.now();
-    let txSeq = 0;
+    const nextMessageTime = createRecordedAt();
     // Codex item ids (for example `item_0`) are only unique within one SDK
     // turn. A Flow can invoke this adapter many times in the same conversation,
     // so using the raw item id as the durable chat-message id makes later turns
     // overwrite earlier streamed messages and gives React duplicate keys.
     // Namespace every item with this adapter invocation while keeping the id
     // stable across item.started/updated/completed events for reconciliation.
-    const streamMessageNamespace = `${baseTs}_${uuidv4()}`;
+    const streamMessageNamespace = `${Date.now()}_${uuidv4()}`;
     const getStreamMessageId = (itemId: string): string =>
       `stream_codex_${streamMessageNamespace}_${itemId}`;
     const recordMessage = (msg: TranscriptMessage, id = `m_${uuidv4()}`): void => {
-      const full = { ...msg, id, timestamp: baseTs + txSeq++ } as FlujoChatMessage;
+      const full = { ...msg, id, timestamp: nextMessageTime() } as FlujoChatMessage;
       transcript.push(full);
       onTranscriptMessage?.(full);
     };

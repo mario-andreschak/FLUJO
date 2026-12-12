@@ -59,6 +59,7 @@ import {
   invalidateSession,
 } from './claudeSessionStore';
 import { prepareClaudeRuntimeEnvironment } from './claudeRuntimeHome';
+import { createRecordedAt } from './recordedAt';
 import { assertOwnerCredentialAdapterRoute } from '@/backend/execution/extensions';
 import { DEFAULT_AGENTIC_MAX_TURNS } from '@/shared/types/model/model';
 import { applyPresetArguments } from '@/backend/utils/resolveDynamicReferences';
@@ -600,14 +601,13 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     // The conversation messages produced by this run, in order. Each is given a
     // stable id and streamed live as it is recorded; the same array is returned
     // as the transcript so the caller can persist (and re-emit) them with
-    // matching ids. `txSeq` keeps timestamps monotonic within the run.
+    // matching ids. Each keeps the time it was recorded, still in order.
     const transcript: FlujoChatMessage[] = [];
     // Set when Claude Code's own compaction left FLUJO records out (#1091).
     let compactionCarryIncomplete = false;
-    const baseTs = Date.now();
-    let txSeq = 0;
+    const nextMessageTime = createRecordedAt();
     const recordMessage = (msg: TranscriptMessage, id = `m_${uuidv4()}`): void => {
-      const full = { ...msg, id, timestamp: baseTs + txSeq++ } as FlujoChatMessage;
+      const full = { ...msg, id, timestamp: nextMessageTime() } as FlujoChatMessage;
       transcript.push(full);
       onTranscriptMessage?.(full);
     };

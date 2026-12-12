@@ -1204,3 +1204,25 @@ describe('a long Claude session after its MCP server reconnects', () => {
     expect(callToolMock).not.toHaveBeenCalled();
   });
 });
+
+it('saves each message at the time Claude produced it, still in order (#1758)', async () => {
+  const realNow = Date.now.bind(Date);
+  let skipped = 0;
+  const clock = jest.spyOn(Date, 'now').mockImplementation(() => realNow() + skipped);
+  const assistant = (uuid: string, text: string) => ({ type: 'assistant', session_id: 'sess-1', uuid,
+    message: { role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 1, output_tokens: 1 } } });
+  try {
+    queryMock.mockImplementation(() => (async function* () {
+      yield assistant('first', 'Looking.');
+      skipped += 180_000;
+      yield assistant('second', 'Found it.');
+      yield { type: 'result', subtype: 'success', result: 'Found it.', session_id: 'sess-1',
+        usage: { input_tokens: 1, output_tokens: 2 } };
+    })());
+    const result = await new ClaudeSubscriptionAdapter().createCompletion(baseInput());
+    const times = result.transcript!.map(message => message.timestamp!);
+    const timeOf = (text: string) => result.transcript!.find(message => message.content === text)!.timestamp!;
+    expect(timeOf('Found it.') - timeOf('Looking.')).toBeGreaterThanOrEqual(180_000);
+    times.slice(1).forEach((time, index) => expect(time).toBeGreaterThan(times[index]));
+  } finally { clock.mockRestore(); }
+});
