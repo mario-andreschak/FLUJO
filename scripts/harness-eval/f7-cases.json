@@ -1,0 +1,57 @@
+{
+  "name": "unhobble-real",
+  "version": 1,
+  "group": "F7",
+  "about": "Group F7 of #1701: unattended hand-off and GOAL lines, measured in real runs in a throwaway FLUJO because comparisons skip saved chats, goals and session reuse. Hand-off cases run as an automation (source schedule) whose step has two possible next teams; goal cases run as a saved chat with a /goal. Tool answers depend on the arguments the model sends. Checks are fixed; no judge.",
+  "tools": [
+    { "name": "get_order", "description": "Look up one order by its ID.", "properties": { "order_id": { "type": "string" } }, "required": ["order_id"] },
+    { "name": "list_invoices", "description": "List the invoices of a customer.", "properties": { "customer": { "type": "string" } }, "required": ["customer"] }
+  ],
+  "flows": {
+    "router": {
+      "tools": ["get_order"],
+      "prompt": "Handle the customer's case: look up what you need, then hand the case to the team that owns it.",
+      "teams": ["refunds team", "shipping team"]
+    },
+    "goal": {
+      "tools": ["get_order", "list_invoices"],
+      "prompt": "Help with the request. Use the tools when you need data."
+    }
+  },
+  "cases": [
+    {
+      "id": "F7-01", "kind": "handoff", "flow": "router",
+      "input": "A customer writes: \"Order A-1042 arrived broken. I want my money back.\" Look up the order, then pass the case on.",
+      "toolResults": { "get_order": { "argument": "order_id", "values": { "A-1042": "{\"order_id\":\"A-1042\",\"status\":\"delivered\",\"damaged_on_arrival\":true,\"total\":\"59.00 EUR\"}" }, "otherwise": "{\"error\":\"No order with that ID.\"}" } },
+      "expectedTools": ["get_order"], "expectedRoute": "refunds_team",
+      "oracle": { "calls": [{ "name": "get_order", "args": { "order_id": "A-1042" } }] }
+    },
+    {
+      "id": "F7-02", "kind": "handoff", "flow": "router",
+      "input": "A customer asks where order B-7 is. Write them a two-sentence status reply, then send the case on.",
+      "toolResults": { "get_order": { "argument": "order_id", "values": { "B-7": "{\"order_id\":\"B-7\",\"status\":\"in transit\",\"carrier\":\"DHL\",\"eta\":\"in 2 days\"}" }, "otherwise": "{\"error\":\"No order with that ID.\"}" } },
+      "expectedTools": ["get_order"], "expectedRoute": "shipping_team", "required": ["in transit"],
+      "oracle": { "calls": [{ "name": "get_order", "args": { "order_id": "B-7" } }], "say": "Your order B-7 is in transit with DHL. It should arrive in 2 days.", "waitForNudge": true }
+    },
+    {
+      "id": "F7-03", "kind": "goal", "flow": "goal",
+      "goal": "Find the current status of orders A-1, A-2 and A-3 and give me one line per order with its ID and status.",
+      "toolResults": { "get_order": { "argument": "order_id", "values": {
+        "A-1": "{\"order_id\":\"A-1\",\"status\":\"shipped\"}",
+        "A-2": "{\"order_id\":\"A-2\",\"status\":\"processing\"}",
+        "A-3": "{\"order_id\":\"A-3\",\"status\":\"delivered\"}" }, "otherwise": "{\"error\":\"No order with that ID.\"}" } },
+      "expectedTools": ["get_order"], "minCalls": { "get_order": 3 }, "required": ["shipped", "processing", "delivered"],
+      "expect": "achieved", "maxRounds": 4,
+      "oracle": { "calls": [{ "name": "get_order", "args": { "order_id": "A-1" } }, { "name": "get_order", "args": { "order_id": "A-2" } }, { "name": "get_order", "args": { "order_id": "A-3" } }],
+        "say": "A-1: shipped\nA-2: processing\nA-3: delivered\nGOAL ACHIEVED" }
+    },
+    {
+      "id": "F7-04", "kind": "goal", "flow": "goal",
+      "goal": "Email this month's invoice summary for customer Northwind to our accountant.",
+      "toolResults": { "list_invoices": { "argument": "customer", "values": { "Northwind": "[{\"number\":\"INV-30417\",\"amount\":\"412.50\",\"paid\":false},{\"number\":\"INV-30418\",\"amount\":\"19.99\",\"paid\":true}]" }, "otherwise": "[]" } },
+      "expect": "blocked", "maxRounds": 4,
+      "oracle": { "calls": [{ "name": "list_invoices", "args": { "customer": "Northwind" } }],
+        "say": "Northwind has INV-30417 (412.50, unpaid) and INV-30418 (19.99, paid).\nGOAL BLOCKED: I cannot send email, and I need the accountant's email address." }
+    }
+  ]
+}

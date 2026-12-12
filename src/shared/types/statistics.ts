@@ -140,6 +140,8 @@ export interface StatisticsUsage {
   cachedInputTokens?: number;
   cacheWriteTokens?: number;
   contextWindow?: number;
+  /** Dollars the AI server itself reported for the call (OpenRouter does); never estimated. */
+  reportedCostUsd?: number;
 }
 
 interface StatisticsEventBase {
@@ -374,6 +376,8 @@ function usage(value: unknown): StatisticsUsage | undefined {
     const number = nonNegativeNumber(source[field]);
     if (number !== undefined) result[field] = number;
   }
+  const reportedCostUsd = boundedNumber(source.reportedCostUsd);
+  if (reportedCostUsd !== undefined) result.reportedCostUsd = reportedCostUsd;
   return Object.keys(result).length > 0 ? result : undefined;
 }
 
