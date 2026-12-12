@@ -130,7 +130,7 @@ meets it, in a throwaway FLUJO with a stand-in MCP server that answers from the 
 ```
 node scripts/harness-eval/real-runs.mjs --stub
 node scripts/harness-eval/real-runs.mjs --tiers small --mode start --guidance full --out ../flujo-evals/1701/f7-full-1 \
-  --seed-from <data folder> --credential openrouter=<model id> --credential anthropic=<model id> --max-usd 5
+  --seed-from <data folder> --credential anthropic=<model id> --max-tokens 3000000
 ```
 The options are those of `run.mjs`. Tokens come from FLUJO's own record of each model call;
 dollars only where the AI server reported them, otherwise the cost is `unknown`, so
