@@ -136,6 +136,7 @@ function dataFolderOf(seedFrom) {
  * Copies the encryption key, the named model entries and the global variables they name,
  * all still encrypted, into the throwaway data folder. A key the operating system keeps
  * brings its system key record along; FLUJO decrypts in memory, as it does for the owner.
+ * Nothing else leaves the owner's folder: no other model entry, variable or file.
  */
 export async function seedCredentials(seedFrom, credentials, data) {
   if (!credentials.size) return {};
@@ -205,6 +206,12 @@ class Flujo {
   }
 }
 
+/** A model's labelled OpenRouter stand-in, only when an OpenRouter credential was named: the runner never pays for one on its own. */
+export function standInOf(spec, seeded) {
+  return spec.standIn && seeded.openrouter
+    ? { ...spec, ...spec.standIn, provider: 'openrouter', standInFor: spec.label, standIn: undefined } : undefined;
+}
+
 /** What a seeded entry lends its clones: how to reach the provider, never one model's own settings. */
 const CONNECTION_FIELDS = ['provider', 'adapter', 'ApiKey', 'baseUrl', 'azureApiVersion'];
 
@@ -253,12 +260,12 @@ async function prepareModel(flujo, spec, seeded, budget, log) {
   const id = `eval-${randomUUID().slice(0, 8)}`;
   const route = routeGroup(spec.provider, modelEntry(spec, id, seeded)?.adapter);
   const notRun = (reason) => {
-    const fallback = spec.standIn && seeded.openrouter
-      ? { ...spec, ...spec.standIn, provider: 'openrouter', standInFor: spec.label, standIn: undefined } : undefined;
-    log(`  ${spec.label}: not run. ${reason}${fallback ? ` Using ${fallback.label}.` : ''}`);
+    const fallback = standInOf(spec, seeded);
+    const why = spec.standIn && !fallback ? `${reason} Its OpenRouter stand-in runs only with --credential openrouter=MODEL_ID.` : reason;
+    log(`  ${spec.label}: not run. ${why}${fallback ? ` Using ${fallback.label}.` : ''}`);
     return fallback
       ? prepareModel(flujo, fallback, seeded, budget, log).then((prepared) => ({ ...prepared, notRunReason: reason }))
-      : { spec, route, status: 'not-run', reason };
+      : { spec, route, status: 'not-run', reason: why };
   };
   const refused = hostLoginProblem(spec, seeded);
   if (refused) return notRun(refused);
