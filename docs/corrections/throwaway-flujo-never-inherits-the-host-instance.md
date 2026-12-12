@@ -1,0 +1,13 @@
+# A throwaway FLUJO started by `flujo-drive launch` never inherits the variables of the FLUJO whose shell started it, and stops itself when it does not serve from its own data folder
+
+An agent working inside FLUJO runs its shell with the host's `FLUJO_PARENT_DATA_DIR`,
+`FLUJO_ENCRYPTION_SECRET`, `PORT` and the rest. `FLUJO_PARENT_DATA_DIR` wins over
+`FLUJO_DATA_DIR`, so the "throwaway" opened the live data of the cloud harness,
+reseeded its built-in agent and started second copies of its tool servers.
+`instanceEnv` in `scripts/flujo-drive.mjs` drops `HOST_INSTANCE_VARIABLES`, and
+`launch` checks the `mcpServersDir` that `/api/cwd` reports with `servesFromDataDir`
+before it says "Ready". A new variable through which FLUJO tells its children
+where its data lives belongs in `HOST_INSTANCE_VARIABLES`.
+
+Enforced by:
+- `scripts/flujo-drive.test.mjs`

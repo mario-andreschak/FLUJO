@@ -306,17 +306,47 @@ async function ensureProductionBuild(log) {
 }
 
 /**
+ * What a running FLUJO gives the processes it starts: where its data is, its secret, its address and
+ * Next's settings for that server. An agent inside FLUJO launches from such a shell, and
+ * FLUJO_PARENT_DATA_DIR wins over FLUJO_DATA_DIR, so a throwaway that kept them opened the live data.
+ */
+export const HOST_INSTANCE_VARIABLES = new Set([
+  'FLUJO_PARENT_DATA_DIR', 'FLUJO_WORKSPACE', 'FLUJO_RUNTIME_ENV_DIR', 'FLUJO_BASE_URL',
+  'FLUJO_ENCRYPTION_SECRET', 'FLUJO_ENCRYPTION_SECRET_FILE',
+  'FLUJO_MCP_APP_RUNTIME_REGISTER_TOKEN', 'FLUJO_MCP_APP_RUNTIME_REGISTER_URL', 'FLUJO_RUNTIME_LOCAL_HOSTS',
+  'FLUJO_BROWSER_PROFILE_DIR', 'FLUJO_BROWSER_SCREENSHOT_DIR', 'FLUJO_BROWSER_RECORD_DIR',
+  'PORT', 'NEXT_RUNTIME', 'NEXT_DEPLOYMENT_ID', 'NEXT_PRIVATE_START_TIME',
+]);
+
+/**
  * The environment of a throwaway FLUJO. It loads the agy stand-ins unless --real-agy asks for the
  * real agy, so a check of the Antigravity screens never runs, updates or signs in the person's agy.
  */
 export function instanceEnv(env, { dataDir, port, realAgy = false }, log = console.log) {
-  const base = { ...env, FLUJO_DATA_DIR: dataDir, FLUJO_PORT: String(port) };
+  const own = Object.fromEntries(Object.entries(env).filter(([name]) => !HOST_INSTANCE_VARIABLES.has(name)));
+  const base = { ...own, FLUJO_DATA_DIR: dataDir, FLUJO_PORT: String(port), PORT: String(port) };
   if (realAgy) {
     log('Warning: --real-agy starts the agy on this computer. It can update that agy and use its Google sign-in.');
     return base;
   }
   const preload = `--require "${path.join(ROOT, 'scripts', 'agy-standin-preload.cjs').replaceAll('\\', '/')}"`;
   return { ...base, NODE_OPTIONS: [env.NODE_OPTIONS, preload].filter(Boolean).join(' ') };
+}
+
+/** Whether the folder a FLUJO reports for its tool servers (`/api/cwd`) lies inside its own data folder. */
+export function servesFromDataDir(mcpServersDir, dataDir) {
+  const relative = path.relative(path.resolve(dataDir), path.resolve(mcpServersDir));
+  return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
+}
+
+async function reportedServersDir(baseUrl) {
+  try {
+    const response = await fetch(new URL('api/cwd', baseUrl), { signal: AbortSignal.timeout(30_000) });
+    const body = await response.json();
+    return typeof body?.mcpServersDir === 'string' ? body.mcpServersDir : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 async function launch(options, log) {
@@ -360,6 +390,12 @@ async function launch(options, log) {
     const { api, page } = await probe(baseUrl);
     answers = api && page;
     if (answers && !startupStillFailing(readLog(logFile))) {
+      const serversDir = await reportedServersDir(baseUrl);
+      if (serversDir && !servesFromDataDir(serversDir, dataDir)) {
+        await stop(() => {});
+        throw new Error(`FLUJO at ${baseUrl} used ${serversDir}, outside its data folder ${dataDir}, so it was stopped. `
+          + `A variable in this shell points it at another FLUJO's data; start it from a shell without ${[...HOST_INSTANCE_VARIABLES].filter((name) => process.env[name] !== undefined).join(', ') || 'them'}.`);
+      }
       log(`Ready: ${baseUrl}\nLog: ${logFile}`);
       return 0;
     }
