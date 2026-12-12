@@ -130,8 +130,31 @@ model keys.
 ## Crash test
 
 `scripts/compaction-action-acceptance.mjs` (crash and cancel, 10 rounds, where #1190 and
-#1191 came from) runs only through OpenRouter. For #1701 it runs on Claude Haiku 5.5 and
-GPT-6 Luna, the smallest of their generations. It still accepts `anthropic/claude-opus-5.5`,
+#1191 came from) runs through OpenRouter, or with `COMPACTION_ACCEPTANCE_MODEL=claude-haiku-5-5`
+on a seeded Anthropic entry. For #1701 it ran on Claude Haiku 5.5 through the Anthropic API,
+the smallest of its generation. It still accepts `anthropic/claude-opus-5.5`,
 `anthropic/claude-sonnet-5.5`, `anthropic/claude-fable-5.2`, `openai/gpt-6-sol` and
 `openai/gpt-6.1-terra`; these think before they answer, so they get a 32,000-token reply
 allowance (recorded in the evidence) instead of 4,000.
+
+## Measured so far
+
+On 11 December 2026, at commit `355b182a`, Claude Haiku 5.5 through the Anthropic API ran
+twice at Full and once at Light (production build, one model at a time, 3 repeats of the 52
+cases), plus crash and cancel rounds. **Light did not meet the decision rule, so every model
+stays at Full** and `guidanceEvidence.ts` has no rows
+([table and numbers](https://github.com/mario-andreschak/FLUJO/issues/1701#issuecomment-7643414013)).
+Light lost runs on F4 (the brief for an isolated step) and F5 (tool search with a stored
+result), falling below the wobble of Full against itself in both comparisons, and saved no
+tokens per passed run. Crash and cancel rounds passed 20 of 20 at both levels.
+
+Not measured, and why:
+
+- Claude Sonnet, Opus and Fable: the owner chose to measure Claude with Haiku 5.5 only.
+- The GPT family: the Codex sign-in on this computer has expired, and the OpenRouter credit
+  is kept for other use.
+- Local models: none are installed.
+
+No monthly re-run is scheduled: no model has Light, so there is no drop to watch for, and
+every measuring route spends the owner's quota or credit, which only the owner should
+schedule.
