@@ -24,7 +24,7 @@ Background children never get "limit reached" (#1706). When as many already work
 | `subflow_task_get` | `taskId` | Read a background task's status and terminal result. |
 | `subflow_task_cancel` | `taskId` | Cancel a background task. |
 
-For `subflow_send_message` and `subflow_wait`, `target` is `"parent"`, or a child or sibling by name (as `subflow_list` shows it), conversation ID or task ID. Two members with the same name are told apart by ID. Recipients must belong to the caller's family (parent, children, siblings) in the same workspace. `subflow_send_message` also takes `"family"`: the message goes to every running member of the family, each gets its own receipt, and a member named with `@name` in the text sees "mentioning you" in the message header. Omitting `target` from `subflow_wait` watches incoming messages and child status; `timeoutMs: 0` checks without waiting.
+For `subflow_send_message` and `subflow_wait`, `target` is `"parent"`, or a child or sibling by name (as `subflow_list` shows it), conversation ID or task ID. Two members with the same name are told apart by ID. Recipients must belong to the caller's family (parent, children, siblings) in the same workspace. `subflow_send_message` also takes `"family"`: the message goes to every running member of the family, each gets its own receipt, and a member named with `@name` in the text sees "mentioning you" in the message header. Omitting `target` from `subflow_wait` watches incoming messages and child status; `timeoutMs: 0` checks without waiting. A child or helper with no children of its own still waits for messages while its parent or a sibling runs; it answers `no_children` at once only when no one in its family is left who could write.
 
 ## Example exchange
 

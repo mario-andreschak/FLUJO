@@ -185,6 +185,7 @@ export const chatMessageRows = {
   'chat.history.noAgent': ['No agent', 'Sin agente', 'Kein Agent', 'Aucun agent', 'Nessun agente', 'Sem agente', '无智能体'],
   'chat.history.archivedPersona': ['Archived Persona', 'Persona archivada', 'Archivierte Persona', 'Persona archivée', 'Persona archiviata', 'Persona arquivada', '已归档角色'],
   'chat.history.personaNamed': ['Persona: {persona}', 'Persona: {persona}', 'Persona: {persona}', 'Persona : {persona}', 'Persona: {persona}', 'Persona: {persona}', '角色：{persona}'],
+  'chat.history.helperAgent': ['Helper', 'Ayudante', 'Helfer', 'Assistant', 'Aiutante', 'Ajudante', '助手'],
   'chat.history.unknownAgent': ['Unknown agent', 'Agente desconocido', 'Unbekannter Agent', 'Agent inconnu', 'Agente sconosciuto', 'Agente desconhecido', '未知智能体'],
   'chat.history.quickNoAgent': ['Quick Chat (no saved agent)', 'Chat rápido (sin agente guardado)', 'Schnellchat (kein gespeicherter Agent)', 'Discussion rapide (aucun agent enregistré)', 'Chat rapido (nessun agente salvato)', 'Chat rápido (sem agente salvo)', '快速聊天（未保存智能体）'],
   'chat.history.agentNamed': ['Agent: {agent}', 'Agente: {agent}', 'Agent: {agent}', 'Agent : {agent}', 'Agente: {agent}', 'Agente: {agent}', '智能体：{agent}'],

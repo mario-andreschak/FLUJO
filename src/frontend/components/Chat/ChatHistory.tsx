@@ -55,6 +55,7 @@ import PushPinOutlinedIcon from '@mui/icons-material/PushPinOutlined';
 import { ConversationListItem } from './index'; // Import ConversationListItem instead
 import type { ChatRevealRequest } from './index';
 import { isQuickChatFlowId } from '@/utils/shared/quickChat';
+import { isHelperFlowId } from '@/utils/shared/helperFlowId';
 import CopyLinkButton from '@/frontend/components/shared/CopyLinkButton';
 import { recencyBucket } from '@/utils/shared/flowGrouping';
 import { groupItems, CardGroup } from '@/utils/shared/cardGrouping';
@@ -465,6 +466,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
       if (personaId) return { key: `persona:${personaId}`, label: personaNames[personaId] ?? t('chat.target.persona') };
       if (!flowId) return { key: 'flow:__none__', label: t('chat.history.noAgent') };
       if (isQuickChatFlowId(flowId)) return { key: 'flow:__quickchat__', label: t('chat.quick.title') };
+      if (isHelperFlowId(flowId)) return { key: 'flow:__helper__', label: t('chat.history.helperAgent') };
       return { key: `flow:${flowId}`, label: flowNames[flowId] ?? t('chat.history.unknownAgent') };
     },
     [flowNames, personaNames, t],

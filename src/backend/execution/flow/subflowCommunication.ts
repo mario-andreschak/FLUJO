@@ -301,6 +301,9 @@ export async function executeSubflowCommunicationTool(
       const watching = initialAgents.filter(agent => recipient
         ? agent.conversationId === recipient.conversationId
         : agent.relation === 'child' && (ACTIVE.has(agent.status) || agent.status === 'working'));
+      // A helper with no children of its own still hears from its parent and siblings while they run.
+      const listening = recipient ? [] : initialAgents.filter(agent => agent.relation !== 'child'
+        && (ACTIVE.has(agent.status) || agent.status === 'working') && agent.replyAvailability !== 'after_child_returns');
       // Poll only status; do not consume the inbox while the owning assistant
       // still has an unanswered tool call. runFlow/adapters own that boundary.
       while (true) {
@@ -315,7 +318,7 @@ export async function executeSubflowCommunicationTool(
           const task = agent.taskId ? await getTask(agent.taskId) : undefined;
           return { ...agent, status: task && TERMINAL_TASKS.has(task.status) ? task.status : live?.status ?? task?.status ?? 'unavailable' };
         }));
-        if (agents.length === 0) return { success: true, data: { reason: 'no_children', agents } };
+        if (agents.length === 0 && listening.length === 0) return { success: true, data: { reason: 'no_children', agents } };
         if (agents.some(agent => !ACTIVE.has(agent.status) && agent.status !== 'working')) return { success: true, data: { reason: 'completed', agents } };
         if (Date.now() >= deadline) return { success: true, data: { reason: 'timeout', agents } };
         await new Promise<void>(resolve => setTimeout(bindToCurrentWorkspace(resolve), Math.min(250, deadline - Date.now())));

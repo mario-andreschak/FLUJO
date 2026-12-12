@@ -217,4 +217,17 @@ describe('family messages (#1706 step 6)', () => {
     await publishSubflowCompletion({ ...task('completed'), outputText: 'Half done.' });
     expect(takeSteeringMessages('parent')[0].content).toMatch(/Half done\.\nUnfinished checklist items: Write the summary/);
   });
+
+  it('lets a helper with no children of its own wait for its parent and siblings instead of returning at once', async () => {
+    state('parent'); sibling('writer-a', 'researcher'); sibling('writer-b', 'editor');
+    expect(await execute('subflow_wait', { timeoutMs: 0 }, { conversationId: 'writer-b' })).toMatchObject({ data: { reason: 'timeout' } });
+    const waiting = execute('subflow_wait', { timeoutMs: 1000 }, { conversationId: 'writer-b' });
+    await execute('subflow_send_message', { target: 'editor', message: 'Hi editor, the summary comes in a minute.' }, { conversationId: 'writer-a' });
+    expect(await waiting).toMatchObject({ data: { reason: 'message' } });
+  });
+
+  it('answers at once when no one in the family is left to write', async () => {
+    state('parent').status = 'completed'; sibling('writer-b', 'editor');
+    expect(await execute('subflow_wait', { timeoutMs: 1000 }, { conversationId: 'writer-b' })).toMatchObject({ data: { reason: 'no_children' } });
+  });
 });
