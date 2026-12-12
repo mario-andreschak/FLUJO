@@ -36,6 +36,7 @@ import { runFlow } from '@/backend/execution/flow/runFlow';
 import { clearChatGoal, getChatGoal, setChatGoal } from '@/backend/services/chatGoals/chatGoalRuntime';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { saveItem } from '@/utils/storage/backend';
+import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(300_000);
 
@@ -50,15 +51,6 @@ type F7Module = {
   scoreF7: (item: F7Case, observation: unknown) => { status: string };
   F7_SERVER_NAME: string;
   GOAL_CHAT_OPENER: string;
-};
-
-const until = async (check: () => Promise<boolean>, timeoutMs: number) => {
-  const deadline = Date.now() + timeoutMs;
-  while (!(await check())) {
-    if (Date.now() > deadline) return false;
-    await new Promise((resolve) => setTimeout(resolve, 200));
-  }
-  return true;
 };
 
 describe('group F7, run for real', () => {
@@ -106,11 +98,11 @@ describe('group F7, run for real', () => {
           source: 'chat', requireApproval: false, userTurn: true });
         const set = await setChatGoal(conversationId, item.goal!);
         expect('goal' in set && set.goal?.state).toBe('active');
-        const settled = await until(async () => (await getChatGoal(conversationId))?.state !== 'active', 120_000);
+        await waitUntil(async () => (await getChatGoal(conversationId))?.state !== 'active', { timeoutMs: 120_000, waitingFor: `the goal of ${item.id} to end` });
         const goal = await getChatGoal(conversationId);
         const state = await loadConversationState(conversationId);
         observation = { ...f7.observeConversation(state?.messages ?? []),
-          goal: { state: settled ? goal?.state : 'active', pauseReason: goal?.pause?.reason, rounds: goal?.rounds } };
+          goal: { state: goal?.state, pauseReason: goal?.pause?.reason, rounds: goal?.rounds } };
         await clearChatGoal(conversationId).catch(() => undefined);
       }
       const score = f7.scoreF7(item, observation);
