@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  SHARING_NOTICE_TEXT, closeSharingNoticeWhenShown, defaultDriveHome, evidencePath, instanceEnv, isOwnedDataDir, launchMode, main, nextArgs, parseArgs, parseViewport, routeUrl, startupProblem, startupStillFailing, stateFileFor, stopPlan, validateSteps, waitForExit,
+  HOST_INSTANCE_VARIABLES, SHARING_NOTICE_TEXT, closeSharingNoticeWhenShown, defaultDriveHome, evidencePath, instanceEnv, servesFromDataDir, isOwnedDataDir, launchMode, main, nextArgs, parseArgs, parseViewport, routeUrl, startupProblem, startupStillFailing, stateFileFor, stopPlan, validateSteps, waitForExit,
 } from './flujo-drive.mjs';
 import {
   MEMORY_SHARE, buildFreshness, buildInProgress, distDir, fileStat, inputFingerprint, memoryReport, parseCimProcesses, parsePs, processTreeBytes, recordBuild, withBuildLock,
@@ -225,6 +225,30 @@ test('a throwaway FLUJO runs Antigravity on stand-ins unless --real-agy asks for
   const real = instanceEnv({ NODE_OPTIONS: '--max-old-space-size=8192' }, { dataDir: 'data', port: 5000, realAgy: true }, line => warned.push(line));
   assert.equal(real.NODE_OPTIONS, '--max-old-space-size=8192');
   assert.match(warned.join(' '), /--real-agy starts the agy on this computer/);
+});
+
+test('a throwaway FLUJO launched from a shell inside FLUJO keeps to its own data folder', () => {
+  const insideFlujo = {
+    PORT: '4200', NEXT_RUNTIME: 'nodejs', NEXT_DEPLOYMENT_ID: 'live', NEXT_PRIVATE_START_TIME: '1',
+    FLUJO_PARENT_DATA_DIR: '/data/flujo', FLUJO_DATA_DIR: '/data/flujo/workspaces/default-workspace',
+    FLUJO_WORKSPACE: 'default-workspace', FLUJO_BASE_URL: 'http://127.0.0.1:4200', FLUJO_RUNTIME_ENV_DIR: '/data/flujo/runtime',
+    FLUJO_ENCRYPTION_SECRET: 'live-secret', FLUJO_ENCRYPTION_SECRET_FILE: '/run/flujo/encryption.key',
+    FLUJO_MCP_APP_RUNTIME_REGISTER_TOKEN: 'live-token', FLUJO_MCP_APP_RUNTIME_REGISTER_URL: 'http://127.0.0.1:4200/x',
+    FLUJO_RUNTIME_LOCAL_HOSTS: '127.0.0.1', FLUJO_BROWSER_PROFILE_DIR: '/data/flujo/browser-profile',
+    FLUJO_BROWSER_SCREENSHOT_DIR: '/data/flujo/screenshots', FLUJO_BROWSER_RECORD_DIR: '/data/flujo/recordings',
+    FLUJO_STANDIN_AGY: '/opt/agy', KEEP: 'yes',
+  };
+  const env = instanceEnv(insideFlujo, { dataDir: '/tmp/flujo-drive-data-x', port: 5000 }, () => {});
+  for (const name of HOST_INSTANCE_VARIABLES) {
+    if (name !== 'PORT') assert.equal(env[name], undefined, `${name} must not reach the throwaway`);
+  }
+  assert.equal(env.FLUJO_DATA_DIR, '/tmp/flujo-drive-data-x');
+  assert.equal(env.PORT, '5000');
+  assert.equal(env.FLUJO_STANDIN_AGY, '/opt/agy');
+  assert.equal(env.KEEP, 'yes');
+  assert.equal(servesFromDataDir('/tmp/flujo-drive-data-x/workspaces/default-workspace/mcp-servers', '/tmp/flujo-drive-data-x'), true);
+  assert.equal(servesFromDataDir('/data/flujo/workspaces/default-workspace/mcp-servers', '/tmp/flujo-drive-data-x'), false);
+  assert.equal(servesFromDataDir('/tmp/flujo-drive-data-x', '/tmp/flujo-drive-data-x'), false);
 });
 
 test('the production build is reused only while nothing it is built from changed since (#1562)', async () => {
