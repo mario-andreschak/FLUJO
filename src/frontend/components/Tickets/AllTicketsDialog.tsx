@@ -52,7 +52,8 @@ export function AllTicketsDialog({ open, initialLabel, onClose, onChanged }: All
   const [selected, setSelected] = useState<string[]>([]);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<StatusFilter>('all');
-  const [label, setLabel] = useState('');
+  // A link can open the list already filtered, also when the dialog first mounts open (Home's first load).
+  const [label, setLabel] = useState(initialLabel ?? '');
   const [error, setError] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<string[] | null>(null);
 
