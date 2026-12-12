@@ -100,7 +100,9 @@ with an error and tried again instead of starting the step with nothing. The two
 about stopping and copying IDs are kept word for word at Full guidance,
 because recorded runs showed they fix real mistakes on small models (#1190,
 #1191). Light guidance leaves them out for models measured without them (see
-[How much guidance FLUJO gives a model](guidance-levels.md)).
+[How much guidance FLUJO gives a model](guidance-levels.md)). So far no model has met
+the bar for Light, so every model gets Full
+([measured so far](../../performance/harness-eval.md#measured-so-far)).
 
 ## Writing step instructions
 
