@@ -11,6 +11,8 @@ import {
   saveItem,
 } from '@/utils/storage/backend';
 import { flowService } from '@/backend/services/flow';
+import { ensureDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
+import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { StorageKey } from '@/shared/types/storage';
 import type { Flow } from '@/shared/types/flow';
 import type { RestoreSelectionResult } from '@/shared/types/backup';
@@ -299,6 +301,15 @@ async function POST_handler(request: NextRequest) {
             } catch (error) {
               selectionResults[selection].failed++;
               log.error(`Error restoring a flow [${requestId}]:`, error);
+            }
+          }
+          // A backup from an older release brings back its older built-in Agent. Apply the same
+          // upgrade a start applies now, so the restored data does not change at the next restart.
+          if (!isWorkerMode()) {
+            try {
+              await ensureDefaultFlujoAgent();
+            } catch (error) {
+              log.warn(`Could not upgrade the restored built-in Agent [${requestId}]; the next start does it:`, error);
             }
           }
         } else if (storageKey === StorageKey.MODELS) {
