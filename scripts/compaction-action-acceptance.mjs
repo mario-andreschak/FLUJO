@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { startActionLedger, ACTION_IDS } from './compaction-action-ledger.mjs';
 import { scanEvidence } from './evidence-secret-scan.mjs';
-import { parseAnthropicReply, parseProviderResponse } from './compaction-source-task-check.mjs';
+import { parseAnthropicReply, parseProviderResponse, withoutSentLine } from './compaction-source-task-check.mjs';
 import { assertRestartWindows, rotatedActionCorrection, protectedInstruction, assertUncertainActionNotConsulted, assertSummarySources, assertExternalObservations } from './compaction-action-state.mjs';
 import { initialObservation, instruction as semanticInstruction, scenario as semanticScenario } from './compaction-semantic-protocol.mjs';
 
@@ -80,8 +80,10 @@ const saved = () => fs.writeFile(receiptFile, JSON.stringify(evidence, null, 2),
 const phase = message => console.log(`${new Date().toISOString()} ${message}`);
 const textOf = content => typeof content === 'string' ? content : (content ?? []).map(part => part.text ?? '').join('');
 // Anthropic carries the system text outside the messages; it comes first here, as it does on other routes.
+// A user message is compared by its own text, without the time line FLUJO sends after it.
 const requestMessages = body => [...(body.system ? [{ role: 'system', content: textOf(body.system) }] : []),
-  ...(body.messages ?? body.input ?? []).filter(item => item.role).map(item => ({ role: item.role, content: textOf(item.content) }))];
+  ...(body.messages ?? body.input ?? []).filter(item => item.role).map(item => ({ role: item.role,
+    content: item.role === 'user' ? withoutSentLine(textOf(item.content)) : textOf(item.content) }))];
 // A summary request is FLUJO's own summarizer, or Anthropic's native one (`compaction` in the body).
 const isSummaryRequest = body => Boolean(body.compaction)
   || Boolean(requestMessages(body)[0]?.content?.includes('You are compacting a long agentic conversation'));
