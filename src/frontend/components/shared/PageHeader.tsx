@@ -118,9 +118,8 @@ export default function PageHeader({
 
           <Box
             data-page-header-title-block
-            title={compact && typeof resolvedDescription === 'string' ? resolvedDescription : undefined}
             sx={compact
-              ? { minWidth: 0, display: 'flex', alignItems: 'center', gap: 1 }
+              ? { minWidth: 0, display: 'flex', alignItems: 'baseline', gap: 1 }
               : { minWidth: 0 }}
           >
             {(eyebrow || badge) && (
@@ -155,21 +154,23 @@ export default function PageHeader({
                 textOverflow: 'ellipsis',
                 fontSize: compact ? '0.92rem' : undefined,
                 fontWeight: compact ? 650 : undefined,
+                flexShrink: compact ? 0 : undefined,
+                maxWidth: compact ? '60%' : undefined,
                 whiteSpace: compact ? 'nowrap' : { xs: 'normal', sm: 'nowrap' },
               }}
             >
             {resolvedTitle}
             </Typography>
-          {resolvedDescription && !compact && (
+          {resolvedDescription && (
               <Typography
                 data-page-header-description
                 variant="body2"
                 color="text.secondary"
-                sx={{
-                  mt: 0.45,
-                  maxWidth: 720,
-                  textWrap: 'balance',
-                }}
+                noWrap={compact}
+                title={compact && typeof resolvedDescription === 'string' ? resolvedDescription : undefined}
+                sx={compact
+                  ? { minWidth: 0, fontSize: '0.75rem' }
+                  : { mt: 0.45, maxWidth: 720, textWrap: 'balance' }}
               >
               {resolvedDescription}
               </Typography>
