@@ -6,8 +6,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { auditLog, comparisonCases, fillDates, loadCaseSet } from './cases.mjs';
 import { DEFERRED_RESULT_LIMIT_BYTES, evalFlows, FLOW_IDS, flowIdFor, subagentFlows } from './flows.mjs';
-import { claudeModelProblem, hitUsageLimit, hostLoginProblem, localOllamaUrl, MIN_LOCAL_WINDOW, modelEntry, referencedGlobals, resultsFolder, routeGroup, seedCredentials } from './run.mjs';
-import { costPerPassed, modelRow, passRateDifference } from './stats.mjs';
+import { claudeModelProblem, hitUsageLimit, hostLoginProblem, loadForCompare, localOllamaUrl, MIN_LOCAL_WINDOW, modelEntry, referencedGlobals, resultsFolder, routeGroup, runModel, seedCredentials } from './run.mjs';
+import { compareSummaries, comparisonProblems, costPerPassed, groupDecided, modelRow, outsideError, passRate, passRateDifference } from './stats.mjs';
 import { oracleTurn } from './stubs.mjs';
 import { summaryProblems } from './validate-summary.mjs';
 
@@ -184,4 +184,97 @@ test('a clone takes only the seeded entry\'s connection, never its model\'s own 
     id: 'eval-1', name: 'qwen/qwen3-30b-a3b-instruct-2507', displayName: 'Qwen', supportsTools: true });
   assert.equal(modelEntry({ label: 'Haiku', provider: 'openrouter', name: 'anthropic/claude-haiku-5.5', reasoningEffort: 'low' }, 'eval-2', seeded).reasoningEffort, 'low');
   assert.equal(modelEntry({ label: 'Luna', provider: 'codex', name: 'gpt-6-luna' }, 'eval-3', seeded), undefined);
+});
+
+const MEMORY = 'Insufficient memory to admit another Flow execution. Retry after active work finishes.';
+const outsideRun = (caseId, group, message = MEMORY) => ({ caseId, group, status: 'error', error: { message } });
+
+test('a run that errored for an outside reason has no verdict; errors the model causes stay failures', () => {
+  for (const message of [MEMORY, 'Flow execution capacity is busy. Retry after active work finishes.',
+    'The evaluation dispatch failed or its context changed: Connection error.', 'The evaluation dispatch failed or its context changed: Provider returned error',
+    '503 Service Unavailable', '429 Too Many Requests', 'The case went quiet: nothing happened for 180 s']) {
+    assert.equal(outsideError({ status: 'error', error: { message } }), true, message);
+  }
+  for (const message of ['The evaluation model-call limit was reached.',
+    'The evaluation dispatch failed or its context changed: The evaluation response exceeded its limit.', 'The run ended as failed.']) {
+    assert.equal(outsideError({ status: 'error', error: { message } }), false, message);
+  }
+  assert.equal(outsideError({ status: 'failed' }), false);
+});
+
+test('a group whose runs all errored for an outside reason is never shown as 0%', () => {
+  const passed = (caseId, group) => ({ caseId, group, status: 'passed' });
+  const cases = ['F5-01', 'F5-02', 'F5-03', 'F5-04', 'F5-05', 'F5-06'];
+  const before = { ...modelRow([...cases.flatMap((id) => [passed(id, 'F5'), passed(id, 'F5'), passed(id, 'F5')]), passed('F0-01', 'F0')]), label: 'M', status: 'measured' };
+  const after = { ...modelRow([...cases.flatMap((id) => [outsideRun(id, 'F5'), outsideRun(id, 'F5'), outsideRun(id, 'F5')]), passed('F0-01', 'F0')]), label: 'M', status: 'measured' };
+  assert.deepEqual(after.groups.F5, { passed: 0, failed: 0, errors: 0, noVerdict: 18, runs: 18 });
+  assert.equal(passRate(after, 'F5'), null);
+  assert.equal(groupDecided(after, 'F5'), false);
+  assert.equal(passRate(after), 1, 'the pass rate over every group leaves runs without a verdict out');
+  const summary = (row) => ({ label: 'x', commit: COMMIT, caseSet: 'unhobble-core', caseSetVersion: 2, mode: 'comparison', models: [{ ...row, rescored: true }] });
+  const table = compareSummaries(summary(before), summary(after));
+  const line = table.split('\n').find((text) => text.trim().startsWith('F5'));
+  assert.match(line, /^\s*F5\s+100\.0%\s+0\s+n\/d\s+18\s+not decided$/);
+  assert.doesNotMatch(line, /\s0\.0%/);
+  assert.match(table.split('\n').find((text) => text.trim().startsWith('all')), /without F5/);
+
+  // One case with no verdict leaves its group undecided even when most runs have one.
+  const mostly = modelRow([...cases.slice(1).flatMap((id) => [passed(id, 'F5'), passed(id, 'F5'), passed(id, 'F5')]),
+    outsideRun('F5-01', 'F5'), outsideRun('F5-01', 'F5'), outsideRun('F5-01', 'F5')]);
+  assert.equal(groupDecided(mostly, 'F5'), false);
+  assert.equal(groupDecided(modelRow([...cases.flatMap((id) => [passed(id, 'F5'), passed(id, 'F5')]), outsideRun('F5-01', 'F5')]), 'F5'), true);
+});
+
+test('compare refuses summaries of different case sets, FLUJO modes or commits', () => {
+  const base = { commit: COMMIT, caseSet: 'unhobble-core', caseSetVersion: 2, mode: 'comparison', flujoMode: 'start' };
+  assert.deepEqual(comparisonProblems(base, { ...base }), []);
+  assert.match(comparisonProblems(base, { ...base, caseSetVersion: 1 })[0], /case sets differ/);
+  assert.match(comparisonProblems(base, { ...base, flujoMode: 'dev' })[0], /dev server/);
+  assert.match(comparisonProblems(base, { ...base, commit: 'f'.repeat(40) })[0], /--allow-commit/);
+  assert.deepEqual(comparisonProblems(base, { ...base, commit: 'f'.repeat(40) }, { allowCommit: true }), []);
+  assert.deepEqual(comparisonProblems({ ...base, flujoMode: undefined }, base), [], 'older summaries did not record the mode');
+});
+
+test('summaries count runs without a verdict, and older summaries are counted again from their results files', async () => {
+  const row = modelRow([outsideRun('F0-01', 'F0'), { caseId: 'F0-02', group: 'F0', status: 'passed' }]);
+  const summary = { kind: 'harness-eval-summary', version: 1, commit: COMMIT, caseSet: 'unhobble-core', caseSetVersion: 2, mode: 'comparison',
+    flujoMode: 'start', parallel: 4, startedAt: '2026-12-11T10:00:00Z', finishedAt: '2026-12-11T11:00:00Z',
+    models: [{ label: 'M', status: 'measured', route: 'direct', repeats: 1, ...row }] };
+  assert.deepEqual(summaryProblems(summary), []);
+  assert.match(summaryProblems({ ...summary, flujoMode: 'prod' }).join(), /dev nor start/);
+  // A summary written before runs without a verdict were counted: every error is an error.
+  const old = { ...summary, models: [{ ...summary.models[0], groups: { F0: { passed: 1, failed: 0, errors: 1, runs: 2 } },
+    cases: { 'F0-01': { group: 'F0', passed: 0, runs: 1 }, 'F0-02': { group: 'F0', passed: 1, runs: 1 } } }] };
+  delete old.flujoMode;
+  const root = await mkdtemp(path.join(os.tmpdir(), 'harness-eval-compare-'));
+  try {
+    await writeFile(path.join(root, 'summary.json'), JSON.stringify(old));
+    await writeFile(path.join(root, 'results-eval-1.json'), JSON.stringify([outsideRun('F0-01', 'F0'), { caseId: 'F0-02', group: 'F0', status: 'passed' }]));
+    const loaded = loadForCompare(path.join(root, 'summary.json'));
+    assert.equal(loaded.models[0].rescored, true);
+    assert.deepEqual(loaded.models[0].groups.F0, { passed: 1, failed: 0, errors: 0, noVerdict: 1, runs: 2 });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('the runner tries a run that errored for an outside reason again and records the attempts', async () => {
+  const caseSet = loadCaseSet();
+  let calls = 0;
+  const flujo = {
+    compare: async (input) => {
+      calls++;
+      return { id: `c${calls}`, results: input.cases.map((item) => (calls === 1 && item.id === 'F0-01'
+        ? { ...outsideRun(item.id, 'F0'), cost: { usd: 0.01, calls: { 'provider-reported': 1 } } }
+        : { caseId: item.id, group: 'F0', status: 'passed' })) };
+    },
+  };
+  const budget = { max: 20, spent: 0, running: new Map(), stopped: false };
+  const measured = await runModel(flujo, caseSet, { id: 'eval-1', spec: { label: 'M', repeats: 1 } },
+    { groups: ['F0'], repeats: 1, 'retry-pause-seconds': 0 }, budget, () => undefined);
+  assert.equal(calls, 2);
+  assert.deepEqual(measured.results.find((item) => item.caseId === 'F0-01'), { caseId: 'F0-01', group: 'F0', status: 'passed', repeat: 1, attempts: 2 });
+  assert.equal(measured.results.length, caseSet.cases.filter((item) => item.group === 'F0').length);
+  assert.equal(budget.spent, 0.01, 'a retried run still costs what it cost');
+  assert.equal(modelRow(measured.results).retries, 1);
 });

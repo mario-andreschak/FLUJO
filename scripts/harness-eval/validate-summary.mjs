@@ -17,6 +17,8 @@ export function summaryProblems(summary, { commit } = {}) {
   check(/^[a-f0-9]{40}$/.test(summary?.commit ?? ''), 'The summary names no full commit.');
   if (commit) check(summary?.commit === commit, `The summary measured ${summary?.commit}, not ${commit}.`);
   check(['stub', 'comparison', 'real-run'].includes(summary?.mode), 'Unknown mode.');
+  check(summary?.flujoMode === undefined || ['dev', 'start'].includes(summary.flujoMode), 'FLUJO ran in neither dev nor start mode.');
+  check(summary?.parallel === undefined || (Number.isInteger(summary.parallel) && summary.parallel >= 1), 'The parallel count must be a whole number, 1 or more.');
   check(summary?.guidance === undefined || ['full', 'light'].includes(summary.guidance), 'The guidance level must be full or light.');
   check(Number.isFinite(Date.parse(summary?.startedAt)) && Date.parse(summary?.finishedAt) >= Date.parse(summary?.startedAt), 'Start and finish times are missing or out of order.');
   check(Array.isArray(summary?.models) && summary.models.length > 0, 'The summary holds no models.');
@@ -32,11 +34,13 @@ export function summaryProblems(summary, { commit } = {}) {
     }
     check(count(model.repeats) && model.repeats >= 1 && model.repeats <= 10, `${name}: repeats must be 1 to 10.`);
     for (const [group, item] of Object.entries(model.groups ?? {})) {
-      check([item.passed, item.failed, item.errors, item.runs].every(count) && item.passed + item.failed + item.errors === item.runs,
-        `${name}: counts of group ${group} do not add up.`);
+      const noVerdict = item.noVerdict ?? 0;
+      check([item.passed, item.failed, item.errors, noVerdict, item.runs].every(count) && item.passed + item.failed + item.errors + noVerdict === item.runs,
+        `${name}: counts of group ${group} do not add up (passed, failed, errors and runs without a verdict).`);
     }
     for (const [id, item] of Object.entries(model.cases ?? {})) {
-      check(count(item.passed) && count(item.runs) && item.passed <= item.runs && item.runs <= model.repeats, `${name}: case ${id} has impossible counts.`);
+      check(count(item.passed) && count(item.runs) && count(item.noVerdict ?? 0) && item.passed + (item.noVerdict ?? 0) <= item.runs
+        && item.runs <= model.repeats, `${name}: case ${id} has impossible counts.`);
     }
     const usage = model.usage ?? {};
     check(['input', 'output', 'cacheRead', 'cacheWrite', 'callsWithoutUsage'].every((key) => count(usage[key])), `${name}: token counts are missing.`);

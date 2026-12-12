@@ -60,11 +60,27 @@ OpenRouter's reported cost, counting the comparisons still running, passes `--ma
 (default 20); an OpenRouter model whose sign-in check came back without a price is not run.
 
 ```
-npm run eval:harness -- --compare ../flujo-evals/1701/before/summary.json ../flujo-evals/1701/after/summary.json
+npm run eval:harness -- --compare ../flujo-evals/1701/before/summary.json ../flujo-evals/1701/after/summary.json [--allow-commit]
 ```
 Prints both runs model by model and group by group, with "after minus before" and its 95%
 range, found by resampling cases. Comparing two runs of the same commit shows how much
 results move by chance (the wobble).
+
+A run that errored for an outside reason has no verdict: FLUJO did not admit it (busy or short
+of memory), the connection or the provider failed, a rate or usage limit, or the provider went
+silent. It is left out of the pass rate, and the table prints how many such runs each group
+had (`err`). A group where fewer than two thirds of the runs have a verdict, or where a case
+has none, is "not decided" (`n/d`) and left out of the overall line: those errors bunch on
+particular cases, so the runs left are no fair sample. Errors the model causes (too many model
+calls, a reply over its limit) stay failures. The runner tries a run that errored for an
+outside reason up to three more times, pausing 30 s, 1 min and 2 min
+(`--retry-pause-seconds`), and records the attempts.
+
+`--compare` counts every row again from the results files next to each summary, so older
+summaries are read by the same rules. It refuses two summaries of different case set
+versions, of FLUJO run in different modes (`--mode dev` admits fewer runs under load than a
+production build) or of different commits; `--allow-commit` allows a before-and-after of one
+change. Summaries record the FLUJO mode and the `--parallel` count.
 
 ### Full against Light guidance
 

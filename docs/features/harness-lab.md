@@ -53,7 +53,7 @@ A variant is a flow, optionally with every Process step moved to another model, 
 | `expectedTools` | The run called every named tool. |
 | `forbiddenTools` | The run called none of the named tools. |
 
-A case that passes these is `passed`, and one that misses any is `failed`. If the run itself did not finish, the case is `error`, and its checks say nothing. `summary` totals passes, model calls, tokens and time per variant, with passes per group.
+A case that passes these is `passed`, and one that misses any is `failed`. If the run itself did not finish, the case is `error`, and its checks say nothing. When FLUJO is busy or short of memory, a case waits up to ten minutes for a free run instead of failing at once. `summary` totals passes, model calls, tokens and time per variant, with passes per group.
 
 **Score and cost.** Each result and each summary row carries:
 

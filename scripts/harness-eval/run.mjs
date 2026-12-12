@@ -30,13 +30,17 @@
  *       once (default 1). A usage limit pauses that model and retries; OpenRouter-reported
  *       cost above --max-usd stops the round, and an OpenRouter model whose price is not
  *       reported is not run.
- *   node scripts/harness-eval/run.mjs --compare BEFORE/summary.json AFTER/summary.json
- *       Prints both side by side with a 95% range for "after minus before" per group.
+ *   node scripts/harness-eval/run.mjs --compare BEFORE/summary.json AFTER/summary.json [--allow-commit]
+ *       Prints both side by side with a 95% range for "after minus before" per group. Runs that
+ *       errored for an outside reason have no verdict; a group with too few verdicts is not
+ *       decided. Refuses summaries of different case sets, FLUJO modes or (without
+ *       --allow-commit) commits. A run that errored for an outside reason is tried again up to
+ *       three more times, with a growing pause.
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { promises as fs, existsSync, readFileSync } from 'node:fs';
+import { promises as fs, existsSync, readdirSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,7 +48,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { main as drive } from '../flujo-drive.mjs';
 import { comparisonCases, flowsOf, loadCaseSet } from './cases.mjs';
 import { evalFlows, FLOW_IDS, flowIdFor, SERVER_NAME, serverTools, subagentFlows } from './flows.mjs';
-import { compareSummaries, modelRow, passRate } from './stats.mjs';
+import { compareSummaries, comparisonProblems, modelRow, outsideError, passRate } from './stats.mjs';
 import { startOracleModel, startStubMcp, STUB_KEY } from './stubs.mjs';
 import { validateSummary } from './validate-summary.mjs';
 
@@ -53,6 +57,8 @@ const ROOT = path.resolve(HERE, '..', '..');
 /** Context length a local model must have; never shrunk for a quick test. */
 export const MIN_LOCAL_WINDOW = 200_000;
 const MAX_MODEL_CALLS_PER_CASE = 30;
+/** A run that errored for an outside reason is tried this many more times, pausing 30 s, 1 min, 2 min (--retry-pause-seconds). */
+const OUTSIDE_RETRIES = 3;
 const POLL_MS = 3_000;
 const USAGE_LIMIT = /usage limit|rate[ _-]?limit|too many requests|\b429\b|quota|credits? (?:exhausted|depleted)|limit (?:resets|will reset)/i;
 const DIRECT_PROVIDERS = new Set(['openai', 'azure', 'openrouter', 'requesty', 'martllm', 'anthropic', 'gemini', 'mistral', 'xai', 'ollama', 'litellm', 'claude-subscription']);
@@ -63,7 +69,7 @@ export function parseArgs(argv) {
     const arg = argv[index];
     assert.ok(arg.startsWith('--'), `Unexpected argument ${arg}`);
     const key = arg.slice(2);
-    if (['stub', 'keep'].includes(key)) { options[key] = true; continue; }
+    if (['stub', 'keep', 'allow-commit'].includes(key)) { options[key] = true; continue; }
     if (key === 'compare') { options.compare = [argv[++index], argv[++index]]; continue; }
     const value = argv[++index];
     assert.ok(value !== undefined && !value.startsWith('--'), `--${key} needs a value`);
@@ -309,7 +315,8 @@ function selectModels(tiersFile, tiers) {
 /** OpenRouter-reported dollars so far, counting the comparisons still running. */
 const budgetUsed = (budget) => budget.spent + [...budget.running.values()].reduce((sum, usd) => sum + usd, 0);
 
-async function runModel(flujo, caseSet, prepared, options, budget, log) {
+export async function runModel(flujo, caseSet, prepared, options, budget, log) {
+  const pauseBaseMs = Number(options['retry-pause-seconds'] ?? 30) * 1000;
   const results = [];
   const comparisons = [];
   const repeats = Number(options.repeats ?? prepared.spec.repeats ?? 3);
@@ -319,6 +326,7 @@ async function runModel(flujo, caseSet, prepared, options, budget, log) {
     for (let repeat = 1; repeat <= repeats && status === 'measured'; repeat++) {
       let pending = cases;
       let waitedMs = 0;
+      const attempts = new Map();
       while (pending.length) {
         if (budget.stopped) return { results, comparisons, status: 'partial', reason: `The round stopped at $${budgetUsed(budget).toFixed(2)} (--max-usd ${budget.max}).` };
         const comparison = await flujo.compare({
@@ -330,19 +338,29 @@ async function runModel(flujo, caseSet, prepared, options, budget, log) {
         });
         budget.running.delete(prepared.id);
         comparisons.push(comparison.id);
-        const finished = comparison.results.filter((item) => !hitUsageLimit(item));
-        for (const item of finished) {
+        const retrying = [];
+        for (const item of comparison.results) {
           budget.spent += reportedUsd(item);
-          results.push({ ...item, repeat });
+          if (hitUsageLimit(item)) continue;
+          const attempt = (attempts.get(item.caseId) ?? 0) + 1;
+          attempts.set(item.caseId, attempt);
+          if (outsideError(item) && attempt <= OUTSIDE_RETRIES) retrying.push(item.caseId);
+          else results.push({ ...item, repeat, attempts: attempt });
         }
         if (budget.stopped || budgetUsed(budget) > budget.max) {
           if (!budget.stopped) log(`  OpenRouter-reported cost reached $${budgetUsed(budget).toFixed(2)}, above --max-usd ${budget.max}: stopping the round.`);
           budget.stopped = true;
           return { results, comparisons, status: 'partial', reason: `The round stopped at $${budgetUsed(budget).toFixed(2)} (--max-usd ${budget.max}).` };
         }
-        const done = new Set(finished.map((item) => item.caseId));
+        const done = new Set(results.filter((item) => item.repeat === repeat).map((item) => item.caseId));
         pending = pending.filter((item) => !done.has(item.id));
         if (!pending.length) break;
+        if (pending.every((item) => retrying.includes(item.id))) {
+          const pause = pauseBaseMs * 2 ** (Math.max(...retrying.map((id) => attempts.get(id))) - 1);
+          log(`  ${prepared.spec.label}: ${retrying.length} case(s) errored for an outside reason; trying again in ${pause / 1000} s.`);
+          await delay(pause);
+          continue;
+        }
         const wait = Number(options['limit-wait-minutes'] ?? 15) * 60_000;
         if (waitedMs + wait > Number(options['max-limit-hours'] ?? 6) * 3_600_000) {
           status = 'partial';
@@ -419,7 +437,7 @@ async function round(options) {
       const measured = await runModel(flujo, caseSet, model, options, budget, log);
       comparisons.push(...measured.comparisons);
       const row = { ...meta, status: measured.status, ...(measured.reason ? { reason: measured.reason } : {}),
-        repeats: Number(options.repeats ?? model.spec.repeats ?? 3), ...modelRow(measured.results) };
+        repeats: Number(options.repeats ?? model.spec.repeats ?? 3), resultsFile: `results-${model.id}.json`, ...modelRow(measured.results) };
       log(`  ${model.spec.label}: pass rate ${((passRate(row) ?? 0) * 100).toFixed(1)}% over ${measured.results.length} runs`);
       await fs.writeFile(path.join(out, `results-${model.id}.json`), JSON.stringify(measured.results, null, 2));
       return row;
@@ -427,6 +445,7 @@ async function round(options) {
     const summary = {
       kind: 'harness-eval-summary', version: 1, caseSet: caseSet.name, caseSetVersion: caseSet.version,
       label: options.label ?? (options.stub ? 'dry run' : 'round'), mode: options.stub ? 'stub' : 'comparison',
+      flujoMode: options.mode ?? 'dev', parallel,
       ...(options.guidance ? { guidance: options.guidance } : {}),
       commit, dirty: git(['status', '--porcelain']).length > 0, startedAt, finishedAt: new Date().toISOString(),
       groups: options.groups ?? Object.keys(caseSet.groups), mcpCallsReachingServer: mcp.calls(),
@@ -450,11 +469,40 @@ async function round(options) {
   }
 }
 
+/** Two rows of one run share every count; the results file a row came from is found by them. */
+const sameCounts = (fresh, row) => Object.keys(fresh.groups).length === Object.keys(row.groups ?? {}).length
+  && Object.entries(row.groups ?? {}).every(([group, item]) => ['passed', 'failed', 'runs'].every((key) => fresh.groups[group]?.[key] === item[key]));
+
+/**
+ * A summary with each measured row counted again from its results file, so errors are told
+ * apart by today's rules: an outside error has no verdict. Summaries from before rows named
+ * their file are matched by their counts. A row with no file keeps its old counts.
+ */
+export function loadForCompare(file) {
+  const summary = validateSummary(JSON.parse(readFileSync(file, 'utf8')));
+  const folder = path.dirname(path.resolve(file));
+  const runs = readdirSync(folder).filter((name) => /^results-.+\.json$/.test(name))
+    .map((name) => ({ name, row: modelRow(JSON.parse(readFileSync(path.join(folder, name), 'utf8'))) }));
+  const used = new Set();
+  const models = summary.models.map((row) => {
+    if (row.status === 'not-run') return row;
+    const match = runs.find((run) => !used.has(run.name) && (row.resultsFile ? run.name === row.resultsFile : sameCounts(run.row, row)));
+    if (!match) return row;
+    used.add(match.name);
+    return { ...row, ...match.row, rescored: true };
+  });
+  return { ...summary, models };
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const options = parseArgs(process.argv.slice(2));
   if (options.compare) {
-    const [before, after] = options.compare.map((file) => validateSummary(JSON.parse(readFileSync(file, 'utf8'))));
-    console.log(compareSummaries(before, after));
+    const [before, after] = options.compare.map(loadForCompare);
+    const problems = comparisonProblems(before, after, { allowCommit: options['allow-commit'] });
+    if (problems.length) {
+      console.error(`These two summaries do not compare:\n- ${problems.join('\n- ')}`);
+      process.exitCode = 1;
+    } else console.log(compareSummaries(before, after));
   } else {
     round(options).catch((error) => { console.error(error.stack ?? error.message); process.exitCode = 1; });
   }
