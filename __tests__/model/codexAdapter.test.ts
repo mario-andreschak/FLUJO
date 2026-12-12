@@ -2023,3 +2023,22 @@ it('steers a quiet Codex turn and requeues if its replacement turn rejects the i
   expect(batch.requeue).toHaveBeenCalledTimes(1);
   expect(batch.acknowledge).not.toHaveBeenCalled();
 });
+
+it('saves each message at the time Codex produced it, still in order (#1758)', async () => {
+  const realNow = Date.now.bind(Date);
+  let skipped = 0;
+  const clock = jest.spyOn(Date, 'now').mockImplementation(() => realNow() + skipped);
+  try {
+    runStreamedMock.mockImplementationOnce(async () => ({ events: (async function* () {
+      yield { type: 'item.completed', item: { id: 'first', type: 'agent_message', text: 'Looking.' } };
+      skipped += 180_000;
+      yield { type: 'item.completed', item: { id: 'second', type: 'agent_message', text: 'Found it.' } };
+      yield turnCompleted({ input_tokens: 1, output_tokens: 1 });
+    })() }));
+    const result = await new CodexAdapter().createCompletion(baseInput());
+    const times = result.transcript!.map(message => message.timestamp!);
+    const timeOf = (text: string) => result.transcript!.find(message => message.content === text)!.timestamp!;
+    expect(timeOf('Found it.') - timeOf('Looking.')).toBeGreaterThanOrEqual(180_000);
+    times.slice(1).forEach((time, index) => expect(time).toBeGreaterThan(times[index]));
+  } finally { clock.mockRestore(); }
+});

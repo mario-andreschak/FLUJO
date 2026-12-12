@@ -39,6 +39,7 @@ import { antigravityModelTakesEffort, isAntigravityEffort } from '@/shared/types
 import { ANTIGRAVITY_RUN_WAIT_STATUS } from '@/shared/types/model/antigravitySignIn';
 import { assertAntigravitySignInUse, antigravitySignInWorked, outsideAppSignInError, withAntigravitySignInRun } from './antigravitySignIn';
 import { modelCallerOf } from './modelCaller';
+import { createRecordedAt } from './recordedAt';
 
 const log = createLogger('backend/services/model/adapters/antigravityCliAdapter');
 /** agy offers each tool to the model as `mcp_flujo_<name>`, and Gemini function names end at 64 characters. */
@@ -185,15 +186,14 @@ export class AntigravityCliAdapter implements CompletionAdapter {
     const transcript: FlujoChatMessage[] = [];
     const unansweredTools = new Set<string>();
     const pendingToolCalls = new Map<string, { call: Pick<ToolInteraction, 'id' | 'name' | 'argsJson'>; messageId: string }>();
-    const baseTs = Date.now();
-    let txSeq = 0;
+    const nextMessageTime = createRecordedAt();
     // Every invocation has unique ids; streamed drafts and durable transcript
     // entries reuse the same id so React reconciles them without duplication.
-    const streamMessageNamespace = `${baseTs}_${uuidv4()}`;
+    const streamMessageNamespace = `${Date.now()}_${uuidv4()}`;
     const getStreamMessageId = (itemId: string): string =>
       `stream_antigravity_cli_${streamMessageNamespace}_${itemId}`;
     const recordMessage = (msg: TranscriptMessage, id = `m_${uuidv4()}`): void => {
-      const full = { ...msg, id, timestamp: baseTs + txSeq++ } as FlujoChatMessage;
+      const full = { ...msg, id, timestamp: nextMessageTime() } as FlujoChatMessage;
       transcript.push(full);
       onTranscriptMessage?.(full);
     };

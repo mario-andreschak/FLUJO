@@ -524,6 +524,24 @@ test('unsupported attachments fail explicitly before opening a session', async (
   expect(mockLease).not.toHaveBeenCalled();
 });
 
+test('saves each message at the time Antigravity produced it, still in order (#1758)', async () => {
+  const realNow = Date.now.bind(Date);
+  let skipped = 0;
+  const clock = jest.spyOn(Date, 'now').mockImplementation(() => realNow() + skipped);
+  try {
+    const executor = jest.fn(async () => { skipped += 180_000; return 'tool output'; });
+    mockScript.mockImplementationOnce(async prompt => { await prompt.callTool('local'); return finish(prompt); });
+    const result = await new AntigravityCliAdapter().createCompletion(input({
+      tools: [fnTool('local')], localToolExecutors: { local: executor } }));
+    const transcript = result.transcript!;
+    const times = transcript.map(message => message.timestamp!);
+    const call = transcript.find(message => message.tool_calls?.length)!;
+    const answer = transcript.find(message => message.role === 'tool')!;
+    expect(answer.timestamp! - call.timestamp!).toBeGreaterThanOrEqual(180_000);
+    times.slice(1).forEach((time, index) => expect(time).toBeGreaterThan(times[index]));
+  } finally { clock.mockRestore(); }
+});
+
 describe('the computer\'s Google sign-in (#1478)', () => {
   const held = () => {
     let finishRun!: () => void;
