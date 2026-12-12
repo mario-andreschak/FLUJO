@@ -46,6 +46,12 @@ To make this unattended, set up the optional release tag app once:
 
 The last step then makes a token that lasts one hour and uses it for the tag and nothing else. If the app is missing, misconfigured or refused, the step uses the built-in token as before.
 
+## Release cadence
+
+Releases no longer wait for someone to run the command. `.github/workflows/release-cadence.yml` runs every day at 03:41 UTC and runs `npm run release` itself: a minor release when the last `x.y.0` tag is 7 days old or more, otherwise a patch release. It cuts nothing when nothing was merged since the last tag, while a `release-hold` issue is open, or while the previous version is still being released (the command's exit code 3). `gh workflow run release-cadence.yml --repo mario-andreschak/FLUJO -f bump=patch` cuts one at once.
+
+It uses the release tag app above, because a merge made with the built-in token does not start main's check, which the release run requires. For this the app needs two more repository permissions besides Contents and Workflows: **Pull requests: Read and write** (to open and merge the version pull request) and **Actions: Read and write** (to start the release run). After adding them, accept the new permissions on the app's installation page. Without the app, the run fails with a message saying to run the command by hand.
+
 ## One-time npm settings
 
 In each package's npm **Settings → Trusted publishing**, add a GitHub Actions publisher for `flujo-ai`, `@mario.andreschak/mcp-flujo`, `@mario.andreschak/mcp-filesystem`, `@mario.andreschak/mcp-bash`, and `@mario.andreschak/mcp-browser`:
