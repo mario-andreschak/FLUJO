@@ -65,5 +65,7 @@ it('keeps the dollars the AI server reported for a call, and never makes one up 
   const event = { schemaVersion: STATISTICS_SCHEMA_VERSION, eventId: 'evt_2', type: 'model.attempt', timestamp: '2026-12-11T00:00:00.000Z', runId: 'run-3',
     model: { id: 'model-a' }, provider: { id: 'openrouter' }, attempt: 1, outcome: 'completed', durationMs: 5 };
   expect(sanitizeStatisticsEvent({ ...event, usage: { inputTokens: 10, reportedCostUsd: 0.00042 } })).toMatchObject({ usage: { reportedCostUsd: 0.00042 } });
-  expect(sanitizeStatisticsEvent({ ...event, usage: { inputTokens: 10, reportedCostUsd: 'free' } })?.usage?.reportedCostUsd).toBeUndefined();
+  const dropped = sanitizeStatisticsEvent({ ...event, usage: { inputTokens: 10, reportedCostUsd: 'free' } });
+  expect(dropped).toMatchObject({ usage: { inputTokens: 10 } });
+  expect(dropped && 'usage' in dropped ? dropped.usage : undefined).not.toHaveProperty('reportedCostUsd');
 });
