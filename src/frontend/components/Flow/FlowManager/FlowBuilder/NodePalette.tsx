@@ -28,7 +28,7 @@ const COMPONENT_NAME = 'NodePalette';
 
 const PaletteContainer = styled(Paper)(({ theme }) => ({
   padding: theme.spacing(0.75),
-  width: '196px',
+  width: '216px',
   height: '100%',
   minHeight: 0,
   flexShrink: 0,

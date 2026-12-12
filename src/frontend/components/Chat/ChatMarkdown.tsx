@@ -7,8 +7,9 @@ import remarkGfm from 'remark-gfm';
 import { MarkdownLink } from '@/frontend/components/shared/MarkdownLink';
 
 /**
- * react-markdown puts "\n" text nodes between the blocks of a loose list item.
- * Under `pre-line` each one renders as an empty line, so drop them.
+ * react-markdown puts "\n" text nodes between list items and between the blocks
+ * of a loose list item. Under the `pre-line` a list item passes down to its
+ * nested lists, each one renders as an empty line, so drop them.
  */
 function withoutBlockSeparators(children: ReactNode): ReactNode[] {
   return Children.toArray(children).filter(
@@ -28,8 +29,8 @@ const CHAT_MARKDOWN_COMPONENTS: Components = {
   h4: (props) => <Typography variant="body2" sx={headingSx}>{props.children}</Typography>,
   h5: (props) => <Typography variant="body2" sx={headingSx}>{props.children}</Typography>,
   h6: (props) => <Typography variant="body2" sx={{ ...headingSx, color: 'text.secondary' }}>{props.children}</Typography>,
-  ul: (props) => <Box component="ul" sx={{ pl: 2.25, my: 0, mb: 0.5, typography: 'body2', '&:last-child': { mb: 0 } }}>{props.children}</Box>,
-  ol: (props) => <Box component="ol" sx={{ pl: 2.5, my: 0, mb: 0.5, typography: 'body2', '&:last-child': { mb: 0 } }}>{props.children}</Box>,
+  ul: (props) => <Box component="ul" sx={{ pl: 2.25, my: 0, mb: 0.5, typography: 'body2', '&:last-child': { mb: 0 } }}>{withoutBlockSeparators(props.children)}</Box>,
+  ol: (props) => <Box component="ol" sx={{ pl: 2.5, my: 0, mb: 0.5, typography: 'body2', '&:last-child': { mb: 0 } }}>{withoutBlockSeparators(props.children)}</Box>,
   li: (props) => (
     <Box component="li" sx={{ mb: 0.15, whiteSpace: 'pre-line', '& > p': { mb: 0.15 }, '& > ul, & > ol': { mt: 0.15, mb: 0 } }}>
       {withoutBlockSeparators(props.children)}
