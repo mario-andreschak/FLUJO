@@ -84,10 +84,12 @@ interleaving with a physical attempt. An edit attempted during one of these
 calls fails without changing the catalog; the model API returns HTTP 409 with
 `MODEL_CATALOG_BUSY`, so a client may retry after the call finishes. A tool
 that edits the catalog during its own native model call receives this conflict
-instead of waiting for that call to finish. Adding a model whose id, display
-name and technical name are all new, and whose id no fallback policy lists, is
-not such an edit: it changes no model a running call uses, so it is saved at
-once, one edit at a time, while calls run (#1766). A call's next turn accepts
+instead of waiting for that call to finish. Adding a model with a new id and
+display name, whose id no fallback policy lists and whose technical name is no
+other model's id, display name or policy alias, is not such an edit: it
+changes no model a running call uses, so it is saved at once, one edit at a
+time, while calls run (#1766). A copy may share an ordinary model's technical
+name. A call's next turn accepts
 a catalog that only grew by such models and refuses every other change. Acquiring the admission gate and
 retiring stale reader locks can still take time; the conflict has no fixed
 response-time guarantee. A legacy backup restore that skips
