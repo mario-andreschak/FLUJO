@@ -5,7 +5,7 @@ import { DEFAULT_TOOL_CALL_TIMEOUT_SECONDS } from '@/shared/types/mcp';
 import { ownerScopeForRun } from '@/backend/services/mcp/ownerScope';
 import { applyPresetArguments } from '@/backend/utils/resolveDynamicReferences';
 import { classifyStatisticsError, createStatisticsEvent, recordStatisticsEvent } from '@/backend/services/statistics';
-import { assertToolIdentityFresh, type DecodedTool, type ToolIdentityService } from '../handlers/toolNamespace';
+import { assertToolIdentityFresh, type DecodedTool, type SessionToolIdentities, type ToolIdentityService } from '../handlers/toolNamespace';
 import { registerToolCall, releaseToolCall } from '../toolCancelRegistry';
 import { combineAbortSignals } from '../combineAbortSignals';
 import type { ToolApprovalCall } from '../toolApprovalGate';
@@ -51,6 +51,8 @@ export interface StepToolInvokerOptions {
   beforeToolDispatch?: () => Promise<void>;
   afterToolDispatch?: () => Promise<void>;
   authorizePersonaCoreMcp?: (serverName: string, nodeId?: string) => Promise<void>;
+  /** Set when the caller keeps this tool map for a whole turn or run, so a reconnected server's unchanged tools come back. */
+  identities?: SessionToolIdentities;
 }
 
 export type StepToolOutcome =
@@ -133,7 +135,9 @@ export async function invokeStepTool(
   const effectiveArgs = await applyPresetArguments(args, decoded.presetArgs, decoded.context);
   await options.beforeToolDispatch?.();
   await options.authorizePersonaCoreMcp?.(decoded.server, decoded.nodeId);
-  const freshness = assertToolIdentityFresh(name, decoded, options.service);
+  const freshness = options.identities
+    ? await options.identities.check(name)
+    : assertToolIdentityFresh(name, decoded, options.service);
   if (!freshness.ok) return { ok: false, name, error: freshness.reason };
 
   const cancelScope = options.conversationId ?? options.runId;

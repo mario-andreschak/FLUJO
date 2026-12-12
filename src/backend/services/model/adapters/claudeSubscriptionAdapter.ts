@@ -13,7 +13,7 @@ import { ModelTurnArchiveMemoryError } from '@/backend/execution/flow/modelTurnA
 import { assertNativeToolPort } from '@/backend/execution/flow/handlers/nativeToolBroker';
 import { assertNativeOriginalProcessHost } from '@/backend/execution/flow/handlers/nativeOriginalHost';
 import { createClaudeOwnedProcessSpawner } from './claudeOwnedProcess';
-import { createSessionToolIdentities } from '@/backend/execution/flow/handlers/toolNamespace';
+import { liveSessionToolIdentities } from '@/backend/execution/flow/handlers/liveToolIdentities';
 import { mcpService } from '@/backend/services/mcp';
 import { collectClaudeAllowance, claudeAllowanceSnapshot, claudeRateLimitSignals } from '@/backend/services/model/allowance/claude';
 import { allowanceAccountKey, recordAllowanceSnapshot, recordAllowanceSignal } from '@/backend/services/model/allowance/store';
@@ -725,8 +725,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     const buildToolInputShape = createOwnedToolSchemaBuilder();
     const hostToolShapes: Array<{ name: string; properties: Readonly<Record<string, unknown>> }> = [];
     const nativeToolShapes: Array<{ name: string; properties: Readonly<Record<string, unknown>> }> = [];
-    const toolIdentities = createSessionToolIdentities(toolNameMap, mcpService, async (server) =>
-      executionExtensionContext ? undefined : (await mcpService.listServerTools(server, 'model')).tools);
+    const toolIdentities = liveSessionToolIdentities(toolNameMap, Boolean(executionExtensionContext));
     const sdkTools = (tools ?? [])
       .filter(t => t.type === 'function')
       .map(t => {

@@ -63,6 +63,8 @@ export interface ToolLoadingContext {
   /** The step's own result limit and where a moved answer is kept (#1226). */
   toolResults?: import('@/shared/toolResultLimit').StepToolResults;
   scriptLimits?: Partial<ScriptLimits>;
+  /** Set when the caller keeps `toolNameMap` for a whole turn (agent CLIs); see invokeStepTool. */
+  identities?: import('../handlers/toolNamespace').SessionToolIdentities;
 }
 
 export interface ToolLoadingOutcome {

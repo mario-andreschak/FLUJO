@@ -11,7 +11,7 @@ import { rethrowFlowExecutionAuthorityError } from '@/backend/execution/flow/exe
 import { resolvePendingApproval, listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
-import { createSessionToolIdentities } from '@/backend/execution/flow/handlers/toolNamespace';
+import { liveSessionToolIdentities } from '@/backend/execution/flow/handlers/liveToolIdentities';
 import { mcpService } from '@/backend/services/mcp';
 import { ownerScopeForRun } from '@/backend/services/mcp/ownerScope';
 import { getRunResourceSettings } from '@/backend/services/runResources';
@@ -442,8 +442,7 @@ export class CodexAdapter implements CompletionAdapter {
     // mcpService; handoff tools record the handoff; caller-defined local tools
     // dispatch to their executor. Anything else is omitted from an agentic run.
     const usedNames = new Set<string>();
-    const toolIdentities = createSessionToolIdentities(toolNameMap, mcpService, async (server) =>
-      executionExtensionContext ? undefined : (await mcpService.listServerTools(server, 'model')).tools);
+    const toolIdentities = liveSessionToolIdentities(toolNameMap, Boolean(executionExtensionContext));
     const bridgeTools: BridgeTool[] = (tools ?? [])
       .filter(t => t.type === 'function')
       .map((t): BridgeTool | null => {

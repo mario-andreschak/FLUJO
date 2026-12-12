@@ -22,6 +22,7 @@ import { createLiveToolApproval } from '@/backend/execution/flow/toolApprovalGat
 import { executeToolLoadingTool, type ToolLoadingContext } from '@/backend/execution/flow/toolLoading/toolLoadingExecutors';
 import { resolveStepToolName, scriptValueOf } from '@/backend/execution/flow/toolLoading/stepToolInvoker';
 import type { StepToolService } from '@/backend/execution/flow/toolLoading/stepToolInvoker';
+import { createSessionToolIdentities, hashSchema } from '@/backend/execution/flow/handlers/toolNamespace';
 
 const toolNameMap = {
   mcp_create_issue_1: { server: 'github', tool: 'create_issue', presetArgs: { owner: 'flujo' } },
@@ -123,5 +124,43 @@ describe('step tool names and values', () => {
     expect(scriptValueOf({ content: [{ type: 'text', text: '{not json' }] })).toBe('{not json');
     expect(scriptValueOf({ content: [{ type: 'image', data: 'AAAA', mimeType: 'image/png' }] }))
       .toEqual([{ type: 'image', mimeType: 'image/png', note: 'binary content left out of the program' }]);
+  });
+});
+
+describe('call_tool in a session that keeps its tools for the whole turn', () => {
+  const schema = { type: 'object', properties: { q: { type: 'string' } } };
+
+  async function twoCallsAfterReconnect(offeredSchema: unknown) {
+    const identity = { server: 'github', tool: 'search', clientGeneration: 1, schemaHash: hashSchema(schema) };
+    const callTool = jest.fn<ReturnType<StepToolService['callTool']>, Parameters<StepToolService['callTool']>>(
+      async () => ({ success: true, data: { content: [{ type: 'text', text: 'found' }] } }),
+    );
+    const service: StepToolService = {
+      callTool,
+      getClient: () => ({}),
+      getClientGeneration: () => 2,
+      getToolSchemaHash: () => identity.schemaHash,
+    };
+    const map = { mcp_search_2: identity };
+    const identities = createSessionToolIdentities(map, service, async () => [{ name: 'search', inputSchema: offeredSchema }]);
+    const { value } = context({ toolNameMap: map, service, identities, approve: undefined });
+    const call = () => executeToolLoadingTool('call_tool', { name: 'mcp_search_2', arguments: { q: 'x' } }, value);
+    return { first: await call(), second: await call(), callTool };
+  }
+
+  it('refuses the call planned before a reconnect, then runs the retry on the new connection', async () => {
+    const { first, second, callTool } = await twoCallsAfterReconnect(schema);
+    expect(first.success).toBe(false);
+    expect(first.content).toContain('call it again');
+    expect(second.success).toBe(true);
+    expect(callTool).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps refusing a tool whose input schema changed on the new connection', async () => {
+    const { first, second, callTool } = await twoCallsAfterReconnect({ type: 'object', properties: { q: { type: 'number' } } });
+    expect(first.success).toBe(false);
+    expect(second.success).toBe(false);
+    expect(second.content).toContain('re-registered');
+    expect(callTool).not.toHaveBeenCalled();
   });
 });

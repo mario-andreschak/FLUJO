@@ -6,6 +6,7 @@ import { isQuestionToolName, executeQuestionTool, QUESTION_TOOL_NAME } from './r
 import { isTodoToolName, executeTodoTool, TODO_TOOL_NAME } from './todoTool';
 import { executeReportProblemTool, isReportProblemToolName, REPORT_PROBLEM_TOOL_NAME } from './reportProblemTool';
 import { executeToolSetTool, isToolSetTool } from '../toolSets';
+import { liveSessionToolIdentities } from './liveToolIdentities';
 import { executeToolLoadingTool, isToolLoadingToolName, toolLoadingResultValue } from '../toolLoading/toolLoadingExecutors';
 import { isMcpSkillToolName, executeMcpSkillTool, LOAD_MCP_SKILL_TOOL_NAME } from './mcpSkillTools';
 import { isPersonaToolName, executePersonaTool } from './personaTools';
@@ -275,11 +276,13 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
   }
 
   if (localToolExecutors && toolLoadingCallNames.length > 0) {
+    const identities = liveSessionToolIdentities(toolNameMap, Boolean(input.executionExtensionContext));
     for (const toolName of toolLoadingCallNames) {
       localToolExecutors[toolName] = async (args: Record<string, unknown>): Promise<unknown> => {
         const outcome = await executeToolLoadingTool(toolName, args, {
           catalog: input.toolCatalog,
           toolNameMap: toolNameMap ?? {},
+          identities,
           mcpNodes,
           markToolsLoaded: input.markToolsLoaded,
           approve: requestToolApproval,
