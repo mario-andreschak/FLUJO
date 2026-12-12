@@ -1,8 +1,7 @@
 import { createHash } from 'node:crypto';
-import { promises as fs } from 'node:fs';
-import path from 'node:path';
 import {
   assertModelCatalogFilesystemLeaseOwned,
+  withModelCatalogFilesystemAdditionLease,
   withModelCatalogFilesystemLease,
   withModelCatalogFilesystemWriteLease,
 } from '@/backend/services/enduringAgents/runtimeLock';
@@ -13,13 +12,15 @@ import { resolveModelGuidance, type ResolvedGuidance } from '@/shared/types/mode
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { StorageKey } from '@/shared/types/storage';
 import { loadItem } from '@/utils/storage/backend';
-import { getWorkspaceDataDir } from '@/utils/workspace';
 import { withStoredModelIds } from './storedModels';
 
-/** A detached model and the exact filesystem generation admitted during prep. */
+/** A detached model and the catalog admitted with it during prep. */
 export interface ModelCatalogAdmission {
   readonly model: Model;
+  /** A hash of the whole catalog as admitted. */
   readonly generation: string;
+  /** How many models that catalog held; models added after them are checked by isIndependentAddition. */
+  readonly catalogSize: number;
   /**
    * The model's guidance level, decided with the whole catalog at hand so a
    * fallback policy sees its members. Kept beside `model`, which the catalog
@@ -43,29 +44,53 @@ function freezeSnapshot<T>(value: T): T {
 /** Only production catalog writers and Process preparation may own this lease. */
 export const withModelCatalogLease = withModelCatalogFilesystemLease;
 export const withModelCatalogWriteLease = withModelCatalogFilesystemWriteLease;
+/** Only for adding a model that isIndependentAddition accepts under this lease. */
+export const withModelCatalogAdditionLease = withModelCatalogFilesystemAdditionLease;
 export const assertModelCatalogLeaseOwned = assertModelCatalogFilesystemLeaseOwned;
 
-async function readCatalog(): Promise<{ models: Model[]; generation: string }> {
-  // The filesystem lock excludes all production catalog writes while these two
-  // reads run. File identity also detects a same-content atomic replacement.
+function catalogNames(model: Partial<Model> | null | undefined): string[] {
+  return [model?.id, model?.displayName, model?.name]
+    .filter((value): value is string => typeof value === 'string' && value.trim() !== '')
+    .map(value => value.trim().toLowerCase());
+}
+
+/**
+ * Whether adding `model` to `catalog` leaves every model already in it as a
+ * model call sees it: nothing in the catalog lists the new id as a fallback
+ * member, and none of the new id, display name and technical name is already
+ * the id or a name of another model. Every lookup by id or name that found a
+ * model before then finds the same model afterwards.
+ */
+export function isIndependentAddition(model: Model, catalog: readonly Model[]): boolean {
+  const names = catalogNames(model);
+  const id = typeof model.id === 'string' ? model.id.trim().toLowerCase() : '';
+  return id !== '' && !catalog.some(existing => catalogNames(existing).some(name => names.includes(name))
+    || (Array.isArray(existing?.fallbackPolicy?.modelIds) && existing.fallbackPolicy.modelIds.some(member =>
+      typeof member === 'string' && member.trim().toLowerCase() === id)));
+}
+
+function catalogGeneration(models: readonly Model[]): string {
+  return createHash('sha256').update(JSON.stringify(models)).digest('hex');
+}
+
+/** Under a model catalog lease only additions replace the file, each atomically. */
+async function readCatalog(): Promise<Model[]> {
   const stored = await loadItem<Model[]>(StorageKey.MODELS, []);
   if (!Array.isArray(stored)) throw new ExecutionExtensionError('execution_model_catalog_invalid');
-  const { models } = withStoredModelIds(stored);
-  const file = path.join(getWorkspaceDataDir(), 'db', `${StorageKey.MODELS}.json`);
-  const stat = await fs.stat(file, { bigint: true }).catch(error => {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw error;
-  });
-  const generation = createHash('sha256')
-    .update(JSON.stringify(models))
-    .update(stat ? `${stat.dev}:${stat.ino}:${stat.ctimeNs}:${stat.mtimeNs}` : ':absent')
-    .digest('hex');
-  return { models, generation };
+  return withStoredModelIds(stored).models;
+}
+
+/** The admitted catalog is still there, followed only by independent additions. */
+function grewOnlyByAdditions(models: readonly Model[], admission: ModelCatalogAdmission): boolean {
+  const size = admission.catalogSize;
+  return Number.isInteger(size) && models.length >= size
+    && catalogGeneration(models.slice(0, size)) === admission.generation
+    && models.slice(size).every((model, index) => isIndependentAddition(model, models.slice(0, size + index)));
 }
 
 /** Must be called under withModelCatalogLease, before any prompt/resource/MCP work. */
 export async function admitCatalogModel(modelId: string): Promise<ModelCatalogAdmission> {
-  const { models, generation } = await readCatalog();
+  const models = await readCatalog();
   const stored = models.find(model => model.id === modelId);
   if (!stored || hasOwnerBoundFallbackMember(stored, models)) {
     throw new ExecutionExtensionError('execution_model_not_found');
@@ -73,16 +98,18 @@ export async function admitCatalogModel(modelId: string): Promise<ModelCatalogAd
   const model = materializeFallbackPolicy(stored, models);
   const comparison = getHarnessExecution()?.comparison?.guidance;
   const guidance = comparison ? { level: comparison, reason: { kind: 'comparison' as const } } : resolveModelGuidance(stored, models);
-  return freezeSnapshot({ model: structuredClone(model), generation, guidance });
+  return freezeSnapshot({
+    model: structuredClone(model), generation: catalogGeneration(models), catalogSize: models.length, guidance,
+  });
 }
 
 /** Must be called under the same lease immediately before local key and send work. */
 export async function assertCatalogAdmissionCurrent(admission: ModelCatalogAdmission): Promise<void> {
-  const { models, generation } = await readCatalog();
+  const models = await readCatalog();
   const stored = models.find(model => model.id === admission.model.id);
   const current = stored && !hasOwnerBoundFallbackMember(stored, models)
     ? materializeFallbackPolicy(stored, models) : null;
-  if (generation !== admission.generation || !current
+  if (!grewOnlyByAdditions(models, admission) || !current
       || JSON.stringify(current) !== JSON.stringify(admission.model)) {
     throw new ExecutionExtensionError('execution_model_catalog_changed');
   }

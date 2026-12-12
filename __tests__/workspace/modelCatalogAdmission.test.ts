@@ -15,6 +15,7 @@ const bound: Model = {
   name: 'owner-fixture',
   ownerCredentialBinding: { ownerId: 'owner-fixture', credentialId: 'credential-fixture' },
 };
+const added: Model = { id: 'added-model', name: 'added-fixture', provider: 'openai', adapter: 'openai', ApiKey: '' };
 let environment: PersonaProcessEnvironment;
 let workers: PersonaProcessClient[];
 
@@ -48,6 +49,22 @@ it('admits concurrent readers and rejects an edit promptly until both release', 
     .resolves.toEqual({ saved: true });
   await expect(second.request({ type: 'catalogAdmissionProbe', modelId: ordinary.id }))
     .resolves.toMatchObject({ ownerBound: true });
+});
+
+it('adds a new model while another process runs a model call, which stays current, and still refuses an edit', async () => {
+  const [reader, writer] = workers;
+  await writer.request({ type: 'catalogReplace', models: [ordinary] });
+  await reader.request({ type: 'catalogGateEnter', mode: 'reader', token: 'long-call', modelId: ordinary.id });
+
+  await expect(writer.request({ type: 'catalogAdd', model: added }, 5_000)).resolves.toEqual({ saved: true });
+  await expect(reader.request({ type: 'catalogGateCheck', token: 'long-call' })).resolves.toEqual({ current: true });
+  await expect(reader.request({ type: 'catalogAdmissionProbe', modelId: added.id }))
+    .resolves.toMatchObject({ modelId: added.id });
+  await expect(writer.request({ type: 'catalogReplace', models: [bound, added] }, 5_000))
+    .rejects.toMatchObject({ code: 'MODEL_CATALOG_BUSY' });
+
+  await reader.request({ type: 'catalogGateLeave', token: 'long-call' });
+  await expect(writer.request({ type: 'catalogReplace', models: [bound, added] })).resolves.toEqual({ saved: true });
 });
 
 it('rejects a missing admission, then refuses a late owner-binding edit during preparation', async () => {

@@ -1346,7 +1346,10 @@ export function withWorkspaceRuntimeLock<T>(
  * of one process share that registration (SharedCatalogReader), and it stays
  * published for a while after the last call, so the next call joins it. A
  * writer closes admission, waits a bounded time for live readers to leave and
- * refuses the edit if one remains before replacing models.json.
+ * refuses the edit if one remains before replacing models.json. An addition
+ * (a model with a new id and new names, see isIndependentAddition) leaves every
+ * admitted model as it was: it closes admission like a writer, so edits still
+ * run one at a time, but it does not wait for readers.
  * None of this enters the workspace mutation gate: preparation can still write
  * run resources while a workspace snapshot is pending.
  */
@@ -1382,9 +1385,12 @@ interface CatalogReaderCall {
   drained: Set<() => void>;
 }
 
+/** Which catalog lease a task holds; see MODEL_CATALOG_LOCK. */
+type CatalogLeaseKind = 'reader' | 'writer' | 'addition';
+
 async function withModelCatalogPhysicalLease<T>(
   task: () => Promise<T>,
-  writer: boolean,
+  kind: CatalogLeaseKind,
 ): Promise<T> {
   const inherited = modelCatalogLeaseScope.getStore();
   // Deferred callbacks keep their ALS store after their call ended. Only a
@@ -1396,38 +1402,32 @@ async function withModelCatalogPhysicalLease<T>(
   if (inherited?.workspace === getCurrentWorkspace() && issued && !issued.closing && call?.open !== false) {
     // An agentic model call can synchronously start a child Process. It shares
     // the parent's lease rather than waiting on its own physical lock. Editing
-    // the catalog inside that call would invalidate its admitted snapshot.
-    if (writer) throw new ModelCatalogBusyError();
-    if (inherited.writer) throw new Error('Cannot prepare a model during a model catalog edit.');
-    if (call) call.children += 1;
-    try {
-      return await withIssuedPersonaRuntimeLockOperation(inherited.lock, inherited.readerId!, task);
-    } finally {
-      if (call && --call.children === 0) {
-        for (const resolve of call.drained) resolve();
-        call.drained.clear();
+    // the catalog inside that call would invalidate its admitted snapshot; an
+    // addition would not, so it closes admission itself below.
+    if (kind === 'writer' || (kind === 'addition' && inherited.writer)) throw new ModelCatalogBusyError();
+    if (kind === 'reader') {
+      if (inherited.writer) throw new Error('Cannot prepare a model during a model catalog edit.');
+      if (call) call.children += 1;
+      try {
+        return await withIssuedPersonaRuntimeLockOperation(inherited.lock, inherited.readerId!, task);
+      } finally {
+        if (call && --call.children === 0) {
+          for (const resolve of call.drained) resolve();
+          call.drained.clear();
+        }
       }
     }
   }
   return systemLockTime.run(true, async () => {
     const key = getWorkspaceDbDir();
-    if (writer) {
+    if (kind === 'addition') return withCatalogAdmission(task, { waitForReaders: false });
+    if (kind === 'writer') {
       // Stop this process's model calls from joining the shared registration
       // and retire an idle one before admission closes; see SharedCatalogReader.
       PENDING_LOCAL_CATALOG_WRITERS.set(key, (PENDING_LOCAL_CATALOG_WRITERS.get(key) ?? 0) + 1);
       try {
         await retireIdleCatalogReader(key);
-        const admission = await acquireFilesystemLock(MODEL_CATALOG_LOCK, MODEL_CATALOG_WAIT_MS);
-        try {
-          await waitForCatalogReaders(admission.lock);
-          await admission.lock.assertOwned();
-          return await modelCatalogLeaseScope.run(
-            { lock: admission.lock, workspace: getCurrentWorkspace(), writer: true },
-            task,
-          );
-        } finally {
-          await admission.release();
-        }
+        return await withCatalogAdmission(task, { waitForReaders: true });
       } finally {
         const remaining = (PENDING_LOCAL_CATALOG_WRITERS.get(key) ?? 1) - 1;
         if (remaining > 0) PENDING_LOCAL_CATALOG_WRITERS.set(key, remaining);
@@ -1455,6 +1455,21 @@ async function withModelCatalogPhysicalLease<T>(
       await leaveCatalogReader(key, shared);
     }
   });
+}
+
+/** Hold the admission lock for one catalog edit; a writer first waits for running model calls. */
+async function withCatalogAdmission<T>(task: () => Promise<T>, options: { waitForReaders: boolean }): Promise<T> {
+  const admission = await acquireFilesystemLock(MODEL_CATALOG_LOCK, MODEL_CATALOG_WAIT_MS);
+  try {
+    if (options.waitForReaders) await waitForCatalogReaders(admission.lock);
+    await admission.lock.assertOwned();
+    return await modelCatalogLeaseScope.run(
+      { lock: admission.lock, workspace: getCurrentWorkspace(), writer: true },
+      task,
+    );
+  } finally {
+    await admission.release();
+  }
 }
 
 /**
@@ -1680,11 +1695,16 @@ export async function retireIdleModelCatalogReader(workspace?: string): Promise<
 }
 
 export function withModelCatalogFilesystemLease<T>(task: () => Promise<T>): Promise<T> {
-  return withModelCatalogPhysicalLease(task, false);
+  return withModelCatalogPhysicalLease(task, 'reader');
 }
 
 export function withModelCatalogFilesystemWriteLease<T>(task: () => Promise<T>): Promise<T> {
-  return withModelCatalogPhysicalLease(task, true);
+  return withModelCatalogPhysicalLease(task, 'writer');
+}
+
+/** For an edit that changes no model a running call may use: it does not wait for model calls. */
+export function withModelCatalogFilesystemAdditionLease<T>(task: () => Promise<T>): Promise<T> {
+  return withModelCatalogPhysicalLease(task, 'addition');
 }
 
 export async function assertModelCatalogFilesystemLeaseOwned(): Promise<void> {
