@@ -51,6 +51,17 @@ beforeEach(() => {
 });
 
 describe('TicketsSection', () => {
+  it('opens the full list filtered to the label a link names (#1701: run history links to problem tickets)', async () => {
+    window.history.replaceState(null, '', '/?tickets=problem-report');
+    listTickets.mockResolvedValue({ items: [ticket({ labels: ['problem-report', 'credential'] })], total: 1, hasMore: false });
+    try {
+      render(<TicketsSection />);
+      await waitFor(() => expect(listTickets).toHaveBeenCalledWith(expect.objectContaining({ label: 'problem-report' })));
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+  });
+
   it('asks for only the dashboard-sized slice of open tickets', async () => {
     listTickets.mockResolvedValue({ items: [ticket()], total: 1, hasMore: false });
 
