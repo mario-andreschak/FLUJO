@@ -190,11 +190,12 @@ describe('Model REST API', () => {
     await expect(res.json()).resolves.toMatchObject({ id: 'm1' });
   });
 
-  it('returns a retryable 409 for a busy catalog on create, update, and delete', async () => {
+  it('returns a retryable 409 for a busy catalog on update, delete and a create that could change what the call uses', async () => {
     expect((await createModel(req(modelFixture()))).status).toBe(201);
     await withModelCatalogLease(async () => {
+      expect((await createModel(req(modelFixture({ id: 'm3', name: 'gpt-new', displayName: 'New' })))).status).toBe(201);
       const requests = [
-        createModel(req(modelFixture({ id: 'm2', displayName: 'Other' }))),
+        createModel(req(modelFixture({ id: 'm2', displayName: 'gpt-test' }))),
         updateModel(req(modelFixture({ displayName: 'Renamed' })), ctx('m1')),
         deleteModel(req(), ctx('m1')),
       ];

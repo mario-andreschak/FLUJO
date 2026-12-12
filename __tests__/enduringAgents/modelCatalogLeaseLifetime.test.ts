@@ -6,6 +6,7 @@ import {
   assertModelCatalogFilesystemLeaseOwned,
   ModelCatalogBusyError,
   retireIdleModelCatalogReader,
+  withModelCatalogFilesystemAdditionLease,
   withModelCatalogFilesystemLease,
   withModelCatalogFilesystemWriteLease,
 } from '@/backend/services/enduringAgents/runtimeLock';
@@ -26,6 +27,7 @@ let mockDbDir: string;
 let savedIdentity: Promise<string | null> | undefined;
 const readerLease = withModelCatalogFilesystemLease;
 const writerLease = withModelCatalogFilesystemWriteLease;
+const additionLease = withModelCatalogFilesystemAdditionLease;
 function deferred() {
   let resolve!: () => void;
   const promise = new Promise<void>(done => { resolve = done; });
@@ -233,5 +235,52 @@ describe('model catalog lease dynamic lifetime', () => {
     await call;
     await expect(readerLease(async () => 'next call')).resolves.toBe('next call');
     await expect(writerLease(async () => 'edited')).resolves.toBe('edited');
+  });
+
+  it('lets an addition through while a model call runs, even from inside that call', async () => {
+    process.env.FLUJO_MODEL_CATALOG_WRITER_WAIT_MS = '100';
+    const inside = deferred();
+    const finish = deferred();
+    const call = readerLease(async () => {
+      inside.resolve();
+      await finish.promise;
+      await expect(additionLease(async () => 'added inside')).resolves.toBe('added inside');
+      await assertModelCatalogFilesystemLeaseOwned();
+    });
+    await inside.promise;
+    await expect(additionLease(async () => {
+      await assertModelCatalogFilesystemLeaseOwned();
+      return 'added';
+    })).resolves.toBe('added');
+    await expect(writerLease(async () => 'edited')).rejects.toBeInstanceOf(ModelCatalogBusyError);
+    finish.resolve();
+    await call;
+    expect(await readers()).toHaveLength(1);
+    await expect(writerLease(async () => 'edited')).resolves.toBe('edited');
+    expect(await locks()).toEqual([]);
+  });
+
+  it('runs an addition after an edit that holds the catalog, never beside it', async () => {
+    const editing = deferred();
+    const finishEdit = deferred();
+    const order: string[] = [];
+    const edit = writerLease(async () => {
+      editing.resolve();
+      await finishEdit.promise;
+      await expect(additionLease(async () => 'nested')).rejects.toBeInstanceOf(ModelCatalogBusyError);
+      order.push('edit');
+    });
+    await editing.promise;
+    const lockPolls = jest.spyOn(getPersonaFilesystemClock(), 'sleep');
+    let addition!: Promise<void>;
+    try {
+      addition = additionLease(async () => { order.push('addition'); });
+      await waitUntil(() => lockPolls.mock.calls.length > 0, { waitingFor: 'the addition to wait for the edit' });
+    } finally { lockPolls.mockRestore(); }
+    expect(order).toEqual([]);
+    finishEdit.resolve();
+    await Promise.all([edit, addition]);
+    expect(order).toEqual(['edit', 'addition']);
+    expect(await locks()).toEqual([]);
   });
 });

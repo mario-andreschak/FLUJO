@@ -49,7 +49,7 @@ import type { ModelMediaPart } from '@/shared/types/model/media';
 import type { ModelStreamDelta } from './adapters/types';
 import { hasOwnerBoundFallbackMember, materializeFallbackPolicy, validateFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import { FallbackRoutingError } from './adapters/fallbackAdapter';
-import { withModelCatalogWriteLease } from './catalogAdmission';
+import { isIndependentAddition, withModelCatalogAdditionLease, withModelCatalogWriteLease } from './catalogAdmission';
 import { ModelCatalogBusyError } from '@/backend/services/enduringAgents/runtimeLock';
 import { loadStoredModels } from './storedModels';
 import { newRecordId } from '@/shared/recordId';
@@ -177,17 +177,27 @@ class ModelService {
   }
 
   /**
-   * Add a new model
+   * Add a new model. A model with a new id and new names changes nothing a
+   * running model call uses, so it is saved without waiting for running calls
+   * (see isIndependentAddition). Any other addition waits for them like an edit.
    */
   async addModel(model: Model): Promise<ModelOperationResponse> {
     try {
-      return await withModelCatalogWriteLease(() => this.addModelWithinLease(model));
+      let mustWait = false;
+      const added = await withModelCatalogAdditionLease(() => this.addModelWithinLease(model, (saved, models) => {
+        mustWait = !isIndependentAddition(saved, models);
+        return !mustWait;
+      }));
+      return mustWait ? await withModelCatalogWriteLease(() => this.addModelWithinLease(model)) : added;
     } catch (error) {
       return catalogWriteFailure(error);
     }
   }
 
-  private async addModelWithinLease(requested: Model): Promise<ModelOperationResponse> {
+  private async addModelWithinLease(
+    requested: Model,
+    maySave: (model: Model, models: Model[]) => boolean = () => true,
+  ): Promise<ModelOperationResponse> {
     log.debug('addModel: Entering method');
     try {
       const newId = newRecordId(requested.id);
@@ -203,8 +213,8 @@ class ModelService {
         return { success: false, error: 'Owner-bound models require the OpenAI-compatible completion route' };
       }
 
-      // Load current models
-      const models = await this.loadModels();
+      // A catalog that cannot be read is never replaced by one holding only this model.
+      const { models } = await loadStoredModels();
 
       const policyError = validateFallbackPolicy(model, models);
       if (policyError) return { success: false, error: policyError };
@@ -229,6 +239,8 @@ class ModelService {
         model.displayName = normalizedDisplayName;
       }
 
+      if (!maySave(model, models)) return { success: false, error: 'The model catalog is busy' };
+
       // Encrypt the API key before persisting. A brand-new model's first save arrives here
       // with the plaintext key the user typed (or a "${global:VAR}" binding), so this is the
       // point that prevents an unencrypted key from being written to disk. A duplicate
@@ -241,9 +253,7 @@ class ModelService {
         ApiKey: await this.resolveApiKeyForSave(incoming.ApiKey, credentialSource?.ApiKey)
       };
 
-      // Add the new model
-      const updatedModels = [...models, modelToSave];
-      await saveItem(StorageKey.MODELS, updatedModels);
+      await saveItem(StorageKey.MODELS, [...models, modelToSave]);
 
       return { success: true, model: modelToSave };
     } catch (error) {

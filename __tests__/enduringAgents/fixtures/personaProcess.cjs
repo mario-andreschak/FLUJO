@@ -103,9 +103,11 @@ filesystemClock.sleep = (ms) => {
   return filesystemSleep(ms);
 };
 const { StorageKey } = require(path.join(repositoryRoot, 'src/shared/types/storage/index.ts'));
-const { saveItem } = require(path.join(repositoryRoot, 'src/utils/storage/backend.ts'));
+const { loadItem, saveItem } = require(path.join(repositoryRoot, 'src/utils/storage/backend.ts'));
 const {
-  admitCatalogModel, withModelCatalogLease, withModelCatalogWriteLease,
+  admitCatalogModel, assertCatalogAdmissionCurrent, isIndependentAddition, withModelCatalogAdditionLease,
+  withModelCatalogLease,
+  withModelCatalogWriteLease,
 } = require(path.join(repositoryRoot, 'src/backend/services/model/catalogAdmission.ts'));
 const { runWithWorkspace, getWorkspaceDataDir } = require(path.join(repositoryRoot, 'src/utils/workspace.ts'));
 const { withWorkspaceMutation, withWorkspaceRecoveryCapture } = require(path.join(
@@ -260,6 +262,21 @@ async function execute(command) {
           await saveItem(StorageKey.MODELS, command.models);
           return { saved: true };
         });
+      case 'catalogAdd':
+        return withModelCatalogAdditionLease(async () => {
+          const models = await loadItem(StorageKey.MODELS, []);
+          if (!isIndependentAddition(command.model, models)) return { saved: false };
+          await saveItem(StorageKey.MODELS, [...models, command.model]);
+          return { saved: true };
+        });
+      case 'catalogGateCheck': {
+        const state = catalogGates.get(command.token);
+        if (!state?.admission) throw new Error('Unknown catalog gate admission');
+        return withModelCatalogLease(async () => {
+          await assertCatalogAdmissionCurrent(state.admission);
+          return { current: true };
+        });
+      }
       case 'catalogAdmissionProbe':
         return withModelCatalogLease(async () => {
           const admission = await admitCatalogModel(command.modelId);
@@ -285,7 +302,8 @@ async function execute(command) {
         const task = async () => {
           let modelId;
           if (command.mode === 'reader' && command.modelId) {
-            modelId = (await admitCatalogModel(command.modelId)).model.id;
+            state.admission = await admitCatalogModel(command.modelId);
+            modelId = state.admission.model.id;
           }
           if (command.mode === 'writer' && command.models) {
             await saveItem(StorageKey.MODELS, command.models);
