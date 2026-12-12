@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { hasCompactionTaskLeak, assertCompleteCanonicalFallback, assertSingleCompletedProviderCall, parseProviderResponse } from './compaction-source-task-check.mjs';
+import { hasCompactionTaskLeak, assertCompleteCanonicalFallback, assertSingleCompletedProviderCall, parseAnthropicReply, parseProviderResponse } from './compaction-source-task-check.mjs';
 
 test('preserves a failed SSE terminal envelope and its provider error', () => {
   const error = { code: 'server_error', message: 'Service temporarily overloaded' };
@@ -128,3 +128,38 @@ for (const [name, mutate] of [
     assert.throws(() => assertCompleteCanonicalFallback(value));
   });
 }
+
+test('an Anthropic reply counts as completed only with a stop reason and no error', () => {
+  const whole = parseAnthropicReply(JSON.stringify({ type: 'message', id: 'msg_1', model: 'claude-haiku-5-5',
+    content: [{ type: 'text', text: '{}' }], stop_reason: 'end_turn', usage: { input_tokens: 120, output_tokens: 8 } }));
+  assert.equal(whole.status, 'completed');
+  assert.deepEqual([whole.usage.input_tokens, whole.usage.output_tokens], [120, 8]);
+  const refused = parseAnthropicReply(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'compaction' } }));
+  assert.equal(refused.status, 'failed');
+});
+
+test('a native Anthropic summary reports its tokens per iteration', () => {
+  const summary = parseAnthropicReply(JSON.stringify({ type: 'message', id: 'msg_2', model: 'claude-haiku-5-5',
+    content: [{ type: 'compaction', content: 'Summary' }], stop_reason: 'compaction',
+    usage: { input_tokens: 0, output_tokens: 0, iterations: [{ input_tokens: 900, output_tokens: 70 }, { input_tokens: 100, output_tokens: 30 }] } }));
+  assert.equal(summary.status, 'completed');
+  assert.deepEqual([summary.usage.input_tokens, summary.usage.output_tokens], [1000, 100]);
+});
+
+test('a streamed Anthropic reply keeps its model, text, stop reason and final usage', () => {
+  const events = [
+    { type: 'message_start', message: { id: 'msg_3', model: 'claude-haiku-5-5', usage: { input_tokens: 50, output_tokens: 1 } } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Hola' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: ' mundo' } },
+    { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 12 } },
+    { type: 'message_stop' },
+  ];
+  const raw = events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n`).join('\n');
+  const streamed = parseAnthropicReply(raw);
+  assert.equal(streamed.status, 'completed');
+  assert.equal(streamed.model, 'claude-haiku-5-5');
+  assert.equal(streamed.content, 'Hola mundo');
+  assert.deepEqual([streamed.usage.input_tokens, streamed.usage.output_tokens], [50, 12]);
+  const failed = parseAnthropicReply(raw.replace('"type":"message_delta"', '"type":"error","error":{"type":"overloaded_error"}'));
+  assert.equal(failed.status, 'failed');
+});

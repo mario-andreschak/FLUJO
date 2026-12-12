@@ -451,6 +451,16 @@ is `null` when a reply had none. Every run ends by scanning its evidence files
 (`scripts/evidence-secret-scan.mjs`); an Authorization header or anything shaped
 like a key fails the run with status `failed-secret-scan`.
 
+`COMPACTION_ACCEPTANCE_MODEL=claude-haiku-5-5` runs the same journeys on a
+seeded Anthropic entry instead (it requires `COMPACTION_ACCEPTANCE_SEED_FROM`).
+FLUJO's Anthropic adapter calls the Anthropic API through the relay, which
+forwards to `https://api.anthropic.com/v1/messages` with the SDK's query
+unchanged. Summaries are then Anthropic's own signed ones (#1091): a request
+carrying `compaction` counts as the summary call, a later call that sends the
+signed block back counts as consuming it, and streamed or whole replies are
+read by `parseAnthropicReply` in `scripts/compaction-source-task-check.mjs`.
+Anthropic replies carry no price, so their cost stays unknown.
+
 The default model is explicitly
 `nvidia/nemotron-3-super-120b-a12b:free`. The harness allows only that Free model
 or `openrouter/free`, rejects relay requests changing the selected model, and
