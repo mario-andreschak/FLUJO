@@ -189,6 +189,12 @@ export interface ExecutionEventBase {
    */
   laneIndex?: number;
   laneCount?: number;
+  /**
+   * The queue the lane belongs to (#1749): one Subflow-node visit, or one
+   * background child. Two background children are each lane 0 of 1, so only
+   * this tells their events apart. Set together with `laneIndex`.
+   */
+  laneRun?: string;
 }
 
 export interface RunStartEvent extends ExecutionEventBase {

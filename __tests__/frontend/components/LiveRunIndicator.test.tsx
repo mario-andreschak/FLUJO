@@ -132,9 +132,10 @@ describe('working chat messages', () => {
         liveStats={{ totalTokens: 0, activeNode: 'Dispatch', startedAt: now, lastEventAt: now }}
         onStop={() => undefined}
         lanes={{
-          ownerNodeId: 'subflow-node',
-          byIndex: {
-            0: {
+          byKey: {
+            'queue#0': {
+              key: 'queue#0',
+              laneRun: 'queue',
               laneIndex: 0,
               laneCount: 2,
               label: 'Inspect auth',
@@ -143,7 +144,7 @@ describe('working chat messages', () => {
               sessionVisit: 2,
               lastEventAt: now,
             },
-            1: { laneIndex: 1, laneCount: 2, label: 'Inspect billing', status: 'pending', lastEventAt: now },
+            'queue#1': { key: 'queue#1', laneRun: 'queue', laneIndex: 1, laneCount: 2, label: 'Inspect billing', status: 'pending', lastEventAt: now },
           },
         }}
       />,
