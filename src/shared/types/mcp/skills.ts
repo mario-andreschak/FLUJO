@@ -558,3 +558,23 @@ export const McpGetSkillResultSchema = z
 export const McpReadSkillDirectoryResultSchema = z
   .unknown()
   .transform((value) => validateMcpReadSkillDirectoryResult(value));
+
+/**
+ * The negotiating MCP client checks `resultType` itself and removes it before
+ * a result schema runs, so only a complete result arrives without one.
+ */
+function receivedComplete(value: unknown): unknown {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
+  return "resultType" in value ? value : { ...value, resultType: "complete" };
+}
+
+/** Result schemas for `client.request`: what FLUJO's MCP client hands over. */
+export const McpListSkillsReceivedSchema = z
+  .unknown()
+  .transform((value) => validateMcpListSkillsResult(receivedComplete(value)));
+export const McpGetSkillReceivedSchema = z
+  .unknown()
+  .transform((value) => validateMcpGetSkillResult(receivedComplete(value)));
+export const McpReadSkillDirectoryReceivedSchema = z
+  .unknown()
+  .transform((value) => validateMcpReadSkillDirectoryResult(receivedComplete(value)));

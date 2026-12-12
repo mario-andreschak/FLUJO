@@ -15,9 +15,9 @@ import {
   type McpSkillResource,
   type McpSkillsExtensionCapability,
   type McpVerifiedSkillResource,
-  McpGetSkillResultSchema,
-  McpListSkillsResultSchema,
-  McpReadSkillDirectoryResultSchema,
+  McpGetSkillReceivedSchema,
+  McpListSkillsReceivedSchema,
+  McpReadSkillDirectoryReceivedSchema,
   normalizeMcpResourceUri,
   parseMcpSkillUri,
   validateMcpSkillsCapability,
@@ -107,7 +107,7 @@ export async function listMcpSkills(
         method: "skills/list",
         params: cursor === undefined ? {} : { cursor },
       } as never,
-      McpListSkillsResultSchema,
+      McpListSkillsReceivedSchema,
     );
     return result as McpListSkillsResult;
   });
@@ -127,7 +127,7 @@ export async function getMcpSkill(
         method: "skills/get",
         params: { uri: requestedUri },
       } as never,
-      McpGetSkillResultSchema,
+      McpGetSkillReceivedSchema,
     )) as McpGetSkillResult;
 
     if (result.skill.uri !== requestedUri) {
@@ -158,7 +158,7 @@ export async function readMcpSkillDirectory(
           ...(cursor === undefined ? {} : { cursor }),
         },
       } as never,
-      McpReadSkillDirectoryResultSchema,
+      McpReadSkillDirectoryReceivedSchema,
     )) as McpReadSkillDirectoryResult;
   });
 }
