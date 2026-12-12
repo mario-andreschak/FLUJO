@@ -13,7 +13,7 @@ import { ModelTurnArchiveMemoryError } from '@/backend/execution/flow/modelTurnA
 import { assertNativeToolPort } from '@/backend/execution/flow/handlers/nativeToolBroker';
 import { assertNativeOriginalProcessHost } from '@/backend/execution/flow/handlers/nativeOriginalHost';
 import { createClaudeOwnedProcessSpawner } from './claudeOwnedProcess';
-import { assertToolIdentityFresh } from '@/backend/execution/flow/handlers/toolNamespace';
+import { createSessionToolIdentities } from '@/backend/execution/flow/handlers/toolNamespace';
 import { mcpService } from '@/backend/services/mcp';
 import { collectClaudeAllowance, claudeAllowanceSnapshot, claudeRateLimitSignals } from '@/backend/services/model/allowance/claude';
 import { allowanceAccountKey, recordAllowanceSnapshot, recordAllowanceSignal } from '@/backend/services/model/allowance/store';
@@ -725,6 +725,8 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     const buildToolInputShape = createOwnedToolSchemaBuilder();
     const hostToolShapes: Array<{ name: string; properties: Readonly<Record<string, unknown>> }> = [];
     const nativeToolShapes: Array<{ name: string; properties: Readonly<Record<string, unknown>> }> = [];
+    const toolIdentities = createSessionToolIdentities(toolNameMap, mcpService, async (server) =>
+      executionExtensionContext ? undefined : (await mcpService.listServerTools(server, 'model')).tools);
     const sdkTools = (tools ?? [])
       .filter(t => t.type === 'function')
       .map(t => {
@@ -883,7 +885,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           await authorizePersonaCoreMcp?.(server, callerNodeId);
           // The SDK permission/approval round trip and preset resolution may
           // outlive the advertised MCP client. Check after all async gates.
-          const freshness = assertToolIdentityFresh(fnName, decoded!, mcpService);
+          const freshness = await toolIdentities.check(fnName);
           if (!freshness.ok) {
             recordToolResult({ id: callId, resultContent: freshness.reason });
             return { content: [{ type: 'text', text: freshness.reason }], isError: true };
@@ -1193,9 +1195,8 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           const linked = mcpToolUiByReadableName.get(readableName);
           if (linked) {
             await authorizePersonaCoreMcp?.(linked.serverName, toolNameMap?.[linked.functionName]?.nodeId);
-            const decoded = toolNameMap?.[linked.functionName];
-            if (!decoded) return { behavior: 'deny' as const, message: 'Tool binding is missing.' };
-            const freshness = assertToolIdentityFresh(linked.functionName, decoded, mcpService);
+            if (!toolIdentities.identity(linked.functionName)) return { behavior: 'deny' as const, message: 'Tool binding is missing.' };
+            const freshness = await toolIdentities.check(linked.functionName);
             if (!freshness.ok) return { behavior: 'deny' as const, message: freshness.reason };
           }
           abortController.signal.throwIfAborted();

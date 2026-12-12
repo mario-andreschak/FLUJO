@@ -11,7 +11,7 @@ import { rethrowFlowExecutionAuthorityError } from '@/backend/execution/flow/exe
 import { resolvePendingApproval, listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
-import { assertToolIdentityFresh } from '@/backend/execution/flow/handlers/toolNamespace';
+import { createSessionToolIdentities } from '@/backend/execution/flow/handlers/toolNamespace';
 import { mcpService } from '@/backend/services/mcp';
 import { ownerScopeForRun } from '@/backend/services/mcp/ownerScope';
 import { getRunResourceSettings } from '@/backend/services/runResources';
@@ -442,6 +442,8 @@ export class CodexAdapter implements CompletionAdapter {
     // mcpService; handoff tools record the handoff; caller-defined local tools
     // dispatch to their executor. Anything else is omitted from an agentic run.
     const usedNames = new Set<string>();
+    const toolIdentities = createSessionToolIdentities(toolNameMap, mcpService, async (server) =>
+      executionExtensionContext ? undefined : (await mcpService.listServerTools(server, 'model')).tools);
     const bridgeTools: BridgeTool[] = (tools ?? [])
       .filter(t => t.type === 'function')
       .map((t): BridgeTool | null => {
@@ -618,7 +620,7 @@ export class CodexAdapter implements CompletionAdapter {
             // Approval may outlive the MCP client that advertised this schema.
             // Check after every asynchronous gate at the final dispatch
             // boundary, before touching a re-registered tool.
-            const freshness = assertToolIdentityFresh(fnName, decoded!, mcpService);
+            const freshness = await toolIdentities.check(fnName);
             if (!freshness.ok) {
               recordToolResult({ id: callId, resultContent: freshness.reason });
               return { content: [{ type: 'text', text: freshness.reason }], isError: true };

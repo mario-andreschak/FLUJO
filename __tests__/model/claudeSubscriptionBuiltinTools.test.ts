@@ -28,6 +28,7 @@ const loadServerConfigsMock = jest.fn();
 const getClientMock = jest.fn();
 const getClientGenerationMock = jest.fn();
 const getToolSchemaHashMock = jest.fn();
+const listServerToolsMock = jest.fn();
 let sdkToolsMock: Array<{
   name: string;
   handler: (args: Record<string, unknown>) => Promise<unknown>;
@@ -64,6 +65,7 @@ jest.mock('@/backend/services/mcp', () => ({
     getClient: (...a: unknown[]) => getClientMock(...(a as [])),
     getClientGeneration: (...a: unknown[]) => getClientGenerationMock(...(a as [])),
     getToolSchemaHash: (...a: unknown[]) => getToolSchemaHashMock(...(a as [])),
+    listServerTools: (...a: unknown[]) => listServerToolsMock(...(a as [])),
     loadServerConfigs: (...a: unknown[]) => loadServerConfigsMock(...(a as [])),
     isMcpAppAccessEnabled: async (serverName: string) => {
       const configs = await loadServerConfigsMock();
@@ -95,6 +97,7 @@ jest.mock('@/backend/services/model/adapters/claudeRuntimeHome', () => ({
 }));
 
 import { ClaudeSubscriptionAdapter } from '@/backend/services/model/adapters/claudeSubscriptionAdapter';
+import { hashSchema } from '@/backend/execution/flow/handlers/toolNamespace';
 import { _setNativeToolJournalRootForTests, prepareNativeInvocation, submitNativeInvocation } from '@/backend/execution/flow/handlers/nativeToolJournal';
 import { createNativeBrokerAuthority, createNativeToolPort, nativeToolInventoryDigest } from '@/backend/execution/flow/handlers/nativeToolBroker';
 
@@ -220,6 +223,7 @@ beforeEach(() => {
   getClientMock.mockReset().mockReturnValue({});
   getClientGenerationMock.mockReset().mockReturnValue(1);
   getToolSchemaHashMock.mockReset().mockReturnValue('advertised-schema');
+  listServerToolsMock.mockReset().mockResolvedValue({ tools: [] });
   loadServerConfigsMock.mockReset();
   loadServerConfigsMock.mockResolvedValue([
     { name: 'my-server', enableMcpApps: true },
@@ -1159,4 +1163,44 @@ it('checks MCP identity after the asynchronous dispatch fence', async () => {
   }));
   expect(callToolMock).not.toHaveBeenCalled();
   expect(sdkResult).toMatchObject({ isError: true });
+});
+
+describe('a long Claude session after its MCP server reconnects', () => {
+  const schema = { type: 'object', properties: { q: { type: 'string' } } };
+  const identity = { server: 'my-server', tool: 'list_things', clientGeneration: 1, schemaHash: hashSchema(schema) };
+
+  async function twoCallsAfterReconnect(offeredSchema: unknown) {
+    getToolSchemaHashMock.mockReturnValue(identity.schemaHash);
+    listServerToolsMock.mockResolvedValue({ tools: [{ name: 'list_things', inputSchema: offeredSchema }] });
+    callToolMock.mockResolvedValue({ success: true, data: { content: [{ type: 'text', text: 'listed' }] } });
+    const results: unknown[] = [];
+    queryMock.mockImplementation(() => (async function* () {
+      getClientGenerationMock.mockReturnValue(2);
+      results.push(await runAutoApprovedTool({ q: 'recent' }));
+      results.push(await runAutoApprovedTool({ q: 'recent' }));
+      yield { type: 'result', subtype: 'success', result: 'done', session_id: 'sess-1',
+        usage: { input_tokens: 1, output_tokens: 1 } };
+    })());
+    await new ClaudeSubscriptionAdapter().createCompletion(baseInput({
+      tools: [mcpAppTool],
+      toolNameMap: { mcp_hashed_name: identity },
+    }));
+    return results;
+  }
+
+  it('refuses the call planned before the reconnect, then runs the retry on the new connection', async () => {
+    const [refused, retried] = await twoCallsAfterReconnect(schema);
+    expect(refused).toMatchObject({ isError: true, content: [{ type: 'text', text: expect.stringContaining('call it again') }] });
+    expect(retried).not.toMatchObject({ isError: true });
+    expect(callToolMock).toHaveBeenCalledTimes(1);
+    expect(listServerToolsMock).toHaveBeenCalledWith('my-server', 'model');
+  });
+
+  it('keeps refusing a tool whose input schema changed on the new connection', async () => {
+    const results = await twoCallsAfterReconnect({ type: 'object', properties: { q: { type: 'number' } } });
+    for (const result of results) {
+      expect(result).toMatchObject({ isError: true, content: [{ type: 'text', text: expect.stringContaining('re-registered') }] });
+    }
+    expect(callToolMock).not.toHaveBeenCalled();
+  });
 });

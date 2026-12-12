@@ -279,3 +279,60 @@ export function assertToolIdentityFresh(
 
   return { ok: true };
 }
+
+/** The tools a server's current connection advertises, or undefined when they cannot be listed. */
+export type CurrentToolSchemas = (
+  serverName: string,
+) => Promise<ReadonlyArray<{ name: string; inputSchema?: unknown }> | undefined>;
+
+export interface SessionToolIdentities {
+  /** The identity a call to this tool is checked against now. */
+  identity(name: string): DecodedTool | undefined;
+  /** assertToolIdentityFresh against the current identity, re-binding a tool its server still offers unchanged. */
+  check(name: string): Promise<ToolIdentityResult>;
+}
+
+/**
+ * Tool identities for a model session that keeps the tools it was given for a
+ * whole turn (Claude subscription, Codex). The ModelHandler loop offers fresh
+ * identities on every request, so a refused stale call gets a fresh one there;
+ * these sessions cannot. A call refused because its server reconnected still
+ * does not run, but when the new connection offers the tool with the same
+ * input schema, the tool is re-bound to it and the model's next call runs.
+ */
+export function createSessionToolIdentities(
+  toolNameMap: Readonly<Record<string, DecodedTool>> | undefined,
+  svc: ToolIdentityService,
+  currentToolSchemas: CurrentToolSchemas,
+): SessionToolIdentities {
+  const rebound = new Map<string, DecodedTool>();
+  const identity = (name: string) => rebound.get(name) ?? toolNameMap?.[name];
+
+  async function rebind(name: string, decoded: DecodedTool): Promise<boolean> {
+    if (decoded.clientGeneration === undefined || decoded.schemaHash === undefined) return false;
+    const generation = svc.getClientGeneration(decoded.server);
+    if (!svc.getClient(decoded.server) || generation === decoded.clientGeneration) return false;
+    const listed = await currentToolSchemas(decoded.server).catch(() => undefined);
+    const offered = listed?.find((tool) => tool.name === decoded.tool);
+    if (!offered || hashSchema(offered.inputSchema) !== decoded.schemaHash) return false;
+    if (svc.getClientGeneration(decoded.server) !== generation) return false;
+    rebound.set(name, { ...decoded, clientGeneration: generation });
+    return true;
+  }
+
+  return {
+    identity,
+    async check(name) {
+      const decoded = identity(name);
+      if (!decoded) {
+        return { ok: false, reason: `Unknown tool: "${name}" is not bound in this session.` };
+      }
+      const freshness = assertToolIdentityFresh(name, decoded, svc);
+      if (freshness.ok || !await rebind(name, decoded)) return freshness;
+      return {
+        ok: false,
+        reason: `Stale tool call: the MCP tool "${name}" was re-registered (server "${decoded.server}" reconnected) after this call was planned, so it did not run. The new connection offers the same tool unchanged: call it again if you still need it.`,
+      };
+    },
+  };
+}
