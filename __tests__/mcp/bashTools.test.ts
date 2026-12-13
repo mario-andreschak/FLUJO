@@ -162,7 +162,10 @@ describe('bash tool definitions', () => {
     }
     expect(tools.find((tool) => tool.name === 'start')?._meta).toBeUndefined();
     const run = tools.find((tool) => tool.name === 'run');
-    expect(run?.description).toContain('Run one command to completion');
+    expect(run?.description).toContain('keeps running in the background and the call returns its sessionId');
+    expect(run?.inputSchema.properties?.yieldAfter).toEqual(expect.objectContaining({
+      description: expect.stringContaining('-1 waits until it ends'),
+    }));
     expect(run?.inputSchema.properties?.shell).toEqual(expect.objectContaining({
       enum: ['default', 'pwsh', 'powershell', 'bash', 'cmd'],
     }));
@@ -1010,5 +1013,99 @@ describe('bash background sessions', () => {
   it('errors on an unknown session id', async () => {
     const r = await bashCallTool('status', { sessionId: 'does-not-exist' });
     expect(r.isError).toBe(true);
+  });
+});
+
+describe('bash run hands a long command back to its caller', () => {
+  const owner = 'run:yield-test';
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+  it('returns the output so far and a session the caller can wait on, while the command keeps running', async () => {
+    await withResolvedPwsh(async () => {
+      const child = mockNeverClosingChild();
+      const pending = bashCallTool('run', { command: 'long-build', shell: 'pwsh', yieldAfter: 0.05 }, undefined, owner);
+      child.stdout?.write('step 1\n');
+      const handed = await pending;
+      const result = parse(handed);
+
+      expect(handed.isError).toBeUndefined();
+      expect(result).toEqual(expect.objectContaining({ running: true, output: 'step 1\n' }));
+      expect(String(result.sessionId)).toMatch(/^bash-/);
+      expect(String(result.hint)).toContain('Call wait with this sessionId');
+
+      child.stdout?.write('step 2\n');
+      await flush();
+      child.emit('close', 0);
+      const waited = parse(await bashCallTool('wait', { sessionId: result.sessionId as string, output: 'delta', timeout: 5 }, undefined, owner));
+      expect(waited).toEqual(expect.objectContaining({ running: false, exitCode: 0, output: 'step 2\n' }));
+      expect(parse(await bashCallTool('status', { sessionId: result.sessionId as string }, undefined, owner)).output).toBe('step 1\nstep 2\n');
+    });
+  });
+
+  it('only the caller that ran it can reach the session', async () => {
+    await withResolvedPwsh(async () => {
+      const child = mockNeverClosingChild();
+      const result = parse(await bashCallTool('run', { command: 'long-build', shell: 'pwsh', yieldAfter: 0.05 }, undefined, owner));
+      const other = await bashCallTool('status', { sessionId: result.sessionId as string }, undefined, 'run:someone-else');
+      expect(other.isError).toBe(true);
+      child.emit('close', 0);
+    });
+  });
+
+  it('answers in one call when the command ends before the hand-back time', async () => {
+    await withResolvedPwsh(async () => {
+      mockCompletedChild('quick');
+      const result = parse(await bashCallTool('run', { command: 'quick', shell: 'pwsh', yieldAfter: 30 }, undefined, owner));
+      expect(result).toEqual(expect.objectContaining({ exitCode: 0, output: 'quick' }));
+      expect(result.sessionId).toBeUndefined();
+    });
+  });
+
+  it('waits until the end with yieldAfter -1', async () => {
+    await withResolvedPwsh(async () => {
+      const child = mockNeverClosingChild();
+      const pending = bashCallTool('run', { command: 'long-build', shell: 'pwsh', yieldAfter: -1 }, undefined, owner);
+      setTimeout(() => {
+        child.stdout?.end('done');
+        child.stderr?.end();
+        setTimeout(() => child.emit('close', 0), 10);
+      }, 150);
+      const result = parse(await pending);
+      expect(result).toEqual(expect.objectContaining({ exitCode: 0, output: 'done' }));
+      expect(result.running).toBeUndefined();
+    });
+  });
+
+  it('keeps the command\'s own timeout after handing back', async () => {
+    await withResolvedPwsh(async () => {
+      mockNeverClosingChild();
+      const result = parse(await bashCallTool('run', { command: 'hangs', shell: 'pwsh', yieldAfter: 0.05, timeout: 0.2 }, undefined, owner));
+      expect(result).toEqual(expect.objectContaining({ running: true, timeoutMs: 200 }));
+      expect(String(result.hint)).toContain('still killed after its 0.2s timeout');
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const status = parse(await bashCallTool('status', { sessionId: result.sessionId as string }, undefined, owner));
+      expect(String(status.output)).toContain('[killed after 0.2s timeout]');
+    });
+  });
+
+  itWithRealShell('hands back a real running command, which then finishes on its own', async () => {
+    const handed = await bashCallTool('run', { command: 'echo first; sleep 2; echo second', shell: 'bash', yieldAfter: 0.5, timeout: 30 }, undefined, owner);
+    if (handed.isError) return; // No bash install found on this machine at all — nothing to assert.
+    const result = parse(handed);
+    expect(result).toEqual(expect.objectContaining({ running: true }));
+    expect(String(result.output)).toContain('first');
+    const waited = parse(await bashCallTool('wait', { sessionId: result.sessionId as string, output: 'delta', timeout: 20 }, undefined, owner));
+    expect(waited).toEqual(expect.objectContaining({ running: false, exitCode: 0 }));
+    expect(String(waited.output)).toContain('second');
+    expect(String(waited.output)).not.toContain('first');
+  });
+
+  it('never hands back when the timeout ends the command first', async () => {
+    await withResolvedPwsh(async () => {
+      mockNeverClosingChild();
+      const r = await bashCallTool('run', { command: 'hangs', shell: 'pwsh', yieldAfter: 5, timeout: 0.05 }, undefined, owner);
+      expect(r.isError).toBe(true);
+      expect(parse(r)).toEqual(expect.objectContaining({ timedOut: true }));
+    });
   });
 });
