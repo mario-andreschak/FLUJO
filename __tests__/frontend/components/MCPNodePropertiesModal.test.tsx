@@ -239,6 +239,33 @@ describe('MCPNodePropertiesModal', () => {
     },
   );
 
+  it('offers the tools of a switched-on server that is not running, and warns only for a switched-off one', () => {
+    mockUseServerStatus.mockReturnValue({
+      servers: [
+        { name: 'records', status: 'disconnected', transport: 'stdio' },
+        { name: 'search', status: 'connected', transport: 'stdio' },
+      ],
+      isLoading: false,
+      loadError: null,
+      retryServer: jest.fn(),
+    } as any);
+
+    const view = renderModal();
+
+    expect(screen.getByText('Read a record')).toBeInTheDocument();
+    expect(screen.queryByText(/The server is disconnected/)).not.toBeInTheDocument();
+
+    view.unmount();
+    mockUseServerStatus.mockReturnValue({
+      servers: [{ name: 'records', status: 'disconnected', transport: 'stdio', disabled: true }],
+      isLoading: false,
+      loadError: null,
+      retryServer: jest.fn(),
+    } as any);
+    renderModal();
+    expect(screen.getByText(/The server is disconnected/)).toBeInTheDocument();
+  });
+
   it('renders a successful empty tool list as the normal empty state', () => {
     mockUseServerTools.mockReturnValue({
       tools: [],

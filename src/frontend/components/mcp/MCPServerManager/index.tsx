@@ -91,6 +91,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTheme as useAppTheme } from '@/frontend/contexts/ThemeContext';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import { serverIsUsable } from '@/shared/config/mcpIdleClose';
 
 const log = createLogger('frontend/components/mcp/MCPServerManager');
 const MCP_JOURNEY_DISMISSED_KEY = 'flujo.mcpAgentJourney.dismissed';
@@ -976,7 +977,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
       />
 
       {/* A first-run guide: shown until an app is connected, unless hidden (#1278). */}
-      {!journeyDismissed && !servers.some((server) => server.status === 'connected' && !server.disabled) && (
+      {!journeyDismissed && !servers.some((server) => serverIsUsable(server)) && (
         <McpAgentJourney servers={servers} onConnect={handleConnectApp} onInspect={handleOpenDetails} onDismiss={dismissJourney} />
       )}
 
