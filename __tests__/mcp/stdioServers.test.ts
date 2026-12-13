@@ -9,6 +9,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { ListRootsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { itWithRealShell, requireRealShellResult } from '../helpers/childProcessCapability';
 import { bundledMcpEntry } from '../helpers/bundledMcpEntry';
+import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(30_000);
 
@@ -135,6 +136,34 @@ describe('standalone stdio MCP packages', () => {
         const receipt = JSON.stringify({ elapsedMs: Date.now() - startedAt, result: called }).slice(0, 8_192);
         throw new Error(`Windows PowerShell 5.1 encoding/quoting assertion failed: ${assertion}\nBounded MCP receipt: ${receipt}`);
       }
+    } finally {
+      await client.close();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  }, 45_000);
+
+  itWithRealShell('reports itself busy while a background command runs, and idle once it ends', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-mcp-bash-busy-'));
+    const client = await connectPackage('bash', { FLUJO_BASH_ROOTS: root, FLUJO_DATA_DIR: root }, [root]);
+    const notices: boolean[] = [];
+    client.fallbackNotificationHandler = async (notification) => {
+      if (notification.method === 'notifications/io.flujo/busy') notices.push((notification.params as { busy: boolean }).busy);
+    };
+    const waitForNotices = (expected: boolean[]) => waitUntil(
+      () => JSON.stringify(notices) === JSON.stringify(expected),
+      { waitingFor: `busy notices ${JSON.stringify(expected)}` },
+    );
+    try {
+      const longCommand = process.platform === 'win32' ? 'Start-Sleep -Seconds 60' : 'sleep 60';
+      const started = await requireRealShellResult(client.callTool({
+        name: 'start',
+        arguments: { command: longCommand, cwd: root, detached: true },
+      }));
+      const startText = (started as { content?: Array<{ text?: unknown }> }).content?.[0]?.text;
+      const sessionId = (JSON.parse(String(startText)) as { sessionId?: string }).sessionId;
+      await waitForNotices([true]);
+      await client.callTool({ name: 'kill', arguments: { sessionId } });
+      await waitForNotices([true, false]);
     } finally {
       await client.close();
       await fs.rm(root, { recursive: true, force: true });

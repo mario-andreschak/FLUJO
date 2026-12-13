@@ -6,6 +6,7 @@ import { registerResourceNotificationHandlers, registerToolListChangedHandler } 
 import { CLAUDE_CHANNEL_METHOD, receiveClaudeChannelNotification, registerClaudeChannelHandler } from "./inboundEvents";
 import { MCP_EVENT_NOTIFICATIONS, registerMcpEventStreamHandlers, routeMcpEventNotification } from "./serverEventStream";
 import { invalidateMcpLists } from "./listCache";
+import { receiveServerBusy, registerServerBusyHandler, SERVER_BUSY_METHOD } from "./serverBusy";
 
 /** What the notification handlers use from the MCP service. */
 export type ServerNotificationsHost = {
@@ -24,8 +25,8 @@ export type NewerClientNotifications = {
 
 /**
  * Registers the handlers on a classic client, before `client.connect`: resource
- * and tool list changes, resource updates, Claude channel messages and MCP
- * events push streams.
+ * and tool list changes, resource updates, Claude channel messages, MCP
+ * events push streams and busy notices.
  */
 export function registerServerNotifications(client: Client, serverName: string, host: ServerNotificationsHost): void {
   registerResourceNotificationHandlers(
@@ -51,6 +52,10 @@ export function registerServerNotifications(client: Client, serverName: string, 
   }));
   // MCP events push streams (#1401): routed to the stream that asked.
   registerMcpEventStreamHandlers(client, serverName);
+  // Work the server runs on its own keeps it from closing for being idle (#1776).
+  registerServerBusyHandler(client, serverName, bindToCurrentWorkspace((params: unknown) => {
+    receiveServerBusy(serverName, params, () => host.getClient(serverName) === notifiedClient);
+  }));
 }
 
 /**
@@ -97,6 +102,9 @@ function extensionNotificationHandlers(
       const client = currentClient();
       if (!client) return;
       receiveClaudeChannelNotification(client, serverName, { params }, () => host.getClient(serverName) === client);
+    }),
+    [SERVER_BUSY_METHOD]: bindToCurrentWorkspace((params: unknown) => {
+      receiveServerBusy(serverName, params, () => isCurrent(currentClient()));
     }),
   };
   for (const method of MCP_EVENT_NOTIFICATIONS) {

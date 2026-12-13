@@ -333,6 +333,11 @@ export interface McpSettings {
   /** Start tool servers on first use instead of with FLUJO. Off when missing. */
   lazyStart?: boolean;
   /**
+   * Close a tool server nobody used for this many minutes; it starts again on
+   * its next use. 0 keeps servers running; missing means 10.
+   */
+  idleCloseMinutes?: number;
+  /**
    * Which folders tool servers may use (#1492): `off`, `auto` (missing: limited
    * only in chats that belong to a project) or `always`. Replaces the old
    * `experimental.restrictMcpFilesystemToRoots` switch; see

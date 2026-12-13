@@ -50,6 +50,7 @@ import { handleModernProxyMcpRequest } from '@/backend/services/mcp/proxyModernS
 import { classifyMcpHttpRequest } from '@/backend/services/mcp/mcpEraRouting';
 import { createLogger } from '@/utils/logger';
 import { MCP_APPS_EXTENSION_ID } from '@/backend/services/mcp/appsProtocol';
+import { withServersHeld } from '@/backend/services/mcp/mcpLeasePool';
 
 // Proxy forwarding and downstream MCP services use Node APIs — never the edge runtime.
 export const runtime = 'nodejs';
@@ -142,6 +143,11 @@ async function handle(request: Request, serverName: string): Promise<Response> {
     return jsonError(404, `MCP server '${serverName}' is not found or not exposed.`);
   }
 
+  // A connected client's request keeps the server from closing for being idle.
+  return withServersHeld([serverName], 'mcp-proxy', () => forward(request, serverName));
+}
+
+async function forward(request: Request, serverName: string): Promise<Response> {
   const era = await classifyMcpHttpRequest(request);
   if (era === 'too-large') return jsonError(413, 'MCP request body exceeds the limit.');
 

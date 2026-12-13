@@ -53,17 +53,21 @@ import {
   peekRuntime,
   markConnectFailed,
   markConnected,
+  touchRuntime,
   waitUntilUnused,
+  type McpRuntimeRecord,
 } from "./lifecycleCoordinator";
 import {
   acquireLease,
-  enforceWarmCapacity,
+  evictForCapacity,
   getPoolDiagnostics,
   pinServer,
   sweepIdleServers,
   unpinServer,
   type AcquireResult,
 } from "./mcpLeasePool";
+import { observeHostRequests } from "./runtimeActivity";
+import { forgetServerBusy } from "./serverBusy";
 import {
   listServerTools as listTools,
   callTool as callToolFunction,
@@ -278,6 +282,7 @@ export class MCPService {
     if (retiredClient) retireModernSubscriptions(retiredClient);
     this.clients.delete(serverName);
     this.activeTransports.delete(serverName);
+    forgetServerBusy(serverName);
     clearExternalAuthorizationState(serverName);
     revokeMcpAppRuntimeBrokerForServer(serverName);
   }
@@ -1030,6 +1035,9 @@ export class MCPService {
       // failure during connect surfaces only through this call's catch.
       await assertBundledFlujoWorkloadEffectCurrent();
       if (executionExtensionContext) await this.assertProtectedConnectionIntent(executionExtensionContext, config);
+      // Every request FLUJO sends restarts the server's idle clock, whoever sends it.
+      const workspace = getCurrentWorkspace();
+      observeHostRequests(transport, () => touchRuntime(config.name, workspace));
       await client.connect(transport);
       if (executionExtensionContext) await this.assertProtectedConnectionIntent(executionExtensionContext, config);
       if (config.transport === "stdio" && useBeta) {
@@ -1308,7 +1316,10 @@ export class MCPService {
   /**
    * Disconnect from an MCP server
    */
-  async disconnectServer(serverName: string): Promise<MCPServiceResponse> {
+  async disconnectServer(
+    serverName: string,
+    options: { onlyIf?: () => boolean } = {},
+  ): Promise<MCPServiceResponse> {
     log.debug(`disconnectServer: Entering method for server ${serverName}`);
 
     // Clear any retry timers for this server
@@ -1358,6 +1369,11 @@ export class MCPService {
       // arriving together) fold onto a single close instead of racing each other
       // into a double-close that orphans grandchildren.
       await assertBundledFlujoWorkloadEffectCurrent();
+      // Nothing awaits between this check and the start of the teardown, which
+      // a lease waits for, so a close the caller no longer wants never starts.
+      if (options.onlyIf && !options.onlyIf()) {
+        return { success: false, error: `Server ${serverName} is in use and was left running.` };
+      }
       const shutdownReceipt = await beginTeardown(serverName, "disconnect", async () => {
         try { await assertBundledFlujoWorkloadEffectCurrent(); }
         catch (error) { teardownFailure = error; throw error; }
@@ -1486,15 +1502,17 @@ export class MCPService {
   }
 
   /**
-   * Close warm servers nothing is using, honouring leases and pins.
-   *
-   * Exposed so a caller (an idle sweep cron, a suspend hook) can reclaim memory
-   * without knowing about the pool module. Never warms a cold server.
+   * Close this workspace's warm servers that nobody used for `idleMs`,
+   * honouring leases and pins. Never warms a cold server; a closed server
+   * starts again on its next use. `idleToolServerSweep.ts` runs it.
    */
-  async sweepIdleMcpServers(): Promise<string[]> {
-    const closed = await sweepIdleServers(this);
-    const evicted = await enforceWarmCapacity(this);
-    return [...closed, ...evicted];
+  sweepIdleMcpServers(idleMs?: number): Promise<string[]> {
+    return sweepIdleServers(this, idleMs);
+  }
+
+  /** Close an idle server over the machine's warm-server limit (current workspace). */
+  evictIdleServerForCapacity(record: McpRuntimeRecord): Promise<boolean> {
+    return evictForCapacity(this, record);
   }
 
   async listServerEvents(serverName: string): Promise<{
