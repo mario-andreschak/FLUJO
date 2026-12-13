@@ -26,7 +26,12 @@ running call has printed so far, and decide for itself whether it hangs.
 
 A handed-back call ends with its run: when the AI gives its final answer, what
 is still running is cancelled (`runOwnedWork.ts`). Stop in the chat cancels it
-like any running call. The tool's own timeout still applies.
+like any running call. A program (`run_tool_script`, `call_tool`) is
+cancellable by its own id too, and cancelling it stops the tool it is waiting
+for. The tool's own timeout still applies.
+
+Repeated "[command still running: …]" heartbeats replace each other in the
+newest output, so the real output is not crowded out.
 
 ## What does not hand back
 
@@ -58,5 +63,7 @@ step, and the Bash app's own 120 seconds come first.
 
 `__tests__/flow/toolHandBack.test.ts`: the "still running" answer with the
 newest output, `wait_tool_call` before and after the end, a quick call
-answering at once, `cancel_tool_call`, the run's end cancelling what is left,
+answering at once, `cancel_tool_call` on a tool and on a `call_tool` program
+(which stops the tool it runs), collapsed heartbeat lines, the run's end
+cancelling what is left,
 and a leased run that keeps waiting.

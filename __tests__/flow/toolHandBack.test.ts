@@ -15,6 +15,9 @@ jest.mock('@/backend/services/mcp', () => {
       ...actual.mcpService,
       callTool: (...args: unknown[]) => callToolMock(...args),
       loadServerConfigs: (...args: unknown[]) => loadServerConfigsMock(...args),
+      getClient: () => ({}),
+      getClientGeneration: () => 0,
+      getToolSchemaHash: () => undefined,
     },
   };
 });
@@ -36,7 +39,7 @@ import { waitForCalls } from '../helpers/waitFor';
 
 const SLOW = encodeToolName('srv', 'slow_build');
 const toolNameMap = { [SLOW]: { server: 'srv', tool: 'slow_build' } };
-const offered = [SLOW, WAIT_TOOL_CALL_TOOL_NAME, CANCEL_TOOL_CALL_TOOL_NAME];
+const offered = [SLOW, 'call_tool', WAIT_TOOL_CALL_TOOL_NAME, CANCEL_TOOL_CALL_TOOL_NAME];
 
 const toolCall = (id: string, name: string, args: Record<string, unknown> = {}): OpenAI.ChatCompletionMessageFunctionToolCall => ({
   id,
@@ -63,6 +66,8 @@ function slowTool() {
     onProgress?: (progress: { progress: number; message?: string }) => void, _node?: unknown, callSignal?: AbortSignal) => {
     signal = callSignal;
     onProgress?.({ progress: 1, message: 'compiling 1/3\n' });
+    onProgress?.({ progress: 2, message: '[command still running: 10s]' });
+    onProgress?.({ progress: 3, message: '[command still running: 20s]' });
     return new Promise((resolve) => {
       finish = (text) => resolve({ success: true, data: { content: [{ type: 'text', text }] } });
       callSignal?.addEventListener('abort', () => resolve({ success: false, error: 'Tool call cancelled by user.' }));
@@ -89,7 +94,7 @@ describe('a long tool call hands control back to the model', () => {
     expect(offersHandBackTools(id)).toBe(false);
 
     const note = JSON.parse(await answer(input(id, [toolCall('c1', SLOW)], { emit: jest.fn() })));
-    expect(note).toEqual(expect.objectContaining({ running: true, toolCallId: 'c1', tool: SLOW, latestOutput: 'compiling 1/3\n' }));
+    expect(note).toEqual(expect.objectContaining({ running: true, toolCallId: 'c1', tool: SLOW, latestOutput: 'compiling 1/3\n[command still running: 20s]' }));
     expect(note.hint).toContain('wait_tool_call');
     expect(offersHandBackTools(id)).toBe(true);
 
@@ -120,6 +125,16 @@ describe('a long tool call hands control back to the model', () => {
     expect(tool.signal()?.aborted).toBe(true);
     const ended = await answer(input(id, [toolCall('w1', WAIT_TOOL_CALL_TOOL_NAME, { toolCallId: 'c1', timeout: 5 })]));
     expect(ended).toMatch(/cancel/i);
+  });
+
+  it('cancel_tool_call and the run\'s end also reach a program (call_tool) and the tool it runs', async () => {
+    const id = `conv-f-${conversation}`;
+    const tool = slowTool();
+    const note = JSON.parse(await answer(input(id, [toolCall('c1', 'call_tool', { name: SLOW })], { emit: jest.fn() })));
+    expect(note).toEqual(expect.objectContaining({ running: true, tool: 'call_tool' }));
+    const cancelled = JSON.parse(await answer(input(id, [toolCall('k1', CANCEL_TOOL_CALL_TOOL_NAME, { toolCallId: 'c1' })])));
+    expect(cancelled.cancelled).toBe(true);
+    expect(tool.signal()?.aborted).toBe(true);
   });
 
   it('the end of the run stops what is still running', async () => {

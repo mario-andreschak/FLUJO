@@ -528,6 +528,9 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
         // program runs asks the approval gate live, since it cannot pause the run.
         if (isToolLoadingToolName(name)) {
           emit?.({ type: 'tool:call', toolCallId: id, name, args: argsString });
+          // A program can run long: Stop, cancel_tool_call and the run's end reach it by this call's id.
+          const programCancelScope = conversationId ?? runId;
+          const programCall = programCancelScope ? registerToolCall(programCancelScope, id) : undefined;
           const outcome = await executeToolLoadingTool(name, args, {
             catalog: input.toolCatalog,
             toolNameMap: toolNameMap ?? {},
@@ -539,7 +542,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
             conversationId,
             runId,
             nodeId: node?.nodeId,
-            signal,
+            signal: combineAbortSignals(signal, programCall?.signal),
             beforeToolDispatch: input.beforeToolDispatch,
             authorizePersonaCoreMcp: input.executionAuthority?.authorizePersonaCoreMcp,
             contextWindow: input.modelContextWindow,
@@ -552,7 +555,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
               total: progress.total,
               message: progress.message,
             }),
-          });
+          }).finally(() => { if (programCancelScope) releaseToolCall(programCancelScope, id); });
           emit?.({
             type: 'tool:result',
             toolCallId: id,
