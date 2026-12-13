@@ -132,7 +132,9 @@ async function runDetachedJob(
       canRestart: async () => !prep.personaAttribution
         && !getConversationStates().get(task.childConversationId)?.recovery?.manualActionRequired,
       run: async (attempt) => {
-        const emit: EmitFn | undefined = parentEmit ? (event) => { attempt.touch(); parentEmit(event); } : undefined;
+        const emit: EmitFn | undefined = parentEmit
+          ? (event) => { attempt.touch(event.type === 'recovery:retry' ? event.retryAt : undefined); parentEmit(event); }
+          : undefined;
         const { runFlow } = await import('../runFlow');
         if (attempt.restart) {
           // Continue the stalled child where it stopped; it gets no new input.

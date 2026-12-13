@@ -90,7 +90,8 @@ export type GenerateCompletionOptions = {
   onRecoveryRetry?: (info: {
     attempt: number;
     retryAt: number;
-    maxAttempts: number;
+    /** Left out when the retries end at a total waiting time rather than a number of tries. */
+    maxAttempts?: number;
     failure: RecoveryFailureDetails;
   }) => void;
   /** Runtime-only Persona/activity fence assertion before tool side effects. */

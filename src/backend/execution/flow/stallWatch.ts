@@ -7,7 +7,8 @@ import { listPendingToolCalls } from './toolApprovalRegistry';
  * This replaces the fixed 30-minute stop: a child may work for hours as long
  * as something happens. Progress is any live event the child sends, or any
  * change to its saved state (a new message, a new status). Time spent waiting
- * for a person (an approval card, a question, a Human step) never counts. When
+ * for a person (an approval card, a question, a Human step), or for a busy
+ * model until the time it named, never counts. When
  * nothing happened for `stallMs`, `onStall` runs once; the caller restarts the
  * child once and then stops it with a clear message.
  */
@@ -23,8 +24,8 @@ export interface StallWatchOptions {
 }
 
 export interface StallWatch {
-  /** Something happened: start the quiet time again. */
-  touch(): void;
+  /** Something happened: start the quiet time again, from `quietUntil` when the child announced a wait until then. */
+  touch(quietUntil?: number): void;
   stop(): void;
 }
 
@@ -54,7 +55,7 @@ export function startStallWatch(options: StallWatchOptions): StallWatch {
     const current = fingerprint(options.conversationId);
     if (current !== seen || waitsForAPerson(options.conversationId, options.approvalConversationId)) {
       seen = current;
-      last = now;
+      last = Math.max(last, now);
       return;
     }
     if (now - last >= options.stallMs) {
@@ -65,7 +66,7 @@ export function startStallWatch(options: StallWatchOptions): StallWatch {
   }, pollMs);
   timer.unref?.();
   return {
-    touch: () => { last = Date.now(); },
+    touch: (quietUntil) => { last = Math.max(last, Date.now(), quietUntil ?? 0); },
     stop: () => {
       stopped = true;
       clearInterval(timer);

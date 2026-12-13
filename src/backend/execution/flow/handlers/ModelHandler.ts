@@ -65,7 +65,7 @@ import { fingerprintPrefix, classifyDrift, logCacheOutcome, derivePromptCacheKey
 import { mcpService } from '@/backend/services/mcp';
 import { withTurnServersHeld } from '@/backend/services/mcp/mcpLeasePool';
 import { registerToolCall, releaseToolCall } from '../toolCancelRegistry';
-import { planAutomaticRetry, waitForRetryWindow } from '../retryAfter';
+import { mayFollowRetryPlan, noteRetryPlanFollowed, planAutomaticRetry, waitForRetryWindow } from '../retryAfter';
 import { executeRunResourceTool, nativeRunResourceResult, READ_RESOURCE_TOOL_NAME } from './runResourceTools';
 import { withSubflowOutputConsumption } from '../subflowOutputBudget';
 import type { ModelStreamDelta, ModelToolProgress, SdkRequestSnapshot } from '@/backend/services/model/adapters/types';
@@ -591,11 +591,11 @@ export class ModelHandler {
     // Issue #400 (automatic session-limit retry). Replaying a provider call is
     // only safe while the failed attempt produced NOTHING observable: any
     // streamed delta, transcript message, or in-loop tool execution flips this
-    // flag and permanently disables replay for that attempt. `automaticRetriesUsed`
-    // is a single budget for the whole logical model call, so the context-overflow
-    // refit below can never multiply the number of waits.
+    // flag and permanently disables replay for that attempt. `automaticRetryUse`
+    // (tries and time waited) is one budget for the whole logical model call, so
+    // the context-overflow refit below can never multiply the waits.
     let attemptProducedOutput = false;
-    let automaticRetriesUsed = 0;
+    const automaticRetryUse = { retries: 0, waitedMs: 0 };
     let singlePhysicalAttempt = false;
     let archiveSnapshotReservation: ArchiveMemoryReservation | undefined;
 
@@ -1461,7 +1461,7 @@ export class ModelHandler {
        *    multiply attempts beyond the approved cap;
        *  - the failure is not a session/rate limit, carries no usable
        *    `Retry-After`, or asks for a wait beyond the configured maximum;
-       *  - the per-call retry budget is exhausted.
+       *  - the per-call retry budget (tries, or time waited) is exhausted.
        * In every one of those cases the original normalized provider error is
        * returned unchanged, so runFlow's existing recovery classification,
        * persistence, and terminal `run:done` handling stay exactly as they were.
@@ -1487,18 +1487,18 @@ export class ModelHandler {
           // a disabled trigger or steering/approval activity observed inside it).
           if (model.fallbackPolicy) return attemptResult;
           if (supportsLocalModelAuth(resolveModelAdapter(model.provider, model.adapter))) return attemptResult;
-          const plan = planAutomaticRetry(attemptResult.error, { retriesUsed: automaticRetriesUsed });
+          const plan = planAutomaticRetry(attemptResult.error, { retriesUsed: automaticRetryUse.retries });
           if (!plan) return attemptResult;
-          if (automaticRetriesUsed >= plan.maxRetries) {
+          if (!mayFollowRetryPlan(plan, automaticRetryUse)) {
             log.warn('Automatic session-limit retries exhausted; returning the provider error', {
               modelId,
-              retries: automaticRetriesUsed,
+              ...automaticRetryUse,
             });
             return attemptResult;
           }
 
-          automaticRetriesUsed += 1;
-          const nextAttempt = automaticRetriesUsed + 1;
+          noteRetryPlanFollowed(automaticRetryUse, plan);
+          const nextAttempt = automaticRetryUse.retries + 1;
           log.warn('Provider call can recover; waiting before an automatic retry', {
             modelId,
             attempt: nextAttempt,
@@ -1511,7 +1511,7 @@ export class ModelHandler {
             opts?.onRecoveryRetry?.({
               attempt: nextAttempt,
               retryAt: plan.retryAt,
-              maxAttempts: plan.maxRetries + 1,
+              ...(plan.waitBudgetMs === undefined ? { maxAttempts: plan.maxRetries + 1 } : {}),
               failure: {
                 category: plan.reason === 'session_limit' ? 'rate_limit' : 'provider_failure',
                 message: attemptResult.error.message,

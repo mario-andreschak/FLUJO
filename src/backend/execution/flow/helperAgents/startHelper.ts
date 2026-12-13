@@ -17,7 +17,7 @@ import { loadConversationState } from '../loadConversationState';
 import { requireApprovalOf } from '../toolApprovalGate';
 import { agentCapacityNow } from '../agentCapacityNow';
 import { providerPlaceKey } from '../backgroundPlaces';
-import { runBackgroundChildJob, type BackgroundJobState } from '../backgroundChildJob';
+import { runBackgroundChildJob, type BackgroundAttempt, type BackgroundJobState } from '../backgroundChildJob';
 import { detachedJobKey, detachedJobRegistry } from '../handlers/subflowDetachedInvocation';
 import type { FlowRunInput, FlowRunResult } from '../runFlowContract';
 import type { SharedState } from '../types';
@@ -273,7 +273,7 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
   let json: unknown;
   let schemaFailure: string | undefined;
 
-  const runChild = async (signal: AbortSignal, touch: () => void, input: Partial<FlowRunInput>): Promise<FlowRunResult> => {
+  const runChild = async (signal: AbortSignal, touch: BackgroundAttempt['touch'], input: Partial<FlowRunInput>): Promise<FlowRunResult> => {
     const runFlow = await loadRunFlow();
     const result = await runFlow({
       ...(prepared.flowDefinition ? { flowDefinition: prepared.flowDefinition } : { flowId: prepared.flowId }),
@@ -292,14 +292,14 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
       chainDepth: parent.chainDepth ?? 0,
       parentRunId: parent.conversationId,
       abortSignal: signal,
-      emit: (event) => { touch(); childEmit(event); },
+      emit: (event) => { touch(event.type === 'recovery:retry' ? event.retryAt : undefined); childEmit(event); },
     });
     addUsage(usage, result);
     progress('running');
     return result;
   };
 
-  const settleSchema = async (signal: AbortSignal, touch: () => void, answer: string): Promise<{ ok: true; text: string } | { ok: false; error: string }> => {
+  const settleSchema = async (signal: AbortSignal, touch: BackgroundAttempt['touch'], answer: string): Promise<{ ok: true; text: string } | { ok: false; error: string }> => {
     const schema = request.outputSchema!;
     let text = answer;
     let check = checkAgainstSchema(text, schema);
