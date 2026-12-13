@@ -44,6 +44,17 @@ const log = createLogger('app/v1/chat/completions/chatCompletionService');
 
 const PERSONA_COMPLETION_WAIT_MS = 30_000;
 
+export const CONVERSATION_ID_HEADER = 'X-Flujo-Conversation-Id';
+
+/**
+ * Names the conversation that answers, so a client that let FLUJO choose the id
+ * learns it before the first word. An id the client chose that cannot travel
+ * in a header is left out: that client already knows it.
+ */
+function conversationIdHeaders(conversationId: string): Record<string, string> {
+  return /^[\x21-\x7E]+$/.test(conversationId) ? { [CONVERSATION_ID_HEADER]: conversationId } : {};
+}
+
 interface CompletionStreamAdmission {
   releasePin(): void;
   release(): void;
@@ -194,7 +205,7 @@ async function processChatCompletionInternal(
       status: 'paused_debug',
       conversation_id: result.conversationId,
       debugState,
-    });
+    }, { headers: conversationIdHeaders(result.conversationId) });
   }
 
   // --- Error → OpenAI-compatible error envelope ---
@@ -307,7 +318,7 @@ async function processChatCompletionInternal(
     await externalTurn?.remember(result.outputText, result.conversationId, result.sharedState.messages.at(-1)?.id);
   }
 
-  return NextResponse.json(responseData);
+  return NextResponse.json(responseData, { headers: conversationIdHeaders(result.conversationId) });
 }
 
 function personaIdempotencyKey(
@@ -346,6 +357,7 @@ function personaAcceptedResponse(
   submission: PersonaFlowDispatchSubmission,
   conversationId: string,
 ) {
+  const durableConversationId = submission.dispatch.outcome?.conversationId ?? conversationId;
   return NextResponse.json({
     id: `dispatch-${submission.dispatch.id}`,
     object: 'chat.completion.accepted',
@@ -354,10 +366,10 @@ function personaAcceptedResponse(
     accepted: true,
     status: submission.dispatch.state,
     dispatch_id: submission.dispatch.id,
-    conversation_id: submission.dispatch.outcome?.conversationId ?? conversationId,
+    conversation_id: durableConversationId,
     persona_id: target.personaId,
     routing_decision: submission.decision,
-  }, { status: 202 });
+  }, { status: 202, headers: conversationIdHeaders(durableConversationId) });
 }
 
 function personaErrorResponse(record: PersonaFlowDispatchRecord) {
@@ -393,6 +405,7 @@ function personaCompletionResponse(
     role: 'assistant',
     content: outputText,
   };
+  const durableConversationId = record.outcome?.conversationId ?? conversationId;
 
   return NextResponse.json({
     id: `chatcmpl-${record.id}`,
@@ -410,11 +423,11 @@ function personaCompletionResponse(
       total_tokens: promptTokens + completionTokens,
     },
     messages: [...data.messages, responseMessage],
-    conversation_id: record.outcome?.conversationId ?? conversationId,
+    conversation_id: durableConversationId,
     status: record.outcome?.status ?? 'completed',
     dispatch_id: record.id,
     persona_id: target.personaId,
-  });
+  }, { headers: conversationIdHeaders(durableConversationId) });
 }
 
 /**
@@ -456,6 +469,7 @@ function personaTerminalStreamingResponse(
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
       'Connection': 'keep-alive',
+      ...conversationIdHeaders(durableConversationId),
     },
   });
 }
@@ -1174,7 +1188,7 @@ export function createStreamingResponse(
           };
 
           // Initial chunk announcing the assistant role (OpenAI convention).
-          send(baseChunk({ role: 'assistant', content: '' }, null));
+          send({ ...baseChunk({ role: 'assistant', content: '' }, null), conversation_id: conversationId });
 
           // Subscribe for live events, then replay anything already buffered (the run
           // is fired just before this, so the buffer is normally empty; replay covers
@@ -1212,6 +1226,7 @@ export function createStreamingResponse(
         'Content-Type': 'text/event-stream',
         'Cache-Control': 'no-cache',
         'Connection': 'keep-alive',
+        ...conversationIdHeaders(conversationId),
       },
     });
   } catch (error) {
