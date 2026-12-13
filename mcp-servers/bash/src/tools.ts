@@ -741,6 +741,13 @@ export function expireStaleSessions(now = Date.now()): string[] {
   return expired;
 }
 
+/** True while a background command or terminal is still running. */
+export function hasRunningSessions(): boolean {
+  for (const session of sessions().values()) if (session.running) return true;
+  for (const terminal of terminalSessions().values()) if (terminal.running) return true;
+  return false;
+}
+
 /** Bounded per-session diagnostics: identity/state only, never output. */
 export function bashSessionDiagnostics(): {
   liveSessions: number;

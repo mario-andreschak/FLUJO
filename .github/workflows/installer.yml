@@ -148,15 +148,14 @@ jobs:
               throw "Release tag '$env:GITHUB_REF_NAME' does not match package version '$expectedTag'."
             }
             $version = $packageVersion
-            $sourceRef = $expectedTag
-            $sourceRevision = $env:GITHUB_SHA
+            # The release run publishes this exact version to npm before it starts this workflow.
+            $packageVersionToInstall = $packageVersion
           } else {
             $version = '0.0.0'
-            $sourceRef = $env:GITHUB_REF_NAME
-            $sourceRevision = $env:GITHUB_SHA
+            $packageVersionToInstall = 'latest'
           }
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          & $iscc "/DMyAppVersion=$version" "/DMyBranch=$sourceRef" "/DMyRevision=$sourceRevision" installer\flujo-setup.iss
+          & $iscc "/DMyAppVersion=$version" "/DMyPackageVersion=$packageVersionToInstall" installer\flujo-setup.iss
           if ($LASTEXITCODE -ne 0) {
             throw "Inno Setup compilation failed (exit $LASTEXITCODE)."
           }
@@ -324,15 +323,15 @@ jobs:
         run: |
           $runtime = Join-Path $env:LOCALAPPDATA 'FLUJO-cli\runtime\node-v24.22.1-win-x64\node.exe'
           $runtimeArguments = if (Test-Path -LiteralPath $runtime) { @('--node', $runtime) } else { @() }
-          $appRoot = Join-Path $env:RUNNER_TEMP 'FLUJO fresh install'
+          $appRoot = Join-Path (Join-Path $env:RUNNER_TEMP 'FLUJO fresh install') 'app\node_modules\flujo-ai'
           $report = Join-Path $env:RUNNER_TEMP 'flujo-install-evidence\packaged-acceptance.json'
-          node scripts/packaged-acceptance.mjs --form checkout --app-root $appRoot --from npm:latest --report $report @runtimeArguments
+          node scripts/packaged-acceptance.mjs --form npm --app-root $appRoot --from npm:latest --report $report @runtimeArguments
           if ($LASTEXITCODE -ne 0) { throw "Installed backup, restart, upgrade and restore checks failed (exit $LASTEXITCODE)." }
       # The installed copy's own Codex against the local model stand-in: no login or account.
       - name: Run a Codex conversation, restart and cancel with the installed application's Codex
         shell: pwsh
         run: |
-          $appRoot = Join-Path $env:RUNNER_TEMP 'FLUJO fresh install'
+          $appRoot = Join-Path (Join-Path $env:RUNNER_TEMP 'FLUJO fresh install') 'app\node_modules\flujo-ai'
           $report = Join-Path $env:RUNNER_TEMP 'flujo-install-evidence\packaged-codex.json'
           node scripts/packaged-codex-acceptance.mjs --app-root $appRoot --report $report
           if ($LASTEXITCODE -ne 0) { throw "Installed Codex checks failed (exit $LASTEXITCODE)." }
@@ -429,7 +428,7 @@ jobs:
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path -LiteralPath $iscc)) { throw 'Inno Setup is missing from the runner.' }
-          & $iscc "/DMyAppVersion=0.0.0" "/DMyBranch=$env:GITHUB_REF_NAME" "/DMyRevision=$env:GITHUB_SHA" installer/flujo-setup.iss
+          & $iscc "/DMyAppVersion=0.0.0" "/DMyPackageVersion=latest" installer/flujo-setup.iss
           if ($LASTEXITCODE) { throw 'Installer compilation failed.' }
       - name: Install into an empty folder and launch the installed application
         shell: pwsh

@@ -22,9 +22,10 @@ const NON_GIT_UPDATE_MESSAGE: Record<'container' | 'npm', string> = {
     'and recreate the container (e.g. `docker compose pull && docker compose up -d`). ' +
     'Your data lives in mounted volumes and is preserved.',
   npm:
-    'FLUJO was installed as an npm package. To update, rerun it with the latest ' +
-    'version (`npx flujo-ai@latest`) or reinstall a global install (`npm i -g flujo-ai@latest`). ' +
-    'Your data in the data directory is preserved.',
+    'FLUJO was installed as a ready-made package. To update, run the latest Windows ' +
+    'setup (flujo-setup.exe from https://github.com/mario-andreschak/FLUJO/releases/latest) ' +
+    'if you installed it that way; otherwise rerun `npx flujo-ai@latest` or reinstall a ' +
+    'global install (`npm i -g flujo-ai@latest`). Your data is preserved.',
 };
 
 // Long-running build steps must not be cached or prematurely cut off.

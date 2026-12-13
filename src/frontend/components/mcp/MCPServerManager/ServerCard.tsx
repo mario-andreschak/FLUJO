@@ -586,7 +586,7 @@ const ServerCard: React.FC<ServerCardProps> = ({
       case "connected":
         return t("mcp.status.connected");
       case "disconnected":
-        return t("mcp.status.disconnected");
+        return enabled ? t("mcp.status.startsOnUse") : t("mcp.status.disconnected");
       case "error":
         return t("mcp.status.error");
       case "connecting":

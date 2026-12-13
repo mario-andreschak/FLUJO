@@ -1127,6 +1127,15 @@ export const mcpMessageRows = {
     "Inicializando",
     "正在初始化",
   ],
+  "mcp.status.startsOnUse": [
+    "Starts when used",
+    "Se inicia al usarse",
+    "Startet bei Bedarf",
+    "Démarre à l’utilisation",
+    "Si avvia quando serve",
+    "Inicia quando usado",
+    "使用时启动",
+  ],
   "mcp.status.disconnected": [
     "Disconnected",
     "Desconectado",

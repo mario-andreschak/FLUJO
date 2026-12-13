@@ -63,39 +63,150 @@ function Resolve-InstallDirectory {
     return [Environment]::ExpandEnvironmentVariables($selected)
 }
 
+# The install folder holds the program in app\ (an npm project whose only
+# dependency is flujo-ai) and is FLUJO's data folder itself, as it always was.
+function Get-FlujoPackageDirectory {
+    param([Parameter(Mandatory)] [string]$InstallDirectory)
+    return Join-Path $InstallDirectory 'app\node_modules\flujo-ai'
+}
+
+function Get-InstalledFlujoPackage {
+    param([Parameter(Mandatory)] [string]$InstallDirectory)
+
+    $directory = Get-FlujoPackageDirectory -InstallDirectory $InstallDirectory
+    try {
+        $package = Get-Content -LiteralPath (Join-Path $directory 'package.json') -Raw -ErrorAction Stop | ConvertFrom-Json
+    } catch {
+        return $null
+    }
+    if ($package.name -cne 'flujo-ai' -or [string]::IsNullOrWhiteSpace([string]$package.version)) { return $null }
+    return [PSCustomObject]@{ Version = [string]$package.version; Directory = $directory }
+}
+
+# A versioned setup.exe installs its own release; the one-line script installs
+# the newest one. FLUJO_BRANCH from older instructions still selects a release
+# tag such as v3.49.8; branches are built from source instead.
+function Get-FlujoPackageRequest {
+    param(
+        [AllowEmptyString()] [string]$Version,
+        [AllowEmptyString()] [string]$Branch
+    )
+
+    $requested = if (-not [string]::IsNullOrWhiteSpace($Version)) {
+        $Version.Trim() -replace '^v', ''
+    } elseif ($Branch -match '^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$') {
+        $Matches[1]
+    } elseif ([string]::IsNullOrWhiteSpace($Branch) -or $Branch -ceq 'main') {
+        'latest'
+    } else {
+        throw "FLUJO_BRANCH '$Branch' is not a release. This installer sets up released versions of FLUJO; to run a branch, build it from source (docs/start-here/source.md)."
+    }
+    if ($requested -cne 'latest' -and $requested -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$') {
+        throw 'FLUJO_VERSION must be latest or an exact version such as 3.49.8.'
+    }
+    return [PSCustomObject]@{ Version = $requested; Spec = "flujo-ai@$requested"; Pinned = ($requested -cne 'latest') }
+}
+
+# FLUJO_PACKAGE_DIR names a release candidate folder (manifest.json plus the
+# .tgz files of flujo-ai and its tool server packages), as `npm run release`
+# and the checks build it. The installer then installs exactly those files.
+function Get-FlujoPackageFiles {
+    param([Parameter(Mandatory)] [string]$Directory)
+
+    if (-not [IO.Path]::IsPathRooted($Directory)) { throw 'FLUJO_PACKAGE_DIR must be an absolute folder path.' }
+    try {
+        $manifest = Get-Content -LiteralPath (Join-Path $Directory 'manifest.json') -Raw -ErrorAction Stop | ConvertFrom-Json
+    } catch {
+        throw "FLUJO_PACKAGE_DIR has no readable manifest.json: $($_.Exception.Message)"
+    }
+    $packages = @($manifest.packages)
+    if (-not ($packages | Where-Object { $_.name -ceq 'flujo-ai' })) { throw 'FLUJO_PACKAGE_DIR has no flujo-ai package in its manifest.json.' }
+    $files = @(foreach ($item in $packages) {
+        $name = [string]$item.filename
+        if ($name -notmatch '^[A-Za-z0-9._-]+\.tgz$') { throw 'The manifest.json in FLUJO_PACKAGE_DIR names an unexpected file.' }
+        $file = Join-Path $Directory $name
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "FLUJO_PACKAGE_DIR is missing $name." }
+        $file
+    })
+    if ([string]$manifest.version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$') { throw 'The manifest.json in FLUJO_PACKAGE_DIR has no exact version.' }
+    return [PSCustomObject]@{ Version = [string]$manifest.version; Files = $files }
+}
+
+# Negative when First is older than Second. A pre-release sorts before its release.
+function Compare-FlujoVersion {
+    param([Parameter(Mandatory)] [string]$First, [Parameter(Mandatory)] [string]$Second)
+
+    $parse = {
+        param($Text)
+        if ($Text -notmatch '^(\d+)\.(\d+)\.(\d+)(?:-(.+))?$') { throw "Not a FLUJO version: $Text" }
+        [PSCustomObject]@{ Core = [version]::new([int]$Matches[1], [int]$Matches[2], [int]$Matches[3]); Pre = [string]$Matches[4] }
+    }
+    $a = & $parse $First
+    $b = & $parse $Second
+    $core = $a.Core.CompareTo($b.Core)
+    if ($core -ne 0) { return [Math]::Sign($core) }
+    if ($a.Pre -ceq $b.Pre) { return 0 }
+    if (-not $a.Pre) { return 1 }
+    if (-not $b.Pre) { return -1 }
+    return [Math]::Sign([string]::CompareOrdinal($a.Pre, $b.Pre))
+}
+
+# Read the origin of an existing checkout from .git\config, so the decision
+# needs no Git program: on a rerun Git may not be on PATH yet.
+function Get-GitOriginUrl {
+    param([AllowEmptyString()] [string]$ConfigText)
+
+    $inOrigin = $false
+    foreach ($line in ($ConfigText -split "`r?`n")) {
+        $trimmed = $line.Trim()
+        if ($trimmed -match '^\[') {
+            $inOrigin = $trimmed -match '^\[remote\s+"origin"\]$'
+            continue
+        }
+        if ($inOrigin -and $trimmed -match '^url\s*=\s*(.+)$') { return $Matches[1].Trim() }
+    }
+    return ''
+}
+
+# Earlier setups (before #1777) left a FLUJO source checkout. Only the official
+# repository is taken over; its data stays where it is.
+function Test-FlujoSourceCheckout {
+    param(
+        [AllowEmptyString()] [string]$OriginUrl,
+        [AllowEmptyString()] [string]$PackageName
+    )
+    return ($OriginUrl -match '^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)mario-andreschak/flujo(?:\.git)?/?$') -and ($PackageName -ceq 'flujo-ai')
+}
+
 function Get-InstallIntent {
     param(
         [Parameter(Mandatory)] [string]$InstallDirectory,
         [Parameter(Mandatory)] [bool]$PathExists,
-        [Parameter(Mandatory)] [bool]$GitDirectoryExists,
         [bool]$DirectoryIsEmpty = $false,
-        [bool]$RepositoryVerified = $false
+        [bool]$PackageInstalled = $false,
+        [bool]$OnlyAppFolder = $false,
+        [bool]$GitDirectoryExists = $false,
+        [bool]$SourceCheckoutVerified = $false
     )
 
+    $intent = {
+        param([string]$Action, [string]$Reason)
+        [PSCustomObject]@{
+            InstallDirectory = $InstallDirectory
+            Action           = $Action
+            CanProceed       = $Action -cne 'Reject'
+            Reason           = $Reason
+        }
+    }
+    if ($PackageInstalled) { return & $intent 'Update' 'Existing FLUJO installation' }
     if ($GitDirectoryExists) {
-        return [PSCustomObject]@{
-            InstallDirectory = $InstallDirectory
-            Action           = if ($RepositoryVerified) { 'Update' } else { 'Reject' }
-            CanProceed       = $RepositoryVerified
-            Reason           = if ($RepositoryVerified) { 'Verified clean FLUJO Git checkout' } else { 'Existing Git target has not passed repository safety checks' }
-        }
+        if ($SourceCheckoutVerified) { return & $intent 'Migrate' 'FLUJO source checkout from an earlier setup; its data stays in this folder' }
+        return & $intent 'Reject' 'Target is a Git folder but not the official FLUJO repository'
     }
-
-    if ($PathExists -and -not $DirectoryIsEmpty) {
-        return [PSCustomObject]@{
-            InstallDirectory = $InstallDirectory
-            Action           = 'Reject'
-            CanProceed       = $false
-            Reason           = 'Target exists, is not empty, and is not a Git checkout'
-        }
-    }
-
-    return [PSCustomObject]@{
-        InstallDirectory = $InstallDirectory
-        Action           = 'Install'
-        CanProceed       = $true
-        Reason           = if ($PathExists) { 'Existing empty install target' } else { 'New install target' }
-    }
+    if (-not $PathExists) { return & $intent 'Install' 'New install target' }
+    if ($DirectoryIsEmpty) { return & $intent 'Install' 'Existing empty install target' }
+    if ($OnlyAppFolder) { return & $intent 'Update' 'Unfinished earlier FLUJO installation' }
+    return & $intent 'Reject' 'Target exists, is not empty, and is not a FLUJO installation'
 }
 
 function Get-RepositoryUpdateDecision {
@@ -160,8 +271,11 @@ function Get-PrerequisitePlan {
     }
 }
 
+# The launcher starts the installed package's own `flujo` entry point. Data and
+# the .env.local settings file stay in the install folder; FLUJO_DATA_DIR from
+# the environment or that settings file still wins.
 function Get-LauncherContent {
-    param([Parameter(Mandatory)] [string]$AppDir, [string]$NodeDirectory = '')
+    param([Parameter(Mandatory)] [string]$InstallDir, [string]$NodeDirectory = '')
 
     $runtimePath = if ($NodeDirectory) { "set `"PATH=$NodeDirectory;%PATH%`"" } else { '' }
 
@@ -169,25 +283,26 @@ function Get-LauncherContent {
 @echo off
 REM FLUJO launcher - generated by install.ps1
 $runtimePath
-set "FLUJO_HOME=$AppDir"
-if not exist "%FLUJO_HOME%\package.json" (
-  echo FLUJO was not found at "%FLUJO_HOME%". Please re-run the installer.
+set "FLUJO_HOME=$InstallDir"
+set "FLUJO_ENTRY=%FLUJO_HOME%\app\node_modules\flujo-ai\bin\flujo.mjs"
+if not exist "%FLUJO_ENTRY%" (
+  echo FLUJO was not found at "%FLUJO_HOME%". Please run the FLUJO installer again.
   exit /b 1
 )
+if not defined FLUJO_BOOTSTRAP_DIR set "FLUJO_BOOTSTRAP_DIR=%FLUJO_HOME%"
+set "FLUJO_DEFAULT_DATA_DIR=%FLUJO_HOME%"
 cd /d "%FLUJO_HOME%"
-echo Starting FLUJO ... opening http://localhost:4200
-start "" http://localhost:4200
-npm start %*
+echo Starting FLUJO ... your browser opens http://localhost:4200
+node "%FLUJO_ENTRY%" %*
 "@
 }
 
 function ConvertTo-InstallManifest {
     param(
-        [Parameter(Mandatory)] [string]$AppDir,
+        [Parameter(Mandatory)] [string]$InstallDir,
         [Parameter(Mandatory)] [string]$BinDir,
-        [Parameter(Mandatory)] [string]$Branch,
-        [Parameter(Mandatory)] [string]$RepoUrl,
-        [string]$Revision = '',
+        [Parameter(Mandatory)] [string]$PackageVersion,
+        [Parameter(Mandatory)] [ValidateSet('npm', 'files')] [string]$PackageSource,
         [object[]]$Prerequisites = @(),
         [Parameter(Mandatory)] [bool]$DesktopShortcut,
         [Parameter(Mandatory)] [bool]$ExecutionPolicyChanged,
@@ -195,13 +310,14 @@ function ConvertTo-InstallManifest {
     )
 
     return [PSCustomObject]@{
-        schema                 = 1
-        installDir             = $AppDir
+        schema                 = 2
+        installDir             = $InstallDir
+        appDir                 = Join-Path $InstallDir 'app'
         binDir                 = $BinDir
-        branch                 = $Branch
-        channel                = if ($Branch -match '^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$') { 'stable' } else { 'development' }
-        revision               = $Revision
-        repoUrl                = $RepoUrl
+        package                = 'flujo-ai'
+        packageVersion         = $PackageVersion
+        packageSource          = $PackageSource
+        channel                = 'stable'
         desktopShortcut        = $DesktopShortcut
         executionPolicyChanged = $ExecutionPolicyChanged
         claudeCli              = if ($ClaudeCli) {

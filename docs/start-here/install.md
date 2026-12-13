@@ -6,7 +6,7 @@ Choose one installation below, then open [localhost:4200](http://localhost:4200)
 
 **[Download the Windows installer](https://github.com/mario-andreschak/FLUJO/releases/latest/download/flujo-setup.exe)** from the [latest release](https://github.com/mario-andreschak/FLUJO/releases/latest).
 
-The installer sets up FLUJO and needed runtimes such as Git, Node.js, Python, uv and ripgrep. It downloads dependencies, so an internet connection and Windows App Installer (`winget`) are required. Check the release notes for the installer's version and channel.
+The installer sets up the ready-made FLUJO package, so nothing is built on your computer, plus missing runtimes such as Git, Node.js, Python, uv and ripgrep. It downloads them, so an internet connection and Windows App Installer (`winget`) are required. Running a newer installer later updates FLUJO and keeps your data.
 
 Prefer PowerShell? Run:
 
@@ -14,7 +14,7 @@ Prefer PowerShell? Run:
 irm https://raw.githubusercontent.com/mario-andreschak/FLUJO/main/scripts/install.ps1 | iex
 ```
 
-This script follows the development branch by default. [Windows paths, updates and options](windows.md).
+It installs the latest release the same way. [Windows paths, updates and options](windows.md).
 
 ## Linux or macOS
 

@@ -1,14 +1,15 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Alert, Box, Divider, FormControl, FormControlLabel, Stack, Switch, Typography } from '@mui/material';
+import { Alert, Box, Divider, FormControl, FormControlLabel, InputLabel, MenuItem, Select, Stack, Switch, Typography } from '@mui/material';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { mcpService } from '@/frontend/services/mcp';
+import { DEFAULT_IDLE_CLOSE_MINUTES, IDLE_CLOSE_CHOICES } from '@/shared/config/mcpIdleClose';
 
 interface ServerEntry { name: string; alwaysOn?: boolean; disabled?: boolean }
 
-/** How tool servers start: all at launch or on first use, and which stay running. */
+/** How tool servers start, when unused ones close, and which stay running. */
 export default function McpStartupSettings() {
   const { settings, updateSettings } = useStorage();
   const { t } = useI18n();
@@ -33,6 +34,11 @@ export default function McpStartupSettings() {
     }
   };
 
+  const idleCloseMinutes = settings.mcp?.idleCloseMinutes ?? DEFAULT_IDLE_CLOSE_MINUTES;
+  const idleCloseChoices: number[] = (IDLE_CLOSE_CHOICES as readonly number[]).includes(idleCloseMinutes)
+    ? [...IDLE_CLOSE_CHOICES]
+    : [idleCloseMinutes, ...IDLE_CLOSE_CHOICES];
+
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
       <FormControl component="fieldset">
@@ -49,6 +55,25 @@ export default function McpStartupSettings() {
           {t('settings.mcpStartup.lazyDescription')}
         </Typography>
       </FormControl>
+
+      <FormControl sx={{ maxWidth: 320 }} size="small">
+        <InputLabel id="mcp-idle-close-label">{t('settings.mcpStartup.idleCloseLabel')}</InputLabel>
+        <Select
+          labelId="mcp-idle-close-label"
+          label={t('settings.mcpStartup.idleCloseLabel')}
+          value={idleCloseMinutes}
+          onChange={(event) => updateSettings({ ...settings, mcp: { ...settings.mcp, idleCloseMinutes: Number(event.target.value) } })}
+        >
+          {idleCloseChoices.map(minutes => (
+            <MenuItem key={minutes} value={minutes}>
+              {minutes === 0 ? t('settings.mcpStartup.idleCloseNever') : t('settings.mcpStartup.idleCloseMinutes', { minutes })}
+            </MenuItem>
+          ))}
+        </Select>
+      </FormControl>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: -1 }}>
+        {t('settings.mcpStartup.idleCloseDescription')}
+      </Typography>
 
       <Divider />
       <Typography variant="subtitle2">{t('settings.mcpStartup.alwaysOnTitle')}</Typography>

@@ -20,34 +20,41 @@
 import os from 'node:os';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { createLogger } from '@/utils/logger';
+import { DEFAULT_IDLE_CLOSE_MINUTES } from '@/shared/config/mcpIdleClose';
 import { DEFAULT_WORKSPACE, getCurrentWorkspace } from '@/utils/workspace';
 import {
   addLease,
   addPin,
   getRuntime,
   hasDemand,
+  holdRuntime,
+  listAllRuntimes,
   listRuntimes,
   peekRuntime,
   removeLease,
   removePin,
+  type McpRuntimeRecord,
   type McpRuntimeState,
 } from './lifecycleCoordinator';
 import { bundledWorkloadEndsWithin } from './trustedHost';
 
 const log = createLogger('backend/services/mcp/mcpLeasePool');
 
-/** How long a zero-lease, unpinned warm server may idle before it is closed. */
-const IDLE_TTL_MS = 10 * 60_000;
+/**
+ * How long a zero-lease, unpinned warm server may idle before it is closed,
+ * unless Settings > Tool server startup says otherwise. A closed server starts
+ * again on its next use, so no value ever needs a restart to recover from.
+ */
+export const DEFAULT_IDLE_CLOSE_MS = DEFAULT_IDLE_CLOSE_MINUTES * 60_000;
+
+/** Capacity eviction never takes a server used within the last sweep interval. */
+export const CAPACITY_MIN_IDLE_MS = 60_000;
 
 /** An idle bundled FLUJO server is started again once less than this is left of its access. */
 export const BUNDLED_RESTART_BEFORE_END_MS = 2 * 60_000;
 
-function idleTtlMs(): number {
-  return IDLE_TTL_MS;
-}
-
-/** Warm servers before idle-only LRU eviction: one per 2 GiB of memory, between 2 and 16. */
-function maxWarmServers(): number {
+/** Warm servers across all workspaces before idle-only LRU eviction: one per 2 GiB of memory, between 2 and 16. */
+export function maxWarmServers(): number {
   return Math.max(2, Math.min(16, Math.floor(os.totalmem() / (2 * 1024 ** 3))));
 }
 
@@ -73,7 +80,11 @@ export interface McpLease {
 export interface LeaseBackend {
   getClient(serverName: string): Client | undefined;
   connectServer(serverName: string): Promise<{ success: boolean; error?: string }>;
-  disconnectServer(serverName: string): Promise<{ success: boolean; error?: string }>;
+  /** `onlyIf` is asked right before the close begins; false leaves the server running. */
+  disconnectServer(
+    serverName: string,
+    options?: { onlyIf?: () => boolean },
+  ): Promise<{ success: boolean; error?: string }>;
   isServerDisabled(serverName: string): Promise<boolean>;
 }
 
@@ -167,6 +178,14 @@ export async function acquireLease(
     };
   }
 
+  // A lease never attaches to a connection that is being closed: wait for the
+  // close, then connect afresh below. Nothing awaits between this check and
+  // the lease, so a close cannot start in between.
+  for (let teardown = peekRuntime(serverName)?.teardownPromise; teardown;
+    teardown = peekRuntime(serverName)?.teardownPromise) {
+    await teardown.catch(() => undefined);
+  }
+
   let existing = backend.getClient(serverName);
   if (existing && !hasDemand(serverName) && bundledWorkloadEndsWithin(serverName, BUNDLED_RESTART_BEFORE_END_MS)) {
     // The bundled FLUJO server's access ends a few minutes after it starts and
@@ -235,28 +254,76 @@ export function unpinServer(serverName: string, pin: string): void {
 }
 
 /**
- * Close warm servers that have been idle longer than the TTL.
+ * Hold servers for as long as a model turn, a proxy request or an open App
+ * connection uses them. A held server is pinned, so neither the idle sweep nor
+ * capacity eviction closes it; the release restarts its idle clock.
+ */
+export function holdServers(serverNames: Iterable<string>, holder: string): () => void {
+  const releases = Array.from(new Set(serverNames), (name) => holdRuntime(name, holder));
+  return () => { for (const release of releases) release(); };
+}
+
+/** Run `fn` while holding the servers, releasing them however it ends. */
+export async function withServersHeld<T>(
+  serverNames: Iterable<string>,
+  holder: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const release = holdServers(serverNames, holder);
+  try {
+    return await fn();
+  } finally {
+    release();
+  }
+}
+
+/**
+ * Hold every server a model turn's tools come from while the model works. An
+ * agent CLI (Claude, Codex) keeps its tools for the whole turn and cannot
+ * re-list them, so a server closed mid-turn would refuse its later calls.
+ */
+export function withTurnServersHeld<T>(
+  toolNameMap: Readonly<Record<string, { server: string }>> | undefined,
+  fn: () => Promise<T>,
+): Promise<T> {
+  return withServersHeld(Object.values(toolNameMap ?? {}).map(tool => tool.server), 'model-turn', fn);
+}
+
+function idleFor(record: McpRuntimeRecord, idleMs: number, now = Date.now()): boolean {
+  return record.state === 'warm'
+    && !record.connectPromise
+    && !record.teardownPromise
+    && record.leases === 0
+    && record.pins.size === 0
+    && now - record.lastUsedAt >= idleMs;
+}
+
+/**
+ * Close one server, but only if it is still idle at the moment the close
+ * begins: a lease, pin or request that arrived meanwhile keeps it running.
+ */
+async function closeIfStillIdle(backend: LeaseBackend, record: McpRuntimeRecord, idleMs: number): Promise<boolean> {
+  const result = await backend
+    .disconnectServer(record.serverName, { onlyIf: () => idleFor(record, idleMs) })
+    .catch(() => ({ success: false }));
+  return result.success;
+}
+
+/**
+ * Close this workspace's warm servers that nobody used for `idleMs`.
  *
  * Only zero-lease, unpinned, warm records are candidates. Never connects
  * anything: an idle sweep that warmed a cold server would defeat the whole
  * point of lazy pooling.
  */
-export async function sweepIdleServers(backend: LeaseBackend): Promise<string[]> {
-  const ttl = idleTtlMs();
-  const now = Date.now();
+export async function sweepIdleServers(backend: LeaseBackend, idleMs = DEFAULT_IDLE_CLOSE_MS): Promise<string[]> {
   const closed: string[] = [];
-
   for (const record of listRuntimes()) {
-    if (record.state !== 'warm') continue;
-    if (record.leases > 0 || record.pins.size > 0) continue;
-    if (now - record.lastUsedAt < ttl) continue;
-    // Re-check demand immediately before closing: a lease may have been taken
-    // while we awaited an earlier disconnect in this same sweep.
-    if (hasDemand(record.serverName)) continue;
-    log.info(
-      `sweepIdleServers: closing ${record.serverName} after ${Math.round((now - record.lastUsedAt) / 1000)}s idle`,
-    );
-    await backend.disconnectServer(record.serverName).catch(() => undefined);
+    // A server that stopped by itself has no client; its own reconnect handles it.
+    if (!idleFor(record, idleMs) || !backend.getClient(record.serverName)) continue;
+    const idleSeconds = Math.round((Date.now() - record.lastUsedAt) / 1000);
+    if (!await closeIfStillIdle(backend, record, idleMs)) continue;
+    log.info(`sweepIdleServers: closed ${record.serverName} after ${idleSeconds}s idle`);
     counters().idleClosures += 1;
     closed.push(record.serverName);
   }
@@ -264,30 +331,30 @@ export async function sweepIdleServers(backend: LeaseBackend): Promise<string[]>
 }
 
 /**
- * Enforce the warm-server cap by closing the least-recently-used IDLE server.
+ * The least recently used idle server once more servers run, across all
+ * workspaces, than the machine's limit; undefined while within it.
  *
- * Capacity pressure must never interrupt work, so pinned/leased records are not
- * candidates at all — if every warm server is in demand the cap is simply
+ * Capacity pressure must never interrupt work, so pinned/leased records are
+ * not candidates at all: if every warm server is in demand the limit is simply
  * exceeded until something is released.
  */
-export async function enforceWarmCapacity(backend: LeaseBackend): Promise<string[]> {
-  const limit = maxWarmServers();
-  const evicted: string[] = [];
+export function capacityVictim(
+  isRunning: (record: McpRuntimeRecord) => boolean,
+  mayClose: (record: McpRuntimeRecord) => boolean,
+): McpRuntimeRecord | undefined {
+  const running = listAllRuntimes().filter(record => record.state === 'warm' && isRunning(record));
+  if (running.length <= maxWarmServers()) return undefined;
+  return running
+    .filter(record => mayClose(record) && idleFor(record, CAPACITY_MIN_IDLE_MS))
+    .sort((a, b) => a.lastUsedAt - b.lastUsedAt)[0];
+}
 
-  for (;;) {
-    const warm = listRuntimes().filter(r => r.state === 'warm');
-    if (warm.length <= limit) break;
-    const candidates = warm
-      .filter(r => r.leases === 0 && r.pins.size === 0)
-      .sort((a, b) => a.lastUsedAt - b.lastUsedAt);
-    const victim = candidates[0];
-    if (!victim) break;
-    log.info(`enforceWarmCapacity: evicting idle LRU server ${victim.serverName} (warm=${warm.length}, limit=${limit})`);
-    await backend.disconnectServer(victim.serverName).catch(() => undefined);
-    counters().lruEvictions += 1;
-    evicted.push(victim.serverName);
-  }
-  return evicted;
+/** Close a capacity victim in its own workspace (the caller enters it). */
+export async function evictForCapacity(backend: LeaseBackend, record: McpRuntimeRecord): Promise<boolean> {
+  if (!await closeIfStillIdle(backend, record, CAPACITY_MIN_IDLE_MS)) return false;
+  log.info(`evictForCapacity: closed idle server ${record.serverName} (limit ${maxWarmServers()})`);
+  counters().lruEvictions += 1;
+  return true;
 }
 
 export interface PoolDiagnostics extends PoolCounters {
@@ -307,7 +374,7 @@ export function getPoolDiagnostics(): PoolDiagnostics {
   const now = Date.now();
   return {
     ...counters(),
-    idleTtlMs: idleTtlMs(),
+    idleTtlMs: DEFAULT_IDLE_CLOSE_MS,
     maxWarmServers: maxWarmServers(),
     servers: listRuntimes().map(record => ({
       server: record.serverName,

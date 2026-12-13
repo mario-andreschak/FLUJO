@@ -16,6 +16,8 @@ import {
 } from '@/backend/mcpApps/runtimeBroker';
 import { createStdioTransport } from '@/backend/services/mcp/connection';
 import { runWithWorkspace } from '@/utils/workspace';
+import { hasDemand } from '@/backend/services/mcp/lifecycleCoordinator';
+import { waitUntil } from '../helpers/waitFor';
 import { installTrustedHostProfile } from './fixtures/trustedHostProfile';
 import { PRIVATE_READ_TEST_MS } from '../helpers/privateReadTime';
 import { trustedHostMcpPolicySchema } from '@/backend/services/security/trustedHostMcp';
@@ -192,6 +194,9 @@ describe('MCP App sidecar runtime broker', () => {
     );
 
     const targetRequests: Array<{ method?: string; url?: string; host?: string }> = [];
+    // An open App talks to its server directly: the server must stay running meanwhile.
+    const serverHeld = () => runWithWorkspace('broker-workspace', () => hasDemand('mcp-vscode'));
+    const heldDuringRequest: boolean[] = [];
     const target = http.createServer((req, res) => {
       if (req.url === MCP_APP_RUNTIME_PROOF_PATH) {
         const challenge = req.headers[MCP_APP_RUNTIME_PROOF_CHALLENGE_HEADER];
@@ -204,12 +209,16 @@ describe('MCP App sidecar runtime broker', () => {
         return;
       }
       targetRequests.push({ method: req.method, url: req.url, host: req.headers.host });
+      heldDuringRequest.push(serverHeld());
       res.statusCode = 200;
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify({ method: req.method, url: req.url, host: req.headers.host }));
     });
+    const appSockets: net.Socket[] = [];
     target.on('upgrade', (req, socket) => {
       targetRequests.push({ method: req.method, url: req.url, host: req.headers.host });
+      heldDuringRequest.push(serverHeld());
+      appSockets.push(socket as net.Socket);
       const key = String(req.headers['sec-websocket-key'] ?? '');
       const accept = createHash('sha1')
         .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`, 'utf8')
@@ -299,6 +308,8 @@ describe('MCP App sidecar runtime broker', () => {
       headers: { host },
     });
     expect(ide.status).toBe(200);
+    expect(heldDuringRequest).toEqual([true]);
+    await waitUntil(() => !serverHeld(), { waitingFor: 'the App request to release its server' });
     expect(JSON.parse(ide.body)).toMatchObject({
       method: 'GET',
       url: `/ide/${IDE_TOKEN}/?folder=%2Fworkspace`,
@@ -324,6 +335,10 @@ describe('MCP App sidecar runtime broker', () => {
     const handshake = await websocketHandshake(brokerPort, host, '/stream?token=opaque');
     expect(handshake).toMatch(/^HTTP\/1\.1 101 /);
     expect(targetRequests).toContainEqual(expect.objectContaining({ url: '/stream?token=opaque' }));
+    expect(heldDuringRequest).toEqual([true, true]);
+    expect(serverHeld()).toBe(true);
+    for (const socket of appSockets) socket.destroy();
+    await waitUntil(() => !serverHeld(), { waitingFor: 'the closed App socket to release its server' });
 
     runWithWorkspace('broker-workspace', () =>
       revokeMcpAppRuntimeBrokerForServer('mcp-vscode'));

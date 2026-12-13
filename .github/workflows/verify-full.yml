@@ -347,9 +347,11 @@ jobs:
           retention-days: 30
 
   # The installed Windows build, exactly as people get it: the compiled
-  # flujo-setup.exe installs this revision, then the packaged checks run on it (#570).
+  # flujo-setup.exe installs this revision's packages, packed from its
+  # production build like a release, then the packaged checks run on it (#570, #1777).
   installed-windows-acceptance:
     name: Installed Windows build acceptance (windows-latest)
+    needs: production-build
     runs-on: windows-latest
     timeout-minutes: 150
     env:
@@ -363,6 +365,13 @@ jobs:
           node-version: '22.23.4'
       - name: Verify exact official Node runtime
         run: node scripts/verify-ci-node.mjs 22.23.4 --record
+      - name: Unpack the Windows production build of this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: production-build-windows-latest-${{ github.sha }}-${{ github.run_id }}
+      - name: Pack this revision as release files for the installer
+        shell: pwsh
+        run: node scripts/pack-release-candidate.mjs (Join-Path $env:RUNNER_TEMP 'flujo-candidate')
       - name: Install pinned Inno Setup
         shell: powershell
         run: |
@@ -378,7 +387,7 @@ jobs:
         shell: powershell
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          & $iscc "/DMyAppVersion=0.0.0" "/DMyBranch=$env:GITHUB_REF_NAME" "/DMyRevision=$env:GITHUB_SHA" installer\flujo-setup.iss
+          & $iscc "/DMyAppVersion=0.0.0" "/DMyPackageVersion=latest" installer\flujo-setup.iss
           if ($LASTEXITCODE -ne 0) {
             throw "Inno Setup compilation failed (exit $LASTEXITCODE)."
           }
@@ -389,15 +398,17 @@ jobs:
         run: ./scripts/prepare-windows-installer-runner.ps1
       - name: Install, rerun and launch the compiled installer
         shell: pwsh
+        env:
+          FLUJO_PACKAGE_DIR: ${{ runner.temp }}\flujo-candidate
         run: ./scripts/verify-windows-install.ps1
       - name: Back up, restart, upgrade, fill the disk and restore the installed application
         shell: pwsh
         run: |
           $runtime = Join-Path $env:LOCALAPPDATA 'FLUJO-cli\runtime\node-v24.22.1-win-x64\node.exe'
           $runtimeArguments = if (Test-Path -LiteralPath $runtime) { @('--node', $runtime) } else { @() }
-          $appRoot = Join-Path $env:RUNNER_TEMP 'FLUJO fresh install'
+          $appRoot = Join-Path (Join-Path $env:RUNNER_TEMP 'FLUJO fresh install') 'app\node_modules\flujo-ai'
           $report = Join-Path $env:RUNNER_TEMP 'flujo-install-evidence\packaged-acceptance.json'
-          node scripts/packaged-acceptance.mjs --form checkout --app-root $appRoot --from npm:latest --report $report @runtimeArguments
+          node scripts/packaged-acceptance.mjs --form npm --app-root $appRoot --from npm:latest --report $report @runtimeArguments
           if ($LASTEXITCODE -ne 0) { throw "Installed acceptance failed (exit $LASTEXITCODE)." }
       - name: Retain installation evidence and the acceptance report
         if: always()
@@ -488,6 +499,8 @@ jobs:
       # Tests intercept every release subprocess before execution.
       - run: node --test scripts/verification-contract.test.mjs scripts/workflow-contract.test.mjs scripts/verify-repository-rules.test.mjs scripts/release-arguments.test.mjs scripts/release-verification.test.mjs scripts/require-release-verification.test.mjs scripts/github-run-watch.test.mjs scripts/npm-release.test.mjs scripts/release-github.test.mjs scripts/installer-release.test.mjs
       - run: node --test tests/installer-repository.test.mjs
+      - name: Verify that switching an earlier setup to the package keeps its data
+        run: node --test scripts/retire-source-checkout.test.mjs
       - name: Verify Windows installer decisions before publication
         if: runner.os == 'Windows'
         shell: powershell

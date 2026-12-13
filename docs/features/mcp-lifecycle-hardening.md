@@ -133,15 +133,57 @@ startup" with acquire-on-use:
 - `lease.isStale()` reports a config-generation replacement, so a holder can never
   keep using a client that is being torn down.
 - `pinServer(server, pin)` / `unpinServer` model demand that outlives one call:
-  subscriptions/triggers, MCP App sessions, remote tasks, always-on config.
-- `sweepIdleServers()` closes warm servers idle for more than 10 minutes (fixed)
-  and `enforceWarmCapacity()` evicts the LRU **idle** server past the warm-server
-  limit. The limit scales with memory: one server per 2 GiB, between 2 and 16.
-  Neither ever warms a cold server, and neither considers a leased or pinned
-  record.
+  the always-on setting and scheduler `mcp-event` triggers.
+- `holdServers(names, holder)` / `withServersHeld()` pin servers under a fresh
+  name for as long as some work uses them, and restart their idle clock on
+  release. A model turn holds every server its tools come from (an agent CLI
+  such as Claude or Codex keeps its tools for the whole turn and cannot
+  re-list them), a request through `/mcp-proxy/<server>` holds its server,
+  and an MCP App's HTTP request or open WebSocket through the runtime broker
+  holds the App's server.
+- Every request FLUJO sends to a server restarts its idle clock
+  (`runtimeActivity.ts`): listing tools, reading resources and skills, and
+  polling a remote task count as use. Pings and notifications do not.
 
 `MCPService.callTool()` holds a lease for the whole call, so an in-flight tool call
-can never have its server closed underneath it. `startEnabledServers()` supports
+can never have its server closed underneath it.
+
+### Closing unused servers
+
+`idleToolServerSweep.ts` runs once a minute from startup (armed in
+`src/backend/init.ts`, never in worker mode) over every workspace that has a
+running server (#1776):
+
+1. It closes each warm server with no lease, no pin or hold, and no request
+   for the workspace's idle time. **Settings > Tool server startup** sets the
+   idle time per workspace: 5, 10 (default), 30 or 60 minutes, or never.
+2. While more servers run across all workspaces than the machine's limit (one
+   per 2 GiB of memory, between 2 and 16), it closes the least recently used
+   idle one, never one used within the last minute. A workspace set to never
+   is left out of this too.
+
+Neither step warms a cold server. A close is skipped when the server is in use
+again by the time it would begin: `disconnectServer(name, { onlyIf })` asks
+right before the teardown starts, and a lease waits for a teardown already
+under way and then connects afresh, so a call never gets a connection that is
+being closed. A closed server starts again on its next use (`callTool`,
+`listServerTools`, `connectServer`), so no setting needs a restart of FLUJO to
+recover from. Stateful servers lose their state when closed; mark them
+always-on to keep them.
+
+A server that is not running because it was closed this way, or has not
+started yet, is no failure: its status is `disconnected` with "Not running. It
+starts when it is next used." (`serverStatus.ts`), its Connected Apps card says
+"Starts when used", and Quick Chat and the step editor still offer it
+(`serverIsUsable` in `src/shared/config/mcpIdleClose.ts`); listing its tools
+starts it. A server that stopped by itself keeps its runtime warm and one that
+failed to start is in `error`, so both still show their error.
+
+The built-in Bash server sends `notifications/io.flujo/busy` with `{ busy }`
+whenever background commands or terminals start running or none is left
+(`serverBusy.ts` on FLUJO's side). A busy server is pinned until it reports
+otherwise or its connection goes, so a detached dev server started by an agent
+is not killed for being idle. Any server may send this notice. `startEnabledServers()` supports
 lazy start (**Settings > Tool server startup** only), which discovers configuration without warming anything except always-on
 servers. It defaults **off**: eager startup may only be retired once every consumer
 acquires a lease before use. Always-on is set per server on the same settings page.
@@ -177,7 +219,7 @@ All three subsystems expose bounded, payload-free snapshots:
 
 - `mcpService.getLifecycleReport()` — runtime states, generations, lease/pin
   counts, idle duration, connect/handshake failures, forced kills, teardown
-  latency, plus pool counters and limits.
+  latency, plus pool counters (idle closures, capacity evictions) and limits.
 - `bashSessionDiagnostics()` — sessions by owner/type/state/detached, with age and
   idle time. Never includes command output.
 - `getConversationCacheDiagnostics()` — entries, estimated bytes, hits, misses,

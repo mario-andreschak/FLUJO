@@ -1,5 +1,7 @@
-// Run the real repository functions against disposable Git fixtures and the
-// Windows flag/build-stage paths with intercepted commands. No package manager,
+// Run the real repository functions of the shell installer and the Windows
+// in-app updater against disposable Git fixtures, and the Windows installer's
+// flag paths with intercepted commands. The Windows installer itself installs
+// the ready-made package and never clones (#1777). No package manager,
 // registration, app build, server stop/start or network runs.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -74,6 +76,7 @@ function update(f, shell, ref = 'main', revision = '', updaterPreflight = false,
   const env = { ...process.env, FLUJO_FIXTURE_DIR: f.checkout, FLUJO_FIXTURE_REMOTE: remote, FLUJO_FIXTURE_REWRITE: rewrite, FLUJO_FIXTURE_GIT: gitBinary, FLUJO_FIXTURE_REF: ref, FLUJO_REVISION: revision };
   let content;
   if (shell === 'powershell') {
+    assert.ok(updaterPreflight, 'Only the Windows in-app updater still updates a Git checkout.');
     content = `$ErrorActionPreference = 'Stop'
 . '${path.join(root, 'scripts/installer-functions.ps1').replaceAll("'", "''")}'
 $InstallDir = $env:FLUJO_FIXTURE_DIR
@@ -93,8 +96,8 @@ function Invoke-InstallerCommand {
   & $Command @Arguments
   if ($LASTEXITCODE -ne 0) { throw 'Git operation failed' }
 }
-${(updaterPreflight ? ['Read-UpdateGit', 'Assert-UpdateCheckout', 'Get-SafeUpdatePlan'] : ['Read-InstallerGit', 'Assert-InstallerRepository', 'Update-InstallerRepository']).map((name) => extract(updaterPreflight ? 'scripts/update.ps1' : 'scripts/install.ps1', name, true)).join('\n')}
-${updaterPreflight ? '$plan = Get-SafeUpdatePlan; Write-Output $plan.Revision' : 'Update-InstallerRepository'}
+${['Read-UpdateGit', 'Assert-UpdateCheckout', 'Get-SafeUpdatePlan'].map((name) => extract('scripts/update.ps1', name, true)).join('\n')}
+$plan = Get-SafeUpdatePlan; Write-Output $plan.Revision
 `;
   } else {
     content = `set -euo pipefail
@@ -128,7 +131,7 @@ update_existing_repository
   return result;
 }
 
-for (const shell of ['bash', ...(ps ? ['powershell'] : [])]) {
+for (const shell of ['bash']) {
   test(`${shell}: clean checkout updates by fast-forward and preserves ignored user data`, { skip: shell === 'bash' && !existsSync(bash) }, (t) => {
     const f = fixture(t);
     writeFileSync(path.join(f.checkout, '.git/info/exclude'), 'user-data.json\n');
@@ -200,22 +203,8 @@ function websiteFixture(t) {
 
 function clone(f, shell, { partial = true, revision = '' } = {}) {
   const env = { ...process.env, FLUJO_FIXTURE_DIR: f.checkout, FLUJO_FIXTURE_URL: f.url, FLUJO_FIXTURE_GIT: gitBinary, FLUJO_FIXTURE_MANIFEST: path.join(f.directory, 'manifest'), FLUJO_REVISION: revision };
-  const content = shell === 'powershell' ? `$ErrorActionPreference = 'Stop'
-$InstallDir = $env:FLUJO_FIXTURE_DIR
-$Branch = 'main'
-$RepoUrl = $env:FLUJO_FIXTURE_URL
-$isReleaseRef = $false
-$installerEnvironment = @{}
-function git { & $env:FLUJO_FIXTURE_GIT @args }
-function Invoke-InstallerCommand {
-  param($Stage, $Command, $Arguments, $Environment)
-  & $Command @Arguments
-  if ($LASTEXITCODE -ne 0) { throw 'Git operation failed' }
-}
-${['Read-InstallerGit', 'Test-InstallerPartialClone', 'Install-InstallerRepository'].map((name) => extract('scripts/install.ps1', name, true)).join('\n')}
-${partial ? '' : 'function Test-InstallerPartialClone { return $false }'}
-Install-InstallerRepository
-` : `set -euo pipefail
+  assert.equal(shell, 'bash', 'Only the shell installer clones FLUJO.');
+  const content = `set -euo pipefail
 INSTALL_DIR="$FLUJO_FIXTURE_DIR"
 BRANCH=main
 REPO_URL="$FLUJO_FIXTURE_URL"
@@ -226,11 +215,9 @@ ${['git_supports_partial_clone', 'clone_repository'].map((name) => extract('scri
 ${partial ? '' : 'git_supports_partial_clone() { return 1; }'}
 clone_repository
 `;
-  const script = path.join(f.directory, shell === 'powershell' ? 'clone.ps1' : 'clone.sh');
+  const script = path.join(f.directory, 'clone.sh');
   writeFileSync(script, content);
-  const result = spawnSync(shell === 'powershell' ? ps : bash, shell === 'powershell'
-    ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script] : [script],
-  { env, encoding: 'utf8', windowsHide: true, timeout: 60_000 });
+  const result = spawnSync(bash, [script], { env, encoding: 'utf8', windowsHide: true, timeout: 60_000 });
   assertUpdaterProcessExited(result);
   return result;
 }
@@ -238,7 +225,7 @@ clone_repository
 const missingObjects = (checkout) => git(checkout, 'rev-list', '--objects', '--all', '--missing=print')
   .split(/\r?\n/).filter((line) => line.startsWith('?')).map((line) => line.slice(1));
 
-for (const shell of ['bash', ...(ps ? ['powershell'] : [])]) {
+for (const shell of ['bash']) {
   test(`${shell}: a new install downloads only the chosen version and leaves the website out`, { skip: shell === 'bash' && !existsSync(bash) }, (t) => {
     const f = websiteFixture(t);
     const result = clone(f, shell);
@@ -282,35 +269,20 @@ for (const shell of ['bash', ...(ps ? ['powershell'] : [])]) {
     t.after(() => rmSync(directory, { recursive: true, force: true }));
     for (const [version, expected] of [['git version 2.24.9', false], ['git version 2.25.0', true], ['git version 2.39.3 (Apple Git-145)', true],
       ['git version 2.47.1.windows.1', true], ['git version 3.0.0', true], ['git version 1.9.5', false], ['not git', false]]) {
-      const script = path.join(directory, shell === 'powershell' ? 'probe.ps1' : 'probe.sh');
-      writeFileSync(script, shell === 'powershell'
-        ? `function git { Write-Output $env:FAKE_GIT_VERSION; $global:LASTEXITCODE = 0 }\n${extract('scripts/install.ps1', 'Test-InstallerPartialClone', true)}\nif (Test-InstallerPartialClone) { exit 0 } else { exit 1 }\n`
-        : `git() { printf '%s\\n' "$FAKE_GIT_VERSION"; }\n${extract('scripts/install.sh', 'git_supports_partial_clone')}\ngit_supports_partial_clone\n`);
-      const result = spawnSync(shell === 'powershell' ? ps : bash, shell === 'powershell'
-        ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script] : [script],
-      { env: { ...process.env, FAKE_GIT_VERSION: version }, encoding: 'utf8', windowsHide: true, timeout: 30_000 });
+      const script = path.join(directory, 'probe.sh');
+      writeFileSync(script, `git() { printf '%s\\n' "$FAKE_GIT_VERSION"; }\n${extract('scripts/install.sh', 'git_supports_partial_clone')}\ngit_supports_partial_clone\n`);
+      const result = spawnSync(bash, [script],
+        { env: { ...process.env, FAKE_GIT_VERSION: version }, encoding: 'utf8', windowsHide: true, timeout: 30_000 });
       assertUpdaterProcessExited(result);
       assert.equal(result.status === 0, expected, `${version}: ${result.stderr}`);
     }
   });
 }
 
-test('Windows new install from a branch that moved on installs the revision the installer was built from', { skip: !ps }, (t) => {
-  const f = websiteFixture(t);
-  const built = git(f.upstream, 'rev-parse', 'HEAD~1');
-  const result = clone(f, 'powershell', { revision: built });
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(git(f.checkout, 'rev-parse', 'HEAD'), built);
-  assert.equal(git(f.checkout, 'branch', '--show-current'), 'main');
-  assert.equal(existsSync(path.join(f.checkout, 'githubpages/film/walkthrough.mp4')), false);
-  assert.equal(git(f.checkout, 'status', '--porcelain', '--untracked-files=normal'), '');
-});
-
-test('app code reads website files only where both installers and the Docker image keep them', () => {
+test('app code reads website files only where the shell installer and the Docker image keep them', () => {
   const kept = 'githubpages/oauth/client-metadata.json';
   const source = (file) => readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n');
   assert.ok(source('scripts/install.sh').includes(`printf '%s\\n' '/*' '!/githubpages/' '/${kept}'`), 'install.sh keeps the OAuth metadata only');
-  assert.ok(source('scripts/install.ps1').includes(`"/*\`n!/githubpages/\`n/${kept}\`n"`), 'install.ps1 keeps the same files as install.sh');
   assert.ok(source('.dockerignore').includes(`!${kept}`), '.dockerignore keeps the same file');
   const references = [];
   const walk = (directory) => {
@@ -326,26 +298,8 @@ test('app code reads website files only where both installers and the Docker ima
   assert.ok(references.length > 0, 'the OAuth metadata import is found');
   for (const { file, target } of references) {
     assert.equal(target, kept, `${file} reads ${target}, but new installs and the Docker image leave the website folder out. `
-      + `Keep app data out of githubpages/, or change the kept files in scripts/install.sh, scripts/install.ps1 and .dockerignore together.`);
+      + `Keep app data out of githubpages/, or change the kept files in scripts/install.sh and .dockerignore together.`);
   }
-});
-
-test('Windows branch installer installs its own revision after the branch moved on', { skip: !ps }, (t) => {
-  const f = fixture(t);
-  writeFileSync(path.join(f.upstream, 'work.txt'), 'pushed after the installer was built\n');
-  git(f.upstream, 'add', '.'); git(f.upstream, 'commit', '-m', 'fixture later push');
-  for (let run = 0; run < 2; run += 1) {
-    const result = update(f, 'powershell', 'main', f.after);
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(git(f.checkout, 'rev-parse', 'HEAD'), f.after);
-  }
-});
-
-test('Windows release refuses a moved tag before changing checkout', { skip: !ps }, (t) => {
-  const f = fixture(t);
-  const result = update(f, 'powershell', 'v9.9.9', 'a'.repeat(40));
-  assert.notEqual(result.status, 0);
-  assert.equal(git(f.checkout, 'rev-parse', 'HEAD'), f.before);
 });
 
 for (const scenario of ['clean', 'dirty', 'detached', 'ahead', 'unrelated']) {

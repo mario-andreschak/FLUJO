@@ -23,6 +23,7 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 import { deriveVerifiedMcpAppOriginKey } from '@/backend/mcpApps/appOrigin';
+import { holdRuntime } from '@/backend/services/mcp/lifecycleCoordinator';
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace } from '@/utils/workspace';
 
@@ -561,6 +562,8 @@ function forwardHttp(
   res: http.ServerResponse,
   registration: RuntimeRegistration,
 ): void {
+  // An open App talks to its server directly, so the server must not close for being idle meanwhile.
+  res.once('close', holdRuntime(registration.serverName, 'mcp-app-request', registration.workspace));
   const target = new URL(registration.targetOrigin);
   const upstream = http.request({
     protocol: target.protocol,
@@ -646,6 +649,9 @@ export function handleMcpAppRuntimeUpgrade(
   const match = findRegistrationRoute(originKey, requestUrl.pathname, 'websocket');
   if (!match) return false;
 
+  // The server stays running while the App's socket is open, until either side closes it.
+  const release = holdRuntime(match.registration.serverName, 'mcp-app-socket', match.registration.workspace);
+  socket.once('close', release);
   const target = new URL(match.registration.targetOrigin);
   const upstream = http.request({
     protocol: target.protocol,
@@ -656,6 +662,7 @@ export function handleMcpAppRuntimeUpgrade(
     headers: forwardedHeaders(req.headers, target, true),
   });
   upstream.once('upgrade', (response, upstreamSocket, upstreamHead) => {
+    upstreamSocket.once('close', release);
     writeUpgradeResponse(socket, response);
     if (head.length > 0) upstreamSocket.write(head);
     if (upstreamHead.length > 0) socket.write(upstreamHead);
