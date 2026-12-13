@@ -26,9 +26,14 @@ jest.mock('@/backend/services/model/adapters', () => ({
 }));
 
 const waits: number[] = [];
+/** The wait (counted from 1) during which the person presses Stop; 0 for never. */
+let stopDuringWait = 0;
 jest.mock('@/backend/execution/flow/retryAfter', () => ({
   ...jest.requireActual('@/backend/execution/flow/retryAfter'),
-  waitForRetryWindow: async (delayMs: number) => { waits.push(delayMs); return 'ready'; },
+  waitForRetryWindow: async (delayMs: number) => {
+    waits.push(delayMs);
+    return waits.length === stopDuringWait ? 'aborted' : 'ready';
+  },
 }));
 
 const emitMock = jest.fn();
@@ -71,6 +76,7 @@ const retryEvents = () => emitMock.mock.calls.map(([event]) => event).filter((ev
 
 beforeEach(() => {
   waits.length = 0;
+  stopDuringWait = 0;
   emitMock.mockReset();
   conversationStates.clear();
   createCompletionMock.mockReset();
@@ -116,4 +122,22 @@ it('keeps the earlier rule for used-up credits even with a Retry-After', async (
   expect((await callModel('quota-429')).success).toBe(false);
   expect(waits).toEqual([30_000, 30_000, 30_000]);
   expect(retryEvents().map(event => event.maxAttempts)).toEqual([4, 4, 4]);
+});
+
+it('asks a gateway that keeps saying "now" 35 times in the half hour, with a growing wait, not 1,800 times', async () => {
+  createCompletionMock.mockRejectedValue(failure(429, { message: 'Too many requests' }, '0'));
+  expect((await callModel('busy-now')).success).toBe(false);
+  expect(createCompletionMock).toHaveBeenCalledTimes(35);
+  expect(waits.slice(0, 8)).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000]);
+  expect(waits.reduce((sum, wait) => sum + wait, 0)).toBeLessThanOrEqual(COME_BACK_WAIT_BUDGET_MS);
+});
+
+it('Stop during a come-back wait ends the call at once and never asks the model again', async () => {
+  createCompletionMock.mockRejectedValue(failure(503, { message: 'The model is busy' }, '600'));
+  stopDuringWait = 2;
+  const result = await callModel('busy-stop');
+  expect(result.success).toBe(false);
+  expect(result.success ? undefined : result.error.code).toBe('cancelled');
+  expect(waits).toEqual([600_000, 600_000]);
+  expect(createCompletionMock).toHaveBeenCalledTimes(2);
 });

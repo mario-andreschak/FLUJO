@@ -9,10 +9,14 @@ import {
   COME_BACK_WAIT_BUDGET_MS,
   MAX_AUTOMATIC_MODEL_RETRIES,
   MAX_BUSY_RETRIES,
+  MAX_COME_BACK_RETRIES,
   busyRetryDelayMs,
+  comeBackFloorMs,
   isProviderBusyFailure,
   mayFollowRetryPlan,
+  noteRetryPlanFollowed,
   planAutomaticRetry,
+  waitForRetryWindow,
   type AutomaticRetryPlan,
 } from '@/backend/execution/flow/retryAfter';
 
@@ -87,9 +91,29 @@ describe('a busy provider that says when to come back', () => {
     expect(followAll({ message: 'busy', details: { status: 429, retryAfter: '700' } })).toEqual({ retries: 2, waitedMs: 1_400_000 });
   });
 
-  it('counts a Retry-After under a second as one second, so it never asks in a tight loop', () => {
+  it('never asks in a tight loop: the shortest wait starts at a second and doubles up to a minute', () => {
     expect(planAutomaticRetry({ message: 'busy', details: { status: 429, retryAfter: '0' } }, { now: 0 })?.delayMs).toBe(1_000);
-    expect(followAll({ message: 'busy', details: { status: 429, retryAfter: '0' } })).toEqual({ retries: 1_800, waitedMs: 1_800_000 });
+    expect([0, 1, 2, 3, 4, 5, 6, 7, 50].map(comeBackFloorMs)).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000, 60_000]);
+    // A provider that keeps saying "now" is asked 34 times in the half hour, not 1,800 times.
+    const now = followAll({ message: 'busy', details: { status: 429, retryAfter: '0' } });
+    expect(now).toEqual({ retries: 34, waitedMs: 1_743_000 });
+    expect(now.retries).toBeLessThan(MAX_COME_BACK_RETRIES);
+    // A short Retry-After is followed as given while it is longer than the shortest wait.
+    const fiveSeconds = { message: 'busy', details: { status: 503, retryAfter: '5' } };
+    expect([0, 1, 2, 3, 4].map(retriesUsed => planAutomaticRetry(fiveSeconds, { now: 0, retriesUsed })?.delayMs))
+      .toEqual([5_000, 5_000, 5_000, 8_000, 16_000]);
+  });
+
+  it('stops a come-back plan at its hard number of tries even with time left', () => {
+    const plan = planAutomaticRetry({ message: 'busy', details: { status: 429, retryAfter: '1' } }, { now: 0, retriesUsed: 0 })!;
+    expect(mayFollowRetryPlan(plan, { retries: MAX_COME_BACK_RETRIES - 1, waitedMs: 0 })).toBe(true);
+    expect(mayFollowRetryPlan(plan, { retries: MAX_COME_BACK_RETRIES, waitedMs: 0 })).toBe(false);
+  });
+
+  it('counts a followed plan against the call', () => {
+    const used = { retries: 2, waitedMs: 10_000 };
+    noteRetryPlanFollowed(used, { delayMs: 5_000, retryAt: 5_000, reason: 'session_limit', maxRetries: 6 });
+    expect(used).toEqual({ retries: 3, waitedMs: 15_000 });
   });
 
   it('keeps the earlier rules without a usable Retry-After', () => {
@@ -118,5 +142,35 @@ describe('a busy provider that says when to come back', () => {
     const plan = { delayMs: 5_000, retryAt: 5_000, reason: 'provider_interruption', maxRetries: 3 } satisfies AutomaticRetryPlan;
     expect(mayFollowRetryPlan(plan, { retries: 2, waitedMs: 999_999_999 })).toBe(true);
     expect(mayFollowRetryPlan(plan, { retries: 3, waitedMs: 0 })).toBe(false);
+  });
+});
+
+describe('the wait before asking again', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('ends at once on Stop and leaves no timer behind', async () => {
+    const controller = new AbortController();
+    const wait = waitForRetryWindow(15 * 60 * 1000, { signal: controller.signal, shouldAbort: () => false });
+    await jest.advanceTimersByTimeAsync(60_000);
+    controller.abort();
+    await expect(wait).resolves.toBe('aborted');
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('ends on the polled Stop flag too', async () => {
+    let stopped = false;
+    const wait = waitForRetryWindow(15 * 60 * 1000, { shouldAbort: () => stopped });
+    stopped = true;
+    await jest.advanceTimersByTimeAsync(300);
+    await expect(wait).resolves.toBe('aborted');
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('leaves no timer behind after a full wait', async () => {
+    const wait = waitForRetryWindow(5_000, { signal: new AbortController().signal, shouldAbort: () => false });
+    await jest.advanceTimersByTimeAsync(5_000);
+    await expect(wait).resolves.toBe('ready');
+    expect(jest.getTimerCount()).toBe(0);
   });
 });
