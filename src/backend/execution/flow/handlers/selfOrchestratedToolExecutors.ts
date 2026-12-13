@@ -1,4 +1,5 @@
 // In-loop executors for FLUJO tools when an agent SDK adapter runs its own tool loop.
+import { randomUUID } from 'node:crypto';
 import { ModelCallInput } from '../types/modelHandler';
 import { mcpService } from '@/backend/services/mcp';
 import { isRunResourceToolName, executeRunResourceTool, nativeRunResourceResult, WRITE_RESOURCE_TOOL_NAME, READ_RESOURCE_TOOL_NAME } from './runResourceTools';
@@ -279,6 +280,7 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
     const identities = liveSessionToolIdentities(toolNameMap, Boolean(input.executionExtensionContext));
     for (const toolName of toolLoadingCallNames) {
       localToolExecutors[toolName] = async (args: Record<string, unknown>): Promise<unknown> => {
+        const progressCallId = `${toolName}_${randomUUID()}`;
         const outcome = await executeToolLoadingTool(toolName, args, {
           catalog: input.toolCatalog,
           toolNameMap: toolNameMap ?? {},
@@ -295,6 +297,14 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
           authorizePersonaCoreMcp: input.executionAuthority?.authorizePersonaCoreMcp,
           contextWindow: modelContextWindow,
           toolResults: input.toolResults,
+          onProgress: (tool, progress) => emit?.({
+            type: 'tool:progress',
+            toolCallId: progressCallId,
+            name: `${toolName} › ${tool}`,
+            progress: progress.progress,
+            total: progress.total,
+            message: progress.message,
+          }),
         });
         if (!outcome.success) throw new Error(outcome.content);
         return toolLoadingResultValue(outcome.content);

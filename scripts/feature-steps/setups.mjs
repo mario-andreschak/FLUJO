@@ -65,13 +65,13 @@ export function callingAgent(id, name, calls) {
 }
 
 /** An agent whose AI step uses one Connected App. */
-export function appAgent(id, name, server) {
-  return aiAgent(id, name, [node(`${id}-app`, 'mcp', { boundServer: server, enabledTools: ['hello'] }, server)], [edge(`${id}-ai`, `${id}-app`, 'mcp')]);
+export function appAgent(id, name, server, tools = ['hello']) {
+  return aiAgent(id, name, [node(`${id}-app`, 'mcp', { boundServer: server, enabledTools: tools }, server)], [edge(`${id}-ai`, `${id}-app`, 'mcp')]);
 }
 
 /** An agent whose AI step always offers code mode (`run_tool_script`) over one Connected App. */
-export function codeModeAgent(id, name, server) {
-  const agent = appAgent(id, name, server);
+export function codeModeAgent(id, name, server, tools = ['hello']) {
+  const agent = appAgent(id, name, server, tools);
   return {
     ...agent,
     nodes: agent.nodes.map((step) => (step.id === `${id}-ai`
@@ -135,6 +135,14 @@ export const SETUPS = {
       await connectStubModel({ baseUrl, stub });
       await addHelloApp(baseUrl, root, 'hello-app');
       await api(baseUrl, '/api/flow', codeModeAgent('code-mode-helper', 'Code mode helper', 'hello-app'));
+      return {};
+    },
+  },
+  'agents-code-mode-live-output.json': {
+    provides: 'the stand-in model and an agent "Live output helper" whose AI step has code mode on over the built-in Bash app\'s `run` tool',
+    async before({ baseUrl, stub }) {
+      await connectStubModel({ baseUrl, stub });
+      await api(baseUrl, '/api/flow', codeModeAgent('live-output-helper', 'Live output helper', 'bash', ['run']));
       return {};
     },
   },
