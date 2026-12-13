@@ -120,6 +120,21 @@ function resolveCommandTimeoutMs(value: unknown): number | undefined {
   return Math.min(requested, commandMaxTimeoutMs());
 }
 
+/**
+ * A `run` still going after this long hands control back to its caller: the
+ * command keeps running as a background session and the result says how to
+ * wait for it, look at it or stop it. An AI that called `run` can then decide
+ * for itself whether a long command still makes progress.
+ */
+const DEFAULT_RUN_YIELD_MS = 120_000;
+
+/** `undefined` means the call waits for the command to end (yieldAfter=-1). */
+function resolveRunYieldMs(value: unknown): number | undefined {
+  if (value === -1) return undefined;
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value * 1_000;
+  return DEFAULT_RUN_YIELD_MS;
+}
+
 /** Test seam for the public timeout contract; not used by the runtime. */
 export function _resolveCommandTimeoutMsForTests(value: unknown): number | undefined {
   return resolveCommandTimeoutMs(value);
@@ -1852,7 +1867,7 @@ export function bashToolDefinitions(): Tool[] {
     {
       name: 'run',
       description:
-        'Run one command to completion. "output" is stdout and stderr MERGED (no 2>&1 needed) and "isError" reflects the process exit code only — text on stderr is not a failure. '
+        'Run one command. A command still going after "yieldAfter" seconds (default 120) keeps running in the background and the call returns its sessionId, so you can decide whether to keep waiting. "output" is stdout and stderr MERGED (no 2>&1 needed) and "isError" reflects the process exit code only — text on stderr is not a failure. '
         + 'On an unknown machine call "shell_info" first; prefer shell:"bash" for POSIX syntax (&&, pipes into head/grep). Results include the absolute shellPath used. PowerShell programs use BOM-free encoded transport and invariant culture. '
         + 'Use start/status for a persistent background session.',
       inputSchema: {
@@ -1867,6 +1882,13 @@ export function bashToolDefinitions(): Tool[] {
             description:
               'Bash-side timeout in seconds (default 60; -1 disables it; positive values are capped at 12 hours by default). '
               + 'While running, output and 10-second liveness heartbeats are sent as MCP progress. On timeout the whole process tree is killed.',
+          },
+          yieldAfter: {
+            type: 'number',
+            description:
+              'Seconds after which a still-running command hands control back (default 120; -1 waits until it ends). '
+              + 'The command keeps running as a background session: the result has running:true, its sessionId and the output so far. '
+              + 'Then call wait (output:"delta") to keep waiting, status to look, write_stdin to answer a prompt, or kill to stop it. "timeout" still applies.',
           },
           normalizeNewlines: { type: 'boolean', description: 'If true, CRLF/CR in the captured output are normalized to LF.' },
           encoding: encodingProp,
@@ -2041,6 +2063,7 @@ function createOutputSpool(file: string | undefined): {
 async function runTool(
   args: Record<string, unknown>,
   roots: string[],
+  ownerScope: string,
   context?: BashExecutionContext,
 ): Promise<CallToolResult> {
   const command = String(args?.command ?? '');
@@ -2063,6 +2086,10 @@ async function runTool(
   const cwd = await resolveCwd(args.cwd, roots);
   const normalize = args.normalizeNewlines === true;
   const timeoutMs = resolveCommandTimeoutMs(args.timeout);
+  const requestedYieldMs = resolveRunYieldMs(args.yieldAfter);
+  const yieldMs = requestedYieldMs !== undefined && (timeoutMs === undefined || requestedYieldMs < timeoutMs)
+    ? requestedYieldMs
+    : undefined;
   const maxOutputChars = resolveMaxOutputChars(args.maxOutputChars);
   let outputFilePath: string | undefined;
   if (args.outputFile !== undefined) {
@@ -2138,6 +2165,10 @@ async function runTool(
 
     let cancelEscalation: (() => void) | undefined;
     let timer: NodeJS.Timeout | undefined;
+    let yieldTimer: NodeJS.Timeout | undefined;
+    // Set once the call has handed back: the command now belongs to this background session.
+    let adopted: BashSession | undefined;
+    let appendAdopted: ((chunk: string) => void) | undefined;
     const onAbort = () => {
       cancelEscalation = killProcessTree(child);
       const finalOut = maybeNormalize(output, normalize);
@@ -2161,15 +2192,79 @@ async function runTool(
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
+      if (yieldTimer) clearTimeout(yieldTimer);
       context?.signal?.removeEventListener('abort', onAbort);
       if (!keepKillEscalation) cancelEscalation?.();
       spool.close();
       await progress.stop();
       resolve(result);
     };
+    const handBack = () => {
+      if (settled || !canAddSession(ownerScope)) return;
+      settled = true;
+      context?.signal?.removeEventListener('abort', onAbort);
+      foregroundChildren().delete(child);
+      const id = `bash-${Date.now()}-${randomUUID()}`;
+      const session: BashSession = {
+        id,
+        ownerScope,
+        command,
+        cwd,
+        requestedShell,
+        shell: effectiveShell,
+        shellPath,
+        ...(shellSubstitution ? { shellSubstitution } : {}),
+        child,
+        output,
+        truncated,
+        waitOutput: '',
+        waitOutputTruncated: false,
+        waitOutputLimit: maxOutputChars,
+        stderrChars,
+        running: true,
+        exitCode: null,
+        startedAt,
+        lastActivityAt: Date.now(),
+        missingExecutableWarning: dialectWarnings.some((warning) => /not found on PATH|not available as an executable/.test(warning)),
+      };
+      sessions().set(id, session);
+      adopted = session;
+      appendAdopted = (chunk: string) => {
+        append(chunk);
+        session.output = output;
+        session.truncated = truncated;
+        appendWaitOutput(session, chunk);
+      };
+      const elapsedMs = Date.now() - startedAt;
+      void progress.stop().then(() => resolve(textResult({
+        running: true,
+        sessionId: id,
+        elapsedMs,
+        cwd,
+        requestedShell,
+        shell: effectiveShell,
+        shellPath,
+        output: maybeNormalize(output, normalize),
+        ...outputStats(),
+        ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+        hint: `The command is still running after ${Math.round(elapsedMs / 1000)}s, now as background session ${id}. `
+          + 'Call wait with this sessionId (output:"delta" for only the new output) to keep waiting, status to look, '
+          + 'write_stdin if it waits for input, or kill to stop it.'
+          + (timeoutMs !== undefined ? ` It is still killed after its ${timeoutMs / 1000}s timeout.` : ''),
+        ...spoolInfo(),
+        ...dialect,
+        ...substitution,
+        ...auto,
+      })));
+    };
 
     if (timeoutMs !== undefined) {
       timer = setTimeout(() => {
+        if (adopted) {
+          adopted.cancelEscalation = killProcessTree(child);
+          appendAdopted?.(`\n[killed after ${timeoutMs / 1000}s timeout]`);
+          return;
+        }
         cancelEscalation = killProcessTree(child);
         const finalOut = maybeNormalize(output, normalize);
         const hangHints = detectInteractiveHangRisk(command);
@@ -2195,21 +2290,33 @@ async function runTool(
         }, true), true);
       }, timeoutMs);
     }
-    child.stdout?.on('data', (d: Buffer) => {
-      const chunk = decodeStdout(d);
-      append(chunk);
+    if (yieldMs !== undefined) {
+      yieldTimer = setTimeout(handBack, yieldMs);
+    }
+    const onChunk = (chunk: string) => {
       spool.write(chunk);
+      if (adopted) {
+        touchSession(adopted);
+        appendAdopted?.(chunk);
+        return;
+      }
+      append(chunk);
       progress.push(maybeNormalize(chunk, normalize));
-    });
+    };
+    child.stdout?.on('data', (d: Buffer) => onChunk(decodeStdout(d)));
     child.stderr?.on('data', (d: Buffer) => {
       const chunk = decodeStderr(d);
-      stderrChars += chunk.length;
-      append(chunk);
-      spool.write(chunk);
-      progress.push(maybeNormalize(chunk, normalize));
+      if (adopted) adopted.stderrChars = (adopted.stderrChars ?? 0) + chunk.length;
+      else stderrChars += chunk.length;
+      onChunk(chunk);
     });
 
     child.on('error', (err: Error) => {
+      if (adopted) {
+        appendAdopted?.(`\n${err.message}`);
+        endAdopted(adopted, null);
+        return;
+      }
       // ENOENT here means the resolved executable vanished between resolution and spawn.
       foregroundChildren().delete(child);
       append(`\n${err.message}`);
@@ -2217,6 +2324,12 @@ async function runTool(
     });
 
     child.on('close', (code: number | null) => {
+      if (adopted) {
+        if (timer) clearTimeout(timer);
+        spool.close();
+        endAdopted(adopted, code);
+        return;
+      }
       foregroundChildren().delete(child);
       cancelEscalation?.();
       if (settled) return;
@@ -2239,6 +2352,53 @@ async function runTool(
     if (context?.signal?.aborted) onAbort();
     else context?.signal?.addEventListener('abort', onAbort, { once: true });
   });
+}
+
+/** Appends to a session's output and to the part the next `wait` with output:"delta" returns. */
+function sessionAppender(session: BashSession, maxOutputChars: number): (chunk: string) => void {
+  const append = makeAppender(
+    () => session.output,
+    (v, t) => { session.output = v; session.truncated = t || session.truncated; },
+    maxOutputChars,
+  );
+  return (chunk: string) => {
+    append(chunk);
+    appendWaitOutput(session, chunk);
+  };
+}
+
+/** Keeps what the next `wait` with output:"delta" returns, bounded like the output itself. */
+function appendWaitOutput(session: BashSession, chunk: string): void {
+  if (!chunk) return;
+  session.waitOutput += chunk;
+  if (session.waitOutput.length > session.waitOutputLimit) {
+    session.waitOutput = session.waitOutput.slice(-session.waitOutputLimit);
+    session.waitOutputTruncated = true;
+  }
+}
+
+function endAdopted(session: BashSession, code: number | null): void {
+  if (!session.running) return;
+  session.running = false;
+  session.exitCode = code;
+  session.endedAt = Date.now();
+  session.cancelEscalation?.();
+  session.cancelEscalation = undefined;
+  scheduleReap(session);
+}
+
+/** Whether one more live session fits; a full table only means `run` keeps waiting. */
+function canAddSession(ownerScope: string): boolean {
+  const table = sessions();
+  if (table.size >= MAX_SESSIONS) {
+    for (const [id, s] of table) {
+      if (!s.running) table.delete(id);
+    }
+  }
+  expireStaleSessions();
+  return table.size < MAX_SESSIONS
+    && liveSessionCount() < maxLiveSessionsHost()
+    && ownerLiveSessionCount(ownerScope) < MAX_SESSIONS;
 }
 
 function scheduleReap(session: BashSession): void {
@@ -2361,20 +2521,7 @@ async function startTool(
   };
   table.set(id, session);
 
-  const append = makeAppender(
-    () => session.output,
-    (v, t) => { session.output = v; session.truncated = t || session.truncated; },
-    maxOutputChars,
-  );
-  const appendSessionOutput = (chunk: string) => {
-    append(chunk);
-    if (!chunk) return;
-    session.waitOutput += chunk;
-    if (session.waitOutput.length > session.waitOutputLimit) {
-      session.waitOutput = session.waitOutput.slice(-session.waitOutputLimit);
-      session.waitOutputTruncated = true;
-    }
-  };
+  const appendSessionOutput = sessionAppender(session, maxOutputChars);
   const spool = createOutputSpool(outputFilePath);
   const decodeStdout = createStreamDecoder(encodingMode);
   const decodeStderr = createStreamDecoder(encodingMode);
@@ -2928,7 +3075,7 @@ export async function bashCallTool(
         return shellInfoTool();
       case 'run': {
         const roots = await loadEffectiveRoots(BASH_SERVER_NAME, BASH_ROOT_ENV_VARS, callerNodeId);
-        return await runTool(args, roots, context);
+        return await runTool(args, roots, scope, context);
       }
       case 'start': {
         const roots = await loadEffectiveRoots(BASH_SERVER_NAME, BASH_ROOT_ENV_VARS, callerNodeId);
