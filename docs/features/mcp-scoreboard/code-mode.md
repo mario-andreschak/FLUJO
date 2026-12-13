@@ -129,6 +129,20 @@ Every tool call a program makes goes through `invokeStepTool`
 | Require tool approvals on | A card for the program itself (the code), then one for each call it makes. This is how Claude Code treats its REPL outside auto mode. |
 | Nobody can answer (`approvalPolicy: fail`, unsaved run) | Covered calls fail and do not run; the program sees the error. |
 
+### Live output
+
+A tool a program runs can take minutes (a build, a test run). Its progress
+messages, such as the Bash app's output lines and its "command still running"
+heartbeat every 10 seconds, reach the chat while it runs:
+
+- under the program's tool in the chat, folded or open, "Live output from
+  run_tool_script › bash.run" shows the newest lines until the result arrives;
+- the status line under the chat names the running tool and its newest line,
+  so the chat never says "no activity" during a long command.
+
+The same holds for `call_tool` and for adapters that run their own tool loop
+(status line only there). Progress is never saved with the conversation.
+
 ## End-to-end example
 
 `docs/examples/code-mode-folder-report.flowspec.json` is a complete agent: a
@@ -161,7 +175,10 @@ answer holds only the 10 numbers and the call summary.
 | Test | What it proves |
 |---|---|
 | `__tests__/flow/codeModeSandbox.test.ts` | Real worker and interpreter: functions, parallel calls, errors, no Node/network/file/timer access, busy-CPU stop, memory limit, wall-time limit, Stop, call limit with waiting parallel calls, log limit. |
-| `__tests__/flow/deferredToolsFlow.test.ts` | Full flow through `ProcessNode.prep` and `ModelHandler.processToolCalls`: the tool and its function list are offered, only the result returns, step rules ask the gate with the real tool and arguments, "require approval" asks for each call, no approver fails closed, tools outside the step are refused, `auto` turns it on with deferred descriptions. |
+| `__tests__/flow/deferredToolsFlow.test.ts` | Full flow through `ProcessNode.prep` and `ModelHandler.processToolCalls`: the tool and its function list are offered, only the result returns, a slow tool's live output reaches the chat on the program's call, step rules ask the gate with the real tool and arguments, "require approval" asks for each call, no approver fails closed, tools outside the step are refused, `auto` turns it on with deferred descriptions. |
+| `__tests__/frontend/components/ChatToolLiveOutput.test.tsx` | A folded, still-running tool shows its newest lines, and they go once the result is in. |
+| `__tests__/frontend/components/liveToolOutput.test.ts` | The browser keeps each running call's newest output, replaces repeated heartbeat lines, updates only that call's card a few times a second, and forgets it when the run ends. |
+| `docs/feature-map/steps/agents-code-mode-live-output.json` | In the app: a program runs a command through the built-in Bash app, and its card shows the lines before the command ends. |
 | `__tests__/flow/deferredTools.test.ts` | When code mode is offered, FlowSpec support, the documented example compiles. |
 | `tooling/eslint-plugin-flujo/rules.test.mjs` | `flujo/no-node-vm` catches `node:vm` and `new Function`. |
 

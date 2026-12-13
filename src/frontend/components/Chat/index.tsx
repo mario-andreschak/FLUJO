@@ -73,6 +73,7 @@ import {
   drainHoldReason,
 } from './chatQueue';
 import LiveRunIndicator, { LiveRunStats, toolProgressStatus } from './LiveRunIndicator';
+import { liveToolOutput } from './liveToolOutput';
 import TodoDock from './TodoDock';
 import ConversationStats from './ConversationStats';
 import { useChatSlashCommands } from './useChatSlashCommands';
@@ -2096,6 +2097,7 @@ const Chat: React.FC = () => {
     // the stream before a terminal non-delta event arrives.
     flushModelDeltas();
     enqueueToolProgress.cancel();
+    liveToolOutput.clear();
     if (eventSourceRef.current) {
       log.debug('Closing execution event stream');
       eventSourceRef.current.close();
@@ -2147,6 +2149,7 @@ const Chat: React.FC = () => {
       // Progress is transient liveness information. Coalesce it independently
       // instead of flushing transcript deltas and rendering the full chat for
       // every notification from a noisy third-party server.
+      liveToolOutput.record(event);
       enqueueToolProgress(event);
       setRetryWait(prev => (
         prev && (!event.conversationId || prev.conversationId === event.conversationId) ? null : prev

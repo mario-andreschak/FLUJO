@@ -87,6 +87,7 @@ import {
 } from './mcpAppProjection';
 import { ChatMarkdownContent } from './ChatMarkdown';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import { lastLines, useLiveToolOutput } from './liveToolOutput';
 
 const log = createLogger('frontend/components/Chat/ChatMessages'); // Initialize logger
 
@@ -795,6 +796,42 @@ const DeferredToolResultView: React.FC<{
   );
 };
 
+const LIVE_OUTPUT_LINES = 12;
+
+/** The newest lines a still-running tool call reported, shown whether or not its details are open. */
+const LiveToolOutputView: React.FC<{ toolCallId: string }> = ({ toolCallId }) => {
+  const { t } = useI18n();
+  const liveOutput = useLiveToolOutput(toolCallId);
+  if (!liveOutput) return null;
+  const label = t('chat.messages.liveOutput', { tool: liveOutput.name });
+  const liveLines = lastLines(liveOutput.text, LIVE_OUTPUT_LINES);
+  return (
+    <Box role="status" aria-live="polite" aria-label={label} sx={{ mt: 1 }}>
+      <Typography variant="caption" color="text.secondary">{label}</Typography>
+      {liveLines && (
+        <Box
+          component="pre"
+          sx={{
+            m: 0,
+            mt: 0.5,
+            p: 1,
+            fontFamily: 'monospace',
+            fontSize: '0.75rem',
+            whiteSpace: 'pre-wrap',
+            overflowWrap: 'anywhere',
+            bgcolor: 'action.hover',
+            borderRadius: 1,
+            maxHeight: 220,
+            overflow: 'auto',
+          }}
+        >
+          {liveLines}
+        </Box>
+      )}
+    </Box>
+  );
+};
+
 const ToolCallDetails: React.FC<{
   pair: ToolCallPair<ChatMessage>;
   showRaw: boolean;
@@ -1138,6 +1175,10 @@ export const ToolCallTimeline: React.FC<{
           );
         })}
       </Box>
+
+      {pairs.map((pair) => (!pair.result && pair.toolCall.id
+        ? <LiveToolOutputView key={`live-${pair.toolCall.id}`} toolCallId={pair.toolCall.id} />
+        : null))}
 
       {/* Only the open node mounts/parses/fetches its payload. */}
       <Collapse in={Boolean(expandedPair)} unmountOnExit>

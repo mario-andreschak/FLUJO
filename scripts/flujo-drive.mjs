@@ -129,6 +129,9 @@ export function validateSteps(steps) {
       if (typeof step[field] !== 'string' || (!step[field] && field !== 'value')) throw new Error(`${where} (${step.do}) needs "${field}"`);
     }
     if (step.do === 'expect-state' && !STATES.has(step.state)) throw new Error(`${where} (expect-state): "state" must be one of ${[...STATES].join(', ')}`);
+    if (step.settle !== undefined && (step.settle !== false || !['click', 'press'].includes(step.do))) {
+      throw new Error(`${where} (${step.do}): only click and press take "settle", and only as false (watch what the action starts while it runs)`);
+    }
     if (step.within !== undefined && (typeof step.within?.role !== 'string' || typeof step.within?.name !== 'string')) {
       throw new Error(`${where} (${step.do}): "within" needs a "role" and a "name", for example { "role": "dialog", "name": "Delete" }`);
     }
@@ -666,7 +669,7 @@ export async function runStep(page, step, baseUrl, log) {
       break;
     case 'click':
       await byRole(scopeOf(page, step), step).click({ timeout });
-      await settle(page, log);
+      if (step.settle !== false) await settle(page, log);
       break;
     case 'fill':
       await scopeOf(page, step).getByLabel(step.label, { exact: step.exact ?? false }).filter({ visible: true }).first().fill(step.value, { timeout });
@@ -680,7 +683,7 @@ export async function runStep(page, step, baseUrl, log) {
       break;
     case 'press':
       await page.keyboard.press(step.key);
-      await settle(page, log);
+      if (step.settle !== false) await settle(page, log);
       break;
     case 'wait-for':
       await byRole(scopeOf(page, step), step).waitFor({ timeout });

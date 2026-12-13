@@ -2,6 +2,7 @@ import { v4 as uuidv4 } from 'uuid';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { MCPServiceResponse } from '@/shared/types/mcp';
 import { DEFAULT_TOOL_CALL_TIMEOUT_SECONDS } from '@/shared/types/mcp';
+import type { ToolCallProgress } from '@/backend/services/mcp/tools';
 import { ownerScopeForRun } from '@/backend/services/mcp/ownerScope';
 import { applyPresetArguments } from '@/backend/utils/resolveDynamicReferences';
 import { classifyStatisticsError, createStatisticsEvent, recordStatisticsEvent } from '@/backend/services/statistics';
@@ -28,7 +29,7 @@ export type StepToolService = ToolIdentityService & {
     toolName: string,
     args: Record<string, unknown>,
     timeout?: number,
-    onProgress?: undefined,
+    onProgress?: (progress: ToolCallProgress) => void,
     callerNodeId?: string,
     signal?: AbortSignal,
     source?: 'model',
@@ -53,6 +54,8 @@ export interface StepToolInvokerOptions {
   authorizePersonaCoreMcp?: (serverName: string, nodeId?: string) => Promise<void>;
   /** Set when the caller keeps this tool map for a whole turn or run, so a reconnected server's unchanged tools come back. */
   identities?: SessionToolIdentities;
+  /** Live output of the running tool, e.g. a long command's lines, named by its `server.tool`. */
+  onProgress?: (tool: string, progress: ToolCallProgress) => void;
 }
 
 export type StepToolOutcome =
@@ -149,7 +152,9 @@ export async function invokeStepTool(
       decoded.tool,
       effectiveArgs,
       decoded.timeout ?? DEFAULT_TOOL_CALL_TIMEOUT_SECONDS,
-      undefined,
+      options.onProgress
+        ? (progress) => options.onProgress?.(`${decoded.server}.${decoded.tool}`, progress)
+        : undefined,
       decoded.nodeId,
       combineAbortSignals(options.signal, perCall?.signal),
       'model',

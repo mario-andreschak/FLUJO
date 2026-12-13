@@ -275,6 +275,27 @@ describe('code mode, full flow', () => {
     expect(callToolMock.mock.calls.map((call) => call[1])).toEqual(['list_issues', ...Array(10).fill('add_label')]);
   });
 
+  it('shows the live output of a slow tool the program runs on the program call itself', async () => {
+    const state = newState();
+    await new ProcessNode().prep(state, params({ codeMode: 'on', toolLoading: 'up-front' }));
+    callToolMock.mockImplementation(async (_server: string, tool: string, _args: unknown, _timeout: unknown, onProgress?: (progress: { progress: number; message?: string }) => void) => {
+      onProgress?.({ progress: 1, message: 'building…\n' });
+      onProgress?.({ progress: 2, message: '[command still running: 10s]' });
+      return { success: true, data: { content: [{ type: 'text', text: `${tool} done` }] } };
+    });
+    const events: Array<{ type: string; toolCallId?: string; name?: string; message?: string }> = [];
+
+    const answer = await run(loopInput(state, [toolCall('c1', 'run_tool_script', {
+      code: 'return await tools.files.read_file({ path: "notes.txt" });',
+    })], { emit: (event) => { events.push(event as (typeof events)[number]); } }));
+
+    expect(answer).toMatchObject({ ok: true, result: 'read_file done' });
+    expect(events.filter((event) => event.type === 'tool:progress')).toEqual([
+      expect.objectContaining({ toolCallId: 'c1', name: 'run_tool_script › files.read_file', message: 'building…\n' }),
+      expect.objectContaining({ toolCallId: 'c1', name: 'run_tool_script › files.read_file', message: '[command still running: 10s]' }),
+    ]);
+  });
+
   it('asks the one approval gate for each call a step rule covers, with the real tool and arguments', async () => {
     const state = newState();
     await new ProcessNode().prep(state, params({ codeMode: 'on', toolLoading: 'up-front', requireApprovalFor: ['add_label'] }));
