@@ -16,7 +16,8 @@ import { PUT as putModel } from '@/app/api/model/[id]/route';
 import { modelService } from '@/backend/services/model';
 import { getCompletionAdapter } from '@/backend/services/model/adapters';
 import { shapeCompletionError } from '@/backend/execution/flow/handlers/providerErrorShape';
-import { HostedCustomerRefusal, hostedCustomerModelRefusal, runsThroughProgram } from '@/backend/services/security/hostedCustomer';
+import { HostedCustomerRefusal, hostedCustomerModelRefusal, isHostedCustomer, runsThroughProgram } from '@/backend/services/security/hostedCustomer';
+import { qualifyNativeCodex } from '@/backend/services/model/adapters/codexNativeQualification';
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { ensureWorkspaceDirs } from '@/utils/workspace';
 
@@ -56,12 +57,19 @@ describe('which models run through Claude Code, Codex or Antigravity', () => {
     expect(runsThroughProgram({ fallbackPolicy: { modelIds: ['a'] } })).toBe(false);
   });
 
-  it('refuses them only while FLUJO_HOSTED_CUSTOMER is exactly 1', () => {
+  it('refuses them whenever FLUJO_HOSTED_CUSTOMER is set to anything but empty or a plain "off"', () => {
     expect(hostedCustomerModelRefusal({ adapter: 'claude-cli' })).toBeUndefined();
-    process.env.FLUJO_HOSTED_CUSTOMER = 'true';
-    expect(hostedCustomerModelRefusal({ adapter: 'claude-cli' })).toBeUndefined();
+    for (const off of ['', '  ', '0', 'false', 'FALSE', ' no ', 'off']) {
+      process.env.FLUJO_HOSTED_CUSTOMER = off;
+      expect([off, isHostedCustomer()]).toEqual([off, false]);
+    }
+    // A typo by the host never leaves the guard quietly off.
+    for (const on of ['1', '1 ', 'true', 'TRUE', 'yes', 'on', 'hosted']) {
+      process.env.FLUJO_HOSTED_CUSTOMER = on;
+      expect([on, isHostedCustomer()]).toEqual([on, true]);
+      expect(hostedCustomerModelRefusal({ adapter: 'claude-cli' })).toMatch(REFUSAL);
+    }
     hosted(true);
-    expect(hostedCustomerModelRefusal({ adapter: 'claude-cli' })).toMatch(REFUSAL);
     expect(hostedCustomerModelRefusal({ provider: 'openrouter' })).toBeUndefined();
   });
 });
@@ -124,6 +132,20 @@ describe('a hosted FLUJO refuses to run such a model saved earlier', () => {
     hosted(true);
     await expect(modelService.testModel({ modelId: 'old-claude' })).rejects.toThrow(REFUSAL);
     await expect(modelService.fetchProviderModels('', 'old-codex')).resolves.toEqual([]);
+  });
+
+  it('refuses the native Codex check, which runs a real Codex turn before any adapter exists', async () => {
+    hosted(true);
+    const assertCurrent = jest.fn(async () => undefined);
+    await expect(qualifyNativeCodex('gpt-5-codex', undefined, new AbortController().signal, assertCurrent))
+      .rejects.toThrow(HostedCustomerRefusal);
+    expect(assertCurrent).not.toHaveBeenCalled();
+    // Without the switch it goes on as before (stopped here at its first own check).
+    hosted(false);
+    assertCurrent.mockRejectedValueOnce(new Error('stopped before Codex'));
+    await expect(qualifyNativeCodex('gpt-5-codex', undefined, new AbortController().signal, assertCurrent))
+      .rejects.toThrow('stopped before Codex');
+    expect(assertCurrent).toHaveBeenCalledTimes(1);
   });
 
   it('creates its adapter as before without the switch', () => {

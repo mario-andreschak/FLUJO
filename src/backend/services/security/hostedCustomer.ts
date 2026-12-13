@@ -7,9 +7,16 @@ import { resolveModelAdapter, type ModelAdapter, type ModelProvider } from '@/sh
  * Code, Codex or Antigravity (programs made for one person's own sign-in) and
  * never gives a program the whole machine as an outside Ultrateam member.
  * See `docs/security/hosted-customer-policy.md`.
+ *
+ * A host that sets the variable at all means it: any value other than an
+ * empty one or a plain "off" (`0`, `false`, `no`, `off`) turns it on, so a
+ * typo such as `true` or `1 ` never leaves the guard quietly off.
  */
+const OFF_VALUES: ReadonlySet<string> = new Set(['', '0', 'false', 'no', 'off']);
+
 export function isHostedCustomer(): boolean {
-  return process.env.FLUJO_HOSTED_CUSTOMER === '1';
+  const value = process.env.FLUJO_HOSTED_CUSTOMER;
+  return value !== undefined && !OFF_VALUES.has(value.trim().toLowerCase());
 }
 
 export const HOSTED_CUSTOMER_REFUSED = 'hosted_customer_refused';

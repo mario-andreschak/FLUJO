@@ -8,6 +8,7 @@ import { projectModelAllowance, applyAllowanceFailure, allowancePlanProvider } f
 import { allowanceEntityModels } from './entities';
 import { collectCodexAllowance, readCodexAllowanceAccountKey } from './codex';
 import { collectClaudeAccountAllowance, ClaudeAllowanceError } from './claudeAccount';
+import { hostedCustomerModelRefusal } from '@/backend/services/security/hostedCustomer';
 
 const refreshes = new Map<string, Promise<void>>();
 
@@ -61,7 +62,9 @@ export async function refreshWorkspaceAllowance(signal?: AbortSignal, modelIds?:
     }
   };
   if (modelIds) expand(modelIds);
-  const models = modelIds ? catalogue.filter(model => requested.has(model.id)) : catalogue;
+  // A hosted FLUJO never starts Claude Code or Codex, not even to read an account's usage.
+  const models = (modelIds ? catalogue.filter(model => requested.has(model.id)) : catalogue)
+    .filter(model => !hostedCustomerModelRefusal(model));
   const tasks = new Map<string, () => Promise<void>>();
   for (const encrypted of new Set(models.filter(model => !model.fallbackPolicy
     && resolveModelAdapter(model.provider, model.adapter) === 'claude-cli').map(model => model.ApiKey))) {

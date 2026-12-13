@@ -2,7 +2,7 @@ import type { NextRequest } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { startAntigravitySignIn } from '@/backend/services/model/adapters/antigravityAcpSignIn';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
-import { refusedInsideExtension, signInFailure, signInReply } from '../_shared';
+import { refusedInsideExtension, refusedOnHostedCustomer, signInFailure, signInReply } from '../_shared';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 async function POST_handler(request: NextRequest) {
   const locked = await assertUnlocked();
   if (locked) return locked;
-  const refused = refusedInsideExtension();
+  const refused = refusedInsideExtension() ?? refusedOnHostedCustomer();
   if (refused) return refused;
   try {
     return signInReply(await startAntigravitySignIn(request.signal));

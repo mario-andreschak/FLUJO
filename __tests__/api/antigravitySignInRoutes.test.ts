@@ -100,6 +100,20 @@ describe('POST /api/model/antigravity/sign-in', () => {
     expect([refused.status, refused.cache]).toEqual([403, 'private, no-store']);
     expect(startAntigravitySignIn).not.toHaveBeenCalled();
   });
+
+  it('starts and finishes nothing on a hosted FLUJO (FLUJO_HOSTED_CUSTOMER), which never runs Antigravity', async () => {
+    process.env.FLUJO_HOSTED_CUSTOMER = '1';
+    try {
+      const started = await reply(await call(startRoute, post(`${BASE}/sign-in`)));
+      expect(started).toMatchObject({ status: 403, cache: 'private, no-store',
+        body: { code: 'hosted_customer_refused', error: expect.stringMatching(/does not run Claude Code, Codex or Antigravity models/) } });
+      expect((await call(finishRoute, post(`${BASE}/sign-in/${ATTEMPT}`, '{"code":"abc"}'))).status).toBe(403);
+      expect(startAntigravitySignIn).not.toHaveBeenCalled();
+      expect(finishAntigravitySignIn).not.toHaveBeenCalled();
+    } finally {
+      delete process.env.FLUJO_HOSTED_CUSTOMER;
+    }
+  });
 });
 
 describe('POST /api/model/antigravity/sign-in/<attemptId>', () => {

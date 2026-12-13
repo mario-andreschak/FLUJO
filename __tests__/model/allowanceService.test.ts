@@ -107,3 +107,20 @@ test('even an explicit refresh honors a live provider retry deadline', async () 
   expect(collectClaudeAccountAllowance).not.toHaveBeenCalled();
   expect(result.models[0]).toMatchObject({ reason: 'rate-limited', retryAt, status: 'unknown' });
 });
+
+test('a hosted FLUJO (FLUJO_HOSTED_CUSTOMER) never starts Claude Code or Codex to read an account', async () => {
+  jest.mocked(modelService.listModels).mockResolvedValue({ success: true, models: [
+    { id: 'claude', name: 'sonnet', ApiKey: 'encrypted-hosted', adapter: 'claude-cli' },
+    { id: 'codex', name: 'gpt', ApiKey: '', adapter: 'codex-cli' },
+  ] });
+  jest.mocked(resolveAndDecryptApiKey).mockResolvedValue('hosted-token');
+  process.env.FLUJO_HOSTED_CUSTOMER = '1';
+  try {
+    await refreshWorkspaceAllowance();
+    await refreshWorkspaceAllowance(undefined, ['claude', 'codex']);
+  } finally {
+    delete process.env.FLUJO_HOSTED_CUSTOMER;
+  }
+  expect(collectClaudeAccountAllowance).not.toHaveBeenCalled();
+  expect(collectCodexAllowance).not.toHaveBeenCalled();
+});

@@ -11,7 +11,9 @@ FLUJO_HOSTED_CUSTOMER=1
 
 Set it in the environment of the FLUJO process (for example as a container or
 machine secret), not in Settings > Runtime environment, so a customer cannot
-switch it off. Any other value, or no value, leaves FLUJO as it is.
+switch it off. Any other non-empty value turns it on as well (`true`, `yes`,
+even a typo), so a mistake never leaves it quietly off. Only no value, an empty
+value or a plain "off" (`0`, `false`, `no`, `off`) leaves FLUJO as it is.
 
 ## What it turns off
 
@@ -22,17 +24,19 @@ switch it off. Any other value, or no value, leaves FLUJO as it is.
   `claude-subscription`, `codex` or `antigravity-cli`. A model like this that
   was saved earlier is refused when something tries to run it: a chat or flow
   step, Test model, `/v1/chat/completions` (403 `hosted_customer_refused`), and
-  every other place that calls a model. A fallback policy skips such a member
-  and goes on with the next one. Listing these models does not start the
-  programs either.
+  every other place that calls a model, including the check that qualifies
+  Codex for native runs. A fallback policy skips such a member and goes on with
+  the next one. Listing these models, or refreshing the usage of their
+  accounts, does not start the programs either.
 - **Outside Ultrateam members.** An outside member is Claude Code or Codex with
   full access to this computer. Saving `outsideAllowed: true` through
   `PUT /api/ultrateam/settings` is refused (403), a setting saved earlier reads
   as off, a team proposal with an outside member is refused, and an existing
   team does not start its outside members: each shows the reason instead.
-- **Installing Claude Code or Codex.** The one-click installer
-  (`POST /api/setup/ai-cli`) refuses `claude` and `codex` (403). Ollama can
-  still be installed.
+- **Installing Claude Code or Codex, and signing in Antigravity.** The
+  one-click installer (`POST /api/setup/ai-cli`) refuses `claude` and `codex`
+  (403), and `POST /api/model/antigravity/sign-in` does not start `agy` (403).
+  Ollama can still be installed.
 
 Every refusal says in plain words what is not available and what to use
 instead: a model from an API provider, such as OpenRouter or Anthropic with an
@@ -41,3 +45,9 @@ Ultrateams of FLUJO members work as before.
 
 The switch is read on every check, so a restart with or without it takes
 effect at once and nothing saved has to be changed or cleaned up.
+
+## What it does not cover
+
+Tool servers (MCP) still run whatever program they are set up with. A host that
+must keep `claude`, `codex` or `agy` off the machine also leaves them out of
+the machine's image and controls which tool servers a customer may add.
