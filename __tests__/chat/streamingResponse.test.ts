@@ -45,6 +45,7 @@ import { _setConversationLogDirForTests } from '@/backend/execution/flow/convers
 import { ConversationSequenceSafetyError } from '@/backend/execution/flow/conversationLogSequence';
 import { ConversationPublicationError } from '@/backend/execution/flow/conversationPublicationError';
 import { acquireChatIngress, finishChatInputParsing, getChatIngressDiagnostics } from '@/utils/http/chatIngress';
+import { FINAL_RESPONSE_ACTION } from '@/backend/execution/flow/types';
 
 // Fail loudly if the implementation ever reaches back out over HTTP.
 const fetchSpy = jest.spyOn(global, 'fetch' as any).mockImplementation(() => {
@@ -727,5 +728,55 @@ describe('completion reader admission and cleanup', () => {
       expect(releaseReader).toHaveBeenCalledTimes(1);
       expect(executionStreamAdmission.diagnostics()).toMatchObject({ active: before.active, workspaces: before.workspaces, conversations: before.conversations });
     } finally { permits.mockRestore(); }
+  });
+});
+
+describe('the conversation id for a client that did not choose one', () => {
+  const request = { model: 'flow-Test', messages: [{ role: 'user', content: 'Hi' }], stream: true };
+  const answer = (id: string) => {
+    executionEventBus.emit(id, { type: 'run:start', flowId: 'f' });
+    executionEventBus.emit(id, { type: 'message', message: { id: 'answer', role: 'assistant', content: 'Hello', timestamp: 1 } });
+    executionEventBus.emit(id, { type: 'run:done', status: 'completed' });
+  };
+  const chunks = (body: string) => body.split('\n').filter(line => line.startsWith('data: {')).map(line => JSON.parse(line.slice(6)));
+
+  it('streams the new conversation id in a header and on the first chunk only', async () => {
+    (runFlow as jest.Mock).mockImplementation(async ({ conversationId }: { conversationId: string }) => {
+      answer(conversationId);
+      return { flowNotFound: { name: 'Test' } };
+    });
+    const response = await processChatCompletion(request as any, false, false, false, undefined, false, true);
+    const id = response.headers.get('X-Flujo-Conversation-Id');
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(runFlow).toHaveBeenCalledWith(expect.objectContaining({ conversationId: id }));
+    const body = await readAll(response);
+    const sent = chunks(body);
+    expect(sent[0]).toMatchObject({ object: 'chat.completion.chunk', conversation_id: id, choices: [{ delta: { role: 'assistant' } }] });
+    expect(sent.slice(1).filter(chunk => 'conversation_id' in chunk)).toEqual([]);
+    expect(contentDeltas(body)).toBe('Hello');
+  });
+
+  it('lets a browser on another site read the header from the public route', async () => {
+    const id = 'route-named-conversation';
+    (runFlow as jest.Mock).mockImplementation(async () => { answer(id); return { flowNotFound: { name: 'Test' } }; });
+    const response = await POST(new NextRequest('http://localhost/v1/chat/completions', { method: 'POST',
+      body: JSON.stringify({ ...request, metadata: { conversationId: id } }),
+    }));
+    expect(response.headers.get('X-Flujo-Conversation-Id')).toBe(id);
+    expect(response.headers.get('Access-Control-Expose-Headers')).toBe('X-Flujo-Conversation-Id');
+    expect(chunks(await readAll(response))[0].conversation_id).toBe(id);
+  });
+
+  it('names the conversation in a header on a non-streamed answer too, unless a header cannot carry the id', async () => {
+    const messages = [{ id: 'answer', role: 'assistant', content: 'Hello', timestamp: 1 }];
+    const finished = (conversationId: string) => ({ conversationId, status: 'completed', outputText: 'Hello', messages,
+      sharedState: { status: 'completed', messages }, finalAction: FINAL_RESPONSE_ACTION });
+    (runFlow as jest.Mock).mockResolvedValueOnce(finished('chosen-by-flujo')).mockResolvedValueOnce(finished('a name with spaces'));
+    const fresh = await processChatCompletion({ ...request, stream: false } as any, false, false, false);
+    expect(fresh.headers.get('X-Flujo-Conversation-Id')).toBe('chosen-by-flujo');
+    await expect(fresh.json()).resolves.toMatchObject({ conversation_id: 'chosen-by-flujo' });
+    const spaced = await processChatCompletion({ ...request, stream: false } as any, false, false, false);
+    expect(spaced.headers.get('X-Flujo-Conversation-Id')).toBeNull();
+    await expect(spaced.json()).resolves.toMatchObject({ conversation_id: 'a name with spaces' });
   });
 });

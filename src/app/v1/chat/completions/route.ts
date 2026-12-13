@@ -5,7 +5,7 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { NextRequest, NextResponse } from 'next/server';
 import { createLogger } from '@/utils/logger';
-import { processChatCompletion } from './chatCompletionService';
+import { CONVERSATION_ID_HEADER, processChatCompletion } from './chatCompletionService';
 import { beginExternalChatTurn, isExternalChatRequest, type ExternalChatTurn } from './externalChatContinuity';
 import {
   InvalidApprovalMetadataError,
@@ -25,7 +25,8 @@ const log = createLogger('app/v1/chat/completions/route');
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': '*',
-  'Access-Control-Allow-Headers': '*'
+  'Access-Control-Allow-Headers': '*',
+  'Access-Control-Expose-Headers': CONVERSATION_ID_HEADER,
 };
 
 // Handle both GET and POST requests with a common handler

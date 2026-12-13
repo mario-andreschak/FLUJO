@@ -184,17 +184,32 @@ interface ChatCompletionResponse {
     completion_tokens: number; // Number of tokens in the completion
     total_tokens: number;  // Total tokens used
   };
+  conversation_id?: string; // The conversation that answered (flows only; also in the X-Flujo-Conversation-Id header)
 
   // --- Non-standard fields returned for internal (flujo=true) calls ---
   messages?: Array<any>; // Full message history (including timestamps) from SharedState
-  conversation_id?: string; // The ID of the conversation state used/created
   status?: 'running' | 'awaiting_tool_approval' | 'paused_debug' | 'completed' | 'error'; // Current execution status
   pendingToolCalls?: Array<any>; // Tool calls awaiting approval (if status='awaiting_tool_approval')
   debugState?: any; // Full SharedState object when paused for debugging (if status='paused_debug')
 }
 ```
 
-**Note:** The non-standard fields (`messages`, `conversation_id`, `status`, `pendingToolCalls`, `debugState`) are only returned when the `metadata.flujo` flag is set to `"true"` in the request. These are used by the Flujo frontend to manage the chat UI and state. External applications should primarily rely on the standard OpenAI fields (`id`, `choices`, `created`, `model`, `object`, `usage`).
+**Note:** The non-standard fields (`messages`, `status`, `pendingToolCalls`, `debugState`) are only returned when the `metadata.flujo` flag is set to `"true"` in the request. These are used by the Flujo frontend to manage the chat UI and state. External applications should primarily rely on the standard OpenAI fields (`id`, `choices`, `created`, `model`, `object`, `usage`).
+
+### Which conversation answered
+
+A flow request without `metadata.conversationId` starts a new conversation, and
+FLUJO chooses its id. Every flow answer names its conversation, streamed or not:
+
+- the `X-Flujo-Conversation-Id` response header (browsers on another site may
+  read it too);
+- `conversation_id` in the JSON answer, or on the first chunk of a streamed
+  answer, next to `id`, `object` and `choices`.
+
+Send that id as `metadata.conversationId` to continue the same conversation. An
+id you chose yourself that a header cannot carry (for example one with spaces)
+is left out of the header, but still arrives in the body. `model-<name>` and
+`policy/<name>` answers keep no conversation, so they name none.
 
 ### Streaming Response
 
@@ -212,7 +227,8 @@ data: {
       "role": "assistant"
     },
     "finish_reason": null
-  }]
+  }],
+  "conversation_id": "7f6c2b1e-3f4a-4c2d-9a51-0d6e8b2c4f10"
 }
 
 data: {
