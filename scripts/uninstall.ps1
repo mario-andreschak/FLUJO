@@ -11,7 +11,8 @@
       - Removes the global 'flujo' command and its user-PATH entry.
       - Removes the desktop shortcut.
       - Optionally reverts the CurrentUser execution policy (only if FLUJO set it).
-      - Deletes the FLUJO install folder (including the db\ folder with all user data).
+      - Deletes the FLUJO install folder: the program in app\ and all user data in
+        workspaces\ (installs from before #1777 also hold the source code there).
 
     The folder deletion is delegated to a tiny detached helper in %TEMP%, because a
     script cannot reliably delete the folder it is running from (and this folder may
@@ -119,8 +120,8 @@ if ([string]::IsNullOrWhiteSpace($installDir)) {
     throw "Could not determine the FLUJO install directory. Aborting."
 }
 Write-Ok "FLUJO install directory: $installDir"
-if (-not (Test-Path -LiteralPath (Join-Path $installDir 'package.json'))) {
-    Write-Warn2 "Warning: '$installDir' does not look like a FLUJO install (no package.json)."
+if (-not (Test-Path -LiteralPath (Join-Path $installDir 'package.json')) -and -not (Get-InstalledFlujoPackage -InstallDirectory $installDir)) {
+    Write-Warn2 "Warning: '$installDir' does not look like a FLUJO install (no FLUJO program in it)."
     Write-Warn2 "Double-check the path below before confirming - the wrong folder could be deleted."
 }
 
@@ -175,7 +176,7 @@ if ($manifest -and $manifest.executionPolicyChanged) {
 Write-Host ""
 Write-Warn2 "This will PERMANENTLY DELETE the FLUJO folder:"
 Write-Warn2 "    $installDir"
-Write-Warn2 "including db\ - ALL your flows, encrypted API keys, MCP server configs and chat"
+Write-Warn2 "including workspaces\ - ALL your flows, encrypted API keys, MCP server configs and chat"
 Write-Warn2 "history. If you want to keep any of it, cancel now and use FLUJO's built-in"
 Write-Warn2 "backup/export first."
 $confirm = Read-Host "Type DELETE (in capitals) to confirm, or anything else to cancel"

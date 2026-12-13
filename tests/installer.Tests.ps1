@@ -97,18 +97,82 @@ Describe 'Windows installer target selection' {
         $intent.CanProceed | Should -BeTrue
     }
 
-    It 'requires repository verification before accepting an existing Git target' {
+    It 'takes over only an official FLUJO source checkout from an earlier setup (#1777)' {
         (Get-InstallIntent -InstallDirectory 'C:\Apps\FLUJO' -PathExists $true -GitDirectoryExists $true).CanProceed | Should -BeFalse
-        $intent = Get-InstallIntent -InstallDirectory 'C:\Apps\FLUJO' -PathExists $true -GitDirectoryExists $true -RepositoryVerified $true
-        $intent.Action | Should -Be 'Update'
+        $intent = Get-InstallIntent -InstallDirectory 'C:\Apps\FLUJO' -PathExists $true -GitDirectoryExists $true -SourceCheckoutVerified $true
+        $intent.Action | Should -Be 'Migrate'
         $intent.CanProceed | Should -BeTrue
     }
 
-    It 'rejects an existing non-Git target' {
+    It 'updates an installed package, and resumes an install that stopped before the package was complete' {
+        (Get-InstallIntent -InstallDirectory 'C:\Apps\FLUJO' -PathExists $true -PackageInstalled $true).Action | Should -Be 'Update'
+        (Get-InstallIntent -InstallDirectory 'C:\Apps\FLUJO' -PathExists $true -PackageInstalled $true -GitDirectoryExists $true).Action | Should -Be 'Update'
+        (Get-InstallIntent -InstallDirectory 'C:\Apps\FLUJO' -PathExists $true -OnlyAppFolder $true).Action | Should -Be 'Update'
+    }
+
+    It 'rejects an existing folder with other files' {
         $intent = Get-InstallIntent -InstallDirectory 'C:\Apps\FLUJO' -PathExists $true `
             -GitDirectoryExists $false -DirectoryIsEmpty $false
         $intent.Action | Should -Be 'Reject'
         $intent.CanProceed | Should -BeFalse
+    }
+
+    It 'reads the origin of an earlier checkout from its Git config without running Git' {
+        $config = "[core]`n`tbare = false`n[remote `"upstream`"]`n`turl = https://github.com/other/x.git`n[remote `"origin`"]`n`turl = git@github.com:mario-andreschak/FLUJO.git`n"
+        Get-GitOriginUrl -ConfigText $config | Should -Be 'git@github.com:mario-andreschak/FLUJO.git'
+        Get-GitOriginUrl -ConfigText '' | Should -Be ''
+        Test-FlujoSourceCheckout -OriginUrl 'https://github.com/mario-andreschak/FLUJO/' -PackageName 'flujo-ai' | Should -BeTrue
+        Test-FlujoSourceCheckout -OriginUrl 'https://github.com/someone/FLUJO.git' -PackageName 'flujo-ai' | Should -BeFalse
+        Test-FlujoSourceCheckout -OriginUrl 'https://github.com/mario-andreschak/FLUJO.git' -PackageName 'my-app' | Should -BeFalse
+    }
+}
+
+Describe 'Choosing the FLUJO package to install (#1777)' {
+    It 'installs the latest release unless a version or release tag is named' {
+        (Get-FlujoPackageRequest -Version '' -Branch '').Spec | Should -Be 'flujo-ai@latest'
+        (Get-FlujoPackageRequest -Version '' -Branch 'main').Pinned | Should -BeFalse
+        (Get-FlujoPackageRequest -Version '' -Branch 'v3.49.8').Spec | Should -Be 'flujo-ai@3.49.8'
+        (Get-FlujoPackageRequest -Version 'v3.50.0' -Branch 'v3.49.8').Version | Should -Be '3.50.0'
+        (Get-FlujoPackageRequest -Version '3.50.0-rc.1' -Branch '').Pinned | Should -BeTrue
+    }
+
+    It 'refuses branches and malformed versions' {
+        { Get-FlujoPackageRequest -Version '' -Branch 'feature/x' } | Should -Throw '*build it from source*'
+        { Get-FlujoPackageRequest -Version '3.4' -Branch '' } | Should -Throw '*exact version*'
+        { Get-FlujoPackageRequest -Version 'latest; rm' -Branch '' } | Should -Throw '*exact version*'
+    }
+
+    It 'orders versions so an older setup never replaces a newer FLUJO' {
+        Compare-FlujoVersion -First '3.49.8' -Second '3.49.10' | Should -Be -1
+        Compare-FlujoVersion -First '3.50.0' -Second '3.49.10' | Should -Be 1
+        Compare-FlujoVersion -First '3.50.0-rc.1' -Second '3.50.0' | Should -Be -1
+        Compare-FlujoVersion -First '3.50.0' -Second '3.50.0' | Should -Be 0
+    }
+
+    It 'reads release candidate files and refuses unexpected names' {
+        $folder = Join-Path $TestDrive 'candidate'
+        New-Item -ItemType Directory -Path $folder | Out-Null
+        foreach ($name in @('flujo-ai-3.50.0.tgz', 'mario.andreschak-mcp-bash-3.50.0.tgz')) { Set-Content -LiteralPath (Join-Path $folder $name) -Value 'x' }
+        $manifest = @{ version = '3.50.0'; packages = @(@{ name = 'flujo-ai'; filename = 'flujo-ai-3.50.0.tgz' }, @{ name = '@mario.andreschak/mcp-bash'; filename = 'mario.andreschak-mcp-bash-3.50.0.tgz' }) }
+        Set-Content -LiteralPath (Join-Path $folder 'manifest.json') -Value ($manifest | ConvertTo-Json -Depth 4)
+        $files = Get-FlujoPackageFiles -Directory $folder
+        $files.Version | Should -Be '3.50.0'
+        $files.Files | Should -HaveCount 2
+        $manifest.packages[1].filename = '..\outside.tgz'
+        Set-Content -LiteralPath (Join-Path $folder 'manifest.json') -Value ($manifest | ConvertTo-Json -Depth 4)
+        { Get-FlujoPackageFiles -Directory $folder } | Should -Throw '*unexpected file*'
+        { Get-FlujoPackageFiles -Directory 'relative' } | Should -Throw '*absolute*'
+    }
+
+    It 'recognizes an installed package by its own manifest' {
+        $install = Join-Path $TestDrive 'FLUJO install'
+        Get-InstalledFlujoPackage -InstallDirectory $install | Should -BeNullOrEmpty
+        $package = Join-Path $install 'app\node_modules\flujo-ai'
+        New-Item -ItemType Directory -Force -Path $package | Out-Null
+        Set-Content -LiteralPath (Join-Path $package 'package.json') -Value '{"name":"other","version":"1.0.0"}'
+        Get-InstalledFlujoPackage -InstallDirectory $install | Should -BeNullOrEmpty
+        Set-Content -LiteralPath (Join-Path $package 'package.json') -Value '{"name":"flujo-ai","version":"3.49.8"}'
+        (Get-InstalledFlujoPackage -InstallDirectory $install).Version | Should -Be '3.49.8'
     }
 }
 
@@ -164,13 +228,13 @@ Describe 'Updating over a running FLUJO (#1283)' {
         @($selected | ForEach-Object { $_.ProcessId }) | Should -Be @(10, 11, 14)
     }
 
-    It 'stops a running FLUJO before installing dependencies and retries a locked npm ci' {
+    It 'stops a running FLUJO before installing the package and retries a locked npm install' {
         $source = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\scripts\install.ps1') -Raw
-        $stop = $source.IndexOf('Stop-FlujoInstallProcesses -InstallDir $InstallDir', $source.IndexOf('# 4. Install dependencies and build.'))
-        $npm = $source.IndexOf("-Stage 'npm-dependencies'")
+        $stop = $source.IndexOf('Stop-FlujoInstallProcesses -InstallDir $InstallDir', $source.IndexOf('# 4. Install the ready-made package'))
+        $install = $source.IndexOf('Install-FlujoPackage -AppDir', $source.IndexOf('# 4. Install the ready-made package'))
         $stop | Should -BeGreaterThan 0
-        $stop | Should -BeLessThan $npm
-        $source | Should -Match "-Stage 'npm-dependencies'[^\r\n]+-LockRetries 2"
+        $stop | Should -BeLessThan $install
+        $source | Should -Match "-Stage 'package' -Command 'npm'[^\r\n]+-LockRetries 2"
     }
 }
 
@@ -179,17 +243,19 @@ Describe 'Windows installer generated payloads' {
         $prerequisite = New-PrerequisiteRecord -CommandName 'git' -WingetId 'Git.Git' -DisplayName 'Git' -Preexisting $false
         $claude = [PSCustomObject]@{ Installed = $true; Preexisting = $false; NpmPackage = '@anthropic-ai/claude-code' }
 
-        $manifest = ConvertTo-InstallManifest -AppDir 'C:\Apps\FLUJO' -BinDir 'C:\Users\tester\FLUJO-cli' `
-            -Branch 'main' -RepoUrl 'https://github.com/mario-andreschak/FLUJO/' `
+        $manifest = ConvertTo-InstallManifest -InstallDir 'C:\Apps\FLUJO' -BinDir 'C:\Users\tester\FLUJO-cli' `
+            -PackageVersion '3.49.8' -PackageSource 'npm' `
             -Prerequisites @($prerequisite) -DesktopShortcut $true `
             -ExecutionPolicyChanged $true -ClaudeCli $claude
 
-        $manifest.schema | Should -Be 1
+        $manifest.schema | Should -Be 2
         $manifest.installDir | Should -Be 'C:\Apps\FLUJO'
+        $manifest.appDir | Should -Be 'C:\Apps\FLUJO\app'
         $manifest.binDir | Should -Be 'C:\Users\tester\FLUJO-cli'
-        $manifest.branch | Should -Be 'main'
-        $manifest.channel | Should -Be 'development'
-        $manifest.repoUrl | Should -Be 'https://github.com/mario-andreschak/FLUJO/'
+        $manifest.package | Should -Be 'flujo-ai'
+        $manifest.packageVersion | Should -Be '3.49.8'
+        $manifest.packageSource | Should -Be 'npm'
+        $manifest.channel | Should -Be 'stable'
         $manifest.desktopShortcut | Should -BeTrue
         $manifest.executionPolicyChanged | Should -BeTrue
         $manifest.claudeCli.installed | Should -BeTrue
@@ -198,19 +264,22 @@ Describe 'Windows installer generated payloads' {
         $manifest.prerequisites[0].preexisting | Should -BeFalse
     }
 
-    It 'generates a launcher for the selected app directory without writing it' {
-        $launcher = Get-LauncherContent -AppDir 'D:\Tools\FLUJO'
+    It 'generates a launcher that starts the installed package with its data in the install folder' {
+        $launcher = Get-LauncherContent -InstallDir 'D:\Tools\FLUJO'
 
         $launcher | Should -Match 'set "FLUJO_HOME=D:\\Tools\\FLUJO"'
-        $launcher | Should -Match 'package\.json'
-        $launcher | Should -Match 'npm start %\*'
-        $launcher | Should -Match 'http://localhost:4200'
+        $launcher | Should -Match ([regex]::Escape('set "FLUJO_ENTRY=%FLUJO_HOME%\app\node_modules\flujo-ai\bin\flujo.mjs"'))
+        $launcher | Should -Match 'set "FLUJO_DEFAULT_DATA_DIR=%FLUJO_HOME%"'
+        $launcher | Should -Match 'if not defined FLUJO_BOOTSTRAP_DIR set "FLUJO_BOOTSTRAP_DIR=%FLUJO_HOME%"'
+        $launcher | Should -Match 'node "%FLUJO_ENTRY%" %\*'
+        $launcher | Should -Not -Match 'FLUJO_DATA_DIR='
+        $launcher | Should -Not -Match 'npm start'
     }
 
     It 'activates the private runtime in a new launcher without changing the global Node installation' {
-        $launcher = Get-LauncherContent -AppDir 'D:\Tools\FLUJO' -NodeDirectory 'C:\User Files\FLUJO-cli\runtime\node'
+        $launcher = Get-LauncherContent -InstallDir 'D:\Tools\FLUJO' -NodeDirectory 'C:\User Files\FLUJO-cli\runtime\node'
         $launcher | Should -Match 'set "PATH=C:\\User Files\\FLUJO-cli\\runtime\\node;%PATH%"'
-        $launcher.IndexOf('set "PATH=') | Should -BeLessThan $launcher.IndexOf('npm start')
+        $launcher.IndexOf('set "PATH=') | Should -BeLessThan $launcher.IndexOf('node "%FLUJO_ENTRY%"')
     }
 }
 
@@ -307,9 +376,9 @@ Describe 'Windows installer entry-point contracts' {
         }
     }
 
-    It 'keeps the one-line installer routed through the branch-matched helper' {
+    It 'keeps the one-line installer routed through the helper from the same branch' {
         $source = Get-Content -LiteralPath $script:InstallScriptPath -Raw
-        $source | Should -Match 'raw\.githubusercontent\.com/mario-andreschak/FLUJO/\$Branch/scripts/installer-functions\.ps1'
+        $source | Should -Match "'https://raw\.githubusercontent\.com/mario-andreschak/FLUJO/main/scripts/installer-functions\.ps1'"
     }
 
     It 'stops when a winget prerequisite installation fails' {
@@ -321,7 +390,7 @@ Describe 'Windows installer entry-point contracts' {
     It 'requires every Inno wizard choice to reach the PowerShell environment' {
         $source = Get-Content -LiteralPath $script:InnoScriptPath -Raw
         $source | Should -Match 'procedure SetRequiredEnvironmentVariable'
-        foreach ($name in @('FLUJO_DIR', 'FLUJO_BRANCH', 'FLUJO_SHORTCUT', 'FLUJO_OLLAMA', 'FLUJO_START', 'FLUJO_SET_POLICY')) {
+        foreach ($name in @('FLUJO_DIR', 'FLUJO_VERSION', 'FLUJO_SHORTCUT', 'FLUJO_OLLAMA', 'FLUJO_START', 'FLUJO_SET_POLICY')) {
             $source | Should -Match "SetRequiredEnvironmentVariable\('$name'"
         }
     }
@@ -330,18 +399,32 @@ Describe 'Windows installer entry-point contracts' {
         $source = Get-Content -LiteralPath $script:WorkflowPath -Raw
         $source | Should -Match 'installer-build:[\s\S]+needs: \[powershell-tests, unix-installer-tests\]'
         $source | Should -Match 'installer-attest:[\s\S]+needs: \[installer-build, artifact-smoke, installer-acceptance\]'
-        $source | Should -Match '/DMyBranch=\$sourceRef'
-        $source | Should -Match '/DMyRevision=\$sourceRevision'
+        $source | Should -Match '/DMyPackageVersion=\$packageVersionToInstall'
         $source | Should -Match '\$expectedTag = "v\$packageVersion"'
         $source | Should -Match "if: startsWith\(github\.ref, 'refs/tags/v'\)"
     }
 
-    It 'updates without discarding tracked changes or local commits' {
+    It 'installs the ready-made package and never builds or clones FLUJO (#1777)' {
         $source = Get-Content -LiteralPath $script:InstallScriptPath -Raw
-        $source | Should -Not -Match "'reset', '--hard'"
-        $source | Should -Match 'merge-base --is-ancestor HEAD FETCH_HEAD'
-        $source | Should -Match "'merge', '--ff-only', 'FETCH_HEAD'"
-        $source | Should -Match 'Assert-InstallerRepository'
+        $source | Should -Not -Match "'clone'"
+        $source | Should -Not -Match "@\('run', 'build'\)"
+        $source | Should -Not -Match "@\('ci',"
+        $source | Should -Match '@\(''install'', ''--prefix'', \$AppDir'
+        $source | Should -Match 'Resolve-FlujoPackageVersion -Spec'
+        # Releases before the install-folder data location are refused before anything is stopped.
+        $source.IndexOf('-Second $MinimumPackageVersion') | Should -BeLessThan $source.IndexOf('Stop-FlujoInstallProcesses -InstallDir $InstallDir', $source.IndexOf('# 4. Install the ready-made package'))
+        $source | Should -Match "-SimpleMatch 'FLUJO_DEFAULT_DATA_DIR'"
+        $bootstrap = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\scripts\bootstrap-directory.mjs') -Raw
+        $bootstrap | Should -Match 'FLUJO_DEFAULT_DATA_DIR'
+        $source | Should -Match 'Compare-FlujoVersion -First \$targetVersion -Second \$previousPackage\.Version'
+    }
+
+    It 'leaves removing an earlier checkout to the package, after the new FLUJO is registered' {
+        $source = Get-Content -LiteralPath $script:InstallScriptPath -Raw
+        $source | Should -Match "'--keep', 'app'"
+        $source.IndexOf('Invoke-SourceCheckoutRetirement -PackageDirectory') | Should -BeGreaterThan $source.IndexOf("Write-InstallerStage -Name 'registration' -State completed")
+        $package = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\package.json') -Raw | ConvertFrom-Json
+        $package.files | Should -Contain 'scripts/retire-source-checkout.mjs'
     }
 }
 
@@ -616,7 +699,7 @@ Describe 'Corporate-network installer source contracts' {
         $script:InstallSource | Should -Match 'Stop-Installer[\s\S]+exit \$ExitCode'
         $script:UnixInstallSource | Should -Match 'Sanitized log: \$INSTALL_LOG" "\$code"'
         $script:InnoSource | Should -Match 'ResultCode <> 0[\s\S]+IntToStr\(ResultCode\)'
-        $script:InnoSource | Should -Match 'node mcp-servers/browser/scripts/install-browser\.mjs'
+        $script:InnoSource | Should -Match 'app\\node_modules\\flujo-ai\\mcp-servers\\browser\\scripts\\install-browser\.mjs'
     }
 
     It 'returns a fake child exit 37 from the PowerShell process boundary' {

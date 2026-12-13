@@ -1,41 +1,63 @@
 # Windows installer details
 
-On a fresh Windows machine you can install everything (Git, Node.js, Python, uv, ripgrep),
-clone FLUJO, build it, and optionally start it with a single PowerShell command:
+**[Download flujo-setup.exe](https://github.com/mario-andreschak/FLUJO/releases/latest/download/flujo-setup.exe)**
+from the [latest release](https://github.com/mario-andreschak/FLUJO/releases/latest),
+or run the same installer from PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/mario-andreschak/FLUJO/main/scripts/install.ps1 | iex
 ```
 
-By default FLUJO is installed into `%LOCALAPPDATA%\FLUJO`. To customise the install
-without the interactive prompt, set environment variables first, e.g.:
+Both install the ready-made FLUJO package (`flujo-ai` from npm). Nothing is
+built on your computer. A versioned `flujo-setup.exe` installs its own release;
+the PowerShell command installs the latest release. The installer also sets up
+whatever is missing of Git, Node.js, Python, uv and ripgrep, which tool servers
+need, and the Claude Code CLI used by the optional Claude Subscription provider.
+Ollama is optional.
+
+The installer needs Windows App Installer (`winget`) and access to GitHub, the
+winget catalog, npm and Python package sources. It is not an offline package.
+
+## Where things go
+
+FLUJO is installed into `%LOCALAPPDATA%\FLUJO` unless you choose another folder:
+
+- `app\` holds the program. Setup replaces it on every update.
+- Everything else in the folder is your data: `workspaces\` with flows,
+  conversations, tool servers and keys, and `.env.local` with the settings from
+  Settings > Runtime environment.
+
+The `flujo` command (in `%LOCALAPPDATA%\FLUJO-cli`) starts FLUJO from any
+folder and opens `http://localhost:4200`.
+
+## Updating
+
+Run the newest `flujo-setup.exe` (or the PowerShell command) and choose the same
+folder. Setup stops a running FLUJO, installs the new release into `app\` and
+keeps your data. It never installs an older release over a newer one; to go
+back, restore a backup into a new folder.
+
+FLUJO installed by an earlier setup (one that built FLUJO from source) is
+switched over the same way, and its data stays where it is. Setup then removes
+the old program files: the source code, Git's folder and the build output.
+Files you added yourself stay where they are. If you changed program files, or
+have commits or stashed work of your own there, setup leaves all old files in
+place and FLUJO runs from the new `app\` folder; you can delete them yourself.
+
+## Options for the PowerShell command
+
+Set environment variables first to answer the questions in advance, for example:
 
 ```powershell
 $env:FLUJO_DIR = "D:\Apps\FLUJO"; $env:FLUJO_START = "1"; irm https://raw.githubusercontent.com/mario-andreschak/FLUJO/main/scripts/install.ps1 | iex
 ```
 
-See [`scripts/install.ps1`](../../scripts/install.ps1) for all options.
+- `FLUJO_DIR`: the install folder.
+- `FLUJO_VERSION`: `latest` (default) or an exact release such as `3.49.8`.
+- `FLUJO_SHORTCUT`, `FLUJO_START`, `FLUJO_OLLAMA`, `FLUJO_SET_POLICY`: `1` or `0`.
+- Corporate networks: see [proxy and certificates](proxy.md).
 
-Prefer a graphical installer? Download `flujo-setup.exe` from the
-[latest release](https://github.com/mario-andreschak/FLUJO/releases/latest) — it's a
-wizard around the same `install.ps1` script above (see
-[`installer/flujo-setup.iss`](../../installer/flujo-setup.iss)).
-
-The Windows installer is a networked bootstrapper, not an offline file-copy
-package. It requires Windows App Installer (`winget`) and access to GitHub, the
-winget catalog, npm, and Python package sources. Missing Git, Node.js, Python,
-uv, and ripgrep are installed through winget; Ollama is optional. The installer also
-installs the Claude Code CLI used by the optional Claude Subscription provider.
-Installer builds from the current source pin versioned Windows releases to their
-tag and commit. The one-line scripts default to the `main` development channel;
-their installed revision and channel are recorded in the installation manifest.
-Older released installers may still follow `main`; check their release notes.
-
-Reruns require an official FLUJO checkout with a clean working tree and no local
-commits that the update would discard. Dirty, diverged, unrelated, or wrong-branch
-targets stop with recovery guidance. Commit or back up your work before retrying.
-Development updates are fast-forward only. A stable detached-tag install is
-upgraded with a newer versioned installer; the in-app updater does not switch it
-to `main`.
+See [`scripts/install.ps1`](../../scripts/install.ps1) for all options. To run
+unreleased code from a branch, [build from source](source.md) instead.
 
 [Back to installation](install.md) · [Start here](README.md)

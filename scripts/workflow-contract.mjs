@@ -599,10 +599,10 @@ export function assertPackagedAcceptance(workflows, { mainIntegration = false } 
   const forms = [
     ['publish-npm.yml', 'prepare', '--form npm --tarballs ', step => step.run === 'node scripts/npm-release.mjs prepare', uploads],
     ['publish-image.yml', 'candidate', '--form docker ', step => step.id === 'smoke', step => step.run === 'node scripts/image-release.mjs candidate'],
-    ['installer.yml', 'installer-acceptance', '--form checkout ', step => step.run?.startsWith('./scripts/verify-windows-install.ps1'), uploads],
+    ['installer.yml', 'installer-acceptance', '--form npm --app-root ', step => step.run?.startsWith('./scripts/verify-windows-install.ps1'), uploads],
     ...(mainIntegration ? [] : [
       ['verify.yml', 'npm-package-acceptance', '--form npm --pack ', unpacksBuild, keptAlways],
-      ['verify.yml', 'installed-windows-acceptance', '--form checkout ', step => step.run?.startsWith('./scripts/verify-windows-install.ps1'), step => uploads(step) && step.if === 'always()'],
+      ['verify.yml', 'installed-windows-acceptance', '--form npm --app-root ', step => step.run?.startsWith('./scripts/verify-windows-install.ps1'), step => uploads(step) && step.if === 'always()'],
       ['verify.yml', 'image-acceptance', '--form docker ', step => step.uses?.startsWith('docker/build-push-action@') && step.with?.load === true && step.with?.push === false,
         step => uploads(step) && step.if === 'always()'],
     ]),

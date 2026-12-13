@@ -26,7 +26,7 @@ curl -fsSL https://raw.githubusercontent.com/mario-andreschak/FLUJO/main/scripts
 
 The initial `irm`/`curl` request must itself be able to reach GitHub, so configure the shell or OS proxy first if required. Optional `FLUJO_HTTP_PROXY`, `FLUJO_PLAYWRIGHT_DOWNLOAD_HOST`, and standard `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY`, `NODE_EXTRA_CA_CERTS`, `npm_config_cafile`, `PLAYWRIGHT_DOWNLOAD_HOST`, and `PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT` values are also honored. Proxy URLs may contain credentials; do not paste them into issue reports. Installer logs redact known secret forms and are saved under the FLUJO CLI metadata directory.
 
-Managed Chromium is installed as the named `patchright-chromium` stage. After correcting a proxy, CA, DNS, or timeout problem, retry only that version-matched browser download from the FLUJO directory:
+Managed Chromium is installed as the named `patchright-chromium` stage. After correcting a proxy, CA, DNS, or timeout problem, run the Windows installer again, or retry only that version-matched browser download from the FLUJO program folder (`app\node_modules\flujo-ai` inside a Windows install folder, the checkout itself for the shell installer):
 
 ```bash
 node mcp-servers/browser/scripts/install-browser.mjs

@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import { StorageKey } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
 import { loadItem, saveItem } from '@/utils/storage/backend';
+import { getDataDir } from '@/utils/paths';
 import { getCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
 import { ensureShippedWorkspacePackages } from './shippedWorkspacePackages';
 import {
@@ -384,12 +385,18 @@ async function runBashRecordRepairMigration(): Promise<void> {
   await saveItem(StorageKey.MCP_SHIPPED_BASH_REPAIR_MIGRATION_V8, true);
 }
 
-/** Move installation-owned launch records onto copies without claiming custom roots. */
+/**
+ * Move installation-owned launch records onto copies without claiming custom roots.
+ * A source checkout kept its bundled packages in the data folder itself; when the
+ * Windows setup replaces that checkout with the package, those paths are gone (#1777).
+ */
 async function pointsAtInstallationPackage(stored: StoredServer, descriptor: ShippedMcpServerDescriptor): Promise<boolean> {
   if (typeof stored.rootPath !== 'string' || !path.isAbsolute(stored.rootPath)) return false;
   const expected = path.join(shippedMcpAppRoot(), 'mcp-servers', descriptor.packageDirectory);
+  const formerCheckout = path.join(getDataDir(), 'mcp-servers', descriptor.packageDirectory);
   const fold = (value: string) => process.platform === 'win32' ? value.toLowerCase() : value;
-  if (fold(path.resolve(stored.rootPath)) === fold(path.resolve(expected))) return true;
+  const storedRoot = fold(path.resolve(stored.rootPath));
+  if ([expected, formerCheckout].some(candidate => storedRoot === fold(path.resolve(candidate)))) return true;
   try {
     const [actualRoot, expectedRoot] = await Promise.all([fs.realpath(stored.rootPath), fs.realpath(expected)]);
     return fold(actualRoot) === fold(expectedRoot);

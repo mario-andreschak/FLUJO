@@ -39,6 +39,7 @@
     "scripts/subscription-allowance.mjs",
     "scripts/owner-bootstrap.mjs",
     "scripts/accounts-cli.mjs",
+    "scripts/retire-source-checkout.mjs",
     "scripts/exclude-workspaces-from-next-glob.cjs",
     "scripts/exposure-mode.mjs",
     "scripts/migration-landscape-demo.mjs",

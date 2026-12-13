@@ -6,10 +6,16 @@
     Installs Git, Python, uv and ripgrep via winget, and missing Node.js + npm
     from a checksum-pinned official archive in the user's FLUJO-cli directory,
     refreshes the environment (PATH + vars) for the current session so the new
-    tools are usable immediately, clones (or updates) FLUJO, builds it, registers
-    a global 'flujo' command (start FLUJO from any folder), and optionally starts
-    it. Can also optionally install Ollama (the local-model runtime) via winget;
-    FLUJO then talks to it over HTTP.
+    tools are usable immediately, installs the ready-made FLUJO package
+    (flujo-ai from npm) into <install folder>\app, registers a global 'flujo'
+    command (start FLUJO from any folder), and optionally starts it. Nothing is
+    built on this computer. Can also optionally install Ollama (the local-model
+    runtime) via winget; FLUJO then talks to it over HTTP.
+
+    The install folder is also FLUJO's data folder. Running the installer again
+    updates the program and keeps the data. An install folder from an earlier
+    setup (a FLUJO source checkout) is switched to the package; its data stays,
+    and its old program files are removed when nobody changed them.
 
     Designed to be run either directly:
 
@@ -25,37 +31,38 @@
 .NOTES
     Parameters only take effect when the script is run as a file. When piped
     through `iex` the script falls back to interactive prompts (or the
-    FLUJO_DIR / FLUJO_START / FLUJO_BRANCH / FLUJO_SHORTCUT / FLUJO_OLLAMA
-    environment variables if they are set). Corporate networks may additionally
-    set FLUJO_HTTP_PROXY / FLUJO_HTTPS_PROXY / FLUJO_NO_PROXY,
-    FLUJO_EXTRA_CA_CERTS, FLUJO_PLAYWRIGHT_DOWNLOAD_HOST, and
+    FLUJO_DIR / FLUJO_START / FLUJO_VERSION / FLUJO_SHORTCUT / FLUJO_OLLAMA
+    environment variables if they are set). FLUJO_VERSION is latest (the
+    default) or an exact release such as 3.49.8; FLUJO_BRANCH=v3.49.8 from older
+    instructions means the same. FLUJO_PACKAGE_DIR installs release candidate
+    files (manifest.json and .tgz files) instead of downloading them. Corporate
+    networks may additionally set FLUJO_HTTP_PROXY / FLUJO_HTTPS_PROXY /
+    FLUJO_NO_PROXY, FLUJO_EXTRA_CA_CERTS, FLUJO_PLAYWRIGHT_DOWNLOAD_HOST, and
     FLUJO_PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT. These are process-scoped.
 #>
 [CmdletBinding()]
 param(
     [string]$InstallDir = $env:FLUJO_DIR,
-    [string]$Branch     = $(if ($env:FLUJO_BRANCH) { $env:FLUJO_BRANCH } else { 'main' }),
+    [string]$Version    = $env:FLUJO_VERSION,
+    [string]$Branch     = $env:FLUJO_BRANCH,
     [switch]$Start
 )
 
 $ErrorActionPreference = 'Stop'
-$RepoUrl = 'https://github.com/mario-andreschak/FLUJO/'
-if ($Branch -notmatch '^[A-Za-z0-9][A-Za-z0-9._/-]*$' -or $Branch.Contains('..')) {
-    throw 'FLUJO_BRANCH must be a branch name or a version tag (for example main or v3.45.2).'
-}
-$isReleaseRef = $Branch -match '^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$'
-if ($env:FLUJO_REVISION -and $env:FLUJO_REVISION -notmatch '^[a-fA-F0-9]{40}$') { throw 'FLUJO_REVISION must be a full Git commit ID.' }
+# The first flujo-ai release that keeps its data in the install folder (#1777).
+$MinimumPackageVersion = '3.49.9'
 
 # The graphical installer extracts this helper beside install.ps1. The documented
-# `irm ... | iex` entry point has no script directory, so it loads the same helper
-# from the selected repository branch.
+# `irm ... | iex` entry point has no script directory, so it loads the helper
+# from the same place the one-liner comes from.
 $installerFunctionsPath = if ($PSScriptRoot) { Join-Path $PSScriptRoot 'installer-functions.ps1' } else { $null }
 if ($installerFunctionsPath -and (Test-Path -LiteralPath $installerFunctionsPath)) {
     . $installerFunctionsPath
 } else {
-    $installerFunctionsUrl = "https://raw.githubusercontent.com/mario-andreschak/FLUJO/$Branch/scripts/installer-functions.ps1"
+    $installerFunctionsUrl = 'https://raw.githubusercontent.com/mario-andreschak/FLUJO/main/scripts/installer-functions.ps1'
     Invoke-Expression ([string](Invoke-RestMethod -Uri $installerFunctionsUrl))
 }
+$packageRequest = Get-FlujoPackageRequest -Version $Version -Branch $Branch
 
 # On a fresh Windows the user's execution policy defaults to 'Restricted', which
 # blocks running .ps1 files. The `irm ... | iex` one-liner is unaffected (iex
@@ -73,77 +80,65 @@ function Write-Step([string]$Message) { Write-Host "`n==> $Message" -ForegroundC
 function Write-Ok([string]$Message)   { Write-Host "    $Message" -ForegroundColor Green }
 function Write-Warn2([string]$Message) { Write-Host "    $Message" -ForegroundColor Yellow }
 
-function Read-InstallerGit {
-    param([string[]]$Arguments)
-    $output = & git -C $InstallDir @Arguments 2>$null
-    if ($LASTEXITCODE -ne 0) { throw 'Could not inspect the existing Git checkout. No repository files were changed.' }
-    return ($output -join "`n").Trim()
-}
+# Ask npm which release a request means before anything running is stopped,
+# so a mistyped or unpublished version fails while the old FLUJO still runs.
+function Resolve-FlujoPackageVersion {
+    param([Parameter(Mandatory)] [string]$Spec)
 
-function Assert-InstallerRepository {
-    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-        throw 'Git is required to safely inspect an existing checkout. Install Git before updating.'
-    }
-    $packageName = ''
-    try { $packageName = (Get-Content -LiteralPath (Join-Path $InstallDir 'package.json') -Raw | ConvertFrom-Json).name } catch { }
-    $decision = Get-RepositoryUpdateDecision `
-        -OriginUrl (Read-InstallerGit @('remote', 'get-url', 'origin')) `
-        -WorkingTreeStatus (Read-InstallerGit @('status', '--porcelain', '--untracked-files=normal')) `
-        -PackageName $packageName `
-        -CurrentBranch (Read-InstallerGit @('branch', '--show-current')) -RequestedRef $Branch
-    if (-not $decision.CanProceed) { throw $decision.Reason }
-}
-
-function Test-InstallerPartialClone {
-    $version = (& git --version 2>$null) -join ' '
-    if ($LASTEXITCODE -ne 0 -or $version -notmatch '(\d+)\.(\d+)') { return $false }
-    $major = [int]$Matches[1]
-    return ($major -gt 2) -or ($major -eq 2 -and [int]$Matches[2] -ge 25)
-}
-
-# A new install downloads only the files of the chosen version, not the whole
-# history, and leaves out the website folder (githubpages/, mostly video and
-# audio) except the OAuth metadata the app builds in. The Docker image leaves
-# out the same files (.dockerignore). `git sparse-checkout disable` brings the
-# website back. Older Git without partial clone downloads the full history.
-function Install-InstallerRepository {
-    $template = Join-Path ([IO.Path]::GetTempPath()) ('flujo-clone-template-' + [guid]::NewGuid().ToString('N'))
-    New-Item -ItemType Directory -Force -Path (Join-Path $template 'info') | Out-Null
-    try {
-        $patterns = "/*`n!/githubpages/`n/githubpages/oauth/client-metadata.json`n"
-        [IO.File]::WriteAllText((Join-Path $template 'info\sparse-checkout'), $patterns, (New-Object System.Text.UTF8Encoding $false))
-        $arguments = @('clone')
-        if (Test-InstallerPartialClone) { $arguments += '--filter=blob:none' }
-        $arguments += @("--template=$template", '-c', 'core.sparseCheckout=true', '-c', 'core.sparseCheckoutCone=false', '-b', $Branch, $RepoUrl, $InstallDir)
-        Invoke-InstallerCommand -Stage 'repository' -Command 'git' -Arguments $arguments -Environment $installerEnvironment
-    } finally {
-        Remove-Item -LiteralPath $template -Recurse -Force -ErrorAction SilentlyContinue
-    }
-    if ($env:FLUJO_REVISION -and -not $isReleaseRef -and (Read-InstallerGit @('rev-parse', 'HEAD')) -cne $env:FLUJO_REVISION.ToLowerInvariant()) {
-        # The branch moved on after this installer was built: install the installer's own revision.
-        Invoke-InstallerCommand -Stage 'repository' -Command 'git' -Arguments @('-C', $InstallDir, 'fetch', 'origin', $env:FLUJO_REVISION.ToLowerInvariant()) -Environment $installerEnvironment
-        Invoke-InstallerCommand -Stage 'repository' -Command 'git' -Arguments @('-C', $InstallDir, 'checkout', '-B', $Branch, 'FETCH_HEAD') -Environment $installerEnvironment
+    for ($attempt = 1; ; $attempt++) {
+        $result = Invoke-InstallerCommandOnce -Stage 'package-version' -Command 'npm' -Arguments @('view', $Spec, 'version') -Environment $installerEnvironment
+        $found = @($result.RecentOutput | ForEach-Object { ([string]$_).Trim().Trim("'", '"') } |
+            Where-Object { $_ -match '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$' }) | Select-Object -Last 1
+        if (-not $result.Failure -and $result.ExitCode -eq 0 -and $found) {
+            Write-InstallerStage -Name 'package-version' -State completed -ExitCode 0
+            return [string]$found
+        }
+        if ($attempt -ge 3) {
+            Write-InstallerStage -Name 'package-version' -State failed -ExitCode $result.ExitCode
+            Stop-Installer -Message "Could not find $Spec on npm (exit code $($result.ExitCode)). Check the internet connection or proxy settings and run setup again. Sanitized log: $script:InstallerLogPath" -ExitCode $(if ($result.ExitCode) { $result.ExitCode } else { 1 })
+        }
+        Write-Warn2 "Looking up $Spec on npm failed; trying again ($attempt/3)."
+        Start-Sleep -Seconds (5 * $attempt)
     }
 }
 
-function Update-InstallerRepository {
-    Assert-InstallerRepository
-    # An installer built from a branch downloads exactly its own revision, so a
-    # branch that moved on since the build does not change what gets installed.
-    # A release tag is fetched by name: a tag that moved is refused below.
-    $fetchTarget = if ($env:FLUJO_REVISION -and -not $isReleaseRef) { $env:FLUJO_REVISION.ToLowerInvariant() } else { $Branch }
-    Invoke-InstallerCommand -Stage 'repository' -Command 'git' -Arguments @('-C', $InstallDir, 'fetch', 'origin', $fetchTarget) -Environment $installerEnvironment
-    if ($env:FLUJO_REVISION -and (Read-InstallerGit @('rev-parse', 'FETCH_HEAD^{commit}')) -cne $env:FLUJO_REVISION.ToLowerInvariant()) {
-        throw 'The downloaded source does not match the installer revision. No checkout update was applied.'
+# app\ is a tiny npm project whose only dependency is flujo-ai. It is written
+# fresh on every run, so npm installs exactly this run's packages and removes
+# whatever the previous version needed and this one does not.
+function Install-FlujoPackage {
+    param(
+        [Parameter(Mandatory)] [string]$AppDir,
+        [Parameter(Mandatory)] [string[]]$Specs
+    )
+
+    New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    [IO.File]::WriteAllText((Join-Path $AppDir 'package.json'), "{`n  `"name`": `"flujo-installation`",`n  `"private`": true`n}`n", $utf8)
+    Remove-Item -LiteralPath (Join-Path $AppDir 'package-lock.json') -Force -ErrorAction SilentlyContinue
+    # Keep every dependency lifecycle enabled, but defer the browser tool's
+    # managed download so it can be diagnosed and retried as its own stage.
+    $packageEnvironment = $installerEnvironment.Clone()
+    $packageEnvironment['FLUJO_SKIP_PATCHRIGHT_DOWNLOAD'] = '1'
+    $packageEnvironment['npm_config_update_notifier'] = 'false'
+    Invoke-InstallerCommand -Stage 'package' -Command 'npm' -Arguments (@('install', '--prefix', $AppDir, '--save-exact', '--no-audit', '--no-fund') + $Specs) -Environment $packageEnvironment -LockRetries 2
+}
+
+# Remove the program files an earlier setup left here (a source checkout). The
+# package's own script decides what is program and what is data; problems are
+# warnings, because FLUJO already runs from the new files.
+function Invoke-SourceCheckoutRetirement {
+    param([Parameter(Mandatory)] [string]$PackageDirectory)
+
+    $retire = Join-Path $PackageDirectory 'scripts\retire-source-checkout.mjs'
+    if (-not (Test-Path -LiteralPath $retire)) {
+        Write-Warn2 'This FLUJO version cannot remove the program files of the earlier setup. They stay in place; FLUJO runs from the new ones.'
+        return
     }
-    & git -C $InstallDir merge-base --is-ancestor HEAD FETCH_HEAD
-    if ($LASTEXITCODE -ne 0) { throw 'The requested version would discard local commits or downgrade this checkout. Back up your work and choose a separate install directory.' }
-    Assert-InstallerRepository
-    if ($isReleaseRef) {
-        Invoke-InstallerCommand -Stage 'repository' -Command 'git' -Arguments @('-C', $InstallDir, 'checkout', '--detach', 'FETCH_HEAD') -Environment $installerEnvironment
-    } else {
-        Invoke-InstallerCommand -Stage 'repository' -Command 'git' -Arguments @('-C', $InstallDir, 'merge', '--ff-only', 'FETCH_HEAD') -Environment $installerEnvironment
+    $result = Invoke-InstallerCommandOnce -Stage 'previous-setup-files' -Command 'node' -Arguments @($retire, $InstallDir, '--keep', 'app')
+    if ($result.Failure -or $result.ExitCode -ne 0) {
+        Write-Warn2 'Could not finish removing the program files of the earlier setup. FLUJO works; the next setup run tries again.'
     }
+    Write-InstallerStage -Name 'previous-setup-files' -State completed -ExitCode 0
 }
 
 function Stop-Installer {
@@ -579,13 +574,13 @@ function Install-ClaudeCli {
 # typing `flujo`. Writes a tiny launcher to a bin dir on the user's PATH, with
 # the chosen install location baked in.
 function Register-FlujoCommand {
-    param([string]$AppDir)
+    param([Parameter(Mandatory)] [string]$InstallDir)
 
     $binDir = Join-Path $env:LOCALAPPDATA 'FLUJO-cli'
     New-Item -ItemType Directory -Force -Path $binDir | Out-Null
 
     $launcher = Join-Path $binDir 'flujo.cmd'
-    $cmd = Get-LauncherContent -AppDir $AppDir -NodeDirectory $script:ManagedNodeDirectory
+    $cmd = Get-LauncherContent -InstallDir $InstallDir -NodeDirectory $script:ManagedNodeDirectory
     # OEM encoding matches the codepage cmd.exe reads .cmd files in (handles
     # non-ASCII characters in the install path correctly).
     Set-Content -LiteralPath $launcher -Value $cmd -Encoding Oem
@@ -608,17 +603,16 @@ function Register-FlujoCommand {
 
 # Create a Desktop shortcut that launches FLUJO via the 'flujo' launcher.
 function Add-DesktopShortcut {
-    param([string]$Launcher, [string]$AppDir)
+    param([string]$Launcher, [string]$InstallDir, [string]$IconPath)
     try {
         $desktop = [Environment]::GetFolderPath('Desktop')
         $lnkPath = Join-Path $desktop 'FLUJO.lnk'
         $wsh = New-Object -ComObject WScript.Shell
         $sc = $wsh.CreateShortcut($lnkPath)
         $sc.TargetPath = $Launcher
-        $sc.WorkingDirectory = $AppDir
+        $sc.WorkingDirectory = $InstallDir
         $sc.Description = 'Start FLUJO'
-        $icon = Join-Path $AppDir 'public\favicon.ico'
-        if (Test-Path -LiteralPath $icon) { $sc.IconLocation = $icon }
+        if ($IconPath -and (Test-Path -LiteralPath $IconPath)) { $sc.IconLocation = $IconPath }
         $sc.Save()
         Write-Ok "Desktop shortcut created: $lnkPath"
     } catch {
@@ -627,11 +621,13 @@ function Add-DesktopShortcut {
 }
 
 # Record what this install did, so scripts\uninstall.ps1 can cleanly reverse it.
-# Stored in the FLUJO-cli bin dir (NOT inside $AppDir, which the uninstaller
+# Stored in the FLUJO-cli bin dir (NOT inside $InstallDir, which the uninstaller
 # deletes) so it survives folder reinstalls and is readable after the app is gone.
 function Write-InstallManifest {
     param(
-        [string]$AppDir,
+        [string]$InstallDir,
+        [string]$PackageVersion,
+        [string]$PackageSource,
         [object[]]$Prereqs,
         [bool]$DesktopShortcut,
         [bool]$ExecutionPolicyChanged,
@@ -641,8 +637,8 @@ function Write-InstallManifest {
         $binDir = Join-Path $env:LOCALAPPDATA 'FLUJO-cli'
         New-Item -ItemType Directory -Force -Path $binDir | Out-Null
 
-        $manifest = ConvertTo-InstallManifest -AppDir $AppDir -BinDir $binDir `
-            -Branch $Branch -RepoUrl $RepoUrl -Revision $installedRevision -Prerequisites $Prereqs `
+        $manifest = ConvertTo-InstallManifest -InstallDir $InstallDir -BinDir $binDir `
+            -PackageVersion $PackageVersion -PackageSource $PackageSource -Prerequisites $Prereqs `
             -DesktopShortcut $DesktopShortcut -ExecutionPolicyChanged $ExecutionPolicyChanged `
             -ClaudeCli $ClaudeCli
 
@@ -753,19 +749,27 @@ if ([string]::IsNullOrWhiteSpace($InstallDir)) {
 # Expand any environment variables the user may have typed (e.g. %USERPROFILE%).
 $InstallDir = Resolve-InstallDirectory -RequestedPath $InstallDir -DefaultPath $defaultDir
 $targetPathExists = Test-Path -LiteralPath $InstallDir
+$targetEntries = if ($targetPathExists) { @(Get-ChildItem -LiteralPath $InstallDir -Force | ForEach-Object { $_.Name }) } else { @() }
+$previousPackage = Get-InstalledFlujoPackage -InstallDirectory $InstallDir
 $targetGitExists = Test-Path -LiteralPath (Join-Path $InstallDir '.git')
-if ($targetGitExists) { Assert-InstallerRepository }
-$targetDirectoryEmpty = $targetPathExists -and `
-    -not [bool](Get-ChildItem -LiteralPath $InstallDir -Force | Select-Object -First 1)
-$installIntent = Get-InstallIntent -InstallDirectory $InstallDir `
-    -PathExists $targetPathExists -GitDirectoryExists $targetGitExists `
-    -DirectoryIsEmpty $targetDirectoryEmpty -RepositoryVerified $targetGitExists
-if (-not $installIntent.CanProceed) {
-    throw "Cannot install into '$InstallDir': $($installIntent.Reason). Choose a new folder or an existing FLUJO Git checkout."
+$sourceCheckoutVerified = $false
+if ($targetGitExists -and -not $previousPackage) {
+    $gitConfig = [string](Get-Content -LiteralPath (Join-Path $InstallDir '.git\config') -Raw -ErrorAction SilentlyContinue)
+    $checkoutPackageName = ''
+    try { $checkoutPackageName = (Get-Content -LiteralPath (Join-Path $InstallDir 'package.json') -Raw | ConvertFrom-Json).name } catch { }
+    $sourceCheckoutVerified = Test-FlujoSourceCheckout -OriginUrl (Get-GitOriginUrl -ConfigText $gitConfig) -PackageName $checkoutPackageName
 }
-Write-Ok "Installing into: $InstallDir ($($installIntent.Action.ToLowerInvariant()))"
-if ($isReleaseRef) { Write-Ok "Stable release channel: $Branch (pinned release tag)" }
-else { Write-Warn2 "Development channel: $Branch (moving source; may contain unreleased changes). Use a versioned setup.exe for a stable release." }
+$installIntent = Get-InstallIntent -InstallDirectory $InstallDir -PathExists $targetPathExists `
+    -DirectoryIsEmpty ($targetPathExists -and $targetEntries.Count -eq 0) -PackageInstalled ([bool]$previousPackage) `
+    -OnlyAppFolder ($targetEntries.Count -gt 0 -and @($targetEntries | Where-Object { $_ -ine 'app' }).Count -eq 0) `
+    -GitDirectoryExists $targetGitExists -SourceCheckoutVerified $sourceCheckoutVerified
+if (-not $installIntent.CanProceed) {
+    throw "Cannot install into '$InstallDir': $($installIntent.Reason). Choose a new or empty folder, or the folder of an existing FLUJO installation."
+}
+Write-Ok "Installing into: $InstallDir ($($installIntent.Action.ToLowerInvariant()); $($installIntent.Reason.ToLowerInvariant()))"
+if ($env:FLUJO_PACKAGE_DIR) { Write-Ok "Package files: $env:FLUJO_PACKAGE_DIR" }
+elseif ($packageRequest.Pinned) { Write-Ok "FLUJO version: $($packageRequest.Version)" }
+else { Write-Ok 'FLUJO version: the latest release' }
 
 Write-InstallerStage -Name 'preflight'
 try {
@@ -803,7 +807,7 @@ if (-not $startAfter) {
     } elseif ($env:FLUJO_START -in @('0', 'false', 'no')) {
         $startAfter = $false
     } else {
-        $startAnswer = Read-Host "Start FLUJO after building? (Y/n)"
+        $startAnswer = Read-Host "Start FLUJO after installing? (Y/n)"
         $startAfter = -not ($startAnswer -match '^\s*(n|no)\s*$')
     }
 }
@@ -895,67 +899,92 @@ $npmVersion = (& npm --version 2>$null)
 Write-Ok "Network clients: Node.js $($nodeResult.Version); npm $npmVersion; Node system CA support=$supportsSystemCa"
 
 # ---------------------------------------------------------------------------
-# 3. Clone or update the repository.
+# 3. Decide which FLUJO release to install, before anything running is stopped.
 # ---------------------------------------------------------------------------
-if (Test-Path (Join-Path $InstallDir '.git')) {
-    Update-InstallerRepository
+if ($env:FLUJO_PACKAGE_DIR) {
+    $packageFiles = Get-FlujoPackageFiles -Directory $env:FLUJO_PACKAGE_DIR
+    $targetVersion = $packageFiles.Version
+    $packageSpecs = $packageFiles.Files
+    $packageSource = 'files'
 } else {
-    $parent = Split-Path -Parent $InstallDir
-    if ($parent -and -not (Test-Path $parent)) {
-        New-Item -ItemType Directory -Force -Path $parent | Out-Null
-    }
-    Install-InstallerRepository
+    $targetVersion = Resolve-FlujoPackageVersion -Spec $packageRequest.Spec
+    $packageSpecs = @("flujo-ai@$targetVersion")
+    $packageSource = 'npm'
 }
-$installedRevision = Read-InstallerGit @('rev-parse', 'HEAD')
-if ($env:FLUJO_REVISION -and $installedRevision -cne $env:FLUJO_REVISION.ToLowerInvariant()) { throw 'The cloned source does not match the installer revision. Installation stopped before building or registration.' }
-Write-Ok "Installed source: $Branch at $installedRevision"
+if ($packageRequest.Pinned -and -not $env:FLUJO_PACKAGE_DIR -and $targetVersion -cne $packageRequest.Version) {
+    throw "npm offered flujo-ai $targetVersion instead of the requested $($packageRequest.Version)."
+}
+# Earlier releases keep their data in ~/.flujo when started as a package, not
+# in this install folder, so FLUJO would start without the data found here.
+# Package files built from the source under test are checked after installing.
+if ($packageSource -eq 'npm' -and (Compare-FlujoVersion -First $targetVersion -Second $MinimumPackageVersion) -lt 0) {
+    throw "FLUJO $targetVersion is older than $MinimumPackageVersion, the first release this installer can set up. Run setup again once $MinimumPackageVersion or newer is released, or use flujo-setup.exe from https://github.com/mario-andreschak/FLUJO/releases/latest."
+}
+# An older release may not read data a newer one wrote. Updating is always
+# possible; going back needs a backup restore into a new folder instead.
+if ($previousPackage -and (Compare-FlujoVersion -First $targetVersion -Second $previousPackage.Version) -lt 0) {
+    throw "This folder has FLUJO $($previousPackage.Version), which is newer than $targetVersion from this setup. Download the latest setup from https://github.com/mario-andreschak/FLUJO/releases/latest to update."
+}
+Write-Ok "Installing FLUJO $targetVersion$(if ($previousPackage) { " (replaces $($previousPackage.Version))" })"
 
 # ---------------------------------------------------------------------------
-# 4. Install dependencies and build.
+# 4. Install the ready-made package into app\ and download the browser.
 # ---------------------------------------------------------------------------
-Push-Location $InstallDir
+$parent = Split-Path -Parent $InstallDir
+if ($parent -and -not (Test-Path -LiteralPath $parent)) {
+    New-Item -ItemType Directory -Force -Path $parent | Out-Null
+}
+# A running FLUJO and the tool servers it started hold files open, and Windows
+# then refuses to replace them (issue #1283). Stop them first; the package
+# stage retries a transient lock twice.
+Stop-FlujoInstallProcesses -InstallDir $InstallDir
+Install-FlujoPackage -AppDir (Join-Path $InstallDir 'app') -Specs $packageSpecs
+$installedPackage = Get-InstalledFlujoPackage -InstallDirectory $InstallDir
+if (-not $installedPackage) { throw 'npm finished, but app\node_modules\flujo-ai is missing. Run setup again.' }
+if ($installedPackage.Version -cne $targetVersion) { throw "npm installed flujo-ai $($installedPackage.Version) instead of $targetVersion. Run setup again." }
+if (-not (Test-Path -LiteralPath (Join-Path $installedPackage.Directory '.next\BUILD_ID'))) {
+    throw 'The installed FLUJO package has no finished build (.next\BUILD_ID). Run setup again.'
+}
+# The launcher keeps data in this folder through FLUJO_DEFAULT_DATA_DIR. Stop
+# before registration if the package cannot do that; an earlier FLUJO here keeps working.
+if (-not (Select-String -LiteralPath (Join-Path $installedPackage.Directory 'scripts\bootstrap-directory.mjs') -SimpleMatch 'FLUJO_DEFAULT_DATA_DIR' -Quiet -ErrorAction SilentlyContinue)) {
+    throw "FLUJO $($installedPackage.Version) cannot keep its data in the install folder. Run setup again once a newer release is out."
+}
+Write-Ok "FLUJO $($installedPackage.Version) is installed in $(Join-Path $InstallDir 'app')"
+
+$browserEnvironment = $installerEnvironment.Clone()
+$browserEnvironment['FLUJO_SKIP_PATCHRIGHT_DOWNLOAD'] = '0'
+$browserEnvironment['FLUJO_INSTALL_RESULT_FILE'] = $script:InstallerResultPath
+Push-Location -LiteralPath $installedPackage.Directory
 try {
-    # Keep every dependency lifecycle enabled, but defer only the browser
-    # workspace's managed download so it can be diagnosed and retried separately.
-    $dependencyEnvironment = $installerEnvironment.Clone()
-    $dependencyEnvironment['FLUJO_SKIP_PATCHRIGHT_DOWNLOAD'] = '1'
-    # An update over a running FLUJO used to fail here on files it held open
-    # (issue #1283). Stop it first, and retry a transient lock twice.
-    Stop-FlujoInstallProcesses -InstallDir $InstallDir
-    Invoke-InstallerCommand -Stage 'npm-dependencies' -Command 'npm' -Arguments @('ci', '--include=dev') -Environment $dependencyEnvironment -LockRetries 2
-
-    $browserEnvironment = $installerEnvironment.Clone()
-    $browserEnvironment['FLUJO_SKIP_PATCHRIGHT_DOWNLOAD'] = '0'
-    $browserEnvironment['FLUJO_INSTALL_RESULT_FILE'] = $script:InstallerResultPath
     Invoke-InstallerCommand -Stage 'patchright-chromium' -Command 'node' -Arguments @('mcp-servers/browser/scripts/install-browser.mjs') -Environment $browserEnvironment
-
-    Invoke-InstallerCommand -Stage 'build' -Command 'npm' -Arguments @('run', 'build') -Environment $installerEnvironment -LockRetries 1
-    Invoke-InstallerCommand -Stage 'validation' -Command 'npm' -Arguments @('run', 'validate:mcp-release') -Environment $installerEnvironment
-    Write-Ok "Build complete."
-
-    Write-InstallerStage -Name 'registration'
-    # Register the global 'flujo' command (works from any folder).
-    $flujoLauncher = Register-FlujoCommand -AppDir $InstallDir
-    if ($makeShortcut) {
-        Add-DesktopShortcut -Launcher $flujoLauncher -AppDir $InstallDir
-    }
-
-    # Record everything we did, so scripts\uninstall.ps1 can reverse it precisely.
-    Write-InstallManifest -AppDir $InstallDir -Prereqs $prereqResults `
-        -DesktopShortcut $makeShortcut -ExecutionPolicyChanged $policyChanged `
-        -ClaudeCli $claudeCliResult
-    Write-InstallerStage -Name 'registration' -State completed -ExitCode 0
-
-    if ($startAfter) {
-        Write-Step "Starting FLUJO (npm start) - open http://localhost:4200"
-        Start-Process 'http://localhost:4200'
-        npm start
-    } else {
-        Write-Host "`nDone! Start FLUJO from any folder by typing:" -ForegroundColor Green
-        Write-Host "    flujo" -ForegroundColor Green
-        Write-Host "(in a new terminal). Then open http://localhost:4200" -ForegroundColor Green
-    }
-}
-finally {
+} finally {
     Pop-Location
+}
+
+# ---------------------------------------------------------------------------
+# 5. Register the 'flujo' command, then tidy up after an earlier setup.
+# ---------------------------------------------------------------------------
+Write-InstallerStage -Name 'registration'
+$flujoLauncher = Register-FlujoCommand -InstallDir $InstallDir
+if ($makeShortcut) {
+    Add-DesktopShortcut -Launcher $flujoLauncher -InstallDir $InstallDir -IconPath (Join-Path $installedPackage.Directory 'public\favicon.ico')
+}
+# Record everything we did, so scripts\uninstall.ps1 can reverse it precisely.
+Write-InstallManifest -InstallDir $InstallDir -PackageVersion $installedPackage.Version -PackageSource $packageSource `
+    -Prereqs $prereqResults -DesktopShortcut $makeShortcut -ExecutionPolicyChanged $policyChanged `
+    -ClaudeCli $claudeCliResult
+Write-InstallerStage -Name 'registration' -State completed -ExitCode 0
+
+if ((Test-Path -LiteralPath (Join-Path $InstallDir '.git')) -or (Test-Path -LiteralPath (Join-Path $InstallDir '.flujo-retire-source.json'))) {
+    Invoke-SourceCheckoutRetirement -PackageDirectory $installedPackage.Directory
+}
+
+if ($startAfter) {
+    Write-Step 'Starting FLUJO - your browser opens http://localhost:4200'
+    & $flujoLauncher
+} else {
+    Write-Host "`nDone! Start FLUJO from any folder by typing:" -ForegroundColor Green
+    Write-Host "    flujo" -ForegroundColor Green
+    Write-Host "(in a new terminal). Then open http://localhost:4200" -ForegroundColor Green
 }

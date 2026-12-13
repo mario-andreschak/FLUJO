@@ -142,11 +142,16 @@ test('options name exactly one artifact for each shipped form', () => {
   assert.deepEqual(parseOptions(['--form', 'npm', '--pack', '--from', 'npm:latest']),
     { form: 'npm', keep: false, report: undefined, node: undefined, pack: true, tarballs: undefined, from: { kind: 'npm', value: 'latest' } });
   assert.equal(parseOptions(['--form', 'npm', '--tarballs', abs('release')]).tarballs, abs('release'));
+  // The Windows installer leaves an installed package behind (#1777).
+  const installed = parseOptions(['--form', 'npm', '--app-root', abs('FLUJO fresh install/app/node_modules/flujo-ai'), '--from', 'npm:latest']);
+  assert.equal(installed.appRoot, abs('FLUJO fresh install/app/node_modules/flujo-ai'));
+  assert.equal(installed.pack, false);
   assert.equal(parseOptions(['--form', 'checkout', '--app-root', abs('FLUJO fresh install'), '--from', 'npm:3.48.10']).from.value, '3.48.10');
   assert.equal(parseOptions(['--form', 'docker', '--image', `sha256:${'a'.repeat(64)}`, '--from', 'image:ghcr.io/mario-andreschak/flujo:latest']).from.kind, 'image');
   assert.deepEqual(parseOptions(['--help']), { help: true });
   for (const bad of [
     [], ['--form', 'zip'], ['--form', 'npm'], ['--form', 'npm', '--pack', '--tarballs', abs('x')],
+    ['--form', 'npm', '--pack', '--app-root', abs('x')], ['--form', 'npm', '--app-root', 'relative'],
     ['--form', 'npm', '--tarballs', 'relative'], ['--form', 'checkout'], ['--form', 'checkout', '--app-root', 'relative'],
     ['--form', 'docker'], ['--form', 'docker', '--image', 'Bad Image'], ['--form', 'docker', '--image', 'flujo', '--from', 'npm:latest'],
     ['--form', 'npm', '--pack', '--from', 'image:flujo'], ['--form', 'npm', '--pack', '--from', 'npm:^3'],

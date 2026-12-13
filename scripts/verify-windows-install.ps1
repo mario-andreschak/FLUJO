@@ -1,6 +1,8 @@
 # Destructive installation effects are confined to an ephemeral hosted runner.
 # This deliberately runs the compiled wizard, its embedded PowerShell 5.1
-# installer, real Git/npm/browser downloads, production build and launcher.
+# installer, the real package install and browser download, and the launcher.
+# EXPECTED_FLUJO_VERSION, when set, is the release the setup must install;
+# FLUJO_PACKAGE_DIR, when set, is passed through to install those files.
 [CmdletBinding()]
 param([switch]$BootstrapNode, [switch]$ExistingOutdatedNode)
 $ErrorActionPreference = 'Stop'
@@ -41,6 +43,21 @@ $result = [ordered]@{
     nodeBootstrapPassed = $false
     existingOutdatedNodeRequested = [bool]$ExistingOutdatedNode
     existingOutdatedNodePreserved = $false
+    earlierSetupMigrated = $false
+}
+$packageDir = Join-Path $target 'app\node_modules\flujo-ai'
+# A release tag's setup installs exactly that release.
+# Package files from FLUJO_PACKAGE_DIR install the version their manifest names.
+$expectedVersion = if ($env:EXPECTED_FLUJO_VERSION) { $env:EXPECTED_FLUJO_VERSION }
+    elseif ($env:FLUJO_PACKAGE_DIR) { [string](Get-Content -LiteralPath (Join-Path $env:FLUJO_PACKAGE_DIR 'manifest.json') -Raw | ConvertFrom-Json).version }
+    elseif ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME.Substring(1) }
+    else { '' }
+function Read-InstalledVersion([string]$PackageDirectory) {
+    return [string](Get-Content -LiteralPath (Join-Path $PackageDirectory 'package.json') -Raw | ConvertFrom-Json).version
+}
+function Invoke-Setup([string]$Directory, [string]$LogName, [string[]]$Extra = @()) {
+    $arguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-') + $Extra + @("/DIR=`"$Directory`"", "/LOG=`"$evidence\$LogName`"")
+    return Start-Process -FilePath $installer -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
 }
 if ($env:EXPECTED_INSTALLER_SHA256 -and $result.installerSha256 -cne $env:EXPECTED_INSTALLER_SHA256) {
     throw 'Downloaded installer differs from the compiler artifact digest.'
@@ -91,16 +108,24 @@ try {
         }
         if ((Get-Command node -CommandType Application).Source -ine $oldNodeExecutable) { throw 'Older Node was not selected before setup.' }
     }
-    $setup = Start-Process -FilePath $installer -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/TASKS=desktopicon', "/DIR=`"$target`"", "/LOG=`"$evidence\setup.log`"") -WindowStyle Hidden -Wait -PassThru
+    $setup = Invoke-Setup -Directory $target -LogName 'setup.log' -Extra @('/TASKS=desktopicon')
     $result.installerExitCode = $setup.ExitCode
     if ($setup.ExitCode -ne 0) { throw "Compiled installer exited $($setup.ExitCode)." }
     $manifest = Get-Content -LiteralPath (Join-Path $cli 'install-manifest.json') -Raw | ConvertFrom-Json
-    $installedRevision = git -C $target rev-parse HEAD
-    if ($installedRevision -cne $env:GITHUB_SHA -or $manifest.revision -cne $env:GITHUB_SHA) {
-        throw 'Installed checkout or manifest does not match the compiled source revision.'
+    $installedVersion = Read-InstalledVersion $packageDir
+    if ($manifest.schema -ne 2 -or $manifest.packageVersion -cne $installedVersion -or $manifest.installDir -cne $target) {
+        throw "The install manifest does not describe the installed package (manifest $($manifest.packageVersion), installed $installedVersion)."
     }
+    if ($expectedVersion -and $installedVersion -cne $expectedVersion) {
+        throw "Setup installed FLUJO $installedVersion instead of $expectedVersion."
+    }
+    # The ready-made package is installed; nothing is cloned or built here (#1777).
+    foreach ($built in @('.git', 'node_modules', '.next', 'src')) {
+        if (Test-Path -LiteralPath (Join-Path $target $built)) { throw "Setup left $built in the install folder: it cloned or built instead of installing the package." }
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $packageDir '.next\BUILD_ID'))) { throw 'The installed package has no finished build.' }
     $log = Get-Content -LiteralPath (Join-Path $cli 'install.log') -Raw
-    foreach ($stage in @('repository', 'npm-dependencies', 'patchright-chromium', 'build', 'validation', 'registration')) {
+    foreach ($stage in @('package', 'patchright-chromium', 'registration')) {
         if ($log -notmatch "\[FLUJO_INSTALL_STAGE\] name=$stage state=completed exit=0") { throw "Incomplete installer stage: $stage" }
     }
     $shortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) 'FLUJO.lnk'
@@ -116,24 +141,24 @@ try {
         $result.nodeBootstrapPassed = $true
     }
     $result.installPassed = $true
-    $result.installedRevision = $installedRevision
+    $result.installedVersion = $installedVersion
     $result.installSeconds = [Math]::Round(((Get-Date) - $started).TotalSeconds, 1)
     Copy-Item -LiteralPath (Join-Path $cli 'install.log') -Destination (Join-Path $evidence 'first-install.log')
-    $userData = Join-Path $target 'userdata'
+    $userData = Join-Path $target 'workspaces\default-workspace\userdata'
     New-Item -ItemType Directory -Force -Path $userData | Out-Null
     $sentinel = Join-Path $userData 'installer-acceptance.txt'
     Set-Content -LiteralPath $sentinel -Value 'Keep existing user data' -Encoding utf8
-    # A second execution must safely update the actual installed checkout.
-    $rerun = Start-Process -FilePath $installer -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/TASKS=desktopicon', "/DIR=`"$target`"", "/LOG=`"$evidence\rerun-setup.log`"") -WindowStyle Hidden -Wait -PassThru
+    # A second execution must safely update the actual installed package.
+    $rerun = Invoke-Setup -Directory $target -LogName 'rerun-setup.log' -Extra @('/TASKS=desktopicon')
     $result.rerunExitCode = $rerun.ExitCode
     if ($rerun.ExitCode -ne 0) {
         $installError = Join-Path $cli 'install-error.txt'
         $reason = if (Test-Path -LiteralPath $installError) { (Get-Content -LiteralPath $installError -Raw).Trim() } else { 'no install-error.txt was written' }
         throw "Rerunning the installed version failed: setup exited $($rerun.ExitCode). $reason"
     }
-    $rerunRevision = git -C $target rev-parse HEAD
-    if ($rerunRevision -cne $env:GITHUB_SHA) {
-        throw "Rerunning the installed version changed its source revision from $env:GITHUB_SHA to $rerunRevision."
+    $rerunVersion = Read-InstalledVersion $packageDir
+    if ($rerunVersion -cne $installedVersion) {
+        throw "Rerunning the installed version changed it from $installedVersion to $rerunVersion."
     }
     $result.rerunPassed = $true
     if ((Get-Content -LiteralPath $sentinel -Raw).Trim() -cne 'Keep existing user data') {
@@ -154,8 +179,8 @@ try {
     New-Item -ItemType Directory -Path $unrelated | Out-Null
     $unrelatedFile = Join-Path $unrelated 'keep.txt'
     Set-Content -LiteralPath $unrelatedFile -Value 'Do not change this file' -Encoding utf8
-    $refusal = Start-Process -FilePath $installer -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/DIR=`"$unrelated`"", "/LOG=`"$evidence\refused-directory-setup.log`"") -WindowStyle Hidden -Wait -PassThru
-    if ($refusal.ExitCode -eq 0 -or (Get-Content -LiteralPath $unrelatedFile -Raw).Trim() -cne 'Do not change this file' -or (Test-Path -LiteralPath (Join-Path $unrelated '.git'))) {
+    $refusal = Invoke-Setup -Directory $unrelated -LogName 'refused-directory-setup.log'
+    if ($refusal.ExitCode -eq 0 -or (Get-Content -LiteralPath $unrelatedFile -Raw).Trim() -cne 'Do not change this file' -or (Test-Path -LiteralPath (Join-Path $unrelated 'app'))) {
         throw 'Setup did not safely refuse unrelated user files.'
     }
     $result.unrelatedDirectoryRefused = $true
@@ -172,9 +197,49 @@ try {
         Start-Sleep -Seconds 2
     } while ((Get-Date) -lt $deadline)
     if (-not $response -or $response.StatusCode -ne 200) { throw 'Installed application did not become ready.' }
-    & $browserNode scripts/verify-windows-install-browser.mjs $target $evidence
+    & $browserNode scripts/verify-windows-install-browser.mjs $packageDir $evidence
     if ($LASTEXITCODE) { throw 'Installed browser startup acceptance failed.' }
     $result.launchPassed = $true
+    & taskkill /PID $server.Id /T /F | Out-Null
+
+    # An install folder from an earlier setup is a FLUJO source checkout that
+    # also holds the owner's data. Setup switches it to the package, keeps the
+    # data and removes the old program files (#1777).
+    $earlier = Join-Path $env:RUNNER_TEMP 'FLUJO earlier setup'
+    $repository = 'https://github.com/mario-andreschak/FLUJO.git'
+    $tag = ((git ls-remote --tags --refs --sort=-v:refname $repository 'v*' | Select-Object -First 1) -split 'refs/tags/')[1]
+    if ($LASTEXITCODE -or -not $tag) { throw 'Could not find the newest FLUJO release tag.' }
+    $template = Join-Path $env:RUNNER_TEMP 'earlier-setup-template'
+    New-Item -ItemType Directory -Force -Path (Join-Path $template 'info') | Out-Null
+    [IO.File]::WriteAllText((Join-Path $template 'info\sparse-checkout'), "/*`n!/githubpages/`n/githubpages/oauth/client-metadata.json`n", (New-Object System.Text.UTF8Encoding $false))
+    # The same clone earlier setups made, so the folder looks exactly like theirs.
+    git clone --filter=blob:none "--template=$template" -c core.sparseCheckout=true -c core.sparseCheckoutCone=false -b $tag $repository $earlier
+    if ($LASTEXITCODE) { throw "Could not clone FLUJO $tag as an earlier setup did." }
+    $earlierData = Join-Path $earlier 'workspaces\default-workspace\db\installer-acceptance.json'
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $earlierData) | Out-Null
+    Set-Content -LiteralPath $earlierData -Value '{"keep":"the earlier data"}' -Encoding utf8
+    Set-Content -LiteralPath (Join-Path $earlier '.env.local') -Value 'FLUJO_ACCEPTANCE_SETTING=kept' -Encoding utf8
+    foreach ($output in @('node_modules\next\package.json', '.next\BUILD_ID')) {
+        $file = Join-Path $earlier $output
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $file) | Out-Null
+        Set-Content -LiteralPath $file -Value 'build output of the earlier setup' -Encoding utf8
+    }
+    $migration = Invoke-Setup -Directory $earlier -LogName 'earlier-setup.log'
+    Copy-Item -LiteralPath (Join-Path $cli 'install.log') -Destination (Join-Path $evidence 'earlier-setup-install.log')
+    if ($migration.ExitCode -ne 0) { throw "Setup over the folder of an earlier setup ($tag) exited $($migration.ExitCode)." }
+    if ((Get-Content -LiteralPath $earlierData -Raw).Trim() -cne '{"keep":"the earlier data"}' -or
+        (Get-Content -LiteralPath (Join-Path $earlier '.env.local') -Raw).Trim() -cne 'FLUJO_ACCEPTANCE_SETTING=kept') {
+        throw 'Switching an earlier setup to the package lost its data or settings.'
+    }
+    if ((Read-InstalledVersion (Join-Path $earlier 'app\node_modules\flujo-ai')) -cne $installedVersion) { throw 'The folder of the earlier setup did not get the package.' }
+    foreach ($program in @('.git', 'src', 'package.json', 'node_modules', '.next', 'mcp-servers\bash')) {
+        if (Test-Path -LiteralPath (Join-Path $earlier $program)) { throw "The program files of the earlier setup were not removed: $program" }
+    }
+    if ((Get-Content -LiteralPath (Join-Path $cli 'install.log') -Raw) -notmatch 'RETIRE_RESULT \{"state":"retired"') {
+        throw 'Setup did not report removing the program files of the earlier setup.'
+    }
+    $result.earlierSetupTag = $tag
+    $result.earlierSetupMigrated = $true
 } finally {
     if ($requiresPrivateNode) {
         [Environment]::SetEnvironmentVariable('Path', $savedMachinePath, 'Machine')

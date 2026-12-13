@@ -19,7 +19,10 @@ relative override fails before loading dotenv. Without the override, the npm
 entry point uses `~/.flujo`, and the Next launcher uses its working directory
 (or `/app/data` in a container). The override selects environment settings only;
 set `FLUJO_DATA_DIR` and `FLUJO_LOCAL_INSTANCE_DIR` separately when isolating an
-embedded instance's data and discovery records. Supply a clean child environment
+embedded instance's data and discovery records. `FLUJO_DEFAULT_DATA_DIR` (an
+absolute directory) replaces only the `~/.flujo` data default: a
+`FLUJO_DATA_DIR` from the environment or the dotenv files still wins. The
+Windows installer sets it and `FLUJO_BOOTSTRAP_DIR` to its install folder. Supply a clean child environment
 as well: this option does not clear already inherited credentials or settings.
 Keep data and discovery directories outside the package's `public` and
 `.next/static` folders; native launchers reject direct or aliased locations there.
