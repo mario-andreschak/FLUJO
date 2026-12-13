@@ -1,5 +1,5 @@
 import type { ToolDefinition } from '../types';
-import type { EmitFn, ExecutionEvent } from '@/shared/types/execution/events';
+import type { EmitFn, RawExecutionEvent } from '@/shared/types/execution/events';
 import { cancelToolCall } from '../toolCancelRegistry';
 
 /**
@@ -69,7 +69,7 @@ export function offersHandBackTools(conversationId: string | undefined): boolean
 
 /** Records the newest progress of a running call, for the note and for `wait_tool_call`. */
 export function withHandBackProgress(conversationId: string, emit: EmitFn): EmitFn {
-  return (event: ExecutionEvent) => {
+  return (event: RawExecutionEvent) => {
     if (event.type === 'tool:progress' && event.message) {
       const call = calls.get(conversationId)?.get(event.toolCallId);
       if (call) {
