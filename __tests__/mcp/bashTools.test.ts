@@ -12,7 +12,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { spawn as spawnPty, type IPty } from '@lydell/node-pty';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { itWithRealShell, requireRealShellResult } from '../helpers/childProcessCapability';
-import { waitForCalls } from '../helpers/waitFor';
+import { waitForCalls, waitUntil } from '../helpers/waitFor';
 
 jest.mock('node:child_process', () => {
   const actual = jest.requireActual<typeof import('node:child_process')>('node:child_process');
@@ -1082,9 +1082,8 @@ describe('bash run hands a long command back to its caller', () => {
       const result = parse(await bashCallTool('run', { command: 'hangs', shell: 'pwsh', yieldAfter: 0.05, timeout: 0.2 }, undefined, owner));
       expect(result).toEqual(expect.objectContaining({ running: true, timeoutMs: 200 }));
       expect(String(result.hint)).toContain('still killed after its 0.2s timeout');
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      const status = parse(await bashCallTool('status', { sessionId: result.sessionId as string }, undefined, owner));
-      expect(String(status.output)).toContain('[killed after 0.2s timeout]');
+      const output = async () => String(parse(await bashCallTool('status', { sessionId: result.sessionId as string }, undefined, owner)).output);
+      await waitUntil(async () => (await output()).includes('[killed after 0.2s timeout]'), { waitingFor: 'the timeout to kill the handed-back command' });
     });
   });
 
