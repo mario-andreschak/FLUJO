@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Accordion, AccordionDetails, AccordionSummary, Box, Button, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { serverIsUsable } from '@/shared/config/mcpIdleClose';
 
 interface JourneyServer {
   name: string;
@@ -28,6 +29,7 @@ export default function McpAgentJourney({ servers, onConnect, onInspect, onDismi
   const enabledServers = servers.filter((server) => !server.disabled);
   const selectedServer = enabledServers.find((server) => server.name === selectedName)
     ?? enabledServers.find((server) => server.status === 'connected')
+    ?? enabledServers.find((server) => serverIsUsable(server))
     ?? enabledServers[0];
 
   return (
@@ -56,7 +58,8 @@ export default function McpAgentJourney({ servers, onConnect, onInspect, onDismi
               )}
               <Typography variant="caption" color="text.secondary" role="status">
                 {!selectedServer ? t('mcp.journey.noApp')
-                  : selectedServer.status === 'connected' ? t('mcp.journey.connected') : t('mcp.journey.unverified')}
+                  : selectedServer.status === 'connected' ? t('mcp.journey.connected')
+                    : serverIsUsable(selectedServer) ? t('mcp.journey.startsOnUse') : t('mcp.journey.unverified')}
               </Typography>
               <Button onClick={() => selectedServer && onInspect(selectedServer.name)} disabled={!selectedServer} variant="outlined">
                 {t('mcp.journey.inspect')}

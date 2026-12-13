@@ -292,7 +292,7 @@ export const ProcessNodePropertiesModal = ({
 
   const resourceServerNames = useMemo(() => [...new Set(
     connectedMcpNodes
-      .filter((connected) => serverIsUsable({ status: connected.status }))
+      .filter((connected) => serverIsUsable(connected))
       .map((connected) => connected.serverName),
   )], [connectedMcpNodes]);
   const resourceSuggestionsOff = !open || resourceServerNames.length === 0;

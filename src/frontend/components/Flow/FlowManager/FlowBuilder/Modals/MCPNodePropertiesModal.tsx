@@ -46,6 +46,7 @@ import type { FlowAuthoringMode } from '@/utils/shared/flowAuthoringProfile';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import MCPNodeToolList from './MCPNodeToolList';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import { serverIsUsable } from '@/shared/config/mcpIdleClose';
 
 const logger = createLogger('frontend/components/Flow/FlowManager/FlowBuilder/Modals/MCPNodePropertiesModal');
 
@@ -347,7 +348,9 @@ export const MCPNodePropertiesModal = ({
         {selectedServerConfig && (
           <Chip
             size="small"
-            label={selectedServerConfig.status || 'disconnected'}
+            label={selectedServerConfig.status === 'disconnected' && serverIsUsable(selectedServerConfig)
+              ? t('mcp.status.startsOnUse')
+              : selectedServerConfig.status || 'disconnected'}
             color={selectedServerConfig.status === 'connected' ? 'success' : 'default'}
             sx={{ ml: 1 }}
           />
@@ -375,7 +378,7 @@ export const MCPNodePropertiesModal = ({
         <Alert severity="info">{t('flows.mcpNode.connectForTools')}</Alert>
       ) : (
         <>
-          {selectedServerConfig?.status !== 'connected' && (
+          {!serverIsUsable(selectedServerConfig ?? {}) && (
             <Alert
               severity="warning"
               sx={{ mb: 2 }}
@@ -412,7 +415,7 @@ export const MCPNodePropertiesModal = ({
             </Alert>
           ) : mcpTools.length === 0 ? (
             <Typography color="text.secondary" sx={{ py: 3 }}>
-              {selectedServerConfig?.status === 'connected'
+              {serverIsUsable(selectedServerConfig ?? {})
                 ? t('flows.mcpNode.noTools')
                 : t('flows.mcpNode.connectForTools')}
             </Typography>

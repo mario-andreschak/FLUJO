@@ -60,7 +60,8 @@ describe('first MCP-to-agent navigation', () => {
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Saved app to inspect' }));
     expect(screen.queryByRole('option', { name: 'disabled' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('option', { name: 'saved' }));
-    expect(screen.getByRole('status')).toHaveTextContent('connection is not currently verified');
+    // Switched on but not running: it starts on its next use (#1776), no failure to inspect.
+    expect(screen.getByRole('status')).toHaveTextContent('Not running right now. It starts when an agent or a tool test uses it.');
     fireEvent.click(screen.getByRole('button', { name: 'Inspect and test tools' }));
     expect(onInspect).toHaveBeenLastCalledWith('saved');
 

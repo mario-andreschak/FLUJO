@@ -21,6 +21,7 @@ import { PromptBuilderRef } from '@/frontend/components/shared/PromptBuilder';
 import { mcpService } from '@/frontend/services/mcp';
 import { MCPResource, MCPResourceTemplate } from '@/shared/types/mcp';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { serverIsUsable } from '@/shared/config/mcpIdleClose';
 
 const log = createLogger('frontend/components/flow/FlowBuilder/Modals/ProcessNodePropertiesModal/ServerResources');
 
@@ -28,6 +29,7 @@ interface ConnectedMcpNode {
   nodeId: string;
   serverName: string;
   status: string;
+  disabled?: boolean;
   enabledTools: string[];
 }
 
@@ -156,7 +158,7 @@ const ServerResources: React.FC<ServerResourcesProps> = ({
                     {mcpNode.serverName}
                   </Typography>
                 }
-                sx={{ textTransform: 'none', minHeight: 48, opacity: mcpNode.status !== 'connected' ? 0.7 : 1 }}
+                sx={{ textTransform: 'none', minHeight: 48, opacity: serverIsUsable(mcpNode) ? 1 : 0.7 }}
               />
             ))}
           </Tabs>
@@ -181,15 +183,15 @@ const ServerResources: React.FC<ServerResourcesProps> = ({
           {error && <Alert severity="warning" sx={{ mb: 2 }}>{error}</Alert>}
 
           <Paper variant="outlined" sx={{ flexGrow: 1, overflow: 'auto', p: 0, height: 'calc(100% - 140px)' }}>
-            {selectedNode && selectedNode.status !== 'connected' ? (
+            {isLoading ? (
+              <Box sx={{ display: 'flex', justifyContent: 'center', p: 2 }}>
+                <CircularProgress size={24} />
+              </Box>
+            ) : selectedNode && !serverIsUsable(selectedNode) && resources.length === 0 && templates.length === 0 ? (
               <Box sx={{ p: 2, textAlign: 'center' }}>
                 <Typography color="text.secondary">
                   {t('flows.serverResources.notConnected', { server: selectedServer || '' })}
                 </Typography>
-              </Box>
-            ) : isLoading ? (
-              <Box sx={{ display: 'flex', justifyContent: 'center', p: 2 }}>
-                <CircularProgress size={24} />
               </Box>
             ) : filteredResources.length === 0 && filteredTemplates.length === 0 ? (
               <Box sx={{ p: 2, textAlign: 'center' }}>

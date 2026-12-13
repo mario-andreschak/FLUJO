@@ -37,6 +37,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import { serverIsUsable } from '@/shared/config/mcpIdleClose';
 
 const log = createLogger('frontend/components/flow/FlowBuilder/Modals/ProcessNodePropertiesModal/ServerTools');
 
@@ -45,8 +46,8 @@ interface ConnectedMcpNode {
   nodeId: string;
   serverName: string;
   status: string;
+  disabled?: boolean;
   enabledTools: string[];
-  // Add other relevant properties if needed
 }
 
 interface AvailableServer {
@@ -501,7 +502,7 @@ const ServerTools: React.FC<ServerToolsProps> = ({
                   sx={{
                     textTransform: 'none',
                     minHeight: '48px',
-                    opacity: status !== 'connected' ? 0.7 : 1
+                    opacity: serverIsUsable(mcpNode) ? 1 : 0.7
                   }}
                 />
               );
@@ -585,9 +586,7 @@ const ServerTools: React.FC<ServerToolsProps> = ({
             {currentSelectedMcpNode && currentSelectedServerName && (() => {
               const nodeId = currentSelectedMcpNode.nodeId;
               const serverName = currentSelectedMcpNode.serverName;
-              const status = currentSelectedMcpNode.status;
-
-              if (status !== 'connected' && !isLoadingTools[serverName] && !serverToolsMap[serverName]?.length) {
+              if (!serverIsUsable(currentSelectedMcpNode) && !isLoadingTools[serverName] && !serverToolsMap[serverName]?.length) {
                 return (
                   <Box key={nodeId} sx={{ p: 2, textAlign: 'center' }}>
                     <Typography color="text.secondary">

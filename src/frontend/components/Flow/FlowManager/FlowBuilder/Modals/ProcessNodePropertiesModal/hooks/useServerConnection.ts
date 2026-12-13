@@ -15,9 +15,9 @@ interface ConnectedMcpNode {
   nodeId: string;
   serverName: string;
   status: string;
+  disabled: boolean;
   enabledTools: string[];
   enabledResources?: string[] | 'all';
-  // Add other relevant properties if needed
 }
 
 /**
@@ -85,6 +85,7 @@ const useServerConnection = (open: boolean, node: Flow['nodes'][number] | null, 
           nodeId: nodeId,
           serverName: serverName,
           status: status,
+          disabled: serverInfo?.disabled === true,
           enabledTools,
           enabledResources,
         });
