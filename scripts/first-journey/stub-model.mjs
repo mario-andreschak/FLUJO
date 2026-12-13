@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { withoutSentLine } from '../compaction-source-task-check.mjs';
 
 export const STUB_MODEL_ID = 'journey-stub';
 export const STUB_TEST_REPLY = 'Hello from the local stub model.';
@@ -39,7 +40,7 @@ export function planCompletion(body, { preferredTools = ['get_allowed_directorie
   const messages = Array.isArray(body?.messages) ? body.messages : [];
   const tools = (Array.isArray(body?.tools) ? body.tools : []).map((tool) => tool?.function ?? tool).filter((tool) => tool?.name);
   const lastUser = messages.map((message, index) => ({ message, index })).filter(({ message }) => message.role === 'user').at(-1);
-  const userText = lastUser ? text(lastUser.message.content) : '';
+  const userText = lastUser ? withoutSentLine(text(lastUser.message.content)) : '';
   const since = lastUser ? messages.slice(lastUser.index + 1) : [];
   const toolResult = since.filter((message) => message.role === 'tool').at(-1);
   const goalRound = Number(/^Goal \(round (\d+)\):/.exec(userText)?.[1] ?? 0);

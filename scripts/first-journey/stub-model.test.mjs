@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   STUB_FINAL_PREFIX, STUB_GOAL_DONE, STUB_GOAL_ROUNDS, STUB_MODEL_ID, STUB_SCRIPT_TOOL, STUB_TEST_REPLY, planCompletion, startStubModel,
 } from './stub-model.mjs';
+import { clockLine, withClock } from '../../src/backend/execution/flow/messageClock.ts';
 
 const tool = (name) => ({ type: 'function', function: { name, parameters: { type: 'object', properties: {} } } });
 
@@ -29,6 +30,15 @@ test('runs the program of a message that starts "run_tool_script:" in code mode,
   assert.notEqual(without.tool_calls?.[0].function.name, STUB_SCRIPT_TOOL);
   const prose = planCompletion({ messages: [{ role: 'user', content: `Explain run_tool_script: ${program}` }], tools: [tool(STUB_SCRIPT_TOOL)] });
   assert.notEqual(prose.tool_calls?.[0].function.name, STUB_SCRIPT_TOOL);
+});
+
+test('runs only the program, not the time line FLUJO sends after the message', () => {
+  const program = 'return await tools.hello_app.hello({ name: "x" });';
+  const plan = planCompletion({
+    messages: [{ role: 'user', content: withClock(`${STUB_SCRIPT_TOOL}: ${program}`, clockLine(new Date(2026, 11, 13, 16, 39))) }],
+    tools: [tool(STUB_SCRIPT_TOOL)],
+  });
+  assert.deepEqual(JSON.parse(plan.tool_calls[0].function.arguments), { code: program });
 });
 
 test('falls back to the preferred harmless tool, and answers with the tool result afterwards', () => {
