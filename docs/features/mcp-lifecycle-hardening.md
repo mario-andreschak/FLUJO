@@ -145,6 +145,9 @@ can never have its server closed underneath it. `startEnabledServers()` supports
 lazy start (**Settings > Tool server startup** only), which discovers configuration without warming anything except always-on
 servers. It defaults **off**: eager startup may only be retired once every consumer
 acquires a lease before use. Always-on is set per server on the same settings page.
+A workspace other than the default one starts lazily at boot whatever the setting
+says, and starts like the default one the first time a person opens it
+(`workspaceToolServerStart.ts`, see [Workspaces](./workspaces.md)).
 
 ## 5. Bounded conversation state
 

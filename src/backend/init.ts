@@ -26,6 +26,11 @@ import {
   sweepPersonaRuntimeEventSegments,
 } from '@/backend/services/enduringAgents';
 import { migrateShippedMcpServers } from '@/backend/services/mcp/shippedServerMigration';
+import {
+  startToolServersOfOpenedWorkspace,
+  startToolServersOnFirstUse,
+  toolServersWaitForFirstUse,
+} from '@/backend/services/mcp/workspaceToolServerStart';
 import { migrateEnduringAgentDirectoryShards } from '@/backend/services/enduringAgents/directoryShardingMigration';
 import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import { sweepOldMcpRemoteTasks } from '@/backend/services/mcp/remoteTaskStore';
@@ -446,6 +451,8 @@ export function ensureWorkspaceInitialized(workspace: string): Promise<void> {
  * unarmed. Workspaces are initialized sequentially to avoid a startup stampede;
  * a broken workspace is logged and isolated from the others. Failure of the
  * installation-wide layout barrier or workspace enumeration still rejects.
+ * Only the default workspace starts its tool servers here; the others start
+ * theirs when opened or first used (workspaceToolServerStart.ts).
  */
 export async function ensureAllWorkspacesInitialized(): Promise<void> {
   await migrateWorkspaceLayout();
@@ -457,6 +464,7 @@ export async function ensureAllWorkspacesInitialized(): Promise<void> {
     return;
   }
   const workspaces = await listWorkspaces();
+  startToolServersOnFirstUse(workspaces.map(workspace => workspace.name));
   for (const workspace of workspaces) {
     try {
       await ensureWorkspaceInitialized(workspace.name);
@@ -577,7 +585,7 @@ function startSecretDependentServices(): Promise<void> {
       // startEnabledServers() never rejects in practice (it catches per-server
       // failures) and always clears the startup flag in its own finally, so we
       // don't need to manage that flag here - just guard against the unexpected.
-      await mcpService.startEnabledServers().catch(error => {
+      await mcpService.startEnabledServers({ onlyAlwaysOn: toolServersWaitForFirstUse() }).catch(error => {
         log.error('Failed to start enabled servers:', error);
       });
 
@@ -671,6 +679,16 @@ async function startWorkerRuntime(): Promise<void> {
  * A no-op in DEFAULT mode (encryption not USER), where boot already started
  * everything.
  */
+/**
+ * A person opened the current workspace. Its tool servers, which waited for
+ * first use since boot, start now without holding up the page. Once per
+ * workspace; a no-op for the default workspace and in Worker mode.
+ */
+export function onWorkspaceOpened(): void {
+  void startToolServersOfOpenedWorkspace(() => mcpService.startEnabledServers())
+    .catch(error => log.error('Failed to start the opened workspace\'s tool servers:', error));
+}
+
 export async function onUnlocked(): Promise<void> {
   if (!(await hasUnlockStep())) {
     // DEFAULT mode: secret-dependent services started at boot already.
