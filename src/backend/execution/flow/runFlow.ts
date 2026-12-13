@@ -46,7 +46,7 @@ import { addLoadedDeferredTools } from './toolLoading/planStepTools';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
 import { ModelHandler } from '@/backend/execution/flow/handlers/ModelHandler';
 import { waitForActiveSubflows } from './subflowCommunication';
-import { isInternalToolName } from '@/backend/execution/flow/handlers/toolNamespace';
+import { splitCallerToolCalls, callerToolCallsXml } from '@/backend/execution/flow/callerToolCalls';
 import { emitErrorOnce, emitNormalizedErrorOnce, deriveLastErrorFromLastResponse } from '@/backend/execution/flow/normalizeError';
 import { flowService } from '@/backend/services/flow/index';
 import { releaseUnsavedRunStore, resolveStepToolResults } from './stepToolResults';
@@ -1228,19 +1228,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
             } else {
               // --- flujo=false: Handle internal vs external tools ---
               log.info(`[flujo=false] Tool call action received for conv ${effectiveConvId}. Checking tool types.`);
-              const allToolCalls = ordinaryToolCalls;
-              const internalTools: OpenAI.ChatCompletionMessageFunctionToolCall[] = [];
-              const externalTools: OpenAI.ChatCompletionMessageFunctionToolCall[] = [];
-
-              allToolCalls.forEach(tc => {
-                if (tc.type === 'function' && isInternalToolName(tc.function.name, sharedState.toolNameMap)) {
-                  log.verbose('tool is internal:', tc.function.name);
-                  internalTools.push(tc);
-                } else {
-                  log.verbose('tool is external:', tc.function.name);
-                  externalTools.push(tc);
-                }
-              });
+              const { internal: internalTools, external: externalTools } = splitCallerToolCalls(ordinaryToolCalls, sharedState);
 
               const heldInternalCalls = internalTools.filter((call) => stepRequiresApproval(sharedState, call));
               if (heldInternalCalls.length > 0) {
@@ -1272,34 +1260,16 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
 
               } else if (externalTools.length > 0) {
                 log.info(`[flujo=false] Found ${externalTools.length} external tools for conv ${effectiveConvId}. Wrapping in XML and returning.`);
-
-                const xmlToolStrings: string[] = [];
-                for (const toolCall of externalTools) {
-                  if (toolCall.type === 'function') {
-                    try {
-                      const args = JSON.parse(toolCall.function.arguments || '{}');
-                      let paramsXml = '';
-                      for (const key in args) {
-                        const value = String(args[key]).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');                      paramsXml += `\n<${key}>${value}</${key}>`;
-                      }
-                      xmlToolStrings.push(`<${toolCall.function.name}>${paramsXml}\n</${toolCall.function.name}>`);
-                    } catch (parseError) {
-                      log.error(`[flujo=false] Failed to parse arguments for external tool ${toolCall.function.name}`, { args: toolCall.function.arguments, error: parseError, convId: effectiveConvId });
-                      xmlToolStrings.push(`<${toolCall.function.name}>\n<error>Failed to parse arguments: ${parseError instanceof Error ? parseError.message : String(parseError)}</error>\n</${toolCall.function.name}>`);
-                    }
-                  }
-                }
-
-                sharedState.lastResponse = {
-                  _flujo_xml_tools: xmlToolStrings.join('\n\n'),
-                };
-
+                sharedState.lastResponse = { _flujo_xml_tools: callerToolCallsXml(externalTools, effectiveConvId) };
+                // #1783: handed to the caller, so the turn is over; 'running' would never send run:done.
+                sharedState.status = 'completed';
                 currentAction = FINAL_RESPONSE_ACTION;
                 log.info(`[flujo=false] Prepared XML for external tools. Exiting loop for conv ${effectiveConvId}.`);
                 break;
 
               } else {
                 log.warn(`[flujo=false] TOOL_CALL_ACTION received for conv ${effectiveConvId} but no tools found after classification. Treating as final.`);
+                sharedState.status = 'completed';
                 currentAction = FINAL_RESPONSE_ACTION;
                 break;
               }
