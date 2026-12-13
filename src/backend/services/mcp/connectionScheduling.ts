@@ -221,7 +221,8 @@ export async function clearRetryTimersForDisabledServers(host: ConnectionSchedul
 /**
  * Start all enabled servers.
  *
- * Issue #413: with lazy start (setting or `FLUJO_MCP_LAZY_START`) the sweep only DISCOVERS
+ * Issue #413: with lazy start (the setting, or `onlyAlwaysOn` for a workspace
+ * nobody has opened yet, see workspaceToolServerStart.ts) the sweep only DISCOVERS
  * configuration (so the MCP page and every tool/resource manifest consumer
  * still sees every enabled server) and warms nothing. Servers are then
  * connected on first use through `acquireServerLease`, which is the point of
@@ -231,7 +232,10 @@ export async function clearRetryTimersForDisabledServers(host: ConnectionSchedul
  * consumer acquires a lease before use — the migration gate in the plan. Servers
  * marked always-on are warmed and pinned in either mode.
  */
-export async function startEnabledServers(host: ConnectionSchedulingHost): Promise<void> {
+export async function startEnabledServers(
+  host: ConnectionSchedulingHost,
+  { onlyAlwaysOn = false }: { onlyAlwaysOn?: boolean } = {},
+): Promise<void> {
   log.info("Starting all enabled servers");
   host.setStartingUp(true);
 
@@ -250,7 +254,7 @@ export async function startEnabledServers(host: ConnectionSchedulingHost): Promi
 
     // Find all enabled servers
     const allEnabledServers = configs.filter((config) => !config.disabled);
-    const lazyStart = await resolveLazyStart();
+    const lazyStart = onlyAlwaysOn || await resolveLazyStart();
     // An always-on server is pinned: it is exempt from idle/LRU closure and is
     // warmed even in lazy mode (long-lived subscriptions/triggers need it live).
     const alwaysOn = allEnabledServers.filter(

@@ -269,6 +269,12 @@ that workspace. Restart FLUJO after creating a workspace directory so its
 background MCP and automation services join that startup sweep. One workspace's
 service failure is isolated from the others.
 
+Only the default workspace starts its tool servers with FLUJO. Every other
+workspace starts its always-on servers at boot and the rest the first time
+someone opens it; before that, a flow or schedule there starts each server it
+uses on its first call. Each workspace's bundled servers alone hold 200 to 300 MB,
+so starting them all made 25 rarely used workspaces cost about 7 GB at rest.
+
 ## Backup and restore
 
 Backup and restore operate on **one** workspace: the selected one. A backup

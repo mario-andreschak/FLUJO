@@ -2377,9 +2377,9 @@ export class MCPService {
     }, serverName);
   }
 
-  /** Connects every enabled server (only always-on ones with lazy start). See connectionScheduling.ts. */
-  async startEnabledServers(): Promise<void> {
-    return connectionScheduling.startEnabledServers(this.schedulingHost());
+  /** Connects every enabled server (only always-on ones with lazy start or `onlyAlwaysOn`). See connectionScheduling.ts. */
+  async startEnabledServers(options: { onlyAlwaysOn?: boolean } = {}): Promise<void> {
+    return connectionScheduling.startEnabledServers(this.schedulingHost(), options);
   }
 
   /**

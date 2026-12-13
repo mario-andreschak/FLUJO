@@ -2,7 +2,7 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { NextRequest, NextResponse } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { v4 as uuidv4 } from 'uuid';
-import { ensureBackendInitialized, onUnlocked } from '@/backend/init';
+import { ensureBackendInitialized, onUnlocked, onWorkspaceOpened } from '@/backend/init';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
 
 const log = createLogger('app/api/init/route');
@@ -23,7 +23,10 @@ async function GET_handler(req: NextRequest) {
 
   try {
     await ensureBackendInitialized();
-    if (!(await isEncryptionLocked())) await onUnlocked();
+    if (!(await isEncryptionLocked())) {
+      await onUnlocked();
+      onWorkspaceOpened();
+    }
 
     return NextResponse.json({
       success: true,

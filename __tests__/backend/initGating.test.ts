@@ -133,7 +133,7 @@ import {
   ensureBackendInitialized,
   onUnlocked,
 } from '@/backend/init';
-import { ensureWorkspaceDirs } from '@/utils/workspace';
+import { DEFAULT_WORKSPACE, ensureWorkspaceDirs, getCurrentWorkspace, runWithWorkspace } from '@/utils/workspace';
 import { assertWorkerRequestReady, getWorkerBootstrapStatus, setWorkerBootstrapStatus } from '@/backend/services/workspace/workerMode';
 import { workerMcpServerReport } from '@/backend/services/workspace/workerMcpReason';
 import { startApprovedWorkerServer, stopWorkerMcpRecheck } from '@/backend/services/workspace/workerMcpServers';
@@ -145,6 +145,7 @@ function clearGlobals(): void {
   (global as any).__flujo_secret_services_promise = undefined;
   (global as any).__flujo_workspace_init_promises = undefined;
   (global as any).__flujo_workspace_secret_promises = undefined;
+  global.__flujo_tool_servers_on_first_use = undefined;
 }
 
 describe('backend init startup gating (#78)', () => {
@@ -416,6 +417,29 @@ describe('backend init startup gating (#78)', () => {
     expect(startEnabledServersMock).toHaveBeenCalledTimes(2);
     expect(startPersonaFlowDispatcherMock).toHaveBeenCalledTimes(2);
     expect(schedulerStartMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('starts only the default workspace\'s tool servers at boot; another starts its own when opened, once', async () => {
+    await ensureWorkspaceDirs('research');
+
+    const starts: Array<[string, unknown]> = [];
+    startEnabledServersMock.mockImplementation(async (options: unknown) => { starts.push([getCurrentWorkspace(), options]); });
+
+    await ensureAllWorkspacesInitialized();
+
+    expect(starts).toEqual(expect.arrayContaining([
+      [DEFAULT_WORKSPACE, { onlyAlwaysOn: false }],
+      ['research', { onlyAlwaysOn: true }],
+    ]));
+
+    starts.length = 0;
+    const open = (workspace: string) => runWithWorkspace(workspace, () => initializeRoute(new NextRequest('http://localhost/api/init')));
+    await open('research');
+    await open('research');
+    await open(DEFAULT_WORKSPACE);
+    await new Promise(resolve => setImmediate(resolve));
+
+    expect(starts).toEqual([['research', undefined]]);
   });
 
   it('worker boot unlocks and prepares MCP dependencies without replaying copied background work', async () => {
