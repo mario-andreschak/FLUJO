@@ -55,14 +55,11 @@ import {
   markConnected,
   touchRuntime,
   waitUntilUnused,
-  type McpRuntimeRecord,
 } from "./lifecycleCoordinator";
 import {
   acquireLease,
-  evictForCapacity,
   getPoolDiagnostics,
   pinServer,
-  sweepIdleServers,
   unpinServer,
   type AcquireResult,
 } from "./mcpLeasePool";
@@ -1369,11 +1366,8 @@ export class MCPService {
       // arriving together) fold onto a single close instead of racing each other
       // into a double-close that orphans grandchildren.
       await assertBundledFlujoWorkloadEffectCurrent();
-      // Nothing awaits between this check and the start of the teardown, which
-      // a lease waits for, so a close the caller no longer wants never starts.
-      if (options.onlyIf && !options.onlyIf()) {
-        return { success: false, error: `Server ${serverName} is in use and was left running.` };
-      }
+      // Nothing awaits between this check and the start of the teardown a lease waits for.
+      if (options.onlyIf?.() === false) return { success: false, error: `Server ${serverName} is in use and was left running.` };
       const shutdownReceipt = await beginTeardown(serverName, "disconnect", async () => {
         try { await assertBundledFlujoWorkloadEffectCurrent(); }
         catch (error) { teardownFailure = error; throw error; }
@@ -1499,20 +1493,6 @@ export class MCPService {
       pool: getPoolDiagnostics(),
       liveClients: this.clients.size,
     };
-  }
-
-  /**
-   * Close this workspace's warm servers that nobody used for `idleMs`,
-   * honouring leases and pins. Never warms a cold server; a closed server
-   * starts again on its next use. `idleToolServerSweep.ts` runs it.
-   */
-  sweepIdleMcpServers(idleMs?: number): Promise<string[]> {
-    return sweepIdleServers(this, idleMs);
-  }
-
-  /** Close an idle server over the machine's warm-server limit (current workspace). */
-  evictIdleServerForCapacity(record: McpRuntimeRecord): Promise<boolean> {
-    return evictForCapacity(this, record);
   }
 
   async listServerEvents(serverName: string): Promise<{

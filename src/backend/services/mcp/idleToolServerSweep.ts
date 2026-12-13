@@ -17,7 +17,7 @@ import { createLogger } from '@/utils/logger';
 import { runWithWorkspace } from '@/utils/workspace';
 import { mcpService } from './index';
 import { listAllRuntimes, type McpRuntimeRecord } from './lifecycleCoordinator';
-import { capacityVictim, DEFAULT_IDLE_CLOSE_MS } from './mcpLeasePool';
+import { capacityVictim, DEFAULT_IDLE_CLOSE_MS, evictForCapacity, sweepIdleServers } from './mcpLeasePool';
 
 const log = createLogger('backend/services/mcp/idleToolServerSweep');
 
@@ -57,7 +57,7 @@ export async function sweepIdleToolServers(): Promise<ClosedToolServer[]> {
         const idleMs = await resolveIdleCloseMs();
         if (idleMs === undefined) return;
         closing.add(workspace);
-        for (const server of await mcpService.sweepIdleMcpServers(idleMs)) {
+        for (const server of await sweepIdleServers(mcpService, idleMs)) {
           closed.push({ workspace, server, reason: 'idle' });
         }
       });
@@ -72,7 +72,7 @@ export async function sweepIdleToolServers(): Promise<ClosedToolServer[]> {
   for (let victim = capacityVictim(isRunning, mayClose); victim; victim = capacityVictim(isRunning, mayClose)) {
     const record = victim;
     tried.add(record.key);
-    const evicted = await runWithWorkspace(record.workspace, () => mcpService.evictIdleServerForCapacity(record))
+    const evicted = await runWithWorkspace(record.workspace, () => evictForCapacity(mcpService, record))
       .catch((error: unknown) => {
         log.warn(`Closing ${record.serverName} over the server limit failed:`, error);
         return false;

@@ -277,6 +277,18 @@ export async function withServersHeld<T>(
   }
 }
 
+/**
+ * Hold every server a model turn's tools come from while the model works. An
+ * agent CLI (Claude, Codex) keeps its tools for the whole turn and cannot
+ * re-list them, so a server closed mid-turn would refuse its later calls.
+ */
+export function withTurnServersHeld<T>(
+  toolNameMap: Readonly<Record<string, { server: string }>> | undefined,
+  fn: () => Promise<T>,
+): Promise<T> {
+  return withServersHeld(Object.values(toolNameMap ?? {}).map(tool => tool.server), 'model-turn', fn);
+}
+
 function idleFor(record: McpRuntimeRecord, idleMs: number, now = Date.now()): boolean {
   return record.state === 'warm'
     && !record.connectPromise

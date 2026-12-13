@@ -63,7 +63,7 @@ import { OpenAiUsageLike } from '@/backend/services/model/adapters/openaiUsage';
 import { prepareOpenAiPromptCacheWire } from '@/backend/services/model/adapters/openaiPromptCaching';
 import { fingerprintPrefix, classifyDrift, logCacheOutcome, derivePromptCacheKey } from './promptCacheMetrics';
 import { mcpService } from '@/backend/services/mcp';
-import { withServersHeld } from '@/backend/services/mcp/mcpLeasePool';
+import { withTurnServersHeld } from '@/backend/services/mcp/mcpLeasePool';
 import { registerToolCall, releaseToolCall } from '../toolCancelRegistry';
 import { planAutomaticRetry, waitForRetryWindow } from '../retryAfter';
 import { executeRunResourceTool, nativeRunResourceResult, READ_RESOURCE_TOOL_NAME } from './runResourceTools';
@@ -1197,19 +1197,11 @@ export class ModelHandler {
               // lease/generation at the final dispatch boundary for EVERY
               // attempt, including bounded retries and summary calls.
               if (opts?.modelCatalogAdmission) await assertModelCatalogLeaseOwned();
-              if (modelStepContext) {
-                await assertExecutionExtensionCurrent(modelStepContext);
-              }
+              if (modelStepContext) await assertExecutionExtensionCurrent(modelStepContext);
               if (!model.fallbackPolicy) await opts?.beforeModelDispatch?.();
-              // The turn's tool servers stay running while the model works: an
-              // agent CLI keeps its tools for the whole turn and cannot re-list.
-              const nativeResult = await withServersHeld(
-                Object.values(opts?.toolNameMap ?? {}).map(tool => tool.server),
-                'model-turn',
-                () => (opts?.onModelDelta && adapter.createStreamCompletion
-                  ? adapter.createStreamCompletion(input)
-                  : adapter.createCompletion(input)),
-              );
+              const nativeResult = await withTurnServersHeld(opts?.toolNameMap, () => (opts?.onModelDelta && adapter.createStreamCompletion
+                ? adapter.createStreamCompletion(input)
+                : adapter.createCompletion(input)));
               if (nativeReceipt) {
                 if (!nativeSdkRequestStarted) throw new NativeInvocationHeldError(nativeReceipt.invocationId);
                 if (abortController.signal.aborted) throw new NativeInvocationHeldError(nativeReceipt.invocationId);
