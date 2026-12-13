@@ -2,6 +2,7 @@ import { Cron } from 'croner';
 import { verifyStorage } from '@/utils/storage/backend';
 import { mcpService } from '@/backend/services/mcp';
 import { settleMcpRuntimeRetirements } from '@/backend/services/mcp/connection';
+import { armIdleToolServerSweep } from '@/backend/services/mcp/idleToolServerSweep';
 import { sweepOldRunResources } from '@/backend/services/runResources';
 import { sweepUnsavedRunStores } from '@/backend/execution/flow/stepToolResults';
 import { snapshotStore } from '@/backend/services/snapshot/SnapshotStore';
@@ -630,6 +631,13 @@ function startSecretDependentServices(): Promise<void> {
         armRetentionSweep();
       } catch (error) {
         log.error('Failed to arm run-resource retention sweep:', error);
+      }
+
+      // Close tool servers nobody used for a while, in every workspace (#1776).
+      try {
+        armIdleToolServerSweep();
+      } catch (error) {
+        log.error('Failed to arm the idle tool server sweep:', error);
       }
     })().catch(error => {
       setMemo('secret', undefined);

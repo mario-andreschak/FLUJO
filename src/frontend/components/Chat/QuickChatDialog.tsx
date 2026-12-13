@@ -32,6 +32,7 @@ import type { Model } from '@/shared/types/model';
 import { materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import { createLogger } from '@/utils/logger';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { serverIsUsable } from '@/shared/config/mcpIdleClose';
 import { useKeyChange } from './hooks/useKeyedState';
 
 const log = createLogger('frontend/components/Chat/QuickChatDialog');
@@ -143,7 +144,7 @@ const QuickChatDialog: React.FC<QuickChatDialogProps> = ({
               name,
               status: await mcpService.getServerStatus(name),
             }))))
-              .filter(({ status }) => status?.status === 'connected')
+              .filter(({ status }) => serverIsUsable({ status: status?.status }))
               .map(({ name }) => name)
           : configuredNames;
         if (cancelled) return;

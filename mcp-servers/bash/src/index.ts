@@ -10,7 +10,7 @@ import {
   ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 import { CALL_FOLDERS_CAPABILITIES, callFoldersOf, configureRootsProvider, runWithCallFolders } from '@flujo-ai/mcp-shared';
-import { bashCallTool, bashToolDefinitions, shutdownBashSessions } from './tools.js';
+import { bashCallTool, bashToolDefinitions, hasRunningSessions, shutdownBashSessions } from './tools.js';
 import { bashListResources, bashReadResource, isBashAppUri } from './resources.js';
 
 export * from './tools.js';
@@ -33,6 +33,23 @@ const server = new Server(
 );
 
 configureRootsProvider(async () => (await server.listRoots()).roots);
+
+/**
+ * Tell the host while background commands or terminals run, so it does not
+ * close this server for being idle and kill them (FLUJO #1776). Sent when that
+ * changes: after each call, and every few seconds for work that ends by itself.
+ */
+const BUSY_METHOD = 'notifications/io.flujo/busy';
+const BUSY_CHECK_MS = 5_000;
+let reportedBusy = false;
+async function reportBusy(): Promise<void> {
+  const busy = hasRunningSessions();
+  if (busy === reportedBusy || closing) return;
+  reportedBusy = busy;
+  await server.notification({ method: BUSY_METHOD, params: { busy } })
+    .catch(() => { reportedBusy = !busy; });
+}
+setInterval(() => void reportBusy(), BUSY_CHECK_MS).unref();
 
 function flujoMetaOf(meta: unknown): { callerNodeId?: string; ownerScope?: string } {
   if (!meta || typeof meta !== 'object') return {};
@@ -78,6 +95,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
   if (progressToken !== undefined) {
     await server.ping();
   }
+  void reportBusy();
   return result;
 });
 server.setRequestHandler(ListResourcesRequestSchema, async () => bashListResources());

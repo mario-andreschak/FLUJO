@@ -163,7 +163,7 @@ describe('MCPService restart-loop protection', () => {
     expect(await statusService.connectServer('srv')).toMatchObject({ success: true });
     await statusService.disconnectServer('srv');
     global.__mcp_starting_up = false;
-    expect(await new MCPService().getServerStatus('srv')).toMatchObject({ status: 'error' });
+    expect(await new MCPService().getServerStatus('srv')).toMatchObject({ status: 'disconnected' });
   });
 
   it('keeps a shared approval failure in its own workspace', async () => {
@@ -171,7 +171,7 @@ describe('MCPService restart-loop protection', () => {
     await runWithWorkspace('approval-status-workspace', () => service.connectServer('srv'));
 
     const statusService = new MCPService();
-    expect(await statusService.getServerStatus('srv')).toMatchObject({ status: 'error' });
+    expect(await statusService.getServerStatus('srv')).toMatchObject({ status: 'disconnected' });
     expect(await runWithWorkspace('approval-status-workspace', () => statusService.getServerStatus('srv')))
       .toMatchObject({ status: 'requires_approval', errorCode: 'HOST_CONSENT_REQUIRED' });
 

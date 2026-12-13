@@ -99,7 +99,10 @@ export function runtimeKey(serverName: string, workspace = getCurrentWorkspace()
 
 /** Get (creating if needed) the runtime record for a server in this workspace. */
 export function getRuntime(serverName: string): McpRuntimeRecord {
-  const workspace = getCurrentWorkspace();
+  return runtimeIn(getCurrentWorkspace(), serverName);
+}
+
+function runtimeIn(workspace: string, serverName: string): McpRuntimeRecord {
   const key = runtimeKey(serverName, workspace);
   let record = registry().get(key);
   if (!record) {
@@ -324,6 +327,30 @@ export function addPin(serverName: string, pin: string): void {
 
 export function removePin(serverName: string, pin: string): void {
   peekRuntime(serverName)?.pins.delete(pin);
+}
+
+/** Restart the idle clock of an existing runtime; never creates a record. */
+export function touchRuntime(serverName: string, workspace = getCurrentWorkspace()): void {
+  const record = registry().get(runtimeKey(serverName, workspace));
+  if (record) record.lastUsedAt = Date.now();
+}
+
+/**
+ * Pin a server of an explicit workspace under a fresh name and return the
+ * release. The release holds the record itself, so it works from any context
+ * and restarts the idle clock: the server was in use until that moment.
+ */
+export function holdRuntime(serverName: string, holder: string, workspace = getCurrentWorkspace()): () => void {
+  const record = runtimeIn(workspace, serverName);
+  const pin = `${holder}:${randomUUID()}`;
+  record.pins.add(pin);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    record.pins.delete(pin);
+    record.lastUsedAt = Date.now();
+  };
 }
 
 /** A runtime is in demand while any lease or pin exists. */

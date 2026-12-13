@@ -63,6 +63,7 @@ import { OpenAiUsageLike } from '@/backend/services/model/adapters/openaiUsage';
 import { prepareOpenAiPromptCacheWire } from '@/backend/services/model/adapters/openaiPromptCaching';
 import { fingerprintPrefix, classifyDrift, logCacheOutcome, derivePromptCacheKey } from './promptCacheMetrics';
 import { mcpService } from '@/backend/services/mcp';
+import { withTurnServersHeld } from '@/backend/services/mcp/mcpLeasePool';
 import { registerToolCall, releaseToolCall } from '../toolCancelRegistry';
 import { planAutomaticRetry, waitForRetryWindow } from '../retryAfter';
 import { executeRunResourceTool, nativeRunResourceResult, READ_RESOURCE_TOOL_NAME } from './runResourceTools';
@@ -1196,13 +1197,11 @@ export class ModelHandler {
               // lease/generation at the final dispatch boundary for EVERY
               // attempt, including bounded retries and summary calls.
               if (opts?.modelCatalogAdmission) await assertModelCatalogLeaseOwned();
-              if (modelStepContext) {
-                await assertExecutionExtensionCurrent(modelStepContext);
-              }
+              if (modelStepContext) await assertExecutionExtensionCurrent(modelStepContext);
               if (!model.fallbackPolicy) await opts?.beforeModelDispatch?.();
-              const nativeResult = await (opts?.onModelDelta && adapter.createStreamCompletion
+              const nativeResult = await withTurnServersHeld(opts?.toolNameMap, () => (opts?.onModelDelta && adapter.createStreamCompletion
                 ? adapter.createStreamCompletion(input)
-                : adapter.createCompletion(input));
+                : adapter.createCompletion(input)));
               if (nativeReceipt) {
                 if (!nativeSdkRequestStarted) throw new NativeInvocationHeldError(nativeReceipt.invocationId);
                 if (abortController.signal.aborted) throw new NativeInvocationHeldError(nativeReceipt.invocationId);

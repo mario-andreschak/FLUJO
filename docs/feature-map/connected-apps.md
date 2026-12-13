@@ -6,7 +6,7 @@ Here the user gives agents extra abilities by connecting apps (MCP tool servers)
 
 ## Sub-features
 
-- `connected-apps-list`: app cards with status (Connected, Disconnected, Error), "Search apps…", "Group cards" and "Sort apps".
+- `connected-apps-list`: app cards with status (Connected, "Starts when used", Disconnected, Error), "Search apps…", "Group cards" and "Sort apps". "Starts when used" is a switched-on app that is not running: it was closed for being unused or has not started yet, and its next use starts it (#1776). A switched-off app shows Disconnected; one that stopped by itself or failed to start shows Error.
 - `connected-apps-connect-wizard`: "Connect App" opens "Let’s connect an app" with "AI-assisted" (Recommended), "Help me choose", "I have connection details" and "I’m an expert".
 - `connected-apps-setup-dialog`: the full server setup with tabs "Spotlight", "Marketplace", "GitHub", "Configure & Test", "Remote", "Reference servers".
 - `connected-apps-name-taken`: adding an app whose name another app already has is refused. The setup dialog stays open with everything typed in and says "An app named “<name>” already exists. Choose another name."; the app that has that name keeps its settings. "Add server" is off while the save runs.

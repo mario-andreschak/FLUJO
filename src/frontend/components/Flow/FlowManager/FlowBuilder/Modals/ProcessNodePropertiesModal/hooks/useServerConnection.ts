@@ -5,6 +5,7 @@ import { MCPServerConfig } from '@/shared/types/mcp';
 import { mcpService } from '@/frontend/services/mcp';
 import { findConnectedMCPNodes } from '../utils';
 import { createLogger } from '@/utils/logger';
+import { serverIsUsable } from '@/shared/config/mcpIdleClose';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 
 const log = createLogger('frontend/components/flow/FlowBuilder/Modals/ProcessNodePropertiesModal/hooks/useServerConnection');
@@ -120,8 +121,8 @@ const useServerConnection = (open: boolean, node: Flow['nodes'][number] | null, 
         // Identify servers needing tool loading/reloading
         const serversToLoad = uniqueServerNames.filter(serverName => {
           const serverInfo = allServers.find(s => s.name === serverName);
-          // Load if connected and tools aren't already loaded or loading
-          return serverInfo?.status === 'connected' && !serverToolsMap[serverName] && !isLoadingTools[serverName];
+          // Load if usable (listing starts a server waiting for its next use) and not loaded or loading
+          return serverIsUsable(serverInfo ?? {}) && !serverToolsMap[serverName] && !isLoadingTools[serverName];
         });
 
         if (serversToLoad.length === 0) return; // No new servers to load

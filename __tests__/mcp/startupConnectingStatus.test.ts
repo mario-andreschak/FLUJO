@@ -47,6 +47,8 @@ jest.mock('@/utils/mcp/directExecution', () => ({
 }));
 
 import { MCPService } from '@/backend/services/mcp';
+import { NOT_RUNNING_MESSAGE } from '@/backend/services/mcp/serverStatus';
+import { _resetLifecycleForTests, markConnected } from '@/backend/services/mcp/lifecycleCoordinator';
 
 beforeEach(() => {
   // Reset the cross-instance globals the service reads, so each test starts clean.
@@ -88,12 +90,24 @@ describe('MCPService.getServerStatus startup "connecting" state', () => {
     expect(status.message).toContain('spawn x ENOENT');
   });
 
-  it('falls back to "error" once startup is complete and the server never connected', async () => {
+  it('reports a server that never started as waiting for its first use once startup is complete', async () => {
     global.__mcp_starting_up = false;
     const svc = new MCPService();
 
     const status = await svc.getServerStatus('srv');
 
-    expect(status.status).toBe('error');
+    expect(status).toMatchObject({ status: 'disconnected', message: NOT_RUNNING_MESSAGE });
+  });
+
+  it('still reports a server that stopped by itself as an error', async () => {
+    global.__mcp_starting_up = false;
+    _resetLifecycleForTests();
+    markConnected('srv');
+    try {
+      const status = await new MCPService().getServerStatus('srv');
+      expect(status.status).toBe('error');
+    } finally {
+      _resetLifecycleForTests();
+    }
   });
 });

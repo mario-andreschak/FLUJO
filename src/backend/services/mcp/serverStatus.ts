@@ -6,8 +6,12 @@ import { MCPServerConfig, MCPStreamableConfig, MCPServiceResponse, MCPStdioOAuth
 import { hasOAuthIssuer } from "./oauth";
 import { readOAuthTokens } from './oauthCredentialStorage';
 import { getExternalAuthorizationStatus, serverSupportsExternalAuthorization } from "./externalAuthorization";
+import { peekRuntime } from "./lifecycleCoordinator";
 
 const log = createLogger('backend/services/mcp/serverStatus');
+
+/** An enabled server that is not running starts again on its next use. */
+export const NOT_RUNNING_MESSAGE = "Not running. It starts when it is next used.";
 
 /** What the status report reads from the MCP service. Registries are read when used. */
 export type ServerStatusHost = {
@@ -193,6 +197,14 @@ export async function readServerStatus(host: ServerStatusHost, serverName: strin
           "OAuth authentication required. Please complete the OAuth flow.",
         stderrOutput: stderrOutput,
       };
+    }
+
+    // Closed for being unused, or not started yet: it starts on its next use, which
+    // is no failure. A crash leaves the runtime warm and a failed start leaves it in
+    // error, so both still report why below.
+    const runtime = peekRuntime(serverName);
+    if (!persistedError && (!runtime || runtime.state === "cold")) {
+      return { status: "disconnected", message: NOT_RUNNING_MESSAGE };
     }
 
     // Use the live stderr output if present, otherwise the last persisted connection
