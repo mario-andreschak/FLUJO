@@ -26,7 +26,8 @@
         "src/backend/execution/flow/stepToolResults.ts",
         "src/backend/execution/flow/flujoControlMessage.ts",
         "src/backend/execution/flow/toolRoundNotice.ts",
-        "src/backend/execution/flow/runPassGuard.ts"
+        "src/backend/execution/flow/runPassGuard.ts",
+        "src/backend/execution/flow/runOwnedWork.ts"
       ]
     },
     {
@@ -43,6 +44,7 @@
         "src/backend/execution/flow/handlers/wireCompaction.ts",
         "src/backend/execution/flow/handlers/selfOrchestratedToolExecutors.ts",
         "src/backend/execution/flow/handlers/liveModelProjection.ts",
+        "src/backend/execution/flow/handlers/handedBackToolCalls.ts",
         "src/backend/execution/flow/handlers/modelSteering.ts",
         "src/backend/execution/flow/handlers/modelTurnResult.ts",
         "src/backend/execution/flow/handlers/providerWire.ts",

@@ -17,6 +17,7 @@ import { buildRunResourceTools, buildReadResourceTool, READ_RESOURCE_TOOL_NAME, 
 import { buildQuestionTool, QUESTION_TOOL_NAME } from '../handlers/runQuestionTool';
 import { buildTodoTool, TODO_TOOL_NAME, formatTodoBlock, offersTodoTool } from '../handlers/todoTool';
 import { buildReportProblemTool, offersReportProblem, REPORT_PROBLEM_TOOL_NAME } from '../handlers/reportProblemTool';
+import { buildHandBackTools, isHandBackToolName, offersHandBackTools } from '../handlers/handedBackToolCalls';
 import { stepToolSetNames, toolSetToolsFor } from '../toolSets';
 import {
   appendMeetingParticipantProtocol,
@@ -756,6 +757,10 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     // report_problem (#1701): offered by the conversation's first origin, which never changes, so the tool list never flips.
     if (offersReportProblem(sharedState) && !availableTools.some((t) => t.name === REPORT_PROBLEM_TOOL_NAME)) {
       availableTools = [...availableTools, buildReportProblemTool()];
+    }
+    // wait_tool_call / cancel_tool_call: from this conversation's first "still running" answer on.
+    if (offersHandBackTools(sharedState.conversationId) && !availableTools.some((t) => isHandBackToolName(t.name))) {
+      availableTools = [...availableTools, ...buildHandBackTools()];
     }
     availableTools = [...availableTools, ...toolSetToolsFor(stepToolSetNames(node_params?.properties, sharedState),
       { conversationId: sharedState.conversationId, nodeId }, new Set(availableTools.map((tool) => tool.name)))];

@@ -49,6 +49,7 @@ import { classifyStatisticsError, createStatisticsEvent, recordStatisticsEvent }
 import { newStatisticsInvocationId, statisticsPayloadMetadata } from '@/backend/services/statistics/metadata';
 import { createLogger } from '@/utils/logger';
 import { persistModelMedia } from './modelMedia';
+import { executeHandBackTool, handedBackNote, isHandBackToolName, runOrHandBack, withHandBackProgress } from './handedBackToolCalls';
 
 const log = createLogger('backend/flow/execution/handlers/toolCallProcessing');
 
@@ -96,7 +97,12 @@ export async function resolveToolUiLink(
 }
 
 export async function processToolCallsAdmitted(input: ToolCallProcessingInput): Promise<Result<ToolCallProcessingResult>> {
-  const { toolCalls, toolNameMap, emit, conversationId, runId, node, signal, mcpNodes } = input;
+  const { toolCalls, toolNameMap, conversationId, runId, node, signal, mcpNodes } = input;
+  // A long call may answer "still running" (handedBackToolCalls.ts). Durable,
+  // fenced runs (Persona, extension) keep waiting: their results must land in the step.
+  const handBackConversation = conversationId && !input.executionAuthority && !input.executionExtensionContext && !input.personaAttribution
+    ? conversationId : undefined;
+  const emit = handBackConversation && input.emit ? withHandBackProgress(handBackConversation, input.emit) : input.emit;
   const durableContext: FlowDurableMutationContext = {
     executionAuthority: input.executionAuthority,
     executionExtensionContext: input.executionExtensionContext,
@@ -173,7 +179,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
       if (isMCPResourceToolName(toolName)) return LOCAL_GROUP;
       if (isRunResourceToolName(toolName)) return LOCAL_GROUP;
       if (isQuestionToolName(toolName)) return LOCAL_GROUP;
-      if (isTodoToolName(toolName) || isReportProblemToolName(toolName)) return LOCAL_GROUP;
+      if (isTodoToolName(toolName) || isReportProblemToolName(toolName) || isHandBackToolName(toolName)) return LOCAL_GROUP;
       if (isToolSetTool(toolName, conversationId)) return LOCAL_GROUP;
       if (isToolLoadingToolName(toolName)) return LOCAL_GROUP;
       if (isMcpSkillToolName(toolName)) return LOCAL_GROUP;
@@ -470,6 +476,17 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
         // run-scoped task list on the live SharedState and emits a todo:update
         // event for the live view. Only offered when the node opted in
         // (ProcessNode.prep enableTodoTool), so this branch is inert otherwise.
+        if (isHandBackToolName(name)) {
+          emit?.({ type: 'tool:call', toolCallId: id, name, args: argsString });
+          const outcome = conversationId
+            ? await executeHandBackTool(name, args, conversationId, signal)
+            : { success: false, content: 'Error: this run has no conversation to look up tool calls in.' };
+          emit?.({ type: 'tool:result', toolCallId: id, name, result: outcome.content.length > 500 ? `${outcome.content.slice(0, 500)}…` : outcome.content, isError: !outcome.success });
+          toolCallMessages.push({ id: uuidv4(), role: 'tool', tool_call_id: id, content: outcome.content, timestamp: Date.now() });
+          processedToolCalls.push({ name, args, id, result: outcome.content });
+          return;
+        }
+
         if (isTodoToolName(name) || isReportProblemToolName(name)) {
           emit?.({ type: 'tool:call', toolCallId: id, name, args: argsString });
           const outcome = isTodoToolName(name)
@@ -1189,7 +1206,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
             ? 'handoff' as const
             : isRunResourceToolName(name) || isMCPResourceToolName(name)
               ? 'resource' as const
-              : isQuestionToolName(name) || isTodoToolName(name) || isReportProblemToolName(name) || isToolLoadingToolName(name) || isMcpSkillToolName(name) || isPersonaToolName(name) || isMeetingToolName(name) || isSubflowToolName(name) || isBehaviorToolName(name) || isSubflowCommunicationTool(name) || name.startsWith(SUBFLOW_DETACHED_TOOL_PREFIX) || name === 'subflow_task_get' || name === 'subflow_task_cancel' || isToolSetTool(name, conversationId)
+              : isQuestionToolName(name) || isTodoToolName(name) || isReportProblemToolName(name) || isHandBackToolName(name) || isToolLoadingToolName(name) || isMcpSkillToolName(name) || isPersonaToolName(name) || isMeetingToolName(name) || isSubflowToolName(name) || isBehaviorToolName(name) || isSubflowCommunicationTool(name) || name.startsWith(SUBFLOW_DETACHED_TOOL_PREFIX) || name === 'subflow_task_get' || name === 'subflow_task_cancel' || isToolSetTool(name, conversationId)
                 ? 'synthetic' as const
                 : decodedForUi
                   ? 'mcp' as const
@@ -1228,11 +1245,24 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
     // still serialize their results. Swallow only at this pool boundary,
     // drain every started group/worker, then preserve the first failure.
     let batchFailed = false, batchFailure: unknown;
+    const handedBack: number[] = [];
+    // MCP tools and programs may take long; FLUJO's own helpers answer at once or wait for a person.
+    const mayHandBack = (toolName: string) => Boolean(decodeToolName(toolName, toolNameMap)) || isToolLoadingToolName(toolName);
     await Promise.all(
       Array.from(groups.entries()).map(([key, indices]) =>
         runWithConcurrency(indices, limitForGroup(key), async index => {
           if (batchFailed) return;
-          try { await executeOneToolCall(index); }
+          try {
+            const call = toolCalls[index];
+            if (!handBackConversation || !mayHandBack(call.function.name)) await executeOneToolCall(index);
+            else if ((await runOrHandBack({
+              conversationId: handBackConversation,
+              toolCallId: call.id,
+              name: call.function.name,
+              run: () => executeOneToolCall(index),
+              contentOf: () => String(results[index]?.content ?? ''),
+            })).handedBack) handedBack.push(index);
+          }
           catch (error) {
             if (!batchFailed) { batchFailed = true; batchFailure = error; }
           }
@@ -1240,6 +1270,13 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
       )
     );
     if (batchFailed) throw batchFailure;
+    for (const index of handedBack) {
+      if (results[index] !== null || !handBackConversation) continue;
+      const call = toolCalls[index];
+      const note = handedBackNote(handBackConversation, call.id);
+      results[index] = { id: uuidv4(), role: 'tool', tool_call_id: call.id, content: note, timestamp: Date.now() };
+      processed[index] = { name: call.function.name, args: {}, id: call.id, result: note };
+    }
 
     if (terminalSilentCallIndex >= 0) {
       const reason = 'Meeting turn ended silently before this tool call; it was not executed.';
