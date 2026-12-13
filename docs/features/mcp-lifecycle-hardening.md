@@ -169,7 +169,21 @@ under way and then connects afresh, so a call never gets a connection that is
 being closed. A closed server starts again on its next use (`callTool`,
 `listServerTools`, `connectServer`), so no setting needs a restart of FLUJO to
 recover from. Stateful servers lose their state when closed; mark them
-always-on to keep them. `startEnabledServers()` supports
+always-on to keep them.
+
+A server that is not running because it was closed this way, or has not
+started yet, is no failure: its status is `disconnected` with "Not running. It
+starts when it is next used." (`serverStatus.ts`), its Connected Apps card says
+"Starts when used", and Quick Chat and the step editor still offer it
+(`serverIsUsable` in `src/shared/config/mcpIdleClose.ts`); listing its tools
+starts it. A server that stopped by itself keeps its runtime warm and one that
+failed to start is in `error`, so both still show their error.
+
+The built-in Bash server sends `notifications/io.flujo/busy` with `{ busy }`
+whenever background commands or terminals start running or none is left
+(`serverBusy.ts` on FLUJO's side). A busy server is pinned until it reports
+otherwise or its connection goes, so a detached dev server started by an agent
+is not killed for being idle. Any server may send this notice. `startEnabledServers()` supports
 lazy start (**Settings > Tool server startup** only), which discovers configuration without warming anything except always-on
 servers. It defaults **off**: eager startup may only be retired once every consumer
 acquires a lease before use. Always-on is set per server on the same settings page.
