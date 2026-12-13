@@ -48,6 +48,7 @@ import {
   peekRuntime,
 } from '@/backend/services/mcp/lifecycleCoordinator';
 import { acquireLease, holdServers, sweepIdleServers, withServersHeld } from '@/backend/services/mcp/mcpLeasePool';
+import { NOT_RUNNING_MESSAGE } from '@/backend/services/mcp/serverStatus';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { DEFAULT_WORKSPACE, runWithWorkspace } from '@/utils/workspace';
 import { nextTurn, waitUntil } from '../helpers/waitFor';
@@ -92,6 +93,7 @@ describe('closing tool servers nobody uses', () => {
     pidFile = path.join(dir, 'pids.txt');
     idleMinutesByWorkspace.clear();
     _resetLifecycleForTests();
+    global.__mcp_starting_up = false;
     service = new MCPService();
     useServers('tools', 'other');
   });
@@ -118,6 +120,8 @@ describe('closing tool servers nobody uses', () => {
     expect(await sweepIdleToolServers()).toEqual([{ workspace: DEFAULT_WORKSPACE, server: 'tools', reason: 'idle' }]);
     await waitUntil(() => !alive(first));
     expect(service.getClient('tools')).toBeUndefined();
+    // Closed on purpose is no failure: the page shows it waiting for its next use.
+    expect(await service.getServerStatus('tools')).toMatchObject({ status: 'disconnected', message: NOT_RUNNING_MESSAGE });
 
     expect(await call('tools')).toMatchObject({ success: true });
     expect(startedPids()).toHaveLength(2);

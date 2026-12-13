@@ -63,6 +63,7 @@ import type { FlowAuthoringMode } from '@/utils/shared/flowAuthoringProfile';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDebouncedCallback, useTimeout } from '@/frontend/hooks/timing';
 import { normalizeExcludedSystemPromptSections, type FlujoSystemPromptSectionId } from '@/shared/utils/flujoSystemPrompt';
+import { serverIsUsable } from '@/shared/config/mcpIdleClose';
 
 const log = createLogger('frontend/components/Flow/FlowManager/FlowBuilder/Modals/ProcessNodePropertiesModal');
 
@@ -291,7 +292,7 @@ export const ProcessNodePropertiesModal = ({
 
   const resourceServerNames = useMemo(() => [...new Set(
     connectedMcpNodes
-      .filter((connected) => connected.status === 'connected')
+      .filter((connected) => serverIsUsable({ status: connected.status }))
       .map((connected) => connected.serverName),
   )], [connectedMcpNodes]);
   const resourceSuggestionsOff = !open || resourceServerNames.length === 0;

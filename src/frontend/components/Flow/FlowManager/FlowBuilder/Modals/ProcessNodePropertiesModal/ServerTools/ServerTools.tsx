@@ -587,7 +587,7 @@ const ServerTools: React.FC<ServerToolsProps> = ({
               const serverName = currentSelectedMcpNode.serverName;
               const status = currentSelectedMcpNode.status;
 
-              if (status !== 'connected') {
+              if (status !== 'connected' && !isLoadingTools[serverName] && !serverToolsMap[serverName]?.length) {
                 return (
                   <Box key={nodeId} sx={{ p: 2, textAlign: 'center' }}>
                     <Typography color="text.secondary">
