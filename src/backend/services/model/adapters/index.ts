@@ -17,6 +17,7 @@ import { FallbackAdapter } from './fallbackAdapter';
 import { guardCutOffToolCalls } from './cutOffReply';
 import { resolveCompletionAdapterRoute, type CompletionAdapterRoute } from './completionRoute';
 import { assertOwnerCredentialAdapterRoute, ExecutionExtensionError } from '@/backend/execution/extensions';
+import { assertHostedCustomerMayRun } from '@/backend/services/security/hostedCustomer';
 
 function denyAssessment(adapter: CompletionAdapter): CompletionAdapter {
   // Preserve the adapter instance and its method receiver for ordinary calls.
@@ -86,6 +87,7 @@ function createCompletionAdapter(model: Model, requiredRoute?: CompletionAdapter
   // qualified route after its async preparation, before any native adapter can run.
   const route = resolveCompletionAdapterRoute(model);
   assertOwnerCredentialAdapterRoute(model, route);
+  assertHostedCustomerMayRun(model);
   if (requiredRoute && route !== requiredRoute) {
     throw new ExecutionExtensionError('execution_single_attempt_adapter_unsupported');
   }

@@ -9,6 +9,7 @@ import { getInstallMode } from '@/utils/paths';
 import { AI_CLI_PACKAGES, buildWingetArgs, type AiCliTool } from './winget';
 import { inspectBundledCodexSetup } from '@/backend/services/model/adapters/codexSetup';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { HOSTED_CUSTOMER_REFUSED, hostedCustomerInstallRefusal } from '@/backend/services/security/hostedCustomer';
 
 const log = createLogger('app/api/setup/ai-cli/route');
 
@@ -48,6 +49,9 @@ async function POST_handler(request: NextRequest) {
   } catch {
     return Response.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
+
+  const refusal = hostedCustomerInstallRefusal(tool, AI_CLI_PACKAGES[tool].label);
+  if (refusal) return Response.json({ error: refusal, code: HOSTED_CUSTOMER_REFUSED }, { status: 403 });
 
   if (process.platform !== 'win32') {
     return Response.json(

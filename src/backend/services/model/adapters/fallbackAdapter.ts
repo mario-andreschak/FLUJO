@@ -19,6 +19,7 @@ import { isFlowExecutionAuthorityError } from '@/backend/execution/flow/executio
 import type { CompletionAdapter, CompletionInput, CompletionResult } from './types';
 import { executionExtensionSinglePhysicalAttempt, ExecutionExtensionError } from '@/backend/execution/extensions';
 import { propertyOf } from '@/shared/utils/records';
+import { hostedCustomerModelRefusal } from '@/backend/services/security/hostedCustomer';
 
 const cooldowns = new Map<string, { until: number; reason: FallbackTrigger }>();
 
@@ -85,7 +86,8 @@ export class FallbackAdapter implements CompletionAdapter {
         (model.inputModalities?.length && !model.inputModalities.includes(modality)) ||
         (modality === 'image' && model.visionInputCapability === 'unsupported'));
       if ((input.tools?.length && (model.supportsTools === false ||
-          (input.directCompletion && isSelfOrchestratingAdapter(model.adapter)))) || incompatibleMedia) {
+          (input.directCompletion && isSelfOrchestratingAdapter(model.adapter)))) || incompatibleMedia
+          || hostedCustomerModelRefusal(model)) {
         routing.attempts.push({ modelId: id, outcome: 'incompatible' });
         continue;
       }

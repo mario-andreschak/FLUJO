@@ -13,6 +13,7 @@ import { createQualificationCodexThread } from './codexQualificationThread';
 import { NATIVE_CODEX_STARTUP_POLICY_VERSION } from './codexNativeStartup';
 import { qualifyCodexNativeInventory } from './codexNativeInventory';
 import { assertCodexOwnedProcessRegistration, type CodexOwnedProcessRegistration } from './codexAppServerProcess';
+import { assertHostedCustomerMayRun } from '@/backend/services/security/hostedCustomer';
 
 const root=globalThis as typeof globalThis & {__flujoQualifiedCodexProfiles?:WeakSet<object>;
   __flujoQualifiedCodexProfileCache?:Map<string,Readonly<RestrictedCodexProfile>>};
@@ -28,6 +29,9 @@ export function assertNativeCodexQualification(value:unknown): asserts value is 
  */
 export async function qualifyNativeCodex(model:string,effort:string|undefined,signal:AbortSignal,
   assertCurrent:()=>Promise<void>,options:{catalogPath?:string;executable?:string}={}):Promise<Readonly<RestrictedCodexProfile>> {
+  // Qualification runs a real Codex turn before any adapter exists, so a hosted
+  // FLUJO refuses here too, before Codex starts.
+  assertHostedCustomerMayRun({ provider: 'codex', adapter: 'codex-cli' });
   signal.throwIfAborted();await assertCurrent();
   const binary=options.executable??bundledCodexExecutable();
   if(!path.isAbsolute(binary))throw new Error('Native Codex qualification requires an absolute executable.');

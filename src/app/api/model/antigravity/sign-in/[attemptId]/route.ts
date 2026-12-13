@@ -4,7 +4,7 @@ import { cancelAntigravitySignIn, finishAntigravitySignIn } from '@/backend/serv
 import { ANTIGRAVITY_SIGN_IN_FINISH_MAX_BYTES } from '@/shared/types/model/antigravitySignInFlow';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readBoundedBody } from '@/utils/http/boundedBody';
-import { refusedInsideExtension, signInFailure, signInReply } from '../../_shared';
+import { refusedInsideExtension, refusedOnHostedCustomer, signInFailure, signInReply } from '../../_shared';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,7 +29,7 @@ async function readFinishBody(request: Request): Promise<{ code?: string } | und
 async function POST_handler(request: NextRequest, { params }: AttemptContext) {
   const locked = await assertUnlocked();
   if (locked) return locked;
-  const refused = refusedInsideExtension();
+  const refused = refusedInsideExtension() ?? refusedOnHostedCustomer();
   if (refused) return refused;
   const body = await readFinishBody(request);
   if (!body) return signInReply({ error: 'Send at most the code from the Antigravity page.', code: 'sign_in_code_invalid' }, 400);

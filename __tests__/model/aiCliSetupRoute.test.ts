@@ -9,6 +9,7 @@ import type { NextRequest } from 'next/server';
 
 import { GET, POST } from '@/app/api/setup/ai-cli/route';
 import { AI_CLI_PACKAGES, buildWingetArgs } from '@/app/api/setup/ai-cli/winget';
+import { hostedCustomerInstallRefusal } from '@/backend/services/security/hostedCustomer';
 
 describe('AI CLI setup route', () => {
   it('reports the server platform and installation mode without installing anything', async () => {
@@ -39,5 +40,31 @@ describe('AI CLI setup route', () => {
     const response = await POST(request);
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: 'Unknown AI tool' });
+  });
+
+  it.each(['claude', 'codex'])('refuses to install %s on a hosted FLUJO (FLUJO_HOSTED_CUSTOMER=1), before WinGet starts', async (tool) => {
+    process.env.FLUJO_HOSTED_CUSTOMER = '1';
+    try {
+      const response = await POST(new Request('http://localhost:4200/api/setup/ai-cli', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tool }),
+      }) as unknown as NextRequest);
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({
+        code: 'hosted_customer_refused',
+        error: `${AI_CLI_PACKAGES[tool as 'claude' | 'codex'].label} cannot be installed on this hosted FLUJO, because it does not run Claude Code or Codex models. Choose a model from an API provider instead.`,
+      });
+    } finally { delete process.env.FLUJO_HOSTED_CUSTOMER; }
+  });
+
+  it('refuses only Claude Code and Codex, and only on a hosted FLUJO', () => {
+    expect(hostedCustomerInstallRefusal('claude', 'Claude Code')).toBeUndefined();
+    expect(hostedCustomerInstallRefusal('codex', 'Codex CLI')).toBeUndefined();
+    process.env.FLUJO_HOSTED_CUSTOMER = '1';
+    try {
+      expect(hostedCustomerInstallRefusal('ollama', 'Ollama')).toBeUndefined();
+      expect(hostedCustomerInstallRefusal('claude', 'Claude Code')).toBeDefined();
+    } finally { delete process.env.FLUJO_HOSTED_CUSTOMER; }
   });
 });

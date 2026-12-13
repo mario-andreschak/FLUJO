@@ -60,6 +60,11 @@ the authentication/workspace boundaries and the distinct MCP Apps sandbox
 origin; see [MCP Apps deployment](../features/mcp/apps.md). A single owner bearer
 does not implement user sessions, resource sharing or multi-user isolation.
 
+A host that runs one FLUJO per customer sets `FLUJO_HOSTED_CUSTOMER=1` in the
+process environment. FLUJO then refuses Claude Code, Codex and Antigravity
+models, outside Ultrateam members and installing those programs; see the
+[hosted customer policy](../security/hosted-customer-policy.md).
+
 ## Capture an operator sample
 
 Use `scripts/operations-inspect.mjs` from the exact package or pinned source.

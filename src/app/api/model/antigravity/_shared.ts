@@ -3,6 +3,7 @@ import { HostAccessRequiredError } from '@/backend/services/accounts/hostAccess'
 import { isAntigravityProblem } from '@/backend/services/model/adapters/antigravityAcpErrors';
 import { isAntigravitySignInFlowError } from '@/backend/services/model/adapters/antigravityAcpSignIn';
 import { isAntigravitySignInError } from '@/backend/services/model/adapters/antigravitySignIn';
+import { HOSTED_CUSTOMER_REFUSED, hostedCustomerModelRefusal } from '@/backend/services/security/hostedCustomer';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('app/api/model/antigravity');
@@ -17,6 +18,12 @@ export function refusedInsideExtension(): Response | undefined {
   return hasExecutionExtensionContext()
     ? signInReply({ error: 'Antigravity sign-in is not available from here. Use AI Setup in FLUJO.', code: 'execution_extension' }, 403)
     : undefined;
+}
+
+/** A hosted FLUJO never runs Antigravity, so it never starts agy to sign it in either. */
+export function refusedOnHostedCustomer(): Response | undefined {
+  const refusal = hostedCustomerModelRefusal({ provider: 'antigravity-cli', adapter: 'antigravity-cli' });
+  return refusal ? signInReply({ error: refusal, code: HOSTED_CUSTOMER_REFUSED }, 403) : undefined;
 }
 
 /** FLUJO's own text and code for a refused or failed sign-in. Nothing agy printed ever goes into an answer. */

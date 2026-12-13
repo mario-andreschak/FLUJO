@@ -183,6 +183,21 @@ it('skips self-orchestrating tools for direct API semantics', async () => {
   expect(call.mock.calls[0][0].model.id).toBe('b');
 });
 
+it('skips a Claude Code, Codex or Antigravity member on a hosted FLUJO, and only there', async () => {
+  (loadItem as jest.Mock).mockResolvedValue([{ ...a, provider: 'claude-subscription', adapter: 'claude-cli' }, b]);
+  const call = jest.fn().mockResolvedValue(result);
+  const adapter = new FallbackAdapter(() => ({ createCompletion: call }));
+  process.env.FLUJO_HOSTED_CUSTOMER = '1';
+  try {
+    const routed = await adapter.createCompletion(input());
+    expect(routed.routing?.attempts).toEqual([{ modelId: 'a', outcome: 'incompatible' }, { modelId: 'b', outcome: 'completed' }]);
+    expect(call.mock.calls.map(([value]) => value.model.id)).toEqual(['b']);
+  } finally { delete process.env.FLUJO_HOSTED_CUSTOMER; }
+  call.mockClear();
+  await adapter.createCompletion(input());
+  expect(call.mock.calls.map(([value]) => value.model.id)).toEqual(['a']);
+});
+
 it('skips a text-only member without dropping image input', async () => {
   (loadItem as jest.Mock).mockResolvedValue([{ ...a, inputModalities: ['text'] }, { ...b, inputModalities: ['text', 'image'] }]);
   const call = jest.fn().mockResolvedValue(result);

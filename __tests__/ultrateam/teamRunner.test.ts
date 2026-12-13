@@ -106,6 +106,28 @@ describe('the Ultrateam runner (#1706)', () => {
     await stopUltrateam('team-a');
   });
 
+  it.each([
+    ['starts an outside member', undefined],
+    ['never starts an outside member on a hosted FLUJO, and shows why', '1'],
+  ])('%s', async (_title, hostedCustomer) => {
+    const base = record('team-o');
+    records.set('team-o', { ...base, members: [...base.members, { name: 'cody', role: 'builder', childConversationId: 'c-cody', turns: 0, outside: { program: 'codex', folder: '/work' } }] });
+    if (hostedCustomer) process.env.FLUJO_HOSTED_CUSTOMER = hostedCustomer;
+    try {
+      await ensureUltrateamRunning(records.get('team-o')!);
+    } finally { delete process.env.FLUJO_HOSTED_CUSTOMER; }
+    const started = supervisorCalls.filter(([name]) => name === 'factory_start_worker');
+    const cody = records.get('team-o')!.members.find((member) => member.name === 'cody')!;
+    if (hostedCustomer) {
+      expect(started).toEqual([]);
+      expect(cody.lastError).toMatch(/Outside workers .* are not available on this hosted FLUJO/);
+    } else {
+      expect(started).toEqual([['factory_start_worker', expect.objectContaining({ agentId: 'cody', provider: 'codex', cwd: '/work' })]]);
+      expect(cody.lastError).toBeUndefined();
+    }
+    await stopUltrateam('team-o');
+  });
+
   it('pauses the team when the chat was stopped, instead of spending more', async () => {
     records.set('team-b', record('team-b'));
     waits.set('ana', [{ reason: 'work', actions: [{ taskId: 'part-1', action: 'claim', candidateId: null }] }]);
