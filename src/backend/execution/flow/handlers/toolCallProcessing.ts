@@ -527,6 +527,14 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
             authorizePersonaCoreMcp: input.executionAuthority?.authorizePersonaCoreMcp,
             contextWindow: input.modelContextWindow,
             toolResults: input.toolResults,
+            onProgress: (tool, progress) => emit?.({
+              type: 'tool:progress',
+              toolCallId: id,
+              name: `${name} › ${tool}`,
+              progress: progress.progress,
+              total: progress.total,
+              message: progress.message,
+            }),
           });
           emit?.({
             type: 'tool:result',

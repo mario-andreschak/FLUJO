@@ -87,6 +87,7 @@ import {
 } from './mcpAppProjection';
 import { ChatMarkdownContent } from './ChatMarkdown';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import { lastLines, useLiveToolOutput } from './liveToolOutput';
 
 const log = createLogger('frontend/components/Chat/ChatMessages'); // Initialize logger
 
@@ -795,6 +796,8 @@ const DeferredToolResultView: React.FC<{
   );
 };
 
+const LIVE_OUTPUT_LINES = 12;
+
 const ToolCallDetails: React.FC<{
   pair: ToolCallPair<ChatMessage>;
   showRaw: boolean;
@@ -806,6 +809,8 @@ const ToolCallDetails: React.FC<{
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [cancelRequested, setCancelRequested] = useState(false);
   const args = useLazyToolPayload(pair.argumentPayload, pair.toolCall.function.arguments);
+  const liveOutput = useLiveToolOutput(pair.result ? undefined : pair.toolCall.id);
+  const liveLines = liveOutput ? lastLines(liveOutput.text, LIVE_OUTPUT_LINES) : '';
   const pairUi = pair.result?.ui;
   const launchInfo = pairUi?.uri && pairUi.serverName ? {
     serverName: pairUi.serverName,
@@ -966,6 +971,33 @@ const ToolCallDetails: React.FC<{
             </Button>
           )}
         </Typography>
+      )}
+      {!pair.result && liveOutput && (
+        <Box role="status" aria-live="polite" aria-label={t('chat.messages.liveOutput', { tool: liveOutput.name })} sx={{ mt: 1 }}>
+          <Typography variant="caption" color="text.secondary">
+            {t('chat.messages.liveOutput', { tool: liveOutput.name })}
+          </Typography>
+          {liveLines && (
+            <Box
+              component="pre"
+              sx={{
+                m: 0,
+                mt: 0.5,
+                p: 1,
+                fontFamily: 'monospace',
+                fontSize: '0.75rem',
+                whiteSpace: 'pre-wrap',
+                overflowWrap: 'anywhere',
+                bgcolor: 'action.hover',
+                borderRadius: 1,
+                maxHeight: 220,
+                overflow: 'auto',
+              }}
+            >
+              {liveLines}
+            </Box>
+          )}
+        </Box>
       )}
       <Dialog open={confirmCancel} onClose={() => setConfirmCancel(false)}>
         <DialogTitle>{t('chat.messages.cancelTool')}</DialogTitle>

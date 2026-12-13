@@ -65,6 +65,8 @@ export interface ToolLoadingContext {
   scriptLimits?: Partial<ScriptLimits>;
   /** Set when the caller keeps `toolNameMap` for a whole turn (agent CLIs); see invokeStepTool. */
   identities?: import('../handlers/toolNamespace').SessionToolIdentities;
+  /** Live output of a tool that `call_tool` or a program runs, so a long call never looks stuck. */
+  onProgress?: import('./stepToolInvoker').StepToolInvokerOptions['onProgress'];
 }
 
 export interface ToolLoadingOutcome {
