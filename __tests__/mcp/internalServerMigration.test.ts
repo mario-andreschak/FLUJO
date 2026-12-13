@@ -5,6 +5,7 @@ jest.mock('@/utils/storage/backend', () => ({
 
 import path from 'node:path';
 import fs from 'node:fs/promises';
+import { getDataDir } from '@/utils/paths';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { migrateShippedMcpServers } from '@/backend/services/mcp/shippedServerMigration';
 import { SHIPPED_MCP_SERVERS } from '@/backend/services/mcp/shippedServers';
@@ -431,5 +432,22 @@ describe('shipped MCP package migration (#347)', () => {
     expect((storage.get(StorageKey.MCP_SERVERS) as Record<string, Record<string, unknown>>).bash).toMatchObject({
       rootPath: path.join('mcp-servers', 'bash'), cwd: path.join('mcp-servers', 'bash'), args: ['./dist/index.js', '--kept'],
     });
+  });
+
+  it('rebinds a record that pointed into a source checkout the Windows setup replaced with the package (#1777)', async () => {
+    await migrateShippedMcpServers();
+    const servers = storage.get(StorageKey.MCP_SERVERS) as Record<string, Record<string, unknown>>;
+    // The checkout's bundled package lived in the data folder, and setup removed it.
+    const formerPackage = path.join(getDataDir(), 'mcp-servers', 'bash');
+    await expect(fs.stat(formerPackage)).rejects.toMatchObject({ code: 'ENOENT' });
+    servers.bash = { ...servers.bash, rootPath: formerPackage, cwd: formerPackage, args: [path.join(formerPackage, 'dist/index.js'), '--kept'] };
+    servers.custom = { ...servers.bash, source: { type: 'local' }, rootPath: path.join(getDataDir(), 'elsewhere', 'bash') };
+    storage.set(StorageKey.MCP_SERVERS, servers);
+    await migrateShippedMcpServers();
+    const migrated = storage.get(StorageKey.MCP_SERVERS) as Record<string, Record<string, unknown>>;
+    expect(migrated.bash).toMatchObject({
+      rootPath: path.join('mcp-servers', 'bash'), cwd: path.join('mcp-servers', 'bash'), args: ['./dist/index.js', '--kept'],
+    });
+    expect(migrated.custom.rootPath).toBe(path.join(getDataDir(), 'elsewhere', 'bash'));
   });
 });

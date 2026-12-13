@@ -116,6 +116,40 @@ for (const cliArgs of [['-p', '43550'], ['--port=43550']]) {
   });
 }
 
+test('npm keeps data in the folder the Windows installer chose', t => {
+  const f = fixture(t);
+  const installFolder = path.join(f.root, 'FLUJO install');
+  delete f.env.FLUJO_DATA_DIR;
+  f.env.FLUJO_DEFAULT_DATA_DIR = installFolder;
+  f.env.FLUJO_BOOTSTRAP_DIR = installFolder;
+  mkdirSync(installFolder);
+  const child = witness(f.run('npm'));
+  assertNativeDataRoot(child.data, installFolder);
+  assert.equal(child.settings, installFolder);
+});
+
+test('npm lets a data folder chosen in the settings file win over the installer default', t => {
+  const f = fixture(t);
+  const chosen = path.join(f.root, 'moved-data');
+  delete f.env.FLUJO_DATA_DIR;
+  f.env.FLUJO_DEFAULT_DATA_DIR = path.join(f.root, 'FLUJO install');
+  writeFileSync(path.join(f.selected, '.env.local'), `FLUJO_DATA_DIR=${chosen}\n`);
+  const child = witness(f.run('npm'));
+  assertNativeDataRoot(child.data, chosen);
+  assert.equal(existsSync(f.env.FLUJO_DEFAULT_DATA_DIR), false);
+});
+
+test('npm refuses a relative installer data folder before launching', t => {
+  const f = fixture(t);
+  delete f.env.FLUJO_DATA_DIR;
+  f.env.FLUJO_DEFAULT_DATA_DIR = 'relative';
+  const result = f.run('npm');
+  assert.ifError(result.error);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /FLUJO_DEFAULT_DATA_DIR must be/);
+  assert.ok(!result.stdout.includes('BOOTSTRAP_CHILD'));
+});
+
 for (const entry of ['npm', 'next']) {
   test(`${entry} entry launches with isolated settings, data and discovery`, t => {
     const f = fixture(t); const child = witness(f.run(entry));

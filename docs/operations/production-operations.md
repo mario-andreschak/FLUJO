@@ -239,7 +239,7 @@ against a source build:
 | Shipped form | Where CI runs it | Command |
 | --- | --- | --- |
 | npm package, Linux and Windows | `verify-full.yml` production build (both systems), and the npm release before publishing | `--form npm --pack` or `--form npm --tarballs DIR` |
-| Windows installer | `verify-full.yml` "Installed Windows build acceptance" (compiles `flujo-setup.exe` from the revision and installs it), and `installer.yml` on Windows Server 2022 and 2025 | `--form checkout --app-root DIR` |
+| Windows installer | `verify-full.yml` "Installed Windows build acceptance" (packs the revision's build like a release, compiles `flujo-setup.exe` and installs those files with it), and `installer.yml` on Windows Server 2022 and 2025 | `--form npm --app-root DIR\app\node_modules\flujo-ai` |
 | Docker image | `verify-full.yml` "Docker image acceptance" (builds the image from the revision), and `publish-image.yml` before the image is pushed | `--form docker --image ID` |
 
 Every run uses a new, empty data folder on its own small volume (a 256 MiB
@@ -312,7 +312,9 @@ with PowerShell 7) and before every npm release. It fails when a documented
 step is missing, out of order, uses a setting no step sets, or does not do what
 the page says.
 
-New installations from `scripts/install.sh` and `scripts/install.ps1` download
+The Windows installers (`flujo-setup.exe`, `scripts/install.ps1`) install the
+ready-made npm package into `app\` and download no source code. New
+installations from `scripts/install.sh` download
 only the chosen version (a partial clone) and leave out the website folder
 `githubpages/`, which is mostly video and audio. The app only builds in
 `githubpages/oauth/client-metadata.json`, which is kept; the Docker image leaves

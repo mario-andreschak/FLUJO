@@ -88,6 +88,14 @@ describe('packaged updates', () => {
     expect(simpleGitFactory).not.toHaveBeenCalled();
     expectNoUpdateEffects();
   });
+
+  it('tells a package install from the Windows setup to run the latest setup (#1777)', async () => {
+    process.env.FLUJO_NPM = '1';
+    const { message } = await (await GET(makeLocalRequest())).json();
+    expect(message).toContain('flujo-setup.exe');
+    expect(message).toContain('https://github.com/mario-andreschak/FLUJO/releases/latest');
+    expect(message).toContain('npx flujo-ai@latest');
+  });
 });
 
 describe('safe branch checks', () => {

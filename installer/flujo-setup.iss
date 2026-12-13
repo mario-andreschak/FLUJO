@@ -6,26 +6,28 @@
 ; folder, desktop shortcut, Ollama, execution policy), then runs install.ps1
 ; unattended by passing those answers through the FLUJO_* environment
 ; variables. All the real work - checking for Git / Node.js / Python / uv / ripgrep,
-; installing what is missing via winget, cloning the repo, building, and
-; registering the global 'flujo' command - lives in install.ps1, so the
-; one-liner installer and this exe can never drift apart.
+; installing what is missing via winget, installing the ready-made FLUJO
+; package (flujo-ai from npm, the release MyPackageVersion names) into the app\
+; subfolder of the install folder, and registering the global 'flujo' command -
+; lives in install.ps1, so the one-liner installer and this exe can never drift
+; apart. Nothing is built on the user's computer.
 ;
-; Re-running the exe on an existing install updates it (same as re-running the
-; one-liner). Uninstalling is handled by scripts\uninstall.ps1 (see readme),
-; not by Inno Setup's own uninstaller - no uninstaller is registered here.
+; Re-running the exe on an existing install updates it and keeps the data in the
+; install folder (same as re-running the one-liner). Uninstalling is handled by
+; scripts\uninstall.ps1 (see readme), not by Inno Setup's own uninstaller - no
+; uninstaller is registered here.
 ;
 ; Compile:  ISCC.exe flujo-setup.iss            (Inno Setup 6)
-;           ISCC.exe /DMyAppVersion=1.2.3 flujo-setup.iss
+;           ISCC.exe /DMyAppVersion=1.2.3 /DMyPackageVersion=1.2.3 flujo-setup.iss
 ; CI builds this automatically - see .github/workflows/installer.yml.
 
 #ifndef MyAppVersion
   #define MyAppVersion "0.1.0"
 #endif
-#ifndef MyBranch
-  #define MyBranch "main"
-#endif
-#ifndef MyRevision
-  #define MyRevision ""
+; The flujo-ai release this setup installs: its own version for a release, or
+; "latest" for a build that is not a release.
+#ifndef MyPackageVersion
+  #define MyPackageVersion "latest"
 #endif
 #define MyAppName "FLUJO"
 #define MyAppURL "https://github.com/mario-andreschak/FLUJO"
@@ -49,8 +51,8 @@ SetupLogging=yes
 
 [Files]
 ; Carried inside the exe, extracted to {tmp} at install time and run from
-; there. Deliberately NOT placed into {app}: install.ps1 git-clones into {app},
-; and git clone requires the target directory to be empty.
+; there. Deliberately NOT placed into {app}: install.ps1 alone decides what goes
+; into the install folder, which is also FLUJO's data folder.
 Source: "..\scripts\install.ps1"; Flags: dontcopy
 Source: "..\scripts\installer-functions.ps1"; Flags: dontcopy
 
@@ -60,12 +62,12 @@ Name: "ollama"; Description: "Install Ollama for local models (large download, o
 
 [Run]
 ; Finish-page checkbox. The 'flujo' launcher is written by install.ps1; it
-; runs `npm start` and opens the browser.
+; starts the installed package and opens the browser.
 Filename: "{localappdata}\FLUJO-cli\flujo.cmd"; Description: "Start FLUJO now"; \
   Flags: postinstall nowait shellexec skipifsilent; Check: FlujoLauncherExists
 
 [Messages]
-WelcomeLabel2=This will install [name] from source ref {#MyBranch}, revision {#MyRevision}, including missing Git, Node.js, Python, uv, and ripgrep.%n%nVersion tags install a pinned stable release. main is a development channel with unreleased changes. Existing local changes are preserved: updating stops if the checkout is dirty or diverged.
+WelcomeLabel2=This will install [name] {#MyPackageVersion}, ready to run, plus Git, Node.js, Python, uv and ripgrep where they are missing. Nothing is built on this computer.%n%nChoosing the folder of an existing FLUJO updates it and keeps your data, also for a FLUJO installed by an earlier setup.
 
 [Code]
 function SetEnvironmentVariable(lpName: string; lpValue: string): Boolean;
@@ -127,8 +129,7 @@ begin
   // Hand the wizard's answers to install.ps1 via its unattended-install
   // environment variables (inherited by the Exec'd process below).
   SetRequiredEnvironmentVariable('FLUJO_DIR', ExpandConstant('{app}'));
-  SetRequiredEnvironmentVariable('FLUJO_BRANCH', '{#MyBranch}');
-  SetRequiredEnvironmentVariable('FLUJO_REVISION', '{#MyRevision}');
+  SetRequiredEnvironmentVariable('FLUJO_VERSION', '{#MyPackageVersion}');
   if WizardIsTaskSelected('desktopicon') then
     SetRequiredEnvironmentVariable('FLUJO_SHORTCUT', '1')
   else
@@ -150,6 +151,8 @@ begin
   PropagateOptionalEnvironmentVariable('FLUJO_EXTRA_CA_CERTS');
   PropagateOptionalEnvironmentVariable('FLUJO_PLAYWRIGHT_DOWNLOAD_HOST');
   PropagateOptionalEnvironmentVariable('FLUJO_PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT');
+  // Release checks install the build under test from its package files.
+  PropagateOptionalEnvironmentVariable('FLUJO_PACKAGE_DIR');
 
   LogPath := ExpandConstant('{localappdata}\FLUJO-cli\install.log');
   StagePath := ExpandConstant('{localappdata}\FLUJO-cli\install-stage.txt');
@@ -200,8 +203,8 @@ begin
       ErrorDetail := 'Open the diagnostic log below for the reported cause.';
     if Trim(StageName) = 'patchright-chromium' then
       ErrorDetail := ErrorDetail + #13#10 +
-        'Retry managed Chromium from the FLUJO directory with:' + #13#10 +
-        'node mcp-servers/browser/scripts/install-browser.mjs';
+        'Run this setup again, or retry only the browser download with:' + #13#10 +
+        'node "' + ExpandConstant('{app}') + '\app\node_modules\flujo-ai\mcp-servers\browser\scripts\install-browser.mjs"';
     Result := 'The FLUJO installer failed during stage "' + Trim(StageName) +
                    '" (exit code ' + IntToStr(ResultCode) + ').' + #13#10#13#10 +
                    ErrorDetail + #13#10 +

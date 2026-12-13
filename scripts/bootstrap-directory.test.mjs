@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { bootstrapDirectory, loadBootstrapEnvironment } from './bootstrap-directory.mjs';
+import { bootstrapDirectory, defaultDataDirectory, loadBootstrapEnvironment } from './bootstrap-directory.mjs';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
 test('defaults remain caller-selected and invalid explicit roots fail before any dotenv load', () => {
@@ -17,6 +17,16 @@ test('defaults remain caller-selected and invalid explicit roots fail before any
     assert.throws(() => loadBootstrapEnvironment(fallback, false, () => { loaded = true; }, env), /absolute directory/);
     assert.equal(loaded, false);
     assert.equal(env.FLUJO_RUNTIME_ENV_DIR, undefined);
+  }
+});
+
+test('an installer-chosen data folder replaces only the fallback and must be absolute', () => {
+  const fallback = path.join(tmpdir(), 'flujo-default');
+  const chosen = path.join(tmpdir(), 'FLUJO install');
+  assert.equal(defaultDataDirectory(fallback, {}), fallback);
+  assert.equal(defaultDataDirectory(fallback, { FLUJO_DEFAULT_DATA_DIR: chosen }), chosen);
+  for (const value of ['', 'relative', ` ${chosen}`, `${chosen}\0invalid`]) {
+    assert.throws(() => defaultDataDirectory(fallback, { FLUJO_DEFAULT_DATA_DIR: value }), /FLUJO_DEFAULT_DATA_DIR must be/);
   }
 });
 

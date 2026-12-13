@@ -25,7 +25,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import nextEnv from '@next/env';
-import { bootstrapDirectory, loadBootstrapEnvironment } from '../scripts/bootstrap-directory.mjs';
+import { bootstrapDirectory, defaultDataDirectory, loadBootstrapEnvironment } from '../scripts/bootstrap-directory.mjs';
 import { launcherPort } from './launcher-port.mjs';
 
 const require = createRequire(import.meta.url);
@@ -35,6 +35,15 @@ const packageRoot = path.resolve(__dirname, '..');
 
 const argv = process.argv.slice(2);
 
+// Where data lives when FLUJO_DATA_DIR is not set: ~/.flujo, or the folder an
+// installer chose (the Windows installer keeps data in its install folder).
+let defaultDataDir;
+try { defaultDataDir = defaultDataDirectory(path.join(os.homedir(), '.flujo')); }
+catch (error) {
+  console.error(`[FLUJO] ${error.message}`);
+  process.exit(1);
+}
+
 // `flujo users …` manages multi-user sign-in on this machine and exits; it
 // never starts the server. See scripts/accounts-cli.mjs.
 if (argv[0] === 'users') {
@@ -43,7 +52,7 @@ if (argv[0] === 'users') {
   loadBootstrapEnvironment(usersBootstrapRoot, false, nextEnv.loadEnvConfig);
   const { runAccountsCli } = await import(pathToFileURL(path.join(packageRoot, 'scripts', 'accounts-cli.mjs')).href);
   process.exit(await runAccountsCli(argv.slice(1), {
-    defaultDataDir: process.env.FLUJO_DATA_DIR?.trim() || path.join(os.homedir(), '.flujo'),
+    defaultDataDir: process.env.FLUJO_DATA_DIR?.trim() || defaultDataDir,
   }));
 }
 
@@ -92,10 +101,10 @@ catch { invalidPort(); }
 
 // --- data dir --------------------------------------------------------------
 // Default writable data location for a packaged install. A git checkout keeps
-// data in the repo; the npm package keeps it in the user's home so upgrades
-// (reinstalls) never touch it.
+// data in the repo; the npm package keeps it outside the package (in the
+// user's home, or the installer's folder) so upgrades never touch it.
 if (!process.env.FLUJO_DATA_DIR || process.env.FLUJO_DATA_DIR.trim().length === 0) {
-  process.env.FLUJO_DATA_DIR = path.join(os.homedir(), '.flujo');
+  process.env.FLUJO_DATA_DIR = defaultDataDir;
 }
 try {
   const { prepareCanonicalDataRoot } = await import(pathToFileURL(path.join(packageRoot, 'scripts', 'canonical-data-root.mjs')).href);

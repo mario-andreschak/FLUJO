@@ -56,7 +56,7 @@ export const LINT_EXCEPTION_BASELINE = Object.freeze({ counted: '2026-11-25', en
 export const INSTALLED_CHECKS = Object.freeze([
   { form: 'npm package', workflow: '.github/workflows/publish-npm.yml', marker: /packaged-acceptance\.mjs --form npm/ },
   { form: 'Docker image', workflow: '.github/workflows/publish-image.yml', marker: /packaged-acceptance\.mjs --form docker/ },
-  { form: 'Windows installer', workflow: '.github/workflows/installer.yml', marker: /packaged-acceptance\.mjs --form checkout/ },
+  { form: 'Windows installer', workflow: '.github/workflows/installer.yml', marker: /packaged-acceptance\.mjs --form npm --app-root/ },
 ]);
 
 const SOURCE_FILES = Object.freeze([

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Backup, restart, upgrade, disk-full, schedule and restore checks against FLUJO
-// as it is shipped: the installed npm package, an installed source checkout
-// (what the Windows and shell installers leave behind) or the Docker image. All
+// as it is shipped: the installed npm package (also what the Windows installer
+// leaves behind), an installed source checkout (what the shell installer leaves
+// behind) or the Docker image. All
 // forms run the same checks; see scripts/packaged-acceptance/checks.mjs and the
 // "Checks on the shipped forms" section of docs/operations/production-operations.md.
 import { execFileSync } from 'node:child_process';
@@ -26,12 +27,13 @@ import {
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 export const USAGE = `Usage:
-  node scripts/packaged-acceptance.mjs --form npm (--pack | --tarballs DIR) [--from npm:VERSION] [--node FILE] [--report FILE] [--keep]
+  node scripts/packaged-acceptance.mjs --form npm (--pack | --tarballs DIR | --app-root DIR) [--from npm:VERSION] [--node FILE] [--report FILE] [--keep]
   node scripts/packaged-acceptance.mjs --form checkout --app-root DIR [--from npm:VERSION] [--node FILE] [--report FILE] [--keep]
   node scripts/packaged-acceptance.mjs --form docker --image IMAGE [--from image:IMAGE] [--report FILE] [--keep]
 
 --pack packs this checkout's finished build (run "npm run build" first).
 --tarballs takes a release candidate folder with manifest.json.
+--app-root takes an installed package (npm) or an installed source checkout.
 --from adds the upgrade check: the previous release writes the data first.
 VERSION is "latest" or an exact version such as 3.48.10. Paths must be absolute.
 
@@ -40,7 +42,7 @@ on Linux (root or passwordless sudo), a virtual disk on Windows (an
 administrator shell), a disk image on macOS, a tmpfs volume for Docker.`;
 
 const FORM_OPTIONS = Object.freeze({
-  npm: ['pack', 'tarballs', 'from', 'node'],
+  npm: ['pack', 'tarballs', 'app-root', 'from', 'node'],
   checkout: ['app-root', 'from', 'node'],
   docker: ['image', 'from'],
 });
@@ -67,9 +69,12 @@ export function parseOptions(argv) {
   }
   const options = { form, keep: Boolean(values.keep), report: absolute('report'), node: absolute('node') };
   if (form === 'npm') {
-    if (Boolean(values.pack) === (values.tarballs !== undefined)) fail('Give either --pack or --tarballs DIR.');
+    if ([values.pack, values.tarballs, values['app-root']].filter(value => value !== undefined).length !== 1) {
+      fail('Give one of --pack, --tarballs DIR or --app-root DIR.');
+    }
     options.pack = Boolean(values.pack);
     options.tarballs = absolute('tarballs');
+    if (values['app-root'] !== undefined) options.appRoot = absolute('app-root');
   } else if (form === 'checkout') {
     if (!values['app-root']) fail('--app-root DIR is required.');
     options.appRoot = absolute('app-root');
@@ -130,7 +135,7 @@ async function hostTargets(options, sandbox, report, setup) {
     logDirectory: path.join(sandbox, 'logs'), identity: observed => assertHostIdentity(observed, { appRoot, dataDir }),
   });
   let candidateRoot;
-  if (options.form === 'npm') {
+  if (options.form === 'npm' && !options.appRoot) {
     const directory = options.pack ? path.join(sandbox, 'tarballs') : options.tarballs;
     if (options.pack) await packCandidate({ root, directory, npmCli });
     const { tarballs, revision } = await readCandidateTarballs(directory);
