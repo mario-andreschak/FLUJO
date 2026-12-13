@@ -131,6 +131,31 @@ it('a child that keeps reporting progress is never stopped', async () => {
   }
 });
 
+it('a child that waits for a busy model until the time it named is not stopped meanwhile', async () => {
+  jest.useFakeTimers();
+  try {
+    let touch: BackgroundAttempt['touch'] | undefined;
+    let finish: ((result: { status: 'completed'; outputText: string }) => void) | undefined;
+    const run = jest.fn((attempt: BackgroundAttempt) => new Promise<{ status: 'completed'; outputText: string } | { status: 'cancelled' }>((resolve) => {
+      touch = attempt.touch;
+      finish = resolve;
+      attempt.signal.addEventListener('abort', () => resolve({ status: 'cancelled' }));
+    }));
+    const job = runBackgroundChildJob({
+      task: task('t8'), owner: 'parent', controller: new AbortController(), stallMs: 300, deliverToParent: false, run,
+    });
+    for (let i = 0; i < 50 && !touch; i++) await Promise.resolve();
+    // The model said "come back in two seconds": far past the 300 ms stall time, but announced.
+    touch!(Date.now() + 2_000);
+    await jest.advanceTimersByTimeAsync(2_100);
+    finish!({ status: 'completed', outputText: 'answered after the wait' });
+    expect(await job).toMatchObject({ status: 'completed', outputText: 'answered after the wait' });
+    expect(run).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it('Stop while waiting for a place ends the task as cancelled', async () => {
   setAgentCapacitySettings({ maxHelpers: 1 });
   const holder = await acquireBackgroundPlace({ owner: 'other' });

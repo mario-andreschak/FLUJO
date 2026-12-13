@@ -22,7 +22,11 @@
  *   terminal-error behaviour;
  * - a provider that is only too busy right now (Anthropic's organization
  *   concurrency 429, an "overloaded" 529) and sends no usable delay is retried
- *   with growing pauses (#1706). Used-up credits or a usage limit stay final.
+ *   with growing pauses (#1706). Used-up credits or a usage limit stay final;
+ * - a busy provider that says when to come back (a 429 or 503 with such a
+ *   delay) is asked again each time it says, until the waits add up to
+ *   {@link COME_BACK_WAIT_BUDGET_MS}, so helpers on a shared, busy gateway wait
+ *   instead of ending with no answer.
  *
  * Nothing here performs I/O, emits events, or touches persisted state: callers
  * own that. Only sanitized timing metadata leaves this module.
@@ -63,6 +67,18 @@ const BUSY_STATUSES = new Set([429, 529]);
 /** Growing pauses for a busy provider: about eight minutes across all retries. */
 const BUSY_DELAYS_MS = [5_000, 15_000, 30_000, 60_000, 120_000, 240_000];
 export const MAX_BUSY_RETRIES = BUSY_DELAYS_MS.length;
+
+/**
+ * A 429 or 503 with a Retry-After of at most {@link MAX_AUTOMATIC_RETRY_DELAY_MS}
+ * means "busy, come back then". FLUJO comes back as often as the provider asks,
+ * until the waits of one model call add up to this budget; then the call fails
+ * as before. A Retry-After under a second counts as one second, so a provider
+ * that keeps saying "now" is not asked in a tight loop.
+ */
+export const COME_BACK_WAIT_BUDGET_MS = 30 * 60 * 1000;
+const COME_BACK_STATUSES = new Set([429, 503]);
+const COME_BACK_SHORTEST_WAIT_MS = 1_000;
+export const MAX_COME_BACK_RETRIES = COME_BACK_WAIT_BUDGET_MS / COME_BACK_SHORTEST_WAIT_MS;
 
 /** Purely numeric delta-seconds, per RFC 9110 (integers; we tolerate decimals). */
 const DELTA_SECONDS = /^\d+(?:\.\d+)?$/;
@@ -223,6 +239,44 @@ export interface AutomaticRetryPlan {
   code?: string;
   /** Automatic retries this kind of failure may use in all. */
   maxRetries: number;
+  /**
+   * Set when a busy provider said when to come back: the retries end when the
+   * waits of the call would pass this total, not after a number of tries.
+   */
+  waitBudgetMs?: number;
+}
+
+/**
+ * Whether a plan may still be followed, given the retries and the waiting one
+ * model call has used so far.
+ */
+export function mayFollowRetryPlan(plan: AutomaticRetryPlan, used: { retries: number; waitedMs: number }): boolean {
+  if (used.retries >= plan.maxRetries) return false;
+  return plan.waitBudgetMs === undefined || used.waitedMs + plan.delayMs <= plan.waitBudgetMs;
+}
+
+/** The delay a provider announced, in milliseconds, or `undefined` when it named none we can use. */
+function announcedDelayMs(facts: RetryErrorFacts, now: number): number | undefined {
+  if (facts.retryAfterMs !== undefined && facts.retryAfterMs >= 0) return facts.retryAfterMs;
+  return parseRetryAfterMs(facts.retryAfter, now);
+}
+
+/** "Busy, come back then": a 429 or 503 with a usable Retry-After and no credit or usage-limit wording. */
+function planComeBack(facts: RetryErrorFacts, now: number, maxDelayMs: number): AutomaticRetryPlan | undefined {
+  if (facts.status === undefined || !COME_BACK_STATUSES.has(facts.status)) return undefined;
+  if (NOT_BUSY_SIGNATURE.test(`${facts.code ?? ''} ${facts.message}`)) return undefined;
+  const announced = announcedDelayMs(facts, now);
+  if (announced === undefined || announced > maxDelayMs) return undefined;
+  const delayMs = Math.max(COME_BACK_SHORTEST_WAIT_MS, announced);
+  return {
+    delayMs,
+    retryAt: now + delayMs,
+    reason: facts.status === 429 ? 'session_limit' : 'provider_interruption',
+    status: facts.status,
+    code: facts.code,
+    maxRetries: MAX_COME_BACK_RETRIES,
+    waitBudgetMs: COME_BACK_WAIT_BUDGET_MS,
+  };
 }
 
 /** True when the provider is only busy right now, so waiting and asking again helps. */
@@ -252,6 +306,8 @@ export function planAutomaticRetry(
 ): AutomaticRetryPlan | undefined {
   const now = options.now ?? Date.now();
   const facts = extractRetryErrorFacts(error);
+  const comeBack = planComeBack(facts, now, options.maxDelayMs ?? MAX_AUTOMATIC_RETRY_DELAY_MS);
+  if (comeBack) return comeBack;
   if (facts.status !== undefined && UNAVAILABLE_STATUSES.has(facts.status)) {
     const longest = UNAVAILABLE_DELAYS_MS[UNAVAILABLE_DELAYS_MS.length - 1];
     const announced = facts.retryAfterMs ?? parseRetryAfterMs(facts.retryAfter, now);

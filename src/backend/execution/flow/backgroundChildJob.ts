@@ -31,8 +31,8 @@ export type BackgroundAttemptResult =
 export interface BackgroundAttempt {
   /** Aborted when the job is stopped or this attempt stalled. */
   signal: AbortSignal;
-  /** Report progress the stall check cannot see in the saved state (a live event). */
-  touch(): void;
+  /** Report progress the stall check cannot see in the saved state (a live event); `quietUntil` is the end of an announced wait. */
+  touch(quietUntil?: number): void;
   /** True for the attempt that continues a stalled child. */
   restart: boolean;
 }

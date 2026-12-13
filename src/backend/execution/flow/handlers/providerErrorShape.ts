@@ -123,6 +123,14 @@ export function extractProviderErrorDetails(
   };
 }
 
+/** One response header of an SDK error: a fetch `Headers` (the OpenAI SDK since v5) or a plain record. */
+function responseHeader(headers: unknown, name: string): string | undefined {
+  if (!headers || typeof headers !== 'object') return undefined;
+  if (typeof (headers as Headers).get === 'function') return (headers as Headers).get(name) ?? undefined;
+  const entry = Object.entries(headers).find(([key]) => key.toLowerCase() === name);
+  return entry && entry[1] !== undefined && entry[1] !== null ? String(entry[1]) : undefined;
+}
+
 /**
  * Shape a thrown provider/SDK error into a standardized error Result. Shared
  * by every attempt of a completion call and the setup path, so cancellation,
@@ -187,12 +195,9 @@ export function shapeCompletionError(
 
     // Prefer the response header retry-after; fall back to the body's
     // metadata.retry_after_seconds (already surfaced by the helper).
-    const headers = (error.headers || {}) as Record<string, unknown>;
-    const headerRetryAfter = headers['retry-after'] ?? headers['Retry-After'];
-    const retryAfter =
-      headerRetryAfter !== undefined ? String(headerRetryAfter) : extracted.retryAfter;
+    const retryAfter = responseHeader(error.headers, 'retry-after') ?? extracted.retryAfter;
     const rateLimitReset =
-      headers['x-ratelimit-reset'] ?? headers['x-ratelimit-reset-requests'];
+      responseHeader(error.headers, 'x-ratelimit-reset') ?? responseHeader(error.headers, 'x-ratelimit-reset-requests');
 
     const errorResult: Result<ModelCallResult> = {
       success: false,

@@ -39,6 +39,10 @@ shape of Claude Code's dynamic workflows, so AI models already know how to write
   goes on.
 - When an AI reaches its usage limit, the workflow pauses and goes on after the reset. When an AI has no credits left,
   it pauses until you continue it.
+- When an AI is busy and says when to come back (a 429 or 503 answer with a `Retry-After` of at most 15 minutes), the
+  helper waits that long and asks again, as often as the AI asks, until its waits add up to 30 minutes. Only then does
+  its answer stay empty. The waiting counts as progress, so the helper is not restarted meanwhile. A normal agent step
+  waits the same way. A busy answer without `Retry-After` still gets the shorter, growing pauses.
 - After every 1,000 helpers the workflow waits for one go-ahead: "Continue" on the card, or ask the AI to continue it.
 - Every helper's answer is kept in the workflow's run log. "Continue" on a stopped or failed workflow, or FLUJO itself
   after a restart, runs the script again: answers that did not change are taken from the log ("from the run log"),
