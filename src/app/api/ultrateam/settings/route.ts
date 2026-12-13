@@ -4,6 +4,7 @@ import { loadUltrateamSettings, saveUltrateamSettings } from '@/backend/services
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { HOSTED_CUSTOMER_REFUSED, hostedCustomerOutsideWorkersRefusal } from '@/backend/services/security/hostedCustomer';
 
 export const runtime = 'nodejs';
 
@@ -28,6 +29,8 @@ async function PUT_handler(request: Request) {
   if (typeof outsideAllowed !== 'boolean' || (outsideFolder !== undefined && typeof outsideFolder !== 'string')) {
     return NextResponse.json({ error: 'Send JSON with "outsideAllowed" (true or false) and an optional "outsideFolder".' }, { status: 400 });
   }
+  const refusal = outsideAllowed ? hostedCustomerOutsideWorkersRefusal() : undefined;
+  if (refusal) return NextResponse.json({ error: refusal, code: HOSTED_CUSTOMER_REFUSED }, { status: 403 });
   return NextResponse.json(await saveUltrateamSettings({ outsideAllowed, ...(outsideFolder ? { outsideFolder } : {}) }));
 }
 

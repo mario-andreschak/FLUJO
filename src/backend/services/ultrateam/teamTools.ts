@@ -5,6 +5,7 @@ import { addStepToolSetResolver, registerToolSet, type ToolSetOutcome } from '@/
 import type { ToolDefinition } from '@/backend/execution/flow/types';
 import type { UltrateamSettings } from '@/shared/types/ultrateam';
 import { checkUltrateamProposal } from './teamSpec';
+import { isHostedCustomer } from '@/backend/services/security/hostedCustomer';
 import { listChatUltrateams, type UltrateamRecord } from './teamStore';
 import { startUltrateam, stopUltrateam, stopUltrateamMember, withUltrateamBoard } from './teamRunner';
 import { viewUltrateam } from './teamView';
@@ -33,7 +34,7 @@ export function askedForTeam(message: { role?: string; content?: unknown; inject
 
 export async function loadUltrateamSettings(): Promise<UltrateamSettings> {
   const saved = await retryTransientFileOperation(() => loadCollectionItem<Partial<UltrateamSettings> | null>(SETTINGS, 'settings', null), { label: 'ultrateam-settings-read' });
-  return { outsideAllowed: saved?.outsideAllowed === true, ...(typeof saved?.outsideFolder === 'string' && saved.outsideFolder.trim() ? { outsideFolder: saved.outsideFolder.trim() } : {}) };
+  return { outsideAllowed: saved?.outsideAllowed === true && !isHostedCustomer(), ...(typeof saved?.outsideFolder === 'string' && saved.outsideFolder.trim() ? { outsideFolder: saved.outsideFolder.trim() } : {}) };
 }
 
 export async function saveUltrateamSettings(settings: UltrateamSettings): Promise<UltrateamSettings> {

@@ -54,6 +54,7 @@ export const ENVIRONMENT_ALLOWLIST: Readonly<Record<string, EnvironmentEntry>> =
     FLUJO_EXTRA_LOCAL_HOSTS: 'Old hosted installs that never saved Settings > Network exposure keep their trusted host names.',
     FLUJO_AVATAR_OPENROUTER_KEY: 'Separate key for the avatar voice service.',
     FLUJO_OAUTH_CLIENT_METADATA_URL: 'Self-hosted MCP sign-in client metadata.',
+    FLUJO_HOSTED_CUSTOMER: 'A host that runs FLUJO for its customers turns off Claude Code, Codex and Antigravity models and outside Ultrateam workers.',
   }),
   ...entries('install', {
     FLUJO_BROWSER_ENABLED: 'Host can leave the bundled browser tool off.',

@@ -9,6 +9,7 @@ import { getConversationStates } from '@/backend/execution/flow/conversationStat
 import { registerToolSet } from '@/backend/execution/flow/toolSets';
 import type { ToolDefinition } from '@/backend/execution/flow/types';
 import { factoryAgentsFor, type UltrateamProposal, type UltrateamRole } from './teamSpec';
+import { hostedCustomerOutsideWorkersRefusal } from '@/backend/services/security/hostedCustomer';
 import { deliverTeamMessageToChat, flushTeamOutbox } from './chatDelivery';
 import {
   ULTRATEAM_GOAL_TASK, createUltrateamRecord, listUltrateams, loadUltrateam, mutateUltrateam, ultrateamBoardPath, ultrateamDirectory,
@@ -307,6 +308,8 @@ async function startOutsideMembers(live: LiveTeam, record: UltrateamRecord): Pro
   for (const member of record.members) {
     if (!member.outside || member.stopped || running.has(member.name)) continue;
     try {
+      const refusal = hostedCustomerOutsideWorkersRefusal();
+      if (refusal) throw new Error(refusal);
       await mkdir(member.outside.folder, { recursive: true });
       await root.call('factory_start_worker', {
         agentId: member.name, provider: member.outside.program, cwd: member.outside.folder,

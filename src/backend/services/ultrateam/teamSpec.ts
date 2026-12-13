@@ -6,6 +6,8 @@
  * Claude Code or Codex worker, which only runs when the person allowed it.
  */
 
+import { hostedCustomerOutsideWorkersRefusal } from '@/backend/services/security/hostedCustomer';
+
 export type UltrateamRole = 'lead' | 'builder' | 'reviewer';
 
 export interface UltrateamApp {
@@ -113,7 +115,9 @@ export function checkUltrateamProposal(input: unknown, options: { outsideAllowed
       const spec = entry.outside as { program?: unknown; folder?: unknown };
       const program = text(spec.program).toLowerCase();
       const folder = text(spec.folder);
-      if (!options.outsideAllowed) errors.push(`${name}: outside workers (Claude Code or Codex with full access to this computer) are switched off. Make ${name} a FLUJO member, or ask the person to allow outside workers.`);
+      const hostedRefusal = hostedCustomerOutsideWorkersRefusal();
+      if (hostedRefusal) errors.push(`${name}: ${hostedRefusal} Make ${name} a FLUJO member.`);
+      else if (!options.outsideAllowed) errors.push(`${name}: outside workers (Claude Code or Codex with full access to this computer) are switched off. Make ${name} a FLUJO member, or ask the person to allow outside workers.`);
       else if (program !== 'claude' && program !== 'codex') errors.push(`${name}: an outside worker runs claude or codex.`);
       else if (!folder) errors.push(`${name}: an outside worker needs the folder it may work in.`);
       else if (role === 'lead') errors.push(`${name}: the lead is always a FLUJO member, so the chat hears from it.`);

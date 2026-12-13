@@ -11,6 +11,7 @@ import {
   CodexInputLimitError,
 } from '@/backend/services/model/adapters/codexInputCompaction';
 import { isAntigravitySignInError } from '@/backend/services/model/adapters/antigravitySignIn';
+import { HostedCustomerRefusal } from '@/backend/services/security/hostedCustomer';
 import {
   rethrowFlowExecutionAuthorityError,
 } from '@/backend/execution/flow/executionAuthority';
@@ -161,6 +162,10 @@ export function shapeCompletionError(
       undefined, { inputCharacters: error.inputCharacters }) };
   }
   if (isAntigravitySignInError(error)) {
+    return { success: false, error: createModelError(error.code, error.message, modelId,
+      undefined, { status: error.status, type: 'permission_error', param: 'model' }) };
+  }
+  if (error instanceof HostedCustomerRefusal) {
     return { success: false, error: createModelError(error.code, error.message, modelId,
       undefined, { status: error.status, type: 'permission_error', param: 'model' }) };
   }

@@ -55,6 +55,7 @@ import { loadStoredModels } from './storedModels';
 import { newRecordId } from '@/shared/recordId';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { isRecord } from '@/shared/utils/records';
+import { HOSTED_CUSTOMER_REFUSED, assertHostedCustomerMayRun, hostedCustomerModelRefusal } from '@/backend/services/security/hostedCustomer';
 
 function catalogWriteFailure(error: unknown): ModelServiceResponse {
   return {
@@ -203,7 +204,7 @@ class ModelService {
       const newId = newRecordId(requested.id);
       if (!newId.ok) return { success: false, error: newId.error };
       const model: Model = { ...requested, id: newId.id };
-      const configurationError = validateModelConfiguration(model);
+      const configurationError = validateModelConfiguration(model) ?? hostedCustomerModelRefusal(model);
       if (configurationError) {
         return { success: false, error: configurationError };
       }
@@ -359,7 +360,7 @@ class ModelService {
         return { success: false, error: 'Provider is required' };
       }
 
-      const configurationError = validateModelConfiguration(model);
+      const configurationError = validateModelConfiguration(model) ?? hostedCustomerModelRefusal({ ...existingModel, ...model });
       if (configurationError) {
         return { success: false, error: configurationError };
       }
@@ -592,6 +593,7 @@ class ModelService {
         profile?.provider ?? storedModel?.provider ?? getProviderFromBaseUrl(baseUrl);
       const adapter: ModelAdapter =
         profile?.adapter ?? storedModel?.adapter ?? 'openai';
+      if (hostedCustomerModelRefusal({ provider, adapter })) return [];
       const usesNativeGemini = provider === 'gemini' && adapter === 'gemini';
       const usesCodex = provider === 'codex' && adapter === 'codex-cli';
 
@@ -779,6 +781,7 @@ class ModelService {
       throw new Error('Model name is required to run a test');
     }
     adapter = resolveModelAdapter(provider, adapter);
+    assertHostedCustomerMayRun({ provider, adapter });
     if (adapter === 'antigravity-cli' && resolvedApiKey?.includes('${global:')) {
       throw new Error('Could not resolve the selected Antigravity API key.');
     }
@@ -937,6 +940,14 @@ class ModelService {
           success: false,
           error: { message: refusal.message, type: 'permission_error', code: refusal.code, param: 'model' },
           statusCode: refusal.status,
+        };
+      }
+      const hostedRefusal = hostedCustomerModelRefusal(model);
+      if (hostedRefusal) {
+        return {
+          success: false,
+          error: { message: hostedRefusal, type: 'permission_error', code: HOSTED_CUSTOMER_REFUSED, param: 'model' },
+          statusCode: 403,
         };
       }
 

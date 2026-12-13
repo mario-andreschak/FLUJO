@@ -50,4 +50,15 @@ describe('Ultrateam proposals (#1706)', () => {
     const lead = checkUltrateamProposal({ ...team, members: [{ name: 'boss', role: 'lead', outside: { program: 'claude', folder: 'C:/w' } }, ...team.members.slice(1)] }, { outsideAllowed: true });
     expect(lead.ok).toBe(false);
   });
+
+  it('refuses outside workers on a hosted FLUJO even when the setting allows them, and says why', () => {
+    const outside = { ...team, members: [...team.members.slice(0, 3), { name: 'critic', role: 'reviewer', outside: { program: 'claude', folder: '/work' } }] };
+    process.env.FLUJO_HOSTED_CUSTOMER = '1';
+    try {
+      const checked = checkUltrateamProposal(outside, { outsideAllowed: true });
+      expect(checked.ok).toBe(false);
+      if (!checked.ok) expect(checked.errors).toEqual([expect.stringMatching(/^critic: Outside workers .* are not available on this hosted FLUJO\..* Make critic a FLUJO member\.$/)]);
+      expect(checkUltrateamProposal(team).ok).toBe(true);
+    } finally { delete process.env.FLUJO_HOSTED_CUSTOMER; }
+  });
 });
