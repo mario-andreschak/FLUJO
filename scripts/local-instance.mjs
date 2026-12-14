@@ -71,13 +71,25 @@ try {
 } catch { [Console]::Out.Write("windows-$stage"); [Environment]::Exit(1) }
 `;
 
+/**
+ * A cold PowerShell start can take long on a busy or freshly started machine.
+ * A helper that ran out of time is started again with more time; any other
+ * failure is final at once.
+ */
+export async function runPatiently(run, file, args, options, waits = [15_000, 30_000, 60_000, 120_000]) {
+  for (const [index, timeout] of waits.entries()) {
+    try { return await run(file, args, { ...options, timeout }); }
+    catch (error) { if (!error?.killed || index === waits.length - 1) throw error; }
+  }
+}
+
 async function windowsAcl(filename, protect) {
   const systemRoot = process.env.SystemRoot || 'C:\\Windows';
   const executable = path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   try {
-    const { stdout } = await runFile(executable, ['-NoLogo', '-NoProfile', '-NonInteractive',
+    const { stdout } = await runPatiently(runFile, executable, ['-NoLogo', '-NoProfile', '-NonInteractive',
       '-EncodedCommand', Buffer.from(windowsAclScript, 'utf16le').toString('base64')], {
-      windowsHide: true, timeout: 15_000, maxBuffer: 1024,
+      windowsHide: true, maxBuffer: 1024,
       env: { SystemRoot: systemRoot, WINDIR: systemRoot,
         FLUJO_PRIVATE_PATH: filename, FLUJO_PRIVATE_ACTION: protect ? 'protect' : 'check' },
     });

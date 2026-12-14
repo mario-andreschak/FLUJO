@@ -4,7 +4,7 @@ import { chmod, mkdtemp, readdir, rm, symlink } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { ensurePrivateDirectory, prepareLocalInstance, privateStorageFailureStage, readPrivateJson, writePrivateJson } from './local-instance.mjs';
+import { ensurePrivateDirectory, prepareLocalInstance, privateStorageFailureStage, readPrivateJson, runPatiently, writePrivateJson } from './local-instance.mjs';
 
 async function fixture(t) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'flujo-native-private-'));
@@ -88,4 +88,23 @@ test('storage diagnostics permit only fixed stage labels', () => {
     assert.equal(privateStorageFailureStage(error), undefined);
   }
   assert.equal(privateStorageFailureStage({ storageStage: 'windows-helper-timeout' }), 'windows-helper-timeout');
+});
+
+test('a Windows helper that ran out of time starts again with more time, other failures end at once', async () => {
+  const timeouts = [];
+  const slowThenFine = async (_file, _args, options) => {
+    timeouts.push(options.timeout);
+    if (timeouts.length < 3) throw Object.assign(new Error('timed out'), { killed: true });
+    return { stdout: 'private' };
+  };
+  assert.deepEqual(await runPatiently(slowThenFine, 'powershell.exe', [], { windowsHide: true }, [10, 20, 40, 80]), { stdout: 'private' });
+  assert.deepEqual(timeouts, [10, 20, 40]);
+
+  let calls = 0;
+  const broken = async () => { calls += 1; throw Object.assign(new Error('exit 1'), { killed: false }); };
+  await assert.rejects(runPatiently(broken, 'powershell.exe', [], {}, [10, 20]), /exit 1/);
+  assert.equal(calls, 1);
+
+  const alwaysSlow = async () => { throw Object.assign(new Error('timed out'), { killed: true }); };
+  await assert.rejects(runPatiently(alwaysSlow, 'powershell.exe', [], {}, [10, 20]), (error) => error.killed === true);
 });
