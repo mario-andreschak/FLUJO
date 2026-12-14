@@ -358,7 +358,7 @@ export function holdRuntime(serverName: string, holder: string, workspace = getC
   };
 }
 
-/** A runtime is in demand while any lease or pin exists. */
+/** A runtime is in demand while any lease, pin or hold exists; the idle sweep asks this, a reconnect or restart asks hasWorkToInterrupt. */
 export function hasDemand(serverName: string): boolean {
   const record = peekRuntime(serverName);
   if (!record) return false;
