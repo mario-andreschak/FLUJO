@@ -28,6 +28,7 @@ jest.mock('@/frontend/components/Settings/RuntimeEnvironmentSettings', () => moc
 jest.mock('@/frontend/components/Settings/McpStartupSettings', () => mockSection('Tool server startup'));
 jest.mock('@/frontend/components/Settings/ChatFilesSettings', () => mockSection('Chat files'));
 jest.mock('@/frontend/components/Settings/UserAccountsSettings', () => mockSection('Users'));
+jest.mock('@/frontend/components/Settings/UltrateamSettings', () => mockSection('Ultrateam'));
 
 function renderSettings(initialSection?: string) {
   return render(
