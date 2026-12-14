@@ -115,6 +115,7 @@ function Install-FlujoPackage {
     $utf8 = New-Object System.Text.UTF8Encoding $false
     [IO.File]::WriteAllText((Join-Path $AppDir 'package.json'), "{`n  `"name`": `"flujo-installation`",`n  `"private`": true`n}`n", $utf8)
     Remove-Item -LiteralPath (Join-Path $AppDir 'package-lock.json') -Force -ErrorAction SilentlyContinue
+    Remove-NpmFolderLinks -NodeModules (Join-Path $AppDir 'node_modules') | Out-Null
     # Keep every dependency lifecycle enabled, but defer the browser tool's
     # managed download so it can be diagnosed and retried as its own stage.
     $packageEnvironment = $installerEnvironment.Clone()

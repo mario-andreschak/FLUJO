@@ -70,6 +70,29 @@ function Get-FlujoPackageDirectory {
     return Join-Path $InstallDirectory 'app\node_modules\flujo-ai'
 }
 
+# flujo-ai ships @flujo-ai/avatar-sdk as a file: dependency, so npm links
+# app\node_modules\@flujo-ai\avatar-sdk to a folder inside flujo-ai. npm cannot
+# install over that link again ("Cannot destructure property 'package' of
+# 'node.target'"), so setup removes such links first and npm makes them anew.
+# Only the links go; their targets and every real package folder stay.
+function Remove-NpmFolderLinks {
+    param([Parameter(Mandatory)] [string]$NodeModules)
+
+    if (-not (Test-Path -LiteralPath $NodeModules -PathType Container)) { return @() }
+    $removed = @()
+    $entries = @(Get-ChildItem -LiteralPath $NodeModules -Force -Directory -ErrorAction SilentlyContinue)
+    $scoped = @($entries | Where-Object { $_.Name.StartsWith('@') -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) })
+    foreach ($scope in $scoped) {
+        $entries += @(Get-ChildItem -LiteralPath $scope.FullName -Force -Directory -ErrorAction SilentlyContinue)
+    }
+    foreach ($entry in $entries) {
+        if (-not ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+        [IO.Directory]::Delete($entry.FullName, $false)
+        $removed += $entry.FullName
+    }
+    return $removed
+}
+
 function Get-InstalledFlujoPackage {
     param([Parameter(Mandatory)] [string]$InstallDirectory)
 
