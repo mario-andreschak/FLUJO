@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs, { readFileSync } from 'node:fs';
 import test from 'node:test';
 import YAML from 'yaml';
-import { requireSuccessfulVerification, selectVerificationRun, validatePublicationContext, validateVerificationWorkflow, wasReplacedByNewerMerge, watchVerificationRun } from './require-release-verification.mjs';
+import { MainIsRedError, requireSuccessfulVerification, selectVerificationRun, validatePublicationContext, validateVerificationWorkflow, wasReplacedByNewerMerge, watchUntilDoneOrRed, watchVerificationRun } from './require-release-verification.mjs';
 import { REQUIRED_CHECK_NAMES } from './verification-contract.mjs';
 import { assertMainCheckConcurrency } from './required-check-workflow.mjs';
 
@@ -200,6 +200,36 @@ test('a failed exact-commit check is rerun (failed jobs only) and the release go
   assert.match(gh.calls.reports.join('\n'), /concluded failure on attempt 1 \(failed jobs: test-isolated\); rerunning failed jobs of run 100 \(attempt 2 of 3\)/);
 });
 
+test('a check that failed for a real reason is never rerun, and the refusal names what is red (#1823)', async () => {
+  const gh = flakyMain([failed(1), running(2), passed(2)]);
+  await assert.rejects(requireSuccessfulVerification({ revision, workflowId, maxAttempts: 2, ...gh,
+    readFailure: async () => ({ glitch: false, summary: 'test › Run Jest: FAIL __tests__/flow.test.ts' }) }),
+  (error) => error instanceof MainIsRedError && /^Exact-commit verification 100 failed for a real reason, so it is not rerun: test › Run Jest: FAIL __tests__\/flow\.test\.ts; publication refused\.$/.test(error.message));
+  assert.deepEqual(gh.calls.reruns, []);
+});
+
+test('a refusal while watching ends the gate at once, even when it may rerun (#1823)', async () => {
+  const gh = flakyMain([running(1), passed(1)]);
+  await assert.rejects(requireSuccessfulVerification({ revision, workflowId, maxAttempts: 2, ...gh,
+    watchRun: async () => { throw new MainIsRedError(100, 'test › Run Jest: not ok 4'); } }), MainIsRedError);
+  assert.deepEqual(gh.calls.reruns, []);
+});
+
+test('the watch refuses as soon as one job failed for a real reason, and waits out a job that failed on a glitch (#1823)', async () => {
+  const states = [{ status: 'in_progress', run_attempt: 1 }, { status: 'in_progress', run_attempt: 1 }, { status: 'in_progress', run_attempt: 1 }];
+  const jobs = [[{ id: 1, conclusion: null }], [{ id: 1, conclusion: 'failure' }], [{ id: 1, conclusion: 'failure' }, { id: 2, conclusion: 'failure' }]];
+  const judged = [];
+  const watch = watchUntilDoneOrRed({ runId: 100, deadline: Infinity, wait: async () => {}, readRun: async () => states.shift(), readJobs: async () => jobs.shift(),
+    readFailure: async (attempt, list) => {
+      judged.push(list.map((job) => job.id));
+      return list.length === 1 ? { glitch: true, jobs: [] } : { glitch: false, jobs: [{ name: 'test', step: 'Run Jest', glitch: false, telling: ['FAIL a.test.ts'] }] };
+    } });
+  await assert.rejects(watch, /verification 100 failed for a real reason, so it is not rerun: test › Run Jest: FAIL a\.test\.ts/);
+  assert.deepEqual(judged, [[1], [1, 2]], 'each new set of failed jobs is read once');
+  await watchUntilDoneOrRed({ runId: 100, deadline: Infinity, readRun: async () => ({ status: 'completed', conclusion: 'failure' }), readJobs: async () => assert.fail('not read'), readFailure: async () => assert.fail('not read') });
+  await assert.rejects(watchUntilDoneOrRed({ runId: 100, deadline: 0, now: () => 1, readRun: async () => assert.fail('not read') }), /^Error: Verification wait exceeded two hours\.$/);
+});
+
 test('a check that is still running when the gate starts and then fails is rerun, and attempt 2 passing lets the release go on', async () => {
   const gh = flakyMain([running(1), failed(1), running(2), passed(2)]);
   assert.equal(await requireSuccessfulVerification({ revision, workflowId, maxAttempts: 3, ...gh }), valid.databaseId);
@@ -380,11 +410,12 @@ test('only the npm verify-main gate may rerun main checks, and its job limit fit
   const workflow = YAML.parse(readFileSync(new URL('../.github/workflows/publish-npm.yml', import.meta.url), 'utf8'));
   const verifyMain = workflow.jobs['verify-main'];
   // actions: write reruns the check; issues: read reads the release-hold stop switch.
-  assert.deepEqual(verifyMain.permissions, { contents: 'read', actions: 'write', issues: 'read' });
+  // checks: read reads the failed jobs' notes, to tell a passing glitch from a real failure (#1823).
+  assert.deepEqual(verifyMain.permissions, { contents: 'read', actions: 'write', issues: 'read', checks: 'read' });
   const gate = verifyMain.steps.find((step) => step.run === 'node scripts/require-release-verification.mjs npm');
-  assert.equal(gate.env.RELEASE_VERIFICATION_RERUNS, '2');
+  assert.equal(gate.env.RELEASE_VERIFICATION_RERUNS, '1', 'one rerun, only for a passing glitch (#1823)');
   const waitMinutes = Number(gate.env.RELEASE_VERIFICATION_WAIT_MINUTES);
-  assert.ok(waitMinutes >= 3 * 60, 'the wait must fit three check runs of about an hour each');
+  assert.ok(waitMinutes >= 2 * 60, 'the wait must fit two check runs of about an hour each');
   assert.ok(verifyMain['timeout-minutes'] >= waitMinutes + 10 && verifyMain['timeout-minutes'] <= 360,
     'the job limit must cover the wait plus setup, within GitHub\'s six-hour job limit');
   for (const file of fs.readdirSync(new URL('../.github/workflows/', import.meta.url))) {

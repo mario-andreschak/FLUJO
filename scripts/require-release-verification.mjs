@@ -3,6 +3,7 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { readGitHub, watchRunToSuccess } from './github-run-watch.mjs';
+import { describeFailure, readAttemptFailure } from './release-failure.mjs';
 import { releaseHold } from './release-hold.mjs';
 import { assertVerificationAttempt, assertVerificationJobs } from './verification-contract.mjs';
 
@@ -43,6 +44,14 @@ const ACTIVE = ['queued', 'in_progress', 'waiting', 'pending', 'requested'];
 // A cancelled check is rerun only when a newer merge replaced it before it started a job (#1679).
 const RERUNNABLE = ['failure', 'timed_out'];
 
+/** Main's check failed for a real reason: the gate refuses at once, without a rerun and without waiting for the rest (#1823). */
+export class MainIsRedError extends Error {
+  constructor(runId, summary) {
+    super(`Exact-commit verification ${runId} failed for a real reason, so it is not rerun: ${summary}; publication refused.`);
+    this.name = 'MainIsRedError';
+  }
+}
+
 const refused = (run, why = '') => new Error(`Exact-commit verification ${run.databaseId} concluded ${run.conclusion}${why}; publication refused.`);
 const jobList = (jobs) => (jobs.length ? jobs.join(', ') : 'none named');
 
@@ -50,7 +59,7 @@ export async function requireSuccessfulVerification({
   revision, workflowId, listRuns, watchRun, readRunEvidence, wait = setTimeout, attempts = 12,
   now = Date.now, searchDeadline, searchPause = 30_000, workflowPaused = false,
   maxAttempts = 1, rerun, readFailedJobs = async () => [], releaseHold, report = (line) => console.warn(line),
-  wasReplaced = async () => false, firstTryNeverRan = async () => false,
+  wasReplaced = async () => false, firstTryNeverRan = async () => false, readFailure = async () => ({ glitch: true, summary: '' }),
 }) {
   const canRerun = maxAttempts > 1 && typeof rerun === 'function';
   const replaced = new Map();
@@ -91,6 +100,7 @@ export async function requireSuccessfulVerification({
       try {
         await watchRun(run.databaseId);
       } catch (error) {
+        if (error instanceof MainIsRedError) throw error;
         if (!canRerun || (searchDeadline !== undefined && now() >= searchDeadline)) throw error;
         // The usual path: the check is still running when the gate starts, then fails (#1656).
         // The run list can lag behind the run itself, so a list that still says running is read again.
@@ -126,6 +136,10 @@ export async function requireSuccessfulVerification({
       throw refused(run, run.conclusion === 'cancelled' && canRerun ? ' and a cancelled check is never rerun automatically; rerun it yourself if nobody stopped it on purpose' : '');
     }
     const jobs = restart ? [] : await readFailedJobs(run.databaseId, attempt);
+    if (!restart) {
+      const failure = await readFailure(run.databaseId, attempt);
+      if (!failure.glitch) throw new MainIsRedError(run.databaseId, failure.summary);
+    }
     // Read from GitHub, not only remembered, so a resumed release run counts the same tries.
     const tries = attempt - (!restart && attempt >= 2 && (restarted || await firstTryNeverRan(run)) ? 1 : 0);
     if (!restart && tries >= maxAttempts) {
@@ -173,6 +187,28 @@ export const watchVerificationRun = ({ run, runId, deadline, wait, now, waitMinu
   late: `Verification wait exceeded ${waitText(waitMinutes)}.`, wait, now,
 });
 
+/**
+ * Follows main's check until it ends, and refuses as soon as one of its jobs failed for a real reason: the other jobs
+ * cannot make it green any more (#1823). A job that failed on a passing glitch is waited out, so the gate can rerun it.
+ */
+export async function watchUntilDoneOrRed({ runId, readRun, readJobs, readFailure, deadline, waitMinutes = 120, wait = setTimeout, now = Date.now, pause = 30_000 }) {
+  const judged = new Set();
+  for (;;) {
+    if (now() >= deadline) throw new Error(`Verification wait exceeded ${waitText(waitMinutes)}.`);
+    const state = await readRun();
+    if (state?.status === 'completed') return;
+    const attempt = state?.run_attempt ?? 1;
+    const jobs = await readJobs(attempt);
+    const failed = jobs.filter((job) => ['failure', 'timed_out'].includes(job.conclusion)).map((job) => job.id).sort().join();
+    if (failed && !judged.has(`${attempt}:${failed}`)) {
+      judged.add(`${attempt}:${failed}`);
+      const failure = await readFailure(attempt, jobs);
+      if (!failure.glitch) throw new MainIsRedError(runId, describeFailure(failure.jobs.filter((job) => !job.glitch)));
+    }
+    await wait(Math.max(0, Math.min(pause, deadline - now())));
+  }
+}
+
 async function main() {
   const publication = process.argv[2];
   const revision = process.env.GITHUB_SHA;
@@ -189,6 +225,8 @@ async function main() {
     expectedRevision: process.env.RELEASE_SHA, expectedVersion: process.env.RELEASE_VERSION,
   });
   const read = (args, what) => readGitHub(() => JSON.parse(exec('gh', args)), { what });
+  // Job logs of the main check run to many megabytes.
+  const readLogs = (command, args) => exec(command, args, { timeout: 120_000, maxBuffer: 256 * 1024 * 1024 });
   const workflow = await read(['api', `repos/${REPOSITORY}/actions/workflows/verify.yml`], 'reading the verification workflow');
   validateVerificationWorkflow(workflow);
   const waitMinutes = Number(process.env.RELEASE_VERIFICATION_WAIT_MINUTES || 120);
@@ -253,7 +291,13 @@ async function main() {
       if (current.run_attempt !== run.run_attempt) throw new Error('Verification was rerun while reading job evidence.');
       return { run, jobs: pages.flatMap((page) => page.jobs) };
     },
-    watchRun: (id) => watchVerificationRun({ run: exec, runId: id, deadline, waitMinutes }),
+    readFailure: (id, attempt) => readAttemptFailure({ run: readLogs, repository: REPOSITORY, runId: id, attempt }),
+    watchRun: (id) => watchUntilDoneOrRed({
+      runId: id, deadline, waitMinutes,
+      readRun: () => read(['api', runEndpoint(id)], `reading verification run ${id}`),
+      readJobs: async (attempt) => (await read(['api', `${runEndpoint(id)}/attempts/${attempt}/jobs?per_page=100`], `reading verification run ${id} jobs`))?.jobs ?? [],
+      readFailure: (attempt, jobs) => readAttemptFailure({ run: readLogs, repository: REPOSITORY, runId: id, attempt, jobs }),
+    }),
   });
   console.log(`Verified ${revision}: https://github.com/${REPOSITORY}/actions/runs/${runId}`);
 }
