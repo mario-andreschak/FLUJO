@@ -1,0 +1,26 @@
+# A release that cannot pass ends in minutes and says what is red
+
+On Dec 13 and 14, 2026, release runs took 2 to 26 hours and 5 of 6 failed. The
+last step reran a Windows installer check that failed the same way every time
+until it "concluded failure after 11 attempts", the release supervisor ran
+about 150 times in 27 hours, and two release runs started 20 seconds apart.
+
+- A failed check is rerun at most once, and only when every failed job shows a
+  passing glitch (runner, machine, network). A red test, a build error or a log
+  that cannot be read is real and is never rerun.
+- A release run that finds another run of its version already going cancels
+  itself in its first job, before any work, and the supervisor counts it as no
+  run.
+- Before it builds anything, the release refuses when main's check is already
+  red for a real reason, and while it builds, it stops as soon as a job of the
+  release commit's check fails for a real reason. The error names the tests.
+- While a release run is going, the supervisor does nothing: the run's own
+  wake-up job starts it when the run ends.
+
+Enforced by:
+- `classifyJob` in `scripts/release-failure.mjs`
+- `scripts/release-failure.test.mjs`
+- `scripts/release-preflight.test.mjs`
+- `scripts/release-supervisor.test.mjs`
+- `scripts/npm-release.test.mjs`
+- `releaseGoing` in `scripts/release-supervisor.mjs`

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { followRunToSuccess, GitHubLoginError, isTransientGitHubError, readGitHub, writeGitHub } from './github-run-watch.mjs';
+import { describeFailure, readAttemptFailure } from './release-failure.mjs';
 import { releaseHold } from './release-hold.mjs';
 import { assertVerifiedRevision, verifyReleaseRevision } from './release-verification.mjs';
 import { PUBLIC_PACKAGES } from './release-packages.mjs';
@@ -27,7 +28,8 @@ const PUBLISHED_INTEGRITY_DELAY_MS = 10_000;
 const PUBLISHED_INTEGRITY_SLOW_DELAY_MS = 60_000;
 // Both children share one deadline inside finalize's job limit (publish-npm.yml), leaving time for setup and the upload.
 export const ARTIFACT_WATCH_MS = 300 * 60_000;
-export const ARTIFACT_RERUNS = 2;
+/** A child run is rerun once at most, and only for a passing glitch: a real failure fails the same way again (#1823). */
+export const ARTIFACT_RERUNS = 1;
 const UNSIGNED_IMAGE_REFUSAL = /signature could not be confirmed \((.*)\)\. A new run cannot reuse an unsigned image/;
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const SHA = /^[a-f0-9]{40}$/;
@@ -357,6 +359,10 @@ export async function finalizeCandidate({ run, directory, sha, version, tagToken
     if (image && await refusedUnsignedImage({ run, runId, attempt: state.run_attempt, wait })) {
       return 'it stopped on an image an earlier attempt pushed but could not sign, and a rerun would stop on it again (#1661).';
     }
+    if ((state.run_attempt ?? 1) > ARTIFACT_RERUNS) return `it was already rerun ${ARTIFACT_RERUNS === 1 ? 'once' : `${ARTIFACT_RERUNS} times`}, and it failed again.`;
+    const failure = await readAttemptFailure({ run, repository: REPOSITORY, runId, attempt: state.run_attempt ?? 1, wait });
+    if (!failure.glitch) return `it failed for a real reason, and a rerun would fail the same way: ${describeFailure(failure.jobs)}`;
+    log(`::warning::${image ? 'Image' : 'Installer'} run ${runId} failed on a passing glitch, so it is rerun once: ${failure.summary}`);
     return null;
   };
   const outcomes = await Promise.allSettled([[installerRun, 'Installer', false], [imageRun, 'Image', true]].map(([runId, kind, image]) => followRunToSuccess({

@@ -268,6 +268,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # A release run that is still going starts the supervisor itself when it ends (#1823).
+          going=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?status=in_progress&per_page=100" --jq '[.workflow_runs[] | select(.path == ".github/workflows/publish-npm.yml")] | length' || echo 0)
+          if [ "$going" != "0" ]; then echo "A release run is going; it starts the supervisor when it ends."; exit 0; fi
           for attempt in 1 2 3; do
             gh workflow run release-supervisor.yml --repo "$GITHUB_REPOSITORY" --ref main && exit 0
             sleep $((20 * attempt))

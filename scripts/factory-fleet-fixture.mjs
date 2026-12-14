@@ -7,6 +7,8 @@ import { join, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
+const without = (value, names) => Object.fromEntries(Object.entries(value).filter(([key]) => !names.includes(key)));
+
 const [factoryDir, workDir, port] = process.argv.slice(2);
 const load = path => import(pathToFileURL(join(resolve(factoryDir), path)).href);
 const { validateCloudLitePlan, secret, hash } = await load('src/cloud-lite/protocol.mjs');
@@ -35,7 +37,7 @@ function fakeFly() {
     }
     if (noun === 'volumes') return JSON.stringify({ id: `vol_${Math.random().toString(36).slice(2)}` });
     if (noun === 'machine' && verb === 'list') {
-      const listed = JSON.stringify(state.machines.map(({ settling, secret: _, ...machine }) => machine));
+      const listed = JSON.stringify(state.machines.map(machine => without(machine, ['settling', 'secret'])));
       for (const machine of state.machines) if (machine.state === 'replacing' && --machine.settling <= 0) machine.state = 'started';
       return listed;
     }
@@ -51,7 +53,7 @@ function fakeFly() {
     return '';
   };
   const infrastructure = { run, buildMachineConfig: () => ({ init: { cmd: ['upstream-runtime'] }, services: [] }),
-    createMachine: async ({ name, config }) => { const { files, ...kept } = config; state.machines.push({ id: `machine${state.machines.length}`, name, state: 'started', config: structuredClone(kept), secret: state.versions.at(-1) }); } };
+    createMachine: async ({ name, config }) => { const kept = without(config, ['files']); state.machines.push({ id: `machine${state.machines.length}`, name, state: 'started', config: structuredClone(kept), secret: state.versions.at(-1) }); } };
   return { state, infrastructure };
 }
 
