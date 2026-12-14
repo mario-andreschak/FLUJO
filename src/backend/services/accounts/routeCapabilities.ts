@@ -54,6 +54,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/encryption/system-key': 'admin', // the recovery key opens every workspace of the installation
   '/api/env': 'workspace',
   '/api/factory-observatory': 'admin', // installation-wide FACTORY connection
+  '/api/factory-observatory/fleets': 'admin', // the swarm fleets' connection and controls (#1817)
   '/api/flow': 'workspace',
   '/api/flow/[id]': 'workspace',
   '/api/flow/[id]/convert-process-to-subflow': 'workspace',

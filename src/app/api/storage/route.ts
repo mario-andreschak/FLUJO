@@ -23,6 +23,8 @@ const RESERVED_INTERNAL_KEYS = new Set<StorageKey>([
   StorageKey.CHAT_HISTORY,
   StorageKey.PERSONA_RUNTIME_RETENTION_STATE,
   StorageKey.PERSONA_RUNTIME_RETENTION_SET_ASIDE,
+  // The fleet address and its tokens: a raw write could point the tokens at another server (#1817).
+  StorageKey.FACTORY_FLEETS,
 ]);
 
 function isGenericStorageKey(key: string | null | undefined): key is StorageKey {

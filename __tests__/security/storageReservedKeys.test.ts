@@ -43,6 +43,7 @@ describe('generic storage reserved state-machine keys', () => {
     'history',
     'persona_runtime_retention_state',
     'persona_runtime_retention_set_aside',
+    'factory_fleets',
   ])(
     'refuses raw GET/POST/DELETE access to %s',
     async (key) => {

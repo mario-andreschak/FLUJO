@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { Alert, Box, Button, FormControlLabel, Stack, Switch, TextField } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { UltrateamSettings as Saved } from '@/shared/types/ultrateam';
+import FleetConnectionForm from '@/frontend/components/Waves/FleetConnectionForm';
 
 const ENDPOINT = '/api/ultrateam/settings';
 
@@ -11,6 +12,7 @@ const ENDPOINT = '/api/ultrateam/settings';
  * Outside Ultrateam members (#1706): a builder or the reviewer may be Claude
  * Code or Codex on this computer, with full access to it. Off unless the person
  * switches it on, behind a plain warning, with the folder those members work in.
+ * Below: the connection to FACTORY swarm fleets shown in Waves → FACTORY (#1817).
  */
 export default function UltrateamSettings() {
   const { t } = useI18n();
@@ -59,6 +61,8 @@ export default function UltrateamSettings() {
         {status === 'saved' && <Alert severity="success">{t('ultrateam.settings.saved')}</Alert>}
         {status === 'failed' && <Alert severity="error">{t('ultrateam.action.failed', { error: 'save' })}</Alert>}
       </Stack>
+      {/* FACTORY swarm fleets (#1817): also here, since Waves offers its FACTORY view only once something is set up. */}
+      <FleetConnectionForm fleetIds={[]} onSaved={() => undefined} />
     </Box>
   );
 }
