@@ -80,14 +80,17 @@ function mockCompletedChild(output: string): void {
   }) as typeof spawn);
 }
 
-function mockNeverClosingChild(): ChildProcess {
+/** A child the test drives itself: it writes to stdout/stderr and emits close when it wants. */
+type DrivenChild = ChildProcess & { stdout: PassThrough; stderr: PassThrough };
+
+function mockNeverClosingChild(): DrivenChild {
   const child = Object.assign(new EventEmitter(), {
     stdout: new PassThrough(),
     stderr: new PassThrough(),
     stdin: new PassThrough(),
     pid: undefined,
     killed: false,
-  }) as unknown as ChildProcess;
+  }) as unknown as DrivenChild;
   mockedSpawn.mockImplementationOnce((() => child) as typeof spawn);
   return child;
 }
