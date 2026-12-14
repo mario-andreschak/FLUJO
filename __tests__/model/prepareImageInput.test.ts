@@ -1,7 +1,7 @@
 import sharp from 'sharp';
 import type OpenAI from 'openai';
 import { prepareImageInput } from '@/backend/execution/flow/handlers/prepareImageInput';
-import { estimateWireInputTokens } from '@/backend/execution/flow/handlers/wireTokenEstimate';
+import { estimateWireInputTokens, imageTokens } from '@/backend/execution/flow/handlers/wireTokenEstimate';
 
 describe('automatic image preparation', () => {
   let original: Buffer;
@@ -70,6 +70,59 @@ describe('automatic image preparation', () => {
     expect(JSON.stringify(wire[1])).toContain('Requested crop.');
     expect(estimateWireInputTokens(wire)).toBeLessThan(1690);
   });
+  it('preserves lossy WebP and JPEG formats when resizing instead of inflating them into PNG (#1812)', async () => {
+    // High-frequency noise compresses well as WebP/JPEG but explodes when re-encoded as lossless PNG.
+    let seed = 181200001;
+    const raw = Buffer.alloc(1600 * 900 * 3);
+    for (let i = 0; i < raw.length; i++) {
+      seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; raw[i] = seed & 255;
+    }
+    const webp = await sharp(raw, { raw: { width: 1600, height: 900, channels: 3 } }).webp({ quality: 80 }).toBuffer();
+    const jpeg = await sharp(raw, { raw: { width: 1600, height: 900, channels: 3 } }).jpeg({ quality: 80 }).toBuffer();
+    const webpUrl = 'data:image/webp;base64,' + webp.toString('base64');
+    const jpegUrl = 'data:image/jpeg;base64,' + jpeg.toString('base64');
+
+    const [preparedWebp] = await prepareImageInput([
+      { role: 'user', content: [{ type: 'image_url', image_url: { url: webpUrl } }] },
+    ], { maxImageTokens: 3000 });
+    const webpOut = (preparedWebp.content as OpenAI.ChatCompletionContentPartImage[])[0].image_url.url;
+    expect(webpOut.startsWith('data:image/webp;base64,')).toBe(true);
+    const webpOutBytes = Buffer.from(webpOut.split(',')[1], 'base64');
+    const webpMeta = await sharp(webpOutBytes).metadata();
+    expect(webpMeta.format).toBe('webp');
+    expect(webpMeta.width!).toBeLessThan(1600);
+    const pngRef = await sharp(webp).resize(webpMeta.width!, webpMeta.height!, { fit: 'fill' }).png().toBuffer();
+    expect(webpOutBytes.length).toBeLessThan(pngRef.length / 2);
+
+    const [preparedJpeg] = await prepareImageInput([
+      { role: 'user', content: [{ type: 'image_url', image_url: { url: jpegUrl } }] },
+    ], { maxImageTokens: 3000 });
+    const jpegOut = (preparedJpeg.content as OpenAI.ChatCompletionContentPartImage[])[0].image_url.url;
+    expect(jpegOut.startsWith('data:image/jpeg;base64,')).toBe(true);
+    const jpegOutBytes = Buffer.from(jpegOut.split(',')[1], 'base64');
+    const jpegMeta = await sharp(jpegOutBytes).metadata();
+    expect(jpegMeta.format).toBe('jpeg');
+    expect(jpegMeta.width!).toBeLessThan(1600);
+    const jpegPngRef = await sharp(jpeg).resize(jpegMeta.width!, jpegMeta.height!, { fit: 'fill' }).png().toBuffer();
+    expect(jpegOutBytes.length).toBeLessThan(jpegPngRef.length / 2);
+  });
+
+  it('parses WebP VP8, VP8L, and VP8X dimensions in imageTokens instead of falling back to 8192 (#1812)', async () => {
+    const vp8 = await sharp({ create: { width: 320, height: 192, channels: 3, background: '#123456' } })
+      .webp({ quality: 80 }).toBuffer();
+    const vp8l = await sharp({ create: { width: 320, height: 192, channels: 3, background: '#123456' } })
+      .webp({ lossless: true }).toBuffer();
+    const vp8x = await sharp({ create: { width: 320, height: 192, channels: 4, background: { r: 18, g: 52, b: 86, alpha: 0.5 } } })
+      .webp({ quality: 80 }).toBuffer();
+    expect(vp8.subarray(12, 16).toString('ascii')).toBe('VP8 ');
+    expect(vp8l.subarray(12, 16).toString('ascii')).toBe('VP8L');
+    expect(vp8x.subarray(12, 16).toString('ascii')).toBe('VP8X');
+    const expected = Math.ceil(320 / 32) * Math.ceil(192 / 32) * 3;
+    expect(imageTokens('data:image/webp;base64,' + vp8.toString('base64'))).toBe(expected);
+    expect(imageTokens('data:image/webp;base64,' + vp8l.toString('base64'))).toBe(expected);
+    expect(imageTokens('data:image/webp;base64,' + vp8x.toString('base64'))).toBe(expected);
+  });
+
   it('never removes an image whose original could not be preserved', async () => {
     const url = 'data:image/png;base64,' + original.toString('base64');
     const source: OpenAI.ChatCompletionMessageParam[] = [{ role: 'user', content: [

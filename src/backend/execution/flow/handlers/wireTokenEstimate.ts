@@ -28,6 +28,27 @@ export function imageTokens(url: string, detail?: string): number {
       offset += length + 2;
     }
   }
+  if (/^data:image\/webp;base64,/i.test(url.slice(0, 24))) {
+    const header = Buffer.from(url.slice(23, 23 + 64), 'base64');
+    if (header.length >= 30 && header.subarray(0, 4).toString('ascii') === 'RIFF'
+        && header.subarray(8, 12).toString('ascii') === 'WEBP') {
+      const chunk = header.subarray(12, 16).toString('ascii');
+      let width = 0, height = 0;
+      if (chunk === 'VP8X' && header.length >= 30) {
+        width = 1 + (header[24] | (header[25] << 8) | (header[26] << 16));
+        height = 1 + (header[27] | (header[28] << 8) | (header[29] << 16));
+      } else if (chunk === 'VP8 ' && header.length >= 30
+          && header[23] === 0x9d && header[24] === 0x01 && header[25] === 0x2a) {
+        width = header.readUInt16LE(26) & 0x3fff;
+        height = header.readUInt16LE(28) & 0x3fff;
+      } else if (chunk === 'VP8L' && header.length >= 25 && header[20] === 0x2f) {
+        const bits = header.readUInt32LE(21);
+        width = (bits & 0x3fff) + 1;
+        height = ((bits >>> 14) & 0x3fff) + 1;
+      }
+      if (width && height) return Math.ceil(width / 32) * Math.ceil(height / 32) * 3;
+    }
+  }
   // Remote images and other encodings have no dimensions available here.
   return 8192;
 }
