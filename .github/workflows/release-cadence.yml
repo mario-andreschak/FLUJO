@@ -102,8 +102,8 @@ jobs:
           gh auth setup-git
           git config user.name flujo-app
           git config user.email 300233937+flujo-app@users.noreply.github.com
-          npm run release -- "$BUMP"
-          status=$?
+          status=0
+          npm run release -- "$BUMP" || status=$?
           # 3: the previous version is still being released; the release command cut nothing on purpose.
           if [ "$status" = "3" ]; then echo "The previous version is still in flight. Nothing new is cut today."; exit 0; fi
           exit "$status"
