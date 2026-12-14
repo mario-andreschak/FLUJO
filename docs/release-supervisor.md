@@ -15,12 +15,16 @@ follow-ups. So the supervisor does not depend on either:
   job never fails, so it never turns a release run red. The full check (`verify-full.yml`) has a fixed
   list of jobs, so it has none; the next point covers it.
 - **While a release is in flight, each run starts the next one itself** (its "Start the next supervisor
-  run" job): when the next step is due, for example when a rerun's pause ends or 10 minutes after the
+  run" job): when the next step is due, for example 10 minutes after the
   release run passed, and otherwise 15 minutes after each check ends. It steps aside as soon as a newer supervisor run
   shows up, so there is only ever one chain. A release counts as in flight while a run is going, a rerun or
   start is due, or a release that passed less than 6 hours ago is still missing a piece. A release only a
   person can move on (its issue says why) does not count, and neither does a dry run. To stop the chain,
   open a `release-hold` issue: the supervisor then only looks every 15 minutes whether it is closed.
+- **While a release run is going, the supervisor does nothing** (#1820). A release run waiting in GitHub's
+  queue, or one with any job left besides its wake-up job, starts the supervisor itself when it ends. So a
+  tick that finds one ends at once without starting the next run, the next-run job stops waiting as soon as
+  one starts, and the image and installer runs that finalize started do not wake it while that run is going.
 - **Every push to main checks that it is awake** (`close-issues-on-push.yml`). When its last run left a
   release in flight and no run has ended or started for 45 minutes, it starts the supervisor again and
   opens one assigned "Release supervisor fails" issue, which the next green run closes. A version commit
@@ -54,8 +58,9 @@ It never acts on two runs of one version. After each rerun it waits until GitHub
 | No run, no tag, nothing on npm, and main has carried the version for 15 minutes | Start the release run at main's head (the PC stopped before it could). |
 | The newest run started at a commit other than the one in its title (#1616) | Start the run at main's head at once. |
 | The run is still going | Wait. |
-| The run failed | Rerun its failed jobs after a pause that grows with each attempt: none, then 15 min, 30 min, 1 h, 2 h, 4 h, then every 6 h, until GitHub's limit of 50 attempts or 30 days. From the third failed attempt on, open or update the release issue and keep retrying. |
-| The run failed twice, nothing of the version was ever published, and main has moved on to a commit that still contains it with the same version | Start the run at main's new head, which may carry a fix. Once any run started publishing, that run owns the version, even while npm still hides the upload. |
+| The run failed on its first attempt, and every failed job shows a passing glitch: the runner went away, GitHub had no machine, or the network failed (`scripts/release-failure.mjs`) | Rerun its failed jobs once, at once. |
+| The run failed for a real reason (a red test, a build error, anything not a passing glitch, or a log that cannot be read), or failed again after its one rerun | Do not rerun: the same step fails with the same error however often it runs (#1820). Open or update the release issue with what is red, by job, step and test. |
+| The run failed without being rerun, nothing of the version was ever published, and main has moved on to a commit that still contains it with the same version | Start the run at main's new head, which may carry a fix. Once any run started publishing, that run owns the version, even while npm still hides the upload. |
 | GitHub refused the run's tag (its last step says "GitHub refused to create the release tag") and there is still no tag | Do not rerun: it would be refused again. Open the release issue with the one `gh api … git/refs` command to run. Once the tag exists, rerun the failed last step, which finishes from it (#1683). |
 | A person cancelled the run | Do not restart it; say so in the issue. A run stopped by its own time limit counts as failed, but once any of its jobs says "The run was canceled by @…", a person stopped it, even if another job hit its time limit first. |
 | GitHub's queue cancelled a rerun before it started a job | Rerun it at once, without another pause. |

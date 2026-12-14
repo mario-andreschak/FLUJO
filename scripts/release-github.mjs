@@ -10,8 +10,12 @@ export const ATTENTION_LABEL = 'release-attention';
 export const QUIET_ATTEMPTS = 3;
 /** The last job of every release workflow, which starts the supervisor; it says nothing about the run itself. */
 export const WAKE_JOB = 'Wake the release supervisor';
-/** Whether a job of a run did work: the wake-up job runs even in a run cancelled before anything else started. */
-export const jobStarted = (job) => job.name !== WAKE_JOB && Boolean(job.started_at) && !['queued', 'waiting'].includes(job.status);
+/** The first job of a release run: a second run for the same version cancels itself there, before any work (#1820). */
+export const CLAIM_JOB = 'Step aside for a release already going';
+/** Jobs that run even in a run that did nothing: the wake-up job, and the claim of a run that stepped aside. */
+export const BOOKKEEPING_JOBS = Object.freeze([WAKE_JOB, CLAIM_JOB]);
+/** Whether a job of a run did work. */
+export const jobStarted = (job) => !BOOKKEEPING_JOBS.includes(job.name) && Boolean(job.started_at) && !['queued', 'waiting'].includes(job.status);
 /** Exit code of `npm run release` when it cut no new version because the current one is still being released. */
 export const DEFERRED_EXIT_CODE = 3;
 /** GitHub's hourly rate limit resets within an hour, so landing the version waits that long for it. */
@@ -392,7 +396,7 @@ export function inFlightDecision({ version, tag, runs = [], npm = 0, issue = nul
   if (npm === 0 && !sorted.some((item) => item.wrote) && owner.attempt >= QUIET_ATTEMPTS) {
     return { action: 'bump', message: `Release ${version} failed ${owner.attempt} times without publishing anything${issueNote}, so it is left unfinished and the next version is cut instead.` };
   }
-  return { action: 'deferred', message: `Release ${version} failed in ${at}, attempt ${owner.attempt}; the release supervisor reruns it${issueNote}. ${waiting}` };
+  return { action: 'deferred', message: `Release ${version} failed in ${at}, attempt ${owner.attempt}; the release supervisor reruns it once if it failed on a passing glitch, else reports it and starts it again at main's next commit${issueNote}. ${waiting}` };
 }
 
 /** What inFlightDecision needs about main's version, read from GitHub and npm; outages and rate limits are waited out. */

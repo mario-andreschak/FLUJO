@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import YAML from 'yaml';
-import { act, attemptFailures, SUPERVISOR_LOGIN, checkSupervisorAwake, COMPLETE_WITHIN_MS, flakyNoteText, nextWake, planRelease, planVersion, readReleaseFacts, RETRY_PAUSES_MS, WAKE_MS } from './release-supervisor.mjs';
+import { act, attemptFailures, SUPERVISOR_LOGIN, checkSupervisorAwake, COMPLETE_WITHIN_MS, flakyNoteText, nextWake, planRelease, planVersion, readReleaseFacts, RELEASE_RERUNS, WAKE_MS } from './release-supervisor.mjs';
 
 const MINUTE = 60_000;
 const NOW = Date.parse('2026-12-10T12:00:00Z');
@@ -10,8 +10,11 @@ const S = 'a'.repeat(40);
 const H = 'b'.repeat(40);
 const ago = (minutes) => NOW - minutes * MINUTE;
 const ctx = { now: NOW, mainSha: S, mainVersion: '3.50.0' };
+const GLITCH = { glitch: true, summary: 'verify-main › Require successful exact-commit main-push verification (passing glitch: ECONNRESET)' };
+const REAL = { glitch: false, summary: 'verify-main › Require successful exact-commit main-push verification: FAIL __tests__/flow.test.ts' };
 const releaseRun = (fields = {}) => ({ id: 500, sha: S, titleSha: S, status: 'completed', conclusion: 'failure', attempt: 1,
-  createdAt: ago(120), completedAt: ago(60), wrote: false, started: true, failedJobs: ['verify-main'], stoppedByPerson: false, label: 'Release run 500', ...fields });
+  createdAt: ago(120), completedAt: ago(60), wrote: false, started: true, failedJobs: ['verify-main'], stoppedByPerson: false, label: 'Release run 500',
+  failure: GLITCH, ...fields });
 const version = (fields = {}) => ({ version: '3.50.0', tag: null, npm: 0, mainContainsOwner: true, runs: [], newerTag: null, issue: null,
   releasePr: null, evidence: [], sweeps: [], flakyNoted: false, bumpAgeMs: 60 * MINUTE, ...fields });
 const kinds = (actions) => actions.map((action) => action.kind);
@@ -50,19 +53,24 @@ test('never reruns a run whose commit differs from its title: it starts the righ
   assert.deepEqual(actions.map(({ kind, sha }) => [kind, sha]), [['dispatch-release', H]]);
 });
 
-test('a failed run is rerun with growing pauses, and an issue opens at the first long pause', () => {
+test('a failed run is rerun once, at once, and only for a passing glitch; a real failure opens an issue at once (#1820)', () => {
+  assert.equal(RELEASE_RERUNS, 1);
   assert.deepEqual(kinds(planVersion(version({ runs: [releaseRun({ attempt: 1, completedAt: ago(1) })] }), ctx)), ['rerun']);
-  assert.deepEqual(kinds(planVersion(version({ runs: [releaseRun({ attempt: 2, completedAt: ago(10) })] }), ctx)), ['wait']);
-  assert.deepEqual(kinds(planVersion(version({ runs: [releaseRun({ attempt: 2, completedAt: ago(16) })] }), ctx)), ['rerun']);
-  assert.deepEqual(kinds(planVersion(version({ runs: [releaseRun({ attempt: 3, completedAt: ago(20) })] }), ctx)), ['wait', 'issue']);
-  assert.deepEqual(kinds(planVersion(version({ runs: [releaseRun({ attempt: 3, completedAt: ago(31) })] }), ctx)), ['rerun', 'issue']);
-  assert.deepEqual(kinds(planVersion(version({ runs: [releaseRun({ attempt: 9, completedAt: ago(6 * 60 + 1) })] }), ctx)), ['rerun', 'issue']);
-  assert.deepEqual(RETRY_PAUSES_MS.map((ms) => ms / MINUTE), [0, 15, 30, 60, 120, 240, 360]);
+  const real = planVersion(version({ runs: [releaseRun({ attempt: 1, completedAt: ago(1), failure: REAL })] }), ctx);
+  assert.deepEqual(kinds(real), ['issue'], 'the same step fails with the same error however often it runs');
+  assert.match(real[0].problems[0], /failed for a real reason, so a rerun would fail the same way: verify-main .*FAIL __tests__\/flow\.test\.ts/);
+  const unread = planVersion(version({ runs: [releaseRun({ attempt: 1, completedAt: ago(1), failure: undefined })] }), ctx);
+  assert.deepEqual(kinds(unread), ['issue'], 'a failure that could not be read is never rerun on a guess');
+  const twice = planVersion(version({ runs: [releaseRun({ attempt: 2, completedAt: ago(1) })] }), ctx);
+  assert.deepEqual(kinds(twice), ['issue'], 'a glitch that comes back is not bad luck');
+  assert.match(twice[0].problems[0], /already rerun once and failed again/);
 });
 
-test('nothing on npm and part of the version on npm are retried the same way', () => {
-  const partly = version({ npm: 3, runs: [releaseRun({ attempt: 4, wrote: true, completedAt: ago(61) })] });
-  assert.deepEqual(kinds(planVersion(partly, ctx)), ['rerun', 'issue']);
+test('a half-published version is rerun only for a glitch too, never moved to another commit (#1820)', () => {
+  const partly = version({ npm: 3, runs: [releaseRun({ attempt: 1, wrote: true, completedAt: ago(1) })] });
+  assert.deepEqual(kinds(planVersion(partly, { ...ctx, mainSha: H })), ['rerun']);
+  const real = version({ npm: 3, runs: [releaseRun({ attempt: 1, wrote: true, completedAt: ago(1), failure: REAL })] });
+  assert.deepEqual(kinds(planVersion(real, { ...ctx, mainSha: H })), ['issue']);
 });
 
 test('a run past GitHub\'s rerun limits is reported for a person, not retried', () => {
@@ -83,16 +91,19 @@ test('follows main to a fix only when nothing is on npm and no run ever started 
   const failedTwice = releaseRun({ attempt: 2, completedAt: ago(1) });
   const moved = { ...ctx, mainSha: H };
   assert.deepEqual(planVersion(version({ runs: [failedTwice] }), moved).map(({ kind, sha }) => [kind, sha]), [['dispatch-release', H]]);
-  assert.deepEqual(kinds(planVersion(version({ runs: [{ ...failedTwice, attempt: 1 }] }), moved)), ['rerun'], 'one failure may be a flake: rerun first');
-  assert.deepEqual(kinds(planVersion(version({ runs: [failedTwice], mainContainsOwner: false }), moved)), ['wait']);
+  assert.deepEqual(kinds(planVersion(version({ runs: [{ ...failedTwice, attempt: 1 }] }), moved)), ['rerun'], 'a passing glitch is rerun first');
+  assert.deepEqual(planVersion(version({ runs: [{ ...failedTwice, attempt: 1, failure: REAL }] }), moved).map(({ kind, sha }) => [kind, sha]), [['dispatch-release', H]],
+    'a real failure moves to main at once, which may carry the fix');
+  assert.deepEqual(kinds(planVersion(version({ runs: [failedTwice], mainContainsOwner: false }), moved)), ['issue']);
   assert.deepEqual(kinds(planVersion(version({ runs: [failedTwice] }), { ...moved, mainVersion: '3.50.1' })), [], 'main moved past the version: it is left unfinished');
   assert.equal(kinds(planVersion(version({ npm: 1, runs: [failedTwice] }), moved)).includes('dispatch-release'), false, 'npm showing any of it keeps it on its own commit');
 });
 
 test('a hidden accepted upload never lets the release move to a new commit', () => {
-  const wrote = releaseRun({ attempt: 2, completedAt: ago(20), wrote: true });
+  const wrote = releaseRun({ attempt: 1, completedAt: ago(20), wrote: true });
   const actions = planVersion(version({ npm: 0, runs: [wrote] }), { ...ctx, mainSha: H });
   assert.deepEqual(kinds(actions), ['rerun'], 'the run that wrote owns the version even while npm shows nothing');
+  assert.deepEqual(kinds(planVersion(version({ npm: 0, runs: [{ ...wrote, attempt: 2 }] }), { ...ctx, mainSha: H })), ['issue']);
 });
 
 test('the run that wrote to npm is the one acted on, never a newer one', () => {
@@ -494,18 +505,40 @@ test('a release run waiting in the queue holds back every rerun or start that wo
     attempts: { '500/1': [job({ conclusion: 'failure' })] },
   });
   const facts = await readFacts(github);
-  assert.equal(facts.releaseQueued, true);
+  assert.equal(facts.publishing, 600, 'a release run waiting in the queue is a release going (#1820)');
   assert.deepEqual(kinds(planRelease(facts)), ['wait']);
+  assert.deepEqual(kinds(planRelease({ ...ctx, versions: [version({ runs: [releaseRun({ completedAt: ago(1) })] })], releaseQueued: true })), ['wait']);
   const two = planRelease({ ...ctx, versions: [version({ runs: [releaseRun({ completedAt: ago(1) })] }), version({ version: '3.49.9', npm: 2, runs: [releaseRun({ id: 499, wrote: true, completedAt: ago(1) })] })] });
   assert.deepEqual(kinds(two), ['rerun', 'wait'], 'the second would cancel the first in the queue');
+});
+
+test('a release run with work left stops the supervisor; one whose only job left is its wake-up job does not (#1820)', async () => {
+  const going = listed({ id: 600, status: 'in_progress', conclusion: null });
+  const busy = readOnlyGitHub({ runs: { 'publish-npm.yml': [going] }, jobs: { 600: [job({ name: 'prepare', status: 'in_progress', conclusion: null })] } });
+  const facts = await readFacts(busy);
+  assert.equal(facts.publishing, 600);
+  assert.deepEqual(facts.versions, []);
+  assert.match(planRelease(facts)[0].why, /release run 600 is going .* it starts the supervisor when it ends/);
+  assert.equal(nextWake(facts, planRelease(facts)), null, 'the chain stops; the run\'s wake-up job restarts it');
+  const ending = readOnlyGitHub({ runs: { 'publish-npm.yml': [going] }, jobs: { 600: [job({ name: 'finalize' }), job({ id: 2, name: 'Wake the release supervisor', status: 'in_progress', conclusion: null })] } });
+  assert.equal((await readFacts(ending)).publishing, undefined, 'the wake-up job of the run that just ended is what started this tick');
+});
+
+test('the follow-up workflows and the next-run job leave the supervisor alone while a release run is going (#1820)', () => {
+  for (const name of ['installer', 'publish-image']) {
+    assert.match(workflowFile(name).jobs['wake-release-supervisor'].steps[0].run, /publish-npm\.yml.*\n.*if \[ "\$going" != "0" \]; then .*exit 0; fi/, name);
+  }
+  assert.match(workflowFile('release-supervisor').jobs['next-run'].steps[0].run, /if \[ "\$\(releasing\)" != "0" \]; then .*exit 0; fi/);
 });
 
 // --- The supervisor starts itself while a release is in flight (#1684) -----
 
 test('while a release is in flight the next run starts when the next step is due, and at least every 15 minutes (#1684)', () => {
   const at = (v, facts = {}) => { const all = { ...ctx, versions: [v], ...facts }; return nextWake(all, planRelease(all)); };
-  assert.equal(at(version({ runs: [releaseRun({ attempt: 2, completedAt: ago(10) })] })), 5 * MINUTE, 'the second rerun is due 15 minutes after the failure');
-  assert.equal(at(version({ runs: [releaseRun({ attempt: 4, completedAt: ago(10) })] })), WAKE_MS, 'a long pause is still looked at every 15 minutes');
+  assert.equal(at(version({ runs: [releaseRun({ attempt: 2, completedAt: ago(10) })] })), null, 'a run that failed after its one rerun waits on a person or main\'s next commit (#1820)');
+  assert.equal(at(version({ runs: [releaseRun({ attempt: 1, completedAt: ago(10), failure: REAL })] }), { mainSha: S }), null, 'so does a real failure');
+  assert.equal(at(version({ runs: [releaseRun({ status: 'in_progress', conclusion: null })] }), { publishing: 500 }), null,
+    'while a release run is going, its own wake-up job starts the supervisor, nothing else does (#1820)');
   assert.equal(at(version({ runs: [releaseRun({ status: 'in_progress', conclusion: null })] })), WAKE_MS);
   assert.equal(at(version({ bumpAgeMs: 12 * MINUTE })), 3 * MINUTE, 'the release command has 15 minutes to start the run');
   const justPassed = released({ runs: [releaseRun({ conclusion: 'success', wrote: true, completedAt: ago(2), failedJobs: [] })], evidence: [], sweeps: [] });
@@ -690,7 +723,7 @@ test('a newer release stays complete when a later evidence run fails, and supers
   const laterRed = newer({ evidence: [{ ...green({ id: 812, createdAt: ago(10), conclusion: 'failure', attempt: 2 }), ran: true }, { ...green({ id: 811, createdAt: ago(55), completedAt: ago(20) }), ran: true }] });
   assert.deepEqual(planRelease({ ...ctx, versions: [laterRed, older()] }).filter(({ version: v }) => v === '3.50.0').map(({ kind, issue }) => [kind, issue]), [['close-issue', 1692]],
     'an issue closed as superseded is not opened again');
-  const halfPublished = version({ npm: 3, runs: [releaseRun({ attempt: 2, wrote: true, completedAt: ago(20) })] });
+  const halfPublished = version({ npm: 3, runs: [releaseRun({ attempt: 1, wrote: true, completedAt: ago(20) })] });
   assert.deepEqual(kinds(planRelease({ ...ctx, versions: [newer(), halfPublished] })), ['rerun'], 'a version without its tag keeps being finished');
   const failedNewer = newer({ runs: [releaseRun({ id: 510, sha: H, titleSha: H, attempt: 2, wrote: true, completedAt: ago(5) })] });
   assert.ok(kinds(planRelease({ ...ctx, versions: [failedNewer, older()] })).includes('issue'), 'a newer release that failed supersedes nothing');

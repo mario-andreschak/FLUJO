@@ -93,13 +93,18 @@ jobs:
           RUN_ID: ${{ github.run_id }}
         run: |
           # A newer supervisor run carries the chain on, so this one steps aside as soon as one shows up.
+          # So does a release run that started meanwhile: it starts the supervisor when it ends (#1820).
           newer() {
             gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release-supervisor.yml/runs?per_page=20" \
               --jq "[.workflow_runs[] | select(.id > $RUN_ID and .display_title == \"Release supervisor\")] | length" || echo 0
           }
+          releasing() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/publish-npm.yml/runs?status=in_progress&per_page=1" --jq '.total_count' || echo 0
+          }
           deadline=$(( $(date +%s) + WAKE_AFTER_SECONDS ))
           while [ "$(date +%s)" -lt "$deadline" ]; do
             if [ "$(newer)" != "0" ]; then echo "A newer supervisor run carries on."; exit 0; fi
+            if [ "$(releasing)" != "0" ]; then echo "A release run is going; it starts the supervisor when it ends."; exit 0; fi
             sleep 60
           done
           if [ "$(newer)" != "0" ]; then echo "A newer supervisor run carries on."; exit 0; fi

@@ -4,7 +4,8 @@ import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { attemptFailures as readAttemptFailures, attemptJobs as readAttemptJobs, failedJobNames, GitHubLoginError, hitTimeLimit, readGitHub, reasonOf,
   rerunFailedJobs } from './github-run-watch.mjs';
-import { ATTENTION_LABEL, jobStarted, jobStartedWriting, packagesOnNpm, QUIET_ATTEMPTS, RELEASE_REPOSITORY, RELEASE_WORKFLOW, WAKE_JOB } from './release-github.mjs';
+import { ATTENTION_LABEL, BOOKKEEPING_JOBS, jobStarted, jobStartedWriting, packagesOnNpm, QUIET_ATTEMPTS, RELEASE_REPOSITORY, RELEASE_WORKFLOW } from './release-github.mjs';
+import { readAttemptFailure } from './release-failure.mjs';
 import { releaseHold } from './release-hold.mjs';
 import { childRunToFollow, releaseTagCommit, runReleaseCommand, TAG_REFUSED, tagCommand, tagWasRefused } from './npm-release.mjs';
 import { PUBLIC_PACKAGES } from './release-packages.mjs';
@@ -16,8 +17,11 @@ export const OWNER = 'mario-andreschak';
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-/** Pause before rerunning a failed release run after its nth attempt; the last one repeats. */
-export const RETRY_PAUSES_MS = Object.freeze([0, 15 * MINUTE, 30 * MINUTE, HOUR, 2 * HOUR, 4 * HOUR, 6 * HOUR]);
+/**
+ * A failed release run is rerun at most once, and only when its failed jobs show a passing glitch (the runner or the
+ * network); a real failure fails the same way again, so it gets an issue at once instead of hours of reruns (#1820).
+ */
+export const RELEASE_RERUNS = 1;
 /** GitHub allows 50 attempts per run, and the tested files of a release run last 30 days. */
 export const MAX_RUN_ATTEMPTS = 50;
 export const RERUN_WINDOW_MS = 29 * DAY;
@@ -74,7 +78,6 @@ const compareVersions = (a, b) => {
 };
 const hashOf = (lines) => createHash('sha256').update(lines.join('\n')).digest('hex').slice(0, 12);
 const minutes = (ms) => `${Math.max(1, Math.round(ms / MINUTE))} min`;
-export const retryPause = (attempt) => RETRY_PAUSES_MS[Math.min(Math.max(attempt, 1), RETRY_PAUSES_MS.length) - 1];
 
 /**
  * The next steps for one version, from GitHub's own state alone, so running it again is always safe.
@@ -127,7 +130,7 @@ export function planVersion(v, { now, mainSha, mainVersion, complete = null }) {
   }
 
   if (failed(owner)) {
-    planFailedRun(actions, problems, v, owner, { now, mainSha, mainVersion, everWrote, runs, say });
+    planFailedRun(actions, problems, v, owner, { now, mainSha, mainVersion, everWrote, runs });
     return withIssue(actions, v, problems, now);
   }
 
@@ -135,7 +138,7 @@ export function planVersion(v, { now, mainSha, mainVersion, complete = null }) {
   return withIssue(actions, v, problems, now, owner);
 }
 
-function planFailedRun(actions, problems, v, owner, { now, mainSha, mainVersion, everWrote, runs, say }) {
+function planFailedRun(actions, problems, v, owner, { now, mainSha, mainVersion, everWrote, runs }) {
   const failedJobs = owner.failedJobs?.length ? ` (${owner.failedJobs.join(', ')})` : '';
   const what = `Release run ${owner.id} ended ${owner.conclusion} after ${owner.attempt} attempt${owner.attempt === 1 ? '' : 's'}${failedJobs}: ${runUrl(owner.id)}`;
   if (owner.stoppedByPerson) {
@@ -153,19 +156,23 @@ function planFailedRun(actions, problems, v, owner, { now, mainSha, mainVersion,
       why: `GitHub's queue cancelled attempt ${owner.attempt} of run ${owner.id} before it started a job, so attempt ${owner.attempt - 1}'s failed jobs run again` });
     return;
   }
-  const fixOnMain = !everWrote && v.npm === 0 && owner.attempt >= 2 && mainSha !== owner.sha && mainVersion === v.version
+  const glitchRerun = canRerun && owner.attempt <= RELEASE_RERUNS && owner.failure?.glitch === true;
+  const fixOnMain = !glitchRerun && !everWrote && v.npm === 0 && mainSha !== owner.sha && mainVersion === v.version
     && v.mainContainsOwner && !runs.some((run) => run.sha === mainSha || run.titleSha === mainSha);
   if (fixOnMain) {
     actions.push({ kind: 'dispatch-release', joinsQueue: true, version: v.version, sha: mainSha,
-      why: `run ${owner.id} failed twice and nothing of ${v.version} was ever published, so the release moves to main's ${mainSha.slice(0, 8)}, which may carry a fix` });
+      why: `run ${owner.id} failed and nothing of ${v.version} was ever published, so the release moves to main's ${mainSha.slice(0, 8)}, which may carry a fix` });
+    return;
+  }
+  if (glitchRerun) {
+    actions.push({ kind: 'rerun', joinsQueue: true, runId: owner.id, attempt: owner.attempt, version: v.version,
+      why: `${what.split(':')[0]} on a passing glitch (${owner.failure.summary}); rerunning its failed jobs once` });
     return;
   }
   if (canRerun) {
-    const pause = retryPause(owner.attempt);
-    const left = owner.completedAt + pause - now;
-    if (left <= 0) actions.push({ kind: 'rerun', joinsQueue: true, runId: owner.id, attempt: owner.attempt, version: v.version, why: `${what.split(':')[0]}; rerunning its failed jobs` });
-    else say(`run ${owner.id} failed; its next rerun is in ${minutes(left)}`, owner.completedAt + pause);
-    if (owner.attempt >= QUIET_ATTEMPTS) problems.push(`${what}. The supervisor keeps rerunning it with growing pauses (next after ${minutes(pause)}).`);
+    const why = owner.attempt > RELEASE_RERUNS ? `It was already rerun ${RELEASE_RERUNS === 1 ? 'once' : `${RELEASE_RERUNS} times`} and failed again`
+      : `It failed for a real reason, so a rerun would fail the same way: ${owner.failure?.summary ?? 'its failed jobs could not be read'}`;
+    problems.push(`${what}. ${why}. It is not rerun: fix the cause on main, and the supervisor starts ${v.version} again at main's next commit, or rerun its failed jobs by hand.`);
     return;
   }
   problems.push(`${what}. It cannot be rerun any more (GitHub allows ${MAX_RUN_ATTEMPTS} attempts within 30 days), so a person must decide how to finish ${v.version}.`);
@@ -305,6 +312,9 @@ function withIssue(actions, v, problems, now, owner) {
 /** Every version the supervisor looks after, and what to do about the newest red release evidence. */
 export function planRelease(facts) {
   if (facts.hold?.held) return [{ kind: 'wait', why: facts.hold.reason }];
+  if (facts.publishing) {
+    return [{ kind: 'wait', why: `release run ${facts.publishing} is going (${runUrl(facts.publishing)}); it starts the supervisor when it ends, so this tick does nothing` }];
+  }
   if (facts.callsLeft !== undefined && facts.callsLeft < MIN_CALLS_LEFT) {
     return [{ kind: 'wait', why: `only ${facts.callsLeft} GitHub calls are left until the limit resets; this tick does nothing` }];
   }
@@ -340,6 +350,7 @@ const STEPS = ['wait', 'rerun', 'dispatch-release', 'cancel'];
  * the schedule or a person starts it. A version only a person can move on (its issue says why) does not count.
  */
 export function nextWake(facts, actions) {
+  if (facts.publishing) return null;
   const due = actions.filter((action) => action.dueAt).map((action) => action.dueAt);
   let inFlight = actions.some((action) => STEPS.includes(action.kind));
   const complete = newestComplete(facts.versions ?? []);
@@ -522,7 +533,7 @@ const attemptJobs = (options) => readAttemptJobs({ repository: RELEASE_REPOSITOR
 /** What failed in one attempt of a run here, with the jobs GitHub found no machine for apart (github-run-watch.mjs). */
 export const attemptFailures = (options) => readAttemptFailures({ repository: RELEASE_REPOSITORY, ...options });
 /** Whether the newest attempt ran a job itself: jobs it took over from the attempt before started before it did. */
-const ranInAttempt = (item, jobs) => jobs.some((job) => job.name !== WAKE_JOB && (Array.isArray(job.steps) ? job.steps.length > 0 : !['queued', 'waiting'].includes(job.status)) && job.started_at
+const ranInAttempt = (item, jobs) => jobs.some((job) => !BOOKKEEPING_JOBS.includes(job.name) && (Array.isArray(job.steps) ? job.steps.length > 0 : !['queued', 'waiting'].includes(job.status)) && job.started_at
   && Date.parse(job.started_at) >= Date.parse(item.run_started_at ?? item.created_at));
 
 /**
@@ -534,7 +545,8 @@ export async function attemptFacts({ run, item, wait }) {
   const attempt = item.run_attempt ?? 1;
   const jobs = await attemptJobs({ run, runId: item.id, attempt, wait });
   const queueCancelled = item.conclusion === 'cancelled' && !ranInAttempt(item, jobs);
-  const stoppedByPerson = item.conclusion === 'cancelled' && !queueCancelled
+  // A release run stops itself once main's check is red (publish-npm.yml), which leaves a failed job; a person's cancel does not.
+  const stoppedByPerson = item.conclusion === 'cancelled' && !queueCancelled && !jobs.some((job) => ['failure', 'timed_out'].includes(job.conclusion))
     && !(await readGitHub(() => hitTimeLimit({ run, repository: RELEASE_REPOSITORY, runId: item.id, attempt, jobs }), { what: `reading the jobs of run ${item.id}`, wait }));
   return { failedJobs: failedJobNames(jobs), queueCancelled, stoppedByPerson };
 }
@@ -567,8 +579,10 @@ export async function readVersionFacts({ run, version, mainSha, releaseRuns, evi
   for (const item of passedAtTag.length > 0 ? [...passedAtTag, ...ofVersion.filter(isActive)] : ofVersion) {
     const jobs = (await api(run, `actions/runs/${item.id}/jobs?filter=all&per_page=100`, `reading the jobs of run ${item.id}`, wait)).jobs ?? [];
     const attempt = await attemptFacts({ run, item, wait });
+    const why = failed(item) && !attempt.queueCancelled && !attempt.stoppedByPerson
+      ? { failure: await readAttemptFailure({ run, repository: RELEASE_REPOSITORY, runId: item.id, attempt: item.run_attempt ?? 1, wait }) } : {};
     runs.push({ ...runFacts(item), sha: item.head_sha, titleSha: RELEASE_TITLE.exec(item.display_title)[2], wrote: jobs.some(jobStartedWriting),
-      started: jobs.some(jobStarted), label: `Release run ${item.id}`,
+      started: jobs.some(jobStarted), label: `Release run ${item.id}`, ...why,
       ...attempt, tagRefused: attempt.failedJobs.includes('finalize')
         && await readGitHub(() => tagWasRefused({ run, runId: item.id, attempt: item.run_attempt ?? 1 }), { what: `reading why run ${item.id} stopped`, wait }) });
   }
@@ -610,6 +624,23 @@ export async function readVersionFacts({ run, version, mainSha, releaseRuns, evi
   return facts;
 }
 
+/**
+ * A release run that still has work to do: one waiting in GitHub's queue, or one with a job other than its wake-up job
+ * not done. Its wake-up job starts the supervisor when it ends, so the supervisor does nothing until then (#1820).
+ */
+export async function releaseGoing({ run, wait }) {
+  const going = [];
+  for (const status of ['in_progress', 'queued', 'pending', 'waiting']) {
+    going.push(...(await workflowRuns(run, RELEASE_WORKFLOW, `&status=${status}`, wait)));
+  }
+  for (const item of going.filter(isActive).sort((a, b) => a.id - b.id)) {
+    if (item.status !== 'in_progress') return item.id;
+    const jobs = (await api(run, `actions/runs/${item.id}/jobs?per_page=100`, `reading the jobs of run ${item.id}`, wait)).jobs ?? [];
+    if (jobs.length === 0 || jobs.some((job) => !BOOKKEEPING_JOBS.includes(job.name) && job.status !== 'completed')) return item.id;
+  }
+  return null;
+}
+
 /** Everything planRelease needs, read through readGitHub so brief outages are waited out. */
 const npmVersions = () => JSON.parse(runReleaseCommand('npm', ['view', PUBLIC_PACKAGES[0], 'versions', '--json'], { shell: process.platform === 'win32' }));
 
@@ -618,6 +649,8 @@ export async function readReleaseFacts({ run, onNpm = packagesOnNpm, published =
   if (core.remaining < MIN_CALLS_LEFT) return { now, versions: [], callsLeft: core.remaining };
   const hold = await releaseHold({ repo: RELEASE_REPOSITORY, run, wait });
   if (hold.held) return { now, versions: [], hold };
+  const publishing = await releaseGoing({ run, wait });
+  if (publishing) return { now, versions: [], publishing };
   const mainSha = await readGitHub(() => run('gh', ['api', `repos/${RELEASE_REPOSITORY}/git/ref/heads/main`, '--jq', '.object.sha']), { what: 'reading main', wait });
   const manifest = await api(run, `contents/package.json?ref=${mainSha}`, 'reading main\'s version', wait);
   const mainVersion = JSON.parse(Buffer.from(manifest.content ?? '', 'base64').toString('utf8')).version;
