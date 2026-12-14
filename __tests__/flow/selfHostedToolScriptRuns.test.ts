@@ -1,0 +1,230 @@
+/**
+ * Issue #1802: a flow on a self-hosted OpenAI-compatible model (Qwen behind
+ * vLLM) asked for one `run_tool_script` call, and the run stayed `running`
+ * for hours. Nothing after the model step was logged: no tool checkpoint, no
+ * tool result, no error.
+ *
+ * Real runs: converter, nodes, runFlow, FLUJO's own tool loop and the
+ * OpenAI-compatible adapter against a loopback server. Only the MCP service
+ * and the server listing are replaced.
+ */
+import { createServer, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { Flow, FlowNode } from '@/shared/types/flow';
+import type { Model } from '@/shared/types/model';
+import { StorageKey } from '@/shared/types/storage';
+
+const mockFlows = new Map<string, Flow>();
+let mockBaseUrl = '';
+jest.mock('@/backend/services/flow', () => ({
+  flowService: {
+    getFlow: async (id: string) => mockFlows.get(id) ?? null,
+    loadFlows: async () => [...mockFlows.values()],
+  },
+}));
+jest.mock('@/backend/services/model', () => ({
+  modelService: {
+    getModel: async (id: string): Promise<Model> => ({
+      id, name: 'qwen-fixture', provider: 'openai', adapter: 'openai', ApiKey: '', baseUrl: mockBaseUrl,
+    }),
+    loadModels: async () => [{ id: 'qwen-model', name: 'qwen-fixture' }],
+    resolveAndDecryptApiKey: async () => 'loopback-fixture-key',
+  },
+}));
+const callToolMock = jest.fn();
+// The real module is part of an import cycle, so its exports are read only when used.
+jest.mock('@/backend/services/mcp', () => {
+  const actual = jest.requireActual('@/backend/services/mcp');
+  const replaced: Record<string, unknown> = {
+    callTool: (...args: unknown[]) => callToolMock(...args),
+    loadServerConfigs: async () => [],
+    getClient: () => ({}),
+    getClientGeneration: () => 0,
+    getToolSchemaHash: () => undefined,
+  };
+  return new Proxy(actual, {
+    get: (target, key) => key === 'mcpService'
+      ? new Proxy(target.mcpService, { get: (service, name) => (typeof name === 'string' && name in replaced ? replaced[name] : service[name]) })
+      : target[key],
+  });
+});
+
+import { runFlow } from '@/backend/execution/flow/runFlow';
+import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { ToolHandler } from '@/backend/execution/flow/handlers/ToolHandler';
+import { encodeToolName } from '@/backend/execution/flow/handlers/toolNamespace';
+import type { ToolDefinition } from '@/backend/execution/flow/types';
+import { saveItem } from '@/utils/storage/backend';
+
+jest.setTimeout(60_000);
+
+function node(id: string, type: string, properties: Record<string, unknown> = {}): FlowNode {
+  return { id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } } as FlowNode;
+}
+
+/** Start -> Chat (with the bash tools) -> Finish, like the Velita lead flow. */
+function leadFlow(id: string, chatProperties: Record<string, unknown> = {}): Flow {
+  const definition = {
+    id,
+    name: id,
+    nodes: [
+      node('start', 'start', { promptTemplate: '' }),
+      node('chat', 'process', { boundModel: 'qwen-model', promptTemplate: 'You are the lead.', ...chatProperties }),
+      node('bash', 'mcp', { boundServer: 'bash', enabledTools: ['run', 'wait'] }),
+      node('end', 'finish'),
+    ],
+    edges: [
+      { id: 'start-chat', source: 'start', target: 'chat', sourceHandle: 'start-bottom', targetHandle: 'process-top', data: { edgeType: 'standard' } },
+      { id: 'chat-end', source: 'chat', target: 'end', sourceHandle: 'process-bottom', targetHandle: 'finish-top', data: { edgeType: 'standard' } },
+      { id: 'chat-bash', source: 'chat', target: 'bash', sourceHandle: 'process-right-mcp', targetHandle: 'mcp-left', data: { edgeType: 'mcp' } },
+    ],
+  } as unknown as Flow;
+  mockFlows.set(id, definition);
+  return definition;
+}
+
+type WireBody = {
+  stream?: boolean;
+  messages?: Array<{ role: string; content: unknown }>;
+  tools?: Array<{ function: { name: string } }>;
+};
+
+/** The model asks for these calls once, then answers in text. */
+let firstCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
+
+function answer(response: ServerResponse, body: WireBody, requestNumber: number) {
+  const toolCalls = requestNumber === 1 && firstCalls.length
+    ? firstCalls.map((call, index) => ({ id: `call_${index}`, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args) } }))
+    : undefined;
+  const message = toolCalls
+    ? { role: 'assistant', content: '', refusal: null, tool_calls: toolCalls }
+    : { role: 'assistant', content: `answer ${requestNumber}`, refusal: null };
+  const finishReason = toolCalls ? 'tool_calls' : 'stop';
+  if (body.stream) {
+    const delta = toolCalls ? { ...message, tool_calls: toolCalls.map((call, index) => ({ index, ...call })) } : message;
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    response.write(`data: ${JSON.stringify({ id: `c${requestNumber}`, object: 'chat.completion.chunk', created: 1,
+      model: 'qwen-fixture', choices: [{ index: 0, delta, finish_reason: finishReason }] })}\n\n`);
+    response.end('data: [DONE]\n\n');
+    return;
+  }
+  response.writeHead(200, { 'Content-Type': 'application/json' });
+  response.end(JSON.stringify({ id: `c${requestNumber}`, object: 'chat.completion', created: 1, model: 'qwen-fixture',
+    choices: [{ index: 0, message, finish_reason: finishReason }] }));
+}
+
+let server: Server;
+const requests: WireBody[] = [];
+
+beforeAll(async () => {
+  server = createServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
+    request.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as WireBody;
+      requests.push(body);
+      answer(response, body, requests.length);
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  mockBaseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+  await saveItem(StorageKey.MODELS, [{ id: 'qwen-model', name: 'qwen-fixture', provider: 'openai', adapter: 'openai', ApiKey: '', baseUrl: mockBaseUrl }]);
+});
+
+afterAll(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+});
+
+beforeEach(() => {
+  requests.length = 0;
+  firstCalls = [];
+  FlowExecutor.clearFlowCache();
+  callToolMock.mockReset().mockImplementation(async (_server: string, tool: string, args: Record<string, unknown>) =>
+    ({ success: true, data: { content: [{ type: 'text', text: `${tool}: ${String(args.command ?? '')} done` }] } }));
+  jest.spyOn(ToolHandler, 'processMCPNodes').mockImplementation(async (input) => ({
+    success: true,
+    value: {
+      availableTools: (input.mcpNodes ?? []).flatMap((mcp) => (mcp.properties.enabledTools ?? []).map((tool): ToolDefinition => ({
+        name: encodeToolName(mcp.properties.boundServer ?? '', tool),
+        originalName: tool,
+        server: mcp.properties.boundServer ?? '',
+        nodeId: mcp.id,
+        description: `bash ${tool}`,
+        inputSchema: { type: 'object', properties: { command: { type: 'string' } } },
+      }))),
+    },
+  }));
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
+/** Fails instead of hanging the suite when the run never ends. */
+async function settles<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([work, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`the run did not end within ${ms} ms`)), ms);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** One turn as `/v1/chat/completions` starts it without `metadata.flujo`, like the harness heartbeat. */
+async function outsideTurn(conversationId: string) {
+  const emit = jest.fn();
+  const result = await settles(runFlow({
+    conversationId, flowId: conversationId, prompt: 'Heartbeat', source: 'api', mode: 'conversation',
+    flujo: false, userTurn: true, emit,
+  }), 20_000);
+  const done = emit.mock.calls.map(([event]) => event).filter((event) => event?.type === 'run:done');
+  return { result, done };
+}
+
+const bashCalls = () => callToolMock.mock.calls.filter(([server, tool]) => server === 'bash' && tool === 'run')
+  .map(([, , args]) => args);
+
+describe('a self-hosted model in a run started by another app (#1802)', () => {
+  it('runs the tool program the step offered, then finishes the turn', async () => {
+    const conversationId = 'outside-tool-script';
+    leadFlow(conversationId, { codeMode: 'on', toolLoading: 'on-demand' });
+    firstCalls = [{ name: 'run_tool_script', args: { code: 'return await tools.bash.run({ command: "echo flujo-probe-ok" });' } }];
+
+    const { result, done } = await outsideTurn(conversationId);
+
+    expect(requests[0].tools?.map((tool) => tool.function.name)).toContain('run_tool_script');
+    expect(bashCalls()).toEqual([expect.objectContaining({ command: 'echo flujo-probe-ok' })]);
+    expect(requests).toHaveLength(2);
+    expect(JSON.stringify(requests[1].messages)).toContain('flujo-probe-ok done');
+    expect(result.status).toBe('completed');
+    expect(result.outputText).toBe('answer 2');
+    expect(done).toEqual([expect.objectContaining({ status: 'completed' })]);
+  });
+
+  it('runs the tool search the step offered, then finishes the turn', async () => {
+    const conversationId = 'outside-tool-search';
+    leadFlow(conversationId, { toolLoading: 'on-demand' });
+    firstCalls = [{ name: 'search_tools', args: { query: 'bash run' } }];
+
+    const { result } = await outsideTurn(conversationId);
+
+    expect(requests).toHaveLength(2);
+    expect(JSON.stringify(requests[1].messages)).toContain(encodeToolName('bash', 'run'));
+    expect(result.status).toBe('completed');
+    expect(result.outputText).toBe('answer 2');
+  });
+
+  it('runs a tool of the step called directly, then finishes the turn', async () => {
+    const conversationId = 'outside-direct-tool';
+    leadFlow(conversationId);
+    firstCalls = [{ name: encodeToolName('bash', 'run'), args: { command: 'echo direct' } }];
+
+    const { result } = await outsideTurn(conversationId);
+
+    expect(bashCalls()).toEqual([expect.objectContaining({ command: 'echo direct' })]);
+    expect(requests).toHaveLength(2);
+    expect(result.status).toBe('completed');
+  });
+});
