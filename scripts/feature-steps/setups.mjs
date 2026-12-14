@@ -139,11 +139,11 @@ export const SETUPS = {
     },
   },
   'agents-code-mode-live-output.json': {
-    provides: 'the stand-in model and an agent "Live output helper" whose AI step has code mode on over the built-in Bash app\'s `run` tool',
+    provides: 'the stand-in model and an agent "Live output helper" whose AI step has code mode on over the built-in Bash app\'s `run` tool, removed again afterwards so later checks see `bash` used only by the built-in agent',
     async before({ baseUrl, stub }) {
       await connectStubModel({ baseUrl, stub });
       await api(baseUrl, '/api/flow', codeModeAgent('live-output-helper', 'Live output helper', 'bash', ['run']));
-      return {};
+      return { cleanup: () => api(baseUrl, '/api/flow/live-output-helper', undefined, 'DELETE') };
     },
   },
   'agents-delete-in-use.json': {
