@@ -74,6 +74,8 @@ export interface McpRuntimeRecord {
   leases: number;
   /** Named pins: subscriptions, MCP App sessions, tasks, always-on config. */
   pins: Set<string>;
+  /** The pins that only keep the server from closing while a turn, proxy request or App uses it. */
+  holds: Set<string>;
   /** Last time the runtime served a lease/call. */
   lastUsedAt: number;
   /** When the current runtime became warm. */
@@ -119,6 +121,7 @@ function runtimeIn(workspace: string, serverName: string): McpRuntimeRecord {
       forcedKills: 0,
       leases: 0,
       pins: new Set<string>(),
+      holds: new Set<string>(),
       lastUsedAt: Date.now(),
     };
     registry().set(key, record);
@@ -344,11 +347,13 @@ export function holdRuntime(serverName: string, holder: string, workspace = getC
   const record = runtimeIn(workspace, serverName);
   const pin = `${holder}:${randomUUID()}`;
   record.pins.add(pin);
+  record.holds.add(pin);
   let released = false;
   return () => {
     if (released) return;
     released = true;
     record.pins.delete(pin);
+    record.holds.delete(pin);
     record.lastUsedAt = Date.now();
   };
 }
@@ -364,13 +369,24 @@ export function hasDemand(serverName: string): boolean {
 export const IN_USE_WAIT_MS = 30_000;
 
 /**
+ * A reconnect would interrupt a lease or a pin, but not a hold: a hold only
+ * keeps the server from closing while unused, and the request that reconnects
+ * may be the one holding it.
+ */
+function hasWorkToInterrupt(serverName: string): boolean {
+  const record = peekRuntime(serverName);
+  if (!record) return false;
+  return record.leases > 0 || Array.from(record.pins).some((pin) => !record.holds.has(pin));
+}
+
+/**
  * Resolves true once nothing leases or pins the server, or false when that has
  * not happened within `timeoutMs`. A caller that must not interrupt another
- * borrower waits here instead of refusing at once.
+ * borrower waits here instead of refusing at once. Holds never make it wait.
  */
 export async function waitUntilUnused(serverName: string, timeoutMs = IN_USE_WAIT_MS): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
-  while (hasDemand(serverName)) {
+  while (hasWorkToInterrupt(serverName)) {
     if (Date.now() >= deadline) return false;
     await new Promise((resolve) => { setTimeout(resolve, 100); });
   }
