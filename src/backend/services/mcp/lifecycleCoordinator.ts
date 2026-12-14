@@ -373,7 +373,7 @@ export const IN_USE_WAIT_MS = 30_000;
  * keeps the server from closing while unused, and the request that reconnects
  * may be the one holding it.
  */
-function hasWorkToInterrupt(serverName: string): boolean {
+export function hasWorkToInterrupt(serverName: string): boolean {
   const record = peekRuntime(serverName);
   if (!record) return false;
   return record.leases > 0 || Array.from(record.pins).some((pin) => !record.holds.has(pin));

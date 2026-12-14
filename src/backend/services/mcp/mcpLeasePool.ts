@@ -26,7 +26,7 @@ import {
   addLease,
   addPin,
   getRuntime,
-  hasDemand,
+  hasWorkToInterrupt,
   holdRuntime,
   listAllRuntimes,
   listRuntimes,
@@ -187,10 +187,11 @@ export async function acquireLease(
   }
 
   let existing = backend.getClient(serverName);
-  if (existing && !hasDemand(serverName) && bundledWorkloadEndsWithin(serverName, BUNDLED_RESTART_BEFORE_END_MS)) {
+  if (existing && !hasWorkToInterrupt(serverName) && bundledWorkloadEndsWithin(serverName, BUNDLED_RESTART_BEFORE_END_MS)) {
     // The bundled FLUJO server's access ends a few minutes after it starts and
-    // is never extended. Start it again while nothing uses it, instead of
-    // letting this request run into the end.
+    // is never extended. Start it again while no lease or pin uses it, instead
+    // of letting this request run into the end. A hold does not stop it: the
+    // /mcp-proxy request asking for this lease holds the server itself.
     log.info(`acquireLease: restarting ${serverName} before its bundled access ends`);
     await backend.disconnectServer(serverName).catch(() => undefined);
     existing = backend.getClient(serverName);
