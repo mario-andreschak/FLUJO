@@ -62,6 +62,7 @@ jest.mock('@/backend/services/humanTasks/humanTaskIndex', () => ({
 
 import { POST } from '@/app/v1/chat/conversations/[conversationId]/cancel/route';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import {
   registerPendingApproval,
   listPendingToolCalls,
@@ -120,8 +121,12 @@ describe('cancel route', () => {
 
   it('flags a live running conversation and leaves finalization to the run loop', async () => {
     const state = seedState({ status: 'running' });
+    let finishRun!: () => void;
+    const liveRun = withConversationExecutionLock(CONV_ID, () => new Promise<void>((resolve) => { finishRun = resolve; }));
 
     const res = await cancel();
+    finishRun();
+    await liveRun;
 
     expect(res.status).toBe(200);
     expect(state.isCancelled).toBe(true);
@@ -133,6 +138,18 @@ describe('cancel route', () => {
     );
     expect(emitMock).not.toHaveBeenCalledWith(CONV_ID, { type: 'run:done', status: 'error' });
     expect(persistMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('finalizes a conversation that still says running while no run works on it (#1802)', async () => {
+    const state = seedState({ status: 'running' });
+
+    const res = await cancel();
+
+    expect(res.status).toBe(200);
+    expect(state.status).toBe('error');
+    expect((state.lastResponse as { error?: string })?.error).toContain('cancelled');
+    expect(emitMock).toHaveBeenCalledWith(CONV_ID, { type: 'run:done', status: 'error' });
+    expect(state.recovery).toMatchObject({ classification: 'cancelled' });
   });
 
   it('finalizes a parked awaiting_tool_approval conversation and broadcasts run:done', async () => {

@@ -23,6 +23,7 @@ import { syncHumanTaskEntry, updateHumanTaskEntry } from '@/backend/services/hum
 import { dropWaitingChildSteps } from '@/backend/services/humanTasks/dropHumanTask';
 import { delegatedHumanTasks } from '@/backend/execution/flow/humanTask';
 import { pauseChatGoal } from '@/backend/services/chatGoals/chatGoalStore';
+import { isConversationExecutionLocked } from '@/backend/execution/flow/conversationExecutionLock';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/cancel/route');
 
@@ -197,9 +198,12 @@ async function POST_handler(
     // conversation stays 'awaiting_tool_approval'/'paused_debug' forever and
     // the approval prompt resurrects on the next detail fetch. Mirror the run
     // loop's own cancellation outcome (status 'error' + cancelled message).
+    // The same holds for a conversation that still says 'running' while no run
+    // of this process works on it: its run ended without saying so (#1802).
+    const runEndedSilently = sharedState.status === 'running' && !isConversationExecutionLocked(conversationId);
     const wasParked =
       !hadLiveApprovals &&
-      (sharedState.status === 'awaiting_tool_approval' || sharedState.status === 'paused_debug');
+      (sharedState.status === 'awaiting_tool_approval' || sharedState.status === 'paused_debug' || runEndedSilently);
     if (wasParked) {
       log.info(`Finalizing parked conversation on cancel`, { requestId, conversationId, parkedStatus: sharedState.status });
       sharedState.status = 'error';
