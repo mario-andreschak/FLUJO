@@ -313,3 +313,35 @@ export function assertLocalRequest(
   }
   return null;
 }
+
+/**
+ * Owner-only check for a route that CHANGES something and also accepts the owner's sign-in gate (#1817, the first
+ * such route: the swarm fleets' controls). Returns a 403 response, or null when the request may proceed.
+ *
+ * - On the machine itself: the strict loopback rule of `assertLocalRequest(request, { strictLoopback: true })`.
+ * - Through the owner's sign-in proxy: `hasOwnerGateProof`, only while FLUJO is in localhost mode.
+ *
+ * Either way it must be a same-origin request of FLUJO's own page. The sign-in proxy rewrites Host and Origin to
+ * localhost, and a browser sends the proxy's sign-in along with a request another site starts, so Host/Origin prove
+ * nothing there. What does: `Sec-Fetch-Site`, which the browser sets itself and no page can change, must be
+ * `same-origin` (a same-site page or another site is refused); and the body must be `application/json` plus the
+ * `X-Flujo-Owner-Action: 1` header, which another site cannot send without a CORS preflight FLUJO never grants.
+ * A native client on the machine (no Sec-Fetch-Site) is still allowed by the loopback rule alone, as everywhere else.
+ */
+export const OWNER_ACTION_HEADER = 'x-flujo-owner-action';
+
+export function assertOwnerWriteRequest(request: Request): NextResponse | null {
+  const fetchSite = request.headers.get('sec-fetch-site');
+  const contentType = (request.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+  const marked = request.headers.get(OWNER_ACTION_HEADER) === '1';
+  if (contentType !== 'application/json' || !marked) return nonLocalResponse();
+  if (fetchSite !== null && fetchSite !== 'same-origin') return nonLocalResponse();
+  const viaGate = request.headers.get(OWNER_GATE_HEADER) !== null;
+  if (viaGate) {
+    // Behind the gate only a browser that says where the request comes from is trusted.
+    if (fetchSite !== 'same-origin' || !hasOwnerGateProof(request) || getExposureMode() !== 'localhost'
+      || !isLoopbackRequest(request.headers.get('host'), request.headers.get('origin'))) return nonLocalResponse();
+    return null;
+  }
+  return assertLocalRequest(request, { strictLoopback: true });
+}

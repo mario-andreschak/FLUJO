@@ -1,7 +1,12 @@
-import { factoryFleetsConfigured, readFactoryFleets } from '@/backend/services/factory/fleetsSnapshot';
+import { readFactoryFleets } from '@/backend/services/factory/fleetsSnapshot';
+import type { FactoryFleetsConfig } from '@/backend/services/factory/fleetsConfig';
+
+jest.mock('@/utils/storage/backend', () => ({ loadItem: jest.fn(), saveItem: jest.fn() }));
+jest.mock('@/utils/encryption', () => ({ encryptApiKey: jest.fn(), decryptApiKey: jest.fn() }));
 
 const TOKEN = 'fleetview0123456789abcdefABCDEF_-fleetview';
-const config = { FACTORY_FLEETS_URL: 'http://127.0.0.1:4344/v1/fleets', FACTORY_FLEETS_TOKEN: TOKEN };
+const CONTROL = 'fleetcontrol0123456789abcdefABCDEF_-control';
+const config: FactoryFleetsConfig = { source: 'environment', url: new URL('http://127.0.0.1:4344/v1/fleets'), viewerToken: TOKEN, controlToken: null, by: 'Mario', fleets: {} };
 
 /** What FACTORY's fleet view server (`factory operator present`) answers for one working and one resting fleet. */
 function answer() {
@@ -54,23 +59,55 @@ test('reads the fleets from the local fleet view server with the bearer and pass
   expect(result.fleets[2].members).toEqual([]);
 });
 
-test('sends the token only to the fleet view server on this machine', async () => {
+test('sends the token only to a fleet view server address', async () => {
   const fetcher = jest.fn() as unknown as typeof fetch;
-  expect(factoryFleetsConfigured({})).toBe(false);
-  expect(factoryFleetsConfigured(config)).toBe(true);
-  await expect(readFactoryFleets({}, fetcher)).rejects.toThrow('FACTORY_NOT_CONFIGURED');
-  for (const url of ['https://127.0.0.1:4344/v1/fleets', 'http://example.com:4344/v1/fleets', 'http://127.0.0.1/v1/fleets',
+  await expect(readFactoryFleets(null, fetcher)).rejects.toThrow('FACTORY_NOT_CONFIGURED');
+  for (const url of ['http://example.com:4344/v1/fleets', 'http://127.0.0.1/v1/fleets', 'ftp://127.0.0.1:4344/v1/fleets',
     'http://127.0.0.1:4344/v1/snapshot', 'http://user:pw@127.0.0.1:4344/v1/fleets', 'http://127.0.0.1:4344/v1/fleets?x=1']) {
-    await expect(readFactoryFleets({ ...config, FACTORY_FLEETS_URL: url }, fetcher)).rejects.toThrow('FACTORY_CONFIG_INVALID');
+    await expect(readFactoryFleets({ ...config, url: new URL(url) }, fetcher)).rejects.toThrow('FACTORY_CONFIG_INVALID');
   }
-  await expect(readFactoryFleets({ ...config, FACTORY_FLEETS_TOKEN: 'short' }, fetcher)).rejects.toThrow('FACTORY_CONFIG_INVALID');
   expect(fetcher).not.toHaveBeenCalled();
 });
 
-test('refuses an answer that is not a read-only fleet view', async () => {
+test('with a control token and the server\'s control door, passes on the controls, the pause and who changed what', async () => {
+  const body = answer();
+  body.capabilities = { fleets: true, commands: true, requests: ['pause'] } as typeof body.capabilities;
+  Object.assign(body.fleets[0], {
+    state: 'paused', paused: { since: '2026-12-14T13:12:00.000Z', why: 'GPU credit below 20%', by: 'money guard', stopped: true, resuming: false },
+    controls: { pause: { available: false, why: 'Already paused' }, resume: { available: true }, resize: { available: true, machines: 2, min: 1 },
+      clear: { available: true, machines: ['m1'] }, rollout: { available: true, efforts: ['high', 'xhigh'], reasoningEffort: 'xhigh', endpoint: true },
+      'set-priority': { available: true, issues: [412, 7, -1] }, 'cancel-task': { available: true, taskIds: ['velita-1'] },
+      addWork: { label: 'swarm', how: 'Label a GitHub issue' }, 'make-coffee': { available: true } },
+    feed: [{ at: '2026-12-14T13:12:00.000Z', type: 'operator.paused', text: 'Paused.', by: 'money guard' }],
+  });
+  const tasks = (body.fleets[0] as unknown as { board: { tasks: Array<Record<string, unknown>> } }).board.tasks;
+  Object.assign(tasks[0], { issue: 412, piece: 'working' });
+  const fetcher = jest.fn(async () => Response.json(body)) as unknown as typeof fetch;
+  const read = await readFactoryFleets({ ...config, controlToken: CONTROL }, fetcher);
+  expect(read.control).toBe(true);
+  expect(read.by).toBe('Mario');
+  const [a] = read.fleets;
+  expect(a.state).toBe('paused');
+  expect(a.paused).toEqual({ since: '2026-12-14T13:12:00.000Z', why: 'GPU credit below 20%', by: 'money guard', stopped: true, resuming: false });
+  expect(a.controls).toEqual({ pause: { available: false, why: 'Already paused' }, resume: { available: true }, resize: { available: true, machines: 2 },
+    clear: { available: true, failing: ['m1'] }, rollout: { available: true, efforts: ['high', 'xhigh'], reasoningEffort: 'xhigh' },
+    'set-priority': { available: true, issues: [412, 7] }, 'cancel-task': { available: true, taskIds: ['velita-1'] },
+    addWork: { label: 'swarm', how: 'Label a GitHub issue' } });
+  expect(a.board.tasks[0]).toMatchObject({ issue: 412, piece: 'working' });
+  expect(a.feed).toEqual([{ at: '2026-12-14T13:12:00.000Z', text: 'Paused.', by: 'money guard' }]);
+  expect(JSON.stringify(read)).not.toContain(CONTROL);
+  // The viewer token reads; the control token is never sent for reading.
+  expect((fetcher as unknown as jest.Mock).mock.calls[0][1].headers).toMatchObject({ Authorization: `Bearer ${TOKEN}` });
+  // Without a control token in FLUJO the view stays read only, whatever the server offers.
+  const readOnly = await readFactoryFleets(config, jest.fn(async () => Response.json(body)) as unknown as typeof fetch);
+  expect(readOnly.control).toBe(false);
+  expect(readOnly.fleets[0].controls).toBeUndefined();
+});
+
+test('refuses an answer that is not a fleet view', async () => {
   const reply = (body: unknown, status = 200) => jest.fn(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
   await expect(readFactoryFleets(config, reply({}, 401))).rejects.toThrow('FACTORY_SOURCE_UNAVAILABLE');
-  await expect(readFactoryFleets(config, reply({ ...answer(), capabilities: { fleets: true, commands: true } }))).rejects.toThrow('FACTORY_SOURCE_INVALID');
+  await expect(readFactoryFleets(config, reply({ ...answer(), capabilities: { fleets: true } }))).rejects.toThrow('FACTORY_SOURCE_INVALID');
   await expect(readFactoryFleets(config, reply({ ...answer(), scope: 'local-coordinator' }))).rejects.toThrow('FACTORY_SOURCE_INVALID');
   await expect(readFactoryFleets(config, reply({ ...answer(), fleets: [{ fleetId: '../x' }] }))).rejects.toThrow('FACTORY_SOURCE_INVALID');
   await expect(readFactoryFleets(config, jest.fn(async () => new Response('not json')) as unknown as typeof fetch)).rejects.toThrow('FACTORY_SOURCE_INVALID');

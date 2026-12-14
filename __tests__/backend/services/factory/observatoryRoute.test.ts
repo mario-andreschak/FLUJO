@@ -14,10 +14,16 @@ jest.mock('@/backend/services/factory/observatorySnapshot', () => ({
   readFactoryObservatorySnapshot: () => readSnapshot(),
   factoryObservatoryConfigured: () => configured(),
 }));
+const fleetsConfig = jest.fn(async (): Promise<unknown> => null);
 jest.mock('@/backend/services/factory/fleetsSnapshot', () => ({
-  readFactoryFleets: () => readFleets(),
-  factoryFleetsConfigured: () => fleetsConfigured(),
+  readFactoryFleets: (config: unknown) => readFleets(config),
 }));
+jest.mock('@/backend/services/factory/fleetsConfig', () => ({
+  fleetsConfigured: async () => fleetsConfigured(),
+  resolveFleetsConfig: () => fleetsConfig(),
+}));
+const storedModels = jest.fn(async () => ({ models: [] as unknown[], healed: 0 }));
+jest.mock('@/backend/services/model/storedModels', () => ({ loadStoredModels: () => storedModels() }));
 jest.mock('@/backend/services/ultrateam/teamStore', () => ({ listUltrateams: () => chatTeams() }));
 
 import { GET } from '@/app/api/factory-observatory/route';
@@ -90,4 +96,20 @@ test('counts the chat teams of the workspace, which show in the FACTORY view wit
   fleetsConfigured.mockReturnValueOnce(true);
   configured.mockReturnValueOnce(false);
   expect(await (await GET(status)).json()).toEqual({ configured: false, chatTeams: 0, fleets: true });
+});
+
+test('?fleets names each fleet\'s FLUJO model list and repository from the fleet setting', async () => {
+  const fleets = new Request('http://127.0.0.1/api/factory-observatory?fleets', { headers: { host: '127.0.0.1' } });
+  fleetsConfig.mockResolvedValueOnce({ fleets: { 'velita-a': { policy: 'policy/velita-swarm', repo: 'flujo-app/velita' }, 'velita-b': { policy: 'policy/gone' } } });
+  storedModels.mockResolvedValueOnce({ healed: 0, models: [
+    { id: 'p1', name: 'policy/velita-swarm', fallbackPolicy: { modelIds: ['m1', 'm2'] } },
+    { id: 'm1', name: 'qwen4', displayName: 'Qwen4 RunPod pool' }, { id: 'm2', name: 'glm' },
+  ] });
+  readFleets.mockResolvedValueOnce({ observedAt: 'now', control: false, by: null, fleets: [{ fleetId: 'velita-a' }, { fleetId: 'velita-b' }, { fleetId: 'other' }] });
+  const body = await (await GET(fleets)).json();
+  expect(body.fleets).toEqual([
+    { fleetId: 'velita-a', repo: 'flujo-app/velita', modelPolicy: { name: 'policy/velita-swarm', modelId: 'p1', members: ['Qwen4 RunPod pool', 'glm'] } },
+    { fleetId: 'velita-b', modelPolicy: { name: 'policy/gone', modelId: null, members: [] } },
+    { fleetId: 'other' },
+  ]);
 });

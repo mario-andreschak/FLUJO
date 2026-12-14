@@ -56,6 +56,8 @@ export const ENVIRONMENT_ALLOWLIST: Readonly<Record<string, EnvironmentEntry>> =
     FLUJO_OWNER_GATE_TOKEN: 'Shared secret the owner\'s sign-in proxy adds to requests, so read-only owner views work behind it.',
     FACTORY_FLEETS_URL: 'Address of the local FACTORY fleet view server the Waves FACTORY view reads.',
     FACTORY_FLEETS_TOKEN: 'Viewer token for the local FACTORY fleet view server; it stays on the server.',
+    FACTORY_FLEETS_CONTROL_TOKEN: 'Control token for the FACTORY fleet view server, so the owner can change the fleets from Waves; it stays on the server.',
+    FACTORY_FLEETS_BY: 'Who fleet changes made from Waves are filed as (shown on the fleet\'s feed).',
     FLUJO_OAUTH_CLIENT_METADATA_URL: 'Self-hosted MCP sign-in client metadata.',
     FLUJO_HOSTED_CUSTOMER: 'A host that runs FLUJO for its customers turns off Claude Code, Codex and Antigravity models and outside Ultrateam workers.',
   }),
