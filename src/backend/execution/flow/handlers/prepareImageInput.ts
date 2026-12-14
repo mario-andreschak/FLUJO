@@ -68,9 +68,11 @@ export async function prepareImageInput(
         const resolved = await options.resolve?.(original) ?? original;
         const comma = resolved.indexOf(',');
         const prefix = comma >= 0 && comma < 128 ? resolved.slice(0, comma) : '';
-        if (!/^data:image\/(?:png|jpeg|jpg|webp|gif|avif);base64$/i.test(prefix)) {
+        const formatMatch = /^data:image\/(png|jpeg|jpg|webp|gif|avif);base64$/i.exec(prefix);
+        if (!formatMatch) {
           content.push(part); continue;
         }
+        const sourceFormat = formatMatch[1].toLowerCase();
         const bytes = Buffer.from(resolved.slice(comma + 1), 'base64');
         // libvips decodes only the first frame; preserve animated sources in the
         // canonical attachment. Its pixel limit also rejects decompression bombs.
@@ -92,8 +94,20 @@ export async function prepareImageInput(
         let url = resolved;
         if (needsResize || bytes.length > 4 * 1024 * 1024) {
           const resized = decoder.resize(width, height, { fit: 'fill', withoutEnlargement: true });
-          let encoded = await resized.png().toBuffer();
-          let mime = 'image/png';
+          // Preserve lossy source formats when downscaling so a resized WebP/JPEG
+          // stays compact instead of inflating 10-20x into lossless PNG (#1812).
+          let encoded: Buffer;
+          let mime: string;
+          if (sourceFormat === 'webp') {
+            encoded = await resized.webp({ quality: 85 }).toBuffer();
+            mime = 'image/webp';
+          } else if (sourceFormat === 'jpeg' || sourceFormat === 'jpg') {
+            encoded = await resized.flatten({ background: '#ffffff' }).jpeg({ quality: 85 }).toBuffer();
+            mime = 'image/jpeg';
+          } else {
+            encoded = await resized.png().toBuffer();
+            mime = 'image/png';
+          }
           if (encoded.length > 4 * 1024 * 1024) {
             encoded = await resized.clone().flatten({ background: '#ffffff' }).jpeg({ quality: 85 }).toBuffer();
             mime = 'image/jpeg';

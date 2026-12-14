@@ -18,6 +18,22 @@ describe('archive write allocation ownership', () => {
     expect(getArchiveWritePressure()).toMatchObject({ bytes: 0, writers: 0, quarantined: 0 });
   });
 
+  it('charges repeated archive media data URLs once and does not double-count base64 alongside decoded bytes (#1812)', () => {
+    const media = 'data:image/png;base64,' + 'A'.repeat(4_000_000);
+    const single = estimateArchivePayload({ genericWire: [{ url: media }] }, true);
+    const duplicated = estimateArchivePayload({
+      genericWire: [{ url: media }],
+      sdkRequest: [{ image_url: media }],
+    }, true);
+    // Decoded size (~3 MB) + small descriptor overhead, not 1.75x base64.
+    expect(single).toBeLessThan(Math.ceil(media.length * 3 / 4) + 16_384);
+    // Duplicated media across genericWire and sdkRequest only adds descriptor overhead.
+    expect(duplicated - single).toBeLessThan(16_384);
+    // Clone mode still reserves the full UTF-16 string copy for every occurrence.
+    const cloneSingle = estimateArchivePayload({ genericWire: [{ url: media }] }, true, undefined, 'clone');
+    expect(cloneSingle).toBeGreaterThanOrEqual(media.length * 2);
+  });
+
   it('accounts for escaping and complete backing buffers before copying', () => {
     expect(estimateArchivePayload('\u0001')).toBeGreaterThan(estimateArchivePayload('a'));
     const buffer = new ArrayBuffer(4096);

@@ -112,6 +112,7 @@ export function estimateArchivePayload(value: unknown, archiveProjection = false
   let bytes = 0;
   let inspected = 0;
   const seen = new WeakSet<object>();
+  const seenMediaData = archiveProjection && allocation === 'serialized' ? new Set<string>() : undefined;
   const add = (count: number) => {
     bytes += count;
     if (!Number.isSafeInteger(bytes) || bytes > MODEL_TURN_ARCHIVE_WRITE_LIMITS.writeBytes) {
@@ -133,10 +134,15 @@ export function estimateArchivePayload(value: unknown, archiveProjection = false
       }
       if (mediaData) {
         // The archive writes binary media once by digest and small descriptors
-        // in JSON. Do not reserve escaped JSON, UTF8 and gzip copies of base64
-        // that the sanitizer will never serialize. The outer x4 covers decode
-        // buffers and parallel occurrences; snapshot cloning is reserved apart.
-        add(item.length + Math.ceil(item.length * 3 / 4) + 4096);
+        // in JSON. When genericWire and sdkRequest (or repeated image parts)
+        // carry the exact same data URL, only one binary blob is retained in
+        // ctx.writes; repeated occurrences only add a small descriptor (#1812).
+        if (seenMediaData?.has(item)) {
+          add(4096);
+          return;
+        }
+        seenMediaData?.add(item);
+        add(Math.ceil(item.length * 3 / 4) + 4096);
         return;
       }
       add(item.length * 2 + 40); // Source UTF16 and both serialized quote pairs.

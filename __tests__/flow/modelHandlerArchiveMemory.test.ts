@@ -365,6 +365,49 @@ describe('actual ModelHandler / SDK / archive memory boundary', () => {
     expect((await readModelTurnSnapshot('memory-conversation', id!))?.canonicalMessages).toEqual(canonical);
   });
 
+  it('archives a multi-image WebP session without tripping the archive write reservation limit (#1812)', async () => {
+    // Reproduces #1812: 15 distinct 1600x900 WebP images (~100 KB each) sent across
+    // a session whose input budget triggers downscaling. Before the fix, resizing
+    // re-encoded every WebP as ~1.5 MB PNG and the archive estimator charged both
+    // genericWire and sdkRequest copies at 1.75x * 4, exceeding the 256 MB cap.
+    const imageMessages: FlujoChatMessage[] = [];
+    for (let index = 0; index < 15; index++) {
+      let seed = 181210000 + index * 997;
+      const tileRaw = Buffer.alloc(256 * 256 * 3);
+      for (let i = 0; i < tileRaw.length; i++) {
+        seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; tileRaw[i] = seed & 255;
+      }
+      const tile = await sharp(tileRaw, { raw: { width: 256, height: 256, channels: 3 } }).webp({ quality: 80 }).toBuffer();
+      const webp = await sharp({ create: { width: 1600, height: 900, channels: 3, background: 'black' } })
+        .composite([{ input: tile, tile: true }]).webp({ quality: 80 }).toBuffer();
+      imageMessages.push({
+        ...message,
+        id: `webp-msg-${index}`,
+        timestamp: index + 1,
+        content: [
+          { type: 'text', text: `Inspect asset ${index}` },
+          { type: 'image_url', image_url: { url: 'data:image/webp;base64,' + webp.toString('base64') } },
+        ],
+      });
+    }
+    getModelMock.mockResolvedValue({
+      ...(await getModelMock()),
+      contextWindow: 120_000,
+      maxTokens: 60_000,
+      inputModalities: ['text', 'image'],
+    });
+    const result = await invoke(imageMessages);
+    expect(result).toMatchObject({ success: true });
+    expect(requests).toHaveLength(1);
+    const request = requests[0] as { messages: OpenAI.ChatCompletionMessageParam[] };
+    const sentUrls = request.messages
+      .flatMap(m => Array.isArray(m.content) ? m.content as OpenAI.ChatCompletionContentPart[] : [])
+      .filter((part): part is OpenAI.ChatCompletionContentPartImage => part.type === 'image_url')
+      .map(part => part.image_url.url);
+    expect(sentUrls.length).toBe(15);
+    expect(sentUrls.every(url => url.startsWith('data:image/webp;base64,'))).toBe(true);
+  }, 60_000);
+
   it('fits an actual 8K PNG for the SDK and preserves the full original', async () => {
     let seed = 1792700001;
     const noise = Buffer.alloc(512 * 512 * 3);
