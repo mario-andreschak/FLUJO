@@ -358,7 +358,7 @@ export function holdRuntime(serverName: string, holder: string, workspace = getC
   };
 }
 
-/** A runtime is in demand while any lease or pin exists. */
+/** A runtime is in demand while any lease, pin or hold exists; the idle sweep asks this, a reconnect or restart asks hasWorkToInterrupt. */
 export function hasDemand(serverName: string): boolean {
   const record = peekRuntime(serverName);
   if (!record) return false;
@@ -373,7 +373,7 @@ export const IN_USE_WAIT_MS = 30_000;
  * keeps the server from closing while unused, and the request that reconnects
  * may be the one holding it.
  */
-function hasWorkToInterrupt(serverName: string): boolean {
+export function hasWorkToInterrupt(serverName: string): boolean {
   const record = peekRuntime(serverName);
   if (!record) return false;
   return record.leases > 0 || Array.from(record.pins).some((pin) => !record.holds.has(pin));

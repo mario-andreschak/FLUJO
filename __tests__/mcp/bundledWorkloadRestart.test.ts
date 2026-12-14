@@ -9,6 +9,9 @@ import {
   BUNDLED_RESTART_BEFORE_END_MS,
   _resetPoolForTests,
   acquireLease,
+  holdServers,
+  pinServer,
+  unpinServer,
 } from '@/backend/services/mcp/mcpLeasePool';
 import { _resetLifecycleForTests } from '@/backend/services/mcp/lifecycleCoordinator';
 
@@ -55,6 +58,30 @@ describe('restarting the bundled FLUJO server before its access ends', () => {
     expect(backend.connectServer).toHaveBeenCalledWith('flujo');
     expect(acquired.lease?.client).toBe(fresh);
     acquired.lease?.release();
+  });
+
+  it('starts it again inside a proxy request, which holds the server itself', async () => {
+    mockEndsWithin.mockReturnValue(true);
+    const old = {} as Client;
+    const { backend, fresh } = backendWith(old);
+    const release = holdServers(['flujo'], 'mcp-proxy');
+    const acquired = await acquireLease(backend, 'flujo');
+    expect(backend.disconnectServer).toHaveBeenCalledWith('flujo');
+    expect(acquired.lease?.client).toBe(fresh);
+    acquired.lease?.release();
+    release();
+  });
+
+  it('never closes a connection a subscription or task pins', async () => {
+    mockEndsWithin.mockReturnValue(true);
+    const old = {} as Client;
+    const { backend } = backendWith(old);
+    pinServer('flujo', 'subscription');
+    const acquired = await acquireLease(backend, 'flujo');
+    expect(backend.disconnectServer).not.toHaveBeenCalled();
+    expect(acquired.lease?.client).toBe(old);
+    acquired.lease?.release();
+    unpinServer('flujo', 'subscription');
   });
 
   it('never closes a connection another request is still using', async () => {
