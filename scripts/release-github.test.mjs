@@ -559,7 +559,7 @@ test('a version still running or being retried cuts no new version and names the
   assert.match(running.message, /Release 3\.40\.1 is still running: it releases bbbbbbbb in run 900 .*1 newer commit is on main and not in it\. Run npm run release again after 3\.40\.1 finishes/);
   const retried = inFlightDecision({ version: VERSION, runs: [flight({ attempt: 2 })], issue: 77 });
   assert.equal(retried.action, 'deferred');
-  assert.match(retried.message, /failed in bbbbbbbb in run 900 .*attempt 2; the release supervisor reruns it \(issue #77\)\. Main has nothing newer\./);
+  assert.match(retried.message, /failed in bbbbbbbb in run 900 .*attempt 2; the release supervisor reruns it once if it failed on a passing glitch, else reports it and starts it again at main's next commit \(issue #77\)\. Main has nothing newer\./);
 });
 
 test('a version that failed again and again without publishing is left unfinished, but never one npm holds part of', () => {
