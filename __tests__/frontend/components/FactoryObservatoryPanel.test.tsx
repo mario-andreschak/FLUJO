@@ -7,7 +7,9 @@ const originalFetch = global.fetch;
 function withChatTeams(fetcher: jest.Mock, teams: unknown[]): typeof fetch {
   return ((url: string, init?: RequestInit) => url === '/api/ultrateam'
     ? Promise.resolve({ ok: true, json: async () => ({ teams }) })
-    : fetcher(url, init)) as unknown as typeof fetch;
+    : url === '/api/factory-observatory?fleets'
+      ? Promise.resolve({ ok: false, json: async () => ({ error: 'FACTORY_NOT_CONFIGURED' }) })
+      : fetcher(url, init)) as unknown as typeof fetch;
 }
 
 afterEach(() => { global.fetch = originalFetch; });

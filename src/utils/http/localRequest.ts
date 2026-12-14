@@ -247,6 +247,24 @@ function hasUntrustedForwarding(request: Request): boolean {
   return false;
 }
 
+export const OWNER_GATE_HEADER = 'x-flujo-owner-gate';
+
+/**
+ * Whether a request came through the owner's sign-in proxy: a FLUJO kept in localhost mode on a server, reachable
+ * only through a password gate in front of it (for example Caddy with basic auth, which rewrites Host and Origin to
+ * localhost). That proxy adds `X-Flujo-Owner-Gate: <FLUJO_OWNER_GATE_TOKEN>` after the sign-in and overwrites any
+ * such header a client sent. Only routes that opt in (`ownerGate: true`, read-only owner views such as the Waves
+ * FACTORY view) accept it; everything else stays strict loopback. Needs a token of at least 32 characters.
+ */
+export function hasOwnerGateProof(request: Request): boolean {
+  const expected = process.env.FLUJO_OWNER_GATE_TOKEN ?? '';
+  const given = request.headers.get(OWNER_GATE_HEADER) ?? '';
+  if (expected.length < 32 || given.length !== expected.length) return false;
+  let difference = 0;
+  for (let index = 0; index < expected.length; index++) difference |= expected.charCodeAt(index) ^ given.charCodeAt(index);
+  return difference === 0;
+}
+
 /** Host-only half of the exposure policy for intentionally public routes. */
 export function isRequestHostAllowed(host: string | null): boolean {
   const hostname = hostnameOf(host);
@@ -273,9 +291,14 @@ export function nonLocalResponse(): NextResponse {
  */
 export function assertLocalRequest(
   request: Request,
-  options: { strictLoopback?: boolean } = {},
+  options: { strictLoopback?: boolean; ownerGate?: boolean } = {},
 ): NextResponse | null {
   const hasForwardingHeaders = hasUntrustedForwarding(request);
+  // A read-only owner view may also be reached through the owner's own sign-in proxy (see hasOwnerGateProof).
+  if (options.strictLoopback && options.ownerGate && getExposureMode() === 'localhost'
+    && isLoopbackRequest(request.headers.get('host'), request.headers.get('origin')) && hasOwnerGateProof(request)) {
+    return null;
+  }
   const allowed = options.strictLoopback
     // Host and Origin are client-controlled headers. They become a meaningful
     // local trust boundary only while FLUJO's launcher has selected localhost

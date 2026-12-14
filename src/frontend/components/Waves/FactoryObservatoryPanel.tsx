@@ -5,6 +5,7 @@ import { Alert, Box, Button, Chip, Paper, Stack, Typography } from '@mui/materia
 import type { FactoryObservatorySnapshot } from '@/shared/types/factoryObservatory';
 import { useInterval } from '@/frontend/hooks/timing';
 import ChatTeamsPanel from './ChatTeamsPanel';
+import SwarmFleetsPanel from './SwarmFleetsPanel';
 
 const POLL_MS = 30_000;
 
@@ -66,6 +67,7 @@ export default function FactoryObservatoryPanel() {
   return (
     <Paper variant="outlined" data-testid="factory-observatory" sx={{ flex: 1, minHeight: 0, overflow: 'auto', borderRadius: 4, p: 2 }}>
       <ChatTeamsPanel />
+      <SwarmFleetsPanel />
       {configured && (<>
         <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap", mb: 1 }}>
           <Typography variant="h6">FACTORY swarm</Typography>
