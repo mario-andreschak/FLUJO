@@ -1,0 +1,77 @@
+import { factoryFleetsConfigured, readFactoryFleets } from '@/backend/services/factory/fleetsSnapshot';
+
+const TOKEN = 'fleetview0123456789abcdefABCDEF_-fleetview';
+const config = { FACTORY_FLEETS_URL: 'http://127.0.0.1:4344/v1/fleets', FACTORY_FLEETS_TOKEN: TOKEN };
+
+/** What FACTORY's fleet view server (`factory operator present`) answers for one working and one resting fleet. */
+function answer() {
+  const fleet = (fleetId: string, state: string) => ({
+    schemaVersion: 1, fleetId, observedAt: '2026-12-14T07:30:00.000Z', state,
+    fleet: { app: 'gs-velita-swarm', runId: 'velita-swarm-3', machines: 2, agentsPerMachine: 3, model: 'qwen4', reasoningEffort: 'xhigh', goal: 'Fix the Velita issues' },
+    operator: { reporting: true, lastRoundAt: '2026-12-14T07:29:30.000Z', intervalMs: 60000, problems: [], job: null },
+    intake: { queue: 2, active: 1, paused: false, byStatus: { merged: 4 } },
+    boardSeenAt: '2026-12-14T07:29:00.000Z',
+    machines: [{ name: 'm0', state: 'started', bundle: 'current', agents: 3, restarts: 0 }, { name: 'm1', state: 'stopped', bundle: 'current', agents: 3, restarts: 1, failing: true }],
+    members: [
+      { name: 'm0-a0', machine: 'm0', role: 'lead', state: 'working', task: null, note: 'Leading', updatedAt: null },
+      { name: 'm0-a1', machine: 'm0', role: 'builder', state: 'waiting', task: 'velita-1', note: null, updatedAt: null, secret: 'not passed on' },
+      { name: 'm1-a0', machine: 'm1', role: 'superuser', state: 'dancing', task: null, note: null, updatedAt: null },
+    ],
+    working: 99,
+    board: { counts: { todo: 1, doing: 1, review: 0, done: 552 }, total: 554, tasks: [
+      { taskId: 'velita-1', title: 'Fix velita-1', assignee: 'm0-a1', reviewer: 'm0-a2', status: 'running', column: 'doing', checklist: '2 of 5 done', round: 2 },
+      { taskId: 'velita-2', title: 'x'.repeat(5000), assignee: 'm0-a1', reviewer: null, status: 'paused', column: 'sideways' },
+    ] },
+    messages: [{ messageId: 'msg-1', from: 'm0-a1', to: 'm0-a0', text: 'handing in velita-1', at: '2026-12-14T07:20:00.000Z' }],
+    feed: [{ at: '2026-12-14T07:00:00.000Z', type: 'machine.restarted', text: 'Started m1 again.' }],
+  });
+  return { schemaVersion: 1, observedAt: '2026-12-14T07:30:00.000Z', scope: 'cloud-lite-fleets', capabilities: { fleets: true, commands: false },
+    fleets: [fleet('velita-a', 'working'), fleet('velita-b', 'resting'), { schemaVersion: 1, fleetId: 'gone', state: 'unavailable', error: 'FLEET_UNAVAILABLE' }] };
+}
+
+test('reads the fleets from the local fleet view server with the bearer and passes on a checked copy', async () => {
+  const fetcher = jest.fn(async (url: string, init?: RequestInit) => {
+    expect(url).toBe('http://127.0.0.1:4344/v1/fleets');
+    expect(init?.headers).toMatchObject({ Authorization: `Bearer ${TOKEN}` });
+    expect(init?.redirect).toBe('error');
+    return Response.json(answer());
+  }) as unknown as typeof fetch;
+  const result = await readFactoryFleets(config, fetcher);
+  expect(result.fleets.map((fleet) => [fleet.fleetId, fleet.state])).toEqual([['velita-a', 'working'], ['velita-b', 'resting'], ['gone', 'unavailable']]);
+  const [a] = result.fleets;
+  expect(a.members.map((member) => [member.name, member.role, member.state, member.task])).toEqual([
+    ['m0-a0', 'lead', 'working', null], ['m0-a1', 'builder', 'waiting', 'velita-1'], ['m1-a0', 'builder', 'waiting', null]]);
+  expect(a.working).toBe(1);
+  expect(a.board.counts).toEqual({ todo: 1, doing: 1, review: 0, done: 552 });
+  expect(a.board.tasks[0]).toEqual({ taskId: 'velita-1', title: 'Fix velita-1', assignee: 'm0-a1', reviewer: 'm0-a2', status: 'running', column: 'doing', checklist: '2 of 5 done', round: 2 });
+  expect(a.board.tasks[1].title).toHaveLength(300);
+  expect(a.board.tasks[1].column).toBe('todo');
+  expect(a.machines[1]).toEqual({ name: 'm1', state: 'stopped', failing: true });
+  expect(a.messages[0].text).toBe('handing in velita-1');
+  expect(a.feed).toEqual([{ at: '2026-12-14T07:00:00.000Z', text: 'Started m1 again.' }]);
+  expect(JSON.stringify(result)).not.toContain(TOKEN);
+  expect(JSON.stringify(result)).not.toContain('not passed on');
+  expect(result.fleets[2].members).toEqual([]);
+});
+
+test('sends the token only to the fleet view server on this machine', async () => {
+  const fetcher = jest.fn() as unknown as typeof fetch;
+  expect(factoryFleetsConfigured({})).toBe(false);
+  expect(factoryFleetsConfigured(config)).toBe(true);
+  await expect(readFactoryFleets({}, fetcher)).rejects.toThrow('FACTORY_NOT_CONFIGURED');
+  for (const url of ['https://127.0.0.1:4344/v1/fleets', 'http://example.com:4344/v1/fleets', 'http://127.0.0.1/v1/fleets',
+    'http://127.0.0.1:4344/v1/snapshot', 'http://user:pw@127.0.0.1:4344/v1/fleets', 'http://127.0.0.1:4344/v1/fleets?x=1']) {
+    await expect(readFactoryFleets({ ...config, FACTORY_FLEETS_URL: url }, fetcher)).rejects.toThrow('FACTORY_CONFIG_INVALID');
+  }
+  await expect(readFactoryFleets({ ...config, FACTORY_FLEETS_TOKEN: 'short' }, fetcher)).rejects.toThrow('FACTORY_CONFIG_INVALID');
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+test('refuses an answer that is not a read-only fleet view', async () => {
+  const reply = (body: unknown, status = 200) => jest.fn(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
+  await expect(readFactoryFleets(config, reply({}, 401))).rejects.toThrow('FACTORY_SOURCE_UNAVAILABLE');
+  await expect(readFactoryFleets(config, reply({ ...answer(), capabilities: { fleets: true, commands: true } }))).rejects.toThrow('FACTORY_SOURCE_INVALID');
+  await expect(readFactoryFleets(config, reply({ ...answer(), scope: 'local-coordinator' }))).rejects.toThrow('FACTORY_SOURCE_INVALID');
+  await expect(readFactoryFleets(config, reply({ ...answer(), fleets: [{ fleetId: '../x' }] }))).rejects.toThrow('FACTORY_SOURCE_INVALID');
+  await expect(readFactoryFleets(config, jest.fn(async () => new Response('not json')) as unknown as typeof fetch)).rejects.toThrow('FACTORY_SOURCE_INVALID');
+});

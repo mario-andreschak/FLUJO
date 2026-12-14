@@ -42,7 +42,8 @@ Each member is a real conversation of its own. You find them in **Chain Chat**,
 named after the member and its role (for example "ana · Ultrateam builder").
 
 The **Waves** page's **FACTORY** view lists every chat team of the workspace,
-live, with a link back to its chat.
+live, with a link back to its chat. It shows FACTORY's cloud swarm fleets the same
+way (see [FACTORY in the Wave Observatory](./factory-wave-observatory.md)).
 
 ## How it ends
 

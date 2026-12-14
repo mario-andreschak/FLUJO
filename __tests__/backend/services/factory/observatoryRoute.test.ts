@@ -2,6 +2,8 @@ const localGuard = jest.fn();
 const readSnapshot = jest.fn();
 const configured = jest.fn();
 const chatTeams = jest.fn(async (): Promise<unknown[]> => []);
+const readFleets = jest.fn();
+const fleetsConfigured = jest.fn(() => false);
 
 jest.mock('@/app/api/_workspace', () => ({ withWorkspaceRoute: (handler: unknown) => handler }));
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: jest.fn(async () => null) }));
@@ -11,6 +13,10 @@ jest.mock('@/utils/http/localRequest', () => ({
 jest.mock('@/backend/services/factory/observatorySnapshot', () => ({
   readFactoryObservatorySnapshot: () => readSnapshot(),
   factoryObservatoryConfigured: () => configured(),
+}));
+jest.mock('@/backend/services/factory/fleetsSnapshot', () => ({
+  readFactoryFleets: () => readFleets(),
+  factoryFleetsConfigured: () => fleetsConfigured(),
 }));
 jest.mock('@/backend/services/ultrateam/teamStore', () => ({ listUltrateams: () => chatTeams() }));
 
@@ -23,11 +29,30 @@ beforeEach(() => {
   readSnapshot.mockReset();
 });
 
-test('requires strict loopback before reading FACTORY', async () => {
+test('requires strict loopback (or the owner gate proof) before reading FACTORY', async () => {
   localGuard.mockReturnValue(new Response('Forbidden', { status: 403 }));
   const response = await GET(request);
   expect(response.status).toBe(403);
-  expect(localGuard).toHaveBeenCalledWith(request, { strictLoopback: true });
+  expect(localGuard).toHaveBeenCalledWith(request, { strictLoopback: true, ownerGate: true });
+  expect(readSnapshot).not.toHaveBeenCalled();
+  const fleets = new Request('http://127.0.0.1/api/factory-observatory?fleets', { headers: { host: '127.0.0.1' } });
+  expect((await GET(fleets)).status).toBe(403);
+  expect(readFleets).not.toHaveBeenCalled();
+});
+
+test('?fleets returns the swarm fleets, or says why not', async () => {
+  const fleets = new Request('http://127.0.0.1/api/factory-observatory?fleets', { headers: { host: '127.0.0.1' } });
+  readFleets.mockResolvedValueOnce({ observedAt: 'now', fleets: [{ fleetId: 'velita-a' }] });
+  const answer = await GET(fleets);
+  expect(answer.status).toBe(200);
+  expect(answer.headers.get('cache-control')).toBe('no-store');
+  expect(await answer.json()).toEqual({ observedAt: 'now', fleets: [{ fleetId: 'velita-a' }] });
+  readFleets.mockRejectedValueOnce(new Error('FACTORY_NOT_CONFIGURED'));
+  expect(await (await GET(fleets)).json()).toEqual({ error: 'FACTORY_NOT_CONFIGURED' });
+  readFleets.mockRejectedValueOnce(new Error('FACTORY_SOURCE_UNAVAILABLE'));
+  const down = await GET(fleets);
+  expect(down.status).toBe(503);
+  expect(await down.json()).toEqual({ error: 'FACTORY_UNAVAILABLE' });
   expect(readSnapshot).not.toHaveBeenCalled();
 });
 
@@ -49,7 +74,7 @@ test('says whether FACTORY is set up without reaching it, so Waves can hide the 
     configured.mockReturnValueOnce(value);
     const response = await GET(status);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ configured: value, chatTeams: 0 });
+    expect(await response.json()).toEqual({ configured: value, chatTeams: 0, fleets: false });
   }
   expect(readSnapshot).not.toHaveBeenCalled();
 });
@@ -58,8 +83,11 @@ test('counts the chat teams of the workspace, which show in the FACTORY view wit
   const status = new Request('http://127.0.0.1/api/factory-observatory?status', { headers: { host: '127.0.0.1' } });
   configured.mockReturnValueOnce(false);
   chatTeams.mockResolvedValueOnce([{ teamId: 'a' }, { teamId: 'b' }]);
-  expect(await (await GET(status)).json()).toEqual({ configured: false, chatTeams: 2 });
+  expect(await (await GET(status)).json()).toEqual({ configured: false, chatTeams: 2, fleets: false });
   configured.mockReturnValueOnce(false);
   chatTeams.mockRejectedValueOnce(new Error('EBUSY'));
-  expect(await (await GET(status)).json()).toEqual({ configured: false, chatTeams: 0 });
+  expect(await (await GET(status)).json()).toEqual({ configured: false, chatTeams: 0, fleets: false });
+  fleetsConfigured.mockReturnValueOnce(true);
+  configured.mockReturnValueOnce(false);
+  expect(await (await GET(status)).json()).toEqual({ configured: false, chatTeams: 0, fleets: true });
 });
