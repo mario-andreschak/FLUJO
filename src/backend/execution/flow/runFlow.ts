@@ -22,8 +22,8 @@ import {
 } from '@/backend/execution/flow/conversationStateCache';
 import {
   ownerScopeForRun,
-  releaseRunOwnedBashSessions,
 } from '@/backend/services/mcp/ownerScope';
+import { releaseRunOwnedWork } from '@/backend/execution/flow/runOwnedWork';
 import {
   reconcileConversationLog,
   repairDanglingToolCalls,
@@ -1891,7 +1891,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
       runId: sharedState.logicalRunId,
       conversationId: sharedState.conversationId || effectiveConvId,
     });
-    if (!getHarnessExecution()) void releaseRunOwnedBashSessions(runOwnerScope);
+    releaseRunOwnedWork(runOwnerScope, effectiveConvId, { bash: !getHarnessExecution() });
     if (!isConversationDeleted(effectiveConvId) && !ephemeral) {
       await traceSpan('terminal.markTerminal', () => markConversationTerminal(effectiveConvId, sharedState, async () => {
         // The snapshot above already succeeded in the normal case; only retry it
