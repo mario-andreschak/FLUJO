@@ -28,7 +28,7 @@ const PUBLISHED_INTEGRITY_DELAY_MS = 10_000;
 const PUBLISHED_INTEGRITY_SLOW_DELAY_MS = 60_000;
 // Both children share one deadline inside finalize's job limit (publish-npm.yml), leaving time for setup and the upload.
 export const ARTIFACT_WATCH_MS = 300 * 60_000;
-/** A child run is rerun once at most, and only for a passing glitch: a real failure fails the same way again (#1820). */
+/** A child run is rerun once at most, and only for a passing glitch: a real failure fails the same way again (#1823). */
 export const ARTIFACT_RERUNS = 1;
 const UNSIGNED_IMAGE_REFUSAL = /signature could not be confirmed \((.*)\)\. A new run cannot reuse an unsigned image/;
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;

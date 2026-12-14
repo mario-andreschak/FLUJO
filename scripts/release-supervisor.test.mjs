@@ -53,7 +53,7 @@ test('never reruns a run whose commit differs from its title: it starts the righ
   assert.deepEqual(actions.map(({ kind, sha }) => [kind, sha]), [['dispatch-release', H]]);
 });
 
-test('a failed run is rerun once, at once, and only for a passing glitch; a real failure opens an issue at once (#1820)', () => {
+test('a failed run is rerun once, at once, and only for a passing glitch; a real failure opens an issue at once (#1823)', () => {
   assert.equal(RELEASE_RERUNS, 1);
   assert.deepEqual(kinds(planVersion(version({ runs: [releaseRun({ attempt: 1, completedAt: ago(1) })] }), ctx)), ['rerun']);
   const real = planVersion(version({ runs: [releaseRun({ attempt: 1, completedAt: ago(1), failure: REAL })] }), ctx);
@@ -66,7 +66,7 @@ test('a failed run is rerun once, at once, and only for a passing glitch; a real
   assert.match(twice[0].problems[0], /already rerun once and failed again/);
 });
 
-test('a half-published version is rerun only for a glitch too, never moved to another commit (#1820)', () => {
+test('a half-published version is rerun only for a glitch too, never moved to another commit (#1823)', () => {
   const partly = version({ npm: 3, runs: [releaseRun({ attempt: 1, wrote: true, completedAt: ago(1) })] });
   assert.deepEqual(kinds(planVersion(partly, { ...ctx, mainSha: H })), ['rerun']);
   const real = version({ npm: 3, runs: [releaseRun({ attempt: 1, wrote: true, completedAt: ago(1), failure: REAL })] });
@@ -505,14 +505,14 @@ test('a release run waiting in the queue holds back every rerun or start that wo
     attempts: { '500/1': [job({ conclusion: 'failure' })] },
   });
   const facts = await readFacts(github);
-  assert.equal(facts.publishing, 600, 'a release run waiting in the queue is a release going (#1820)');
+  assert.equal(facts.publishing, 600, 'a release run waiting in the queue is a release going (#1823)');
   assert.deepEqual(kinds(planRelease(facts)), ['wait']);
   assert.deepEqual(kinds(planRelease({ ...ctx, versions: [version({ runs: [releaseRun({ completedAt: ago(1) })] })], releaseQueued: true })), ['wait']);
   const two = planRelease({ ...ctx, versions: [version({ runs: [releaseRun({ completedAt: ago(1) })] }), version({ version: '3.49.9', npm: 2, runs: [releaseRun({ id: 499, wrote: true, completedAt: ago(1) })] })] });
   assert.deepEqual(kinds(two), ['rerun', 'wait'], 'the second would cancel the first in the queue');
 });
 
-test('a release run with work left stops the supervisor; one whose only job left is its wake-up job does not (#1820)', async () => {
+test('a release run with work left stops the supervisor; one whose only job left is its wake-up job does not (#1823)', async () => {
   const going = listed({ id: 600, status: 'in_progress', conclusion: null });
   const busy = readOnlyGitHub({ runs: { 'publish-npm.yml': [going] }, jobs: { 600: [job({ name: 'prepare', status: 'in_progress', conclusion: null })] } });
   const facts = await readFacts(busy);
@@ -524,7 +524,7 @@ test('a release run with work left stops the supervisor; one whose only job left
   assert.equal((await readFacts(ending)).publishing, undefined, 'the wake-up job of the run that just ended is what started this tick');
 });
 
-test('the follow-up workflows and the next-run job leave the supervisor alone while a release run is going (#1820)', () => {
+test('the follow-up workflows and the next-run job leave the supervisor alone while a release run is going (#1823)', () => {
   for (const name of ['installer', 'publish-image']) {
     assert.match(workflowFile(name).jobs['wake-release-supervisor'].steps[0].run, /publish-npm\.yml.*\n.*if \[ "\$going" != "0" \]; then .*exit 0; fi/, name);
   }
@@ -535,10 +535,10 @@ test('the follow-up workflows and the next-run job leave the supervisor alone wh
 
 test('while a release is in flight the next run starts when the next step is due, and at least every 15 minutes (#1684)', () => {
   const at = (v, facts = {}) => { const all = { ...ctx, versions: [v], ...facts }; return nextWake(all, planRelease(all)); };
-  assert.equal(at(version({ runs: [releaseRun({ attempt: 2, completedAt: ago(10) })] })), null, 'a run that failed after its one rerun waits on a person or main\'s next commit (#1820)');
+  assert.equal(at(version({ runs: [releaseRun({ attempt: 2, completedAt: ago(10) })] })), null, 'a run that failed after its one rerun waits on a person or main\'s next commit (#1823)');
   assert.equal(at(version({ runs: [releaseRun({ attempt: 1, completedAt: ago(10), failure: REAL })] }), { mainSha: S }), null, 'so does a real failure');
   assert.equal(at(version({ runs: [releaseRun({ status: 'in_progress', conclusion: null })] }), { publishing: 500 }), null,
-    'while a release run is going, its own wake-up job starts the supervisor, nothing else does (#1820)');
+    'while a release run is going, its own wake-up job starts the supervisor, nothing else does (#1823)');
   assert.equal(at(version({ runs: [releaseRun({ status: 'in_progress', conclusion: null })] })), WAKE_MS);
   assert.equal(at(version({ bumpAgeMs: 12 * MINUTE })), 3 * MINUTE, 'the release command has 15 minutes to start the run');
   const justPassed = released({ runs: [releaseRun({ conclusion: 'success', wrote: true, completedAt: ago(2), failedJobs: [] })], evidence: [], sweeps: [] });

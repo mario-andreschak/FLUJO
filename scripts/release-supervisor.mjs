@@ -19,7 +19,7 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 /**
  * A failed release run is rerun at most once, and only when its failed jobs show a passing glitch (the runner or the
- * network); a real failure fails the same way again, so it gets an issue at once instead of hours of reruns (#1820).
+ * network); a real failure fails the same way again, so it gets an issue at once instead of hours of reruns (#1823).
  */
 export const RELEASE_RERUNS = 1;
 /** GitHub allows 50 attempts per run, and the tested files of a release run last 30 days. */
@@ -626,7 +626,7 @@ export async function readVersionFacts({ run, version, mainSha, releaseRuns, evi
 
 /**
  * A release run that still has work to do: one waiting in GitHub's queue, or one with a job other than its wake-up job
- * not done. Its wake-up job starts the supervisor when it ends, so the supervisor does nothing until then (#1820).
+ * not done. Its wake-up job starts the supervisor when it ends, so the supervisor does nothing until then (#1823).
  */
 export async function releaseGoing({ run, wait }) {
   const going = [];

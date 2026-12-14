@@ -4,7 +4,7 @@ import { classifyFailure, classifyJob, describeFailure, readAttemptFailure, same
 
 const REPOSITORY = 'mario-andreschak/FLUJO';
 
-test('a runner or network failure is a passing glitch; a red test is real, whatever else the log says (#1820)', () => {
+test('a runner or network failure is a passing glitch; a red test is real, whatever else the log says (#1823)', () => {
   assert.equal(classifyJob({ name: 'build', notes: ['The runner has received a shutdown signal.'] }).glitch, true);
   assert.equal(classifyJob({ name: 'build', log: 'npm error code ECONNRESET\nnpm error network aborted' }).glitch, true);
   assert.equal(classifyJob({ name: 'build', notes: ['The job was not acquired by Runner of type hosted even after multiple attempts'] }).glitch, true);
@@ -14,12 +14,12 @@ test('a runner or network failure is a passing glitch; a red test is real, whate
   assert.equal(classifyJob({ name: 'installer', notes: ['Process completed with exit code 1.'], log: 'Compile failed: setup.iss(12): unknown identifier' }).glitch, false);
 });
 
-test('an outage the step already survived is not why it failed (#1820)', () => {
+test('an outage the step already survived is not why it failed (#1823)', () => {
   const job = classifyJob({ name: 'finalize', log: 'GitHub was briefly unavailable while reading run 5 (HTTP 502); trying again in 2s.\n::error::Installer run 7 concluded failure after 1 attempt' });
   assert.equal(job.glitch, false);
 });
 
-test('only an attempt whose failed jobs are all glitches is a glitch, and none found is never one (#1820)', () => {
+test('only an attempt whose failed jobs are all glitches is a glitch, and none found is never one (#1823)', () => {
   const glitch = classifyJob({ name: 'a', log: 'ETIMEDOUT' });
   const real = classifyJob({ name: 'b', step: 'Run', log: 'AssertionError: expected 1 to equal 2' });
   assert.equal(classifyFailure([glitch]).glitch, true);
@@ -28,13 +28,13 @@ test('only an attempt whose failed jobs are all glitches is a glitch, and none f
   assert.match(describeFailure([glitch, real]), /^a \(passing glitch: ETIMEDOUT\); b › Run: AssertionError: expected 1 to equal 2$/);
 });
 
-test('the same jobs failing in the same steps is the same failure (#1820)', () => {
+test('the same jobs failing in the same steps is the same failure (#1823)', () => {
   const once = classifyFailure([classifyJob({ name: 'a', step: 'x', log: 'boom' })]);
   assert.equal(sameFailure(once, classifyFailure([classifyJob({ name: 'a', step: 'x', log: 'boom again' })])), true);
   assert.equal(sameFailure(once, classifyFailure([classifyJob({ name: 'a', step: 'y', log: 'boom' })])), false);
 });
 
-test('reads the failed jobs of one attempt: their notes and logs, a job with no machine, and never a passing job (#1820)', async () => {
+test('reads the failed jobs of one attempt: their notes and logs, a job with no machine, and never a passing job (#1823)', async () => {
   const calls = [];
   const run = (command, args) => {
     calls.push(args[1]);
@@ -59,7 +59,7 @@ test('reads the failed jobs of one attempt: their notes and logs, a job with no 
   assert.equal(calls.includes(`repos/${REPOSITORY}/actions/jobs/3/logs`), false, 'a job that never ran has no log');
 });
 
-test('a log that cannot be read leaves the job real, so nothing is rerun on a guess (#1820)', async () => {
+test('a log that cannot be read leaves the job real, so nothing is rerun on a guess (#1823)', async () => {
   const run = (command, args) => {
     if (args[1].endsWith('/jobs?per_page=100')) return JSON.stringify({ jobs: [{ id: 2, name: 'test', conclusion: 'failure', steps: [] }] });
     throw new Error('gh: Not Found (HTTP 404)');

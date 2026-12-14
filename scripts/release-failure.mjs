@@ -1,7 +1,7 @@
 import { attemptJobs, readGitHub } from './github-run-watch.mjs';
 
 /**
- * Why a check failed, read from its failed jobs, so a release reruns only what bad luck broke (#1820).
+ * Why a check failed, read from its failed jobs, so a release reruns only what bad luck broke (#1823).
  * A passing glitch is the runner or the network failing under the job: running it again can pass.
  * Anything else is a real failure: the same step fails with the same error however often it runs.
  */

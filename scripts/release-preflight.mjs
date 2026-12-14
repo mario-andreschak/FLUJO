@@ -7,7 +7,7 @@ import { RELEASE_REPOSITORY } from './release-github.mjs';
 import { runReleaseCommand } from './npm-release.mjs';
 
 /**
- * The first two jobs of a release run (publish-npm.yml), so a release that cannot pass ends in minutes (#1820):
+ * The first two jobs of a release run (publish-npm.yml), so a release that cannot pass ends in minutes (#1823):
  * - claim: a second run for a version whose run is still going steps aside by cancelling itself, before any work;
  * - main-green: the release refuses at once when main's check is already red, and names what is red.
  */

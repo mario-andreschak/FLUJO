@@ -44,7 +44,7 @@ const ACTIVE = ['queued', 'in_progress', 'waiting', 'pending', 'requested'];
 // A cancelled check is rerun only when a newer merge replaced it before it started a job (#1679).
 const RERUNNABLE = ['failure', 'timed_out'];
 
-/** Main's check failed for a real reason: the gate refuses at once, without a rerun and without waiting for the rest (#1820). */
+/** Main's check failed for a real reason: the gate refuses at once, without a rerun and without waiting for the rest (#1823). */
 export class MainIsRedError extends Error {
   constructor(runId, summary) {
     super(`Exact-commit verification ${runId} failed for a real reason, so it is not rerun: ${summary}; publication refused.`);
@@ -189,7 +189,7 @@ export const watchVerificationRun = ({ run, runId, deadline, wait, now, waitMinu
 
 /**
  * Follows main's check until it ends, and refuses as soon as one of its jobs failed for a real reason: the other jobs
- * cannot make it green any more (#1820). A job that failed on a passing glitch is waited out, so the gate can rerun it.
+ * cannot make it green any more (#1823). A job that failed on a passing glitch is waited out, so the gate can rerun it.
  */
 export async function watchUntilDoneOrRed({ runId, readRun, readJobs, readFailure, deadline, waitMinutes = 120, wait = setTimeout, now = Date.now, pause = 30_000 }) {
   const judged = new Set();

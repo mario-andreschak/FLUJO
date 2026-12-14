@@ -60,7 +60,7 @@ jobs:
 
   claim:
     name: Step aside for a release already going
-    # A second run for a version whose run is still going cancels itself before any work (#1820).
+    # A second run for a version whose run is still going cancels itself before any work (#1823).
     if: ${{ !inputs.diagnose_oidc }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -84,7 +84,7 @@ jobs:
 
   preflight:
     name: Refuse a red main
-    # Main's check already failed for a real reason: the release stops in minutes and names what is red (#1820).
+    # Main's check already failed for a real reason: the release stops in minutes and names what is red (#1823).
     if: ${{ !inputs.diagnose_oidc }}
     needs: claim
     runs-on: ubuntu-latest
@@ -157,7 +157,7 @@ jobs:
     needs: preflight
     runs-on: ubuntu-latest
     # The gate waits for main's check on this commit. It refuses as soon as a job of it fails for a real reason, and
-    # reruns failed jobs once, only for a passing glitch (#1659, #1820).
+    # reruns failed jobs once, only for a passing glitch (#1659, #1823).
     timeout-minutes: 300
     permissions:
       contents: read
@@ -183,7 +183,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERIFICATION_RERUNS: '1'
           RELEASE_VERIFICATION_WAIT_MINUTES: '285'
-      # Main is red: stop building the packages now instead of when prepare ends, hours later (#1820).
+      # Main is red: stop building the packages now instead of when prepare ends, hours later (#1823).
       - name: Stop the release run because main is red
         if: failure()
         env:

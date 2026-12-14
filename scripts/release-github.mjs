@@ -10,7 +10,7 @@ export const ATTENTION_LABEL = 'release-attention';
 export const QUIET_ATTEMPTS = 3;
 /** The last job of every release workflow, which starts the supervisor; it says nothing about the run itself. */
 export const WAKE_JOB = 'Wake the release supervisor';
-/** The first job of a release run: a second run for the same version cancels itself there, before any work (#1820). */
+/** The first job of a release run: a second run for the same version cancels itself there, before any work (#1823). */
 export const CLAIM_JOB = 'Step aside for a release already going';
 /** Jobs that run even in a run that did nothing: the wake-up job, and the claim of a run that stepped aside. */
 export const BOOKKEEPING_JOBS = Object.freeze([WAKE_JOB, CLAIM_JOB]);

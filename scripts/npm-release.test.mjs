@@ -884,13 +884,13 @@ test('every release gets the signed dependency inventory after the installer and
   const failed = finalizationRunner(candidate.manifest, { runStates: { 123: Array(3).fill(failedAttempt) }, ...glitchJobs(123) });
   await assert.rejects(finalize(failed, candidate),
     new RegExp(`^Error: Installer run 123 concluded failure after 2 attempts: https://github.com/${REPOSITORY}/actions/runs/123$`));
-  assert.deepEqual(rerunRuns(failed), ['123'], 'a passing glitch is rerun once, never more (#1820)');
+  assert.deepEqual(rerunRuns(failed), ['123'], 'a passing glitch is rerun once, never more (#1823)');
   assert.equal(failed.commands.some(({ args: commandArgs }) => commandArgs[0] === 'release'), false);
 
   const red = finalizationRunner(candidate.manifest, { runStates: { 123: [failedAttempt] }, ...realJobs(123) });
   await assert.rejects(finalize(red, candidate),
     /Installer run 123 concluded failure after 1 attempt: .* It is not rerun: it failed for a real reason, and a rerun would fail the same way: installer-acceptance › Run the installer: FAIL tests\/installer\.Tests\.ps1/);
-  assert.deepEqual(rerunRuns(red), [], 'a real failure is never rerun (#1820)');
+  assert.deepEqual(rerunRuns(red), [], 'a real failure is never rerun (#1823)');
 });
 
 const badGateway = () => Object.assign(new Error('Command failed: gh api'),
@@ -1005,7 +1005,7 @@ test('a failed installer child is rerun and finalize finishes when the rerun pas
   assert.equal(github.commands.filter(({ args }) => args[0] === 'release' && args[1] === 'upload').length, 1);
 });
 
-test('a child already rerun once is not rerun again when finalize is resumed (#1820)', async (t) => {
+test('a child already rerun once is not rerun again when finalize is resumed (#1823)', async (t) => {
   const candidate = fixture(t);
   const github = resumed(candidate.manifest, { runStates: { 101: [{ ...failedAttempt, run_attempt: 2 }] }, ...glitchJobs(101) });
   await assert.rejects(finalize(github, candidate), /Installer run 101 concluded failure after 2 attempts: .* It is not rerun: it was already rerun once, and it failed again\./);
@@ -1055,7 +1055,7 @@ test('an image run that stopped on an unsigned earlier image is not rerun, since
 test('the image and installer reruns fit one deadline inside the finalize job limit (#1660)', () => {
   const workflow = YAML.parse(readFileSync(new URL('../.github/workflows/publish-npm.yml', import.meta.url), 'utf8'));
   const limitMinutes = workflow.jobs.finalize['timeout-minutes'];
-  assert.equal(ARTIFACT_RERUNS, 1, 'one rerun per child, only for a passing glitch (#1820)');
+  assert.equal(ARTIFACT_RERUNS, 1, 'one rerun per child, only for a passing glitch (#1823)');
   assert.ok(ARTIFACT_WATCH_MS / 60_000 + 20 <= limitMinutes,
     `setup, the npm and attestation checks and the upload need 20 of finalize's ${limitMinutes} minutes`);
 });

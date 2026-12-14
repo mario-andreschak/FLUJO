@@ -3,7 +3,7 @@
 3.47.0, 3.48.0, 3.48.1, 3.49.1 and 3.49.4 each stopped because main's own
 check on the release commit failed once, and a person had to rerun it and
 start the release again (#1659, #1656). The release gate then reran it up to
-3 tries, also when a test was really red, which only added hours (#1820).
+3 tries, also when a test was really red, which only added hours (#1823).
 It now reruns the failed jobs once, and only when every failed job shows a
 passing glitch: the runner went away, GitHub had no machine, or the network
 failed. A real failure refuses at once and names the job, step and tests.

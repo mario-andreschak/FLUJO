@@ -21,7 +21,7 @@ follow-ups. So the supervisor does not depend on either:
   start is due, or a release that passed less than 6 hours ago is still missing a piece. A release only a
   person can move on (its issue says why) does not count, and neither does a dry run. To stop the chain,
   open a `release-hold` issue: the supervisor then only looks every 15 minutes whether it is closed.
-- **While a release run is going, the supervisor does nothing** (#1820). A release run waiting in GitHub's
+- **While a release run is going, the supervisor does nothing** (#1823). A release run waiting in GitHub's
   queue, or one with any job left besides its wake-up job, starts the supervisor itself when it ends. So a
   tick that finds one ends at once without starting the next run, the next-run job stops waiting as soon as
   one starts, and the image and installer runs that finalize started do not wake it while that run is going.
@@ -59,7 +59,7 @@ It never acts on two runs of one version. After each rerun it waits until GitHub
 | The newest run started at a commit other than the one in its title (#1616) | Start the run at main's head at once. |
 | The run is still going | Wait. |
 | The run failed on its first attempt, and every failed job shows a passing glitch: the runner went away, GitHub had no machine, or the network failed (`scripts/release-failure.mjs`) | Rerun its failed jobs once, at once. |
-| The run failed for a real reason (a red test, a build error, anything not a passing glitch, or a log that cannot be read), or failed again after its one rerun | Do not rerun: the same step fails with the same error however often it runs (#1820). Open or update the release issue with what is red, by job, step and test. |
+| The run failed for a real reason (a red test, a build error, anything not a passing glitch, or a log that cannot be read), or failed again after its one rerun | Do not rerun: the same step fails with the same error however often it runs (#1823). Open or update the release issue with what is red, by job, step and test. |
 | The run failed without being rerun, nothing of the version was ever published, and main has moved on to a commit that still contains it with the same version | Start the run at main's new head, which may carry a fix. Once any run started publishing, that run owns the version, even while npm still hides the upload. |
 | GitHub refused the run's tag (its last step says "GitHub refused to create the release tag") and there is still no tag | Do not rerun: it would be refused again. Open the release issue with the one `gh api … git/refs` command to run. Once the tag exists, rerun the failed last step, which finishes from it (#1683). |
 | A person cancelled the run | Do not restart it; say so in the issue. A run stopped by its own time limit counts as failed, but once any of its jobs says "The run was canceled by @…", a person stopped it, even if another job hit its time limit first. |
