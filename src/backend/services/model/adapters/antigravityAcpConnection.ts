@@ -344,6 +344,7 @@ function waitBounded(promise: Promise<unknown>, ms: number): Promise<void> {
 }
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, late?: (value: T) => void): Promise<T> {
+  if (timeoutMs === Infinity) return promise;
   return new Promise<T>((resolve, reject) => {
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; reject(requestTimedOut()); }, timeoutMs);

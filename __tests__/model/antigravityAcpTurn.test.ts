@@ -23,7 +23,7 @@ interface Script {
   cancelled: Promise<void>;
 }
 
-function setup(script: (context: Script) => Promise<PromptResponse>, options: { tools?: string[]; deadlineMs?: number; maxSteps?: number; account?: boolean } = {}) {
+function setup(script: (context: Script) => Promise<PromptResponse>, options: { tools?: string[]; maxSteps?: number; account?: boolean } = {}) {
   let binding!: AntigravityTurnBinding;
   let cancelTurn!: () => void;
   let cancelled!: () => void;
@@ -44,7 +44,7 @@ function setup(script: (context: Script) => Promise<PromptResponse>, options: { 
   const text: string[] = [];
   const boundaries = jest.fn();
   const turn = new AntigravityAcpTurn({
-    lease, account: options.account ?? false, deadlineAt: Date.now() + (options.deadlineMs ?? 60_000), maxSteps: options.maxSteps ?? 32,
+    lease, account: options.account ?? false, maxSteps: options.maxSteps ?? 32,
     tools: new Map(), onText: delta => text.push(delta), onToolBoundary: boundaries,
   });
   return { turn, lease, text, boundaries, prompts, cancelTurn: () => cancelTurn() };
@@ -339,10 +339,22 @@ describe('steering, cancel and deadline', () => {
     }
   });
 
-  test('the turn deadline cancels the prompt and fails the turn', async () => {
-    const { turn, lease } = setup(async ({ cancelled }) => { await cancelled; return { stopReason: 'cancelled' }; }, { deadlineMs: 20 });
-    await expect(turn.run('x')).rejects.toThrow('Antigravity CLI execution deadline exceeded.');
-    expect(lease.cancel).toHaveBeenCalled();
+  test('a long turn is never cut off by a time limit', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] });
+    try {
+      let finish!: () => void;
+      const { turn, lease } = setup(({ binding }) => new Promise(resolve => {
+        finish = () => { binding.update(chunk('done')); resolve(end()); };
+      }));
+      const running = turn.run('x');
+      await jest.advanceTimersByTimeAsync(60 * 60_000);
+      expect(lease.cancel).not.toHaveBeenCalled();
+      expect(lease.prompt).toHaveBeenCalledWith(expect.any(String), Infinity);
+      finish();
+      await expect(running).resolves.toMatchObject({ stopReason: 'end_turn', cancelledByFlujo: false });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test('a reset of the profile can end the running turn', async () => {
