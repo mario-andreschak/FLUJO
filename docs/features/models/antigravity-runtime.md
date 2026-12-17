@@ -63,8 +63,9 @@ for other models. agy 1.5.22 offers FLUJO's tools to the model one by one;
 newer releases (1.5.26) offer them through one general tool call, so FLUJO
 also lists its tools in the first message of each conversation.
 
-A turn is limited to five minutes from the moment it starts running. Stop
-ends a turn at once; agy keeps running for the next one.
+A turn has no time limit: it runs as long as agy keeps working, like Claude and
+Codex turns. Starting agy and opening its session may take up to five minutes.
+Stop ends a turn at once; agy keeps running for the next one.
 
 ## Signing in to Google
 

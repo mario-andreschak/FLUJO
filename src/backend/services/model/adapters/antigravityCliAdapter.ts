@@ -25,7 +25,7 @@ import { extractMediaParts, extractNativeMediaParts } from './messageUtils';
 import { classifyStatisticsError, createStatisticsEvent, recordStatisticsEvent } from '@/backend/services/statistics';
 import { applyPresetArguments } from '@/backend/utils/resolveDynamicReferences';
 import { DEFAULT_AGENTIC_MAX_TURNS } from '@/shared/types/model/model';
-import { ANTIGRAVITY_CLI_TIMEOUT_MS, antigravityProfileFor } from './antigravityAcpProfile';
+import { ANTIGRAVITY_STARTUP_TIMEOUT_MS, antigravityProfileFor } from './antigravityAcpProfile';
 import { antigravityAbortError, antigravityProblem } from './antigravityAcpErrors';
 import { leaseAntigravitySession, type AntigravityLease } from './antigravityAcpPool';
 import {
@@ -150,9 +150,9 @@ export class AntigravityCliAdapter implements CompletionAdapter {
     const abortController = new AbortController();
     const maxTurns = Number.isFinite(input.maxTurns) && (input.maxTurns ?? 0) > 0
       ? Math.floor(input.maxTurns!) : DEFAULT_AGENTIC_MAX_TURNS;
-    const deadlineAt = Date.now() + ANTIGRAVITY_CLI_TIMEOUT_MS;
+    const deadlineAt = Date.now() + ANTIGRAVITY_STARTUP_TIMEOUT_MS;
     const closingTools = new AbortController();
-    const toolSignal = AbortSignal.any([abortController.signal, closingTools.signal, AbortSignal.timeout(ANTIGRAVITY_CLI_TIMEOUT_MS)]);
+    const toolSignal = AbortSignal.any([abortController.signal, closingTools.signal]);
     const awaitTool = <T>(task: () => Promise<T>): Promise<T> => new Promise((resolve, reject) => {
       if (toolSignal.aborted) { reject(antigravityAbortError()); return; }
       const aborted = () => { reject(antigravityAbortError()); };
@@ -723,7 +723,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
           lease.continued ? '' : antigravityToolGuide(toolDefinitions), normalized.text,
         ].filter(Boolean).join('\n\n'));
         const turn = new AntigravityAcpTurn({
-          lease, account: !apiKey, deadlineAt, maxSteps: maxTurns * 8 + 16,
+          lease, account: !apiKey, maxSteps: maxTurns * 8 + 16,
           tools: new Map(bridgeTools.map(tool => [tool.name, tool.handler])), onText, onToolBoundary,
         });
         activeTurn = turn;

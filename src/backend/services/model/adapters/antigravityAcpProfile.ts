@@ -21,7 +21,8 @@ import { antigravityProblem, runtimeProblem } from './antigravityAcpErrors';
 const log = createLogger('backend/services/model/adapters/antigravityAcpProfile');
 
 export const ANTIGRAVITY_CLI_VERSION = '1.5.22+ (1.x)';
-export const ANTIGRAVITY_CLI_TIMEOUT_MS = 5 * 60 * 1000;
+/** How long agy may take to start and open a session; a running turn has no time limit. */
+export const ANTIGRAVITY_STARTUP_TIMEOUT_MS = 5 * 60 * 1000;
 
 export interface AntigravityProfile {
   readonly id: 'account' | `key-${string}`;

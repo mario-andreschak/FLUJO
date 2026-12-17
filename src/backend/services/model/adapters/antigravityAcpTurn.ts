@@ -17,7 +17,6 @@ import {
 const MAX_PROMPT_BYTES = 32 * 1024 * 1024;
 const MAX_NOTICE_CHARS = 8 * 1024;
 const CANCEL_GRACE_MS = 15_000;
-const PROMPT_REPLY_MARGIN_MS = 60_000;
 /** The extra functions agy gives a `tools: []` agent; print mode allowed them too. */
 const HOUSEKEEPING_TOOLS = new Set(['manage_task', 'list_resources', 'read_resource']);
 /** The tool kinds agy reports for those functions; any other kind (edit, execute, fetch) is never housekeeping. */
@@ -107,7 +106,6 @@ export function reportedAntigravityCounters(usage: Usage): Record<string, number
 export interface AntigravityTurnOptions {
   lease: AntigravityLease;
   account: boolean;
-  deadlineAt: number;
   /** Distinct tool events allowed in this turn. */
   maxSteps: number;
   tools: ReadonlyMap<string, BridgeTool['handler']>;
@@ -199,9 +197,8 @@ export class AntigravityAcpTurn {
 
   private send(text: string): PendingPrompt {
     if (Buffer.byteLength(text) > MAX_PROMPT_BYTES) throw new Error('Antigravity CLI input exceeded its limit.');
-    const timeout = Math.max(1, this.options.deadlineAt - Date.now()) + PROMPT_REPLY_MARGIN_MS;
     this.sent = true;
-    const response = this.options.lease.prompt(text, timeout);
+    const response = this.options.lease.prompt(text, Infinity);
     response.catch(() => {});
     return { response };
   }
@@ -231,9 +228,6 @@ export class AntigravityAcpTurn {
     const usage: Usage[] = [];
     let usageComplete = true;
     let last: PromptResponse | undefined;
-    const deadline = setTimeout(() => this.fail(new Error('Antigravity CLI execution deadline exceeded.')),
-      Math.max(0, this.options.deadlineAt - Date.now()));
-    deadline.unref?.();
     try {
       this.queue.push(this.send(text));
       while (this.queue.length) {
@@ -259,7 +253,6 @@ export class AntigravityAcpTurn {
         this.inNotice = false;
       }
     } finally {
-      clearTimeout(deadline);
       clearTimeout(this.graceTimer);
       this.running = false;
       for (const pending of this.queue.splice(0)) {
