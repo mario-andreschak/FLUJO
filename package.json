@@ -141,7 +141,7 @@
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.1",
     "@google/genai": "^3.6.1",
-    "@hyzyla/pdfium": "3.0.0",
+    "@hyzyla/pdfium": "3.0.1",
     "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
     "@mario.andreschak/mcp-bash": "3.50.1",
     "@mario.andreschak/mcp-browser": "3.50.1",
