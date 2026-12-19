@@ -74,6 +74,12 @@ export type GenerateCompletionOptions = {
    * subscription adapter. Resolved by callModel from the experimental setting
    * and node eligibility. */
   sessionResume?: boolean;
+  /** True when a compatible Antigravity ACP checkpoint matches the durable history. */
+  antigravityMayResume?: boolean;
+  /** True when a compatible Claude CLI session checkpoint matches the durable history. */
+  claudeMayResume?: boolean;
+  /** Ephemeral turn-only trailing wire notices appended after durable history. */
+  ephemeralWireMessages?: FlujoChatMessage[];
   systemPromptPolicy?: 'stable' | 'per-turn';
   onSessionEvent?: CompletionInput['onSessionEvent'];
   onFinalWire?: ModelCallInput['onFinalWire'];

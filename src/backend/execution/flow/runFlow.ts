@@ -42,8 +42,7 @@ import OpenAI from 'openai';
 import { TOOL_CALL_ACTION, FINAL_RESPONSE_ACTION, HUMAN_APPROVAL_ACTION, ERROR_ACTION, STAY_ON_NODE_ACTION } from '@/backend/execution/flow/types';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { approvalForBatch } from './approvalSetting';
-import { addLoadedDeferredTools } from './toolLoading/planStepTools';
-import { addLearnedTools } from './toolLoading/learnedTools';
+import { stepToolLoadingHooks } from './toolLoading/learnedTools';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
 import { ModelHandler } from '@/backend/execution/flow/handlers/ModelHandler';
 import { waitForActiveSubflows } from './subflowCommunication';
@@ -502,10 +501,8 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         executionAuthority: sharedState.executionAuthority, refusedHandoffs: sharedState.refusedHandoffs,
         executionExtensionContext: sharedState.executionExtensionContext,
         personaAttribution: sharedState.personaAttribution,
-        // #1448: deferred tool descriptions and code mode.
-        toolCatalog: sharedState.stepToolCatalog,
-        markToolsLoaded: (names) => addLoadedDeferredTools(sharedState, names),
-        registerLearnedTools: (server, tools) => addLearnedTools(sharedState, server, tools),
+        // #1448: deferred tool descriptions, code mode, and dynamic tool learning.
+        ...stepToolLoadingHooks(sharedState),
         requireToolApproval: approvalForBatch(sharedState),
         onApprovalRequired: sharedState.onApprovalRequired,
         approvalConversationId: sharedState.approvalConversationId,

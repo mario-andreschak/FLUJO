@@ -74,3 +74,75 @@ it('sends the whole chat when the node passes a scoped view of the conversation'
   await callModel('scoped-view', { wireMessages: [{ role: 'user', content: 'Which word?' }] } as Partial<Parameters<typeof ModelHandler.callModel>[0]>);
   expect(createCompletionMock.mock.calls[0][0].sessionResume).toBe(false);
 });
+
+it('keeps sessionResume enabled and forwards ephemeralTailCount when ephemeral wire notices (like todos) are attached', async () => {
+  await callModel('with-todos', {
+    ephemeralWireMessages: [
+      { role: 'user', content: '## Current task list (5 of 5 done)\n[x] Ship it', id: 'todo-ephemeral', timestamp: 2 },
+    ],
+  } as Partial<Parameters<typeof ModelHandler.callModel>[0]>);
+  const call = createCompletionMock.mock.calls[0][0];
+  expect(call.sessionResume).toBe(true);
+  expect(call.ephemeralTailCount).toBe(1);
+  expect(call.messages.at(-1)).toEqual({ role: 'user', content: '## Current task list (5 of 5 done)\n[x] Ship it' });
+});
+
+it('refits an oversized non-resuming Antigravity CLI prompt in providerWire while preserving the latest user follow-up', async () => {
+  const { ANTIGRAVITY_TARGET_INPUT_CHARS, estimateAntigravityInputCharacters } = await import('@/backend/services/model/adapters/antigravityInputCompaction');
+  const hugeToolOutput = 'y'.repeat(60_000);
+  const longHistory: SharedState['messages'] = [
+    { role: 'user', content: 'Build the feature', id: 'u0', timestamp: 1 },
+  ];
+  for (let i = 0; i < 12; i++) {
+    const id = `call_${i}`;
+    longHistory.push(
+      { role: 'assistant', content: '', tool_calls: [{ id, type: 'function', function: { name: 'flujo__call_mcp_tool', arguments: '{}' } }], id: `a_${i}`, timestamp: 2 + i * 2 },
+      { role: 'tool', tool_call_id: id, content: hugeToolOutput, id: `t_${i}`, timestamp: 3 + i * 2 },
+    );
+  }
+  longHistory.push({ role: 'user', content: 'commit and pr', id: 'u1', timestamp: 100 });
+
+  const result = await callModel('oversized-antigravity', {
+    messages: longHistory,
+    compactionMode: 'off',
+  });
+  expect(result.success).toBe(true);
+  const call = createCompletionMock.mock.calls[0][0];
+  expect(estimateAntigravityInputCharacters(call.messages)).toBeLessThanOrEqual(ANTIGRAVITY_TARGET_INPUT_CHARS);
+  expect(call.messages.some((m: { role?: string; content?: unknown }) => m.role === 'user' && m.content === 'commit and pr')).toBe(true);
+});
+
+it('skips redundant wire summarization when a compatible Antigravity ACP checkpoint already holds the history prefix', async () => {
+  const acpSession = await import('@/backend/services/model/adapters/antigravityAcpSession');
+  const { toApiMessages } = await import('@/backend/execution/flow/buildNodeContext');
+  const conversationId = `resumable-antigravity-${Date.now()}`;
+  const previousHistory: SharedState['messages'] = [
+    { role: 'user', content: 'Build the feature', id: 'u0', timestamp: 1 },
+    { role: 'assistant', content: 'Done.', id: 'a0', timestamp: 2 },
+  ];
+  const previousWire = toApiMessages(previousHistory);
+  const saved = await acpSession.openAntigravitySession(conversationId, 'process-node');
+  expect(saved).toBeDefined();
+  await saved!.save({
+    profileId: 'account',
+    acpSessionId: 'acp-session-1234',
+    prefixHash: 'hash-1',
+    seenMessageCount: previousWire.length,
+    leadingSystemMessageCount: 0,
+    historyHash: acpSession.antigravityHistoryHash(previousWire, 0),
+  });
+  await saved!.release();
+  const compactSpy = jest.spyOn(ModelHandler as unknown as { maybeCompactWire: (...args: unknown[]) => unknown }, 'maybeCompactWire');
+  try {
+    const result = await callModel(conversationId, {
+      messages: [...previousHistory, { role: 'user', content: 'commit and pr', id: 'u1', timestamp: 3 }],
+    });
+    expect(result.success).toBe(true);
+    expect(compactSpy).not.toHaveBeenCalled();
+  } finally {
+    compactSpy.mockRestore();
+    const cleanup = await acpSession.openAntigravitySession(conversationId, 'process-node');
+    await cleanup?.forget();
+    await cleanup?.release();
+  }
+});

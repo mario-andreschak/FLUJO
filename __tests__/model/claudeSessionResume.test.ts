@@ -572,4 +572,49 @@ describe('ClaudeSubscriptionAdapter — session resume (#154)', () => {
 
     expect(optionsOf(0).resume).toBeUndefined();
   });
+
+  it('excludes ephemeral trailing notices from the durable watermark and still appends them to resumed deltas', async () => {
+    const adapter = new ClaudeSubscriptionAdapter();
+    const todoNotice1: OpenAI.ChatCompletionMessageParam = {
+      role: 'user',
+      content: '## Current task list\n- [in_progress] Build feature',
+    };
+    queryMock.mockImplementationOnce(() => successStream('sess-ephemeral', 'done building'));
+    await adapter.createCompletion(
+      baseInput({
+        sessionResume: true,
+        ephemeralTailCount: 1,
+        messages: [
+          { role: 'user', content: 'Build the feature' },
+          todoNotice1,
+        ],
+      }),
+    );
+    expect(optionsOf(0).resume).toBeUndefined();
+
+    // Turn 2: todo notice changed, and canonical history grew by assistant + user.
+    const todoNotice2: OpenAI.ChatCompletionMessageParam = {
+      role: 'user',
+      content: '## Current task list\n- [completed] Build feature\n- [pending] Commit and PR',
+    };
+    queryMock.mockImplementationOnce(() => successStream('sess-ephemeral', 'committed'));
+    await adapter.createCompletion(
+      baseInput({
+        sessionResume: true,
+        ephemeralTailCount: 1,
+        messages: [
+          { role: 'user', content: 'Build the feature' },
+          { role: 'assistant', content: 'done building' },
+          { role: 'user', content: 'commit and pr' },
+          todoNotice2,
+        ],
+      }),
+    );
+
+    expect(optionsOf(1).resume).toBe('sess-ephemeral');
+    const turn2Prompt = String(await promptContentOf(1));
+    expect(turn2Prompt).toContain('commit and pr');
+    expect(turn2Prompt).toContain('Commit and PR');
+    expect(turn2Prompt).not.toContain('Build the feature');
+  });
 });

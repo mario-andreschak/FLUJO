@@ -385,6 +385,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     model,
     apiKey,
     messages,
+    ephemeralTailCount: rawEphemeralTailCount,
     tools,
     toolNameMap,
     localToolExecutors,
@@ -466,7 +467,10 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     // `resume` instead of re-flattening the whole history. `findReusableSession`
     // surfaces whether reuse is possible this turn — used both as the Phase-0
     // measurement signal AND, when `sessionResume` is on, to actually resume.
-    const leadingSystemMessageCount = countLeadingSystemMessages(messages);
+    const ephemeralTailCount = Math.min(messages.length, Math.max(0, Math.floor(rawEphemeralTailCount ?? 0)));
+    const durableMessages = ephemeralTailCount > 0 ? messages.slice(0, -ephemeralTailCount) : messages;
+    const ephemeralTail = ephemeralTailCount > 0 ? messages.slice(-ephemeralTailCount) : [];
+    const leadingSystemMessageCount = countLeadingSystemMessages(durableMessages);
     const sessionTracking =
       sessionResume && !nativeToolPort && !executionExtensionContext && conversationId && nodeId
         ? {
@@ -507,7 +511,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
       const reusable = await findReusableSession(
         sessionTracking.key,
         sessionTracking.prefixHash,
-        messages,
+        durableMessages,
         leadingSystemMessageCount,
         reason => { resumeReason = reason; },
       );
@@ -515,12 +519,12 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
       // an empty delta would mean "nothing new to say" (degenerate) — fall back
       // to the full flatten rather than send an empty turn.
       if (reusable && (!reusable.usageCheckpoint || !reusable.transcriptCheckpoint)) resumeReason = 'outdated-record';
-      else if (reusable && messages.length <= reusable.seenMessageCount) resumeReason = 'no-new-messages';
+      else if (reusable && durableMessages.length <= reusable.seenMessageCount) resumeReason = 'no-new-messages';
       else if (reusable && !await hasClaudeSessionTranscript(runtime.home, reusable.sessionId, reusable.transcriptCheckpoint!)) {
         resumeReason = 'transcript-missing-or-changed';
       } else if (reusable) {
         reusableSessionAvailable = true;
-        const delta = buildUserMessage(messages.slice(reusable.seenMessageCount), runResourceMarkers);
+        const delta = buildUserMessage([...durableMessages.slice(reusable.seenMessageCount), ...ephemeralTail], runResourceMarkers);
         // `content` is a string OR a content-block array; both expose `.length`,
         // so a non-empty delta means there is genuinely something new to send.
         if (delta.content.length === 0) resumeReason = 'no-new-messages';
@@ -533,7 +537,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
             key: sessionTracking.key,
             resumeSessionId,
             seenMessageCount: reusable.seenMessageCount,
-            deltaMessages: messages.length - reusable.seenMessageCount,
+            deltaMessages: durableMessages.length - reusable.seenMessageCount,
           });
         }
       }
@@ -2076,9 +2080,9 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
         await recordSession(sessionTracking.key, {
           sessionId: capturedSessionId,
           prefixHash: sessionTracking.prefixHash,
-          seenMessageCount: messages.length + transcript.length,
+          seenMessageCount: durableMessages.length + transcript.length,
           leadingSystemMessageCount,
-          historyHash: computeHistoryHash([...messages, ...transcript], leadingSystemMessageCount),
+          historyHash: computeHistoryHash([...durableMessages, ...transcript], leadingSystemMessageCount),
           usageCheckpoint: usageTracker.getCheckpoint(),
           transcriptCheckpoint,
         });
@@ -2090,10 +2094,10 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
         resumedThisTurn: Boolean(resumeSessionId),
         reusableSessionAvailable,
         capturedSession: Boolean(capturedSessionId),
-        inputMessages: messages.length,
+        inputMessages: durableMessages.length,
         leadingSystemMessageCount,
         transcriptMessages: transcript.length,
-        watermark: messages.length + transcript.length,
+        watermark: durableMessages.length + transcript.length,
         promptTokens,
         cacheReadTokens,
         cacheWriteTokens,

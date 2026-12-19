@@ -1774,6 +1774,10 @@ export interface ProcessNodePrepResult extends BasePrepResult {
      *  is written back to SharedState by post); this narrows only what the
      *  provider sees. Unset ⇒ the model sees `messages` verbatim. */
     wireMessages?: FlujoChatMessage[];
+    /** Ephemeral turn-only trailing notices (e.g. current task list) appended
+     *  on the provider wire without marking the node as scoped or entering
+     *  session-resume watermarks. */
+    ephemeralWireMessages?: FlujoChatMessage[];
     toolCalls?: ToolCallInfo[];
     /** Conversation id, forwarded so self-orchestrating adapters can surface
      *  mid-run tool-approval prompts on the conversation's event stream. */

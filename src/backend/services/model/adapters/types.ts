@@ -156,6 +156,9 @@ export interface CompletionInput {
   nativeOriginalProcessHost?: import('@/backend/execution/flow/handlers/nativeOriginalHost').NativeOriginalProcessHost;
   /** Conversation messages in OpenAI wire format. */
   messages: OpenAI.ChatCompletionMessageParam[];
+  /** Count of trailing entries in `messages` that are ephemeral turn-only wire
+   *  notices (e.g. current task list) and must stay outside session-resume watermarks. */
+  ephemeralTailCount?: number;
   /**
    * Optional identity of the conversation + process node this call belongs to.
    * Self-orchestrating adapters (Claude subscription and Codex) use the pair to

@@ -1315,7 +1315,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
         mcpSkills: approvedMcpSkills,
         additionalWireMessages,
       });
-      prepResult.wireMessages = materialized.scoped;
+      prepResult.ephemeralWireMessages = additionalWireMessages;
     }
     prepResult.modelInputForArchive = materialized.snapshot;
 
@@ -1496,6 +1496,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
             // model sees `messages` verbatim (full-history). Persistence always uses
             // the full `messages`, never this.
             wireMessages: prepResult.wireMessages,
+            ephemeralWireMessages: prepResult.ephemeralWireMessages,
             tools: attemptTools,
             // Per-node override of the agentic-turn cap. ModelHandler merges this with
             // the bound model's maxTurns setting and the system default (255), replacing

@@ -23,7 +23,15 @@ import {
   COMPACTION_POLICY_VERSION,
   COMPACTION_PROJECTION_VERSION,
   type CompactionProjectionIdentity,
+  type SummaryRange,
+  type WireSummaryArtifact,
 } from '../compaction/types';
+import {
+  maskStaleToolOutputs,
+  OBSERVATION_MASK_MARKER,
+  type ObservationMaskingResult,
+} from '../compaction/observationMasking';
+import { extractStructuredSummaryJson } from '../compaction/normalizeSummaryOutput';
 import { resolveModelAdapter, type ModelAdapter, type ModelProvider } from '@/shared/types/model/provider';
 import type { ContextCompactionEvent } from '@/shared/types/contextCompaction';
 import type { AnthropicCompactionRecord } from '@/shared/types/openai';
@@ -34,6 +42,7 @@ import applicationPackage from '../../../../../package.json';
 import {
   writeRunResource,
   listRunResources,
+  readRunResource,
 } from '@/backend/services/runResources';
 import {
   assertFlowExecutionCurrent,
@@ -44,8 +53,22 @@ import {
 import { StorageKey } from '@/shared/types/storage/storage';
 import { v4 as uuidv4 } from 'uuid';
 import { getCompactionGlobalSettings } from './modelHandlerSettings';
-import { effectiveInputBudget, estimateOutgoingInputTokens, learnedInputBudget } from './contextWindowFit';
+import { effectiveInputBudget, estimateOutgoingInputTokens, learnedInputBudget, resolveOutgoingInputBudget } from './contextWindowFit';
 import type { GenerateCompletion } from './modelCompletionContract';
+import type { CodexSessionMetadata, ModelInputSnapshot } from '../types';
+import {
+  cloneModelInputSnapshot,
+  markModelInputMessages,
+  recordContextCompaction,
+} from './modelInputCompaction';
+import { withExactSourceRecall } from '../compaction/exactSourceRecall';
+import {
+  canResumeAntigravityHistory,
+  countLeadingSystemMessages,
+  peekAntigravitySessionRecord,
+} from '@/backend/services/model/adapters/antigravityAcpSession';
+import { canResumeClaudeHistory, sessionKey as claudeSessionKey } from '@/backend/services/model/adapters/claudeSessionStore';
+import { canResumeCodexHistory, codexSessionKey } from '@/backend/services/model/adapters/codexSessionStore';
 
 const log = createLogger('backend/flow/execution/handlers/wireCompaction');
 
@@ -55,8 +78,13 @@ export type WireCompactionDeps = {
   isConversationCancelled: (conversationId: string) => boolean;
 };
 
-/** A summary on the wire, with the record of what it cost and saved (#1091). */
-export type WireCompactionResult = CompactHistoryResult & { event: ContextCompactionEvent };
+/** A summary or observation-masked wire, with the record of what it cost and saved (#1091). */
+export type WireCompactionResult = {
+  wireMessages: FlujoChatMessage[];
+  artifact?: WireSummaryArtifact;
+  summarizedMessageIds: string[];
+  event: ContextCompactionEvent;
+};
 
 const PROMPT_DIGEST = createHash('sha256').update(buildCompactionPrompt().system).digest('hex').slice(0, 16);
 const RECEIPTS_HEADING = '\n\n## Execution Receipts\n';
@@ -168,6 +196,110 @@ export async function compactWireProjection(
     // all; it never starts a new summarizer call on its own.
     if (keepManualSummary && sourceDigest !== reusableArtifact?.sourceDigest) return null;
 
+    // Stage 1 — Deterministic observation masking (0 LLM calls, lossless via
+    // run resources). Masks stale bulky tool outputs outside the hot tail in
+    // coarse KV-cache-friendly epochs. When masking alone resolves the wire
+    // pressure comfortably below threshold (and the user did not explicitly
+    // request /compact or hold an existing summary), skip LLM summarization
+    // completely. Otherwise pass the masked view to Stage 2 so the summarizer
+    // processes compact pointers instead of megabytes of raw file/log dumps.
+    let masked: ObservationMaskingResult = {
+      wireMessages: source,
+      maskedCount: 0,
+      maskedMessageIds: [],
+      savedChars: 0,
+    };
+    let cachedRunResources: Awaited<ReturnType<typeof listRunResources>> | undefined;
+    const loadRunResources = async () => {
+      if (!cachedRunResources) {
+        try {
+          cachedRunResources = await listRunResources(conversationId);
+        } catch {
+          cachedRunResources = [];
+        }
+      }
+      return cachedRunResources;
+    };
+    if (overThreshold || forced) {
+      let existingToolUris: Map<string, string> | undefined;
+      const maskDeps = {
+        resolveResourceUri: async ({ toolCallId, content }: { toolCallId: string; toolName: string; content: string }) => {
+          if (!existingToolUris) {
+            existingToolUris = new Map();
+            for (const entry of await loadRunResources()) {
+              if (entry.producedBy?.source === 'tool-result' && entry.producedBy.toolCallId) {
+                existingToolUris.set(entry.producedBy.toolCallId, entry.uri);
+              }
+            }
+          }
+          const existing = existingToolUris.get(toolCallId);
+          if (existing) return existing;
+          try {
+            const written = await commitFlowDurableMutation(durableContext, () => writeRunResource({
+              conversationId,
+              mimeType: 'text/plain',
+              kind: 'text',
+              data: { text: content },
+              producedBy: { source: 'tool-result', nodeId, toolCallId },
+            }));
+            if ('skipped' in written) return undefined;
+            existingToolUris.set(toolCallId, written.uri);
+            cachedRunResources?.push(written);
+            return written.uri;
+          } catch (error) {
+            rethrowFlowExecutionAuthorityError(error);
+            log.warn('Observation masking could not persist tool output; keeping it inline', { conversationId, toolCallId, error });
+            return undefined;
+          }
+        },
+      };
+      if (forced) {
+        // Explicit /compact always runs Stage 2; mask the full summarizable
+        // prefix so the summarizer processes compact pointers instead of raw dumps.
+        masked = await maskStaleToolOutputs(source, { keepTokens: eff.keepTokens, epochMessages: 0 }, maskDeps);
+      } else {
+        // Prefer coarse epoch snapping for KV-cache stability; if unsnapped bulky
+        // tool outputs still keep the wire over budget, mask the full summarizable prefix.
+        masked = await maskStaleToolOutputs(source, { keepTokens: eff.keepTokens }, maskDeps);
+        const coarseEstimate = masked.maskedCount > 0
+          ? estimateOutgoingInputTokens(toApiMessages(masked.wireMessages), tools, wireModel)
+          : estimate;
+        if (coarseEstimate >= Math.floor(threshold * 0.85)) {
+          masked = await maskStaleToolOutputs(source, { keepTokens: eff.keepTokens, epochMessages: 0 }, maskDeps);
+        }
+      }
+    }
+    const buildMaskingResult = (reason: string, afterTokens: number): WireCompactionResult => ({
+      wireMessages: masked.wireMessages,
+      summarizedMessageIds: masked.maskedMessageIds,
+      event: {
+        kind: 'content-truncation',
+        reason,
+        before: estimate,
+        after: afterTokens,
+        unit: 'tokens',
+        truncatedMessages: masked.maskedCount,
+        injectedMarker: OBSERVATION_MASK_MARKER,
+      },
+    });
+    const maskedEstimate = masked.maskedCount > 0
+      ? estimateOutgoingInputTokens(toApiMessages(masked.wireMessages), tools, wireModel)
+      : estimate;
+    if (overThreshold && !forced && !reusableArtifact && masked.maskedCount > 0 && maskedEstimate < Math.floor(threshold * 0.85)) {
+      log.info('Observation masking resolved wire pressure without LLM summarization', {
+        conversationId,
+        nodeId,
+        maskedCount: masked.maskedCount,
+        savedChars: masked.savedChars,
+        estimatedTokensBefore: estimate,
+        estimatedTokensAfter: maskedEstimate,
+      });
+      return buildMaskingResult(
+        'Deterministic observation masking replaced stale tool outputs with resource pointers.',
+        maskedEstimate,
+      );
+    }
+
     // Measured on every summary: requests, provider-reported tokens, why a
     // native summary was not used.
     const measured = { calls: 0, input: 0, output: 0, cached: 0, usageReported: false, nativeFallback: undefined as string | undefined };
@@ -222,8 +354,8 @@ export async function compactWireProjection(
       // existing same-source retry instead of inheriting the five-hour run cap.
       const deadline = model.provider === 'openrouter' ? Date.now() + 180_000 : undefined;
       // A user's short final-answer limit must not truncate internal memory.
-      const summaryTokenLimit = Math.min(4000,
-        model.contextWindow ? Math.max(128, Math.floor(model.contextWindow / 32)) : 4000);
+      const summaryTokenLimit = Math.min(6000,
+        model.contextWindow ? Math.max(256, Math.floor(model.contextWindow / 24)) : 6000);
       const supportsSummarySchema = model.adapter === 'codex-cli'
         || ((!model.adapter || model.adapter === 'openai' || model.adapter === 'openai-responses')
           && (model.supportedParameters?.includes('structured_outputs')
@@ -284,8 +416,9 @@ export async function compactWireProjection(
       if (finishReason && finishReason !== 'stop') return '';
       const content = response.value.content ?? '';
       if (structuredSummary && !prompt.selectUserInstructions) {
-        const parsed = JSON.parse(content) as { summary?: unknown };
-        return typeof parsed.summary === 'string' ? parsed.summary : '';
+        const parsed = extractStructuredSummaryJson(content);
+        if (parsed) return parsed.summary;
+        return content;
       }
       return content;
     };
@@ -311,6 +444,56 @@ export async function compactWireProjection(
       return 'skipped' in written ? undefined : written.uri;
     };
 
+    const maskedById = masked.maskedCount > 0
+      ? new Map(masked.wireMessages
+          .filter((message, index) => message !== source[index] && Boolean(message.id))
+          .map(message => [message.id, message]))
+      : undefined;
+    const resolvedAdapter = resolveModelAdapter(model.provider, model.adapter);
+    const isSingleSlotCli = resolvedAdapter === 'antigravity-cli'
+      || resolvedAdapter === 'claude-cli'
+      || resolvedAdapter === 'codex-cli';
+    const readCachedSummaryRange = async (rangeSourceDigest: string, level: number): Promise<SummaryRange | undefined> => {
+      if (typeof readRunResource !== 'function') return undefined;
+      try {
+        const entries = await loadRunResources();
+        const candidates = entries.filter(entry =>
+          entry.producedBy?.source === 'compaction-artifact'
+          && entry.producedBy.projectionDigest === projectionDigest
+          && entry.producedBy.sourceDigest === rangeSourceDigest
+          && Boolean(entry.name?.startsWith('compaction-range-')),
+        );
+        for (let i = candidates.length - 1; i >= 0; i--) {
+          const loaded = await readRunResource(candidates[i].uri);
+          const firstContent = loaded?.contents?.contents?.[0];
+          const text = firstContent && 'text' in firstContent ? firstContent.text : undefined;
+          if (!text) continue;
+          const parsed = JSON.parse(text) as Partial<SummaryRange>;
+          if (
+            parsed.level === level
+            && parsed.sourceDigest === rangeSourceDigest
+            && typeof parsed.sourceStartId === 'string'
+            && typeof parsed.sourceEndId === 'string'
+            && typeof parsed.sourceMessageCount === 'number'
+            && typeof parsed.summaryText === 'string'
+          ) {
+            return {
+              level: parsed.level,
+              sourceStartId: parsed.sourceStartId,
+              sourceEndId: parsed.sourceEndId,
+              sourceMessageCount: parsed.sourceMessageCount,
+              sourceDigest: parsed.sourceDigest,
+              summaryText: parsed.summaryText,
+              resourceUri: candidates[i].uri,
+            };
+          }
+        }
+      } catch {
+        // Cache read is best-effort; miss falls through to summarization.
+      }
+      return undefined;
+    };
+
     const startedAt = Date.now();
     const result = await compactHistory(source, {
       keepTokens: eff.keepTokens,
@@ -327,18 +510,36 @@ export async function compactWireProjection(
       modelId: model.id,
       reusableArtifact,
       pinToArtifact: keepManualSummary,
-    }, { summarize, summarizeNatively, writeAnchor, writeSummaryRange: async payload => {
+      maskedById,
+      concurrency: isSingleSlotCli ? 1 : 3,
+    }, { summarize, summarizeNatively, writeAnchor, readCachedSummaryRange, writeSummaryRange: async payload => {
       const name = 'compaction-range-' + createHash('sha256')
         .update(projectionDigest).update(JSON.stringify(payload)).digest('hex');
-      const existing = (await listRunResources(conversationId)).find(entry => entry.name === name);
+      const existing = (await loadRunResources()).find(entry => entry.name === name);
       if (existing) return existing.uri;
       const written = await commitFlowDurableMutation(durableContext, () => writeRunResource({
         conversationId, name, kind: 'text', mimeType: 'application/json', data: { json: payload },
         producedBy: { source: 'compaction-artifact', nodeId, sourceDigest: payload.sourceDigest, projectionDigest },
       }));
+      if (!('skipped' in written)) cachedRunResources?.push(written);
       return 'skipped' in written ? undefined : written.uri;
     } });
-    if (!result) return null;
+    if (!result) {
+      if (overThreshold && masked.maskedCount > 0 && maskedEstimate < estimate) {
+        log.warn('Summarizing compaction did not complete; degrading gracefully to observation-masked wire', {
+          conversationId,
+          nodeId,
+          maskedCount: masked.maskedCount,
+          estimatedTokensBefore: estimate,
+          estimatedTokensAfter: maskedEstimate,
+        });
+        return buildMaskingResult(
+          'Summarization was unavailable; degraded gracefully to deterministic observation masking.',
+          maskedEstimate,
+        );
+      }
+      return null;
+    }
     const latencyMs = Date.now() - startedAt;
 
     await assertFlowExecutionCurrent(durableContext);
@@ -397,4 +598,113 @@ export async function compactWireProjection(
     log.warn('Summarizing-compaction pre-flight failed; using canonical wire', { conversationId, error });
     return null;
   }
+}
+
+export interface CliSessionResumeProbe {
+  antigravityMayResume: boolean;
+  claudeMayResume: boolean;
+  codexMayResume: boolean;
+  cliSessionMayResume: boolean;
+}
+
+/**
+ * Checks whether a native CLI session checkpoint already holds this exact
+ * history prefix (and the user did not explicitly request `/compact`) so wire
+ * summarization can be skipped without breaking native session resume.
+ */
+export async function probeCliSessionResume(params: {
+  sessionResume?: boolean;
+  conversationId?: string;
+  nodeId?: string;
+  modelAdapter?: ModelAdapter;
+  projectedMessages: FlujoChatMessage[];
+  codexSession?: CodexSessionMetadata;
+}): Promise<CliSessionResumeProbe> {
+  const { sessionResume, conversationId, nodeId, modelAdapter, projectedMessages, codexSession } = params;
+  const stateForCompaction = conversationId ? getConversationStates().get(conversationId) : undefined;
+  let antigravityMayResume = false;
+  let claudeMayResume = false;
+  let codexMayResume = false;
+  if (sessionResume && conversationId && nodeId && !stateForCompaction?.compactionRequest) {
+    if (modelAdapter === 'antigravity-cli') {
+      try {
+        const checkpoint = await peekAntigravitySessionRecord(conversationId, nodeId);
+        if (checkpoint) {
+          const wireForCheck = toApiMessages(projectedMessages);
+          antigravityMayResume = canResumeAntigravityHistory(checkpoint, {
+            messages: wireForCheck,
+            leadingSystemMessageCount: countLeadingSystemMessages(wireForCheck),
+          });
+        }
+      } catch {
+        antigravityMayResume = false;
+      }
+    } else if (modelAdapter === 'claude-cli') {
+      try {
+        const wireForCheck = toApiMessages(projectedMessages);
+        claudeMayResume = await canResumeClaudeHistory(
+          claudeSessionKey(conversationId, nodeId),
+          wireForCheck,
+          countLeadingSystemMessages(wireForCheck),
+        );
+      } catch {
+        claudeMayResume = false;
+      }
+    } else if (modelAdapter === 'codex-cli') {
+      try {
+        const wireForCheck = toApiMessages(projectedMessages);
+        codexMayResume = canResumeCodexHistory(
+          codexSessionKey(conversationId, nodeId),
+          wireForCheck,
+          codexSession,
+        );
+      } catch {
+        codexMayResume = false;
+      }
+    }
+  }
+  return {
+    antigravityMayResume,
+    claudeMayResume,
+    codexMayResume,
+    cliSessionMayResume: antigravityMayResume || claudeMayResume || codexMayResume,
+  };
+}
+
+/** Applies a wire compaction outcome to the provider messages and archive snapshot. */
+export function applyWireCompactionResult(params: {
+  projectedMessages: FlujoChatMessage[];
+  compaction: WireCompactionResult | null | undefined;
+  modelInputForArchive: ModelInputSnapshot | undefined;
+  modelContextWindow?: number;
+  effectiveMaxTokens?: number;
+}): {
+  effectiveMessages: FlujoChatMessage[];
+  effectiveModelInput: ModelInputSnapshot | undefined;
+} {
+  const { projectedMessages, compaction, modelInputForArchive, modelContextWindow, effectiveMaxTokens } = params;
+  const effectiveMessages = compaction
+    ? (compaction.artifact
+        ? withExactSourceRecall({
+            source: projectedMessages,
+            wire: compaction.wireMessages,
+            sourceEndId: compaction.artifact.sourceEndId,
+            resourceUri: compaction.artifact.summaryResourceUri,
+            inputBudget: resolveOutgoingInputBudget(modelContextWindow, effectiveMaxTokens) ?? 96_000,
+          })
+        : compaction.wireMessages)
+    : projectedMessages;
+  const effectiveModelInput = cloneModelInputSnapshot(modelInputForArchive);
+  if (compaction) {
+    markModelInputMessages(
+      effectiveModelInput,
+      compaction.summarizedMessageIds,
+      compaction.artifact ? 'summarized' : 'content-truncated',
+      compaction.artifact
+        ? 'Replaced on the provider wire by the injected FLUJO conversation summary.'
+        : 'Stale bulky tool output replaced on the provider wire by a resource-backed observation mask.',
+    );
+    recordContextCompaction(effectiveModelInput, compaction.event);
+  }
+  return { effectiveMessages, effectiveModelInput };
 }

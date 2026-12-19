@@ -32,6 +32,9 @@ export interface ModelCallInput {
    * returned/persisted transcript. Unset ⇒ the provider sees `messages`.
    */
   wireMessages?: FlujoChatMessage[];
+  /** Ephemeral turn-only trailing wire notices (task list, finish-answer prompt)
+   *  appended on the provider wire without disabling full-history session resume. */
+  ephemeralWireMessages?: FlujoChatMessage[];
   tools?: OpenAI.ChatCompletionFunctionTool[];
   /**
    * Optional per-node override of the agentic-turn cap for self-orchestrating

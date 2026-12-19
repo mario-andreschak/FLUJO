@@ -341,3 +341,16 @@ export async function resolveLearnedToolsForStep(
 
   return { tools: resolvedTools, mcpNodes: addedNodes };
 }
+
+/** Tool-loading callbacks wired into ModelHandler.processToolCalls / approval resume. */
+export function stepToolLoadingHooks(state: {
+  stepToolCatalog?: import('./toolLoadingExecutors').StepToolCatalog;
+  loadedDeferredTools?: string[];
+  learnedTools?: LearnedToolEntry[];
+}) {
+  return {
+    toolCatalog: state.stepToolCatalog,
+    markToolsLoaded: (names: readonly string[]) => addLoadedDeferredTools(state, names),
+    registerLearnedTools: (server: string, tools: readonly string[]) => addLearnedTools(state, server, tools),
+  };
+}
