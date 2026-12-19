@@ -696,6 +696,10 @@ li+li {
   min-width: 0;
 }
 
+.choice.wide {
+  grid-column: 1 / -1;
+}
+
 .choice .section-label {
   color: var(--coral);
   margin-bottom: 16px;

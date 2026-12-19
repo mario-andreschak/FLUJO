@@ -674,6 +674,8 @@ section { padding: 90px 0; }
 .tab-panel { display: none; padding: 26px; }
 .tab-panel.active { display: block; }
 .tab-panel .note { font-size: 0.85rem; color: var(--text-dim); margin-top: 14px; }
+.app-downloads { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.app-downloads .btn { padding: 11px 18px; font-size: 0.9rem; }
 .tab-panel .note code {
   background: rgba(148, 163, 184, 0.12);
   padding: 1px 6px;
@@ -814,15 +816,26 @@ footer {
     </div>
   </div>
   <div class="hero-install" id="install">
-    <div class="label">Get started in one command</div>
+    <div class="label">Get FLUJO</div>
     <div class="install-box">
       <div class="tab-row" role="tablist">
-        <button class="tab-btn active" data-tab="win" role="tab">Windows</button>
+        <button class="tab-btn active" data-tab="app" role="tab">Desktop app</button>
+        <button class="tab-btn" data-tab="win" role="tab">Windows</button>
         <button class="tab-btn" data-tab="nix" role="tab">Linux / macOS</button>
         <button class="tab-btn" data-tab="npx" role="tab">npx</button>
         <button class="tab-btn" data-tab="docker" role="tab">Docker</button>
       </div>
-      <div class="tab-panel active" data-panel="win">
+      <div class="tab-panel active" data-panel="app">
+        <div class="app-downloads">
+          <a class="btn btn-primary" href="https://github.com/mario-andreschak/FLUJO/releases/latest/download/flujo-desktop-setup.exe">Windows</a>
+          <a class="btn btn-ghost" href="https://github.com/mario-andreschak/FLUJO/releases/latest/download/flujo-desktop-mac-arm64.dmg">Mac, Apple chip</a>
+          <a class="btn btn-ghost" href="https://github.com/mario-andreschak/FLUJO/releases/latest/download/flujo-desktop-mac-x64.dmg">Mac, Intel</a>
+          <a class="btn btn-ghost" href="https://github.com/mario-andreschak/FLUJO/releases/latest/download/flujo-desktop-linux-amd64.deb">Ubuntu, Debian</a>
+          <a class="btn btn-ghost" href="https://github.com/mario-andreschak/FLUJO/releases/latest/download/flujo-desktop-linux-x86_64.AppImage">Other Linux</a>
+        </div>
+        <p class="note">FLUJO in its own window, with a desktop icon and a symbol next to the clock. Nothing else to install. The app is not signed yet, so your computer asks once whether you trust it: <a href="https://github.com/mario-andreschak/FLUJO/blob/main/docs/start-here/desktop.md">what to click, updates and data</a>.</p>
+      </div>
+      <div class="tab-panel" data-panel="win">
         <div class="codebox">
           <span class="prompt mono">PS&gt;</span>
           <code>irm https://raw.githubusercontent.com/mario-andreschak/FLUJO/main/scripts/install.ps1 | iex</code>
@@ -856,7 +869,7 @@ footer {
       </div>
     </div>
     <p style="margin-top: 18px; color: var(--text-dim); font-size: 0.9rem;">
-      The Windows / Linux / macOS installers also set up everything FLUJO needs — Git, Node.js, Python &amp; uv. Then open
+      Rather work in your browser? The Windows / Linux / macOS installers also set up Git, Node.js, Python &amp; uv. Then open
       <code style="color:#a5f3fc">http://localhost:4200</code>.
       <a href="/start/">Read the setup guide</a> for installation choices, updates, data locations, and troubleshooting.
     </p>
