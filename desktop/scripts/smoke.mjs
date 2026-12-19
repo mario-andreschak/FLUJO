@@ -7,7 +7,7 @@
 //   node scripts/smoke.mjs --source             the source folder, with stage/ as its contents
 // --evidence <folder> keeps the screenshot, the result and the logs.
 import { execFileSync, spawn } from 'node:child_process';
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import os from 'node:os';
@@ -51,7 +51,9 @@ async function until(what, seconds, check) {
 }
 
 const runs = (pid) => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
-const root = await mkdtemp(path.join(os.tmpdir(), 'flujo-desktop-smoke-'));
+// The temporary folder of a Mac is a link, and FLUJO refuses a data folder behind a link.
+const root = await mkdtemp(path.join(await realpath(os.tmpdir()), 'flujo-desktop-smoke-'));
+const logs = path.join(root, 'app', 'logs');
 const instances = path.join(root, 'instances');
 const own = Object.entries(process.env).filter(([name]) => !/^(FLUJO_|NEXT_|PORT$|NODE_OPTIONS$|ELECTRON_)/.test(name));
 const env = {
@@ -81,7 +83,12 @@ try {
   await until('the app to open', 60, async () => { alive(); return (await fetch(`http://127.0.0.1:${debugging}/json/version`)).ok; });
   const browser = await chromium.connectOverCDP(`http://127.0.0.1:${debugging}`);
   const pages = () => browser.contexts().flatMap((context) => context.pages());
-  const page = await until('FLUJO to appear in the window', 300, () => { alive(); return pages().find((one) => /^http:\/\/localhost:\d+\//.test(one.url())); });
+  const gaveUp = async () => (await readFile(path.join(logs, 'app.log'), 'utf8').catch(() => '')).includes('{"name":"failed"');
+  const page = await until('FLUJO to appear in the window or to give up', 300, async () => {
+    alive();
+    return pages().find((one) => /^http:\/\/localhost:\d+\//.test(one.url())) ?? ((await gaveUp()) && 'gave up');
+  });
+  if (page === 'gave up') throw new Error('FLUJO did not start.');
   step('shows FLUJO', { seconds: Math.round((Date.now() - begun) / 1_000), url: page.url() });
 
   const errors = [];
@@ -134,7 +141,6 @@ try {
   app?.child.kill('SIGKILL');
   console.error(`not ok - ${error.stack}`);
 }
-const logs = path.join(root, 'app', 'logs');
 if (failure) for (const name of ['app.log', 'server.log']) console.error(`--- ${name}\n${await readFile(path.join(logs, name), 'utf8').catch(() => '(none)')}`);
 if (evidence) {
   await mkdir(evidence, { recursive: true });

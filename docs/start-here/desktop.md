@@ -11,8 +11,8 @@ FLUJO come with it.
 | Ubuntu, Debian and relatives | [flujo-desktop-linux-amd64.deb](https://github.com/mario-andreschak/FLUJO/releases/latest/download/flujo-desktop-linux-amd64.deb) |
 | Other Linux | [flujo-desktop-linux-x86_64.AppImage](https://github.com/mario-andreschak/FLUJO/releases/latest/download/flujo-desktop-linux-x86_64.AppImage) |
 
-The app is attached to a release a little after the release itself appears. If a link does not work yet, take the app
-from the [previous release](https://github.com/mario-andreschak/FLUJO/releases).
+Right after a new release, a link may still give you the app of the release before. It updates itself or tells you about
+the new one.
 
 ## The first start
 
