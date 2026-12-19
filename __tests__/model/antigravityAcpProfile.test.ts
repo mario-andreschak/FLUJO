@@ -9,7 +9,7 @@ jest.mock('@/utils/workspace', () => ({ ...jest.requireActual('@/utils/workspace
 
 import {
   ANTIGRAVITY_AGENT_FILE, ANTIGRAVITY_SETTINGS, agyArguments, agyEnvironment, antigravityAccountProfile, antigravityProfileFor,
-  forgetAgyTurn, markAgyTurnRunning, prepareAntigravityProfile, removeAgySessionFiles, settleAgyTurn, sweepAntigravityProfiles,
+  forgetAgyTurn, keepRefusedAgySession, markAgyTurnRunning, prepareAntigravityProfile, removeAgySessionFiles, settleAgyTurn, sweepAntigravityProfiles,
   _resetAntigravityProfileSweepForTests,
 } from '@/backend/services/model/adapters/antigravityAcpProfile';
 import { antigravitySignInKey } from '@/backend/services/model/adapters/antigravitySignIn';
@@ -149,6 +149,23 @@ describe('disk hygiene', () => {
     for (const file of sessionFiles(profile, OTHER)) expect(await exists(file)).toBe(true);
     await removeAgySessionFiles(profile, '../../escape');
     for (const file of sessionFiles(profile, OTHER)) expect(await exists(file)).toBe(true);
+  });
+
+  test('the record of a conversation Google refused stays aside for a week, where agy does not resume it', async () => {
+    const day = 24 * 60 * 60 * 1000;
+    const profile = antigravityAccountProfile();
+    for (const file of sessionFiles(profile, ID)) await touch(file, 'the refused request');
+    await keepRefusedAgySession(profile, ID);
+    await removeAgySessionFiles(profile, ID);
+    const kept = path.join(profile.root, 'refused', `${ID}.db`);
+    for (const file of sessionFiles(profile, ID)) expect(await exists(file)).toBe(false);
+    await expect(fs.readFile(kept, 'utf8')).resolves.toBe('the refused request');
+    const sweepAt = (now: number) => sweepAntigravityProfiles({ openSessions: new Set(), runningProfiles: new Set() }, now);
+    await sweepAt(Date.now() + 6 * day);
+    expect(await exists(kept)).toBe(true);
+    await sweepAt(Date.now() + 8 * day);
+    expect(await exists(kept)).toBe(false);
+    await expect(keepRefusedAgySession(profile, '../../escape')).resolves.toBeUndefined();
   });
 
   test('before agy starts, a cut turn loses its conversation, because every new agy worker would finish it on its own', async () => {

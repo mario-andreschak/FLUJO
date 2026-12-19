@@ -1,3 +1,8 @@
+/** The `model:status` of an AI summary that shortens the conversation before the next model call. */
+export function contextCompactionStatus(active: boolean): { kind: 'context_compaction'; state: 'compacting' | 'finished' } {
+  return { kind: 'context_compaction', state: active ? 'compacting' : 'finished' };
+}
+
 export type ContextCompactionKind = 'summary' | 'visual-archive' | 'emergency-refit' | 'content-truncation';
 
 /**

@@ -24,6 +24,7 @@ import {
 } from '@/backend/mcpApps/toolUi';
 import { DEFAULT_TOOL_CALL_TIMEOUT_SECONDS } from '@/shared/types/mcp';
 import { FlujoChatMessage } from '@/shared/types/chat';
+import { contextCompactionStatus } from '@/shared/types/contextCompaction';
 import { CompletionAdapter, CompletionInput, CompletionResult, type SteeringDelivery } from './types';
 import { steeringSource, watchSteering, UncertainSteeringSubmissionError } from './liveSteering';
 import { normalizeMessageInput } from './messageNormalization';
@@ -1072,6 +1073,7 @@ export class CodexAdapter implements CompletionAdapter {
           return carry?.text;
         },
         onCompactionCarryLost: () => { ordinarySessionCompatible = false; },
+        onCompacting: active => input.onSessionEvent?.(contextCompactionStatus(active)),
         ...(forkCandidate ? { fork: { threadId: forkCandidate.session.threadId, lastTurnId: forkCandidate.checkpoint.turnId,
           ...(forkCandidate.session.nativeSessionId ? { sessionId: forkCandidate.session.nativeSessionId } : {}) } } : {}),
         beforeContinuation: input.beforeModelDispatch,

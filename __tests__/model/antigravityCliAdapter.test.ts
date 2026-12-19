@@ -42,6 +42,9 @@ jest.mock('@/backend/services/model/adapters/toolArgumentPacing', () => {
 });
 
 import { AntigravityCliAdapter } from '@/backend/services/model/adapters/antigravityCliAdapter';
+import { antigravityProblem } from '@/backend/services/model/adapters/antigravityAcpErrors';
+import { antigravityContinueNote } from '@/backend/services/model/adapters/antigravityRestart';
+import { ANTIGRAVITY_RESTART_STATUS } from '@/shared/types/model/antigravityProblems';
 import {
   ANTIGRAVITY_SIGN_IN_PARALLEL_RUNS, antigravitySignInRunCount, antigravitySuspension, runAntigravityRecheck,
   withAntigravitySignInRun, _resetAntigravitySignInForTests,
@@ -461,15 +464,21 @@ test('a length stop is reported as such', async () => {
   expect(result.completion.choices[0]).toMatchObject({ finish_reason: 'length', message: { content: 'Cut' } });
 });
 
-test('the tool dispatch budget ends the turn before another executor side effect', async () => {
+test('the turn limit counts the AI\'s answers, not its tool calls, also across a new session', async () => {
   const executor = jest.fn(async () => 'receipt');
-  mockScript.mockImplementation(async prompt => {
-    await prompt.callTool('local');
-    await expect(prompt.callTool('local')).rejects.toThrow(/dispatch budget/);
-    return untilCancelled(prompt);
-  });
-  await expect(new AntigravityCliAdapter().createCompletion(input({ maxTurns: 1, tools: [fnTool('local')], localToolExecutors: { local: executor } }))).rejects.toThrow(/dispatch budget/);
-  expect(executor).toHaveBeenCalledTimes(1);
+  const toolAnswer = (prompt: FakePrompt, id: string) => {
+    prompt.binding.update({ sessionUpdate: 'usage_update' });
+    prompt.binding.update({ sessionUpdate: 'tool_call', toolCallId: id, name: 'manage_task', title: 'Run manage_task' });
+  };
+  mockScript
+    .mockImplementationOnce(async prompt => {
+      toolAnswer(prompt, 'first');
+      for (let call = 0; call < 5; call++) await prompt.callTool('local');
+      throw antigravityProblem('agy_stopped');
+    })
+    .mockImplementationOnce(async prompt => { toolAnswer(prompt, 'second'); return untilCancelled(prompt); });
+  await expect(new AntigravityCliAdapter().createCompletion(input({ maxTurns: 1, tools: [fnTool('local')], localToolExecutors: { local: executor } }))).rejects.toThrow('error_max_turns');
+  expect(executor).toHaveBeenCalledTimes(5);
 });
 
 test('a native tool agy tries cannot complete as a successful answer', async () => {
@@ -485,6 +494,73 @@ test('agy\'s error notice is never shown as the answer', async () => {
   mockScript.mockImplementation(async prompt => { prompt.say('\n⚠ agent executor error: generating and executing: Error 400, Message: API key not valid. Please pass a valid API key., Status: INVALID_ARGUMENT, Details: [map[reason:API_KEY_INVALID]]\n'); return endTurn(); });
   await expect(new AntigravityCliAdapter().createCompletion(input({ apiKey: 'key', onModelDelta: deltas }))).rejects.toMatchObject({ code: 'api_key_rejected' });
   expect(deltas).not.toHaveBeenCalled();
+});
+
+describe('Google refuses a request in the middle of a run', () => {
+  // The words agy 1.5.32 used on 19 December 2026, after 87 accepted requests.
+  const refusal = '\n⚠ agent executor error: generating and executing: transport error (InvalidArgument, HTTP 400): Request contains an invalid argument.: INVALID_ARGUMENT (code 400): Request contains an invalid argument.\n';
+  const refuse = (prompt: FakePrompt) => { prompt.say(refusal); return endTurn(); };
+  const tools = { tools: [fnTool('local')] };
+
+  test('the run goes on in a new session that knows everything done so far, and runs no tool twice', async () => {
+    const executor = jest.fn(async () => 'first result');
+    const onSessionEvent = jest.fn(), onTranscriptMessage = jest.fn();
+    mockScript
+      .mockImplementationOnce(async prompt => { prompt.say('Reading first.'); await prompt.callTool('local', { path: 'a.ts' }); return refuse(prompt); })
+      .mockImplementationOnce(async prompt => finish(prompt));
+    const result = await new AntigravityCliAdapter().createCompletion(input({ ...tools, localToolExecutors: { local: executor }, onSessionEvent, onTranscriptMessage }));
+    expect(result.completion.choices[0].message.content).toBe('Hello world');
+    expect(executor).toHaveBeenCalledTimes(1);
+    expect(mockLeases.map(({ releases }) => releases)).toEqual([[false], [false]]);
+    expect(mockLeases.map(({ refusals }) => refusals)).toEqual([[true], []]);
+    const [again] = mockLeases[1].prompts;
+    for (const known of ['hello', 'Reading first.', 'a.ts', 'first result', antigravityContinueNote(antigravityProblem('request_rejected')), '<flujo_tools>']) expect(again).toContain(known);
+    expect(onSessionEvent.mock.calls.map(([event]) => event).filter(event => event.kind === ANTIGRAVITY_RESTART_STATUS))
+      .toEqual([{ kind: ANTIGRAVITY_RESTART_STATUS, state: 'restarting' }, { kind: ANTIGRAVITY_RESTART_STATUS, state: 'started' }]);
+    expect(onTranscriptMessage.mock.calls.map(([message]) => message.role)).toEqual(['assistant', 'assistant', 'tool', 'assistant']);
+    expect(result.completion.usage?.total_tokens).toBe(220);
+  });
+
+  test('a misspelled tool name in the middle of a run is told to the model in a new session, and that call never runs', async () => {
+    const executor = jest.fn(async () => 'done');
+    mockScript
+      .mockImplementationOnce(async prompt => { await prompt.callTool('local'); nativeEvent(prompt); return untilCancelled(prompt); })
+      .mockImplementationOnce(async prompt => finish(prompt));
+    const result = await new AntigravityCliAdapter().createCompletion(input({ ...tools, localToolExecutors: { local: executor } }));
+    expect(result.completion.choices[0].message.content).toBe('Hello world');
+    expect(mockLeases[1].prompts[0]).toContain('named a tool that does not exist here');
+    expect(executor).toHaveBeenCalledTimes(1);
+    expect(mockCallTool).not.toHaveBeenCalled();
+  });
+
+  test('a request Google never accepted ends at once, with Google\'s own words', async () => {
+    mockScript.mockImplementation(async prompt => refuse(prompt));
+    await expect(new AntigravityCliAdapter().createCompletion(input(tools))).rejects.toMatchObject({
+      code: 'request_rejected', message: expect.stringContaining('Google\'s answer: "Request contains an invalid argument."'),
+    });
+    expect(mockLeases.map(({ refusals }) => refusals)).toEqual([[true]]);
+  });
+
+  test('Stop during the wait before the new session ends the run', async () => {
+    const controller = new AbortController();
+    mockScript.mockImplementationOnce(async prompt => { await prompt.callTool('local'); return refuse(prompt); });
+    await expect(new AntigravityCliAdapter().createCompletion(input({ ...tools, localToolExecutors: { local: async () => 'done' }, signal: controller.signal,
+      onSessionEvent: event => { if (event.state === 'restarting') controller.abort(); } }))).rejects.toMatchObject({ name: 'AbortError' });
+    expect(mockLeases).toHaveLength(1);
+  });
+
+  test('a tool still running when agy stops finishes first, and the new session learns its result', async () => {
+    let release!: (value: string) => void;
+    const executor = jest.fn(() => new Promise<string>(resolve => { release = resolve; }));
+    mockScript
+      .mockImplementationOnce(async prompt => { void prompt.callTool('local').catch(() => {}); await nextTurn(); throw antigravityProblem('agy_stopped'); })
+      .mockImplementationOnce(async prompt => finish(prompt));
+    const result = await new AntigravityCliAdapter().createCompletion(input({ ...tools, localToolExecutors: { local: executor },
+      onSessionEvent: event => { if (event.state === 'restarting') setTimeout(() => release('late result'), 20); } }));
+    expect(result.completion.choices[0].message.content).toBe('Hello world');
+    expect(mockLeases[1].prompts[0]).toContain('late result');
+    expect(executor).toHaveBeenCalledTimes(1);
+  });
 });
 
 test('steering goes to the running turn as a second prompt, records the message and acknowledges once', async () => {

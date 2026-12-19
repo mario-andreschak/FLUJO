@@ -11,6 +11,8 @@ import type { AgySessionUpdate } from '@/backend/services/model/adapters/antigra
 import {
   AntigravityAcpTurn, antigravityToolGuide, classifyAntigravityTool, frameAntigravityPrompt, mapAntigravityUsage, reportedAntigravityCounters,
 } from '@/backend/services/model/adapters/antigravityAcpTurn';
+import { AntigravityRounds } from '@/backend/services/model/adapters/antigravityRounds';
+import { isRuntimeTurnLimit } from '@/backend/execution/flow/runPassGuard';
 import { _resetAntigravitySignInForTests } from '@/backend/services/model/adapters/antigravitySignIn';
 
 const recordedUpdates = prompt.updates.map(message => message.params.update as AgySessionUpdate);
@@ -23,7 +25,7 @@ interface Script {
   cancelled: Promise<void>;
 }
 
-function setup(script: (context: Script) => Promise<PromptResponse>, options: { tools?: string[]; maxSteps?: number; account?: boolean } = {}) {
+function setup(script: (context: Script) => Promise<PromptResponse>, options: { tools?: string[]; maxRounds?: number; account?: boolean } = {}) {
   let binding!: AntigravityTurnBinding;
   let cancelTurn!: () => void;
   let cancelled!: () => void;
@@ -44,7 +46,7 @@ function setup(script: (context: Script) => Promise<PromptResponse>, options: { 
   const text: string[] = [];
   const boundaries = jest.fn();
   const turn = new AntigravityAcpTurn({
-    lease, account: options.account ?? false, maxSteps: options.maxSteps ?? 32,
+    lease, account: options.account ?? false, rounds: new AntigravityRounds(options.maxRounds ?? 32),
     tools: new Map(), onText: delta => text.push(delta), onToolBoundary: boundaries,
   });
   return { turn, lease, text, boundaries, prompts, cancelTurn: () => cancelTurn() };
@@ -230,16 +232,43 @@ describe('tools', () => {
     await expect(turn.run('x')).rejects.toMatchObject({ code: 'agy_incompatible' });
   });
 
-  test('tool events are budgeted by distinct call', async () => {
+  const answerWithCalls = (binding: AntigravityTurnBinding, answer: number, calls: number) => {
+    binding.update({ sessionUpdate: 'usage_update' });
+    for (let call = 0; call < calls; call++) {
+      binding.update({ sessionUpdate: 'tool_call', toolCallId: `a${answer}c${call}`, name: 'manage_task', title: 'Run manage_task' });
+      binding.update({ sessionUpdate: 'tool_call_update', toolCallId: `a${answer}c${call}`, status: 'completed' });
+    }
+  };
+
+  test('one answer is one round, however many tools it calls at once', async () => {
+    const { turn } = setup(async ({ binding }) => {
+      answerWithCalls(binding, 1, 300);
+      answerWithCalls(binding, 2, 300);
+      binding.update(chunk('Done.'));
+      return end();
+    }, { maxRounds: 2 });
+    await expect(turn.run('x')).resolves.toMatchObject({ stopReason: 'end_turn' });
+  });
+
+  test.each<[string, AgySessionUpdate, boolean]>([
+    ['the 0 tokens agy reports when it opens a session', { sessionUpdate: 'usage_update', used: 0 }, false],
+    ['agy\'s own notice about a failure', chunk('\n⚠ agent executor error: HTTP 400'), false],
+    ['the tokens of an answer', { sessionUpdate: 'usage_update', used: 17 }, true],
+    ['answer text', chunk('Hello'), true],
+  ])('knows whether the AI answered from %s', async (_name, update, answered) => {
+    const { turn } = setup(async ({ binding }) => { binding.update(update); return end(); });
+    await turn.run('x').catch(() => {});
+    expect(turn.answered).toBe(answered);
+  });
+
+  test('a step that used every round ends in words the run loop answers with a closing summary', async () => {
     const { turn } = setup(async ({ binding, cancelled }) => {
-      for (let index = 0; index < 3; index++) {
-        binding.update({ sessionUpdate: 'tool_call', toolCallId: `t${index}`, name: 'manage_task', title: 'Run manage_task' });
-        binding.update({ sessionUpdate: 'tool_call_update', toolCallId: `t${index}`, status: 'completed' });
-      }
+      for (let answer = 1; answer <= 3; answer++) answerWithCalls(binding, answer, 1);
       await cancelled;
       return { stopReason: 'cancelled' };
-    }, { maxSteps: 2 });
-    await expect(turn.run('x')).rejects.toThrow('step budget');
+    }, { maxRounds: 2 });
+    const error: unknown = await turn.run('x').catch(caught => caught);
+    expect(isRuntimeTurnLimit((error as Error).message)).toBe(true);
   });
 
   test('the first prompt can list FLUJO\'s tools for a model that only sees agy\'s proxy', () => {

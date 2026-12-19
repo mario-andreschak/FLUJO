@@ -11,7 +11,12 @@ more, without tools, for a summary (`cappedReason: 'runLimit'`, or
 `'maxTurns'` when a runtime ran out of its own rounds). Run history shows
 which limit a run reached.
 
+Every runtime counts rounds, which are the AI's answers, never single tool
+calls. Antigravity counted tool calls: an answer with ten reads used up ten of
+255 rounds, and a healthy run failed after 27 answers.
+
 Enforced by:
 - `__tests__/flow/runPassGuard.test.ts` (254 tool rounds land at the step budget; steps passing the turn back and forth stop at the run limit with a summary)
 - `__tests__/flow/gracefulCapLanding.test.ts`
+- `__tests__/model/antigravityAcpTurn.test.ts` (300 tool calls in one answer are one round)
 - `__tests__/frontend/components/ExecutionCardCappedRun.test.tsx`

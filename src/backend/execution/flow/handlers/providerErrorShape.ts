@@ -11,6 +11,7 @@ import {
   CodexInputLimitError,
 } from '@/backend/services/model/adapters/codexInputCompaction';
 import { isAntigravitySignInError } from '@/backend/services/model/adapters/antigravitySignIn';
+import { isAntigravityProblem } from '@/backend/services/model/adapters/antigravityAcpErrors';
 import { HostedCustomerRefusal } from '@/backend/services/security/hostedCustomer';
 import {
   rethrowFlowExecutionAuthorityError,
@@ -124,6 +125,10 @@ export function extractProviderErrorDetails(
   };
 }
 
+const ANTIGRAVITY_ERROR_TYPES: Readonly<Record<number, string>> = {
+  401: 'authentication_error', 403: 'permission_error', 429: 'rate_limit_error',
+};
+
 /** One response header of an SDK error: a fetch `Headers` (the OpenAI SDK since v5) or a plain record. */
 function responseHeader(headers: unknown, name: string): string | undefined {
   if (!headers || typeof headers !== 'object') return undefined;
@@ -172,6 +177,10 @@ export function shapeCompletionError(
   if (isAntigravitySignInError(error)) {
     return { success: false, error: createModelError(error.code, error.message, modelId,
       undefined, { status: error.status, type: 'permission_error', param: 'model' }) };
+  }
+  if (isAntigravityProblem(error)) {
+    return { success: false, error: createModelError(error.code, error.message, modelId,
+      undefined, { status: error.status, type: ANTIGRAVITY_ERROR_TYPES[error.status] ?? 'provider_error', param: 'model' }) };
   }
   if (error instanceof HostedCustomerRefusal) {
     return { success: false, error: createModelError(error.code, error.message, modelId,

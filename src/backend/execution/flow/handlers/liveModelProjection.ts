@@ -1,6 +1,6 @@
 // The live view of a running model call: transcript messages, deltas and tool progress on the event stream.
 import { FlujoChatMessage } from '@/shared/types/chat';
-import type { ModelStreamDelta, ModelToolProgress } from '@/backend/services/model/adapters/types';
+import type { CompletionInput, ModelStreamDelta, ModelToolProgress } from '@/backend/services/model/adapters/types';
 import { commitFlowDurableMutation, type FlowDurableMutationContext } from '@/backend/execution/flow/executionAuthority';
 import { persistStreamedMessage } from './streamedAssistantMessages';
 import type { EmitFn } from '@/shared/types/execution/events';
@@ -113,15 +113,24 @@ export function createLiveModelProjection(context: LiveModelProjectionContext) {
       }
     : undefined;
 
+  /** What the model call is doing besides answering: waiting, making room, starting again. */
+  const modelStatusSink = (node: { nodeId: string; nodeName: string }, shouldAbort: (() => boolean) | undefined): NonNullable<CompletionInput['onSessionEvent']> =>
+    event => {
+      if (!acceptLiveProjection || (event.kind !== 'accounting' && shouldAbort?.())) return;
+      enqueueLiveProjection(async () => {
+        await executionAuthority?.assertCurrent();
+        emit?.({ type: 'model:status', node, ...event });
+      });
+    };
+
   return {
     /** Ids of live-only drafts that no durable message has confirmed yet. */
     liveMessageIds,
-    isAccepting: () => acceptLiveProjection,
-    enqueue: enqueueLiveProjection,
     finish: finishLiveProjection,
     flush: flushLiveProjection,
     onTranscriptMessage,
     onModelDelta,
     onToolProgress,
+    modelStatusSink,
   };
 }

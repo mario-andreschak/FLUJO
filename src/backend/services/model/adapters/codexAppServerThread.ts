@@ -56,6 +56,8 @@ export function createCodexAppServerThread(input: {
   compactionCarry?(): string | undefined;
   /** Codex compacted but did not take the carry; the thread must not be reused. */
   onCompactionCarryLost?(): void;
+  /** Codex started or finished shortening the conversation by itself. */
+  onCompacting?(active: boolean): void;
   maxTurns?: number;
 }) {
   if (input.fork && input.resumeThreadId) throw new Error('Codex cannot fork and resume in the same dispatch.');
@@ -574,6 +576,7 @@ export function createCodexAppServerThread(input: {
                   if (item.status === 'inProgress') activeTools.add(itemId); else activeTools.delete(itemId);
                   yield { type, item: { ...item, id: itemId, type: 'mcp_tool_call', status: item.status === 'inProgress' ? 'in_progress' : item.status } } as ThreadEvent;
                 } else if (item.type === 'contextCompaction') {
+                  input.onCompacting?.(method === 'item/started');
                   // Codex's own summary decides alone what it keeps. Re-send
                   // FLUJO's standing instructions and receipts into this turn,
                   // where Codex adds them right after the compacted history.

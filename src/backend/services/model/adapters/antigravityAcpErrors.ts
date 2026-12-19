@@ -6,8 +6,10 @@ import { antigravitySuspension, type AntigravitySignInError } from './antigravit
 /**
  * Only FLUJO's fixed texts leave this module. The Antigravity CLI's own text
  * can hold account details (e-mail addresses, project numbers, request ids),
- * so it is read to pick a code and then dropped. Google's suspension sentence
- * and appeal link are the one exception, through `antigravitySuspension`.
+ * so it is read to pick a code and then dropped. Two exceptions: Google's
+ * suspension sentence and appeal link, through `antigravitySuspension`, and
+ * Google's own sentence for a refusal, through `googleAnswer`, which removes
+ * those details.
  */
 
 export interface AntigravityProblemDetail {
@@ -21,6 +23,8 @@ export interface AntigravityProblemDetail {
   unknownModel?: boolean;
   /** `sign_in_required` after agy waited for a Google page it may have opened in a browser on this computer. */
   browserMayHaveOpened?: boolean;
+  /** Google's own sentence, from `googleAnswer`. */
+  answer?: string;
 }
 
 const RUNTIME_STATUS = 503;
@@ -64,7 +68,7 @@ function problemText(code: AntigravityProblemCode, detail: AntigravityProblemDet
     case 'quota_exhausted': return 'Google reports the Antigravity quota for this account or key is used up for now.';
     case 'rate_limited': return 'Google kept refusing for too many requests; try again later.';
     case 'google_unavailable': return 'Google\'s Antigravity service had a problem. Try again.';
-    case 'request_rejected': return 'Google refused this request as invalid, for example a tool name or tool description it does not accept. Trying again will not help; change the tools or the message.';
+    case 'request_rejected': return 'Google refused this request as invalid. Retry; if Google refuses it again, choose another model.';
     case 'access_denied': return 'Google refused access for this account or key. Check it with Google, then retry.';
     case 'google_refused': return 'Google\'s Antigravity service refused this request, for example because it is not offered in this country or for this account. Trying again may not help; check the account or key with Google.';
     case 'network': return 'Antigravity could not reach Google. Check the internet connection.';
@@ -81,7 +85,7 @@ export class AntigravityProblem extends Error {
   readonly status: number;
   readonly transient: boolean;
   constructor(readonly code: AntigravityProblemCode, detail: AntigravityProblemDetail = {}) {
-    super(problemText(code, detail));
+    super(detail.answer ? `${problemText(code, detail)} Google's answer: "${detail.answer}"` : problemText(code, detail));
     this.name = 'AntigravityProblem';
     this.status = STATUS[code] ?? 502;
     this.transient = TRANSIENT.has(code);
@@ -116,6 +120,27 @@ export function runtimeProblem(error: unknown): AntigravityProblem {
   return antigravityProblem(code, version ? { version } : {});
 }
 
+const MAX_ANSWER_CHARS = 300;
+
+/**
+ * Google's own sentence in a notice of the CLI, without what can name the
+ * account: e-mail addresses, web addresses, projects and long ids.
+ */
+export function googleAnswer(text: string): string | undefined {
+  const sentence = /\bMessage: ([\s\S]*?)(?:, (?:Status|Details): |$)/.exec(text)?.[1]
+    ?? /\(code \d{3}\): ([\s\S]+)$/.exec(text)?.[1]
+    ?? /executor error: ([\s\S]+)$/.exec(text)?.[1];
+  const clean = sentence
+    ?.replace(/[^\s"'<>]+@[^\s"'<>]+/g, '…')
+    .replace(/\bhttps?:\/\/[^\s"'<>]+/gi, '…')
+    .replace(/\b(projects?)([\s/:=#"']+)(?=[\w-]*\d)[\w-]+/gi, '$1$2…')
+    .replace(/\b(?=[\w-]*\d)[\w-]{20,}\b|\b\d{9,}\b/g, '…')
+    .replace(/[\s\p{Cc}]+/gu, ' ')
+    .trim();
+  if (!clean) return undefined;
+  return clean.length > MAX_ANSWER_CHARS ? `${clean.slice(0, MAX_ANSWER_CHARS)}…` : clean;
+}
+
 const VERIFICATION = /\bverify\b|verification|eligib|\bphone\b|device.?qr/i;
 /** agy's own words when it waited for a browser sign-in that did not come. */
 const BROWSER_SIGN_IN_WAIT = /timed out waiting for authentication|Sign-in timed out|couldn't open a web browser|couldn't complete sign-in/i;
@@ -144,6 +169,7 @@ function notAuthenticated(account: boolean, keyCode: AntigravityProblemCode): An
  * counts as temporary; a notice FLUJO does not know is `fallback`.
  */
 export function antigravityTextProblem(text: string, account: boolean, fallback: AntigravityProblemCode = 'google_refused'): AntigravityFailure {
+  const refused = (code: AntigravityProblemCode) => antigravityProblem(code, { answer: googleAnswer(text) });
   const suspended = antigravitySuspension(text, account);
   if (suspended) return suspended;
   if (/\bAPI_KEY_INVALID\b|API key not valid/i.test(text)) return antigravityProblem('api_key_rejected');
@@ -155,13 +181,13 @@ export function antigravityTextProblem(text: string, account: boolean, fallback:
   if (/\bError 401\b|\bUNAUTHENTICATED\b/.test(text)) return notAuthenticated(account, 'api_key_rejected');
   if (VERIFICATION.test(text)) return antigravityProblem('verification_required');
   // Google answers 400 FAILED_PRECONDITION when it does not serve this place or account (country, plan, billing).
-  if (/\bFAILED_PRECONDITION\b/.test(text)) return antigravityProblem('google_refused');
-  if (/\bError 400\b|\bINVALID_ARGUMENT\b/.test(text)) return antigravityProblem('request_rejected');
-  if (/\bError 403\b|\bPERMISSION_DENIED\b|\bSERVICE_DISABLED\b/.test(text)) return antigravityProblem('access_denied');
-  if (/\bError 5\d\d\b|\bUNAVAILABLE\b|\bINTERNAL\b|\bDEADLINE_EXCEEDED\b/.test(text)) return antigravityProblem('google_unavailable');
+  if (/\bFAILED_PRECONDITION\b/.test(text)) return refused('google_refused');
+  if (/\bError 400\b|\bINVALID_ARGUMENT\b/.test(text)) return refused('request_rejected');
+  if (/\bError 403\b|\bPERMISSION_DENIED\b|\bSERVICE_DISABLED\b/.test(text)) return refused('access_denied');
+  if (/\bError 5\d\d\b|\bUNAVAILABLE\b|\bINTERNAL\b|\bDEADLINE_EXCEEDED\b/.test(text)) return refused('google_unavailable');
   if (/network issue connecting to the server/i.test(text)) return antigravityProblem('network');
   if (/failed to construct executor/i.test(text)) return antigravityProblem('agy_incompatible');
-  return antigravityProblem(fallback);
+  return fallback === 'google_refused' ? refused(fallback) : antigravityProblem(fallback);
 }
 
 /** agy reports upstream failures as an answer chunk starting with a warning sign, after optional newlines. */
