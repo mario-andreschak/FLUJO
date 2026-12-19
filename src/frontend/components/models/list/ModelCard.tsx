@@ -26,6 +26,7 @@ import MemoryOutlinedIcon from '@mui/icons-material/MemoryOutlined';
 import StarIcon from '@mui/icons-material/Star';
 import StarBorderIcon from '@mui/icons-material/StarBorder';
 import AccountTreeRoundedIcon from '@mui/icons-material/AccountTreeRounded';
+import BoltIcon from '@mui/icons-material/Bolt';
 import { Model } from '@/shared/types';
 import { getProviderProfile } from '@/shared/types/model/provider';
 import { useModelTest } from './useModelTest';
@@ -49,6 +50,8 @@ export interface ModelCardProps {
   onDuplicate?: () => void;
   /** Agents and fallback policies that use this model (management page only). */
   usedBy?: readonly WhereUsedRef[];
+  /** Start a Quick Chat directly with this model. */
+  onQuickChat?: (modelId: string) => void;
   /** Convert this model into a saved Start → Process → Finish agent. */
   onConvertToAgent?: (modelId: string) => void;
   /** The model's current organizing folder (#80 / shared with #71). */
@@ -83,6 +86,7 @@ export const ModelCard = ({
   onDelete,
   onDuplicate,
   usedBy,
+  onQuickChat,
   onConvertToAgent,
   folder,
   folders = [],
@@ -472,6 +476,18 @@ export const ModelCard = ({
               <ScienceIcon fontSize="small" />
             </IconButton>
           </Tooltip>
+          {onQuickChat && (
+            <Tooltip title={t('models.card.quickChatTooltip')} arrow>
+              <IconButton
+                size="small"
+                aria-label={t('models.card.quickChatAria', { model: model.displayName || model.name })}
+                onClick={() => onQuickChat(model.id)}
+                sx={{ color: 'text.secondary', '&:hover': { color: 'primary.main' } }}
+              >
+                <BoltIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          )}
           {onConvertToAgent && (
             <Tooltip title={t('models.card.convertTooltip')} arrow>
               <IconButton
@@ -544,6 +560,16 @@ export const ModelCard = ({
               <ScienceIcon />
             </IconButton>
           </Tooltip>
+          {onQuickChat && (
+            <Tooltip title={t('models.card.quickChatTooltip')} arrow>
+              <IconButton
+                aria-label={t('models.card.quickChatAria', { model: model.displayName || model.name })}
+                onClick={() => onQuickChat(model.id)}
+              >
+                <BoltIcon />
+              </IconButton>
+            </Tooltip>
+          )}
           {onConvertToAgent && (
             <Tooltip title={t('models.card.convertTooltip')} arrow>
               <IconButton

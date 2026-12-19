@@ -37,6 +37,7 @@ import {
   sortModelsFavoritesFirst,
 } from '@/utils/shared/modelGrouping';
 import { Model } from '@/shared/types';
+import { materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import { ModelResult } from '@/frontend/services/model';
 import type { WhereUsedRef } from '@/utils/shared/whereUsed';
 import { createLogger } from '@/utils/logger';
@@ -55,6 +56,8 @@ interface ModelListProps {
   onDuplicate?: (model: Model) => void;
   /** Model id -> agents and policies that use it; omitted until loaded. */
   usage?: Record<string, WhereUsedRef[]>;
+  /** Start a Quick Chat directly with this model. */
+  onQuickChat?: (modelId: string) => void;
   /** Open the saved-agent conversion dialog for this model. */
   onConvertToAgent?: (modelId: string) => void;
   /** Existing folders on the Models surface, for the "Move to folder…" picker. */
@@ -76,6 +79,7 @@ export const ModelList = ({
     onDelete,
     onDuplicate,
     usage,
+    onQuickChat,
     onConvertToAgent,
     folders = [],
     onSetFolder,
@@ -169,6 +173,11 @@ export const ModelList = ({
                         onDelete={() => onDelete(model.id)}
                         onDuplicate={onDuplicate && !model.fallbackPolicy ? () => onDuplicate(model) : undefined}
                         usedBy={usage ? usage[model.id] ?? [] : undefined}
+                        onQuickChat={
+                          onQuickChat && materializeFallbackPolicy(model, models).supportsTools !== false
+                            ? onQuickChat
+                            : undefined
+                        }
                         onConvertToAgent={onConvertToAgent}
                         folder={model.folder}
                         folders={folders}

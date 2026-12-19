@@ -43,6 +43,7 @@ import { TOOL_CALL_ACTION, FINAL_RESPONSE_ACTION, HUMAN_APPROVAL_ACTION, ERROR_A
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { approvalForBatch } from './approvalSetting';
 import { addLoadedDeferredTools } from './toolLoading/planStepTools';
+import { addLearnedTools } from './toolLoading/learnedTools';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
 import { ModelHandler } from '@/backend/execution/flow/handlers/ModelHandler';
 import { waitForActiveSubflows } from './subflowCommunication';
@@ -504,6 +505,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         // #1448: deferred tool descriptions and code mode.
         toolCatalog: sharedState.stepToolCatalog,
         markToolsLoaded: (names) => addLoadedDeferredTools(sharedState, names),
+        registerLearnedTools: (server, tools) => addLearnedTools(sharedState, server, tools),
         requireToolApproval: approvalForBatch(sharedState),
         onApprovalRequired: sharedState.onApprovalRequired,
         approvalConversationId: sharedState.approvalConversationId,

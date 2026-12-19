@@ -537,6 +537,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
             offeredToolNames: input.offeredToolNames,
             mcpNodes,
             markToolsLoaded: input.markToolsLoaded,
+            registerLearnedTools: input.registerLearnedTools,
             approve: approveStepTool,
             service: mcpService,
             conversationId,

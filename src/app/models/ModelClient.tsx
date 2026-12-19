@@ -39,10 +39,12 @@ import { getModelService, ModelResult } from '@/frontend/services/model';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { collectFolders } from '@/utils/shared/cardGrouping';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useStorage } from '@/frontend/contexts/StorageContext';
 import { useAskFlujoPage } from '@/frontend/contexts/AskFlujoContext';
 import QuickChatDialog, {
   QuickChatStartSelection,
 } from '@/frontend/components/Chat/QuickChatDialog';
+import { chatService } from '@/frontend/services/chat';
 import { flowService } from '@/frontend/services/flow';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { navigateWorkspaceRoute } from '@/frontend/utils/workspaceNavigation';
@@ -72,6 +74,7 @@ const blankModelDraft = (): Model => ({
 
 export default function ModelClient() {
   const { t, formatList } = useI18n();
+  const { settings } = useStorage();
   const router = useRouter();
   const searchParams = useSearchParams();
   const [models, setModels] = useState<Model[]>([]);
@@ -87,6 +90,9 @@ export default function ModelClient() {
   // The model service lives in the browser: it is ready once this page has hydrated.
   const serviceReady = useHydrated();
   const [addMenuAnchor, setAddMenuAnchor] = useState<HTMLElement | null>(null);
+  const [quickChatModel, setQuickChatModel] = useState<
+    Pick<Model, 'id' | 'name' | 'displayName'> | null
+  >(null);
   const [conversionModel, setConversionModel] = useState<
     Pick<Model, 'id' | 'name' | 'displayName'> | null
   >(null);
@@ -453,6 +459,44 @@ export default function ModelClient() {
     setConversionCreationId(uuidv4());
   };
 
+  const handleOpenQuickChat = (modelId: string) => {
+    const model = models.find(item => item.id === modelId);
+    if (!model) return;
+    setQuickChatModel({
+      id: model.id,
+      name: model.name,
+      displayName: model.displayName,
+    });
+  };
+
+  const handleCloseQuickChat = () => {
+    setQuickChatModel(null);
+  };
+
+  const handleStartQuickChat = async (selection: QuickChatStartSelection) => {
+    const conversationId = uuidv4();
+    const { flow } = await chatService.synthesizeQuickChat({
+      conversationId,
+      modelId: selection.modelId,
+      servers: selection.servers,
+      systemPrompt: selection.systemPrompt,
+    });
+    const now = Date.now();
+    const created = await chatService.createConversation({
+      id: conversationId,
+      title: t('chat.page.quickChat'),
+      flowId: flow.id,
+      flowSnapshot: flow,
+      createdAt: now,
+      updatedAt: now,
+    });
+    handleCloseQuickChat();
+    navigateWorkspaceRoute(
+      router,
+      withWorkspaceUrl(magicLinkPath({ kind: 'conversation', id: created.id })),
+    );
+  };
+
   const handleCloseConversion = () => {
     setConversionModel(null);
     setConversionCreationId(null);
@@ -601,11 +645,21 @@ export default function ModelClient() {
         onDelete={requestDelete}
         onDuplicate={handleDuplicate}
         usage={usage}
+        onQuickChat={settings?.modelAccess?.quickChat === false ? undefined : handleOpenQuickChat}
         onConvertToAgent={handleOpenConversion}
         folders={collectFolders(models, (m) => m.folder)}
         onSetFolder={handleSetFolder}
         onToggleFavorite={handleToggleFavorite}
       />
+
+      {quickChatModel && (
+        <QuickChatDialog
+          open
+          onClose={handleCloseQuickChat}
+          onStart={handleStartQuickChat}
+          initialModelId={quickChatModel.id}
+        />
+      )}
 
       {conversionModel && (
         <QuickChatDialog

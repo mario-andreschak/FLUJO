@@ -9,6 +9,7 @@ import {
   normalizeToolSearchRequest,
   searchDeferredTools,
 } from './deferredTools';
+import { executeRegisterTools, isRegisterToolsName } from './learnedTools';
 import { invokeStepTool, type StepToolService } from './stepToolInvoker';
 import {
   buildScriptBindings,
@@ -48,6 +49,8 @@ export interface ToolLoadingContext {
   mcpNodes?: readonly MCPNodeReference[];
   /** Records tools the model loaded, so the next turn offers their full description. */
   markToolsLoaded?: (names: readonly string[]) => void;
+  /** Records MCP tools dynamically learned via `register_tools` for direct calling on subsequent turns. */
+  registerLearnedTools?: (server: string, tools: readonly string[]) => void;
   /** The one approval gate for each tool a program or `call_tool` runs. */
   approve?: (call: ToolApprovalCall) => Promise<boolean>;
   service: StepToolService;
@@ -85,7 +88,7 @@ export function toolLoadingResultValue(content: string): unknown {
 }
 
 export function isToolLoadingToolName(name: string): boolean {
-  return isSearchToolsName(name) || isCallToolName(name) || isRunToolScriptName(name);
+  return isSearchToolsName(name) || isCallToolName(name) || isRunToolScriptName(name) || isRegisterToolsName(name);
 }
 
 /** Model-facing names of the step's MCP tools. */
@@ -235,6 +238,13 @@ export async function executeToolLoadingTool(
   if (isSearchToolsName(name)) outcome = await executeSearchTools(args, context);
   else if (isCallToolName(name)) outcome = await executeCallTool(args, context);
   else if (isRunToolScriptName(name)) outcome = await executeRunToolScript(args, context);
+  else if (isRegisterToolsName(name)) {
+    outcome = await executeRegisterTools(args, {
+      service: context.service,
+      callThrough: context.catalog?.callThrough ?? false,
+      registerLearnedTools: context.registerLearnedTools,
+    });
+  }
   else return failure(`Unknown tool "${name}".`);
   return { ...outcome, content: await bounded(outcome.content, name, context) };
 }

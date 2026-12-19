@@ -45,7 +45,7 @@ const locales = [
   },
 ] as const;
 
-const app = { name: 'Calendar', disabled: false };
+const app = { name: 'Calendar', disabled: false, transport: 'stdio' };
 const tools = [{ name: 'read_events', description: 'Read events', inputSchema: { type: 'object' } }];
 
 function dialog(locale: string, initialModelId?: string, selectApps = true) {
@@ -65,6 +65,15 @@ function dialog(locale: string, initialModelId?: string, selectApps = true) {
   return { ...view, onStart, setOpen: (open: boolean) => view.rerender(content(open)) };
 }
 
+async function addAppViaPicker(locale: 'en' | 'es', serverName: string) {
+  const addButton = await screen.findByRole('button', { name: translate(locale, 'chat.quick.addApp') });
+  await waitFor(() => expect(addButton).toBeEnabled());
+  fireEvent.click(addButton);
+  const card = await screen.findByText(serverName);
+  fireEvent.click(card);
+  await screen.findByRole('button', { name: translate(locale, 'chat.quick.customize', { server: serverName }) });
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
   mockLoadModels.mockReset().mockResolvedValue([{ id: 'model-1', name: 'Friendly AI', provider: 'openai' }]);
@@ -73,7 +82,7 @@ beforeEach(() => {
   mockServerStatus.mockReset().mockResolvedValue({ status: 'connected' });
 });
 
-it('starts ordinary Quick Chat without fetching or selecting apps or tool schemas', async () => {
+it('starts ordinary Quick Chat without fetching apps when the user does not open the app picker', async () => {
   mockLoadServers.mockRejectedValue(new Error('An app inventory should not block starting a chat'));
   const view = dialog('en', undefined, false);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Start conversation' })).toBeEnabled());
@@ -83,6 +92,32 @@ it('starts ordinary Quick Chat without fetching or selecting apps or tool schema
   fireEvent.change(screen.getByRole('textbox', { name: translate('en', 'chat.quick.systemPrompt') }), { target: { value: 'Help me plan tomorrow.' } });
   fireEvent.click(screen.getByRole('button', { name: 'Start conversation' }));
   await waitFor(() => expect(view.onStart).toHaveBeenCalledWith({ modelId: 'model-1', servers: [], systemPrompt: 'Help me plan tomorrow.' }));
+});
+
+it('lets ordinary Quick Chat pick another model and lazily add MCP servers via the card pickers', async () => {
+  mockLoadModels.mockResolvedValue([
+    { id: 'model-1', name: 'gpt-4o', displayName: 'Friendly AI', provider: 'openai', supportsTools: true },
+    { id: 'model-2', name: 'claude-3-7', displayName: 'Coding AI', provider: 'anthropic', supportsTools: true },
+  ]);
+  const view = dialog('en', 'model-1', false);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Start conversation' })).toBeEnabled());
+  expect(mockLoadServers).not.toHaveBeenCalled();
+
+  // Switch model via the card-based Model Picker
+  fireEvent.click(screen.getByRole('button', { name: 'AI: Friendly AI' }));
+  fireEvent.click(await screen.findByText('Coding AI'));
+  expect(await screen.findByRole('button', { name: 'AI: Coding AI' })).toBeInTheDocument();
+
+  // Lazily open the card-based MCP Server Picker and add Calendar
+  await addAppViaPicker('en', 'Calendar');
+  expect(mockLoadServers).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Start conversation' }));
+  await waitFor(() => expect(view.onStart).toHaveBeenCalledWith({
+    modelId: 'model-2',
+    servers: [{ name: 'Calendar' }],
+    systemPrompt: undefined,
+  }));
 });
 
 afterEach(() => window.localStorage.removeItem(LOCALE_STORAGE_KEY));
@@ -128,6 +163,7 @@ describe.each(locales)('Quick Chat recovery in $locale', (messages) => {
     noTools: translate(messages.locale, 'chat.quick.noTools'),
     customize: translate(messages.locale, 'chat.quick.customize', { server: 'Calendar' }),
   };
+
   it('offers recovery when the AI request reports failure without throwing', async () => {
     mockLoadModels.mockResolvedValue(null);
     dialog(text.locale, 'model-1');
@@ -162,11 +198,10 @@ describe.each(locales)('Quick Chat recovery in $locale', (messages) => {
 
     mockLoadServers.mockResolvedValue([app]);
     fireEvent.click(screen.getByRole('button', { name: text.retry }));
-    expect(await screen.findByRole('checkbox', { name: 'Calendar' })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: text.start })).toBeEnabled());
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: text.prompt })).toHaveValue('Help me plan my day.');
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Calendar' }));
+    await addAppViaPicker(text.locale, 'Calendar');
     fireEvent.click(screen.getByRole('button', { name: text.start }));
     await waitFor(() => expect(view.onStart).toHaveBeenCalledWith({
       modelId: 'model-1', servers: [{ name: 'Calendar' }], systemPrompt: 'Help me plan my day.',
@@ -177,8 +212,7 @@ describe.each(locales)('Quick Chat recovery in $locale', (messages) => {
     if (failure === 'returned') mockListTools.mockResolvedValue({ tools: [], error: 'Offline' });
     else mockListTools.mockRejectedValue(new Error('Offline'));
     const view = dialog(text.locale);
-    const appCheckbox = await screen.findByRole('checkbox', { name: 'Calendar' });
-    fireEvent.click(appCheckbox);
+    await addAppViaPicker(text.locale, 'Calendar');
     fireEvent.change(screen.getByRole('textbox', { name: text.prompt }), { target: { value: 'Use my calendar.' } });
     fireEvent.click(screen.getByRole('button', { name: text.customize }));
 
@@ -187,7 +221,6 @@ describe.each(locales)('Quick Chat recovery in $locale', (messages) => {
     mockListTools.mockResolvedValue({ tools });
     fireEvent.click(screen.getByRole('button', { name: text.retry }));
     expect(await screen.findByRole('checkbox', { name: 'read_events' })).toBeChecked();
-    expect(appCheckbox).toBeChecked();
     expect(screen.getByRole('textbox', { name: text.prompt })).toHaveValue('Use my calendar.');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(mockListTools).toHaveBeenCalledTimes(2);
@@ -200,7 +233,7 @@ describe.each(locales)('Quick Chat recovery in $locale', (messages) => {
   it('keeps a genuinely empty action list distinct from a failed request', async () => {
     mockListTools.mockResolvedValue({ tools: [] });
     dialog(text.locale);
-    await screen.findByRole('checkbox', { name: 'Calendar' });
+    await addAppViaPicker(text.locale, 'Calendar');
     fireEvent.click(screen.getByRole('button', { name: text.customize }));
     expect(await screen.findByText(text.noTools)).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -223,7 +256,6 @@ it.each([
 
   expect(await screen.findByText(guidance)).toBeInTheDocument();
   expect(screen.getByRole('link', { name: connectLabel })).toHaveAttribute('href', '/models?add=1');
-  expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: translate(locale, 'chat.quick.start') })).not.toBeInTheDocument();
@@ -238,7 +270,7 @@ it('waits for setup before offering to connect AI', async () => {
   mockLoadModels.mockImplementationOnce(() => new Promise(resolve => { resolveModels = resolve; }));
   dialog('en');
 
-  expect(screen.getByRole('progressbar')).toBeInTheDocument();
+  expect(screen.getAllByRole('progressbar').length).toBeGreaterThan(0);
   expect(screen.queryByRole('link', { name: 'Connect AI' })).not.toBeInTheDocument();
   expect(screen.queryByText('Connect an AI to start')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Start conversation' })).toBeDisabled();
@@ -249,13 +281,13 @@ it('waits for setup before offering to connect AI', async () => {
 
 it('starts with a configured AI and the chosen instructions and app', async () => {
   const view = dialog('en');
-  const appCheckbox = await screen.findByRole('checkbox', { name: 'Calendar' });
+  await waitFor(() => expect(screen.getByRole('button', { name: translate('en', 'chat.quick.start') })).toBeEnabled());
   expect(screen.queryByRole('link', { name: 'Connect AI' })).not.toBeInTheDocument();
-  expect(screen.getByRole('combobox')).toHaveTextContent('Friendly AI');
+  expect(screen.getByRole('button', { name: 'AI: Friendly AI' })).toBeInTheDocument();
   fireEvent.change(screen.getByRole('textbox', { name: translate('en', 'chat.quick.systemPrompt') }), {
     target: { value: 'Help me plan tomorrow.' },
   });
-  fireEvent.click(appCheckbox);
+  await addAppViaPicker('en', 'Calendar');
   fireEvent.click(screen.getByRole('button', { name: translate('en', 'chat.quick.start') }));
   await waitFor(() => expect(view.onStart).toHaveBeenCalledWith({
     modelId: 'model-1', servers: [{ name: 'Calendar' }], systemPrompt: 'Help me plan tomorrow.',
@@ -266,16 +298,15 @@ it('ignores a slow action response from an earlier opening', async () => {
   let resolveOldTools!: (result: { tools: typeof tools }) => void;
   mockListTools.mockImplementationOnce(() => new Promise((resolve) => { resolveOldTools = resolve; }));
   const view = dialog('en');
-  await screen.findByRole('checkbox', { name: 'Calendar' });
+  await addAppViaPicker('en', 'Calendar');
   fireEvent.click(screen.getByRole('button', { name: translate('en', 'chat.quick.customize', { server: 'Calendar' }) }));
   view.setOpen(false);
   view.setOpen(true);
-  await screen.findByRole('checkbox', { name: 'Calendar' });
+  await addAppViaPicker('en', 'Calendar');
   fireEvent.click(screen.getByRole('button', { name: translate('en', 'chat.quick.customize', { server: 'Calendar' }) }));
   expect(await screen.findByRole('checkbox', { name: 'read_events' })).toBeInTheDocument();
   const oldTools = [{ name: 'old_action', description: 'Old action', inputSchema: { type: 'object' } }];
   await act(async () => resolveOldTools({ tools: oldTools }));
   expect(screen.getByRole('checkbox', { name: 'read_events' })).toBeInTheDocument();
   expect(screen.queryByRole('checkbox', { name: 'old_action' })).not.toBeInTheDocument();
-  expect(screen.getByRole('checkbox', { name: 'Calendar' })).not.toBeChecked();
 });
