@@ -3,7 +3,7 @@ import authenticate from './fixtures/agyAcp/authenticate.json';
 import configOptions from './fixtures/agyAcp/config-options.json';
 import { ANTIGRAVITY_PROBLEM_CODES } from '@/shared/types/model/antigravityProblems';
 import {
-  AntigravityProblem, antigravityProblem, antigravityTextProblem, authenticateProblem, isAgentNotice, isAntigravityProblem,
+  AntigravityProblem, antigravityProblem, antigravityTextProblem, authenticateProblem, googleAnswer, isAgentNotice, isAntigravityProblem,
   mentionsGoogleSignIn, requestProblem, runtimeProblem, selectionProblem,
 } from '@/backend/services/model/adapters/antigravityAcpErrors';
 import { antigravitySignInRunCount, assertAntigravitySignInUse, _resetAntigravitySignInForTests } from '@/backend/services/model/adapters/antigravitySignIn';
@@ -61,9 +61,19 @@ test.each([
 ])('%s is told as such, not as a passing outage', (_name, text, account, code) => {
   const problem = antigravityTextProblem(text, account);
   expect(problem).toMatchObject({ code, transient: false });
-  expect(problem.message).not.toMatch(/project 123|function_declarations|Error \d{3}|User location|free tier/);
-  // Google refuses a country or a plan with FAILED_PRECONDITION: changing the tools would not help.
-  if (text.includes('FAILED_PRECONDITION')) expect(problem.message).not.toMatch(/change the tools/);
+  expect(problem.message).not.toMatch(/project 123|Error \d{3}|executor|Status/);
+  if (code !== 'sign_in_required' && code !== 'api_key_rejected') expect(problem.message).toContain(`Google's answer: "${googleAnswer(text)}"`);
+});
+
+test('Google\'s answer is its own sentence, without what can name the account', () => {
+  expect(googleAnswer('\n⚠ agent executor error: generating and executing: transport error (InvalidArgument, HTTP 400): Request contains an invalid argument.: INVALID_ARGUMENT (code 400): Request contains an invalid argument.\n'))
+    .toBe('Request contains an invalid argument.');
+  expect(googleAnswer('⚠ agent executor error: Error 400, Message: The input token count exceeds the maximum number of tokens allowed (1048576)., Status: INVALID_ARGUMENT'))
+    .toBe('The input token count exceeds the maximum number of tokens allowed (1048576).');
+  const answer = googleAnswer('⚠ agent executor error: Error 403, Message: someone@example.com may not use projects/my-app-42 (project 123456789012), request 0b45fc7f-877f-4ca3-9c11-d6ee04524da8.\nSee https://console.cloud.google.com/x?project=my-app-42, Status: PERMISSION_DENIED');
+  expect(answer).toBe('… may not use projects/… (project …), request ….  See …'.replace('  ', ' '));
+  expect(googleAnswer(`⚠ agent executor error: ${'long '.repeat(200)}`)!.length).toBeLessThanOrEqual(301);
+  expect(googleAnswer('nothing from Google')).toBeUndefined();
 });
 
 test('a Google sign-in address is told by its parsed host name', () => {

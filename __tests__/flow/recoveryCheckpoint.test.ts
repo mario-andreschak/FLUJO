@@ -57,6 +57,13 @@ describe('recovery failure classification', () => {
     });
   });
 
+  it('never takes a refusal by the model provider for a failed tool, whatever its words', () => {
+    expect(classifyRecoveryFailure({ success: false, error: 'Google refused this request as invalid. Google\'s answer: "Invalid tool name."',
+      errorDetails: { status: 400, code: 'request_rejected' } })).toMatchObject({
+      classification: 'permanent_failure', failure: { category: 'provider_failure', status: 400, code: 'request_rejected' },
+    });
+  });
+
   it('classifies transient connection closes as retryable transport failures', () => {
     expect(classifyRecoveryFailure(new Error('socket closed with ECONNRESET'))).toMatchObject({
       classification: 'retryable_failure',

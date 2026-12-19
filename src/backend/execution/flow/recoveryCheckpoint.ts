@@ -84,7 +84,7 @@ export function classifyRecoveryFailure(error: unknown): {
   } else if (/truncated response|unexpected end|premature end/.test(normalized)) {
     category = 'model_truncated_response';
     retryable = true;
-  } else if (/tool/.test(normalized)) {
+  } else if (status === undefined && /tool/.test(normalized)) {
     category = 'tool_failure';
   } else if (
     status === 408 || status === 502 || status === 503 || status === 504 ||

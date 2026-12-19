@@ -14,7 +14,7 @@ import {
   type AgySessionUpdate, type AntigravityConnection,
 } from './antigravityAcpConnection';
 import {
-  antigravityProfileById, forgetAgyTurn, markAgyTurnRunning, removeAgySessionFiles, scheduleAntigravityProfileSweep, settleAgyTurn,
+  antigravityProfileById, forgetAgyTurn, keepRefusedAgySession, markAgyTurnRunning, removeAgySessionFiles, scheduleAntigravityProfileSweep, settleAgyTurn,
   type AntigravityProfile,
 } from './antigravityAcpProfile';
 import {
@@ -334,9 +334,9 @@ function forgetSession(session: OpenSession): void {
 /**
  * End a session's worker. With `keepConversation` (a turn ended cleanly in it, or a saved conversation was
  * reopened and got no prompt) its files stay, so the next turn resumes it in a new worker; any other
- * session is one FLUJO will not resume, and its files are deleted.
+ * session is one FLUJO will not resume, and its files are deleted. With `refused` a copy of its record is kept aside.
  */
-async function closeSession(session: OpenSession, keepConversation = false): Promise<void> {
+async function closeSession(session: OpenSession, keepConversation = false, refused = false): Promise<void> {
   if (session.state === 'closing' || session.state === 'gone') return;
   session.state = 'closing';
   clearTimeout(session.idleTimer);
@@ -354,6 +354,10 @@ async function closeSession(session: OpenSession, keepConversation = false): Pro
   state.admission.wake();
   if (session.turnRunning || !keepConversation) {
     forgetAgyTurn(session.front.profile, session.id);
+    if (refused) {
+      await keepRefusedAgySession(session.front.profile, session.id)
+        .catch(error => log.warn('The record of a conversation Google refused could not be kept.', error));
+    }
     await removeAgySessionFiles(session.front.profile, session.id)
       .catch(() => log.warn('A closed Antigravity conversation could not be deleted yet; FLUJO tries again later.'));
   }
@@ -497,8 +501,8 @@ export interface AntigravityLease {
   bind(binding: AntigravityTurnBinding, cancelTurn: () => void): void;
   prompt(text: string, timeoutMs: number): Promise<PromptResponse>;
   cancel(): Promise<void>;
-  /** After a clean turn with a saved checkpoint the session is parked; otherwise it is closed and its files deleted. */
-  release(keep: boolean): Promise<void>;
+  /** After a clean turn with a saved checkpoint the session is parked; otherwise it is closed and its files deleted. After Google `refused` it, a copy of its record stays for a week. */
+  release(keep: boolean, options?: { refused?: boolean }): Promise<void>;
   /** The session does not answer a cancel: close it, and restart its agy if even that goes unanswered. */
   abandon(): Promise<void>;
 }
@@ -537,7 +541,7 @@ function leaseOf(session: OpenSession, connection: AgyConnection, continued: boo
       return connection.request<PromptResponse>('session/prompt', { sessionId: session.id, prompt: [{ type: 'text', text }] }, timeoutMs);
     },
     cancel: () => connection.notify('session/cancel', { sessionId: session.id }).catch(() => {}),
-    release: async keep => {
+    release: async (keep, { refused = false } = {}) => {
       if (released) return;
       released = true;
       unbind(session);
@@ -549,7 +553,7 @@ function leaseOf(session: OpenSession, connection: AgyConnection, continued: boo
         await settleAgyTurn(session.front.profile, session.id).catch(() => {});
       }
       if (ended && session.state === 'busy' && connection.alive && !gate?.closed) park(session);
-      else await closeSession(session, ended);
+      else await closeSession(session, ended, refused);
       for (const settled of [...gate?.settled ?? []]) settled();
     },
     abandon: async () => {

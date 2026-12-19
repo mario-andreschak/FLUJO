@@ -744,6 +744,60 @@ async function useCheckedAgy(source: string): Promise<string> {
     }
   }, 120_000);
 
+  it.each<[string, (body: GenAiRequest, res: ServerResponse, streaming: boolean) => void, string]>([
+    ['Google refuses a request', (_body, res) => googleError(res, 400, 'INVALID_ARGUMENT', 'Request contains an invalid argument.', 'BAD_REQUEST'),
+      'Go on with the next step'],
+    ['the model calls a tool that does not exist', (_body, res, streaming) => respond(res, streaming, [{ functionCall: { name: 'no_such_tool', args: {} } }]),
+      'named a tool that does not exist here'],
+  ])('goes on in a new agy session, without repeating finished steps, after %s in the middle of a run', async (_name, fail, note) => {
+    mockMcpCallTool.mockResolvedValue({ success: true, data: { content: [{ type: 'text', text: 'first step done' }] } });
+    const states: unknown[] = [];
+    let request = 0;
+    const standIn = await startStandIn((body, res, streaming) => {
+      request++;
+      if (request === 1) respond(res, streaming, [flujoCall(body, 'synthetic__controlled_nonce', { purpose: 'one' })]);
+      else if (request === 2) fail(body, res, streaming);
+      else respond(res, streaming, [{ text: 'Finished after the error.' }]);
+    });
+    mockGenAiBaseUrl = standIn.url;
+    try {
+      const result = await new AntigravityCliAdapter().createCompletion(input({
+        tools: [{ type: 'function', function: { name: 'controlled_nonce', description: 'Returns a synthetic nonce.', parameters: { type: 'object', properties: { purpose: { type: 'string' } } } } }],
+        toolNameMap: { controlled_nonce: { server: 'synthetic', tool: 'controlled_nonce' } },
+        onSessionEvent: event => { if (event.kind === 'antigravity_restart') states.push(event.state); },
+      }));
+      expect(result.completion.choices[0].message.content).toContain('Finished after the error.');
+      expect(mockMcpCallTool).toHaveBeenCalledTimes(1);
+      expect(states).toEqual(['restarting', 'started']);
+      const goesOn = texts(standIn.mainRequests.at(-1)!).join('\n');
+      expect(goesOn).toContain('first step done');
+      expect(goesOn).toContain(note);
+      // Only a refused request leaves agy's own record behind, so its cause can be found later.
+      const profile = (await fs.readdir(path.join(mockFixtureRoot, 'antigravity'))).find(name => name.startsWith('key-'))!;
+      const kept = await fs.readdir(path.join(mockFixtureRoot, 'antigravity', profile, 'refused')).catch(() => []);
+      expect(kept.filter(name => name.endsWith('.db'))).toHaveLength(note === 'Go on with the next step' ? 1 : 0);
+    } finally {
+      await standIn.close();
+    }
+  }, 120_000);
+
+  it('counts an answer with several tool calls as one round of the turn limit', async () => {
+    mockMcpCallTool.mockResolvedValue({ success: true, data: { content: [{ type: 'text', text: 'ok' }] } });
+    const standIn = await startStandIn((body, res, streaming) => respond(res, streaming,
+      [1, 2, 3].map(call => flujoCall(body, 'synthetic__controlled_nonce', { purpose: `call ${call}` }))));
+    mockGenAiBaseUrl = standIn.url;
+    try {
+      await expect(new AntigravityCliAdapter().createCompletion(input({
+        maxTurns: 2,
+        tools: [{ type: 'function', function: { name: 'controlled_nonce', description: 'Returns a synthetic nonce.', parameters: { type: 'object', properties: { purpose: { type: 'string' } } } } }],
+        toolNameMap: { controlled_nonce: { server: 'synthetic', tool: 'controlled_nonce' } },
+      }))).rejects.toThrow('error_max_turns');
+      expect(mockMcpCallTool).toHaveBeenCalledTimes(6);
+    } finally {
+      await standIn.close();
+    }
+  }, 120_000);
+
   it('tells Google\'s refusals in FLUJO\'s words: a terms suspension of a key stops nothing, a bad key and a missing model are named', async () => {
     let mode: 'tos' | 'key' | 'schema' | 'missing' | 'ok' = 'tos';
     const standIn = await startStandIn((_body, res, streaming) => {

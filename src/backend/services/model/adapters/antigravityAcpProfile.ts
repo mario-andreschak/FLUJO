@@ -15,7 +15,7 @@ import { antigravityProblem, runtimeProblem } from './antigravityAcpErrors';
  * everything inside a profile's `gemini/` folder except the three files FLUJO
  * writes there (its agent, its settings and an empty MCP configuration). FLUJO
  * never reads a file agy wrote; it only deletes a closed conversation's own
- * files by their exact names.
+ * files by their exact names, or sets its record aside when Google refused it.
  */
 
 const log = createLogger('backend/services/model/adapters/antigravityAcpProfile');
@@ -318,6 +318,7 @@ const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9-]{7,127}$/;
 const SESSION_FILE_AGE_MS = 25 * 60 * 60 * 1000;
 const LOG_AGE_MS = 24 * 60 * 60 * 1000;
 const KEY_PROFILE_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const REFUSED_RECORD_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const SWEEP_INTERVAL_MS = 10 * 60 * 1000;
 
 /**
@@ -334,6 +335,21 @@ export async function removeAgySessionFiles(profile: AntigravityProfile, session
     path.join(data, 'annotations', `${sessionId}.pbtxt`),
   ].map(entry => fs.rm(entry, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })));
   await settleAgyTurn(profile, sessionId);
+}
+
+const refusedFolder = (profile: AntigravityProfile): string => path.join(profile.root, 'refused');
+
+/**
+ * Google refused a request agy built: agy's record of the conversation is the only trace of that request, so a copy
+ * stays for a week, outside the folder agy resumes from. Without it nobody can tell what was wrong.
+ */
+export async function keepRefusedAgySession(profile: AntigravityProfile, sessionId: string): Promise<void> {
+  if (!SESSION_ID.test(sessionId)) return;
+  await fs.mkdir(refusedFolder(profile), { recursive: true, mode: 0o700 });
+  await Promise.all(['.db', '.db-wal', '.db-shm'].map(ending => fs.copyFile(
+    path.join(profile.geminiDir, 'antigravity-cli', 'conversations', `${sessionId}${ending}`),
+    path.join(refusedFolder(profile), `${sessionId}${ending}`),
+  ).catch(error => { if (error.code !== 'ENOENT') throw error; })));
 }
 
 // ---------------------------------------------------------------------------
@@ -433,6 +449,10 @@ async function sweepProfile(profile: AntigravityProfile, openSessions: ReadonlyS
   for (const name of await fs.readdir(profile.logDir).catch(() => [])) {
     const file = path.join(profile.logDir, name);
     if (await olderThan(file, LOG_AGE_MS, now)) await sweepStep('an old log', () => fs.rm(file, REMOVE_RETRIES));
+  }
+  for (const name of await fs.readdir(refusedFolder(profile)).catch(() => [])) {
+    const file = path.join(refusedFolder(profile), name);
+    if (await olderThan(file, REFUSED_RECORD_AGE_MS, now)) await sweepStep('an old refused conversation', () => fs.rm(file, REMOVE_RETRIES));
   }
 }
 

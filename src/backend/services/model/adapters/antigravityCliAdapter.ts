@@ -1,4 +1,6 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import OpenAI from 'openai';
+import type { Usage } from '@agentclientprotocol/sdk/unstable';
 import { v4 as uuidv4 } from 'uuid';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { createLogger } from '@/utils/logger';
@@ -26,7 +28,9 @@ import { classifyStatisticsError, createStatisticsEvent, recordStatisticsEvent }
 import { applyPresetArguments } from '@/backend/utils/resolveDynamicReferences';
 import { DEFAULT_AGENTIC_MAX_TURNS } from '@/shared/types/model/model';
 import { ANTIGRAVITY_STARTUP_TIMEOUT_MS, antigravityProfileFor } from './antigravityAcpProfile';
-import { antigravityAbortError, antigravityProblem } from './antigravityAcpErrors';
+import { antigravityAbortError, antigravityProblem, isAntigravityProblem } from './antigravityAcpErrors';
+import { antigravityContinueNote, AntigravityRestarts } from './antigravityRestart';
+import { AntigravityRounds } from './antigravityRounds';
 import { leaseAntigravitySession, type AntigravityLease } from './antigravityAcpPool';
 import {
   AntigravityAcpTurn, antigravityToolGuide, frameAntigravityPrompt, mapAntigravityUsage, reportedAntigravityCounters, type AntigravityTurnOutcome,
@@ -45,6 +49,7 @@ import {
 } from '@/backend/execution/flow/handlers/contextWindowFit';
 import { antigravityModelTakesEffort, isAntigravityEffort } from '@/shared/types/model/antigravityEffort';
 import { ANTIGRAVITY_RUN_WAIT_STATUS } from '@/shared/types/model/antigravitySignIn';
+import { ANTIGRAVITY_RESTART_STATUS } from '@/shared/types/model/antigravityProblems';
 import { assertAntigravitySignInUse, antigravitySignInWorked, outsideAppSignInError, withAntigravitySignInRun } from './antigravitySignIn';
 import { modelCallerOf } from './modelCaller';
 import { createRecordedAt } from './recordedAt';
@@ -158,7 +163,6 @@ export class AntigravityCliAdapter implements CompletionAdapter {
     const abortController = new AbortController();
     const maxTurns = Number.isFinite(input.maxTurns) && (input.maxTurns ?? 0) > 0
       ? Math.floor(input.maxTurns!) : DEFAULT_AGENTIC_MAX_TURNS;
-    const deadlineAt = Date.now() + ANTIGRAVITY_STARTUP_TIMEOUT_MS;
     const closingTools = new AbortController();
     const toolSignal = AbortSignal.any([abortController.signal, closingTools.signal]);
     const awaitTool = <T>(task: () => Promise<T>): Promise<T> => new Promise((resolve, reject) => {
@@ -207,7 +211,8 @@ export class AntigravityCliAdapter implements CompletionAdapter {
     };
     const recordSteeringMessage = (message: FlujoChatMessage): void => {
       // Preserve the id chosen by the inject route so the durable/live copy
-      // reconciles the optimistic user bubble.
+      // reconciles the optimistic user bubble. A restart can deliver it again.
+      if (transcript.some(({ id }) => id === message.id)) return;
       transcript.push(message);
       onTranscriptMessage?.(message);
     };
@@ -585,12 +590,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
         }
         activeToolCount++;
         try {
-          if (++bridgeDispatches > maxTurns) {
-            fatalError = new Error('Antigravity CLI exceeded the FLUJO tool dispatch budget.');
-            abortController.abort();
-            stopTurn(fatalError);
-            throw fatalError;
-          }
+          bridgeDispatches++;
           return antigravityBridgeResult(await tool.handler(args));
         } catch (error) {
           // The HTTP bridge converts thrown failures to MCP errors. Keep a lost
@@ -688,6 +688,13 @@ export class AntigravityCliAdapter implements CompletionAdapter {
     /** The saved checkpoint still names the leased conversation: it was not cleared for this turn's prompt. */
     let checkpointKept = true;
     let outcome: AntigravityTurnOutcome | undefined;
+    const restarts = new AntigravityRestarts();
+    const rounds = new AntigravityRounds(maxTurns);
+    const refusedByGoogle = (error: unknown): boolean => isAntigravityProblem(error) && error.code === 'request_rejected';
+    let refused = false;
+    /** Usage of the sessions that failed before the run went on; a failed session may not have told any. */
+    const earlierUsage: Usage[] = [];
+    let earlierUsageComplete = true;
     const runMessages: OpenAI.ChatCompletionMessageParam[] = [...messages];
     const ephemeralTailCount = Math.min(runMessages.length, Math.max(0, Math.floor(input.ephemeralTailCount ?? 0)));
     const durableMessages = ephemeralTailCount > 0 ? runMessages.slice(0, -ephemeralTailCount) : runMessages;
@@ -718,6 +725,82 @@ export class AntigravityCliAdapter implements CompletionAdapter {
         return undefined;
       }
     };
+    const promptFor = async (continued: boolean, continueNote: string | undefined): Promise<{ prompt: string; wireMessages: OpenAI.ChatCompletionMessageParam[] }> => {
+      let wireMessages: OpenAI.ChatCompletionMessageParam[] = continueNote
+        ? [...runMessages, ...transcript as OpenAI.ChatCompletionMessageParam[], { role: 'user', content: continueNote }]
+        : resume && continued ? [...resume.delta, ...ephemeralTail] : runMessages;
+      let effectiveMarkers = runResourceMarkers;
+      // Safety net when a fresh session (or a failed resume fallback whose
+      // providerWire preflight was skipped) would exceed agy's safe prompt budget.
+      if (!continued) {
+        const toolGuideChars = antigravityToolGuide(toolDefinitions).length;
+        let refit = refitAntigravityMessagesForInputLimit(wireMessages, {
+          resourceMarkers: effectiveMarkers,
+          toolGuideChars,
+        });
+        if (refit.capacityExceeded && conversationId) {
+          effectiveMarkers = await captureOversizedToolResultsForRefit(
+            conversationId,
+            wireMessages,
+            effectiveMarkers,
+            nodeId,
+          );
+          const captured = compactForWire(wireMessages, {
+            resourceMarkers: effectiveMarkers,
+            canUseTools: true,
+            compactRecentToolResults: true,
+            allowLossyTruncation: false,
+            toolResultHeadChars: OVERFLOW_TOOL_RESULT_HEAD_CHARS,
+          });
+          refit = refitAntigravityMessagesForInputLimit(captured, {
+            resourceMarkers: effectiveMarkers,
+            toolGuideChars,
+          });
+        }
+        if (refit.capacityExceeded) throw new AntigravityInputLimitError(refit.finalCharacters);
+        if (refit.compacted) {
+          wireMessages = refit.messages;
+          log.warn('Refitted Antigravity CLI full-history prompt inside adapter fallback', {
+            conversationId,
+            nodeId,
+            beforeCharacters: refit.originalCharacters,
+            afterCharacters: refit.finalCharacters,
+            omitted: refit.omitted,
+          });
+        }
+      }
+      const normalized = normalizeMessageInput(wireMessages, effectiveMarkers);
+      // A continued session already holds the tool list from its first prompt.
+      const prompt = frameAntigravityPrompt([
+        normalized.systemPrompt ? `<system_instructions>\n${normalized.systemPrompt}\n</system_instructions>` : '',
+        continued ? '' : antigravityToolGuide(toolDefinitions), normalized.text,
+      ].filter(Boolean).join('\n\n'));
+      return { prompt, wireMessages };
+    };
+    const restartAllowed = (): boolean => !fatalError && !abortController.signal.aborted && !endSpawning
+      && !handoffCalls.length && !endedByCaller && !shouldEndAgenticTurn?.();
+    /** The failed session is closed; a tool that still runs finishes first, so the new session learns its result. */
+    const leaveFailedSession = async (error: unknown): Promise<void> => {
+      log.warn('Antigravity failed in the middle of a run; FLUJO goes on in a new session', {
+        conversationId, nodeId, code: isAntigravityProblem(error) ? error.code : undefined, reason: error instanceof Error ? error.message : undefined, toolCalls: bridgeDispatches,
+      });
+      const failed = activeTurn;
+      activeTurn = undefined;
+      outcome = undefined;
+      input.onSessionEvent?.({ kind: ANTIGRAVITY_RESTART_STATUS, state: 'restarting' });
+      await waitForTools();
+      flushText();
+      settlePendingTools('tool cancelled');
+      earlierUsage.push(...failed?.usage ?? []);
+      if (failed?.prompted && !failed.usage.length) earlierUsageComplete = false;
+      const failedLease = lease;
+      lease = undefined;
+      await failedLease?.release(false, { refused: refusedByGoogle(error) });
+    };
+    const pauseBeforeRestart = async (ms: number): Promise<void> => {
+      await delay(ms, undefined, { signal: abortController.signal }).catch(() => { throw antigravityAbortError(); });
+      input.onSessionEvent?.({ kind: ANTIGRAVITY_RESTART_STATUS, state: 'started' });
+    };
     try {
       if (abortController.signal.aborted) throw antigravityAbortError();
       if (shouldEndAgenticTurn?.()) endedByCaller = true;
@@ -725,104 +808,70 @@ export class AntigravityCliAdapter implements CompletionAdapter {
         const opened = sessionPrefix ? await openCheckpoint(sessionPrefix) : undefined;
         session = opened?.session;
         resume = opened?.resume;
-        lease = await leaseAntigravitySession({
-          profile, apiKey, ...(resume ? { resumeId: resume.acpSessionId } : {}), tools: toolDefinitions,
-          model: model.name, ...(effort ? { effort } : {}), signal: abortController.signal, deadlineAt,
-        });
-        if (resume && !lease.continued) log.warn('Antigravity CLI could not reopen the saved conversation; sending the full conversation');
-        let wireMessages: OpenAI.ChatCompletionMessageParam[] = resume && lease.continued
-          ? [...resume.delta, ...ephemeralTail]
-          : runMessages;
-        let effectiveMarkers = runResourceMarkers;
-        // Safety net when a fresh session (or a failed resume fallback whose
-        // providerWire preflight was skipped) would exceed agy's safe prompt budget.
-        if (!lease.continued) {
-          const toolGuideChars = antigravityToolGuide(toolDefinitions).length;
-          let refit = refitAntigravityMessagesForInputLimit(wireMessages, {
-            resourceMarkers: effectiveMarkers,
-            toolGuideChars,
-          });
-          if (refit.capacityExceeded && conversationId) {
-            effectiveMarkers = await captureOversizedToolResultsForRefit(
-              conversationId,
-              wireMessages,
-              effectiveMarkers,
-              nodeId,
-            );
-            const captured = compactForWire(wireMessages, {
-              resourceMarkers: effectiveMarkers,
-              canUseTools: true,
-              compactRecentToolResults: true,
-              allowLossyTruncation: false,
-              toolResultHeadChars: OVERFLOW_TOOL_RESULT_HEAD_CHARS,
+        for (let continueNote: string | undefined; ;) {
+          const dispatchesBefore = bridgeDispatches;
+          try {
+            lease = await leaseAntigravitySession({
+              profile, apiKey, ...(resume && !continueNote ? { resumeId: resume.acpSessionId } : {}), tools: toolDefinitions,
+              model: model.name, ...(effort ? { effort } : {}), signal: abortController.signal,
+              deadlineAt: Date.now() + ANTIGRAVITY_STARTUP_TIMEOUT_MS,
             });
-            refit = refitAntigravityMessagesForInputLimit(captured, {
-              resourceMarkers: effectiveMarkers,
-              toolGuideChars,
+            if (resume && !continueNote && !lease.continued) log.warn('Antigravity CLI could not reopen the saved conversation; sending the full conversation');
+            const { prompt, wireMessages } = await promptFor(lease.continued, continueNote);
+            const turn = new AntigravityAcpTurn({
+              lease, account: !apiKey, rounds,
+              tools: new Map(bridgeTools.map(tool => [tool.name, tool.handler])), onText, onToolBoundary,
             });
-          }
-          if (refit.capacityExceeded) throw new AntigravityInputLimitError(refit.finalCharacters);
-          if (refit.compacted) {
-            wireMessages = refit.messages;
-            log.warn('Refitted Antigravity CLI full-history prompt inside adapter fallback', {
-              conversationId,
-              nodeId,
-              beforeCharacters: refit.originalCharacters,
-              afterCharacters: refit.finalCharacters,
-              omitted: refit.omitted,
+            activeTurn = turn;
+            outcome = await observeSdkRequest(input, {
+              adapter: 'antigravity-cli', operation: 'agy acp session/prompt',
+              request: { model: model.name, ...(effort ? { effort } : {}), prompt, maxTurns,
+                conversation: lease.continued ? 'resumed' : 'new', tools: toolDefinitions },
+              wireMessages: [...wireMessages],
+            }, async () => {
+              if (abortController.signal.aborted) turn.cancel();
+              // Forget right before prompting: a turn cut by a crash is never resumed, and a turn that never started keeps it.
+              if (session && !abortController.signal.aborted) {
+                checkpointKept = false;
+                await session.forget().catch(() => log.warn('Antigravity session checkpoint could not be cleared; a cut turn is still never resumed'));
+              }
+              return turn.run(prompt);
             });
-          }
-        }
-        const normalized = normalizeMessageInput(wireMessages, effectiveMarkers);
-        // A continued session already holds the tool list from its first prompt.
-        const prompt = frameAntigravityPrompt([
-          normalized.systemPrompt ? `<system_instructions>\n${normalized.systemPrompt}\n</system_instructions>` : '',
-          lease.continued ? '' : antigravityToolGuide(toolDefinitions), normalized.text,
-        ].filter(Boolean).join('\n\n'));
-        const turn = new AntigravityAcpTurn({
-          lease, account: !apiKey, maxSteps: maxTurns * 8 + 16,
-          tools: new Map(bridgeTools.map(tool => [tool.name, tool.handler])), onText, onToolBoundary,
-        });
-        activeTurn = turn;
-        try {
-          outcome = await observeSdkRequest(input, {
-            adapter: 'antigravity-cli', operation: 'agy acp session/prompt',
-            request: { model: model.name, ...(effort ? { effort } : {}), prompt, toolDispatchBudget: maxTurns, stepBudget: maxTurns * 8 + 16,
-              conversation: lease.continued ? 'resumed' : 'new', tools: toolDefinitions },
-            wireMessages: [...wireMessages],
-          }, async () => {
-            if (abortController.signal.aborted) turn.cancel();
-            // Forget right before prompting: a turn cut by a crash is never resumed, and a turn that never started keeps it.
-            if (session && !abortController.signal.aborted) {
-              checkpointKept = false;
-              await session.forget().catch(() => log.warn('Antigravity session checkpoint could not be cleared; a cut turn is still never resumed'));
+            if (activeToolCount) throw new Error('Antigravity CLI ended before pending FLUJO tools completed.');
+            if (fatalError) throw fatalError;
+            if (abortController.signal.aborted) throw antigravityAbortError();
+            if (outcome.stopReason === 'cancelled' && !endedByCaller && !endSpawning && !handoffCalls.length) {
+              throw antigravityProblem('agy_stopped');
             }
-            return turn.run(prompt);
-          });
-          if (activeToolCount) throw new Error('Antigravity CLI ended before pending FLUJO tools completed.');
-          if (fatalError) throw fatalError;
-          if (abortController.signal.aborted) throw antigravityAbortError();
-          if (outcome.stopReason === 'cancelled' && !endedByCaller && !endSpawning && !handoffCalls.length) {
-            throw antigravityProblem('agy_stopped');
+            if (!producedAssistantOutput && bridgeDispatches === 0 && !handoffCalls.length && !endedByCaller) {
+              throw new Error('Antigravity CLI failed to complete a valid response: no assistant output or tool dispatch was returned.');
+            }
+            break;
+          } catch (error) {
+            const wait = restartAllowed() ? restarts.next(error, bridgeDispatches > dispatchesBefore) : undefined;
+            if (wait !== undefined) {
+              await leaveFailedSession(error);
+              continueNote = antigravityContinueNote(error);
+              await pauseBeforeRestart(wait);
+              continue;
+            }
+            closingTools.abort();
+            refused = refusedByGoogle(error);
+            if (fatalError) throw fatalError;
+            if (abortController.signal.aborted) throw antigravityAbortError();
+            // Plain handoffs need normal native finalization. Keep protocol,
+            // deadline and provider failures instead of masking them as the
+            // intentional cancel used by parallel spawn routing.
+            if (finalizingPlainHandoff && !endedByCaller) throw error;
+            if (!endSpawning && !handoffCalls.length && !endedByCaller) throw error;
+            outcome = undefined;
+            break;
           }
-          if (!producedAssistantOutput && bridgeDispatches === 0 && !handoffCalls.length && !endedByCaller) {
-            throw new Error('Antigravity CLI failed to complete a valid response: no assistant output or tool dispatch was returned.');
-          }
-        } catch (error) {
-          closingTools.abort();
-          if (fatalError) throw fatalError;
-          if (abortController.signal.aborted) throw antigravityAbortError();
-          // Plain handoffs need normal native finalization. Keep protocol,
-          // deadline and provider failures instead of masking them as the
-          // intentional cancel used by parallel spawn routing.
-          if (finalizingPlainHandoff && !endedByCaller) throw error;
-          if (!endSpawning && !handoffCalls.length && !endedByCaller) throw error;
-          outcome = undefined;
-        } finally {
-          await waitForTools();
-          flushText();
-          settlePendingTools('tool cancelled');
         }
+        await waitForTools();
+        flushText();
+        settlePendingTools('tool cancelled');
+        if (!lease) throw antigravityProblem('agy_stopped');
         const cleanEnd = (!endSpawning && !handoffCalls.length)
           || (finalizingPlainHandoff && handoffCalls.length === 1 && !rejectedPostHandoffTool);
         if (session && outcome?.stopReason === 'end_turn' && !endedByCaller && cleanEnd && !fatalError) {
@@ -850,7 +899,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
       // A continued session that never got this turn's prompt, and that agy left alone, still holds exactly the
       // conversation its kept checkpoint names.
       const untouched = Boolean(lease?.continued) && checkpointKept && !activeTurn?.prompted && !activeTurn?.failure && !fatalError;
-      try { await lease?.release(keepLease || untouched); } finally { await session?.release(); }
+      try { await lease?.release(keepLease || untouched, { refused }); } finally { await session?.release(); }
     }
     if (fatalError) throw fatalError;
     if (abortController.signal.aborted) throw antigravityAbortError();
@@ -859,9 +908,10 @@ export class AntigravityCliAdapter implements CompletionAdapter {
       function: { name: handoff.name, arguments: JSON.stringify(handoff.args) },
     })) : undefined;
     if (finalToolCalls) recordMessage({ role: 'assistant', content: null, tool_calls: finalToolCalls });
-    const reported = (outcome?.usage ?? []).map(reportedAntigravityCounters);
-    const mapped = (outcome?.usage ?? []).map(mapAntigravityUsage);
-    const usageKnown = Boolean(outcome?.usageComplete) && mapped.every(Boolean);
+    const usages = [...earlierUsage, ...outcome?.usage ?? []];
+    const reported = usages.map(reportedAntigravityCounters);
+    const mapped = usages.map(mapAntigravityUsage);
+    const usageKnown = Boolean(outcome?.usageComplete) && earlierUsageComplete && mapped.every(Boolean);
     const usage = mapped.reduce<OpenAI.CompletionUsage>((sum, each) => ({
       prompt_tokens: sum.prompt_tokens + (each?.prompt_tokens ?? 0),
       completion_tokens: sum.completion_tokens + (each?.completion_tokens ?? 0),

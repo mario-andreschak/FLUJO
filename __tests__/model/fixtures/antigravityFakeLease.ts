@@ -31,6 +31,8 @@ export function fakeAntigravityLease(options: OpenAntigravitySessionOptions, scr
   const cancelSignal = new Promise<void>(resolve => { cancelled = resolve; });
   const prompts: string[] = [];
   const releases: boolean[] = [];
+  /** One entry per release that told agy's record of a refused request has to stay. */
+  const refusals: true[] = [];
   const lease = {
     sessionId: extra.sessionId ?? '0b45fc7f-877f-4ca3-9c11-d6ee04524da8', profile: options.profile, continued: extra.continued ?? false,
     models: undefined, agentVersion: '1.5.22', toolNames: new Set(options.tools.map(tool => tool.name)),
@@ -50,10 +52,10 @@ export function fakeAntigravityLease(options: OpenAntigravitySessionOptions, scr
       });
     },
     cancel: async () => { cancelled(); },
-    release: async (keep: boolean) => { releases.push(keep); },
+    release: async (keep: boolean, options?: { refused?: boolean }) => { releases.push(keep); if (options?.refused) refusals.push(options.refused); },
     abandon: async () => { releases.push(false); },
   } satisfies AntigravityLease;
   /** The turn's handlers once it bound the lease, so a test can act as agy before the prompt. */
   const bound = () => binding;
-  return { lease, prompts, releases, bound };
+  return { lease, prompts, releases, refusals, bound };
 }

@@ -87,6 +87,7 @@ import { isStreamedAssistantProse, removeFailedStreamedAssistantProse } from './
 import { buildRunResourceMarkers, isContextOverflowError } from './contextWindowFit';
 import { extractProviderErrorDetails, shapeCompletionError } from './providerErrorShape';
 import type { GenerateCompletionOptions } from './modelCompletionContract';
+import { contextCompactionStatus } from '@/shared/types/contextCompaction';
 import { applyWireCompactionResult, compactWireProjection, probeCliSessionResume } from './wireCompaction';
 import { buildSelfOrchestratedToolExecutors } from './selfOrchestratedToolExecutors';
 import { createLiveModelProjection } from './liveModelProjection';
@@ -357,7 +358,6 @@ export class ModelHandler {
       emit, conversationId, nodeId, durableContext, executionAuthority: input.executionAuthority,
     });
     const { liveMessageIds, onTranscriptMessage, onModelDelta, onToolProgress } = live;
-    const enqueueLiveProjection = live.enqueue;
     const finishLiveProjection = live.finish;
     const flushLiveProjection = live.flush;
 
@@ -399,6 +399,7 @@ export class ModelHandler {
     const { antigravityMayResume, claudeMayResume, cliSessionMayResume } = await probeCliSessionResume({
       sessionResume, conversationId, nodeId, modelAdapter, projectedMessages, codexSession,
     });
+    const onSessionEvent = live.modelStatusSink({ nodeId, nodeName }, shouldAbort);
     const compaction = (input.executionExtensionContext || cliSessionMayResume) ? undefined : await ModelHandler.maybeCompactWire(
       projectedMessages,
       conversationId,
@@ -413,6 +414,7 @@ export class ModelHandler {
       tools,
       input.modelCatalogAdmission,
       shouldAbort,
+      active => onSessionEvent(contextCompactionStatus(active)),
     );
     const { effectiveMessages, effectiveModelInput } = applyWireCompactionResult({
       projectedMessages, compaction, modelInputForArchive: input.modelInputForArchive,
@@ -452,13 +454,7 @@ export class ModelHandler {
       claudeMayResume,
       ephemeralWireMessages,
       systemPromptPolicy: input.systemPromptPolicy, guidanceLevel: input.guidanceLevel,
-      onSessionEvent: event => {
-        if (!live.isAccepting() || (event.kind !== 'accounting' && shouldAbort?.())) return;
-        enqueueLiveProjection(async () => {
-          await input.executionAuthority?.assertCurrent();
-          emit?.({ type: 'model:status', node: { nodeId, nodeName }, ...event });
-        });
-      },
+      onSessionEvent,
       onFinalWire,
       archiveModelTurns: input.archiveModelTurns,
       canonicalMessages: messages,

@@ -476,6 +476,7 @@ describe('Stage 1 -> Stage 2 -> Stage 3 end-to-end wireCompaction orchestration'
       success: false,
       error: { type: 'model', code: 'rate_limit', message: '429 Too Many Requests' },
     });
+    const onCompacting = jest.fn();
     const result = await compactWireProjection(
       { generateCompletion, isConversationCancelled: () => false },
       history,
@@ -485,7 +486,10 @@ describe('Stage 1 -> Stage 2 -> Stage 3 end-to-end wireCompaction orchestration'
       { id: 'model-1', name: 'openrouter/free', provider: 'openrouter', adapter: 'openai', compactionThreshold: 6_000 },
       undefined,
       { compactionKeepTokens: 1_000 },
+      {}, undefined, undefined, undefined, onCompacting,
     );
+    // The chat shows its spinner once, and drops it also when the summary failed.
+    expect(onCompacting.mock.calls).toEqual([[true], [false]]);
 
     expect(result).not.toBeNull();
     expect(generateCompletion).toHaveBeenCalled();

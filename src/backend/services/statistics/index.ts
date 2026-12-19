@@ -298,11 +298,13 @@ export async function credentialFingerprint(credential: string | undefined | nul
 }
 
 export function classifyStatisticsError(value: unknown): StatisticsErrorClass {
-  const code = typeof value === 'object' && value !== null
-    ? String((value as { code?: unknown; type?: unknown }).code ?? (value as { type?: unknown }).type ?? '')
-    : '';
-  const name = value instanceof Error ? value.name : '';
-  const text = `${code} ${name}`.toLowerCase();
+  const { code, type } = (typeof value === 'object' && value !== null ? value : {}) as { code?: unknown; type?: unknown };
+  const byCode = statisticsErrorClassOf(`${code ?? type ?? ''} ${value instanceof Error ? value.name : ''}`);
+  return byCode === 'unknown' && code != null && type != null ? statisticsErrorClassOf(String(type)) : byCode;
+}
+
+function statisticsErrorClassOf(raw: string): StatisticsErrorClass {
+  const text = raw.toLowerCase();
   if (/cancel|abort/.test(text)) return 'cancelled';
   if (/401|authenticat|api_key/.test(text)) return 'authentication';
   if (/403|permission|authoriz/.test(text)) return 'authorization';

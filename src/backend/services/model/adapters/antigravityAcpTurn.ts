@@ -1,6 +1,7 @@
 import type OpenAI from 'openai';
 import type { PromptResponse, RequestPermissionResponse, StopReason, Usage } from '@agentclientprotocol/sdk/unstable';
 import type { BridgeTool } from './codexToolBridge';
+import { antigravityRoundsUsedUp, type AntigravityRounds } from './antigravityRounds';
 import type { AgyMcpTarget, AgyPermissionRequest, AgySessionUpdate } from './antigravityAcpConnection';
 import { markAntigravitySignInRequired, type AntigravityLease } from './antigravityAcpPool';
 import {
@@ -106,8 +107,8 @@ export function reportedAntigravityCounters(usage: Usage): Record<string, number
 export interface AntigravityTurnOptions {
   lease: AntigravityLease;
   account: boolean;
-  /** Distinct tool events allowed in this turn. */
-  maxSteps: number;
+  /** The step's rounds so far; shared by the sessions of one run. */
+  rounds: AntigravityRounds;
   tools: ReadonlyMap<string, BridgeTool['handler']>;
   onText(delta: string): void;
   /** A tool starts: finish the text before it. */
@@ -145,6 +146,8 @@ export class AntigravityAcpTurn {
   private readonly abandoned: Promise<never>;
   private running = false;
   private sent = false;
+  /** Usage of every prompt reply so far that carried it, also when the turn then failed. */
+  readonly usage: Usage[] = [];
 
   constructor(private readonly options: AntigravityTurnOptions) {
     this.abandoned = new Promise<never>((_, reject) => { this.abandonedReject = reject; });
@@ -225,7 +228,7 @@ export class AntigravityAcpTurn {
     // Stopped before the prompt went out: agy is never asked.
     if (this.cancelling) return { stopReason: 'cancelled', usage: [], usageComplete: true, cancelledByFlujo: true };
     this.running = true;
-    const usage: Usage[] = [];
+    const { usage } = this;
     let usageComplete = true;
     let last: PromptResponse | undefined;
     try {
@@ -281,7 +284,11 @@ export class AntigravityAcpTurn {
 
   private onUpdate(update: AgySessionUpdate): void {
     switch (update.sessionUpdate) {
+      case 'usage_update':
+        this.options.rounds.answered();
+        return;
       case 'agent_message_chunk': {
+        this.options.rounds.answered();
         const text = update.content?.type === 'text' ? update.content.text ?? '' : '';
         if (!text) return;
         if (this.inNotice || isAgentNotice(text)) {
@@ -320,8 +327,8 @@ export class AntigravityAcpTurn {
     }
     if (update.toolCallId && !this.seenTools.has(update.toolCallId)) {
       this.seenTools.add(update.toolCallId);
-      if (this.seenTools.size > this.options.maxSteps) {
-        this.fail(new Error('Antigravity CLI exceeded the FLUJO execution step budget.'));
+      if (!this.options.rounds.toolCalled()) {
+        this.fail(antigravityRoundsUsedUp());
         return;
       }
     }

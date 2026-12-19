@@ -128,7 +128,7 @@ import {
   type McpSkillSelection,
 } from '@/shared/types/mcp';
 import type { ModelTurnIndexEntry } from '@/shared/types/modelTurn';
-import { ANTIGRAVITY_RUN_WAIT_STATUS } from '@/shared/types/model/antigravitySignIn';
+import ModelStatusLine, { modelStatusLine, type ModelStatusLineState } from './ModelStatusLine';
 import { ModelTurnDetailCache } from './modelTurnDetailCache';
 import { isModelTurnInspection, type ModelTurnView } from '@/frontend/services/chat/modelTurnInspection';
 import {
@@ -895,7 +895,7 @@ const Chat: React.FC = () => {
   const [retryWait, setRetryWait] = useState<
     { conversationId: string; attempt: number; maxAttempts?: number; retryAt: number } | null
   >(null);
-  const [sdkStatus, setSdkStatus] = useState<{ conversationId: string; text: string } | null>(null);
+  const [sdkStatus, setSdkStatus] = useState<ModelStatusLineState | null>(null);
   // Live node/resource activity (Tier 3): which nodes/artifacts the run is
   // touching RIGHT NOW, for canvas highlighting in the debugger. Entries decay
   // by age (LIVE_HIGHLIGHT_TTL_MS); pruned on each event application.
@@ -2263,12 +2263,7 @@ const Chat: React.FC = () => {
         break;
       case 'model:status': {
         if (event.depth || event.laneIndex !== undefined) break;
-        const text = event.state === 'requires_action' ? t('chat.sdk.requiresAction')
-          : event.state === 'compacting' ? t('chat.sdk.compacting')
-          : event.kind === 'api_retry' ? t('chat.sdk.retry', { attempt: event.attempt ?? 1 })
-          : event.kind === 'rate_limit_event' && event.state === 'rejected' ? t('chat.sdk.rateLimit')
-          : event.kind === ANTIGRAVITY_RUN_WAIT_STATUS && event.state === 'waiting' ? t('chat.sdk.antigravityWait') : null;
-        setSdkStatus(text ? { conversationId: event.conversationId, text } : null);
+        setSdkStatus(modelStatusLine(event, t));
         touch({});
         break;
       }
@@ -5988,9 +5983,7 @@ const Chat: React.FC = () => {
               )}
 
               {sdkStatus?.conversationId === currentConversationId && (viewedConversationRunning || viewedConversationAwaitingApproval) && (
-                <Typography role="status" aria-live="polite" variant="body2" sx={{ px: 2, py: 1 }}>
-                  {sdkStatus.text}
-                </Typography>
+                <ModelStatusLine status={sdkStatus} />
               )}
               {/* Live execution indicator (progress, active node, tokens, stop).
                   Shown whenever the VIEWED conversation is running — including

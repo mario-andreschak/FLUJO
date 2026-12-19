@@ -14,6 +14,12 @@ export const ANTIGRAVITY_PROBLEM_CODES = [
 
 export type AntigravityProblemCode = typeof ANTIGRAVITY_PROBLEM_CODES[number];
 
+/**
+ * The `model:status` kind of a run that goes on in a new Antigravity session
+ * after an error: state `restarting` while it waits, `started` once it runs.
+ */
+export const ANTIGRAVITY_RESTART_STATUS = 'antigravity_restart';
+
 /** The oldest agy FLUJO runs; newer 1.x releases work too. */
 export const ANTIGRAVITY_MINIMUM_VERSION = '1.5.22';
 
