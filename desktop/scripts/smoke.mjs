@@ -108,13 +108,19 @@ try {
   const records = (await readdir(instances)).filter((name) => name.endsWith('.json'));
   const { pid } = JSON.parse(await readFile(path.join(instances, records[0]), 'utf8'));
   const url = page.url();
+  // The connection above does not learn about windows opened later, the list of the app itself does.
+  const visible = async () => {
+    const windows = await (await fetch(`http://127.0.0.1:${debugging}/json/list`)).json();
+    if (!windows.some((one) => one.type === 'page' && one.url.startsWith(new URL(url).origin))) return false;
+    return page.isClosed() || (await page.evaluate(() => document.visibilityState)) === 'visible';
+  };
   if (process.platform === 'win32') {
     // The same message a click on the window's X sends.
     execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `if (-not (Get-Process -Id ${app.child.pid}).CloseMainWindow()) { exit 1 }`], { stdio: 'inherit' });
-    await until('the window to hide', 20, async () => (await page.evaluate(() => document.visibilityState)) === 'hidden');
+    await until('the window to hide', 20, async () => !(await visible()));
   } else {
     await page.evaluate(() => window.close()).catch(() => {});
-    await until('the window to close', 20, () => page.isClosed() || page.evaluate(() => document.visibilityState === 'hidden'));
+    await until('the window to close', 20, async () => !(await visible()));
   }
   alive();
   if (!(await fetch(url)).ok) throw new Error('FLUJO stopped with its window.');
@@ -122,10 +128,7 @@ try {
 
   const second = await within(start().ended, 60, 'a second start to hand over');
   if (second.code !== 0) throw new Error(`The second start ended with ${JSON.stringify(second)}`);
-  await until('the window to come back', 30, async () => {
-    const shown = pages().find((one) => one.url().startsWith(new URL(url).origin));
-    return shown && (await shown.evaluate(() => document.visibilityState)) === 'visible';
-  });
+  await until('the window to come back', 30, visible);
   step('a second start brings the window back');
 
   const quitting = Date.now();
