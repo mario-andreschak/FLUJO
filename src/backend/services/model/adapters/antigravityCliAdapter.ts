@@ -35,6 +35,14 @@ import {
   antigravityHistoryHash, antigravitySessionPrefix, countLeadingSystemMessages, findAntigravityResume, openAntigravitySession,
   type AntigravityResume, type AntigravitySession,
 } from './antigravityAcpSession';
+import {
+  AntigravityInputLimitError, refitAntigravityMessagesForInputLimit,
+} from './antigravityInputCompaction';
+import { compactForWire } from '@/backend/execution/flow/handlers/compactForWire';
+import {
+  captureOversizedToolResultsForRefit,
+  OVERFLOW_TOOL_RESULT_HEAD_CHARS,
+} from '@/backend/execution/flow/handlers/contextWindowFit';
 import { antigravityModelTakesEffort, isAntigravityEffort } from '@/shared/types/model/antigravityEffort';
 import { ANTIGRAVITY_RUN_WAIT_STATUS } from '@/shared/types/model/antigravitySignIn';
 import { assertAntigravitySignInUse, antigravitySignInWorked, outsideAppSignInError, withAntigravitySignInRun } from './antigravitySignIn';
@@ -251,6 +259,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
     const handoffCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
     let endSpawning = false;
     let finalizingPlainHandoff = false;
+    let rejectedPostHandoffTool = false;
 
     // Approval gate, applied inside every bridge handler before dispatch. The
     // caller has already recorded the assistant(tool_call), so a pending card is
@@ -565,7 +574,10 @@ export class AntigravityCliAdapter implements CompletionAdapter {
       ...tool,
       handler: async args => {
         flushText();
-        if (endSpawning || toolSignal.aborted || shouldEndAgenticTurn?.()) return endedToolResult();
+        if (endSpawning || toolSignal.aborted || shouldEndAgenticTurn?.()) {
+          if (finalizingPlainHandoff) rejectedPostHandoffTool = true;
+          return endedToolResult();
+        }
         if (handoffCalls.length && !isHandoffName(tool.name)) {
           endSpawning = true;
           stopTurn();
@@ -677,9 +689,12 @@ export class AntigravityCliAdapter implements CompletionAdapter {
     let checkpointKept = true;
     let outcome: AntigravityTurnOutcome | undefined;
     const runMessages: OpenAI.ChatCompletionMessageParam[] = [...messages];
+    const ephemeralTailCount = Math.min(runMessages.length, Math.max(0, Math.floor(input.ephemeralTailCount ?? 0)));
+    const durableMessages = ephemeralTailCount > 0 ? runMessages.slice(0, -ephemeralTailCount) : runMessages;
+    const ephemeralTail = ephemeralTailCount > 0 ? runMessages.slice(-ephemeralTailCount) : [];
     // Session continuity keeps one ACP session per conversation node. Any
     // change to what that session was built from sends the whole conversation.
-    const leadingSystemMessageCount = countLeadingSystemMessages(messages);
+    const leadingSystemMessageCount = countLeadingSystemMessages(durableMessages);
     const effort = antigravityModelTakesEffort(model.name) && isAntigravityEffort(model.reasoningEffort) ? model.reasoningEffort : undefined;
     const sessionPrefix = sessionResume && conversationId && nodeId ? antigravitySessionPrefix({
       systemPrompt: fullInput.systemPrompt ?? '', model: model.name, effort: effort ?? null, maxTurns,
@@ -694,8 +709,8 @@ export class AntigravityCliAdapter implements CompletionAdapter {
       try {
         opened = await openAntigravitySession(conversationId!, nodeId!);
         if (!opened) return undefined;
-        let found = findAntigravityResume(opened.record, { prefixHash, profileId: profile.id, messages, leadingSystemMessageCount });
-        if (found && !normalizeMessageInput(found.delta, runResourceMarkers).text.trim()) found = undefined;
+        let found = findAntigravityResume(opened.record, { prefixHash, profileId: profile.id, messages: durableMessages, leadingSystemMessageCount });
+        if (found && !normalizeMessageInput([...found.delta, ...ephemeralTail], runResourceMarkers).text.trim()) found = undefined;
         return { session: opened, ...(found ? { resume: found } : {}) };
       } catch {
         await opened?.release().catch(() => {});
@@ -715,8 +730,50 @@ export class AntigravityCliAdapter implements CompletionAdapter {
           model: model.name, ...(effort ? { effort } : {}), signal: abortController.signal, deadlineAt,
         });
         if (resume && !lease.continued) log.warn('Antigravity CLI could not reopen the saved conversation; sending the full conversation');
-        const wireMessages = resume && lease.continued ? resume.delta : runMessages;
-        const normalized = normalizeMessageInput(wireMessages, runResourceMarkers);
+        let wireMessages: OpenAI.ChatCompletionMessageParam[] = resume && lease.continued
+          ? [...resume.delta, ...ephemeralTail]
+          : runMessages;
+        let effectiveMarkers = runResourceMarkers;
+        // Safety net when a fresh session (or a failed resume fallback whose
+        // providerWire preflight was skipped) would exceed agy's safe prompt budget.
+        if (!lease.continued) {
+          const toolGuideChars = antigravityToolGuide(toolDefinitions).length;
+          let refit = refitAntigravityMessagesForInputLimit(wireMessages, {
+            resourceMarkers: effectiveMarkers,
+            toolGuideChars,
+          });
+          if (refit.capacityExceeded && conversationId) {
+            effectiveMarkers = await captureOversizedToolResultsForRefit(
+              conversationId,
+              wireMessages,
+              effectiveMarkers,
+              nodeId,
+            );
+            const captured = compactForWire(wireMessages, {
+              resourceMarkers: effectiveMarkers,
+              canUseTools: true,
+              compactRecentToolResults: true,
+              allowLossyTruncation: false,
+              toolResultHeadChars: OVERFLOW_TOOL_RESULT_HEAD_CHARS,
+            });
+            refit = refitAntigravityMessagesForInputLimit(captured, {
+              resourceMarkers: effectiveMarkers,
+              toolGuideChars,
+            });
+          }
+          if (refit.capacityExceeded) throw new AntigravityInputLimitError(refit.finalCharacters);
+          if (refit.compacted) {
+            wireMessages = refit.messages;
+            log.warn('Refitted Antigravity CLI full-history prompt inside adapter fallback', {
+              conversationId,
+              nodeId,
+              beforeCharacters: refit.originalCharacters,
+              afterCharacters: refit.finalCharacters,
+              omitted: refit.omitted,
+            });
+          }
+        }
+        const normalized = normalizeMessageInput(wireMessages, effectiveMarkers);
         // A continued session already holds the tool list from its first prompt.
         const prompt = frameAntigravityPrompt([
           normalized.systemPrompt ? `<system_instructions>\n${normalized.systemPrompt}\n</system_instructions>` : '',
@@ -766,12 +823,14 @@ export class AntigravityCliAdapter implements CompletionAdapter {
           flushText();
           settlePendingTools('tool cancelled');
         }
-        if (session && outcome?.stopReason === 'end_turn' && !endedByCaller && !endSpawning && !handoffCalls.length && !fatalError) {
+        const cleanEnd = (!endSpawning && !handoffCalls.length)
+          || (finalizingPlainHandoff && handoffCalls.length === 1 && !rejectedPostHandoffTool);
+        if (session && outcome?.stopReason === 'end_turn' && !endedByCaller && cleanEnd && !fatalError) {
           try {
             await session.save({
               profileId: profile.id, acpSessionId: lease.sessionId, prefixHash: sessionPrefix!,
-              seenMessageCount: messages.length + transcript.length, leadingSystemMessageCount,
-              historyHash: antigravityHistoryHash([...messages, ...transcript] as OpenAI.ChatCompletionMessageParam[], leadingSystemMessageCount),
+              seenMessageCount: durableMessages.length + transcript.length, leadingSystemMessageCount,
+              historyHash: antigravityHistoryHash([...durableMessages, ...transcript] as OpenAI.ChatCompletionMessageParam[], leadingSystemMessageCount),
             });
             keepLease = true;
           } catch {

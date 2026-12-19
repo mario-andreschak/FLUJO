@@ -108,8 +108,11 @@ it('shows a list shared with the family, with the todo tool, without the step\'s
   const todos: NonNullable<SharedState['todos']> = [{ id: 'item-1', content: 'Find two sources', status: 'pending', createdAt: 1, updatedAt: 1 }];
   const child = await prepare({}, { todos, familyTodos: true, parentRunId: 'parent-run', parentConversationId: 'parent-conversation' });
   expect((child.availableTools ?? []).map((tool) => tool.name)).toContain('todo');
-  expect(JSON.stringify(child.wireMessages)).toContain('Find two sources');
+  expect(child.wireMessages).toBeUndefined();
+  expect(JSON.stringify(child.ephemeralWireMessages)).toContain('Find two sources');
+  expect(JSON.stringify(child.modelInputForArchive?.wireMessages)).toContain('Find two sources');
   const ownList = await prepare({}, { todos });
   expect((ownList.availableTools ?? []).map((tool) => tool.name)).not.toContain('todo');
   expect(ownList.wireMessages).toBeUndefined();
+  expect(ownList.ephemeralWireMessages).toBeUndefined();
 });

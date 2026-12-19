@@ -810,6 +810,94 @@ describe('discover_capabilities', () => {
     expect(service.listServerTools).toHaveBeenCalledTimes(1);
     expect(service.listServerTools).toHaveBeenCalledWith('github', 'all');
   });
+
+  it('skips disconnected, connecting, auth-required, and errored servers during broad discovery', async () => {
+    flows.loadFlows.mockResolvedValue([]);
+    const service = makeService();
+    service.loadServerConfigs.mockResolvedValue([
+      { name: 'browser', transport: 'stdio', disabled: false },
+      { name: 'sap-idle', transport: 'stdio', disabled: false },
+      { name: 'cal-auth', transport: 'streamable', disabled: false },
+      { name: 'sap-connecting', transport: 'stdio', disabled: false },
+      { name: 'broken-srv', transport: 'stdio', disabled: false },
+      { name: 'slack-idle', transport: 'streamable', disabled: false },
+    ]);
+    service.getServerStatus.mockImplementation(async (name: string) => ({
+      status: {
+        browser: 'connected',
+        'sap-idle': 'disconnected',
+        'cal-auth': 'requires_authentication',
+        'sap-connecting': 'connecting',
+        'broken-srv': 'error',
+        'slack-idle': 'disconnected',
+      }[name] ?? 'unknown',
+    }));
+    service.listServerTools.mockImplementation(async (name: string) => {
+      if (name === 'browser') {
+        return { tools: [{ name: 'slack_preview', description: 'Preview Slack link', inputSchema: {} }] };
+      }
+      if (name === 'slack-idle') {
+        return { tools: [{ name: 'post_message', description: 'Post a Slack message', inputSchema: {} }] };
+      }
+      throw new Error(`Unexpected listServerTools call for ${name}`);
+    });
+
+    const result = await internalCallTool(service, 'discover_capabilities', { query: 'slack' });
+    const payload = JSON.parse(text(result));
+
+    expect(service.listServerTools).toHaveBeenCalledWith('browser', 'all');
+    expect(service.listServerTools).toHaveBeenCalledWith('slack-idle', 'all');
+    expect(service.listServerTools).toHaveBeenCalledTimes(2);
+    expect(payload).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'mcp_tool', server: 'browser', name: 'slack_preview' }),
+      expect.objectContaining({ kind: 'mcp_tool', server: 'slack-idle', name: 'post_message' }),
+    ]));
+    expect(result.structuredContent).toEqual(expect.objectContaining({
+      skippedServers: [
+        { server: 'broken-srv', status: 'error' },
+        { server: 'cal-auth', status: 'requires_authentication' },
+        { server: 'sap-connecting', status: 'connecting' },
+        { server: 'sap-idle', status: 'disconnected' },
+      ],
+    }));
+  });
+
+  it('bounds hung servers with a per-server timeout so fast servers still return promptly', async () => {
+    jest.useFakeTimers();
+    try {
+      flows.loadFlows.mockResolvedValue([]);
+      const service = makeService();
+      service.loadServerConfigs.mockResolvedValue([
+        { name: 'fast', transport: 'stdio', disabled: false },
+        { name: 'hung', transport: 'stdio', disabled: false },
+      ]);
+      service.getServerStatus.mockResolvedValue({ status: 'connected' });
+      service.listServerTools.mockImplementation((name: string) => {
+        if (name === 'fast') {
+          return Promise.resolve({
+            tools: [{ name: 'read_file', description: 'Read a file from disk', inputSchema: {} }],
+          });
+        }
+        return new Promise(() => {}); // Never settles.
+      });
+
+      const pending = internalCallTool(service, 'discover_capabilities', { query: 'file' });
+      await jest.advanceTimersByTimeAsync(5_001);
+      const result = await pending;
+      const payload = JSON.parse(text(result));
+
+      expect(payload).toEqual([
+        expect.objectContaining({ kind: 'mcp_tool', server: 'fast', name: 'read_file' }),
+      ]);
+      expect(result.structuredContent).toEqual(expect.objectContaining({
+        total: 1,
+        hasMore: false,
+        skippedServers: [{ server: 'hung', status: 'timeout' }],
+      }));
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
 
 describe('explain_flow', () => {

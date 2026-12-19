@@ -12,6 +12,7 @@ import { approvalActionFor, decideHumanTask, type HumanTaskReceipt } from './hum
 import type { HumanTaskDecision } from './types';
 import { commitToolCheckpoint } from './recoveryCheckpoint';
 import { addLoadedDeferredTools } from './toolLoading/planStepTools';
+import { addLearnedTools } from './toolLoading/learnedTools';
 import type { StorageKey } from '@/shared/types/storage';
 import { resolveStepToolResults } from './stepToolResults';
 import { appendRawForState } from './conversationLog';
@@ -220,6 +221,7 @@ export async function applyApprovalDecision(
         // #1448: an approved program still asks for each tool it calls.
         toolCatalog: sharedState.stepToolCatalog,
         markToolsLoaded: (names) => addLoadedDeferredTools(sharedState, names),
+        registerLearnedTools: (server, tools) => addLearnedTools(sharedState, server, tools),
         requireToolApproval: sharedState.requireApproval,
         onApprovalRequired: sharedState.onApprovalRequired,
         approvalConversationId: sharedState.ephemeral ? undefined : sharedState.conversationId,

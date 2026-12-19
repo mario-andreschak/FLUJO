@@ -166,6 +166,22 @@ export async function findReusableSession(
   return existing;
 }
 
+/** Read-only check whether a fresh Claude session checkpoint matches this durable history prefix. */
+export async function canResumeClaudeHistory(
+  key: string,
+  currentMessages: readonly SessionHistoryMessage[],
+  currentLeadingSystemMessageCount: number,
+  now = Date.now(),
+): Promise<boolean> {
+  const existing = (await sessions()).get(key);
+  if (!existing) return false;
+  if (now - existing.updatedAt > CLAUDE_SESSION_TTL_MS) return false;
+  if (existing.leadingSystemMessageCount === undefined || existing.leadingSystemMessageCount !== currentLeadingSystemMessageCount) return false;
+  if (currentMessages.length <= existing.seenMessageCount) return false;
+  if (!existing.historyHash) return false;
+  return existing.historyHash === computeHistoryHash(currentMessages.slice(0, existing.seenMessageCount), currentLeadingSystemMessageCount);
+}
+
 /** Why `findReusableSession` found nothing to continue. */
 export type SessionReuseMiss = 'no-session' | 'expired' | 'instructions-tools-or-settings-changed' | 'outdated-record'
   | 'leading-system-messages-changed' | 'history-shrank' | 'history-changed';

@@ -82,11 +82,28 @@ export function findAntigravityResume(
   current: { prefixHash: string; profileId: string; messages: readonly OpenAI.ChatCompletionMessageParam[]; leadingSystemMessageCount: number; now?: number },
 ): AntigravityResume | undefined {
   if (!record || record.prefixHash !== current.prefixHash || record.profileId !== current.profileId) return undefined;
-  if ((current.now ?? Date.now()) - record.updatedAt > ANTIGRAVITY_SESSION_TTL_MS) return undefined;
-  if (record.leadingSystemMessageCount !== current.leadingSystemMessageCount) return undefined;
-  if (current.messages.length <= record.seenMessageCount) return undefined;
-  if (antigravityHistoryHash(current.messages.slice(0, record.seenMessageCount), current.leadingSystemMessageCount) !== record.historyHash) return undefined;
+  if (!canResumeAntigravityHistory(record, current)) return undefined;
   return { acpSessionId: record.acpSessionId, delta: current.messages.slice(record.seenMessageCount) };
+}
+
+/** True when a saved checkpoint is fresh and its history prefix matches `current.messages`. */
+export function canResumeAntigravityHistory(
+  record: AntigravitySessionRecord | undefined,
+  current: { messages: readonly OpenAI.ChatCompletionMessageParam[]; leadingSystemMessageCount: number; now?: number },
+): boolean {
+  if (!record) return false;
+  if ((current.now ?? Date.now()) - record.updatedAt > ANTIGRAVITY_SESSION_TTL_MS) return false;
+  if (record.leadingSystemMessageCount !== current.leadingSystemMessageCount) return false;
+  if (current.messages.length <= record.seenMessageCount) return false;
+  return antigravityHistoryHash(current.messages.slice(0, record.seenMessageCount), current.leadingSystemMessageCount) === record.historyHash;
+}
+
+/** Read-only peek of a conversation node's saved checkpoint without acquiring its lock. */
+export async function peekAntigravitySessionRecord(
+  conversationId: string,
+  nodeId: string,
+): Promise<AntigravitySessionRecord | undefined> {
+  return readRecord(path.join(antigravitySessionsRoot(), `${checkpointId(conversationId, nodeId)}.json`));
 }
 
 function checkpointId(conversationId: string, nodeId: string): string {

@@ -42,7 +42,7 @@ export const QUICK_CHAT_DISCOVERY_TOOLS = [
 
 const DISCOVERY_PROMPT = `Use FLUJO's configured tools and saved flows when they help fulfill the user's request.
 Start with discover_capabilities for a goal, or list_mcp_servers / list_flows to browse.
-Inspect a tool's input schema with list_mcp_server_tools before calling call_mcp_tool with the exact server, tool, and arguments.
+Use register_tools to learn tools from an MCP server so you can call them directly by their proper tool name with full schemas; use call_mcp_tool only for a quick one-off call after inspecting its schema with list_mcp_server_tools.
 Use explain_flow or read_flow to understand a flow before execute_flow. Follow pagination when more results are needed.
 Discover capabilities when needed; ordinary conversation does not require a tool call.
 Never invent tool or flow names, claim execution without its result, or treat discovery as execution approval.`;

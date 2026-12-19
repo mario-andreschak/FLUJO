@@ -17,11 +17,18 @@ export async function appendSummaryRanges(input: {
   inputBudget: number;
   summarize: (messages: FlujoChatMessage[], leaf: boolean) => Promise<string>;
   persist: (payload: SummaryRangePayload) => Promise<string | undefined>;
+  /** Optional content-addressed lookup for previously persisted leaf/parent summaries. */
+  readCachedRange?: (sourceDigest: string, level: number) => Promise<SummaryRange | undefined>;
+  /** Optional transform applied only to the messages passed to `summarize` (never to persisted originals). */
+  prepareForSummarize?: (messages: FlujoChatMessage[]) => FlujoChatMessage[];
+  /** Bounded parallelism for independent leaf chunks (default 1). */
+  concurrency?: number;
 }): Promise<{ summaryText: string; ranges: SummaryRange[]; resourceUri: string }> {
   const ranges = input.previous.map(range => ({ ...range }));
   // Tiny model windows need fewer children per merge; retaining an unmergeable
   // base-eight frontier would grow without bound even with short summaries.
   const fanout = input.inputBudget < 32_000 ? 2 : 8;
+  const concurrency = Math.max(1, Math.min(8, Math.floor(input.concurrency ?? 1)));
   const save = async (payload: SummaryRangePayload): Promise<SummaryRange> => {
     const resourceUri = await input.persist(payload);
     if (!resourceUri) throw new Error('Summary range could not be persisted');
@@ -29,6 +36,20 @@ export async function appendSummaryRanges(input: {
     return { ...metadata, resourceUri };
   };
   const merge = async (children: SummaryRange[]): Promise<SummaryRange> => {
+    const level = Math.max(...children.map(child => child.level)) + 1;
+    const sourceDigest = createHash('sha256')
+      .update(JSON.stringify(children.map(child => child.sourceDigest)))
+      .digest('hex');
+    const cached = await input.readCachedRange?.(sourceDigest, level);
+    if (
+      cached
+      && cached.level === level
+      && cached.sourceStartId === children[0].sourceStartId
+      && cached.sourceEndId === children.at(-1)!.sourceEndId
+      && cached.sourceMessageCount === children.reduce((sum, child) => sum + child.sourceMessageCount, 0)
+    ) {
+      return cached;
+    }
     const messages = children.map((child, index): FlujoChatMessage => ({
       id: child.sourceDigest, role: 'assistant', timestamp: index,
       content: 'Historical range ' + child.sourceStartId + ' through ' + child.sourceEndId
@@ -36,23 +57,52 @@ export async function appendSummaryRanges(input: {
     }));
     if (JSON.stringify(messages).length / 4 > input.inputBudget) throw new Error('Summary children exceed merge budget');
     const summaryText = await input.summarize(messages, false);
-    return save({ level: Math.max(...children.map(child => child.level)) + 1,
+    return save({ level,
       sourceStartId: children[0].sourceStartId, sourceEndId: children.at(-1)!.sourceEndId,
       sourceMessageCount: children.reduce((sum, child) => sum + child.sourceMessageCount, 0),
-      sourceDigest: createHash('sha256').update(JSON.stringify(children.map(child => child.sourceDigest))).digest('hex'),
-      summaryText, children });
+      sourceDigest, summaryText, children });
   };
-  for (const messages of input.chunks) {
-    if (!messages.length) continue;
-    const summaryText = await input.summarize(messages, true);
-    ranges.push(await save({ level: 0, sourceStartId: messages[0].id, sourceEndId: messages.at(-1)!.id,
-      sourceMessageCount: messages.length, sourceDigest: digestProjectedMessages(messages), summaryText, messages }));
-    while (ranges.length >= fanout) {
-      const siblings = ranges.slice(-fanout);
-      if (!siblings.every(child => child.level === siblings[0].level)) break;
-      if (JSON.stringify(siblings).length / 4 > input.inputBudget) break;
-      const parent = await merge(siblings);
-      ranges.splice(-fanout, fanout, parent);
+
+  const nonEmptyChunks = input.chunks.filter(chunk => chunk.length > 0);
+  const summarizeLeaf = async (messages: FlujoChatMessage[]): Promise<SummaryRange> => {
+    const sourceDigest = digestProjectedMessages(messages);
+    const cached = await input.readCachedRange?.(sourceDigest, 0);
+    if (
+      cached
+      && cached.level === 0
+      && cached.sourceStartId === messages[0].id
+      && cached.sourceEndId === messages.at(-1)!.id
+      && cached.sourceMessageCount === messages.length
+    ) {
+      return cached;
+    }
+    const llmInput = input.prepareForSummarize ? input.prepareForSummarize(messages) : messages;
+    const summaryText = await input.summarize(llmInput, true);
+    return save({
+      level: 0,
+      sourceStartId: messages[0].id,
+      sourceEndId: messages.at(-1)!.id,
+      sourceMessageCount: messages.length,
+      sourceDigest,
+      summaryText,
+      messages,
+    });
+  };
+
+  for (let offset = 0; offset < nonEmptyChunks.length; offset += concurrency) {
+    const batch = nonEmptyChunks.slice(offset, offset + concurrency);
+    const leaves = concurrency === 1
+      ? [await summarizeLeaf(batch[0])]
+      : await Promise.all(batch.map(chunk => summarizeLeaf(chunk)));
+    for (const leaf of leaves) {
+      ranges.push(leaf);
+      while (ranges.length >= fanout) {
+        const siblings = ranges.slice(-fanout);
+        if (!siblings.every(child => child.level === siblings[0].level)) break;
+        if (JSON.stringify(siblings).length / 4 > input.inputBudget) break;
+        const parent = await merge(siblings);
+        ranges.splice(-fanout, fanout, parent);
+      }
     }
   }
   // Reduce a copy for the final bounded root, keeping the balanced frontier for

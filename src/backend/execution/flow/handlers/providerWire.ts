@@ -30,6 +30,12 @@ import {
   CodexInputLimitError,
   refitCodexMessagesForInputLimit,
 } from '@/backend/services/model/adapters/codexInputCompaction';
+import {
+  ANTIGRAVITY_EMERGENCY_COMPACTION_MARKER,
+  AntigravityInputLimitError,
+  estimateAntigravityToolGuideCharacters,
+  refitAntigravityMessagesForInputLimit,
+} from '@/backend/services/model/adapters/antigravityInputCompaction';
 import { trimTools } from './trimToolBlock';
 import {
   writeRunResource,
@@ -73,6 +79,8 @@ export type PreparedProviderWire = {
   apiMessages: OpenAI.ChatCompletionMessageParam[];
   /** Canonical message id behind each wire message (undefined for injected ones). */
   apiSourceIds: Array<string | undefined>;
+  /** Count of trailing entries in `apiMessages` that are ephemeral turn-only notices. */
+  ephemeralTailCount: number;
   sanitizedTools: OpenAI.ChatCompletionFunctionTool[] | undefined;
   modelInputForArchive: ReturnType<typeof cloneModelInputSnapshot>;
   keepRecentMessages: number;
@@ -111,23 +119,34 @@ export async function prepareProviderWire(
     );
     return media === message.media ? message : { ...message, media };
   }));
+  const ephemeralMessages = opts?.ephemeralWireMessages ?? [];
+  const durableInputCount = messagesWithMaterializedMedia.length;
+  const wireInputMessages = ephemeralMessages.length > 0
+    ? [...messagesWithMaterializedMedia, ...ephemeralMessages]
+    : messagesWithMaterializedMedia;
   const projectedSourceIndexes: Array<number | undefined> = [];
   const routeAdapter = resolveModelAdapter(model.provider, model.adapter);
-  const projectedMessages = toApiMessages(messagesWithMaterializedMedia,
+  const projectedMessages = toApiMessages(wireInputMessages,
     routeAdapter === 'gemini' || (routeAdapter === 'anthropic' && 'anthropicCompaction'), projectedSourceIndexes);
   // Antigravity CLI rejects unsupported attachments explicitly in its preflight.
   // Filtering them here would turn an image request into text before that
   // check and allow a response from a model that never received the image.
-  let apiMessages: OpenAI.ChatCompletionMessageParam[] = resolveModelAdapter(model.provider, model.adapter) === 'antigravity-cli'
+  let apiMessages: OpenAI.ChatCompletionMessageParam[] = routeAdapter === 'antigravity-cli'
     ? projectedMessages
     : await adaptMediaInputsForModel(projectedMessages, model);
   let effectiveTools: OpenAI.ChatCompletionFunctionTool[] | undefined = tools;
   const modelInputForArchive = cloneModelInputSnapshot(opts?.modelInputForArchive);
-  const inputSourceIds = opts?.wireMessageIds?.length === messagesWithMaterializedMedia.length
+  const durableSourceIds = opts?.wireMessageIds?.length === durableInputCount
     ? opts.wireMessageIds
     : messagesWithMaterializedMedia.map(message => message.id);
+  const inputSourceIds = ephemeralMessages.length > 0
+    ? [...durableSourceIds, ...ephemeralMessages.map(() => undefined)]
+    : durableSourceIds;
   let apiSourceIds: Array<string | undefined> = projectedSourceIndexes.map(index => (
     index === undefined ? undefined : inputSourceIds[index]
+  ));
+  let apiIsEphemeral: boolean[] = projectedSourceIndexes.map(index => (
+    index !== undefined && index >= durableInputCount
   ));
 
   // Strip trailing assistant message(s) for providers that require the last
@@ -143,6 +162,7 @@ export async function prepareProviderWire(
     while (apiMessages.length > 0 && apiMessages[apiMessages.length - 1].role === 'assistant') {
       apiMessages = apiMessages.slice(0, -1);
       apiSourceIds = apiSourceIds.slice(0, -1);
+      apiIsEphemeral = apiIsEphemeral.slice(0, -1);
       log.debug('Stripped trailing assistant message for provider that requires user-last wire', {
         provider: model.provider,
         adapter: model.adapter,
@@ -160,7 +180,10 @@ export async function prepareProviderWire(
   // and never dropping a message.
   const { keepRecentMessages, routine: routineHistoryAging } = await historyWireAging();
   const codexMayResume = model.adapter === 'codex-cli' && opts?.sessionResume && opts.codexSession;
-  if (routineHistoryAging && !codexMayResume && !nativeCompaction && !opts?.executionExtensionContext && couldCompact(apiMessages, { keepRecentMessages })) {
+  const antigravityMayResume = routeAdapter === 'antigravity-cli' && Boolean(opts?.sessionResume && opts.antigravityMayResume);
+  const claudeMayResume = routeAdapter === 'claude-cli' && Boolean(opts?.sessionResume && opts.claudeMayResume);
+  const cliMayResume = Boolean(codexMayResume || antigravityMayResume || claudeMayResume);
+  if (routineHistoryAging && !cliMayResume && !nativeCompaction && !opts?.executionExtensionContext && couldCompact(apiMessages, { keepRecentMessages })) {
     const beforeLosslessRefit = apiMessages;
     const compactedMessages = compactForWire(apiMessages, {
       keepRecentMessages,
@@ -234,6 +257,7 @@ export async function prepareProviderWire(
     }
     if (codexRefit.compacted && !codexRefit.capacityExceeded) {
       const priorSourceIds = apiSourceIds;
+      const priorEphemeral = apiIsEphemeral;
       markModelInputMessages(
         modelInputForArchive,
         codexRefit.omittedMessageIndexes.map(index => priorSourceIds[index]),
@@ -259,6 +283,9 @@ export async function prepareProviderWire(
       apiMessages = codexRefit.messages;
       apiSourceIds = codexRefit.sourceMessageIndexes.map(index => (
         index === undefined ? undefined : priorSourceIds[index]
+      ));
+      apiIsEphemeral = codexRefit.sourceMessageIndexes.map(index => (
+        index === undefined ? false : priorEphemeral[index]
       ));
       effectiveTools = ensureReadResourceArmed(apiMessages, effectiveTools);
       log.warn('Refitted Codex input before the CLI hard character limit', {
@@ -312,6 +339,90 @@ export async function prepareProviderWire(
     }
   }
 
+  // Antigravity CLI flattens full history into a single ACP `session/prompt`
+  // turn, which `agy` silently truncates when oversized — dropping the tail
+  // where the user's latest message sits. Bound non-resuming dispatches to a
+  // safe single-prompt budget while keeping every user turn and resource URI.
+  if (routeAdapter === 'antigravity-cli' && !antigravityMayResume && !nativeCompaction) {
+    let antigravityRefit = refitAntigravityMessagesForInputLimit(apiMessages, {
+      resourceMarkers: opts?.runResourceMarkers,
+      keepRecentMessages,
+      toolGuideChars: estimateAntigravityToolGuideCharacters(sanitizedTools),
+    });
+    if (antigravityRefit.capacityExceeded && opts?.conversationId && !opts.executionExtensionContext) {
+      const markers = await captureOversizedToolResultsForRefit(
+        opts.conversationId, apiMessages, opts.runResourceMarkers, opts.nodeId, opts.durableContext,
+      );
+      opts.runResourceMarkers = markers;
+      const capturedMessages = compactForWire(apiMessages, {
+        resourceMarkers: markers, canUseTools: true, compactRecentToolResults: true,
+        allowLossyTruncation: false, toolResultHeadChars: OVERFLOW_TOOL_RESULT_HEAD_CHARS,
+      });
+      markModelInputMessages(modelInputForArchive, capturedMessages.flatMap((message, index) =>
+        message === apiMessages[index] ? [] : [apiSourceIds[index]]), 'content-truncated',
+      'Oversized tool content was stored exactly and replaced with a resource-backed excerpt before Antigravity CLI dispatch.');
+      apiMessages = capturedMessages;
+      sanitizedTools = ensureReadResourceArmed(apiMessages, sanitizedTools);
+      antigravityRefit = refitAntigravityMessagesForInputLimit(apiMessages, {
+        resourceMarkers: markers,
+        keepRecentMessages,
+        toolGuideChars: estimateAntigravityToolGuideCharacters(sanitizedTools),
+      });
+    }
+    if (antigravityRefit.capacityExceeded) {
+      return {
+        success: false,
+        error: createModelError(
+          'context_budget_exceeded',
+          new AntigravityInputLimitError(antigravityRefit.finalCharacters).message,
+          modelId,
+          undefined,
+          { inputCharacters: antigravityRefit.finalCharacters },
+        ),
+      };
+    }
+    if (antigravityRefit.compacted) {
+      const priorSourceIds = apiSourceIds;
+      const priorEphemeral = apiIsEphemeral;
+      markModelInputMessages(
+        modelInputForArchive,
+        antigravityRefit.omittedMessageIndexes.map(index => priorSourceIds[index]),
+        'emergency-stripped',
+        'Omitted from the Antigravity CLI wire to stay within the single-prompt budget.',
+      );
+      markModelInputMessages(
+        modelInputForArchive,
+        antigravityRefit.truncatedMessageIndexes.map(index => priorSourceIds[index]),
+        'content-truncated',
+        'Content was explicitly truncated to stay within the Antigravity CLI single-prompt budget.',
+      );
+      recordContextCompaction(modelInputForArchive, {
+        kind: 'emergency-refit',
+        reason: 'Antigravity CLI single-prompt character-limit preflight.',
+        before: antigravityRefit.originalCharacters,
+        after: antigravityRefit.finalCharacters,
+        unit: 'characters',
+        omittedMessages: antigravityRefit.omittedMessageIndexes.length,
+        truncatedMessages: antigravityRefit.truncatedMessageIndexes.length,
+        injectedMarker: ANTIGRAVITY_EMERGENCY_COMPACTION_MARKER,
+      });
+      apiMessages = antigravityRefit.messages;
+      apiSourceIds = antigravityRefit.sourceMessageIndexes.map(index => (
+        index === undefined ? undefined : priorSourceIds[index]
+      ));
+      apiIsEphemeral = antigravityRefit.sourceMessageIndexes.map(index => (
+        index === undefined ? false : priorEphemeral[index]
+      ));
+      sanitizedTools = ensureReadResourceArmed(apiMessages, sanitizedTools);
+      log.warn('Refitted Antigravity CLI input before single-prompt limit', {
+        modelId,
+        beforeCharacters: antigravityRefit.originalCharacters,
+        afterCharacters: antigravityRefit.finalCharacters,
+        omitted: antigravityRefit.omitted,
+      });
+    }
+  }
+
   // A known context window lets us prevent a bad first request rather than
   // waiting for the provider to reject it. Only wire messages are refitted;
   // the persisted conversation remains unchanged. A size the provider refused
@@ -356,7 +467,7 @@ export async function prepareProviderWire(
   // A persisted Codex thread owns its accumulated context and native
   // compaction. Its adapter validates the compatible delta (or full fresh
   // fallback); measuring the entire transcript here rejects valid resumes.
-  if (inputBudget !== undefined && !codexMayResume) {
+  if (inputBudget !== undefined && !cliMayResume) {
     if (inputBudget === 0) return {
       success: false,
       error: createModelError('context_budget_exceeded',
@@ -428,6 +539,7 @@ export async function prepareProviderWire(
         sanitizedTools = refittedTools;
       } else {
         const priorSourceIds = apiSourceIds;
+        const priorEphemeral = apiIsEphemeral;
         let emergency = emergencyRefitMessages(refittedMessages, {
           target: inputBudget,
           measure: candidate => estimateOutgoingInputTokens(candidate, refittedTools, model),
@@ -477,6 +589,9 @@ export async function prepareProviderWire(
           apiSourceIds = emergency.sourceMessageIndexes.map(index => (
             index === undefined ? undefined : priorSourceIds[index]
           ));
+          apiIsEphemeral = emergency.sourceMessageIndexes.map(index => (
+            index === undefined ? false : priorEphemeral[index]
+          ));
           sanitizedTools = emergencyTools;
           log.warn('Emergency-refitted outgoing request to its advertised input budget', {
             modelId,
@@ -502,5 +617,8 @@ export async function prepareProviderWire(
     }
   }
 
-  return { apiMessages, apiSourceIds, sanitizedTools, modelInputForArchive, keepRecentMessages, inputBudget, prepareImages };
+  let ephemeralTailCount = 0;
+  for (let i = apiIsEphemeral.length - 1; i >= 0 && apiIsEphemeral[i]; i--) ephemeralTailCount++;
+
+  return { apiMessages, apiSourceIds, ephemeralTailCount, sanitizedTools, modelInputForArchive, keepRecentMessages, inputBudget, prepareImages };
 }

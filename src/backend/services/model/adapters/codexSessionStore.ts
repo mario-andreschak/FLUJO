@@ -106,6 +106,25 @@ export function findReusableCodexSession(
   return existing;
 }
 
+/** Read-only check whether a stored Codex thread (or one of its checkpoints) matches this durable history prefix. */
+export function canResumeCodexHistory(
+  key: string,
+  currentMessages: readonly unknown[],
+  persisted?: StoredCodexSession,
+): boolean {
+  const existing = persisted ?? sessions().get(key);
+  if (!existing) return false;
+  if (!existing.forkRequired
+    && currentMessages.length > existing.seenMessageCount
+    && computeCodexHistoryHash(currentMessages.slice(0, existing.seenMessageCount)) === existing.historyHash) {
+    return true;
+  }
+  return completedCodexCheckpoints(existing).some(checkpoint =>
+    checkpoint.seenMessageCount < currentMessages.length
+    && computeCodexHistoryHash(currentMessages.slice(0, checkpoint.seenMessageCount)) === checkpoint.historyHash,
+  );
+}
+
 function validCheckpoint(checkpoint: CodexSessionCheckpoint): boolean {
   return Boolean(checkpoint && typeof checkpoint.turnId === 'string' && /^[\w-]{1,256}$/.test(checkpoint.turnId)
     && /^[a-f0-9]{64}$/.test(checkpoint.historyHash)

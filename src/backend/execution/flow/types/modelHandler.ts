@@ -32,6 +32,9 @@ export interface ModelCallInput {
    * returned/persisted transcript. Unset ⇒ the provider sees `messages`.
    */
   wireMessages?: FlujoChatMessage[];
+  /** Ephemeral turn-only trailing wire notices (task list, finish-answer prompt)
+   *  appended on the provider wire without disabling full-history session resume. */
+  ephemeralWireMessages?: FlujoChatMessage[];
   tools?: OpenAI.ChatCompletionFunctionTool[];
   /**
    * Optional per-node override of the agentic-turn cap for self-orchestrating
@@ -90,6 +93,8 @@ export interface ModelCallInput {
   toolCatalog?: import('../toolLoading/toolLoadingExecutors').StepToolCatalog;
   /** #1448: records deferred tools the model loaded, for the next turn. */
   markToolsLoaded?: (names: readonly string[]) => void;
+  /** Records MCP tools dynamically learned via `register_tools`, for the next turn. */
+  registerLearnedTools?: (server: string, tools: readonly string[]) => void;
   /** #1226: the step's own tool result size limit and where moved results are kept. */
   toolResults?: import('@/shared/toolResultLimit').StepToolResults;
   /** Issue #239: bound MCP node references for native resource tools. Forwarded to
@@ -231,6 +236,8 @@ export interface ToolCallProcessingInput {
   toolCatalog?: import('../toolLoading/toolLoadingExecutors').StepToolCatalog;
   /** #1448: records deferred tools the model loaded, for the next turn. */
   markToolsLoaded?: (names: readonly string[]) => void;
+  /** Records MCP tools dynamically learned via `register_tools`, for the next turn. */
+  registerLearnedTools?: (server: string, tools: readonly string[]) => void;
   /**
    * #1448: the run's Require Tool Approval setting and headless policy. Tools
    * that a program or `call_tool` runs ask the one approval gate live with

@@ -1293,6 +1293,13 @@ export interface SharedState extends DebuggerStateView {
      */
     loadedDeferredTools?: string[];
     /**
+     * MCP tools dynamically learned/registered by the model via `register_tools`,
+     * stored in sorted order so they persist with the conversation and are
+     * advertised directly by their proper tool name with full schemas on
+     * subsequent turns.
+     */
+    learnedTools?: import('./toolLoading/learnedTools').LearnedToolEntry[];
+    /**
      * Runtime-only: the current step's deferred-tool and code-mode catalog,
      * set by ProcessNode.prep as a non-enumerable property so it is never
      * persisted or cloned. Missing after a restart; the executors rebuild it.
@@ -1767,6 +1774,10 @@ export interface ProcessNodePrepResult extends BasePrepResult {
      *  is written back to SharedState by post); this narrows only what the
      *  provider sees. Unset ⇒ the model sees `messages` verbatim. */
     wireMessages?: FlujoChatMessage[];
+    /** Ephemeral turn-only trailing notices (e.g. current task list) appended
+     *  on the provider wire without marking the node as scoped or entering
+     *  session-resume watermarks. */
+    ephemeralWireMessages?: FlujoChatMessage[];
     toolCalls?: ToolCallInfo[];
     /** Conversation id, forwarded so self-orchestrating adapters can surface
      *  mid-run tool-approval prompts on the conversation's event stream. */
@@ -1823,6 +1834,8 @@ export interface ProcessNodePrepResult extends BasePrepResult {
     toolCatalog?: import('./toolLoading/toolLoadingExecutors').StepToolCatalog;
     /** Non-enumerable: records deferred tools the model loaded (#1448). */
     markToolsLoaded?: (names: readonly string[]) => void;
+    /** Non-enumerable: records MCP tools dynamically learned via `register_tools`. */
+    registerLearnedTools?: (server: string, tools: readonly string[]) => void;
     /** #1226: the step's own tool result size limit and where moved results are kept. */
     toolResults?: import('@/shared/toolResultLimit').StepToolResults;
     /** Runtime-only run cancellation forwarded to the in-flight model call. */

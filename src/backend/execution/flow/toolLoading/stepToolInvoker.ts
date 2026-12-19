@@ -23,7 +23,7 @@ import type { ToolApprovalCall } from '../toolApprovalGate';
  *   identity, the per-call timeout and Stop/cancel.
  */
 
-export type StepToolService = ToolIdentityService & {
+export type StepToolService = ToolIdentityService & import('./learnedTools').RegisterToolsService & {
   callTool: (
     serverName: string,
     toolName: string,

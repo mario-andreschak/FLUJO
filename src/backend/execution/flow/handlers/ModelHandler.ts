@@ -32,11 +32,6 @@ import {
 } from './nativeOriginalHost';
 import { NATIVE_HANDOFF_PROTOCOL, CODEX_NATIVE_HANDOFF_PROTOCOL } from './nativeHandoffProtocol';
 import { stripHandoffPlumbing } from '../buildNodeContext';
-import {
-  cloneModelInputSnapshot,
-  markModelInputMessages,
-  recordContextCompaction,
-} from './modelInputCompaction';
 import OpenAI from 'openai';
 import { modelService } from '@/backend/services/model';
 import { assertCatalogAdmissionCurrent, assertModelCatalogLeaseOwned, withModelCatalogLease, type ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
@@ -48,7 +43,6 @@ import {
   EMPTY_STOP_RETRY_TEMPERATURE, EMPTY_STOP_SYNTHETIC_USER_MESSAGE, EMPTY_STOP_TEMPERATURE_RETRY,
   createDiscardedUsageLedger, isEmptyStoppedCompletionError, planEmptyLengthRecovery, type EmptyLengthRecovery,
 } from './emptyCompletionRecovery';
-import { withExactSourceRecall } from '../compaction/exactSourceRecall';
 import { isOwnerCredentialBoundModel, normalizeMaxTokens, validateOwnerCredentialBinding, type Model } from '@/shared/types/model';
 import {
   normalizeModelTemperature,
@@ -90,10 +84,10 @@ import { classifyStatisticsError, credentialFingerprint } from '@/backend/servic
 import { newStatisticsInvocationId } from '@/backend/services/statistics/metadata';
 import { processToolCallsAdmitted, resolveToolUiLink } from './toolCallProcessing';
 import { isStreamedAssistantProse, removeFailedStreamedAssistantProse } from './streamedAssistantMessages';
-import { buildRunResourceMarkers, isContextOverflowError, resolveOutgoingInputBudget } from './contextWindowFit';
+import { buildRunResourceMarkers, isContextOverflowError } from './contextWindowFit';
 import { extractProviderErrorDetails, shapeCompletionError } from './providerErrorShape';
 import type { GenerateCompletionOptions } from './modelCompletionContract';
-import { compactWireProjection } from './wireCompaction';
+import { applyWireCompactionResult, compactWireProjection, probeCliSessionResume } from './wireCompaction';
 import { buildSelfOrchestratedToolExecutors } from './selfOrchestratedToolExecutors';
 import { createLiveModelProjection } from './liveModelProjection';
 import { createModelSteering } from './modelSteering';
@@ -241,7 +235,7 @@ export class ModelHandler {
   }
 
   private static async callModelCore(input: ModelCallInput): Promise<Result<ModelCallResult>> {
-    const { modelId, prompt, messages, wireMessages, tools, nodeName, nodeId, toolNameMap, maxTurns, maxTokens, compactionMode, compactionKeepTokens, onFinalWire, conversationId, runId, codexSession, onCodexSessionChange, requireToolApproval, mcpNodes } = input; // Added nodeId
+    const { modelId, prompt, messages, wireMessages, ephemeralWireMessages, tools, nodeName, nodeId, toolNameMap, maxTurns, maxTokens, compactionMode, compactionKeepTokens, onFinalWire, conversationId, runId, codexSession, onCodexSessionChange, requireToolApproval, mcpNodes } = input; // Added nodeId
     const durableContext: FlowDurableMutationContext = {
       executionAuthority: input.executionAuthority,
       executionExtensionContext: input.executionExtensionContext,
@@ -402,7 +396,10 @@ export class ModelHandler {
     // and handoff filtering. The result exists only on the provider wire; the
     // canonical `messages` array remains the base for returned/persisted output.
     const projectedMessages = stripHandoffPlumbing(wireMessages ?? messages);
-    const compaction = input.executionExtensionContext ? undefined : await ModelHandler.maybeCompactWire(
+    const { antigravityMayResume, claudeMayResume, cliSessionMayResume } = await probeCliSessionResume({
+      sessionResume, conversationId, nodeId, modelAdapter, projectedMessages, codexSession,
+    });
+    const compaction = (input.executionExtensionContext || cliSessionMayResume) ? undefined : await ModelHandler.maybeCompactWire(
       projectedMessages,
       conversationId,
       nodeId,
@@ -417,21 +414,10 @@ export class ModelHandler {
       input.modelCatalogAdmission,
       shouldAbort,
     );
-    const effectiveMessages = compaction ? withExactSourceRecall({
-      source: projectedMessages, wire: compaction.wireMessages,
-      sourceEndId: compaction.artifact.sourceEndId, resourceUri: compaction.artifact.summaryResourceUri,
-      inputBudget: resolveOutgoingInputBudget(modelContextWindow, effectiveMaxTokens) ?? 96_000,
-    }) : projectedMessages;
-    const effectiveModelInput = cloneModelInputSnapshot(input.modelInputForArchive);
-    if (compaction) {
-      markModelInputMessages(
-        effectiveModelInput,
-        compaction.summarizedMessageIds,
-        'summarized',
-        'Replaced on the provider wire by the injected FLUJO conversation summary.',
-      );
-      recordContextCompaction(effectiveModelInput, compaction.event);
-    }
+    const { effectiveMessages, effectiveModelInput } = applyWireCompactionResult({
+      projectedMessages, compaction, modelInputForArchive: input.modelInputForArchive,
+      modelContextWindow, effectiveMaxTokens,
+    });
 
     // Call generateCompletion once with the materialized provider projection.
     const response = await this.generateCompletion(modelId, prompt, effectiveMessages, tools, {
@@ -462,6 +448,9 @@ export class ModelHandler {
       shouldEndAgenticTurn,
       runResourceMarkers, toolResults: input.toolResults,
       sessionResume,
+      antigravityMayResume,
+      claudeMayResume,
+      ephemeralWireMessages,
       systemPromptPolicy: input.systemPromptPolicy, guidanceLevel: input.guidanceLevel,
       onSessionEvent: event => {
         if (!live.isAccepting() || (event.kind !== 'accounting' && shouldAbort?.())) return;
@@ -691,7 +680,7 @@ export class ModelHandler {
       const prepared = await prepareProviderWire(modelId, model, messages, tools, opts);
       if ('success' in prepared) return prepared;
       let { apiMessages, apiSourceIds } = prepared;
-      const { sanitizedTools, modelInputForArchive, keepRecentMessages, inputBudget, prepareImages } = prepared;
+      const { ephemeralTailCount, sanitizedTools, modelInputForArchive, keepRecentMessages, inputBudget, prepareImages } = prepared;
 
       // Official OpenAI Chat Completions cache strategy. Process-node calls move
       // their node-specific system instruction behind the wired conversation;
@@ -1142,6 +1131,9 @@ export class ModelHandler {
                 : undefined,
               onNativeSdkFinished: opts?.nativeInvocationSessionHook ? markNativeSdkFinished : undefined,
               messages: hydratedMessages,
+              ...(ephemeralTailCount > 0 && !preparedPromptCache.lateSystem && hydratedMessages.length === apiMessages.length
+                ? { ephemeralTailCount }
+                : {}),
               tools: nativeInventory?.tools ?? attemptTools,
               temperature: attemptTemperature,
               // Effective output-token cap: node-level override → per-model default

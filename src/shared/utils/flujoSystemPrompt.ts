@@ -221,6 +221,7 @@ function flujoTools(find: Finder): string[] {
     toolLine('Missing a tool', [
       [find.served('discover_capabilities'), 'searches all servers and flows'],
       [find.served('list_mcp_server_tools'), 'lists a server\'s tools'],
+      [find.own('register_tools'), 'registers a server\'s tools for direct calling by name'],
       [find.served('call_mcp_tool'), 'calls a tool on any server'],
     ]),
     toolLine('Other conversations (earlier runs, other agents)', [

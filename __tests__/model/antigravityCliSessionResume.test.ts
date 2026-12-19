@@ -9,7 +9,11 @@ import type { OpenAntigravitySessionOptions } from '@/backend/services/model/ada
 import { fakeAntigravityLease, type FakePrompt } from './fixtures/antigravityFakeLease';
 
 let mockDataDir = '';
-jest.mock('@/utils/workspace', () => ({ getWorkspaceDataDir: () => mockDataDir, getCurrentWorkspace: () => 'test' }));
+jest.mock('@/utils/workspace', () => ({
+  ...jest.requireActual('@/utils/workspace'),
+  getWorkspaceDataDir: () => mockDataDir,
+  getCurrentWorkspace: () => 'test',
+}));
 jest.mock('@/utils/paths', () => ({ ...jest.requireActual('@/utils/paths'), getDataDir: () => mockDataDir }));
 /** Whether agy still has the saved session (it may have been deleted, or belong to another sign-in). */
 let mockResumeWorks = true;
@@ -187,4 +191,78 @@ test('a model name that already carries a level never gets a separate effort', a
   }));
   expect(mockLeases[0].options.effort).toBeUndefined();
   expect(mockLeases[0].options.model).toBe('gemini-3.1-pro-high');
+});
+
+test('a clean plain handoff (handoff_to_finish_node) saves the checkpoint and resumes on the next follow-up', async () => {
+  const finishTool: OpenAI.ChatCompletionFunctionTool = {
+    type: 'function',
+    function: { name: 'handoff_to_finish_node', description: 'Finish turn', parameters: { type: 'object', properties: {} } },
+  };
+  mockScript.mockImplementationOnce(async prompt => {
+    prompt.say('Implemented all three parts.');
+    await prompt.callTool('handoff_to_finish_node', {});
+    prompt.say('Done.');
+    return { stopReason: 'end_turn', usage };
+  });
+  const first = await new AntigravityCliAdapter().createCompletion(input(firstTurn, { tools: [finishTool] }));
+  expect(mockLeases[0].releases).toEqual([true]);
+  // stripHandoffPlumbing removes the trailing pure routing tool call turn before the next dispatch.
+  const withoutHandoff = (first.transcript as Message[]).filter(
+    message => !(message.role === 'assistant' && message.content === null && Array.isArray(message.tool_calls)),
+  );
+  const secondTurn: Message[] = [...firstTurn, ...withoutHandoff, { role: 'user', content: 'commit and pr' }];
+  mockScript.mockImplementationOnce(reply('Committed and opened PR.'));
+  const second = await new AntigravityCliAdapter().createCompletion(input(secondTurn, { tools: [finishTool] }));
+  expect(mockLeases[1].options.resumeId).toBe(mockLeases[0].lease.sessionId);
+  expect(mockLeases[1].prompts[0]).toContain('commit and pr');
+  expect(mockLeases[1].prompts[0]).not.toContain('Remember the word apple.');
+  expect(second.completion.choices[0].message.content).toBe('Committed and opened PR.');
+});
+
+test('ephemeral trailing notices (such as Current task list) stay outside the watermark so resume keeps working', async () => {
+  const firstWithTodo: Message[] = [
+    ...firstTurn,
+    { role: 'user', content: '## Current task list (1 of 5 done)\n[x] Explore\n[~] Fix' },
+  ];
+  mockScript.mockImplementationOnce(reply('Implemented.'));
+  const first = await new AntigravityCliAdapter().createCompletion(input(firstWithTodo, { ephemeralTailCount: 1 }));
+  expect(mockLeases[0].prompts[0]).toContain('Current task list (1 of 5 done)');
+  expect(mockLeases[0].releases).toEqual([true]);
+
+  const secondWithUpdatedTodo: Message[] = [
+    ...firstTurn,
+    ...(first.transcript as Message[]),
+    { role: 'user', content: 'commit and pr' },
+    { role: 'user', content: '## Current task list (5 of 5 done)\n[x] Explore\n[x] Fix' },
+  ];
+  mockScript.mockImplementationOnce(reply('Opened PR.'));
+  await new AntigravityCliAdapter().createCompletion(input(secondWithUpdatedTodo, { ephemeralTailCount: 1 }));
+  expect(mockLeases[1].options.resumeId).toBe(mockLeases[0].lease.sessionId);
+  const prompt = mockLeases[1].prompts[0];
+  expect(prompt).toContain('commit and pr');
+  expect(prompt).toContain('Current task list (5 of 5 done)');
+  expect(prompt).not.toContain('Remember the word apple.');
+  expect(prompt).not.toContain('Current task list (1 of 5 done)');
+});
+
+test('a full-history fallback refits oversized tool outputs into the safe single-prompt budget while keeping the latest user message', async () => {
+  const { ANTIGRAVITY_TARGET_INPUT_CHARS } = await import('@/backend/services/model/adapters/antigravityInputCompaction');
+  const hugeToolOutput = 'x'.repeat(60_000);
+  const bigHistory: Message[] = [system, { role: 'user', content: 'Initial request' }];
+  for (let i = 0; i < 12; i++) {
+    const id = `call_${i}`;
+    bigHistory.push(
+      { role: 'assistant', content: '', tool_calls: [{ id, type: 'function', function: { name: 'flujo__call_mcp_tool', arguments: '{}' } }] },
+      { role: 'tool', tool_call_id: id, content: hugeToolOutput },
+    );
+  }
+  bigHistory.push({ role: 'user', content: 'commit and pr' });
+
+  mockScript.mockImplementationOnce(reply('Committed and opened PR.'));
+  const result = await new AntigravityCliAdapter().createCompletion(input(bigHistory));
+  expect(result.completion.choices[0].message.content).toBe('Committed and opened PR.');
+  const sentPrompt = mockLeases[0].prompts[0];
+  expect(sentPrompt.length).toBeLessThanOrEqual(ANTIGRAVITY_TARGET_INPUT_CHARS);
+  expect(sentPrompt).toContain('commit and pr');
+  expect(sentPrompt).toContain('flujo://run/');
 });

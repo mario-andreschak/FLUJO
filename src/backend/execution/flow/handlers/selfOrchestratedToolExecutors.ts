@@ -287,6 +287,7 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
           identities,
           mcpNodes,
           markToolsLoaded: input.markToolsLoaded,
+          registerLearnedTools: input.registerLearnedTools,
           approve: requestToolApproval,
           service: mcpService,
           conversationId,

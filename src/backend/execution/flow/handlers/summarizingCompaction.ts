@@ -12,6 +12,12 @@ import { digestProjectedMessages } from '../compaction/digest';
 import { buildStructuredObservationBlock, STRUCTURED_OBSERVATIONS_HEADING,
   validateSourceObservationBlock } from '../compaction/structuredObservations';
 import { requiredInstructionIds } from '../compaction/standingInstructions';
+import {
+  diagnoseSummaryValidationFailure,
+  extractStructuredSummaryJson,
+  normalizeCompactionNarrative,
+  trimValidNarrativeToLimit,
+} from '../compaction/normalizeSummaryOutput';
 
 const log = createLogger('backend/execution/flow/handlers/summarizingCompaction');
 
@@ -571,6 +577,10 @@ export interface CompactHistoryOptions {
   reusableArtifact?: WireSummaryArtifact;
   /** Keep the candidate's boundary for a new request too (see selectCompactionSplit). */
   pinToArtifact?: boolean;
+  /** Optional observation-masked view keyed by message ID used only for LLM chunking/summarization (never for archival). */
+  maskedById?: ReadonlyMap<string, FlujoChatMessage>;
+  /** Bounded parallelism for independent leaf chunks (default 1). */
+  concurrency?: number;
 }
 
 export interface CompactHistoryDeps {
@@ -586,6 +596,8 @@ export interface CompactHistoryDeps {
   ) => Promise<string | undefined>;
   /** Immutable, content-addressed leaf/parent; parents link to exact sources. */
   writeSummaryRange?: (payload: SummaryRangePayload) => Promise<string | undefined>;
+  /** Reuse a previously persisted range summary by exact `(sourceDigest, level)`. */
+  readCachedSummaryRange?: (sourceDigest: string, level: number) => Promise<SummaryRange | undefined>;
   /**
    * The provider summarizes these messages itself (Anthropic native
    * compaction, #1091). `messages` opens with the leading system messages
@@ -599,13 +611,18 @@ export interface CompactHistoryDeps {
 
 /** Keep complete tool groups together and bound every summarizer request.
  * Oversized indivisible groups retain the existing resource-refit fallback. */
-export function splitSummaryInput(messages: FlujoChatMessage[], budget: number): FlujoChatMessage[][] | null {
+export function splitSummaryInput(
+  messages: FlujoChatMessage[],
+  budget: number,
+  measureMessage: (message: FlujoChatMessage) => number = estimateMessageTokens,
+): FlujoChatMessage[][] | null {
   const chunks: FlujoChatMessage[][] = [];
   let chunk: FlujoChatMessage[] = [], size = 0;
   for (let index = 0; index < messages.length;) {
     const group = [messages[index++]];
     while (index < messages.length && messages[index].role === 'tool') group.push(messages[index++]);
-    const cost = estimateTokens(group);
+    let cost = 0;
+    for (const item of group) cost += measureMessage(item);
     if (cost > budget) return null;
     if (chunk.length && size + cost > budget) { chunks.push(chunk); chunk = []; size = 0; }
     chunk.push(...group); size += cost;
@@ -725,7 +742,7 @@ export async function compactHistory(
   let summaryRanges: SummaryRange[] | undefined;
   let hierarchyUri: string | undefined;
   const protectedIds = new Set<string>();
-  const narrativeLimit = opts.inputBudgetTokens ? Math.max(512, Math.min(6000, opts.inputBudgetTokens / 8)) : 12000;
+  const narrativeLimit = opts.inputBudgetTokens ? Math.max(512, Math.min(8000, Math.floor(opts.inputBudgetTokens / 8))) : 12000;
   let native: AnthropicCompactionRecord | undefined;
   if (deps.summarizeNatively) {
     // "Compact again": an earlier signed summary of the same prefix opens the
@@ -772,9 +789,16 @@ export async function compactHistory(
         protectedIds.add(id);
       }
     }
+    const mapForLlm = (chunk: FlujoChatMessage[]): FlujoChatMessage[] => {
+      if (!opts.maskedById?.size) return chunk;
+      return chunk.map(message => (message.id ? opts.maskedById!.get(message.id) ?? message : message));
+    };
+    const measureForChunking = opts.maskedById?.size
+      ? (message: FlujoChatMessage) => estimateMessageTokens(message.id ? opts.maskedById!.get(message.id) ?? message : message)
+      : estimateMessageTokens;
     const chunks = opts.inputBudgetTokens
       ? splitSummaryInput(unsummarized, Math.max(1, Math.floor(opts.inputBudgetTokens * 0.65)
-        - Math.min(4096, Math.floor(opts.inputBudgetTokens * 0.1))))
+        - Math.min(4096, Math.floor(opts.inputBudgetTokens * 0.1))), measureForChunking)
       : [unsummarized];
     if (!chunks) return null;
     // Only narrative is passed forward. Exact observations/receipts are rebuilt
@@ -786,28 +810,53 @@ export async function compactHistory(
       const prompt = buildCompactionPrompt({ previousSummary: previous });
       const maxCharacters = narrativeLimit;
       let failure: unknown;
+      let retryHint = '';
       // These are read-only internal calls. Retry a malformed/incomplete answer
       // locally, before it can abandon an otherwise valid large-history tree.
       // No failed answer or partially selected identities enters durable state.
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
-          let body = (await deps.summarize(chunk, { ...prompt,
+          let raw = (await deps.summarize(chunk, { ...prompt,
             system: prompt.system + `\nThe narrative must be at most ${Math.floor(maxCharacters)} characters.`
-              + (attempt ? '\nThe preceding attempt failed validation. Produce a fresh complete answer. Use exactly the requested headings and valid JSON when requested. Do not enumerate completed one-off requests.' : ''),
+              + (attempt ? `\nThe preceding attempt failed validation: ${retryHint || 'Produce a fresh complete answer using exactly the requested headings and valid JSON when requested.'} Do not enumerate completed one-off requests.` : ''),
             selectUserInstructions: leaf && selectUserInstructions, mergingRanges: !leaf }))?.trim() ?? '';
           let selectedIds: string[] = [];
           if (leaf && selectUserInstructions) {
             // Only exact source user turns can become retained instructions. The
             // model selects identities; it cannot synthesize user/system authority.
-            const selected = JSON.parse(body) as { summary?: unknown; protectedUserIds?: unknown };
-            if (typeof selected.summary !== 'string' || !Array.isArray(selected.protectedUserIds)) throw new Error('Invalid instruction selection');
+            const selected = extractStructuredSummaryJson(raw);
+            if (!selected) {
+              retryHint = 'Return ONLY a valid JSON object with "summary" (string) and "protectedUserIds" (string array), with no markdown fences.';
+              throw new Error('Invalid instruction selection');
+            }
             const sourceUsers = new Set(chunk.filter(message => message.role === 'user').map(message => message.id));
-            if (selected.protectedUserIds.some(id => typeof id !== 'string' || !sourceUsers.has(id))) throw new Error('Unknown instruction identity');
-            selectedIds = selected.protectedUserIds as string[];
-            body = selected.summary;
+            if (selected.protectedUserIds.some(id => !sourceUsers.has(id))) {
+              retryHint = 'Every ID in protectedUserIds must be an exact user message ID from the provided transcript.';
+              throw new Error('Unknown instruction identity');
+            }
+            selectedIds = selected.protectedUserIds;
+            raw = selected.summary;
           }
-          if (!body || body.length > maxCharacters || !validateCompactionSummary(body)
-            || forgesRuntimeRecords(body)) throw new Error('Invalid range summary');
+          let body = normalizeCompactionNarrative(raw);
+          let diagnosis = diagnoseSummaryValidationFailure(body, maxCharacters);
+          if (diagnosis?.code === 'too-long') {
+            const trimmed = trimValidNarrativeToLimit(body, maxCharacters);
+            if (trimmed) {
+              body = trimmed;
+              diagnosis = null;
+            }
+          }
+          if (diagnosis || !validateCompactionSummary(body) || forgesRuntimeRecords(body)) {
+            retryHint = diagnosis?.retryHint ?? 'Use exactly the five requested headings without code fences or runtime record headers.';
+            log.warn('compactHistory: chunk summary attempt failed validation', {
+              attempt: attempt + 1,
+              leaf,
+              reason: diagnosis?.code ?? 'invalid-summary',
+              length: body.length,
+              maxCharacters,
+            });
+            throw new Error(`Invalid range summary (${diagnosis?.code ?? 'validation'})`);
+          }
           for (const id of selectedIds) protectedIds.add(id);
           return body;
         } catch (error) {
@@ -821,13 +870,32 @@ export async function compactHistory(
       throw failure;
     };
     if (deps.writeSummaryRange && opts.inputBudgetTokens) {
-      const hierarchy = await appendSummaryRanges({ previous: summaryRanges ?? [], chunks,
-        inputBudget: Math.floor(opts.inputBudgetTokens * 0.65), summarize: summarizeChunk, persist: deps.writeSummaryRange });
+      const readCachedRange = !selectUserInstructions && deps.readCachedSummaryRange
+        ? async (digest: string, level: number) => {
+            const cached = await deps.readCachedSummaryRange!(digest, level);
+            if (!cached) return undefined;
+            const normalized = normalizeCompactionNarrative(cached.summaryText);
+            if (!normalized || normalized.length > narrativeLimit || !validateCompactionSummary(normalized) || forgesRuntimeRecords(normalized)) {
+              return undefined;
+            }
+            return normalized === cached.summaryText ? cached : { ...cached, summaryText: normalized };
+          }
+        : undefined;
+      const hierarchy = await appendSummaryRanges({
+        previous: summaryRanges ?? [],
+        chunks,
+        inputBudget: Math.floor(opts.inputBudgetTokens * 0.65),
+        summarize: summarizeChunk,
+        persist: deps.writeSummaryRange,
+        readCachedRange,
+        prepareForSummarize: opts.maskedById?.size ? mapForLlm : undefined,
+        concurrency: selectUserInstructions ? 1 : opts.concurrency,
+      });
       summaryBody = hierarchy.summaryText;
       summaryRanges = hierarchy.ranges;
       hierarchyUri = hierarchy.resourceUri;
     } else {
-      for (const chunk of chunks) summaryBody = await summarizeChunk(chunk, true, summaryBody);
+      for (const chunk of chunks) summaryBody = await summarizeChunk(mapForLlm(chunk), true, summaryBody);
     }
   } catch (error) {
     log.warn('compactHistory: summarization model call failed; falling back (no mutation)', error);

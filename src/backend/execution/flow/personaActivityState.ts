@@ -65,6 +65,7 @@ export function installPersonaActivitySnapshot(
   delete sharedState.personaCoreAppRefs;
   sharedState.armedSyntheticTools = undefined;
   sharedState.loadedDeferredTools = undefined;
+  sharedState.learnedTools = undefined;
   sharedState.toolNameMap = undefined;
   sharedState.offeredToolNames = undefined;
   sharedState.allowedToolNames = undefined;

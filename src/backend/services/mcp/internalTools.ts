@@ -318,6 +318,17 @@ export function internalToolDefinitions(): Tool[] {
           },
           total: { type: 'integer', minimum: 0 },
           hasMore: { type: 'boolean' },
+          skippedServers: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                server: { type: 'string' },
+                status: { type: 'string' },
+              },
+              required: ['server', 'status'],
+            },
+          },
         },
         required: ['items', 'total', 'hasMore'],
       },
@@ -1021,10 +1032,41 @@ async function listMcpServerTools(
   return pagedCallToolResult(paginateList(summaries, parsed));
 }
 
+const DISCOVER_BROAD_SERVER_TIMEOUT_MS = 5_000;
+const DISCOVER_TARGETED_SERVER_TIMEOUT_MS = 15_000;
+const DISCOVER_SKIP_STATUSES = new Set([
+  'error',
+  'requires_authentication',
+  'requires_approval',
+  'connecting',
+  'initialization',
+]);
+
+async function raceWithTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+): Promise<{ timedOut: false; value: T } | { timedOut: true }> {
+  // Prevent unhandled rejections if the underlying promise rejects after timeout.
+  void promise.catch(() => {});
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise.then((value) => ({ timedOut: false as const, value })),
+      new Promise<{ timedOut: true }>((resolve) => {
+        timer = setTimeout(() => resolve({ timedOut: true }), timeoutMs);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function discoverCapabilities(
   service: InternalDispatchService,
   args: Record<string, unknown>,
   source: ToolCallSource,
+  options?: { serverTimeoutMs?: number },
 ): Promise<CallToolResult> {
   const query = String(args?.query ?? '').trim();
   if (!query) return textResult({ error: 'Provide a non-empty "query" describing the capability you need.' }, true);
@@ -1052,6 +1094,7 @@ async function discoverCapabilities(
     return matched.length * 100 + matched.filter((token) => normalizedName.includes(token)).length * 25;
   };
   const results: Array<{ score: number; item: Record<string, unknown> }> = [];
+  const skippedServers: Array<{ server: string; status: string }> = [];
 
   if (kinds.includes('flow')) {
     const flows = await flowService.loadFlows();
@@ -1077,12 +1120,64 @@ async function discoverCapabilities(
       return textResult({ error: `No enabled MCP server named "${serverFilter}".` }, true);
     }
     const audience: ToolListAudience = source === 'host' ? 'all' : source;
-    const discoveries = await Promise.all(candidates.map(async (config) => ({
-      config,
-      listed: await service.listServerTools(config.name, audience),
-    })));
+    const perServerTimeoutMs = options?.serverTimeoutMs
+      ?? (serverFilter ? DISCOVER_TARGETED_SERVER_TIMEOUT_MS : DISCOVER_BROAD_SERVER_TIMEOUT_MS);
+
+    const discoveries = await Promise.all(candidates.map(async (config) => {
+      const probe = async (): Promise<{ tools: MCPToolResponse[]; error?: string; skippedStatus?: string }> => {
+        let status: string | undefined;
+        try {
+          const statusResult = await service.getServerStatus(config.name);
+          status = typeof statusResult?.status === 'string' ? statusResult.status : undefined;
+        } catch (err) {
+          log.debug(`discover_capabilities: getServerStatus failed for ${config.name}`, err);
+        }
+
+        if (status) {
+          if (serverFilter) {
+            if (status === 'requires_authentication' || status === 'requires_approval') {
+              return { tools: [], skippedStatus: status };
+            }
+          } else {
+            if (DISCOVER_SKIP_STATUSES.has(status)) {
+              return { tools: [], skippedStatus: status };
+            }
+            if (status === 'disconnected') {
+              // Avoid waking unrelated idle/broken servers during broad discovery;
+              // only wake an idle server when its own name/folder matches the query.
+              const serverMatch = score(config.name, `${config.name} ${config.folder ?? ''}`);
+              if (serverMatch < 0) {
+                return { tools: [], skippedStatus: status };
+              }
+            }
+          }
+        }
+
+        try {
+          return await service.listServerTools(config.name, audience);
+        } catch (err) {
+          log.warn(`discover_capabilities: listServerTools threw for ${config.name}`, err);
+          return { tools: [], error: err instanceof Error ? err.message : String(err) };
+        }
+      };
+
+      const raced = await raceWithTimeout(probe(), perServerTimeoutMs);
+      if (raced.timedOut) {
+        log.warn(`discover_capabilities: timed out after ${perServerTimeoutMs}ms listing tools for ${config.name}`);
+        return { config, listed: { tools: [] as MCPToolResponse[], skippedStatus: 'timeout' } };
+      }
+      return { config, listed: raced.value };
+    }));
+
     for (const { config, listed } of discoveries) {
-      if (listed.error) continue;
+      if (listed.skippedStatus) {
+        skippedServers.push({ server: config.name, status: listed.skippedStatus });
+        continue;
+      }
+      if (listed.error) {
+        skippedServers.push({ server: config.name, status: 'error' });
+        continue;
+      }
       for (const tool of listed.tools) {
         const relevance = score(tool.name, `${config.name} ${tool.name} ${tool.description ?? ''}`);
         if (relevance < 0) continue;
@@ -1103,10 +1198,16 @@ async function discoverCapabilities(
     const bName = `${b.item.name ?? ''}`.toLocaleLowerCase();
     return b.score - a.score || aName.localeCompare(bName) || `${a.item.server ?? ''}`.localeCompare(`${b.item.server ?? ''}`);
   });
+  skippedServers.sort((a, b) => a.server.localeCompare(b.server));
   const items = results.slice(0, limit).map((result) => result.item);
   return {
     content: [{ type: 'text', text: JSON.stringify(items, null, 2) }],
-    structuredContent: { items, total: results.length, hasMore: results.length > items.length },
+    structuredContent: {
+      items,
+      total: results.length,
+      hasMore: results.length > items.length,
+      ...(skippedServers.length > 0 ? { skippedServers } : {}),
+    },
   };
 }
 

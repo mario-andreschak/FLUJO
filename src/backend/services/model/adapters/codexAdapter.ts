@@ -884,6 +884,9 @@ export class CodexAdapter implements CompletionAdapter {
           ...(await readCodexRuntimeCompatibility(codexExecutable)) });
         configuration.workingDirectory = runtime.workingDirectory;
       }
+      const ephemeralTailCount = Math.min(messages.length, Math.max(0, Math.floor(input.ephemeralTailCount ?? 0)));
+      const durableMessages = ephemeralTailCount > 0 ? messages.slice(0, -ephemeralTailCount) : messages;
+      const ephemeralTail = ephemeralTailCount > 0 ? messages.slice(-ephemeralTailCount) : [];
       sessionTracking =
         sessionRegistryKey && sessionResume
           ? {
@@ -896,12 +899,12 @@ export class CodexAdapter implements CompletionAdapter {
         const reusable = findReusableCodexSession(
           sessionTracking.key,
           sessionTracking.prefixHash,
-          messages,
+          durableMessages,
           codexSession,
         );
-      if (reusable && (!ordinaryThreadPath || reusable.totalUsage) && messages.length > reusable.seenMessageCount) {
+      if (reusable && (!ordinaryThreadPath || reusable.totalUsage) && durableMessages.length > reusable.seenMessageCount) {
           const delta = normalizeMessageInput(
-            messages.slice(reusable.seenMessageCount),
+            [...durableMessages.slice(reusable.seenMessageCount), ...ephemeralTail],
             runResourceMarkers,
           );
           if (delta.text.length > 0 || delta.images.length > 0) {
@@ -915,14 +918,14 @@ export class CodexAdapter implements CompletionAdapter {
               nodeId,
               threadId: resumeThreadId,
               seenMessageCount: reusable.seenMessageCount,
-              deltaMessages: messages.length - reusable.seenMessageCount,
+              deltaMessages: durableMessages.length - reusable.seenMessageCount,
             });
           }
         }
         if (!resumeThreadId && ordinaryThreadPath) {
-          const candidate = findForkableCodexSession(sessionTracking.key, sessionTracking.prefixHash, messages, codexSession);
+          const candidate = findForkableCodexSession(sessionTracking.key, sessionTracking.prefixHash, durableMessages, codexSession);
           if (candidate) {
-            const delta = normalizeMessageInput(messages.slice(candidate.checkpoint.seenMessageCount), runResourceMarkers);
+            const delta = normalizeMessageInput([...durableMessages.slice(candidate.checkpoint.seenMessageCount), ...ephemeralTail], runResourceMarkers);
             if (delta.text.length || delta.images.length) {
               forkCandidate = candidate;
               sessionBefore = candidate.session;
@@ -1555,8 +1558,10 @@ export class CodexAdapter implements CompletionAdapter {
         handoffCalls.length === 0 &&
         capturedThreadId;
       if (reusable) {
-        const historyHash = computeCodexHistoryHash([...messages, ...transcript]);
-        const seenMessageCount = messages.length + transcript.length;
+        const ephemeralTailCount = Math.min(messages.length, Math.max(0, Math.floor(input.ephemeralTailCount ?? 0)));
+        const durableMessages = ephemeralTailCount > 0 ? messages.slice(0, -ephemeralTailCount) : messages;
+        const historyHash = computeCodexHistoryHash([...durableMessages, ...transcript]);
+        const seenMessageCount = durableMessages.length + transcript.length;
         const completedNativeTurn = ordinaryThread?.completedTurnId?.();
         const earlier = completedCodexCheckpoints(sessionBefore).filter(checkpoint => !forkCandidate
           || checkpoint.seenMessageCount <= forkCandidate.checkpoint.seenMessageCount);

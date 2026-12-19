@@ -74,6 +74,13 @@ import { combineAbortSignals } from '../combineAbortSignals';
 import { upsertMessageById } from '../conversationMessages';
 import type { DecodedTool } from '../handlers/toolNamespace';
 import { addLoadedDeferredTools, attachRuntimeOnly, planStepTools } from '../toolLoading/planStepTools';
+import {
+  addLearnedTools,
+  buildRegisterToolsTool,
+  canOfferRegisterTools,
+  learnedToolEncodedNames,
+  resolveLearnedToolsForStep,
+} from '../toolLoading/learnedTools';
 import { stepToolResultsFor } from '../stepToolResults';
 import { refusedHandoffCalls } from '../handoffArgumentCheck';
 import OpenAI from 'openai';
@@ -447,7 +454,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     // The protected graph may be mutated while this async preparation awaits.
     // Detach the inputs used by every MCP/resource side effect before checking
     // them, then keep using these exact admitted values through model dispatch.
-    const mcpNodes = executionExtensionContext
+    let mcpNodes = executionExtensionContext
       ? freezePreparedBindings(structuredClone(node_params?.properties?.mcpNodes ?? []))
       : node_params?.properties?.mcpNodes ?? [];
     const resourceNodes = executionExtensionContext
@@ -683,6 +690,31 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
       }
     }
 
+    // Dynamically learned MCP tools (via `register_tools`) materialize on steps
+    // that hold cross-server discovery (`call_mcp_tool`), using the standard
+    // ToolHandler pipeline so they get proper names, schemas, presets & approval.
+    if (
+      sharedState.learnedTools?.length &&
+      canOfferRegisterTools(availableTools, {
+        restricted: Boolean(executionExtensionContext) || terminalRouting === 'tool-free',
+      })
+    ) {
+      const { mcpService } = await import('@/backend/services/mcp');
+      const learned = await resolveLearnedToolsForStep(
+        sharedState.learnedTools,
+        availableTools,
+        mcpNodes,
+        mcpService,
+      );
+      if (learned.tools.length > 0) {
+        availableTools = [...availableTools, ...learned.tools];
+      }
+      if (learned.mcpNodes.length > 0) {
+        mcpNodes = [...mcpNodes, ...learned.mcpNodes];
+        sharedState.currentMCPNodes = mcpNodes;
+      }
+    }
+
     // Generate handoff tools for each connected non-MCP node (also emits
     // `call_subflow_<slug>` tool-invocation tools for tool-mode Subflow
     // targets — issue #385 — and populates sharedState.subflowToolNameMap).
@@ -835,16 +867,32 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     // full descriptions loaded on demand, and code mode may be offered. Every
     // filtered tool stays in toolNameMap, so dispatch and approval are unchanged.
     const stepToolsForPrompt = availableTools;
+    const loadedNames = sharedState.learnedTools?.length
+      ? [...(sharedState.loadedDeferredTools ?? []), ...learnedToolEncodedNames(sharedState.learnedTools)]
+      : sharedState.loadedDeferredTools;
     const stepTools = planStepTools({
       tools: availableTools,
       nodeId,
       toolLoading: node_params?.properties?.toolLoading,
       codeMode: node_params?.properties?.codeMode,
-      loadedNames: sharedState.loadedDeferredTools,
+      loadedNames,
       model: admission.model ?? undefined,
       restricted: Boolean(executionExtensionContext) || terminalRouting === 'tool-free',
     });
     availableTools = stepTools.tools;
+    if (
+      canOfferRegisterTools(stepToolsForPrompt, {
+        restricted:
+          Boolean(executionExtensionContext) ||
+          terminalRouting === 'tool-free' ||
+          Boolean(allowedByDecision),
+      })
+    ) {
+      availableTools = [
+        ...availableTools,
+        buildRegisterToolsTool({ callThrough: stepTools.catalog.callThrough }),
+      ];
+    }
     attachRuntimeOnly(sharedState, 'stepToolCatalog', stepTools.catalog);
 
     // read_resource is armed from what this step has before any stored-result
@@ -942,6 +990,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
   });
   attachRuntimeOnly(prepResult, 'toolCatalog', stepTools.catalog);
   attachRuntimeOnly(prepResult, 'markToolsLoaded', (names: readonly string[]) => addLoadedDeferredTools(sharedState, names));
+  attachRuntimeOnly(prepResult, 'registerLearnedTools', (server: string, tools: readonly string[]) => addLearnedTools(sharedState, server, tools));
   Object.defineProperty(prepResult, 'takeModelStepOrdinal', {
     value: () => takeExecutionModelStepOrdinal(sharedState, nodeId, prepResult.runId),
     enumerable: false,
@@ -1266,7 +1315,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
         mcpSkills: approvedMcpSkills,
         additionalWireMessages,
       });
-      prepResult.wireMessages = materialized.scoped;
+      prepResult.ephemeralWireMessages = additionalWireMessages;
     }
     prepResult.modelInputForArchive = materialized.snapshot;
 
@@ -1447,6 +1496,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
             // model sees `messages` verbatim (full-history). Persistence always uses
             // the full `messages`, never this.
             wireMessages: prepResult.wireMessages,
+            ephemeralWireMessages: prepResult.ephemeralWireMessages,
             tools: attemptTools,
             // Per-node override of the agentic-turn cap. ModelHandler merges this with
             // the bound model's maxTurns setting and the system default (255), replacing
@@ -1493,6 +1543,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
             toolNameMap, // Lets self-orchestrating adapters dispatch tool calls to mcpService
             toolCatalog: prepResult.toolCatalog,
             markToolsLoaded: prepResult.markToolsLoaded,
+            registerLearnedTools: prepResult.registerLearnedTools,
             toolResults: prepResult.toolResults,
             conversationId: prepResult.conversationId, // For mid-run tool-approval prompts
             runId: prepResult.runId,

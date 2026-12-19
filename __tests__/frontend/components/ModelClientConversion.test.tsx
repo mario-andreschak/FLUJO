@@ -34,22 +34,39 @@ jest.mock('@/frontend/services/model', () => ({
   }),
 }));
 
+const mockSynthesizeQuickChat = jest.fn();
+const mockCreateConversation = jest.fn();
+
 jest.mock('@/frontend/services/flow', () => ({
   flowService: {
     createModelAgent: (...args: unknown[]) => mockCreateModelAgent(...args),
   },
 }));
 
+jest.mock('@/frontend/services/chat', () => ({
+  chatService: {
+    synthesizeQuickChat: (...args: unknown[]) => mockSynthesizeQuickChat(...args),
+    createConversation: (...args: unknown[]) => mockCreateConversation(...args),
+  },
+}));
+
 jest.mock('@/frontend/components/models/list/ModelList', () => ({
   __esModule: true,
   default: ({
+    onQuickChat,
     onConvertToAgent,
   }: {
+    onQuickChat?: (modelId: string) => void;
     onConvertToAgent?: (modelId: string) => void;
   }) => (
-    <button type="button" onClick={() => onConvertToAgent?.('model-1')}>
-      Convert model
-    </button>
+    <>
+      <button type="button" onClick={() => onQuickChat?.('model-1')}>
+        Quick chat model
+      </button>
+      <button type="button" onClick={() => onConvertToAgent?.('model-1')}>
+        Convert model
+      </button>
+    </>
   ),
 }));
 
@@ -195,6 +212,41 @@ describe('model-to-agent conversion navigation', () => {
       '/flows?flow=created-flow&mode=edit&authoringMode=advanced&workspace=game-dev',
     );
     expect(mockRouter.push).not.toHaveBeenCalled();
+  });
+
+  it('starts a Quick Chat from a model card and navigates into the new Talk conversation', async () => {
+    mockSynthesizeQuickChat.mockReset().mockResolvedValue({
+      flow: { id: 'quickchat-creation-id', name: 'Quick Chat', nodes: [], edges: [] },
+    });
+    mockCreateConversation.mockReset().mockResolvedValue({
+      id: 'creation-id',
+      title: 'Quick Chat',
+      flowId: 'quickchat-creation-id',
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    render(<ModelClient />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Quick chat model' }));
+    expect(await screen.findByTestId('conversion-dialog')).toHaveTextContent('model-1undefined');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save converted agent' }));
+
+    await waitFor(() => expect(mockSynthesizeQuickChat).toHaveBeenCalledWith({
+      conversationId: 'creation-id',
+      modelId: 'model-1',
+      servers: [{ name: 'connected-app', enabledTools: ['lookup'] }],
+      systemPrompt: 'Be useful.',
+    }));
+    expect(mockCreateConversation).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'creation-id',
+      flowId: 'quickchat-creation-id',
+    }));
+    expect(mockNavigateWorkspaceRoute).toHaveBeenCalledWith(
+      mockRouter,
+      '/chat?conversation=creation-id&workspace=game-dev',
+    );
   });
 
   it('reuses a matching model and saves corrected credentials while keeping its identity and settings', async () => {
