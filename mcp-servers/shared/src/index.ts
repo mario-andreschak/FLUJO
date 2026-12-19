@@ -242,6 +242,8 @@ export function killProcessTree(child: ChildProcess, graceMs = 2000): () => void
   const pid = child.pid;
   if (pid === undefined) return () => undefined;
   if (process.platform === 'win32') {
+    // Windows may already have given an ended child's id to another program.
+    if (typeof child.exitCode === 'number' || child.signalCode) return () => undefined;
     try {
       // Wait for taskkill itself so the tree-termination request is complete.
       // Node may publish the child's close event later; callers that must
