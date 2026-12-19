@@ -30,7 +30,7 @@ test('the next free port skips the ones other programs hold', async () => {
 
 for (const host of ['127.0.0.1', '0.0.0.0', '::1']) {
   test(`a port held on ${host} is not free`, async (t) => {
-    const server = createServer();
+    const server = createServer((socket) => socket.destroy());
     const listening = await new Promise((resolve) => {
       server.once('error', () => resolve(false));
       server.listen(0, host, () => resolve(true));

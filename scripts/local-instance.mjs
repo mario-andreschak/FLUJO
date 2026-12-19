@@ -341,26 +341,34 @@ async function readInstanceRecords(directory) {
     && tokenPattern.test(record.token ?? '') && typeof record.dataRoot === 'string' && Number.isSafeInteger(record.pid));
 }
 
+/**
+ * The JSON a program on this computer answers with, or null. AbortSignal.timeout does not keep the process alive, so a
+ * launcher asking a program that hangs up at once would end in the middle of the question.
+ */
+async function ask(url, request) {
+  const patience = new AbortController();
+  const timer = setTimeout(() => patience.abort(), 3_000);
+  try {
+    const response = await request(url, { redirect: 'error', signal: patience.signal });
+    return response.ok ? await response.json() : null;
+  } catch { return null; }
+  finally { clearTimeout(timer); }
+}
+
 async function provesInstance(record, request) {
   const nonce = randomBytes(32).toString('hex');
   const expected = createLocalInstanceProof(nonce, {
     FLUJO_LOCAL_INSTANCE_ID: record.instanceId, FLUJO_LOCAL_INSTANCE_ORIGIN: record.origin, FLUJO_SNAPSHOT_CONTROL_TOKEN: record.token,
   });
-  try {
-    const response = await request(`${record.origin}/api/cloud/instance?nonce=${nonce}`, { redirect: 'error', signal: AbortSignal.timeout(3_000) });
-    return response.ok && (await response.json())?.proof === expected.proof;
-  } catch { return false; }
+  return (await ask(`${record.origin}/api/cloud/instance?nonce=${nonce}`, request))?.proof === expected.proof;
 }
 
 /** A FLUJO opened to the network publishes no record, but says on its port where its tool servers live. */
 async function servesDataRoot(port, dataRoot, request) {
-  try {
-    const response = await request(`http://127.0.0.1:${port}/api/cwd`, { redirect: 'error', signal: AbortSignal.timeout(3_000) });
-    const { mcpServersDir } = await response.json();
-    if (typeof mcpServersDir !== 'string') return false;
-    const relative = path.relative(dataRoot, path.resolve(mcpServersDir));
-    return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
-  } catch { return false; }
+  const folder = (await ask(`http://127.0.0.1:${port}/api/cwd`, request))?.mcpServersDir;
+  if (typeof folder !== 'string') return false;
+  const relative = path.relative(dataRoot, path.resolve(folder));
+  return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
 }
 
 /**

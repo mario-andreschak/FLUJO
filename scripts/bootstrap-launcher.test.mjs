@@ -223,7 +223,7 @@ function startForDesktop(t) {
 }
 
 test('the desktop app gets a free port when another program holds the usual one, and a clean stop', async (t) => {
-  const other = createServer();
+  const other = createServer((socket) => socket.destroy());
   await new Promise((resolve) => other.listen(0, '127.0.0.1', resolve));
   t.after(() => other.close());
   const held = other.address().port;
