@@ -32,7 +32,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawnSync, type ChildProcess } from 'node:child_process';
 import { spawn as spawnPty, type IPty } from '@lydell/node-pty';
 import type { Tool, CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import {
@@ -40,12 +40,18 @@ import {
   createLogger,
   getDataDir,
   isInside,
-  killProcessTree,
-  killProcessTreeAndWait,
   loadEffectiveRoots,
   workingBaseDir,
-  type ProcessTreeTerminationResult,
 } from '@flujo-ai/mcp-shared';
+import {
+  endCommand,
+  endCommandAndWait,
+  endLeftPrograms,
+  spawnCommand,
+  startWaitingSearches,
+  type CommandEnding,
+  type RunningProgram,
+} from './commandPrograms.js';
 
 const BASH_SERVER_NAME = 'bash';
 export const BASH_TERMINAL_APP_URI = 'ui://bash/terminal';
@@ -511,7 +517,7 @@ interface BashSession {
   endedAt?: number;
   cancelEscalation?: () => void;
   /** Shared by concurrent kill calls so a process tree is terminated once. */
-  terminationPromise?: Promise<ProcessTreeTerminationResult>;
+  terminationPromise?: Promise<CommandEnding>;
   reapTimer?: NodeJS.Timeout;
   /** Preflight found a command head that cannot be resolved on PATH. */
   missingExecutableWarning?: boolean;
@@ -612,11 +618,11 @@ function ownerLiveSessionCount(ownerScope: string): number {
   return count;
 }
 
-/** Terminate one background session's whole process tree and drop its timers. */
+/** End one background session with everything it started and drop its timers. */
 function terminateSession(session: BashSession): void {
   if (session.running && !session.terminationPromise) {
     try {
-      session.cancelEscalation = killProcessTree(session.child);
+      session.cancelEscalation = endCommand(session.child);
     } catch {
       /* best-effort */
     }
@@ -627,15 +633,12 @@ function terminateSession(session: BashSession): void {
   }
 }
 
-/** Terminate once and wait until the tracked child is observably closed. */
-async function terminateSessionAndWait(session: BashSession): Promise<ProcessTreeTerminationResult> {
-  if (!session.running) {
-    return { pid: session.child.pid, exited: true, durationMs: 0 };
-  }
+/** End a session once and wait until it and every program it started are gone. */
+async function terminateSessionAndWait(session: BashSession): Promise<CommandEnding> {
   const existing = session.terminationPromise;
   if (existing) return await existing;
 
-  const termination = killProcessTreeAndWait(session.child);
+  const termination = session.running ? endCommandAndWait(session.child) : endLeftPrograms(session.child);
   session.terminationPromise = termination;
   try {
     return await termination;
@@ -834,9 +837,9 @@ export async function shutdownBashSessions(): Promise<void> {
     clearInterval(global.__flujo_bash_sweep_timer);
     global.__flujo_bash_sweep_timer = undefined;
   }
-  const terminations: Array<Promise<ProcessTreeTerminationResult>> = [];
+  const terminations: Array<Promise<CommandEnding>> = [];
   for (const child of foregroundChildren()) {
-    terminations.push(killProcessTreeAndWait(child));
+    terminations.push(endCommandAndWait(child));
   }
   for (const s of sessions().values()) {
     if (s.running) terminations.push(terminateSessionAndWait(s));
@@ -859,6 +862,7 @@ export async function shutdownBashSessions(): Promise<void> {
       terminal.reapTimer = undefined;
     }
   }
+  startWaitingSearches();
   await Promise.allSettled(terminations);
 }
 
@@ -1271,7 +1275,6 @@ export function _resolveShellPlanForTests(
 
 interface SpawnPlan extends ResolvedShellPlan {
   args: string[];
-  useShell: boolean;
   windowsVerbatimArguments?: boolean;
 }
 
@@ -1296,7 +1299,6 @@ function buildSpawn(command: string, shell: ShellKind): SpawnPlan {
   return {
     ...plan,
     args,
-    useShell: false,
     ...(windowsVerbatimArguments ? { windowsVerbatimArguments } : {}),
   };
 }
@@ -1348,7 +1350,6 @@ function startChild(command: string, cwd: string, shell: ShellKind, env: Record<
   const {
     file,
     args,
-    useShell,
     effectiveShell,
     unavailableShell,
     startError,
@@ -1364,16 +1365,12 @@ function startChild(command: string, cwd: string, shell: ShellKind, env: Record<
   };
   if (unavailableShell) return { ...metadata, unavailableShell };
   if (startError) return { ...metadata, startError };
-  // POSIX: detached so killProcessTree can signal the whole group (see killProcessTree).
-  const detached = process.platform !== 'win32';
   try {
-    const child = spawn(file, args, {
+    const child = spawnCommand(file, args, {
       cwd,
-      shell: useShell,
       env: buildChildEnv(env),
-      detached,
       ...(windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
-    });
+    }, resolveBashExecutable);
     return { child, ...metadata };
   } catch (err) {
     return {
@@ -1989,7 +1986,7 @@ export function bashToolDefinitions(): Tool[] {
     },
     {
       name: 'kill',
-      description: 'Kill a background session (and its whole process tree). Returns { sessionId, killed }.',
+      description: 'Kill a background session and every program it started. Returns { sessionId, killed }, plus stillRunning when some could not be ended.',
       inputSchema: {
         type: 'object',
         properties: { sessionId: { type: 'string', description: 'The id returned by start.' } },
@@ -2169,8 +2166,9 @@ async function runTool(
     // Set once the call has handed back: the command now belongs to this background session.
     let adopted: BashSession | undefined;
     let appendAdopted: ((chunk: string) => void) | undefined;
+    let endingAfterTimeout = false;
     const onAbort = () => {
-      cancelEscalation = killProcessTree(child);
+      cancelEscalation = endCommand(child);
       const finalOut = maybeNormalize(output, normalize);
       void finish(textResult({
         error: 'Command cancelled.',
@@ -2261,33 +2259,43 @@ async function runTool(
     if (timeoutMs !== undefined) {
       timer = setTimeout(() => {
         if (adopted) {
-          adopted.cancelEscalation = killProcessTree(child);
+          adopted.cancelEscalation = endCommand(child);
           appendAdopted?.(`\n[killed after ${timeoutMs / 1000}s timeout]`);
           return;
         }
-        cancelEscalation = killProcessTree(child);
-        const finalOut = maybeNormalize(output, normalize);
-        const hangHints = detectInteractiveHangRisk(command);
-        void finish(textResult({
-          timedOut: true,
-          cwd,
-          requestedShell,
-          shell: effectiveShell,
-          shellPath,
-          exitCode: null,
-          timeoutMs,
-          elapsedMs: Date.now() - startedAt,
-          killedProcessTree: true,
-          suggestion: `Command exceeded ${timeoutMs / 1000}s and its process tree was killed. `
-            + `Raise "timeout" (positive values cap at ${commandMaxTimeoutMs() / 1000}s), pass -1, or use "start" + "wait" for a persistent job.`,
-          output: `${finalOut}${finalOut ? '\n' : ''}[killed after ${timeoutMs / 1000}s timeout]`,
-          ...outputStats(),
-          ...spoolInfo(),
-          ...(hangHints.length ? { hangHints } : {}),
-          ...dialect,
-          ...substitution,
-          ...auto,
-        }, true), true);
+        const elapsedMs = Date.now() - startedAt;
+        const timedOut = (ended: boolean, stillRunning: RunningProgram[] = []) => {
+          const finalOut = maybeNormalize(output, normalize);
+          const hangHints = detectInteractiveHangRisk(command);
+          void finish(textResult({
+            timedOut: true,
+            cwd,
+            requestedShell,
+            shell: effectiveShell,
+            shellPath,
+            exitCode: null,
+            timeoutMs,
+            elapsedMs,
+            killedProcessTree: ended,
+            ...(stillRunning.length ? { stillRunning } : {}),
+            suggestion: `Command exceeded ${timeoutMs / 1000}s and ${ended ? 'its process tree was killed' : 'was killed, but some of what it started may still be running'}. `
+              + `Raise "timeout" (positive values cap at ${commandMaxTimeoutMs() / 1000}s), pass -1, or use "start" + "wait" for a persistent job.`,
+            output: `${finalOut}${finalOut ? '\n' : ''}[killed after ${timeoutMs / 1000}s timeout]`,
+            ...outputStats(),
+            ...spoolInfo(),
+            ...(hangHints.length ? { hangHints } : {}),
+            ...dialect,
+            ...substitution,
+            ...auto,
+          }, true), true);
+        };
+        if (process.platform !== 'win32') {
+          cancelEscalation = endCommand(child);
+          timedOut(true);
+          return;
+        }
+        endingAfterTimeout = true;
+        void endCommandAndWait(child).then((ending) => timedOut(ending.ended, ending.stillRunning));
       }, timeoutMs);
     }
     if (yieldMs !== undefined) {
@@ -2332,7 +2340,7 @@ async function runTool(
       }
       foregroundChildren().delete(child);
       cancelEscalation?.();
-      if (settled) return;
+      if (settled || endingAfterTimeout) return;
       const finalOut = maybeNormalize(output, normalize);
       void finish(textResult({
         exitCode: code,
@@ -2791,15 +2799,21 @@ async function killTool(args: Record<string, unknown>, ownerScope: string): Prom
   const wasRunning = session.running;
   const termination = await terminateSessionAndWait(session);
   touchSession(session);
-  const killed = termination.exited && !session.running;
+  const killed = termination.ended && !session.running;
   return textResult({
     sessionId: id,
     killed,
     running: session.running,
     terminationWaitMs: termination.durationMs,
     ...(!wasRunning ? { alreadyExited: true } : {}),
+    ...(termination.stillRunning.length ? { stillRunning: termination.stillRunning } : {}),
+    ...(!termination.checked ? {
+      warning: 'FLUJO could not check whether the command left other programs running. Call kill again to repeat the check.',
+    } : {}),
     ...(!killed ? {
-      error: `Session "${id}" is still observable as running after process-tree termination.`,
+      error: session.running
+        ? `Session "${id}" is still observable as running after process-tree termination.`
+        : `Session "${id}" ended, but programs it started are still running.`,
     } : {}),
   }, !killed);
 }
@@ -2829,13 +2843,19 @@ function listSessionsTool(ownerScope: string): CallToolResult {
  * a caller can only ever release its own sessions - releasing by arbitrary scope
  * would be a cross-run kill primitive.
  */
-function releaseOwnerTool(ownerScope: string): CallToolResult {
+async function releaseOwnerTool(ownerScope: string): Promise<CallToolResult> {
+  const ending = Array.from(sessions().values())
+    .filter((session) => session.ownerScope === ownerScope && session.running && !session.detached);
   const released = releaseOwnerScope(ownerScope);
+  const endings = await Promise.all(ending.map((session) => endLeftPrograms(session.child)));
+  const stillRunning = endings.flatMap((each) => each.stillRunning);
+  if (stillRunning.length) log.warn('Programs of a finished run are still running', stillRunning);
   return textResult({
     ownerScope: released.ownerScope,
     killedSessions: released.killedSessions,
     closedTerminals: released.closedTerminals,
     retainedDetached: released.retainedDetached,
+    ...(stillRunning.length ? { stillRunning } : {}),
   });
 }
 
@@ -3094,7 +3114,7 @@ export async function bashCallTool(
       case 'list_sessions':
         return listSessionsTool(scope);
       case 'release_owner':
-        return releaseOwnerTool(scope);
+        return await releaseOwnerTool(scope);
       default:
         return textResult({ error: `Unknown tool on the built-in bash server: ${toolName}` }, true);
     }
