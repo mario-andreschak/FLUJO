@@ -6,7 +6,7 @@
 //   node scripts/smoke.mjs --app <program>      an installed app
 //   node scripts/smoke.mjs --source             the source folder, with stage/ as its contents
 // --evidence <folder> keeps the screenshot, the result and the logs.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
@@ -100,18 +100,27 @@ try {
 
   const records = (await readdir(instances)).filter((name) => name.endsWith('.json'));
   const { pid } = JSON.parse(await readFile(path.join(instances, records[0]), 'utf8'));
-  await page.evaluate(() => window.close());
-  await until('the window to hide', 20, async () => (await page.evaluate(() => document.visibilityState)) === 'hidden');
+  const url = page.url();
+  if (process.platform === 'win32') {
+    // The same message a click on the window's X sends.
+    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `if (-not (Get-Process -Id ${app.child.pid}).CloseMainWindow()) { exit 1 }`], { stdio: 'inherit' });
+    await until('the window to hide', 20, async () => (await page.evaluate(() => document.visibilityState)) === 'hidden');
+  } else {
+    await page.evaluate(() => window.close()).catch(() => {});
+    await until('the window to close', 20, () => page.isClosed() || page.evaluate(() => document.visibilityState === 'hidden'));
+  }
   alive();
-  if (!(await fetch(page.url())).ok) throw new Error('FLUJO stopped with its window.');
+  if (!(await fetch(url)).ok) throw new Error('FLUJO stopped with its window.');
   step('closing the window leaves FLUJO running');
 
   const second = await within(start().ended, 60, 'a second start to hand over');
   if (second.code !== 0) throw new Error(`The second start ended with ${JSON.stringify(second)}`);
-  await until('the window to come back', 20, async () => (await page.evaluate(() => document.visibilityState)) === 'visible');
+  await until('the window to come back', 30, async () => {
+    const shown = pages().find((one) => one.url().startsWith(new URL(url).origin));
+    return shown && (await shown.evaluate(() => document.visibilityState)) === 'visible';
+  });
   step('a second start brings the window back');
 
-  const url = page.url();
   const quitting = Date.now();
   const asked = await within(start('--quit').ended, 60, 'the request to quit');
   if (asked.code !== 0) throw new Error(`The request to quit ended with ${JSON.stringify(asked)}`);

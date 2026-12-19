@@ -24,7 +24,7 @@ export class Updates {
     autoUpdater.autoDownload = replacesItself();
     // Replacing the app takes a minute or two. Someone who quits and opens it again must not wait for that unasked.
     autoUpdater.autoInstallOnAppQuit = false;
-    autoUpdater.on('error', (error) => this.#log(`Update: ${error?.message ?? error}`));
+    autoUpdater.on('error', (error) => this.#log(`Update: ${String(error?.message ?? error).split('\n')[0]}`));
     autoUpdater.on('update-available', ({ version }) => this.#found(version, false));
     autoUpdater.on('update-downloaded', ({ version }) => this.#found(version, true));
   }
