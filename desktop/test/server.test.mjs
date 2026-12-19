@@ -68,10 +68,10 @@ test('closing the app leaves a shared FLUJO running', async (t) => {
 });
 
 test('starts FLUJO again when it ends by itself', async (t) => {
-  const { server, reach } = await playing(t, 'good');
+  const { server, reach, logFile } = await playing(t, 'good');
   server.start();
-  const first = await reach('ready');
-  await fetch(`${first.url}/crash`).catch(() => {});
+  await reach('ready');
+  process.kill(Number(/launched good as (\d+)/.exec(await readFile(logFile, 'utf8'))[1]), 'SIGKILL');
   assert.deepEqual(await reach('restarting'), { name: 'restarting', attempt: 1 });
   const second = await reach('ready', 2);
   assert.equal(await answers(second.url), true);
