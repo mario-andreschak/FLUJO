@@ -250,6 +250,17 @@ describe('tools', () => {
     await expect(turn.run('x')).resolves.toMatchObject({ stopReason: 'end_turn' });
   });
 
+  test.each<[string, AgySessionUpdate, boolean]>([
+    ['the 0 tokens agy reports when it opens a session', { sessionUpdate: 'usage_update', used: 0 }, false],
+    ['agy\'s own notice about a failure', chunk('\n⚠ agent executor error: HTTP 400'), false],
+    ['the tokens of an answer', { sessionUpdate: 'usage_update', used: 17 }, true],
+    ['answer text', chunk('Hello'), true],
+  ])('knows whether the AI answered from %s', async (_name, update, answered) => {
+    const { turn } = setup(async ({ binding }) => { binding.update(update); return end(); });
+    await turn.run('x').catch(() => {});
+    expect(turn.answered).toBe(answered);
+  });
+
   test('a step that used every round ends in words the run loop answers with a closing summary', async () => {
     const { turn } = setup(async ({ binding, cancelled }) => {
       for (let answer = 1; answer <= 3; answer++) answerWithCalls(binding, answer, 1);

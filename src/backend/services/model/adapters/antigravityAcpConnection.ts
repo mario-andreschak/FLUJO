@@ -208,6 +208,8 @@ export interface AgySessionUpdate {
   currentModeId?: string;
   /** For agy's `call_mcp_tool`: which server and tool the model called. */
   mcpTarget?: AgyMcpTarget;
+  /** For `usage_update`: how many tokens the conversation takes. agy opens a session with 0 and reports more after each answer. */
+  used?: number;
 }
 
 export interface AgyMcpTarget { server?: string; tool?: string }
@@ -288,7 +290,7 @@ function narrowUpdate(value: unknown): AgySessionUpdate | undefined {
   return {
     sessionUpdate: value.sessionUpdate, content, toolCallId: text('toolCallId'), title: text('title'), kind: text('kind'),
     name: text('name'), status: text('status'), availableCommands: commands, currentModeId: text('currentModeId'),
-    mcpTarget: mcpTarget(value.rawInput),
+    mcpTarget: mcpTarget(value.rawInput), used: typeof value.used === 'number' ? value.used : undefined,
   };
 }
 

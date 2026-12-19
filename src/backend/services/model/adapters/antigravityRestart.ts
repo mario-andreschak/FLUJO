@@ -26,19 +26,26 @@ export function antigravityContinueNote(error: unknown): string {
       : 'Write a long file in several smaller calls.');
 }
 
+export interface FailedAntigravitySession {
+  /** Google answered at least once, so it accepted what FLUJO sent. */
+  answered: boolean;
+  /** At least one tool of FLUJO ran. */
+  stepDone: boolean;
+}
+
 export class AntigravityRestarts {
-  private everProgressed = false;
+  private everAnswered = false;
   private withoutProgress = 0;
 
   /** How long to wait before a new session goes on; undefined when the run has to end with `error`. */
-  next(error: unknown, progressed: boolean): number | undefined {
+  next(error: unknown, { answered, stepDone }: FailedAntigravitySession): number | undefined {
     if (!isAntigravityProblem(error)) return undefined;
     const faultyStep = FAULTY_STEP.has(error.code);
     if (!faultyStep && !PASSING.has(error.code)) return undefined;
-    this.everProgressed ||= progressed;
-    this.withoutProgress = progressed ? 0 : this.withoutProgress + 1;
-    // The run never got a step done: a new session would send the same request and fail the same way.
-    if (!this.everProgressed || (faultyStep && this.withoutProgress > FAULTY_STEPS_WITHOUT_PROGRESS)) return undefined;
+    this.everAnswered ||= answered || stepDone;
+    this.withoutProgress = stepDone ? 0 : this.withoutProgress + 1;
+    // Google never accepted FLUJO's own request: a new session would send the same one and fail the same way.
+    if (!this.everAnswered || (faultyStep && this.withoutProgress > FAULTY_STEPS_WITHOUT_PROGRESS)) return undefined;
     return WAIT_MS[this.withoutProgress];
   }
 }

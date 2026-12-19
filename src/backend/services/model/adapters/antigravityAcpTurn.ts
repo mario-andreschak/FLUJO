@@ -146,6 +146,7 @@ export class AntigravityAcpTurn {
   private readonly abandoned: Promise<never>;
   private running = false;
   private sent = false;
+  private gotAnswer = false;
   /** Usage of every prompt reply so far that carried it, also when the turn then failed. */
   readonly usage: Usage[] = [];
 
@@ -161,6 +162,11 @@ export class AntigravityAcpTurn {
 
   get failure(): Error | undefined {
     return this.failureValue;
+  }
+
+  /** The AI answered at least once; agy's own notice about a failure is no answer. */
+  get answered(): boolean {
+    return this.gotAnswer;
   }
 
   /** A prompt is open and can take steering. */
@@ -282,13 +288,17 @@ export class AntigravityAcpTurn {
     return problem;
   }
 
+  private noteAnswer(): void {
+    this.gotAnswer = true;
+    this.options.rounds.answered();
+  }
+
   private onUpdate(update: AgySessionUpdate): void {
     switch (update.sessionUpdate) {
       case 'usage_update':
-        this.options.rounds.answered();
+        if (update.used !== 0) this.noteAnswer();
         return;
       case 'agent_message_chunk': {
-        this.options.rounds.answered();
         const text = update.content?.type === 'text' ? update.content.text ?? '' : '';
         if (!text) return;
         if (this.inNotice || isAgentNotice(text)) {
@@ -297,7 +307,9 @@ export class AntigravityAcpTurn {
           this.notice = (this.notice + text).slice(0, MAX_NOTICE_CHARS);
           return;
         }
-        if (!this.cancelling && !this.failureValue) this.options.onText(text);
+        if (this.cancelling || this.failureValue) return;
+        this.noteAnswer();
+        this.options.onText(text);
         return;
       }
       case 'tool_call':

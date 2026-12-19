@@ -781,6 +781,35 @@ async function useCheckedAgy(source: string): Promise<string> {
     }
   }, 120_000);
 
+  it('tries again when the very first answer was unusable and Google refuses what agy sends next, but not when Google refuses FLUJO\'s own request', async () => {
+    const states: unknown[] = [];
+    const refuse = (res: ServerResponse) => googleError(res, 400, 'INVALID_ARGUMENT', 'Request contains an invalid argument.', 'BAD_REQUEST');
+    const run = () => new AntigravityCliAdapter().createCompletion(input({
+      tools: [{ type: 'function', function: { name: 'controlled_nonce', description: 'Returns a synthetic nonce.', parameters: { type: 'object', properties: { purpose: { type: 'string' } } } } }],
+      toolNameMap: { controlled_nonce: { server: 'synthetic', tool: 'controlled_nonce' } },
+      onSessionEvent: event => { if (event.kind === 'antigravity_restart') states.push(event.state); },
+    }));
+    let request = 0, always = false;
+    const standIn = await startStandIn((body, res, streaming) => {
+      request++;
+      if (always || request === 2) refuse(res);
+      else if (request === 1) respond(res, streaming, [{ functionCall: { name: 'call_mcp_tool', args: { ServerName: 'flujo', ToolName: 'synthetic__controlled_nonce', Arguments: {}, NoSuchField: 'garbled' } } }]);
+      else respond(res, streaming, [{ text: 'Finished after the error.' }]);
+    });
+    mockGenAiBaseUrl = standIn.url;
+    try {
+      expect((await run()).completion.choices[0].message.content).toContain('Finished after the error.');
+      expect(states).toEqual(['restarting', 'started']);
+      states.length = 0;
+      always = true;
+      await expect(run()).rejects.toMatchObject({ code: 'request_rejected' });
+      expect(states).toEqual([]);
+      expect(mockMcpCallTool).not.toHaveBeenCalled();
+    } finally {
+      await standIn.close();
+    }
+  }, 120_000);
+
   it('counts an answer with several tool calls as one round of the turn limit', async () => {
     mockMcpCallTool.mockResolvedValue({ success: true, data: { content: [{ type: 'text', text: 'ok' }] } });
     const standIn = await startStandIn((body, res, streaming) => respond(res, streaming,

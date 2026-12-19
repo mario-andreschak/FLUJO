@@ -848,7 +848,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
             }
             break;
           } catch (error) {
-            const wait = restartAllowed() ? restarts.next(error, bridgeDispatches > dispatchesBefore) : undefined;
+            const wait = restartAllowed() ? restarts.next(error, { answered: activeTurn?.answered ?? false, stepDone: bridgeDispatches > dispatchesBefore }) : undefined;
             if (wait !== undefined) {
               await leaveFailedSession(error);
               continueNote = antigravityContinueNote(error);
