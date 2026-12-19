@@ -100,7 +100,11 @@ export function resolvePlaywrightBrowsersPath(
   return home ? pathApi.join(home, '.cache', 'ms-playwright') : undefined;
 }
 
-/** Forward only the operator controls needed by the standalone child process. */
+/**
+ * Forward only the operator controls needed by the standalone child process.
+ * The result is stored on the server's record, so FLUJO's own address is not
+ * part of it: `bundledServerAddress` fills that in at every launch.
+ */
 export function shippedServerEnv(
   descriptor: ShippedMcpServerDescriptor,
   env: Environment = process.env,
@@ -118,7 +122,6 @@ export function shippedServerEnv(
     FLUJO_WORKSPACE: workspace,
   };
   const forwarded = new Set([
-    'FLUJO_BASE_URL',
     'FLUJO_EXTRA_CA_CERTS',
     'NODE_EXTRA_CA_CERTS',
     'NODE_TLS_REJECT_UNAUTHORIZED',
