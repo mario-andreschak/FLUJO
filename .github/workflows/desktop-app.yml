@@ -106,7 +106,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb ./dist/flujo-desktop-linux-*.deb
+          sudo apt-get install -y --no-install-recommends xvfb desktop-file-utils ./dist/flujo-desktop-linux-*.deb
           desktop-file-validate /usr/share/applications/flujo-desktop.desktop
           xvfb-run -a node scripts/smoke.mjs --app "/opt/FLUJO Desktop/flujo-desktop" --evidence "$RUNNER_TEMP/evidence"
           xvfb-run -a node scripts/smoke.mjs --app dist/flujo-desktop-linux-*.AppImage --evidence "$RUNNER_TEMP/evidence/appimage"

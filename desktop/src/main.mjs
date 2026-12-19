@@ -3,6 +3,7 @@
 import { BrowserWindow, Menu, Notification, Tray, app, dialog, nativeImage, screen, session, shell, systemPreferences } from 'electron';
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { installedFlujo, isNewer, loginShellPath, serverEnvironment } from './environment.mjs';
 import { isFlujo, mayUse, navigationFor, windowFor } from './links.mjs';
@@ -16,6 +17,8 @@ import { RELEASES_URL, Updates } from './updates.mjs';
 
 const APP_ID = 'co.flujo.desktop';
 const SLOW_START_MS = 20_000;
+// Longer than the 30 seconds after which src/server.mjs ends a FLUJO that does not stop.
+const QUIT_WAIT_MS = 45_000;
 const UPDATE_HINT_EVERY_MS = 7 * 24 * 60 * 60_000;
 const SAFE_PAGE = Object.freeze({ contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false, spellcheck: true });
 
@@ -262,7 +265,8 @@ async function startServer() {
 if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
 const wantsToQuit = (argv) => argv.includes('--quit');
 
-if (!app.requestSingleInstanceLock() || wantsToQuit(process.argv)) app.exit(0);
+if (wantsToQuit(process.argv)) void quitOtherApp();
+else if (!app.requestSingleInstanceLock()) app.exit(0);
 else {
   app.on('second-instance', (_event, argv) => {
     if (wantsToQuit(argv)) app.quit();
@@ -284,6 +288,13 @@ else {
     dialog.showErrorBox(t('failedTitle'), String(error?.message ?? error));
     app.exit(1);
   });
+}
+
+/** "--quit" ends the running app and returns once it is gone; the Windows setup waits for that. */
+async function quitOtherApp() {
+  // Asking for the lock hands the running app this start's "--quit". The lock is free once that app has ended.
+  for (const until = Date.now() + QUIT_WAIT_MS; !app.requestSingleInstanceLock() && Date.now() < until;) await delay(500);
+  app.exit(app.hasSingleInstanceLock() ? 0 : 1);
 }
 
 async function begin() {

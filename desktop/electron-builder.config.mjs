@@ -39,6 +39,7 @@ export default {
     shortcutName: 'FLUJO Desktop',
     uninstallDisplayName: 'FLUJO Desktop ${version}',
     deleteAppDataOnUninstall: false,
+    include: 'installer.nsh',
   },
   mac: {
     target: 'dmg',
@@ -57,10 +58,13 @@ export default {
     },
   },
   dmg: { artifactName: 'flujo-desktop-mac-${arch}.${ext}', title: 'FLUJO Desktop' },
+  // This version of the AppImage start code runs without libfuse2, which new Linux systems no longer have.
+  toolsets: { appimage: '1.0.3' },
   linux: {
     target: ['AppImage', 'deb'],
     icon: 'icons/icon.png',
     category: 'Utility',
+    syncDesktopName: true,
     synopsis: 'Build and run AI assistants and automations on your own computer',
     maintainer: 'flujo-app <flujo-app@users.noreply.github.com>',
     artifactName: 'flujo-desktop-linux-${arch}.${ext}',

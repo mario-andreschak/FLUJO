@@ -1,6 +1,7 @@
 {
   "name": "flujo-desktop",
   "productName": "FLUJO Desktop",
+  "desktopName": "flujo-desktop.desktop",
   "version": "0.0.0",
   "private": true,
   "description": "FLUJO as a desktop app. It carries the published flujo-ai package and takes its version.",

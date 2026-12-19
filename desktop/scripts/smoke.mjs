@@ -113,8 +113,9 @@ try {
 
   const url = page.url();
   const quitting = Date.now();
-  start('--quit');
-  const end = await within(app.ended, 60, 'quitting');
+  const asked = await within(start('--quit').ended, 60, 'the request to quit');
+  if (asked.code !== 0) throw new Error(`The request to quit ended with ${JSON.stringify(asked)}`);
+  const end = await within(app.ended, 10, 'quitting');
   if (end.code !== 0) throw new Error(`The app ended with ${JSON.stringify(end)}`);
   if (runs(pid)) throw new Error(`The FLUJO server ${pid} is still running.`);
   if (await fetch(url).then(() => true, () => false)) throw new Error(`Something still answers on ${url}.`);
