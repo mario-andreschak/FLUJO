@@ -143,6 +143,7 @@ client and transport registries.
 | `modelSteering.ts` | Steering messages for agent SDK adapters | Persist before sending; acknowledge or return to the inbox. |
 | `modelTurnResult.ts` | Turning a successful reply into conversation messages | Starts from the complete threaded input; wire-only changes never reach it. |
 | `streamedAssistantMessages.ts` | Folding and retracting streamed assistant prose | Retracts only prose of a failed attempt, never tool activity. |
+| `callModel.ts` | The model of a call: the admitted or saved one with the chat's own settings on top, and its limits | Never changes the saved model; a model that cannot be read leaves the defaults. |
 | `modelHandlerSettings.ts` | The settings ModelHandler reads | A failed read uses the documented default. |
 | `toolCallProcessing.ts` | One model turn's tool calls: approval, MCP and FLUJO tools, subflows, and what each result becomes | Results in call order; the approval gate before any dispatch. The "Tool results" row above lists the modules it uses. |
 | `modelMedia.ts` | Saving model media | Shared by both paths. |

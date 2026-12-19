@@ -85,6 +85,9 @@ import type { ChatSlashContext } from './chatSlashCommands';
 import ChatTargetSelector from './ChatTargetSelector';
 import { personaChatRoutingMetadata } from './personaChatTarget';
 import QuickChatDialog, { QuickChatStartSelection } from './QuickChatDialog';
+import QuickChatModelControls from './QuickChatModelControls';
+import { useQuickChatConfig, type QuickChatConfig } from './hooks/useQuickChatConfig';
+import type { ConversationModelOverrides } from '@/shared/types/model/overrides';
 import DebuggerCanvas from './DebuggerCanvas';
 import DebuggerConversation from './DebuggerConversation';
 import DebuggerPendingPanel from './DebuggerPendingPanel';
@@ -202,6 +205,10 @@ export interface Conversation {
     source: 'snapshot' | 'durable-log';
   };
   flowId: string | null;
+  /** Currently bound model id for Quick Chat conversations. */
+  quickChatModelId?: string;
+  /** Per-conversation generation overrides (Quick Chat composer controls). */
+  modelOverrides?: ConversationModelOverrides;
   /** Trusted-local Persona target/attribution. Drafts expose only personaId. */
   personaId?: string;
   /** User-selected Main role (`primary`) or named Persona Behavior. */
@@ -270,6 +277,10 @@ export interface ConversationListItem {
   id: string;
   title: string;
   flowId: string | null;
+  /** Currently bound model id for Quick Chat conversations (returned by PATCH). */
+  quickChatModelId?: string;
+  /** Per-conversation generation overrides (returned by PATCH). */
+  modelOverrides?: ConversationModelOverrides;
   /** Trusted-local Persona target/attribution. Drafts expose only personaId. */
   personaId?: string;
   /** User-selected Main role (`primary`) or named Persona Behavior. */
@@ -597,6 +608,8 @@ const Chat: React.FC = () => {
   const savedApprovalRef = useRef<{ conversationId: string | null; value: boolean }>({ conversationId: null, value: false });
   const approvalSaveChainRef = useRef<Promise<void>>(Promise.resolve());
   const approvalSaveAttemptRef = useRef(0);
+  // Prevents double-clicking a model card from creating duplicate Quick Chats.
+  const creatingQuickChatFromTargetRef = useRef(false);
   // Inline conversation-title rename (issue #134, item 2).
   const [isEditingTitle, setIsEditingTitle] = useState<boolean>(false);
   const [titleDraft, setTitleDraft] = useState<string>('');
@@ -1540,6 +1553,13 @@ const Chat: React.FC = () => {
   const currentConversationSummary = conversationList.find(
     (conv) => conv.id === currentConversationId
   ) || null;
+  // Details of the chat on screen, never those of the one shown before it.
+  const viewedConversation = detailedConversation?.id === currentConversationId ? detailedConversation : null;
+  const viewedFlowId = currentConversationSummary?.flowId || viewedConversation?.flowId || null;
+  const viewedPersonaId = currentConversationSummary?.personaId || viewedConversation?.personaId || null;
+  const viewingQuickChat = Boolean(currentConversationId) && isQuickChatFlowId(viewedFlowId);
+  const quickChatRunning = viewingQuickChat && runningConvs.has(currentConversationId!);
+  const quickChatAllowed = settings?.modelAccess?.quickChat !== false;
   // The chat cannot be used at all: an archived Persona, details still loading,
   // or no agent or Persona to talk to.
   const conversationUnavailable = Boolean(
@@ -2028,6 +2048,7 @@ const Chat: React.FC = () => {
       id: created.id,
       title: created.title,
       flowId: created.flowId,
+      quickChatModelId: selection.modelId,
       createdAt: created.createdAt,
       updatedAt: created.updatedAt,
       messages: [],
@@ -2037,6 +2058,42 @@ const Chat: React.FC = () => {
     setQuickChatOpen(false);
   };
 
+  const saveQuickChatConfig = (conversationId: string, config: QuickChatConfig) => {
+    setDetailedConversation((prev) => prev?.id === conversationId ? { ...prev, ...config } : prev);
+  };
+  const quickChatConfig = useQuickChatConfig({
+    conversationId: currentConversationId,
+    saved: {
+      quickChatModelId: viewedConversation?.quickChatModelId,
+      modelOverrides: viewedConversation?.modelOverrides,
+    },
+    isUnsaved: (conversationId) => localOnlyConversationIdsRef.current.has(conversationId),
+    onSaved: saveQuickChatConfig,
+    onFailed: (conversationId, err) => {
+      log.error('Could not save the model settings of a Quick Chat', { conversationId, err });
+      if (currentConversationIdRef.current !== conversationId) return;
+      const detail = err instanceof ChatApiError ? chatApiErrorMessage(err) : err instanceof Error ? err.message : '';
+      setErrorInfo(null);
+      setError(`${t('chat.page.updateModelFailed')}${detail ? ` (${detail})` : ''}`);
+    },
+  });
+
+  const handleTargetModelSelect = useStableCallback(async (modelId: string) => {
+    if (viewingQuickChat) {
+      if (quickChatConfig.config.quickChatModelId !== modelId) quickChatConfig.change({ quickChatModelId: modelId });
+      return;
+    }
+    if (creatingQuickChatFromTargetRef.current) return;
+    creatingQuickChatFromTargetRef.current = true;
+    try {
+      await startQuickChat({ modelId, servers: [] });
+    } catch (err) {
+      log.error('Failed to start Quick Chat from model target picker', { modelId, err });
+      setError(err instanceof Error ? err.message : t('chat.quick.startFailed'));
+    } finally {
+      creatingQuickChatFromTargetRef.current = false;
+    }
+  });
 
   // Update conversation (primarily updates the detailed view now)
   // Used for local updates like adding user message, toggling disabled state
@@ -2924,6 +2981,9 @@ const Chat: React.FC = () => {
       const optimisticallyUpdatedDetailed: Conversation = {
         ...detailedConversation,
         flowId,
+        ...(!isQuickChatFlowId(flowId)
+          ? { quickChatModelId: undefined, modelOverrides: undefined }
+          : {}),
         updatedAt: Date.now(), // Update timestamp locally too
       };
       setDetailedConversation(optimisticallyUpdatedDetailed);
@@ -2952,6 +3012,8 @@ const Chat: React.FC = () => {
           return {
             ...prevDetailed,
             flowId: updatedSummaryFromServer.flowId, // Use server's flowId
+            quickChatModelId: updatedSummaryFromServer.quickChatModelId,
+            modelOverrides: updatedSummaryFromServer.modelOverrides,
             updatedAt: updatedSummaryFromServer.updatedAt, // Use server's timestamp
           };
         }
@@ -3462,6 +3524,28 @@ const Chat: React.FC = () => {
   // (The 1s elapsed/"stuck" tick lives inside LiveRunIndicator — keeping it
   // here re-rendered every message bubble once per second during a run.)
 
+  // A Quick Chat's setup lives in the chat itself, so a split one is saved with a
+  // copy of it before its first message is sent.
+  const saveSplitQuickChat = async (conversation: Conversation) => {
+    const created = await chatService.createConversation({
+      id: conversation.id,
+      title: conversation.title,
+      flowId: conversation.flowId,
+      createdAt: conversation.createdAt,
+      updatedAt: conversation.updatedAt,
+    });
+    const { quickChatModelId, modelOverrides } = conversation;
+    if (quickChatModelId && (quickChatModelId !== created.quickChatModelId
+      || JSON.stringify(modelOverrides ?? null) !== JSON.stringify(created.modelOverrides ?? null))) {
+      await chatService.updateConversationQuickChatConfig(conversation.id, {
+        quickChatModelId, modelOverrides: modelOverrides ?? null,
+      });
+    }
+    const { flowId } = created;
+    setDetailedConversation((prev) => prev?.id === created.id ? { ...prev, flowId } : prev);
+    setConversationList((prev) => prev.map((item) => item.id === created.id ? { ...item, flowId } : item));
+  };
+
   // Send conversation to chat completions API
   // Returns true on success, false on error
   const sendToChatCompletions = async (
@@ -3528,6 +3612,8 @@ const Chat: React.FC = () => {
     const wasLocalOnly = localOnlyConversationIdsRef.current.delete(conversation.id);
     // Seed live stats immediately so the indicator shows 0 tokens / 0s right away.
     setLiveStats({ totalTokens: 0, activeNode: null, startedAt: Date.now(), lastEventAt: Date.now() });
+    await quickChatConfig.settled(conversation.id);
+
     // Subscribe to live events BEFORE issuing the (blocking) POST so no early
     // events are missed on a fast run.
     await openEventStream(conversation.id);
@@ -3535,6 +3621,7 @@ const Chat: React.FC = () => {
     let success = false; // Track if API call itself succeeded
 
     try {
+      if (wasLocalOnly && isQuickChatFlowId(conversation.flowId)) await saveSplitQuickChat(conversation);
       // Resolve the model string sent to /v1/chat/completions.
       // Quick-Chats (issue #61) carry an in-memory flow SNAPSHOT on the
       // conversation state and their flowId (quickchat-<id>) is NOT in the flows
@@ -4200,6 +4287,8 @@ const Chat: React.FC = () => {
       title: t(half === 'head' ? 'chat.page.splitTitle' : 'chat.page.splitTailTitle', { title: source.title }),
       messages: messagesBeforeSplit,
       flowId: source.flowId,
+      ...(source.quickChatModelId ? { quickChatModelId: source.quickChatModelId } : {}),
+      ...(source.modelOverrides ? { modelOverrides: source.modelOverrides } : {}),
       ...(source.personaId ? { personaId: source.personaId } : {}),
       ...(source.personaBehaviorSlotKey
         ? { personaBehaviorSlotKey: source.personaBehaviorSlotKey }
@@ -5222,7 +5311,7 @@ const Chat: React.FC = () => {
       onBulkDelete={sidebarBulkDeleteConversations}
       onStopConversation={sidebarStopConversation}
       onNewConversation={sidebarCreateNewConversation}
-      onQuickChat={settings?.modelAccess?.quickChat === false ? undefined : sidebarOpenQuickChat}
+      onQuickChat={quickChatAllowed ? sidebarOpenQuickChat : undefined}
       onCollapse={toggleSidebarCollapsed}
       collapsed={effectiveSidebarCollapsed}
     />
@@ -5462,58 +5551,49 @@ const Chat: React.FC = () => {
                   </Tooltip>
                 </>
               )}
-              {/* Flow selector - Use summary data. Only shown once a conversation
-                  is selected; with no conversation there is nothing to assign a
-                  flow to. */}
+              {/* Flow / Persona / Model selector - Use summary data. Only shown once a
+                  conversation is selected; with no conversation there is nothing to assign
+                  a target to. */}
               <Box sx={{ flex: '0 1 auto', minWidth: 0 }}>
-                {isQuickChatFlowId(currentConversationSummary?.flowId || detailedConversation?.flowId) ? (
-                  // Quick chats have no stored flow to select — the flow lives on
-                  // the conversation as a snapshot. Show a badge instead of the
-                  // flow dropdown (which would render blank).
-                  <Chip color="primary" variant="outlined" icon={<BoltIcon />} label={t('chat.page.quickChat')} />
-                ) : (
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                    <ChatTargetSelector
-                      onPersonaNamesLoaded={setPersonaNames}
-                      selectedFlowId={currentConversationSummary?.flowId || detailedConversation?.flowId || null} // Use summary first, fallback to detail
-                      selectedPersonaId={currentConversationSummary?.personaId || detailedConversation?.personaId || null}
-                      selectedPersonaBehaviorSlotKey={
-                        currentConversationSummary?.personaBehaviorSlotKey
-                        || detailedConversation?.personaBehaviorSlotKey
-                        || null
-                      }
-                      onSelectFlow={handleFlowSelect}
-                      onSelectPersona={handlePersonaSelect}
-                      disabled={Boolean(
-                        isDebugPaused
-                        || currentConversationSummary?.personaArchived
-                        || detailedConversation?.personaArchived
-                      )}
-                      compact
-                      fullScreenPicker={isPhoneLayout}
-                    />
-                    {/* Keep the FlowBuilder shortcut beside the picker instead
-                        of at the far edge of the flexible header row. */}
-                    {(() => {
-                      const builderFlowId =
-                        currentConversationSummary?.flowId || detailedConversation?.flowId || null;
-                      const personaId = currentConversationSummary?.personaId || detailedConversation?.personaId;
-                      if (!builderFlowId || personaId) return null;
-                      return (
-                        <Tooltip title={t('chat.page.openAgent')}>
-                          <IconButton
-                            data-tour="chat-open-agent"
-                            size="small"
-                            color="primary"
-                            onClick={() => router.push(`/flows?flow=${encodeURIComponent(builderFlowId)}`)}
-                          >
-                            <AccountTreeIcon fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
-                      );
-                    })()}
-                  </Box>
-                )}
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                  <ChatTargetSelector
+                    onPersonaNamesLoaded={setPersonaNames}
+                    selectedFlowId={viewedFlowId}
+                    selectedPersonaId={viewedPersonaId}
+                    selectedPersonaBehaviorSlotKey={
+                      currentConversationSummary?.personaBehaviorSlotKey
+                      || viewedConversation?.personaBehaviorSlotKey
+                      || null
+                    }
+                    selectedModelId={viewingQuickChat ? quickChatConfig.config.quickChatModelId ?? null : null}
+                    isQuickChat={viewingQuickChat}
+                    onSelectFlow={handleFlowSelect}
+                    onSelectPersona={handlePersonaSelect}
+                    onSelectModel={quickChatAllowed ? handleTargetModelSelect : undefined}
+                    disabled={Boolean(
+                      isDebugPaused
+                      || currentConversationSummary?.personaArchived
+                      || viewedConversation?.personaArchived
+                      || quickChatRunning
+                    )}
+                    compact
+                    fullScreenPicker={isPhoneLayout}
+                  />
+                  {/* Keep the FlowBuilder shortcut beside the picker instead
+                      of at the far edge of the flexible header row. */}
+                  {viewedFlowId && !viewedPersonaId && !viewingQuickChat && (
+                    <Tooltip title={t('chat.page.openAgent')}>
+                      <IconButton
+                        data-tour="chat-open-agent"
+                        size="small"
+                        color="primary"
+                        onClick={() => router.push(`/flows?flow=${encodeURIComponent(viewedFlowId)}`)}
+                      >
+                        <AccountTreeIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  )}
+                </Box>
               </Box>
               {modelTurns.length > 0 && (
                 <ModelTurnTimeline
@@ -6071,7 +6151,7 @@ const Chat: React.FC = () => {
                   ? t('chat.page.selectOrCreate')
                   : t('chat.page.createToStart')}
               </Typography>
-              {settings?.modelAccess?.quickChat !== false && (
+              {quickChatAllowed && (
                 <Button
                   variant="contained"
                   size="large"
@@ -6102,6 +6182,7 @@ const Chat: React.FC = () => {
                 onSelectPersona={(personaId, behaviorSlotKey) => (
                   void createPersonaConversation(personaId, behaviorSlotKey)
                 )}
+                onSelectModel={quickChatAllowed ? handleTargetModelSelect : undefined}
                 compact
                 fullScreenPicker
               />
@@ -6123,7 +6204,7 @@ const Chat: React.FC = () => {
                   ? t('chat.page.selectOrCreate')
                   : t('chat.page.createToStart')}
               </Typography>
-              {settings?.modelAccess?.quickChat !== false && (
+              {quickChatAllowed && (
                 <Button variant="contained" startIcon={<BoltIcon />} onClick={sidebarOpenQuickChat} sx={{ borderRadius: 999, px: 2.5 }}>
                   {t('chat.page.quickChat')}
                 </Button>
@@ -6135,6 +6216,7 @@ const Chat: React.FC = () => {
                 onSelectPersona={(personaId, behaviorSlotKey) => (
                   void createPersonaConversation(personaId, behaviorSlotKey)
                 )}
+                onSelectModel={quickChatAllowed ? handleTargetModelSelect : undefined}
                 compact
               />
             </Box>
@@ -6303,6 +6385,19 @@ const Chat: React.FC = () => {
             onCancelEdit={handleCancelEditingMessage}
             // Per-chat working folder: project, branch and worktree.
             projectControl={<ChatProjectChip conversationId={currentConversationId} />}
+            modelControl={viewingQuickChat && quickChatAllowed ? (
+              <QuickChatModelControls
+                modelId={quickChatConfig.config.quickChatModelId ?? null}
+                overrides={quickChatConfig.config.modelOverrides}
+                onChangeModel={(quickChatModelId) => quickChatConfig.change({ quickChatModelId })}
+                onChangeOverrides={(modelOverrides) => quickChatConfig.change({ modelOverrides })}
+                disabled={conversationUnavailable || isDebugPaused || quickChatRunning}
+                disabledReason={quickChatRunning ? t('chat.input.modelBusy') : undefined}
+                large={isPhoneLayout}
+                fullScreenPicker={isPhoneLayout}
+              />
+            ) : undefined}
+            modelControlActive={viewingQuickChat && Boolean(quickChatConfig.config.modelOverrides)}
             slashCommands={slashCommands}
             slashNoticeKey={currentConversationId}
           />

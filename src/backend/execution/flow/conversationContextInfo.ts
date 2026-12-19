@@ -14,7 +14,7 @@ export async function buildContextInfo(state: SharedState): Promise<Conversation
   let model;
   try {
     if (message.processNodeId && state.flowId) {
-      const flow = await flowService.getFlow(state.flowId);
+      const flow = state.flowSnapshot ?? await flowService.getFlow(state.flowId);
       const modelId = flow?.nodes.find(node => node.id === message.processNodeId)?.data?.properties?.boundModel;
       if (typeof modelId === 'string') model = await modelService.getModel(modelId);
     }

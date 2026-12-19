@@ -969,6 +969,9 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     ...(sharedState.temperatureOverrideOnce !== undefined
       ? { temperatureOverride: sharedState.temperatureOverrideOnce }
       : {}),
+    ...(sharedState.modelOverrides !== undefined
+      ? { modelOverrides: sharedState.modelOverrides }
+      : {}),
   };
   // The admitted model may contain an encrypted or legacy plaintext ApiKey.
   // PocketFlow logs prepResult and the debugger clones it; keep this runtime
@@ -1507,6 +1510,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
             // lets the adapter apply its own default when both are unset.
             maxTokens: node_params?.properties?.maxTokens,
             temperatureOverride: prepResult.temperatureOverride,
+            modelOverrides: prepResult.modelOverrides,
             // Thread the existing Process-node summarizing-compaction settings;
             // ModelHandler previously resolved them with `undefined` (#356).
             compactionMode: node_params?.properties?.compactionMode,

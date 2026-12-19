@@ -145,6 +145,13 @@ interface ChatInputProps {
    * start of the run options row, or in the phone run-options sheet.
    */
   projectControl?: React.ReactNode;
+  /**
+   * Quick Chat model & generation-parameter controls (model, effort, thinking,
+   * priority, creativity, max tokens). Rendered in the run options row or phone sheet.
+   */
+  modelControl?: React.ReactNode;
+  /** Highlights the mobile run-options button when any model override is active. */
+  modelControlActive?: boolean;
   /** Slash commands ("/goal", "/compact", …). Without it a leading "/" is plain text. */
   slashCommands?: SlashCommandHost;
   /** The chat on screen; a command's answer shows only in the chat it belongs to. */
@@ -173,6 +180,8 @@ const ChatInput: React.FC<ChatInputProps> = ({
   onSaveEdit,
   onCancelEdit,
   projectControl,
+  modelControl,
+  modelControlActive = false,
   slashCommands,
   slashNoticeKey = null,
 }) => {
@@ -310,8 +319,8 @@ const ChatInput: React.FC<ChatInputProps> = ({
     availableNodes.find(n => n.id === id)?.label
     || (id ? `${id.substring(0, 6)}...` : t('chat.input.startNode'));
   const currentNodeLabel = nodeLabelFor(pickerSelectedId);
-  const hasRunOptions = !!projectControl || !!onRequireApprovalChange || !!onToggleDebugger || ((!!onSelectNode || isEditing) && availableNodes.length > 0);
-  const hasActiveRunOption = requireApproval || debuggerOpen || nodeOverrideActive;
+  const hasRunOptions = !!projectControl || !!modelControl || !!onRequireApprovalChange || !!onToggleDebugger || ((!!onSelectNode || isEditing) && availableNodes.length > 0);
+  const hasActiveRunOption = requireApproval || debuggerOpen || nodeOverrideActive || modelControlActive;
   const handlePickNode = (nodeId: string | null) => {
     if (isEditing) onEditingNodeChange?.(nodeId);
     else onSelectNode?.(nodeId);
@@ -1374,6 +1383,8 @@ const ChatInput: React.FC<ChatInputProps> = ({
           >
             {/* Where this chat's agents work: project folder, branch, worktree. */}
             {projectControl}
+            {/* Quick Chat model and generation controls (model, effort, etc.). */}
+            {modelControl}
             {/* Node picker: shows the node this turn runs on; click to open the
                 visual picker and choose a node from the pre-rendered flow. */}
             {(onSelectNode || isEditing) && availableNodes.length > 0 && (
@@ -1468,6 +1479,13 @@ const ChatInput: React.FC<ChatInputProps> = ({
           <>
             <Typography variant="overline" color="text.secondary">{t('projects.menu.project')}</Typography>
             <Box sx={{ mb: 1 }}>{projectControl}</Box>
+          </>
+        )}
+
+        {modelControl && (
+          <>
+            <Typography variant="overline" color="text.secondary">{t('chat.input.modelSection')}</Typography>
+            <Box sx={{ mb: 1 }}>{modelControl}</Box>
           </>
         )}
 

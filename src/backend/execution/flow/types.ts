@@ -1,3 +1,4 @@
+import type { ConversationModelOverrides } from '@/shared/types/model/overrides';
 import type { DecisionRule, FlowDecision } from '@/utils/shared/decisionRules';
 import type { EdgeConditionTarget, RecordedVariableSource } from '@/utils/shared/edgeConditions';
 import type { DecisionQuestion } from '@/utils/shared/modelDecision';
@@ -1175,6 +1176,8 @@ export interface SharedState extends DebuggerStateView {
      * behaves like any flow-backed one.
      */
     flowSnapshot?: Flow;
+    /** Per-conversation generation overrides (Quick Chat composer controls). */
+    modelOverrides?: ConversationModelOverrides;
     /** Active policy is restored from the immutable Flow snapshot at boundaries. */
     behaviorRules?: Flow['behaviorRules'];
     savedBehaviorRules?: Flow['behaviorRules'];
@@ -1844,6 +1847,8 @@ export interface ProcessNodePrepResult extends BasePrepResult {
     personaAttribution?: PersonaAttribution;
     /** One logical model-turn override armed by the repeated-tool guard. */
     temperatureOverride?: number;
+    /** Per-conversation generation overrides (Quick Chat composer controls). */
+    modelOverrides?: ConversationModelOverrides;
 }
 
 // FinishNode prep result
