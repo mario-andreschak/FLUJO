@@ -189,7 +189,7 @@ const ParametersMenu: React.FC<ParametersMenuProps> = ({
 
   const label = [
     overrides?.temperature === undefined ? null : `${t('models.modal.creativity')}: ${overrides.temperature}`,
-    overrides?.maxTokens === undefined ? null : `${t('models.modal.maxOutputTokens')}: ${overrides.maxTokens}`,
+    overrides?.maxTokens === undefined ? null : `${t('chat.input.maxTokens')}: ${overrides.maxTokens}`,
   ].filter(Boolean).join(' · ') || t('chat.input.modelSettings');
   const sliderValue = creativity
     ? Math.min(creativity.max, Math.max(creativity.min, Number(creativityText === '' ? savedCreativity : creativityText) || 0))
@@ -264,7 +264,7 @@ const ParametersMenu: React.FC<ParametersMenuProps> = ({
               <TextField
                 size="small"
                 fullWidth
-                label={t('models.modal.maxOutputTokens')}
+                label={t('chat.input.maxTokens')}
                 placeholder={model.maxTokens
                   ? `${t('chat.input.modelDefault')} (${model.maxTokens})`
                   : t('models.modal.providerDefault')}

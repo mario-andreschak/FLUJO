@@ -12,9 +12,10 @@ import {
 } from '../flujo-drive.mjs';
 import { startStubModel } from './stub-model.mjs';
 
-const WAIT = 60_000;
+const WAIT = 30_000;
 const PHONE_WIDTH = 600;
 const SLOW_REPLY_MS = 6_000;
+const SLOW_REQUEST_MS = 3_000;
 /** The first stand-in has an effort setting, as a thinking model; the second has Creativity instead. */
 const STAND_INS = [
   { name: 'gpt-5', label: 'Thinking stand-in', provider: 'openai' },
@@ -54,6 +55,9 @@ function expectEqual(actual, expected, what) {
   }
 }
 
+/** A full-page picture resizes the page to 1x1 for a moment, which closes an open menu; this one does not. */
+const picture = (view, name) => view.page.screenshot({ path: path.join(EVIDENCE_DIR, view.evidence, `${name}.png`), animations: 'disabled' });
+
 /** Opens the settings under the message box: a sheet on a phone, always in sight on a wide screen. */
 async function withSettings(view, act) {
   const { page, phone } = view;
@@ -67,7 +71,8 @@ async function withSettings(view, act) {
   return result;
 }
 
-const chip = (area, name) => visible(area.getByRole('button', { name }));
+/** The picker button at the top carries the AI's name too; the one under the message box comes last. */
+const chip = (area, name) => area.getByRole('button', { name }).filter({ visible: true }).last();
 const seeChip = (view, name) => withSettings(view, (area) => chip(area, name).waitFor({ timeout: WAIT }));
 
 async function chooseEffort(view, level) {
@@ -75,6 +80,7 @@ async function chooseEffort(view, level) {
     await chip(area, /^Effort: /).click();
     await view.page.getByRole('menuitem', { name: level, exact: true }).click();
     await chip(area, `Effort: ${level}`).waitFor({ timeout: WAIT });
+    await picture(view, 'changed-effort');
   });
 }
 
@@ -83,16 +89,20 @@ async function setParameters(view, fields) {
     await chip(area, /^(Parameters|Creativity: |Max output tokens: )/).click();
     const form = visible(view.page.getByRole('dialog', { name: 'Parameters' }));
     for (const [label, value] of Object.entries(fields)) await form.getByRole('textbox', { name: label }).fill(value);
+    await picture(view, 'open-parameters');
     await form.getByRole('button', { name: 'Apply' }).click();
     await form.waitFor({ state: 'detached', timeout: WAIT });
   });
 }
 
 async function pickModel(view, button, name) {
-  await visible(view.page.getByRole('button', { name: button })).click();
+  await visible(view.page.getByRole('button', { name: button, exact: true })).click();
   const dialog = view.page.getByRole('dialog').filter({ has: view.page.getByRole('tab', { name: 'Models' }) });
   await dialog.getByRole('tab', { name: 'Models' }).click();
-  await dialog.getByText(name, { exact: true }).click({ timeout: WAIT });
+  const card = dialog.getByText(name, { exact: true });
+  await card.waitFor({ timeout: WAIT });
+  await picture(view, 'open-picker');
+  await card.click({ timeout: WAIT });
   await dialog.waitFor({ state: 'detached', timeout: WAIT });
 }
 
@@ -113,19 +123,34 @@ async function openChat(view, id) {
   await visible(view.page.getByRole('textbox', { name: 'Message' })).waitFor({ timeout: WAIT });
 }
 
-async function newestChat({ baseUrl }) {
+async function savedChats({ baseUrl }) {
   const listed = await request(baseUrl, 'v1/chat/conversations');
-  const chats = Array.isArray(listed) ? listed : listed.conversations;
-  return chats.reduce((newest, chat) => (chat.createdAt > newest.createdAt ? chat : newest)).id;
+  return Array.isArray(listed) ? listed : listed.conversations;
+}
+
+const newestChat = async (view) => (await savedChats(view))
+  .reduce((newest, chat) => (chat.createdAt > newest.createdAt ? chat : newest)).id;
+
+async function openAgentChat(view) {
+  const [id, now] = [randomUUID(), Date.now()];
+  await request(view.baseUrl, 'v1/chat/conversations', 'POST', { id, title: 'Agent chat', flowId: view.agentId, createdAt: now, updatedAt: now });
+  await openChat(view, id);
+  return id;
 }
 
 async function allowQuickChat(view, allowed) {
-  await gotoWithRetry(view.page, routeUrl(view.baseUrl, 'settings'), view.log);
+  await gotoWithRetry(view.page, routeUrl(view.baseUrl, 'settings?section=modelAccess'), view.log);
   await settle(view.page, view.log);
-  const allow = view.page.getByRole('switch', { name: 'Allow Quick Chat' }).or(view.page.getByRole('checkbox', { name: 'Allow Quick Chat' }));
-  if (!(await allow.first().isVisible())) await view.page.getByRole('button', { name: /model access/i }).first().click();
-  await allow.first().setChecked(allowed);
+  const allow = visible(view.page.getByRole('switch', { name: 'Allow Quick Chat' }));
+  await allow.waitFor({ timeout: WAIT });
+  if ((await allow.isChecked()) !== allowed) await allow.click();
+  await visible(view.page.getByRole('switch', { name: 'Allow Quick Chat', checked: allowed })).waitFor({ timeout: WAIT });
   await settle(view.page, view.log);
+  const deadline = Date.now() + WAIT;
+  while (((await request(view.baseUrl, 'api/storage?key=speech_settings')).value?.modelAccess?.quickChat !== false) !== allowed) {
+    if (Date.now() > deadline) throw new Error('The Quick Chat switch was not saved.');
+    await new Promise((resolve) => { setTimeout(resolve, 250); });
+  }
 }
 
 /** Each stage acts like a user and checks what a user sees, and what reached the AI. */
@@ -135,19 +160,21 @@ export const STAGES = [
     title: 'The picker lists the connected AIs in its "Models" tab, and choosing one starts a chat with it',
     async run(view) {
       const { page, baseUrl, log, stub, names } = view;
-      const ours = STAND_INS.map((standIn) => standIn.name);
-      for (const old of (await savedModels(view)).filter((model) => ours.includes(model.name))) {
-        await request(baseUrl, `api/model/${old.id}`, 'DELETE');
-      }
       for (const [index, { name, provider }] of STAND_INS.entries()) {
         await request(baseUrl, 'api/model', 'POST', {
           name, displayName: names[index], provider, adapter: 'openai', baseUrl: stub.url, ApiKey: 'stand-in',
         });
       }
       view.savedBefore = await savedModels(view);
-      await gotoWithRetry(page, routeUrl(baseUrl, 'chat'), log);
-      await settle(page, log);
-      await pickModel(view, 'Select an agent, Persona or model', names[0]);
+      await allowQuickChat(view, true);
+      if ((await savedChats(view)).length === 0) {
+        await gotoWithRetry(page, routeUrl(baseUrl, 'chat'), log);
+        await settle(page, log);
+        await pickModel(view, 'Select an agent, Persona or model', names[0]);
+      } else {
+        await openAgentChat(view);
+        await pickModel(view, view.agentName, names[0]);
+      }
       await visible(page.getByRole('textbox', { name: 'Message' })).waitFor({ timeout: WAIT });
       await seeChip(view, names[0]);
       await seeChip(view, 'Effort: Default');
@@ -242,14 +269,8 @@ export const STAGES = [
     id: 'other-chats',
     title: 'From an agent chat the same AI starts a fresh chat with its saved settings; nothing leaked into the saved AIs',
     async run(view) {
-      const { page, baseUrl, log, names } = view;
-      await gotoWithRetry(page, routeUrl(baseUrl, 'chat'), log);
-      await settle(page, log);
-      await visible(page.getByRole('button', { name: 'Select an agent, Persona or model' }).or(page.getByRole('button', { name: names[1] }))).waitFor({ timeout: WAIT });
-      const now = Date.now();
-      await request(baseUrl, 'v1/chat/conversations', 'POST', { id: randomUUID(), title: 'Agent chat', flowId: view.agentId, createdAt: now, updatedAt: now });
-      const agentChat = await newestChat(view);
-      await openChat(view, agentChat);
+      const { baseUrl, names } = view;
+      const agentChat = await openAgentChat(view);
       await pickModel(view, view.agentName, names[0]);
       await seeChip(view, 'Effort: Default');
       expectEqual(await ask(view, 'A fresh chat.'), { model: STAND_INS[0].name }, 'In a fresh chat');
@@ -329,7 +350,14 @@ export async function runChatModelCheck({ baseUrl, viewport, out, log = console.
     await closeSharingNoticeWhenShown(view.page);
     view.page.on('pageerror', (error) => report.problems.push(`page error: ${error.message}`));
     view.page.on('console', (message) => {
-      if (message.type() === 'error') report.problems.push(`console error: ${message.text().slice(0, 300)}`);
+      if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) report.problems.push(`console error: ${message.text().slice(0, 300)}`);
+    });
+    view.page.on('response', (response) => {
+      if (response.status() >= 400) report.problems.push(`${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`);
+    });
+    view.page.on('requestfinished', (finished) => {
+      const { responseStart } = finished.timing();
+      if (responseStart > SLOW_REQUEST_MS) report.problems.push(`slow answer (${Math.round(responseStart)} ms): ${finished.method()} ${new URL(finished.url()).pathname}`);
     });
     passed = await runStages({ view, evidence: view.evidence, report, log });
   } finally {
