@@ -1,5 +1,8 @@
 # Uninstall FLUJO on Windows
 
+The [desktop app](desktop.md) is removed in **Settings → Apps → FLUJO Desktop**; your data stays. The rest of this page
+is about FLUJO installed with `flujo-setup.exe` or the PowerShell command.
+
 To remove FLUJO, run the uninstaller:
 
 ```powershell

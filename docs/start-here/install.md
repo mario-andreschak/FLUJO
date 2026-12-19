@@ -2,6 +2,13 @@
 
 Choose one installation below, then open [localhost:4200](http://localhost:4200). Keep the FLUJO server running while you use it.
 
+## Desktop app
+
+FLUJO in a window of its own, with a desktop icon and a symbol next to the clock:
+**[Windows](https://github.com/mario-andreschak/FLUJO/releases/latest/download/flujo-desktop-setup.exe)** · **[Mac with Apple chip](https://github.com/mario-andreschak/FLUJO/releases/latest/download/flujo-desktop-mac-arm64.dmg)** · **[Mac with Intel processor](https://github.com/mario-andreschak/FLUJO/releases/latest/download/flujo-desktop-mac-x64.dmg)** · **[Ubuntu/Debian](https://github.com/mario-andreschak/FLUJO/releases/latest/download/flujo-desktop-linux-amd64.deb)** · **[other Linux](https://github.com/mario-andreschak/FLUJO/releases/latest/download/flujo-desktop-linux-x86_64.AppImage)**
+
+It brings Node.js and FLUJO along and shares its data with the installs below. Your computer asks once whether you trust it. [First start, updates and data](desktop.md).
+
 ## Windows
 
 **[Download the Windows installer](https://github.com/mario-andreschak/FLUJO/releases/latest/download/flujo-setup.exe)** from the [latest release](https://github.com/mario-andreschak/FLUJO/releases/latest).

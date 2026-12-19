@@ -1,4 +1,5 @@
 // How the desktop app is packaged. "npm run prepare:app" must have filled stage/ for the system this runs on.
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
 const { version } = JSON.parse(readFileSync(new URL('./stage/server/node_modules/flujo-ai/package.json', import.meta.url), 'utf8'));
@@ -10,12 +11,12 @@ export default {
   extraMetadata: { version },
   directories: { output: 'dist', buildResources: 'icons' },
   files: ['package.json', 'src/**/*', 'icons/**/*'],
-  // Node.js and the server's files stay outside the archive: programs and libraries cannot run from inside it. Type
-  // descriptions and source maps are for people who write code against a package, and are half of all files.
+  // Node.js and the server's files stay outside the archive: programs and libraries cannot run from inside it. The
+  // packager leaves out a folder named node_modules unless it is named itself.
   extraResources: [
     { from: 'stage/node', to: 'node', filter: ['**/*'] },
     { from: 'stage/server', to: 'server', filter: ['package.json'] },
-    { from: 'stage/server/node_modules', to: 'server/node_modules', filter: ['**/*', '!**/*.d.{ts,mts,cts}', '!**/*.map', 'flujo-ai/**/*'] },
+    { from: 'stage/server/node_modules', to: 'server/node_modules', filter: ['**/*'] },
   ],
   asar: true,
   npmRebuild: false,
@@ -43,12 +44,13 @@ export default {
     target: 'dmg',
     icon: 'icons/icon.png',
     category: 'public.app-category.productivity',
-    // Signed by this computer only, not by Apple. docs/start-here/desktop.md says how to open such an app.
+    // Signed by this computer only, not by Apple. docs/start-here/desktop.md says how to open such an app. Node.js and
+    // the AI programs inside Resources keep the signatures their makers gave them; the packager's own signing would
+    // replace those, and opens every file at once to look for them.
     identity: '-',
     hardenedRuntime: false,
     notarize: false,
-    // Node.js and the AI programs FLUJO carries keep the signatures their makers gave them.
-    signIgnore: ['/Contents/Resources/(node|server)/'],
+    sign: ({ app }) => { execFileSync('codesign', ['--force', '--deep', '--sign', '-', app], { stdio: 'inherit' }); },
     extendInfo: {
       NSMicrophoneUsageDescription: 'FLUJO uses the microphone when you talk to your assistant.',
       NSCameraUsageDescription: 'FLUJO uses the camera only when you ask it to.',

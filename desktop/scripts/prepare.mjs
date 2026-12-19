@@ -6,7 +6,7 @@
 //   node scripts/prepare.mjs --package-dir <folder>  a build packed by scripts/pack-release-candidate.mjs
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, glob, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -76,6 +76,28 @@ async function putFlujo(specs) {
   return JSON.parse(await readFile(path.join(installed, 'package.json'), 'utf8')).version;
 }
 
+// Built into FLUJO's pages, and by far the most files of all packages.
+const ONLY_FOR_PAGES = ['@mui'];
+
+/**
+ * Half of all files are of no use in an app: sources the pages already contain, and descriptions and maps for people who
+ * write code against a package. Every file less is time at each installation and update.
+ */
+async function leaveOutUnused() {
+  const modules = path.join(stage, 'server', 'node_modules');
+  const flujo = path.join(modules, 'flujo-ai');
+  for await (const trace of glob('.next/server/**/*.nft.json', { cwd: flujo })) {
+    const needed = JSON.parse(await readFile(path.join(flujo, trace), 'utf8')).files;
+    const wrong = needed.find((file) => ONLY_FOR_PAGES.some((name) => file.replaceAll('\\', '/').includes(`node_modules/${name}/`)));
+    if (wrong) throw new Error(`FLUJO's server needs ${wrong}, so the app must carry it. Take it out of ONLY_FOR_PAGES in desktop/scripts/prepare.mjs.`);
+  }
+  await Promise.all(ONLY_FOR_PAGES.map((name) => rm(path.join(modules, name), { recursive: true, force: true })));
+  for (const name of await readdir(modules)) {
+    if (name === 'flujo-ai') continue;
+    for await (const file of glob('**/*.{d.ts,d.mts,d.cts,map}', { cwd: path.join(modules, name) })) await rm(path.join(modules, name, file), { recursive: true });
+  }
+}
+
 const { values } = parseArgs({ options: { version: { type: 'string' }, 'package-dir': { type: 'string' } } });
 if (Boolean(values.version) === Boolean(values['package-dir'])) {
   console.error('Usage: node scripts/prepare.mjs --version <x.y.z> | --package-dir <folder>');
@@ -87,5 +109,6 @@ const temporary = await mkdtemp(path.join(os.tmpdir(), 'flujo-desktop-'));
 try {
   const node = await putNode(temporary);
   const flujo = await putFlujo(await packageSpecs({ version: values.version, directory: values['package-dir'] && path.resolve(values['package-dir']) }));
+  await leaveOutUnused();
   console.log(`Ready in desktop/stage: FLUJO ${flujo} and Node.js ${node} for ${process.platform} ${process.arch}.`);
 } finally { await rm(temporary, { recursive: true, force: true }); }

@@ -28,10 +28,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: '24.22.1'
+          node-version: '22.23.4'
           cache: npm
       - name: Verify exact official Node runtime
-        run: node scripts/verify-ci-node.mjs 24.22.1 --record
+        run: node scripts/verify-ci-node.mjs 22.23.4 --record
       - run: npm ci --include=dev
       - run: npm run build
       - run: node scripts/pack-release-candidate.mjs "$RUNNER_TEMP/flujo-package"
@@ -66,11 +66,11 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: '24.22.1'
+          node-version: '22.23.4'
           cache: npm
           cache-dependency-path: desktop/package-lock.json
       - name: Verify exact official Node runtime
-        run: node scripts/verify-ci-node.mjs 24.22.1 --record
+        run: node scripts/verify-ci-node.mjs 22.23.4 --record
         working-directory: .
       - run: npm ci
       - run: npm test
@@ -136,11 +136,22 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
+      actions: read
       id-token: write
       attestations: write
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22.23.4'
+      - name: Verify exact official Node runtime
+        run: node scripts/verify-ci-node.mjs 22.23.4 --record
+      - name: Recheck exact main verification before attaching release files
+        run: node scripts/require-release-verification.mjs installer
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: desktop-app-*
