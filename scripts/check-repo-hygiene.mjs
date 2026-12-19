@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 export const DEBT_FILE = 'scripts/repo-hygiene-debt.json';
 const MEDIA = /\.(?:png|jpe?g|gif|webp|avif|webm|mp4|mov|avi|mkv)$/i;
-const MEDIA_HOMES = ['docs/images/', 'githubpages/', 'public/', 'src/app/'];
+const MEDIA_HOMES = ['docs/images/', 'githubpages/', 'public/', 'src/app/', 'desktop/icons/'];
 const PUBLISHED = ['docs/images/', 'githubpages/'];
 const TEXT = /\.(?:md|mdx|html|css|js|mjs|cjs|json|ts|tsx|yml|yaml|webmanifest|xml|txt)$/i;
 const RUN_RECORD = /\.(?:log|trace|har|heapsnapshot|cpuprofile|tsbuildinfo)$|(?:^|\/)jest-results[^/]*\.json$/i;

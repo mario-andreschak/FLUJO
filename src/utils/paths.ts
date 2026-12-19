@@ -82,7 +82,7 @@ export function isLocalModelsEnabled(): boolean {
   return Boolean(process.env.FLUJO_OLLAMA_URL?.trim());
 }
 
-export type InstallMode = 'git' | 'container' | 'npm';
+export type InstallMode = 'git' | 'container' | 'npm' | 'desktop';
 
 /**
  * How this FLUJO instance was installed — this decides whether and how it can
@@ -91,6 +91,8 @@ export type InstallMode = 'git' | 'container' | 'npm';
  *
  *  - 'container': running inside the official Docker image (FLUJO_CONTAINER=1).
  *                 Updating means pulling a newer image.
+ *  - 'desktop':   started by the FLUJO desktop app, which sets FLUJO_DESKTOP=1
+ *                 and updates itself together with the FLUJO it carries.
  *  - 'npm':       installed as an npm package; the `flujo` bin wrapper sets
  *                 FLUJO_NPM=1. Updating means reinstalling the package.
  *  - 'git':       a git checkout (the default). The in-app git-pull updater
@@ -100,6 +102,9 @@ export type InstallMode = 'git' | 'container' | 'npm';
 export function getInstallMode(): InstallMode {
   if (process.env.FLUJO_CONTAINER) {
     return 'container';
+  }
+  if (process.env.FLUJO_DESKTOP) {
+    return 'desktop';
   }
   if (process.env.FLUJO_NPM) {
     return 'npm';

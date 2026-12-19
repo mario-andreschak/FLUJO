@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmod, mkdtemp, readdir, rm, symlink } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { ensurePrivateDirectory, prepareLocalInstance, privateStorageFailureStage, readPrivateJson, runPatiently, writePrivateJson } from './local-instance.mjs';
+import { createLocalInstanceProof, ensurePrivateDirectory, findLocalInstance, prepareLocalInstance, privateStorageFailureStage, readPrivateJson, runPatiently, writePrivateJson } from './local-instance.mjs';
 
 async function fixture(t) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'flujo-native-private-'));
@@ -107,4 +108,55 @@ test('a Windows helper that ran out of time starts again with more time, other f
 
   const alwaysSlow = async () => { throw Object.assign(new Error('timed out'), { killed: true }); };
   await assert.rejects(runPatiently(alwaysSlow, 'powershell.exe', [], {}, [10, 20]), (error) => error.killed === true);
+});
+
+async function publishedFlujo(t, { dataRoot, directory, token = 'a'.repeat(64), answersAs = token }) {
+  let record;
+  const server = http.createServer((request, response) => {
+    const url = new URL(request.url, record.origin);
+    const proof = createLocalInstanceProof(url.searchParams.get('nonce'), {
+      FLUJO_LOCAL_INSTANCE_ID: record.instanceId, FLUJO_LOCAL_INSTANCE_ORIGIN: record.origin, FLUJO_SNAPSHOT_CONTROL_TOKEN: answersAs,
+    });
+    response.setHeader('content-type', 'application/json');
+    response.end(JSON.stringify(url.pathname === '/api/cloud/instance' ? proof : {}));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
+  record = { format: 'flujo-local-instance', version: 1, instanceId: '11111111-1111-4111-8111-111111111111', origin: `http://127.0.0.1:${server.address().port}`, token, dataRoot, pid: process.pid };
+  await mkdir(directory, { recursive: true });
+  await writeFile(path.join(directory, `${record.instanceId}.json`), JSON.stringify(record));
+  return { port: String(server.address().port) };
+}
+
+test('finds the FLUJO that already serves a data folder, and only for that folder', async (t) => {
+  const root = await fixture(t);
+  const directory = path.join(root, 'instances');
+  const env = { FLUJO_LOCAL_INSTANCE_DIR: directory };
+  const dataRoot = path.join(root, 'data');
+  assert.equal(await findLocalInstance({ dataRoot, env }), null);
+  const { port } = await publishedFlujo(t, { dataRoot, directory });
+  assert.deepEqual(await findLocalInstance({ dataRoot, env }), { port });
+  assert.equal(await findLocalInstance({ dataRoot: path.join(root, 'other'), env }), null);
+});
+
+test('a record left behind, or one another program answers for, is not a running FLUJO', async (t) => {
+  const root = await fixture(t);
+  const env = { FLUJO_LOCAL_INSTANCE_DIR: path.join(root, 'instances') };
+  const dataRoot = path.join(root, 'data');
+  await publishedFlujo(t, { dataRoot, directory: env.FLUJO_LOCAL_INSTANCE_DIR, answersAs: 'c'.repeat(64) });
+  await writeFile(path.join(env.FLUJO_LOCAL_INSTANCE_DIR, 'damaged.json'), '{');
+  assert.equal(await findLocalInstance({ dataRoot, env, waitMs: 0 }), null);
+  assert.equal(await findLocalInstance({ dataRoot, env, waitMs: 60_000, runs: () => false }), null);
+});
+
+test('recognises a FLUJO opened to the network by the folder of its tool servers', async (t) => {
+  const root = await fixture(t);
+  const env = { FLUJO_LOCAL_INSTANCE_DIR: path.join(root, 'instances') };
+  const dataRoot = path.join(root, 'data');
+  const server = http.createServer((_request, response) => response.end(JSON.stringify({ mcpServersDir: path.join(dataRoot, 'workspaces', 'default-workspace', 'mcp-servers') })));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
+  const port = String(server.address().port);
+  assert.deepEqual(await findLocalInstance({ dataRoot, port, env }), { port });
+  assert.equal(await findLocalInstance({ dataRoot: path.join(root, 'other'), port, env }), null);
 });

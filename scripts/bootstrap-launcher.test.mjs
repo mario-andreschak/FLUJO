@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -198,3 +200,47 @@ for (const entry of ['npm', 'next']) {
     });
   }
 }
+
+function startForDesktop(t) {
+  const f = fixture(t);
+  writeFileSync(path.join(f.app, 'node_modules/next/dist/bin/next.js'), `
+    process.on('message', (message) => { console.log('SERVER_TOLD ' + message.type); process.exit(0); });
+    console.log('SERVER_ARGS ' + process.argv.slice(2).join(' '));
+  `);
+  return async (port) => {
+    const launcher = spawn(process.execPath, ['bin/flujo.mjs', '--no-open', '--port', String(port)], {
+      cwd: f.app, env: { ...f.env, FLUJO_DESKTOP: '1' }, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true,
+    });
+    t.after(() => { launcher.kill('SIGKILL'); });
+    let output = '';
+    launcher.stdout.on('data', (data) => { output += data; });
+    launcher.stderr.on('data', (data) => { output += data; });
+    const closed = Promise.all([once(launcher, 'exit'), once(launcher.stdout, 'end')]).then(([exit]) => exit);
+    const [message] = await Promise.race([once(launcher, 'message'), closed.then(() => { throw new Error(output); })]);
+    while (!output.includes('SERVER_ARGS')) await once(launcher.stdout, 'data');
+    return { launcher, message, closed, output: () => output };
+  };
+}
+
+test('the desktop app gets a free port when another program holds the usual one, and a clean stop', async (t) => {
+  const other = createServer();
+  await new Promise((resolve) => other.listen(0, '127.0.0.1', resolve));
+  t.after(() => other.close());
+  const held = other.address().port;
+  const { launcher, message, closed, output } = await startForDesktop(t)(held);
+  assert.equal(message.type, 'flujo:starting');
+  const { hostname, port } = new URL(message.url);
+  assert.equal(hostname, 'localhost');
+  assert.ok(Number(port) > held, message.url);
+  assert.ok(output().includes(`-p ${port}`), output());
+  launcher.send({ type: 'flujo:stop' });
+  assert.deepEqual(await closed, [0, null]);
+  assert.match(output(), /SERVER_TOLD flujo:stop/);
+});
+
+test('FLUJO stops cleanly when the desktop app is gone', async (t) => {
+  const { launcher, closed, output } = await startForDesktop(t)(43551);
+  launcher.disconnect();
+  assert.deepEqual(await closed, [0, null]);
+  assert.match(output(), /SERVER_TOLD flujo:stop/);
+});
