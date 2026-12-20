@@ -18,7 +18,7 @@ export function runtimeEnvironmentFile(): string {
   const mode = getInstallMode();
   // Keep the bootstrap file stable even when it changes FLUJO_DATA_DIR itself.
   // npm packages are read-only and Docker has a dedicated writable volume.
-  const root = mode === 'npm'
+  const root = mode === 'npm' || mode === 'desktop'
     ? path.join(os.homedir(), '.flujo')
     : mode === 'container'
       ? '/app/data'

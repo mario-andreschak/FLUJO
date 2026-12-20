@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import test from 'node:test';
+import { installedFlujo, isNewer, loginShellPath, serverEnvironment } from '../src/environment.mjs';
+
+test('the carried Node.js comes first, then the terminal path, then the inherited one, each folder once', () => {
+  const environment = serverEnvironment({
+    base: { PATH: '/usr/bin:/bin', HOME: '/home/a', ELECTRON_RUN_AS_NODE: '1', CHROME_CRASHPAD_PIPE_NAME: 'x', CHROME_PATH: '/kept' },
+    nodeDirectory: '/app/node/bin', shellPath: '/opt/homebrew/bin:/usr/bin', platform: 'darwin',
+  });
+  assert.deepEqual(environment, { HOME: '/home/a', CHROME_PATH: '/kept', PATH: '/app/node/bin:/opt/homebrew/bin:/usr/bin:/bin', FLUJO_DESKTOP: '1' });
+});
+
+test('Windows writes the variable as Path; there is only one afterwards', () => {
+  const environment = serverEnvironment({ base: { Path: 'C:\\Windows' }, nodeDirectory: 'C:\\app\\node', data: { FLUJO_BOOTSTRAP_DIR: 'C:\\FLUJO' }, platform: 'win32' });
+  assert.deepEqual(environment, { PATH: 'C:\\app\\node;C:\\Windows', FLUJO_BOOTSTRAP_DIR: 'C:\\FLUJO', FLUJO_DESKTOP: '1' });
+});
+
+test('tool servers started from an AppImage use the libraries of the system', () => {
+  const environment = serverEnvironment({
+    base: { APPDIR: '/tmp/.mount_x', APPIMAGE: '/home/a/flujo.AppImage', PATH: '/tmp/.mount_x/usr/bin:/usr/bin', LD_LIBRARY_PATH: '/tmp/.mount_x/usr/lib' },
+    nodeDirectory: '/tmp/.mount_x/resources/node/bin', platform: 'linux',
+  });
+  assert.deepEqual(environment, { PATH: '/tmp/.mount_x/resources/node/bin:/usr/bin', FLUJO_DESKTOP: '1' });
+});
+
+test('the path of the terminal survives a chatty login shell, and a broken shell means none', async () => {
+  const answering = (error, text) => (_shell, _arguments, _options, done) => { done(error, text); return null; };
+  const ask = (run) => loginShellPath({ shell: '/bin/zsh', platform: 'darwin', run });
+  assert.equal(await ask(answering(null, 'Welcome!\n__FLUJO_PATH__/opt/bin:/bin__FLUJO_PATH__bye')), '/opt/bin:/bin');
+  assert.equal(await ask(answering(new Error('timeout'), '')), null);
+  assert.equal(await loginShellPath({ shell: '/bin/zsh', platform: 'win32' }), null);
+});
+
+const local = path.resolve('/local');
+const home = path.resolve('/programs/FLUJO');
+const reader = (files) => async (file) => {
+  if (!(file in files)) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+  return files[file];
+};
+const manifest = path.join(local, 'FLUJO-cli', 'install-manifest.json');
+const find = (files, environment = {}) => installedFlujo({ environment: { LOCALAPPDATA: local, ...environment }, platform: 'win32', read: reader(files) });
+
+test('uses the data of the FLUJO that flujo-setup.exe installed', async () => {
+  const files = {
+    [manifest]: `\uFEFF${JSON.stringify({ installDir: home })}`,
+    [path.join(home, 'app', 'node_modules', 'flujo-ai', 'package.json')]: JSON.stringify({ name: 'flujo-ai', version: '3.50.0' }),
+  };
+  assert.deepEqual(await find(files), { directory: home, version: '3.50.0', data: { FLUJO_BOOTSTRAP_DIR: home, FLUJO_DEFAULT_DATA_DIR: home } });
+  assert.equal(await find(files, { FLUJO_DATA_DIR: 'D:\\mine' }), null);
+  assert.equal(await installedFlujo({ environment: { LOCALAPPDATA: local }, platform: 'linux', read: reader(files) }), null);
+});
+
+test('a removed or unreadable install counts as none', async () => {
+  assert.equal(await find({}), null);
+  assert.equal(await find({ [manifest]: '{ broken' }), null);
+  assert.equal(await find({ [manifest]: JSON.stringify({ installDir: home }) }), null);
+});
+
+test('compares releases by number', () => {
+  assert.equal(isNewer('3.50.10', '3.50.9'), true);
+  assert.equal(isNewer('3.50.9', '3.50.10'), false);
+  assert.equal(isNewer('3.50.1', '3.50.1'), false);
+  assert.equal(isNewer('4.0.0', '3.99.9'), true);
+});

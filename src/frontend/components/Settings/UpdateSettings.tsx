@@ -18,6 +18,17 @@ import { useReloadWhenServerReturns } from '@/frontend/hooks/useReloadWhenServer
 
 const log = createLogger('frontend/components/Settings/UpdateSettings');
 
+/** What each install that cannot update itself from this page is told instead. */
+const OTHER_UPDATE_WAYS = {
+  container: 'settings.update.container',
+  npm: 'settings.update.npm',
+  desktop: 'settings.update.desktop',
+  none: 'settings.update.notGit',
+} as const;
+
+const otherUpdateWay = (mode: string | null | undefined) =>
+  mode && mode in OTHER_UPDATE_WAYS ? OTHER_UPDATE_WAYS[mode as keyof typeof OTHER_UPDATE_WAYS] : null;
+
 export default function UpdateSettings() {
   const { settings, updateSettings } = useStorage();
   const { t, tp } = useI18n();
@@ -31,14 +42,15 @@ export default function UpdateSettings() {
   const [status, setStatus] = useState<
     { severity: 'success' | 'error' | 'info' | 'warning'; message: string } | null
   >(null);
-  // How this install updates itself: 'git' (in-app pull), or 'container'/'npm'/'none'
-  // (self-update unavailable — the user pulls a new image / reinstalls the package).
+  // How this install updates itself: 'git' (in-app pull), or one of OTHER_UPDATE_WAYS
+  // (self-update unavailable — the user pulls a new image, reinstalls the package and so on).
   // Null until the first check; the in-app "Update now" action only applies to 'git'.
   const [updateMode, setUpdateMode] = useState<string | null>(null);
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [source, setSource] = useState<{ ref: string; revision: string } | null>(null);
   const canSelfUpdate = updateMode === 'git' && updateAvailable;
-  const selfUpdateUnavailable = updateMode !== null && ['pinned', 'container', 'npm', 'none'].includes(updateMode);
+  const otherWay = otherUpdateWay(updateMode);
+  const selfUpdateUnavailable = updateMode === 'pinned' || otherWay !== null;
 
   const handleToggle = (event: React.ChangeEvent<HTMLInputElement>) => {
     updateSettings({
@@ -68,15 +80,7 @@ export default function UpdateSettings() {
       } else if (data.updateMode === 'blocked' || data.canApply === false && data.isGitRepo) {
         setStatus({ severity: 'warning', message: data.message || t('settings.update.checkFailed') });
       } else if (data.isGitRepo === false) {
-        const mode = data.updateMode as string | undefined;
-        setStatus({
-          severity: 'info',
-          message: t(mode === 'container'
-            ? 'settings.update.container'
-            : mode === 'npm'
-              ? 'settings.update.npm'
-              : 'settings.update.notGit'),
-        });
+        setStatus({ severity: 'info', message: t(otherUpdateWay(data.updateMode) ?? 'settings.update.notGit') });
       } else if (data.updateAvailable) {
         setUpdateAvailable(true);
         setStatus({
@@ -144,13 +148,9 @@ export default function UpdateSettings() {
         </Typography>
         {updateMode === null && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{t('settings.update.checkBeforeApply')}</Typography>}
         {source && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{t('settings.update.source', source)}</Typography>}
-        {updateMode && ['container', 'npm', 'none'].includes(updateMode) && (
+        {otherWay && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-            {t(updateMode === 'container'
-              ? 'settings.update.container'
-              : updateMode === 'npm'
-                ? 'settings.update.npm'
-                : 'settings.update.notGit')}
+            {t(otherWay)}
           </Typography>
         )}
       </FormControl>

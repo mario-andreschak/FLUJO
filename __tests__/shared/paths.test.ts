@@ -19,10 +19,12 @@ describe('utils/paths', () => {
     dataDir: process.env.FLUJO_DATA_DIR,
     container: process.env.FLUJO_CONTAINER,
     npm: process.env.FLUJO_NPM,
+    desktop: process.env.FLUJO_DESKTOP,
   };
 
   beforeEach(() => {
     delete process.env.FLUJO_PARENT_DATA_DIR;
+    delete process.env.FLUJO_DESKTOP;
   });
 
   afterEach(() => {
@@ -32,6 +34,7 @@ describe('utils/paths', () => {
       ['FLUJO_DATA_DIR', ORIGINAL.dataDir],
       ['FLUJO_CONTAINER', ORIGINAL.container],
       ['FLUJO_NPM', ORIGINAL.npm],
+      ['FLUJO_DESKTOP', ORIGINAL.desktop],
     ] as const) {
       if (value === undefined) {
         delete process.env[key];
@@ -95,6 +98,13 @@ describe('utils/paths', () => {
       delete process.env.FLUJO_CONTAINER;
       process.env.FLUJO_NPM = '1';
       expect(getInstallMode()).toBe('npm');
+    });
+
+    it("returns 'desktop' for the FLUJO the desktop app starts, which also runs from the npm package", () => {
+      delete process.env.FLUJO_CONTAINER;
+      process.env.FLUJO_NPM = '1';
+      process.env.FLUJO_DESKTOP = '1';
+      expect(getInstallMode()).toBe('desktop');
     });
 
     it('prefers container over npm when both are set', () => {

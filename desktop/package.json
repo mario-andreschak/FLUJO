@@ -1,0 +1,27 @@
+{
+  "name": "flujo-desktop",
+  "productName": "FLUJO Desktop",
+  "desktopName": "flujo-desktop.desktop",
+  "version": "0.0.0",
+  "private": true,
+  "description": "FLUJO as a desktop app. It carries the published flujo-ai package and takes its version.",
+  "homepage": "https://flujo.com.co/",
+  "license": "SEE LICENSE IN ../LICENSE",
+  "author": { "name": "flujo-app", "email": "flujo-app@users.noreply.github.com" },
+  "type": "module",
+  "main": "src/main.mjs",
+  "scripts": {
+    "prepare:app": "node scripts/prepare.mjs",
+    "start": "electron .",
+    "package": "electron-builder --config electron-builder.config.mjs --publish never",
+    "smoke": "node scripts/smoke.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  }
+}

@@ -1,0 +1,236 @@
+# Builds the desktop app (desktop/) for Windows, macOS and Linux, installs each one the way a person does, and uses it.
+# On a release tag it carries the flujo-ai package from npm and attaches the apps to that release. Started by hand on a
+# branch, it carries a build of that branch and publishes nothing:
+#   gh workflow run desktop-app.yml --ref <branch>
+# installer.yml starts it once the release has its Windows installer. A release never waits for it: when an app cannot
+# be built, the release stays complete without it and this run opens an issue.
+name: Desktop app
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-app-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    name: Build FLUJO from this branch
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22.23.4'
+          cache: npm
+      - name: Verify exact official Node runtime
+        run: node scripts/verify-ci-node.mjs 22.23.4 --record
+      - run: npm ci --include=dev
+      - run: npm run build
+      - run: node scripts/pack-release-candidate.mjs "$RUNNER_TEMP/flujo-package"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: flujo-package
+          path: ${{ runner.temp }}/flujo-package/
+          if-no-files-found: error
+          retention-days: 3
+
+  app:
+    name: Desktop app (${{ matrix.name }})
+    needs: candidate
+    if: ${{ !cancelled() && needs.candidate.result != 'failure' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows, os: windows-2025 }
+          - { name: mac-arm64, os: macos-15 }
+          - { name: mac-x64, os: macos-15-intel }
+          - { name: linux, os: ubuntu-24.04 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Verify exact official Node runtime
+        run: node scripts/verify-ci-node.mjs 22.23.4 --record
+        working-directory: .
+      - run: npm ci
+      - run: npm test
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: ${{ needs.candidate.result == 'success' }}
+        with:
+          name: flujo-package
+          path: ${{ runner.temp }}/flujo-package
+      - name: Put in the FLUJO of this branch
+        if: ${{ needs.candidate.result == 'success' }}
+        run: node scripts/prepare.mjs --package-dir "$RUNNER_TEMP/flujo-package"
+      - name: Put in the released FLUJO
+        if: ${{ needs.candidate.result == 'skipped' }}
+        run: node scripts/prepare.mjs --version "${GITHUB_REF_NAME#v}"
+      - name: Package
+        run: npm run package
+
+      - name: Install and use the Windows app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/verify-windows-app.ps1 -Evidence "$env:RUNNER_TEMP/evidence"
+      - name: Install and use the macOS app
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          volume=$(hdiutil attach -nobrowse dist/flujo-desktop-mac-*.dmg | sed -n 's#.*\(/Volumes/.*\)#\1#p' | tail -1)
+          cp -R "$volume/FLUJO Desktop.app" /Applications/
+          hdiutil detach "$volume"
+          codesign --verify --strict "/Applications/FLUJO Desktop.app"
+          node scripts/smoke.mjs --app "/Applications/FLUJO Desktop.app/Contents/MacOS/FLUJO Desktop" --evidence "$RUNNER_TEMP/evidence"
+      - name: Install and use the Linux apps
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb desktop-file-utils ./dist/flujo-desktop-linux-*.deb
+          desktop-file-validate /usr/share/applications/flujo-desktop.desktop
+          xvfb-run -a node scripts/smoke.mjs --app "/opt/FLUJO Desktop/flujo-desktop" --evidence "$RUNNER_TEMP/evidence"
+          xvfb-run -a node scripts/smoke.mjs --app dist/flujo-desktop-linux-*.AppImage --evidence "$RUNNER_TEMP/evidence/appimage"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: desktop-evidence-${{ matrix.name }}
+          path: ${{ runner.temp }}/evidence/
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: desktop-app-${{ matrix.name }}
+          path: |
+            desktop/dist/flujo-desktop-*
+            desktop/dist/latest*.yml
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  keep-links:
+    name: Keep the download links working
+    # The links on the website lead to the newest release. Until its own apps are attached, or when one cannot be built,
+    # it offers the app of the release before, which then updates itself.
+    if: ${{ github.repository == 'mario-andreschak/FLUJO' && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22.23.4'
+      - name: Verify exact official Node runtime
+        run: node scripts/verify-ci-node.mjs 22.23.4 --record
+      - name: Recheck exact main verification before attaching release files
+        run: node scripts/require-release-verification.mjs installer
+      - name: Attach the apps of the release before
+        run: |
+          set -euo pipefail
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq "(map(.tag_name) | index(\"$GITHUB_REF_NAME\")) as \$at
+            | [.[\$at + 1:][] | select((.draft | not) and any(.assets[]; .name | startswith(\"flujo-desktop-\")))][0].tag_name // empty")
+          if [ -z "$previous" ]; then echo "No earlier release has the apps."; exit 0; fi
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' > present.txt
+          gh release view "$previous" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name | select(startswith("flujo-desktop-") and (endswith(".blockmap") | not))' > wanted.txt
+          grep -vxFf present.txt wanted.txt > missing.txt || true
+          while read -r name; do
+            gh release download "$previous" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir previous
+            gh release upload "$GITHUB_REF_NAME" "previous/$name" --repo "$GITHUB_REPOSITORY"
+            rm "previous/$name"
+          done < missing.txt
+
+  publish:
+    name: Attach the apps to the release
+    needs: [app, keep-links]
+    # One system that cannot be built does not keep the others from people.
+    if: ${{ !cancelled() && github.repository == 'mario-andreschak/FLUJO' && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22.23.4'
+      - name: Verify exact official Node runtime
+        run: node scripts/verify-ci-node.mjs 22.23.4 --record
+      - name: Recheck exact main verification before attaching release files
+        run: node scripts/require-release-verification.mjs installer
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: desktop-app-*
+          path: apps
+      - name: Collect the files
+        # Both Mac builds describe the newest version in a file of the same name; either one says the same version.
+        run: |
+          set -euo pipefail
+          mkdir -p release/apps release/versions
+          find apps -type f -name 'flujo-desktop-*' -exec mv -t release/apps {} +
+          find apps -type f -name 'latest*.yml' -exec mv -f -t release/versions {} +
+          (cd release/apps && sha256sum -- * > ../versions/desktop-SHA256SUMS)
+          ls -lR release
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: release/apps/*
+      # Installed apps read latest*.yml to find the new version, so those come last, when everything they name is there.
+      - name: Attach the apps
+        run: gh release upload "$GITHUB_REF_NAME" release/apps/* --clobber --repo "$GITHUB_REPOSITORY"
+      - name: Tell installed apps about the new version
+        run: gh release upload "$GITHUB_REF_NAME" release/versions/* --clobber --repo "$GITHUB_REPOSITORY"
+
+  report:
+    name: Open an issue when an app is missing
+    needs: [app, keep-links, publish]
+    if: ${{ always() && github.repository == 'mario-andreschak/FLUJO' && startsWith(github.ref, 'refs/tags/v') && join(needs.*.result, ' ') != 'success success success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TITLE: The desktop app is missing from release ${{ github.ref_name }}
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open or update the issue
+        run: |
+          set -euo pipefail
+          text="Not every desktop app of $GITHUB_REF_NAME could be built, checked and attached: $RUN
+
+          The release itself is complete. Re-run the failed jobs, or start \"Desktop app\" again on the tag, to add what is missing."
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$text"
+          else gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "$text" --label "type: bug"; fi

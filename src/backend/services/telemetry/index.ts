@@ -146,6 +146,7 @@ async function runDailyCheck(now: Date): Promise<DailyTelemetryResult> {
   state.lastAttemptDate = date;
   await saveItem(StorageKey.TELEMETRY_STATE, state);
 
+  const mode = getInstallMode();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   let sent = false;
@@ -161,7 +162,7 @@ async function runDailyCheck(now: Date): Promise<DailyTelemetryResult> {
         date,
         version: packageJson.version,
         platform: process.platform,
-        installMethod: getInstallMode(),
+        installMethod: mode === 'desktop' ? 'npm' : mode,
       }),
       signal: controller.signal,
       cache: 'no-store',

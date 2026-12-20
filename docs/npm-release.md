@@ -52,6 +52,16 @@ Releases no longer wait for someone to run the command. `.github/workflows/relea
 
 It uses the release tag app above, because a merge made with the built-in token does not start main's check, which the release run requires. For this the app needs two more repository permissions besides Contents and Workflows: **Pull requests: Read and write** (to open and merge the version pull request) and **Actions: Read and write** (to start the release run). After adding them, accept the new permissions on the app's installation page. Without the app, the run fails with a message saying to run the command by hand.
 
+## Desktop app
+
+When the Windows installer is attached to a release, `installer.yml` starts `desktop-app.yml` on the release tag. That run first copies the previous release's apps to the new release, so the download links keep working. Then it builds the app for Windows, macOS and Linux around the released npm package, installs and uses each one, and replaces the copies. Installed apps learn about the new version only after that, from the `latest*.yml` files it attaches last.
+
+The release never waits for this run. If an app cannot be built or does not work, the release stays complete and the run opens an issue. Re-run its failed jobs, or start it again with `gh workflow run desktop-app.yml --repo mario-andreschak/FLUJO --ref v<version>`.
+
+To try a change to the app, push a branch and run `gh workflow run desktop-app.yml --repo mario-andreschak/FLUJO --ref <branch>`. It builds that branch, publishes nothing, and keeps the apps and screenshots as downloads of the run.
+
+The apps are not signed by Microsoft or Apple, so the first start asks whether to trust them. On a Mac the app can therefore only point to a new version instead of installing it.
+
 ## One-time npm settings
 
 In each package's npm **Settings → Trusted publishing**, add a GitHub Actions publisher for `flujo-ai`, `@mario.andreschak/mcp-flujo`, `@mario.andreschak/mcp-filesystem`, `@mario.andreschak/mcp-bash`, and `@mario.andreschak/mcp-browser`:

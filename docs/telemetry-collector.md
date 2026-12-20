@@ -22,6 +22,9 @@ or recent UTC date, and insert with a unique constraint on
 `(date, anonymous_daily_id)`. The daily-active count is the number of rows for a
 date. Respond with any `2xx` status; FLUJO does not consume a response body.
 
+`installMethod` is `git`, `container` or `npm`. The desktop app carries the npm
+package and reports `npm`.
+
 The random ID changes every UTC day. It must not be joined to IP addresses,
 user agents, registry accounts, cookies, or other identifiers. Request logs
 should omit or promptly discard source IP and user-agent data. The endpoint
