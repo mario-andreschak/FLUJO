@@ -390,6 +390,37 @@ test('Worker publisher scripts parse in Bash and reject the nested heredoc inden
   assert.equal(checked.status, 0, checked.stderr);
 });
 
+test('the desktop apps of every system are collected for the release, with one Mac version file', {
+  skip: process.platform === 'darwin' && 'macOS has no mv -t; the release collects on Linux',
+}, t => {
+  const root = mkdtempSync(path.join(realpathSync.native(os.tmpdir()), 'flujo-desktop-collect-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const git = spawnSync('git', ['--exec-path'], { encoding: 'utf8', windowsHide: true });
+  assert.equal(git.status, 0, git.stderr);
+  const bash = process.platform === 'win32' ? path.resolve(git.stdout.trim(), '..', '..', '..', 'bin', 'bash.exe') : 'bash';
+  const built = {
+    windows: ['flujo-desktop-setup.exe', 'flujo-desktop-setup.exe.blockmap', 'latest.yml'],
+    'mac-arm64': ['flujo-desktop-mac-arm64.dmg', 'flujo-desktop-mac-arm64.dmg.blockmap', 'latest-mac.yml'],
+    'mac-x64': ['flujo-desktop-mac-x64.dmg', 'flujo-desktop-mac-x64.dmg.blockmap', 'latest-mac.yml'],
+    linux: ['flujo-desktop-linux-amd64.deb', 'flujo-desktop-linux-x86_64.AppImage', 'latest-linux.yml'],
+  };
+  for (const [system, names] of Object.entries(built)) {
+    const folder = path.join(root, 'apps', `desktop-app-${system}`);
+    mkdirSync(folder, { recursive: true });
+    for (const name of names) writeFileSync(path.join(folder, name), `${system} ${name}`);
+  }
+  const collect = readWorkflows()['desktop-app.yml'].jobs.publish.steps.find(step => step.name === 'Collect the files').run;
+  const result = spawnSync(bash, ['-e', '-c', collect], { cwd: root, encoding: 'utf8', windowsHide: true, timeout: 30_000 });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  const apps = Object.values(built).flat().filter(name => name.startsWith('flujo-desktop-')).sort();
+  assert.deepEqual(readdirSync(path.join(root, 'release', 'apps')).sort(), apps);
+  assert.deepEqual(readdirSync(path.join(root, 'release', 'versions')).sort(),
+    ['desktop-SHA256SUMS', 'latest-linux.yml', 'latest-mac.yml', 'latest.yml']);
+  const sums = readFileSync(path.join(root, 'release', 'versions', 'desktop-SHA256SUMS'), 'utf8').trim().split('\n');
+  assert.deepEqual(sums.map(line => line.replace(/^[a-f0-9]{64} [ *]/, '')).sort(), apps);
+});
+
 test('actual isolation setup retries identical manifest mirrors and fails closed without an image', t => {
   const tempRoot = realpathSync.native(os.tmpdir());
   const root = realpathSync.native(mkdtempSync(path.join(tempRoot, 'flujo-isolation-mirrors-')));
