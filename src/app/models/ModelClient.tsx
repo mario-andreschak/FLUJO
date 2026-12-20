@@ -30,6 +30,7 @@ import ModelModal from '@/frontend/components/models/modal';
 import ModelConnectionWizard, {
   GuidedCreationResult,
 } from '@/frontend/components/models/ModelConnectionWizard';
+import SubscriptionShortcuts from '@/frontend/components/models/SubscriptionShortcuts';
 import StickySearchBar from '@/frontend/components/shared/StickySearchBar';
 import { useAutoFocusSearch } from '@/frontend/hooks/useAutoFocusSearch';
 import { createLogger } from '@/utils/logger';
@@ -228,6 +229,11 @@ export default function ModelClient() {
     modalPushedByUsRef.current = true;
     router.push(`/models?edit=${model.id}`);
     return { success: true };
+  };
+
+  /** Shows the models FLUJO added on its own for subscriptions found on this computer (#1740). */
+  const reloadModels = () => {
+    void getModelService().loadModels().then(setModels);
   };
 
   const handleAdd = async () => {
@@ -650,6 +656,16 @@ export default function ModelClient() {
         folders={collectFolders(models, (m) => m.folder)}
         onSetFolder={handleSetFolder}
         onToggleFavorite={handleToggleFavorite}
+        emptyShortcuts={(
+          <SubscriptionShortcuts
+            onUseModel={async model => {
+              const result = await handleGuidedCreate([model]);
+              if (!result.success) setError(result.error || t('models.saveFailed'));
+            }}
+            onOpenSetup={() => void handleAdd()}
+            onModelsAdded={reloadModels}
+          />
+        )}
       />
 
       {quickChatModel && (
@@ -686,6 +702,7 @@ export default function ModelClient() {
         onClose={handleCloseModal}
         onManualCreation={handleManualAdd}
         onCreateModels={handleGuidedCreate}
+        onModelsAdded={reloadModels}
       />
 
       {/* Only render modal when we have a valid model ID */}

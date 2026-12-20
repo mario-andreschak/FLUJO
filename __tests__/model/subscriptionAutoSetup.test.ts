@@ -1,0 +1,165 @@
+/**
+ * #1740: with no models, a subscription already signed in on this computer
+ * becomes a model on its own, once. Driven through the real model service and
+ * storage (Jest's throwaway data folder); detection and the Codex model list
+ * are stand-ins, so no real CLI or login is touched.
+ */
+import { StorageKey } from '@/shared/types/storage';
+import type { Model } from '@/shared/types/model';
+import type { DetectedSubscription } from '@/shared/types/model/subscriptions';
+
+jest.mock('@/backend/services/flow/defaultAgent', () => ({ adoptFirstModelForDefaultAgent: jest.fn(async () => false) }));
+
+import { modelService } from '@/backend/services/model';
+import {
+  _resetSubscriptionAutoSetupForTests,
+  addDetectedSubscriptionModels,
+  suggestSubscriptionModel,
+  type AutoSetupDependencies,
+} from '@/backend/services/model/subscriptionAutoSetup';
+import { clearItem, loadItem, saveItem } from '@/utils/storage/backend';
+import { ensureWorkspaceDirs } from '@/utils/workspace';
+
+const READY: DetectedSubscription[] = [
+  { provider: 'codex', found: true, ready: true },
+  { provider: 'claude-subscription', found: true, ready: false, next: 'paste-token' },
+  { provider: 'antigravity-cli', found: true, ready: false, next: 'check-sign-in' },
+];
+
+function dependencies(detected: DetectedSubscription[] = READY, ids: string[] = ['gpt-6-luna', 'gpt-6-mini']) {
+  return {
+    detect: jest.fn(async () => detected),
+    codexModelIds: jest.fn(async () => ids),
+    adoptForAgent: jest.fn(async () => true),
+  } satisfies AutoSetupDependencies;
+}
+
+const stored = () => loadItem<Model[]>(StorageKey.MODELS, []);
+/** A new run, as after the one-minute wait or a restart. */
+const later = () => _resetSubscriptionAutoSetupForTests();
+
+beforeEach(async () => {
+  later();
+  await ensureWorkspaceDirs();
+  await saveItem(StorageKey.MODELS, []);
+  await clearItem(StorageKey.SUBSCRIPTION_AUTO_SETUP);
+});
+
+describe('addDetectedSubscriptionModels', () => {
+  it('adds one Codex model when FLUJO has none and Codex is signed in, and gives it to the FLUJO agent', async () => {
+    const deps = dependencies();
+    const added = await addDetectedSubscriptionModels(deps);
+    expect(added).toHaveLength(1);
+    expect(await stored()).toEqual([expect.objectContaining({
+      id: added[0].id, name: 'gpt-6-luna', displayName: 'Codex (your subscription)',
+      provider: 'codex', adapter: 'codex-cli', ApiKey: '',
+    })]);
+    expect(deps.adoptForAgent).toHaveBeenCalledWith(expect.objectContaining({ id: added[0].id }));
+    expect(await loadItem(StorageKey.SUBSCRIPTION_AUTO_SETUP, null)).toEqual({ version: 1, offered: ['codex'] });
+  });
+
+  it('never adds Claude or Antigravity on its own', async () => {
+    const added = await addDetectedSubscriptionModels(dependencies(READY.filter(item => item.provider !== 'codex')));
+    expect(added).toEqual([]);
+    expect(await stored()).toEqual([]);
+  });
+
+  it('adds nothing twice', async () => {
+    await addDetectedSubscriptionModels(dependencies());
+    later();
+    expect(await addDetectedSubscriptionModels(dependencies())).toEqual([]);
+    expect(await stored()).toHaveLength(1);
+  });
+
+  it('shares one run between callers at the same moment', async () => {
+    const deps = dependencies();
+    const [first, second] = await Promise.all([addDetectedSubscriptionModels(deps), addDetectedSubscriptionModels(deps)]);
+    expect(first).toBe(second);
+    expect(await stored()).toHaveLength(1);
+    expect(deps.detect).toHaveBeenCalledTimes(1);
+  });
+
+  it('never brings back a model the person deleted', async () => {
+    const [model] = await addDetectedSubscriptionModels(dependencies());
+    expect(await modelService.deleteModel(model.id)).toEqual({ success: true });
+    later();
+    const deps = dependencies();
+    expect(await addDetectedSubscriptionModels(deps)).toEqual([]);
+    expect(await stored()).toEqual([]);
+    expect(deps.detect).not.toHaveBeenCalled();
+  });
+
+  it('does nothing while any model exists', async () => {
+    const mine: Model = { id: 'mine', name: 'openrouter/auto', displayName: 'Mine', ApiKey: '', provider: 'openrouter', adapter: 'openai-responses' };
+    await saveItem(StorageKey.MODELS, [mine]);
+    const deps = dependencies();
+    expect(await addDetectedSubscriptionModels(deps)).toEqual([]);
+    expect(await stored()).toEqual([mine]);
+    expect(deps.detect).not.toHaveBeenCalled();
+    expect(await loadItem(StorageKey.SUBSCRIPTION_AUTO_SETUP, null)).toBeNull();
+  });
+
+  it('adds nothing for a Codex login that is not ready', async () => {
+    const deps = dependencies([{ provider: 'codex', found: true, ready: false, next: 'not-allowed' }]);
+    expect(await addDetectedSubscriptionModels(deps)).toEqual([]);
+    expect(deps.codexModelIds).not.toHaveBeenCalled();
+    expect(await stored()).toEqual([]);
+  });
+
+  it('tries again later when Codex lists no usable model, and adds it once it does', async () => {
+    expect(await addDetectedSubscriptionModels(dependencies(READY, ['bad id with spaces']))).toEqual([]);
+    expect(await loadItem(StorageKey.SUBSCRIPTION_AUTO_SETUP, null)).toBeNull();
+    later();
+    expect(await addDetectedSubscriptionModels(dependencies(READY, ['gpt-6-luna']))).toHaveLength(1);
+  });
+
+  it('waits a minute after a run that added nothing, so an empty list stays cheap', async () => {
+    const now = jest.spyOn(Date, 'now');
+    try {
+      now.mockReturnValue(1_000_000);
+      const deps = dependencies([]);
+      await addDetectedSubscriptionModels(deps);
+      await addDetectedSubscriptionModels(deps);
+      expect(deps.detect).toHaveBeenCalledTimes(1);
+      now.mockReturnValue(1_000_000 + 60_001);
+      await addDetectedSubscriptionModels(deps);
+      expect(deps.detect).toHaveBeenCalledTimes(2);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('never throws, and adds nothing when its record cannot be trusted', async () => {
+    expect(await addDetectedSubscriptionModels({ ...dependencies(), detect: async () => { throw new Error('boom'); } })).toEqual([]);
+    later();
+    await saveItem(StorageKey.SUBSCRIPTION_AUTO_SETUP, { offered: 'codex' });
+    expect(await addDetectedSubscriptionModels(dependencies())).toEqual([]);
+    expect(await stored()).toEqual([]);
+  });
+
+  it('keeps the model when the FLUJO agent cannot take it', async () => {
+    const deps = { ...dependencies(), adoptForAgent: jest.fn(async () => { throw new Error('flows unavailable'); }) };
+    expect(await addDetectedSubscriptionModels(deps)).toHaveLength(1);
+    expect(await stored()).toHaveLength(1);
+  });
+});
+
+describe('suggestSubscriptionModel', () => {
+  it('offers the Codex model for one click without saving it', async () => {
+    const suggestion = await suggestSubscriptionModel('codex', dependencies());
+    expect(suggestion).toEqual({ model: expect.objectContaining({ name: 'gpt-6-luna', provider: 'codex', adapter: 'codex-cli', ApiKey: '' }) });
+    expect(await stored()).toEqual([]);
+  });
+
+  it('works after the person deleted the model FLUJO added', async () => {
+    await saveItem(StorageKey.SUBSCRIPTION_AUTO_SETUP, { version: 1, offered: ['codex'] });
+    expect(await suggestSubscriptionModel('codex', dependencies())).toHaveProperty('model');
+  });
+
+  it('says why when there is nothing to add', async () => {
+    expect(await suggestSubscriptionModel('claude-subscription', dependencies()))
+      .toEqual({ reason: 'not-ready', subscription: READY[1] });
+    expect(await suggestSubscriptionModel('codex', dependencies([]))).toEqual({ reason: 'not-ready', subscription: undefined });
+    expect(await suggestSubscriptionModel('codex', dependencies(READY, []))).toEqual({ reason: 'no-model', subscription: READY[0] });
+  });
+});

@@ -53,6 +53,7 @@ import {
   guidedBundleNames,
 } from './connectionWizardCatalog';
 import AntigravitySignInPanel, { type AntigravityAccountStatus } from './AntigravitySignInPanel';
+import SubscriptionShortcuts from './SubscriptionShortcuts';
 import { antigravityProblemSentence } from './antigravityProblemText';
 import { antigravityProblemReply } from '@/shared/types/model/antigravitySignInFlow';
 import type { Translator } from '@/frontend/i18n/core';
@@ -120,6 +121,8 @@ export interface ModelConnectionWizardProps {
   onClose: () => void;
   onManualCreation: () => void;
   onCreateModels: (models: Model[]) => Promise<GuidedCreationResult>;
+  /** FLUJO added models on its own for subscriptions found on this computer. */
+  onModelsAdded?: () => void;
 }
 
 const drift = keyframes`
@@ -319,6 +322,7 @@ export default function ModelConnectionWizard({
   onClose,
   onManualCreation,
   onCreateModels,
+  onModelsAdded,
 }: ModelConnectionWizardProps) {
   const theme = useTheme();
   const { t, tp } = useI18n();
@@ -766,6 +770,7 @@ export default function ModelConnectionWizard({
           <Typography variant="body1" color="text.secondary" sx={{ mt: 1, mb: 3, maxWidth: 680 }}>
             {t('models.wizard.welcomeQuestion')}
           </Typography>
+          <SubscriptionShortcuts onUseModel={model => finish([model])} onOpenSetup={selectSetup} onModelsAdded={onModelsAdded} />
           <ChoiceGrid>
             <OptionCard icon={SchoolRoundedIcon} title={t('models.wizard.noIdea')} description={t('models.wizard.noIdeaDescription')} badge={t('models.wizard.gentleGuide')} onClick={() => { setExperience('beginner'); go('budget'); }} />
             <OptionCard icon={BoltRoundedIcon} title={t('models.wizard.knowABit')} description={t('models.wizard.knowABitDescription')} onClick={() => { setExperience('familiar'); go('budget'); }} />
