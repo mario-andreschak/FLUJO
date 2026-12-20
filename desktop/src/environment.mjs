@@ -1,0 +1,76 @@
+// What the desktop app tells the FLUJO it starts: where its data is, and which programs it can find.
+import { execFile } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+
+const MARK = '__FLUJO_PATH__';
+
+/**
+ * An app opened from the Dock or a launcher does not get the PATH of the person's terminal, so tools such as git, uv or
+ * claude would be missing. Ask their login shell for it.
+ */
+export function loginShellPath({ shell = process.env.SHELL, platform = process.platform, run = execFile } = {}) {
+  if (platform === 'win32' || !shell) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const child = run(shell, ['-ilc', `printf '%s%s%s' '${MARK}' "$PATH" '${MARK}'`], { timeout: 5_000, encoding: 'utf8' }, (error, stdout) => {
+      const found = String(stdout ?? '').split(MARK)[1];
+      resolve(found || null);
+    });
+    child?.stdin?.end();
+  });
+}
+
+const APP_IMAGE_LISTS = ['PATH', 'LD_LIBRARY_PATH', 'XDG_DATA_DIRS', 'PERLLIB', 'GSETTINGS_SCHEMA_DIR', 'QT_PLUGIN_PATH'];
+
+/** An AppImage points programs at its own unpacked libraries. FLUJO's tool servers must use the system's. */
+function withoutAppImage(environment) {
+  const root = environment.APPDIR;
+  if (!root) return environment;
+  const clean = { ...environment };
+  for (const name of APP_IMAGE_LISTS) {
+    if (!clean[name]) continue;
+    const kept = clean[name].split(':').filter((entry) => entry && !entry.startsWith(root));
+    if (kept.length) clean[name] = kept.join(':');
+    else delete clean[name];
+  }
+  for (const name of ['APPDIR', 'APPIMAGE', 'ARGV0', 'OWD']) delete clean[name];
+  return clean;
+}
+
+export function serverEnvironment({ base = process.env, nodeDirectory, shellPath = null, data = {}, platform = process.platform }) {
+  const clean = withoutAppImage(base);
+  const own = Object.fromEntries(Object.entries(clean).filter(([name]) => name.toLowerCase() !== 'path' && !/^(ELECTRON_\w+|CHROME_CRASHPAD_PIPE_NAME)$/.test(name)));
+  const inherited = Object.entries(clean).find(([name]) => name.toLowerCase() === 'path')?.[1] ?? '';
+  const delimiter = platform === 'win32' ? ';' : ':';
+  const folders = [nodeDirectory, ...(shellPath ?? '').split(delimiter), ...inherited.split(delimiter)].filter(Boolean);
+  return { ...own, ...data, PATH: [...new Set(folders)].join(delimiter), FLUJO_DESKTOP: '1' };
+}
+
+const CHOSEN_BY_HAND = ['FLUJO_DATA_DIR', 'FLUJO_DEFAULT_DATA_DIR', 'FLUJO_BOOTSTRAP_DIR'];
+
+/**
+ * The FLUJO that flujo-setup.exe installed on this PC, or null. The app uses its data folder, so someone who already
+ * has FLUJO finds their chats and keys in the app. Everyone else gets ~/.flujo, as with npx.
+ */
+export async function installedFlujo({ environment = process.env, platform = process.platform, read = readFile } = {}) {
+  if (platform !== 'win32' || !environment.LOCALAPPDATA || CHOSEN_BY_HAND.some((name) => environment[name])) return null;
+  const json = async (file) => JSON.parse((await read(file, 'utf8')).replace(/^\uFEFF/, ''));
+  let directory;
+  try { ({ installDir: directory } = await json(path.join(environment.LOCALAPPDATA, 'FLUJO-cli', 'install-manifest.json'))); }
+  catch { return null; }
+  if (typeof directory !== 'string' || !path.isAbsolute(directory)) return null;
+  for (const manifest of [path.join(directory, 'app', 'node_modules', 'flujo-ai', 'package.json'), path.join(directory, 'package.json')]) {
+    try {
+      const { name, version } = await json(manifest);
+      if (name === 'flujo-ai') return { directory, version, data: { FLUJO_BOOTSTRAP_DIR: directory, FLUJO_DEFAULT_DATA_DIR: directory } };
+    } catch { /* The other layout, or an install that was removed by hand. */ }
+  }
+  return null;
+}
+
+/** Whether release `a` is newer than `b`; both are x.y.z. */
+export function isNewer(a, b) {
+  const [left, right] = [a, b].map((version) => String(version).split('.').map(Number));
+  const index = left.findIndex((part, position) => part !== right[position]);
+  return index >= 0 && left[index] > right[index];
+}

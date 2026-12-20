@@ -52,7 +52,7 @@ function gitReply(args: string[]) {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  for (const key of ['FLUJO_CONTAINER', 'FLUJO_NPM']) {
+  for (const key of ['FLUJO_CONTAINER', 'FLUJO_NPM', 'FLUJO_DESKTOP']) {
     savedEnv[key] = process.env[key];
     delete process.env[key];
   }
@@ -64,7 +64,7 @@ beforeEach(() => {
 
 afterEach(() => {
   Object.defineProperty(process, 'platform', { value: originalPlatform });
-  for (const key of ['FLUJO_CONTAINER', 'FLUJO_NPM']) {
+  for (const key of ['FLUJO_CONTAINER', 'FLUJO_NPM', 'FLUJO_DESKTOP']) {
     if (savedEnv[key] === undefined) delete process.env[key];
     else process.env[key] = savedEnv[key];
   }
@@ -79,7 +79,7 @@ function expectNoUpdateEffects() {
 }
 
 describe('packaged updates', () => {
-  it.each([['FLUJO_CONTAINER', 'container'], ['FLUJO_NPM', 'npm']])('keeps %s out of Git update paths', async (env, mode) => {
+  it.each([['FLUJO_CONTAINER', 'container'], ['FLUJO_NPM', 'npm'], ['FLUJO_DESKTOP', 'desktop']])('keeps %s out of Git update paths', async (env, mode) => {
     process.env[env] = '1';
     const check = await GET(makeLocalRequest());
     expect(await check.json()).toMatchObject({ success: true, isGitRepo: false, updateMode: mode, updateAvailable: false });
@@ -95,6 +95,17 @@ describe('packaged updates', () => {
     expect(message).toContain('flujo-setup.exe');
     expect(message).toContain('https://github.com/mario-andreschak/FLUJO/releases/latest');
     expect(message).toContain('npx flujo-ai@latest');
+  });
+});
+
+describe('the desktop app', () => {
+  it('updates itself, so the settings point to its own menu and not to npm or the setup', async () => {
+    process.env.FLUJO_DESKTOP = '1';
+    process.env.FLUJO_NPM = '1';
+    const { updateMode, message } = await (await GET(makeLocalRequest())).json();
+    expect(updateMode).toBe('desktop');
+    expect(message).toMatch(/desktop app/i);
+    expect(message).not.toContain('npx');
   });
 });
 

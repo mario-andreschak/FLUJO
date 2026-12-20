@@ -320,6 +320,76 @@ export async function prepareLocalInstance({ env = process.env, args = [], appRo
   };
 }
 
+const instanceOriginPattern = /^http:\/\/(127\.0\.0\.1|\[::1\]):[1-9][0-9]{0,4}$/;
+const samePath = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+
+function processRuns(pid) {
+  try { process.kill(pid, 0); return true; }
+  catch (error) { return error.code === 'EPERM'; }
+}
+
+async function readInstanceRecords(directory) {
+  let names;
+  try { names = await fs.readdir(directory); }
+  catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+  const records = await Promise.all(names.filter((name) => name.endsWith('.json')).map(async (name) => {
+    try { return JSON.parse(await fs.readFile(path.join(directory, name), 'utf8')); }
+    catch { return null; }
+  }));
+  return records.filter((record) => record?.format === LOCAL_INSTANCE_FORMAT && record.version === 1
+    && instanceIdPattern.test(record.instanceId ?? '') && instanceOriginPattern.test(record.origin ?? '')
+    && tokenPattern.test(record.token ?? '') && typeof record.dataRoot === 'string' && Number.isSafeInteger(record.pid));
+}
+
+/**
+ * The JSON a program on this computer answers with, or null. AbortSignal.timeout does not keep the process alive, so a
+ * launcher asking a program that hangs up at once would end in the middle of the question.
+ */
+async function ask(url, request) {
+  const patience = new AbortController();
+  const timer = setTimeout(() => patience.abort(), 3_000);
+  try {
+    const response = await request(url, { redirect: 'error', signal: patience.signal });
+    return response.ok ? await response.json() : null;
+  } catch { return null; }
+  finally { clearTimeout(timer); }
+}
+
+async function provesInstance(record, request) {
+  const nonce = randomBytes(32).toString('hex');
+  const expected = createLocalInstanceProof(nonce, {
+    FLUJO_LOCAL_INSTANCE_ID: record.instanceId, FLUJO_LOCAL_INSTANCE_ORIGIN: record.origin, FLUJO_SNAPSHOT_CONTROL_TOKEN: record.token,
+  });
+  return (await ask(`${record.origin}/api/cloud/instance?nonce=${nonce}`, request))?.proof === expected.proof;
+}
+
+/** A FLUJO opened to the network publishes no record, but says on its port where its tool servers live. */
+async function servesDataRoot(port, dataRoot, request) {
+  const folder = (await ask(`http://127.0.0.1:${port}/api/cwd`, request))?.mcpServersDir;
+  if (typeof folder !== 'string') return false;
+  const relative = path.relative(dataRoot, path.resolve(folder));
+  return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
+}
+
+/**
+ * The FLUJO that already serves this data folder, or null. Its record alone proves nothing, because a killed process
+ * leaves one behind: it must answer a fresh challenge. One that still runs but does not answer yet may be starting, so
+ * it gets `waitMs`.
+ * @param {{ dataRoot: string, port?: string, env?: Record<string, string | undefined>, request?: typeof fetch, waitMs?: number, runs?: (pid: number) => boolean }} options
+ */
+export async function findLocalInstance({ dataRoot, port, env = process.env, request = fetch, waitMs = 15_000, runs = processRuns }) {
+  const wanted = path.resolve(dataRoot);
+  const records = (await readInstanceRecords(localInstanceDirectory(env))).filter((record) => samePath(path.resolve(record.dataRoot), wanted));
+  for (const until = Date.now() + waitMs; ;) {
+    const running = records.filter((record) => runs(record.pid));
+    const proven = await Promise.all(running.map((record) => provesInstance(record, request)));
+    const found = running[proven.indexOf(true)];
+    if (found) return { port: new URL(found.origin).port };
+    if (!running.length || Date.now() >= until) return port && await servesDataRoot(port, wanted, request) ? { port } : null;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
+
 /**
  * Public challenge response, authenticated with a proof rather than a disclosed bearer.
  * @param {string} nonce
