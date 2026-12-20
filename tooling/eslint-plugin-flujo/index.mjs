@@ -10,6 +10,7 @@ import mcpFeatureDefaults from './rules/mcp-feature-defaults.mjs';
 import noAgyCredentialAccess from './rules/no-agy-credential-access.mjs';
 import noAdhocStartupErrorMatch from './rules/no-adhoc-startup-error-match.mjs';
 import noDoubleCast from './rules/no-double-cast.mjs';
+import noEndlessFileCopy from './rules/no-endless-file-copy.mjs';
 import noFixedSleepInTests from './rules/no-fixed-sleep-in-tests.mjs';
 import noHandRolledFileRetry from './rules/no-hand-rolled-file-retry.mjs';
 import noLiteralOutputCap from './rules/no-literal-output-cap.mjs';
@@ -35,6 +36,7 @@ export default {
     'no-agy-credential-access': noAgyCredentialAccess,
     'no-adhoc-startup-error-match': noAdhocStartupErrorMatch,
     'no-double-cast': noDoubleCast,
+    'no-endless-file-copy': noEndlessFileCopy,
     'no-fixed-sleep-in-tests': noFixedSleepInTests,
     'no-hand-rolled-file-retry': noHandRolledFileRetry,
     'no-literal-output-cap': noLiteralOutputCap,
