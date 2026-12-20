@@ -1248,7 +1248,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
           {!isEditing && (
             <>
           {/* File attachment button */}
-          <Tooltip title={t('chat.input.attach')}>
+          <Tooltip disableInteractive title={t('chat.input.attach')}>
             <IconButton
               color="primary"
               size="small"
@@ -1270,7 +1270,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
           />
 
           {/* Audio recording button */}
-          <Tooltip title={isRecording ? t('chat.input.stopRecording') : t('chat.input.recordAudio')}>
+          <Tooltip disableInteractive title={isRecording ? t('chat.input.stopRecording') : t('chat.input.recordAudio')}>
             <IconButton
               color={isRecording ? "error" : "primary"}
               size="small"
@@ -1295,7 +1295,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
             </IconButton>
           </Tooltip>
           {isPhoneLayout && hasRunOptions && (
-            <Tooltip title={t('chat.input.runOptions')}>
+            <Tooltip disableInteractive title={t('chat.input.runOptions')}>
               <IconButton
                 color={hasActiveRunOption ? 'primary' : 'default'}
                 onClick={() => setMobileOptionsOpen(true)}
@@ -1312,7 +1312,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
           {isEditing ? (
             <>
               {/* Save / cancel the edit */}
-              <Tooltip title={t('chat.input.saveEdit')}>
+              <Tooltip disableInteractive title={t('chat.input.saveEdit')}>
                 <span>
                   <IconButton
                     color="primary"
@@ -1324,7 +1324,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
                   </IconButton>
                 </span>
               </Tooltip>
-              <Tooltip title={t('chat.input.cancelEdit')}>
+              <Tooltip disableInteractive title={t('chat.input.cancelEdit')}>
                 <IconButton color="default" aria-label={t('chat.input.cancelEdit')} onClick={() => onCancelEdit?.()}>
                   <CloseIcon />
                 </IconButton>
@@ -1332,7 +1332,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
             </>
           ) : (
             /* Send button */
-            <Tooltip title={t('chat.input.send')}>
+            <Tooltip disableInteractive title={t('chat.input.send')}>
               <span>
                 <IconButton
                   color="primary"
