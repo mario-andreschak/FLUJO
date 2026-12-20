@@ -7,6 +7,7 @@ import { getDataDir } from '@/utils/paths';
 import { loadServerConfigs, saveConfig } from '../mcp/config';
 import { withServerConfigTurn } from '../mcp/serverConfigTurn';
 import { shippedDescriptorForConfig, shippedMcpAppRoot } from '../mcp/shippedServers';
+import { bundledServerAddress } from '../mcp/bundledServerAddress';
 import { inspectShippedWorkspaceProvenance } from '../mcp/shippedWorkspacePackages';
 import { stdioLaunchForm } from '../mcp/launchForm';
 import { resolveOwnerRequest, type OwnerRequestAuthorization } from './ownerAccess';
@@ -141,6 +142,8 @@ export async function previewBundledHostConsent(serverName: string, options: { r
   }
   for (const name of Object.keys(environment)) if (['FLUJO_DATA_DIR', 'FLUJO_PARENT_DATA_DIR', 'FLUJO_WORKSPACE'].includes(name.toUpperCase())) delete environment[name];
   environment.FLUJO_DATA_DIR = getWorkspaceDataDir(); environment.FLUJO_PARENT_DATA_DIR = getDataDir(); environment.FLUJO_WORKSPACE = getCurrentWorkspace();
+  const address = bundledServerAddress(environment.FLUJO_BASE_URL);
+  if (address) environment.FLUJO_BASE_URL = address;
   if (process.platform === 'win32') {
     for (const key of ['SYSTEMROOT', 'COMSPEC']) for (const name of Object.keys(environment)) if (name.toUpperCase() === key) delete environment[name];
     if (!process.env.SystemRoot) throw new Error('Required Windows runtime environment unavailable.');

@@ -1,7 +1,7 @@
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
 import { ModelTurnArchiveMemoryError } from '@/backend/execution/flow/modelTurnArchiveWriteBudget';
 import { createHash } from 'node:crypto';
-import { isOwnerCredentialBoundModel, type Model } from '@/shared/types/model';
+import { applyModelOverrides, isOwnerCredentialBoundModel, type Model } from '@/shared/types/model';
 import {
   DEFAULT_FALLBACK_TRIGGERS, validateFallbackPolicy,
   type FallbackTrigger, type ModelRouteReceipt,
@@ -73,7 +73,8 @@ export class FallbackAdapter implements CompletionAdapter {
 
     for (const id of policy.modelIds) {
       input.signal?.throwIfAborted();
-      const model = models.find(item => item.id === id)!;
+      const rawMember = models.find(item => item.id === id)!;
+      const model = applyModelOverrides(rawMember, input.modelOverrides);
       const requiredModalities = new Set<string>();
       for (const message of input.messages) {
         if (!Array.isArray(message.content)) continue;

@@ -13,6 +13,8 @@ import {
   type ShippedMcpServerDescriptor,
   shippedMcpAppRoot,
 } from './shippedServers';
+import { bundledServerAddress } from './bundledServerAddress';
+import { ownMcpStringValue } from '@/utils/mcp/connectionData';
 import { moveRetiredRuntimeHomeDefault } from './runtimeHomeIsolation';
 import { withServerConfigTurn } from './serverConfigTurn';
 
@@ -426,6 +428,28 @@ async function bindWorkspacePackageCopies(): Promise<void> {
   if (changed) await saveItem(StorageKey.MCP_SERVERS, next);
 }
 
+/**
+ * Older versions saved the address FLUJO had when the record was made. Remove
+ * one the server gets at launch anyway, so its settings never show an address
+ * FLUJO has left. An approval covers the exact stored environment, so records
+ * that carry one stay as they are.
+ */
+async function removeSavedFlujoAddress(): Promise<void> {
+  const loaded = await loadItem<StoredServers>(StorageKey.MCP_SERVERS, {});
+  const next = { ...loaded };
+  let changed = false;
+  for (const [recordName, stored] of Object.entries(next)) {
+    if (stored.trustedHost !== undefined || stored.isolation !== undefined
+      || !SHIPPED_MCP_SERVERS.some(candidate => isInstalledPackage(stored, candidate))) continue;
+    const { FLUJO_BASE_URL: raw, ...env } = (stored.env ?? {}) as Record<string, unknown>;
+    const saved = ownMcpStringValue(raw);
+    if (saved === undefined || bundledServerAddress(saved) !== bundledServerAddress(undefined)) continue;
+    next[recordName] = { ...stored, env };
+    changed = true;
+  }
+  if (changed) await saveItem(StorageKey.MCP_SERVERS, next);
+}
+
 /** Prepare only records that will run or be seeded, never deleted/custom/disabled servers. */
 async function prepareWorkspacePackageCopies(): Promise<void> {
   const loaded = await loadItem<StoredServers>(StorageKey.MCP_SERVERS, {});
@@ -467,6 +491,7 @@ export function migrateShippedMcpServers(): Promise<void> {
         await runFlujoRecordRepairMigration();
         await runBashRecordRepairMigration();
         await bindWorkspacePackageCopies();
+        await removeSavedFlujoAddress();
         await moveRetiredRuntimeHomeDefault();
       });
     } finally {

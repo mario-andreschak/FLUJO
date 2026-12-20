@@ -201,7 +201,7 @@ const CURATED_GROUPS: ApiGroup[] = [
         params: [
           { name: 'id', type: 'string', required: true, description: 'Client-generated conversation id.' },
           { name: 'title', type: 'string', required: true, description: 'Display title.' },
-          { name: 'flowId', type: 'string', required: true, description: 'Flow bound to this conversation.' },
+          { name: 'flowId', type: 'string', required: true, description: 'Flow bound to this conversation. The id of a Quick Chat (`quickchat-<conversation id>`) without `flowSnapshot` copies that chat\'s model, instructions, apps and settings.' },
           { name: 'createdAt', type: 'number', required: true, description: 'Unix ms timestamp.' },
           { name: 'updatedAt', type: 'number', required: true, description: 'Unix ms timestamp.' },
         ],
@@ -211,9 +211,13 @@ const CURATED_GROUPS: ApiGroup[] = [
         alsoMethods: ['PATCH', 'DELETE'],
         path: '/v1/chat/conversations/{conversationId}',
         summary:
-          'GET the displayed conversation (messages + metadata); PATCH updates flowId; DELETE removes the conversation and its event log.',
+          'GET the displayed conversation (messages + metadata); PATCH updates its flow, or the model and settings of a Quick Chat; DELETE removes the conversation and its event log.',
         paramsLabel: 'Body',
-        params: [{ name: 'flowId', type: 'string', description: 'New flow id (PATCH only).' }],
+        params: [
+          { name: 'flowId', type: 'string', description: 'New flow id (PATCH only).' },
+          { name: 'quickChatModelId', type: 'string', description: 'New model of a Quick Chat (PATCH only). Settings the new model does not have are dropped.' },
+          { name: 'modelOverrides', type: 'object', description: 'Settings for this Quick Chat only (PATCH only): `reasoningEffort`, `thinkingLevel`, `serviceTier`, `temperature`, `maxTokens`. Replaces the earlier ones; null goes back to the saved model settings.' },
+        ],
         response:
           'Conversation with messages, plus usage (accumulated input/output totals, including cached input, and per-node breakdown), status, and contextInfo (latest individual model request and context limit, when available). contextWindowSource distinguishes runtime-reported limits from model settings. Context counts are omitted when unknown; accumulated agent usage is never a context measurement.',
         notes: [

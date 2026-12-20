@@ -252,6 +252,32 @@ describe('SchedulerService overlap strategy (#121)', () => {
     expect(readRuns(execution!.id)).toHaveLength(2);
   });
 
+  it("'queue' keeps the order of arrival when the checks of an earlier fire take longer", async () => {
+    blockRunFlow();
+    const { execution } = await scheduler.create(input({ overlapStrategy: 'queue' }));
+    const first = scheduler.fire(execution!, { kind: 'schedule', summary: 'first' });
+    await runsStarted(1);
+
+    const load = scheduler.get.bind(scheduler);
+    let finishCheck = () => {};
+    const checked = new Promise<void>(resolve => { finishCheck = resolve; });
+    jest.spyOn(scheduler, 'get').mockImplementationOnce(async id => { await checked; return load(id); });
+    const second = scheduler.fire(execution!, { kind: 'schedule', summary: 'second' });
+    const third = scheduler.fire(execution!, { kind: 'schedule', summary: 'third' });
+    await firesQueued(1);
+    finishCheck();
+    await firesQueued(2);
+
+    pendingRuns[0](completedResult);
+    await first;
+    await runsStarted(2);
+    pendingRuns[1](completedResult);
+    expect((await Promise.race([second, third])).triggerSummary).toBe('second');
+    await runsStarted(3);
+    pendingRuns[2](completedResult);
+    expect((await third).triggerSummary).toBe('third');
+  });
+
   it("'queue' defers overlapping fires and runs them FIFO after the current one", async () => {
     blockRunFlow();
     const { execution } = await scheduler.create(input({ overlapStrategy: 'queue' }));
@@ -320,6 +346,7 @@ describe('SchedulerService overlap strategy (#121)', () => {
     for (let i = 0; i < 50; i++) {
       void scheduler.fire(execution!, { kind: 'schedule', summary: `q${i}` });
     }
+    await firesQueued(50);
     // The 51st queued fire exceeds the cap and is dropped (recorded skipped).
     const overflow = await scheduler.fire(execution!, { kind: 'schedule', summary: 'overflow' });
     expect(overflow.status).toBe('skipped');

@@ -23,7 +23,8 @@ import { markConversationDeleted, unmarkConversationDeleted } from '@/backend/ex
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { deleteRunResources } from '@/backend/services/runResources';
-import { isQuickChatFlowId, quickChatFlowId } from '@/utils/shared/quickChat';
+import { getQuickChatModelId, isQuickChatFlowId, quickChatFlowId } from '@/utils/shared/quickChat';
+import { copyQuickChatSetup } from '@/backend/services/flow/quickChatCopy';
 import { isQuickChatEnabled, QUICK_CHAT_DISABLED_CODE, QUICK_CHAT_DISABLED_MESSAGE } from '@/backend/services/workspace/modelAccess';
 import { DEFAULT_CONVERSATION_TITLE } from '@/utils/shared/conversationTitle';
 import { collectPinnedConversationIds } from '@/utils/shared/conversationPins';
@@ -184,7 +185,8 @@ interface CreateConversationPayload {
   /** Quick-Chats (issue #61): a self-contained flow definition to seed onto the
    *  conversation state instead of referencing a stored flow. When present, the
    *  engine resolves the flow from this snapshot; `flowId` must be the
-   *  snapshot's id (quickchat-<id>). */
+   *  snapshot's id (quickchat-<id>). Without it, `flowId` names the Quick Chat
+   *  this conversation was split from, whose setup is copied. */
   flowSnapshot?: Flow;
   /** Non-authoritative target intent for a fresh Persona chat. */
   personaTargetId?: string;
@@ -717,6 +719,15 @@ async function POST_handler(req: NextRequest) {
 
 
   const conversationId = payload.id;
+  const quickChatCopy = !payload.flowSnapshot && isQuickChatFlowId(payload.flowId)
+    ? await copyQuickChatSetup(payload.flowId!, conversationId)
+    : undefined;
+  if (quickChatCopy === null) {
+    return NextResponse.json(
+      { error: 'The Quick Chat this chat was split from no longer exists. Start a new Quick Chat instead.' },
+      { status: 404 },
+    );
+  }
   return withConversationExecutionLock(conversationId, async () => {
     // This is the authoritative ownership check. It shares the same lease as
     // runFlow and Persona anonymization, so a stale legacy create can neither
@@ -794,6 +805,7 @@ async function POST_handler(req: NextRequest) {
       // Quick-Chats (issue #61): seed the in-memory flow snapshot so the engine
       // resolves the flow from the conversation state rather than the store.
       ...(payload.flowSnapshot ? { flowSnapshot: payload.flowSnapshot } : {}),
+      ...quickChatCopy,
       trackingInfo: { // Initialize required tracking info
         executionId: `exec-${conversationId}-${startTime}`, // Generate an initial execution ID
         startTime: startTime,
@@ -853,6 +865,7 @@ async function POST_handler(req: NextRequest) {
     }
     log.info(`Successfully saved initial state for conversation`, { requestId, conversationId, filePath });
 
+    const quickChatModelId = getQuickChatModelId(initialState.flowSnapshot);
     // Prepare the response body (matching ConversationListItem)
     const responseItem: ConversationListItem = {
       id: initialState.conversationId!, // Assert non-null as it's validated from payload.id
@@ -862,6 +875,8 @@ async function POST_handler(req: NextRequest) {
       updatedAt: initialState.updatedAt,
       status: initialState.status, // This is 'running' | ... | undefined in both types
       source: initialState.source,
+      ...(quickChatModelId ? { quickChatModelId } : {}),
+      ...(initialState.modelOverrides ? { modelOverrides: initialState.modelOverrides } : {}),
       ...(initialState.personaTargetId ? { personaId: initialState.personaTargetId } : {}),
       ...(initialState.personaTargetId && initialState.personaBehaviorSlotKey
         ? { personaBehaviorSlotKey: initialState.personaBehaviorSlotKey }

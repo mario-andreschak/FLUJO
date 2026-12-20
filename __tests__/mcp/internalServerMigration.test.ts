@@ -450,4 +450,57 @@ describe('shipped MCP package migration (#347)', () => {
     });
     expect(migrated.custom.rootPath).toBe(path.join(getDataDir(), 'elsewhere', 'bash'));
   });
+
+  describe('the FLUJO address older versions saved on the bundled records', () => {
+    const previous = process.env.FLUJO_BASE_URL;
+    afterEach(() => {
+      if (previous === undefined) delete process.env.FLUJO_BASE_URL;
+      else process.env.FLUJO_BASE_URL = previous;
+    });
+    const records = () => storage.get(StorageKey.MCP_SERVERS) as Record<string, Record<string, unknown> & { env: Record<string, unknown> }>;
+    const startWithSaved = async (saved: Record<string, unknown>, extra: Record<string, unknown> = {}) => {
+      process.env.FLUJO_BASE_URL = 'http://127.0.0.1:4200';
+      await migrateShippedMcpServers();
+      const servers = records();
+      servers.flujo = { ...servers.flujo, ...extra, env: { ...servers.flujo.env, ...saved } };
+      storage.set(StorageKey.MCP_SERVERS, servers);
+      process.env.FLUJO_BASE_URL = 'http://127.0.0.1:4300';
+      await migrateShippedMcpServers();
+      return records();
+    };
+
+    it('is not saved on new records', async () => {
+      process.env.FLUJO_BASE_URL = 'http://127.0.0.1:4200';
+      await migrateShippedMcpServers();
+      for (const descriptor of SHIPPED_MCP_SERVERS) {
+        expect(records()[descriptor.defaultName].env).not.toHaveProperty('FLUJO_BASE_URL');
+      }
+    });
+
+    it.each(['http://127.0.0.1:4200', { value: 'http://localhost:4200', metadata: { isSecret: false } }])(
+      'leaves the record at the next start on another port: %j',
+      async (saved) => {
+        const { flujo } = await startWithSaved({ FLUJO_BASE_URL: saved, KEPT: 'mine' });
+        expect(flujo.env).not.toHaveProperty('FLUJO_BASE_URL');
+        expect(flujo.env).toMatchObject({ KEPT: 'mine', FLUJO_WORKSPACE: 'default-workspace' });
+      },
+    );
+
+    it('stays when a person chose another address', async () => {
+      const { flujo } = await startWithSaved({ FLUJO_BASE_URL: 'https://other-flujo.example.com' });
+      expect(flujo.env.FLUJO_BASE_URL).toBe('https://other-flujo.example.com');
+    });
+
+    it.each(['trustedHost', 'isolation'])('stays on a record whose %s approval covers its exact environment', async (approval) => {
+      const { flujo } = await startWithSaved({ FLUJO_BASE_URL: 'http://127.0.0.1:4200' }, { [approval]: { schemaVersion: 1 } });
+      expect(flujo.env.FLUJO_BASE_URL).toBe('http://127.0.0.1:4200');
+    });
+
+    it('writes nothing when no record holds one', async () => {
+      await migrateShippedMcpServers();
+      saveItemMock.mockClear();
+      await migrateShippedMcpServers();
+      expect(saveItemMock).not.toHaveBeenCalledWith(StorageKey.MCP_SERVERS, expect.anything());
+    });
+  });
 });

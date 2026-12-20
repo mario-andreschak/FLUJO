@@ -41,6 +41,7 @@ async function copyAsset(source: string, destination: string): Promise<void> {
       await copyAsset(path.join(source, name), path.join(destination, name));
     }
   } else if (stat.isFile()) {
+    // eslint-disable-next-line flujo/no-endless-file-copy -- files of the installed FLUJO do not change while it runs, and the copy keeps their permissions
     await fs.copyFile(source, destination, constants.COPYFILE_EXCL);
   } else {
     throw new Error(`Unsupported shipped package asset: ${source}`);

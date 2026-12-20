@@ -36,6 +36,7 @@ Most flows behave as before. Three things changed on purpose, in 3.48.5 and 3.48
 
 ### MCP servers
 
+- Keep FLUJO's own `flujo` tools working after FLUJO starts on another port. FLUJO saved its address with each built-in server the first time it set one up, so on a new port every chat that used the `flujo` server stopped within seconds with "Failed to list tools for MCP server 'flujo': fetch failed". Built-in servers now get the address FLUJO runs on each time they start, and an old saved address is removed at the next start. An address you entered yourself that is not on this computer is kept.
 - Stop starting a new process over and over for a server that prints a line on stdout that is not an MCP message, such as an ordinary log line. FLUJO treated that line as a lost connection, forgot the server without stopping it and started another one every few seconds, so the processes piled up. The server now stays connected and the line goes to its log. When a connection really fails, FLUJO stops the old process before it starts a new one.
 
 ### Tool approval

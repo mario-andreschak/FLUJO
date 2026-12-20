@@ -73,4 +73,13 @@ describe('ChatInput phone layout', () => {
     fireEvent.click(debuggerChip);
     expect(onToggleDebugger).toHaveBeenCalled();
   });
+
+  it.each(['Attach files', 'Record audio', 'Run options', 'Send message'])('lets a click through the hint of "%s", which can lie on the button', async (name) => {
+    render(<ChatInput onSendMessage={() => undefined} onRequireApprovalChange={() => undefined} />);
+
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Hello' } });
+    fireEvent.mouseOver(screen.getByRole('button', { name }));
+
+    expect(await screen.findByRole('tooltip')).not.toHaveClass('MuiTooltip-popperInteractive');
+  });
 });
