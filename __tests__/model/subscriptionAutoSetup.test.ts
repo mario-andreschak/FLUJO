@@ -89,6 +89,45 @@ describe('addDetectedSubscriptionModels', () => {
     expect(deps.detect).not.toHaveBeenCalled();
   });
 
+  it('records the subscription before the model exists, so a crash in between cannot bring a deleted model back', async () => {
+    let recordWhenAdded: unknown;
+    const addModel = modelService.addModel.bind(modelService);
+    const spy = jest.spyOn(modelService, 'addModel').mockImplementation(async (model) => {
+      recordWhenAdded = await loadItem(StorageKey.SUBSCRIPTION_AUTO_SETUP, null);
+      return addModel(model);
+    });
+    try {
+      await addDetectedSubscriptionModels(dependencies());
+    } finally {
+      spy.mockRestore();
+    }
+    expect(recordWhenAdded).toEqual({ version: 1, offered: ['codex'] });
+  });
+
+  it('takes the record back when the model could not be saved, so a later run tries again', async () => {
+    const spy = jest.spyOn(modelService, 'addModel').mockResolvedValue({ success: false, error: 'disk full' });
+    try {
+      expect(await addDetectedSubscriptionModels(dependencies())).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await loadItem(StorageKey.SUBSCRIPTION_AUTO_SETUP, null)).toEqual({ version: 1, offered: [] });
+    later();
+    expect(await addDetectedSubscriptionModels(dependencies())).toHaveLength(1);
+  });
+
+  it('adds nothing when the person adds a model while detection runs', async () => {
+    const mine: Model = { id: 'mine', name: 'openrouter/auto', displayName: 'Mine', ApiKey: '', provider: 'openrouter', adapter: 'openai-responses' };
+    const deps = dependencies();
+    deps.detect.mockImplementation(async () => {
+      await saveItem(StorageKey.MODELS, [mine]);
+      return READY;
+    });
+    expect(await addDetectedSubscriptionModels(deps)).toEqual([]);
+    expect(await stored()).toEqual([mine]);
+    expect(await loadItem(StorageKey.SUBSCRIPTION_AUTO_SETUP, null)).toBeNull();
+  });
+
   it('does nothing while any model exists', async () => {
     const mine: Model = { id: 'mine', name: 'openrouter/auto', displayName: 'Mine', ApiKey: '', provider: 'openrouter', adapter: 'openai-responses' };
     await saveItem(StorageKey.MODELS, [mine]);

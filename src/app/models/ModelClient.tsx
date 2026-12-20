@@ -30,7 +30,8 @@ import ModelModal from '@/frontend/components/models/modal';
 import ModelConnectionWizard, {
   GuidedCreationResult,
 } from '@/frontend/components/models/ModelConnectionWizard';
-import SubscriptionShortcuts from '@/frontend/components/models/SubscriptionShortcuts';
+import SubscriptionShortcuts, { subscriptionSetupStep } from '@/frontend/components/models/SubscriptionShortcuts';
+import type { GuidedConnectionKind } from '@/frontend/components/models/connectionWizardCatalog';
 import StickySearchBar from '@/frontend/components/shared/StickySearchBar';
 import { useAutoFocusSearch } from '@/frontend/hooks/useAutoFocusSearch';
 import { createLogger } from '@/utils/logger';
@@ -130,6 +131,7 @@ export default function ModelClient() {
 
   const addMode = searchParams.get('add');
   const isWizardOpen = addMode === '1';
+  const wizardSetup = subscriptionSetupStep(searchParams.get('setup'));
   const isManualAddMode = addMode === 'manual';
 
   // Create the draft once when entering add mode; clear it when leaving.
@@ -236,12 +238,14 @@ export default function ModelClient() {
     void getModelService().loadModels().then(setModels);
   };
 
-  const handleAdd = async () => {
+  const openWizard = (setup?: GuidedConnectionKind) => {
     log.info('Opening guided model connection wizard');
     setAddMenuAnchor(null);
     modalPushedByUsRef.current = true;
-    router.push('/models?add=1');
+    router.push(setup ? `/models?add=1&setup=${encodeURIComponent(setup)}` : '/models?add=1');
   };
+
+  const handleAdd = async () => openWizard();
 
   /** Open the add modal pre-filled from an existing model (#1278). Its stored
    * credential is copied by the server, never sent to the browser. */
@@ -662,7 +666,7 @@ export default function ModelClient() {
               const result = await handleGuidedCreate([model]);
               if (!result.success) setError(result.error || t('models.saveFailed'));
             }}
-            onOpenSetup={() => void handleAdd()}
+            onOpenSetup={openWizard}
             onModelsAdded={reloadModels}
           />
         )}
@@ -703,6 +707,7 @@ export default function ModelClient() {
         onManualCreation={handleManualAdd}
         onCreateModels={handleGuidedCreate}
         onModelsAdded={reloadModels}
+        initialSetup={wizardSetup}
       />
 
       {/* Only render modal when we have a valid model ID */}

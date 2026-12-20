@@ -27,6 +27,11 @@ const SETUP_STEPS: Record<SubscriptionProvider, GuidedConnectionKind> = {
   'antigravity-cli': 'antigravity-cli',
 };
 
+/** The subscription wizard step named in a link such as `/models?add=1&setup=claude-subscription`, if it is one. */
+export function subscriptionSetupStep(value: string | null): GuidedConnectionKind | undefined {
+  return Object.values(SETUP_STEPS).find(step => step === value);
+}
+
 const USE_LABELS: Record<SubscriptionProvider, TranslationKey> = {
   codex: 'models.subscriptions.useCodex',
   'claude-subscription': 'models.subscriptions.useClaude',

@@ -129,9 +129,14 @@ async function addModels(dependencies: AutoSetupDependencies): Promise<Model[]> 
     if (!detected.some(subscription => subscription.provider === provider && subscription.ready)) continue;
     const model = await buildModel(provider, dependencies);
     if (!model) continue;
+    // Detection can take half a minute: a model the person added meanwhile wins.
+    if (!added.length && (await loadStoredModels()).models.length) break;
+    // Recorded before the model exists, so a model the person deletes later never comes back.
+    await saveItem<AutoSetupRecord>(StorageKey.SUBSCRIPTION_AUTO_SETUP, { version: 1, offered: [...offered, provider] });
     const result = await modelService.addModel(model);
     if (!result.success || !result.model) {
       log.warn(`Could not add a model for the ${provider} subscription found on this computer: ${result.error ?? 'unknown error'}`);
+      await saveItem<AutoSetupRecord>(StorageKey.SUBSCRIPTION_AUTO_SETUP, { version: 1, offered });
       continue;
     }
     added.push(result.model);
@@ -139,7 +144,6 @@ async function addModels(dependencies: AutoSetupDependencies): Promise<Model[]> 
   }
   if (!added.length) return added;
 
-  await saveItem<AutoSetupRecord>(StorageKey.SUBSCRIPTION_AUTO_SETUP, { version: 1, offered });
   log.info(`Added ${added.length} model(s) for subscriptions signed in on this computer`);
   try {
     await dependencies.adoptForAgent(added[0]);

@@ -123,6 +123,8 @@ export interface ModelConnectionWizardProps {
   onCreateModels: (models: Model[]) => Promise<GuidedCreationResult>;
   /** FLUJO added models on its own for subscriptions found on this computer. */
   onModelsAdded?: () => void;
+  /** Open on this setup step instead of the first screen, e.g. a subscription chosen in the empty model list. */
+  initialSetup?: GuidedConnectionKind;
 }
 
 const drift = keyframes`
@@ -323,14 +325,15 @@ export default function ModelConnectionWizard({
   onManualCreation,
   onCreateModels,
   onModelsAdded,
+  initialSetup,
 }: ModelConnectionWizardProps) {
   const theme = useTheme();
   const { t, tp } = useI18n();
   const { titleId, stepContentRef } = useSetupStepFocus(open);
-  const [step, setStep] = useState<WizardStep>('welcome');
-  const [history, setHistory] = useState<WizardStep[]>([]);
+  const [step, setStep] = useState<WizardStep>(initialSetup ? 'setup' : 'welcome');
+  const [history, setHistory] = useState<WizardStep[]>(initialSetup ? ['welcome'] : []);
   const [experience, setExperience] = useState<Experience>('beginner');
-  const [kind, setKind] = useState<GuidedConnectionKind | null>(null);
+  const [kind, setKind] = useState<GuidedConnectionKind | null>(initialSetup ?? null);
   const [apiKey, setApiKey] = useState('');
   const [azureEndpoint, setAzureEndpoint] = useState('');
   const [azureDeployment, setAzureDeployment] = useState('');
@@ -400,6 +403,11 @@ export default function ModelConnectionWizard({
     setOllamaChecked(false);
     setOllamaProgress([]);
     setSetupHost(null);
+    if (initialSetup) {
+      setKind(initialSetup);
+      setHistory(['welcome']);
+      setStep('setup');
+    }
   });
 
   useEffect(() => {
@@ -447,6 +455,11 @@ export default function ModelConnectionWizard({
       if (current()) setAntigravityAccount({ state: 'failed', error: loadError });
     }
   }, []);
+
+  // Opening on the Antigravity step checks the Google sign-in, as choosing that step does.
+  useEffect(() => {
+    if (open && initialSetup === 'antigravity-cli') void Promise.resolve().then(loadAntigravityAccount);
+  }, [open, initialSetup, loadAntigravityAccount]);
 
   const go = (next: WizardStep) => {
     setHistory((value) => [...value, step]);
