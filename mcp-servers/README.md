@@ -35,7 +35,7 @@ node mcp-servers/bash/dist/index.js
 node mcp-servers/browser/dist/index.js
 ```
 
-`mcp-flujo` is independently executable and uses `FLUJO_BASE_URL` to reach the running FLUJO instance. When the variable is absent it defaults to `http://127.0.0.1:4200`; FLUJO supplies the effective custom-port URL to managed child processes automatically.
+`mcp-flujo` is independently executable and uses `FLUJO_BASE_URL` to reach the running FLUJO instance. When the variable is absent it defaults to `http://127.0.0.1:4200`; FLUJO gives its bundled servers the address it runs on at every launch, so a changed port needs no edit. An address on this computer saved in a bundled server's settings counts as FLUJO's own and is replaced; any other address you enter there is kept.
 
 ### Experimental Skills forwarding
 
@@ -198,4 +198,4 @@ If a built-in server cannot connect:
 1. Run `npm run build:mcp` and confirm the package's `dist/index.js` exists.
 2. Check the MCP server stderr log; protocol output must never be written to stdout.
 3. Confirm configured roots fall within the operator ceiling.
-4. For `mcp-flujo`, confirm `FLUJO_BASE_URL` points at the running local FLUJO instance.
+4. For `mcp-flujo`, confirm `FLUJO_BASE_URL` points at the running local FLUJO instance. The copy FLUJO starts itself gets it automatically, unless its settings hold an address on another computer.

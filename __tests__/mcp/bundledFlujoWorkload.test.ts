@@ -14,6 +14,7 @@ import { assertMcpRuntimeAuthorityRetired, createStdioTransport, McpRuntimeAutho
   settleMcpRuntimeAuthorityRetirement } from '@/backend/services/mcp/connection';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { trustedHostMcpPolicySchema, verifyTrustedHostMcp } from '@/backend/services/security/trustedHostMcp';
+import { previewBundledHostConsent } from '@/backend/services/security/bundledMcpConsent';
 
 type FsCallback = (error: NodeJS.ErrnoException | null, ...values: unknown[]) => void;
 /**
@@ -139,6 +140,20 @@ beforeAll(async () => {
   });
 }, APPROVED_BUNDLED_FLUJO_SETUP_MS);
 afterAll(async () => { await consent?.remove(); });
+
+test('after a move to another port the old approval stays refused and a new review offers the current address', async () => {
+  const previous = process.env.FLUJO_BASE_URL;
+  process.env.FLUJO_BASE_URL = 'http://127.0.0.1:4300';
+  try {
+    expect(consent.approved.env.FLUJO_BASE_URL).toBe('http://127.0.0.1:4200');
+    expect(() => prepareBundledFlujoWorkload(consent.approved)).toThrow();
+    const renewed = await previewBundledHostConsent(consent.approved.name, { runtimeHome: 'host' });
+    expect(renewed.config.env.FLUJO_BASE_URL).toBe('http://127.0.0.1:4300');
+    expect(prepareBundledFlujoWorkload(renewed.config)).toBeDefined();
+  } finally {
+    if (previous === undefined) delete process.env.FLUJO_BASE_URL; else process.env.FLUJO_BASE_URL = previous;
+  }
+}, WORKLOAD_CASE_MS);
 
 test.each(['lifecycle', 'transient-private-reads', 'crossgraph-positive','inventory-drift', 'deferred-owner-drift', 'retired-selected-context',
   'retire-unlink-retry', 'retire-closed-descriptor-retry', 'retire-unknown-parent', 'retire-quarantine-retry', 'retire-acquisition-ambiguous', 'verification-threeway-drain',

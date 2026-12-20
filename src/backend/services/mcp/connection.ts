@@ -62,6 +62,7 @@ import {
   resolvePlaywrightBrowsersPath,
   shippedDescriptorForConfig,
 } from './shippedServers';
+import { bundledServerAddress } from './bundledServerAddress';
 import { ensureShippedWorkspacePackages } from './shippedWorkspacePackages';
 import { assertHostAccess } from '@/backend/services/accounts/hostAccess';
 import { registerRootsHandler } from "./roots";
@@ -374,6 +375,15 @@ function transformEnv(env?: Record<string, unknown>): Record<string, string> {
     }
   }
   return mcpStringDataRecord(transformed);
+}
+
+/** The environment a server starts with; a bundled one is told where FLUJO runs now. */
+function launchEnvironment(config: MCPStdioConfig): Record<string, string> {
+  const env = transformEnv(config.env);
+  if (!shippedDescriptorForConfig(config)) return env;
+  const address = bundledServerAddress(env.FLUJO_BASE_URL);
+  if (address) env.FLUJO_BASE_URL = address;
+  return env;
 }
 
 /**
@@ -876,7 +886,7 @@ export async function resolveStdioLaunch(
   if (config.transport !== 'stdio') throw new McpTransportError();
   if (config.isolation !== undefined) {
     if (config.trustedHost !== undefined) throw new McpIsolationError('ISOLATION_POLICY_INVALID');
-    const isolation = await prepareMcpIsolation(config, transformEnv(config.env));
+    const isolation = await prepareMcpIsolation(config, launchEnvironment(config));
     const { launch } = isolation;
     return { command: launch.command, args: [...launch.args], env: isolatedSdkEnvironment(launch), cwd: launch.cwd, isolation };
   }
@@ -1013,7 +1023,7 @@ export async function resolveStdioLaunch(
   if (!config.rootPath && !config.cwd && !isShipped) await ensureDefaultServerFolder(cwd);
 
   // Transform the env object to extract only the value part from each key.
-  const configuredEnv = transformEnv(config.env);
+  const configuredEnv = launchEnvironment(config);
   const transformedEnv = isHostTerminal
     ? hostTerminalEnvironment(configuredEnv)
     : configuredEnv;

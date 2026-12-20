@@ -119,6 +119,7 @@ export const ENVIRONMENT_ALLOWLIST: Readonly<Record<string, EnvironmentEntry>> =
   ...entries('platform', {
     NODE_ENV: 'Node.js and Next.js run mode.',
     NEXT_RUNTIME: 'Next.js says which runtime runs the code.',
+    PORT: 'Next.js says which port the server listens on.',
     PATH: 'Where programs are found.',
     Path: 'Windows spelling of PATH.',
     HOME: 'The user home folder.',
