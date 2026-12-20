@@ -545,8 +545,9 @@ export async function attemptFacts({ run, item, wait }) {
   const attempt = item.run_attempt ?? 1;
   const jobs = await attemptJobs({ run, runId: item.id, attempt, wait });
   const queueCancelled = item.conclusion === 'cancelled' && !ranInAttempt(item, jobs);
-  // A release run stops itself once main's check is red (publish-npm.yml), which leaves a failed job; a person's cancel does not.
-  const stoppedByPerson = item.conclusion === 'cancelled' && !queueCancelled && !jobs.some((job) => ['failure', 'timed_out'].includes(job.conclusion))
+  // A release run stops itself once main's check is red (publish-npm.yml). Its cancel can reach the failing job before that job
+  // ends, so the job reads "cancelled" and only its step "failure"; a person's cancel leaves neither.
+  const stoppedByPerson = item.conclusion === 'cancelled' && !queueCancelled && !jobs.some((job) => ['failure', 'timed_out'].includes(job.conclusion) || job.steps?.some((step) => step.conclusion === 'failure'))
     && !(await readGitHub(() => hitTimeLimit({ run, repository: RELEASE_REPOSITORY, runId: item.id, attempt, jobs }), { what: `reading the jobs of run ${item.id}`, wait }));
   return { failedJobs: failedJobNames(jobs), queueCancelled, stoppedByPerson };
 }
