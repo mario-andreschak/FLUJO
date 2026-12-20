@@ -50,6 +50,15 @@ conversation carries its own ephemeral flow snapshot; existing conversations
 retain their original snapshots. Execution continues through the existing MCP
 and flow runtime and the chat's tool-approval setting.
 
+The agent picker in Talk has a "Models" tab: choosing a model there starts a
+Quick Chat with it, or switches the model of the Quick Chat on screen. The
+message box of a Quick Chat shows its model and the settings that model has
+(effort or thinking level, speed, creativity, longest answer). A change applies
+from the next message, is saved with the chat and never touches the saved model
+or another chat. Settings a newly chosen model does not have are dropped. For a
+fallback group the levels all its members share are offered. Helpers the chat
+starts use the model's saved settings. Splitting a Quick Chat copies its setup.
+
 Ask FLUJO and the World guide share this discovery bootstrap and retain their
 direct page-action tool. World conversations targeting a saved flow or Persona
 use that target's authored configuration. Model-to-agent conversion still uses

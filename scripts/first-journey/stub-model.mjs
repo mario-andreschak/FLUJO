@@ -114,7 +114,7 @@ export async function startStubModel({ port = 0, host = '127.0.0.1', onEvent = (
         chunks.push(chunk);
       }
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
-      const message = plan(body);
+      const message = await plan(body);
       record({
         kind: 'completion',
         model: body.model,

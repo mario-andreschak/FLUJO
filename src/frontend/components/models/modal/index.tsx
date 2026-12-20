@@ -47,7 +47,8 @@ import {
 import { MASKED_API_KEY } from '@/shared/types/constants';
 import { modelService } from '@/frontend/services/model';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import type { TranslationKey } from '@/frontend/i18n/messages';
+import { MODEL_LEVEL_LABELS } from '../levelLabels';
+import { withListedCapabilities } from '@/shared/types/model/listedCapabilities';
 import { useAskFlujoPage } from '@/frontend/contexts/AskFlujoContext';
 import type { AskFlujoUiAction } from '@/frontend/types/askFlujo';
 import { highlightAskFlujoElement } from '@/frontend/utils/askFlujoActions';
@@ -380,28 +381,14 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
   // The provider/SDK is now chosen explicitly via the Provider dropdown (no
   // longer inferred from the base URL). The currently-selected profile is
   // derived from the stored provider + adapter.
-  const configurationCapabilities = getModelConfigurationCapabilities(
-    formState.provider,
-    formState.adapter,
-    formState.name,
-  );
   // A Creativity value this connection already saved (a draft has no name yet).
   const savedCreativity = model.name ? String(model.temperature ?? '').trim() : '';
   const listedModel = openRouterModels.find(candidate => candidate.id === formState.name);
-  const discoveredEfforts = listedModel?.reasoningEfforts;
-  if (currentProfile.id === 'codex' && discoveredEfforts?.length) {
-    configurationCapabilities.effortLevels = discoveredEfforts as NonNullable<typeof configurationCapabilities.effortLevels>;
-  }
-  // Codex lists each model's speed tiers; offer Fast exactly where it does.
-  if (currentProfile.id === 'codex' && listedModel?.serviceTiers) {
-    configurationCapabilities.priority = listedModel.serviceTiers.includes('priority');
-  }
-  // agy's ACP model list names every effort level a model offers; agy refuses any other.
-  if (currentProfile.adapter === 'antigravity-cli' && listedModel && configurationCapabilities.effortLevels) {
-    const offered = configurationCapabilities.effortLevels.filter(level => discoveredEfforts?.includes(level));
-    if (offered.length) configurationCapabilities.effortLevels = offered;
-    else delete configurationCapabilities.effortLevels;
-  }
+  const configurationCapabilities = withListedCapabilities(
+    getModelConfigurationCapabilities(formState.provider, formState.adapter, formState.name),
+    currentProfile.adapter,
+    listedModel,
+  );
   // Models the provider reports as unable to call tools are listed only when
   // the provider offers nothing else.
   const visibleProviderModels = useMemo(() => {
@@ -613,17 +600,7 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
     else onClose();
   };
 
-  const levelLabelKeys: Record<string, TranslationKey> = {
-    minimal: 'models.modal.level.minimal',
-    low: 'models.modal.level.low',
-    medium: 'models.modal.level.medium',
-    high: 'models.modal.level.high',
-    xhigh: 'models.modal.level.xhigh',
-    max: 'models.modal.level.max',
-  };
-  const levelLabel = (level: string) => levelLabelKeys[level]
-    ? t(levelLabelKeys[level])
-    : level;
+  const levelLabel = (level: string) => MODEL_LEVEL_LABELS[level] ? t(MODEL_LEVEL_LABELS[level]) : level;
 
   return (
     <Dialog 

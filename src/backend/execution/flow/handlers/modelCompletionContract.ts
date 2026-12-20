@@ -1,4 +1,5 @@
 // The contract of one provider completion, shared by ModelHandler and the modules it hands work to.
+import type { ConversationModelOverrides } from '@/shared/types/model/overrides';
 import { ModelCallInput, ModelCallResult } from '../types/modelHandler';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { Result } from '../errors';
@@ -35,6 +36,7 @@ export type GenerateCompletionOptions = {
   /** A provider-side summary of exactly these messages instead of a reply (#1091). */
   nativeCompaction?: CompletionInput['nativeCompaction'];
   temperatureOverride?: number;
+  modelOverrides?: ConversationModelOverrides;
   requestToolApproval?: (call: {
     id: string;
     name: string;

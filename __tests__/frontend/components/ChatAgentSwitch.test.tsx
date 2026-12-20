@@ -14,6 +14,7 @@ const mockListConversations = jest.fn();
 const mockGetConversation = jest.fn();
 const mockCreateConversation = jest.fn();
 const mockSynthesizeQuickChat = jest.fn();
+const mockUpdateConversationQuickChatConfig = jest.fn();
 const mockUpdateConversationPersonaTarget = jest.fn();
 const mockGetModelTurns = jest.fn();
 const mockGetModelTurnInspection = jest.fn();
@@ -91,6 +92,7 @@ jest.mock('@/frontend/services/chat', () => {
       subscribeToSidebarEvents: (...args: unknown[]) => mockSubscribeToSidebarEvents(...args),
       subscribeToEvents: (...args: unknown[]) => mockSubscribeToEvents(...args),
       updateConversationFlow: jest.fn(),
+      updateConversationQuickChatConfig: (...args: unknown[]) => mockUpdateConversationQuickChatConfig(...args),
       updateConversationApproval: (...args: unknown[]) => mockUpdateConversationApproval(...args),
       updateConversationTitle: jest.fn(),
       createConversation: (...args: unknown[]) => mockCreateConversation(...args),
@@ -136,24 +138,32 @@ jest.mock('@/frontend/components/Chat/ChatTargetSelector', () => ({
   default: ({
     selectedPersonaId,
     selectedPersonaBehaviorSlotKey,
+    selectedModelId,
     onSelectFlow,
     onSelectPersona,
+    onSelectModel,
     fullScreenPicker,
   }: {
     selectedPersonaId?: string | null;
     selectedPersonaBehaviorSlotKey?: string | null;
+    selectedModelId?: string | null;
     onSelectFlow: (id: string) => void;
     onSelectPersona: (id: string, behaviorSlotKey: string) => void;
+    onSelectModel?: (modelId: string) => void;
     fullScreenPicker?: boolean;
   }) => (
     <div
       data-testid="target-selector"
       data-persona={selectedPersonaId ?? ''}
       data-behavior={selectedPersonaBehaviorSlotKey ?? ''}
+      data-model={selectedModelId ?? ''}
       data-full-screen={String(Boolean(fullScreenPicker))}
     >
       <button type="button" onClick={() => onSelectFlow('flow-writing')}>Choose Writing Agent</button>
       <button type="button" onClick={() => onSelectPersona('persona-ada', 'research')}>Choose Ada Persona</button>
+      {onSelectModel && (
+        <button type="button" onClick={() => onSelectModel('model-gpt5')}>Choose GPT-5 Model</button>
+      )}
     </div>
   ),
 }));
@@ -208,12 +218,37 @@ jest.mock('@/frontend/components/Chat/ChatMessages', () => ({
     </>
   ),
 }));
+jest.mock('@/frontend/components/Chat/QuickChatModelControls', () => ({
+  __esModule: true,
+  default: ({
+    modelId,
+    overrides,
+    onChangeModel,
+    onChangeOverrides,
+  }: {
+    modelId: string | null;
+    overrides?: { reasoningEffort?: string };
+    onChangeModel: (modelId: string) => void;
+    onChangeOverrides: (overrides: { reasoningEffort?: string } | undefined) => void;
+  }) => (
+    <div
+      data-testid="quickchat-model-controls"
+      data-model={modelId ?? ''}
+      data-effort={overrides?.reasoningEffort ?? ''}
+    >
+      <button type="button" onClick={() => onChangeModel('model-gemini')}>Composer switch model</button>
+      <button type="button" onClick={() => onChangeOverrides({ reasoningEffort: 'high' })}>Composer set high effort</button>
+    </div>
+  ),
+}));
+
 jest.mock('@/frontend/components/Chat/ChatInput', () => {
   const React = jest.requireActual<typeof import('react')>('react');
-  const MockChatInput = ({ disabled, requireApproval, onRequireApprovalChange }: {
+  const MockChatInput = ({ disabled, requireApproval, onRequireApprovalChange, modelControl }: {
     disabled?: boolean;
     requireApproval?: boolean;
     onRequireApprovalChange?: (value: boolean) => void;
+    modelControl?: React.ReactNode;
   }) => {
     const [draft, setDraft] = React.useState('');
     return (
@@ -223,6 +258,7 @@ jest.mock('@/frontend/components/Chat/ChatInput', () => {
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
         />
+        {modelControl}
         {onRequireApprovalChange && (
           <label>
             <input
@@ -315,6 +351,7 @@ describe('Talk conversation Agent switch terminology', () => {
     mockGetConversation.mockReset().mockResolvedValue(detailedConversation);
     mockCreateConversation.mockReset();
     mockSynthesizeQuickChat.mockReset();
+    mockUpdateConversationQuickChatConfig.mockReset();
     mockUpdateConversationPersonaTarget.mockReset();
     mockGetModelTurns.mockReset().mockResolvedValue({ turns: [] });
     mockGetModelTurnInspection.mockReset();
@@ -927,5 +964,71 @@ describe('Talk conversation Agent switch terminology', () => {
       expect(document.activeElement).toBe(control);
       expect(mockStartCompletion).not.toHaveBeenCalled();
     } finally { view.unmount(); globalThis.fetch = originalFetch; }
+  });
+
+  describe('a chat with a model', () => {
+    type StoredChat = Record<string, unknown> & { id: string };
+    let stored: Map<string, StoredChat>;
+
+    beforeEach(() => {
+      stored = new Map([[detailedConversation.id, detailedConversation as unknown as StoredChat]]);
+      mockGetConversation.mockImplementation(async (id: string) => ({ messages: [], ...stored.get(id) }));
+      mockSynthesizeQuickChat.mockImplementation(async ({ conversationId }: { conversationId: string }) => ({
+        flow: { id: `quickchat-${conversationId}`, name: 'Quick Chat', nodes: [], edges: [] },
+      }));
+      mockCreateConversation.mockImplementation(async ({ flowSnapshot: _setup, ...chat }: StoredChat) => {
+        const created = { ...chat, status: 'completed', quickChatModelId: 'model-gpt5' };
+        stored.set(chat.id, created);
+        return created;
+      });
+      mockUpdateConversationQuickChatConfig.mockImplementation(async (id: string, update: Record<string, unknown>) => {
+        const saved = { ...stored.get(id)!, ...update };
+        stored.set(id, saved);
+        return saved;
+      });
+    });
+
+    const startWithModel = async () => {
+      render(<Chat />);
+      await waitFor(() => expect(screen.getByTestId('rendered-message-count')).toHaveTextContent('1'));
+      expect(screen.queryByTestId('quickchat-model-controls')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Choose GPT-5 Model' }));
+      const controls = await screen.findByTestId('quickchat-model-controls');
+      await waitFor(() => expect(controls).toHaveAttribute('data-model', 'model-gpt5'));
+    };
+
+    it('starts as a Quick Chat from the picker and changes its model and effort in place', async () => {
+      await startWithModel();
+      expect(mockSynthesizeQuickChat).toHaveBeenCalledWith(expect.objectContaining({ modelId: 'model-gpt5', servers: [] }));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Composer set high effort' }));
+      await waitFor(() => expect(mockUpdateConversationQuickChatConfig).toHaveBeenCalledWith(
+        expect.any(String), { modelOverrides: { reasoningEffort: 'high' } },
+      ));
+      expect(screen.getByTestId('quickchat-model-controls')).toHaveAttribute('data-effort', 'high');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Composer switch model' }));
+      await waitFor(() => expect(mockUpdateConversationQuickChatConfig).toHaveBeenCalledWith(
+        expect.any(String), { quickChatModelId: 'model-gemini' },
+      ));
+      expect(screen.getByTestId('target-selector')).toHaveAttribute('data-model', 'model-gemini');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Choose GPT-5 Model' }));
+      await waitFor(() => expect(mockUpdateConversationQuickChatConfig).toHaveBeenCalledWith(
+        expect.any(String), { quickChatModelId: 'model-gpt5' },
+      ));
+      expect(mockCreateConversation).toHaveBeenCalledTimes(1);
+    });
+
+    it('goes back to the saved setting and says so when a change cannot be saved', async () => {
+      await startWithModel();
+      mockUpdateConversationQuickChatConfig.mockRejectedValueOnce(new Error('disk full'));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Composer set high effort' }));
+
+      expect(await screen.findByText(/disk full/)).toBeInTheDocument();
+      expect(screen.getByTestId('quickchat-model-controls')).toHaveAttribute('data-effort', '');
+      expect(screen.getByTestId('quickchat-model-controls')).toHaveAttribute('data-model', 'model-gpt5');
+    });
   });
 });

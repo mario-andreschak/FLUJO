@@ -1,3 +1,4 @@
+import type { ConversationModelOverrides } from '@/shared/types/model/overrides';
 import OpenAI from 'openai';
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import {
@@ -51,6 +52,8 @@ export interface ModelCallInput {
   maxTokens?: number;
   /** Optional override for this logical model turn only. */
   temperatureOverride?: number;
+  /** Per-conversation generation overrides (Quick Chat composer controls). */
+  modelOverrides?: ConversationModelOverrides;
   /** Existing Process-node summarizing-compaction overrides (#248). */
   compactionMode?: 'auto' | 'off';
   compactionKeepTokens?: number;

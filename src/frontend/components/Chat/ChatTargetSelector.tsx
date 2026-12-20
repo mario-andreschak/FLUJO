@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import {
   Alert,
   Box,
@@ -20,10 +21,17 @@ import {
   Typography,
 } from '@mui/material';
 import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
+import BoltIcon from '@mui/icons-material/Bolt';
 import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 
 import FlowSelector from './FlowSelector';
+import CardPickerGrid, { type CardPickerItem } from '@/frontend/components/shared/CardPickerGrid';
+import ModelCard from '@/frontend/components/models/list/ModelCard';
+import { useCardPicker } from '@/frontend/hooks/useCardPicker';
+import type { Model } from '@/shared/types/model';
+import type { CardGroup } from '@/utils/shared/cardGrouping';
+import { useChatModels } from './hooks/useChatModels';
 import { useKeyedState } from './hooks/useKeyedState';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { personasService } from '@/frontend/services/personas';
@@ -35,8 +43,14 @@ interface ChatTargetSelectorProps {
   selectedFlowId: string | null;
   selectedPersonaId?: string | null;
   selectedPersonaBehaviorSlotKey?: string | null;
+  /** Currently bound model id when the conversation is a Quick Chat. */
+  selectedModelId?: string | null;
+  /** True when the active conversation is a Quick Chat (model-backed snapshot). */
+  isQuickChat?: boolean;
   onSelectFlow: (flowId: string) => void;
   onSelectPersona: (personaId: string, behaviorSlotKey: string) => void;
+  /** When provided, shows the Models tab to start/switch a Quick Chat directly. */
+  onSelectModel?: (modelId: string) => void;
   /** Share the existing workspace lookup with the conversation sidebar. */
   onPersonaNamesLoaded?: (names: Record<string, string>) => void;
   disabled?: boolean;
@@ -53,8 +67,11 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
   selectedFlowId,
   selectedPersonaId = null,
   selectedPersonaBehaviorSlotKey = null,
+  selectedModelId = null,
+  isQuickChat = false,
   onSelectFlow,
   onSelectPersona,
+  onSelectModel,
   onPersonaNamesLoaded,
   disabled = false,
   compact = false,
@@ -81,9 +98,14 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
     ? `${selectedPersonaId}\u0000${selectedPersonaBehaviorSlotKey}`
     : null;
   const [selectedBehaviorName, setSelectedBehaviorName] = useKeyedState<string | null>(selectedBehaviorKey, null);
-  const [activeTab, setActiveTab] = useState<'agents' | 'personas'>('agents');
+  const [activeTab, setActiveTab] = useState<'agents' | 'personas' | 'models'>('agents');
   const [selectedFlowName, setSelectedFlowName] = useState('');
   const [externalAgentSearch, setExternalAgentSearch] = useState<string | undefined>();
+  const [modelsVisit, setModelsVisit] = useState(0);
+  const tab = activeTab === 'models' && !onSelectModel ? 'agents' : activeTab;
+  const models = useChatModels(
+    selectedModelId || (onSelectModel && modelsVisit > 0) ? `${selectedModelId ?? ''}:${modelsVisit}` : null,
+  );
 
   useEffect(() => {
     if (!fetchAvailable) return undefined;
@@ -165,15 +187,22 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
     [personas],
   );
   const selectedPersona = personas.find((persona) => persona.id === selectedPersonaId);
+  const selectedModel = models.all.find((model) => model.id === selectedModelId);
+  const selectedModelLabel = selectedModel?.displayName || selectedModel?.name || '';
 
   const closePicker = () => {
     setOpen(false);
     setCandidatePersona(null);
   };
 
+  const showTab = (next: typeof activeTab) => {
+    setActiveTab(next);
+    if (next === 'models') setModelsVisit((visit) => visit + 1);
+  };
+
   const openPicker = () => {
     setCandidatePersona(null);
-    setActiveTab('agents');
+    showTab(isQuickChat && onSelectModel ? 'models' : 'agents');
     setExternalAgentSearch(undefined);
     setOpen(true);
   };
@@ -188,6 +217,30 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
     onSelectPersona(candidatePersona.id, behaviorSlotKey);
     closePicker();
   };
+
+  const chooseModel = (modelId: string) => {
+    onSelectModel?.(modelId);
+    closePicker();
+  };
+
+  const modelPicker = useCardPicker<Model>('models', models.selectable);
+  const toModelCell = (model: Model): CardPickerItem => ({
+    key: model.id,
+    content: (
+      <ModelCard
+        model={model}
+        selectable
+        selected={model.id === selectedModelId}
+        onSelect={chooseModel}
+      />
+    ),
+  });
+  const modelPickerItems = modelPicker.items.map(toModelCell);
+  const modelPickerGroups: CardGroup<CardPickerItem>[] | null = modelPicker.groups
+    ? modelPicker.groups.map((group) => ({ ...group, items: group.items.map(toModelCell) }))
+    : null;
+
+  const chooseTargetLabel = t(onSelectModel ? 'chat.target.chooseTargetOrModel' : 'chat.target.chooseTarget');
 
   if (selectedPersonaId) {
     const personaLabel = selectedPersona?.name ?? t('chat.target.persona');
@@ -219,13 +272,13 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
 
   return (
     <Box sx={{ minWidth: 0 }}>
-      <Tooltip title={t('chat.target.chooseTarget')}>
+      <Tooltip title={chooseTargetLabel}>
         <span>
           <Button
             data-tour="chat-flow-picker-button"
             variant="outlined"
             size={compact ? 'small' : 'medium'}
-            startIcon={<AccountTreeOutlinedIcon />}
+            startIcon={isQuickChat ? <BoltIcon /> : <AccountTreeOutlinedIcon />}
             disabled={disabled}
             onClick={openPicker}
             sx={{
@@ -236,7 +289,11 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
             }}
           >
             <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {selectedFlowId ? selectedFlowName || t('chat.selector.title') : t('chat.target.chooseTarget')}
+              {isQuickChat
+                ? (selectedModelLabel || t('chat.page.quickChat'))
+                : selectedFlowId
+                  ? selectedFlowName || t('chat.selector.title')
+                  : chooseTargetLabel}
             </Box>
           </Button>
         </span>
@@ -250,30 +307,72 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
         maxWidth="md"
         keepMounted
       >
-        <DialogTitle>{t('chat.target.chooseTarget')}</DialogTitle>
+        <DialogTitle>{chooseTargetLabel}</DialogTitle>
         <Box sx={{ borderBottom: 1, borderColor: 'divider', px: { xs: 1, sm: 3 } }}>
           <Tabs
-            value={activeTab}
-            onChange={(_event, value: 'agents' | 'personas') => setActiveTab(value)}
+            value={tab}
+            onChange={(_event, value: typeof activeTab) => showTab(value)}
             aria-label={t('chat.target.tabs')}
           >
             <Tab value="agents" label={t('chat.target.agents')} />
             <Tab value="personas" label={t('chat.target.personas')} />
+            {onSelectModel && <Tab value="models" label={t('chat.target.models')} />}
           </Tabs>
         </Box>
         <DialogContent dividers sx={{ p: { xs: 2, sm: 3 } }}>
-          {activeTab === 'agents' ? (
+          {tab === 'agents' ? (
             <Box>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
                 {t('chat.selector.dialogHelp')}
               </Typography>
               <FlowSelector
                 embedded
-                selectedFlowId={selectedFlowId}
+                selectedFlowId={isQuickChat ? null : selectedFlowId}
                 onSelectFlow={chooseFlow}
                 externalSearchTerm={externalAgentSearch}
                 onSelectedFlowNameChange={setSelectedFlowName}
               />
+            </Box>
+          ) : tab === 'models' ? (
+            <Box>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                {t('chat.target.chooseModel')}
+              </Typography>
+              {models.failed ? (
+                <Alert
+                  severity="error"
+                  action={(
+                    <Button color="inherit" size="small" onClick={models.retry}>
+                      {t('chat.target.retry')}
+                    </Button>
+                  )}
+                >
+                  {t('chat.target.modelsLoadFailed')}
+                </Alert>
+              ) : !models.loading && models.selectable.length === 0 ? (
+                <Box sx={{ py: 2 }}>
+                  <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                    {t(models.all.length > 0 ? 'chat.quick.toolModelRequired' : 'chat.quick.noModels')}
+                  </Typography>
+                  <Button component={Link} href="/models?add=1" variant="contained" onClick={closePicker}>
+                    {t('models.connectAi')}
+                  </Button>
+                </Box>
+              ) : (
+                <CardPickerGrid
+                  isLoading={models.loading}
+                  loadingMessage={t('chat.target.loadingModels')}
+                  emptyMessage={t('chat.quick.noModels')}
+                  searchable
+                  searchPlaceholder={t('models.searchPlaceholder')}
+                  searchTerm={modelPicker.searchTerm}
+                  onSearchChange={modelPicker.setSearchTerm}
+                  items={modelPickerItems}
+                  groups={modelPickerGroups}
+                  collapsedKeys={modelPicker.collapsedKeys}
+                  onToggleGroup={modelPicker.toggleGroup}
+                />
+              )}
             </Box>
           ) : candidatePersona ? (
             <Box>

@@ -2395,9 +2395,24 @@ export class SchedulerService {
     bypassOverlap = false
   ): Promise<RunRecord> {
     const effectiveRunId = this.effectiveRunId(execution, payload, runId);
+    if (!this.arrivals.has(effectiveRunId)) this.arrivals.set(effectiveRunId, ++this.lastArrival);
     return this.inWorkspace(() =>
       this.fireInternal(execution, payload, effectiveRunId, bypassOverlap)
-    ).finally(() => this.conditionChecks.delete(effectiveRunId));
+    ).finally(() => {
+      this.conditionChecks.delete(effectiveRunId);
+      this.arrivals.delete(effectiveRunId);
+    });
+  }
+
+  /** Place in line of every fire still under way; a queued fire keeps its place when it is fired again. */
+  private readonly arrivals = new Map<string, number>();
+  private lastArrival = 0;
+
+  /** Fires wait in the order they arrived, however long the checks before the queue took for each. */
+  private waitInLine(queue: QueuedFire[], fire: QueuedFire): void {
+    const place = ({ runId }: QueuedFire) => this.arrivals.get(runId) ?? Infinity;
+    const next = queue.findIndex(waiting => place(waiting) > place(fire));
+    queue.splice(next === -1 ? queue.length : next, 0, fire);
   }
 
   /** Reuse a verdict while the same fire waits in an overlap/exclusive queue.
@@ -3027,7 +3042,7 @@ export class SchedulerService {
             );
             this.recordSchedulerFire(execution, runId, 'queued');
             return new Promise<RunRecord>(resolve => {
-              this.exclusiveWaiting.push({ execution, payload, runId, resolve });
+              this.waitInLine(this.exclusiveWaiting, { execution, payload, runId, resolve });
             });
           }
           // Idle and lock free — acquire it now (synchronously, before any await).
@@ -3091,7 +3106,7 @@ export class SchedulerService {
         );
         this.recordSchedulerFire(execution, runId, 'queued');
         return new Promise<RunRecord>(resolve => {
-          this.blockedByExclusive.push({ execution, payload, runId, resolve });
+          this.waitInLine(this.blockedByExclusive, { execution, payload, runId, resolve });
         });
       }
     }
@@ -3178,7 +3193,7 @@ export class SchedulerService {
         this.recordSchedulerFire(execution, runId, 'queued');
         return new Promise<RunRecord>(resolve => {
           const queue = this.queued.get(execution.id) ?? [];
-          queue.push({ execution, payload, runId, resolve });
+          this.waitInLine(queue, { execution, payload, runId, resolve });
           this.queued.set(execution.id, queue);
         });
       }
