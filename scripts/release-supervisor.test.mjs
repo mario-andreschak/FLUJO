@@ -437,6 +437,18 @@ test('a release run GitHub\'s queue cancelled before it started counts as no run
   assert.equal(second.calls.some((call) => call.includes('annotations')), false, 'a cancel in the queue needs no annotations');
 });
 
+test('a release run that stopped itself because main was red goes on at main\'s next commit, also when its job reads "cancelled" (#1842)', async () => {
+  const stopped = [job({ id: 7, name: 'verify-main', conclusion: 'cancelled', steps: [{ name: 'Require successful exact-commit main-push verification', conclusion: 'failure' }] }),
+    job({ id: 8, name: 'publish', conclusion: 'cancelled', steps: [] })];
+  const github = readOnlyGitHub({
+    runs: { 'publish-npm.yml': [listed({ id: 500, conclusion: 'cancelled', head_sha: 'c'.repeat(40), updated_at: iso(1) })] },
+    jobs: { 500: stopped }, attempts: { '500/1': stopped },
+  });
+  const facts = await readFacts(github);
+  assert.equal(facts.versions[0].runs[0].stoppedByPerson, false);
+  assert.deepEqual(kinds(planRelease(facts)), ['dispatch-release']);
+});
+
 test('a person who cancels a release run after one of its jobs hit its time limit still stops it (#1684)', async () => {
   const github = readOnlyGitHub({
     runs: { 'publish-npm.yml': [listed({ id: 500, conclusion: 'cancelled', updated_at: iso(1) })] },
