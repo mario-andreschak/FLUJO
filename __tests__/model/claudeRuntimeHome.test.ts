@@ -1,7 +1,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
-import { prepareClaudeRuntimeEnvironment } from '@/backend/services/model/adapters/claudeRuntimeHome';
+import { computerClaudeLoginDirectory, prepareClaudeRuntimeEnvironment } from '@/backend/services/model/adapters/claudeRuntimeHome';
 import { runWithWorkspace } from '@/utils/workspace';
 
 describe('Claude runtime home isolation', () => {
@@ -56,5 +56,33 @@ describe('Claude runtime home isolation', () => {
     expect(runtimeA.env.CLAUDE_CONFIG_DIR).not.toBe(process.env.CLAUDE_CONFIG_DIR);
     expect(runtimeA.env.CLAUDE_SECURESTORAGE_CONFIG_DIR)
       .not.toBe(process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR);
+  });
+
+  it('lets a model without a token reach only the computer\'s Claude login, never its sessions or settings (#1740)', async () => {
+    const runtime = await runWithWorkspace('claude-runtime-login', () => prepareClaudeRuntimeEnvironment({ computerLogin: true }));
+    expect(runtime.env.CLAUDE_SECURESTORAGE_CONFIG_DIR).toBe(path.join(root, 'personal-secure-storage'));
+    expect(runtime.env.CLAUDE_CONFIG_DIR).toBe(runtime.home);
+    expect(runtime.env.HOME).toBe(runtime.home);
+    expect(runtime.env.USERPROFILE).toBe(runtime.home);
+  });
+});
+
+describe('computerClaudeLoginDirectory', () => {
+  const home = path.join(path.sep, 'users', 'ada');
+
+  it('is where Claude Code keeps the login by default', () => {
+    expect(computerClaudeLoginDirectory({}, 'win32', home)).toBe(path.join(home, '.claude'));
+    expect(computerClaudeLoginDirectory({}, 'linux', home)).toBe(path.join(home, '.claude'));
+    // An empty value names the default Keychain item on macOS.
+    expect(computerClaudeLoginDirectory({}, 'darwin', home)).toBe('');
+  });
+
+  it('follows the person\'s own Claude Code folders', () => {
+    expect(computerClaudeLoginDirectory({ CLAUDE_CONFIG_DIR: '/work/claude' }, 'darwin', home)).toBe('/work/claude');
+    expect(computerClaudeLoginDirectory({ CLAUDE_CONFIG_DIR: '/work/claude', CLAUDE_SECURESTORAGE_CONFIG_DIR: '/vault' }, 'linux', home))
+      .toBe('/vault');
+    // An empty secure-storage setting means Claude Code's default, whatever the config folder.
+    expect(computerClaudeLoginDirectory({ CLAUDE_CONFIG_DIR: '/work/claude', CLAUDE_SECURESTORAGE_CONFIG_DIR: '' }, 'win32', home))
+      .toBe(path.join(home, '.claude'));
   });
 });

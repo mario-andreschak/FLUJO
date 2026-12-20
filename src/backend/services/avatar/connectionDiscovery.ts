@@ -6,6 +6,7 @@ import { getProviderProfileById } from '@/shared/types/model/provider';
 import type { AvatarConnectionDiscovery, AvatarConnectionCandidate } from '@/shared/types/avatar';
 import { inspectCodexLogin, userCodexHome } from '@/backend/services/model/adapters/codexAuth';
 import { readStableFile } from '@/utils/readStableFile';
+import { claudeCodeProgram, isComputerClaudeLoginReady } from '@/backend/services/model/adapters/claudeComputerLogin';
 
 type Runtime = AvatarConnectionCandidate['runtime'];
 
@@ -20,24 +21,7 @@ export async function inspectCodexRuntime(): Promise<Runtime> {
 }
 
 export async function inspectClaudeRuntime(): Promise<Runtime> {
-  try {
-    // Preserve native resolution in production, as shippedWorkspacePackages does.
-    // Webpack rewrites a direct dynamic createRequire call into a broken shim.
-    const nativeCreateRequire: typeof nodeModule.createRequire = Reflect.get(nodeModule, 'createRequire');
-    const resolver = nativeCreateRequire(path.join(process.cwd(), 'package.json'));
-    const sdk = resolver.resolve('@anthropic-ai/claude-agent-sdk');
-    const sdkResolver = nativeCreateRequire(sdk);
-    // SDK releases ship either cli.js or a platform-specific native package.
-    if (await fs.stat(path.join(path.dirname(sdk), 'cli.js')).then(s => s.isFile(), () => false)) return 'available';
-    let suffix = `${process.platform}-${process.arch}`;
-    if (process.platform === 'linux') {
-      const report = process.report?.getReport() as { header?: { glibcVersionRuntime?: string } } | undefined;
-      if (!report?.header?.glibcVersionRuntime) suffix += '-musl';
-    }
-    const pkg = sdkResolver.resolve(`@anthropic-ai/claude-agent-sdk-${suffix}/package.json`);
-    const executable = path.join(path.dirname(pkg), process.platform === 'win32' ? 'claude.exe' : 'claude');
-    return await fs.stat(executable).then(s => s.isFile() ? 'available' : 'missing', () => 'missing');
-  } catch { return 'missing'; }
+  return (await claudeCodeProgram()) ? 'available' : 'missing';
 }
 
 function choices(provider: string): AvatarConnectionCandidate['modelChoices'] {
@@ -69,24 +53,28 @@ export interface DiscoveryDependencies {
   claudeRuntime: () => Promise<Runtime>;
   codexLogin: typeof inspectCodexLogin;
   codexModels?: typeof inspectCodexModelHints;
+  /** Whether a Claude model without a token runs on the computer's own `claude` login for this person. */
+  claudeLogin?: () => Promise<boolean>;
 }
 
 /** No tests, paid calls, mutations, account identities, or personal settings. */
 export async function discoverAvatarConnections(models: Model[], dependencies: DiscoveryDependencies = {
   codexRuntime: inspectCodexRuntime, claudeRuntime: inspectClaudeRuntime, codexLogin: inspectCodexLogin, codexModels: inspectCodexModelHints,
+  claudeLogin: () => isComputerClaudeLoginReady(),
 }): Promise<AvatarConnectionDiscovery> {
   const [codexRuntime, claudeRuntime, login, cachedModels] = await Promise.all([
     dependencies.codexRuntime(), dependencies.claudeRuntime(), dependencies.codexLogin(),
     dependencies.codexModels?.() ?? Promise.resolve([]),
   ]);
+  const claudeLogin = claudeRuntime === 'available' && Boolean(await dependencies.claudeLogin?.());
   const saved: AvatarConnectionCandidate[] = models.filter(m => m.supportsTools !== false).map(model => ({
     id: `saved:${model.id}`, kind: 'saved-model', label: model.displayName || model.name,
     host: 'flujo-server', modelId: model.id,
     runtime: model.adapter === 'codex-cli' ? codexRuntime : model.adapter === 'claude-cli' ? claudeRuntime : 'available',
     authentication: model.adapter === 'codex-cli' && !model.ApiKey ? login.authentication
-      : model.adapter === 'claude-cli' && !model.ApiKey ? 'needs-connection' : 'configured',
+      : model.adapter === 'claude-cli' && !model.ApiKey ? claudeLogin ? 'login-detected' : 'needs-connection' : 'configured',
     verification: 'untested',
-    nextAction: model.adapter === 'claude-cli' && !model.ApiKey ? 'connect-token'
+    nextAction: model.adapter === 'claude-cli' && !model.ApiKey && !claudeLogin ? 'connect-token'
       : model.adapter === 'codex-cli' && !model.ApiKey && login.authentication !== 'login-detected'
         ? login.authentication === 'needs-connection' ? 'sign-in' : 'repair' : 'use-and-test',
     modelChoices: [{ id: model.name, label: model.name, source: 'saved' }],
@@ -101,9 +89,9 @@ export async function discoverAvatarConnections(models: Model[], dependencies: D
       modelChoices: cachedModels.length ? cachedModels : choices('codex'),
     }, {
       id: 'claude-subscription', kind: 'claude-subscription', label: 'Claude', host: 'flujo-server',
-      runtime: claudeRuntime, authentication: 'needs-connection', verification: 'untested',
-      nextAction: claudeRuntime === 'available' ? 'connect-token' : 'repair',
-      reasonCode: 'saved-oauth-token-required', modelChoices: choices('claude-subscription'),
+      runtime: claudeRuntime, authentication: claudeLogin ? 'login-detected' : 'needs-connection', verification: 'untested',
+      nextAction: claudeRuntime !== 'available' ? 'repair' : claudeLogin ? 'use-and-test' : 'connect-token',
+      ...(claudeLogin ? {} : { reasonCode: 'saved-oauth-token-required' }), modelChoices: choices('claude-subscription'),
     }],
   };
 }

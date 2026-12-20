@@ -47,9 +47,30 @@ it('opens the Claude step for its token and offers nothing to a person who may n
   const { onOpenSetup } = show(FOUND);
   fireEvent.click(await screen.findByRole('button', { name: 'Use my Claude subscription' }));
   expect(onOpenSetup).toHaveBeenCalledWith('claude-subscription');
-  expect(screen.getByText(/FLUJO needs one token from claude setup-token/)).toBeInTheDocument();
+  expect(screen.getByText(/One token from claude setup-token connects it/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Use my Antigravity subscription' })).not.toBeInTheDocument();
   expect(screen.getByText(/only the person it belongs to may use it/)).toBeInTheDocument();
+});
+
+it('checks Antigravity\'s Google sign-in with one click, and opens its step when agy is not signed in', async () => {
+  const AGY: Model = { id: 'a1', name: 'default', ApiKey: '', provider: 'antigravity-cli', adapter: 'antigravity-cli' };
+  const detection: SubscriptionDetectionResponse = {
+    subscriptions: [{ provider: 'antigravity-cli', found: true, ready: false, next: 'check-sign-in' }], added: [],
+  };
+  const signedIn = show(detection, { ok: true, body: { model: AGY } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Use my Antigravity subscription' }));
+  await waitFor(() => expect(signedIn.onUseModel).toHaveBeenCalledWith(AGY));
+  expect(signedIn.onOpenSetup).not.toHaveBeenCalled();
+  signedIn.unmount();
+
+  const props = show(detection);
+  global.fetch = jest.fn((_url: string, init?: RequestInit) => init?.method === 'POST'
+    ? Promise.resolve({ ok: false, status: 409, json: async () => ({ error: 'not ready', next: 'check-sign-in' }) } as Response)
+    : answer(detection)) as unknown as typeof fetch;
+  fireEvent.click(await screen.findByRole('button', { name: 'Use my Antigravity subscription' }));
+  await waitFor(() => expect(props.onOpenSetup).toHaveBeenCalledWith('antigravity-cli'));
+  expect(props.onUseModel).not.toHaveBeenCalled();
+  expect(screen.queryByText(/FLUJO could not connect this subscription/)).not.toBeInTheDocument();
 });
 
 it('says so when the model cannot be fetched', async () => {

@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import type { Model } from '@/shared/types/model';
 import { StorageKey } from '@/shared/types/storage';
-import { isSubscriptionProvider, type DetectedSubscription, type SubscriptionProvider } from '@/shared/types/model/subscriptions';
+import {
+  isSubscriptionProvider,
+  SUBSCRIPTION_PROVIDERS,
+  type DetectedSubscription,
+  type SubscriptionProvider,
+} from '@/shared/types/model/subscriptions';
+import { ANTIGRAVITY_CLI_DEFAULT_MODEL } from '@/shared/types/model/provider';
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace } from '@/utils/workspace';
@@ -9,21 +15,18 @@ import { inspectCodexModelHints } from '@/backend/services/avatar/connectionDisc
 import { adoptFirstModelForDefaultAgent } from '@/backend/services/flow/defaultAgent';
 import { modelService } from '@/backend/services/model';
 import { fetchCodexModels } from './adapters/codexDiscovery';
+import { fetchAntigravityCliModels } from './adapters/antigravityCliDiscovery';
 import { loadStoredModels } from './storedModels';
 import { detectSubscriptions } from './subscriptionDetection';
 
 const log = createLogger('backend/services/model/subscriptionAutoSetup');
 
-/**
- * Subscriptions FLUJO can add a working model for without asking anything.
- * Claude needs a pasted token and Antigravity a sign-in check that starts agy,
- * so both stay one click away in the wizard instead.
- */
-const ADDED_ON_ITS_OWN = ['codex'] as const;
-type AddedOnItsOwn = typeof ADDED_ON_ITS_OWN[number];
-
 /** The Codex model list may start Codex once; it gives up after this long. */
 const CODEX_LIST_MS = 30_000;
+/** Listing agy's models starts agy, which takes longest when it starts for the first time. */
+const ANTIGRAVITY_LIST_MS = 60_000;
+/** The Claude model added for a Claude subscription login: the balanced everyday choice. */
+const CLAUDE_MODEL = 'sonnet';
 /** After a run that added nothing, the next one waits this long, so an empty model list stays cheap to load. */
 const RETRY_MS = 60_000;
 const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
@@ -36,8 +39,8 @@ interface AutoSetupRecord {
 
 export interface AutoSetupDependencies {
   detect: () => Promise<DetectedSubscription[]>;
-  /** Codex model ids, the one to use first. */
-  codexModelIds: () => Promise<string[]>;
+  /** The models this subscription offers on this computer, the one to use first; none when it does not work. */
+  modelIds: (provider: SubscriptionProvider) => Promise<string[]>;
   adoptForAgent: (model: Model) => Promise<unknown>;
 }
 
@@ -58,13 +61,22 @@ async function codexModelIds(): Promise<string[]> {
   return listed.map(model => model.id);
 }
 
+async function modelIds(provider: SubscriptionProvider): Promise<string[]> {
+  if (provider === 'codex') return codexModelIds();
+  // Detection already asked Claude Code whether its login works.
+  if (provider === 'claude-subscription') return [CLAUDE_MODEL];
+  // Listing agy's models starts it with the computer's Google sign-in: a list proves the sign-in works.
+  const listed = await withinTime(fetchAntigravityCliModels(''), ANTIGRAVITY_LIST_MS, []);
+  return listed.length ? [ANTIGRAVITY_CLI_DEFAULT_MODEL] : [];
+}
+
 const COMPUTER: AutoSetupDependencies = {
   detect: () => detectSubscriptions(),
-  codexModelIds,
+  modelIds,
   adoptForAgent: adoptFirstModelForDefaultAgent,
 };
 
-const MODEL_TEMPLATES: Record<AddedOnItsOwn, Omit<Model, 'id' | 'name'>> = {
+const MODEL_TEMPLATES: Record<SubscriptionProvider, Omit<Model, 'id' | 'name'>> = {
   codex: {
     displayName: 'Codex (your subscription)',
     description: 'Added by FLUJO because Codex is signed in to ChatGPT on this computer. Runs on your ChatGPT plan through Codex.',
@@ -75,14 +87,41 @@ const MODEL_TEMPLATES: Record<AddedOnItsOwn, Omit<Model, 'id' | 'name'>> = {
     promptTemplate: '',
     supportsTools: true,
   },
+  'claude-subscription': {
+    displayName: 'Claude (your subscription)',
+    description: 'Added by FLUJO because Claude Code is signed in to a Claude subscription on this computer. Runs on that login; '
+      + 'a token from `claude setup-token` in this model is used instead when you add one.',
+    provider: 'claude-subscription',
+    adapter: 'claude-cli',
+    ApiKey: '',
+    baseUrl: '',
+    promptTemplate: '',
+    reasoningEffort: 'medium',
+    supportsTools: true,
+  },
+  'antigravity-cli': {
+    displayName: 'Antigravity (your Google sign-in)',
+    description: 'Added by FLUJO because Antigravity on this computer is signed in to Google. '
+      + 'Runs through Google\'s official Antigravity CLI; model availability depends on the account.',
+    provider: 'antigravity-cli',
+    adapter: 'antigravity-cli',
+    ApiKey: '',
+    baseUrl: '',
+    promptTemplate: '',
+    inputModalities: ['text'],
+    visionInputCapability: 'unsupported',
+    supportsTools: true,
+  },
 };
 
-function isAddedOnItsOwn(provider: SubscriptionProvider): provider is AddedOnItsOwn {
-  return ADDED_ON_ITS_OWN.some(candidate => candidate === provider);
+/** Ready subscriptions, and Antigravity, whose Google sign-in only listing agy's models shows. */
+function worthTrying(subscription: DetectedSubscription | undefined): subscription is DetectedSubscription {
+  return Boolean(subscription?.ready || subscription?.next === 'check-sign-in');
 }
 
-async function buildModel(provider: AddedOnItsOwn, dependencies: AutoSetupDependencies): Promise<Model | undefined> {
-  const name = (await dependencies.codexModelIds()).find(id => MODEL_ID.test(id));
+async function buildModel(provider: SubscriptionProvider, dependencies: AutoSetupDependencies): Promise<Model | undefined> {
+  const ids = await dependencies.modelIds(provider).catch(() => [] as string[]);
+  const name = ids.find(id => MODEL_ID.test(id));
   return name ? { id: randomUUID(), name, ...MODEL_TEMPLATES[provider] } : undefined;
 }
 
@@ -91,17 +130,20 @@ export type SubscriptionSuggestion =
   | { reason: 'not-ready' | 'no-model'; subscription?: DetectedSubscription };
 
 /**
- * The model FLUJO adds for a subscription that is ready on this computer, not
+ * The model FLUJO adds for a subscription that works on this computer, not
  * saved. The wizard's "Use my … subscription" saves it like any wizard model.
+ * For Antigravity this lists agy's models, so it can take up to a minute.
  */
 export async function suggestSubscriptionModel(
   provider: SubscriptionProvider,
   dependencies: AutoSetupDependencies = COMPUTER,
 ): Promise<SubscriptionSuggestion> {
   const subscription = (await dependencies.detect()).find(candidate => candidate.provider === provider);
-  if (!subscription?.ready || !isAddedOnItsOwn(provider)) return { reason: 'not-ready', subscription };
+  if (!worthTrying(subscription)) return { reason: 'not-ready', subscription };
   const model = await buildModel(provider, dependencies);
-  return model ? { model } : { reason: 'no-model', subscription };
+  if (model) return { model };
+  // agy listed no models: its Google sign-in is missing, which its wizard step offers.
+  return { reason: provider === 'antigravity-cli' ? 'not-ready' : 'no-model', subscription };
 }
 
 /** `undefined` when the record cannot be trusted: then nothing is added, so a dismissed model cannot return. */
@@ -113,21 +155,32 @@ async function readOffered(): Promise<SubscriptionProvider[] | undefined> {
   return record.offered.filter(isSubscriptionProvider);
 }
 
-async function addModels(dependencies: AutoSetupDependencies): Promise<Model[]> {
+/** Workspaces where agy was started on its own since FLUJO started. */
+const antigravityTried = new Set<string>();
+
+async function addModels(dependencies: AutoSetupDependencies, workspace: string): Promise<Model[]> {
   const offered = await readOffered();
   if (!offered) {
     log.warn('The record of subscriptions FLUJO added models for is unreadable; no model is added on its own');
     return [];
   }
-  const pending = ADDED_ON_ITS_OWN.filter(provider => !offered.includes(provider));
+  const pending = SUBSCRIPTION_PROVIDERS.filter(provider => !offered.includes(provider));
   if (!pending.length) return [];
   if ((await loadStoredModels()).models.length) return [];
 
   const detected = await dependencies.detect();
+  const tried = pending.filter(provider => {
+    if (!worthTrying(detected.find(subscription => subscription.provider === provider))) return false;
+    if (provider !== 'antigravity-cli') return true;
+    // agy is started on its own once per FLUJO start, not again and again in the background;
+    // the person's own "Use my Antigravity subscription" or wizard step checks it any time.
+    if (antigravityTried.has(workspace)) return false;
+    antigravityTried.add(workspace);
+    return true;
+  });
+  const candidates = await Promise.all(tried.map(async provider => ({ provider, model: await buildModel(provider, dependencies) })));
   const added: Model[] = [];
-  for (const provider of pending) {
-    if (!detected.some(subscription => subscription.provider === provider && subscription.ready)) continue;
-    const model = await buildModel(provider, dependencies);
+  for (const { provider, model } of candidates) {
     if (!model) continue;
     // Detection can take half a minute: a model the person added meanwhile wins.
     if (!added.length && (await loadStoredModels()).models.length) break;
@@ -168,7 +221,7 @@ export function addDetectedSubscriptionModels(dependencies: AutoSetupDependencie
   const state = runs.get(workspace);
   if (state?.running) return state.running;
   if (state && Date.now() < state.retryAt) return Promise.resolve([]);
-  const running = addModels(dependencies)
+  const running = addModels(dependencies, workspace)
     .catch(error => {
       log.warn('Could not add models for the subscriptions on this computer; trying again later', error);
       return [] as Model[];
@@ -184,4 +237,5 @@ export function addDetectedSubscriptionModels(dependencies: AutoSetupDependencie
 /** Test-only: forget runs and waits. */
 export function _resetSubscriptionAutoSetupForTests(): void {
   runs.clear();
+  antigravityTried.clear();
 }

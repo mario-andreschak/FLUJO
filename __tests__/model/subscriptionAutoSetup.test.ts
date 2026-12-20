@@ -1,12 +1,12 @@
 /**
  * #1740: with no models, a subscription already signed in on this computer
  * becomes a model on its own, once. Driven through the real model service and
- * storage (Jest's throwaway data folder); detection and the Codex model list
- * are stand-ins, so no real CLI or login is touched.
+ * storage (Jest's throwaway data folder); detection and the model lists are
+ * stand-ins, so no real CLI or login is touched.
  */
 import { StorageKey } from '@/shared/types/storage';
 import type { Model } from '@/shared/types/model';
-import type { DetectedSubscription } from '@/shared/types/model/subscriptions';
+import type { DetectedSubscription, SubscriptionProvider } from '@/shared/types/model/subscriptions';
 
 jest.mock('@/backend/services/flow/defaultAgent', () => ({ adoptFirstModelForDefaultAgent: jest.fn(async () => false) }));
 
@@ -26,13 +26,23 @@ const READY: DetectedSubscription[] = [
   { provider: 'antigravity-cli', found: true, ready: false, next: 'check-sign-in' },
 ];
 
-function dependencies(detected: DetectedSubscription[] = READY, ids: string[] = ['gpt-6-luna', 'gpt-6-mini']) {
+type Listed = Partial<Record<SubscriptionProvider, string[]>>;
+
+/** By default only Codex lists models: agy is found but not signed in to Google. */
+function dependencies(detected: DetectedSubscription[] = READY, ids: Listed = { codex: ['gpt-6-luna', 'gpt-6-mini'] }) {
   return {
     detect: jest.fn(async () => detected),
-    codexModelIds: jest.fn(async () => ids),
+    modelIds: jest.fn(async (provider: SubscriptionProvider) => ids[provider] ?? []),
     adoptForAgent: jest.fn(async () => true),
   } satisfies AutoSetupDependencies;
 }
+
+const ALL_SIGNED_IN: DetectedSubscription[] = [
+  { provider: 'codex', found: true, ready: true },
+  { provider: 'claude-subscription', found: true, ready: true },
+  { provider: 'antigravity-cli', found: true, ready: false, next: 'check-sign-in' },
+];
+const ALL_LISTED: Listed = { codex: ['gpt-6-luna'], 'claude-subscription': ['sonnet'], 'antigravity-cli': ['default'] };
 
 const stored = () => loadItem<Model[]>(StorageKey.MODELS, []);
 /** A new run, as after the one-minute wait or a restart. */
@@ -58,10 +68,60 @@ describe('addDetectedSubscriptionModels', () => {
     expect(await loadItem(StorageKey.SUBSCRIPTION_AUTO_SETUP, null)).toEqual({ version: 1, offered: ['codex'] });
   });
 
-  it('never adds Claude or Antigravity on its own', async () => {
-    const added = await addDetectedSubscriptionModels(dependencies(READY.filter(item => item.provider !== 'codex')));
-    expect(added).toEqual([]);
+  it('adds Claude when Claude Code reports a subscription login a model without a token runs on', async () => {
+    const deps = dependencies([ALL_SIGNED_IN[1]], ALL_LISTED);
+    const [model] = await addDetectedSubscriptionModels(deps);
+    expect(await stored()).toEqual([expect.objectContaining({
+      id: model.id, name: 'sonnet', displayName: 'Claude (your subscription)',
+      provider: 'claude-subscription', adapter: 'claude-cli', ApiKey: '',
+    })]);
+    expect(deps.adoptForAgent).toHaveBeenCalledWith(expect.objectContaining({ id: model.id }));
+  });
+
+  it('adds Antigravity when agy lists its models on the Google sign-in, leaving agy itself as it is', async () => {
+    const deps = dependencies([ALL_SIGNED_IN[2]], ALL_LISTED);
+    const [model] = await addDetectedSubscriptionModels(deps);
+    expect(deps.modelIds).toHaveBeenCalledWith('antigravity-cli');
+    expect(await stored()).toEqual([expect.objectContaining({
+      id: model.id, name: 'default', provider: 'antigravity-cli', adapter: 'antigravity-cli', ApiKey: '',
+      inputModalities: ['text'], visionInputCapability: 'unsupported',
+    })]);
+  });
+
+  it('adds every subscription that works at once and gives the first to the FLUJO agent', async () => {
+    const deps = dependencies(ALL_SIGNED_IN, ALL_LISTED);
+    const added = await addDetectedSubscriptionModels(deps);
+    expect(added.map(model => model.provider)).toEqual(['codex', 'claude-subscription', 'antigravity-cli']);
+    expect(await stored()).toHaveLength(3);
+    expect(deps.adoptForAgent).toHaveBeenCalledTimes(1);
+    expect(deps.adoptForAgent).toHaveBeenCalledWith(expect.objectContaining({ id: added[0].id }));
+    expect(await loadItem(StorageKey.SUBSCRIPTION_AUTO_SETUP, null))
+      .toEqual({ version: 1, offered: ['codex', 'claude-subscription', 'antigravity-cli'] });
+  });
+
+  it('adds nothing for Claude without a usable login, or for agy without a Google sign-in', async () => {
+    const deps = dependencies(READY.filter(item => item.provider !== 'codex'), { 'claude-subscription': ['sonnet'] });
+    expect(await addDetectedSubscriptionModels(deps)).toEqual([]);
+    expect(deps.modelIds).not.toHaveBeenCalledWith('claude-subscription');
     expect(await stored()).toEqual([]);
+    expect(await loadItem(StorageKey.SUBSCRIPTION_AUTO_SETUP, null)).toBeNull();
+  });
+
+  it('starts agy on its own once per FLUJO start, not again after every wait', async () => {
+    const now = jest.spyOn(Date, 'now');
+    try {
+      now.mockReturnValue(1_000_000);
+      const deps = dependencies([ALL_SIGNED_IN[2]], {});
+      await addDetectedSubscriptionModels(deps);
+      now.mockReturnValue(1_000_000 + 60_001);
+      await addDetectedSubscriptionModels(deps);
+      expect(deps.detect).toHaveBeenCalledTimes(2);
+      expect(deps.modelIds).toHaveBeenCalledTimes(1);
+    } finally {
+      now.mockRestore();
+    }
+    later();
+    expect(await addDetectedSubscriptionModels(dependencies([ALL_SIGNED_IN[2]], ALL_LISTED))).toHaveLength(1);
   });
 
   it('adds nothing twice', async () => {
@@ -86,6 +146,13 @@ describe('addDetectedSubscriptionModels', () => {
     const deps = dependencies();
     expect(await addDetectedSubscriptionModels(deps)).toEqual([]);
     expect(await stored()).toEqual([]);
+    expect(deps.modelIds).not.toHaveBeenCalledWith('codex');
+  });
+
+  it('looks no more once every subscription had its model', async () => {
+    await saveItem(StorageKey.SUBSCRIPTION_AUTO_SETUP, { version: 1, offered: ['codex', 'claude-subscription', 'antigravity-cli'] });
+    const deps = dependencies(ALL_SIGNED_IN, ALL_LISTED);
+    expect(await addDetectedSubscriptionModels(deps)).toEqual([]);
     expect(deps.detect).not.toHaveBeenCalled();
   });
 
@@ -141,15 +208,15 @@ describe('addDetectedSubscriptionModels', () => {
   it('adds nothing for a Codex login that is not ready', async () => {
     const deps = dependencies([{ provider: 'codex', found: true, ready: false, next: 'not-allowed' }]);
     expect(await addDetectedSubscriptionModels(deps)).toEqual([]);
-    expect(deps.codexModelIds).not.toHaveBeenCalled();
+    expect(deps.modelIds).not.toHaveBeenCalled();
     expect(await stored()).toEqual([]);
   });
 
   it('tries again later when Codex lists no usable model, and adds it once it does', async () => {
-    expect(await addDetectedSubscriptionModels(dependencies(READY, ['bad id with spaces']))).toEqual([]);
+    expect(await addDetectedSubscriptionModels(dependencies(READY, { codex: ['bad id with spaces'] }))).toEqual([]);
     expect(await loadItem(StorageKey.SUBSCRIPTION_AUTO_SETUP, null)).toBeNull();
     later();
-    expect(await addDetectedSubscriptionModels(dependencies(READY, ['gpt-6-luna']))).toHaveLength(1);
+    expect(await addDetectedSubscriptionModels(dependencies(READY, { codex: ['gpt-6-luna'] }))).toHaveLength(1);
   });
 
   it('waits a minute after a run that added nothing, so an empty list stays cheap', async () => {
@@ -199,6 +266,21 @@ describe('suggestSubscriptionModel', () => {
     expect(await suggestSubscriptionModel('claude-subscription', dependencies()))
       .toEqual({ reason: 'not-ready', subscription: READY[1] });
     expect(await suggestSubscriptionModel('codex', dependencies([]))).toEqual({ reason: 'not-ready', subscription: undefined });
-    expect(await suggestSubscriptionModel('codex', dependencies(READY, []))).toEqual({ reason: 'no-model', subscription: READY[0] });
+    expect(await suggestSubscriptionModel('codex', dependencies(READY, {}))).toEqual({ reason: 'no-model', subscription: READY[0] });
+  });
+
+  it('offers the Claude model when Claude Code is signed in to a subscription', async () => {
+    expect(await suggestSubscriptionModel('claude-subscription', dependencies(ALL_SIGNED_IN, ALL_LISTED)))
+      .toEqual({ model: expect.objectContaining({ name: 'sonnet', provider: 'claude-subscription', adapter: 'claude-cli', ApiKey: '' }) });
+  });
+
+  it('checks agy\'s Google sign-in by listing its models, every time the person asks', async () => {
+    const deps = dependencies(READY, ALL_LISTED);
+    expect(await suggestSubscriptionModel('antigravity-cli', deps)).toHaveProperty('model.provider', 'antigravity-cli');
+    expect(await suggestSubscriptionModel('antigravity-cli', deps)).toHaveProperty('model.provider', 'antigravity-cli');
+    expect(deps.modelIds).toHaveBeenCalledTimes(2);
+    // Not signed in: the wizard step, which offers the sign-in, comes next.
+    expect(await suggestSubscriptionModel('antigravity-cli', dependencies(READY, {})))
+      .toEqual({ reason: 'not-ready', subscription: READY[2] });
   });
 });

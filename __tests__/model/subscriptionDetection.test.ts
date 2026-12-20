@@ -1,7 +1,7 @@
 /**
- * #1740: FLUJO looks, read-only, for the AI subscriptions a new user already
- * has on this computer. Every probe is a stand-in here: no real CLI, login or
- * home folder is touched.
+ * #1740: FLUJO looks for the AI subscriptions a new user already has on this
+ * computer. Every probe is a stand-in here: no real CLI, login or home folder
+ * is touched.
  */
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -16,6 +16,7 @@ const everythingThere = (): SubscriptionProbes => ({
   codexLogin: async () => ({ authentication: 'login-detected' }),
   claudeRuntime: async () => 'available',
   claudeCodeUsed: async () => true,
+  claudeLogin: async () => false,
   antigravityInstalled: () => true,
 });
 
@@ -29,6 +30,22 @@ describe('detectSubscriptions', () => {
       { provider: 'claude-subscription', found: true, ready: false, next: 'paste-token' },
       { provider: 'antigravity-cli', found: true, ready: false, next: 'check-sign-in' },
     ]);
+  });
+
+  it('calls Claude ready when Claude Code reports a subscription login a model without a token runs on', async () => {
+    expect((await byProvider({ ...everythingThere(), claudeLogin: async () => true }))['claude-subscription'])
+      .toEqual({ provider: 'claude-subscription', found: true, ready: true });
+  });
+
+  it('asks Claude Code only where Claude is used and this person may use the computer\'s sign-in', async () => {
+    const claudeLogin = jest.fn(async () => true);
+    expect((await byProvider({ ...everythingThere(), claudeLogin, mayUseComputerSignIn: async () => false }))['claude-subscription'])
+      .toEqual({ provider: 'claude-subscription', found: true, ready: false, next: 'paste-token' });
+    expect((await byProvider({ ...everythingThere(), claudeLogin, claudeCodeUsed: async () => false }))['claude-subscription'])
+      .toEqual({ provider: 'claude-subscription', found: false, ready: false });
+    expect((await byProvider({ ...everythingThere(), claudeLogin, claudeRuntime: async () => 'missing' }))['claude-subscription'])
+      .toEqual({ provider: 'claude-subscription', found: true, ready: false, next: 'repair' });
+    expect(claudeLogin).not.toHaveBeenCalled();
   });
 
   it('finds nothing on a computer without any of the three', async () => {
@@ -83,9 +100,17 @@ describe('detectSubscriptions', () => {
   it('stops waiting for a check that hangs', async () => {
     jest.useFakeTimers();
     try {
-      const pending = detectSubscriptions({ ...everythingThere(), codexLogin: () => new Promise(() => undefined) });
+      const pending = detectSubscriptions({
+        ...everythingThere(),
+        codexLogin: () => new Promise(() => undefined),
+        claudeLogin: () => new Promise(() => undefined),
+      });
       await jest.advanceTimersByTimeAsync(5_000);
-      expect((await pending)[0]).toEqual({ provider: 'codex', found: false, ready: false });
+      // Claude Code may start cold, so its answer gets longer.
+      await jest.advanceTimersByTimeAsync(20_000);
+      const [codex, claude] = await pending;
+      expect(codex).toEqual({ provider: 'codex', found: false, ready: false });
+      expect(claude).toEqual({ provider: 'claude-subscription', found: true, ready: false, next: 'paste-token' });
     } finally {
       jest.useRealTimers();
     }

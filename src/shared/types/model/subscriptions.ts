@@ -11,8 +11,8 @@ export function isSubscriptionProvider(value: unknown): value is SubscriptionPro
 /**
  * What is still missing before a found subscription works in FLUJO:
  * - `sign-in`: sign in once, in the wizard step of this subscription.
- * - `paste-token`: Claude needs a token from `claude setup-token`; FLUJO never uses the Claude Code login itself.
- * - `check-sign-in`: Antigravity's Google sign-in is checked in the wizard step, which starts agy.
+ * - `paste-token`: Claude Code here is not signed in to a Claude subscription FLUJO may use, so a token from `claude setup-token` is needed.
+ * - `check-sign-in`: Antigravity's Google sign-in is only known by listing agy's models, which starts agy.
  * - `repair`: the program or its login cannot be used as it is.
  * - `not-allowed`: this person may not use the computer's own sign-in or start programs on it.
  */

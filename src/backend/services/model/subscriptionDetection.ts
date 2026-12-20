@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createLogger } from '@/utils/logger';
 import { inspectClaudeRuntime, inspectCodexRuntime } from '@/backend/services/avatar/connectionDiscovery';
+import { isComputerClaudeLoginReady } from './adapters/claudeComputerLogin';
 import { mayStartHostProgram, mayUseComputerSignIn } from '@/backend/services/accounts/hostAccess';
 import { isHostedCustomer } from '@/backend/services/security/hostedCustomer';
 import {
@@ -17,13 +18,16 @@ const log = createLogger('backend/services/model/subscriptionDetection');
 
 /** One look at the computer that takes longer counts as "not found". */
 const PROBE_MS = 5_000;
+/** Asking Claude Code whether it is signed in starts it, which can take longer when it starts cold. */
+const CLAUDE_LOGIN_MS = 20_000;
 
 type Runtime = Awaited<ReturnType<typeof inspectCodexRuntime>>;
 type CodexLogin = Awaited<ReturnType<typeof inspectCodexLogin>>;
 
 /**
- * What the detector looks at. Every probe only reads: none starts a program,
- * signs in, refreshes a token or returns a credential.
+ * What the detector looks at. No probe signs in or returns a credential. All
+ * only read, except `claudeLogin`, which asks Claude Code itself
+ * (`claude auth status`); it runs only where Claude is used and may be used.
  */
 export interface SubscriptionProbes {
   hosted: () => boolean;
@@ -33,6 +37,8 @@ export interface SubscriptionProbes {
   codexLogin: () => Promise<Pick<CodexLogin, 'authentication'>>;
   claudeRuntime: () => Promise<Runtime>;
   claudeCodeUsed: () => Promise<boolean>;
+  /** Whether a Claude model without a token runs on the computer's `claude` login. */
+  claudeLogin: () => Promise<boolean>;
   antigravityInstalled: () => boolean | Promise<boolean>;
 }
 
@@ -50,19 +56,20 @@ const COMPUTER_PROBES: SubscriptionProbes = {
   codexLogin: () => inspectCodexLogin(),
   claudeRuntime: inspectClaudeRuntime,
   claudeCodeUsed: isClaudeCodeUsed,
+  claudeLogin: () => isComputerClaudeLoginReady(),
   antigravityInstalled: isAntigravityCliInstalled,
 };
 
-async function probe<T>(name: string, read: () => T | Promise<T>, fallback: T): Promise<T> {
+async function probe<T>(name: string, read: () => T | Promise<T>, fallback: T, ms = PROBE_MS): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   try {
     return await Promise.race([
       Promise.resolve().then(read),
       new Promise<T>(resolve => {
         timer = setTimeout(() => {
-          log.debug(`The ${name} check took longer than ${PROBE_MS} ms; counted as not found`);
+          log.debug(`The ${name} check took longer than ${ms} ms; counted as not found`);
           resolve(fallback);
-        }, PROBE_MS);
+        }, ms);
         timer.unref?.();
       }),
     ]);
@@ -89,12 +96,12 @@ const nothingFound = (): DetectedSubscription[] => SUBSCRIPTION_PROVIDERS.map(pr
  *
  * - Codex is ready when the host Codex login is a file-backed ChatGPT login
  *   (the same check the Codex model list and runs use) and the runtime is there.
- * - Claude is found when Claude Code's settings folder exists. It is never
- *   ready by itself: FLUJO runs Claude with a token from `claude setup-token`,
- *   not with the Claude Code login.
+ * - Claude is found when Claude Code's settings folder exists, and ready when
+ *   Claude Code reports a Claude subscription login that a model without a
+ *   token can run on. Otherwise a token from `claude setup-token` is needed.
  * - Antigravity is found when agy is installed. agy owns its Google sign-in
  *   and FLUJO may not look at it, so whether it is signed in is only known by
- *   starting agy, which the wizard step does.
+ *   listing agy's models, which adding a model for it does.
  */
 export async function detectSubscriptions(probes: SubscriptionProbes = COMPUTER_PROBES): Promise<DetectedSubscription[]> {
   try {
@@ -109,11 +116,13 @@ export async function detectSubscriptions(probes: SubscriptionProbes = COMPUTER_
       probe('Antigravity CLI', probes.antigravityInstalled, false),
     ]);
     const codexFound = codexLogin.authentication === 'login-detected' || codexLogin.authentication === 'incompatible';
+    const claudeLogin = claudeUsed && programs && signIn && claudeRuntime === 'available'
+      && await probe('Claude login', probes.claudeLogin, false, CLAUDE_LOGIN_MS);
     return [
       subscription('codex', codexFound, !programs || !signIn ? 'not-allowed'
         : codexRuntime !== 'available' || codexLogin.authentication !== 'login-detected' ? 'repair' : undefined),
       subscription('claude-subscription', claudeUsed, !programs ? 'not-allowed'
-        : claudeRuntime !== 'available' ? 'repair' : 'paste-token'),
+        : claudeRuntime !== 'available' ? 'repair' : claudeLogin ? undefined : 'paste-token'),
       subscription('antigravity-cli', agyInstalled, !programs || !signIn ? 'not-allowed' : 'check-sign-in'),
     ];
   } catch {

@@ -80,7 +80,8 @@ export default function SubscriptionShortcuts({ onUseModel, onOpenSetup, onModel
   }, []);
 
   const use = async (subscription: DetectedSubscription) => {
-    if (!subscription.ready) {
+    // Antigravity's sign-in shows only when agy lists its models, which the request does.
+    if (!subscription.ready && subscription.next !== 'check-sign-in') {
       onOpenSetup(SETUP_STEPS[subscription.provider]);
       return;
     }
@@ -92,6 +93,10 @@ export default function SubscriptionShortcuts({ onUseModel, onOpenSetup, onModel
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ provider: subscription.provider }),
       });
+      if (response.status === 409) {
+        onOpenSetup(SETUP_STEPS[subscription.provider]);
+        return;
+      }
       if (!response.ok) throw new Error(`Subscription model unavailable (${response.status})`);
       const { model } = await response.json() as SubscriptionModelSuggestion;
       await onUseModel(model);
