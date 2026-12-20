@@ -1,4 +1,12 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { Model } from '@/shared/types/model';
+
+const mockTryLoadModels = jest.fn<Promise<Model[] | null>, []>();
+jest.mock('@/frontend/services/model', () => ({
+  modelService: {
+    tryLoadModels: (...args: []) => mockTryLoadModels(...args),
+  },
+}));
 
 jest.mock('@/frontend/components/Chat/FlowSelector', () => ({
   __esModule: true,
@@ -74,6 +82,26 @@ describe('ChatTargetSelector', () => {
   });
 
   beforeEach(() => {
+    mockTryLoadModels.mockReset().mockResolvedValue([
+      {
+        id: 'model-gpt5',
+        name: 'gpt-5',
+        displayName: 'GPT-5',
+        provider: 'openai',
+        adapter: 'openai-responses',
+        ApiKey: '',
+        supportsTools: true,
+      },
+      {
+        id: 'model-text-only',
+        name: 'text-only',
+        displayName: 'Text Only Model',
+        provider: 'openai',
+        adapter: 'openai',
+        ApiKey: '',
+        supportsTools: false,
+      },
+    ]);
     mockFetch.mockReset().mockImplementation(async (input: string) => ({
       ok: true,
       status: 200,
@@ -200,5 +228,80 @@ describe('ChatTargetSelector', () => {
 
     const selected = await screen.findByRole('button', { name: /Ada.*Research specialist/i });
     expect(selected).toBeDisabled();
+  });
+
+  it('offers a Models tab when onSelectModel is provided, filters out non-tool models, and selects a model', async () => {
+    const onSelectModel = jest.fn();
+    render(
+      <ChatTargetSelector
+        selectedFlowId={null}
+        onSelectFlow={jest.fn()}
+        onSelectPersona={jest.fn()}
+        onSelectModel={onSelectModel}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select an agent, Persona or model' }));
+    const dialog = screen.getByRole('dialog');
+    const modelsTab = within(dialog).getByRole('tab', { name: 'Models' });
+    fireEvent.click(modelsTab);
+
+    expect(await within(dialog).findByText('GPT-5')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Text Only Model')).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByText('GPT-5'));
+    expect(onSelectModel).toHaveBeenCalledWith('model-gpt5');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('shows the bound Quick Chat model on the trigger and opens directly to the Models tab', async () => {
+    render(
+      <ChatTargetSelector
+        selectedFlowId="quickchat-conv-1"
+        selectedModelId="model-gpt5"
+        isQuickChat
+        onSelectFlow={jest.fn()}
+        onSelectPersona={jest.fn()}
+        onSelectModel={jest.fn()}
+      />,
+    );
+
+    const trigger = await screen.findByRole('button', { name: /GPT-5/i });
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('tab', { name: 'Models' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('reads the models again each time the tab opens, and offers a retry when that fails', async () => {
+    const added = { id: 'model-new', name: 'new', displayName: 'Added later', provider: 'openai', adapter: 'openai' } as Model;
+    mockTryLoadModels.mockReset().mockResolvedValueOnce(null).mockResolvedValueOnce([]).mockResolvedValue([added]);
+    render(
+      <ChatTargetSelector selectedFlowId={null} onSelectFlow={jest.fn()} onSelectPersona={jest.fn()} onSelectModel={jest.fn()} />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select an agent, Persona or model' }));
+    const dialog = screen.getByRole('dialog');
+    expect(mockTryLoadModels).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('tab', { name: 'Models' }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: /again|retry/i }));
+    expect(await within(dialog).findByRole('link', { name: 'Connect AI' })).toHaveAttribute('href', '/models?add=1');
+
+    fireEvent.click(within(dialog).getByRole('tab', { name: 'Agents' }));
+    fireEvent.click(within(dialog).getByRole('tab', { name: 'Models' }));
+    expect(await within(dialog).findByText('Added later')).toBeInTheDocument();
+  });
+
+  it('hides the Models tab when onSelectModel is omitted', async () => {
+    render(
+      <ChatTargetSelector
+        selectedFlowId={null}
+        onSelectFlow={jest.fn()}
+        onSelectPersona={jest.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select an agent or Persona' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).queryByRole('tab', { name: 'Models' })).not.toBeInTheDocument();
   });
 });

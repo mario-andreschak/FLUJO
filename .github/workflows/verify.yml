@@ -261,6 +261,12 @@ jobs:
       - name: Verify native private storage before building release artifacts
         run: node --test scripts/local-instance.test.mjs
       - run: node --test scripts/image-release.test.mjs
+      # Real commands in Git Bash, PowerShell and cmd (bash on Linux), checked by process id.
+      - name: Build the bash server
+        run: npm run build -w "@flujo-ai/mcp-shared" && npm run build -w "@mario.andreschak/mcp-bash"
+      - name: Verify that ending a command ends every program it started
+        timeout-minutes: 10
+        run: node --test scripts/bash-ends-started-programs.test.mjs
 
   typecheck:
     name: typecheck

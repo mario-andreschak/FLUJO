@@ -9,6 +9,7 @@ import type {
   ChatApiResponse,
 } from '@/frontend/components/Chat';
 import type { Flow } from '@/shared/types/flow';
+import type { ConversationModelOverrides } from '@/shared/types/model/overrides';
 import type { ConversationChainsResponse } from '@/shared/types/conversationChain';
 import type { WirePreviewResponse } from '@/shared/types/execution/modelInput';
 import type { ManualCompactionResponse } from '@/shared/types/contextCompaction';
@@ -462,6 +463,23 @@ class ChatService {
       body: JSON.stringify({ requireApproval }),
     });
     return parse<ConversationListItem>(response);
+  }
+
+  /** PATCH /v1/chat/conversations/{id} — update Quick Chat model and/or generation overrides. */
+  async updateConversationQuickChatConfig(
+    id: string,
+    update: {
+      quickChatModelId?: string;
+      modelOverrides?: ConversationModelOverrides | null;
+    },
+  ): Promise<ConversationListItem & { quickChatModelId?: string; modelOverrides?: ConversationModelOverrides }> {
+    log.debug('updateConversationQuickChatConfig: Entering method', { conversationId: id, update });
+    const response = await fetch(`${BASE}/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(update),
+    });
+    return parse<ConversationListItem & { quickChatModelId?: string; modelOverrides?: ConversationModelOverrides }>(response);
   }
 
   /** DELETE /v1/chat/conversations/{id}. Resolves on success (204). */

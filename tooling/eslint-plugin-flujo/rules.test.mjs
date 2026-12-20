@@ -96,6 +96,20 @@ tester.run('no-node-vm', rules['no-node-vm'], {
   ],
 });
 
+tester.run('no-endless-file-copy', rules['no-endless-file-copy'], {
+  valid: [
+    "import { copyChangingFile } from '@/utils/copyChangingFile'; await copyChangingFile(source, target);",
+    "import { promises as fs } from 'node:fs'; await fs.rename(source, target);",
+    'await editor.copyFile(source);',
+  ],
+  invalid: [
+    { code: "import { promises as fs } from 'node:fs'; await fs.copyFile(source, target);", errors: [{ messageId: 'endlessCopy' }] },
+    { code: "import fs from 'fs'; await fs.promises.cp(source, target, { recursive: true });", errors: [{ messageId: 'endlessCopy' }] },
+    { code: "import { copyFile } from 'node:fs/promises'; await copyFile(source, target);", errors: [{ messageId: 'endlessCopy' }] },
+    { code: "import * as files from 'node:fs'; files.copyFileSync(source, target);", errors: [{ messageId: 'endlessCopy' }] },
+  ],
+});
+
 tester.run('no-literal-output-cap', rules['no-literal-output-cap'], {
   valid: [
     'call({ maxTokens: internalOutputCap(model, 400) });',

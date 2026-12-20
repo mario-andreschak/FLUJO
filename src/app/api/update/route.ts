@@ -6,7 +6,7 @@ import path from 'path';
 import fs from 'fs/promises';
 import { execSync, ExecSyncOptionsWithStringEncoding, spawn } from 'child_process';
 import { createLogger } from '@/utils/logger';
-import { getInstallMode } from '@/utils/paths';
+import { getInstallMode, type InstallMode } from '@/utils/paths';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 // FLUJO_INSTALLATION_WIDE_ROUTE: updates the FLUJO installation itself.
@@ -16,7 +16,11 @@ const log = createLogger('app/api/update/route');
 // How a non-git install is told to update itself. The Settings UI switches on
 // `updateMode` so each distribution shows the right instructions instead of a
 // git-only update button (issues #57 Docker, #59 npm).
-const NON_GIT_UPDATE_MESSAGE: Record<'container' | 'npm', string> = {
+const NON_GIT_UPDATE_MESSAGE: Record<Exclude<InstallMode, 'git'>, string> = {
+  desktop:
+    'The FLUJO desktop app updates itself together with the FLUJO it carries. Choose "Check for updates" ' +
+    'in the menu of the FLUJO icon next to the clock, or download the latest version from ' +
+    'https://github.com/mario-andreschak/FLUJO/releases/latest. Your data is preserved.',
   container:
     'FLUJO is running inside a Docker container. To update, pull a newer image ' +
     'and recreate the container (e.g. `docker compose pull && docker compose up -d`). ' +

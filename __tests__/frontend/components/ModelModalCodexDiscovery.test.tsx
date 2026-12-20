@@ -53,7 +53,7 @@ it('shows a newly returned model and its reasoning options without a static sugg
   expect(await screen.findByRole('option', { name: 'future-7.9' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('option', { name: 'future-7.9' }));
   fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Effort' }));
-  fireEvent.click(screen.getByRole('option', { name: 'ultra' }));
+  fireEvent.click(screen.getByRole('option', { name: 'Ultra' }));
   fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
   await waitFor(() => expect(save).toHaveBeenCalled());
   expect(save.mock.calls[0][0]).toMatchObject({ name: 'future-7.9', reasoningEffort: 'ultra', ApiKey: '' });

@@ -16,7 +16,19 @@ import { loadItem as loadItemBackend, saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import { ConversationListItem } from '@/frontend/components/Chat'; // Import for response type
 import { buildContextInfo } from '@/backend/execution/flow/conversationContextInfo';
-import { isQuickChatFlowId, quickChatFlowId } from '@/utils/shared/quickChat';
+import { getQuickChatModelId, isQuickChatFlowId, quickChatFlowId, withQuickChatModel } from '@/utils/shared/quickChat';
+import { modelService } from '@/backend/services/model';
+import { materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
+import {
+  sanitizeConversationModelOverrides,
+  validateConversationModelOverrides,
+  type ConversationModelOverrides,
+} from '@/shared/types/model/overrides';
+import {
+  isQuickChatEnabled,
+  QUICK_CHAT_DISABLED_CODE,
+  QUICK_CHAT_DISABLED_MESSAGE,
+} from '@/backend/services/workspace/modelAccess';
 import { deleteRunResources } from '@/backend/services/runResources';
 import { deleteChatProject } from '@/backend/services/projects/chatProjectBindings';
 import { deleteModelTurnArchive } from '@/backend/execution/flow/modelTurnArchive';
@@ -197,6 +209,10 @@ async function GET_handler(
         // Only the durable event projection supplies authoritative origins.
         ...(recoveredTranscript.source === 'durable-log' ? { messageProvenanceVersion: 1 } : {}),
         flowId: sharedState.flowId || null, // Ensure flowId is included
+        ...(isQuickChatFlowId(sharedState.flowId) && getQuickChatModelId(sharedState.flowSnapshot)
+          ? { quickChatModelId: getQuickChatModelId(sharedState.flowSnapshot) }
+          : {}),
+        ...(sharedState.modelOverrides ? { modelOverrides: sharedState.modelOverrides } : {}),
         ...((sharedState.personaAttribution?.personaId ?? sharedState.personaTargetId)
           ? { personaId: sharedState.personaAttribution?.personaId ?? sharedState.personaTargetId }
           : {}),
@@ -322,6 +338,9 @@ async function PATCH_handler(
   // Build the set of allowed updates from whichever recognized fields are present
   // (flowId and/or requireApproval). Other fields are ignored.
   const allowedUpdates: Partial<SharedState> = {};
+  let requestedQuickChatModelId: string | undefined;
+  let hasModelOverridesUpdate = false;
+  let parsedModelOverrides: ConversationModelOverrides | undefined;
   if ('flowId' in updateData) {
     if (typeof updateData.flowId !== 'string' && updateData.flowId !== null) {
       log.warn('Invalid flowId in PATCH request body', { requestId, conversationId });
@@ -361,9 +380,32 @@ async function PATCH_handler(
     }
     allowedUpdates.title = trimmed;
   }
-  if (Object.keys(allowedUpdates).length === 0) {
+  if ('quickChatModelId' in updateData) {
+    if (typeof updateData.quickChatModelId !== 'string' || !updateData.quickChatModelId.trim()) {
+      log.warn('Invalid quickChatModelId in PATCH request body', { requestId, conversationId });
+      return NextResponse.json({ error: 'quickChatModelId must be a non-empty string' }, { status: 400 });
+    }
+    requestedQuickChatModelId = updateData.quickChatModelId.trim();
+  }
+  if ('modelOverrides' in updateData) {
+    const validated = validateConversationModelOverrides(updateData.modelOverrides);
+    if (!validated.ok) {
+      log.warn('Invalid modelOverrides in PATCH request body', { requestId, conversationId, error: validated.error });
+      return NextResponse.json({ error: validated.error }, { status: 400 });
+    }
+    hasModelOverridesUpdate = true;
+    parsedModelOverrides = validated.value;
+  }
+  const hasQuickChatConfigUpdate = requestedQuickChatModelId !== undefined || hasModelOverridesUpdate;
+  if (Object.keys(allowedUpdates).length === 0 && !hasQuickChatConfigUpdate) {
     log.warn('No updatable fields in PATCH request body', { requestId, conversationId, updateData: JSON.stringify(updateData) });
-    return NextResponse.json({ error: 'No updatable fields provided (flowId, personaTargetId, requireApproval, title)' }, { status: 400 });
+    return NextResponse.json({ error: 'No updatable fields provided (flowId, personaTargetId, requireApproval, title, quickChatModelId, modelOverrides)' }, { status: 400 });
+  }
+  if (hasQuickChatConfigUpdate && !(await isQuickChatEnabled())) {
+    return NextResponse.json(
+      { error: QUICK_CHAT_DISABLED_MESSAGE, code: QUICK_CHAT_DISABLED_CODE },
+      { status: 403 },
+    );
   }
 
 
@@ -371,7 +413,7 @@ async function PATCH_handler(
 
   // Only "Require tool approvals" changed while a run is going: save it into
   // that run now instead of after it ends, so its next batch uses it (#1284, R8).
-  if (Object.keys(allowedUpdates).length === 1 && typeof allowedUpdates.requireApproval === 'boolean'
+  if (Object.keys(allowedUpdates).length === 1 && !hasQuickChatConfigUpdate && typeof allowedUpdates.requireApproval === 'boolean'
     && hasRegisteredRun(conversationId)) {
     try {
       const saved = await saveApprovalSettingDuringRun(conversationId, allowedUpdates.requireApproval,
@@ -402,7 +444,7 @@ async function PATCH_handler(
       if (personaNotLocal) return personaNotLocal;
     }
     if (existingState.personaArchived) {
-      if (Object.keys(allowedUpdates).some((key) => key !== 'title')) {
+      if (hasQuickChatConfigUpdate || Object.keys(allowedUpdates).some((key) => key !== 'title')) {
         return NextResponse.json(
           { error: 'An anonymized Persona archive is read-only except for its title.' },
           { status: 409 },
@@ -418,6 +460,7 @@ async function PATCH_handler(
     if (existingState.personaTargetId) {
       if (
         'flowId' in allowedUpdates
+        || hasQuickChatConfigUpdate
         || ('personaTargetId' in allowedUpdates
           && allowedUpdates.personaTargetId !== existingState.personaTargetId)
       ) {
@@ -455,11 +498,50 @@ async function PATCH_handler(
       allowedUpdates.flowId = '';
     }
 
+    let clearQuickChatCache = false;
+    if (hasQuickChatConfigUpdate) {
+      if (!isQuickChatFlowId(existingState.flowId) || !existingState.flowSnapshot) {
+        return NextResponse.json(
+          { error: 'Model and generation settings can only be changed on a Quick Chat conversation.' },
+          { status: 409 },
+        );
+      }
+      const models = await modelService.loadModels();
+      const targetModelId = requestedQuickChatModelId ?? getQuickChatModelId(existingState.flowSnapshot);
+      const rawTargetModel = targetModelId ? models.find((m) => m.id === targetModelId) : undefined;
+      const materializedTarget = rawTargetModel ? materializeFallbackPolicy(rawTargetModel, models) : undefined;
+      if (requestedQuickChatModelId !== undefined) {
+        if (!materializedTarget) {
+          return NextResponse.json({ error: `Unknown model "${requestedQuickChatModelId}".` }, { status: 400 });
+        }
+        if (materializedTarget.supportsTools === false) {
+          return NextResponse.json(
+            { error: 'Choose an AI that can use connected apps, or connect one on the AI page.' },
+            { status: 400 },
+          );
+        }
+        allowedUpdates.flowSnapshot = withQuickChatModel(existingState.flowSnapshot, materializedTarget.id);
+        clearQuickChatCache = true;
+      }
+      const candidateOverrides = hasModelOverridesUpdate ? parsedModelOverrides : existingState.modelOverrides;
+      allowedUpdates.modelOverrides = sanitizeConversationModelOverrides(candidateOverrides, materializedTarget);
+    }
+
+    if (
+      'flowId' in allowedUpdates
+      && isQuickChatFlowId(existingState.flowId)
+      && !isQuickChatFlowId(allowedUpdates.flowId)
+    ) {
+      allowedUpdates.flowSnapshot = undefined;
+      allowedUpdates.modelOverrides = undefined;
+      clearQuickChatCache = true;
+    }
+
     // 2. Update the state. Settings-only changes (e.g. toggling requireApproval,
-    // or renaming — issue #134) must NOT bump updatedAt — otherwise flipping a
-    // checkbox or editing the title would re-sort the conversation to the top.
-    // Only content/flow changes refresh the timestamp.
-    const SETTINGS_ONLY_FIELDS = new Set(['requireApproval', 'title']);
+    // renaming — issue #134, or adjusting Quick Chat model/overrides) must NOT
+    // bump updatedAt — otherwise flipping a checkbox or editing the title or
+    // effort would re-sort the conversation to the top.
+    const SETTINGS_ONLY_FIELDS = new Set(['requireApproval', 'title', 'modelOverrides', 'flowSnapshot']);
     const isSettingsOnly = Object.keys(allowedUpdates).every(k => SETTINGS_ONLY_FIELDS.has(k));
     const nextUpdatedAt = isSettingsOnly ? existingState.updatedAt : Date.now();
 
@@ -501,9 +583,22 @@ async function PATCH_handler(
          log.debug(`Updated conversation state in memory`, { requestId, conversationId });
       }
     }
+    if (clearQuickChatCache) {
+      FlowExecutor.clearFlowCache(quickChatFlowId(conversationId));
+    }
 
-    // 5. Return updated summary
-    return NextResponse.json(conversationSummaryOf(conversationId, updatedState), { status: 200 });
+    // 5. Return updated summary (including quick-chat model/overrides when applicable)
+    const quickChatModelId = isQuickChatFlowId(updatedState.flowId)
+      ? getQuickChatModelId(updatedState.flowSnapshot)
+      : undefined;
+    return NextResponse.json(
+      {
+        ...conversationSummaryOf(conversationId, updatedState),
+        ...(quickChatModelId ? { quickChatModelId } : {}),
+        ...(updatedState.modelOverrides ? { modelOverrides: updatedState.modelOverrides } : {}),
+      },
+      { status: 200 },
+    );
 
     } catch (error) {
 

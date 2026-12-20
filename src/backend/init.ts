@@ -165,24 +165,35 @@ function registerProcessShutdownHooks(): void {
   // SIGHUP is not deliverable on every platform; arming it is best-effort.
   if (process.platform !== 'win32') signals.push('SIGHUP');
 
+  const stop = (reason: string) => {
+    log.info(`Received ${reason}; tearing down MCP servers before exit`);
+    const timeout = new Promise<void>(resolve => {
+      const timer = setTimeout(() => {
+        log.warn(`Shutdown exceeded ${SHUTDOWN_TIMEOUT_MS}ms; exiting anyway`);
+        resolve();
+      }, SHUTDOWN_TIMEOUT_MS);
+      timer.unref?.();
+    });
+    void Promise.race([shutdownBackendServices(reason), timeout]).finally(() => {
+      process.exit(0);
+    });
+  };
+
   for (const signal of signals) {
     try {
-      process.once(signal, () => {
-        log.info(`Received ${signal}; tearing down MCP servers before exit`);
-        const timeout = new Promise<void>(resolve => {
-          const timer = setTimeout(() => {
-            log.warn(`Shutdown exceeded ${SHUTDOWN_TIMEOUT_MS}ms; exiting anyway`);
-            resolve();
-          }, SHUTDOWN_TIMEOUT_MS);
-          timer.unref?.();
-        });
-        void Promise.race([shutdownBackendServices(signal), timeout]).finally(() => {
-          process.exit(0);
-        });
-      });
+      process.once(signal, () => stop(signal));
     } catch (error) {
       log.debug(`Could not arm ${signal} shutdown hook:`, error);
     }
+  }
+  // The desktop app asks through the launcher's message channel, because Windows
+  // ends a process at once when it is sent SIGTERM. A channel that closes means
+  // the app itself is gone.
+  if (process.env.FLUJO_DESKTOP) {
+    process.on('message', (message: { type?: unknown } | null) => {
+      if (message?.type === 'flujo:stop') stop('a stop request from the desktop app');
+    });
+    process.once('disconnect', () => stop('the end of the desktop app'));
   }
   log.info(`Armed process shutdown hooks (${signals.join(', ')})`);
 }

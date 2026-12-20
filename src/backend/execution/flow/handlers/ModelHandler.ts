@@ -36,6 +36,7 @@ import OpenAI from 'openai';
 import { modelService } from '@/backend/services/model';
 import { assertCatalogAdmissionCurrent, assertModelCatalogLeaseOwned, withModelCatalogLease, type ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
 import { hydrateRunResourceMedia } from '@/backend/services/model/mediaHandoff';
+import { loadCallModel, loadCallModelFacts } from './callModel';
 import { resolveEffectiveMaxTurns } from './maxTurns';
 import { internalOutputCap, resolveOutputCap } from './maxTokens';
 import {
@@ -49,8 +50,6 @@ import {
   requestTemperature,
   resolveModelAdapter,
   supportsLocalModelAuth,
-  type ModelAdapter,
-  type ModelProvider,
 } from '@/shared/types/model/provider';
 import { getCompletionAdapter } from '@/backend/services/model/adapters';
 import { OpenAiUsageLike } from '@/backend/services/model/adapters/openaiUsage';
@@ -244,39 +243,13 @@ export class ModelHandler {
     };
 
     // Fetch model information for display name (and the model's own maxTurns / maxTokens caps)
-    let modelTechnicalName = '';
-    let modelMaxTurns: number | undefined;
-    let modelMaxTokens: number | undefined;
-    let modelReasoningEffort: Model['reasoningEffort'];
-    let modelIsFallbackPolicy = false;
-    let modelAdapter: ModelAdapter | undefined;
-    let modelContextWindow: number | undefined;
-    let modelCompactionThreshold: number | undefined;
-    let modelCompactionThresholdPercent: number | undefined;
-    let modelCompactionProvider: ModelProvider | undefined;
-    let modelSummaryParameters: string[] | undefined;
     const nodeDisplayName = nodeName;
-    try {
-      const model = input.modelCatalogAdmission?.model ?? await modelService.getModel(modelId);
-      if (model) {
-        modelTechnicalName = model.name;
-        modelMaxTurns = model.maxTurns;
-        modelMaxTokens = model.maxTokens;
-        modelIsFallbackPolicy = Boolean(model.fallbackPolicy);
-        modelAdapter = resolveModelAdapter(model.provider, model.adapter);
-        modelReasoningEffort = model.reasoningEffort;
-        modelContextWindow = model.contextWindow;
-        modelCompactionThreshold = model.compactionThreshold;
-        modelCompactionThresholdPercent = model.compactionThresholdPercent;
-        modelCompactionProvider = model.provider;
-        // These routes already have intrinsic structured-summary support. Keep
-        // their persisted projection identity stable when refreshing metadata.
-        modelSummaryParameters = model.adapter === 'codex-cli' || (model.provider === 'openrouter' && model.name === 'openrouter/free')
-          ? undefined : model.supportedParameters;
-      }
-    } catch (error) {
-      log.warn(`Failed to fetch model information for prefix: ${error instanceof Error ? error.message : String(error)}`);
-    }
+    const {
+      technicalName: modelTechnicalName, maxTurns: modelMaxTurns, maxTokens: modelMaxTokens, reasoningEffort: modelReasoningEffort,
+      isFallbackPolicy: modelIsFallbackPolicy, adapter: modelAdapter, contextWindow: modelContextWindow,
+      compactionThreshold: modelCompactionThreshold, compactionThresholdPercent: modelCompactionThresholdPercent,
+      provider: modelCompactionProvider, summaryParameters: modelSummaryParameters,
+    } = await loadCallModelFacts(modelId, input);
     if (!input.nativeOriginalHost && (input.personaAttribution || input.executionExtensionContext)) {
       input = { ...input, nativeOriginalHost: await createProcessNativeOriginalHost({ authority: input.executionAuthority,
         context: input.executionExtensionContext,
@@ -432,6 +405,7 @@ export class ModelHandler {
       maxTokens: effectiveMaxTokens,
       ...(outputCapIsDefault ? { outputCapIsDefault } : {}),
       temperatureOverride: input.temperatureOverride,
+      modelOverrides: input.modelOverrides,
       requestToolApproval,
       onTranscriptMessage,
       steering,
@@ -592,7 +566,7 @@ export class ModelHandler {
         assertNativeOriginalExecutionContext(opts.nativeOriginalProcessHost, opts.executionExtensionContext);
       }
       // Get the model
-      const model = opts?.modelCatalogAdmission?.model ?? await modelService.getModel(modelId);
+      const model = await loadCallModel(modelId, opts);
       await assertFlowExecutionCurrent(opts?.durableContext ?? {});
       // Native adapters require a trusted, verified restriction profile. Claude
       // and Antigravity remain excluded from authenticated private execution.
@@ -1006,6 +980,7 @@ export class ModelHandler {
               temperatureOverride: opts?.temperatureOverride !== undefined
                 ? normalizeModelTemperature(opts.temperatureOverride, model.provider, model.adapter, model.name)
                 : undefined,
+              modelOverrides: opts?.modelOverrides,
               onRoutingModel: async (member: Model) => {
                 routingModel = member;
                 opts?.onModelRouted?.(member.id);

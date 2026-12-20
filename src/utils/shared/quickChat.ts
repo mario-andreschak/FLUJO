@@ -95,6 +95,35 @@ export function isQuickChatFlowId(flowId: string | null | undefined): boolean {
   return typeof flowId === 'string' && flowId.startsWith('quickchat-');
 }
 
+/** Return the bound model id of a Quick-Chat snapshot's process node, if present. */
+export function getQuickChatModelId(flow: Flow | null | undefined): string | undefined {
+  if (!flow || !Array.isArray(flow.nodes)) return undefined;
+  const processNode = flow.nodes.find((node) => node.type === 'process');
+  const boundModel = processNode?.data?.properties?.boundModel;
+  return typeof boundModel === 'string' && boundModel.trim() ? boundModel : undefined;
+}
+
+/** Return a cloned Quick-Chat snapshot with its process node rebound to `modelId`. */
+export function withQuickChatModel(flow: Flow, modelId: string): Flow {
+  return {
+    ...flow,
+    nodes: flow.nodes.map((node) =>
+      node.type === 'process'
+        ? {
+            ...node,
+            data: {
+              ...node.data,
+              properties: {
+                ...(node.data?.properties ?? {}),
+                boundModel: modelId,
+              },
+            },
+          }
+        : node,
+    ),
+  };
+}
+
 /** Resolve a model reference the same way the compiler does: id, then displayName, then name. */
 function resolveModelId(
   ref: string,

@@ -46,7 +46,7 @@ const OPTIONS: Array<{
 
 interface RuntimeExposure {
   active: ExposureMode;
-  installMode: 'git' | 'container' | 'npm';
+  installMode: 'git' | 'container' | 'npm' | 'desktop';
 }
 
 function isExposureMode(value: unknown): value is ExposureMode {

@@ -179,6 +179,12 @@ export default defineConfig([
     },
   },
   {
+    files: ['src/**/*.{js,jsx,ts,tsx}'],
+    rules: {
+      'flujo/no-endless-file-copy': 'error',
+    },
+  },
+  {
     // Antigravity is reached only through the official agy (#1478, Antigravity terms section 6).
     files: ['src/**/*.{js,jsx,ts,tsx}', 'bin/**/*.{js,cjs,mjs}'],
     plugins: { flujo },

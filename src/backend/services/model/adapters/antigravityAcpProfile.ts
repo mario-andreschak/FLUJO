@@ -5,6 +5,7 @@ import { promises as fs } from 'node:fs';
 import { createLogger } from '@/utils/logger';
 import { getDataDir } from '@/utils/paths';
 import { getWorkspaceDbDir, getWorkspacesDir, isValidWorkspaceName } from '@/utils/workspace';
+import { copyChangingFile } from '@/utils/copyChangingFile';
 import { processAlive } from '@/utils/process/processAlive';
 import { antigravityProblem, runtimeProblem } from './antigravityAcpErrors';
 
@@ -346,7 +347,7 @@ const refusedFolder = (profile: AntigravityProfile): string => path.join(profile
 export async function keepRefusedAgySession(profile: AntigravityProfile, sessionId: string): Promise<void> {
   if (!SESSION_ID.test(sessionId)) return;
   await fs.mkdir(refusedFolder(profile), { recursive: true, mode: 0o700 });
-  await Promise.all(['.db', '.db-wal', '.db-shm'].map(ending => fs.copyFile(
+  await Promise.all(['.db', '.db-wal', '.db-shm'].map(ending => copyChangingFile(
     path.join(profile.geminiDir, 'antigravity-cli', 'conversations', `${sessionId}${ending}`),
     path.join(refusedFolder(profile), `${sessionId}${ending}`),
   ).catch(error => { if (error.code !== 'ENOENT') throw error; })));

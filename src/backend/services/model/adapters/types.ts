@@ -1,3 +1,4 @@
+import type { ConversationModelOverrides } from '@/shared/types/model/overrides';
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
 import OpenAI from 'openai';
 import { ModelTurnArchiveMemoryError } from '@/backend/execution/flow/modelTurnArchiveWriteBudget';
@@ -115,6 +116,8 @@ export interface CompletionInput {
   readOnlyAssessment?: boolean;
   directCompletion?: boolean;
   temperatureOverride?: number;
+  /** Per-conversation generation overrides (Quick Chat composer controls). */
+  modelOverrides?: ConversationModelOverrides;
   /** OpenRouter recovery after a reasoning-only length stop. Request visible
    * output within the same cap; never changes the model or saved settings. */
   disableReasoningForRecovery?: boolean;

@@ -17,8 +17,9 @@ jest.mock('crypto', () => ({
   randomUUID: () => randomUUIDMock(),
 }));
 
+const installModeMock = jest.fn(() => 'git');
 jest.mock('@/utils/paths', () => ({
-  getInstallMode: () => 'git',
+  getInstallMode: () => installModeMock(),
 }));
 
 import { StorageKey } from '@/shared/types/storage';
@@ -84,6 +85,13 @@ describe('anonymous daily activity telemetry', () => {
       platform: process.platform,
       installMethod: 'git',
     });
+  });
+
+  it('counts the desktop app as the npm package it carries, which the collector accepts', async () => {
+    installModeMock.mockReturnValueOnce('desktop');
+    await checkDailyActivity(new Date('2026-07-29T12:00:00.000Z'));
+    const payload = JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body);
+    expect(payload.installMethod).toBe('npm');
   });
 
   it('rotates the anonymous id on the next UTC day', async () => {

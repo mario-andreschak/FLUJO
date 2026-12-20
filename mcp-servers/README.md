@@ -191,7 +191,7 @@ Filesystem resource reads re-check confinement against current roots. The touche
 
 ## Shutdown and troubleshooting
 
-Closing the MCP client closes the stdio transport. Signal handlers close the server, and the bash package terminates active process trees using Windows `taskkill /T /F` or POSIX process-group `SIGTERM` with `SIGKILL` escalation.
+Closing the MCP client closes the stdio transport. Signal handlers close the server, and the bash package ends active commands together with every program they started: through the process group on Linux and macOS (`SIGTERM`, then `SIGKILL`). On Windows each command carries a mark in its environment (`FLUJO_COMMAND`) that its programs inherit; the server runs `taskkill /T /F` and then ends every program with that mark, including ones whose parent is already gone (Git Bash, `start /b`, `Start-Process`). The same happens on `kill`, when a command hits its time limit and when a chat is stopped. A command started with `detached` outlives its chat but not the server. What a command that already finished left running is ended only by `kill`.
 
 If a built-in server cannot connect:
 

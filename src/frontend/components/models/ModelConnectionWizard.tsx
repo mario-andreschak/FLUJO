@@ -93,7 +93,7 @@ function antigravityAccountBlocker(t: Translator, check: AntigravityAccountCheck
 
 interface SetupHost {
   platform: string;
-  installMode: 'git' | 'container' | 'npm';
+  installMode: 'git' | 'container' | 'npm' | 'desktop';
   oneClickInstall: boolean;
   codex?: { bundled: boolean; loginCommand?: string };
 }
