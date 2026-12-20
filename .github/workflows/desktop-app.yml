@@ -215,7 +215,7 @@ jobs:
   report:
     name: Open an issue when an app is missing
     needs: [app, keep-links, publish]
-    if: ${{ always() && github.repository == 'mario-andreschak/FLUJO' && startsWith(github.ref, 'refs/tags/v') && join(needs.*.result, ' ') != 'success success success' }}
+    if: ${{ always() && github.repository == 'mario-andreschak/FLUJO' && startsWith(github.ref, 'refs/tags/v') && (needs.app.result != 'success' || needs.keep-links.result != 'success' || needs.publish.result != 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
