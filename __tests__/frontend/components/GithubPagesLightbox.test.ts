@@ -164,6 +164,15 @@ test('installation tabs keep the command and copy payload together', () => {
     const active = element('.tab-panel.active');
     expect(active.getAttribute('data-panel')).toBe(button.getAttribute('data-tab'));
     expect(document.querySelectorAll('.tab-panel.active')).toHaveLength(1);
-    expect(active.querySelector('code')!.textContent).toBe(active.querySelector<HTMLButtonElement>('.copy-btn')!.getAttribute('data-copy'));
+    const copy = active.querySelector<HTMLButtonElement>('.copy-btn');
+    expect(Boolean(copy)).toBe(button.getAttribute('data-tab') !== 'app');
+    if (copy) expect(active.querySelector('code')!.textContent).toBe(copy.getAttribute('data-copy'));
   }
+});
+
+test('the desktop app tab offers every file the release carries', () => {
+  const links = [...document.querySelectorAll<HTMLAnchorElement>('.tab-panel[data-panel="app"] .btn')].map(link => link.href);
+  expect(links).toEqual(['flujo-desktop-setup.exe', 'flujo-desktop-mac-arm64.dmg', 'flujo-desktop-mac-x64.dmg',
+    'flujo-desktop-linux-amd64.deb', 'flujo-desktop-linux-x86_64.AppImage']
+    .map(file => `https://github.com/mario-andreschak/FLUJO/releases/latest/download/${file}`));
 });

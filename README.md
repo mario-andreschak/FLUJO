@@ -31,7 +31,9 @@ Your workspace is stored on your computer. Cloud models and connected services r
 
 ## Quick install
 
-The installers set up FLUJO and useful tool runtimes such as Git, Node.js, Python, uv and ripgrep. They download dependencies and need an internet connection. On Windows, FLUJO comes ready-made: nothing is built on your computer.
+**Desktop app**, with its own window, desktop icon and a symbol next to the clock: [Windows](https://github.com/mario-andreschak/FLUJO/releases/latest/download/flujo-desktop-setup.exe) · [Mac with Apple chip](https://github.com/mario-andreschak/FLUJO/releases/latest/download/flujo-desktop-mac-arm64.dmg) · [Mac with Intel processor](https://github.com/mario-andreschak/FLUJO/releases/latest/download/flujo-desktop-mac-x64.dmg) · [Ubuntu/Debian](https://github.com/mario-andreschak/FLUJO/releases/latest/download/flujo-desktop-linux-amd64.deb) · [other Linux](https://github.com/mario-andreschak/FLUJO/releases/latest/download/flujo-desktop-linux-x86_64.AppImage). [What to expect at the first start](docs/start-here/desktop.md).
+
+**FLUJO in your browser:** the installers below set up FLUJO and useful tool runtimes such as Git, Node.js, Python, uv and ripgrep. They download dependencies and need an internet connection. On Windows, FLUJO comes ready-made: nothing is built on your computer.
 
 **Windows installer:** [Download the latest flujo-setup.exe](https://github.com/mario-andreschak/FLUJO/releases/latest/download/flujo-setup.exe).
 
@@ -55,7 +57,7 @@ npx flujo-ai@latest
 
 Open [localhost:4200](http://localhost:4200) and keep the FLUJO server running. Some connected tools need additional runtimes or credentials. The Windows installers install a released version; the Linux/macOS shell installer builds the development branch by default.
 
-[All installation choices](docs/start-here/install.md) · [Windows](docs/start-here/windows.md) · [Linux/macOS](docs/start-here/unix.md) · [npm](docs/start-here/npm.md) · [Docker](docs/start-here/docker.md) · [Build from source](docs/start-here/source.md)
+[All installation choices](docs/start-here/install.md) · [Desktop app](docs/start-here/desktop.md) · [Windows](docs/start-here/windows.md) · [Linux/macOS](docs/start-here/unix.md) · [npm](docs/start-here/npm.md) · [Docker](docs/start-here/docker.md) · [Build from source](docs/start-here/source.md)
 
 <a id="-key-features"></a>
 

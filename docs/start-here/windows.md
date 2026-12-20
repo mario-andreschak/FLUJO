@@ -8,6 +8,8 @@ or run the same installer from PowerShell:
 irm https://raw.githubusercontent.com/mario-andreschak/FLUJO/main/scripts/install.ps1 | iex
 ```
 
+Prefer an app with its own window and desktop icon? Take the [desktop app](desktop.md); it uses the same data.
+
 Both install the ready-made FLUJO package (`flujo-ai` from npm). Nothing is
 built on your computer. A versioned `flujo-setup.exe` installs its own release;
 the PowerShell command installs the latest release. The installer also sets up
