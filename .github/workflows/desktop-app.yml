@@ -200,7 +200,7 @@ jobs:
           set -euo pipefail
           mkdir -p release/apps release/versions
           find apps -type f -name 'flujo-desktop-*' -exec mv -t release/apps {} +
-          find apps -type f -name 'latest*.yml' -exec mv -f -t release/versions {} +
+          find apps -type f -name 'latest*.yml' -exec mv -f -t release/versions {} \;
           (cd release/apps && sha256sum -- * > ../versions/desktop-SHA256SUMS)
           ls -lR release
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
