@@ -26,6 +26,8 @@ function scopeSummary(scopes: readonly FleetScope[], t: ReturnType<typeof useI18
 export default function ScopeEditor({ machine, actions, onSaved }: ScopeEditorProps) {
   const { t } = useI18n();
   const [chosen, setChosen] = useState<FleetScope[] | null>(null);
+  const [saved, setSaved] = useState<FleetScope[] | null>(null);
+  const granted = saved ?? machine.scopesGranted;
   const [problem, setProblem] = useState<FleetProblem | null>(null);
   const titleId = useId();
   const key = `${machine.machineId}:scopes`;
@@ -33,7 +35,7 @@ export default function ScopeEditor({ machine, actions, onSaved }: ScopeEditorPr
 
   const toggle = (scope: FleetScope, on: boolean) => {
     setChosen((current) => {
-      const next = new Set(current ?? machine.scopesGranted);
+      const next = new Set(current ?? granted);
       if (on) next.add(scope);
       else next.delete(scope);
       return FLEET_SCOPES.filter((entry) => next.has(entry));
@@ -48,6 +50,7 @@ export default function ScopeEditor({ machine, actions, onSaved }: ScopeEditorPr
       setProblem(result.problem);
       return;
     }
+    setSaved(chosen);
     setChosen(null);
     onSaved(t('fleet.scopes.saved', { name: machine.name }));
   };
@@ -57,13 +60,13 @@ export default function ScopeEditor({ machine, actions, onSaved }: ScopeEditorPr
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
         <Typography id={titleId} variant="subtitle2" sx={{ fontWeight: 760 }}>{t('fleet.scopes.title', { name: machine.name })}</Typography>
         {chosen === null && (
-          <Button size="small" onClick={() => setChosen([...machine.scopesGranted])} sx={{ textTransform: 'none', fontWeight: 650 }}>
+          <Button size="small" onClick={() => setChosen([...granted])} sx={{ textTransform: 'none', fontWeight: 650 }}>
             {t('fleet.scopes.change')}
           </Button>
         )}
       </Stack>
       {chosen === null ? (
-        <Typography variant="body2" color="text.secondary">{scopeSummary(machine.scopesGranted, t)}</Typography>
+        <Typography variant="body2" color="text.secondary">{scopeSummary(granted, t)}</Typography>
       ) : (
         <Stack spacing={1} sx={{ mt: 0.5 }}>
           <Typography variant="caption" color="text.secondary">{t('fleet.scopes.help')}</Typography>
