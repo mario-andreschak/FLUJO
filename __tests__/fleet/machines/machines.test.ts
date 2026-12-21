@@ -57,11 +57,12 @@ jest.mock('@/backend/services/fleet/links', () => ({
 }));
 
 import {
-  createCloudMachine, describeManaged, ensureAwake, listCreations, machineAction, powerEntry, resumeCreations, withoutFleetProblem,
+  createCloudMachine, describeManaged, ensureAwake, listCreations, machineAction, powerEntry, renewMachine, restoreMachine, resumeCreations,
+  withoutFleetProblem,
 } from '@/backend/services/fleet/machines';
 import { recentFleetEvents, subscribeFleetEvents } from '@/backend/services/fleet/events';
 import { FleetError } from '@/backend/services/fleet/errors';
-import { waitUntil } from '../../helpers/waitFor';
+import { nextTurn, waitUntil } from '../../helpers/waitFor';
 import { forgetLoadedIdentity, getThisMachine } from '@/backend/services/fleet/identity';
 import { openFleetSecret, sealFleetSecret } from '@/backend/services/fleet/sealing';
 
@@ -196,10 +197,10 @@ test('a refusal while making removes what was made and keeps the provider\'s wor
   expect(mockLinkWithInvite).not.toHaveBeenCalled();
 });
 
-test('a machine that never answers fails with its last output, is removed, and the parts left are named when removal fails', async () => {
+test('a machine that never answers fails with its last output, is removed, and the parts left are named when removal is refused', async () => {
   mockAdapter.bootTimeoutMs = 1;
   mockAdapter.create.mockResolvedValue({ ref: refFor('k'), address: 'http://127.0.0.1:9' });
-  mockAdapter.cleanup.mockRejectedValue(FleetError.of('PROVIDER_UNAVAILABLE', 'api.runpod.io did not answer.'));
+  mockAdapter.cleanup.mockRejectedValue(FleetError.of('PROVIDER_REFUSED', 'RunPod refused to delete the pod.'));
   const { creationId } = await createCloudMachine(request);
   await settled(creationId);
   const [creation] = await listCreations();
@@ -207,6 +208,21 @@ test('a machine that never answers fails with its last output, is removed, and t
   expect(creation.problem).toMatchObject({
     code: 'MACHINE_BOOT_FAILED', detail: expect.stringContaining('out of memory'), action: expect.stringContaining('pod: pod-1'),
   });
+});
+
+test('when removing a failed machine cannot reach the provider, the next sweep removes it', async () => {
+  mockAdapter.bootTimeoutMs = 1;
+  mockAdapter.create.mockResolvedValue({ ref: refFor('k'), address: 'http://127.0.0.1:9' });
+  mockAdapter.cleanup.mockRejectedValueOnce(FleetError.of('PROVIDER_UNAVAILABLE', 'api.runpod.io did not answer.'));
+  await createCloudMachine(request);
+  await waitUntil(async () => (await listCreations())[0]?.problem?.action?.includes('tries again every minute') === true, { waitingFor: 'the removal to wait for the provider' });
+  expect((await listCreations())[0]).toMatchObject({ state: 'cleaning-up', problem: { code: 'MACHINE_BOOT_FAILED', action: expect.stringContaining('pod: pod-1') } });
+  await waitUntil(async () => {
+    await resumeCreations();
+    return (await listCreations())[0].state === 'cleaned-up';
+  }, { waitingFor: 'the sweep to remove the machine' });
+  expect(mockAdapter.cleanup).toHaveBeenCalledTimes(2);
+  expect((await listCreations())[0].problem).toMatchObject({ code: 'MACHINE_BOOT_FAILED', action: 'Try again. If it happens again, pick a bigger size or another region.' });
 });
 
 test('the chosen items are copied after linking, with copy.ts\'s own request shape', async () => {
@@ -368,6 +384,50 @@ describe('after FLUJO restarts', () => {
     expect(mockAdapter.cleanup).toHaveBeenCalled();
     expect((await listCreations())[0].state).toBe('cleaned-up');
   });
+
+  test('a removal that cannot reach the provider is tried again on every sweep until it is done, and told once', async () => {
+    await writeJournal({ creationId: 'create_wait', step: 'boot', ref: refFor('rkey123456'), address, joinExpiresAt: new Date(Date.now() + 60_000).toISOString(), calls: [{ key: 'create-pod', state: 'done', at: 'x' }] });
+    mockAdapter.cleanup.mockRejectedValue(FleetError.of('PROVIDER_UNAVAILABLE', 'api.runpod.io did not answer.'));
+    const told = () => recentFleetEvents(500).filter((event) => event.creationId === 'create_wait' && event.text.includes('failed for now')).length;
+    expect(await resumeCreations()).toBe(false);
+    expect(await resumeCreations()).toBe(false);
+    expect(mockAdapter.cleanup).toHaveBeenCalledTimes(2);
+    expect(told()).toBe(1);
+    const [waiting] = await listCreations();
+    expect(waiting).toMatchObject({
+      state: 'cleaning-up',
+      problem: { message: expect.stringContaining('closed while the machine was being made'), detail: expect.stringContaining('did not answer'), action: expect.stringContaining('tries again every minute') },
+    });
+    expect(waiting.problem?.action).toContain('pod: pod-1');
+    mockAdapter.cleanup.mockResolvedValue(undefined);
+    expect(await resumeCreations()).toBe(true);
+    const [removed] = await listCreations();
+    expect(removed).toMatchObject({ state: 'cleaned-up', problem: { message: expect.stringContaining('closed while the machine was being made') } });
+    expect(removed.problem?.detail).toBeUndefined();
+    expect(await resumeCreations()).toBe(true);
+    expect(mockAdapter.cleanup).toHaveBeenCalledTimes(3);
+  });
+
+  test('a removal that was already waiting before the restart is tried again', async () => {
+    await writeJournal({
+      creationId: 'create_left', state: 'cleaning-up', ref: refFor('rkey123456'), calls: [{ key: 'create-pod', state: 'done', at: 'x' }],
+      problem: { code: 'MACHINE_BOOT_FAILED', message: 'The machine did not answer within 8 minutes.', at: 'x' },
+    });
+    mockAdapter.cleanup.mockRejectedValueOnce(FleetError.of('DOCKER_NOT_RUNNING', 'Docker is not running on this computer.'));
+    expect(await resumeCreations()).toBe(false);
+    expect((await listCreations())[0].state).toBe('cleaning-up');
+    expect(await resumeCreations()).toBe(true);
+    expect((await listCreations())[0]).toMatchObject({ state: 'cleaned-up', problem: { code: 'MACHINE_BOOT_FAILED', message: 'The machine did not answer within 8 minutes.' } });
+  });
+
+  test('a removal the provider refuses for good ends as failed, names what is left, and is not tried again', async () => {
+    await writeJournal({ creationId: 'create_refused', calls: [{ key: 'create-pod', state: 'pending', at: 'x' }], resources: { pod: 'pod-9' } });
+    mockAdapter.cleanup.mockRejectedValue(FleetError.of('PROVIDER_AUTH_REJECTED', 'RunPod refused the API key.'));
+    expect(await resumeCreations()).toBe(true);
+    expect((await listCreations())[0]).toMatchObject({ state: 'failed', problem: { detail: expect.stringContaining('refused the API key'), action: expect.stringContaining('pod: pod-9') } });
+    expect(await resumeCreations()).toBe(true);
+    expect(mockAdapter.cleanup).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('a machine Fleet made', () => {
@@ -450,6 +510,106 @@ describe('a machine Fleet made', () => {
     mockLinks.set('m-seen', { ...(mockLinks.get('m-seen') as FleetLinkRecord), lastSeenAt: new Date().toISOString() });
     await ensureAwake('m-seen');
     expect(mockAdapter.status).not.toHaveBeenCalled();
+  });
+
+  test('a call while the machine restarts waits for the restart instead of going to the stopped machine', async () => {
+    await linked(cloudId, refFor('k'));
+    mockLinks.set(cloudId, { ...(mockLinks.get(cloudId) as FleetLinkRecord), lastSeenAt: new Date().toISOString() });
+    Object.assign(powerEntry(cloudId), { state: 'online', stateAt: 0, statusFailedAt: undefined });
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    mockAdapter.restart.mockImplementation(async (_account: unknown, ref: FleetProviderMachineRef) => { await gate; return { ref, address }; });
+    const restarting = machineAction(cloudId, { action: 'restart' });
+    await waitUntil(() => mockAdapter.restart.mock.calls.length > 0, { waitingFor: 'the restart to reach the provider' });
+    let answered = false;
+    const call = ensureAwake(cloudId).then(() => { answered = true; });
+    for (let turn = 0; turn < 20; turn += 1) await nextTurn();
+    expect(answered).toBe(false);
+    release();
+    await restarting;
+    await call;
+    expect(answered).toBe(true);
+    expect(mockAdapter.status).not.toHaveBeenCalled();
+  });
+
+  test('a machine an action left starting is asked about before a call, even when it answered a moment ago', async () => {
+    await linked('m-left-starting', refFor('k'));
+    mockLinks.set('m-left-starting', { ...(mockLinks.get('m-left-starting') as FleetLinkRecord), lastSeenAt: new Date().toISOString() });
+    Object.assign(powerEntry('m-left-starting'), { state: 'starting', stateAt: 0 });
+    mockAdapter.status.mockResolvedValue({ state: 'online' });
+    await ensureAwake('m-left-starting');
+    expect(mockAdapter.status).toHaveBeenCalledTimes(1);
+    expect(mockAdapter.wake).not.toHaveBeenCalled();
+  });
+
+  test('a renewal that waited behind a sleep leaves the machine asleep', async () => {
+    const startedAt = new Date(Date.now() - 22 * 60 * 60_000).toISOString();
+    await linked('m-renew', { ...refFor('k'), provider: 'modal', power: 'always-on', resources: { ...refFor('k').resources, startedAt } });
+    let running = true;
+    mockAdapter.status.mockImplementation(async () => ({ state: running ? 'online' : 'sleeping' }));
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    mockAdapter.sleep.mockImplementation(async () => { await gate; running = false; });
+    const sleeping = machineAction('m-renew', { action: 'sleep' });
+    await waitUntil(() => mockAdapter.sleep.mock.calls.length > 0, { waitingFor: 'the sleep to reach the provider' });
+    const renewing = renewMachine('m-renew', startedAt);
+    release();
+    await sleeping;
+    expect(await renewing).toBe(false);
+    expect(mockAdapter.restart).not.toHaveBeenCalled();
+    expect(await renewMachine('m-renew', new Date(Date.now() - 23 * 60 * 60_000).toISOString())).toBe(false);
+    expect(mockAdapter.status).toHaveBeenCalledTimes(1);
+  });
+
+  test('a renewal of a sandbox that still runs starts it again with its data', async () => {
+    const startedAt = new Date(Date.now() - 22 * 60 * 60_000).toISOString();
+    await linked(cloudId, { ...refFor('k'), provider: 'modal', power: 'always-on', resources: { ...refFor('k').resources, startedAt } });
+    mockAdapter.status.mockResolvedValue({ state: 'online' });
+    mockAdapter.restart.mockImplementation(async (_account: unknown, ref: FleetProviderMachineRef) => ({ ref: { ...ref, providerMachineId: 'sb-renewed' }, address }));
+    expect(await renewMachine(cloudId, startedAt)).toBe(true);
+    expect((mockAdapter.restart.mock.calls[0][2] as { secrets: Record<string, string> }).secrets).toEqual({ FLUJO_FLEET_SEAL_SECRET: 'seal-'.repeat(9) });
+    expect(mockLinks.get(cloudId)?.managed?.providerMachineId).toBe('sb-renewed');
+  });
+
+  test('an always-on machine its provider ended is started again, but not one a sleep action put to sleep', async () => {
+    await linked(cloudId, { ...refFor('k', 'https://old.modal.host'), power: 'always-on' });
+    Object.assign(powerEntry(cloudId), { state: undefined, stateAt: 0 });
+    mockAdapter.status.mockResolvedValue({ state: 'sleeping' });
+    mockAdapter.wake.mockImplementation(async (_account: unknown, ref: FleetProviderMachineRef) => ({ ref: { ...ref, providerMachineId: 'sb-back' }, address }));
+    expect(await restoreMachine(cloudId)).toBe(true);
+    expect(mockAdapter.wake).toHaveBeenCalledTimes(1);
+    expect(recentFleetEvents(500).some((event) => event.machineId === cloudId && event.text.includes('always on but was not running'))).toBe(true);
+
+    await machineAction(cloudId, { action: 'sleep' });
+    expect(await restoreMachine(cloudId)).toBe(false);
+    expect(mockAdapter.wake).toHaveBeenCalledTimes(1);
+
+    Object.assign(powerEntry(cloudId), { state: 'sleeping', stateAt: 0 });
+    await ensureAwake(cloudId);
+    expect(mockAdapter.wake).toHaveBeenCalledTimes(2);
+    expect(await restoreMachine(cloudId)).toBe(true);
+    expect(mockAdapter.wake).toHaveBeenCalledTimes(3);
+
+    await machineAction(cloudId, { action: 'set-power', power: 'sleep-when-idle' });
+    expect(await restoreMachine(cloudId)).toBe(false);
+  });
+
+  test('the record of a sleep survives a restart that finds an action left pending', async () => {
+    await linked('m-slept', { ...refFor('k'), power: 'always-on' });
+    type Journal = { before: (key: string) => Promise<void> };
+    mockAdapter.sleep.mockImplementation(async (_account: unknown, _ref: unknown, options: { journal: Journal }) => { await options.journal.before('stop-pod'); });
+    await machineAction('m-slept', { action: 'sleep' });
+    const file = path.join(dataDir, 'fleet', 'machines-journal.json');
+    const journal = JSON.parse(await fs.readFile(file, 'utf8'));
+    journal.machines[0].pending = { action: 'sleep', calls: [{ key: 'stop-pod', state: 'pending', at: 'x' }], startedAt: 'x' };
+    await fs.writeFile(file, JSON.stringify(journal), 'utf8');
+    (globalThis as { __flujoFleetActionsResumed?: boolean }).__flujoFleetActionsResumed = false;
+    await resumeCreations();
+    expect(JSON.parse(await fs.readFile(file, 'utf8')).machines[0]).toMatchObject({ sleptAt: expect.any(String) });
+    expect(JSON.parse(await fs.readFile(file, 'utf8')).machines[0].pending).toBeUndefined();
+    mockAdapter.status.mockResolvedValue({ state: 'sleeping' });
+    expect(await restoreMachine('m-slept')).toBe(false);
+    expect(mockAdapter.wake).not.toHaveBeenCalled();
   });
 
   test('an action that waited behind a wake acts on the machine the wake made', async () => {
