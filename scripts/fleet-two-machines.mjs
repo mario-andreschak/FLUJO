@@ -470,6 +470,12 @@ async function teamWithMemberOnB(a, b, idB, modelId) {
   check(`${TEAM.builders[1]}'s part was handed in from B and accepted`, part?.column === 'done', `${part?.status} round ${part?.round ?? 1}`);
   const said = (from, to, text) => team?.messages?.some((message) => message.from === from && message.to === to && message.text === text);
   check(`${TEAM.builders[0]} and ${TEAM.builders[1]} talked across the machines`, said(TEAM.builders[0], TEAM.builders[1], QUESTION) && said(TEAM.builders[1], TEAM.builders[0], ANSWER));
+  if (remote?.childConversationId) {
+    const path = `/chat?conversation=${encodeURIComponent(remote.childConversationId)}`;
+    const opened = await postJson(a, `/api/fleet/machines/${idB}/open`, { path }, { owner: true });
+    check(`"Open chat" for ${TEAM.builders[1]} opens its chat on B`, opened.status === 200 && typeof opened.json?.url === 'string' && opened.json.url.includes('localhost'),
+      `${opened.status} ${opened.json?.problem?.message ?? (opened.json?.url ? 'an address with a one-time ticket' : opened.text.slice(0, 160))}`);
+  }
 }
 
 async function main() {
