@@ -8,14 +8,16 @@ import {
 } from './provider';
 
 /**
- * System default upper bound on agentic turns for self-orchestrating adapters
- * (e.g. the Claude subscription / Agent SDK path). Used when neither the Process
- * node nor the bound model specifies a Max Turns value. Raised to 255 (issue
- * #399) so unattended agentic runs get a generous budget; it stays well above
- * the old hard-coded cap of 30 so existing flows never get a tighter limit.
- * Explicit per-node/per-model overrides always win over this fallback.
+ * A step's tool-round limit, or undefined for none. There is no default: a step
+ * works for as long as it makes progress, for days if it must. Only a limit its
+ * author set on the step or the model counts. Loops without progress are
+ * stopped by the run guard (passes without tool work) and the repeated-call
+ * guard, never by counting rounds.
  */
-export const DEFAULT_AGENTIC_MAX_TURNS = 255;
+export function roundLimit(value: unknown): number | undefined {
+  const limit = typeof value === 'number' ? value : Number.NaN;
+  return Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : undefined;
+}
 
 /**
  * Normalize a candidate max-output-tokens value to a positive integer, or
@@ -115,7 +117,7 @@ export interface Model {
     /**
      * Upper bound on agentic turns for self-orchestrating adapters (e.g. the
      * Claude subscription / Agent SDK path). A Process node can override this
-     * per-node. Unset = the system default (DEFAULT_AGENTIC_MAX_TURNS = 255).
+     * per-node. Unset = no limit.
      */
     maxTurns?: number;
     /**

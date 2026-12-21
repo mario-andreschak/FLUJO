@@ -59,7 +59,6 @@ import { countStepNotice, logLandingMessages, pushStepNotice, turnLimitMessages 
 import { withToolRoundNotice } from './toolRoundNotice';
 import { createRunPassGuard, landAfterRuntimeTurnLimit, landAtRunLimit, stopAtRunLimit } from './runPassGuard';
 import { isMeetingTurnSilent } from '@/backend/execution/flow/handlers/meetingTools';
-import { DEFAULT_AGENTIC_MAX_TURNS } from '@/shared/types/model/model';
 import {
   classifyRecoveryFailure,
   commitRecoveryCheckpoint,
@@ -1141,8 +1140,8 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
               if (capNodeId && !sharedState.forceSummaryTurn && !sharedState.handoffRequested) {
                 const turns = (nodeTurnCounts.get(capNodeId) ?? 0) + 1;
                 nodeTurnCounts.set(capNodeId, turns);
-                const cap = sharedState.turnBudgets?.[capNodeId] ?? DEFAULT_AGENTIC_MAX_TURNS;
-                if (turns >= cap) {
+                const cap = sharedState.turnBudgets?.[capNodeId];
+                if (cap !== undefined && turns >= cap) {
                   log.info(`[#253] Turn budget (${cap}) reached for node ${capNodeId} on conv ${effectiveConvId}; forcing a graceful summary turn instead of executing tools.`);
                   // Answer every still-pending tool call synthetically so the
                   // transcript stays well-formed (unanswered tool_calls 400).

@@ -2,9 +2,10 @@
  * #1701 plan PR 2: run limits land calmly.
  *
  * A hidden cap of 150 loop passes used to count every tool round and end long
- * tool work with an error before the 255-round step budget could land it. The
- * run limit now counts only passes without tool work, grows with the flow, and
- * lands like the step limit: a closing summary and status `capped`.
+ * tool work with an error. The run limit now counts only passes without tool
+ * work, grows with the flow, and lands like the step limit: a closing summary
+ * and status `capped`. A step has no round limit unless its author set one, so
+ * long tool work runs until the model is done.
  *
  * FlowExecutor is stubbed: the start step hands off to the worker; the worker
  * either asks for a tool every turn (long work) or hands off to the reviewer,
@@ -38,6 +39,8 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => {
         const nodeId = sharedState.currentNodeId ?? 'start';
         sharedState.currentNodeId = nodeId;
         if (nodeId === 'start') return { sharedState, action: 'start->worker' };
+        const g = globalThis as any;
+        if (g.__stepLimit !== undefined) sharedState.turnBudgets = { [nodeId]: g.__stepLimit };
         if (sharedState.forceSummaryTurn) {
           sharedState.messages.push({ role: 'assistant', content: 'SUMMARY: done so far, still open, next steps.', id: `s-${call++}`, timestamp: 1, processNodeId: nodeId });
           sharedState.lastResponse = 'SUMMARY: done so far, still open, next steps.';
@@ -51,6 +54,11 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => {
         }
         if ((globalThis as any).__runPassMode === 'pingpong') {
           return { sharedState, action: nodeId === 'worker' ? 'worker->reviewer' : 'reviewer->worker' };
+        }
+        if (g.__roundsUntilDone !== undefined && g.__roundsDone++ >= g.__roundsUntilDone) {
+          sharedState.messages.push({ role: 'assistant', content: 'DONE', id: `d-${call++}`, timestamp: 1, processNodeId: nodeId });
+          sharedState.lastResponse = 'DONE';
+          return { sharedState, action: 'FINAL_RESPONSE' };
         }
         sharedState.messages.push({
           role: 'assistant', content: '', id: `a-${call}`, timestamp: 1, processNodeId: nodeId,
@@ -100,10 +108,13 @@ jest.mock('@/backend/execution/flow/validateFlowForRun', () => ({
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { createRunPassGuard, isRuntimeTurnLimit, runPassLimits, RUN_LIMIT_SUMMARY_INSTRUCTION } from '@/backend/execution/flow/runPassGuard';
-import { DEFAULT_AGENTIC_MAX_TURNS } from '@/shared/types/model/model';
 
-function setMode(next: 'tools' | 'pingpong' | 'runtimeLimit') {
-  (globalThis as any).__runPassMode = next;
+function setMode(next: 'tools' | 'pingpong' | 'runtimeLimit', options: { stepLimit?: number; roundsUntilDone?: number } = {}) {
+  const g = globalThis as any;
+  g.__runPassMode = next;
+  g.__stepLimit = options.stepLimit;
+  g.__roundsUntilDone = options.roundsUntilDone;
+  g.__roundsDone = 0;
 }
 
 beforeEach(() => {
@@ -113,14 +124,21 @@ beforeEach(() => {
 });
 
 describe('run limits land calmly (#1701)', () => {
-  it('long tool work runs past the old 150-pass cap and lands at the step round budget', async () => {
-    setMode('tools');
+  it('long tool work without a limit of its own runs until the model is done', async () => {
+    setMode('tools', { roundsUntilDone: 1_000 });
+    const result = await runFlow({ flowId: flowGraph.id, prompt: 'do the long job', mode: 'ephemeral', source: 'chat' });
+    expect({ status: result.status, reason: result.sharedState.cappedReason, rounds: processToolCallsMock.mock.calls.length })
+      .toEqual({ status: 'completed', reason: undefined, rounds: 1_000 });
+    expect(result.outputText).toBe('DONE');
+  }, 120_000);
+
+  it('a step with a limit its author set lands there with a summary', async () => {
+    setMode('tools', { stepLimit: 40 });
     const result = await runFlow({ flowId: flowGraph.id, prompt: 'do the long job', mode: 'ephemeral', source: 'schedule' });
     expect(result.status).toBe('capped');
     expect(result.sharedState.cappedReason).toBe('maxTurns');
     expect(result.outputText).toBe(SUMMARY);
-    expect(processToolCallsMock.mock.calls.length).toBe(DEFAULT_AGENTIC_MAX_TURNS - 1);
-    expect(processToolCallsMock.mock.calls.length).toBeGreaterThan(200);
+    expect(processToolCallsMock.mock.calls.length).toBe(39);
   }, 60_000);
 
   it('steps that pass the turn back and forth without tools stop at the run limit with a summary', async () => {
@@ -148,10 +166,15 @@ describe('run limits land calmly (#1701)', () => {
 describe('run pass guard', () => {
   const state = { flowSnapshot: flowGraph } as unknown as SharedState;
 
-  it('grows with the flow and with each step round budget', () => {
-    expect(runPassLimits(state)).toEqual({ idle: 70, total: 2 * DEFAULT_AGENTIC_MAX_TURNS + 280 });
+  it('has no total while any step works without a round limit, and grows the idle count with the flow', () => {
+    expect(runPassLimits(state)).toEqual({ idle: 70, total: Number.POSITIVE_INFINITY });
     const bigger = { flowSnapshot: { ...flowGraph, nodes: [...flowGraph.nodes, { id: 'extra', type: 'process', data: { properties: { maxTurns: 900 } } }] } } as unknown as SharedState;
-    expect(runPassLimits(bigger)).toEqual({ idle: 80, total: 2 * DEFAULT_AGENTIC_MAX_TURNS + 900 + 320 });
+    expect(runPassLimits(bigger)).toEqual({ idle: 80, total: Number.POSITIVE_INFINITY });
+  });
+
+  it('adds up the round limits when every step has one', () => {
+    const limited = { flowSnapshot: flowGraph, turnBudgets: { worker: 30, reviewer: 20 } } as unknown as SharedState;
+    expect(runPassLimits(limited)).toEqual({ idle: 70, total: 50 + 280 });
   });
 
   it('never counts passes that ran tools toward the idle limit', () => {
