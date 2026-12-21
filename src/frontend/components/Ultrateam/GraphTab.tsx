@@ -3,10 +3,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Chip, FormControl, IconButton, InputLabel, MenuItem, Paper, Select, Slider, Stack, Tooltip, Typography } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
-import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
 import PauseRoundedIcon from '@mui/icons-material/PauseRounded';
-import ReplayRoundedIcon from '@mui/icons-material/ReplayRounded';
 import { BaseEdge, Handle, Position, ReactFlow, ReactFlowProvider, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { frameLoop } from '@/frontend/hooks/timing';
@@ -117,9 +116,8 @@ function time(at: string): string {
 export const GraphTab: React.FC<{ team: UltrateamView; messages: MessageEvent[]; machines: FleetMachineView[] }> = ({ team, messages, machines }) => {
   const { t } = useI18n();
   const theme = useTheme();
-  const engine = useRef<ReplayEngine | null>(null);
-  engine.current ??= new ReplayEngine(messages.length);
-  const [replay, setReplay] = useState<ReplaySnapshot>(() => engine.current!.snapshot());
+  const [engine] = useState(() => new ReplayEngine(messages.length));
+  const [replay, setReplay] = useState<ReplaySnapshot>(() => engine.snapshot());
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<number>(1);
   const speedRef = useRef(speed);
@@ -128,17 +126,17 @@ export const GraphTab: React.FC<{ team: UltrateamView; messages: MessageEvent[];
 
   useEffect(() => { speedRef.current = speed; }, [speed]);
   // New messages extend the replay; it goes on with them instead of starting over.
-  useEffect(() => { engine.current!.grow(messages.length); }, [messages.length]);
+  useEffect(() => { engine.grow(messages.length); }, [engine, messages.length]);
   useEffect(() => () => loop.current?.stop(), []);
 
   const play = () => {
     if (!messages.length) return;
-    if (engine.current!.snapshot().finished) setReplay(engine.current!.seek(0));
+    if (engine.snapshot().finished) setReplay(engine.seek(0));
     last.current = null;
     loop.current ??= frameLoop((now) => {
       const delta = last.current === null ? 0 : now - last.current;
       last.current = now;
-      const next = engine.current!.advance(delta, speedRef.current);
+      const next = engine.advance(delta, speedRef.current);
       setReplay(next);
       if (next.finished) { setPlaying(false); return false; }
       return true;
@@ -152,7 +150,7 @@ export const GraphTab: React.FC<{ team: UltrateamView; messages: MessageEvent[];
   };
   const seek = (index: number) => {
     last.current = null;
-    setReplay(engine.current!.seek(index));
+    setReplay(engine.seek(index));
   };
 
   const memberNames = useMemo(() => team.members.map((member) => member.name), [team.members]);
@@ -191,8 +189,8 @@ export const GraphTab: React.FC<{ team: UltrateamView; messages: MessageEvent[];
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mt: 1 }}>
             {playing
               ? <Tooltip title={t('ultrateam.graph.pause')}><IconButton aria-label={t('ultrateam.graph.pause')} onClick={pause}><PauseRoundedIcon /></IconButton></Tooltip>
-              : <Tooltip title={t('ultrateam.graph.play')}><IconButton aria-label={t('ultrateam.graph.play')} onClick={play}><PlayArrowRoundedIcon /></IconButton></Tooltip>}
-            <Tooltip title={t('ultrateam.graph.restart')}><IconButton aria-label={t('ultrateam.graph.restart')} onClick={() => seek(0)}><ReplayRoundedIcon /></IconButton></Tooltip>
+              : <Tooltip title={t('ultrateam.graph.play')}><IconButton aria-label={t('ultrateam.graph.play')} onClick={play}><ActionIcon.Run /></IconButton></Tooltip>}
+            <Tooltip title={t('ultrateam.graph.restart')}><IconButton aria-label={t('ultrateam.graph.restart')} onClick={() => seek(0)}><ActionIcon.Restart /></IconButton></Tooltip>
             <Slider size="small" aria-label={t('ultrateam.graph.seek')} min={1} max={Math.max(1, messages.length)} step={1} value={Math.min(replay.index + 1, messages.length)}
               onChange={(_event, value) => seek((Array.isArray(value) ? value[0] : value) - 1)} sx={{ flex: 1, mx: 1 }} />
             <FormControl size="small" sx={{ minWidth: 96 }}>

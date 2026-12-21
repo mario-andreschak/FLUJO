@@ -8,7 +8,7 @@ import type { FlowRunInput } from '@/backend/execution/flow/runFlowContract';
 
 function install(sharedState: SharedState, input: Partial<FlowRunInput>) {
   return installRunInputs({
-    sharedState, input: { flowId: 'flow-1', messages: [], ...input } as FlowRunInput, effectiveConvId: sharedState.conversationId,
+    sharedState, input: { flowId: 'flow-1', messages: [], ...input } as FlowRunInput, effectiveConvId: sharedState.conversationId ?? 'child-1',
     flujodebug: false, userTurn: true, ephemeral: false, requireApproval: undefined, resumingPausedLogicalRun: false,
     resetPersonaPromptPrefix: false, personaInstructionContext: undefined, personaCoreAppRefs: undefined,
   });
