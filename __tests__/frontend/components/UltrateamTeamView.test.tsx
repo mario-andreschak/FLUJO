@@ -1,0 +1,220 @@
+/**
+ * The whole team (#1870, #1880, #1889): Members with Replace, the board, the messages, and the graph's replay;
+ * the chat's team header and the Waves panel say when a team cannot be read.
+ */
+import React from 'react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { translate } from '@/frontend/i18n/core';
+import type { UltrateamEvent, UltrateamView } from '@/shared/types/ultrateam';
+
+jest.mock('@/frontend/contexts/I18nContext', () => ({ useI18n: () => ({
+  t: (key: never, values?: Record<string, string | number>) => translate('en', key, values), locale: 'en',
+}) }));
+
+type EdgeView = React.ComponentType<Record<string, unknown>>;
+jest.mock('@xyflow/react', () => ({
+  ReactFlowProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  ReactFlow: ({ nodes, edges, edgeTypes }: { nodes: Array<{ id: string; type: string; data: { label: string; active?: boolean } }>; edges: Array<{ id: string; type: string; data: unknown }>; edgeTypes: Record<string, EdgeView> }) => (
+    <div data-testid="graph">
+      {nodes.map((node) => <div key={node.id} data-node={node.id} data-type={node.type} data-active={String(Boolean(node.data.active))}>{node.data.label}</div>)}
+      <svg>{edges.map((edge) => { const View = edgeTypes[edge.type]; return <View key={edge.id} id={edge.id} sourceX={0} sourceY={0} targetX={100} targetY={0} data={edge.data} />; })}</svg>
+    </div>
+  ),
+  BaseEdge: ({ id }: { id: string }) => <path data-edge={id} />,
+  Handle: () => null,
+  Position: { Top: 'top', Bottom: 'bottom' },
+}));
+
+import { UltrateamTeamView } from '@/frontend/components/Ultrateam/UltrateamTeamView';
+import { GraphTab } from '@/frontend/components/Ultrateam/GraphTab';
+import { messagesOf, type MessageEvent } from '@/frontend/components/Ultrateam/replay';
+import UltrateamCard from '@/frontend/components/Chat/UltrateamCard';
+import ChatTeamsPanel from '@/frontend/components/Waves/ChatTeamsPanel';
+
+const TEAM = 'team-k1-0123abcd';
+
+function teamView(change: Partial<UltrateamView> = {}): UltrateamView {
+  return {
+    teamId: TEAM, conversationId: 'chat-1', goal: 'Write a short guide', title: 'Guide team', status: 'working', createdAt: 1,
+    members: [
+      { name: 'boss', role: 'lead', state: 'waiting', childConversationId: 'c-boss', turns: 3, unread: 0, model: 'smart' },
+      { name: 'ana', role: 'builder', state: 'failed', childConversationId: 'c-ana', turns: 4, unread: 0, failures: 3, lastError: 'The model provider is down.', formerOccupants: [{ childConversationId: 'old', reason: 'failed', turns: 3, at: 1 }] },
+      { name: 'bea', role: 'builder', state: 'working', childConversationId: 'c-bea', turns: 1, unread: 0, effort: 'high' },
+      { name: 'rita', role: 'reviewer', state: 'waiting', childConversationId: 'c-rita', turns: 0, unread: 0 },
+    ],
+    tasks: [
+      { taskId: 'part-1', title: 'Write part one', assignee: 'ana', reviewer: 'rita', status: 'running', column: 'doing', problem: 'Explain the setup.', acceptance: 'Readers can follow it.', checklistItems: [{ content: 'Draft', status: 'completed' }] },
+      { taskId: 'part-2', title: 'Write part two', assignee: 'bea', reviewer: 'rita', status: 'accepted', column: 'done' },
+    ],
+    messages: [],
+    ...change,
+  } as UltrateamView;
+}
+
+const message = (n: number, from: string, to: string, text: string, audience: 'direct' | 'team' = 'direct'): MessageEvent => ({
+  topic: 'message', type: 'message_sent', messageId: `m${n}`, from, to, audience, text, at: `2026-12-20T10:00:0${n}Z`, kind: 'progress',
+} as MessageEvent);
+
+const history: UltrateamEvent[] = [
+  message(1, 'boss', 'ana', 'Please write part one.'),
+  message(2, 'ana', 'boss', 'Part one is ready for review.'),
+  { ...message(3, 'boss', 'ana', 'Thanks, everyone.', 'team'), groupId: 'g1' } as MessageEvent,
+  { ...message(4, 'boss', 'bea', 'Thanks, everyone.', 'team'), groupId: 'g1' } as MessageEvent,
+];
+
+type Route = (init?: RequestInit) => { status?: number; body: unknown };
+let routes: Record<string, Route>;
+const calls: Array<{ url: string; init?: RequestInit }> = [];
+
+beforeEach(() => {
+  calls.length = 0;
+  routes = {
+    [`/api/ultrateam/${TEAM}`]: (init) => ({ body: { team: init?.method === 'PATCH' ? teamView({ members: teamView().members.map((member) => member.name === 'ana' ? { ...member, state: 'waiting', lastError: undefined } : member) }) : teamView() } }),
+    [`/api/ultrateam/${TEAM}/events`]: () => ({ body: { events: history, cursor: 'ue1:end', more: false } }),
+    '/api/fleet': () => ({ status: 404, body: { error: 'Not found' } }),
+    '/api/ultrateam/models': () => ({ body: { models: [{ id: 'smart', name: 'Smart', efforts: ['low', 'high'] }, { id: 'fast', name: 'Fast', efforts: [] }] } }),
+    '/api/ultrateam': () => ({ body: { teams: [teamView()] } }),
+  };
+  global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    calls.push({ url, init });
+    const route = routes[url.split('?')[0]];
+    const answer = route ? route(init) : { status: 500, body: { error: `no route ${url}` } };
+    const status = answer.status ?? 200;
+    return { ok: status < 400, status, json: async () => structuredClone(answer.body) } as Response;
+  }) as typeof fetch;
+});
+
+describe('the team view', () => {
+  it('shows members with their AI and last error, and gives a failed member a fresh agent', async () => {
+    render(<UltrateamTeamView teamId={TEAM} />);
+    expect(await screen.findByRole('heading', { name: 'Guide team' })).toBeTruthy();
+    const ana = await screen.findByRole('listitem', { name: 'ana' });
+    expect(within(ana).getByText(/The model provider is down\./)).toBeTruthy();
+    expect(within(ana).getByText(/Failed turns in a row: 3/)).toBeTruthy();
+    expect(within(ana).getByText(/Earlier agents in this seat: 1/)).toBeTruthy();
+    fireEvent.click(within(ana).getByRole('button', { name: 'Replace' }));
+    await waitFor(() => expect(calls.some((call) => call.init?.method === 'PATCH')).toBe(true));
+    const patch = calls.find((call) => call.init?.method === 'PATCH')!;
+    expect(JSON.parse(String(patch.init!.body))).toEqual({ action: 'replace-member', name: 'ana' });
+    await waitFor(() => expect(within(screen.getByRole('listitem', { name: 'ana' })).queryByText(/The model provider is down\./)).toBeNull());
+  });
+
+  it('offers only the efforts the chosen AI supports', async () => {
+    render(<UltrateamTeamView teamId={TEAM} />);
+    const boss = await screen.findByRole('listitem', { name: 'boss' });
+    await waitFor(() => expect(calls.some((call) => call.url.startsWith('/api/ultrateam/models'))).toBe(true));
+    fireEvent.mouseDown(within(boss).getAllByRole('combobox')[1]);
+    const options = await screen.findAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual(['The AI’s own setting', 'low', 'high']);
+    fireEvent.click(screen.getByRole('option', { name: 'high' }));
+    await waitFor(() => expect(calls.some((call) => call.init?.method === 'PATCH')).toBe(true));
+    expect(JSON.parse(String(calls.find((call) => call.init?.method === 'PATCH')!.init!.body))).toEqual({ action: 'set-member', name: 'boss', effort: 'high' });
+  });
+
+  it('switches between Members, Board, Messages and Graph', async () => {
+    render(<UltrateamTeamView teamId={TEAM} />);
+    await screen.findByRole('listitem', { name: 'ana' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Board' }));
+    expect(await screen.findByText('Write part one')).toBeTruthy();
+    expect(screen.getByText('Write part two')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Messages' }));
+    expect(await screen.findByText('Part one is ready for review.')).toBeTruthy();
+    // A message to everyone is shown once, though the board keeps one row per recipient.
+    expect(screen.getAllByText('Thanks, everyone.')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('tab', { name: 'Graph' }));
+    expect(await screen.findByTestId('graph')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
+  });
+
+  it('says when the team or its history cannot be read', async () => {
+    routes[`/api/ultrateam/${TEAM}`] = () => ({ status: 500, body: { error: 'The board is locked.' } });
+    routes[`/api/ultrateam/${TEAM}/events`] = () => ({ status: 400, body: { error: 'after is a cursor this team gave.' } });
+    render(<UltrateamTeamView teamId={TEAM} />);
+    expect(await screen.findByText(/The board is locked\./)).toBeTruthy();
+    expect(await screen.findByText(/after is a cursor this team gave\./)).toBeTruthy();
+  });
+});
+
+describe('the graph replay', () => {
+  let frames: Array<(now: number) => void>;
+  beforeEach(() => {
+    frames = [];
+    jest.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => { frames.push(callback); return frames.length; });
+    jest.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+  });
+  afterEach(() => jest.restoreAllMocks());
+  const step = (now: number) => act(() => { const next = frames.shift(); next?.(now); });
+
+  it('plays the messages in order, with a pulse on the edge of the message shown, and can pause, restart, seek and speed up', async () => {
+    const messages = messagesOf(history);
+    render(<GraphTab team={teamView()} messages={messages} machines={[]} />);
+    expect(screen.queryAllByTestId('graph-pulse')).toHaveLength(0);
+    expect(screen.getByText('Message 1 of 3')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
+    step(0);
+    step(400);
+    expect(screen.getAllByTestId('graph-pulse')).toHaveLength(1);
+    expect(screen.getByRole('status').textContent).toMatch(/boss to ana[\s\S]*Please write part one\./);
+    expect(document.querySelector('[data-node="ana"]')!.getAttribute('data-active')).toBe('true');
+    step(950);
+    expect(screen.getByText('Message 2 of 3')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toMatch(/ana to boss/);
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+    expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'From the start' }));
+    expect(screen.getByText('Message 1 of 3')).toBeTruthy();
+    fireEvent.change(screen.getByRole('slider', { name: 'Replay position' }), { target: { value: 3 } });
+    expect(screen.getByText('Message 3 of 3')).toBeTruthy();
+    // A message to everyone lights an edge to every other member.
+    expect(screen.getByRole('status').textContent).toMatch(/boss to everyone/);
+    expect(['ana', 'bea', 'rita'].map((name) => document.querySelector(`[data-node="${name}"]`)!.getAttribute('data-active'))).toEqual(['true', 'true', 'true']);
+    fireEvent.mouseDown(screen.getByRole('combobox'));
+    fireEvent.click(await screen.findByRole('option', { name: '4×' }));
+    fireEvent.click(screen.getByRole('button', { name: 'From the start' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    step(1000);
+    step(1250);
+    expect(screen.getByText('Message 2 of 3')).toBeTruthy();
+    step(1500);
+    step(1750);
+    expect(screen.getByText('Message 3 of 3')).toBeTruthy();
+    step(2000);
+    step(2250);
+    expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
+  });
+
+  it('groups members by the machine they run on and counts the messages on each edge', () => {
+    const team = teamView({ members: teamView().members.map((member) => member.name === 'bea' ? { ...member, machineId: 'laptop-2' } : member) });
+    render(<GraphTab team={team} messages={messagesOf(history)} machines={[{ machineId: 'laptop-2', name: 'Studio laptop', isThis: false } as never]} />);
+    expect(screen.getByText('Studio laptop')).toBeTruthy();
+    expect(screen.getByText('This machine')).toBeTruthy();
+    expect(document.querySelector('[data-edge="boss->ana"]')).toBeTruthy();
+    expect(document.querySelector('[data-edge="boss->bea"]')).toBeTruthy();
+    expect(screen.getByText('2')).toBeTruthy();
+  });
+});
+
+describe('the chat\'s team header and the Waves panel', () => {
+  it('shows a failed member with Replace, and says when the teams cannot be read', async () => {
+    const { unmount } = render(<UltrateamCard conversationId="chat-1" refreshKey="1" />);
+    const header = await screen.findByRole('region', { name: 'Ultrateam' });
+    expect(within(header).getByText(/ana: .*The model provider is down\./)).toBeTruthy();
+    expect(within(header).getByRole('button', { name: 'Replace' })).toBeTruthy();
+    unmount();
+    routes['/api/ultrateam'] = () => ({ status: 500, body: { error: 'The team list is busy.' } });
+    render(<UltrateamCard conversationId="chat-1" refreshKey="2" />);
+    expect(await screen.findByText(/The team list is busy\./)).toBeTruthy();
+  });
+
+  it('the Waves panel opens a team and names a failed read', async () => {
+    const { unmount } = render(<ChatTeamsPanel />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open team' }));
+    expect(await screen.findByRole('tab', { name: 'Graph' })).toBeTruthy();
+    unmount();
+    routes['/api/ultrateam'] = () => ({ status: 500, body: { error: 'The team list is busy.' } });
+    render(<ChatTeamsPanel />);
+    expect(await screen.findByText(/The team list is busy\./)).toBeTruthy();
+  });
+});

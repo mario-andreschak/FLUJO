@@ -1,0 +1,199 @@
+'use client';
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogContent, IconButton, Stack, Tab, Tabs, TextField, Tooltip, Typography } from '@mui/material';
+import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { TranslationKey } from '@/frontend/i18n/messages';
+import { useInterval } from '@/frontend/hooks/timing';
+import type { FleetMachineView } from '@/shared/types/fleet';
+import type { UltrateamAction, UltrateamEvent, UltrateamView } from '@/shared/types/ultrateam';
+import { actOnTeam, readAllEvents, readLinkedMachines, readTeam } from './api';
+import { BoardTab } from './BoardTab';
+import { GraphTab } from './GraphTab';
+import { MembersTab } from './MembersTab';
+import { MessagesTab } from './MessagesTab';
+import { messagesOf } from './replay';
+
+/**
+ * One Ultrateam in full (#1870): Members, Board, Messages and a Graph that replays who talked to whom. Opened from the
+ * chat's team card, the Waves view and the Fleet map. Every failure is shown where it happened.
+ */
+
+const WORKING_REFRESH_MS = 3_000;
+const RESTING_REFRESH_MS = 30_000;
+type TabId = 'members' | 'board' | 'messages' | 'graph';
+const TABS: Array<{ id: TabId; label: TranslationKey }> = [
+  { id: 'members', label: 'ultrateam.tab.members' },
+  { id: 'board', label: 'ultrateam.tab.board' },
+  { id: 'messages', label: 'ultrateam.tab.messages' },
+  { id: 'graph', label: 'ultrateam.tab.graph' },
+];
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export function teamStatusText(team: UltrateamView, t: (key: TranslationKey, params?: Record<string, string | number>) => string): string {
+  return team.status === 'paused' && team.pausedBy === 'chat-stopped' ? t('ultrateam.status.pausedChat') : t(`ultrateam.status.${team.status}` as TranslationKey);
+}
+
+export function teamStatusColor(status: UltrateamView['status']): 'success' | 'info' | 'warning' | 'default' | 'error' {
+  return status === 'working' ? 'success' : status === 'finished' ? 'info' : status === 'paused' ? 'warning' : status === 'failed' ? 'error' : 'default';
+}
+
+/** The team's whole history, read once and then only what is new. */
+function useTeamHistory(teamId: string, workspace: string | undefined, live: boolean) {
+  const [state, setState] = useState<{ teamId: string; events: UltrateamEvent[]; problem: string | null }>({ teamId, events: [], problem: null });
+  const cursor = useRef<{ teamId: string; value: string | null }>({ teamId, value: null });
+  const reading = useRef(false);
+  const read = useCallback(async () => {
+    if (reading.current) return null;
+    reading.current = true;
+    const from = cursor.current.teamId === teamId ? cursor.current.value : null;
+    try {
+      const page = await readAllEvents(teamId, from, workspace);
+      cursor.current = { teamId, value: page.cursor };
+      return { teamId, events: page.events, fresh: from === null };
+    } finally { reading.current = false; }
+  }, [teamId, workspace]);
+  const load = useCallback(() => read().then((page) => {
+    if (!page) return;
+    setState((current) => ({
+      teamId: page.teamId,
+      events: page.fresh || current.teamId !== page.teamId ? page.events : page.events.length ? [...current.events, ...page.events] : current.events,
+      problem: null,
+    }));
+  }, (error) => setState((current) => ({ ...current, problem: errorText(error) }))), [read]);
+  useEffect(() => { void load(); }, [load]);
+  useInterval(() => { if (document.visibilityState === 'visible') void load(); }, live ? WORKING_REFRESH_MS : RESTING_REFRESH_MS);
+  return state.teamId === teamId ? state : { teamId, events: [], problem: null };
+}
+
+const LeadMessage: React.FC<{ act: (action: UltrateamAction) => Promise<boolean>; busy: boolean }> = ({ act, busy }) => {
+  const { t } = useI18n();
+  const [text, setText] = useState('');
+  const [sent, setSent] = useState(false);
+  const send = async () => {
+    if (await act({ action: 'message', text: text.trim() })) { setText(''); setSent(true); }
+  };
+  return (
+    <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start', mt: 1 }}>
+      <TextField size="small" fullWidth multiline maxRows={4} label={t('ultrateam.view.messageLead')} value={text}
+        onChange={(event) => { setText(event.target.value); setSent(false); }} helperText={sent ? t('ultrateam.view.sent') : ' '} />
+      <Button variant="outlined" disabled={busy || !text.trim()} onClick={() => { void send(); }} sx={{ mt: 0.25 }}>{t('ultrateam.view.send')}</Button>
+    </Stack>
+  );
+};
+
+export interface UltrateamTeamViewProps {
+  teamId: string;
+  /** The team's workspace, when it is not the one this page shows. */
+  workspace?: string;
+  /** The tab to start on. */
+  initialTab?: TabId;
+  onClose?: () => void;
+  /** Called after every change, with the team as it is now. */
+  onChanged?: (team: UltrateamView) => void;
+}
+
+export function UltrateamTeamView({ teamId, workspace, initialTab = 'members', onClose, onChanged }: UltrateamTeamViewProps) {
+  const { t } = useI18n();
+  const [tab, setTab] = useState<TabId>(initialTab);
+  const [team, setTeam] = useState<{ teamId: string; view: UltrateamView } | null>(null);
+  const [readProblem, setReadProblem] = useState<string | null>(null);
+  const [actionProblem, setActionProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [machines, setMachines] = useState<{ list: FleetMachineView[]; problem: string | null }>({ list: [], problem: null });
+  const view = team?.teamId === teamId ? team.view : null;
+  const live = view?.status === 'working' || view?.status === 'paused';
+
+  const load = useCallback(() => Promise.resolve().then(() => readTeam(teamId, workspace)).then(
+    (next) => { setTeam({ teamId, view: next }); setReadProblem(null); },
+    (error) => setReadProblem(errorText(error)),
+  ), [teamId, workspace]);
+  useEffect(() => { void load(); }, [load]);
+  useInterval(() => { if (document.visibilityState === 'visible') void load(); }, view?.status === 'working' ? WORKING_REFRESH_MS : RESTING_REFRESH_MS);
+  useEffect(() => {
+    let cancelled = false;
+    // Members can move to linked machines and the graph groups them by machine; without Fleet every member is here.
+    void Promise.resolve().then(() => readLinkedMachines()).then(
+      (answer) => { if (!cancelled) setMachines({ list: answer.machines, problem: null }); },
+      (error) => { if (!cancelled) setMachines({ list: [], problem: errorText(error) }); },
+    );
+    return () => { cancelled = true; };
+  }, []);
+  const history = useTeamHistory(teamId, workspace, live);
+  const messages = messagesOf(history.events);
+
+  const act = useCallback(async (action: UltrateamAction): Promise<boolean> => {
+    setBusy(true);
+    setActionProblem(null);
+    try {
+      const next = await actOnTeam(teamId, action, workspace);
+      setTeam({ teamId, view: next });
+      onChanged?.(next);
+      return true;
+    } catch (error) {
+      setActionProblem(t('ultrateam.action.failed', { error: errorText(error) }));
+      return false;
+    } finally { setBusy(false); }
+  }, [teamId, workspace, onChanged, t]);
+
+  const working = view?.members.filter((member) => member.state === 'working').length ?? 0;
+  return (
+    <Box data-ultrateam-view={teamId}>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+        <Typography variant="h6" component="h2" sx={{ flex: 1, minWidth: 200 }}>
+          {view ? (view.title ?? (view.goal.length > 120 ? `${view.goal.slice(0, 119)}…` : view.goal)) : t('ultrateam.card.label')}
+        </Typography>
+        {view && <Chip size="small" color={teamStatusColor(view.status)} label={teamStatusText(view, t)} />}
+        {view && working > 0 && <Chip size="small" variant="outlined" label={t('ultrateam.card.working', { count: working })} />}
+        {view?.checklist && <Chip size="small" variant="outlined" label={t('ultrateam.checklist', { summary: view.checklist })} />}
+        {view?.status === 'working' && <Button size="small" disabled={busy} onClick={() => { void act({ action: 'pause' }); }}>{t('ultrateam.action.pause')}</Button>}
+        {view?.status === 'paused' && <Button size="small" disabled={busy} onClick={() => { void act({ action: 'resume' }); }}>{t('ultrateam.action.resume')}</Button>}
+        {live && <Button size="small" color="warning" disabled={busy} onClick={() => { void act({ action: 'stop' }); }}>{t('ultrateam.action.stop')}</Button>}
+        {onClose && <Tooltip title={t('ultrateam.view.close')}><IconButton aria-label={t('ultrateam.view.close')} onClick={onClose}><CloseRoundedIcon /></IconButton></Tooltip>}
+      </Stack>
+      {view && view.title && <Typography variant="body2" color="text.secondary">{t('ultrateam.card.goal', { goal: view.goal })}</Typography>}
+      {readProblem && <Alert severity="warning" sx={{ mt: 1 }}>{t('ultrateam.card.readFailed', { error: readProblem })}</Alert>}
+      {actionProblem && <Alert severity="error" sx={{ mt: 1 }} onClose={() => setActionProblem(null)}>{actionProblem}</Alert>}
+      {history.problem && <Alert severity="warning" sx={{ mt: 1 }}>{t('ultrateam.view.historyFailed', { error: history.problem })}</Alert>}
+      {!view && !readProblem && (
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mt: 2 }}><CircularProgress size={18} /><Typography variant="body2">{t('ultrateam.view.loading')}</Typography></Stack>
+      )}
+      {view && (
+        <>
+          {live && <LeadMessage act={act} busy={busy} />}
+          <Tabs value={tab} onChange={(_event, next: TabId) => setTab(next)} aria-label={t('ultrateam.card.label')} sx={{ borderBottom: 1, borderColor: 'divider', mb: 1.5 }}>
+            {TABS.map((entry) => <Tab key={entry.id} value={entry.id} label={t(entry.label)} id={`ultrateam-tab-${entry.id}`} aria-controls={`ultrateam-panel-${entry.id}`} />)}
+          </Tabs>
+          <Box role="tabpanel" id={`ultrateam-panel-${tab}`} aria-labelledby={`ultrateam-tab-${tab}`}>
+            {tab === 'members' && <MembersTab team={view} act={act} busy={busy} machines={machines.list} machinesProblem={machines.problem} />}
+            {tab === 'board' && <BoardTab team={view} />}
+            {tab === 'messages' && <MessagesTab team={view} messages={messages} />}
+            {tab === 'graph' && <GraphTab team={view} messages={messages} machines={machines.list} />}
+          </Box>
+          {view.result && (
+            <>
+              <Typography variant="caption" color="text.secondary" component="h3" sx={{ display: 'block', mt: 1.5 }}>{t('ultrateam.result')}</Typography>
+              <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', maxHeight: 240, overflow: 'auto' }}>{view.result}</Typography>
+            </>
+          )}
+        </>
+      )}
+    </Box>
+  );
+}
+
+/** The team view in a large dialog. */
+export function UltrateamTeamDialog({ open, onClose, ...props }: Omit<UltrateamTeamViewProps, 'onClose'> & { open: boolean; onClose: () => void }) {
+  const { t } = useI18n();
+  return (
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="lg" aria-label={t('ultrateam.card.label')}>
+      <DialogContent>{open && <UltrateamTeamView {...props} onClose={onClose} />}</DialogContent>
+    </Dialog>
+  );
+}
+
+export default UltrateamTeamView;
