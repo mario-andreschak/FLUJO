@@ -599,28 +599,68 @@ function drawMachine(context: CanvasRenderingContext2D, scene: Scene, node: MapM
 
 // ---------- Labels ----------
 
-function drawLabel(context: CanvasRenderingContext2D, label: NodeLabel, at: Vec, scene: Scene, size: 'machine' | 'swarm' | 'agent', alpha: number): void {
+type LabelSize = 'machine' | 'swarm' | 'agent';
+interface LabelBox { left: number; top: number; right: number; bottom: number }
+
+const TITLE_SIZE: Record<LabelSize, number> = { machine: 13, swarm: 11.5, agent: 10.5 };
+
+function labelLines(label: NodeLabel, size: LabelSize): { title: string; subtitle: string | null } {
+  return { title: truncate(label.title, size === 'machine' ? 26 : 24), subtitle: label.subtitle ? truncate(label.subtitle, 40) : null };
+}
+
+/** The screen box a label covers, with or without its second line. */
+function labelBox(context: CanvasRenderingContext2D, label: NodeLabel, at: Vec, scene: Scene, size: LabelSize, withSubtitle: boolean): LabelBox {
+  const { title, subtitle } = labelLines(label, size);
+  const titleSize = TITLE_SIZE[size];
+  context.font = `${size === 'agent' ? 600 : 700} ${titleSize}px ${scene.fontFamily}`;
+  let width = context.measureText(title).width;
+  let height = titleSize + 2;
+  if (withSubtitle && subtitle) {
+    context.font = `600 ${size === 'machine' ? 11 : 10}px ${scene.fontFamily}`;
+    width = Math.max(width, context.measureText(subtitle).width);
+    height += titleSize + 1;
+  }
+  return { left: at.x - width / 2 - 3, top: at.y - 1, right: at.x + width / 2 + 3, bottom: at.y + height };
+}
+
+const overlaps = (box: LabelBox, others: LabelBox[]) => others.some((other) => box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top);
+
+function drawLabel(context: CanvasRenderingContext2D, label: NodeLabel, at: Vec, scene: Scene, size: LabelSize, alpha: number, withSubtitle = true): void {
+  const { title, subtitle } = labelLines(label, size);
   context.save();
   context.globalAlpha = alpha;
   context.textAlign = 'center';
   context.textBaseline = 'top';
   context.shadowColor = 'rgba(0, 0, 0, 0.75)';
   context.shadowBlur = 6;
-  const titleSize = size === 'machine' ? 13 : size === 'swarm' ? 11.5 : 10.5;
+  const titleSize = TITLE_SIZE[size];
   context.font = `${size === 'agent' ? 600 : 700} ${titleSize}px ${scene.fontFamily}`;
   context.fillStyle = scene.palette.label;
-  context.fillText(truncate(label.title, size === 'machine' ? 26 : 24), at.x, at.y);
-  if (label.subtitle) {
+  context.fillText(title, at.x, at.y);
+  if (withSubtitle && subtitle) {
     context.font = `600 ${size === 'machine' ? 11 : 10}px ${scene.fontFamily}`;
     context.fillStyle = label.tone === 'problem' ? '#fca5a5' : scene.palette.labelSoft;
-    context.fillText(truncate(label.subtitle, 40), at.x, at.y + titleSize + 3);
+    context.fillText(subtitle, at.x, at.y + titleSize + 3);
   }
   context.restore();
 }
 
+/** Which label wins a spot when two would overlap: this machine, the chosen one, machines with a problem, then inner rings. */
+function labelRank(node: MapNode, scene: Scene): number {
+  if (node.kind === 'machine' && node.ring < 0) return 0;
+  if (node.id === scene.selectedId) return 1;
+  if (node.kind === 'machine') return (node.machine.state === 'failed' || node.machine.problem ? 2 : 3) + node.ring * 0.01;
+  return node.kind === 'swarm' ? 4 : 5;
+}
+
+/**
+ * Names under machines, swarms and agents, as many as fit: a label that would cover another one drops its second line,
+ * and if that is not enough it waits until the user zooms in. This machine and the chosen node always keep theirs.
+ */
 function drawLabels(context: CanvasRenderingContext2D, scene: Scene, offsets: Map<string, Vec>): void {
   const { camera, viewport } = scene;
   const detail = levelOfDetail(camera.zoom);
+  const wanted: Array<{ node: MapNode; label: NodeLabel; at: Vec; size: LabelSize; alpha: number }> = [];
   for (const node of scene.layout.nodes) {
     const label = scene.labels.get(node.id);
     if (!label) continue;
@@ -630,14 +670,35 @@ function drawLabels(context: CanvasRenderingContext2D, scene: Scene, offsets: Ma
       const isThis = node.ring < 0;
       if (!detail.machineLabels && !isThis && scene.selectedId !== node.id) continue;
       const radius = Math.max(isThis ? 15 : 8, node.r * camera.zoom);
-      drawLabel(context, label, { x: at.x, y: at.y + radius + (node.machine.state === 'failed' ? 14 : 10) }, scene, 'machine', alpha);
+      wanted.push({ node, label, at: { x: at.x, y: at.y + radius + (node.machine.state === 'failed' ? 14 : 10) }, size: 'machine', alpha });
     } else if (node.kind === 'swarm') {
       if (!detail.swarmLabels && scene.selectedId !== node.id) continue;
       const belowAgents = detail.agentLabels ? 22 : 0;
-      drawLabel(context, label, { x: at.x, y: at.y + node.r * camera.zoom + 8 + belowAgents }, scene, 'swarm', alpha * 0.95);
+      wanted.push({ node, label, at: { x: at.x, y: at.y + node.r * camera.zoom + 8 + belowAgents }, size: 'swarm', alpha: alpha * 0.95 });
     } else if (detail.agentLabels || scene.selectedId === node.id) {
-      drawLabel(context, label, { x: at.x, y: at.y + Math.max(3, node.r * camera.zoom) + 5 }, scene, 'agent', alpha * 0.9);
+      wanted.push({ node, label, at: { x: at.x, y: at.y + Math.max(3, node.r * camera.zoom) + 5 }, size: 'agent', alpha: alpha * 0.9 });
     }
+  }
+  wanted.sort((a, b) => labelRank(a.node, scene) - labelRank(b.node, scene));
+  const machines = scene.layout.nodes.filter((node): node is MapMachineNode => node.kind === 'machine' && node.ring >= 0).map((node) => {
+    const at = worldToScreen(displayed(node, offsets), camera, viewport);
+    const radius = Math.max(8, node.r * camera.zoom);
+    return { id: node.id, box: { left: at.x - radius, top: at.y - radius, right: at.x + radius, bottom: at.y + radius } };
+  });
+  const placed: LabelBox[] = [];
+  const blocked = (box: LabelBox, own: string) => overlaps(box, placed) || overlaps(box, machines.filter((machine) => machine.id !== own).map((machine) => machine.box));
+  for (const entry of wanted) {
+    const always = labelRank(entry.node, scene) < 2;
+    const full = labelBox(context, entry.label, entry.at, scene, entry.size, true);
+    if (!blocked(full, entry.node.id)) {
+      placed.push(full);
+      drawLabel(context, entry.label, entry.at, scene, entry.size, entry.alpha);
+      continue;
+    }
+    const short = labelBox(context, entry.label, entry.at, scene, entry.size, false);
+    if (!always && blocked(short, entry.node.id)) continue;
+    placed.push(short);
+    drawLabel(context, entry.label, entry.at, scene, entry.size, entry.alpha, false);
   }
 }
 

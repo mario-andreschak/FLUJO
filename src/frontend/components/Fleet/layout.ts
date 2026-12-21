@@ -203,17 +203,22 @@ export function ringLabelAngle(memberAngles: number[]): number {
 }
 
 /**
- * The first angle of a ring's machines. Rings start at different angles so machines don't line up; a machine is
- * never put straight below the centre, where this machine's name is.
+ * The first angle of a ring's machines. Rings start at different angles so machines don't line up behind the ones
+ * on the ring inside; a machine is never put straight below the centre, where this machine's name is.
  */
-export function ringPhase(ringIndex: number, count: number): number {
+export function ringPhase(ringIndex: number, count: number, inside: number[] = []): number {
   const start = -Math.PI / 2 + ringIndex * 0.95 + (count === 1 ? 0.35 : 0);
   const below = Math.PI / 2;
-  const clearance = (phase: number) => Math.min(...Array.from({ length: count }, (_, index) => angleBetween(phase + (index / count) * Math.PI * 2, below)));
+  const score = (phase: number) => {
+    const angles = Array.from({ length: count }, (_, index) => phase + (index / count) * Math.PI * 2);
+    const clearOfName = Math.min(...angles.map((angle) => angleBetween(angle, below))) / 0.4;
+    const clearOfInside = inside.length ? Math.min(...angles.flatMap((angle) => inside.map((other) => angleBetween(angle, other)))) / 0.3 : Infinity;
+    return Math.min(1, clearOfName, clearOfInside);
+  };
   let best = start;
   for (let shift = 0; shift <= (Math.PI * 2) / count; shift += 0.05) {
-    if (clearance(start + shift) >= 0.4) return start + shift;
-    if (clearance(start + shift) > clearance(best)) best = start + shift;
+    if (score(start + shift) >= 1) return start + shift;
+    if (score(start + shift) > score(best)) best = start + shift;
   }
   return best;
 }
@@ -317,6 +322,7 @@ export function layoutFleet(thisMachine: FleetMachineView, machines: FleetMachin
     .filter((entry) => entry.members.length > 0);
 
   let previousOuter = innerReach;
+  let insideAngles: number[] = [];
   groups.forEach(({ group, members }, ringIndex) => {
     const swarmLists = members.map((machine) => swarmsOf(machine, allSwarms));
     const outward = Math.max(...swarmLists.map((swarms) => swarmReach(swarms, MACHINE_RADIUS)), MACHINE_RADIUS + LABEL_ROOM);
@@ -324,8 +330,9 @@ export function layoutFleet(thisMachine: FleetMachineView, machines: FleetMachin
     const tangential = Math.max(MACHINE_RADIUS * 2 + MACHINE_SPACING_EXTRA, ...widths);
     const fitsCount = (members.length * (tangential + 24)) / (Math.PI * 2);
     const radius = Math.max(previousOuter + MACHINE_RADIUS + RING_MARGIN, previousOuter + MIN_RING_GAP, fitsCount);
-    const phase = ringPhase(ringIndex, members.length);
+    const phase = ringPhase(ringIndex, members.length, insideAngles);
     const memberAngles = members.map((_, index) => phase + (index / members.length) * Math.PI * 2);
+    insideAngles = memberAngles;
     rings.push({ group, index: ringIndex, radius, count: members.length, labelAngle: ringLabelAngle(memberAngles) });
 
     members.forEach((machine, index) => {
@@ -579,9 +586,9 @@ export function starfield(count: number, seed = 1894): Star[] {
   });
 }
 
-/** Which labels are readable at a zoom level. */
+/** Which labels are readable at a zoom level. Machine names always are; the map drops the ones that would overlap. */
 export function levelOfDetail(zoom: number): { machineLabels: boolean; swarmLabels: boolean; agentLabels: boolean } {
-  return { machineLabels: zoom >= 0.2, swarmLabels: zoom >= 0.62, agentLabels: zoom >= 1.55 };
+  return { machineLabels: true, swarmLabels: zoom >= 0.62, agentLabels: zoom >= 1.55 };
 }
 
 /** The ids of machines that were not on the map before, so the map can fly them in. */

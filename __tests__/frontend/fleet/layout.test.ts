@@ -115,6 +115,15 @@ describe('Fleet map layout', () => {
     }
   });
 
+  it('turns each ring so its machines don\'t sit right behind the ones inside', () => {
+    const rings = layout.rings.map((ring) => machineNodes(layout).filter((node) => node.ring === ring.index).map((node) => node.angle));
+    for (let index = 1; index < rings.length; index += 1) {
+      for (const angle of rings[index]) {
+        for (const inside of rings[index - 1]) expect(angleBetween(angle, inside)).toBeGreaterThanOrEqual(0.3 - 1e-9);
+      }
+    }
+  });
+
   it('puts each ring\'s name where none of its machines are', () => {
     for (const ring of layout.rings) {
       const angles = machineNodes(layout).filter((node) => node.ring === ring.index).map((node) => node.angle);
@@ -271,8 +280,7 @@ describe('Fleet map helpers', () => {
   });
 
   it('shows more labels the closer you zoom', () => {
-    expect(levelOfDetail(0.15)).toEqual({ machineLabels: false, swarmLabels: false, agentLabels: false });
-    expect(levelOfDetail(0.25)).toEqual({ machineLabels: true, swarmLabels: false, agentLabels: false });
+    expect(levelOfDetail(MIN_ZOOM)).toEqual({ machineLabels: true, swarmLabels: false, agentLabels: false });
     expect(levelOfDetail(1)).toEqual({ machineLabels: true, swarmLabels: true, agentLabels: false });
     expect(levelOfDetail(2)).toEqual({ machineLabels: true, swarmLabels: true, agentLabels: true });
   });
