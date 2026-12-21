@@ -14,6 +14,7 @@ const mockLoadTeamView = jest.fn(async () => function MockTeamDialog({ open, tea
 jest.mock('@/frontend/components/Fleet/teamView', () => ({ loadTeamView: () => mockLoadTeamView() }));
 
 import FleetPage from '@/frontend/components/Fleet';
+import { CONTROL_KEYS } from '@/frontend/components/Fleet/fleetText';
 import { FLEET_EVENT_NAME } from '@/frontend/components/Fleet/useFleetOverview';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { translate, type Translator } from '@/frontend/i18n/core';
@@ -217,6 +218,8 @@ describe('the machine panel', () => {
 
   it('offers a machine this FLUJO made the version running here, and says it restarts', async () => {
     const panel = await openMachinePanel('Fly backup');
+    expect(within(panel).getByRole('button', { name: t(CONTROL_KEYS.restart) })).toBeDisabled();
+    expect(within(panel).getAllByRole('button', { name: new RegExp(`^${t(CONTROL_KEYS.update)}`) })).toHaveLength(1);
     fireEvent.click(within(panel).getByRole('button', { name: t('fleet.update.button', { version: '3.51.0' }) }));
     const dialog = await screen.findByRole('dialog', { name: t('fleet.update.title', { name: 'Fly backup', version: '3.51.0' }) });
     expect(within(dialog).getByText(t('fleet.update.restarts'))).toBeInTheDocument();
@@ -227,6 +230,13 @@ describe('the machine panel', () => {
     expect(await screen.findByText(t('fleet.update.done', { name: 'Fly backup', version: '3.51.0' }))).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(within(await openMachinePanelAgain('Fly edge')).queryByRole('button', { name: t('fleet.update.button', { version: '3.51.0' }) })).toBeNull();
+  });
+
+  it('says why a machine cannot be updated from here, with the reason the server gives', async () => {
+    const panel = await openMachinePanel('Fly backup', { controlsOff: { [IDS.flyBackup]: { update: { available: false, why: 'Fleet did not create this machine.', reason: 'not-managed' } } } });
+    const button = within(panel).getByRole('button', { name: t('fleet.update.button', { version: '3.51.0' }) });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription(t('fleet.control.why.notManaged'));
   });
 
   async function openMachinePanelAgain(name: string) {

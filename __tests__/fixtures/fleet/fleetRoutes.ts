@@ -1,8 +1,8 @@
 // Answers FLUJO's fleet routes from the fixture the way the real routes answer, for page tests (mocked fetch) and
 // the screenshot script (Playwright page.route). Only erasable TypeScript, so plain Node can load it.
 import type {
-  FleetCopyRequest, FleetCreationStep, FleetMachineCreationView, FleetMachineView, FleetOverview, FleetProblem, FleetProvider, FleetReachView,
-  FleetScope, FleetUseResult,
+  FleetControlState, FleetCopyRequest, FleetCreationStep, FleetMachineControl, FleetMachineCreationView, FleetMachineView, FleetOverview, FleetProblem,
+  FleetProvider, FleetReachView, FleetScope, FleetUseResult,
 } from '@/shared/types/fleet';
 import type { FleetFixture } from './fleetFixture';
 
@@ -40,6 +40,8 @@ export interface FleetMockOptions {
   failMachinesInfo?: boolean;
   /** This machine does not let this FLUJO run agents and teams there (no `operate` scope held). */
   withoutOperate?: string;
+  /** Controls the server turns off for a machine, by machine id. */
+  controlsOff?: Record<string, Partial<Record<FleetMachineControl, FleetControlState>>>;
 }
 
 const CREATION_ORDER: FleetCreationStep[] = ['prepare', 'create', 'boot', 'link', 'copy', 'done'];
@@ -78,6 +80,9 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
   let overview: FleetOverview = options.empty ? fixture.emptyOverview : fixture.overview;
   if (options.withoutOperate) {
     overview = { ...overview, machines: overview.machines.map((entry) => (entry.machineId === options.withoutOperate ? { ...entry, scopesHeld: entry.scopesHeld.filter((scope) => scope !== 'operate') } : entry)) };
+  }
+  for (const [machineId, off] of Object.entries(options.controlsOff ?? {})) {
+    overview = { ...overview, machines: overview.machines.map((entry) => (entry.machineId === machineId ? { ...entry, controls: { ...entry.controls, ...off } as FleetMachineView['controls'] } : entry)) };
   }
   if (options.runpodLinked) {
     overview = { ...overview, accounts: overview.accounts.map((entry) => (entry.provider === 'runpod' ? { ...entry, status: 'linked', problem: undefined } : entry)) };

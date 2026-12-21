@@ -251,6 +251,7 @@ function controlsFor(link: FleetLinkRecord, state: FleetMachineState): Record<Fl
     wake: !managed ? notManaged : canWake ? yes : no('awake', 'It is already awake.'),
     sleep: !managed ? notManaged : state === 'online' ? yes : notRunning,
     restart: !managed ? notManaged : state === 'online' || state === 'failed' ? yes : notRunning,
+    update: !managed ? notManaged : yes,
     resize: !managed ? notManaged : fixedDisk
       ? no('fixed-disk', 'This RunPod machine keeps its data on its own disk, so it cannot change size. Make a new machine of the size you want and copy to it.')
       : yes,
@@ -270,6 +271,7 @@ const THIS_MACHINE_CONTROLS: Record<FleetMachineControl, FleetControlState> = {
   wake: thisFlujo,
   sleep: thisFlujo,
   restart: thisFlujo,
+  update: thisFlujo,
   resize: thisFlujo,
   'set-power': thisFlujo,
   copy: thisFlujo,

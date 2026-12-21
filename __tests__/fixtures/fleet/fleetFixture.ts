@@ -43,7 +43,7 @@ export const IDS = {
 
 const IMAGE = 'ghcr.io/mario-andreschak/flujo:3.51.0';
 const ALL_SCOPES: FleetScope[] = ['read', 'chat', 'models', 'tools', 'manage', 'operate', 'logins', 'impersonate'];
-const CONTROLS: FleetMachineControl[] = ['open', 'wake', 'sleep', 'restart', 'resize', 'set-power', 'copy', 'rename', 'unlink', 'delete'];
+const CONTROLS: FleetMachineControl[] = ['open', 'wake', 'sleep', 'restart', 'update', 'resize', 'set-power', 'copy', 'rename', 'unlink', 'delete'];
 
 function controls(overrides: Partial<Record<FleetMachineControl, FleetControlState>> = {}): Record<FleetMachineControl, FleetControlState> {
   const all = Object.fromEntries(CONTROLS.map((name) => [name, { available: true }])) as Record<FleetMachineControl, FleetControlState>;
@@ -184,7 +184,12 @@ export function fleetFixture(now = Date.now()): FleetFixture {
     flujoVersion: '3.50.3', platform: 'Linux (Fly Machine)', lastSeenAt: ago(60 * 26), scopesGranted: ['read', 'chat'], scopesHeld: ALL_SCOPES,
     managed: { provider: 'fly', accountId: 'acc-fly', providerMachineId: '9185e7b', region: 'ams', size: { cpus: 1, memoryGb: 1, diskGb: 5 }, power: 'sleep-when-idle', idleMinutes: 10, image: IMAGE, createdAt: ago(60 * 24 * 3) },
     cost: { perHourUsd: 0.008, sleepingPerMonthUsd: 0.75 },
-    swarms: [], controls: controls({ sleep: { available: false, why: 'It is already asleep.' } }), fingerprint: 'nectar summit falcon tidal',
+    swarms: [],
+    controls: controls({
+      sleep: { available: false, why: 'It is not running right now.', reason: 'not-running' },
+      restart: { available: false, why: 'It is not running right now.', reason: 'not-running' },
+    }),
+    fingerprint: 'nectar summit falcon tidal',
   };
 
   const swarms: FleetSwarmSummary[] = [

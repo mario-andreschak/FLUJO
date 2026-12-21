@@ -180,6 +180,7 @@ export const CONTROL_KEYS: Record<FleetMachineControl, TranslationKey> = {
   wake: 'fleet.control.wake',
   sleep: 'fleet.control.sleep',
   restart: 'fleet.control.restart',
+  update: 'fleet.control.update',
   resize: 'fleet.control.resize',
   'set-power': 'fleet.control.power',
   copy: 'fleet.control.copy',

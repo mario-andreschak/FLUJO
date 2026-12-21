@@ -129,6 +129,7 @@ export const fleetMessageRows = {
   'fleet.control.wake': ['Wake up', 'Despertar', 'Aufwecken', 'Réveiller', 'Sveglia', 'Acordar', '唤醒'],
   'fleet.control.sleep': ['Put to sleep', 'Dormir', 'Schlafen legen', 'Mettre en veille', 'Metti in pausa', 'Pôr para dormir', '休眠'],
   'fleet.control.restart': ['Restart', 'Reiniciar', 'Neu starten', 'Redémarrer', 'Riavvia', 'Reiniciar', '重启'],
+  'fleet.control.update': ['Update', 'Actualizar', 'Aktualisieren', 'Mettre à jour', 'Aggiorna', 'Atualizar', '更新'],
   'fleet.control.resize': ['Change size', 'Cambiar tamaño', 'Größe ändern', 'Changer la taille', 'Cambia dimensione', 'Mudar tamanho', '调整大小'],
   'fleet.control.power': ['Power', 'Encendido', 'Strom', 'Alimentation', 'Accensione', 'Energia', '电源'],
   'fleet.control.copy': ['Copy to it', 'Copiar allí', 'Dorthin kopieren', 'Y copier', 'Copia lì', 'Copiar para lá', '复制过去'],

@@ -267,7 +267,7 @@ export default function MachinePanel({
             )}
             {updatable && thisVersion && (
               <ControlButton
-                control={control('restart')}
+                control={control('update')}
                 busy={actions.isPending(key('update'))}
                 label={t('fleet.update.button', { version: thisVersion })}
                 variant="outlined"
