@@ -1,19 +1,790 @@
-import type { FleetCostHint, FleetLinkRecord, FleetMachineState } from '@/shared/types/fleet';
+import { randomBytes, randomUUID } from 'node:crypto';
+import {
+  FLEET_PROVIDERS, type FleetCopyRequest, type FleetCopyResult, type FleetCostHint, type FleetCreateMachineRequest,
+  type FleetCreateMachineResult, type FleetCreationState, type FleetCreationStep, type FleetLinkRecord, type FleetMachineAction,
+  type FleetMachineActionResult, type FleetMachineCard, type FleetMachineCreationView, type FleetMachineSize, type FleetMachineState,
+  type FleetMachinesInfo, type FleetPowerMode, type FleetProblem, type FleetProvider, type FleetProviderMachineRef,
+} from '@/shared/types/fleet';
+import { openAccount } from './accounts';
+import { FleetError, fleetProblem, isFleetError, problemFrom } from './errors';
+import { recordFleetEvent } from './events';
+import { getLink, linkWithInvite, unlink, updateLink } from './links';
+import { readFleetFile, updateFleetFile } from './machineFiles';
+import { adapterFor, allSizes } from './providers';
+import { officialImage } from './providers/image';
+import { waitFor } from './providers/request';
+import type { FleetProviderAdapter, ProviderAccount, ProviderChange, ProviderJournal, ProviderRuntime } from './providers/types';
+import { openFleetSecret, sealFleetSecret } from './sealing';
 
-/** Owner: #1885 (cloud machines). */
+/**
+ * Cloud machines (#1885): making a FLUJO on Docker, Modal, RunPod or Fly, linking it, and waking, sleeping,
+ * resizing and deleting it later.
+ *
+ * Creating one: a join code is made here and handed to the new machine as `FLUJO_FLEET_JOIN` (with
+ * `FLUJO_FLEET_JOIN_EXPIRES_AT`), the provider makes the machine, this FLUJO waits (bounded per provider) until the
+ * machine's card answers, then links with `flujo-fleet:1:<{address, machineId, code}>` and copies what the person
+ * chose. Every provider call is written to `<data>/fleet/machines-journal.json` before it is made; a call whose
+ * outcome is unknown is never repeated. After a restart, unfinished creations continue when the provider still has
+ * the finished machine and the join code is still valid; otherwise what was made is removed.
+ */
 
-/** Wakes a sleeping managed machine and waits (bounded) until it answers. A no-op for machines Fleet does not manage. */
-export async function ensureAwake(machineId: string): Promise<void> {
-  void machineId;
+const JOURNAL = 'machines-journal.json';
+const JOIN_MINUTES = 30;
+const RESUME_MARGIN_MS = 2 * 60_000;
+const KEEP_FINISHED_MS = 7 * 24 * 60 * 60_000;
+const KEEP_FINISHED_COUNT = 50;
+const STATUS_FRESH_MS = 30_000;
+const AWAKE_FRESH_MS = 60_000;
+const NO_FLEET_GRACE_MS = 90_000;
+const CARD_PATH = '/api/fleet/protocol/card';
+const DEFAULT_IDLE_MINUTES = 30;
+const COPY_MODULE = 'copy';
+
+const PROVIDER_NAMES: Record<FleetProvider, string> = { docker: 'Docker', modal: 'Modal', runpod: 'RunPod', fly: 'Fly.io' };
+
+interface JournalCall { key: string; state: 'pending' | 'done'; at: string }
+
+interface CreationRecord {
+  creationId: string;
+  machineKey: string;
+  provider: FleetProvider;
+  accountId: string;
+  name: string;
+  size: FleetMachineSize;
+  region?: string;
+  power: FleetPowerMode;
+  idleMinutes: number;
+  copy?: FleetCopyRequest;
+  image?: string;
+  state: FleetCreationState;
+  step: FleetCreationStep;
+  sealedJoin: string;
+  joinExpiresAt: string;
+  sealedSeal: string;
+  /** Provider-side names made so far, for cleanup. */
+  resources: Record<string, string>;
+  calls: JournalCall[];
+  ref?: FleetProviderMachineRef;
+  address?: string;
+  machineId?: string;
+  problem?: FleetProblem;
+  startedAt: string;
+  updatedAt: string;
 }
 
-/** Provider-side state and cost hint of a managed machine, for the machine view. */
-export async function describeManaged(link: FleetLinkRecord): Promise<{ state?: FleetMachineState; cost?: FleetCostHint }> {
-  void link;
-  return {};
+interface ManagedRecord {
+  machineId: string;
+  machineKey: string;
+  /** The machine's own sealing secret, needed again when Modal starts a new sandbox or RunPod a new pod. */
+  sealedSeal: string;
+  createdAt: string;
+  /** An action that was running when FLUJO stopped. */
+  pending?: { action: FleetMachineAction['action']; calls: JournalCall[]; startedAt: string };
+}
+
+interface JournalFile {
+  version: 1;
+  creations: CreationRecord[];
+  machines: ManagedRecord[];
+}
+
+function checkJournal(value: unknown): JournalFile | null {
+  if (!value || typeof value !== 'object') return null;
+  const file = value as Partial<JournalFile>;
+  if (file.version !== 1 || !Array.isArray(file.creations) || !Array.isArray(file.machines)) return null;
+  return file as JournalFile;
+}
+
+const emptyJournal = (): JournalFile => ({ version: 1, creations: [], machines: [] });
+
+function readJournal(): Promise<JournalFile> {
+  return readFleetFile(JOURNAL, checkJournal, emptyJournal);
+}
+
+function prune(creations: CreationRecord[]): CreationRecord[] {
+  const now = Date.now();
+  const finished = creations.filter((record) => record.state !== 'running' && record.state !== 'cleaning-up')
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const keep = new Set(finished.filter((record) => now - Date.parse(record.updatedAt) < KEEP_FINISHED_MS).slice(0, KEEP_FINISHED_COUNT));
+  return creations.filter((record) => record.state === 'running' || record.state === 'cleaning-up' || keep.has(record));
+}
+
+async function changeCreation(creationId: string, change: (record: CreationRecord) => CreationRecord): Promise<CreationRecord> {
+  return updateFleetFile(JOURNAL, checkJournal, emptyJournal, (file) => {
+    const current = file.creations.find((record) => record.creationId === creationId);
+    if (!current) throw FleetError.of('INTERNAL', 'The record of this machine being made is gone.');
+    const next = { ...change(current), updatedAt: new Date().toISOString() };
+    return { value: { ...file, creations: prune(file.creations.map((record) => (record.creationId === creationId ? next : record))) }, result: next };
+  });
+}
+
+async function changeManaged(machineId: string, change: (record: ManagedRecord | undefined) => ManagedRecord | undefined): Promise<void> {
+  await updateFleetFile(JOURNAL, checkJournal, emptyJournal, (file) => {
+    const current = file.machines.find((record) => record.machineId === machineId);
+    const next = change(current);
+    if (next === current) return { value: file, result: undefined };
+    const others = file.machines.filter((record) => record.machineId !== machineId);
+    return { value: { ...file, machines: next ? [...others, next] : others }, result: undefined };
+  });
+}
+
+/** Calls that may be sent twice without harm. Any other call still marked pending is never sent again. */
+const REPEATABLE_CALL = /^(delete|stop|start|restart|open)-/;
+
+function noteCall(calls: JournalCall[], key: string, state: JournalCall['state']): JournalCall[] {
+  const at = new Date().toISOString();
+  if (state === 'pending') {
+    if (!REPEATABLE_CALL.test(key) && calls.some((call) => call.key === key && call.state === 'pending')) {
+      throw FleetError.of('INTERNAL', 'A provider call whose outcome is unknown would be repeated; it was stopped.', {
+        detail: key, action: 'Check the provider\'s console for a half-made machine and delete it there if needed.',
+      });
+    }
+    return [...calls.filter((call) => call.key !== key), { key, state, at }];
+  }
+  return calls.map((call) => (call.key === key ? { ...call, state, at } : call));
+}
+
+function creationJournal(creationId: string, step: () => FleetCreationStep): ProviderJournal {
+  return {
+    before: async (key) => { await changeCreation(creationId, (record) => ({ ...record, calls: noteCall(record.calls, key, 'pending') })); },
+    after: async (key, resources) => {
+      await changeCreation(creationId, (record) => ({ ...record, calls: noteCall(record.calls, key, 'done'), resources: { ...record.resources, ...resources } }));
+    },
+    progress: (text) => { recordFleetEvent({ kind: 'machine.step', creationId, step: step(), text }); },
+  };
+}
+
+function actionJournal(machineId: string, action: FleetMachineAction['action']): ProviderJournal {
+  const change = (key: string, state: JournalCall['state']) => changeManaged(machineId, (record) => record && ({
+    ...record,
+    pending: { action, startedAt: record.pending?.startedAt ?? new Date().toISOString(), calls: noteCall(record.pending?.calls ?? [], key, state) },
+  }));
+  return {
+    before: (key) => change(key, 'pending'),
+    after: (key) => change(key, 'done'),
+    progress: (text) => { recordFleetEvent({ kind: 'machine.state', machineId, text }); },
+  };
+}
+
+// ---------- Requests ----------
+
+function base32(bytes: Buffer): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = 0, value = 0, out = '';
+  for (const byte of bytes) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) { out += alphabet[(value >>> (bits - 5)) & 31]; bits -= 5; }
+  }
+  if (bits > 0) out += alphabet[(value << (5 - bits)) & 31];
+  return out;
+}
+
+function newMachineKey(): string {
+  return base32(randomBytes(7)).toLowerCase().slice(0, 10);
+}
+
+function inRange(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+}
+
+export function cleanSize(value: unknown): FleetMachineSize {
+  const size = value && typeof value === 'object' ? value as Partial<FleetMachineSize> : {};
+  if (!inRange(size.cpus, 0.25, 64) || !inRange(size.memoryGb, 0.5, 512) || !inRange(size.diskGb, 5, 2000)) {
+    throw FleetError.of('INVALID_REQUEST', 'Pick a size: CPUs (up to 64), memory in GB (at least 0.5) and disk in GB (at least 5).');
+  }
+  if (size.gpu !== undefined && (typeof size.gpu !== 'string' || size.gpu.length > 80)) throw FleetError.of('INVALID_REQUEST', 'The GPU type is not valid.');
+  return { cpus: size.cpus, memoryGb: size.memoryGb, diskGb: Math.round(size.diskGb), ...(size.gpu ? { gpu: size.gpu } : {}) };
+}
+
+function cleanIdle(value: unknown): number {
+  if (value === undefined) return DEFAULT_IDLE_MINUTES;
+  if (!inRange(value, 5, 24 * 60)) throw FleetError.of('INVALID_REQUEST', 'Sleep after 5 minutes to 24 hours without use.');
+  return Math.round(value);
+}
+
+function cleanPower(value: unknown): FleetPowerMode {
+  if (value !== 'always-on' && value !== 'sleep-when-idle') throw FleetError.of('INVALID_REQUEST', 'Pick "always on" or "sleep when idle".');
+  return value;
+}
+
+export function cleanCreateRequest(value: unknown): Omit<CreationRecord, 'creationId' | 'machineKey' | 'state' | 'step' | 'sealedJoin' | 'joinExpiresAt' | 'sealedSeal' | 'resources' | 'calls' | 'startedAt' | 'updatedAt'> {
+  if (!value || typeof value !== 'object') throw FleetError.of('INVALID_REQUEST', 'Send the provider, account, name, size and power mode.');
+  const request = value as Partial<FleetCreateMachineRequest>;
+  if (typeof request.provider !== 'string' || !(FLEET_PROVIDERS as readonly string[]).includes(request.provider)) {
+    throw FleetError.of('INVALID_REQUEST', 'Pick Docker, Modal, RunPod or Fly.io.');
+  }
+  if (typeof request.accountId !== 'string' || !request.accountId) throw FleetError.of('INVALID_REQUEST', 'Pick a linked account.');
+  const name = typeof request.name === 'string' ? request.name.trim() : '';
+  if (!name || name.length > 60) throw FleetError.of('INVALID_REQUEST', 'Give the machine a name of up to 60 characters.');
+  const size = cleanSize(request.size);
+  if (size.gpu && (request.provider === 'docker' || request.provider === 'fly')) {
+    throw FleetError.of('INVALID_REQUEST', `${PROVIDER_NAMES[request.provider]} machines are made without a GPU here; pick Modal or RunPod for one.`);
+  }
+  const region = typeof request.region === 'string' && request.region.trim() ? request.region.trim() : undefined;
+  if (region && !/^[A-Za-z0-9_,-]{1,60}$/.test(region)) throw FleetError.of('INVALID_REQUEST', 'The region is not valid.');
+  let copy: FleetCopyRequest | undefined;
+  if (request.copy !== undefined) {
+    if (!request.copy || !Array.isArray(request.copy.items) || request.copy.items.length > 500 || typeof request.copy.withSecrets !== 'boolean') {
+      throw FleetError.of('INVALID_REQUEST', 'The items to copy are not valid.');
+    }
+    copy = { items: request.copy.items, withSecrets: request.copy.withSecrets };
+  }
+  return {
+    provider: request.provider, accountId: request.accountId, name, size, ...(region ? { region } : {}),
+    power: cleanPower(request.power), idleMinutes: cleanIdle(request.idleMinutes), ...(copy && copy.items.length > 0 ? { copy } : {}),
+  };
+}
+
+// ---------- Waiting for a machine to answer ----------
+
+function cardFrom(value: unknown): FleetMachineCard | null {
+  if (!value || typeof value !== 'object') return null;
+  const record = value as { card?: unknown; machineId?: unknown };
+  if (record.card && typeof record.card === 'object') return cardFrom(record.card);
+  return typeof record.machineId === 'string' && record.machineId ? value as FleetMachineCard : null;
+}
+
+/** Polls `<address>/api/fleet/protocol/card` until the machine answers with its card, bounded by `timeoutMs`. */
+export async function waitForCard(address: string, timeoutMs: number, options: {
+  signal?: AbortSignal; onWaiting?: (minutes: number) => void; logs?: () => Promise<string[]>;
+} = {}): Promise<FleetMachineCard> {
+  const started = Date.now();
+  let firstAnswerAt: number | undefined;
+  let lastWords = '';
+  let lastMinute = 0;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      const response = await fetch(`${address.replace(/\/$/, '')}${CARD_PATH}`, {
+        headers: { accept: 'application/json' }, redirect: 'follow',
+        signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000),
+      });
+      const text = await response.text().catch(() => '');
+      if (response.ok) {
+        let parsed: unknown;
+        try { parsed = JSON.parse(text); } catch { parsed = undefined; }
+        const card = cardFrom(parsed);
+        if (card) return card;
+        lastWords = `The answer was not a machine card: ${text.slice(0, 200)}`;
+      } else {
+        lastWords = `HTTP ${response.status} ${text.replace(/\s+/g, ' ').slice(0, 200)}`;
+      }
+      if (response.status === 404 || response.status === 405) firstAnswerAt ??= Date.now();
+      if (firstAnswerAt && Date.now() - firstAnswerAt > NO_FLEET_GRACE_MS) {
+        throw FleetError.of('VERSION_MISMATCH', 'The new machine runs a FLUJO without Fleet.', {
+          detail: lastWords, action: 'Update FLUJO here (the new machine uses the same version), then make the machine again.',
+        });
+      }
+    } catch (error) {
+      if (isFleetError(error)) throw error;
+      if (options.signal?.aborted) throw error;
+      lastWords = error instanceof Error ? `${error.message}${error.cause instanceof Error ? ` (${error.cause.message})` : ''}` : String(error);
+    }
+    const elapsed = Date.now() - started;
+    if (elapsed > timeoutMs) {
+      const tail = options.logs ? await options.logs().then((lines) => lines.slice(-15).join('\n'), (error: unknown) => `(its output could not be read: ${problemFrom(error).message})`) : '';
+      throw FleetError.of('MACHINE_BOOT_FAILED', `The machine did not answer within ${Math.round(timeoutMs / 60_000)} minutes.`, {
+        detail: [lastWords, tail].filter(Boolean).join('\n'),
+        action: 'Try again. If it happens again, pick a bigger size or another region.',
+      });
+    }
+    const minute = Math.floor(elapsed / 60_000);
+    if (minute > lastMinute) { lastMinute = minute; options.onWaiting?.(minute); }
+    await waitFor(Math.min(10_000, 2_000 + attempt * 1_000), options.signal);
+  }
+}
+
+function inviteLink(address: string, machineId: string, code: string): string {
+  return `flujo-fleet:1:${Buffer.from(JSON.stringify({ address, machineId, code })).toString('base64url')}`;
+}
+
+// ---------- Copying chosen items (copy.ts belongs to #1887) ----------
+
+type Copier = (machineId: string, request: FleetCopyRequest) => Promise<FleetCopyResult>;
+
+async function loadCopier(): Promise<Copier | null> {
+  try {
+    const loaded: unknown = await import(/* webpackInclude: /[\\/]copy\.ts$/ */ `./${COPY_MODULE}`);
+    const copier = loaded && typeof loaded === 'object' ? (loaded as { copyToMachine?: unknown }).copyToMachine : undefined;
+    return typeof copier === 'function' ? copier as Copier : null;
+  } catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && (error as { code: unknown }).code === 'MODULE_NOT_FOUND') return null;
+    throw error;
+  }
+}
+
+async function copyChosen(record: CreationRecord, machineId: string): Promise<FleetProblem | undefined> {
+  if (!record.copy) return undefined;
+  const copier = await loadCopier();
+  if (!copier) {
+    return fleetProblem('COPY_PARTIAL', 'Nothing was copied: this FLUJO cannot copy items to other machines yet.', {
+      action: 'Copy them later from the machine\'s page once copying is available.',
+    });
+  }
+  try {
+    const result = await copier(machineId, record.copy);
+    const failed = result.results.filter((item) => !item.ok);
+    if (failed.length === 0) return undefined;
+    return fleetProblem('COPY_PARTIAL', `${failed.length} of ${result.results.length} items were not copied.`, {
+      detail: failed.map((item) => `${item.item.kind} ${item.item.id}: ${item.problem?.message ?? 'not copied'}`).join('\n'),
+      action: 'Open the machine and copy the missing items again.',
+    });
+  } catch (error) {
+    const problem = problemFrom(error);
+    return fleetProblem('COPY_PARTIAL', 'The machine is ready, but copying the chosen items failed.', { detail: `${problem.message} ${problem.detail ?? ''}`.trim(), action: 'Copy them again from the machine\'s page.' });
+  }
+}
+
+// ---------- Creating ----------
+
+const runState = globalThis as typeof globalThis & {
+  __flujoFleetCreations?: Map<string, Promise<void>>;
+  __flujoFleetMachineLocks?: Map<string, Promise<unknown>>;
+  __flujoFleetPower?: Map<string, PowerEntry>;
+};
+const runningCreations = (runState.__flujoFleetCreations ??= new Map());
+
+function stepEvent(record: Pick<CreationRecord, 'creationId'>, step: FleetCreationStep, text: string, extra: { problem?: FleetProblem; machineId?: string } = {}): void {
+  recordFleetEvent({ kind: 'machine.step', creationId: record.creationId, step, text, ...extra });
+}
+
+function specFor(record: CreationRecord, image: string, join: string, seal: string) {
+  return {
+    machineKey: record.machineKey, name: record.name, size: record.size, region: record.region, power: record.power, idleMinutes: record.idleMinutes,
+    image,
+    env: { FLUJO_FLEET_JOIN: join, FLUJO_FLEET_JOIN_EXPIRES_AT: record.joinExpiresAt },
+    secrets: { FLUJO_FLEET_SEAL_SECRET: seal },
+  };
+}
+
+async function cleanUpCreation(record: CreationRecord, account: ProviderAccount | null, problem: FleetProblem): Promise<void> {
+  const current = await changeCreation(record.creationId, (value) => ({ ...value, state: 'cleaning-up', problem }));
+  stepEvent(current, current.step, 'Removing what was made so far.', { problem });
+  try {
+    const opened = account ?? await openAccount(current.accountId);
+    const adapter = adapterFor(current.provider);
+    const signal = AbortSignal.timeout(15 * 60_000);
+    await adapter.cleanup(opened, current.machineKey, { ...current.resources, ...current.ref?.resources }, { signal, journal: creationJournal(current.creationId, () => current.step) });
+    await changeCreation(current.creationId, (value) => ({ ...value, state: 'cleaned-up', problem }));
+    stepEvent(current, current.step, `"${current.name}" was not made; nothing is left at ${PROVIDER_NAMES[current.provider]}.`, { problem });
+  } catch (cleanupError) {
+    const words = problemFrom(cleanupError);
+    const left = Object.entries({ ...current.resources, ...current.ref?.resources }).map(([kind, id]) => `${kind}: ${id}`).join(', ');
+    const finalProblem: FleetProblem = {
+      ...problem,
+      detail: [problem.detail, `Removing what was made also failed: ${words.message} ${words.detail ?? ''}`.trim()].filter(Boolean).join('\n'),
+      action: `Delete these at ${PROVIDER_NAMES[current.provider]} so they cost nothing: ${left || `anything named flujo-…-${current.machineKey}`}.`,
+    };
+    await changeCreation(current.creationId, (value) => ({ ...value, state: 'failed', problem: finalProblem }));
+    stepEvent(current, current.step, `"${current.name}" was not made, and parts of it may still exist at ${PROVIDER_NAMES[current.provider]}.`, { problem: finalProblem });
+  }
+}
+
+async function runCreation(creationId: string, resumed: { ref: FleetProviderMachineRef; address: string } | null = null): Promise<void> {
+  let record = (await readJournal()).creations.find((value) => value.creationId === creationId);
+  if (!record) return;
+  let account: ProviderAccount | null = null;
+  const signal = AbortSignal.timeout(30 * 60_000);
+  const setStep = async (step: FleetCreationStep, text: string, change: Partial<CreationRecord> = {}) => {
+    record = await changeCreation(creationId, (value) => ({ ...value, ...change, step }));
+    stepEvent(record, step, text);
+  };
+  try {
+    account = await openAccount(record.accountId);
+    const adapter = adapterFor(record.provider);
+    const join = await openFleetSecret(record.sealedJoin);
+    let ref = resumed?.ref ?? record.ref;
+    let address = resumed?.address ?? record.address;
+    if (!ref || !address) {
+      const image = record.image ?? await officialImage(signal);
+      await setStep('create', `Asking ${PROVIDER_NAMES[record.provider]} for the machine.`, { image });
+      const seal = await openFleetSecret(record.sealedSeal);
+      const made = await adapter.create(account, specFor(record, image, join, seal), { signal, journal: creationJournal(creationId, () => record?.step ?? 'create') });
+      ref = made.ref;
+      address = made.address;
+      record = await changeCreation(creationId, (value) => ({ ...value, ref: made.ref, address: made.address, resources: { ...value.resources, ...made.ref.resources } }));
+    }
+    if (!record.machineId) {
+      await setStep('boot', 'Waiting for FLUJO to start on the new machine (the first start takes a few minutes).', { ref, address });
+      const bootRef = ref;
+      const card = await waitForCard(address, Math.min(adapter.bootTimeoutMs, Date.parse(record.joinExpiresAt) - Date.now() - 60_000), {
+        signal,
+        onWaiting: (minutes) => stepEvent({ creationId }, 'boot', `Still starting (${minutes} min).`),
+        logs: () => adapter.logs(account as ProviderAccount, bootRef, 40, { signal: AbortSignal.timeout(20_000) }),
+      });
+      await setStep('link', 'Linking the new machine to this FLUJO.');
+      const managed: FleetProviderMachineRef = { ...ref, url: address };
+      const link = await linkWithInvite({ invite: inviteLink(address, card.machineId, join), name: record.name, managed });
+      await changeManaged(link.machineId, () => ({ machineId: link.machineId, machineKey: record?.machineKey ?? '', sealedSeal: record?.sealedSeal ?? '', createdAt: new Date().toISOString() }));
+      record = await changeCreation(creationId, (value) => ({ ...value, machineId: link.machineId }));
+      recordFleetEvent({ kind: 'machine.created', machineId: link.machineId, text: `"${record.name}" was made on ${PROVIDER_NAMES[record.provider]} and linked.` });
+      powerEntry(link.machineId).state = 'online';
+      powerEntry(link.machineId).stateAt = Date.now();
+    }
+    let copyProblem: FleetProblem | undefined;
+    if (record.copy && record.machineId) {
+      await setStep('copy', 'Copying the chosen items to the new machine.');
+      copyProblem = await copyChosen(record, record.machineId);
+      if (copyProblem) stepEvent(record, 'copy', copyProblem.message, { problem: copyProblem, machineId: record.machineId });
+    }
+    record = await changeCreation(creationId, (value) => ({ ...value, state: 'done', step: 'done', ...(copyProblem ? { problem: copyProblem } : {}) }));
+    stepEvent(record, 'done', `"${record.name}" is ready.`, { machineId: record.machineId });
+  } catch (error) {
+    const problem = problemFrom(error, 'PROVIDER_REFUSED');
+    const current = record;
+    if (current.machineId) {
+      await changeCreation(creationId, (value) => ({ ...value, state: 'done', step: 'done', problem }));
+      stepEvent(current, 'done', `"${current.name}" is linked, but the last step failed.`, { problem, machineId: current.machineId });
+      return;
+    }
+    stepEvent(current, current.step, problem.message, { problem });
+    await cleanUpCreation(current, account, problem);
+  }
+}
+
+function startRun(creationId: string, resumed: { ref: FleetProviderMachineRef; address: string } | null = null): void {
+  if (runningCreations.has(creationId)) return;
+  const run = runCreation(creationId, resumed)
+    .catch((error: unknown) => { recordFleetEvent({ kind: 'problem', creationId, text: 'Making the machine stopped unexpectedly.', problem: problemFrom(error) }); })
+    .finally(() => { runningCreations.delete(creationId); });
+  runningCreations.set(creationId, run);
+}
+
+/** Starts making a cloud machine and answers at once; progress arrives as `machine.step` events. */
+export async function createCloudMachine(request: FleetCreateMachineRequest): Promise<FleetCreateMachineResult> {
+  const clean = cleanCreateRequest(request);
+  const account = await openAccount(clean.accountId);
+  if (account.provider !== clean.provider) {
+    throw FleetError.of('INVALID_REQUEST', `That account belongs to ${PROVIDER_NAMES[account.provider]}, not ${PROVIDER_NAMES[clean.provider]}.`);
+  }
+  const now = new Date();
+  const record: CreationRecord = {
+    ...clean,
+    creationId: `create_${randomUUID()}`,
+    machineKey: newMachineKey(),
+    state: 'running',
+    step: 'prepare',
+    sealedJoin: await sealFleetSecret(base32(randomBytes(16))),
+    joinExpiresAt: new Date(now.getTime() + JOIN_MINUTES * 60_000).toISOString(),
+    sealedSeal: await sealFleetSecret(randomBytes(32).toString('base64url')),
+    resources: {},
+    calls: [],
+    startedAt: now.toISOString(),
+    updatedAt: now.toISOString(),
+  };
+  await updateFleetFile(JOURNAL, checkJournal, emptyJournal, (file) => ({ value: { ...file, creations: prune([...file.creations, record]) }, result: undefined }));
+  stepEvent(record, 'prepare', `Getting ready to make "${record.name}" on ${PROVIDER_NAMES[record.provider]}.`);
+  startRun(record.creationId);
+  return { creationId: record.creationId };
+}
+
+function creationView(record: CreationRecord): FleetMachineCreationView {
+  return {
+    creationId: record.creationId, provider: record.provider, accountId: record.accountId, name: record.name,
+    state: record.state, step: record.step,
+    ...(record.machineId ? { machineId: record.machineId } : {}),
+    ...(record.address ? { address: record.address } : {}),
+    ...(record.problem ? { problem: record.problem } : {}),
+    startedAt: record.startedAt, updatedAt: record.updatedAt,
+  };
+}
+
+export async function listCreations(): Promise<FleetMachineCreationView[]> {
+  const journal = await readJournal();
+  return journal.creations.map(creationView).sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+}
+
+export async function machinesInfo(): Promise<FleetMachinesInfo> {
+  return { creations: await listCreations(), sizes: allSizes() };
+}
+
+/** Names of machines still being made with an account, so the account is not removed under them. */
+export async function creationsUsingAccount(accountId: string): Promise<string[]> {
+  const journal = await readJournal();
+  return journal.creations.filter((record) => record.accountId === accountId && (record.state === 'running' || record.state === 'cleaning-up')).map((record) => record.name);
+}
+
+const restartProblem = (): FleetProblem => fleetProblem('MACHINE_BOOT_FAILED', 'FLUJO was closed while the machine was being made.', {
+  action: 'Make the machine again.',
+});
+
+async function resumeOne(record: CreationRecord): Promise<void> {
+  if (runningCreations.has(record.creationId)) return;
+  if (record.state === 'cleaning-up') {
+    await cleanUpCreation(record, null, record.problem ?? restartProblem());
+    return;
+  }
+  if (record.machineId) {
+    startRun(record.creationId);
+    return;
+  }
+  if (record.calls.length === 0) {
+    await changeCreation(record.creationId, (value) => ({ ...value, state: 'cleaned-up', problem: restartProblem() }));
+    stepEvent(record, record.step, 'FLUJO was closed before the machine was made; nothing was made.', { problem: restartProblem() });
+    return;
+  }
+  const joinStillValid = Date.parse(record.joinExpiresAt) - Date.now() > RESUME_MARGIN_MS;
+  if (record.ref && joinStillValid) {
+    const account = await openAccount(record.accountId);
+    const found = await adapterFor(record.provider).find(account, record.machineKey, { ...record.resources, ...record.ref.resources }, { signal: AbortSignal.timeout(60_000) });
+    if (found) {
+      stepEvent(record, 'boot', 'FLUJO restarted; continuing with the machine the provider still has.');
+      startRun(record.creationId, { ref: { ...record.ref, providerMachineId: found.ref.providerMachineId, resources: { ...record.ref.resources, ...found.ref.resources } }, address: found.address });
+      return;
+    }
+  }
+  await cleanUpCreation(record, null, restartProblem());
+}
+
+/** After a restart: continues or cleans up every unfinished creation, by asking the provider what exists. */
+export async function resumeCreations(): Promise<void> {
+  const journal = await readJournal();
+  for (const record of journal.creations.filter((value) => value.state === 'running' || value.state === 'cleaning-up')) {
+    try {
+      await resumeOne(record);
+    } catch (error) {
+      recordFleetEvent({ kind: 'problem', creationId: record.creationId, text: `"${record.name}" could not be checked after the restart; FLUJO tries again later.`, problem: problemFrom(error) });
+    }
+  }
+  for (const managed of journal.machines.filter((value) => value.pending)) {
+    const action = managed.pending?.action;
+    await changeManaged(managed.machineId, (value) => value && { machineId: value.machineId, machineKey: value.machineKey, sealedSeal: value.sealedSeal, createdAt: value.createdAt });
+    powerEntry(managed.machineId).stateAt = 0;
+    recordFleetEvent({ kind: 'machine.state', machineId: managed.machineId, text: `FLUJO was closed during "${action}"; the machine's state is read again from the provider.` });
+  }
+}
+
+// ---------- Power state, shared with power.ts ----------
+
+export interface PowerEntry {
+  lastActivity: number;
+  calls: number;
+  state?: FleetMachineState;
+  stateAt?: number;
+  cost?: FleetCostHint;
+  waking?: Promise<void>;
+  lastKeepAlive?: number;
+  unreachable?: number;
+  lastProblem?: string;
+}
+
+const powerEntries = (runState.__flujoFleetPower ??= new Map());
+const processStartedAt = Date.now();
+
+export function powerEntry(machineId: string): PowerEntry {
+  let entry = powerEntries.get(machineId);
+  if (!entry) {
+    entry = { lastActivity: processStartedAt, calls: 0 };
+    powerEntries.set(machineId, entry);
+  }
+  return entry;
 }
 
 /** Called by `fleetFetch` on every call to a machine, so sleep-when-idle machines only sleep when nobody uses them. */
 export function noteActivity(machineId: string): void {
-  void machineId;
+  const entry = powerEntry(machineId);
+  entry.lastActivity = Date.now();
+  entry.calls += 1;
+}
+
+function setState(machineId: string, state: FleetMachineState, cost?: FleetCostHint): void {
+  const entry = powerEntry(machineId);
+  entry.state = state;
+  entry.stateAt = Date.now();
+  if (cost) entry.cost = cost;
+}
+
+const locks = (runState.__flujoFleetMachineLocks ??= new Map());
+
+/** One provider action per machine at a time. */
+function withMachineLock<T>(machineId: string, task: () => Promise<T>): Promise<T> {
+  const previous = locks.get(machineId) ?? Promise.resolve();
+  const run = previous.catch(() => undefined).then(task);
+  locks.set(machineId, run);
+  void run.finally(() => { if (locks.get(machineId) === run) locks.delete(machineId); }).catch(() => undefined);
+  return run;
+}
+
+async function managedLink(machineId: string): Promise<FleetLinkRecord & { managed: FleetProviderMachineRef }> {
+  const link = await getLink(machineId);
+  if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'This machine is not linked here.');
+  if (!link.managed) {
+    throw FleetError.of('INVALID_REQUEST', `"${link.card.name}" was not made by Fleet here, so it cannot be woken, put to sleep, resized or deleted from here.`, {
+      action: 'Open that FLUJO itself to change it.',
+    });
+  }
+  return link as FleetLinkRecord & { managed: FleetProviderMachineRef };
+}
+
+async function runtimeFor(machineId: string, ref: FleetProviderMachineRef, signal?: AbortSignal): Promise<ProviderRuntime> {
+  const managed = (await readJournal()).machines.find((record) => record.machineId === machineId);
+  if (!managed?.sealedSeal && (ref.provider === 'modal' || ref.provider === 'runpod')) {
+    throw FleetError.of('INTERNAL', 'This machine\'s own sealing secret is missing here, so it cannot be started again with its data.', {
+      action: 'Copy what you need from it while it runs, then delete it and make a new one.',
+    });
+  }
+  return {
+    image: ref.image || await officialImage(signal),
+    env: {},
+    secrets: managed?.sealedSeal ? { FLUJO_FLEET_SEAL_SECRET: await openFleetSecret(managed.sealedSeal) } : {},
+  };
+}
+
+async function applyChange(machineId: string, change: ProviderChange): Promise<void> {
+  await updateLink(machineId, (link) => {
+    const previous = link.managed?.url;
+    const addresses = [change.address, ...link.card.addresses.filter((address) => address !== change.address && address !== previous)];
+    return { ...link, managed: { ...change.ref, url: change.address }, card: { ...link.card, addresses } };
+  });
+}
+
+function bounded(ms: number): AbortSignal {
+  return AbortSignal.timeout(ms);
+}
+
+async function wakeNow(link: FleetLinkRecord & { managed: FleetProviderMachineRef }, adapter: FleetProviderAdapter, account: ProviderAccount): Promise<string> {
+  const machineId = link.machineId;
+  const signal = bounded(adapter.bootTimeoutMs + 5 * 60_000);
+  const status = await adapter.status(account, link.managed, { signal });
+  if (status.state === 'online') {
+    setState(machineId, 'online', status.cost);
+    return status.address ?? link.managed.url ?? '';
+  }
+  if (status.state === 'failed' || status.state === 'deleting') {
+    throw FleetError.of('MACHINE_BOOT_FAILED', `${PROVIDER_NAMES[link.managed.provider]} reports "${link.card.name}" as broken or gone.`, {
+      detail: status.detail, action: 'Restart it from its menu, or delete it and make a new one.',
+    });
+  }
+  setState(machineId, 'waking');
+  recordFleetEvent({ kind: 'machine.state', machineId, text: `Waking "${link.card.name}".` });
+  let address = status.address ?? link.managed.url ?? '';
+  if (status.state !== 'starting') {
+    const runtime = await runtimeFor(machineId, link.managed, signal);
+    const change = await adapter.wake(account, link.managed, runtime, { signal, journal: actionJournal(machineId, 'wake') });
+    await changeManaged(machineId, (record) => record && { ...record, pending: undefined });
+    if (change.address !== link.managed.url || change.ref.providerMachineId !== link.managed.providerMachineId) await applyChange(machineId, change);
+    address = change.address;
+  }
+  await waitForCard(address, adapter.bootTimeoutMs, { signal });
+  setState(machineId, 'online');
+  recordFleetEvent({ kind: 'machine.state', machineId, text: `"${link.card.name}" is awake.` });
+  return address;
+}
+
+/** Wakes a sleeping managed machine and waits (bounded) until it answers. A no-op for machines Fleet does not manage. */
+export async function ensureAwake(machineId: string): Promise<void> {
+  const link = await getLink(machineId);
+  if (!link?.managed || link.revokedAt) return;
+  const entry = powerEntry(machineId);
+  if (entry.state === 'online' && entry.stateAt && Date.now() - entry.stateAt < AWAKE_FRESH_MS) return;
+  if (entry.waking) return entry.waking;
+  const managed = link as FleetLinkRecord & { managed: FleetProviderMachineRef };
+  entry.waking = withMachineLock(machineId, async () => {
+    const account = await openAccount(managed.managed.accountId);
+    await wakeNow(managed, adapterFor(managed.managed.provider), account);
+  }).catch((error: unknown) => {
+    setState(machineId, 'unknown');
+    throw error;
+  }).finally(() => { entry.waking = undefined; });
+  return entry.waking;
+}
+
+/** Provider-side state and cost hint of a managed machine, for the machine view. */
+export async function describeManaged(link: FleetLinkRecord): Promise<{ state?: FleetMachineState; cost?: FleetCostHint }> {
+  const ref = link.managed;
+  if (!ref) return {};
+  const adapter = adapterFor(ref.provider);
+  const cost = adapter.costHint({ size: ref.size, power: ref.power });
+  const entry = powerEntry(link.machineId);
+  if (entry.waking) return { state: 'waking', cost };
+  if (entry.state && entry.stateAt && Date.now() - entry.stateAt < STATUS_FRESH_MS) return { state: entry.state, cost: { ...cost, ...entry.cost } };
+  try {
+    const account = await openAccount(ref.accountId);
+    const status = await adapter.status(account, ref, { signal: bounded(15_000) });
+    setState(link.machineId, status.state, status.cost);
+    entry.lastProblem = undefined;
+    return { state: status.state, cost: { ...cost, ...status.cost } };
+  } catch (error) {
+    const problem = problemFrom(error);
+    if (entry.lastProblem !== problem.message) {
+      entry.lastProblem = problem.message;
+      recordFleetEvent({ kind: 'problem', machineId: link.machineId, text: `The state of "${link.card.name}" could not be read from ${PROVIDER_NAMES[ref.provider]}.`, problem });
+    }
+    return { state: 'unknown', cost };
+  }
+}
+
+/** Wake, sleep, restart, resize, change the power mode, or delete a machine Fleet made. */
+export async function machineAction(machineId: string, action: FleetMachineAction): Promise<FleetMachineActionResult> {
+  const kind = action && typeof action === 'object' ? action.action : undefined;
+  if (!['wake', 'sleep', 'restart', 'resize', 'set-power', 'delete'].includes(String(kind))) {
+    throw FleetError.of('INVALID_REQUEST', 'Pick wake, sleep, restart, resize, set-power or delete.');
+  }
+  const link = await managedLink(machineId);
+  const adapter = adapterFor(link.managed.provider);
+  return withMachineLock(machineId, async () => {
+    const account = await openAccount(link.managed.accountId);
+    const signal = bounded(adapter.bootTimeoutMs + 10 * 60_000);
+    const journal = actionJournal(machineId, action.action);
+    const finish = () => changeManaged(machineId, (record) => record && { ...record, pending: undefined });
+    switch (action.action) {
+      case 'wake': {
+        const address = await wakeNow(link, adapter, account);
+        return { machineId, state: 'online', address };
+      }
+      case 'sleep': {
+        setState(machineId, 'stopping');
+        await adapter.sleep(account, link.managed, { signal, journal });
+        await finish();
+        setState(machineId, 'sleeping');
+        recordFleetEvent({ kind: 'machine.state', machineId, text: `"${link.card.name}" is asleep.` });
+        return { machineId, state: 'sleeping' };
+      }
+      case 'restart': {
+        const change = await adapter.restart(account, link.managed, await runtimeFor(machineId, link.managed, signal), { signal, journal });
+        await finish();
+        await applyChange(machineId, change);
+        setState(machineId, 'starting');
+        await waitForCard(change.address, adapter.bootTimeoutMs, { signal });
+        setState(machineId, 'online');
+        recordFleetEvent({ kind: 'machine.state', machineId, text: `"${link.card.name}" restarted.` });
+        return { machineId, state: 'online', address: change.address };
+      }
+      case 'resize': {
+        const size = cleanSize(action.size);
+        const before = await adapter.status(account, link.managed, { signal });
+        const change = await adapter.resize(account, link.managed, size, await runtimeFor(machineId, link.managed, signal), { signal, journal });
+        await finish();
+        await applyChange(machineId, change);
+        const after = await adapter.status(account, change.ref, { signal });
+        if (before.state === 'online' && after.state !== 'online' && after.state !== 'failed') {
+          await waitForCard(change.address, adapter.bootTimeoutMs, { signal });
+          setState(machineId, 'online');
+        } else {
+          setState(machineId, after.state);
+        }
+        recordFleetEvent({ kind: 'machine.state', machineId, text: `"${link.card.name}" now has ${size.cpus} CPUs and ${size.memoryGb} GB.` });
+        return { machineId, state: powerEntry(machineId).state ?? 'unknown', address: change.address };
+      }
+      case 'set-power': {
+        const power = cleanPower(action.power);
+        const idleMinutes = action.idleMinutes === undefined ? link.managed.idleMinutes : cleanIdle(action.idleMinutes);
+        const ref: FleetProviderMachineRef = { ...link.managed, power, idleMinutes };
+        await adapter.setPower?.(account, ref, { signal, journal });
+        await finish();
+        await updateLink(machineId, (value) => ({ ...value, managed: value.managed ? { ...value.managed, power, idleMinutes } : value.managed }));
+        recordFleetEvent({ kind: 'machine.state', machineId, text: power === 'always-on' ? `"${link.card.name}" stays on.` : `"${link.card.name}" sleeps after ${idleMinutes} minutes without use.` });
+        return { machineId, state: powerEntry(machineId).state ?? 'unknown' };
+      }
+      case 'delete': {
+        setState(machineId, 'deleting');
+        await adapter.remove(account, link.managed, { signal, journal });
+        await unlink(machineId);
+        await changeManaged(machineId, () => undefined);
+        powerEntries.delete(machineId);
+        recordFleetEvent({ kind: 'machine.deleted', machineId, text: `"${link.card.name}" was deleted at ${PROVIDER_NAMES[link.managed.provider]}.` });
+        return { machineId, state: 'offline' };
+      }
+    }
+  });
 }

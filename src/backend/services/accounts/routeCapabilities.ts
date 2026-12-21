@@ -55,6 +55,12 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/env': 'workspace',
   '/api/factory-observatory': 'admin', // installation-wide FACTORY connection
   '/api/factory-observatory/fleets': 'admin', // the swarm fleets' connection and controls (#1817)
+  '/api/fleet/accounts': 'admin', // installation-wide provider accounts for cloud machines (#1886)
+  '/api/fleet/accounts/[accountId]': 'admin',
+  '/api/fleet/accounts/[accountId]/check': 'admin',
+  '/api/fleet/accounts/modal-profile': 'admin', // imports this computer's Modal login
+  '/api/fleet/machines': 'admin', // makes cloud machines that cost money (#1885)
+  '/api/fleet/machines/[machineId]/actions': 'admin',
   '/api/flow': 'workspace',
   '/api/flow/[id]': 'workspace',
   '/api/flow/[id]/convert-process-to-subflow': 'workspace',

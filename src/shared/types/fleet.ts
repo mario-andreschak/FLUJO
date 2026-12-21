@@ -272,6 +272,10 @@ export interface FleetEvent {
   problem?: FleetProblem;
   /** For pulses on the map: the machine a call went to. */
   toMachineId?: string;
+  /** `machine.step`: the creation this step belongs to (before the new machine has a fleet id). */
+  creationId?: string;
+  /** `machine.step`: which step of creating a cloud machine. */
+  step?: FleetCreationStep;
 }
 
 export interface FleetOverview {
@@ -416,4 +420,81 @@ export interface FleetRpcReplyChunk {
   data?: string;
   done?: boolean;
   problem?: FleetProblem;
+}
+
+// ---------- Cloud machines and provider accounts (#1885, #1886) ----------
+
+export type FleetSizePresetId = 'small' | 'medium' | 'large';
+export const FLEET_SIZE_PRESET_IDS: readonly FleetSizePresetId[] = ['small', 'medium', 'large'];
+
+/** A size the person can pick for a new cloud machine, with the provider's own machine type and an honest cost hint. */
+export interface FleetSizePreset {
+  id: FleetSizePresetId;
+  size: FleetMachineSize;
+  /** The provider's name for the machine type (`cpu3c x2`, `shared-cpu-1x`, …). */
+  providerType: string;
+  cost: FleetCostHint;
+}
+
+/** The steps of creating a cloud machine, in order. Each is shown as a `machine.step` fleet event. */
+export type FleetCreationStep = 'prepare' | 'create' | 'boot' | 'link' | 'copy' | 'done';
+export const FLEET_CREATION_STEPS: readonly FleetCreationStep[] = ['prepare', 'create', 'boot', 'link', 'copy', 'done'];
+
+export type FleetCreationState = 'running' | 'done' | 'failed' | 'cleaning-up' | 'cleaned-up';
+
+/** A cloud machine being made (or recently made), for the page to show progress after a reload. */
+export interface FleetMachineCreationView {
+  creationId: string;
+  provider: FleetProvider;
+  accountId: string;
+  name: string;
+  state: FleetCreationState;
+  step: FleetCreationStep;
+  /** The new machine's fleet id once it answered. */
+  machineId?: string;
+  address?: string;
+  problem?: FleetProblem;
+  startedAt: string;
+  updatedAt: string;
+}
+
+/** `POST /api/fleet/machines` answers at once; progress arrives as `machine.step` events with this `creationId`. */
+export interface FleetCreateMachineResult {
+  creationId: string;
+}
+
+/** What `GET /api/fleet/machines` gives the page for the "Add a cloud FLUJO" dialog. */
+export interface FleetMachinesInfo {
+  creations: FleetMachineCreationView[];
+  sizes: Record<FleetProvider, FleetSizePreset[]>;
+}
+
+/** The local Modal login FLUJO can offer to import. Secrets never leave the server. */
+export interface FleetModalProfileOffer {
+  available: boolean;
+  workspace?: string;
+  /** Where the login was found: `MODAL_TOKEN_ID`/`MODAL_TOKEN_SECRET` or a profile in `~/.modal.toml`. */
+  source?: 'environment' | 'profile';
+  profile?: string;
+  problem?: FleetProblem;
+}
+
+/** `GET /api/fleet/accounts`. */
+export interface FleetAccountsInfo {
+  accounts: FleetProviderAccountView[];
+}
+
+/** What a linked machine says about itself on `GET /api/fleet/local/describe`, as far as sleeping when idle needs it. */
+export interface FleetLocalBusyState {
+  /** True while chats, agent runs or swarms are working on that machine. */
+  busy?: boolean;
+  resources?: Partial<FleetResourceCounts>;
+  swarms?: Array<Pick<FleetSwarmSummary, 'status'>>;
+}
+
+/** `POST /api/fleet/machines/[machineId]/actions`: where the machine stands after the action. */
+export interface FleetMachineActionResult {
+  machineId: string;
+  state: FleetMachineState;
+  address?: string;
 }

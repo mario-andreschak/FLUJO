@@ -63,6 +63,12 @@ export async function initializeNodeRuntime(): Promise<void> {
       startSandboxServer();
     });
 
+    // Fleet (#1885): resume machines that were being made, and put idle cloud machines to sleep.
+    void untilItWorks('fleet machines', async () => {
+      const { startFleetPower } = await import('@/backend/services/fleet/power');
+      startFleetPower();
+    });
+
     // Enumerating all workspaces ensures inactive workspaces still arm
     // automations; slow MCP connections do not hold Next's readiness gate open.
     return untilItWorks('workspace initialization', async () => {
