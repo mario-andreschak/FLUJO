@@ -32,3 +32,14 @@ export function getConversationStates(): Map<string, SharedState> {
   }
   return states;
 }
+
+/** How many live conversations, in every workspace, are in one of `statuses` (Fleet's "is this machine working"). */
+export function countLiveConversations(statuses: ReadonlySet<string>): number {
+  const maps = [global.__flujo_conversation_states, ...(global.__flujo_conversation_states_by_workspace?.values() ?? [])];
+  let count = 0;
+  for (const states of maps) {
+    if (!states) continue;
+    for (const state of states.values()) if (statuses.has(state.status)) count++;
+  }
+  return count;
+}

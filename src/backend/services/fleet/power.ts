@@ -1,4 +1,4 @@
-import type { FleetLinkRecord, FleetLocalBusyState, FleetProviderMachineRef } from '@/shared/types/fleet';
+import { isFleetMachineBusy, type FleetLinkRecord, type FleetLocalBusyState, type FleetProviderMachineRef } from '@/shared/types/fleet';
 import { openAccount } from './accounts';
 import { fleetJson } from './client';
 import { problemFrom } from './errors';
@@ -25,7 +25,6 @@ const MODAL_RENEW_AFTER_MS = 23 * 60 * 60_000;
 const ASLEEP_FRESH_MS = 10 * 60_000;
 const UNREACHABLE_SWEEPS_BEFORE_SLEEP = 3;
 const DESCRIBE_PATH = '/api/fleet/local/describe';
-const RESTING_SWARM = /^(done|stopped|failed|paused|idle|finished|completed|cancell?ed|archived)$/i;
 
 interface PowerRuntime {
   timer?: ReturnType<typeof setInterval>;
@@ -38,12 +37,8 @@ interface PowerRuntime {
 const state = globalThis as typeof globalThis & { __flujoFleetPowerRuntime?: PowerRuntime };
 const runtime = (state.__flujoFleetPowerRuntime ??= {});
 
-/** True while chats, agent runs or swarms are working on the machine. */
-export function isBusy(described: FleetLocalBusyState): boolean {
-  if (described.busy === true) return true;
-  if ((described.resources?.runningChats ?? 0) > 0) return true;
-  return (described.swarms ?? []).some((swarm) => !RESTING_SWARM.test(swarm.status));
-}
+/** True while chats, agent runs or swarms are working on the machine (the shared reading of its describe answer). */
+export const isBusy = isFleetMachineBusy;
 
 function reportOnce(text: string, error: unknown, machineId?: string): void {
   const problem = problemFrom(error);
@@ -91,26 +86,24 @@ async function sweepOne(link: FleetLinkRecord & { managed: FleetProviderMachineR
   entry.stateAt = Date.now();
   if (status.state !== 'online') return;
 
-  const activityBefore = entry.lastActivity;
   const callsBefore = entry.calls;
   let described: FleetLocalBusyState | null = null;
   let failed = false;
   let failure: unknown;
   try {
-    described = await fleetJson<FleetLocalBusyState>(link.machineId, DESCRIBE_PATH, { timeoutMs: 20_000 });
+    described = await fleetJson<FleetLocalBusyState>(link.machineId, DESCRIBE_PATH, { timeoutMs: 20_000, background: true });
     entry.unreachable = 0;
   } catch (error) {
     failed = true;
     failure = error;
     entry.unreachable = (entry.unreachable ?? 0) + 1;
   }
-  if (entry.calls - callsBefore > 1) return;
-  entry.lastActivity = activityBefore;
+  if (entry.calls !== callsBefore) return;
   if (failed) {
     if ((entry.unreachable ?? 0) < UNREACHABLE_SWEEPS_BEFORE_SLEEP) return;
     reportOnce(`"${link.card.name}" has not answered for ${entry.unreachable} minutes while its provider runs it; it is put to sleep.`, failure, link.machineId);
   }
-  if (described && isBusy(described)) {
+  if (described && isFleetMachineBusy(described)) {
     entry.lastActivity = Date.now();
     return;
   }

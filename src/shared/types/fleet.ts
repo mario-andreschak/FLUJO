@@ -539,7 +539,9 @@ export interface FleetThisMachine extends SignedFleetMachineCard {
  * `GET /api/fleet/local/describe` (scope `read`): what a machine tells its linked machines about itself, for the
  * Fleet page and the resources view. Names only, never secrets.
  */
-export interface FleetLocalDescription extends SignedFleetMachineCard {
+export interface FleetLocalDescription extends SignedFleetMachineCard, FleetLocalBusyState {
+  /** Chats or agent runs are working in any workspace, or one of this machine's Ultrateams is (`isFleetMachineBusy`). */
+  busy: boolean;
   /** `tools` counts tool servers. */
   counts: FleetResourceCounts;
   resources: FleetRemoteResources;
@@ -772,10 +774,29 @@ export interface FleetAccountsInfo {
 
 /** What a linked machine says about itself on `GET /api/fleet/local/describe`, as far as sleeping when idle needs it. */
 export interface FleetLocalBusyState {
-  /** True while chats, agent runs or swarms are working on that machine. */
+  /** True while chats, agent runs or swarms are working on that machine (every workspace). */
   busy?: boolean;
-  resources?: Partial<FleetResourceCounts>;
-  swarms?: Array<Pick<FleetSwarmSummary, 'status'>>;
+  /** Older machines answered counts here; newer ones answer `counts` and list the resources here. */
+  resources?: Partial<FleetResourceCounts> | Partial<FleetRemoteResources>;
+  counts?: Partial<FleetResourceCounts>;
+  swarms?: Array<Pick<FleetSwarmSummary, 'status'> & Partial<Pick<FleetSwarmSummary, 'kind'>>>;
+}
+
+/** Swarm states that mean work is going on: Ultrateam `working`, and what other or older hosts say for it. */
+const WORKING_SWARM = /^(working|running|starting)$/i;
+
+/**
+ * Whether a machine is working, read from its `GET /api/fleet/local/describe` answer. A machine that says `busy`
+ * is believed; for an older one, running chats or one of its own working swarms count. FACTORY fleets run on
+ * FACTORY's servers, so they never keep a FLUJO machine awake.
+ */
+export function isFleetMachineBusy(state: FleetLocalBusyState): boolean {
+  if (typeof state.busy === 'boolean') return state.busy;
+  if ((state.counts?.runningChats ?? 0) > 0) return true;
+  const resources: Record<string, unknown> = { ...(state.resources ?? {}) };
+  if (typeof resources.runningChats === 'number' && resources.runningChats > 0) return true;
+  if (Array.isArray(resources.chats) && resources.chats.some(chat => Boolean(chat && typeof chat === 'object' && (chat as { running?: unknown }).running))) return true;
+  return (state.swarms ?? []).some(swarm => swarm.kind !== 'factory-fleet' && WORKING_SWARM.test(swarm.status));
 }
 
 /** `POST /api/fleet/machines/[machineId]/actions`: where the machine stands after the action. */

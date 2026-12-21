@@ -1,7 +1,7 @@
-import type {
-  FleetControlState, FleetCostHint, FleetEvent, FleetLinkRecord, FleetLocalDescription, FleetMachineControl, FleetMachineState,
-  FleetMachineView, FleetOverview, FleetProblem, FleetProviderAccountView, FleetProviderMachineRef, FleetRemoteResources,
-  FleetResourceCounts, FleetSwarmSummary, SignedFleetMachineCard,
+import {
+  isFleetMachineBusy, type FleetControlState, type FleetCostHint, type FleetEvent, type FleetLinkRecord, type FleetLocalDescription,
+  type FleetMachineControl, type FleetMachineState, type FleetMachineView, type FleetOverview, type FleetProblem, type FleetProviderAccountView,
+  type FleetProviderMachineRef, type FleetRemoteResources, type FleetResourceCounts, type FleetSwarmSummary, type SignedFleetMachineCard,
 } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace } from '@/utils/workspace';
@@ -10,7 +10,7 @@ import { lastIncomingFleetCallAt } from './activity';
 import { fleetJson, fleetReachability } from './client';
 import { FleetError, problemFrom } from './errors';
 import { recentFleetEvents, recordFleetEvent } from './events';
-import { fingerprint, getThisMachine, isValidCard } from './identity';
+import { fingerprint, getThisMachine, isValidCard, thisMachineId } from './identity';
 import { listLinks, updateLink } from './links';
 import { describeManaged } from './machines';
 import { installState } from './store';
@@ -99,8 +99,8 @@ async function readTools(problems: FleetProblem[]): Promise<FleetRemoteResources
   }));
 }
 
-async function readChats(): Promise<{ chats: FleetRemoteResources['chats']; total: number; running: number }> {
-  const [{ listConversationSummaries }, { getConversationStates }] = await Promise.all([
+async function readChats(): Promise<{ chats: FleetRemoteResources['chats']; total: number; running: number; live: number }> {
+  const [{ listConversationSummaries }, { countLiveConversations, getConversationStates }] = await Promise.all([
     import('@/backend/execution/flow/conversationSummaryStore'),
     import('@/backend/execution/flow/conversationStateRegistry'),
   ]);
@@ -110,6 +110,7 @@ async function readChats(): Promise<{ chats: FleetRemoteResources['chats']; tota
   const sorted = [...summaries].sort((a, b) => b.updatedAt - a.updatedAt);
   return {
     total: summaries.length,
+    live: countLiveConversations(ACTIVE_CHAT),
     running: summaries.filter(summary => isRunning(summary.id, summary.status)).length,
     chats: sorted.slice(0, MAX_CHATS).map(summary => ({
       id: summary.id,
@@ -142,9 +143,9 @@ async function buildLocalDescription(): Promise<FleetLocalDescription> {
     part('models', readModels, [], problems),
     part('agents', readAgents, [], problems),
     part('tool servers', () => readTools(problems), [], problems),
-    part('chats', readChats, { chats: [], total: 0, running: 0 }, problems),
+    part('chats', readChats, { chats: [], total: 0, running: 0, live: 0 }, problems),
     part('personas', readPersonas, [], problems),
-    part('swarms', listFleetSwarms, [], problems),
+    part('swarms', async () => listFleetSwarms({ machineId: await thisMachineId() }), [], problems),
   ]);
   const counts: FleetResourceCounts = {
     models: models.length, agents: agents.length, tools: tools.length, chats: chats.total, runningChats: chats.running,
@@ -153,6 +154,7 @@ async function buildLocalDescription(): Promise<FleetLocalDescription> {
   const lastCall = lastIncomingFleetCallAt();
   return {
     ...signed,
+    busy: chats.live > 0 || isFleetMachineBusy({ counts, swarms }),
     counts,
     resources: { models, agents, tools, chats: chats.chats, personas },
     swarms,
