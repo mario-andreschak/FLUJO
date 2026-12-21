@@ -412,22 +412,24 @@ describe('what another machine has', () => {
   }
   const opened = () => writes(`/api/fleet/machines/${IDS.laptop}/open`).map((call) => call.body);
 
-  it('opens a chat, agent, Persona or meeting on that machine at its own page', async () => {
+  it.each([
+    ['chat', /^Chats/, 'Pricing table for the new site', '/chat?conversation=c1'],
+    ['agent', /^Agents/, 'Research assistant', '/flows?flow=flow-research'],
+    ['Persona', /^Personas/, 'Travel planner', '/personas/p1'],
+    ['meeting', /^Meetings \(1\)/, 'Weekly planning', '/meetings?meeting=mt-1'],
+  ] as const)('opens a %s on that machine at its own page', async (_kind, tab, name, path) => {
     showPage();
     const tabs = await showResources();
-    const cases: Array<[RegExp, string, string]> = [
-      [/^Chats/, 'Pricing table for the new site', '/chat?conversation=c1'],
-      [/^Agents/, 'Research assistant', '/flows?flow=flow-research'],
-      [/^Personas/, 'Travel planner', '/personas/p1'],
-      [/^Meetings \(1\)/, 'Weekly planning', '/meetings?meeting=mt-1'],
-    ];
-    for (const [tab, name, path] of cases) {
-      fireEvent.click(await within(tabs).findByRole('tab', { name: tab }));
-      fireEvent.click(await screen.findByRole('button', { name: t('fleet.resources.openThere', { name, machine: 'Travel laptop' }) }));
-      await waitFor(() => expect(opened().at(-1)).toEqual({ path }));
-    }
+    fireEvent.click(await within(tabs).findByRole('tab', { name: tab }));
+    fireEvent.click(await screen.findByRole('button', { name: t('fleet.resources.openThere', { name, machine: 'Travel laptop' }) }));
+    await waitFor(() => expect(opened().at(-1)).toEqual({ path }));
     await waitFor(() => expect(window.open).toHaveBeenCalledWith(expect.stringContaining('/fleet-open/'), '_blank', 'noopener'));
-    fireEvent.click(within(tabs).getByRole('tab', { name: /^AI models/ }));
+  });
+
+  it('offers no "open there" for its AI models, which are used here instead', async () => {
+    showPage();
+    const tabs = await showResources();
+    fireEvent.click(await within(tabs).findByRole('tab', { name: /^AI models/ }));
     expect(screen.queryByRole('button', { name: t('fleet.resources.openThere', { name: 'Claude Opus', machine: 'Travel laptop' }) })).not.toBeInTheDocument();
   });
 
