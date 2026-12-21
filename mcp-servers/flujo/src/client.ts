@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import {
   McpGetSkillResultSchema,
@@ -23,6 +24,30 @@ const workloadCredential = (() => {
   }
   return Object.freeze({ token, audience, workspace });
 })();
+
+/**
+ * Work a linked machine started in FLUJO (#1894) reaches this server with `_meta.flujo.fleetCaller`. Every call this
+ * server makes back to FLUJO for it names that machine, so a tool it dispatches (call_mcp_tool, execute_flow) stays
+ * that machine's work and cannot use this FLUJO's fleet.
+ */
+export const FLEET_CALLER_HEADER = 'x-flujo-fleet-caller';
+const fleetCallers = new AsyncLocalStorage<string | undefined>();
+
+export function fleetCallerOf(meta: unknown): string | undefined {
+  const flujo = meta && typeof meta === 'object' ? (meta as { flujo?: unknown }).flujo : undefined;
+  const caller = flujo && typeof flujo === 'object' ? (flujo as { fleetCaller?: unknown }).fleetCaller : undefined;
+  return typeof caller === 'string' && /^m_[A-Za-z0-9]{26}$/.test(caller) ? caller : undefined;
+}
+
+/** Runs one request of this server as the work `_meta` names. */
+export function withFleetCaller<T>(meta: unknown, work: () => T): T {
+  return fleetCallers.run(fleetCallerOf(meta), work);
+}
+
+export function fleetCallerHeaders(): Record<string, string> {
+  const caller = fleetCallers.getStore();
+  return caller ? { [FLEET_CALLER_HEADER]: caller } : {};
+}
 
 export type FlujoOperation =
   | 'listTools'
@@ -173,6 +198,7 @@ async function requestJson<T>(
         ? { authorization: `Bearer ${process.env.FLUJO_SNAPSHOT_CONTROL_TOKEN}` } : {}),
       ...(init.body ? { 'content-type': 'application/json' } : {}),
       ...Object.fromEntries(new Headers(init.headers).entries()),
+      ...fleetCallerHeaders(),
     };
     if (workloadCredential) {
       headers.authorization = `Bearer ${workloadCredential.token}`;

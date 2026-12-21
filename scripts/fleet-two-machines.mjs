@@ -3,8 +3,10 @@
 // checkout and a local stand-in AI (no key, no cost), links them with an invite, calls one from the other through
 // the fleet link and opens it through the view server. Then the work across machines: A copies a model to B
 // without and with its key, uses B's model here for a streamed chat, lists B's tool servers and uses one, starts
-// a team on B, sees it on A's map and pauses, resumes and stops it from there, and runs a team on A with one
-// member on B until it finishes. Prints one line per check and exits 1 when any check fails. Both instances and
+// a team on B, sees it on A's map, pauses it from there, changes its members from A (add, set, replace, retire)
+// and resumes and stops it, and runs a team on A with one member on B until it finishes. Last, on A alone, the
+// stand-in AI fails one member's agent three times: the seat gets a fresh agent, which claims and finishes the
+// seat's task on the real FACTORY board (#1880). Prints one line per check and exits 1 when any check fails. Both instances and
 // the stand-in are stopped and their temporary folders removed at the end, whatever happened. With --keep the
 // work across machines and the last step (unlinking) are skipped and both stay running, linked, until this script
 // is stopped (Ctrl+C), so the pair can be looked at in a browser.
@@ -195,9 +197,26 @@ const B_TEAM = { lead: 'quinn', builder: 'cleo', reviewer: 'remy' };
 
 const json = (value) => JSON.stringify(value);
 
-/** A stand-in AI (the team brain) behind a pass-through that remembers the key each request carried. */
+/** The first thing a member's agent was told: who it is, and whether it took over its seat from an earlier agent. */
+function firstUserText(body) {
+  const first = (Array.isArray(body?.messages) ? body.messages : []).find((message) => message.role === 'user')?.content;
+  return Array.isArray(first) ? first.map((part) => part?.text ?? '').join('') : String(first ?? '');
+}
+
+/**
+ * A stand-in AI (the team brain) behind a pass-through that remembers the key each request carried. While
+ * `failing.seat` names a member, every request of that seat's first agent fails (HTTP 400); its fresh agent works.
+ */
 async function startHelpers() {
-  const stub = await startStubModel({ plan: planTeamCompletion });
+  const failing = { seat: null, failed: 0 };
+  const stub = await startStubModel({ plan: (body) => {
+    const first = failing.seat ? firstUserText(body) : '';
+    if (first.includes(`You are ${failing.seat}, one agent of a FACTORY team`) && !first.includes(`You take over the seat ${failing.seat}`)) {
+      failing.failed += 1;
+      throw new Error(`The stand-in AI fails ${failing.seat}'s agent on purpose (#1880 check).`);
+    }
+    return planTeamCompletion(body);
+  } });
   const stubUrl = new URL(stub.url);
   const keys = [];
   const gate = http.createServer((request, response) => {
@@ -221,6 +240,7 @@ async function startHelpers() {
     key: `fleet-check-${randomBytes(12).toString('hex')}`,
     keys,
     stub,
+    failing,
     echoServer,
     async stop() {
       gate.closeAllConnections();
@@ -333,11 +353,12 @@ async function workAcrossMachines(a, b, cardA, cardB, helpers) {
     check('A runs B\'s tool and B answers', echoed?.status === 200 && echoed.text.includes('echo on machine B: hello from A'), `${echoed?.status} ${echoed?.text?.slice(0, 160)}`);
   }
 
-  await teamOnB(a, b, idB, modelId);
+  await teamOnB(a, b, idB, modelId, cardA.machineId);
   await teamWithMemberOnB(a, b, idB, modelId);
+  await failedSeatGetsFreshAgent(a, modelId, helpers);
 }
 
-async function teamOnB(a, b, idB, modelId) {
+async function teamOnB(a, b, idB, modelId, idA) {
   const started = await postJson(a, `/api/fleet/machines/${idB}/teams`, {
     goal: 'Fleet check: a team on machine B that A pauses, resumes and stops.',
     members: [
@@ -352,11 +373,103 @@ async function teamOnB(a, b, idB, modelId) {
   const summary = seen?.json?.swarms?.find((swarm) => swarm.swarmId === teamId);
   check('A\'s map shows the team on B', summary?.machineId === idB, summary ? `${summary.kind} ${summary.status}, ${summary.members.length} members` : `${seen?.status}`);
 
-  for (const [action, wanted] of [['pause', 'paused'], ['resume', 'working'], ['stop', 'stopped']]) {
+  const act = async (action, wanted) => {
     const acted = await postJson(a, `/api/fleet/swarms/${teamId}/action`, { machineId: idB, action }, { owner: true });
     const state = await waitFor(`the team to be ${wanted}`, () => teamOn(b, teamId), (team) => team?.status === wanted, 30_000);
     check(`A ${action}s the team on B from the map`, acted.status === 200 && acted.json?.ok === true && state?.status === wanted,
       `${acted.status} ${acted.json?.status ?? acted.text.slice(0, 160)}; B says ${state?.status}`);
+  };
+  await act('pause', 'paused');
+  await changeMembersOnB(a, b, idB, teamId, modelId, idA);
+  await act('resume', 'working');
+  await act('stop', 'stopped');
+}
+
+/** A changes the members of B's team through its own Fleet route, with the same changes as on B itself (#1894). */
+async function changeMembersOnB(a, b, idB, teamId, modelId, idA) {
+  const route = `/api/fleet/machines/${idB}/teams/${teamId}`;
+  const change = (body) => call(a.port, route, { method: 'PATCH', headers: OWNER_WRITE, body: json(body) });
+  const member = (team, name) => team?.members?.find((entry) => entry.name === name);
+  const read = await call(a.port, route);
+  check('A reads B\'s team in full through the Fleet', read.status === 200 && read.json?.team?.teamId === teamId,
+    `${read.status} ${read.json?.team?.members?.map((entry) => entry.name).join(', ') ?? read.text.slice(0, 160)}`);
+  const events = await call(a.port, `${route}/events?limit=50`);
+  check('A reads the board history of B\'s team through the Fleet', events.status === 200 && Array.isArray(events.json?.events),
+    `${events.status} ${events.json?.events?.length ?? events.text.slice(0, 160)} events`);
+  const unmarked = await call(a.port, route, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: json({ action: 'retire-member', name: B_TEAM.builder }) });
+  check('A refuses a member change that is not the person\'s own (no owner mark)', unmarked.status === 403, `${unmarked.status}`);
+
+  const added = await change({ action: 'add-member', member: { name: 'nova', role: 'builder', model: modelId, instructions: 'Help with the second part.' } });
+  const onB = await teamOn(b, teamId);
+  check('A adds a builder to B\'s team', added.status === 200 && member(onB, 'nova')?.role === 'builder', `${added.status} ${added.json?.problem?.message ?? ''} B has ${onB?.members?.map((entry) => entry.name).join(', ')}`);
+  await placementOfALinkWithoutTheWholeScreen(a, b, idA, route, change);
+  const set = await change({ action: 'set-member', name: 'nova', instructions: 'Check every fact twice.' });
+  const afterSet = await teamOn(b, teamId);
+  check('A changes a member\'s instructions on B', set.status === 200 && member(afterSet, 'nova')?.instructions === 'Check every fact twice.',
+    `${set.status} ${set.json?.problem?.message ?? ''} ${member(afterSet, 'nova')?.instructions ?? ''}`);
+  const replaced = await change({ action: 'replace-member', name: B_TEAM.builder });
+  const afterReplace = await teamOn(b, teamId);
+  check('A gives a seat on B a fresh agent', replaced.status === 200 && member(afterReplace, B_TEAM.builder)?.formerOccupants?.at(-1)?.reason === 'replaced',
+    `${replaced.status} ${replaced.json?.problem?.message ?? ''} ${json(member(afterReplace, B_TEAM.builder)?.formerOccupants ?? [])}`);
+  const retired = await change({ action: 'retire-member', name: 'nova' });
+  const afterRetire = await teamOn(b, teamId);
+  check('A lets a builder on B leave the team', retired.status === 200 && member(afterRetire, 'nova')?.state === 'retired',
+    `${retired.status} ${retired.json?.problem?.message ?? ''} ${member(afterRetire, 'nova')?.state}`);
+  await writeFile(path.join(proofDir, 'team-on-b-after-member-changes.json'), `${json(afterRetire ?? null)}\n`);
+}
+
+/**
+ * A link that cannot open B's whole screen works there as the linked machine's own work (#1894): B offers it only
+ * itself as a machine for members and refuses placing one anywhere else. A link that can open it acts as the person.
+ */
+async function placementOfALinkWithoutTheWholeScreen(a, b, idA, route, change) {
+  const links = await call(b.port, '/api/fleet/links');
+  const granted = links.json?.links?.find((link) => link.machineId === idA)?.scopesGranted ?? [];
+  const grant = (scopesGranted) => call(b.port, `/api/fleet/links/${idA}`, { method: 'PATCH', headers: OWNER_WRITE, body: json({ scopesGranted }) });
+  const narrowed = await grant(granted.filter((scope) => scope !== 'impersonate'));
+  check('B takes "open the whole screen" away from A for a moment', narrowed.status === 200 && !narrowed.json?.link?.scopesGranted?.includes('impersonate'),
+    `${narrowed.status} ${json(narrowed.json?.link?.scopesGranted ?? narrowed.text.slice(0, 160))}`);
+  try {
+    const read = await call(a.port, route);
+    check('B offers A only A itself as a machine for its members (#1894)', json(read.json?.machines?.map((entry) => entry.machineId) ?? null) === json([idA]),
+      json(read.json?.machines ?? read.json?.machinesProblem ?? read.text.slice(0, 160)));
+    const elsewhere = await change({ action: 'set-member', name: 'nova', machineId: `m_${'x'.repeat(26)}` });
+    check('B refuses A placing a member on a machine other than B or A (#1894)', elsewhere.status >= 400 && /can place members only on the team's machine or on itself/.test(elsewhere.text),
+      `${elsewhere.status} ${elsewhere.text.slice(0, 200)}`);
+  } finally {
+    const restored = await grant(granted);
+    check('B gives A its scopes back', restored.status === 200 && json(restored.json?.link?.scopesGranted) === json(granted), `${restored.status}`);
+  }
+}
+
+/** #1880 on the real board: a member whose agent fails three times gets a fresh agent, which finishes the seat's task. */
+async function failedSeatGetsFreshAgent(a, modelId, helpers) {
+  const seat = TEAM.builders[1];
+  helpers.failing.seat = seat;
+  helpers.failing.failed = 0;
+  try {
+    const started = await postJson(a, '/api/ultrateam', {
+      goal: JOB,
+      members: [
+        { name: TEAM.lead, role: 'lead', model: modelId }, { name: TEAM.builders[0], role: 'builder', model: modelId },
+        { name: seat, role: 'builder', model: modelId }, { name: TEAM.reviewer, role: 'reviewer', model: modelId },
+      ],
+    });
+    if (!check(`A starts a team whose ${seat} fails at first (#1880)`, started.status === 201 && started.json?.teamId, `${started.status} ${started.text.slice(0, 200)}`)) return;
+    const teamId = started.json.teamId;
+    const team = await waitFor('the team with a failing seat to finish', () => teamOn(a, teamId), (found) => ['finished', 'failed', 'stopped'].includes(found?.status), teamMs);
+    await writeFile(path.join(proofDir, 'failed-seat-fresh-agent.json'), `${json(team ?? null)}\n`);
+    const member = team?.members?.find((entry) => entry.name === seat);
+    const former = member?.formerOccupants?.at(-1);
+    check(`${seat}'s first agent failed three times and the seat got a fresh agent`, helpers.failing.failed >= 3 && former?.reason === 'failed',
+      `${helpers.failing.failed} failed requests; earlier agents: ${json(member?.formerOccupants ?? [])}`);
+    const part = team?.tasks?.find((task) => task.taskId === PARTS[1].taskId);
+    check(`the fresh agent claimed and finished ${seat}'s task on the real board`,
+      part?.assignee === seat && part?.column === 'done' && Boolean(former) && member?.childConversationId !== former.childConversationId,
+      `${part?.assignee}: ${part?.status}; agent ${member?.childConversationId} after ${former?.childConversationId}`);
+    check('the team with the replaced seat finishes', team?.status === 'finished', `${team?.status}`);
+  } finally {
+    helpers.failing.seat = null;
   }
 }
 
@@ -382,6 +495,12 @@ async function teamWithMemberOnB(a, b, idB, modelId) {
   check(`${TEAM.builders[1]}'s part was handed in from B and accepted`, part?.column === 'done', `${part?.status} round ${part?.round ?? 1}`);
   const said = (from, to, text) => team?.messages?.some((message) => message.from === from && message.to === to && message.text === text);
   check(`${TEAM.builders[0]} and ${TEAM.builders[1]} talked across the machines`, said(TEAM.builders[0], TEAM.builders[1], QUESTION) && said(TEAM.builders[1], TEAM.builders[0], ANSWER));
+  if (remote?.childConversationId) {
+    const path = `/chat?conversation=${encodeURIComponent(remote.childConversationId)}`;
+    const opened = await postJson(a, `/api/fleet/machines/${idB}/open`, { path }, { owner: true });
+    check(`"Open chat" for ${TEAM.builders[1]} opens its chat on B`, opened.status === 200 && typeof opened.json?.url === 'string' && opened.json.url.includes('localhost'),
+      `${opened.status} ${opened.json?.problem?.message ?? (opened.json?.url ? 'an address with a one-time ticket' : opened.text.slice(0, 160))}`);
+  }
 }
 
 async function main() {

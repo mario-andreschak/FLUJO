@@ -11,7 +11,8 @@ import type { ToolDefinition } from '@/backend/execution/flow/types';
 import { factoryAgentsFor, type UltrateamProposal, type UltrateamRole } from './teamSpec';
 import { hostedCustomerOutsideWorkersRefusal } from '@/backend/services/security/hostedCustomer';
 import { deliverTeamMessageToChat, flushTeamOutbox } from './chatDelivery';
-import { runRemoteTurn } from './remoteMembers';
+import { runRemoteTurn, type RemoteTurnResult } from './remoteMembers';
+import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import {
   ULTRATEAM_GOAL_TASK, createUltrateamRecord, listUltrateams, loadUltrateam, mutateUltrateam, ultrateamBoardPath, ultrateamDirectory,
   type UltrateamMemberRecord, type UltrateamRecord, type UltrateamReplaceReason,
@@ -40,13 +41,24 @@ const NUDGE_MS = 120_000;
 /** A failed turn is tried again after this pause, doubling up to RETRY_MAX_MS; a later success resets it. */
 const RETRY_BASE_MS = 30_000;
 const RETRY_MAX_MS = 10 * 60_000;
-/** After this many failed turns in a row the seat gets one fresh agent; if that one fails as often, the member stops. */
+/** After this many failed turns in a row the seat gets one fresh agent; if that one fails as often, the member rests. */
 export const FAILED_TURNS_IN_A_ROW = 3;
+/** A member that stopped after failing again and again tries again by itself after this rest, twice as long each time. */
+export const FAILED_REST_MS = 15 * 60_000;
+export const FAILED_REST_MAX_MS = 2 * 60 * 60_000;
+/** A member whose machine stays out of reach this long is told about in the chat, once per outage; it keeps waiting. */
+export const UNREACHABLE_NOTE_MS = 30 * 60_000;
 /** How long replacing or retiring a member waits for its running turn to end after it was told to stop. */
 const LOOP_END_WAIT_MS = 30_000;
 /** Events kept per team for its card; older ones are still on the board (teamEvents.ts pages through all of them). */
 const RECENT_EVENTS = 300;
 const RESULT_CHARACTERS = 60_000;
+const CLOSED_TASKS = new Set(['accepted', 'delivered', 'cancelled']);
+
+interface RunningTurn {
+  token: symbol;
+  machineId?: string;
+}
 
 interface LiveTeam {
   teamId: string;
@@ -54,14 +66,18 @@ interface LiveTeam {
   loops: Map<string, AbortController>;
   /** Each member loop's end, so a finished team lets running turns end before it lets go of the board. */
   ended: Map<string, Promise<void>>;
-  /** Members whose turn is running right now. */
-  busy: Set<string>;
+  /** Members whose turn is running right now: each turn's own token, and the machine it runs on. */
+  busy: Map<string, RunningTurn>;
+  /** Open tasks of members who left that the lead was already told about. */
+  toldAboutRetired: Set<string>;
   /** Each member's board tools, registered when its loop first starts (also for members added later). */
   toolSets: Map<string, () => void>;
   release: Array<() => void>;
   recent: TeamEvent[];
   resume: { promise: Promise<void>; open: () => void };
   finishing?: Promise<void>;
+  /** The linked machine that started the team; every member's turn is its work (none: this machine's own). */
+  startedByMachine?: string;
 }
 
 const host = globalThis as typeof globalThis & { __flujoUltrateams?: Map<string, LiveTeam> };
@@ -105,13 +121,34 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/**
+ * One board tool call of a member, here or through the relay of a member on another machine. Members who left the
+ * team get no new work (#1894): `factory_assign` to one is refused in plain words, and `factory_status` shows its
+ * seat as retired, so the lead does not mistake it for a builder that can take work.
+ */
+export async function callMemberBoardTool(teamId: string, handle: Pick<FactoryTeamMember, 'call'>, toolName: string, args: Record<string, unknown>): Promise<unknown> {
+  if (toolName !== 'factory_assign' && toolName !== 'factory_status') return handle.call(toolName, args);
+  const retired = new Set((await loadUltrateam(teamId))?.members.filter((member) => member.retired).map((member) => member.name) ?? []);
+  if (toolName === 'factory_assign' && typeof args.assignee === 'string' && retired.has(args.assignee)) {
+    throw new Error(`${args.assignee} left the team and takes no new work. Give the task to a builder who is on the team: factory_status shows who.`);
+  }
+  const answer = await handle.call(toolName, args);
+  if (toolName !== 'factory_status' || retired.size === 0 || !answer || typeof answer !== 'object') return answer;
+  const status = answer as { cells?: unknown };
+  if (!Array.isArray(status.cells)) return answer;
+  return {
+    ...status,
+    cells: status.cells.map((cell: { id?: unknown }) => typeof cell?.id === 'string' && retired.has(cell.id) ? { ...cell, status: 'retired', note: 'Left the team; takes no new work.' } : cell),
+  };
+}
+
 /** The board tools of one member, offered as FLUJO tools under the member's own name. */
-function memberToolSet(handle: FactoryTeamMember) {
+function memberToolSet(teamId: string, handle: FactoryTeamMember) {
   return {
     tools: (): ToolDefinition[] => handle.tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema as ToolDefinition['inputSchema'] })),
     execute: async (toolName: string, args: Record<string, unknown>) => {
       try {
-        return { success: true, data: await handle.call(toolName, args ?? {}) };
+        return { success: true, data: await callMemberBoardTool(teamId, handle, toolName, args ?? {}) };
       } catch (error) {
         return { success: false, error: error instanceof Error ? error.message : String(error) };
       }
@@ -121,7 +158,7 @@ function memberToolSet(handle: FactoryTeamMember) {
 
 function ensureMemberToolSet(live: LiveTeam, name: string): void {
   if (live.toolSets.has(name)) return;
-  live.toolSets.set(name, registerToolSet(ultrateamToolSetName(live.teamId, name), memberToolSet(live.team.member(name))));
+  live.toolSets.set(name, registerToolSet(ultrateamToolSetName(live.teamId, name), memberToolSet(live.teamId, live.team.member(name))));
 }
 
 function releaseMemberToolSet(live: LiveTeam, name: string): void {
@@ -193,7 +230,7 @@ export async function giveSeatFreshAgent(teamId: string, name: string, reason: U
   }));
 }
 
-async function runTurn(live: LiveTeam, record: UltrateamRecord, member: UltrateamMemberRecord, handle: FactoryTeamMember, wait: WaitResult, first: boolean, signal: AbortSignal): Promise<HelperResult> {
+async function runTurn(live: LiveTeam, record: UltrateamRecord, member: UltrateamMemberRecord, handle: FactoryTeamMember, wait: WaitResult, first: boolean, signal: AbortSignal): Promise<RemoteTurnResult | HelperResult> {
   const prompt = first ? firstPrompt(record, member, handle, wait.actions) : nextPrompt(member, wait.actions);
   if (member.machineId) {
     return runRemoteTurn(member.machineId, {
@@ -217,21 +254,48 @@ async function runTurn(live: LiveTeam, record: UltrateamRecord, member: Ultratea
   });
 }
 
-/** After failing again and again (and once more with a fresh agent) a member stops; the rest of the team goes on. */
+/** How long a member rests the `rests`-th time in a row. */
+export function restAfter(rests: number): number {
+  return Math.min(FAILED_REST_MAX_MS, FAILED_REST_MS * 2 ** Math.max(0, rests - 1));
+}
+
+/**
+ * After failing again and again (and once more with a fresh agent) a member rests; the rest of the team goes on. The
+ * sweep lets it try again after its rest (healFailedMembers), so a passing outage never stops it for good, and a lasting
+ * one costs fewer and fewer turns.
+ */
 async function markFailed(live: LiveTeam, name: string, error: string): Promise<void> {
   const at = Date.now();
   const record = await mutateUltrateam(live.teamId, (current) => ({
-    ...current, members: current.members.map((member) => member.name === name ? { ...member, failed: { at, error }, lastError: error } : member),
+    ...current,
+    members: current.members.map((member) => member.name === name
+      ? { ...member, rests: (member.rests ?? 0) + 1, failed: { at, error, restMs: restAfter((member.rests ?? 0) + 1) }, lastError: error }
+      : member),
   }));
   const member = record?.members.find((candidate) => candidate.name === name);
   if (!record || !member) return;
-  log.warn('An Ultrateam member stopped after failing again and again; the rest of the team goes on', { teamId: live.teamId, member: name, error });
+  log.warn('An Ultrateam member rests after failing again and again; the rest of the team goes on', { teamId: live.teamId, member: name, rests: member.rests, error });
+  if ((member.rests ?? 1) > 1) return;
   await deliverTeamMessageToChat(record, {
     id: `ultrateam-failed-${record.teamId}-${name}-${at}`,
     kind: 'message',
     senderConversationId: member.childConversationId,
     senderName: memberLabel(member),
-    content: `${name} stopped working: its turns failed ${FAILED_TURNS_IN_A_ROW} times in a row, also after it got a fresh start. The last error: ${error}\n\nThe rest of the team goes on. ${name}'s tasks wait on the board until it is replaced: team_member {action:"replace", name:"${name}"} gives the seat a fresh agent (you can name another model, effort or machine). Tell the person if you cannot fix it.`,
+    content: `${name} paused its work: its turns failed ${FAILED_TURNS_IN_A_ROW} times in a row, also after it got a fresh start. The last error: ${error}\n\nThe rest of the team goes on, and ${name} tries again by itself in ${restAfter(1) / 60_000} minutes (if it keeps failing, it waits longer each time and you are not told again). To go on at once, team_member {action:"replace", name:"${name}"} gives the seat a fresh agent (you can name another model, effort or machine). Tell the person if you cannot fix it.`,
+  });
+}
+
+/** The chat hears once that a member's machine has been out of reach for a long time; the member keeps waiting for it. */
+async function tellMachineOutOfReach(live: LiveTeam, seat: UltrateamMemberRecord, since: number, error: string): Promise<void> {
+  const record = await loadUltrateam(live.teamId);
+  if (!record) return;
+  const minutes = Math.round((Date.now() - since) / 60_000);
+  await deliverTeamMessageToChat(record, {
+    id: `ultrateam-unreachable-${record.teamId}-${seat.name}-${since}`,
+    kind: 'message',
+    senderConversationId: seat.childConversationId,
+    senderName: memberLabel(seat),
+    content: `${seat.name} has not reached its machine ${seat.machineId} for ${minutes} minutes: ${error}\n\nFLUJO keeps trying by itself, and ${seat.name}'s work waits for it. To go on without that machine, team_member {action:"replace", name:"${seat.name}", machineId:""} gives the seat a fresh agent on the team's machine (or name another machine). Tell the person if that machine should be switched on.`,
   });
 }
 
@@ -247,6 +311,10 @@ async function runMember(live: LiveTeam, name: string, signal: AbortSignal): Pro
     await Promise.race([live.resume.promise, sleep(60_000, signal)]);
     again = stillWaiting();
   };
+  // Turns that could not reach the member's machine: waited out, never counted against the agent.
+  let unreachableInARow = 0;
+  let unreachableSince: number | undefined;
+  let toldUnreachable = false;
   while (!signal.aborted) {
     const wait = again ?? await handle.waitForWork({ signal, nudgeMs: NUDGE_MS });
     again = undefined;
@@ -261,8 +329,30 @@ async function runMember(live: LiveTeam, name: string, signal: AbortSignal): Pro
     if (change) member = (await giveSeatFreshAgent(live.teamId, name, change))?.members.find((candidate) => candidate.name === name) ?? member;
     const first = occupantTurnsOf(member) === 0;
     const seat = member;
-    live.busy.add(name);
-    const result = await runTurn(live, record, seat, handle, wait, first, signal).finally(() => live.busy.delete(name));
+    const turn: RunningTurn = { token: Symbol(name), ...(seat.machineId ? { machineId: seat.machineId } : {}) };
+    live.busy.set(name, turn);
+    const result = await runTurn(live, record, seat, handle, wait, first, signal).finally(() => { if (live.busy.get(name) === turn) live.busy.delete(name); });
+    if (result.status === 'failed' && 'unreachable' in result && result.unreachable && !signal.aborted) {
+      unreachableInARow += 1;
+      unreachableSince ??= Date.now();
+      if (!toldUnreachable && Date.now() - unreachableSince >= UNREACHABLE_NOTE_MS) {
+        toldUnreachable = true;
+        await tellMachineOutOfReach(live, seat, unreachableSince, result.error ?? 'The member\'s machine cannot be reached.');
+      }
+      const pause = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (unreachableInARow - 1));
+      const waiting = `${result.error ?? 'The member\'s machine cannot be reached.'} FLUJO tries again by itself in ${Math.round(pause / 1000)} seconds.`;
+      await mutateUltrateam(live.teamId, (current) => ({
+        ...current,
+        members: current.members.map((candidate) => candidate.name === name && candidate.childConversationId === seat.childConversationId ? { ...candidate, lastError: waiting } : candidate),
+      }));
+      log.info('An Ultrateam member\'s machine could not be reached; its turn waits for it', { teamId: live.teamId, member: name, pauseMs: pause });
+      await sleep(pause, signal);
+      again = stillWaiting();
+      continue;
+    }
+    unreachableInARow = 0;
+    unreachableSince = undefined;
+    toldUnreachable = false;
     const failed = result.status === 'failed' || (result.status === 'cancelled' && Boolean(seat.machineId) && !signal.aborted);
     const error = result.status === 'failed' ? result.error ?? 'The turn failed.' : 'The turn was stopped on the member\'s machine.';
     const updated = await mutateUltrateam(live.teamId, (current) => ({
@@ -286,7 +376,7 @@ async function runMember(live: LiveTeam, name: string, signal: AbortSignal): Pro
           instructionsSeen: seat.instructions ?? '',
           lastError: failed ? error : undefined,
           failures: failed ? (candidate.failures ?? 0) + 1 : 0,
-          ...(failed ? {} : { autoReplaced: undefined }),
+          ...(failed ? {} : { autoReplaced: undefined, rests: undefined }),
         };
       }),
     }));
@@ -324,7 +414,7 @@ function startLoop(live: LiveTeam, member: UltrateamMemberRecord): void {
   ensureMemberToolSet(live, member.name);
   const controller = new AbortController();
   live.loops.set(member.name, controller);
-  const run = bindToCurrentWorkspace(() => runMember(live, member.name, controller.signal));
+  const run = bindToCurrentWorkspace(() => runForLinkedMachine(live.startedByMachine, () => runMember(live, member.name, controller.signal)));
   const ended = run()
     .catch((error) => log.warn('An Ultrateam member stopped unexpectedly; the next sweep starts it again', { teamId: live.teamId, member: member.name, error }))
     .finally(() => { if (live.loops.get(member.name) === controller) { live.loops.delete(member.name); live.ended.delete(member.name); } });
@@ -437,7 +527,10 @@ export async function ensureUltrateamRunning(record: UltrateamRecord): Promise<v
   let live = liveTeam(record.teamId);
   if (!live) {
     const team = new FactoryTeam(ultrateamBoardPath(record.teamId), { cwd: path.join(ultrateamDirectory(record.teamId), 'work') });
-    live = { teamId: record.teamId, team, loops: new Map(), ended: new Map(), busy: new Set(), toolSets: new Map(), release: [], recent: [], resume: openGate() };
+    live = {
+      teamId: record.teamId, team, loops: new Map(), ended: new Map(), busy: new Map(), toldAboutRetired: new Set(), toolSets: new Map(), release: [], recent: [], resume: openGate(),
+      startedByMachine: record.startedByMachine,
+    };
     liveTeams().set(liveKey(record.teamId), live);
     const current = live;
     // The card shows what happened before a restart too: the board keeps every event.
@@ -455,8 +548,37 @@ export async function ensureUltrateamRunning(record: UltrateamRecord): Promise<v
     if (goal?.status === 'accepted') { await finish(current); return; }
   }
   if (record.status === 'working') {
-    for (const member of record.members) startLoop(live, member);
-    await startOutsideMembers(live, record);
+    const current = await healFailedMembers(record);
+    for (const member of current.members) startLoop(live, member);
+    await startOutsideMembers(live, current);
+    await tellLeadAboutRetiredWork(live, current);
+  }
+}
+
+/** A member that rested after failing again and again tries again by itself (its failures start from zero). */
+async function healFailedMembers(record: UltrateamRecord): Promise<UltrateamRecord> {
+  const rested = (member: UltrateamMemberRecord) => Boolean(member.failed) && Date.now() - member.failed!.at >= (member.failed!.restMs ?? FAILED_REST_MS);
+  if (!record.members.some(rested)) return record;
+  const healed = await mutateUltrateam(record.teamId, (current) => current.members.some(rested)
+    ? { ...current, members: current.members.map((member) => rested(member) ? { ...member, failed: undefined, failures: 0 } : member) }
+    : undefined);
+  log.info('Ultrateam members that failed again and again try again after their rest', { teamId: record.teamId, members: record.members.filter(rested).map((member) => member.name) });
+  return healed ?? record;
+}
+
+/** Work still given to a member who left the team would never be done: the lead hears of each such task once. */
+async function tellLeadAboutRetiredWork(live: LiveTeam, record: UltrateamRecord): Promise<void> {
+  const retired = new Set(record.members.filter((member) => member.retired).map((member) => member.name));
+  const lead = record.members.find((member) => member.role === 'lead');
+  if (retired.size === 0 || !lead) return;
+  const listed = await live.team.supervisor().call('factory_workflow', { action: 'list' }).catch(() => null) as { tasks?: Array<{ taskId: string; assignee: string; status: string }> } | null;
+  for (const task of listed?.tasks ?? []) {
+    if (!retired.has(task.assignee) || CLOSED_TASKS.has(task.status) || live.toldAboutRetired.has(task.taskId)) continue;
+    live.toldAboutRetired.add(task.taskId);
+    await live.team.supervisor().call('factory_message', {
+      recipient: lead.name, kind: 'progress',
+      text: `${task.taskId} is still given to ${task.assignee}, who left the team, so nobody will do it. Give that work to a builder who is on the team (factory_status shows who).`,
+    }).catch((error) => log.warn('Could not tell the lead about work given to a member who left', { teamId: live.teamId, taskId: task.taskId, error }));
   }
 }
 
@@ -510,6 +632,7 @@ export async function startUltrateam(conversationId: string, team: UltrateamProp
     status: 'working',
     members: team.members.map((member) => ({ ...member, childConversationId: randomUUID(), turns: 0, occupantTurns: 0 })),
     createdAt: now, updatedAt: now,
+    ...(linkedMachineCaller() ? { startedByMachine: linkedMachineCaller() } : {}),
   };
   await createUltrateamRecord(record);
   await ensureUltrateamRunning(record);
@@ -579,7 +702,12 @@ export async function recentUltrateamEvents(teamId: string): Promise<TeamEvent[]
 
 /** Members whose turn is running right now. */
 export function busyUltrateamMembers(teamId: string): Set<string> {
-  return new Set(liveTeam(teamId)?.busy ?? []);
+  return new Set(liveTeam(teamId)?.busy.keys() ?? []);
+}
+
+/** The machine a member's running turn runs on (undefined: no turn runs, or it runs on this machine). */
+export function runningTurnMachine(teamId: string, name: string): string | undefined {
+  return liveTeam(teamId)?.busy.get(name)?.machineId;
 }
 
 /** Runs `read` on a team's board: the live one, or one opened just for this and closed after. */

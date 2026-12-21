@@ -1,7 +1,21 @@
-import type { FleetMachineView, FleetOverview } from '@/shared/types/fleet';
+import type { FleetMachineView, FleetOpenResult, FleetOverview } from '@/shared/types/fleet';
 import type { UltrateamAction, UltrateamEvent, UltrateamEventsPage, UltrateamModelChoice, UltrateamView } from '@/shared/types/ultrateam';
+import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 
-/** The team view's calls to this FLUJO (#1870). Every failure is thrown with the server's own words. */
+/**
+ * The team view's calls (#1870). A team on this machine is read through `/api/ultrateam`; a team on a linked machine
+ * (`place.machineId`) through this FLUJO's Fleet routes, which ask that machine (#1894). Every failure is thrown with
+ * the server's own words.
+ */
+
+/** A machine a member can run on, as the team view names it. */
+export type TeamMachine = Pick<FleetMachineView, 'machineId' | 'name'>;
+
+/** Where a team lives: its workspace, and the linked machine that hosts it (none: this machine). */
+export interface TeamPlace {
+  workspace?: string;
+  machineId?: string;
+}
 
 /** A request the server answered with a problem; the message is the server's own words. */
 export class UltrateamRequestError extends Error {
@@ -26,9 +40,28 @@ async function answer<T>(response: Response): Promise<T> {
   throw new UltrateamRequestError(message, response.status);
 }
 
-export async function readTeam(teamId: string, workspace?: string): Promise<UltrateamView> {
-  const response = await fetch(withWorkspace(`/api/ultrateam/${encodeURIComponent(teamId)}`, workspace), { cache: 'no-store' });
-  return (await answer<{ team: UltrateamView }>(response)).team;
+/** The team's own address: on this machine, or this FLUJO's Fleet route for a team on a linked machine. */
+function teamUrl(teamId: string, place: TeamPlace, suffix = '', query?: URLSearchParams): string {
+  const params = new URLSearchParams(query);
+  if (!place.machineId) {
+    const search = params.toString();
+    return withWorkspace(`/api/ultrateam/${encodeURIComponent(teamId)}${suffix}${search ? `?${search}` : ''}`, place.workspace);
+  }
+  if (place.workspace) params.set('teamWorkspace', place.workspace);
+  const search = params.toString();
+  return `/api/fleet/machines/${encodeURIComponent(place.machineId)}/teams/${encodeURIComponent(teamId)}${suffix}${search ? `?${search}` : ''}`;
+}
+
+/** A team, with the machines its members can be placed on besides the team's own, as the team's machine names them. */
+export interface TeamRead {
+  team: UltrateamView;
+  machines?: TeamMachine[];
+  machinesProblem?: string;
+}
+
+export async function readTeam(teamId: string, place: TeamPlace = {}): Promise<TeamRead> {
+  const response = await fetch(teamUrl(teamId, place), { cache: 'no-store' });
+  return answer<TeamRead>(response);
 }
 
 export async function readChatTeams(conversationId?: string, workspace?: string): Promise<UltrateamView[]> {
@@ -37,26 +70,26 @@ export async function readChatTeams(conversationId?: string, workspace?: string)
   return (await answer<{ teams: UltrateamView[] }>(response)).teams;
 }
 
-export async function actOnTeam(teamId: string, action: UltrateamAction, workspace?: string): Promise<UltrateamView> {
-  const response = await fetch(withWorkspace(`/api/ultrateam/${encodeURIComponent(teamId)}`, workspace), {
-    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action),
+export async function actOnTeam(teamId: string, action: UltrateamAction, place: TeamPlace = {}): Promise<UltrateamView> {
+  const response = await fetch(teamUrl(teamId, place), {
+    method: 'PATCH', headers: place.machineId ? OWNER_ACTION_HEADERS : { 'Content-Type': 'application/json' }, body: JSON.stringify(action),
   });
   return (await answer<{ team: UltrateamView }>(response)).team;
 }
 
-export async function readEventsPage(teamId: string, after: string | null, limit: number, workspace?: string): Promise<UltrateamEventsPage> {
+export async function readEventsPage(teamId: string, after: string | null, limit: number, place: TeamPlace = {}): Promise<UltrateamEventsPage> {
   const query = new URLSearchParams({ limit: String(limit) });
   if (after) query.set('after', after);
-  const response = await fetch(withWorkspace(`/api/ultrateam/${encodeURIComponent(teamId)}/events?${query}`, workspace), { cache: 'no-store' });
+  const response = await fetch(teamUrl(teamId, place, '/events', query), { cache: 'no-store' });
   return answer<UltrateamEventsPage>(response);
 }
 
 /** Every event after `after`, page by page (bounded, so a huge history cannot hold the view forever). */
-export async function readAllEvents(teamId: string, after: string | null, workspace?: string, maxPages = 50): Promise<{ events: UltrateamEvent[]; cursor: string | null }> {
+export async function readAllEvents(teamId: string, after: string | null, place: TeamPlace = {}, maxPages = 50): Promise<{ events: UltrateamEvent[]; cursor: string | null }> {
   const events: UltrateamEvent[] = [];
   let cursor = after;
   for (let page = 0; page < maxPages; page++) {
-    const next = await readEventsPage(teamId, cursor, 1000, workspace);
+    const next = await readEventsPage(teamId, cursor, 1000, place);
     events.push(...next.events);
     cursor = next.cursor;
     if (!next.more) break;
@@ -64,10 +97,34 @@ export async function readAllEvents(teamId: string, after: string | null, worksp
   return { events, cursor };
 }
 
-export async function readModelChoices(machineId?: string, workspace?: string): Promise<UltrateamModelChoice[]> {
-  const url = machineId ? `/api/ultrateam/models?machineId=${encodeURIComponent(machineId)}` : '/api/ultrateam/models';
-  const response = await fetch(withWorkspace(url, workspace), { cache: 'no-store' });
+/** Where to read a machine's AIs: here (no machine), a linked machine, or a machine only the team's machine reaches. */
+export interface ModelSource {
+  machineId?: string;
+  through?: string;
+}
+
+export async function readModelChoices(source: ModelSource = {}, workspace?: string): Promise<UltrateamModelChoice[]> {
+  const query = new URLSearchParams();
+  if (source.machineId) query.set('machineId', source.machineId);
+  if (source.machineId && source.through) query.set('through', source.through);
+  const search = query.toString();
+  const response = await fetch(withWorkspace(`/api/ultrateam/models${search ? `?${search}` : ''}`, workspace), { cache: 'no-store' });
   return (await answer<{ models: UltrateamModelChoice[] }>(response)).models;
+}
+
+/** A chat as a path on the machine that holds it. */
+export function chatPath(conversationId: string, workspace?: string): string {
+  const query = new URLSearchParams({ conversation: conversationId });
+  if (workspace) query.set('workspace', workspace);
+  return `/chat?${query.toString()}`;
+}
+
+/** The address of a page on a linked machine's FLUJO, with a one-time ticket (`POST /api/fleet/machines/[id]/open`). */
+export async function openOnMachine(machineId: string, path: string): Promise<string> {
+  const response = await fetch(`/api/fleet/machines/${encodeURIComponent(machineId)}/open`, {
+    method: 'POST', headers: OWNER_ACTION_HEADERS, body: JSON.stringify({ path }),
+  });
+  return (await answer<FleetOpenResult>(response)).url;
 }
 
 /** The linked machines a member can run on; an empty list where this FLUJO has no Fleet yet. */

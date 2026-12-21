@@ -5,7 +5,7 @@
 import {
   FLEET_TOOL_NAMES, callFleetTool, fleetToolDefinitions, isFleetTool,
 } from '../../mcp-servers/flujo/src/fleetTools';
-import { fleetToolsEnabled } from '../../mcp-servers/flujo/src/client';
+import { fleetToolsEnabled, withFleetCaller } from '../../mcp-servers/flujo/src/client';
 
 const MACHINE = 'm_abcdefghijklmnopqrstuvwxyz';
 const OTHER = 'm_zyxwvutsrqponmlkjihgfedcba';
@@ -27,7 +27,7 @@ const DIRECTORY = {
   ],
 };
 
-type Call = { url: string; method: string; body?: unknown; workspace: string | null };
+type Call = { url: string; method: string; body?: unknown; workspace: string | null; owner: string | null; caller: string | null };
 let calls: Call[];
 let answers: Record<string, () => { status: number; body: unknown }>;
 
@@ -44,7 +44,8 @@ beforeEach(() => {
     const url = String(input);
     const method = init?.method ?? 'GET';
     const path = new URL(url).pathname;
-    calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined, workspace: new Headers(init?.headers).get('x-flujo-workspace') });
+    const headers = new Headers(init?.headers);
+    calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined, workspace: headers.get('x-flujo-workspace'), owner: headers.get('x-flujo-owner-action'), caller: headers.get('x-flujo-fleet-caller') });
     const make = answers[`${method} ${path}`];
     if (!make) return answer(404, { error: `no route ${method} ${path}` });
     const { status, body } = make();
@@ -161,7 +162,7 @@ describe('teams and power', () => {
 
   it('starts a team and points at fleet_team', async () => {
     answers[`POST /api/fleet/machines/${MACHINE}/teams`] = () => ({ status: 201, body: { machineId: MACHINE, teamId: TEAM, conversationId: 'c-9' } });
-    const members = [{ name: 'Ada', role: 'writes tests' }];
+    const members = [{ name: 'boss', role: 'lead' }, { name: 'ada', role: 'builder', instructions: 'Write the tests.' }, { name: 'rita', role: 'reviewer' }];
     const result = JSON.parse(textOf(await callFleetTool('fleet_start_team', { machine: 'GPU Box', goal: 'Ship', members, checklist: ['green'] })));
     expect(result).toMatchObject({ machine: 'GPU Box', teamId: TEAM, conversationId: 'c-9', next: expect.stringContaining('fleet_team') });
     expect(calls[1].body).toEqual({ goal: 'Ship', members, checklist: ['green'] });
@@ -175,7 +176,35 @@ describe('teams and power', () => {
     expect(calls.at(-1)).toMatchObject({ method: 'PATCH', body: { action: 'message', text: 'Focus' } });
     await callFleetTool('fleet_team', { machine: MACHINE, teamId: TEAM, action: 'pause' });
     expect(calls.at(-1)).toMatchObject({ method: 'PATCH', body: { action: 'pause' } });
-    expect(textOf(await callFleetTool('fleet_team', { machine: MACHINE, teamId: TEAM, action: 'explode' }))).toMatch(/must be status, message/);
+    expect(textOf(await callFleetTool('fleet_team', { machine: MACHINE, teamId: TEAM, action: 'explode' }))).toMatch(/must be one of: status, message/);
+  });
+
+  it('sends the owner\'s mark with every change and never with a read', async () => {
+    answers[`GET /api/fleet/machines/${MACHINE}/teams/${TEAM}`] = () => ({ status: 200, body: { team: {} } });
+    answers[`PATCH /api/fleet/machines/${MACHINE}/teams/${TEAM}`] = () => ({ status: 200, body: { team: {} } });
+    answers[`POST /api/fleet/machines/${MACHINE}/actions`] = () => ({ status: 200, body: {} });
+    await callFleetTool('fleet_team', { machine: MACHINE, teamId: TEAM, action: 'status' });
+    await callFleetTool('fleet_team', { machine: MACHINE, teamId: TEAM, action: 'resume' });
+    await callFleetTool('fleet_power', { machine: MACHINE, action: 'sleep' });
+    expect(calls.map(call => [call.method, call.owner])).toEqual([
+      ['GET', null], ['GET', null], ['GET', null], ['PATCH', '1'], ['GET', null], ['POST', '1'],
+    ]);
+  });
+
+  it('names the linked machine whose work called the tool on every call, so FLUJO can refuse it (#1894)', async () => {
+    answers[`POST /api/fleet/machines/${MACHINE}/actions`] = () => ({ status: 200, body: {} });
+    await withFleetCaller({ flujo: { fleetCaller: OTHER } }, () => callFleetTool('fleet_power', { machine: MACHINE, action: 'sleep' }));
+    await withFleetCaller({ flujo: { fleetCaller: 'not a machine' } }, () => callFleetTool('fleet_power', { machine: MACHINE, action: 'sleep' }));
+    expect(calls.map(call => [call.method, call.caller])).toEqual([['GET', OTHER], ['POST', OTHER], ['GET', null], ['POST', null]]);
+  });
+
+  it('tells the agent what a team needs: one lead, one reviewer and builders, each with its own instructions', () => {
+    const start = fleetToolDefinitions().find(tool => tool.name === 'fleet_start_team')!;
+    const members = (start.inputSchema.properties as Record<string, { minItems: number; items: { properties: Record<string, { enum?: string[] }> } }>).members;
+    expect(members.minItems).toBe(3);
+    expect(members.items.properties.role.enum).toEqual(['lead', 'builder', 'reviewer']);
+    expect(members.items.properties.instructions).toBeDefined();
+    expect(start.description).toMatch(/exactly one lead.*exactly one reviewer.*at least one builder/);
   });
 
   it('wakes or puts a machine to sleep', async () => {

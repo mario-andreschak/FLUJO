@@ -51,8 +51,10 @@ export interface UltrateamMemberRecord extends UltrateamMember {
   failures?: number;
   /** The seat already got one automatic fresh agent during this run of failures. */
   autoReplaced?: boolean;
-  /** Set when the member stopped after failing again and again; replacing it lifts this. */
-  failed?: { at: number; error: string };
+  /** Set when the member rests after failing again and again, for `restMs`; replacing it lifts this. */
+  failed?: { at: number; error: string; restMs?: number };
+  /** Rests in a row during this run of failures: each is twice as long, and only the first is told in the chat. */
+  rests?: number;
   /** The member left the team (it owned no open work). */
   retired?: boolean;
   formerOccupants?: UltrateamFormerOccupant[];
@@ -86,6 +88,8 @@ export interface UltrateamRecord {
   pausedBy?: 'person' | 'chat-stopped';
   /** Messages to the chat that could not be delivered yet; the sweep tries again. */
   outbox?: TeamChatMessage[];
+  /** The linked machine whose call started the team (#1894): its members' turns never get this machine's fleet tools. */
+  startedByMachine?: string;
 }
 
 export const ULTRATEAM_GOAL_TASK = 'goal';

@@ -1,16 +1,19 @@
 import { NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import {
-  addUltrateamMember, loadUltrateam, messageUltrateamLead, pauseUltrateam, replaceUltrateamMember, resumeUltrateam, retireUltrateamMember,
-  setUltrateamMember, stopUltrateam, stopUltrateamMember, viewUltrateam,
+  addUltrateamMember, loadUltrateam, memberMachineChoices, messageUltrateamLead, pauseUltrateam, replaceUltrateamMember, resumeUltrateam,
+  retireUltrateamMember, setUltrateamMember, stopUltrateam, stopUltrateamMember, viewUltrateam,
 } from '@/backend/services/ultrateam';
 import type { UltrateamRecord } from '@/backend/services/ultrateam/teamStore';
+import { createLogger } from '@/utils/logger';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { answerUltrateamError } from '../_answer';
 
 export const runtime = 'nodejs';
+
+const log = createLogger('app/api/ultrateam/[teamId]');
 
 type Params = { params: Promise<{ teamId: string }> };
 const TEAM_ID = /^team-[a-z0-9]+-[a-f0-9]{8}$/;
@@ -26,13 +29,20 @@ async function admit(request: Request, { params }: Params): Promise<{ teamId: st
   return { teamId };
 }
 
-/** One team as its card shows it (#1706). */
+/**
+ * One team as its card shows it (#1706), with `machines`: the machines a member can be placed on besides this one, as
+ * this machine names them (#1894; a linked machine asking sees only itself), or `machinesProblem`, the reason they cannot be read.
+ */
 async function GET_handler(request: Request, context: Params) {
   const admitted = await admit(request, context);
   if (admitted instanceof NextResponse) return admitted;
   const record = await loadUltrateam(admitted.teamId);
   if (!record) return NextResponse.json({ error: 'There is no such team.' }, { status: 404 });
-  return NextResponse.json({ team: await viewUltrateam(record) }, { headers: { 'Cache-Control': 'no-store' } });
+  const machines = await memberMachineChoices().then((list) => ({ machines: list }), (error: unknown) => {
+    log.warn('Could not read the machines a team member can be placed on', { teamId: admitted.teamId, error });
+    return { machinesProblem: error instanceof Error ? error.message : String(error) };
+  });
+  return NextResponse.json({ team: await viewUltrateam(record), ...machines }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 /**

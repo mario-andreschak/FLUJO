@@ -6,6 +6,7 @@ import { loadUltrateam, pauseUltrateam, resumeUltrateam, stopUltrateam, Ultratea
 import { fleetJson } from './client';
 import { FleetError } from './errors';
 import { recordFleetEvent } from './events';
+import { linkedMachineCaller } from './fleetCaller';
 import { isMachineId, thisMachineId } from './identity';
 import { getLink } from './links';
 
@@ -137,13 +138,26 @@ async function actOnOtherMachine(swarmId: string, request: FleetSwarmActionReque
   };
 }
 
-/** `POST /api/fleet/swarms/[swarmId]/action`. */
+/**
+ * `POST /api/fleet/swarms/[swarmId]/action`. A linked machine (scope `operate`) may change only this machine's own
+ * swarms: passing the change on to a third machine with this machine's links is for the person on this machine.
+ */
 export async function actOnSwarm(swarmId: string, request: FleetSwarmActionRequest): Promise<FleetSwarmActionResult> {
   const here = request.machineId === await thisMachineId();
+  const caller = linkedMachineCaller();
+  if (!here && caller) {
+    throw FleetError.of('SCOPE_DENIED', 'A linked machine can only change the swarms of the machine it calls.', {
+      detail: `${caller} asked to change ${swarmId} on ${request.machineId}.`,
+      action: 'Ask the machine that runs the swarm directly, or do it on the Fleet page of this machine.',
+    });
+  }
   const result = !here
     ? await actOnOtherMachine(swarmId, request)
     : TEAM_ID.test(swarmId) ? await actOnLocalTeam(swarmId, request) : await actOnFactoryFleet(swarmId, request);
   const verb = { pause: 'Paused', resume: 'Resumed', stop: 'Stopped' }[request.action];
-  recordFleetEvent({ kind: 'swarm', machineId: request.machineId, swarmId, text: `${verb} ${swarmId}${here ? '' : ' on a linked machine'}.` });
+  recordFleetEvent({
+    kind: 'swarm', ...(here ? { machineId: request.machineId } : { toMachineId: request.machineId }), swarmId,
+    text: `${verb} ${swarmId}${here ? '' : ' on a linked machine'}.`,
+  });
   return result;
 }

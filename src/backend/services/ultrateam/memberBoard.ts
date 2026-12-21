@@ -1,16 +1,16 @@
 import type { FleetPrincipal } from '@/backend/services/fleet/internalAuth';
 import { fleetProblem } from '@/backend/services/fleet/errors';
 import type { FleetProblem } from '@/shared/types/fleet';
-import { withUltrateamBoard } from './teamRunner';
+import { callMemberBoardTool, runningTurnMachine, withUltrateamBoard } from './teamRunner';
 import { loadUltrateam } from './teamStore';
 
 /**
  * The home side of a member on another machine (#1889): its board tools as a
  * small MCP endpoint (JSON-RPC `initialize`, `tools/list`, `tools/call`) at
  * `/api/ultrateam/[teamId]/members/[member]/board`. Only the linked machine the
- * member runs on may call it, and only as that member: every call runs under
- * the member's own board name, exactly like the tools of a member on this
- * machine.
+ * member runs on (or, until it ends, the one its running turn started on) may
+ * call it, and only as that member: every call runs under the member's own
+ * board name, exactly like the tools of a member on this machine.
  */
 
 type JsonRpcId = string | number | null;
@@ -39,7 +39,8 @@ export async function answerMemberBoard(principal: FleetPrincipal | null, teamId
   const record = await loadUltrateam(teamId);
   const member = record?.members.find((candidate) => candidate.name === name);
   if (!record || !member) return refuse(id, 404, fleetProblem('INVALID_REQUEST', 'This team has no such member.'));
-  if (member.machineId !== principal.peerId) {
+  // A member moved while its turn runs keeps that turn on the old machine, which may still use the board until it ends.
+  if (member.machineId !== principal.peerId && runningTurnMachine(teamId, name) !== principal.peerId) {
     return refuse(id, 403, fleetProblem('SCOPE_DENIED', `${name} does not run on the machine that asked.`, {
       action: 'The member was moved to another machine; its next turn runs there.',
     }));
@@ -58,7 +59,7 @@ export async function answerMemberBoard(principal: FleetPrincipal | null, teamId
     if (!toolName) return rpcError(id, -32602, 'tools/call needs the tool\'s name.');
     const args = call.params?.arguments && typeof call.params.arguments === 'object' ? call.params.arguments as Record<string, unknown> : {};
     try {
-      const data = await withUltrateamBoard(teamId, (team) => team.member(name).call(toolName, args));
+      const data = await withUltrateamBoard(teamId, (team) => callMemberBoardTool(teamId, team.member(name), toolName, args));
       return { status: 200, body: { jsonrpc: '2.0', id, result: {
         content: [{ type: 'text', text: typeof data === 'string' ? data : JSON.stringify(data ?? null) }],
         ...(data && typeof data === 'object' ? { structuredContent: data } : {}),

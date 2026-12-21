@@ -140,9 +140,10 @@ async function handle(request: Request, serverName: string): Promise<Response> {
   }
 
   // Opt-in gate: unknown and not-exposed servers look identical (404). A linked
-  // machine with the fleet `tools` scope may use every enabled server (#1884).
+  // machine with the fleet `tools` scope may use every enabled server except
+  // FLUJO's own (#1884, #1894).
   const principal = await readFleetPrincipal(request);
-  if (!(await isServerExposed(serverName, { linkedMachine: principal?.scopes.includes('tools') === true }))) {
+  if (!(await isServerExposed(serverName, principal ? { linkedMachine: principal.scopes } : {}))) {
     return jsonError(404, `MCP server '${serverName}' is not found or not exposed.`);
   }
 

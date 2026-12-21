@@ -138,12 +138,21 @@ describe('makeUsableHere', () => {
       .rejects.toMatchObject({ problem: expect.objectContaining({ code: 'SCOPE_DENIED', action: expect.stringContaining('"tools"') }) });
   });
 
-  it('answers through the route with 201 and the problem on failure', async () => {
-    const ok = await useRoute(new Request('http://x/api', { method: 'POST', body: JSON.stringify({ kind: 'model', id: 'Qwen 3.5' }) }), params({ machineId: MACHINE }));
-    expect(ok.status).toBe(201);
-    const bad = await useRoute(new Request('http://x/api', { method: 'POST', body: '{}' }), params({ machineId: MACHINE }));
-    expect(bad.status).toBe(400);
-    expect(await bad.json()).toMatchObject({ error: expect.any(String), problem: { code: 'INVALID_REQUEST' } });
+  it('answers the person\'s own request through the route with 201 and the problem on failure, and refuses one without the owner mark (#1894)', async () => {
+    const exposure = process.env.FLUJO_EXPOSURE_MODE;
+    process.env.FLUJO_EXPOSURE_MODE = 'localhost';
+    try {
+      const owner = { host: '127.0.0.1:4200', 'content-type': 'application/json', 'x-flujo-owner-action': '1' };
+      const ok = await useRoute(new Request('http://127.0.0.1:4200/api', { method: 'POST', headers: owner, body: JSON.stringify({ kind: 'model', id: 'Qwen 3.5' }) }), params({ machineId: MACHINE }));
+      expect(ok.status).toBe(201);
+      const bad = await useRoute(new Request('http://127.0.0.1:4200/api', { method: 'POST', headers: owner, body: '{}' }), params({ machineId: MACHINE }));
+      expect(bad.status).toBe(400);
+      expect(await bad.json()).toMatchObject({ error: expect.any(String), problem: { code: 'INVALID_REQUEST' } });
+      const unmarked = await useRoute(new Request('http://127.0.0.1:4200/api', { method: 'POST', body: JSON.stringify({ kind: 'model', id: 'Qwen 3.5' }) }), params({ machineId: MACHINE }));
+      expect(unmarked.status).toBe(403);
+    } finally {
+      if (exposure === undefined) delete process.env.FLUJO_EXPOSURE_MODE; else process.env.FLUJO_EXPOSURE_MODE = exposure;
+    }
   });
 });
 

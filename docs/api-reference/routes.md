@@ -64,6 +64,7 @@ Route files: 310.
 | `/api/fleet/machines/{machineId}/resources` | GET | [source](../../src/app/api/fleet/machines/[machineId]/resources/route.ts) |
 | `/api/fleet/machines/{machineId}/teams` | POST | [source](../../src/app/api/fleet/machines/[machineId]/teams/route.ts) |
 | `/api/fleet/machines/{machineId}/teams/{teamId}` | GET, PATCH | [source](../../src/app/api/fleet/machines/[machineId]/teams/[teamId]/route.ts) |
+| `/api/fleet/machines/{machineId}/teams/{teamId}/events` | GET | [source](../../src/app/api/fleet/machines/[machineId]/teams/[teamId]/events/route.ts) |
 | `/api/fleet/machines/{machineId}/use` | POST | [source](../../src/app/api/fleet/machines/[machineId]/use/route.ts) |
 | `/api/fleet/machines/{machineId}/v1/chat/completions` | POST | [source](../../src/app/api/fleet/machines/[machineId]/v1/chat/completions/route.ts) |
 | `/api/fleet/machines/{machineId}/v1/models` | GET | [source](../../src/app/api/fleet/machines/[machineId]/v1/models/route.ts) |

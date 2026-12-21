@@ -1,5 +1,5 @@
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
-import { flujoBaseUrl, flujoWorkspace } from './client.js';
+import { fleetCallerHeaders, flujoBaseUrl, flujoWorkspace } from './client.js';
 
 /**
  * Fleet tools (#1890): an agent on this FLUJO can see the person's other machines, ask their agents and models,
@@ -14,6 +14,12 @@ export type FleetToolName = (typeof FLEET_TOOL_NAMES)[number];
 export function isFleetTool(name: string): name is FleetToolName {
   return (FLEET_TOOL_NAMES as readonly string[]).includes(name);
 }
+
+const TEAM_ROLES = ['lead', 'builder', 'reviewer'] as const;
+const TEAM_ACTIONS = [
+  'status', 'message', 'pause', 'resume', 'stop', 'add-member', 'set-member', 'replace-member', 'retire-member', 'stop-member',
+] as const;
+type TeamAction = (typeof TEAM_ACTIONS)[number];
 
 const MACHINE = {
   type: 'string',
@@ -53,8 +59,10 @@ export function fleetToolDefinitions(): Tool[] {
     },
     {
       name: 'fleet_start_team',
-      description: 'Start a team of agents (an Ultrateam) on another linked machine to work on a goal together. Each '
-        + 'member gets a name and a role, optionally a model and an effort. Returns the teamId; follow it with fleet_team.',
+      description: 'Start a team of agents (an Ultrateam) on another linked machine to work on a goal together. A team '
+        + 'has exactly one lead (splits the job and puts the pieces together), exactly one reviewer (checks the work) '
+        + 'and at least one builder (does the work). Each member gets a short name and one of those roles, '
+        + 'optionally a model, an effort and its own instructions. Returns the teamId; follow it with fleet_team.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -62,15 +70,17 @@ export function fleetToolDefinitions(): Tool[] {
           goal: { type: 'string', description: 'What the team should achieve, with everything it needs to know.' },
           members: {
             type: 'array',
-            minItems: 1,
+            minItems: 3,
             maxItems: 16,
+            description: 'Exactly one lead, exactly one reviewer and one or more builders.',
             items: {
               type: 'object',
               properties: {
-                name: { type: 'string', description: 'Short member name, e.g. "Ada".' },
-                role: { type: 'string', description: 'What this member does, e.g. "writes the tests".' },
+                name: { type: 'string', description: 'Short member name, e.g. "ada".' },
+                role: { type: 'string', enum: [...TEAM_ROLES], description: 'lead, builder or reviewer.' },
                 model: { type: 'string', description: 'Model for this member on that machine (optional).' },
                 effort: { type: 'string', description: 'How hard the model thinks: low, medium, high or max (optional).' },
+                instructions: { type: 'string', description: 'What this member in particular should do or keep in mind (optional).' },
               },
               required: ['name', 'role'],
               additionalProperties: false,
@@ -86,14 +96,23 @@ export function fleetToolDefinitions(): Tool[] {
     {
       name: 'fleet_team',
       description: 'Look after a team started with fleet_start_team: "status" shows its members, board and recent '
-        + 'messages; "message" tells the team lead something (needs text); "pause", "resume" and "stop" control it.',
+        + 'messages; "message" tells the team lead something (needs text); "pause", "resume" and "stop" control it. '
+        + 'Members: "add-member" adds a builder (name, optionally model, effort, memberMachineId, instructions); '
+        + '"set-member" gives a member another model, effort, machine or instructions from its next turn; '
+        + '"replace-member" gives its seat a fresh agent that goes on with its work (use it for a member that failed); '
+        + '"retire-member" lets a builder with no open work leave; "stop-member" stops one member.',
       inputSchema: {
         type: 'object',
         properties: {
           machine: MACHINE,
           teamId: { type: 'string', description: 'The teamId fleet_start_team gave back.' },
-          action: { type: 'string', enum: ['status', 'message', 'pause', 'resume', 'stop'] },
+          action: { type: 'string', enum: [...TEAM_ACTIONS] },
           text: { type: 'string', description: 'The message for action "message".' },
+          name: { type: 'string', description: 'The member to add, change, replace, retire or stop.' },
+          model: { type: 'string', description: 'add-member, set-member, replace-member: the member\'s model ("" for the default).' },
+          effort: { type: 'string', description: 'add-member, set-member, replace-member: low, medium, high or max ("" for the model\'s own).' },
+          memberMachineId: { type: 'string', description: 'add-member, set-member, replace-member: the id (m_…) of a machine linked to the team\'s machine to run this member on ("" for the team\'s own machine).' },
+          instructions: { type: 'string', description: 'add-member, set-member: what this member in particular should do ("" clears it).' },
         },
         required: ['machine', 'teamId', 'action'],
         additionalProperties: false,
@@ -150,6 +169,8 @@ export async function fleetRequest<T>(path: string, init: { method?: string; bod
         accept: 'application/json',
         'x-flujo-workspace': flujoWorkspace(),
         ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
+        ...((init.method ?? 'GET') === 'GET' ? {} : { 'x-flujo-owner-action': '1' }),
+        ...fleetCallerHeaders(),
       },
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
     } as RequestInit);
@@ -231,6 +252,29 @@ function optionalText(value: unknown, name: string): string | undefined {
   return value;
 }
 
+/** The body of a team change, as `PATCH /api/fleet/machines/[machineId]/teams/[teamId]` takes it. */
+function teamChange(action: Exclude<TeamAction, 'status'>, args: Record<string, unknown>): Record<string, unknown> {
+  if (action === 'message') return { action, text: optionalText(args.text, 'text') };
+  if (action === 'pause' || action === 'resume' || action === 'stop') return { action };
+  const name = optionalText(args.name, 'name')?.trim();
+  if (!name) throw new FleetToolError(`Say which member (name) for ${action}.`);
+  if (action === 'stop-member') return { action, member: name };
+  if (action === 'retire-member') return { action, name };
+  const seat: Record<string, string> = {};
+  for (const [field, key] of [['model', 'model'], ['effort', 'effort'], ['machineId', 'memberMachineId'], ['instructions', 'instructions']] as const) {
+    if (field === 'instructions' && action === 'replace-member') continue;
+    if (args[key] === undefined || args[key] === null) continue;
+    if (typeof args[key] !== 'string') throw new FleetToolError(`"${key}" must be text.`);
+    seat[field] = args[key] as string;
+  }
+  if (action === 'add-member') {
+    const member: Record<string, string> = { name, role: 'builder' };
+    for (const [field, value] of Object.entries(seat)) if (value) member[field] = value;
+    return { action, member };
+  }
+  return { action, name, ...seat };
+}
+
 async function run(name: FleetToolName, args: Record<string, unknown>): Promise<CallToolResult> {
   switch (name) {
     case 'fleet_machines': {
@@ -274,13 +318,13 @@ async function run(name: FleetToolName, args: Record<string, unknown>): Promise<
       const teamId = optionalText(args.teamId, 'teamId');
       if (!teamId) throw new FleetToolError('Say which team (teamId from fleet_start_team).');
       const action = args.action;
-      if (action !== 'status' && action !== 'message' && action !== 'pause' && action !== 'resume' && action !== 'stop') {
-        throw new FleetToolError('The action must be status, message, pause, resume or stop.');
+      if (typeof action !== 'string' || !(TEAM_ACTIONS as readonly string[]).includes(action)) {
+        throw new FleetToolError(`The action must be one of: ${TEAM_ACTIONS.join(', ')}.`);
       }
       const path = `/api/fleet/machines/${machine.machineId}/teams/${encodeURIComponent(teamId)}`;
       const answer = action === 'status'
         ? await fleetRequest<{ team: unknown }>(path, { timeoutMs: 90_000 })
-        : await fleetRequest<{ team: unknown }>(path, { method: 'PATCH', body: { action, ...(action === 'message' ? { text: args.text } : {}) }, timeoutMs: 90_000 });
+        : await fleetRequest<{ team: unknown }>(path, { method: 'PATCH', body: teamChange(action as Exclude<TeamAction, 'status'>, args), timeoutMs: 90_000 });
       return text({ machine: machine.name, team: answer.team });
     }
     case 'fleet_power': {

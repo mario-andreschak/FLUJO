@@ -8,8 +8,11 @@ const startHelper = jest.fn();
 jest.mock('@/backend/execution/flow/helperAgents/startHelper', () => ({ startHelper: (...args: unknown[]) => startHelper(...args) }));
 jest.mock('@/backend/services/ultrateam/remoteMembers', () => ({ runRemoteTurn: jest.fn() }));
 jest.mock('@/backend/services/ultrateam/chatDelivery', () => ({ deliverTeamMessageToChat: jest.fn(async () => undefined), flushTeamOutbox: jest.fn() }));
-const links = new Map<string, { machineId: string; revokedAt?: string }>();
-jest.mock('@/backend/services/fleet/links', () => ({ getLink: async (id: string) => links.get(id) ?? null }));
+const links = new Map<string, { machineId: string; revokedAt?: string; card?: { name: string } }>();
+jest.mock('@/backend/services/fleet/links', () => ({
+  getLink: async (id: string) => links.get(id) ?? null,
+  listLinks: async () => [...links.values()].filter((link) => !link.revokedAt),
+}));
 const createTeamChat = jest.fn(async () => 'new-chat');
 const resolveTeamModel = jest.fn(async (ref?: string) => (ref === 'missing' ? null : { id: ref ?? 'first-model' }));
 jest.mock('@/backend/services/ultrateam/teamChat', () => ({
@@ -44,8 +47,10 @@ jest.mock('@/backend/services/ultrateam/teamStore', () => ({
 jest.mock('node:fs/promises', () => ({ mkdir: jest.fn(async () => undefined) }));
 
 import {
-  addUltrateamMember, messageUltrateamLead, replaceUltrateamMember, retireUltrateamMember, setUltrateamMember, startUltrateamTeam,
+  addUltrateamMember, memberMachineChoices, messageUltrateamLead, replaceUltrateamMember, retireUltrateamMember, setUltrateamMember, startUltrateamTeam,
 } from '@/backend/services/ultrateam/teamMembers';
+import { executeUltrateamTool } from '@/backend/services/ultrateam/teamTools';
+import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { ensureUltrateamRunning, stopUltrateam, ultrateamToolSetName } from '@/backend/services/ultrateam/teamRunner';
 import { UltrateamActionError } from '@/backend/services/ultrateam/teamErrors';
 import { executeToolSetTool, isToolSetRegistered, toolSetToolsFor } from '@/backend/execution/flow/toolSets';
@@ -206,6 +211,72 @@ describe('changing an Ultrateam while it works (#1870, #1880, #1889)', () => {
       await refused(retireUltrateamMember(TEAM, 'rita'), /the team's one reviewer and stays/, 409);
       records.set(TEAM, record());
       await refused(retireUltrateamMember(TEAM, 'ana'), /only builder\. Add another builder first/, 409);
+    });
+
+    it('marks the member as leaving before it looks for open work, so nothing can be given to it in between, and takes the mark back when it owns work (#1894)', async () => {
+      const seenWhileChecking: Array<boolean | undefined> = [];
+      board.tasks.push({ taskId: 'part-2', assignee: 'bea', status: 'running' });
+      const list = board.tasks;
+      Object.defineProperty(board, 'tasks', { configurable: true, get: () => { seenWhileChecking.push(member('bea').retired); return list; } });
+      try {
+        await refused(retireUltrateamMember(TEAM, 'bea'), /bea still owns open work \(part-2\)/, 409);
+      } finally {
+        Object.defineProperty(board, 'tasks', { configurable: true, writable: true, value: list });
+      }
+      expect(seenWhileChecking).toEqual([true]);
+      expect(member('bea').retired).toBeUndefined();
+    });
+
+    it('takes the mark back when its open work cannot be checked, and says so (#1894)', async () => {
+      const list = board.tasks;
+      Object.defineProperty(board, 'tasks', { configurable: true, get: () => { throw new Error('The board is busy.'); } });
+      try {
+        await refused(retireUltrateamMember(TEAM, 'bea'), /bea stays on the team for now: its open work could not be checked \(The board is busy\.\)/, 409);
+      } finally {
+        Object.defineProperty(board, 'tasks', { configurable: true, writable: true, value: list });
+      }
+      expect(member('bea').retired).toBeUndefined();
+      await retireUltrateamMember(TEAM, 'bea');
+      expect(member('bea').retired).toBe(true);
+    });
+  });
+
+  describe('a change a linked machine asks for (#1894)', () => {
+    const CALLER = 'm_abcdefghijklmnopqrstuvwxyz';
+    const THIRD = 'm_zyxwvutsrqponmlkjihgfedcba';
+    beforeEach(() => {
+      records.set(TEAM, record());
+      links.set(CALLER, { machineId: CALLER, card: { name: 'Laptop' } });
+      links.set(THIRD, { machineId: THIRD, card: { name: 'GPU Box' } });
+      links.set('m_revokedrevokedrevokedrevok', { machineId: 'm_revokedrevokedrevokedrevok', revokedAt: '2026-12-01T00:00:00.000Z', card: { name: 'Old' } });
+    });
+    const asCaller = <T>(work: () => Promise<T>) => runForLinkedMachine(CALLER, work);
+
+    it('places members only on the team\'s machine or on the caller itself, never on this machine\'s other links', async () => {
+      await refused(asCaller(() => addUltrateamMember(TEAM, { name: 'far', role: 'builder', machineId: THIRD })),
+        new RegExp(`The linked machine ${CALLER} asked for this change, and it can place members only on the team's machine or on itself, not on ${THIRD}`), 403);
+      await refused(asCaller(() => setUltrateamMember(TEAM, { name: 'ana', machineId: THIRD })), /not on m_zyx/, 403);
+      await refused(asCaller(() => replaceUltrateamMember(TEAM, { name: 'ana', machineId: THIRD })), /not on m_zyx/, 403);
+      await refused(asCaller(() => startUltrateamTeam({
+        goal: 'x', conversationId: 'chat-busy', members: [{ name: 'boss', role: 'lead' }, { name: 'cy', role: 'builder', machineId: THIRD }, { name: 'rita', role: 'reviewer' }],
+      })), /not on m_zyx/, 403);
+      expect(records.get(TEAM)!.members.map((entry) => entry.machineId)).toEqual([undefined, undefined, undefined]);
+      await asCaller(() => setUltrateamMember(TEAM, { name: 'ana', machineId: CALLER }));
+      expect(member('ana').machineId).toBe(CALLER);
+      await setUltrateamMember(TEAM, { name: 'ana', machineId: THIRD });
+      expect(member('ana').machineId).toBe(THIRD);
+    });
+
+    it('the chat\'s team_start refuses the same, and checks that a member\'s machine is linked', async () => {
+      const team = { goal: 'x', members: [{ name: 'boss', role: 'lead' }, { name: 'cy', role: 'builder', machineId: THIRD }, { name: 'rita', role: 'reviewer' }] };
+      expect(await asCaller(() => executeUltrateamTool('team_start', team, 'chat-busy'))).toMatchObject({ success: false, error: expect.stringMatching(/^The team was not started: .*not on m_zyx/) });
+      const unlinked = { ...team, members: team.members.map((entry) => entry.name === 'cy' ? { ...entry, machineId: 'm_unlinkedunlinkedunlinkedun' } : entry) };
+      expect(await executeUltrateamTool('team_start', unlinked, 'chat-busy')).toMatchObject({ success: false, error: expect.stringMatching(/is not linked to this FLUJO/) });
+    });
+
+    it('names the machines a member can be placed on as this machine names them: all of them for the person, only itself for the caller', async () => {
+      expect(await memberMachineChoices()).toEqual([{ machineId: CALLER, name: 'Laptop' }, { machineId: THIRD, name: 'GPU Box' }]);
+      expect(await asCaller(() => memberMachineChoices())).toEqual([{ machineId: CALLER, name: 'Laptop' }]);
     });
   });
 

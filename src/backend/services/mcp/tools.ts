@@ -41,6 +41,7 @@ import { TrustedHostMcpError } from '../security/trustedHostMcp';
 import { getManagedTrustedHost } from './trustedHost';
 import type { ToolCallFolders } from './roots';
 import { toolTimeoutMessage } from './toolTimeout';
+import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 import {
   assertExecutionToolDispatch,
   assertExecutionExtensionCurrent,
@@ -268,17 +269,20 @@ export async function callTool(
     const privateMeta = privateExecution
       ? await executionToolRequestMeta(executionExtensionContext!, serverName, toolName, normalizedArgs) : undefined;
     const dispatchIdentity = taskDecision.request ? await resolveServerIdentity(serverName) : undefined;
+    const fleetCaller = isolated || trustedHost ? undefined : linkedMachineCaller();
     const requestParams = {
       name: toolName,
       arguments: normalizedArgs,
       ...(taskDecision.request && taskDecision.negotiation.generation !== '2026-07-28'
         ? buildTaskAugmentation(taskDecision.ttlMs) : {}),
-      ...(privateMeta ? { _meta: privateMeta } : callerNodeId || ownerScope || folders.cwd || folders.roots
+      ...(privateMeta ? { _meta: privateMeta } : callerNodeId || ownerScope || folders.cwd || folders.roots || fleetCaller
         ? {
             _meta: {
               flujo: {
                 ...(callerNodeId ? { callerNodeId } : {}),
                 ...(ownerScope ? { ownerScope } : {}),
+                // FLUJO's own tool server keeps a linked machine's work marked on the calls it makes back (#1894).
+                ...(fleetCaller ? { fleetCaller } : {}),
                 // The calling chat's project folder: the shipped bash and
                 // filesystem servers use it as their default/relative base.
                 ...(folders.cwd && !isolated && !trustedHost ? { cwd: folders.cwd } : {}),

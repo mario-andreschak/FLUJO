@@ -99,6 +99,12 @@ export interface UltrateamSettings {
 }
 
 /** An AI a member can use on one machine, with the reasoning efforts it takes (#1889). */
+/** A machine a team's member can be placed on besides the team's own, as the team's machine names it (#1894). */
+export interface UltrateamMachineChoice {
+  machineId: string;
+  name: string;
+}
+
 export interface UltrateamModelChoice {
   id: string;
   name: string;

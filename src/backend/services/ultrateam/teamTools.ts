@@ -3,7 +3,7 @@ import type { ToolDefinition } from '@/backend/execution/flow/types';
 import { checkUltrateamProposal, ULTRATEAM_EFFORTS } from './teamSpec';
 import { listChatUltrateams, type UltrateamRecord } from './teamStore';
 import { startUltrateam, stopUltrateam, stopUltrateamMember, withUltrateamBoard } from './teamRunner';
-import { addUltrateamMember, replaceUltrateamMember, retireUltrateamMember, setUltrateamMember } from './teamMembers';
+import { addUltrateamMember, checkMemberMachine, replaceUltrateamMember, retireUltrateamMember, setUltrateamMember } from './teamMembers';
 import { enableUltrateamChat, isUltrateamChat, loadUltrateamSettings, withOutsideFolders } from './teamSettings';
 import { viewUltrateam } from './teamView';
 
@@ -120,6 +120,11 @@ export async function executeUltrateamTool(name: string, args: Record<string, un
     if (!checked.ok) return { success: false, error: `The team was not started:\n- ${checked.errors.join('\n- ')}` };
     const working = (await listChatUltrateams(conversationId)).find((team) => team.status === 'working' || team.status === 'paused');
     if (working) return { success: false, error: `This chat already has a team at work (${working.teamId}). Message it with team_message, or stop it with team_stop first.` };
+    try {
+      for (const member of checked.team.members) if (member.machineId) await checkMemberMachine(member.machineId);
+    } catch (error) {
+      return { success: false, error: `The team was not started: ${error instanceof Error ? error.message : String(error)}` };
+    }
     const record = await startUltrateam(conversationId, checked.team);
     enableUltrateamChat(conversationId);
     return { success: true, data: { teamId: record.teamId, members: record.members.map((member) => ({ name: member.name, role: member.role })),

@@ -9,7 +9,7 @@ const service = {
   loadUltrateam: jest.fn(), viewUltrateam: jest.fn(), listUltrateams: jest.fn(), listChatUltrateams: jest.fn(),
   startUltrateamTeam: jest.fn(), pauseUltrateam: jest.fn(), resumeUltrateam: jest.fn(), stopUltrateam: jest.fn(), stopUltrateamMember: jest.fn(),
   messageUltrateamLead: jest.fn(), addUltrateamMember: jest.fn(), setUltrateamMember: jest.fn(), replaceUltrateamMember: jest.fn(),
-  retireUltrateamMember: jest.fn(), pageUltrateamEvents: jest.fn(), listTeamModelChoices: jest.fn(),
+  retireUltrateamMember: jest.fn(), pageUltrateamEvents: jest.fn(), listTeamModelChoices: jest.fn(), memberMachineChoices: jest.fn(),
 };
 jest.mock('@/backend/services/ultrateam', () => {
   const { UltrateamActionError } = jest.requireActual('@/backend/services/ultrateam/teamErrors');
@@ -37,7 +37,7 @@ const fleetJson = jest.fn();
 jest.mock('@/backend/services/fleet/client', () => ({ fleetJson: (...args: unknown[]) => fleetJson(...args), fleetFetch: jest.fn() }));
 
 import { POST as startTeam } from '@/app/api/ultrateam/route';
-import { PATCH as changeTeam } from '@/app/api/ultrateam/[teamId]/route';
+import { GET as readTeam, PATCH as changeTeam } from '@/app/api/ultrateam/[teamId]/route';
 import { GET as readEvents } from '@/app/api/ultrateam/[teamId]/events/route';
 import { POST as boardCall } from '@/app/api/ultrateam/[teamId]/members/[member]/board/route';
 import { DELETE as stopTurn, POST as runTurn } from '@/app/api/ultrateam/remote/turn/route';
@@ -143,5 +143,29 @@ describe('the Ultrateam API', () => {
     const unreachable = await readModels(json('/api/ultrateam/models?machineId=laptop-2', 'GET'));
     expect(unreachable.status).toBe(502);
     expect(await unreachable.json()).toMatchObject({ error: 'The machine laptop-2 cannot be reached.', problem: { code: 'PEER_UNREACHABLE' } });
+  });
+
+  it('GET /models reads a machine through the machine that hosts the team, and a linked machine cannot read a third one here (#1894)', async () => {
+    fleetJson.mockResolvedValue({ models: [{ id: 'g1', name: 'Big', efforts: [] }] });
+    const through = await readModels(json('/api/ultrateam/models?machineId=m_gpubox&through=m_studiopc', 'GET'));
+    expect(await through.json()).toEqual({ models: [{ id: 'g1', name: 'Big', efforts: [] }] });
+    expect(fleetJson).toHaveBeenCalledWith('m_studiopc', '/api/ultrateam/models?machineId=m_gpubox', expect.objectContaining({ timeoutMs: 60_000 }));
+    expect((await readModels(json('/api/ultrateam/models?through=m_studiopc', 'GET'))).status).toBe(400);
+    expect((await readModels(json('/api/ultrateam/models?machineId=m_gpubox&through=bad%20id', 'GET'))).status).toBe(400);
+    fleetJson.mockClear();
+    principal = { peerId: 'm_abcdefghijklmnopqrstuvwxyz', scopes: ['chat'] };
+    const marked = await readModels(json('/api/ultrateam/models?machineId=m_gpubox', 'GET'));
+    expect(marked.status).toBe(403);
+    expect(await marked.json()).toMatchObject({ problem: { code: 'SCOPE_DENIED', message: 'A linked machine can only read the AIs of the machine it calls.' } });
+    expect(fleetJson).not.toHaveBeenCalled();
+  });
+
+  it('GET /[teamId] names the machines a member can be placed on, or why they cannot be read (#1894)', async () => {
+    service.memberMachineChoices.mockResolvedValue([{ machineId: 'm_gpubox', name: 'GPU Box' }]);
+    expect(await (await readTeam(json(`/api/ultrateam/${TEAM}`, 'GET'), team())).json()).toEqual({ team: { teamId: TEAM, view: true }, machines: [{ machineId: 'm_gpubox', name: 'GPU Box' }] });
+    service.memberMachineChoices.mockRejectedValue(new Error('The links file is busy.'));
+    const answer = await readTeam(json(`/api/ultrateam/${TEAM}`, 'GET'), team());
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toEqual({ team: { teamId: TEAM, view: true }, machinesProblem: 'The links file is busy.' });
   });
 });
