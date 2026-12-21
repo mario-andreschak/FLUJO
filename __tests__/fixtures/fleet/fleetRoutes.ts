@@ -30,6 +30,12 @@ export interface FleetMockOptions {
   waking?: boolean;
   /** No way in is on yet: invites carry no address until the home network is switched on (`PATCH /api/fleet/reach`). */
   noAddress?: boolean;
+  /** The RunPod account works (in the fixture its key was refused). */
+  runpodLinked?: boolean;
+  /** A machine the page starts fails while booting; only reading the creations again shows it. */
+  failCreation?: boolean;
+  /** `GET /api/fleet/machines` (sizes, prices, machines being made) fails. */
+  failMachinesInfo?: boolean;
 }
 
 const CREATION_ORDER: FleetCreationStep[] = ['prepare', 'create', 'boot', 'link', 'copy', 'done'];
@@ -66,6 +72,9 @@ function machineFailure(status: number, problem: FleetProblem): FleetMockAnswer 
 export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions = {}): FleetMock {
   const calls: FleetMockCall[] = [];
   let overview: FleetOverview = options.empty ? fixture.emptyOverview : fixture.overview;
+  if (options.runpodLinked) {
+    overview = { ...overview, accounts: overview.accounts.map((entry) => (entry.provider === 'runpod' ? { ...entry, status: 'linked', problem: undefined } : entry)) };
+  }
   if (options.waking) {
     overview = { ...overview, machines: overview.machines.map((entry) => (entry.state === 'sleeping' ? { ...entry, state: 'waking' } : entry)) };
   }
@@ -89,6 +98,12 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
     creations = creations.map((entry) => {
       if (entry.state !== 'running' || entry.creationId === fixture.building.creationId) return entry;
       const next = CREATION_ORDER[Math.min(CREATION_ORDER.indexOf(entry.step) + 1, CREATION_ORDER.length - 1)];
+      if (options.failCreation) {
+        return {
+          ...entry, step: 'boot', state: 'failed', updatedAt: now(),
+          problem: { code: 'MACHINE_BOOT_FAILED', message: 'The machine did not answer within 6 minutes.', action: 'Try again, or pick another size or region.', at: now() },
+        };
+      }
       if (next !== 'done') return { ...entry, step: next, updatedAt: now() };
       join({ ...fixture.linkedMachine, machineId: entry.machineId ?? fixture.linkedMachine.machineId, name: entry.name, kind: entry.provider });
       return { ...entry, step: next, state: 'done', updatedAt: now() };
@@ -155,6 +170,7 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
       }
     }
     if (path === '/api/fleet/machines' && method === 'GET') {
+      if (options.failMachinesInfo) return fleetFailure(500, { code: 'INTERNAL', message: 'The list of cloud machines could not be read.', at: now() });
       const answered = { status: 200, body: { ...fixture.machinesInfo, creations } };
       advanceCreations();
       return answered;

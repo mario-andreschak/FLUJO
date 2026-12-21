@@ -438,6 +438,88 @@ describe('adding a machine', () => {
   });
 });
 
+describe('the cloud form', () => {
+  it('lets a RunPod machine with a GPU keep its data on its own disk, and says what each choice means', async () => {
+    showPage({ runpodLinked: true });
+    fireEvent.click(await screen.findByRole('button', { name: t('fleet.page.addMachine') }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('tab', { name: t('fleet.add.cloud') }));
+    const runpod = await within(dialog).findByRole('radio', { name: 'RunPod' });
+    expect(runpod).toHaveAccessibleDescription(expect.stringContaining(t('fleet.cloud.accountReady')));
+    fireEvent.click(runpod);
+    const storage = await within(dialog).findByRole('radiogroup', { name: t('fleet.storage.title') });
+    const disk = () => within(storage).getByRole('radio', { name: new RegExp(`^${t('fleet.storage.disk')}`) });
+    const volume = () => within(storage).getByRole('radio', { name: new RegExp(`^${t('fleet.storage.volume')}`) });
+    await waitFor(() => expect(disk()).toBeChecked());
+    const sizes = within(dialog).getByRole('radiogroup', { name: t('fleet.cloud.size') });
+
+    fireEvent.click(within(sizes).getAllByRole('radio')[0]);
+    expect(disk()).toBeDisabled();
+    expect(volume()).toBeChecked();
+    expect(within(storage).getByText(t('fleet.storage.diskNeedsGpu'), { exact: false })).toBeInTheDocument();
+
+    fireEvent.click(within(sizes).getAllByRole('radio')[1]);
+    fireEvent.click(volume());
+    fireEvent.click(within(dialog).getByRole('button', { name: t('fleet.cloud.start', { provider: 'RunPod' }) }));
+    await waitFor(() => expect(writes('/api/fleet/machines')).toHaveLength(1));
+    expect(writes('/api/fleet/machines')[0].body).toMatchObject({ provider: 'runpod', storage: 'network-volume', size: { gpu: 'NVIDIA RTX A5000' } });
+  });
+
+  it('stops saying it keeps going once reading the steps shows the machine failed', async () => {
+    showPage({ empty: true, failCreation: true });
+    fireEvent.click(await screen.findByRole('button', { name: t('fleet.empty.cloudTitle') }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Modal' }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: t('fleet.account.useModalLogin') }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: t('fleet.cloud.start', { provider: 'Modal' }) }));
+    expect(await within(dialog).findByText(t('fleet.cloud.canClose'))).toBeInTheDocument();
+    expect(await within(dialog).findByText('The machine did not answer within 6 minutes.', {}, { timeout: 9_000 })).toBeInTheDocument();
+    expect(within(dialog).queryByText(t('fleet.cloud.canClose'))).toBeNull();
+  }, 20_000);
+
+  it('reads out what each way to add a machine does, and which provider accounts work', async () => {
+    showPage({ empty: true });
+    const cloud = await screen.findByRole('button', { name: t('fleet.empty.cloudTitle') });
+    expect(cloud).toHaveAccessibleDescription(t('fleet.empty.cloudBody'));
+    fireEvent.click(cloud);
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('radio', { name: 'Fly.io' })).toHaveAccessibleDescription(expect.stringContaining(t('fleet.cloud.noAccount')));
+  });
+
+  it('says when the sizes and the machines being made cannot be read, and reads again on request', async () => {
+    showPage({ failMachinesInfo: true });
+    expect(await screen.findByText(t('fleet.page.buildingUnreadable'))).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: t('fleet.page.addMachine') }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('tab', { name: t('fleet.add.cloud') }));
+    fireEvent.click(await within(dialog).findByRole('radio', { name: 'Modal' }));
+    expect(await within(dialog).findByText(t('fleet.cloud.sizesUnreadable'))).toBeInTheDocument();
+    expect(within(dialog).queryByText(t('fleet.cloud.noPrices'))).toBeNull();
+    const before = mock.calls.filter((call) => call.method === 'GET' && call.path === '/api/fleet/machines').length;
+    fireEvent.click(within(dialog).getAllByRole('button', { name: t('fleet.problem.retry') })[0]);
+    await waitFor(() => expect(mock.calls.filter((call) => call.method === 'GET' && call.path === '/api/fleet/machines').length).toBeGreaterThan(before));
+  });
+
+  it('keeps the idle minutes as typed until the field is left', async () => {
+    showPage({ empty: true });
+    fireEvent.click(await screen.findByRole('button', { name: t('fleet.empty.cloudTitle') }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Modal' }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: t('fleet.account.useModalLogin') }));
+    const minutes = await within(dialog).findByLabelText(t('fleet.power.idleMinutes'));
+    fireEvent.change(minutes, { target: { value: '' } });
+    expect(minutes).toHaveValue(null);
+    fireEvent.change(minutes, { target: { value: '30' } });
+    expect(minutes).toHaveValue(30);
+    fireEvent.change(minutes, { target: { value: '' } });
+    fireEvent.blur(minutes);
+    expect(minutes).toHaveValue(30);
+    fireEvent.click(within(dialog).getByRole('button', { name: t('fleet.cloud.start', { provider: 'Modal' }) }));
+    await waitFor(() => expect(writes('/api/fleet/machines')).toHaveLength(1));
+    expect(writes('/api/fleet/machines')[0].body).toMatchObject({ power: 'sleep-when-idle', idleMinutes: 30 });
+  });
+});
+
 describe('a cloud FLUJO with copies', () => {
   it('asks before a key travels to the new machine, and can leave the keys here', async () => {
     showPage({ empty: true });

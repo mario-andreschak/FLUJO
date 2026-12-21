@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useId } from 'react';
 import { Box, ButtonBase, Stack, Typography } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import AddLinkRounded from '@mui/icons-material/AddLinkRounded';
@@ -23,6 +23,7 @@ const CHOICES: Array<{ mode: AddMachineMode; title: TranslationKey; body: Transl
 /** Shown over the starry map while this FLUJO is alone: two sentences and the three ways to add a machine. */
 export default function FleetEmptyState({ onChoose }: FleetEmptyStateProps) {
   const { t } = useI18n();
+  const choiceId = useId();
   return (
     <Stack
       component="section"
@@ -58,7 +59,8 @@ export default function FleetEmptyState({ onChoose }: FleetEmptyStateProps) {
           <ButtonBase
             key={choice.mode}
             onClick={() => onChoose(choice.mode)}
-            aria-label={t(choice.title)}
+            aria-labelledby={`${choiceId}-${choice.mode}-title`}
+            aria-describedby={`${choiceId}-${choice.mode}-body`}
             sx={{
               display: 'flex',
               flexDirection: { xs: 'row', md: 'column' },
@@ -99,8 +101,8 @@ export default function FleetEmptyState({ onChoose }: FleetEmptyStateProps) {
               {choice.icon}
             </Box>
             <Box sx={{ minWidth: 0 }}>
-              <Typography sx={{ fontWeight: 800, fontSize: { xs: '1.02rem', md: '1.15rem' } }}>{t(choice.title)}</Typography>
-              <Typography sx={{ color: alpha('#eef0ff', 0.72), fontSize: '0.88rem', lineHeight: 1.5, mt: 0.25 }}>{t(choice.body)}</Typography>
+              <Typography id={`${choiceId}-${choice.mode}-title`} sx={{ fontWeight: 800, fontSize: { xs: '1.02rem', md: '1.15rem' } }}>{t(choice.title)}</Typography>
+              <Typography id={`${choiceId}-${choice.mode}-body`} sx={{ color: alpha('#eef0ff', 0.72), fontSize: '0.88rem', lineHeight: 1.5, mt: 0.25 }}>{t(choice.body)}</Typography>
             </Box>
           </ButtonBase>
         ))}

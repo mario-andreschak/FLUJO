@@ -67,8 +67,25 @@ export function SizeOptions({ sizes, value, onChange, name }: { sizes: SizeChoic
   );
 }
 
+const MIN_IDLE_MINUTES = 1;
+const MAX_IDLE_MINUTES = 1440;
+
+/** The minutes a person typed, when they are a usable number; empty or out-of-range text waits until the field is left. */
+export function typedIdleMinutes(text: string): number | null {
+  if (!/^\d+$/.test(text.trim())) return null;
+  const minutes = Number(text);
+  return minutes >= MIN_IDLE_MINUTES && minutes <= MAX_IDLE_MINUTES ? minutes : null;
+}
+
+export function clampIdleMinutes(text: string, fallback: number): number {
+  const minutes = Math.round(Number(text));
+  if (!text.trim() || !Number.isFinite(minutes)) return fallback;
+  return Math.max(MIN_IDLE_MINUTES, Math.min(MAX_IDLE_MINUTES, minutes));
+}
+
 export function PowerOptions({ power, idleMinutes, onChange }: { power: FleetPowerMode; idleMinutes: number; onChange: (power: FleetPowerMode, idleMinutes: number) => void }) {
   const { t } = useI18n();
+  const [typed, setTyped] = useState<string | null>(null);
   return (
     <Stack spacing={1}>
       <RadioGroup aria-label={t('fleet.power.title')} value={power} onChange={(event) => onChange(event.target.value === 'always-on' ? 'always-on' : 'sleep-when-idle', idleMinutes)}>
@@ -90,9 +107,18 @@ export function PowerOptions({ power, idleMinutes, onChange }: { power: FleetPow
           type="number"
           size="small"
           label={t('fleet.power.idleMinutes')}
-          value={idleMinutes}
-          onChange={(event) => onChange(power, Math.max(1, Math.min(1440, Math.round(Number(event.target.value) || 1))))}
-          slotProps={{ htmlInput: { min: 1, max: 1440 } }}
+          value={typed ?? String(idleMinutes)}
+          onChange={(event) => {
+            setTyped(event.target.value);
+            const minutes = typedIdleMinutes(event.target.value);
+            if (minutes !== null) onChange(power, minutes);
+          }}
+          onBlur={() => {
+            if (typed === null) return;
+            onChange(power, clampIdleMinutes(typed, idleMinutes));
+            setTyped(null);
+          }}
+          slotProps={{ htmlInput: { min: MIN_IDLE_MINUTES, max: MAX_IDLE_MINUTES } }}
           sx={{ maxWidth: 220 }}
         />
       )}

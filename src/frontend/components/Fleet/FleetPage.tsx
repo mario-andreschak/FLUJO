@@ -158,6 +158,12 @@ export default function FleetPage() {
     </Box>
   ) : null;
 
+  const buildingBanner = overview && machinesInfo.problem ? (
+    <Box sx={{ px: { xs: 1, sm: 1.5, lg: 2 }, pt: 1, flexShrink: 0 }}>
+      <FleetProblemAlert dense severity="warning" problem={machinesInfo.problem} heading={t('fleet.page.buildingUnreadable')} onRetry={machinesInfo.reload} />
+    </Box>
+  ) : null;
+
   const sidebar = overview ? (
     <Stack spacing={2} divider={<Divider flexItem />}>
       <Box>
@@ -220,6 +226,7 @@ export default function FleetPage() {
     <Box sx={{ height: PAGE_HEIGHT, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: { xs: 'auto', md: 'hidden' }, '& > [data-page-header]': { flexShrink: 0 } }} data-testid="fleet-page">
       <PageHeader compact icon={SatelliteAltRounded} eyebrowKey="fleet.page.eyebrow" titleKey="fleet.page.title" descriptionKey="fleet.page.description" actions={headerActions} />
       {staleBanner}
+      {buildingBanner}
       {phone ? (
         <Stack spacing={1.5} sx={{ px: 1, py: 1, flexShrink: 0 }}>
           <Box
