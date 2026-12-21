@@ -298,7 +298,7 @@ function drawRings(context: CanvasRenderingContext2D, scene: Scene, center: Vec)
     context.stroke();
 
     if (camera.zoom >= 0.3) {
-      const angle = -Math.PI / 2 - 0.5 - ring.index * 0.08;
+      const angle = ring.labelAngle;
       const at = { x: center.x + Math.cos(angle) * radius, y: center.y + Math.sin(angle) * radius };
       const text = `${scene.ringLabels[ring.group].toUpperCase()} · ${ring.count}`;
       context.setLineDash([]);
@@ -633,7 +633,8 @@ function drawLabels(context: CanvasRenderingContext2D, scene: Scene, offsets: Ma
       drawLabel(context, label, { x: at.x, y: at.y + radius + (node.machine.state === 'failed' ? 14 : 10) }, scene, 'machine', alpha);
     } else if (node.kind === 'swarm') {
       if (!detail.swarmLabels && scene.selectedId !== node.id) continue;
-      drawLabel(context, label, { x: at.x, y: at.y + node.r * camera.zoom + 8 }, scene, 'swarm', alpha * 0.95);
+      const belowAgents = detail.agentLabels ? 22 : 0;
+      drawLabel(context, label, { x: at.x, y: at.y + node.r * camera.zoom + 8 + belowAgents }, scene, 'swarm', alpha * 0.95);
     } else if (detail.agentLabels || scene.selectedId === node.id) {
       drawLabel(context, label, { x: at.x, y: at.y + Math.max(3, node.r * camera.zoom) + 5 }, scene, 'agent', alpha * 0.9);
     }

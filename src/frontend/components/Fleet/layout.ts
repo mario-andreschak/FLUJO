@@ -99,6 +99,8 @@ export interface MapRing {
   index: number;
   radius: number;
   count: number;
+  /** Where on the ring its name tag sits: as far from the ring's machines as possible. */
+  labelAngle: number;
 }
 
 export interface FleetLayout {
@@ -167,7 +169,53 @@ export function placeAgents(swarm: FleetSwarmSummary, center: Vec, machineId: st
 /** How far a machine's swarms reach out from the machine's centre. */
 function swarmReach(swarms: FleetSwarmSummary[], machineRadius: number): number {
   if (swarms.length === 0) return machineRadius;
-  return machineRadius + 22 + Math.max(...swarms.map((swarm) => constellationRadius(swarm.members.length) * 2));
+  return machineRadius + 22 + LABEL_ROOM + Math.max(...swarms.map((swarm) => constellationRadius(swarm.members.length) * 2));
+}
+
+/** Extra distance for a swarm hanging below its machine, so it clears the machine's name. */
+const labelClearance = (angle: number) => LABEL_ROOM * Math.max(0, Math.sin(angle));
+
+/** The smallest angle between two directions, 0…π. */
+export function angleBetween(a: number, b: number): number {
+  const turn = Math.PI * 2;
+  const difference = (((a - b) % turn) + turn) % turn;
+  return Math.min(difference, turn - difference);
+}
+
+/**
+ * Where a ring's name tag goes: the spot on the ring farthest from its machines, leaning to the upper left (where
+ * the eye starts) when several spots are equally free.
+ */
+export function ringLabelAngle(memberAngles: number[]): number {
+  const preferred = -Math.PI / 2 - 0.6;
+  let best = preferred;
+  let bestScore = -Infinity;
+  for (let step = 0; step < 72; step += 1) {
+    const angle = -Math.PI + (step / 72) * Math.PI * 2;
+    const room = memberAngles.length ? Math.min(...memberAngles.map((member) => angleBetween(angle, member))) : Math.PI;
+    const score = Math.min(room, 1.1) - angleBetween(angle, preferred) * 0.05;
+    if (score > bestScore) {
+      bestScore = score;
+      best = angle;
+    }
+  }
+  return best;
+}
+
+/**
+ * The first angle of a ring's machines. Rings start at different angles so machines don't line up; a machine is
+ * never put straight below the centre, where this machine's name is.
+ */
+export function ringPhase(ringIndex: number, count: number): number {
+  const start = -Math.PI / 2 + ringIndex * 0.95 + (count === 1 ? 0.35 : 0);
+  const below = Math.PI / 2;
+  const clearance = (phase: number) => Math.min(...Array.from({ length: count }, (_, index) => angleBetween(phase + (index / count) * Math.PI * 2, below)));
+  let best = start;
+  for (let shift = 0; shift <= (Math.PI * 2) / count; shift += 0.05) {
+    if (clearance(start + shift) >= 0.4) return start + shift;
+    if (clearance(start + shift) > clearance(best)) best = start + shift;
+  }
+  return best;
 }
 
 /** Swarm centres around a machine: outward along `direction`, fanned out when there are several. */
@@ -183,8 +231,8 @@ export function placeSwarms(machine: Vec, machineRadius: number, direction: numb
   const fan = Math.min(1.25, 0.62 * (swarms.length - 1));
   return swarms.map((swarm, index) => {
     const offset = swarms.length === 1 ? 0 : -fan / 2 + (fan * index) / (swarms.length - 1);
-    const distance = machineRadius + 20 + constellationRadius(swarm.members.length);
     const angle = direction + offset;
+    const distance = machineRadius + 20 + constellationRadius(swarm.members.length) + labelClearance(angle);
     return { x: machine.x + Math.cos(angle) * distance, y: machine.y + Math.sin(angle) * distance };
   });
 }
@@ -276,11 +324,12 @@ export function layoutFleet(thisMachine: FleetMachineView, machines: FleetMachin
     const tangential = Math.max(MACHINE_RADIUS * 2 + MACHINE_SPACING_EXTRA, ...widths);
     const fitsCount = (members.length * (tangential + 24)) / (Math.PI * 2);
     const radius = Math.max(previousOuter + MACHINE_RADIUS + RING_MARGIN, previousOuter + MIN_RING_GAP, fitsCount);
-    rings.push({ group, index: ringIndex, radius, count: members.length });
-    const phase = -Math.PI / 2 + ringIndex * 0.95 + (members.length === 1 ? 0.35 : 0);
+    const phase = ringPhase(ringIndex, members.length);
+    const memberAngles = members.map((_, index) => phase + (index / members.length) * Math.PI * 2);
+    rings.push({ group, index: ringIndex, radius, count: members.length, labelAngle: ringLabelAngle(memberAngles) });
 
     members.forEach((machine, index) => {
-      const angle = phase + (index / members.length) * Math.PI * 2;
+      const angle = memberAngles[index];
       const x = Math.cos(angle) * radius;
       const y = Math.sin(angle) * radius;
       const node: MapMachineNode = { kind: 'machine', id: machine.machineId, machineId: machine.machineId, x, y, r: MACHINE_RADIUS, ring: ringIndex, angle, machine };
@@ -386,7 +435,9 @@ export function machineBounds(layout: FleetLayout, machineId: string): Bounds | 
 
 /** Where the camera goes to show one node: centred in the visible part, close enough to read it. */
 export function focusCamera(node: MapNode, viewport: Viewport, current: Camera, insets: Insets = NO_INSETS): Camera {
-  const wanted = node.kind === 'agent' ? 2.4 : node.kind === 'swarm' ? 1.9 : 1.15;
+  const visible = Math.max(120, Math.min(viewport.width - insets.left - insets.right, viewport.height - insets.top - insets.bottom));
+  const swarmZoom = Math.min(3.2, Math.max(1.9, (visible * 0.6) / (node.r * 2 + 60)));
+  const wanted = node.kind === 'agent' ? 2.4 : node.kind === 'swarm' ? swarmZoom : 1.15;
   const zoom = clampZoom(Math.max(current.zoom, wanted));
   return {
     zoom,
@@ -530,7 +581,7 @@ export function starfield(count: number, seed = 1894): Star[] {
 
 /** Which labels are readable at a zoom level. */
 export function levelOfDetail(zoom: number): { machineLabels: boolean; swarmLabels: boolean; agentLabels: boolean } {
-  return { machineLabels: zoom >= 0.32, swarmLabels: zoom >= 0.62, agentLabels: zoom >= 1.55 };
+  return { machineLabels: zoom >= 0.2, swarmLabels: zoom >= 0.62, agentLabels: zoom >= 1.55 };
 }
 
 /** The ids of machines that were not on the map before, so the map can fly them in. */

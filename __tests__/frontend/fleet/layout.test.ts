@@ -1,6 +1,7 @@
 import {
   MAX_ZOOM,
   MIN_ZOOM,
+  angleBetween,
   arrivedMachines,
   constellationRadius,
   fitCamera,
@@ -17,6 +18,8 @@ import {
   minimapTransform,
   panBy,
   pointOnCurve,
+  ringLabelAngle,
+  ringPhase,
   screenToWorld,
   selectionNodeId,
   selectionOf,
@@ -98,6 +101,40 @@ describe('Fleet map layout', () => {
     }
   });
 
+  it('never puts a machine straight below this one, where its name is', () => {
+    for (const node of machineNodes(layout).filter((entry) => entry.ring >= 0)) {
+      expect(angleBetween(node.angle, Math.PI / 2)).toBeGreaterThanOrEqual(0.4);
+    }
+    for (let ring = 0; ring < 6; ring += 1) {
+      for (let count = 1; count <= 7; count += 1) {
+        const phase = ringPhase(ring, count);
+        for (let index = 0; index < count; index += 1) {
+          expect(angleBetween(phase + (index / count) * Math.PI * 2, Math.PI / 2)).toBeGreaterThanOrEqual(0.4);
+        }
+      }
+    }
+  });
+
+  it('puts each ring\'s name where none of its machines are', () => {
+    for (const ring of layout.rings) {
+      const angles = machineNodes(layout).filter((node) => node.ring === ring.index).map((node) => node.angle);
+      for (const angle of angles) expect(angleBetween(ring.labelAngle, angle)).toBeGreaterThan(0.5);
+    }
+    expect(angleBetween(ringLabelAngle([-Math.PI / 2]), -Math.PI / 2)).toBeGreaterThan(1);
+    expect(angleBetween(ringLabelAngle([]), -Math.PI / 2 - 0.6)).toBeLessThan(0.1);
+    expect(angleBetween(0.1, Math.PI * 2 - 0.1)).toBeCloseTo(0.2, 6);
+  });
+
+  it('hangs a swarm below its machine past the machine\'s name', () => {
+    const laptop = layout.byId.get('m-laptop');
+    const docs = layout.byId.get(swarmNodeId('m-laptop', 'team-docs'));
+    expect(laptop && docs).toBeTruthy();
+    if (laptop?.kind !== 'machine' || docs?.kind !== 'swarm') return;
+    const gap = Math.hypot(docs.x - laptop.x, docs.y - laptop.y) - laptop.r - docs.r;
+    const downward = Math.max(0, (docs.y - laptop.y) / Math.hypot(docs.x - laptop.x, docs.y - laptop.y));
+    expect(gap).toBeGreaterThanOrEqual(20 + 46 * downward - 0.001);
+  });
+
   it('contains every node in its bounds', () => {
     for (const node of layout.nodes) expect(inside(layout.bounds, node)).toBe(true);
   });
@@ -164,6 +201,8 @@ describe('Fleet map camera', () => {
     const insets = { top: 0, left: 0, bottom: 0, right: 400 };
     const camera = focusCamera(swarm, VIEWPORT, { x: 0, y: 0, zoom: 0.5 }, insets);
     expect(camera.zoom).toBeGreaterThanOrEqual(1.9);
+    expect(camera.zoom).toBeLessThanOrEqual(3.2);
+    expect(swarm.r * 2 * camera.zoom).toBeLessThanOrEqual(Math.min(VIEWPORT.width - 400, VIEWPORT.height) * 0.6);
     const onScreen = worldToScreen(swarm, camera, VIEWPORT);
     expect(onScreen.x).toBeCloseTo((VIEWPORT.width - 400) / 2, 5);
     expect(onScreen.y).toBeCloseTo(VIEWPORT.height / 2, 5);
@@ -232,7 +271,8 @@ describe('Fleet map helpers', () => {
   });
 
   it('shows more labels the closer you zoom', () => {
-    expect(levelOfDetail(0.2)).toEqual({ machineLabels: false, swarmLabels: false, agentLabels: false });
+    expect(levelOfDetail(0.15)).toEqual({ machineLabels: false, swarmLabels: false, agentLabels: false });
+    expect(levelOfDetail(0.25)).toEqual({ machineLabels: true, swarmLabels: false, agentLabels: false });
     expect(levelOfDetail(1)).toEqual({ machineLabels: true, swarmLabels: true, agentLabels: false });
     expect(levelOfDetail(2)).toEqual({ machineLabels: true, swarmLabels: true, agentLabels: true });
   });
