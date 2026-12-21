@@ -586,6 +586,7 @@ export interface FleetOffers {
 /** One machine as fleet tools for agents see it (`GET /api/fleet/directory`). */
 export interface FleetDirectoryEntry {
   machineId: string;
+  /** The name the Fleet page shows: the one given to the machine here, else the machine's own. */
   name: string;
   kind: FleetMachineKind;
   isThis: boolean;

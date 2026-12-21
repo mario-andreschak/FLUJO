@@ -24,7 +24,7 @@ jest.mock('@/backend/services/fleet/machines', () => ({
 import { fleetJson, setFleetTransportForTests } from '@/backend/services/fleet/client';
 import { getThisMachine } from '@/backend/services/fleet/identity';
 import { readFleetPrincipal } from '@/backend/services/fleet/internalAuth';
-import { createInvite, linkWithInvite, setPairingTransportForTests } from '@/backend/services/fleet/links';
+import { createInvite, linkWithInvite, setPairingTransportForTests, updateLink } from '@/backend/services/fleet/links';
 import { forgetVerifiedLocalOrigin } from '@/backend/services/fleet/localOrigin';
 import { fleetDirectory, machineOffers } from '@/backend/services/fleet/offers';
 import { handleCard, handlePair, handleRpc } from '@/backend/services/fleet/protocol';
@@ -114,6 +114,18 @@ it('a background read neither wakes the machine nor counts as use', async () => 
   expect(calls).toEqual(['/api/fleet/local/describe', '/api/fleet/offers']);
   expect(mockEnsureAwake).not.toHaveBeenCalled();
   expect(mockNoteActivity).not.toHaveBeenCalled();
+});
+
+it('listing the fleet names each machine the way the Fleet page does: the name given here, else its own', async () => {
+  const nameOfB = async () => (await a.run(fleetDirectory)).find((machine) => machine.machineId === bId)?.name;
+  const own = await nameOfB();
+  await a.run(() => updateLink(bId, (link) => ({ ...link, localName: 'modal-codex' })));
+  try {
+    expect(await nameOfB()).toBe('modal-codex');
+  } finally {
+    await a.run(() => updateLink(bId, ({ localName: _given, ...link }) => link));
+  }
+  expect(await nameOfB()).toBe(own);
 });
 
 it('listing the fleet (fleet tools, the "use here" picker) is a background read', async () => {

@@ -67,7 +67,7 @@ export async function machineOffers(machineId: string, options: { background?: b
 async function entryFor(link: FleetLinkRecord): Promise<FleetDirectoryEntry> {
   const base = {
     machineId: link.machineId,
-    name: link.card.name,
+    name: link.localName || link.card.name,
     kind: link.card.kind,
     isThis: false,
     scopesHeld: link.scopesHeld,
