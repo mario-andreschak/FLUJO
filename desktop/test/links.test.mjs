@@ -48,18 +48,29 @@ test('knows another machine shown through the Fleet view, on any port, and nothi
   ]) assert.equal(isFleetView(url), false, url);
 });
 
-test('another machine opens in a window of the app, even when the page asked for no opener', () => {
-  assert.equal(windowFor({ url: view, disposition: 'new-window', features: 'noopener' }, app), 'app');
-  assert.equal(windowFor({ url: view, disposition: 'foreground-tab' }, app), 'app');
-  assert.equal(windowFor({ url: 'https://m_abcdefghijklmnopqrstuvwx27.localhost:4200/', disposition: 'foreground-tab' }, app), 'browser');
+const otherView = 'http://m_zyxwvutsrqponmlkjihgfedc27.localhost:4200/chat';
+
+test('FLUJO\'s own page opens another machine in a window of the app, even when it asked for no opener', () => {
+  assert.equal(windowFor({ url: view, disposition: 'new-window', features: 'noopener' }, app, 'http://localhost:4200/fleet'), 'app');
+  assert.equal(windowFor({ url: view, disposition: 'foreground-tab' }, app, 'http://localhost:4200/fleet'), 'app');
+  assert.equal(windowFor({ url: view, disposition: 'foreground-tab' }, app, view), 'app');
+  assert.equal(windowFor({ url: 'https://m_abcdefghijklmnopqrstuvwx27.localhost:4200/', disposition: 'foreground-tab' }, app, 'http://localhost:4200/fleet'), 'browser');
 });
 
-test('a window showing another machine keeps to its pages and sends the rest to the browser', () => {
-  assert.equal(navigationFor('http://m_abcdefghijklmnopqrstuvwx27.localhost:4200/flows?flow=f1', app, { fleetView: true }), 'stay');
-  assert.equal(navigationFor('http://localhost:4200/fleet', app, { fleetView: true }), 'stay');
-  assert.equal(navigationFor('https://example.com/', app, { fleetView: true }), 'browser');
-  assert.equal(navigationFor('file:///etc/passwd', app, { fleetView: true }), 'deny');
-  assert.equal(navigationFor(view, app), 'browser');
+test('a machine\'s view cannot open another machine or another local program in a window of the app', () => {
+  assert.equal(windowFor({ url: otherView, disposition: 'foreground-tab' }, app, view), 'browser');
+  assert.equal(windowFor({ url: 'http://m_abcdefghijklmnopqrstuvwx27.localhost:3000/', disposition: 'foreground-tab' }, app, view), 'browser');
+  assert.equal(windowFor({ url: view, disposition: 'foreground-tab' }, app, 'https://example.com/'), 'browser');
+});
+
+test('a window showing another machine keeps to that machine\'s view and sends the rest to the browser', () => {
+  assert.equal(navigationFor('http://m_abcdefghijklmnopqrstuvwx27.localhost:4200/flows?flow=f1', app, { from: view }), 'stay');
+  assert.equal(navigationFor('http://localhost:4200/fleet', app, { from: view }), 'stay');
+  assert.equal(navigationFor(otherView, app, { from: view }), 'browser');
+  assert.equal(navigationFor('http://m_abcdefghijklmnopqrstuvwx27.localhost:3000/', app, { from: view }), 'browser');
+  assert.equal(navigationFor('https://example.com/', app, { from: view }), 'browser');
+  assert.equal(navigationFor('file:///etc/passwd', app, { from: view }), 'deny');
+  assert.equal(navigationFor(view, app, { from: 'http://localhost:4200/fleet' }), 'browser');
 });
 
 test('another machine shown in the app may not use the microphone, notifications or files', () => {

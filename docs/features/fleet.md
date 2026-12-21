@@ -793,9 +793,11 @@ like every other owner write.
   up to 5 minutes. Cookies set by the other FLUJO are kept on the
   `<machineId>.localhost` host (their `Domain` is removed).
 - In the desktop app (`desktop/src/links.mjs`) the view of another machine
-  (`http://m_<26 letters>.localhost:<port>`) opens in a window of the app,
-  also when the page asks for no opener, and that window keeps to that
-  machine's pages and FLUJO's own; any other address goes to the browser.
+  (`http://m_<26 letters>.localhost:<port>`) opens in a window of the app
+  when FLUJO's own page (or that machine's view itself) opens it, also when
+  the page asks for no opener. That window keeps to that machine's view
+  (the same host and port) and FLUJO's own pages; another machine's view, a
+  program on another port and any other address go to the browser.
   The view never gets the microphone, notifications or files: those stay
   with FLUJO's own pages.
 - Without a valid cookie the view shows a short page in the person's

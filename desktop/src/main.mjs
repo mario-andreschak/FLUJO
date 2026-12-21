@@ -198,15 +198,14 @@ function createWindow() {
 /** Every page, sign-in windows included, follows the same rules about where it may go. */
 app.on('web-contents-created', (_event, contents) => {
   contents.setWindowOpenHandler((details) => {
-    const place = windowFor(details, appUrl());
+    const place = windowFor(details, appUrl(), contents.getURL());
     if (place === 'browser') openInBrowser(details.url);
     if (place === 'browser' || place === 'deny') return { action: 'deny' };
     return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, icon: path.join(icons, 'icon.png'), webPreferences: SAFE_PAGE } };
   });
   const guard = (event) => {
     const from = contents.getURL();
-    const fleetView = isFleetView(from);
-    const place = navigationFor(event.url, appUrl(), { popup: !isFlujo(from, appUrl()) && !fleetView, fleetView });
+    const place = navigationFor(event.url, appUrl(), { popup: !isFlujo(from, appUrl()) && !isFleetView(from), from });
     if (place === 'stay') return;
     event.preventDefault();
     if (place === 'browser') openInBrowser(event.url);

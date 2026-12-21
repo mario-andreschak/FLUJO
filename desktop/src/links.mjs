@@ -23,24 +23,30 @@ export function isFleetView(url) {
 const isWeb = (url) => ['http:', 'https:'].includes(parse(url)?.protocol);
 const isMail = (url) => parse(url)?.protocol === 'mailto:';
 
+/** The same machine's view: the same `<machine id>.localhost:<port>` as the page `from` shows. */
+const sameView = (url, from) => isFleetView(url) && isFleetView(from) && parse(url).host === parse(from).host;
+
 /**
- * What a page that opens a window gets: 'app' (a FLUJO page, or another machine in the Fleet view), 'popup' (a sign-in
- * window FLUJO's page follows until it comes back), 'browser' or 'deny'.
+ * What a page (at `from`) that opens a window gets: 'app' (a FLUJO page, or another machine in the Fleet view when
+ * FLUJO's own page or that machine's view opens it), 'popup' (a sign-in window FLUJO's page follows until it comes
+ * back), 'browser' or 'deny'.
  */
-export function windowFor({ url, disposition = '', features = '' }, appUrl) {
-  if (isFlujo(url, appUrl) || isFleetView(url)) return 'app';
+export function windowFor({ url, disposition = '', features = '' }, appUrl, from = '') {
+  if (isFlujo(url, appUrl)) return 'app';
+  if (isFleetView(url) && (isFlujo(from, appUrl) || sameView(url, from))) return 'app';
   if (url === 'about:blank') return 'popup';
   if (isWeb(url)) return disposition === 'new-window' && !/noopener/.test(features) ? 'popup' : 'browser';
   return isMail(url) ? 'browser' : 'deny';
 }
 
 /**
- * What a window does when its page wants to go to another address: 'stay' inside it, 'browser' or 'deny'. A window
- * showing another machine (`fleetView`) keeps to that machine's pages and FLUJO's own.
+ * What a window does when its page (at `from`) wants to go to another address: 'stay' inside it, 'browser' or
+ * 'deny'. A window showing another machine keeps to that machine's own view (the same host and port) and FLUJO's
+ * own pages.
  */
-export function navigationFor(url, appUrl, { popup = false, fleetView = false } = {}) {
+export function navigationFor(url, appUrl, { popup = false, from = '' } = {}) {
   if (isFlujo(url, appUrl)) return 'stay';
-  if (fleetView && isFleetView(url)) return 'stay';
+  if (sameView(url, from)) return 'stay';
   if (popup && (isWeb(url) || url === 'about:blank')) return 'stay';
   return isWeb(url) || isMail(url) ? 'browser' : 'deny';
 }
