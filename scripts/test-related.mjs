@@ -16,9 +16,14 @@
 // file can relate to most of the suite through its importers; --transitive runs all of those (Jest's
 // --findRelatedTests), for when the machine is not shared.
 import { execFileSync, spawnSync } from 'node:child_process';
+import { realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { LINTED_FOLDERS, repositoryChecks } from './repository-checks.mjs';
+
+const require = createRequire(import.meta.url);
+const { agyTestMode } = require('./agy-test-mode.cjs');
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RUNNER = path.join(ROOT, 'scripts', 'run-local-jest.cjs');
@@ -132,6 +137,123 @@ export function testFiles(listing) {
   return [...new Set(lines(listing).filter((line) => TEST_FILE.test(line)))];
 }
 
+/**
+ * Jest suites whose entire file skips itself unless a specific environment
+ * setting or host platform is active. `test-related` omits them while their
+ * prerequisite is absent so `scripts/run-local-jest.cjs` keeps its strict
+ * zero-assertion guard intact without failing green branches (#1754). When
+ * the prerequisite IS active, `test-related` includes them as normal.
+ */
+export const OPT_IN_JEST_SUITES = [
+  {
+    file: '__tests__/enduringAgents/goalAcceptance.test.ts',
+    enabled: (env) => ['offline', 'live'].includes(env.PERSONA_GOAL_ACCEPTANCE_MODE ?? ''),
+    requires: 'PERSONA_GOAL_ACCEPTANCE_MODE=offline|live',
+  },
+  {
+    file: '__tests__/enduringAgents/goalEnduranceAcceptance.test.ts',
+    enabled: (env) => ['bootstrap', 'crash-after-effect', 'recover'].includes(env.PERSONA_GOAL_ENDURANCE_PHASE ?? ''),
+    requires: 'PERSONA_GOAL_ENDURANCE_PHASE=bootstrap|crash-after-effect|recover',
+  },
+  {
+    file: '__tests__/enduringAgents/memoryScanPerf.test.ts',
+    enabled: (env) => env.FLUJO_PERF_TESTS === '1',
+    requires: 'FLUJO_PERF_TESTS=1',
+  },
+  {
+    file: '__tests__/enduringAgents/memorySemanticRecallPerf.test.ts',
+    enabled: (env) => env.FLUJO_PERF_TESTS === '1',
+    requires: 'FLUJO_PERF_TESTS=1',
+  },
+  {
+    file: '__tests__/flow/nativeOriginalHost.live.test.ts',
+    enabled: (env) => Boolean(env.FLUJO_LIVE_CODEX_ORIGINAL_RECEIPT),
+    requires: 'FLUJO_LIVE_CODEX_ORIGINAL_RECEIPT',
+  },
+  {
+    file: '__tests__/mcp/isolatedMcpContainerSource.test.ts',
+    enabled: (env) => env.FLUJO_RUN_ISOLATION_SOURCE_PROBE === '1',
+    requires: 'FLUJO_RUN_ISOLATION_SOURCE_PROBE=1',
+  },
+  {
+    file: '__tests__/model/antigravityCliIntegration.test.ts',
+    enabled: (env) => agyTestMode(env) !== 'skip',
+    requires: 'FLUJO_TEST_AGY (or a GitHub-hosted runner)',
+  },
+  {
+    file: '__tests__/model/codexAppServerProcess.live.test.ts',
+    enabled: (env) => Boolean(env.FLUJO_LIVE_CODEX_PATH && env.FLUJO_LIVE_CODEX_HOME && env.FLUJO_LIVE_CODEX_RECEIPT),
+    requires: 'FLUJO_LIVE_CODEX_PATH, FLUJO_LIVE_CODEX_HOME and FLUJO_LIVE_CODEX_RECEIPT',
+  },
+  {
+    file: '__tests__/model/codexNativeQualification.live.test.ts',
+    enabled: (env) => Boolean(env.FLUJO_LIVE_CODEX_CATALOG && env.FLUJO_LIVE_CODEX_RECEIPT),
+    requires: 'FLUJO_LIVE_CODEX_CATALOG and FLUJO_LIVE_CODEX_RECEIPT',
+  },
+  {
+    file: '__tests__/model/codexOrdinary.live.test.ts',
+    enabled: (env) => Boolean(env.FLUJO_CODEX_ORDINARY_ACCEPTANCE_ROOT) && env.FLUJO_CODEX_ORDINARY_ACCEPTANCE === '1',
+    requires: 'FLUJO_CODEX_ORDINARY_ACCEPTANCE=1 and FLUJO_CODEX_ORDINARY_ACCEPTANCE_ROOT',
+  },
+  {
+    file: '__tests__/model/codexUserInput.live.test.ts',
+    enabled: (env) => Boolean(env.FLUJO_CODEX_USER_INPUT_ACCEPTANCE_ROOT) && env.FLUJO_CODEX_USER_INPUT_ACCEPTANCE === '1',
+    requires: 'FLUJO_CODEX_USER_INPUT_ACCEPTANCE=1 and FLUJO_CODEX_USER_INPUT_ACCEPTANCE_ROOT',
+  },
+  {
+    file: '__tests__/model/conversationRecovery.live.test.ts',
+    enabled: (env) => Boolean(env.FLUJO_RECOVERY_ACCEPTANCE_ROOT) && env.FLUJO_RECOVERY_ACCEPTANCE === '1',
+    requires: 'FLUJO_RECOVERY_ACCEPTANCE=1 and FLUJO_RECOVERY_ACCEPTANCE_ROOT',
+  },
+  {
+    file: '__tests__/flow/nativeArchiveFifo.test.ts',
+    enabled: (_env, platform) => platform !== 'win32',
+    requires: 'a POSIX host',
+  },
+  {
+    file: '__tests__/mcp/sandboxShutdownPaths.test.ts',
+    enabled: (_env, platform) => platform !== 'win32',
+    requires: 'a POSIX host',
+  },
+  {
+    file: '__tests__/mcp/bashNpmRunEnv.test.ts',
+    enabled: (_env, platform) => platform === 'win32',
+    requires: 'a Windows host',
+  },
+];
+
+/** Splits selected Jest suites into runnable ones and opt-in/platform-gated ones whose prerequisites are unset. */
+export function partitionRunnableJestTests(
+  candidates,
+  { root = ROOT, env = process.env, platform = process.platform, suites = OPT_IN_JEST_SUITES } = {},
+) {
+  const key = (base, file) => (platform === 'win32'
+    ? path.win32.resolve(base, file).toLowerCase()
+    : path.posix.resolve(base, file));
+  const roots = [root];
+  if (root === ROOT) {
+    try {
+      const physical = realpathSync.native(root);
+      if (physical !== root) roots.push(physical);
+    } catch { /* ignore */ }
+  }
+  const rules = new Map();
+  for (const suite of suites) {
+    for (const base of roots) rules.set(key(base, suite.file), suite);
+  }
+  const runnable = [];
+  const skipped = [];
+  for (const file of candidates) {
+    const rule = rules.get(key(root, file));
+    if (rule && !rule.enabled(env, platform)) {
+      skipped.push({ file, suite: rule.file, requires: rule.requires });
+    } else {
+      runnable.push(file);
+    }
+  }
+  return { runnable, skipped };
+}
+
 /** Keeps only the files Jest itself would run, as Jest names them. */
 export function jestOwn(candidates, jestList, root = ROOT, platform = process.platform) {
   const key = (file) => (platform === 'win32' ? path.win32.resolve(root, file).toLowerCase() : path.posix.resolve(root, file));
@@ -177,9 +299,14 @@ async function main(argv = process.argv.slice(2)) {
     console.log(`No code changed since ${base}, so no test relates to this branch.`);
     return checksFailed ? 1 : 0;
   }
-  let tests = [];
-  if (files.length) tests = transitive ? listTests(['--findRelatedTests', ...files]) : jestOwn(directTests(files, git), listTests([]));
+  let selected = [];
+  if (files.length) selected = transitive ? listTests(['--findRelatedTests', ...files]) : jestOwn(directTests(files, git), listTests([]));
+  const { runnable: tests, skipped } = partitionRunnableJestTests(selected);
   console.log(`${files.length} changed code file(s) since ${base}; ${tests.length} ${transitive ? 'related' : 'directly covering'} Jest file(s) and ${suites.length} Node test file(s).`);
+  if (skipped.length) {
+    console.log(`Skipping ${skipped.length} opt-in/platform-gated Jest suite(s) whose prerequisites are not active:`);
+    for (const item of skipped) console.log(`  - ${item.suite} (requires ${item.requires})`);
+  }
   let failed = 0;
   for (const batch of batches(tests)) {
     const run = spawnSync(process.execPath, [RUNNER, ...jestArgs, ...batch], { cwd: ROOT, stdio: 'inherit', windowsHide: true });
