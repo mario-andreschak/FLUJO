@@ -20,18 +20,21 @@ import ScheduleIcon from '@mui/icons-material/Schedule';
 import AddCommentOutlinedIcon from '@mui/icons-material/AddCommentOutlined';
 import ChatBubbleOutlineRoundedIcon from '@mui/icons-material/ChatBubbleOutlineRounded';
 import DataObjectRoundedIcon from '@mui/icons-material/DataObjectRounded';
+import SearchIcon from '@mui/icons-material/Search';
 import { useLocalStorage, StorageKey } from '@/utils/storage';
 import ChatHistory from './ChatHistory';
 import { LocalOnlyConversationIds } from './localOnlyConversations';
 import { startSidebarRefresh } from './sidebarRefresh';
 import { withDeadline } from './deadline';
-import { useBatchedCallback, useInterval, useTimeout } from '@/frontend/hooks/timing';
+import { useBatchedCallback, useDebouncedValue, useInterval, useTimeout } from '@/frontend/hooks/timing';
 import { useKeyChange, useKeyedState } from './hooks/useKeyedState';
 import { readWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import { CONVERSATION_PINS_PREFERENCE } from '@/utils/shared/conversationPins';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import ChatMessages from './ChatMessages';
 import type { CanvasLaunchInfo, PendingElicitation, PendingQuestion } from './ChatMessages';
+import ChatTranscriptSearch from './ChatTranscriptSearch';
+import { buildSearchableBubbles, findConversationSearchMatches } from './conversationSearch';
 import type { HumanTaskAnswerResult } from './HumanTaskCard';
 import type { HumanAnswer } from '@/utils/shared/humanStep';
 import type { CapturedToolResource } from './toolCallPairing';
@@ -1027,9 +1030,19 @@ const Chat: React.FC = () => {
   // Scroll navigation (#376): the hook owns the container ref, the sticky
   // autoscroll flag, the mobile auto-hide timer and the three chat actions
   // (top of the loaded window / beginning of the last message / latest).
+  const [windowPinToTailKey, setWindowPinToTailKey] = useState(0);
+  const [windowPinToHeadKey, setWindowPinToHeadKey] = useState(0);
+  const handleWindowScrollToTop = useCallback(() => {
+    setWindowPinToHeadKey((key) => key + 1);
+  }, []);
+  const handleWindowJumpToLatest = useCallback(() => {
+    setWindowPinToTailKey((key) => key + 1);
+  }, []);
   const chatScrollNav = useChatScrollNav({
     conversationId: currentConversationId,
     messages: detailedConversation?.messages,
+    onScrollToTop: handleWindowScrollToTop,
+    onJumpToLatest: handleWindowJumpToLatest,
   });
   // Mirror of the conversation whose run we are currently tracking, so the
   // re-attach effect can tell "already tracking" from "needs re-attach" without
@@ -1401,43 +1414,147 @@ const Chat: React.FC = () => {
     }
   });
 
-  const loadFullTranscript = useCallback(async () => {
-    const id = currentConversationIdRef.current;
-    if (!id || isLoadingFullTranscript) return;
-    setIsLoadingFullTranscript(true);
-    try {
-      const conversation = await chatService.getConversation(id);
-      if (currentConversationIdRef.current !== id) return;
-      setDetailedConversation(current => {
-        if (!current || current.id !== id) return current;
-        // Preserve live messages that arrived while the durable projection was
-        // loading, preferring their newer streamed representation by id.
-        const liveById = new Map(current.messages.map(message => [message.id, message]));
-        const merged = conversation.messages.map(message => liveById.get(message.id) ?? message);
-        const historyIds = new Set(conversation.messages.map(message => message.id));
+  const detailedConversationRef = useRef<Conversation | null>(detailedConversation);
+  useLayoutEffect(() => {
+    detailedConversationRef.current = detailedConversation;
+  }, [detailedConversation]);
+  const transcriptFetchInFlightRef = useRef<{
+    conversationId: string;
+    full: boolean;
+    token: symbol;
+    promise: Promise<Conversation | null>;
+  } | null>(null);
+
+  const mergeFetchedTranscript = useCallback((
+    id: string,
+    fetched: Conversation,
+    mode: 'prepend-chunk' | 'full',
+  ): Conversation | null => {
+    let nextConversation: Conversation | null = null;
+    setDetailedConversation((current) => {
+      if (!current || current.id !== id) return current;
+      const liveById = new Map(current.messages.map((message) => [message.id, message]));
+      let merged: ChatMessage[];
+      if (mode === 'prepend-chunk') {
+        const currentIds = new Set(current.messages.map((message) => message.id));
+        const prepended = fetched.messages
+          .filter((message) => !currentIds.has(message.id))
+          .map((message) => liveById.get(message.id) ?? message);
+        merged = [...prepended, ...current.messages];
+      } else {
+        merged = fetched.messages.map((message) => liveById.get(message.id) ?? message);
+        const historyIds = new Set(fetched.messages.map((message) => message.id));
         for (const message of current.messages) {
           if (!historyIds.has(message.id)) merged.push(message);
         }
-        return {
-          ...conversation,
-          messages: merged,
-          transcriptWindow: {
-            truncated: false,
-            loadedCount: merged.length,
-            totalCount: merged.length,
-            source: 'durable-log',
-          },
-        };
-      });
-    } catch (error) {
-      log.error('Failed to load full transcript', { conversationId: id, error });
-      if (currentConversationIdRef.current === id) {
-        setError(t('chat.page.detailsLoadFailed', { id }));
       }
-    } finally {
-      setIsLoadingFullTranscript(false);
+      const stillTruncated = mode === 'prepend-chunk'
+        ? fetched.transcriptWindow?.truncated === true && fetched.messages.length > 0
+        : false;
+      const totalCount = Math.max(
+        merged.length,
+        fetched.transcriptWindow?.totalCount ?? merged.length,
+        current.transcriptWindow?.totalCount ?? merged.length,
+      );
+      nextConversation = {
+        ...current,
+        ...fetched,
+        messages: merged,
+        transcriptWindow: {
+          truncated: stillTruncated,
+          loadedCount: merged.length,
+          totalCount: stillTruncated ? totalCount : merged.length,
+          source: fetched.transcriptWindow?.source ?? 'durable-log',
+        },
+      };
+      detailedConversationRef.current = nextConversation;
+      return nextConversation;
+    });
+    return nextConversation;
+  }, []);
+
+  const loadEarlierTranscriptChunk = useCallback(async () => {
+    const id = currentConversationIdRef.current;
+    const snapshot = detailedConversationRef.current;
+    if (!id || !snapshot || snapshot.id !== id) return;
+    if (snapshot.transcriptWindow?.truncated !== true) return;
+    if (transcriptFetchInFlightRef.current?.conversationId === id) return;
+
+    const beforeMessageId = snapshot.messages[0]?.id;
+    const token = Symbol('earlier-chunk');
+    setIsLoadingFullTranscript(true);
+    const run = (async (): Promise<Conversation | null> => {
+      try {
+        const fetched = await chatService.getConversation(
+          id,
+          beforeMessageId
+            ? { messageLimit: CHAT_HYDRATION_MESSAGE_LIMIT, beforeMessageId }
+            : {},
+        );
+        if (currentConversationIdRef.current !== id) return null;
+        return mergeFetchedTranscript(id, fetched, beforeMessageId ? 'prepend-chunk' : 'full');
+      } catch (err) {
+        log.error('Failed to load earlier transcript chunk', { conversationId: id, err });
+        return null;
+      } finally {
+        if (transcriptFetchInFlightRef.current?.token === token) {
+          transcriptFetchInFlightRef.current = null;
+        }
+        if (currentConversationIdRef.current === id) {
+          setIsLoadingFullTranscript(false);
+        }
+      }
+    })();
+    transcriptFetchInFlightRef.current = {
+      conversationId: id,
+      full: !beforeMessageId,
+      token,
+      promise: run,
+    };
+    await run;
+  }, [mergeFetchedTranscript]);
+
+  const ensureFullTranscriptLoaded = useCallback(async (): Promise<Conversation | null> => {
+    const id = currentConversationIdRef.current;
+    const snapshot = detailedConversationRef.current;
+    if (!id || !snapshot || snapshot.id !== id) return null;
+    if (snapshot.transcriptWindow?.truncated !== true) return snapshot;
+
+    const existing = transcriptFetchInFlightRef.current;
+    if (existing?.conversationId === id) {
+      if (existing.full) return existing.promise;
+      await existing.promise;
+      const afterChunk = detailedConversationRef.current;
+      if (!afterChunk || afterChunk.id !== id || afterChunk.transcriptWindow?.truncated !== true) {
+        return afterChunk?.id === id ? afterChunk : null;
+      }
     }
-  }, [isLoadingFullTranscript, t]);
+
+    const token = Symbol('full-transcript');
+    setIsLoadingFullTranscript(true);
+    const run = (async (): Promise<Conversation | null> => {
+      try {
+        const fetched = await chatService.getConversation(id);
+        if (currentConversationIdRef.current !== id) return null;
+        return mergeFetchedTranscript(id, fetched, 'full');
+      } catch (err) {
+        log.error('Failed to load full transcript', { conversationId: id, err });
+        if (currentConversationIdRef.current === id) {
+          setError(t('chat.page.detailsLoadFailed', { id }));
+        }
+        return null;
+      } finally {
+        if (transcriptFetchInFlightRef.current?.token === token) {
+          transcriptFetchInFlightRef.current = null;
+        }
+        if (currentConversationIdRef.current === id) {
+          setIsLoadingFullTranscript(false);
+        }
+      }
+    })();
+    transcriptFetchInFlightRef.current = { conversationId: id, full: true, token, promise: run };
+    return run;
+  }, [mergeFetchedTranscript, t]);
 
   // Switching conversations: drop any approval prompt belonging to the previous
   // one so it can't linger on the newly-viewed conversation. The correct prompt
@@ -1957,12 +2074,34 @@ const Chat: React.FC = () => {
 
   // #374: `?message=<id>` (optionally alongside `?conversation=<id>`) scrolls
   // to and briefly highlights a specific message once the selected
-  // conversation's messages have loaded. One-shot: cleared from the URL after
-  // resolving so it doesn't keep re-triggering the scroll on every refresh.
+  // conversation's messages have loaded. When initial hydration only fetched
+  // a recent suffix and the linked message is older, hydrate the full
+  // conversation transparently before resolving the link.
   const [anchorMessageId, setAnchorMessageId] = useState<string | null>(null);
+  const pendingDeepLinkMessageId = typeof window !== 'undefined'
+    ? new URLSearchParams(window.location.search).get('message')
+    : null;
+  const deepLinkNeedsFullHistory = Boolean(
+    !isLoadingDetails
+    && detailedConversation
+    && detailedConversation.id === currentConversationId
+    && pendingDeepLinkMessageId
+    && detailedConversation.transcriptWindow?.truncated === true
+    && !detailedConversation.messages.some((m) => m.id === pendingDeepLinkMessageId),
+  );
+  useEffect(() => {
+    if (deepLinkNeedsFullHistory) {
+      void ensureFullTranscriptLoaded();
+    }
+  }, [deepLinkNeedsFullHistory, ensureFullTranscriptLoaded]);
+
   useEntityDeepLink({
     param: 'message',
-    ready: !isLoadingDetails && !!detailedConversation && detailedConversation.id === currentConversationId,
+    ready:
+      !isLoadingDetails
+      && !!detailedConversation
+      && detailedConversation.id === currentConversationId
+      && !deepLinkNeedsFullHistory,
     exists: (id) => !!detailedConversation?.messages?.some((m) => m.id === id),
     onResolve: (id) => setAnchorMessageId(id),
     consume: true,
@@ -1972,6 +2111,135 @@ const Chat: React.FC = () => {
       ? magicLinkPath({ kind: 'conversation', id: currentConversationId })
       : '/chat',
   });
+
+  // --- Full-conversation in-chat search (issue #1861) ---
+  const [transcriptSearchOpen, setTranscriptSearchOpen] = useKeyedState<boolean>(
+    currentConversationId,
+    false,
+  );
+  const [transcriptSearchFocusKey, setTranscriptSearchFocusKey] = useState(0);
+  const [transcriptSearchQuery, setTranscriptSearchQuery] = useKeyedState<string>(
+    currentConversationId,
+    '',
+  );
+  const debouncedTranscriptSearchQuery = useDebouncedValue(transcriptSearchQuery, 120);
+  const [selectedSearchBubbleId, setSelectedSearchBubbleId] = useKeyedState<string | null>(
+    currentConversationId,
+    null,
+  );
+  const [searchJumpRequestKey, setSearchJumpRequestKey] = useState(0);
+
+  const openTranscriptSearch = useCallback(() => {
+    setTranscriptSearchOpen(true);
+    setTranscriptSearchFocusKey((key) => key + 1);
+  }, [setTranscriptSearchOpen]);
+
+  const closeTranscriptSearch = useCallback(() => {
+    setTranscriptSearchOpen(false);
+    setTranscriptSearchQuery('');
+    setSelectedSearchBubbleId(null);
+  }, [setSelectedSearchBubbleId, setTranscriptSearchOpen, setTranscriptSearchQuery]);
+
+  // Transparently hydrate any unhydrated earlier messages as soon as the user
+  // searches within the conversation so matches across the entire thread are found.
+  useEffect(() => {
+    if (
+      transcriptSearchOpen
+      && transcriptSearchQuery.trim().length > 0
+      && detailedConversation?.id === currentConversationId
+      && detailedConversation?.transcriptWindow?.truncated === true
+    ) {
+      void ensureFullTranscriptLoaded();
+    }
+  }, [
+    currentConversationId,
+    detailedConversation?.id,
+    detailedConversation?.transcriptWindow?.truncated,
+    ensureFullTranscriptLoaded,
+    transcriptSearchOpen,
+    transcriptSearchQuery,
+  ]);
+
+  // Ctrl+F / Cmd+F opens in-chat search when a conversation transcript is active.
+  useEffect(() => {
+    if (!currentConversationId || typeof window === 'undefined') return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'f') {
+        if (document.querySelector('[role="dialog"]')) return;
+        event.preventDefault();
+        openTranscriptSearch();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [currentConversationId, openTranscriptSearch]);
+
+  const searchableBubbles = useMemo(
+    () => (
+      transcriptSearchOpen && detailedConversation?.id === currentConversationId
+        ? buildSearchableBubbles(detailedConversation.messages)
+        : []
+    ),
+    [currentConversationId, detailedConversation, transcriptSearchOpen],
+  );
+  const transcriptSearchMatches = useMemo(
+    () => (
+      transcriptSearchOpen
+        ? findConversationSearchMatches(searchableBubbles, transcriptSearchQuery)
+        : []
+    ),
+    [searchableBubbles, transcriptSearchOpen, transcriptSearchQuery],
+  );
+  const debouncedSearchMatches = useMemo(
+    () => (
+      transcriptSearchOpen
+        ? findConversationSearchMatches(searchableBubbles, debouncedTranscriptSearchQuery)
+        : []
+    ),
+    [debouncedTranscriptSearchQuery, searchableBubbles, transcriptSearchOpen],
+  );
+
+  const activeSearchMatchIndex = useMemo(() => {
+    if (transcriptSearchMatches.length === 0) return -1;
+    if (selectedSearchBubbleId) {
+      const idx = transcriptSearchMatches.findIndex((m) => m.bubbleId === selectedSearchBubbleId);
+      if (idx >= 0) return idx;
+    }
+    return 0;
+  }, [selectedSearchBubbleId, transcriptSearchMatches]);
+
+  const activeSearchJumpBubbleId = useMemo(() => {
+    if (!transcriptSearchOpen) return null;
+    if (selectedSearchBubbleId && transcriptSearchMatches.some((m) => m.bubbleId === selectedSearchBubbleId)) {
+      return selectedSearchBubbleId;
+    }
+    return debouncedSearchMatches[0]?.bubbleId ?? null;
+  }, [debouncedSearchMatches, selectedSearchBubbleId, transcriptSearchMatches, transcriptSearchOpen]);
+
+  const handleNextSearchMatch = useCallback(() => {
+    if (transcriptSearchMatches.length === 0) return;
+    const nextIndex = activeSearchMatchIndex < 0
+      ? 0
+      : (activeSearchMatchIndex + 1) % transcriptSearchMatches.length;
+    setSelectedSearchBubbleId(transcriptSearchMatches[nextIndex].bubbleId);
+    setSearchJumpRequestKey((key) => key + 1);
+  }, [activeSearchMatchIndex, setSelectedSearchBubbleId, transcriptSearchMatches]);
+
+  const handlePreviousSearchMatch = useCallback(() => {
+    if (transcriptSearchMatches.length === 0) return;
+    const prevIndex = activeSearchMatchIndex <= 0
+      ? transcriptSearchMatches.length - 1
+      : activeSearchMatchIndex - 1;
+    setSelectedSearchBubbleId(transcriptSearchMatches[prevIndex].bubbleId);
+    setSearchJumpRequestKey((key) => key + 1);
+  }, [activeSearchMatchIndex, setSelectedSearchBubbleId, transcriptSearchMatches]);
+
+  const effectiveAnchorMessageId = activeSearchJumpBubbleId ?? anchorMessageId;
+  useLayoutEffect(() => {
+    if (effectiveAnchorMessageId) {
+      chatScrollNav.unpinFromBottom();
+    }
+  }, [chatScrollNav, effectiveAnchorMessageId, searchJumpRequestKey]);
 
   /**
    * #398: keep the canonical conversation magic link in the address bar so the
@@ -5618,6 +5886,20 @@ const Chat: React.FC = () => {
                       <ActionIcon.Edit fontSize="small" />
                     </IconButton>
                   </Tooltip>
+                  <Tooltip title={t('chat.search.open')} disableInteractive>
+                    <IconButton
+                      size="small"
+                      color={transcriptSearchOpen ? 'primary' : 'default'}
+                      aria-label={t('chat.search.open')}
+                      aria-expanded={transcriptSearchOpen}
+                      onClick={() => {
+                        if (transcriptSearchOpen) closeTranscriptSearch();
+                        else openTranscriptSearch();
+                      }}
+                    >
+                      <SearchIcon fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
                   {/* Toggle the Executed-Steps path panel (issue #213). */}
                   <Tooltip title={workflowPanelVisible ? t('chat.page.hideExecuted') : t('chat.page.showExecuted')}>
                     <IconButton
@@ -5751,6 +6033,29 @@ const Chat: React.FC = () => {
                 compact={isPhoneLayout}
               />
             </Box>
+          )}
+          {currentConversationId && (
+            <ChatTranscriptSearch
+              open={transcriptSearchOpen}
+              focusRequestKey={transcriptSearchFocusKey}
+              query={transcriptSearchQuery}
+              onQueryChange={(nextQuery) => {
+                setTranscriptSearchQuery(nextQuery);
+                setSelectedSearchBubbleId(null);
+              }}
+              matchCount={transcriptSearchMatches.length}
+              activeMatchOrdinal={activeSearchMatchIndex >= 0 ? activeSearchMatchIndex + 1 : 0}
+              isLoadingHistory={
+                isLoadingFullTranscript
+                || (
+                  detailedConversation?.transcriptWindow?.truncated === true
+                  && transcriptSearchQuery.trim().length > 0
+                )
+              }
+              onNext={handleNextSearchMatch}
+              onPrevious={handlePreviousSearchMatch}
+              onClose={closeTranscriptSearch}
+            />
           )}
 
         {/* Chat messages - Use detailed data. The wrapper is position:relative and
@@ -5980,13 +6285,33 @@ const Chat: React.FC = () => {
                 pendingElicitation={pendingElicitation}
                 availableNodes={availableNodes} // Memoized nodes for the attribution pill
                 conversationId={detailedConversation.id} // Resets the render window on switch
+                scrollContainerRef={chatScrollNav.scrollRef}
                 hasEarlierMessages={detailedConversation.transcriptWindow?.truncated === true}
                 isLoadingEarlierMessages={isLoadingFullTranscript}
-                onLoadEarlierMessages={loadFullTranscript}
+                onLoadEarlierMessages={loadEarlierTranscriptChunk}
+                anchorRequestKey={searchJumpRequestKey}
+                pinToTailKey={windowPinToTailKey}
+                pinToHeadKey={windowPinToHeadKey}
                 editingMessageId={editingMessage?.messageId ?? null} // Bubble being edited (in the input)
                 onToggleDisabled={toggleMessageDisabled}
-                onSplitConversation={splitConversationAtMessage}
-                onSplitConversationFromHere={splitConversationFromMessage}
+                onSplitConversation={(messageId) => {
+                  if (detailedConversation.transcriptWindow?.truncated) {
+                    void ensureFullTranscriptLoaded().then((full) => {
+                      if (full) splitConversationAtMessage(messageId, 'head', full);
+                    });
+                  } else {
+                    splitConversationAtMessage(messageId);
+                  }
+                }}
+                onSplitConversationFromHere={(messageId) => {
+                  if (detailedConversation.transcriptWindow?.truncated) {
+                    void ensureFullTranscriptLoaded().then((full) => {
+                      if (full) splitConversationAtMessage(messageId, 'tail', full);
+                    });
+                  } else {
+                    splitConversationFromMessage(messageId);
+                  }
+                }}
                 onRevertToHere={() => fetchDetailedConversation(detailedConversation.id)}
                 onBeginEditMessage={beginEditMessage} // "Edit" opens the input editor
                 onApproveToolCall={handleApproveToolCall}
@@ -6009,7 +6334,7 @@ const Chat: React.FC = () => {
                 dismissedMcpAppKeys={dismissedMcpAppKeys}
                 autoOpenSuppressed={autoOpenMcpAppsSuppressed}
                 onMcpAppManualOpen={handleMcpAppManualOpen}
-                anchorMessageId={anchorMessageId} // #374: `?message=<id>` magic link target
+                anchorMessageId={effectiveAnchorMessageId} // #374 / #1861: active search match or `?message=<id>` target
                 queuedMessages={getMsgQueue(queuedMessages, detailedConversation.id)}
                 queueHoldReason={translateQueueHoldReason(drainHoldReason({
                   running: runningConvs.has(detailedConversation.id),

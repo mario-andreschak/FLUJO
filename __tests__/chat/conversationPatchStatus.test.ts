@@ -343,6 +343,50 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
     expect(body.messageProvenanceVersion).toBe(1);
   });
 
+  it('pages backward before a cursor message id with beforeMessageId (#1861)', async () => {
+    seedConversation('conv-paged', 'completed');
+    mockRecoverConversationTranscript.mockResolvedValue({
+      messages: [
+        { id: 'msg-0', role: 'user', content: 'zero' },
+        { id: 'msg-1', role: 'assistant', content: 'one' },
+        { id: 'msg-2', role: 'user', content: 'two' },
+        { id: 'msg-3', role: 'assistant', content: 'three' },
+        { id: 'msg-4', role: 'user', content: 'four' },
+      ] as SharedState['messages'],
+      source: 'durable-log',
+    });
+
+    const middleChunk = await (await GET(new NextRequest(
+      'http://localhost/v1/chat/conversations/conv-paged?compactToolPayloads=1&messageLimit=2&beforeMessageId=msg-4',
+      { headers: { host: 'localhost', origin: 'http://localhost' } },
+    ), {
+      params: Promise.resolve({ conversationId: 'conv-paged' }),
+    })).json();
+
+    expect(middleChunk.messages.map((m: { id: string }) => m.id)).toEqual(['msg-2', 'msg-3']);
+    expect(middleChunk.transcriptWindow).toEqual({
+      truncated: true,
+      loadedCount: 2,
+      totalCount: 5,
+      source: 'durable-log',
+    });
+
+    const headChunk = await (await GET(new NextRequest(
+      'http://localhost/v1/chat/conversations/conv-paged?compactToolPayloads=1&messageLimit=2&beforeMessageId=msg-2',
+      { headers: { host: 'localhost', origin: 'http://localhost' } },
+    ), {
+      params: Promise.resolve({ conversationId: 'conv-paged' }),
+    })).json();
+
+    expect(headChunk.messages.map((m: { id: string }) => m.id)).toEqual(['msg-0', 'msg-1']);
+    expect(headChunk.transcriptWindow).toEqual({
+      truncated: false,
+      loadedCount: 2,
+      totalCount: 5,
+      source: 'durable-log',
+    });
+  });
+
   it('reports terminal output tied to the completed run and leaves legacy snapshots without provenance', async () => {
     seedConversation('conv-output', 'completed');
     const state = stored['conversations/conv-output'];

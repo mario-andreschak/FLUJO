@@ -118,6 +118,7 @@ async function GET_handler(
   const messageLimit = parsedMessageLimit !== undefined && Number.isFinite(parsedMessageLimit)
     ? Math.max(1, Math.min(500, parsedMessageLimit))
     : undefined;
+  const beforeMessageId = request.nextUrl.searchParams.get('beforeMessageId')?.trim() || undefined;
   log.info('Handling GET request for conversation state', { requestId, conversationId });
 
   if (!conversationId) { // Check using the variable
@@ -179,16 +180,25 @@ async function GET_handler(
       // recoverable JSONL history after a crash or pruned on-wire dispatch.
       const recoveredTranscript = await recoverConversationTranscript(sharedState);
       const canonicalMessages = recoveredTranscript.messages;
-      const displayedMessages: SharedState['messages'] = messageLimit === undefined
-        ? canonicalMessages
-        : canonicalMessages.slice(-messageLimit);
+      let startIndex = 0;
+      let endIndex = canonicalMessages.length;
+      if (beforeMessageId !== undefined) {
+        const beforeIndex = canonicalMessages.findIndex((msg) => msg.id === beforeMessageId);
+        if (beforeIndex >= 0) {
+          endIndex = beforeIndex;
+          startIndex = messageLimit === undefined ? 0 : Math.max(0, endIndex - messageLimit);
+        }
+      } else if (messageLimit !== undefined) {
+        startIndex = Math.max(0, endIndex - messageLimit);
+      }
+      const displayedMessages: SharedState['messages'] = canonicalMessages.slice(startIndex, endIndex);
       const transcriptWindow: {
         truncated: boolean;
         loadedCount: number;
         totalCount: number;
         source: 'snapshot' | 'durable-log';
       } = {
-        truncated: canonicalMessages.length > displayedMessages.length,
+        truncated: startIndex > 0,
         loadedCount: displayedMessages.length,
         totalCount: canonicalMessages.length,
         source: recoveredTranscript.source,

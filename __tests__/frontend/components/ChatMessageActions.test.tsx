@@ -100,17 +100,19 @@ describe('chat message header actions', () => {
     expect(css).not.toContain('::selection');
   });
 
-  it('loads durable history only after the user asks for it', () => {
+  it('prefetches earlier durable history automatically only once the sliding window nears the top (#1861)', () => {
     const onLoadEarlierMessages = jest.fn();
-    render(
+    const manyRecentMessages: FlujoChatMessage[] = Array.from({ length: 120 }, (_, index) => ({
+      id: `recent-${index}`,
+      timestamp: index + 1,
+      role: index % 2 === 0 ? 'user' : 'assistant',
+      content: `Recent message ${index}`,
+    }));
+
+    const view = render(
       <ThemeProvider theme={createAppTheme('light')}>
         <ChatMessages
-          messages={[{
-            id: 'recent-only',
-            timestamp: 4,
-            role: 'assistant',
-            content: 'Recent snapshot',
-          } as FlujoChatMessage]}
+          messages={manyRecentMessages}
           conversationId="conversation-bounded"
           hasEarlierMessages
           onLoadEarlierMessages={onLoadEarlierMessages}
@@ -120,7 +122,28 @@ describe('chat message header actions', () => {
       </ThemeProvider>,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Load full history' }));
+    expect(screen.queryByRole('button', { name: /load full history/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /earlier messages/i })).toBeNull();
+    expect(onLoadEarlierMessages).not.toHaveBeenCalled();
+
+    view.rerender(
+      <ThemeProvider theme={createAppTheme('light')}>
+        <ChatMessages
+          messages={[{
+            id: 'recent-only',
+            timestamp: 4,
+            role: 'assistant',
+            content: 'Recent snapshot',
+          } as FlujoChatMessage]}
+          conversationId="conversation-short-suffix"
+          hasEarlierMessages
+          onLoadEarlierMessages={onLoadEarlierMessages}
+          onToggleDisabled={() => undefined}
+          onSplitConversation={() => undefined}
+        />
+      </ThemeProvider>,
+    );
+
     expect(onLoadEarlierMessages).toHaveBeenCalledTimes(1);
   });
 });

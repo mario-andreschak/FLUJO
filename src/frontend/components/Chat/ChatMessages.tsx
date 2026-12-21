@@ -58,12 +58,13 @@ import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { copyText } from '@/frontend/components/shared/CopyLinkButton';
 import RevertPreviewDialog from './RevertPreviewDialog';
 import { useKeyedState } from './hooks/useKeyedState';
-import { useAnimationFrame, useTimeout } from '@/frontend/hooks/timing';
+import { useMessageWindow } from './hooks/useMessageWindow';
+import { useTimeout } from '@/frontend/hooks/timing';
 import type { QueuedMessage } from './chatQueue'; // #221: inline pending bubbles
 import OpenAI from 'openai'; // Import OpenAI types for tool calls
 import { displayToolName } from '@/utils/shared/common'; // Friendly tool-name decode
 import { HANDOFF_TOOL_PREFIX, slugifyHandoffTarget } from '@/shared/utils/handoffNaming';
-import { type CapturedToolResource, type ToolCallPair, groupToolCallsByAnchor, collectHandoffToolCallIds } from './toolCallPairing'; // #95: merge tool call + result onto the narration anchor
+import { type CapturedToolResource, type ToolCallPair } from './toolCallPairing'; // #95: merge tool call + result onto the narration anchor
 import type { FlujoFunctionToolCall } from '@/shared/types/openai';
 import McpAppFrame from './McpAppFrame'; // #97: read-only, sandboxed MCP App (ui:// resource) renderer
 import { createLogger } from '@/utils/logger'; // Import the logger
@@ -118,12 +119,6 @@ const isImageUrlContentPart = (value: unknown): value is ImageUrlContentPart => 
   return record?.type === 'image_url' && typeof imageUrl?.url === 'string';
 };
 
-// How many messages render initially / how many more each expander click adds.
-// Long conversations previously rendered EVERY bubble on every update; the
-// window keeps steady-state work proportional to what is actually on screen.
-const MESSAGES_WINDOW_INITIAL = 50;
-const MESSAGES_WINDOW_STEP = 200;
-
 export type { PendingElicitation };
 
 /** One prompt of a model-initiated `question` tool call (issue #258). */
@@ -150,11 +145,19 @@ interface ChatMessagesProps {
   availableNodes?: { id: string; label: string }[]; // Add available nodes for dropdown
   /** Resets the render window when the user switches conversations. */
   conversationId?: string;
+  /** Optional scroll surface ref so the sliding window measures and anchors directly. */
+  scrollContainerRef?: React.RefObject<HTMLElement | null>;
   /** The server intentionally hydrated only a recent suffix. */
   hasEarlierMessages?: boolean;
-  /** Explicitly request the durable transcript once the local window is open. */
+  /** Automatic background chunk loader invoked when the sliding window nears the top. */
   onLoadEarlierMessages?: () => void;
   isLoadingEarlierMessages?: boolean;
+  /** Monotonic request key so repeated jumps to the same match re-center smoothly. */
+  anchorRequestKey?: number;
+  /** Monotonic key incremented when jumping back to the newest messages. */
+  pinToTailKey?: number;
+  /** Monotonic key incremented when jumping to the top of loaded messages. */
+  pinToHeadKey?: number;
   /** Id of the message currently being edited in the ChatInput (or null). */
   editingMessageId?: string | null;
   onToggleDisabled: (messageId: string) => void;
@@ -1861,9 +1864,13 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
   pendingElicitation,
   availableNodes = [], // Destructure with default empty array
   conversationId,
+  scrollContainerRef,
   hasEarlierMessages = false,
   onLoadEarlierMessages,
   isLoadingEarlierMessages = false,
+  anchorRequestKey = 0,
+  pinToTailKey = 0,
+  pinToHeadKey = 0,
   editingMessageId,
   onToggleDisabled,
   onSplitConversation,
@@ -1907,57 +1914,37 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
     }
     return { humanStepCalls: human, toolCallsToApprove: tools };
   }, [pendingToolCalls]);
-  // --- Render window (long-conversation performance) ---
-  const [visibleCount, setVisibleCount] = useKeyedState<number>(conversationId, MESSAGES_WINDOW_INITIAL);
+  // --- Bidirectional sliding render window (issue #1861) ---
+  const {
+    listRef,
+    projection,
+    visibleMessages,
+    startIndex,
+    topSpacerHeight,
+    bottomSpacerHeight,
+    resolvedAnchorBubbleId,
+  } = useMessageWindow({
+    messages,
+    conversationId,
+    scrollContainerRef,
+    hasEarlierMessages,
+    isLoadingEarlierMessages,
+    onLoadEarlierMessages,
+    anchorMessageId,
+    anchorRequestKey,
+    pinToTailKey,
+    pinToHeadKey,
+  });
 
-  const totalCount = Array.isArray(messages) ? messages.length : 0;
-  // #374: `?message=<id>` magic link target. Grow the render window while
-  // rendering so the anchor is mounted in the same commit.
-  const anchorIndex = anchorMessageId && Array.isArray(messages)
-    ? messages.findIndex((m) => m.id === anchorMessageId)
-    : -1;
-  const anchorNeededVisible = anchorIndex === -1 ? 0 : totalCount - anchorIndex;
-  if (anchorNeededVisible > visibleCount) setVisibleCount(anchorNeededVisible);
-  const hiddenCount = Math.max(0, totalCount - visibleCount);
-  const visibleMessages = useMemo(
-    () => (Array.isArray(messages) ? (hiddenCount > 0 ? messages.slice(hiddenCount) : messages) : []),
-    [messages, hiddenCount]
-  );
-
-  // Scroll the mounted anchor into view on the next frame; the highlight
-  // itself is driven by `isAnchor` on MessageBubble.
-  const requestFrame = useAnimationFrame();
-  useEffect(() => {
-    if (!anchorMessageId || anchorIndex === -1) return undefined;
-    if (typeof document === 'undefined' || typeof window === 'undefined') return undefined;
-    return requestFrame(() => {
-      document
-        .querySelector(`[data-ask-flujo-message-id="${anchorMessageId}"]`)
-        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    });
-  }, [anchorMessageId, messages, totalCount, visibleCount]);
-
-  // #95 (follow-up): group each contiguous assistant run's (non-handoff) tool
-  // calls onto ONE anchor bubble — the run's narration message — so the
-  // Claude-subscription split-message shape (narration, then one empty
-  // tool-call message per call) renders as a single combined timeline instead
-  // of a standalone bubble per call. Computed over the FULL list (not just the
-  // window) so grouping still holds across the window boundary; standalone
-  // tool-result bubbles a timeline consumed are skipped in the loop below.
   const {
     pairsByAnchorId,
     handoffsByAnchorId,
     consumedToolCallIds,
     groups,
-  } = useMemo(() => groupToolCallsByAnchor(messages), [messages]);
+  } = projection.grouping;
+  const { handoffResultToolCallIds } = projection;
 
-  // #134: the set of tool_call_ids belonging to handoff assistant calls. Their
-  // `role:'tool'` results are suppressed regardless of body shape (not just the
-  // exact `{handoff:true}` blob), so a handoff never leaves a stray result
-  // bubble cluttering the transcript.
-  const handoffResultToolCallIds = useMemo(() => collectHandoffToolCallIds(messages), [messages]);
-
-  // Ids currently mounted (the render window is a suffix of the message list).
+  // Ids currently mounted in the active sliding window slice.
   const visibleIdSet = useMemo(
     () => new Set(visibleMessages.map((m) => m.id)),
     [visibleMessages]
@@ -2095,28 +2082,23 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
   }, [activeMessageId, messages]);
 
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
-      {/* Older messages are kept out of the DOM until requested */}
-      {(hiddenCount > 0 || hasEarlierMessages) && (
-        <Box sx={{ display: 'flex', justifyContent: 'center' }}>
-          <Button
-            size="small"
-            variant="outlined"
-            disabled={isLoadingEarlierMessages}
-            startIcon={isLoadingEarlierMessages ? <CircularProgress size={14} /> : undefined}
-            onClick={() => {
-              if (hiddenCount > 0) {
-                setVisibleCount(count => count + MESSAGES_WINDOW_STEP);
-              } else {
-                onLoadEarlierMessages?.();
-              }
-            }}
-          >
-            {hiddenCount > 0
-              ? t('chat.messages.earlier', { count: hiddenCount })
-              : t('chat.messages.loadFullHistory')}
-          </Button>
+    <Box ref={listRef} sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+      {isLoadingEarlierMessages && startIndex === 0 && (
+        <Box
+          role="status"
+          aria-live="polite"
+          aria-label={t('chat.messages.loadingEarlier')}
+          sx={{ display: 'flex', justifyContent: 'center', py: 0.5, overflowAnchor: 'none' }}
+        >
+          <CircularProgress size={16} thickness={5} />
         </Box>
+      )}
+      {topSpacerHeight > 0 && (
+        <Box
+          data-testid="chat-window-top-spacer"
+          aria-hidden="true"
+          style={{ height: topSpacerHeight, flexShrink: 0, overflowAnchor: 'none' }}
+        />
       )}
 
       {visibleMessages.map((message, index) => {
@@ -2149,7 +2131,7 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
         if (suppressedIds.has(message.id)) return null;
         return (
           <MessageBubble
-            key={message.id || `msg-${hiddenCount + index}`} // Use message.id as key, fallback to global index
+            key={message.id || `msg-${startIndex + index}`} // Use message.id as key, fallback to global index
             message={message}
             conversationId={conversationId}
             nodeLabel={message.processNodeId ? nodeLabelById.get(message.processNodeId) : undefined}
@@ -2169,12 +2151,20 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
             onCancelToolCall={onCancelToolCall}
             hoistedHandoffs={renderHandoffsById.get(message.id)}
             isBeingEdited={!!editingMessageId && message.id === editingMessageId}
-            isAnchor={!!anchorMessageId && message.id === anchorMessageId}
+            isAnchor={!!resolvedAnchorBubbleId && message.id === resolvedAnchorBubbleId}
             onMenuOpen={handleMenuOpen}
             onToggleRaw={handleToggleRaw}
           />
         );
       })}
+
+      {bottomSpacerHeight > 0 && (
+        <Box
+          data-testid="chat-window-bottom-spacer"
+          aria-hidden="true"
+          style={{ height: bottomSpacerHeight, flexShrink: 0, overflowAnchor: 'none' }}
+        />
+      )}
 
       {/* #221: Inline pending bubbles for queued (not-yet-sent) messages.
           These are client-only synthetic rows — never persisted. They render

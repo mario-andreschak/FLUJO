@@ -23,6 +23,10 @@ export interface UseChatScrollNavOptions {
   autoHideEnabled?: boolean;
   /** Idle delay before the controls fade out on mobile. */
   idleMs?: number;
+  /** Optional hook so a sliding message window can snap to the oldest loaded slice on top jump. */
+  onScrollToTop?: () => void;
+  /** Optional hook so a sliding message window can snap to the newest slice on bottom jump. */
+  onJumpToLatest?: () => void;
 }
 
 export interface UseChatScrollNavResult {
@@ -40,6 +44,8 @@ export interface UseChatScrollNavResult {
   onAction: (action: ScrollNavAction) => void;
   /** Pin back to the newest message (also used by the composer after sending). */
   jumpToLatest: () => void;
+  /** Release sticky bottom autoscroll (e.g. when search or a deep link jumps to an older message). */
+  unpinFromBottom: () => void;
   /** Read-only view of the sticky-autoscroll flag (tests / callers that need it). */
   isPinnedToBottom: () => boolean;
 }
@@ -55,7 +61,7 @@ export interface UseChatScrollNavResult {
  * so an in-flight token stream cannot yank the reader back down.
  */
 export function useChatScrollNav(options: UseChatScrollNavOptions = {}): UseChatScrollNavResult {
-  const { conversationId, messages, autoHideEnabled, idleMs } = options;
+  const { conversationId, messages, autoHideEnabled, idleMs, onScrollToTop, onJumpToLatest } = options;
 
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
@@ -105,10 +111,15 @@ export function useChatScrollNav(options: UseChatScrollNavOptions = {}): UseChat
 
   const scrollMessagesToTop = useCallback(() => {
     stickToBottomRef.current = false;
+    if (onScrollToTop) {
+      onScrollToTop();
+      measure();
+      return;
+    }
     const el = scrollRef.current;
     if (el) el.scrollTo({ top: 0, behavior: resolveScrollBehavior('smooth') });
     measure();
-  }, [scrollRef, measure]);
+  }, [scrollRef, measure, onScrollToTop]);
 
   const scrollToLastMessageStart = useCallback(() => {
     stickToBottomRef.current = false;
@@ -117,8 +128,17 @@ export function useChatScrollNav(options: UseChatScrollNavOptions = {}): UseChat
 
   const jumpToLatest = useCallback(() => {
     stickToBottomRef.current = true;
+    if (onJumpToLatest) {
+      onJumpToLatest();
+      measure();
+      return;
+    }
     scrollMessagesToBottom('smooth');
-  }, [scrollMessagesToBottom]);
+  }, [scrollMessagesToBottom, onJumpToLatest, measure]);
+
+  const unpinFromBottom = useCallback(() => {
+    stickToBottomRef.current = false;
+  }, []);
 
   const onAction = useCallback(
     (action: ScrollNavAction) => {
@@ -159,6 +179,7 @@ export function useChatScrollNav(options: UseChatScrollNavOptions = {}): UseChat
     disabled,
     onAction,
     jumpToLatest,
+    unpinFromBottom,
     isPinnedToBottom: () => stickToBottomRef.current,
   };
 }

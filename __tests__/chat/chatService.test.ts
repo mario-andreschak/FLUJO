@@ -229,6 +229,20 @@ describe('chatService REST methods', () => {
     expect(result).toEqual(conv);
   });
 
+  it('getConversation: sends messageLimit and beforeMessageId for progressive earlier-chunk hydration (#1861)', async () => {
+    const conv = { id: 'conv-1', title: 'T', messages: [], flowId: 'f', createdAt: 1, updatedAt: 2 };
+    fetchMock.mockResolvedValueOnce(makeResponse(200, conv));
+
+    await chatService.getConversation('conv-1', {
+      messageLimit: 200,
+      beforeMessageId: 'msg-350',
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/v1/chat/conversations/conv-1?compactToolPayloads=1&messageLimit=200&beforeMessageId=msg-350',
+    );
+  });
+
   it('getConversation: requests a bounded snapshot when messageLimit is set', async () => {
     const conv = { id: 'bounded', title: 'T', messages: [], flowId: 'f', createdAt: 1, updatedAt: 2 };
     fetchMock.mockResolvedValueOnce(makeResponse(200, conv));
