@@ -3,7 +3,9 @@
 // few AI models and a tool server, links them through the page in a real browser (an invite made on B, pasted on A)
 // and photographs what a person sees on a desktop (1440×900) and a phone (390×844): the empty start, the invite and
 // link dialogs, the map with B, B's panel with what it has, the FLUJO B opened from A, "Use here", a copy, the
-// accounts dialog with the Modal login found on this computer (never used) and the activity list. Both FLUJOs are
+// accounts dialog with the Modal login found on this computer (never used) and the activity list. A has no address
+// of its own (no FLUJO_FLEET_PUBLIC_URL, home network off), so its invite shows how to give it one; B's panel also
+// shows what B may do on A (changed and saved for real), B's addresses and the "Start a team" form (not started). Both FLUJOs are
 // stopped and their data folders removed at the end, whatever happened.
 //
 //   node scripts/fleet-ui-real.mjs --out <folder> [--mode start|dev] [--ready-minutes 15] [--keep]
@@ -126,7 +128,16 @@ async function desktopProof(browser, a, b) {
     check('A makes an invite on the page', ownInvite.length > 20);
     await page.waitForTimeout(800);
     await shot(page, '03-invite-desktop');
-    await closeDialog(page);
+    const noAddress = await dialog(page).getByTestId('fleet-invite-no-address').isVisible().catch(() => false);
+    const waiting = await dialog(page).getByText('Waiting for the other FLUJO…').count();
+    check('A\'s invite says it has no address yet instead of waiting', noAddress && waiting === 0);
+    await dialog(page).getByRole('button', { name: 'Other ways: Tailscale or a tunnel' }).click();
+    const thisPanel = page.getByTestId('fleet-machine-panel');
+    const reachShown = await thisPanel.getByText('How other FLUJOs reach this one').first().waitFor({ timeout: WAIT }).then(() => true, () => false);
+    check('Other ways opens this FLUJO\'s reach settings', reachShown);
+    await page.waitForTimeout(1200);
+    await shot(page, '03b-other-ways-desktop');
+    await thisPanel.getByRole('button', { name: 'Close' }).click().catch(() => undefined);
 
     const onB = await openFleet(browser, b, DESKTOP);
     const invite = await makeInvite(onB.page);
@@ -201,6 +212,8 @@ async function desktopProof(browser, a, b) {
     }
     await closeDialog(page);
 
+    const modelCount = async () => Number.parseInt((await panel.getByText('AI models', { exact: true }).first().locator('xpath=..').innerText()).trim(), 10);
+    const modelsBefore = await modelCount().catch(() => Number.NaN);
     await panel.getByRole('button', { name: 'Copy to it' }).click();
     const copy = page.getByRole('dialog', { name: `Copy to ${B_NAME}` });
     await copy.getByRole('checkbox', { name: /Mistral Small \(local\)/ }).check({ timeout: WAIT });
@@ -210,6 +223,45 @@ async function desktopProof(browser, a, b) {
     await page.waitForTimeout(600);
     await shot(page, '10-copy-desktop');
     await copy.getByRole('button', { name: 'Done' }).click().catch(() => closeDialog(page));
+    await page.getByRole('dialog').waitFor({ state: 'detached', timeout: 10_000 }).catch(() => undefined);
+    await shot(page, '10b-copied-message-desktop');
+    const counted = await page.waitForFunction(async (before) => {
+      const caption = [...document.querySelectorAll('[data-testid="fleet-machine-panel"] *')].find((element) => element.textContent === 'AI models' && element.children.length === 0);
+      return Number.parseInt(caption?.parentElement?.textContent ?? '', 10) > before;
+    }, modelsBefore, { timeout: 30_000 }).then(() => true, () => false);
+    check('B\'s model count goes up right after the copy', counted, `before ${modelsBefore}, now ${await modelCount().catch(() => '?')}`);
+
+    const scopes = panel.getByTestId('fleet-scope-editor');
+    await scopes.scrollIntoViewIfNeeded();
+    await scopes.getByRole('button', { name: 'Change' }).click();
+    await scopes.getByRole('checkbox', { name: /^Copy logins/ }).uncheck();
+    await page.waitForTimeout(500);
+    await shot(page, '07c-scopes-desktop');
+    await scopes.getByRole('button', { name: 'Save' }).click();
+    const saved = await page.getByText(`Saved what ${B_NAME} may do here.`).waitFor({ timeout: WAIT }).then(() => true, () => false);
+    const summary = await scopes.innerText().catch(() => '');
+    check('A narrows what B may do on A, and the panel says so', saved && !summary.includes('Copy logins') && summary.includes('Open it in a browser'), summary.split('\n').slice(1).join(' '));
+
+    const addresses = panel.getByTestId('fleet-machine-addresses');
+    const listed = await addresses.waitFor({ timeout: WAIT }).then(() => true, () => false);
+    const addressText = listed ? await addresses.innerText() : '';
+    check('B\'s panel lists B\'s address and whether it worked', listed && addressText.includes(`127.0.0.1:${b.port}`) && /Works|Not tried yet/.test(addressText), addressText.replace(/\s+/g, ' ').slice(0, 160));
+    if (listed) {
+      await addresses.scrollIntoViewIfNeeded();
+      await addresses.screenshot({ path: path.join(proofDir, '07d-addresses-desktop.png') });
+    }
+
+    await panel.getByRole('button', { name: 'Start a team' }).click();
+    const team = page.getByRole('dialog', { name: `Start a team on ${B_NAME}` });
+    await team.waitFor({ timeout: WAIT });
+    await team.getByRole('textbox', { name: 'What should the team achieve?' }).fill('Tidy the notes folder and write a short index');
+    const asked = await team.getByText(`Asking ${B_NAME} which AIs it has…`).waitFor({ state: 'detached', timeout: WAIT }).then(() => true, () => false);
+    check('the team form asks B which AIs a member can use', asked);
+    const ready = await team.getByRole('button', { name: 'Start the team' }).isEnabled();
+    check('the team form is ready with a lead, a builder and a reviewer', ready);
+    await page.waitForTimeout(500);
+    await shot(page, '07e-start-team-desktop');
+    await team.getByRole('button', { name: 'Cancel' }).click();
     await closeDialog(page);
 
     const accounts = await openAccountForm(page);
