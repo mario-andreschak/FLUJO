@@ -426,4 +426,47 @@ describe('ChatHistory', () => {
       jest.useRealTimers();
     }
   });
+
+  it('keeps the Conversations heading single-line and lets header actions wrap cleanly when narrow (#1759)', () => {
+    render(
+      <ThemeProvider theme={createTheme()}>
+        <ChatHistory
+          conversations={[
+            {
+              id: 'conv-1',
+              title: 'First chat',
+              flowId: null,
+              createdAt: 1,
+              updatedAt: 1,
+              status: 'completed',
+              source: 'chat',
+            },
+          ]}
+          totalConversations={3}
+          currentConversationId="conv-1"
+          onSelectConversation={jest.fn()}
+          onDeleteConversation={jest.fn()}
+          onBulkDelete={jest.fn(async () => undefined)}
+          onNewConversation={jest.fn()}
+          onQuickChat={jest.fn()}
+          onCollapse={jest.fn()}
+        />
+      </ThemeProvider>,
+    );
+
+    const heading = screen.getByText('Conversations');
+    expect(heading).toHaveAttribute('title', 'AGENT RUNS');
+    expect(getComputedStyle(heading).whiteSpace).toBe('nowrap');
+
+    const newButton = screen.getByRole('button', { name: 'New' });
+    const actionsGroup = newButton.parentElement!;
+    const header = actionsGroup.parentElement!;
+    const titleGroup = header.firstElementChild as HTMLElement;
+
+    expect(getComputedStyle(header).flexWrap).toBe('wrap');
+    expect(titleGroup).toContainElement(heading);
+    expect(titleGroup).not.toContainElement(newButton);
+    expect(actionsGroup).toContainElement(newButton);
+    expect(getComputedStyle(titleGroup).flexShrink).toBe('0');
+  });
 });
