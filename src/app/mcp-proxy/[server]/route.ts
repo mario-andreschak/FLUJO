@@ -56,7 +56,7 @@ import { withServersHeld } from '@/backend/services/mcp/mcpLeasePool';
 export const runtime = 'nodejs';
 
 const log = createLogger('app/mcp-proxy/[server]/route');
-const PROXY_VERSION = '3.50.3';
+const PROXY_VERSION = '3.50.4';
 
 function jsonError(status: number, message: string): Response {
   return new Response(JSON.stringify({ error: message }), {
