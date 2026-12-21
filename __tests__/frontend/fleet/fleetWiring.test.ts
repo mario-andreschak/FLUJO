@@ -6,7 +6,7 @@ import {
 } from '@/frontend/components/Fleet/creations';
 import { eventMachineId, eventMachineName, machineSubtitle, splitOnName } from '@/frontend/components/Fleet/fleetText';
 import { layoutFleet, swarmNodeId } from '@/frontend/components/Fleet/layout';
-import { buildProgress, progressArc, wakeBrightness, wakeRipples } from '@/frontend/components/Fleet/mapMotion';
+import { buildProgress, progressArc, ringLabelPoint, wakeBrightness, wakeRipples } from '@/frontend/components/Fleet/mapMotion';
 import { toolStatusKey } from '@/frontend/components/Fleet/MachineResources';
 import { chatPath } from '@/frontend/components/Fleet/openMachine';
 import { PROBLEM_KEYS, eventLine, problemWords } from '@/frontend/components/Fleet/problemWords';
@@ -192,6 +192,17 @@ describe('map motion', () => {
     expect(buildProgress('done')).toBe(1);
     expect(progressArc(0)).toEqual({ start: -Math.PI / 2, end: -Math.PI / 2 });
     expect(progressArc(2).end).toBeCloseTo(Math.PI * 1.5);
+  });
+
+  it('keeps a ring\'s name tag on the map when its usual place is off the edge', () => {
+    const tag = { width: 100, height: 18 };
+    const wide = { width: 1000, height: 800 };
+    expect(ringLabelPoint({ x: 500, y: 400 }, 200, Math.PI, tag, wide)).toEqual({ x: 300, y: expect.closeTo(400) });
+    const phone = { width: 380, height: 600 };
+    const moved = ringLabelPoint({ x: 190, y: 300 }, 200, Math.PI, tag, phone);
+    expect(moved.x - tag.width / 2).toBeGreaterThanOrEqual(6);
+    expect(Math.hypot(moved.x - 190, moved.y - 300)).toBeCloseTo(200);
+    expect(ringLabelPoint({ x: 0, y: 0 }, 5000, 0, tag, phone)).toEqual({ x: 5000, y: 0 });
   });
 });
 

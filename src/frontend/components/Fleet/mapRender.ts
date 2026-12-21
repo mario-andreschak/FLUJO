@@ -26,7 +26,7 @@ import {
 } from './layout';
 import { GROUP_COLORS, KIND_GLYPHS, MEMBER_COLORS, STATE_COLORS, THIS_GLYPH, isTransition } from './visuals';
 import { isBuilding } from './creations';
-import { buildProgress, progressArc, wakeBrightness, wakeRipples } from './mapMotion';
+import { buildProgress, progressArc, ringLabelPoint, wakeBrightness, wakeRipples } from './mapMotion';
 
 export interface MapPalette {
   dark: boolean;
@@ -300,12 +300,11 @@ function drawRings(context: CanvasRenderingContext2D, scene: Scene, center: Vec)
     context.stroke();
 
     if (camera.zoom >= 0.3) {
-      const angle = ring.labelAngle;
-      const at = { x: center.x + Math.cos(angle) * radius, y: center.y + Math.sin(angle) * radius };
       const text = `${scene.ringLabels[ring.group].toUpperCase()} · ${ring.count}`;
       context.setLineDash([]);
       context.font = '700 10px ' + scene.fontFamily;
       const width = context.measureText(text).width + 16;
+      const at = ringLabelPoint(center, radius, ring.labelAngle, { width, height: 18 }, scene.viewport);
       context.fillStyle = 'rgba(6, 9, 24, 0.66)';
       context.strokeStyle = withAlpha(color, 0.45);
       context.beginPath();

@@ -239,7 +239,7 @@ export default function FleetPage() {
             anchor="bottom"
             open={panelOpen}
             onClose={() => setSelection(null)}
-            slotProps={{ paper: { sx: { height: '84dvh', borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: 'hidden' } } }}
+            slotProps={{ paper: { sx: { height: '84dvh', borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: 'hidden', bgcolor: 'background.paper', backdropFilter: 'none' } } }}
           >
             <Box aria-hidden="true" sx={{ width: 40, height: 4, borderRadius: 2, bgcolor: 'divider', mx: 'auto', mt: 1 }} />
             {panel}

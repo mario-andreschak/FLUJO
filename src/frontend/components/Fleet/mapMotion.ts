@@ -40,3 +40,31 @@ export function progressArc(progress: number): { start: number; end: number } {
   const start = -Math.PI / 2;
   return { start, end: start + Math.PI * 2 * Math.min(1, Math.max(0, progress)) };
 }
+
+const LABEL_MARGIN = 6;
+const LABEL_STEPS = 12;
+
+/**
+ * Where a ring's name tag sits: at its usual angle, or, when that point would cut the tag off at the edge of the
+ * map (a phone shows only part of a ring), at the nearest point of the ring where the whole tag fits.
+ */
+export function ringLabelPoint(
+  center: { x: number; y: number },
+  radius: number,
+  angle: number,
+  tag: { width: number; height: number },
+  view: { width: number; height: number },
+): { x: number; y: number } {
+  const pointAt = (at: number) => ({ x: center.x + Math.cos(at) * radius, y: center.y + Math.sin(at) * radius });
+  const fits = (point: { x: number; y: number }) => point.x - tag.width / 2 >= LABEL_MARGIN
+    && point.x + tag.width / 2 <= view.width - LABEL_MARGIN
+    && point.y - tag.height / 2 >= LABEL_MARGIN
+    && point.y + tag.height / 2 <= view.height - LABEL_MARGIN;
+  for (let step = 0; step <= LABEL_STEPS; step += 1) {
+    for (const sign of step === 0 ? [1] : [1, -1]) {
+      const point = pointAt(angle + (sign * step * Math.PI) / LABEL_STEPS);
+      if (fits(point)) return point;
+    }
+  }
+  return pointAt(angle);
+}
