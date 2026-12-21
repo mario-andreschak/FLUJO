@@ -455,7 +455,10 @@ async function introducerOf(principal: FleetPrincipal): Promise<FleetIntroducer>
   return { machineId: principal.peerId, name: link ? linkName(link) : principal.peerId, at: new Date().toISOString() };
 }
 
-/** A link to `other` exists already, or the person removed one they made by hand: then there is nothing to introduce. */
+/**
+ * A link to `other` exists already, or the person removed one here (made by hand, or introduced and then removed by
+ * the person, which drops its mark): then there is nothing to introduce.
+ */
 async function standing(other: string): Promise<FleetIntroductionAnswer | null> {
   const link = await getLink(other, { includeRevoked: true });
   if (link && !link.revokedAt) return { outcome: 'already', machineId: other };
@@ -527,6 +530,6 @@ export async function forgetIntroduced(principal: FleetPrincipal | null, body: R
   if (!isMachineId(body.machineId)) throw FleetError.of('INVALID_REQUEST', 'Name the machine to forget by its id.');
   const link = await getLink(body.machineId);
   if (!link || link.introducedBy?.machineId !== peer.peerId) return { forgotten: false };
-  await unlink(link.machineId, { gone: body.gone === true });
+  await unlink(link.machineId, { gone: body.gone === true, forgottenForIntroducer: true });
   return { forgotten: true };
 }

@@ -7,7 +7,6 @@ jest.mock('@/backend/services/fleet/patientFetch', () => ({
   patientFetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args),
 }));
 
-import os from 'node:os';
 import { acceptPeerCard, sendAddressNotices, setNoticeTransportForTests } from '@/backend/services/fleet/addressNotices';
 import { fleetJson, setFleetTransportForTests } from '@/backend/services/fleet/client';
 import { FleetError } from '@/backend/services/fleet/errors';
@@ -263,6 +262,22 @@ describe('introductions', () => {
     expect((await hub.machine.run(readIntroductions)).pairs[pairKey(x.id, y.id)]).toMatchObject({ state: 'waiting' });
   });
 
+  it('keeps an introduced link the person removed by hand removed, also for another FLUJO that could introduce them', async () => {
+    const { hub, members: [x, y] } = await fleet(2);
+    await hub.machine.run(() => sweepIntroductions());
+    await x.machine.run(() => unlink(y.id));
+    expect((await x.machine.run(() => getLink(y.id, { includeRevoked: true })))?.introducedBy).toBeUndefined();
+
+    const other = await member('other');
+    await pair(x, other);
+    await pair(y, other);
+    await other.machine.run(() => sweepIntroductions());
+
+    expect(await x.machine.run(() => getLink(y.id))).toBeNull();
+    expect(await y.machine.run(() => getLink(x.id))).toBeNull();
+    expect((await other.machine.run(readIntroductions)).pairs[pairKey(x.id, y.id)]).toMatchObject({ state: 'waiting', problem: { code: 'PEER_REFUSED' } });
+  });
+
   it('settles a pair that is already linked without a new link', async () => {
     const { hub, members: [x, y] } = await fleet(2);
     await pair(x, y);
@@ -361,7 +376,6 @@ describe('names (#1946)', () => {
     expect(givenMachineName({ FLUJO_FLEET_NAME: 'two\nlines' })).toBeUndefined();
     expect(givenMachineName({ FLUJO_FLEET_NAME: 'x'.repeat(65) })).toBeUndefined();
     expect(givenMachineName({})).toBeUndefined();
-    expect(os.hostname()).toBeTruthy();
   });
 
   it('lets a new name travel over the home network, while introductions need an encrypted route', () => {

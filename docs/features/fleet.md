@@ -304,9 +304,10 @@ reach that machine's other machines.
   invite is a secret. Two machines without any address the other can call
   stay as they are.
 - **What it does not do again**: a pair once introduced, or found already
-  linked, is not asked again. A pair the person split by hand (a removed link
-  between them that no introduction made) is never linked again; nor is a
-  machine whose own introductions are switched off. A machine that cannot
+  linked, is not asked again. Two machines whose link the person removed on
+  one of them (a link made by hand, or an introduced one: removing it by hand
+  drops its mark) are never linked again by any FLUJO's introduction; nor is
+  a machine whose own introductions are switched off. A machine that cannot
   take an introduction now (an older FLUJO without the routes, a link without
   `manage`) is asked again after 6 hours, or at once when its version, the
   rights or its addresses change. Other failures are tried again after 1, 5,

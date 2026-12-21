@@ -300,13 +300,14 @@ export async function updateLink(machineId: string, change: (link: FleetLinkReco
  * Marks the link removed (kept 30 days so the other machine hears "removed", not "unknown") and forgets the relay
  * tokens of the models and tool servers "use here" made for it, so they stop working at once.
  */
-async function revoke(machineId: string): Promise<FleetLinkRecord | null> {
+async function revoke(machineId: string, options: { byPerson?: boolean } = {}): Promise<FleetLinkRecord | null> {
   const removed = await mutateLinks(links => {
     const now = new Date().toISOString();
     let revoked: FleetLinkRecord | null = null;
     const next = links.map(link => {
       if (link.machineId !== machineId || link.revokedAt) return link;
-      revoked = { ...link, revokedAt: now, scopesGranted: [], scopesHeld: [] };
+      const { introducedBy, ...rest } = link;
+      revoked = { ...rest, ...(introducedBy && !options.byPerson ? { introducedBy } : {}), revokedAt: now, scopesGranted: [], scopesHeld: [] };
       return revoked;
     });
     return { links: next, result: revoked };
@@ -318,9 +319,13 @@ async function revoke(machineId: string): Promise<FleetLinkRecord | null> {
 /**
  * Removes the link. The other machine is told first (best effort, a few seconds at most), unless it is `gone` (it
  * was deleted); the link is removed here either way, and `peerTold` with `problem` says whether the other machine
- * heard it. The machines this FLUJO introduced it to are told to forget it too (introductions.ts).
+ * heard it. The machines this FLUJO introduced it to are told to forget it too (introductions.ts). A link removed
+ * here by the person (not `forgottenForIntroducer`) loses its introduction mark, so no introduction makes it again.
  */
-export async function unlink(machineId: string, options: { gone?: boolean } = {}): Promise<{ peerTold: boolean; problem?: FleetProblem }> {
+export async function unlink(
+  machineId: string,
+  options: { gone?: boolean; forgottenForIntroducer?: boolean } = {},
+): Promise<{ peerTold: boolean; problem?: FleetProblem }> {
   const link = await getLink(machineId);
   if (!link) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { detail: machineId });
   let peerTold = false;
@@ -342,7 +347,7 @@ export async function unlink(machineId: string, options: { gone?: boolean } = {}
   } catch (error) {
     log.warn(`Could not note which machines must forget ${machineId}`, error);
   }
-  await revoke(machineId);
+  await revoke(machineId, { byPerson: !options.forgottenForIntroducer && !options.gone });
   recordFleetEvent({
     kind: 'machine.unlinked', machineId,
     text: peerTold || options.gone ? `Removed the link with ${linkName(link)}` : `Removed the link with ${linkName(link)}; it did not hear about it`,
@@ -351,7 +356,7 @@ export async function unlink(machineId: string, options: { gone?: boolean } = {}
   return { peerTold, ...(problem ? { problem } : {}) };
 }
 
-/** The other machine removed the link: remove it here too. */
+/** The other machine removed the link: remove it here too (an introduction may only make it again when that machine agrees). */
 export async function acceptUnlinkNotice(link: FleetLinkRecord): Promise<void> {
   const removed = await revoke(link.machineId);
   if (removed) recordFleetEvent({ kind: 'machine.unlinked', machineId: link.machineId, text: `${linkName(link)} removed the link` });
