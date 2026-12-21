@@ -14,6 +14,7 @@ const engine = {
   containers: new Map<string, { Id: string; Name: string; State: { Status: string }; HostConfig: Record<string, unknown>; Config: { Image: string; Env: string[] } }>(),
   images: new Set<string>(),
   failNextCreate: '',
+  failNextRename: '',
   server: undefined as http.Server | undefined,
   socket: '',
 };
@@ -69,7 +70,15 @@ function handle(request: http.IncomingMessage, response: http.ServerResponse, te
     if (action === 'POST stop') { container.State.Status = 'exited'; return reply(response, 204); }
     if (action === 'POST restart') { container.State.Status = 'running'; return reply(response, 204); }
     if (action === 'POST update') { Object.assign(container.HostConfig, body); return reply(response, 200, { Warnings: [] }); }
-    if (action === 'POST rename') { container.Name = `/${url.searchParams.get('name')}`; return reply(response, 204); }
+    if (action === 'POST rename') {
+      if (engine.failNextRename) {
+        const message = engine.failNextRename;
+        engine.failNextRename = '';
+        return reply(response, 500, { message });
+      }
+      container.Name = `/${url.searchParams.get('name')}`;
+      return reply(response, 204);
+    }
     if (action === 'GET json') return reply(response, 200, container);
     if (action === 'GET logs') return reply(response, 200, undefined, Buffer.concat([frame(1, 'FLUJO is ready on 4200\n'), frame(2, 'warn: slow disk\n')]));
     if (action === 'DELETE ') { engine.containers.delete(container.Id); return reply(response, 204); }
@@ -102,6 +111,7 @@ beforeEach(() => {
   engine.containers.clear();
   engine.images.clear();
   engine.failNextCreate = '';
+  engine.failNextRename = '';
 });
 
 afterEach(() => {
@@ -212,6 +222,41 @@ test('when the new container cannot be made, the old one gets its name back and 
   expect(isFleetError(error) && error.problem).toMatchObject({ code: 'PROVIDER_QUOTA' });
   expect(engine.containers.get(made.ref.providerMachineId)).toMatchObject({ Name: '/flujo-fleet-ukey123456', State: { Status: 'running' } });
   expect(engine.containers.size).toBe(1);
+});
+
+test('an update after one that stopped half way finishes it and never removes the machine\'s own container', async () => {
+  const made = await dockerAdapter.create(account, spec);
+  engine.images.add('flujo-fleet-test:local');
+  const own = engine.containers.get(made.ref.providerMachineId);
+  if (!own) throw new Error('the machine was not made');
+  own.Name = '/flujo-fleet-ukey123456-previous';
+  own.State.Status = 'exited';
+  engine.containers.set('cleftover', { ...own, Id: 'cleftover', Name: '/flujo-fleet-ukey123456', State: { Status: 'created' }, Config: { Image: 'ghcr.io/mario-andreschak/flujo:3.50.2', Env: [] } });
+  const updated = await dockerAdapter.update?.(account, made.ref, { image: 'flujo-fleet-test:local', env: {}, secrets: {} });
+  expect(updated?.address).toBe(made.address);
+  expect([...engine.containers.values()]).toEqual([
+    expect.objectContaining({ Id: updated?.ref.providerMachineId, Name: '/flujo-fleet-ukey123456', State: { Status: 'running' }, Config: expect.objectContaining({ Image: 'flujo-fleet-test:local' }) }),
+  ]);
+  expect(engine.calls.some((call) => call.method === 'DELETE' && call.path.startsWith('/containers/flujo-fleet-ukey123456-previous'))).toBe(false);
+});
+
+test('an earlier copy left aside is removed before the old machine is set aside', async () => {
+  const made = await dockerAdapter.create(account, spec);
+  engine.images.add('flujo-fleet-test:local');
+  engine.containers.set('cearlier', { Id: 'cearlier', Name: '/flujo-fleet-ukey123456-previous', State: { Status: 'exited' }, HostConfig: {}, Config: { Image: 'old', Env: [] } });
+  const updated = await dockerAdapter.update?.(account, made.ref, { image: 'flujo-fleet-test:local', env: {}, secrets: {} });
+  expect([...engine.containers.keys()]).toEqual([updated?.ref.providerMachineId]);
+});
+
+test('when the old machine cannot be set aside, it keeps its name and runs again', async () => {
+  const made = await dockerAdapter.create(account, spec);
+  engine.images.add('flujo-fleet-test:local');
+  engine.failNextRename = 'Error when allocating new name';
+  const error = await dockerAdapter.update?.(account, made.ref, { image: 'flujo-fleet-test:local', env: {}, secrets: {} }).catch((caught: unknown) => caught);
+  expect(isFleetError(error) && error.problem).toMatchObject({ code: 'PROVIDER_UNAVAILABLE', detail: expect.stringContaining('allocating new name') });
+  expect([...engine.containers.values()]).toEqual([
+    expect.objectContaining({ Id: made.ref.providerMachineId, Name: '/flujo-fleet-ukey123456', State: { Status: 'running' } }),
+  ]);
 });
 
 test('Docker\'s multiplexed log frames are split into lines; plain TTY output too', () => {

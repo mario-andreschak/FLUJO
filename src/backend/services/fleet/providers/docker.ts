@@ -15,7 +15,8 @@ import type { FleetProviderAdapter, ProviderAccount, ProviderCallOptions, Provid
  * - The image is downloaded only when this computer does not have it yet, so an image built here
  *   (`FLUJO_FLEET_IMAGE`) is used as it is.
  * - An update makes a new container from the new image on the same volume and port; the old one is set aside first and
- *   put back when the new one cannot be made.
+ *   put back when the new one cannot be made. When an earlier update stopped half way, the next one finishes it: the
+ *   machine's own container is never removed as "an earlier copy".
  */
 
 const PORT = 4200;
@@ -212,11 +213,21 @@ async function createContainer(spec: { machineKey: string; image: string; env: R
   return id;
 }
 
-/** After a failed update: the new container goes, the old one gets its name back and runs again. Answers what failed. */
+/** Removes the container that holds `name`, unless it is `keepId`. Answers whether `keepId` holds the name. */
+async function freeName(name: string, keepId: string, signal?: AbortSignal): Promise<boolean> {
+  const holder = await inspect(name, signal);
+  if (!holder) return false;
+  if (holder.Id === keepId) return true;
+  await docker('DELETE', `/containers/${encodeURIComponent(holder.Id)}?force=true`, 'remove a machine left by an earlier update', { allow: [404], signal });
+  return false;
+}
+
+/** After a failed update: a new container goes, the old one gets its name back and runs again. Answers what failed. */
 async function putBack(oldId: string, name: string, start: boolean): Promise<string | undefined> {
   try {
-    await docker('DELETE', `/containers/${encodeURIComponent(name)}?force=true`, 'remove the new machine', { allow: [404] });
-    await docker('POST', `/containers/${encodeURIComponent(oldId)}/rename?name=${encodeURIComponent(name)}`, 'put the old machine back');
+    if (!await freeName(name, oldId)) {
+      await docker('POST', `/containers/${encodeURIComponent(oldId)}/rename?name=${encodeURIComponent(name)}`, 'put the old machine back');
+    }
     if (start) await docker('POST', `/containers/${encodeURIComponent(oldId)}/start`, 'start the old machine', { allow: [304] });
     return undefined;
   } catch (error) {
@@ -324,15 +335,19 @@ export const dockerAdapter: FleetProviderAdapter = {
     await pullImage(runtime.image, options);
     const name = containerName(machineKey);
     const asideName = `${name}-previous`;
+    const alreadyAside = old.Name === `/${asideName}`;
     const wasRunning = old.State?.Status === 'running';
     await options.journal?.before('stop-container');
     await docker('POST', `/containers/${encodeURIComponent(old.Id)}/stop?t=30`, 'stop the machine', { allow: [304], timeoutMs: 90_000, signal: options.signal });
     await options.journal?.after('stop-container');
-    await docker('DELETE', `/containers/${encodeURIComponent(asideName)}?force=true`, 'remove an earlier copy', { allow: [404], signal: options.signal });
-    await options.journal?.before('rename-container');
-    await docker('POST', `/containers/${encodeURIComponent(old.Id)}/rename?name=${encodeURIComponent(asideName)}`, 'set the old machine aside', { signal: options.signal });
-    await options.journal?.after('rename-container');
+    if (!alreadyAside) await freeName(asideName, old.Id, options.signal);
     try {
+      if (!alreadyAside) {
+        await options.journal?.before('rename-container');
+        await docker('POST', `/containers/${encodeURIComponent(old.Id)}/rename?name=${encodeURIComponent(asideName)}`, 'set the old machine aside', { signal: options.signal });
+        await options.journal?.after('rename-container');
+      }
+      await freeName(name, old.Id, options.signal);
       const id = await createContainer({ machineKey, image: runtime.image, env: runtime.env, secrets: runtime.secrets, size: ref.size, alwaysOn: ref.power === 'always-on' }, port, options);
       await options.journal?.before('start-container');
       await docker('POST', `/containers/${encodeURIComponent(id)}/start`, 'start the machine', { allow: [304], signal: options.signal });
