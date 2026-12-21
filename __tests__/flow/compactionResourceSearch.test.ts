@@ -3,7 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { writeRunResource, getRunResourceLocalPath, _setRunResourcesDirForTests, _clearRunResourceSettingsCache } from '@/backend/services/runResources';
 import { searchCompactionResource } from '@/backend/services/runResources/searchCompactionResource';
-import { appendSummaryRanges } from '@/backend/execution/flow/compaction/summaryHierarchy';
+import { writeArchiveTree } from '@/backend/execution/flow/context/archive';
 import { executeRunResourceTool } from '@/backend/execution/flow/handlers/runResourceTools';
 import type { RunResourceEntry } from '@/shared/types/runResources';
 
@@ -20,20 +20,15 @@ const store = async (name: string, json: unknown, conversationId = 'search-test'
 beforeAll(async () => {
   directory = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-summary-search-'));
   previous = _setRunResourcesDirForTests(directory); _clearRunResourceSettingsCache();
-  const chunks = Array.from({ length: 20 }, (_, chunk) => Array.from({ length: 10_000 }, (_, offset) => {
-    const index = chunk * 10_000 + offset;
-    return { id: 'original-' + index, timestamp: index, role: index % 2 ? 'assistant' as const : 'user' as const,
-      content: index === 12_345 ? 'Receipt AUDIT-482: {"permitted":false,"committed":true}'
-        : index === 190_000 ? 'Correction for AUDIT-482: destination is Bogotá. Never send it.'
-          : 'Completed one-off status check ' + index };
+  const messages = Array.from({ length: 200_000 }, (_, index) => ({
+    id: 'original-' + index, timestamp: index, role: index % 2 ? 'assistant' as const : 'user' as const,
+    content: index === 12_345 ? 'Receipt AUDIT-482: {"permitted":false,"committed":true}'
+      : index === 190_000 ? 'Correction for AUDIT-482: destination is Bogotá. Never send it.'
+        : 'Completed one-off status check ' + index,
   }));
   let sequence = 0;
-  root = (await appendSummaryRanges({ previous: [], chunks, inputBudget: 50_000,
-    // Deliberately omit the fact: retrieval must recover originals, not merely
-    // rediscover an identifier retained by a conveniently perfect summarizer.
-    summarize: async () => 'Completed status checks.',
-    persist: async payload => (await store('range-' + sequence++, payload)).uri,
-  })).resourceUri;
+  root = (await writeArchiveTree(messages, async (payload, sourceMessageCount) =>
+    ({ resourceUri: (await store('node-' + sequence++, payload)).uri, sourceMessageCount })))!.resourceUri;
 }, 60_000);
 afterAll(async () => {
   _setRunResourcesDirForTests(previous); _clearRunResourceSettingsCache();

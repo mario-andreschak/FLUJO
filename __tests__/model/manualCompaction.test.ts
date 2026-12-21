@@ -7,7 +7,7 @@
 import type { SharedState } from '@/backend/execution/flow/types';
 import { COMPACTION_SUMMARY_MARKER } from '@/backend/execution/flow/handlers/summarizingCompaction';
 import {
-  manualCompactionMode,
+  isManualCompactionPending,
   markManualCompactionAttempted,
   previewManualCompaction,
 } from '@/backend/execution/flow/compaction/manualRequest';
@@ -44,7 +44,7 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 
 const conversationStates = FlowExecutor.conversationStates as Map<string, SharedState>;
 const runtime = ModelHandler as unknown as {
-  buildWireContext: (...args: unknown[]) => Promise<{ wireMessages: SharedState['messages'] } | null>;
+  buildWireContext: (...args: unknown[]) => Promise<{ wireMessages: SharedState['messages']; summarizedMessageIds: string[] } | null>;
   generateCompletion: (...args: unknown[]) => Promise<{ success: true; value: { content: string } }>;
 };
 const summary = 'The person wants the work continued and nothing published.';
@@ -138,27 +138,58 @@ describe('manual compaction request', () => {
 });
 
 describe('manual compaction helpers', () => {
-  it('forces once, then keeps only a summary made since the request', () => {
-    expect(manualCompactionMode(undefined)).toBeUndefined();
-    expect(manualCompactionMode({ requestedAt: 'soon' })).toBeUndefined();
-    expect(manualCompactionMode({ requestedAt: 10 })).toBe('force');
-    const attempted = markManualCompactionAttempted({ requestedAt: 10 }, 20);
-    expect(manualCompactionMode(attempted)).toBeUndefined();
-    expect(manualCompactionMode(attempted, { createdAt: 9 })).toBeUndefined();
-    expect(manualCompactionMode(attempted, { createdAt: 15 })).toBe('keep');
+  it('forces one fold per request', () => {
+    expect(isManualCompactionPending(undefined)).toBe(false);
+    expect(isManualCompactionPending({ requestedAt: 'soon' })).toBe(false);
+    expect(isManualCompactionPending({ requestedAt: 10 })).toBe(true);
+    expect(isManualCompactionPending(markManualCompactionAttempted({ requestedAt: 10 }, 20))).toBe(false);
+  });
+});
+
+describe('manual compaction preview', () => {
+  const call = (id: string, callId: string, timestamp: number): SharedState['messages'][number] => ({
+    id, role: 'assistant', content: '', timestamp,
+    tool_calls: [{ id: callId, type: 'function', function: { name: 'read_file', arguments: '{}' } }],
+  } as SharedState['messages'][number]);
+  const result = (id: string, callId: string, timestamp: number): SharedState['messages'][number] => ({
+    id, role: 'tool', tool_call_id: callId, content: 'file text', timestamp,
+  } as SharedState['messages'][number]);
+
+  it('shows exactly the fold "/compact" then makes', async () => {
+    const preview = previewManualCompaction(source, undefined, model.contextWindow);
+    expect(preview).toEqual({ estimatedTokens: expect.any(Number), summarizedMessages: 3, keptRecentMessages: 1, standingInstructions: 1 });
+    const state = seed('previewed', { requestedAt: 1 });
+    const folded = await compact('previewed', source);
+    expect(folded?.summarizedMessageIds).toHaveLength(preview.summarizedMessages);
+    expect(folded?.wireMessages.slice(-preview.keptRecentMessages)).toEqual(source.slice(-1));
+    expect(state.contextCheckpoints?.['node-1:full-history'].rules).toHaveLength(preview.standingInstructions);
   });
 
-  it('previews what is summarized and what stays word for word', () => {
-    expect(previewManualCompaction(source, 20)).toEqual({
-      estimatedTokens: expect.any(Number),
-      keepTokens: 20,
-      summarizedMessages: 1,
-      keptRecentMessages: 2,
-      keptEarlierUserMessages: 1,
-      standingInstructions: 1,
-      earlierUserMessagesFit: true,
-    });
-    expect(previewManualCompaction(source, 1_000_000).summarizedMessages).toBe(0);
-    expect(previewManualCompaction(source, 20, 10).earlierUserMessagesFit).toBe(false);
+  it('counts the request of a turn under way among the messages kept word for word', async () => {
+    const working: SharedState['messages'] = [
+      { id: 'u-task', role: 'user', content: 'Read both files.', timestamp: 1 },
+      call('a-call-1', 'call-1', 2), result('t-1', 'call-1', 3),
+      call('a-call-2', 'call-2', 4), result('t-2', 'call-2', 5),
+    ];
+    const preview = previewManualCompaction(working, undefined, model.contextWindow);
+    expect(preview).toMatchObject({ summarizedMessages: 3, keptRecentMessages: 3 });
+    seed('working', { requestedAt: 1 });
+    const folded = await compact('working', working);
+    expect(folded?.summarizedMessageIds).toHaveLength(preview.summarizedMessages);
+    expect(folded?.wireMessages.slice(-preview.keptRecentMessages)).toEqual([working[0], ...working.slice(-2)]);
+  });
+
+  it('counts only what is new since the last fold, and nothing while only the newest exchange is left', async () => {
+    const state = seed('again', { requestedAt: 1 });
+    await compact('again', source);
+    expect(previewManualCompaction(source, state.contextCheckpoints, model.contextWindow))
+      .toMatchObject({ summarizedMessages: 0, keptRecentMessages: 1 });
+    const later: SharedState['messages'] = [...source,
+      { id: 'a-answer', role: 'assistant', content: 'Done.', timestamp: 5 },
+      { id: 'u-next', role: 'user', content: 'And now the next part.', timestamp: 6 },
+    ];
+    expect(previewManualCompaction(later, state.contextCheckpoints, model.contextWindow))
+      .toMatchObject({ summarizedMessages: 2, keptRecentMessages: 1, standingInstructions: 1 });
+    expect(previewManualCompaction([source[3]], undefined).summarizedMessages).toBe(0);
   });
 });

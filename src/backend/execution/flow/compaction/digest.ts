@@ -1,6 +1,4 @@
 import { createHash } from 'crypto';
-import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { CompactionProjectionIdentity } from './types';
 
 // Only non-JSON objects with callable toJSON need the legacy materialization
 // path. Ordinary saved messages are streamed without cloning their graph.
@@ -103,17 +101,4 @@ export function digestCanonicalJson(value: unknown): string {
     if (error !== LEGACY_TO_JSON) throw error;
     return createHash('sha256').update(JSON.stringify(canonicalize(value))).digest('hex');
   }
-}
-
-/**
- * Digest the complete projected message shape. Identity and metadata are
- * deliberately included so edits that leave visible text unchanged still
- * invalidate an artifact.
- */
-export function digestProjectedMessages(messages: readonly FlujoChatMessage[]): string {
-  return digestCanonicalJson(messages);
-}
-
-export function digestProjectionIdentity(identity: CompactionProjectionIdentity): string {
-  return digestCanonicalJson(identity);
 }

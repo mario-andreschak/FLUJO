@@ -1,5 +1,5 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import { buildStructuredObservationBlock, validateSourceObservationBlock } from '@/backend/execution/flow/compaction/structuredObservations';
+import { buildStructuredObservationBlock } from '@/backend/execution/flow/compaction/structuredObservations';
 
 const message = (content: unknown, role = 'assistant', id = 'observed-ñ') =>
   ({ id, role, content, timestamp: 1 }) as FlujoChatMessage;
@@ -140,19 +140,5 @@ describe('bounded exact source observations (#1091)', () => {
     expect(result).toContain('Status: pending');
     expect(result).toContain('require read_resource on the full source archive');
     expect(result.length).toBeLessThan(17_000);
-  });
-
-  it('validates exact source text, values, provenance, completeness and uniqueness in cached artifacts', () => {
-    const expected = block(message('Current account: acct-123.'), message('{"allowed":false}', 'tool', 'result-2'));
-    const summary = '## Objective\n- Continue.' + expected + '\n\n## Execution Receipts\nreceipt';
-    expect(validateSourceObservationBlock(summary, expected)).toBe(true);
-    expect(validateSourceObservationBlock('Narrative' + expected + '\n\n_(Earlier turns compacted; source at uri.)_', expected)).toBe(true);
-    for (const corrupt of [summary.replace('acct-123', 'acct-456'), summary.replace('result-2', 'result-3'),
-      summary.replace('"allowed":false', '"allowed":true'), summary.replace('"source_start":0', '"source_start":1'),
-      'Narrative only', summary + expected]) {
-      expect(validateSourceObservationBlock(corrupt, expected)).toBe(false);
-    }
-    expect(validateSourceObservationBlock(summary, '')).toBe(false);
-    expect(validateSourceObservationBlock('Narrative only', '')).toBe(true);
   });
 });

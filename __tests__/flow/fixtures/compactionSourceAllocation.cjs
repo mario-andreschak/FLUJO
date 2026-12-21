@@ -25,11 +25,8 @@ function load(file) {
   },mod,mod.exports,path.dirname(file),file);
   return mod.exports;
 }
-const api=load(source+'/src/backend/execution/flow/handlers/summarizingCompaction.ts');
 const store=load(source+'/src/backend/services/runResources/index.ts');
 store._setRunResourcesDirForTests(evidence+'/probe-resources');
-const options={keepTokens:20,conversationId:'anchor-case',projection:{conversationId:'anchor-case',view:'node-projected',handoffPolicy:'strip-v1',version:1},sourceDigest:'source',projectionDigest:'projection',policyVersion:'summary-v1'};
-const sections=['## Objective','## Important Details','## Work State','## Next Move','## Relevant Files'];
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 (async()=>{
   // Account for lazy workspace/storage initialization before measuring payload
@@ -44,22 +41,16 @@ const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
     const sourceHash=hash(payload);
     const expectedHash=hash(JSON.stringify([input]));
     global.gc(); const before=process.memoryUsage(); const started=performance.now();
-    let atWriter,afterWriter,written;
-    const result=await api.compactHistory([input,{id:'recent',role:'user',timestamp:1,content:'recent '.repeat(100)}],options,{
-      summarize:async()=>sections.map(s=>s+'\n- None.').join('\n\n'),now:()=>1,uuid:()=>`artifact-${round}`,
-      writeAnchor:async(sourceValue,metadata)=>{
-        // A negative control verifies that the unchanged envelope rejects the
-        // former whole-transcript serialization instead of merely passing noise.
-        const anchorSource=bulkControl?JSON.stringify(sourceValue):sourceValue;
-        atWriter=process.memoryUsage();
-        written=await store.writeRunResource({conversationId:'anchor-case',kind:'text',mimeType:'application/json',name:'anchor-'+round,
-          data:typeof anchorSource==='string'?{text:anchorSource}:{json:anchorSource},producedBy:{source:'compaction-artifact',...metadata}});
-        afterWriter=process.memoryUsage();
-        if('skipped' in written)throw new Error('Anchor unexpectedly refused');
-        return written.uri;
-      }
-    });
-    if(!result||hash(input.content)!==sourceHash)throw new Error('Compaction/canonical history changed');
+    // A negative control verifies that the unchanged envelope rejects the
+    // former whole-transcript serialization instead of merely passing noise.
+    const sourceValue=[input];
+    const anchorSource=bulkControl?JSON.stringify(sourceValue):sourceValue;
+    const atWriter=process.memoryUsage();
+    const written=await store.writeRunResource({conversationId:'anchor-case',kind:'text',mimeType:'application/json',name:'anchor-'+round,
+      data:typeof anchorSource==='string'?{text:anchorSource}:{json:anchorSource},producedBy:{source:'compaction-artifact',artifactId:'anchor-'+round}});
+    const afterWriter=process.memoryUsage();
+    if('skipped' in written)throw new Error('Anchor unexpectedly refused');
+    if(hash(input.content)!==sourceHash)throw new Error('Canonical history changed');
     const filename=path.join(evidence,'probe-resources','anchor-case',written.id+'.dat');
     const persisted=createHash('sha256');
     for await(const chunk of fs.createReadStream(filename))persisted.update(chunk);
@@ -69,9 +60,9 @@ const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
       writerEntryHeapGrowth:atWriter.heapUsed-before.heapUsed,writerExitHeapGrowth:afterWriter.heapUsed-before.heapUsed,
       writerExitExternalGrowth:afterWriter.external-before.external});
   }
-  const report={utc:new Date().toISOString(),complete:true,revision:process.env.FLUJO_TEST_REVISION,provenance:api.provenance,
+  const report={utc:new Date().toISOString(),complete:true,revision:process.env.FLUJO_TEST_REVISION,
     samples,withinEnvelope:samples.every(s=>s.writerEntryHeapGrowth<16*1024*1024&&s.writerExitHeapGrowth<16*1024*1024&&s.writerExitExternalGrowth<8*1024*1024),
-    providerCalls:0,summaryDependency:'Injected deterministic summary; actual resource store and files, no provider or fidelity claim',forcedGc:'Before/after diagnostic samples only'};
+    providerCalls:0,summaryDependency:'Actual resource store and files, no provider or fidelity claim',forcedGc:'Before/after diagnostic samples only'};
   fs.writeFileSync(process.argv[3],JSON.stringify(report,null,2));
   console.log(JSON.stringify({complete:true,withinEnvelope:report.withinEnvelope,samples:samples.map(s=>({round:s.round,writerEntryHeapGrowth:s.writerEntryHeapGrowth,writerExitHeapGrowth:s.writerExitHeapGrowth,writerExitExternalGrowth:s.writerExitExternalGrowth,elapsedMs:s.elapsedMs,size:s.size}))}));
   if(!report.withinEnvelope)process.exitCode=1;
