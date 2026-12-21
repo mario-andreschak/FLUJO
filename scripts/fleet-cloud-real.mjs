@@ -13,7 +13,7 @@
 //
 //   node scripts/fleet-cloud-real.mjs run --out <folder> --seed-from <FLUJO data folder> --runpod-key-file <file>
 //        --claude <model id> --agy <model id> --codex <model id> [--max-runpod-usd 1.5] [--max-modal-usd 2]
-//        [--work-minutes 120] [--image-wait-minutes 0] [--runpod-size gpu]
+//        [--work-minutes 120] [--image-wait-minutes 0] [--runpod-size gpu] [--capacity-wait-minutes 30]
 //   node scripts/fleet-cloud-real.mjs start-l|machines|prepare|work|teams-api|proof|cleanup|status --out <folder> [same options]
 //
 // `run` does start-l (free: L, its agent and the accounts), machines (only once the image exists), work (agy), teams-api only when agy started no team, proof, and cleanup at the end whatever
@@ -61,6 +61,7 @@ runs real AI models (agy with a Gemini key, Claude, Codex) on them. Opt-in only;
   --work-minutes N        stop following the teams after this long (default 120)
   --image-wait-minutes N  wait this long for the image ghcr.io/${IMAGE_REPO}:${VERSION} to appear (default 0)
   --runpod-size ID        Fleet size of the RunPod machine (default gpu, an RTX 2000 Ada; another size only when RunPod has none)
+  --capacity-wait-minutes N  ask again every 2 minutes while a provider has no free machine of the size (default 30)
   --fallback-driver claude  when agy starts no team, give the same chat to the built-in agent on the --claude model
 
 Cleanup (also "run" after a failure): both machines sleep, then are deleted through Fleet; RunPod and Modal are
@@ -410,22 +411,37 @@ async function makeMachines(check, options) {
     ];
     state.creations = state.creations ?? {};
     const createStarted = Date.now();
-    for (const { key, body } of wanted) {
-      if (state.creations[key]?.creationId) continue;
+    const ask = async ({ key, body }) => {
       const made = await call(port, '/api/fleet/machines', { method: 'POST', body, timeoutMs: 120_000 });
       await check.result(`Fleet starts making ${body.name}`, made.status === 202 && made.json?.creationId, made.status === 202 ? made.json.creationId : problemText(made));
-      state.creations[key] = { creationId: made.json?.creationId, name: body.name, startedAt: new Date().toISOString() };
+      state.creations[key] = { ...state.creations[key], creationId: made.json?.creationId, name: body.name, startedAt: new Date().toISOString(), retryAt: undefined };
       await check.save();
+    };
+    for (const entry of wanted) {
+      if (state.creations[entry.key]?.creationId) continue;
+      await ask(entry);
     }
-    const deadline = Date.now() + 40 * 60_000;
+    const capacityUntil = Date.now() + Number(options['capacity-wait-minutes'] ?? 30) * 60_000;
+    const deadline = Date.now() + 40 * 60_000 + Number(options['capacity-wait-minutes'] ?? 30) * 60_000;
     const open = new Set(Object.keys(state.creations).filter((key) => state.creations[key].creationId && !state.creations[key].final));
     while (open.size && Date.now() < deadline) {
       await pause(10_000);
+      for (const entry of wanted) {
+        if (open.has(entry.key) && state.creations[entry.key].retryAt && Date.now() >= state.creations[entry.key].retryAt) await ask(entry);
+      }
       const creations = (await call(port, '/api/fleet/machines').catch(() => ({ json: undefined }))).json?.creations ?? [];
       for (const key of [...open]) {
         const view = creations.find((creation) => creation.creationId === state.creations[key].creationId);
         if (!view) continue;
         state.creations[key].view = view;
+        if (['failed', 'cleaned-up'].includes(view.state) && view.problem?.code === 'PROVIDER_NO_CAPACITY' && Date.now() < capacityUntil) {
+          state.creations[key].noCapacity = (state.creations[key].noCapacity ?? 0) + 1;
+          state.creations[key].retryAt = Date.now() + 120_000;
+          state.creations[key].creationId = undefined;
+          await check.log(`${state.creations[key].name}: no free machine of this size (${state.creations[key].noCapacity}x: ${view.problem.detail ?? view.problem.message}); asking again in 2 minutes`);
+          await check.save();
+          continue;
+        }
         if (['done', 'failed', 'cleaned-up'].includes(view.state)) {
           open.delete(key);
           state.creations[key].final = view.state;
