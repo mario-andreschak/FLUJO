@@ -149,7 +149,7 @@ async function desktopProof(browser, a, b) {
     await dialog(page).getByRole('textbox', { name: 'Invite link' }).fill(invite);
     const linkButton = dialog(page).getByRole('button', { name: /^(Yes, they match: link|Link)$/ });
     await linkButton.waitFor({ timeout: WAIT });
-    const preview = await dialog(page).getByRole('button', { name: 'Yes, they match: link' }).count();
+    const preview = await dialog(page).getByRole('button', { name: 'Yes, they match: link' }).waitFor({ timeout: 30_000 }).then(() => true, () => false);
     if (preview) check('A shows B\'s four words before linking', true, 'from the link preview');
     else note('A shows B\'s four words right after linking', 'POST /api/fleet/links/preview is not there yet');
     await dialog(page).getByRole('textbox', { name: 'Name (optional)' }).fill(B_NAME);
