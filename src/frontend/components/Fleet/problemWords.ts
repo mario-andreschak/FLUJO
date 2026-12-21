@@ -35,6 +35,10 @@ export const PROBLEM_KEYS: Record<FleetErrorCode, { message: TranslationKey; act
   LOGIN_NOT_COPYABLE: { message: 'fleet.problemCode.LOGIN_NOT_COPYABLE', action: 'fleet.problemCode.LOGIN_NOT_COPYABLE.action' },
   INVALID_REQUEST: { message: 'fleet.problemCode.INVALID_REQUEST', action: 'fleet.problemCode.INVALID_REQUEST.action' },
   INTERNAL: { message: 'fleet.problemCode.INTERNAL', action: 'fleet.problemCode.INTERNAL.action' },
+  SWARM_NOT_FOUND: { message: 'fleet.problemCode.SWARM_NOT_FOUND', action: 'fleet.problemCode.SWARM_NOT_FOUND.action' },
+  ROUTE_MISMATCH: { message: 'fleet.problemCode.ROUTE_MISMATCH', action: 'fleet.problemCode.ROUTE_MISMATCH.action' },
+  PROGRAM_MISSING: { message: 'fleet.problemCode.PROGRAM_MISSING', action: 'fleet.problemCode.PROGRAM_MISSING.action' },
+  IMAGE_NOT_PUBLISHED: { message: 'fleet.problemCode.IMAGE_NOT_PUBLISHED', action: 'fleet.problemCode.IMAGE_NOT_PUBLISHED.action' },
 };
 
 export interface ProblemWords {

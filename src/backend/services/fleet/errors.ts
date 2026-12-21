@@ -35,6 +35,7 @@ const STATUS: Record<FleetErrorCode, number> = {
   INTERNAL: 500,
   ROUTE_MISMATCH: 502,
   PROGRAM_MISSING: 424,
+  IMAGE_NOT_PUBLISHED: 424,
 };
 
 export function fleetProblem(

@@ -79,7 +79,8 @@ export type FleetErrorCode =
   | 'INVALID_REQUEST'
   | 'INTERNAL'
   | 'ROUTE_MISMATCH'
-  | 'PROGRAM_MISSING';
+  | 'PROGRAM_MISSING'
+  | 'IMAGE_NOT_PUBLISHED';
 
 /** Every fleet failure. `message` is for the person; `detail` keeps the provider's or peer's own words. */
 export interface FleetProblem {
@@ -607,7 +608,9 @@ export type FleetMachineAction =
   | { action: 'restart' }
   | { action: 'resize'; size: FleetMachineSize }
   | { action: 'set-power'; power: FleetPowerMode; idleMinutes?: number }
-  | { action: 'delete' };
+  | { action: 'delete' }
+  /** Restart the machine on this FLUJO's own version (the official image of the version running here). */
+  | { action: 'update' };
 
 /** `POST /api/fleet/machines/[machineId]/open` body: the page to show first (default `/`), e.g. `/chat?conversation=<id>`. */
 export interface FleetOpenRequest {

@@ -702,8 +702,8 @@ export async function describeManaged(link: FleetLinkRecord): Promise<{ state?: 
 /** Wake, sleep, restart, resize, change the power mode, or delete a machine Fleet made. */
 export async function machineAction(machineId: string, action: FleetMachineAction): Promise<FleetMachineActionResult> {
   const kind = action && typeof action === 'object' ? action.action : undefined;
-  if (!['wake', 'sleep', 'restart', 'resize', 'set-power', 'delete'].includes(String(kind))) {
-    throw FleetError.of('INVALID_REQUEST', 'Pick wake, sleep, restart, resize, set-power or delete.');
+  if (!['wake', 'sleep', 'restart', 'update', 'resize', 'set-power', 'delete'].includes(String(kind))) {
+    throw FleetError.of('INVALID_REQUEST', 'Pick wake, sleep, restart, update, resize, set-power or delete.');
   }
   const link = await managedLink(machineId);
   const adapter = adapterFor(link.managed.provider);
@@ -725,7 +725,8 @@ export async function machineAction(machineId: string, action: FleetMachineActio
         recordFleetEvent({ kind: 'machine.state', machineId, text: `"${link.card.name}" is asleep.` });
         return { machineId, state: 'sleeping' };
       }
-      case 'restart': {
+      case 'restart':
+      case 'update': {
         const change = await adapter.restart(account, link.managed, await runtimeFor(machineId, link.managed, signal), { signal, journal });
         await finish();
         await applyChange(machineId, change);
