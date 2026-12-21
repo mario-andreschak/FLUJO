@@ -196,12 +196,13 @@ export function effectiveInputBudget(
  * is needed.
  *
  * SAFETY NET ONLY as of the prefix-cache work: ProcessNode.prep now arms
- * read_resource up front for any step that could ever mint a run-resource URI
- * (MCP tools present, write_resource offered, resource nodes wired, native
- * resources exposed), so by the time compaction can produce a marker the tool
- * is already in the block and this is a no-op. It stays as a backstop for
- * non-ProcessNode callers and for conversations resumed from before that
- * change — but note that when it DOES fire it reshapes the tool block
+ * read_resource and list_mcp_resources up front for any step that could ever
+ * mint a run-resource URI (MCP tools present, write_resource offered, resource
+ * nodes wired, native resources exposed, or a saved conversation, whose
+ * context fold stores an archive), so by the time compaction can produce a
+ * marker the tool is already in the block and this is a no-op. It stays as a
+ * backstop for non-ProcessNode callers and for runs with no saved
+ * conversation — but note that when it DOES fire it reshapes the tool block
  * mid-conversation and costs a full prefix-cache miss on that turn.
  */
 export function ensureReadResourceArmed(
