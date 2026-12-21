@@ -1,0 +1,287 @@
+// A whole fleet for page tests and screenshots: seven machines across every kind of place, three swarms,
+// sleeping and failed machines, an account the provider refused and a cloud machine being set up.
+// Only erasable TypeScript here, so the screenshot script can load it with plain Node.
+import type {
+  FleetControlState,
+  FleetEvent,
+  FleetInvite,
+  FleetLinkPreview,
+  FleetMachineControl,
+  FleetMachineView,
+  FleetOverview,
+  FleetProblem,
+  FleetProviderAccountView,
+  FleetRemoteResources,
+  FleetScope,
+  FleetSwarmSummary,
+} from '@/shared/types/fleet';
+import type { CreationStep, LinkAnswer, MachinesInfo, ModalProfileOffer, StepEvent } from '@/frontend/components/Fleet/routeShapes';
+
+const IMAGE = 'ghcr.io/mario-andreschak/flujo:3.51.0';
+const ALL_SCOPES: FleetScope[] = ['read', 'chat', 'models', 'tools', 'manage', 'operate', 'logins', 'impersonate'];
+const CONTROLS: FleetMachineControl[] = ['open', 'wake', 'sleep', 'restart', 'resize', 'set-power', 'copy', 'rename', 'unlink', 'delete'];
+
+function controls(overrides: Partial<Record<FleetMachineControl, FleetControlState>> = {}): Record<FleetMachineControl, FleetControlState> {
+  const all = Object.fromEntries(CONTROLS.map((name) => [name, { available: true }])) as Record<FleetMachineControl, FleetControlState>;
+  return { ...all, ...overrides };
+}
+
+const notManaged = { available: false, why: 'This machine was started by hand, so FLUJO can’t change its size or power.' };
+
+function base64Url(text: string): string {
+  return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+export const FIXTURE_INVITE_PAYLOAD = { address: 'https://studio.example.test:4200', machineId: 'm-studio', code: 'k7Qm2xPz9vLr' };
+export const FIXTURE_INVITE_LINK = `flujo-fleet:1:${base64Url(JSON.stringify(FIXTURE_INVITE_PAYLOAD))}`;
+
+export interface FleetFixture {
+  overview: FleetOverview;
+  emptyOverview: FleetOverview;
+  accounts: FleetProviderAccountView[];
+  machinesInfo: MachinesInfo;
+  resources: FleetRemoteResources;
+  invite: FleetInvite;
+  linkPreview: FleetLinkPreview;
+  linkAnswer: LinkAnswer;
+  modalProfile: ModalProfileOffer;
+  runpodRefusal: FleetProblem;
+  /** The `machine.step` events of a creation, up to (and including) `upTo`. */
+  createSteps: (creationId: string, upTo: CreationStep) => StepEvent[];
+  linkedMachine: FleetMachineView;
+}
+
+export function fleetFixture(now = Date.now()): FleetFixture {
+  const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+  const later = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
+
+  const runpodBalance: FleetProblem = {
+    code: 'PROVIDER_BALANCE_LOW',
+    message: 'RunPod GPU can’t start: the RunPod balance is too low.',
+    detail: 'RunPod answered 402: {"error":"Insufficient balance to start pod. Current balance: $0.12, needed: $0.79/hr"}',
+    action: 'Add credit in RunPod, then press Wake up.',
+    href: 'https://www.console.runpod.io/user/billing',
+    at: ago(7),
+  };
+  const runpodRefusal: FleetProblem = {
+    code: 'PROVIDER_AUTH_REJECTED',
+    message: 'RunPod refused this key.',
+    detail: 'RunPod answered 401: {"errors":[{"message":"Unauthorized: invalid API key"}]}',
+    action: 'Make a new key with Read/Write access in RunPod and link it again.',
+    href: 'https://www.console.runpod.io/user/settings',
+    at: ago(42),
+  };
+
+  const thisMachine: FleetMachineView = {
+    machineId: 'm-studio',
+    name: 'Studio PC',
+    kind: 'desktop',
+    isThis: true,
+    state: 'online',
+    route: 'local',
+    flujoVersion: '3.51.0',
+    platform: 'Windows 11',
+    lastSeenAt: ago(0),
+    scopesGranted: ALL_SCOPES,
+    scopesHeld: ALL_SCOPES,
+    resources: { models: 9, agents: 14, tools: 11, chats: 236, runningChats: 1, personas: 4, swarms: 1 },
+    swarms: [],
+    controls: controls({ rename: { available: true }, open: { available: false, why: 'You are already using this FLUJO.' } }),
+    fingerprint: 'amber orbit falcon meadow',
+  };
+
+  const laptop: FleetMachineView = {
+    machineId: 'm-laptop', name: 'Travel laptop', kind: 'desktop', isThis: false, state: 'online', route: 'direct',
+    flujoVersion: '3.51.0', platform: 'macOS 16', lastSeenAt: ago(1), scopesGranted: ALL_SCOPES, scopesHeld: ALL_SCOPES,
+    resources: { models: 5, agents: 6, tools: 7, chats: 88, runningChats: 1, personas: 2, swarms: 1 }, swarms: [],
+    controls: controls({ resize: notManaged, 'set-power': notManaged, wake: { available: false, why: 'It is already awake.' }, delete: { available: false, why: 'FLUJO can only delete machines it started. Unlink it instead.' } }),
+    fingerprint: 'cedar lantern quartz river',
+  };
+  const homeServer: FleetMachineView = {
+    machineId: 'm-home', name: 'Home server', kind: 'server', isThis: false, state: 'online', route: 'reverse',
+    flujoVersion: '3.50.3', platform: 'Ubuntu 26.04', lastSeenAt: ago(2), scopesGranted: ['read', 'chat', 'models', 'tools', 'operate'], scopesHeld: ALL_SCOPES,
+    resources: { models: 3, agents: 4, tools: 5, chats: 12, runningChats: 0, personas: 0, swarms: 1 }, swarms: [],
+    controls: controls({ resize: notManaged, 'set-power': notManaged, delete: { available: false, why: 'FLUJO can only delete machines it started. Unlink it instead.' } }),
+    fingerprint: 'harbor pepper willow comet',
+  };
+  const docker: FleetMachineView = {
+    machineId: 'm-docker', name: 'Docker sandbox', kind: 'docker', isThis: false, state: 'online', route: 'direct',
+    flujoVersion: '3.51.0', platform: 'Linux (container)', lastSeenAt: ago(0), scopesGranted: ALL_SCOPES, scopesHeld: ALL_SCOPES,
+    managed: { provider: 'docker', accountId: 'acc-docker', providerMachineId: '4f2a9c1e', size: { cpus: 2, memoryGb: 4, diskGb: 20 }, power: 'sleep-when-idle', idleMinutes: 30, image: IMAGE, createdAt: ago(60 * 24 * 3) },
+    resources: { models: 2, agents: 3, tools: 4, chats: 5, runningChats: 1, personas: 0, swarms: 0 }, swarms: [],
+    controls: controls(), fingerprint: 'pebble violet thunder maple',
+  };
+  const modal: FleetMachineView = {
+    machineId: 'm-modal', name: 'Modal worker', kind: 'modal', isThis: false, state: 'sleeping', route: 'direct',
+    flujoVersion: '3.51.0', platform: 'Linux (Modal sandbox)', lastSeenAt: ago(95), scopesGranted: ALL_SCOPES, scopesHeld: ALL_SCOPES,
+    managed: { provider: 'modal', accountId: 'acc-modal', providerMachineId: 'sb-7Hq2', region: 'us-east', size: { cpus: 4, memoryGb: 8, diskGb: 40 }, power: 'sleep-when-idle', idleMinutes: 15, image: IMAGE, createdAt: ago(60 * 24 * 3) },
+    cost: { perHourUsd: 0.19, sleepingPerMonthUsd: 0.4 },
+    resources: { models: 4, agents: 5, tools: 6, chats: 21, runningChats: 0, personas: 1, swarms: 0 }, swarms: [],
+    controls: controls({ sleep: { available: false, why: 'It is already asleep.' }, restart: { available: false, why: 'Wake it up first.' } }),
+    fingerprint: 'tundra saffron beacon otter',
+  };
+  const runpod: FleetMachineView = {
+    machineId: 'm-runpod', name: 'RunPod GPU', kind: 'runpod', isThis: false, state: 'failed', route: 'none',
+    flujoVersion: '3.50.3', platform: 'Linux (RunPod pod)', lastSeenAt: ago(180), scopesGranted: ALL_SCOPES, scopesHeld: ALL_SCOPES,
+    managed: { provider: 'runpod', accountId: 'acc-runpod', providerMachineId: 'pod-x81', region: 'EU-RO-1', size: { cpus: 8, memoryGb: 32, diskGb: 80, gpu: 'NVIDIA RTX A5000' }, power: 'sleep-when-idle', idleMinutes: 20, image: IMAGE, createdAt: ago(60 * 24 * 3) },
+    cost: { perHourUsd: 0.79, sleepingPerMonthUsd: 5.6, note: 'Storage is billed while it is stopped.' },
+    swarms: [],
+    controls: controls({ open: { available: false, why: 'It isn’t running. Fix the problem above, then wake it up.' }, sleep: { available: false, why: 'It isn’t running.' }, copy: { available: false, why: 'It isn’t running.' } }),
+    problem: runpodBalance,
+    fingerprint: 'ember glacier sparrow velvet',
+  };
+  const flyEdge: FleetMachineView = {
+    machineId: 'm-fly-edge', name: 'Fly edge', kind: 'fly', isThis: false, state: 'online', route: 'relay',
+    flujoVersion: '3.51.0', platform: 'Linux (Fly Machine)', lastSeenAt: ago(0), scopesGranted: ALL_SCOPES, scopesHeld: ALL_SCOPES,
+    managed: { provider: 'fly', accountId: 'acc-fly', providerMachineId: 'e2865013', region: 'fra', size: { cpus: 2, memoryGb: 2, diskGb: 10 }, power: 'always-on', idleMinutes: 0, image: IMAGE, createdAt: ago(60 * 24 * 9) },
+    cost: { perHourUsd: 0.016, sleepingPerMonthUsd: 1.5 },
+    resources: { models: 2, agents: 2, tools: 3, chats: 9, runningChats: 0, personas: 0, swarms: 0 }, swarms: [],
+    controls: controls({ wake: { available: false, why: 'It is already awake.' } }), fingerprint: 'mosaic juniper harvest lagoon',
+  };
+  const flyBackup: FleetMachineView = {
+    machineId: 'm-fly-backup', name: 'Fly backup', kind: 'fly', isThis: false, state: 'sleeping', route: 'direct',
+    flujoVersion: '3.50.3', platform: 'Linux (Fly Machine)', lastSeenAt: ago(60 * 26), scopesGranted: ['read', 'chat'], scopesHeld: ALL_SCOPES,
+    managed: { provider: 'fly', accountId: 'acc-fly', providerMachineId: '9185e7b', region: 'ams', size: { cpus: 1, memoryGb: 1, diskGb: 5 }, power: 'sleep-when-idle', idleMinutes: 10, image: IMAGE, createdAt: ago(60 * 24 * 3) },
+    cost: { perHourUsd: 0.008, sleepingPerMonthUsd: 0.75 },
+    swarms: [], controls: controls({ sleep: { available: false, why: 'It is already asleep.' } }), fingerprint: 'nectar summit falcon tidal',
+  };
+
+  const swarms: FleetSwarmSummary[] = [
+    {
+      swarmId: 'team-relaunch', kind: 'ultrateam', machineId: 'm-studio', title: 'Website relaunch', status: 'running', conversationId: 'conv-relaunch',
+      tasks: { open: 6, working: 3, review: 2, done: 11 },
+      members: [
+        { name: 'Ada', role: 'lead', state: 'working', model: 'Claude Opus', effort: 'high', currentTask: 'Plan the new landing page sections' },
+        { name: 'Grace', role: 'builder', state: 'working', model: 'GPT 6.1', effort: 'high', machineId: 'm-laptop', currentTask: 'Build the pricing table' },
+        { name: 'Linus', role: 'builder', state: 'waiting', model: 'Qwen 3.5 Coder', machineId: 'm-docker' },
+        { name: 'Margaret', role: 'reviewer', state: 'idle', model: 'Claude Sonnet' },
+        { name: 'Alan', role: 'tester', state: 'working', model: 'GPT 6.1', effort: 'medium', machineId: 'm-fly-edge', currentTask: 'Check the signup form on a phone' },
+      ],
+    },
+    {
+      swarmId: 'fleet-nightly', kind: 'factory-fleet', machineId: 'm-home', title: 'Nightly checks', status: 'running',
+      tasks: { open: 14, working: 4, review: 1, done: 40 },
+      members: [
+        { name: 'Operator', role: 'operator', state: 'working', model: 'Claude Sonnet', currentTask: 'Hand out tonight’s checks' },
+        { name: 'Scout 1', role: 'scout', state: 'working', model: 'Haiku', currentTask: 'Read new issues' },
+        { name: 'Scout 2', role: 'scout', state: 'idle', model: 'Haiku' },
+        { name: 'Builder 1', role: 'builder', state: 'working', model: 'GPT 6.1', currentTask: 'Fix flaky test in chat export' },
+        { name: 'Builder 2', role: 'builder', state: 'waiting', model: 'GPT 6.1' },
+        { name: 'Builder 3', role: 'builder', state: 'paused', model: 'Qwen 3.5 Coder' },
+        { name: 'Reviewer', role: 'reviewer', state: 'working', model: 'Claude Opus', currentTask: 'Review #1897' },
+        { name: 'Archivist', role: 'archivist', state: 'done', model: 'Haiku' },
+      ],
+    },
+    {
+      swarmId: 'team-docs', kind: 'ultrateam', machineId: 'm-laptop', title: 'Docs translation', status: 'paused', conversationId: 'conv-docs',
+      tasks: { open: 3, working: 0, review: 1, done: 5 },
+      members: [
+        { name: 'Babel', role: 'lead', state: 'paused', model: 'Claude Sonnet' },
+        { name: 'Lingua', role: 'translator', state: 'failed', model: 'GPT 6.1', machineId: 'm-fly-edge', lastError: 'The model provider stopped answering after 3 tries (rate limit).' },
+        { name: 'Proof', role: 'reviewer', state: 'idle', model: 'Haiku' },
+      ],
+    },
+  ];
+
+  const accounts: FleetProviderAccountView[] = [
+    { accountId: 'acc-docker', provider: 'docker', label: 'Docker on this PC', status: 'linked', identity: 'Docker Desktop 4.52', checkedAt: ago(3) },
+    { accountId: 'acc-modal', provider: 'modal', label: 'Modal', status: 'linked', identity: 'workspace studio-lab', balanceUsd: 23.4, checkedAt: ago(12) },
+    { accountId: 'acc-runpod', provider: 'runpod', label: 'RunPod', status: 'invalid', checkedAt: ago(42), problem: runpodRefusal },
+    { accountId: 'acc-fly', provider: 'fly', label: 'Fly.io personal', status: 'linked', identity: 'personal org', checkedAt: ago(30) },
+  ];
+
+  const events: FleetEvent[] = [
+    { id: 'e1', at: ago(180), machineId: 'm-runpod', kind: 'machine.state', text: 'RunPod GPU stopped.' },
+    { id: 'e2', at: ago(95), machineId: 'm-modal', kind: 'machine.state', text: 'Modal worker went to sleep after 15 quiet minutes.' },
+    { id: 'e3', at: ago(52), machineId: 'm-fly-edge', kind: 'machine.linked', text: 'Fly edge joined the fleet.' },
+    { id: 'e4', at: ago(31), machineId: 'm-laptop', kind: 'copy', text: 'Copied 3 AI models and 2 tool servers.' },
+    { id: 'e5', at: ago(18), machineId: 'm-home', kind: 'swarm', swarmId: 'fleet-nightly', text: 'Nightly checks started 4 tasks.' },
+    { id: 'e6', at: ago(7), machineId: 'm-runpod', kind: 'problem', text: 'RunPod GPU couldn’t start: the balance is too low.', problem: runpodBalance },
+    { id: 'e7', at: ago(2), machineId: 'm-laptop', kind: 'swarm', swarmId: 'team-docs', text: 'Docs translation was paused.' },
+    { id: 'e8', at: ago(1), machineId: 'm-studio', toMachineId: 'm-laptop', kind: 'rpc', text: 'Chat turn on Travel laptop.' },
+  ];
+
+  const machines = [laptop, homeServer, docker, modal, runpod, flyEdge, flyBackup];
+  const overview: FleetOverview = { thisMachine, machines, accounts, swarms, events };
+  const emptyOverview: FleetOverview = { thisMachine: { ...thisMachine, resources: { models: 9, agents: 14, tools: 11, chats: 236, runningChats: 1, personas: 4, swarms: 0 } }, machines: [], accounts: [], swarms: [], events: [] };
+
+  const machinesInfo: MachinesInfo = {
+    creations: [],
+    sizes: {
+      docker: [
+        { id: 'small', size: { cpus: 2, memoryGb: 4, diskGb: 20 }, providerType: 'container', cost: { perHourUsd: 0, note: 'Runs on this computer.' } },
+        { id: 'medium', size: { cpus: 4, memoryGb: 8, diskGb: 40 }, providerType: 'container', cost: { perHourUsd: 0, note: 'Runs on this computer.' } },
+      ],
+      modal: [
+        { id: 'small', size: { cpus: 2, memoryGb: 4, diskGb: 20 }, providerType: 'cpu 2 / 4 GiB', cost: { perHourUsd: 0.1, sleepingPerMonthUsd: 0.2 } },
+        { id: 'medium', size: { cpus: 4, memoryGb: 8, diskGb: 40 }, providerType: 'cpu 4 / 8 GiB', cost: { perHourUsd: 0.19, sleepingPerMonthUsd: 0.4 } },
+        { id: 'large', size: { cpus: 8, memoryGb: 32, diskGb: 80, gpu: 'L4' }, providerType: 'L4', cost: { perHourUsd: 0.98, sleepingPerMonthUsd: 0.8 } },
+      ],
+      runpod: [
+        { id: 'small', size: { cpus: 4, memoryGb: 16, diskGb: 40 }, providerType: 'cpu3c-4-8', cost: { perHourUsd: 0.12, sleepingPerMonthUsd: 2.8 } },
+        { id: 'medium', size: { cpus: 8, memoryGb: 32, diskGb: 80, gpu: 'NVIDIA RTX A5000' }, providerType: 'RTX A5000', cost: { perHourUsd: 0.79, sleepingPerMonthUsd: 5.6 } },
+      ],
+      fly: [
+        { id: 'small', size: { cpus: 1, memoryGb: 1, diskGb: 5 }, providerType: 'shared-cpu-1x', cost: { perHourUsd: 0.008, sleepingPerMonthUsd: 0.75 } },
+        { id: 'medium', size: { cpus: 2, memoryGb: 2, diskGb: 10 }, providerType: 'shared-cpu-2x', cost: { perHourUsd: 0.016, sleepingPerMonthUsd: 1.5 } },
+        { id: 'large', size: { cpus: 4, memoryGb: 8, diskGb: 20 }, providerType: 'performance-4x', cost: { perHourUsd: 0.064, sleepingPerMonthUsd: 3 } },
+      ],
+    },
+  };
+
+  const stepTexts: Record<CreationStep, string> = {
+    prepare: 'Checking your Modal account',
+    create: 'Making the sandbox in Modal',
+    boot: 'Waiting for FLUJO 3.51.0 to answer',
+    link: 'Linking with Studio PC',
+    copy: 'Copying 2 AI models',
+    done: '"Modal helper" is ready',
+  };
+  const stepOrder: CreationStep[] = ['prepare', 'create', 'boot', 'link', 'copy', 'done'];
+
+  const resources: FleetRemoteResources = {
+    models: [
+      { id: 'mdl-opus', name: 'Claude Opus', provider: 'anthropic' },
+      { id: 'mdl-gpt', name: 'GPT 6.1', provider: 'openai' },
+      { id: 'mdl-qwen', name: 'Qwen 3.5 Coder (local)', provider: 'ollama' },
+    ],
+    agents: [{ id: 'flow-research', name: 'Research assistant' }, { id: 'flow-review', name: 'Code reviewer' }],
+    tools: [{ name: 'github', tools: 42, status: 'connected' }, { name: 'filesystem', tools: 11, status: 'connected' }, { name: 'browser', tools: 18, status: 'stopped' }],
+    chats: [
+      { id: 'c1', title: 'Pricing table for the new site', updatedAt: ago(3), running: true },
+      { id: 'c2', title: 'Trip planning', updatedAt: ago(60 * 5) },
+    ],
+    personas: [{ id: 'p1', name: 'Travel planner' }],
+  };
+
+  const linkedMachine: FleetMachineView = {
+    ...laptop, machineId: 'm-new', name: 'Office desktop', state: 'online', route: 'direct', lastSeenAt: ago(0), fingerprint: 'cedar lantern quartz river', resources: undefined,
+  };
+
+  return {
+    overview,
+    emptyOverview,
+    accounts,
+    machinesInfo,
+    resources,
+    invite: { code: FIXTURE_INVITE_PAYLOAD.code, inviteLink: FIXTURE_INVITE_LINK, fingerprint: 'cedar lantern quartz river', expiresAt: later(10) },
+    linkPreview: { machineId: 'm-new', fingerprint: 'cedar lantern quartz river', name: 'Office desktop', kind: 'desktop', flujoVersion: '3.51.0' },
+    linkAnswer: {
+      link: { machineId: linkedMachine.machineId, card: { name: linkedMachine.name } },
+      fingerprint: 'amber falcon meadow orbit',
+      inviteFingerprint: 'cedar lantern quartz river',
+    },
+    modalProfile: { available: true, source: 'profile', profile: 'studio-lab', workspace: 'studio-lab' },
+    runpodRefusal,
+    linkedMachine,
+    createSteps: (creationId: string, upTo: CreationStep) => stepOrder.slice(0, stepOrder.indexOf(upTo) + 1).map((step, index) => ({
+      id: `${creationId}-${index}`,
+      at: ago(0),
+      kind: 'machine.step',
+      creationId,
+      step,
+      text: stepTexts[step],
+      ...(step === 'done' ? { machineId: linkedMachine.machineId } : {}),
+    })),
+  };
+}
