@@ -164,7 +164,6 @@ export const fleetMessageRows = {
   'fleet.panel.waking': ['{name} is waking up.', '{name} se está despertando.', '{name} wacht auf.', '{name} se réveille.', '{name} si sta svegliando.', '{name} está acordando.', '{name} 正在唤醒。'],
   'fleet.panel.sleeping': ['{name} is going to sleep.', '{name} se va a dormir.', '{name} legt sich schlafen.', '{name} se met en veille.', '{name} va in pausa.', '{name} vai dormir.', '{name} 正在进入休眠。'],
   'fleet.panel.restarting': ['{name} is restarting.', '{name} se está reiniciando.', '{name} startet neu.', '{name} redémarre.', '{name} si sta riavviando.', '{name} está reiniciando.', '{name} 正在重启。'],
-  'fleet.panel.updated': ['{name} now runs the same FLUJO version as this one. Its data stayed.', '{name} ahora usa la misma versión de FLUJO que este. Sus datos se mantienen.', '{name} läuft jetzt mit derselben FLUJO-Version wie dieses. Seine Daten sind geblieben.', '{name} utilise maintenant la même version de FLUJO que celui-ci. Ses données sont conservées.', '{name} ora usa la stessa versione di FLUJO di questo. I suoi dati sono rimasti.', '{name} agora usa a mesma versão do FLUJO que este. Os dados dela continuam lá.', '{name} 现在运行与这里相同的 FLUJO 版本，数据都还在。'],
 
   'fleet.resources.title': ['What it has', 'Lo que tiene', 'Was es hat', 'Ce qu’il contient', 'Cosa contiene', 'O que ela tem', '它拥有的内容'],
   'fleet.resources.models': ['AI models', 'Modelos de IA', 'KI-Modelle', 'Modèles d’IA', 'Modelli di IA', 'Modelos de IA', 'AI 模型'],
@@ -302,6 +301,7 @@ export const fleetMessageRows = {
   'fleet.size.small': ['Small', 'Pequeña', 'Klein', 'Petite', 'Piccola', 'Pequena', '小'],
   'fleet.size.medium': ['Medium', 'Mediana', 'Mittel', 'Moyenne', 'Media', 'Média', '中'],
   'fleet.size.large': ['Large', 'Grande', 'Groß', 'Grande', 'Grande', 'Grande', '大'],
+  'fleet.size.withGpu': ['With a GPU', 'Con GPU', 'Mit GPU', 'Avec GPU', 'Con GPU', 'Com GPU', '带 GPU'],
   'fleet.cost.perHour': ['about {amount} per hour while running', 'unos {amount} por hora mientras funciona', 'etwa {amount} pro Stunde im Betrieb', 'environ {amount} par heure en marche', 'circa {amount} all’ora quando è accesa', 'cerca de {amount} por hora ligada', '运行时约每小时 {amount}'],
   'fleet.cost.sleepingPerMonth': ['about {amount} per month while asleep', 'unos {amount} al mes mientras duerme', 'etwa {amount} pro Monat im Schlaf', 'environ {amount} par mois en veille', 'circa {amount} al mese in pausa', 'cerca de {amount} por mês dormindo', '休眠时约每月 {amount}'],
   'fleet.time.never': ['never', 'nunca', 'nie', 'jamais', 'mai', 'nunca', '从未'],

@@ -1,5 +1,5 @@
 import type { ModalClient, Sandbox, SandboxCreateParams } from 'modal';
-import type { FleetCostHint, FleetMachineSize, FleetPowerMode, FleetProviderMachineRef, FleetSizePreset } from '@/shared/types/fleet';
+import type { FleetCostHint, FleetMachineSize, FleetPowerMode, FleetProviderMachineRef, FleetCpuSizePresetId, FleetSizePreset } from '@/shared/types/fleet';
 import { FleetError, isFleetError } from '../errors';
 import { HOURS_PER_MONTH, type FleetProviderAdapter, type ProviderAccount, type ProviderCallOptions, type ProviderChange, type ProviderMachine, type ProviderRuntime } from './types';
 
@@ -67,7 +67,7 @@ function costOf(size: FleetMachineSize, power: FleetPowerMode): FleetCostHint {
   };
 }
 
-const PRESET_SIZES: Record<FleetSizePreset['id'], FleetMachineSize> = {
+const PRESET_SIZES: Record<FleetCpuSizePresetId, FleetMachineSize> = {
   small: { cpus: 2, memoryGb: 2, diskGb: 20 },
   medium: { cpus: 4, memoryGb: 4, diskGb: 20 },
   large: { cpus: 8, memoryGb: 8, diskGb: 40 },
@@ -228,7 +228,7 @@ export const modalAdapter: FleetProviderAdapter = {
   },
 
   sizes() {
-    return (Object.keys(PRESET_SIZES) as FleetSizePreset['id'][]).map((id) => {
+    return (Object.keys(PRESET_SIZES) as FleetCpuSizePresetId[]).map((id) => {
       const size = PRESET_SIZES[id];
       const limits = resources(size);
       return { id, size, providerType: `Sandbox, ${limits.cpu} to ${limits.cpuLimit} cores, ${size.memoryGb} GB`, cost: costOf(size, 'sleep-when-idle') };

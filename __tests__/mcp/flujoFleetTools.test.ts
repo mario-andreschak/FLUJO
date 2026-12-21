@@ -3,9 +3,15 @@
  * finds a machine by name or id, and every failure comes back as readable text with what to do.
  */
 import {
-  FLEET_TOOL_NAMES, callFleetTool, fleetToolDefinitions, isFleetTool,
+  FLEET_TOOL_NAMES, POWER_WAIT_MS, callFleetTool, fleetToolDefinitions, isFleetTool,
 } from '../../mcp-servers/flujo/src/fleetTools';
 import { fleetToolsEnabled, withFleetCaller } from '../../mcp-servers/flujo/src/client';
+import { fleetActionLimitMs } from '@/shared/types/fleet';
+
+it('fleet_power waits longer than FLUJO works on a wake or sleep', () => {
+  expect(POWER_WAIT_MS).toBeGreaterThan(fleetActionLimitMs('wake'));
+  expect(POWER_WAIT_MS).toBeGreaterThan(fleetActionLimitMs('sleep'));
+});
 
 const MACHINE = 'm_abcdefghijklmnopqrstuvwxyz';
 const OTHER = 'm_zyxwvutsrqponmlkjihgfedcba';

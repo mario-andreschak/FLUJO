@@ -71,27 +71,28 @@ const runpodCpu = (id: FleetSizePreset['id'], size: FleetMachineSize, providerTy
   id, size, providerType,
   cost: { perHourUsd, sleepingPerMonthUsd: 0.9, note: RUNPOD_ASLEEP, notes: [{ code: 'asleep-volume', gb: 10 }, { code: 'exact-rate-later' }] },
 });
-/** What RunPod offers, as `runpodAdapter.sizes()` answers (checked by `__tests__/fleet/pageFixtureSizes.test.ts`): CPU sizes only. */
+const RUNPOD_GPU_SIZE: FleetSizePreset = {
+  id: 'gpu', size: { cpus: 2, memoryGb: 8, diskGb: 20, gpu: 'NVIDIA RTX 2000 Ada Generation' }, providerType: 'RTX 2000 Ada',
+  cost: {
+    sleepingPerMonthUsd: 2,
+    note: 'GPU NVIDIA RTX 2000 Ada Generation: RunPod shows the hourly price when the machine is made. While asleep only its 10 GB disk is billed (RunPod charges a stopped machine\'s disk double).',
+    notes: [{ code: 'gpu-price-later', gpu: 'NVIDIA RTX 2000 Ada Generation' }, { code: 'asleep-disk-double', gb: 10 }],
+  },
+};
+/** What RunPod offers, as `runpodAdapter.sizes()` answers (checked by `__tests__/fleet/pageFixtureSizes.test.ts`). */
 export const RUNPOD_SIZES: FleetSizePreset[] = [
   runpodCpu('small', { cpus: 2, memoryGb: 4, diskGb: 20 }, 'cpu3c × 2 vCPU', 0.06),
   runpodCpu('medium', { cpus: 2, memoryGb: 8, diskGb: 20 }, 'cpu3g × 2 vCPU', 0.08),
   runpodCpu('large', { cpus: 4, memoryGb: 16, diskGb: 40 }, 'cpu3g × 4 vCPU', 0.16),
+  RUNPOD_GPU_SIZE,
 ];
-const RUNPOD_GPU_SIZE: FleetSizePreset = {
-  id: 'large', size: { cpus: 8, memoryGb: 32, diskGb: 80, gpu: 'NVIDIA RTX A5000' }, providerType: 'RTX A5000',
-  cost: {
-    sleepingPerMonthUsd: 2,
-    note: 'GPU NVIDIA RTX A5000: RunPod shows the hourly price when the machine is made. While asleep only its 10 GB disk is billed (RunPod charges a stopped machine\'s disk double).',
-    notes: [{ code: 'gpu-price-later', gpu: 'NVIDIA RTX A5000' }, { code: 'asleep-disk-double', gb: 10 }],
-  },
-};
 
 export interface FleetFixture {
   overview: FleetOverview;
   emptyOverview: FleetOverview;
   accounts: FleetProviderAccountView[];
   machinesInfo: FleetMachinesInfo;
-  /** A GPU size RunPod does not offer yet, for the page's storage choice once it does. */
+  /** RunPod's "With a GPU" size, the one that can keep its data on its own disk. */
   runpodGpuSize: FleetSizePreset;
   /** A Modal machine being made, as `GET /api/fleet/machines` lists it while it runs. */
   building: FleetMachineCreationView;

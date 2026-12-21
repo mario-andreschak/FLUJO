@@ -10,6 +10,7 @@ import { DEFAULT_WORKSPACE, runWithWorkspace } from '@/utils/workspace';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
+import { noteDescriptionChanged } from './describeFreshness';
 import { FleetError, fleetProblem, problemFrom } from './errors';
 import { recordFleetEvent } from './events';
 import type { FleetPrincipal } from './internalAuth';
@@ -67,6 +68,7 @@ export async function receiveItems(principal: FleetPrincipal | null, body: unkno
     return out;
   });
   const stored = results.filter(result => result.ok).length;
+  if (stored > 0) noteDescriptionChanged();
   recordFleetEvent({ kind: 'copy', machineId: principal.peerId, text: `Received ${stored} of ${results.length} items from ${from}.` });
   return { results };
 }

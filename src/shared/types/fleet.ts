@@ -966,8 +966,11 @@ export interface FleetRpcReplyChunk {
 
 // ---------- Cloud machines and provider accounts (#1885, #1886) ----------
 
-export type FleetSizePresetId = 'small' | 'medium' | 'large';
-export const FLEET_SIZE_PRESET_IDS: readonly FleetSizePresetId[] = ['small', 'medium', 'large'];
+/** The CPU sizes every provider offers. */
+export type FleetCpuSizePresetId = 'small' | 'medium' | 'large';
+/** `gpu`: a machine with a graphics card (RunPod), which can keep its data on its own disk. */
+export type FleetSizePresetId = FleetCpuSizePresetId | 'gpu';
+export const FLEET_SIZE_PRESET_IDS: readonly FleetSizePresetId[] = ['small', 'medium', 'large', 'gpu'];
 
 /** A size the person can pick for a new cloud machine, with the provider's own machine type and an honest cost hint. */
 export interface FleetSizePreset {

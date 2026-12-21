@@ -1,6 +1,6 @@
 import http from 'node:http';
 import net from 'node:net';
-import type { FleetMachineSize, FleetMachineState, FleetProviderMachineRef, FleetSizePreset } from '@/shared/types/fleet';
+import type { FleetMachineSize, FleetMachineState, FleetProviderMachineRef, FleetCpuSizePresetId, FleetSizePreset } from '@/shared/types/fleet';
 import { FleetError, isFleetError } from '../errors';
 import type { FleetProviderAdapter, ProviderAccount, ProviderCallOptions, ProviderMachine } from './types';
 
@@ -181,7 +181,7 @@ function stateOf(info: ContainerInfo): FleetMachineState {
   }
 }
 
-const PRESET_SIZES: Record<FleetSizePreset['id'], FleetMachineSize> = {
+const PRESET_SIZES: Record<FleetCpuSizePresetId, FleetMachineSize> = {
   small: { cpus: 2, memoryGb: 2, diskGb: 10 },
   medium: { cpus: 2, memoryGb: 4, diskGb: 20 },
   large: { cpus: 4, memoryGb: 8, diskGb: 40 },
@@ -248,7 +248,7 @@ export const dockerAdapter: FleetProviderAdapter = {
   },
 
   sizes() {
-    return (Object.keys(PRESET_SIZES) as FleetSizePreset['id'][]).map((id) => ({
+    return (Object.keys(PRESET_SIZES) as FleetCpuSizePresetId[]).map((id) => ({
       id, size: PRESET_SIZES[id], providerType: `${PRESET_SIZES[id].cpus} CPUs, ${PRESET_SIZES[id].memoryGb} GB`, cost: dockerAdapter.costHint({ size: PRESET_SIZES[id], power: 'always-on' }),
     }));
   },

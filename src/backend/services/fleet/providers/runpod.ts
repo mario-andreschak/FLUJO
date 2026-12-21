@@ -121,11 +121,18 @@ function costOf(size: FleetMachineSize, power: FleetPowerMode, storage: FleetMac
   };
 }
 
+/** The GPU RunPod offers as "With a GPU": its cheapest secure-cloud card (16 GB), which can keep its data on its own disk. */
+export const RUNPOD_GPU = 'NVIDIA RTX 2000 Ada Generation';
+
+/** `gpu` gets at least the 2 vCPUs and 8 GB that RunPod gives every GPU pod. */
 const PRESET_SIZES: Record<FleetSizePreset['id'], FleetMachineSize> = {
   small: { cpus: 2, memoryGb: 4, diskGb: 20 },
   medium: { cpus: 2, memoryGb: 8, diskGb: 20 },
   large: { cpus: 4, memoryGb: 16, diskGb: 40 },
+  gpu: { cpus: 2, memoryGb: 8, diskGb: 20, gpu: RUNPOD_GPU },
 };
+
+const gpuName = (gpu: string) => gpu.replace(/^NVIDIA\s+/, '').replace(/\s+Generation$/, '');
 
 function headers(account: ProviderAccount, extra: Record<string, string> = {}): Record<string, string> {
   const key = account.secret.apiKey?.trim();
@@ -453,6 +460,7 @@ export const runpodAdapter: FleetProviderAdapter = {
   sizes() {
     return (Object.keys(PRESET_SIZES) as FleetSizePreset['id'][]).map((id) => {
       const size = PRESET_SIZES[id];
+      if (size.gpu) return { id, size, providerType: gpuName(size.gpu), cost: costOf(size, 'sleep-when-idle') };
       const [choice] = runpodCpuChoices(size);
       return { id, size, providerType: `${choice.flavor.id} × ${choice.vcpuCount} vCPU`, cost: costOf(size, 'sleep-when-idle') };
     });

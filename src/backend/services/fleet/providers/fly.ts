@@ -1,4 +1,4 @@
-import type { FleetCostHint, FleetMachineSize, FleetMachineState, FleetPowerMode, FleetProviderMachineRef, FleetSizePreset } from '@/shared/types/fleet';
+import type { FleetCostHint, FleetMachineSize, FleetMachineState, FleetPowerMode, FleetProviderMachineRef, FleetCpuSizePresetId, FleetSizePreset } from '@/shared/types/fleet';
 import { FleetError } from '../errors';
 import { HOURS_PER_MONTH, type FleetProviderAdapter, type ProviderAccount, type ProviderCallOptions, type ProviderChange, type ProviderCreateSpec, type ProviderMachine } from './types';
 import { providerHttp, providerWords, type ProviderHttpResponse } from './request';
@@ -24,7 +24,7 @@ const BILLING_PAGE = 'https://fly.io/dashboard/personal/billing';
 const VOLUME_USD_PER_GB_MONTH = 0.15;
 const START_COMMAND = 'chown node:node /data && exec setpriv --reuid=node --regid=node --init-groups /usr/bin/tini -s -- node scripts/launch-next.mjs start -p 4200 -H 0.0.0.0';
 
-const PRESET_SIZES: Record<FleetSizePreset['id'], FleetMachineSize> = {
+const PRESET_SIZES: Record<FleetCpuSizePresetId, FleetMachineSize> = {
   small: { cpus: 1, memoryGb: 2, diskGb: 10 },
   medium: { cpus: 2, memoryGb: 4, diskGb: 20 },
   large: { cpus: 4, memoryGb: 8, diskGb: 40 },
@@ -203,7 +203,7 @@ export const flyAdapter: FleetProviderAdapter = {
   },
 
   sizes() {
-    return (Object.keys(PRESET_SIZES) as FleetSizePreset['id'][]).map((id) => {
+    return (Object.keys(PRESET_SIZES) as FleetCpuSizePresetId[]).map((id) => {
       const size = PRESET_SIZES[id];
       const guest = flyGuest(size);
       return { id, size, providerType: `shared-cpu-${guest.cpus}x, ${guest.memory_mb / 1024} GB`, cost: costOf(size, 'sleep-when-idle') };

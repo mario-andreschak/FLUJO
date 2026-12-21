@@ -43,7 +43,8 @@ export interface FleetMockOptions {
   /** This machine does not let this FLUJO run agents and teams there (no `operate` scope held). */
   withoutOperate?: string;
   /** RunPod also offers a GPU size (it offers CPU sizes only today), so the page asks where its data sleeps. */
-  runpodGpu?: boolean;
+  /** RunPod offers its CPU sizes only, as before it offered "With a GPU". */
+  runpodCpuOnly?: boolean;
   /** Controls the server turns off for a machine, by machine id. */
   controlsOff?: Record<string, Partial<Record<FleetMachineControl, FleetControlState>>>;
 }
@@ -196,8 +197,8 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
     }
     if (path === '/api/fleet/machines' && method === 'GET') {
       if (options.failMachinesInfo) return fleetFailure(500, { code: 'INTERNAL', message: 'The list of cloud machines could not be read.', at: now() });
-      const sizes = options.runpodGpu
-        ? { ...fixture.machinesInfo.sizes, runpod: [...fixture.machinesInfo.sizes.runpod.filter((preset) => preset.id !== fixture.runpodGpuSize.id), fixture.runpodGpuSize] }
+      const sizes = options.runpodCpuOnly
+        ? { ...fixture.machinesInfo.sizes, runpod: fixture.machinesInfo.sizes.runpod.filter((preset) => !preset.size.gpu) }
         : fixture.machinesInfo.sizes;
       const answered = { status: 200, body: { ...fixture.machinesInfo, sizes, creations } };
       advanceCreations();

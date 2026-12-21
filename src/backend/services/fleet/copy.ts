@@ -11,6 +11,7 @@ import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
 import { fleetJson } from './client';
 import { FleetError, fleetProblem, problemFrom } from './errors';
+import { noteDescriptionChanged } from './describeFreshness';
 import { recordFleetEvent } from './events';
 import { getLink } from './links';
 import { shapeFlow, shapeModel, shapeServer } from './copyShape';
@@ -263,6 +264,7 @@ export async function copyToMachine(machineId: string, request: FleetCopyRequest
       const problem = problemFrom(error);
       delivered = items.map(item => failed(item.item, problem, item.neededBy));
     }
+    noteDescriptionChanged(machineId);
   }
   const codex = items.find(item => item.item.kind === 'login' && item.item.id === 'codex');
   if (codex && delivered.some(result => result.ok && result.item.kind === 'login' && result.item.id === 'codex')) {

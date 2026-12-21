@@ -25,6 +25,7 @@ import { isFleetMachineBusy } from '@/shared/types/fleet';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { getThisMachine } from '@/backend/services/fleet/identity';
+import { isDescriptionCurrent, noteDescriptionChanged, startDescribeRead } from '@/backend/services/fleet/describeFreshness';
 import { describeThisMachine, forgetFleetDescriptions } from '@/backend/services/fleet/overview';
 import { runWithWorkspace } from '@/utils/workspace';
 import { makeMachine, removeMachines, SEAL_SECRET, type TestMachine } from './fleetMachines';
@@ -98,4 +99,24 @@ it('is busy while a conversation runs in any workspace, also one the chat list l
   const described = await machine.run(describeThisMachine);
   expect(described.counts.runningChats).toBe(0);
   expect(described.busy).toBe(true);
+});
+
+it('describes itself again once a copy changed what it has, instead of answering from its 15-second memory', async () => {
+  mockSummaries.mockResolvedValue([{ id: 'c1', title: 'Old chat', updatedAt: 1, status: 'completed' }]);
+  expect((await machine.run(describeThisMachine)).resources.chats).toHaveLength(1);
+  mockSummaries.mockResolvedValue([
+    { id: 'c1', title: 'Old chat', updatedAt: 1, status: 'completed' },
+    { id: 'c2', title: 'Copied chat', updatedAt: 2, status: 'completed' },
+  ]);
+  expect((await machine.run(describeThisMachine)).resources.chats).toHaveLength(1);
+  machine.run(() => noteDescriptionChanged());
+  expect((await machine.run(describeThisMachine)).resources.chats).toHaveLength(2);
+});
+
+it('never keeps a read that started before the machine changed', async () => {
+  const before = machine.run(startDescribeRead);
+  machine.run(() => noteDescriptionChanged('m_aaaaaaaaaaaaaaaaaaaaaaaaaa'));
+  expect(machine.run(() => isDescriptionCurrent(before, 'm_aaaaaaaaaaaaaaaaaaaaaaaaaa'))).toBe(false);
+  expect(machine.run(() => isDescriptionCurrent(before, 'm_bbbbbbbbbbbbbbbbbbbbbbbbbb'))).toBe(true);
+  expect(machine.run(() => isDescriptionCurrent(machine.run(startDescribeRead), 'm_aaaaaaaaaaaaaaaaaaaaaaaaaa'))).toBe(true);
 });

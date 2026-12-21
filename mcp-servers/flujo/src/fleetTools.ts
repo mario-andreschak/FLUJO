@@ -155,6 +155,12 @@ function describeProblem(problem: Problem | undefined, fallback: string): string
 
 const DEFAULT_TIMEOUT_MS = 60_000;
 
+/**
+ * How long fleet_power waits for a wake or sleep: FLUJO's own limit for a machine action (the slowest provider start,
+ * 8 minutes, plus 10) and a minute more, so a slow wake is reported by FLUJO, never cut off here.
+ */
+export const POWER_WAIT_MS = 19 * 60_000;
+
 export async function fleetRequest<T>(path: string, init: { method?: string; body?: unknown; timeoutMs?: number } = {}): Promise<T> {
   const controller = new AbortController();
   const timeoutMs = init.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -331,7 +337,7 @@ async function run(name: FleetToolName, args: Record<string, unknown>): Promise<
       const machine = await resolveMachine(args.machine);
       if (args.action !== 'wake' && args.action !== 'sleep') throw new FleetToolError('The action must be wake or sleep.');
       const answer = await fleetRequest<unknown>(`/api/fleet/machines/${machine.machineId}/actions`, {
-        method: 'POST', body: { action: args.action }, timeoutMs: 600_000,
+        method: 'POST', body: { action: args.action }, timeoutMs: POWER_WAIT_MS,
       });
       return text({ machine: machine.name, action: args.action, result: answer });
     }

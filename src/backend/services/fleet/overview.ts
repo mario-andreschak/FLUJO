@@ -10,6 +10,7 @@ import { listAccountViews } from './accounts';
 import { lastIncomingFleetCallAt } from './activity';
 import { fleetJson, fleetReachability } from './client';
 import { FleetError, problemFrom } from './errors';
+import { isDescriptionCurrent, noteDescriptionChanged, startDescribeRead } from './describeFreshness';
 import { recentFleetEvents, recordFleetEvent } from './events';
 import { fingerprint, getThisMachine, isValidCard, thisMachineId } from './identity';
 import { listLinks, updateLink } from './links';
@@ -33,14 +34,16 @@ const ASLEEP: ReadonlySet<FleetMachineState> = new Set(['sleeping', 'stopping', 
 
 interface CachedDescription {
   at: number;
+  /** When the read started (`startDescribeRead`). */
+  tick: number;
   value?: FleetLocalDescription;
   problem?: FleetProblem;
 }
 
 interface OverviewState {
   peers: Map<string, CachedDescription>;
-  inflight: Map<string, Promise<CachedDescription>>;
-  local: Map<string, { at: number; value: Promise<FleetLocalDescription> }>;
+  inflight: Map<string, { tick: number; work: Promise<CachedDescription> }>;
+  local: Map<string, { at: number; tick: number; value: Promise<FleetLocalDescription> }>;
 }
 
 const shared = (): OverviewState => installState<OverviewState>('overview', () => ({ peers: new Map(), inflight: new Map(), local: new Map() }));
@@ -48,8 +51,21 @@ const shared = (): OverviewState => installState<OverviewState>('overview', () =
 /** Forgets cached descriptions (tests, and after a link changes). */
 export function forgetFleetDescriptions(machineId?: string): void {
   const state = shared();
-  if (machineId) state.peers.delete(machineId);
-  else { state.peers.clear(); state.local.clear(); }
+  if (machineId) {
+    state.peers.delete(machineId);
+    noteDescriptionChanged(machineId);
+  } else {
+    state.peers.clear();
+    state.local.clear();
+  }
+}
+
+/** Keeps a read's answer, unless a later read is kept already or the machine changed after this read started. */
+function keepPeerDescription(machineId: string, entry: CachedDescription): void {
+  const state = shared();
+  const kept = state.peers.get(machineId);
+  if ((kept && kept.tick > entry.tick) || !isDescriptionCurrent(entry.tick, machineId)) return;
+  state.peers.set(machineId, entry);
 }
 
 function partProblem(part: string, error: unknown): FleetProblem {
@@ -187,9 +203,10 @@ export async function describeThisMachine(): Promise<FleetLocalDescription> {
   const cache = shared().local;
   const now = Date.now();
   const hit = cache.get(workspace);
-  if (hit && now - hit.at < LOCAL_CACHE_MS) return hit.value;
+  if (hit && now - hit.at < LOCAL_CACHE_MS && isDescriptionCurrent(hit.tick)) return hit.value;
+  const tick = startDescribeRead();
   const value = buildLocalDescription();
-  cache.set(workspace, { at: now, value });
+  cache.set(workspace, { at: now, tick, value });
   value.catch(() => { if (cache.get(workspace)?.value === value) cache.delete(workspace); });
   return value;
 }
@@ -206,34 +223,37 @@ async function refreshCard(link: FleetLinkRecord, signed: SignedFleetMachineCard
 async function describePeer(link: FleetLinkRecord, force = false): Promise<CachedDescription> {
   const state = shared();
   const cached = state.peers.get(link.machineId);
-  if (!force && cached && Date.now() - cached.at < DESCRIBE_CACHE_MS) return cached;
+  if (!force && cached && Date.now() - cached.at < DESCRIBE_CACHE_MS && isDescriptionCurrent(cached.tick, link.machineId)) return cached;
   const running = state.inflight.get(link.machineId);
-  if (running) return running;
+  if (running && isDescriptionCurrent(running.tick, link.machineId)) return running.work;
+  const tick = startDescribeRead();
   const work = (async (): Promise<CachedDescription> => {
     try {
       const value = await fleetJson<FleetLocalDescription>(link.machineId, DESCRIBE_PATH, {
         background: true, timeoutMs: DESCRIBE_TIMEOUT_MS, signal: AbortSignal.timeout(DESCRIBE_TIMEOUT_MS + 2_000),
       });
       await refreshCard(link, value);
-      return { at: Date.now(), value };
+      return { at: Date.now(), tick, value };
     } catch (error) {
-      return { at: Date.now(), value: cached?.value, problem: problemFrom(error) };
+      return { at: Date.now(), tick, value: cached?.value, problem: problemFrom(error) };
     }
   })();
-  state.inflight.set(link.machineId, work);
+  const entry = { tick, work };
+  state.inflight.set(link.machineId, entry);
   try {
     const result = await work;
-    state.peers.set(link.machineId, result);
+    keepPeerDescription(link.machineId, result);
     return result;
   } finally {
-    state.inflight.delete(link.machineId);
+    if (state.inflight.get(link.machineId) === entry) state.inflight.delete(link.machineId);
   }
 }
 
 /** What a linked machine offers (names only), read through the link now. Wakes a sleeping machine. */
 export async function remoteResources(machineId: string): Promise<FleetRemoteResources> {
+  const tick = startDescribeRead();
   const value = await fleetJson<FleetLocalDescription>(machineId, DESCRIBE_PATH, { timeoutMs: DESCRIBE_TIMEOUT_MS * 3 });
-  shared().peers.set(machineId, { at: Date.now(), value });
+  keepPeerDescription(machineId, { at: Date.now(), tick, value });
   return value.resources;
 }
 

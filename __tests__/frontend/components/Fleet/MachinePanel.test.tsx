@@ -10,7 +10,6 @@ import type { FleetActionRunner } from '@/frontend/components/Fleet/useFleetActi
 import type { FleetRequestInit } from '@/frontend/components/Fleet/api';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { translate, type Translator } from '@/frontend/i18n/core';
-import type { TranslationKey } from '@/frontend/i18n/messages';
 import { fleetActionLimitMs, type FleetMachineAction } from '@/shared/types/fleet';
 import { IDS, fleetFixture } from '../../../fixtures/fleet/fleetFixture';
 
@@ -25,6 +24,8 @@ afterEach(() => {
   global.fetch = realFetch;
 });
 
+const NEWER_VERSION = '9.0.0';
+
 function showDockerMachine(run: jest.Mock) {
   const machine = fleetFixture().overview.machines.find((value) => value.machineId === IDS.docker);
   if (!machine) throw new Error('The fixture has no Docker machine.');
@@ -32,20 +33,26 @@ function showDockerMachine(run: jest.Mock) {
   render(
     <ThemeProvider theme={createTheme()}>
       <I18nProvider>
-        <MachinePanel machine={machine} actions={actions} onClose={jest.fn()} onChanged={jest.fn()} onNotice={jest.fn()} onRemoved={jest.fn()} onFlyInto={jest.fn()} />
+        <MachinePanel machine={machine} actions={actions} onClose={jest.fn()} onChanged={jest.fn()} onNotice={jest.fn()} onRemoved={jest.fn()} onFlyInto={jest.fn()} thisVersion={NEWER_VERSION} />
       </I18nProvider>
     </ThemeProvider>,
   );
   return machine;
 }
 
+const pressRestart = () => fireEvent.click(screen.getByRole('button', { name: t('fleet.control.restart') }));
+const pressUpdate = () => {
+  fireEvent.click(screen.getByRole('button', { name: t('fleet.update.button', { version: NEWER_VERSION }) }));
+  fireEvent.click(screen.getByRole('button', { name: t('fleet.update.confirm') }));
+};
+
 it.each([
-  ['update', 'fleet.control.update'],
-  ['restart', 'fleet.control.restart'],
-] as const)('waits for %s as long as FLUJO may work on it', async (action: FleetMachineAction['action'], label: TranslationKey) => {
+  ['update', pressUpdate],
+  ['restart', pressRestart],
+] as const)('waits for %s as long as FLUJO may work on it', async (action: FleetMachineAction['action'], press: () => void) => {
   const run = jest.fn(async () => ({ ok: true, status: 200, data: { machineId: IDS.docker, state: 'online' } }));
   const machine = showDockerMachine(run);
-  fireEvent.click(screen.getByRole('button', { name: t(label) }));
+  press();
   await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
   const [, url, init] = run.mock.calls[0] as unknown as [string, string, FleetRequestInit];
   expect(url).toBe(`/api/fleet/machines/${encodeURIComponent(machine.machineId)}/actions`);

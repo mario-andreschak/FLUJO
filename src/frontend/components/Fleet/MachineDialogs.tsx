@@ -14,7 +14,7 @@ import FleetProblemAlert from './FleetProblemAlert';
 import { formatCost, formatSize } from './fleetText';
 import { useMachinesInfo } from './useMachinesInfo';
 
-const SIZE_LABELS: Record<string, TranslationKey> = { small: 'fleet.size.small', medium: 'fleet.size.medium', large: 'fleet.size.large' };
+const SIZE_LABELS: Record<string, TranslationKey> = { small: 'fleet.size.small', medium: 'fleet.size.medium', large: 'fleet.size.large', gpu: 'fleet.size.withGpu' };
 
 export function SizeOptions({ sizes, value, onChange, name }: { sizes: SizeChoice[]; value: FleetMachineSize | null; onChange: (size: FleetMachineSize) => void; name: string }) {
   const { t, formatNumber } = useI18n();
