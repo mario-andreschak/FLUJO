@@ -77,6 +77,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/fleet/machines/[machineId]/resources': 'admin', // what another machine offers (#1883)
   '/api/fleet/machines/[machineId]/teams': 'admin', // starts a team on another machine (#1890)
   '/api/fleet/machines/[machineId]/teams/[teamId]': 'admin', // a team on another machine (#1890)
+  '/api/fleet/machines/[machineId]/teams/[teamId]/events': 'admin', // the board history of a team on another machine (#1894)
   '/api/fleet/machines/[machineId]/use': 'admin', // makes another machine's model or tool server usable here (#1884)
   '/api/fleet/machines/[machineId]/v1/chat/completions': 'protocol', // model relay; checks its own relay token (#1884)
   '/api/fleet/machines/[machineId]/v1/models': 'protocol', // model relay; checks its own relay token (#1884)

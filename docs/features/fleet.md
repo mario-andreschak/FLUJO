@@ -165,6 +165,18 @@ Every path Fleet itself reaches on another machine has its rule (#1894,
 (`POST /api/fleet/logins/codex`) needs `logins`; `POST /api/fleet/receive`
 needs `manage`.
 
+A scope never lends this machine's own links to the caller (#1894). Work a
+linked machine starts here (any request with its fleet pass, and every turn
+of a team it started, `startedByMachine`) runs marked as that machine's
+(`runForLinkedMachine` in `src/backend/services/fleet/fleetCaller.ts`). In
+such work the fleet tools of the built-in FLUJO tool server (`fleet_ask`,
+`fleet_start_team`, `fleet_team`, `fleet_power`, `fleet_machines`) answer
+403 with a plain refusal instead of running (`answerWithoutServer` in
+`src/backend/services/mcp/callWithoutServer.ts`), so text a linked machine
+sends an agent here cannot make it act on this machine's other machines.
+`/mcp-proxy/flujo` and `GET /api/fleet/offers` leave the built-in FLUJO tool
+server out for a caller without `impersonate`.
+
 ### Signed requests
 
 Every peer request carries:
@@ -389,7 +401,18 @@ them through its own stores, so encryption stays per machine.
   "replaced" (a fresh agent takes over the same board seat, which is how a
   failed member's work moves on, #1880).
 - The team view has tabs **Members**, **Board**, **Messages** and **Graph**
-  (an animated replay of the team's messages, #1870).
+  (an animated replay of the team's messages, #1870). It also shows a team
+  on a linked machine (#1894): `UltrateamTeamDialog` (and
+  `UltrateamTeamView`) take `machineId`, the machine that hosts the team, and
+  `workspace`, its workspace there. It then reads and changes the team
+  through this machine's `GET|PATCH /api/fleet/machines/[machineId]/teams/[teamId]?teamWorkspace=`
+  and `GET .../events`, with the owner mark on every change; every member
+  change works as for a team here. Machines are named as the team's machine
+  sees them: no machine id means the team's own machine, and this machine is
+  one a member can move to. **Open chat** opens a member's chat where it
+  lives: here as a link, or on the machine that holds it through
+  `POST /api/fleet/machines/[machineId]/open {path: '/chat?conversation=…'}`,
+  with the problem shown when it cannot.
 - FACTORY cloud fleets keep their existing control door
   (`services/factory/fleetControl.ts`) and appear on the same map.
 - `POST /api/fleet/swarms/[swarmId]/action` (owner, and scope `operate` from
@@ -402,15 +425,24 @@ them through its own stores, so encryption stays per machine.
   only: stopping a fleet is refused with `INVALID_REQUEST`). On another
   machine a team goes through that machine's `PATCH /api/ultrateam/[teamId]`
   and a FACTORY fleet through that machine's own swarm action route. An
-  unknown swarm answers 404 `SWARM_NOT_FOUND`.
+  unknown swarm answers 404 `SWARM_NOT_FOUND`. A linked machine may change
+  only this machine's own swarms: a `machineId` of any other machine answers
+  403 `SCOPE_DENIED`, so its `operate` never reaches a third machine through
+  this one's links. The map event of every action names the swarm
+  (`swarmId`), and so do starting or changing a team on another machine.
 
 ### Agent tools
 
 The built-in FLUJO tool server gains: `fleet_machines` (list machines and
 what they offer), `fleet_ask` (run an agent or model on a machine and return
-its answer), `fleet_start_team` (start a team on a machine), `fleet_team`
-(status, message, pause, resume, stop), `fleet_power` (wake or sleep a
-machine). They call this FLUJO's own `/api/fleet/*` routes.
+its answer), `fleet_start_team` (start a team on a machine: exactly one
+`lead`, exactly one `reviewer` and at least one `builder`, each with optional
+`instructions`), `fleet_team` (status, message, pause, resume, stop, and the
+member changes `add-member`, `set-member`, `replace-member`, `retire-member`,
+`stop-member` with `name`, `model`, `effort`, `memberMachineId`,
+`instructions`), `fleet_power` (wake or sleep a machine). They call this
+FLUJO's own `/api/fleet/*` routes and mark every change as the person's own
+(`X-Flujo-Owner-Action: 1`), which those routes require (#1894).
 
 The default FLUJO agent lists them from version 4
 (`DEFAULT_FLUJO_AGENT_VERSION`, `DEFAULT_FLUJO_AGENT_FLEET_TOOLS` in
@@ -785,12 +817,22 @@ like every other owner write.
   effort reaches the run as `modelOverrides.reasoningEffort`.
 - After 3 failed turns in a row (waits between them double from 30 seconds
   to at most 10 minutes) the seat gets one fresh agent automatically. When
-  that agent also fails 3 times in a row, the member is shown as failed with
-  its last error, the lead's chat gets a note naming
-  `team_member {action:"replace"}`, and the rest of the team goes on.
+  that agent also fails 3 times in a row, the member rests: it is shown as
+  failed with its last error, the lead's chat gets a note naming
+  `team_member {action:"replace"}`, and the rest of the team goes on. After
+  15 minutes (`FAILED_REST_MS`) the sweep lets it try again by itself, so a
+  passing outage never stops it for good (#1894).
 - `retire-member` takes only a builder with no open task; the answer for a
   member that owns open work says to replace it instead. The lead, the one
-  reviewer and the last builder stay.
+  reviewer and the last builder stay. The member is marked as leaving before
+  its open work is looked up and the mark is taken back when it owns work,
+  so nothing can be given to it in between. A member who left takes no new
+  work: `factory_assign` to it is refused in plain words, `factory_status`
+  shows its seat as `retired`, and the lead hears once of each open task
+  still given to it (#1894).
+- Each running turn holds its own mark, so an old turn that ends late (after
+  a stop that timed out) never clears the mark of the agent that now holds
+  the seat.
 - `add-member` takes builders only and starts the new member at once: its
   board tools are registered on the live team and its loop runs.
 ### Members on other machines (#1889)
@@ -800,8 +842,13 @@ board and its lead stay on the machine that started the team ("home").
   /api/ultrateam/remote/turn', RemoteTurnRequest)`. The machine answers a
   stream of lines (`application/x-ndjson`): `started`, `alive` every 15
   seconds, and one `result` with the turn's outcome. No line for 90 seconds
-  ends the turn as a lost connection, which counts as a failed turn. When a
-  person stops the member, home sends `DELETE
+  ends the turn as a lost connection. A machine that cannot be reached,
+  refuses the turn, loses contact or ends without a result is waited for
+  (`unreachable`): home tries the same turn again with waits that double
+  from 30 seconds to at most 10 minutes, shows "FLUJO tries again by itself
+  in … seconds" as the member's last error, and never counts it against the
+  agent or gives the seat a fresh one (#1894). A turn that ran there and
+  failed counts as usual. When a person stops the member, home sends `DELETE
   /api/ultrateam/remote/turn?teamId=&member=`.
 - The machine runs the turn as a child of one chat per team
   (`fleet-team-<hash of home and team>`), created on first use with the
@@ -810,9 +857,11 @@ board and its lead stay on the machine that started the team ("home").
   whose `tools/list` and `tools/call` go home through `fleetFetch` to `POST
   /api/ultrateam/[teamId]/members/[member]/board` (JSON-RPC, MCP shaped).
   Home answers only the machine the member runs on and runs every call as
-  that member.
+  that member. A member moved while a turn runs keeps that turn where it
+  started: home also answers the machine of the running turn until it ends.
 - Both routes need the link's `chat` scope; `GET /api/ultrateam/models` needs
-  `read`; `PATCH /api/ultrateam/[teamId]` needs `operate`. These are rules for
+  `read`, and a linked machine may read only this machine's own list (a
+  `machineId` of another machine answers 403 `SCOPE_DENIED`); `PATCH /api/ultrateam/[teamId]` needs `operate`. These are rules for
   `FLEET_SCOPE_RULES`.
 - These two routes are what the bullets in "Swarms across machines" above
   call `/v1/chat/conversations` and `/api/ultrateam/[teamId]/board`: a
@@ -908,9 +957,10 @@ default one.
     relay routes. Unlinking a machine forgets its relay tokens, so its "use
     here" models and tool servers stop at once.
 - On the other machine `/mcp-proxy/[server]` lets a linked machine with
-  `tools` use every enabled tool server, exposed or not
-  (`isServerExposed(name, {linkedMachine})`); ordinary local callers still
-  need "expose as MCP server".
+  `tools` use every enabled tool server, exposed or not, except the built-in
+  FLUJO tool server, which needs `impersonate`
+  (`isServerExposed(name, {linkedMachine: scopes})`); ordinary local callers
+  still need "expose as MCP server".
 ### Work on another machine (#1890)
 - `POST /api/fleet/machines/[machineId]/ask` takes `FleetAskRequest` and
   answers `FleetAskResult`. It asks the named agent or model (by name or
@@ -922,8 +972,22 @@ default one.
   and answers `FleetTeamStartResult` (201) through that machine's
   `POST /api/ultrateam`.
 - `GET|PATCH /api/fleet/machines/[machineId]/teams/[teamId]` reads a team or
-  sends `{action: 'message'|'pause'|'resume'|'stop', text?}` through that
-  machine's `/api/ultrateam/[teamId]`.
+  sends a `FleetTeamChangeRequest` through that machine's
+  `/api/ultrateam/[teamId]`: `message {text}`, `pause`, `resume`, `stop`,
+  `stop-member {member}`, and the member changes with the same bodies as
+  `PATCH /api/ultrateam/[teamId]` (`add-member {member}`, `set-member`,
+  `replace-member`, `retire-member` by `name`). The other machine checks a
+  change against its `operate` scope. `?teamWorkspace=` names the team's
+  workspace there (`?workspace=` would pick this machine's own workspace).
+- `GET /api/fleet/machines/[machineId]/teams/[teamId]/events?after=&limit=&teamWorkspace=`
+  pages that team's board history through that machine's
+  `GET /api/ultrateam/[teamId]/events`, for the team view's Messages and
+  Graph tabs.
+- `ask`, `copy`, `use`, `teams` and `teams/[teamId]` (PATCH) are owner
+  writes (#1894): each needs `Content-Type: application/json` and
+  `X-Flujo-Owner-Action: 1`, and refuses a cross-site request, like
+  `actions` and `open`. A linked machine reaches them only with
+  `impersonate`.
 - The fleet tools of the built-in FLUJO tool server
   (`mcp-servers/flujo/src/fleetTools.ts`) call these routes and
   `POST /api/fleet/machines/[machineId]/actions` (`fleet_power`). A machine is
@@ -967,7 +1031,8 @@ contract types in `src/shared/types/fleet.ts`.
 | `GET /api/fleet/accounts/modal-profile` | | `FleetModalProfileOffer` | #1886 |
 | `POST /api/fleet/accounts/modal-profile` | `{}` | `FleetAccountAnswer` | #1886 |
 | `PATCH /api/ultrateam/[teamId]?workspace=` | `{ action: pause \| resume \| stop }` | `{ team }` (teams on this machine) | existing |
-| `PATCH /api/fleet/machines/[machineId]/teams/[teamId]` | `{ action: message \| pause \| resume \| stop }` | `{ team }` (teams on another machine) | #1890 |
+| `PATCH /api/fleet/machines/[machineId]/teams/[teamId]?teamWorkspace=` | `FleetTeamChangeRequest` (`message`, `pause`, `resume`, `stop`, `stop-member` and the member changes) | `{ team }` (teams on another machine) | #1890, #1894 |
+| `GET /api/fleet/machines/[machineId]/teams/[teamId]/events?teamWorkspace=` | | `UltrateamEventsPage` of a team on another machine | #1894 |
 | `POST /api/factory-observatory/fleets` | `{ fleet, kind: pause \| resume, why }` (`why` is required for pause) | 202 `{ fleet, request }`: FACTORY takes the request on its next turn; there is no stop | existing |
 | `POST /api/fleet/swarms/[swarmId]/action` | `FleetSwarmActionRequest` | `FleetSwarmActionResult` (pause, resume or stop a team or FACTORY fleet on any machine) | #1889, #1894 |
 
