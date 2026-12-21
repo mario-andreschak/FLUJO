@@ -120,6 +120,19 @@ describe('ReachSettings', () => {
     expect(screen.getByText(refuseSave.message)).toBeInTheDocument();
   });
 
+  it('shows the settings at once under React Strict Mode, which mounts the panel twice', async () => {
+    render(
+      <React.StrictMode>
+        <ThemeProvider theme={createTheme()}>
+          <I18nProvider>
+            <ReachSettings />
+          </I18nProvider>
+        </ThemeProvider>
+      </React.StrictMode>,
+    );
+    expect(await screen.findByText('https://calm-river.trycloudflare.com', undefined, { timeout: 2_000 })).toBeInTheDocument();
+  });
+
   it('reads again only while the tab is shown, and never twice at once', async () => {
     jest.useFakeTimers();
     show();

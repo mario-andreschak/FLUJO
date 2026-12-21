@@ -81,15 +81,14 @@ export default function ReachSettings() {
   const [readProblem, setReadProblem] = useState<FleetProblem | null>(null);
   const [saveProblem, setSaveProblem] = useState<FleetProblem | null>(null);
   const [busy, setBusy] = useState(false);
-  const reading = useRef(false);
+  const reading = useRef(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [hostname, setHostname] = useState<string | null>(null);
   const [token, setToken] = useState('');
   const [program, setProgram] = useState<string | null>(null);
 
   const read = useCallback(async (isCurrent: () => boolean = () => true) => {
-    if (reading.current) return;
-    reading.current = true;
+    reading.current += 1;
     try {
       const result = await readReach(translate.current);
       if (!isCurrent()) return;
@@ -100,7 +99,7 @@ export default function ReachSettings() {
         setReadProblem(result.problem);
       }
     } finally {
-      reading.current = false;
+      reading.current -= 1;
     }
   }, [translate]);
 
@@ -111,7 +110,7 @@ export default function ReachSettings() {
   }, [read]);
 
   useInterval(() => {
-    if (busy || pageHidden()) return;
+    if (busy || pageHidden() || reading.current > 0) return;
     void read();
   }, REFRESH_MS);
 
