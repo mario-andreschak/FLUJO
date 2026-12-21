@@ -247,7 +247,7 @@ keeping its data).
 | Provider | Machine | Address | Sleep when idle | Data |
 |---|---|---|---|---|
 | Docker | container from the official image, memory = memory + swap, `unless-stopped` when always on | `http://127.0.0.1:<port>` | `docker stop` / `start` | named volume `flujo-fleet-<key>` at the image's own `/app/data` (a new volume takes that folder's owner, so FLUJO's `node` user can write) |
-| Modal | Sandbox from the official image, `encryptedPorts` 4200, app `flujo-fleet` | Modal tunnel URL (new on every start; the link's addresses follow through `updateLink`) | terminate (Modal commits the volume when a sandbox ends); wake = new sandbox on the same volume; Modal's own idle timeout (`idleMinutes` + 15) ends an unused sandbox; running sandboxes still wanted are renewed before Modal's 24 h limit | Modal Volume `flujo-fleet-<key>` at `/data` |
+| Modal | Sandbox from the official image, `encryptedPorts` 4200, app `flujo-fleet` | Modal tunnel URL (new on every start; the link's addresses follow through `updateLink`) | terminate (Modal commits the volume when a sandbox ends); wake = new sandbox on the same volume; Modal's own idle timeout (`idleMinutes` + 15) ends an unused sandbox; running sandboxes still wanted are renewed before Modal's 24 h limit, and an always-on machine Modal ended without a sleep action is started again | Modal Volume `flujo-fleet-<key>` at `/data` |
 | RunPod | CPU (or GPU) pod from the official image, port `4200/http`, REST API v2 (`api.runpod.io/v2`) | `https://<pod>-4200.proxy.runpod.net` | stop / start (the data storage is still billed; shown); RunPod's own `stopAt`, pushed forward while used | at `/workspace` (`FLUJO_DATA_DIR=/workspace/flujo`): the pod's own 10 GB volume disk for GPU pods, a 10 GB network volume for CPU pods or when chosen (see "RunPod storage") |
 | Fly | Machine with an https service and `autostop = suspend` (≤ 2 GB) or `stop` | `https://<app>.fly.dev` | Fly's own autostop; autostart on request | Fly volume at `/data`; the machine starts as root, hands `/data` to `node`, then runs FLUJO as `node` |
 
@@ -314,9 +314,15 @@ $0.10). The key is read from the file and never printed.
   creation ends as `cleaned-up` with the reason. A creation that cannot be
   checked yet (the provider or the account cannot be reached) is checked again
   on every power sweep until it can, and its problem is shown once. A creation
-  that fails removes what it made; when that fails too, the problem names the
-  parts left. One that fails before anything was asked of the provider ends
-  as `cleaned-up` without a cleanup call.
+  that fails removes what it made. When the removal cannot reach the provider
+  for now (`PROVIDER_UNAVAILABLE`, `DOCKER_NOT_RUNNING`, a timeout or a rate
+  limit), the creation stays `cleaning-up` and every power sweep tries the
+  removal again until it is done, during this run and after a restart; its
+  problem says so, names the parts left and is shown once per new reason. When
+  the provider refuses the removal for good (a revoked key, a refusal), the
+  creation ends as `failed` and the problem names the parts left. One that
+  fails before anything was asked of the provider ends as `cleaned-up`
+  without a cleanup call.
 - Each cloud machine gets its own sealing secret (`FLUJO_FLEET_SEAL_SECRET`,
   kept in the provider's secret store: a Modal Secret, a RunPod secret, a Fly
   app secret). The creating FLUJO keeps it sealed in the journal, because a
@@ -328,15 +334,21 @@ $0.10). The key is read from the file and never printed.
   the machine's lock, so an action that waited behind a wake acts on the
   machine the wake made. However an action ends, nothing stays pending in the
   journal: a failed action can be tried again at once, and the machine's
-  state is read again from the provider.
+  state is read again from the provider. FLUJO works on an action for at most
+  the provider's start time plus 10 minutes, and an update 20 minutes more
+  for downloading the new image (`fleetActionLimitMs`, shared); the page
+  waits a minute longer than that, so a slow update is not shown as timed out
+  while it still runs.
 - `update` (the "Update" button on a machine Fleet made) starts the machine
   again on the image of this FLUJO's version
   (`officialImage()`, or `FLUJO_FLEET_IMAGE`) and keeps its data; the link
   stores the image it now runs (`managed.image`). It is refused with
   `IMAGE_NOT_PUBLISHED` when that image does not exist, before the machine is
   touched. Docker makes a new container from the new image on the same volume
-  and port (the old one is set aside and put back when the new one cannot be
-  made); Modal starts a new sandbox on the same volume; RunPod sets the pod's
+  and port (the old one is set aside and put back, named and running as
+  before, when setting it aside or making the new one fails; an update after
+  one that stopped half way finishes it and never removes the machine's own
+  container); Modal starts a new sandbox on the same volume; RunPod sets the pod's
   image and starts it again; Fly replaces the image in the machine's
   configuration. An adapter without `update` answers `INVALID_REQUEST` with
   the way out (a new machine and copying).
@@ -367,16 +379,32 @@ $0.10). The key is read from the file and never printed.
   it asked leaves the machine awake.
 - `ensureAwake` wakes only a machine its provider reports as not running. A
   machine that answered within the last minute (the link's `lastSeenAt`) is
-  not asked about again. When the provider cannot be asked (its API is down,
-  rate-limited, or the key was revoked), the call goes ahead unless the
-  machine is known to be asleep, because a running machine still answers; the
-  provider is asked again after a minute and the problem is shown once.
+  not asked about again, as long as no action is running on it and its last
+  known state is running or unknown. While a restart, update, resize or sleep
+  runs, a call waits for it and the machine is checked after it; a machine an
+  action left starting or waking is asked about first. When the provider
+  cannot be asked (its API is down, rate-limited, or the key was revoked), the
+  call goes ahead unless the machine is known to be asleep, because a running
+  machine still answers; the provider is asked again after a minute and the
+  problem is shown once.
 - Modal sandboxes end after 24 hours. From 21 hours on, a running Modal
   machine that is still wanted (always on, or sleep when idle and used) is
-  started again on the same volume at the first sweep that finds it not
-  working; from 23 hours on, even while it works. A machine that is asleep,
-  waking or broken is never started by this: one the person put to sleep
-  stays asleep.
+  started again on the same volume at the first sweep where it says it is not
+  working; from 23 hours on, even while it works. A machine that does not
+  answer whether it works counts as working until then, so a busy machine is
+  not cut short. The renewal itself (`renewMachine`) runs under the machine's
+  lock and checks again that the same sandbox still runs, so a sleep,
+  restart or update pressed meanwhile wins. A machine that is asleep, waking
+  or broken is never started by the renewal.
+- A sleep action (the page, the agent tool, or the idle sweep) is remembered
+  in the journal (`sleptAt`) until a wake, restart, update or a resize that
+  leaves the machine running clears it. An always-on Modal machine that is
+  not running without that mark was ended by Modal (its 24-hour limit while
+  this computer was off, a renewal that failed half way, or the idle limit a
+  sandbox keeps from before it was switched to always on); the sweep checks
+  always-on Modal machines at least every five minutes and starts such a
+  machine again (`restoreMachine`, under the machine's lock). One the person
+  put to sleep stays asleep until it is woken.
 - A Modal machine that sleeps when idle gets Modal's own idle timeout of
   `idleMinutes` plus 15 minutes, so this FLUJO decides first: it asks the
   machine whether it works before Modal's time runs out, and while the machine
@@ -393,14 +421,15 @@ FLUJO that made them. While that computer is off or FLUJO is closed:
 |---|---|---|
 | Docker, sleep when idle | only by this FLUJO (it runs on this computer anyway) | yes, it simply keeps running |
 | Modal, sleep when idle | by Modal itself, `idleMinutes` + 15 minutes after the last connection | no: a team working there alone is ended by Modal after that time; its data stays |
-| Modal, always on | never | renewed before the 24-hour limit only while this computer is on; otherwise Modal ends it at 24 hours and it sleeps until it is used again |
+| Modal, always on | never | renewed before the 24-hour limit only while this computer is on; otherwise Modal ends it at 24 hours, and it is started again a minute after this FLUJO is back (or when it is used) |
 | RunPod, sleep when idle | by RunPod itself at its stop time, `idleMinutes` + 30 minutes after the last push | no: it stops at that time even while it works |
 | Fly, sleep when idle | by Fly's own proxy when no requests arrive | no, and not while this computer is on either: Fly decides by incoming requests, not by work, so pick always on for long work there |
 | always on (Docker, RunPod, Fly) | never | yes |
 
 A new power mode reaches a Modal sandbox at its next start (wake, restart,
 update or renewal); until then the running sandbox keeps the idle timeout it
-was started with.
+was started with. A machine switched to always on that Modal ends for that
+reason is started again by the next sweep, without its idle timeout.
 
 ### Provider accounts
 
@@ -514,7 +543,8 @@ not on this computer, with how to install it.
 - Google Antigravity: never copied; agy is used as an agent that calls FLUJO
   tools, never as a raw model endpoint.
 - Modal: data lives on a Modal Volume; running sandboxes that are still
-  wanted are renewed before 24 h by starting a new sandbox on the same volume.
+  wanted are renewed before 24 h by starting a new sandbox on the same volume,
+  and always-on sandboxes Modal ended are started again the same way.
 - RunPod: the proxy address is public, so FLUJO answers there only to signed
   fleet requests; secrets are never written to volumes in plain text.
 - Fly: suspend only for machines up to 2 GB; larger machines stop.
