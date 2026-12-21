@@ -84,7 +84,9 @@ Code lives in `src/backend/services/fleet/`; shared shapes in
    `code` (128 random bits, base32), an `inviteLink`
    (`flujo-fleet:1:<base64url(json{address?, machineId, code})>`), and the
    four-word fingerprint. Invites live 15 minutes, are single use, and at most
-   10 are open at a time (older ones are dropped, never refused).
+   10 are open at a time (older ones are dropped, never refused). The answer
+   also names the `address` the invite carries (the one asked for, else the
+   first address on B's card); it has none when B cannot be reached yet.
 2. Machine A pastes the link: `POST /api/fleet/links {invite}`. A calls B's
    `POST /api/fleet/protocol/pair` with A's card, the scopes A asks for, and
    `proof = HMAC-SHA256(code, "flujo-fleet-pair:v1\n" + A.cardJson + "\n" + B.machineId)`.
@@ -95,6 +97,11 @@ Code lives in `src/backend/services/fleet/`; shared shapes in
    signatures by the stored public keys. The code is never used again.
 5. When B is not reachable from A (B behind NAT and A in the cloud), pairing
    runs the other way: the invite is created on the reachable side.
+6. An invite without an address cannot be used (`PEER_UNREACHABLE`, when
+   previewing or linking). The advice names the next step: on the machine
+   that made the invite, turn on "Let FLUJOs on my network reach this one"
+   (between two computers at home), Tailscale or a Cloudflare tunnel, then
+   make a new invite. A desktop has no address until one of these is on.
 
 Cloud machines created by Fleet are paired automatically: the creating FLUJO
 puts a one-time invite into the new machine's environment
@@ -193,6 +200,12 @@ reply.
   page assets work). Which of the peer's addresses a call uses is decided by
   `routes.ts` (`sendDirect`): only addresses checked to answer as that
   machine, fastest first (see "Routes between machines" below).
+- **How long a call waits**: the caller's own `timeoutMs` bounds only the
+  wait for the answer to start; after that the answer may take as long as it
+  needs and pause as long as it needs. Fleet calls, and the call a machine
+  makes to itself to answer one, go through `patientFetch.ts` (undici with no
+  header or body time limit), because plain `fetch` cuts every answer that has
+  not started, or that pauses, after 5 minutes.
 - **Reverse inbox**: a machine that cannot be reached (a desktop behind NAT)
   keeps `GET https://<peer>/api/fleet/protocol/inbox` open (SSE, signed,
   re-opened every 50 s because RunPod's proxy cuts requests at 100 s). The
@@ -201,9 +214,24 @@ reply.
   a machine with no open inbox fails at once with `PEER_UNREACHABLE` and the
   time it was last seen; it is never queued for later (no replayed changes
   after a reconnect).
+- **Encrypted open lines**: the keeper says in the signed inbox path whether
+  it reached the other machine over an encrypted route
+  (`/api/fleet/protocol/inbox?encrypted=1` for https and this computer
+  itself; nobody can add it without the keeper's key). Calls that can carry
+  keys or logins (`carriesSecrets`) only go down such a line; a line kept
+  over plain http on the home network carries everything else. The keeper
+  tries encrypted addresses first.
 - **Relay** (two desktops behind NAT): both keep an inbox open on a shared
   always-on machine; requests carry `relayTo` and stay signed end to end by
-  the original caller.
+  the original caller. The caller puts its wait in the request
+  (`FleetRpcRequest.timeoutMs`); the relay waits as long for the answer to
+  start, at most an hour and a minute (5 minutes for a caller that does not
+  say). A relay that cannot pass a call on (no open line, or only a plain one
+  for keys and logins) answers with the `x-flujo-fleet-undelivered` mark, so
+  the caller may try the next relay even with a change. A change whose
+  connection to a relay broke after it was sent is never sent through
+  another relay or route: it fails with `PEER_UNREACHABLE` saying it was not
+  sent again.
 - The loopback call carries `X-Flujo-Fleet-Internal`, an HMAC token over
   `peerId|scopes|expiry` with the install secret in
   `<data>/fleet/internal.key`. `src/proxy.ts` and the route handlers accept it
@@ -545,10 +573,15 @@ tool calls and screens never pass through it, so it keeps scaling to zero.
   memory with how long the check took (`routes.ts`); a newer card in the answer
   (same key, later `issuedAt`) replaces the stored one.
 - `sendDirect` tries checked addresses fastest first; unchecked ones are
-  checked side by side and used in the order they answer; addresses that failed
-  a moment ago come last (they are skipped for 15 s, 1 minute, then 5 minutes
-  after repeated failures, but still tried when nothing else is left). A call
-  that does not arrive at one address falls back to the next.
+  checked side by side and used in the order they answer. A call that does not
+  arrive at one address falls back to the next.
+- An address that failed a moment ago is not checked again while a call
+  waits: the call goes to the open line and the relays first, and checks it
+  again only when none of them took the call. Once its pause is over (15 s,
+  1 minute, then 5 minutes after repeated failures) it is checked again in the
+  background, and the next call uses it as soon as it answers. Relays are
+  chosen the same way, so a relay that just failed does not hold up a call
+  either.
 - An address where another machine answers is skipped for 10 minutes and
   reported once as `ROUTE_MISMATCH` (status 502) on the fleet event stream;
   a learned address that did so is forgotten.
@@ -557,7 +590,11 @@ tool calls and screens never pass through it, so it keeps scaling to zero.
   keys or logins never use them (`carriesSecrets`: `/api/fleet/receive`,
   `/api/fleet/logins/**`, every path that needs `logins` or `manage`, and the
   whole interface, which needs `impersonate`); those calls use an https route,
-  the open line or a relay instead.
+  an encrypted open line or a relay instead. A copy that carries no keys or
+  logins goes to `/api/fleet/receive?keys=none` and may use the home network.
+  When only plain routes were left for such a call, the problem says so: keys,
+  logins and screens only travel over an encrypted route, so turn on
+  Tailscale or a Cloudflare tunnel on either machine.
 - When no known address answers, the caller asks up to 3 of its other linked
   machines, at most once a minute per machine,
   `GET /api/fleet/reach/card?machineId=<id>` (through any route, scope
@@ -584,7 +621,12 @@ tool calls and screens never pass through it, so it keeps scaling to zero.
   address (`0.0.0.0`); when only Tailscale or a tunnel need it, on 127.0.0.1.
 - The card offers `http://<address>:<port>` for each private IPv4 address
   (10/8, 172.16/12, 192.168/16) of an interface that is up; link-local and
-  Tailscale's 100.64/10 addresses are left out.
+  Tailscale's 100.64/10 addresses are left out. Real adapters come first, then
+  other Hyper-V switches; switches that only reach this computer's own virtual
+  machines and containers (Hyper-V's Default Switch, WSL, Docker, VirtualBox
+  and VMware host-only networks) are left out when any other address exists.
+- The listener lets this FLUJO think as long as a fleet call may wait (an hour
+  and a minute without a byte); the caller going away ends the call sooner.
 - **Windows may ask once whether to let FLUJO (Node.js) through the firewall.**
   Allow it for private networks; on a public network the listener stays
   unreachable from other computers.
@@ -672,6 +714,15 @@ reads answers through a `*.trycloudflare.com` address in pieces (`pull.ts`):
   `managed.url` changes; the cloud machine takes it only when that address
   answers its own challenge, offers it on its card and checks it again every
   5 minutes (dropped after 3 failed checks).
+- The same route says how the managing machine set the cloud machine to run:
+  `POST /api/fleet/reach/address {power: {mode, idleMinutes}}`, sent once per
+  change (kept in `reach.json` as `toldPowers`). A machine that sleeps when
+  idle says so on its signed card (`FleetMachineCard.power`, kept as
+  `toldPower` and offered again after a restart while the managing machine
+  is still linked), and the card notice above takes it to every linked
+  machine. They then keep their open line on it only while they used it
+  within its idle minutes, or while an answer to it is still on its way, so
+  other computers never keep it awake around the clock.
 - The caller's side is the search described under "Address check".
 
 ### Reach routes (#1894)
@@ -682,7 +733,7 @@ reads answers through a `*.trycloudflare.com` address in pieces (`pull.ts`):
 | `PATCH /api/fleet/reach` `FleetReachPatch` | owner write | `FleetReachView` after the change was applied |
 | `GET /api/fleet/reach/card?machineId=` | linked machine, `read` | `FleetReachCardAnswer` |
 | `POST /api/fleet/reach/card` `SignedFleetMachineCard` | linked machine, `read` | `FleetReachCardNoticeResult` |
-| `POST /api/fleet/reach/address` `{address}` | linked machine, `operate` | `{address}` or `ROUTE_MISMATCH` |
+| `POST /api/fleet/reach/address` `{address?, power?}` | linked machine, `operate` | what it took (`{address?, power?}`) or `ROUTE_MISMATCH` |
 
 The this-machine panel of the Fleet page shows these settings
 (`src/frontend/components/Fleet/ReachSettings.tsx`, words in
@@ -690,7 +741,7 @@ The this-machine panel of the Fleet page shows these settings
 
 | Module (`src/backend/services/fleet/`) | What |
 |---|---|
-| `challenge.ts`, `addressKinds.ts`, `routes.ts` | the address check, kinds of address, which address a call uses, finding a machine again |
+| `challenge.ts`, `addressKinds.ts`, `routes.ts`, `patientFetch.ts` | the address check, kinds of address, which address a call uses, finding a machine again, the transport without a fixed time limit |
 | `listener.ts`, `pull.ts` | the protocol-only listener, reading answers through quick tunnels in pieces |
 | `tailscale.ts`, `cloudflared.ts`, `programRun.ts` | the Tailscale and Cloudflare parts, running their command lines with a bounded wait |
 | `reach.ts`, `reachStore.ts`, `advertised.ts`, `addressNotices.ts` | the reach settings and what runs for them, the addresses on the card, telling linked machines |
@@ -743,14 +794,20 @@ like every other owner write.
   call never reached the other machine; changes are never sent twice. A
   change that may have arrived fails with `PEER_UNREACHABLE` saying it was
   not sent again.
-- The route order is direct, then the reverse inbox when the other machine
-  keeps one open here, then up to three always-on machines both are linked
-  with as relays. `FleetLinkRecord.lastRoute` and `lastSeenAt` record the
-  route that last worked.
+- The route order is direct (checked and new addresses), then the reverse
+  inbox when the other machine keeps one open here, then up to three
+  always-on machines both are linked with as relays, and last the addresses
+  that failed a moment ago and what the machine's other links know.
+  `FleetLinkRecord.lastRoute` and `lastSeenAt` record the route that last
+  worked.
 - A machine keeps an inbox open on a linked machine when it has no public
   address of its own and the other one has one; on a machine that sleeps
-  when idle only while it was used within its idle minutes. Each inbox
-  stream lasts 50 seconds; a call waits at most 10 seconds for the next one.
+  when idle (as this machine set it up, or as its own card says) only while it
+  was used within its idle minutes or an answer to it is still on its way.
+  Each inbox stream lasts 50 seconds; a call waits at most 10 seconds for the
+  next one.
+- Problems and activity lines name a linked machine the way this machine
+  calls it (its name here, else its own name).
 - In multi-user mode a linked machine's loopback call acts as the
   installation's first active admin; without one, or with a damaged accounts
   file, the call is refused with `PEER_REFUSED` saying so.
@@ -848,6 +905,9 @@ default one.
   settings (`copyRules.ts`).
 - Personas are refused (`COPY_PARTIAL`): there is no importer for a persona
   without its package yet.
+- A copy without keys or logins is sent to `/api/fleet/receive?keys=none`,
+  so it may travel over the home network; one with keys or logins only over
+  an encrypted route (see "Address check").
 - The receiver, `POST /api/fleet/receive` (peer), takes `FleetReceiveRequest`
   `{withSecrets, items: FleetTransferItem[]}` (up to 400) and needs `manage`;
   each item carrying a key or login also needs `logins`. Everything lands in
