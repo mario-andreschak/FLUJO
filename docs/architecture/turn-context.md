@@ -132,6 +132,22 @@ A roll frees at least half the budget, so the next roll is far away and the
 request prefix (system, tools, checkpoint block) stays byte-identical between
 rolls: the provider's prompt cache keeps working.
 
+### Settings that move the fold points
+
+Read in `handlers/resolveEffectiveCompaction.ts`, applied in `wireContext.ts`:
+
+| Setting | Where | Effect |
+|---|---|---|
+| `compactionMode: 'off'` | step | That step never folds. |
+| `compactionThreshold` | model | Rolls once the request reaches this many tokens. |
+| `compactionThresholdPercent` | model, then global | Rolls at this share of the model window. |
+| `compactionKeepTokens` | step, then global | About this many tokens of the newest history stay word for word after a roll. |
+
+They can only make a roll come earlier (never later than 75 %, never earlier
+than 20 %) and keep less (never more than a quarter, nor more than a third of
+the roll point; at least 2 %). The global `compactionBufferTokens` of the old
+chain is no longer read; settings saved with it load as before.
+
 ## The guarantee
 
 - Every layer is bounded by its share.

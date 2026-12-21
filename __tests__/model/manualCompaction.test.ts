@@ -137,6 +137,33 @@ describe('manual compaction request', () => {
   });
 });
 
+describe('keep setting', () => {
+  const small = { id: 'model-1', contextWindow: 20_000 };
+  const long: SharedState['messages'] = [
+    ...Array.from({ length: 12 }, (_, turn): SharedState['messages'] => [
+      { id: `u-${turn}`, role: 'user', content: `Question ${turn}.`, timestamp: turn * 2 + 1 },
+      { id: `a-${turn}`, role: 'assistant', content: `answer ${turn} `.repeat(700), timestamp: turn * 2 + 2 },
+    ]).flat(),
+    { id: 'u-now', role: 'user', content: 'Continue.', timestamp: 100 },
+  ];
+  const keptWordForWord = async (conversationId: string, nodeCompaction?: { compactionKeepTokens: number }) => {
+    seed(conversationId);
+    const result = await runtime.buildWireContext(long, conversationId, 'node-1', 'full-history', small, 100, nodeCompaction);
+    expect(result).not.toBeNull();
+    return result!.wireMessages.filter(message => long.some(original => original.id === message.id)).length;
+  };
+
+  it('keeps less of the newest history word for word when a step or the global setting asks for it', async () => {
+    const byDefault = await keptWordForWord('default');
+    const byStep = await keptWordForWord('step', { compactionKeepTokens: 1 });
+    loadItemMock.mockResolvedValue({ experimental: { compactionKeepTokens: 1, compactionBufferTokens: 400_000 } });
+    const byGlobal = await keptWordForWord('global');
+    expect(byStep).toBeGreaterThan(0);
+    expect(byDefault).toBeGreaterThan(byStep);
+    expect(byGlobal).toBe(byStep);
+  });
+});
+
 describe('manual compaction helpers', () => {
   it('forces one fold per request', () => {
     expect(isManualCompactionPending(undefined)).toBe(false);

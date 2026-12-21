@@ -172,6 +172,13 @@ describe('compaction settings', () => {
     loadItemMock.mockRejectedValueOnce(new Error('settings unavailable'));
     expect(await getCompactionGlobalSettings()).toEqual({});
   });
+
+  it('loads settings saved by older versions and leaves out the keys no longer read', async () => {
+    loadItemMock.mockResolvedValueOnce({ experimental: { compactionBufferTokens: 400_000, compactionKeepTokens: 3_000 } });
+    const loaded = await getCompactionGlobalSettings();
+    expect(loaded).toEqual({ compactionKeepTokens: 3_000 });
+    expect(loaded).not.toHaveProperty('compactionBufferTokens');
+  });
 });
 
 describe('context-length overflow refit', () => {

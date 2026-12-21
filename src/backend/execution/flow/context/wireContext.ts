@@ -18,7 +18,7 @@ import applicationPackage from '../../../../../package.json';
 import { getConversationStates } from '../conversationStateRegistry';
 import { toApiMessages } from '../buildNodeContext';
 import { isManualCompactionPending, markManualCompactionAttempted } from '../compaction/manualRequest';
-import { resolveEffectiveCompaction } from '../handlers/resolveEffectiveCompaction';
+import { resolveEffectiveCompaction, type EffectiveCompaction } from '../handlers/resolveEffectiveCompaction';
 import { getCompactionGlobalSettings } from '../handlers/modelHandlerSettings';
 import type { GenerateCompletion } from '../handlers/modelCompletionContract';
 import type { WireCompactionResult } from '../handlers/wireCompaction';
@@ -74,19 +74,14 @@ export type WireContextResult = WireCompactionResult & {
 function foldPoints(
   budget: ContextBudget,
   model: WireContextModel,
-  settings: ReturnType<typeof resolveEffectiveCompaction>,
-  explicitKeepTokens: number | undefined,
+  settings: EffectiveCompaction,
 ): { rollAtFill: number; keepFill: number } {
   const window = budget.limits.find(limit => limit.name === 'model-window')!.limit;
   const thresholdTokens = settings.threshold
     ?? (settings.thresholdPercent && model.contextWindow ? model.contextWindow * settings.thresholdPercent / 100 : undefined);
   const rollAtFill = Math.min(ROLL_AT_FILL, Math.max(0.2, thresholdTokens ? thresholdTokens / window : ROLL_AT_FILL));
-  const keepFill = Math.min(KEEP_FILL, rollAtFill / 3, explicitKeepTokens ? Math.max(0.02, explicitKeepTokens / window) : KEEP_FILL);
+  const keepFill = Math.min(KEEP_FILL, rollAtFill / 3, settings.keepTokens ? Math.max(0.02, settings.keepTokens / window) : KEEP_FILL);
   return { rollAtFill, keepFill };
-}
-
-function positive(value: number | undefined): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
 /**
@@ -120,8 +115,7 @@ export async function buildWireContext(
   if (!settings.enabled) return null;
 
   const budget = resolveContextBudget({ ...model, contextWindow: reportedWindow(model.contextWindow, source, nodeId) }, tools, effectiveMaxTokens);
-  const { rollAtFill, keepFill } = foldPoints(budget, model, settings,
-    positive(nodeCompaction?.compactionKeepTokens) ?? positive(global.compactionKeepTokens));
+  const { rollAtFill, keepFill } = foldPoints(budget, model, settings);
   const scope = checkpointScope(nodeId, view);
   const previous = state?.contextCheckpoints?.[scope];
 
