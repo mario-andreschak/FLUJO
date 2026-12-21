@@ -36,7 +36,17 @@ async function untilItWorks(step: string, run: () => Promise<void>): Promise<voi
   }
 }
 
+/** A Fleet machine whose data folder cannot keep owner-only permissions finds out before any private file is read (#1942). */
+async function learnStoragePermissions(): Promise<void> {
+  const [{ learnDataFolderPermissions }, { thisMachineKind }, { getDataDir }] = await Promise.all([
+    import('@/utils/privateFileMode'), import('@/backend/services/fleet/identity'), import('@/utils/paths'),
+  ]);
+  const learned = await learnDataFolderPermissions(getDataDir(), { machineKind: thisMachineKind() });
+  if (learned.note) announce.warn(`Server startup: ${learned.note}`);
+}
+
 export async function initializeNodeRuntime(): Promise<void> {
+  await learnStoragePermissions();
   await assertOwnerStartup();
   // Refuse startup when a configured integration was not included in this build.
   const { executionExtensionAdapter } = await import('@/backend/execution/extensions');

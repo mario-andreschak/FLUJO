@@ -19,6 +19,7 @@ import noRawTimers from './rules/no-raw-timers.mjs';
 import noSyncFs from './rules/no-sync-fs.mjs';
 import noUnboundedChildWait from './rules/no-unbounded-child-wait.mjs';
 import noWorkaroundComment from './rules/no-workaround-comment.mjs';
+import ownerOnlyModeThroughHelper from './rules/owner-only-mode-through-helper.mjs';
 import platformSkipNeedsBaseline from './rules/platform-skip-needs-baseline.mjs';
 import routeRequestRequired from './rules/route-request-required.mjs';
 import singleToolApprovalGate from './rules/single-tool-approval-gate.mjs';
@@ -46,6 +47,7 @@ export default {
     'no-sync-fs': noSyncFs,
     'no-unbounded-child-wait': noUnboundedChildWait,
     'no-workaround-comment': noWorkaroundComment,
+    'owner-only-mode-through-helper': ownerOnlyModeThroughHelper,
     'platform-skip-needs-baseline': platformSkipNeedsBaseline,
     'route-request-required': routeRequestRequired,
     'single-tool-approval-gate': singleToolApprovalGate,

@@ -25,5 +25,6 @@ const policy = loadSource('backend/services/security/ownerPolicy.ts', {
   './ownerCredentials': credentials,
   '../../../utils/realpath': loadSource('utils/realpath.ts'),
   '../../../utils/transientFileRetry': loadSource('utils/transientFileRetry.ts'),
+  '../../../utils/privateFileMode': loadSource('utils/privateFileMode.ts'),
 });
 module.exports = { ...credentials, ownerPolicyRevision: policy.ownerPolicyRevision };

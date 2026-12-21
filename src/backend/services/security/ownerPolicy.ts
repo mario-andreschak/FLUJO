@@ -4,6 +4,7 @@ import path from 'node:path';
 import { ownerPolicySchema, type OwnerPolicy } from './ownerCredentials';
 import { realpath } from '../../../utils/realpath';
 import { isTransientFileError, retryTransientFileOperation } from '../../../utils/transientFileRetry';
+import { grantsOthers } from '../../../utils/privateFileMode';
 
 export const MAX_OWNER_POLICY_BYTES = 64 * 1024;
 
@@ -15,7 +16,7 @@ function sameFile(first: BigIntStats, second: BigIntStats): boolean {
 function assertPrivateFile(stat: BigIntStats): void {
   if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== BigInt(1)
       || stat.size > BigInt(MAX_OWNER_POLICY_BYTES)
-      || (process.platform !== 'win32' && ((stat.mode & BigInt(0o077)) !== BigInt(0)
+      || (process.platform !== 'win32' && (grantsOthers(stat)
         || stat.uid !== BigInt(process.getuid?.() ?? -1)))) throw new Error('Invalid owner policy file');
 }
 

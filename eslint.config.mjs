@@ -200,6 +200,13 @@ export default defineConfig([
     },
   },
   {
+    files: ['src/**/*.{js,jsx,ts,tsx}'],
+    ignores: ['src/utils/privateFileMode.ts'],
+    rules: {
+      'flujo/owner-only-mode-through-helper': 'error',
+    },
+  },
+  {
     files: ['src/app/**/*.{js,ts}', 'src/backend/**/*.{js,ts}', 'src/utils/**/*.{js,ts}'],
     rules: {
       'flujo/json-body-through-helper': 'error',
