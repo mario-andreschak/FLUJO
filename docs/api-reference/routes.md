@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 267.
+Route files: 279.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -41,6 +41,18 @@ Route files: 267.
 | `/api/env` | GET, POST | [source](../../src/app/api/env/route.ts) |
 | `/api/factory-observatory` | GET | [source](../../src/app/api/factory-observatory/route.ts) |
 | `/api/factory-observatory/fleets` | GET, POST, PUT | [source](../../src/app/api/factory-observatory/fleets/route.ts) |
+| `/api/fleet/directory` | GET | [source](../../src/app/api/fleet/directory/route.ts) |
+| `/api/fleet/logins/codex` | POST | [source](../../src/app/api/fleet/logins/codex/route.ts) |
+| `/api/fleet/machines/{machineId}/ask` | POST | [source](../../src/app/api/fleet/machines/[machineId]/ask/route.ts) |
+| `/api/fleet/machines/{machineId}/copy` | POST | [source](../../src/app/api/fleet/machines/[machineId]/copy/route.ts) |
+| `/api/fleet/machines/{machineId}/mcp/{server}` | DELETE, GET, POST | [source](../../src/app/api/fleet/machines/[machineId]/mcp/[server]/route.ts) |
+| `/api/fleet/machines/{machineId}/teams` | POST | [source](../../src/app/api/fleet/machines/[machineId]/teams/route.ts) |
+| `/api/fleet/machines/{machineId}/teams/{teamId}` | GET, PATCH | [source](../../src/app/api/fleet/machines/[machineId]/teams/[teamId]/route.ts) |
+| `/api/fleet/machines/{machineId}/use` | POST | [source](../../src/app/api/fleet/machines/[machineId]/use/route.ts) |
+| `/api/fleet/machines/{machineId}/v1/chat/completions` | POST | [source](../../src/app/api/fleet/machines/[machineId]/v1/chat/completions/route.ts) |
+| `/api/fleet/machines/{machineId}/v1/models` | GET | [source](../../src/app/api/fleet/machines/[machineId]/v1/models/route.ts) |
+| `/api/fleet/offers` | GET | [source](../../src/app/api/fleet/offers/route.ts) |
+| `/api/fleet/receive` | POST | [source](../../src/app/api/fleet/receive/route.ts) |
 | `/api/flow` | GET, POST | [source](../../src/app/api/flow/route.ts) |
 | `/api/flow/assist` | POST | [source](../../src/app/api/flow/assist/route.ts) |
 | `/api/flow/compile` | POST | [source](../../src/app/api/flow/compile/route.ts) |

@@ -55,6 +55,18 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/env': 'workspace',
   '/api/factory-observatory': 'admin', // installation-wide FACTORY connection
   '/api/factory-observatory/fleets': 'admin', // the swarm fleets' connection and controls (#1817)
+  '/api/fleet/directory': 'admin', // the person's linked machines and what they offer (#1890)
+  '/api/fleet/logins/codex': 'protocol', // a linked machine sends a refreshed Codex login; the fleet principal is checked (#1887)
+  '/api/fleet/machines/[machineId]/ask': 'admin', // runs an agent on another of the person's machines (#1890)
+  '/api/fleet/machines/[machineId]/copy': 'admin', // sends models, keys and logins to another machine (#1887)
+  '/api/fleet/machines/[machineId]/mcp/[server]': 'protocol', // tool server relay; checks its own relay token (#1884)
+  '/api/fleet/machines/[machineId]/teams': 'admin', // starts a team on another machine (#1890)
+  '/api/fleet/machines/[machineId]/teams/[teamId]': 'admin', // a team on another machine (#1890)
+  '/api/fleet/machines/[machineId]/use': 'admin', // makes another machine's model or tool server usable here (#1884)
+  '/api/fleet/machines/[machineId]/v1/chat/completions': 'protocol', // model relay; checks its own relay token (#1884)
+  '/api/fleet/machines/[machineId]/v1/models': 'protocol', // model relay; checks its own relay token (#1884)
+  '/api/fleet/offers': 'protocol', // what this machine offers, for a linked machine with "read" (#1884)
+  '/api/fleet/receive': 'protocol', // a linked machine copies items here; scopes are checked per item (#1887)
   '/api/flow': 'workspace',
   '/api/flow/[id]': 'workspace',
   '/api/flow/[id]/convert-process-to-subflow': 'workspace',
