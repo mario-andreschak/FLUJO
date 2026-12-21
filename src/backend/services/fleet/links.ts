@@ -47,7 +47,7 @@ function noAddressProblem(): FleetError {
   return FleetError.of('PEER_UNREACHABLE', 'The invite carries no address this machine can call.', {
     detail: 'The machine that made the invite had no way to be reached turned on when it made it.',
     action: 'On the machine that made the invite, open Fleet and turn on "Let FLUJOs on my network reach this one" '
-      + '(or Tailscale, or a Cloudflare tunnel), then make a new invite and paste that one here.',
+      + '(or Tailscale on both machines, in the same tailnet, or a Cloudflare tunnel there), then make a new invite and paste that one here.',
   });
 }
 

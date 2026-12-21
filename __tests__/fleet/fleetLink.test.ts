@@ -8,6 +8,8 @@ jest.mock('@/backend/services/fleet/patientFetch', () => ({
 }));
 
 import { randomUUID } from 'node:crypto';
+import type { FleetLinkRecord } from '@/shared/types/fleet';
+import { setAdvertisedPower } from '@/backend/services/fleet/advertised';
 import { FleetError } from '@/backend/services/fleet/errors';
 import { fleetFetch, fleetJson, fleetReachability, setFleetTransportForTests } from '@/backend/services/fleet/client';
 import { recentFleetEvents } from '@/backend/services/fleet/events';
@@ -15,10 +17,12 @@ import { getThisMachine, thisMachineId } from '@/backend/services/fleet/identity
 import { hasOpenInbox } from '@/backend/services/fleet/inbox';
 import { readFleetPrincipal } from '@/backend/services/fleet/internalAuth';
 import { createInvite, getLink, linkWithInvite, setPairingTransportForTests, unlink, updateLink } from '@/backend/services/fleet/links';
+import { mutateLinks } from '@/backend/services/fleet/linkStore';
 import { forgetVerifiedLocalOrigin } from '@/backend/services/fleet/localOrigin';
 import { handleCard, handleInbox, handlePair, handleReply, handleRpc, handleUnlink } from '@/backend/services/fleet/protocol';
 import { reconsiderInboxes, setRuntimeTransportForTests, stopFleetRuntime } from '@/backend/services/fleet/runtime';
 import { assertRelayToken, issueRelayToken } from '@/backend/services/fleet/relayTokens';
+import { noteAddressFailed } from '@/backend/services/fleet/routes';
 import { forgetFleetNonces, signFleetRequest } from '@/backend/services/fleet/signing';
 import { CARD_PATH, INBOX_PATH, PAIR_PATH, REPLY_PATH, RPC_PATH, UNLINK_PATH } from '@/backend/services/fleet/wire';
 import { fleetSavesSettled } from '@/backend/services/fleet/store';
@@ -36,6 +40,8 @@ const hanging = new Set<string>();
 let hangingTries = 0;
 const byOrigin = new Map<string, TestMachine>();
 let releaseSecondPiece: () => void = () => undefined;
+/** A call with `?held` tells the test it is running, then waits until the test lets it answer. */
+let heldCall: { running(): void; released: Promise<void> } | undefined;
 const loopbackCalls: Array<{ path: string; principal: unknown; machine: string }> = [];
 
 function notFound(origin: string): never {
@@ -66,6 +72,10 @@ async function ownRoutes(incoming: Request): Promise<Response> {
   const principal = await readFleetPrincipal(request);
   loopbackCalls.push({ path: `${url.pathname}${url.search}`, principal, machine: me });
   if (url.searchParams.has('hang')) return new Promise<Response>(() => undefined);
+  if (url.searchParams.has('held') && heldCall) {
+    heldCall.running();
+    await heldCall.released;
+  }
   if (url.pathname === '/v1/models') return Response.json({ object: 'list', data: [{ id: `model-on-${me}` }], principal });
   if (url.pathname === '/v1/chat/completions') {
     const encoder = new TextEncoder();
@@ -238,6 +248,58 @@ describe('signed calls', () => {
     }
   });
 
+  it('starts its answer at once, so a proxy that gives up on a late start does not cut a long call', async () => {
+    let running: () => void = () => undefined;
+    let release: () => void = () => undefined;
+    const busy = new Promise<void>(resolve => { running = resolve; });
+    heldCall = { running: () => running(), released: new Promise<void>(resolve => { release = resolve; }) };
+    const cut: string[] = [];
+    setFleetTransportForTests((async (input: string | URL | Request, init?: RequestInit) => {
+      const request = requestOf(input as string, init);
+      const url = new URL(request.url);
+      if (url.origin !== ADDRESS.b || url.pathname !== RPC_PATH) return route(request);
+      let started = false;
+      const answer = route(request).then(response => { started = true; return response; });
+      await busy;
+      release();
+      if (started) return answer;
+      cut.push(request.url);
+      return new Response('<html>524: A timeout occurred</html>', { status: 524, headers: { 'content-type': 'text/html' } });
+    }) as typeof fetch);
+    try {
+      const models = await a.run(() => fleetJson<{ data: Array<{ id: string }> }>(ids.b, '/v1/models?held=1'));
+      expect(models.data[0].id).toBe(`model-on-${ids.b}`);
+      expect(cut).toEqual([]);
+    } finally {
+      heldCall = undefined;
+      release();
+      setFleetTransportForTests(route);
+    }
+  });
+
+  it('never sends a change on when something in front of the machine answers for it after the call went through', async () => {
+    const ran = () => loopbackCalls.filter(call => call.machine === ids.b && call.path === '/v1/models?gateway=1').length;
+    const elsewhere: string[] = [];
+    setFleetTransportForTests((async (input: string | URL | Request, init?: RequestInit) => {
+      const request = requestOf(input as string, init);
+      const url = new URL(request.url);
+      if (url.pathname === RPC_PATH && url.origin === ADDRESS.b) {
+        await (await route(request)).text();
+        return new Response('<html>502 Bad Gateway</html>', { status: 502 });
+      }
+      if (url.pathname === RPC_PATH) elsewhere.push(url.origin);
+      return route(request);
+    }) as typeof fetch);
+    try {
+      const error = await a.run(() => fleetFetch(ids.b, '/v1/models?gateway=1', { method: 'POST', body: '{}' })).catch((caught: unknown) => caught);
+      expect((error as FleetError).problem).toMatchObject({ code: 'PEER_UNREACHABLE', message: expect.stringContaining('not sent again') });
+      expect(ran()).toBe(1);
+      expect(elsewhere).toEqual([]);
+    } finally {
+      setFleetTransportForTests(route);
+    }
+  });
+
   it('never sends a change twice when the connection breaks after it was sent', async () => {
     let posts = 0;
     setFleetTransportForTests((async () => {
@@ -306,7 +368,7 @@ describe('reverse inbox', () => {
     const screens = () => loopbackCalls.filter(call => call.machine === ids.s && call.path === '/api/env').length;
     const error = await b.run(() => fleetJson(ids.s, '/api/env', { timeoutMs: 3000 })).catch((caught: unknown) => caught);
     expect((error as FleetError).problem).toMatchObject({ code: 'PEER_UNREACHABLE', message: expect.stringContaining('only travel over an encrypted route') });
-    expect((error as FleetError).problem.action).toContain('Tailscale or a Cloudflare tunnel');
+    expect((error as FleetError).problem.action).toContain('Tailscale on both of them (in the same tailnet), or a Cloudflare tunnel');
     expect(screens()).toBe(0);
   });
 
@@ -387,10 +449,127 @@ describe('relay', () => {
       const error = await a.run(() => fleetFetch(ids.c, '/v1/models?change=1', { method: 'POST', body: '{}' })).catch((caught: unknown) => caught);
       expect((error as FleetError).problem.code).toBe('PEER_UNREACHABLE');
       expect(broken).toBe(true);
+      await until(() => ran() === 1, 'the change on c');
       expect(ran()).toBe(1);
     } finally {
       setFleetTransportForTests(route);
       offline.delete(ADDRESS.c);
+    }
+  });
+});
+
+describe('relays and proxies', () => {
+  it('never sends a change through a second relay when a proxy in front of the first gave up waiting', async () => {
+    const ran = () => loopbackCalls.filter(call => call.machine === ids.c && call.path === '/v1/models?proxy=1').length;
+    const relayPosts: string[] = [];
+    setFleetTransportForTests((async (input: string | URL | Request, init?: RequestInit) => {
+      const request = requestOf(input as string, init);
+      const url = new URL(request.url);
+      if (url.pathname === RPC_PATH && request.method === 'POST' && (url.origin === ADDRESS.r || url.origin === ADDRESS.s)) {
+        relayPosts.push(url.origin);
+        void (await route(request)).text().catch(() => undefined);
+        return new Response('<html>524: A timeout occurred</html>', { status: 524, headers: { 'content-type': 'text/html' } });
+      }
+      return route(request);
+    }) as typeof fetch);
+    offline.add(ADDRESS.c);
+    try {
+      const error = await a.run(() => fleetFetch(ids.c, '/v1/models?proxy=1', { method: 'POST', body: '{}' })).catch((caught: unknown) => caught);
+      expect((error as FleetError).problem.code).toBe('PEER_TIMEOUT');
+      expect(relayPosts).toHaveLength(1);
+      await until(() => ran() === 1, 'the change on c');
+      expect(ran()).toBe(1);
+    } finally {
+      setFleetTransportForTests(route);
+      offline.delete(ADDRESS.c);
+    }
+  });
+
+  it('checks a relay address that failed a moment ago when nothing else takes the call', async () => {
+    offline.add(ADDRESS.c);
+    try {
+      a.run(() => {
+        noteAddressFailed(ids.r, ADDRESS.r, 'it failed a moment ago');
+        noteAddressFailed(ids.s, ADDRESS.s, 'it failed a moment ago');
+      });
+      const models = await a.run(() => fleetJson<{ data: Array<{ id: string }> }>(ids.c, '/v1/models'));
+      expect(models.data[0].id).toBe(`model-on-${ids.c}`);
+    } finally {
+      offline.delete(ADDRESS.c);
+    }
+  });
+
+  it('checks again the address of a machine it reaches directly before it sends a call through any relay', async () => {
+    await a.run(() => fleetJson(ids.b, '/v1/models'));
+    a.run(() => noteAddressFailed(ids.b, ADDRESS.b, 'one call was lost'));
+    const elsewhere: string[] = [];
+    setFleetTransportForTests((async (input: string | URL | Request, init?: RequestInit) => {
+      const request = requestOf(input as string, init);
+      const origin = new URL(request.url).origin;
+      if (origin !== ADDRESS.b && origin !== LOOPBACK) elsewhere.push(request.url);
+      return route(request);
+    }) as typeof fetch);
+    try {
+      const models = await a.run(() => fleetJson<{ data: Array<{ id: string }> }>(ids.b, '/v1/models'));
+      expect(models.data[0].id).toBe(`model-on-${ids.b}`);
+      expect(elsewhere).toEqual([]);
+    } finally {
+      setFleetTransportForTests(route);
+    }
+  });
+
+  it('does not blame encryption when the machine has an encrypted address of its own and only a relay is plain', async () => {
+    const me = (await a.run(getThisMachine)).card;
+    const plainRelay: FleetLinkRecord = {
+      machineId: `m_${'d'.repeat(26)}`,
+      card: { ...me, machineId: `m_${'d'.repeat(26)}`, name: 'Home desktop', addresses: ['http://192.168.77.9:4210'] },
+      scopesGranted: [], scopesHeld: ['read'], pairedAt: new Date().toISOString(),
+    };
+    await a.run(() => mutateLinks(links => ({ links: [plainRelay, ...links], result: undefined })));
+    offline.add(ADDRESS.b);
+    try {
+      const error = await a.run(() => fleetJson(ids.b, '/api/env', { timeoutMs: 3000 })).catch((caught: unknown) => caught);
+      expect((error as FleetError).problem.code).toBe('PEER_UNREACHABLE');
+      expect((error as FleetError).problem.message).toContain('cannot be reached right now');
+    } finally {
+      offline.delete(ADDRESS.b);
+      await a.run(() => mutateLinks(links => ({ links: links.filter(link => link.machineId !== plainRelay.machineId), result: undefined })));
+    }
+  });
+
+  it('reaches a machine that keeps no open line here through another machine that keeps one here and one there', async () => {
+    await pair(c, b, ADDRESS.c);
+    offline.add(ADDRESS.c);
+    try {
+      expect(b.run(() => hasOpenInbox(ids.c))).toBe(false);
+      await until(() => b.run(() => hasOpenInbox(ids.s)), 'the inbox of s on b');
+      await until(() => s.run(() => hasOpenInbox(ids.c)), 'the inbox of c on s');
+      const models = await b.run(() => fleetJson<{ data: Array<{ id: string }>; principal: { peerId: string } }>(ids.c, '/v1/models'));
+      expect(models.data[0].id).toBe(`model-on-${ids.c}`);
+      expect(models.principal.peerId).toBe(ids.b);
+      await fleetSavesSettled();
+      expect(await b.run(() => getLink(ids.c).then(link => link?.lastRoute))).toBe('relay');
+    } finally {
+      offline.delete(ADDRESS.c);
+    }
+  });
+
+  it('says why when a machine that sleeps when idle cannot reach one that keeps no open line on it', async () => {
+    const me = (await b.run(getThisMachine)).card;
+    const away: FleetLinkRecord = {
+      machineId: `m_${'e'.repeat(26)}`,
+      card: { ...me, machineId: `m_${'e'.repeat(26)}`, name: 'Studio desktop', addresses: [] },
+      scopesGranted: [], scopesHeld: ['read', 'models'], pairedAt: new Date().toISOString(),
+    };
+    await b.run(() => mutateLinks(links => ({ links: [...links, away], result: undefined })));
+    b.run(() => setAdvertisedPower({ mode: 'sleep-when-idle', idleMinutes: 30 }));
+    try {
+      const error = await b.run(() => fleetJson(away.machineId, '/v1/models', { timeoutMs: 3000 })).catch((caught: unknown) => caught);
+      expect((error as FleetError).problem.code).toBe('PEER_UNREACHABLE');
+      expect((error as FleetError).problem.action).toContain('only while it uses this one, because this machine sleeps when idle');
+    } finally {
+      b.run(() => setAdvertisedPower(undefined));
+      await b.run(() => mutateLinks(links => ({ links: links.filter(link => link.machineId !== away.machineId), result: undefined })));
     }
   });
 });

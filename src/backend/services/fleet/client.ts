@@ -2,21 +2,26 @@ import { randomUUID } from 'node:crypto';
 import type { FleetLinkRecord, FleetProblem, FleetRoute, FleetRpcRequest } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
 import { noteOutgoingCall } from './activity';
+import { isEncryptedRoute } from './addressKinds';
+import { advertisedPower } from './advertised';
+import { AnswerLost, EARLY_HEADER, EarlyRefusal, openEarlyAnswer } from './earlyAnswer';
 import { FleetError, fleetProblem } from './errors';
 import { recordFleetEvent } from './events';
-import { hasOpenInbox, inboxLastHeardAt, linkAddresses, sendThroughInbox, UNDELIVERED_MARK, wasNeverDelivered } from './inbox';
+import {
+  hasOpenInbox, idleWindowMs, inboxLastHeardAt, inboxPeers, linkAddresses, neverDelivered, powerOf, sendThroughInbox, wasNeverDelivered,
+} from './inbox';
 import { linkName } from './links';
 import { mutateLinks, readAllLinks } from './linkStore';
 import { ensureAwake, noteActivity } from './machines';
 import { LONGEST_CALL_MS, patientFetch } from './patientFetch';
 import { pullingFetch } from './pull';
 import {
-  carriesSecrets, newRouteNotes, sendDirect, usableAddresses, type RouteCall, type RouteNotes, type RouteStage,
+  carriesSecrets, newRouteNotes, noteAddressFailed, sendDirect, usableAddresses, type RouteCall, type RouteNotes, type RouteStage,
 } from './routes';
 import { normalizeFleetPath } from './scopes';
 import { signFleetRequest } from './signing';
 import { installState } from './store';
-import { callerResponse, PROBLEM_MARK, problemInBody, RPC_MARK, RPC_PATH } from './wire';
+import { callerResponse, PROBLEM_MARK, problemInBody, RPC_MARK, RPC_PATH, UNDELIVERED_MARK, type FleetRpcEnvelope } from './wire';
 
 const log = createLogger('backend/services/fleet/client');
 
@@ -41,6 +46,8 @@ const MAX_RELAYS_TRIED = 3;
 const PERSIST_SEEN_MS = 60_000;
 const RPC_EVENT_MS = 2_000;
 const PROBLEM_EVENT_MS = 30_000;
+/** A relayed call from an older FLUJO, which does not say how long it waits, waits this long for its answer to start. */
+const RELAY_FIRST_BYTE_MS = 5 * 60_000;
 
 /**
  * No answer came from the other FLUJO, so another route may carry the call: a read always, a change only when it
@@ -85,11 +92,14 @@ function throttled(key: string, everyMs: number, now = Date.now()): boolean {
   return false;
 }
 
+function lastHeardFrom(link: FleetLinkRecord): number {
+  return Math.max(shared().reach.get(link.machineId)?.lastSeenAt ?? 0, link.lastSeenAt ? Date.parse(link.lastSeenAt) : 0, inboxLastHeardAt(link.machineId) ?? 0);
+}
+
 /** How this FLUJO reached `machineId` last, when, and the last problem, for the Fleet page. */
 export function fleetReachability(link: FleetLinkRecord): { route: FleetRoute; lastSeenAt?: string; problem?: FleetProblem } {
   const reach = shared().reach.get(link.machineId);
-  const inbox = inboxLastHeardAt(link.machineId);
-  const seen = Math.max(reach?.lastSeenAt ?? 0, link.lastSeenAt ? Date.parse(link.lastSeenAt) : 0, inbox ?? 0);
+  const seen = lastHeardFrom(link);
   const route: FleetRoute = reach?.route
     ?? (linkAddresses(link).length > 0 ? 'direct' : hasOpenInbox(link.machineId) ? 'reverse' : link.lastRoute ?? 'none');
   return {
@@ -146,6 +156,11 @@ const CONNECT_CODES = new Set([
   'ERR_TLS_CERT_ALTNAME_INVALID',
 ]);
 
+/** Answers that surely never reached a fleet route: there is none at that address, or it belongs to another host. */
+const NOT_PASSED_ON = new Set([404, 421]);
+/** Something between the two machines gave up waiting for the answer to start (RunPod's and Cloudflare's 524). */
+const GAVE_UP_WAITING = new Set([504, 524]);
+
 function causeOf(error: unknown): { code?: string; message: string } {
   const cause = (error as { cause?: { code?: string; message?: string } })?.cause;
   return { code: cause?.code ?? (error as { code?: string })?.code, message: cause?.message ?? (error instanceof Error ? error.message : String(error)) };
@@ -170,22 +185,58 @@ async function firstByte(url: string, init: RequestInit, timeoutMs: number, oute
   }
 }
 
-function brokenChange(detail: string): FleetError {
-  return FleetError.of('PEER_UNREACHABLE', 'The connection to the other machine broke; the change was not sent again.', {
+function brokenChange(detail: string, message = 'The connection to the other machine broke; the change was not sent again.'): FleetError {
+  return FleetError.of('PEER_UNREACHABLE', message, {
     detail,
     action: 'Check on that machine whether the change happened before trying again.',
   });
 }
 
+/**
+ * An answer without FLUJO's fleet mark: a proxy or gateway in front of the machine answered. It proves the call did
+ * not arrive only when there is no fleet route at that address (404, 421) or it says so; otherwise a change may
+ * have arrived and is never sent again.
+ */
+async function answerFromOutside(address: string, response: Response, idempotent: boolean): Promise<Error> {
+  const text = (await response.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300);
+  const older = response.status === 404 ? ' (an older FLUJO without Fleet answers like this)' : '';
+  const what = `${address} answered ${response.status} without FLUJO's fleet route${older}: ${text}`;
+  if (GAVE_UP_WAITING.has(response.status)) {
+    return FleetError.of('PEER_TIMEOUT', 'Something between the two machines stopped waiting before the answer started; the other machine may still be working on it.', {
+      detail: what,
+      action: idempotent ? 'Try again in a moment.' : 'Check on that machine whether the change happened before trying again.',
+    });
+  }
+  if (idempotent || NOT_PASSED_ON.has(response.status) || response.headers.get(UNDELIVERED_MARK)) return new NotDelivered(what);
+  return brokenChange(what, 'Something between the two machines failed after the change was sent, so it was not sent again.');
+}
+
+/** The real answer inside an early answer (earlyAnswer.ts), waiting at most `waitMs` for it to start. */
+async function openAnswer(address: string, response: Response, waitMs: number, signal: AbortSignal | undefined, idempotent: boolean): Promise<Response> {
+  try {
+    return await openEarlyAnswer(response, waitMs, signal);
+  } catch (error) {
+    if (error instanceof EarlyRefusal) {
+      if (error.undelivered) throw new NotDelivered(error.message, true);
+      throw new FleetError(error.problem);
+    }
+    if (error instanceof AnswerLost) {
+      if (idempotent) throw new NotDelivered(`${address}: ${error.message}`);
+      throw brokenChange(`${address}: ${error.message}`);
+    }
+    throw error;
+  }
+}
+
 /** POSTs a signed rpc to `address` and returns the other FLUJO's answer, or throws its fleet problem. */
-async function postRpc(address: string, to: string, body: string, timeoutMs: number, signal: AbortSignal | undefined, idempotent: boolean): Promise<Response> {
-  const headers = await signFleetRequest({ method: 'POST', path: RPC_PATH, to, body });
+async function postRpc(address: string, envelope: FleetRpcEnvelope, timeoutMs: number, signal: AbortSignal | undefined, idempotent: boolean): Promise<Response> {
+  const started = Date.now();
   let response: Response;
   try {
     response = await firstByte(`${address}${RPC_PATH}`, {
       method: 'POST',
-      headers: { ...headers, 'content-type': 'application/json', 'accept-encoding': 'identity' },
-      body,
+      headers: { ...envelope.headers, 'content-type': 'application/json', 'accept-encoding': 'identity', [EARLY_HEADER]: '1' },
+      body: envelope.body,
     }, timeoutMs, signal);
   } catch (error) {
     if (error instanceof NotDelivered && !idempotent && !(error as NotDelivered & { connect?: boolean }).connect) throw brokenChange(error.message);
@@ -197,17 +248,28 @@ async function postRpc(address: string, to: string, body: string, timeoutMs: num
     if (response.headers.get(UNDELIVERED_MARK)) throw new NotDelivered(problem.detail ? `${problem.message} ${problem.detail}` : problem.message, true);
     throw new FleetError(problem);
   }
-  if (!response.headers.get(RPC_MARK)) {
-    const text = (await response.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300);
-    const older = response.status === 404 ? ' (an older FLUJO without Fleet answers like this)' : '';
-    throw new NotDelivered(`${address} answered ${response.status} without FLUJO's fleet route${older}: ${text}`);
-  }
-  return response;
+  if (!response.headers.get(RPC_MARK)) throw await answerFromOutside(address, response, idempotent);
+  return openAnswer(address, response, Math.max(1000, timeoutMs - (Date.now() - started)), signal, idempotent);
 }
 
+async function signedFor(to: string, body: string): Promise<FleetRpcEnvelope> {
+  return { headers: await signFleetRequest({ method: 'POST', path: RPC_PATH, to, body }), body };
+}
+
+/**
+ * A relay that sleeps when idle and was not heard from within its idle time is left alone: it is most likely
+ * asleep, and the call would only wake it.
+ */
+function mayBeAsleep(relay: FleetLinkRecord, now = Date.now()): boolean {
+  const power = powerOf(relay);
+  return power?.mode === 'sleep-when-idle' && now - lastHeardFrom(relay) >= idleWindowMs(power);
+}
+
+/** Linked machines with an address that may pass a call on: the one that did last time first, sleeping ones never. */
 async function relayCandidates(target: string): Promise<FleetLinkRecord[]> {
-  const links = (await readAllLinks()).filter(link => !link.revokedAt && link.machineId !== target && linkAddresses(link).length > 0);
   const preferred = shared().reach.get(target)?.relayVia;
+  const links = (await readAllLinks()).filter(link => !link.revokedAt && link.machineId !== target && linkAddresses(link).length > 0
+    && (link.machineId === preferred || !mayBeAsleep(link)));
   return links.sort((a, b) => Number(b.machineId === preferred) - Number(a.machineId === preferred)).slice(0, MAX_RELAYS_TRIED);
 }
 
@@ -229,52 +291,92 @@ interface Attempt {
 }
 
 /**
- * The open line `link`'s machine keeps here. Calls that can carry keys or logins only go down a line it opened over
- * an encrypted route. A change goes on to another route only when the line proves it never took the call.
+ * A call down an open line a machine keeps here: `peerId`'s own, or another machine's that passes it on. A change
+ * goes on to another route only when the line proves it never took the call. Calls that can carry keys or logins
+ * only go down a line kept over an encrypted route.
  */
-async function throughOpenLine(attempt: Attempt, body: string): Promise<Response | null> {
-  const { link, notes } = attempt;
-  if (!hasOpenInbox(link.machineId)) return null;
-  const secret = carriesSecrets(attempt.call);
-  if (secret && !hasOpenInbox(link.machineId, { encrypted: true })) {
-    notes.plainLeftOut = true;
-    notes.failures.push('open line: it runs over plain http on the home network, so keys and logins are not sent down it');
-    return null;
-  }
-  const envelope = { headers: await signFleetRequest({ method: 'POST', path: RPC_PATH, to: link.machineId, body }), body };
+async function downOpenLine(attempt: Attempt, peerId: string, body: string, what: string): Promise<Response | null> {
+  const envelope = await signedFor(attempt.link.machineId, body);
   try {
-    return await sendThroughInbox(link.machineId, envelope, { timeoutMs: attempt.timeoutMs, signal: attempt.signal, need: { encrypted: secret } });
+    return await sendThroughInbox(peerId, envelope, { timeoutMs: attempt.timeoutMs, signal: attempt.signal, need: { encrypted: carriesSecrets(attempt.call) } });
   } catch (error) {
     if (!(error instanceof FleetError) || error.problem.code !== 'PEER_UNREACHABLE') throw error;
     if (!attempt.idempotent && !wasNeverDelivered(error)) throw brokenChange(error.problem.message);
-    notes.failures.push(`open line: ${error.problem.message}`);
+    attempt.notes.failures.push(`${what}: ${error.problem.message}`);
     return null;
   }
 }
 
-/**
- * The call through another linked machine that keeps an open line to the target. A relay that answers it cannot
- * pass the call on is left for the next one; a change whose connection to a relay broke is never sent through
- * another relay, because the target may already have it.
- */
-async function throughRelays(attempt: Attempt): Promise<Delivered | null> {
+/** The open line `link`'s machine keeps here. */
+async function throughOpenLine(attempt: Attempt, body: string): Promise<Response | null> {
   const { link, notes } = attempt;
-  const relayed = JSON.stringify({ ...attempt.rpc, relayTo: link.machineId });
+  if (!hasOpenInbox(link.machineId)) return null;
+  if (carriesSecrets(attempt.call) && !hasOpenInbox(link.machineId, { encrypted: true })) {
+    notes.plainLeftOut = true;
+    notes.failures.push('open line: it runs over plain http on the home network, so keys and logins are not sent down it');
+    return null;
+  }
+  return downOpenLine(attempt, link.machineId, body, 'open line');
+}
+
+/** Where the relays stand during one try of a call: which addresses of each were tried, and which said no. */
+interface RelayState {
+  tried: Map<string, Set<string>>;
+  refused: Set<string>;
+}
+
+/**
+ * Other linked machines that keep an open line here and pass the call on to the target (down the target's line
+ * there, or to an address of it they checked): they are awake and need no address check. The one that passed the
+ * call on last time goes first.
+ */
+async function throughLineRelays(attempt: Attempt, relayed: string, state: RelayState): Promise<Delivered | null> {
+  const secret = carriesSecrets(attempt.call);
+  const target = attempt.link.machineId;
+  const preferred = shared().reach.get(target)?.relayVia;
+  const links = new Map((await readAllLinks()).filter(link => !link.revokedAt).map(link => [link.machineId, link]));
+  const relays = inboxPeers()
+    .filter(peerId => peerId !== target && links.has(peerId) && hasOpenInbox(peerId, { encrypted: secret }))
+    .sort((a, b) => Number(b === preferred) - Number(a === preferred))
+    .slice(0, MAX_RELAYS_TRIED);
+  for (const peerId of relays) {
+    const response = await downOpenLine(attempt, peerId, relayed, `through ${linkName(links.get(peerId)!)}'s open line`);
+    if (response) return { response, route: 'relay', relayVia: peerId };
+    state.refused.add(peerId);
+  }
+  return null;
+}
+
+/**
+ * The call through linked machines with an address, in `stage` (routes.ts): `first` skips a relay address that
+ * failed a moment ago, `last` waits for its check. A relay that answers it cannot pass the call on is left for the
+ * next one; a change whose connection to a relay broke is never sent through another relay, because the target
+ * may already have it.
+ */
+async function throughAddressRelays(attempt: Attempt, relayed: string, stage: RouteStage, state: RelayState): Promise<Delivered | null> {
+  const { link, notes } = attempt;
   for (const relay of await relayCandidates(link.machineId)) {
-    for (const address of await usableAddresses(relay, attempt.call, transport(), notes)) {
+    if (state.refused.has(relay.machineId)) continue;
+    const tried = state.tried.get(relay.machineId) ?? new Set<string>();
+    state.tried.set(relay.machineId, tried);
+    for (const address of await usableAddresses(relay, attempt.call, transport(), notes, { stage, tried })) {
       try {
-        return {
-          response: await postRpc(address, link.machineId, relayed, attempt.timeoutMs, attempt.signal, attempt.idempotent), route: 'relay', relayVia: relay.machineId,
-        };
+        const response = await postRpc(address, await signedFor(link.machineId, relayed), attempt.timeoutMs, attempt.signal, attempt.idempotent);
+        return { response, route: 'relay', relayVia: relay.machineId };
       } catch (error) {
         if (error instanceof NotDelivered) {
           notes.failures.push(`through ${linkName(relay)}: ${error.message}`);
-          if (error.relayRefused) break;
+          if (error.relayRefused) {
+            state.refused.add(relay.machineId);
+            break;
+          }
+          noteAddressFailed(relay.machineId, address, error.message);
           continue;
         }
         const code = error instanceof FleetError ? error.problem.code : undefined;
         if (code === 'NOT_LINKED' || (attempt.idempotent && code === 'PEER_UNREACHABLE')) {
           notes.failures.push(`through ${linkName(relay)}: ${(error as FleetError).problem.message}`);
+          state.refused.add(relay.machineId);
           break;
         }
         throw error;
@@ -285,19 +387,23 @@ async function throughRelays(attempt: Attempt): Promise<Delivered | null> {
 }
 
 /**
- * One try of a call: its checked and new addresses, the open line, the relays, and only then the addresses that
- * failed a moment ago (and what the machine's other links know), so a call never waits for an address known to be
- * down while another route may take it.
+ * One try of a call: the target's checked and new addresses, the open line it keeps here, then the relays and the
+ * addresses that failed a moment ago (and what the machine's other links know). A machine last reached through a
+ * relay gets the relays first; any other gets its own addresses checked again first, so one lost call never sends
+ * the next one through (and wakes) another machine. Relays: machines with an open line here, then machines with
+ * an address, then those of their addresses that failed a moment ago.
  */
 async function sendOnce(link: FleetLinkRecord, base: Omit<FleetRpcRequest, 'id'>, timeoutMs: number, signal: AbortSignal | undefined,
   idempotent: boolean, notes: RouteNotes): Promise<Delivered> {
   const rpc: FleetRpcRequest = { id: randomUUID(), ...base };
   const body = JSON.stringify(rpc);
+  const relayed = JSON.stringify({ ...rpc, relayTo: link.machineId });
   const attempt: Attempt = { link, rpc, call: { method: base.method, path: base.path }, timeoutMs, signal, idempotent, notes };
   const tried = new Set<string>();
+  const relays: RelayState = { tried: new Map(), refused: new Set() };
   const direct = async (stage: RouteStage): Promise<Delivered | null> => {
     const delivered = await sendDirect(link, attempt.call, {
-      post: address => postRpc(address, link.machineId, body, timeoutMs, signal, idempotent),
+      post: async address => postRpc(address, await signedFor(link.machineId, body), timeoutMs, signal, idempotent),
       notDelivered: (error): error is NotDelivered => error instanceof NotDelivered,
       fetcher: transport(),
       notes,
@@ -310,11 +416,61 @@ async function sendOnce(link: FleetLinkRecord, base: Omit<FleetRpcRequest, 'id'>
   if (first) return first;
   const reverse = await throughOpenLine(attempt, body);
   if (reverse) return { response: reverse, route: 'reverse' };
-  const relayed = await throughRelays(attempt);
-  if (relayed) return relayed;
-  const last = await direct('last');
-  if (last) return last;
+  const throughRelays = async (): Promise<Delivered | null> => await throughLineRelays(attempt, relayed, relays)
+    ?? await throughAddressRelays(attempt, relayed, 'first', relays)
+    ?? await throughAddressRelays(attempt, relayed, 'last', relays);
+  const lastRoute = shared().reach.get(link.machineId)?.route ?? link.lastRoute;
+  const steps = lastRoute === 'relay' ? [throughRelays, () => direct('last')] : [() => direct('last'), throughRelays];
+  for (const step of steps) {
+    const delivered = await step();
+    if (delivered) return delivered;
+  }
   throw new NotDelivered('no route');
+}
+
+/** A relayed call waits as long as its caller does, at most an hour and a minute. */
+function relayWaitMs(rpc: FleetRpcRequest): number {
+  return Math.min(LONGEST_CALL_MS, rpc.timeoutMs ?? RELAY_FIRST_BYTE_MS);
+}
+
+/**
+ * Passes on a call another machine signed for `targetId` (this machine is a relay): down the open line the target
+ * keeps here, else straight to an address of it checked a moment ago (never sent twice, nothing checked now, so the
+ * caller is not held up). When neither takes it, the problem is marked as never delivered, so the caller may try
+ * another route even with a change.
+ */
+export async function passOn(targetId: string, envelope: FleetRpcEnvelope, rpc: FleetRpcRequest, signal: AbortSignal): Promise<Response> {
+  const call: RouteCall = { method: rpc.method, path: rpc.path };
+  const timeoutMs = relayWaitMs(rpc);
+  const need = { encrypted: carriesSecrets(call) };
+  const failures: string[] = [];
+  if (hasOpenInbox(targetId, need)) {
+    try {
+      return await sendThroughInbox(targetId, envelope, { timeoutMs, signal, need });
+    } catch (error) {
+      if (!wasNeverDelivered(error)) throw error;
+      failures.push((error as FleetError).problem.message);
+    }
+  } else if (hasOpenInbox(targetId)) {
+    failures.push('Its open line here runs over plain http, so keys and logins are not sent down it.');
+  }
+  const target = (await readAllLinks()).find(link => link.machineId === targetId && !link.revokedAt);
+  if (target && linkAddresses(target).length > 0) {
+    const notes = newRouteNotes();
+    const delivered = await sendDirect(target, call, {
+      post: address => postRpc(address, envelope, timeoutMs, signal, false),
+      notDelivered: (error): error is NotDelivered => error instanceof NotDelivered,
+      fetcher: transport(),
+      notes,
+      tried: new Set(),
+      stage: 'checked',
+    });
+    if (delivered) return delivered.response;
+    failures.push(...notes.failures);
+  }
+  throw neverDelivered(FleetError.of('PEER_UNREACHABLE', 'This machine cannot pass the call on: the machine it is for keeps no open line here that can take it, and no address of it answered here a moment ago.', {
+    detail: [targetId, ...new Set(failures)].slice(0, 5).join(' '),
+  }));
 }
 
 function lowerCased(headers: Record<string, string> | undefined): Record<string, string> {
@@ -384,21 +540,30 @@ export async function fleetFetch(machineId: string, path: string, init: FleetFet
   }
 }
 
+const ENCRYPTED_ROUTE_ACTION = 'When both machines are on the same home network, turn on Tailscale on both of them (in the same tailnet), '
+  + 'or a Cloudflare tunnel in Fleet on either one, then try again. Otherwise check that the machine is switched on and FLUJO is running there.';
+
 function unreachable(link: FleetLinkRecord, notes: RouteNotes): FleetError {
+  const name = linkName(link);
   const lastSeen = fleetReachability(link).lastSeenAt;
   const detail = [lastSeen ? `Last seen ${lastSeen}.` : 'Not seen since this FLUJO started.', ...[...new Set(notes.failures)].slice(0, 6)].join(' ');
-  if (notes.plainLeftOut) {
-    return FleetError.of('PEER_UNREACHABLE', `Keys, logins and screens only travel over an encrypted route, and none to ${linkName(link)} works right now.`, {
+  const ownRoutesEncrypted = linkAddresses(link).some(isEncryptedRoute);
+  if (notes.plainLeftOut || (notes.relayPlainLeftOut && !ownRoutesEncrypted)) {
+    return FleetError.of('PEER_UNREACHABLE', `Keys, logins and screens only travel over an encrypted route, and none to ${name} works right now.`, {
       detail,
-      action: 'When both machines are on the same home network, turn on Tailscale or a Cloudflare tunnel in Fleet on either one, then try again. '
-        + 'Otherwise check that the machine is switched on and FLUJO is running there.',
+      action: ENCRYPTED_ROUTE_ACTION,
     });
   }
-  return FleetError.of('PEER_UNREACHABLE', `${linkName(link)} cannot be reached right now.`, {
+  const sleepsWhenIdle = advertisedPower()?.mode === 'sleep-when-idle';
+  const lineNote = sleepsWhenIdle && !hasOpenInbox(link.machineId)
+    ? `${name} keeps an open line to this machine only while it uses this one, because this machine sleeps when idle. `
+      + `Use this machine from ${name} once (for example open it from Fleet there), or set this machine to always on. `
+    : '';
+  return FleetError.of('PEER_UNREACHABLE', `${name} cannot be reached right now.`, {
     detail,
-    action: linkAddresses(link).length > 0
+    action: lineNote + (linkAddresses(link).length > 0
       ? 'Check that the machine is switched on and FLUJO is running there.'
-      : 'That machine has no address this one can call. Open FLUJO there so it reconnects, or on that machine turn on "Let FLUJOs on my network reach this one", Tailscale or a Cloudflare tunnel in Fleet.',
+      : 'That machine has no address this one can call. Open FLUJO there so it reconnects, or on that machine turn on "Let FLUJOs on my network reach this one", Tailscale or a Cloudflare tunnel in Fleet.'),
   });
 }
 

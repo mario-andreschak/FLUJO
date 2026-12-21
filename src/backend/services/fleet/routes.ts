@@ -24,8 +24,8 @@ const log = createLogger('backend/services/fleet/routes');
  * checks the answer is signed by the key it linked with. Checked addresses are kept with how fast they answered;
  * the fastest one is used first, then the next. An address where another machine answers is skipped
  * (ROUTE_MISMATCH). An address that failed is checked again in the background and used again once it answers;
- * a call waits for it only when no other route took the call (the last stage). Then the machine's other links are
- * asked where it is now.
+ * a call waits for it in the last stage, once the open line did not take the call (client.ts decides whether the
+ * relays go before it). Then the machine's other links are asked where it is now.
  */
 
 const CHECK_TIMEOUT_MS = 8_000;
@@ -218,22 +218,27 @@ export function routeViews(link: FleetLinkRecord): RouteView[] {
   }).sort((a, b) => Number(a.state !== 'verified') - Number(b.state !== 'verified') || (a.ms ?? Infinity) - (b.ms ?? Infinity));
 }
 
-/** What the routes of one call left behind: why each did not take it, and whether a plain-http route was left out. */
+/**
+ * What the routes of one call left behind: why each did not take it, and whether a plain-http route was left out,
+ * of the machine itself (its addresses, its open line) or of a relay.
+ */
 export interface RouteNotes {
   failures: string[];
   plainLeftOut: boolean;
+  relayPlainLeftOut: boolean;
 }
 
 export function newRouteNotes(): RouteNotes {
-  return { failures: [], plainLeftOut: false };
+  return { failures: [], plainLeftOut: false, relayPlainLeftOut: false };
 }
 
 /**
  * `first`: checked addresses and new ones; an address that failed is left for a check in the background, so a call
  * never waits for it while another route may take it. `last`: everything not tried yet, failed addresses included,
- * when no other route took the call.
+ * when no other route took the call. `checked`: only addresses checked a moment ago, nothing is checked now (a relay
+ * passing a call on, which must not hold its caller up).
  */
-export type RouteStage = 'first' | 'last';
+export type RouteStage = 'first' | 'last' | 'checked';
 
 /**
  * The addresses to try for `call` in `stage`, best first: checked ones by speed, then the ones checked now (in the
@@ -258,9 +263,9 @@ async function* candidates(link: FleetLinkRecord, call: RouteCall, fetcher: type
     else if (check?.state === 'mismatch' && now - check.checkedAt < MISMATCH_SKIP_MS) {
       tried.add(address);
       notes.failures.push(`${address}: ${check.problem?.detail ?? 'another machine answers there'}`);
-    } else if (check?.state === 'failed' && stage === 'first') {
+    } else if (check?.state === 'failed' && stage !== 'last') {
       if (now - check.checkedAt >= skipFor(check.failures)) checkAddress(link, address, fetcher).catch(error => log.warn(`Could not check ${address} of ${link.machineId} again`, error));
-    } else checkNow.push(address);
+    } else if (stage !== 'checked') checkNow.push(address);
   }
   for (const { address } of ready.sort((a, b) => a.ms - b.ms)) {
     tried.add(address);
@@ -276,12 +281,17 @@ async function* candidates(link: FleetLinkRecord, call: RouteCall, fetcher: type
   }
 }
 
-/** Checked addresses of a relay, fastest first (the relay's own route; waits for the checks it needs). */
-export async function usableAddresses(link: FleetLinkRecord, call: RouteCall, fetcher: typeof fetch, notes: RouteNotes = newRouteNotes()): Promise<string[]> {
+/**
+ * Checked addresses of a relay for `stage`, fastest first, chosen the way a machine's own addresses are: `first`
+ * leaves an address that failed a moment ago for its check in the background, `last` waits for that check.
+ * Addresses in `tried` are left out and the ones returned are added to it.
+ */
+export async function usableAddresses(link: FleetLinkRecord, call: RouteCall, fetcher: typeof fetch, notes: RouteNotes,
+  options: { stage: RouteStage; tried: Set<string> }): Promise<string[]> {
   const found: string[] = [];
   const own = newRouteNotes();
-  for await (const address of candidates(link, call, fetcher, own, new Set(), 'first')) found.push(address);
-  if (own.plainLeftOut) notes.plainLeftOut = true;
+  for await (const address of candidates(link, call, fetcher, own, options.tried, options.stage)) found.push(address);
+  if (own.plainLeftOut) notes.relayPlainLeftOut = true;
   return found;
 }
 
@@ -350,7 +360,7 @@ export async function sendDirect(link: FleetLinkRecord, call: RouteCall, options
     return null;
   };
   const delivered = await attempt(link);
-  if (delivered || options.stage === 'first' || rereading.getStore()) return delivered;
+  if (delivered || options.stage !== 'last' || rereading.getStore()) return delivered;
   const fresh = await rereadAddresses(link, options.fetcher).catch(error => {
     log.warn(`Could not ask the other machines where ${link.machineId} is`, error);
     return null;

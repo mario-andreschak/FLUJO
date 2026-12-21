@@ -261,7 +261,7 @@ describe('route choice', () => {
     const refused = await a.run(() => fleetJson(ids.b, '/api/fleet/receive', { method: 'POST', body: '{}', timeoutMs: 3000 })).catch((caught: unknown) => caught);
     expect(rpcs.filter(origin => origin === ADDRESS.bLan)).toHaveLength(1);
     expect((refused as FleetError).problem).toMatchObject({ code: 'PEER_UNREACHABLE', message: expect.stringContaining('only travel over an encrypted route') });
-    expect((refused as FleetError).problem.action).toContain('Tailscale or a Cloudflare tunnel');
+    expect((refused as FleetError).problem.action).toContain('Tailscale on both of them (in the same tailnet), or a Cloudflare tunnel');
     expect(carriesSecrets({ method: 'POST', path: '/api/fleet/receive' })).toBe(true);
     expect(carriesSecrets({ method: 'POST', path: receivePath(true) })).toBe(true);
     expect(carriesSecrets({ method: 'GET', path: '/api/env' })).toBe(true);

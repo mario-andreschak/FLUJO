@@ -1,14 +1,14 @@
 import type { FleetLinkRecord } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
 import { noteIncomingCall, onFleetActivity } from './activity';
-import { noteLinkProblem, noteLinkSeen } from './client';
+import { noteLinkProblem, noteLinkSeen, passOn } from './client';
 import { runFleetRpc } from './dispatch';
 import { FleetError, problemFrom } from './errors';
 import { subscribeFleetEvents } from './events';
 import { getThisMachine, thisMachineId } from './identity';
 import {
-  ensureInboxKeeper, inboxWanted, postReplyChunks, runningInboxKeepers, stopInboxKeeper, streamReply, type InboxKeeperDeps,
-  type ReplyTarget,
+  ensureInboxKeeper, inboxWanted, postReplyChunks, runningInboxKeepers, stopInboxKeeper, streamReply, wasNeverDelivered,
+  type InboxKeeperDeps, type ReplyTarget,
 } from './inbox';
 import { registerJoinInvite } from './invites';
 import { acceptUnlinkNotice } from './links';
@@ -55,7 +55,11 @@ function idOf(body: string): string | null {
   }
 }
 
-/** Runs one call that arrived through an inbox this machine keeps on `holder`, and posts the answer back there. */
+/**
+ * Runs one call that arrived through an inbox this machine keeps on `holder`, and posts the answer back there. A call
+ * signed for a third machine is passed on to it (this machine is a relay for `holder`); when it cannot be, the
+ * problem says the call never left here.
+ */
 export async function answerInboxCall(envelope: FleetRpcEnvelope, holder: ReplyTarget): Promise<void> {
   const fetcher = transport();
   const id = idOf(envelope.body);
@@ -66,13 +70,19 @@ export async function answerInboxCall(envelope: FleetRpcEnvelope, holder: ReplyT
   const abort = new AbortController();
   let response: Response;
   try {
-    const verified = await verifyFleetRequest({ method: 'POST', path: RPC_PATH, headers: envelope.headers, body: envelope.body });
+    const verified = await verifyFleetRequest({ method: 'POST', path: RPC_PATH, headers: envelope.headers, body: envelope.body }, { relay: true });
     const rpc = parseRpcRequest(envelope.body);
-    if (rpc.relayTo && rpc.relayTo !== await thisMachineId()) throw FleetError.of('INVALID_REQUEST', 'This call was meant for another machine.');
-    if (!rpc.background) noteIncomingCall(verified.from);
-    response = await runFleetRpc(rpc, verified.link, abort.signal, { onUnlinkNotice: acceptUnlinkNotice });
+    const me = await thisMachineId();
+    if (verified.to !== me) {
+      if (rpc.relayTo !== verified.to) throw FleetError.of('INVALID_REQUEST', 'This call was meant for another machine.');
+      response = await passOn(verified.to, envelope, rpc, abort.signal);
+    } else {
+      if (rpc.relayTo && rpc.relayTo !== me) throw FleetError.of('INVALID_REQUEST', 'This call names another machine to pass it to.');
+      if (!rpc.background) noteIncomingCall(verified.from);
+      response = await runFleetRpc(rpc, verified.link, abort.signal, { onUnlinkNotice: acceptUnlinkNotice });
+    }
   } catch (error) {
-    await postReplyChunks(holder, [{ id, seq: 0, problem: problemFrom(error) }], fetcher);
+    await postReplyChunks(holder, [{ id, seq: 0, problem: problemFrom(error), ...(wasNeverDelivered(error) ? { undelivered: true } : {}) }], fetcher);
     return;
   }
   await streamReply(id, response, holder, fetcher, abort);

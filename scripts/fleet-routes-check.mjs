@@ -368,7 +368,7 @@ async function steps(a, b, cardA, cardB, stub) {
   const keyedCopy = await copyModel(a, cardB.machineId, true);
   const keyedResult = keyedCopy.json?.results?.[0];
   check('the copy with its key is refused over the home network, saying how to get an encrypted route',
-    keyedResult?.ok === false && /encrypted route/.test(keyedResult.problem?.message ?? '') && /Tailscale or a Cloudflare tunnel/.test(keyedResult.problem?.action ?? ''),
+    keyedResult?.ok === false && /encrypted route/.test(keyedResult.problem?.message ?? '') && /Tailscale on both of them/.test(keyedResult.problem?.action ?? ''),
     `${keyedCopy.status} ${keyedResult?.problem?.message ?? keyedCopy.text.slice(0, 300)}`);
 
   if (!cloudflared) {

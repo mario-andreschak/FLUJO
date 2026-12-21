@@ -866,6 +866,8 @@ export interface FleetRpcReplyChunk {
   data?: string;
   done?: boolean;
   problem?: FleetProblem;
+  /** With `problem`: the call never left the machine that answered (a relay could not pass it on). */
+  undelivered?: boolean;
 }
 
 // ---------- Cloud machines and provider accounts (#1885, #1886) ----------

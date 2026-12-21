@@ -100,8 +100,8 @@ Code lives in `src/backend/services/fleet/`; shared shapes in
 6. An invite without an address cannot be used (`PEER_UNREACHABLE`, when
    previewing or linking). The advice names the next step: on the machine
    that made the invite, turn on "Let FLUJOs on my network reach this one"
-   (between two computers at home), Tailscale or a Cloudflare tunnel, then
-   make a new invite. A desktop has no address until one of these is on.
+   (between two computers at home), Tailscale (on both machines, in the same
+   tailnet) or a Cloudflare tunnel, then make a new invite. A desktop has no address until one of these is on.
 
 Cloud machines created by Fleet are paired automatically: the creating FLUJO
 puts a one-time invite into the new machine's environment
@@ -205,7 +205,26 @@ reply.
   needs and pause as long as it needs. Fleet calls, and the call a machine
   makes to itself to answer one, go through `patientFetch.ts` (undici with no
   header or body time limit), because plain `fetch` cuts every answer that has
-  not started, or that pauses, after 5 minutes.
+  not started, or that pauses, after 5 minutes. The call a machine makes to
+  itself stops when its answer has not started within the caller's
+  `timeoutMs` (an hour and a minute at most) and a minute more: the caller
+  has given up by then, and nothing stays held until a restart.
+- **Answers start at once** (`earlyAnswer.ts`): RunPod's proxy, Cloudflare
+  tunnels and other gateways give up on an answer that has not started within
+  about 100 seconds. Every rpc carries `x-flujo-fleet-early: 1`; the other
+  machine (or relay) answers `200` at once with `x-flujo-fleet-framed: 1`,
+  a newline then and every 15 seconds while the call runs, then one line of
+  JSON with the real status and headers (or the fleet problem, with
+  `undelivered` when a relay could not pass the call on), then the real
+  body. An older FLUJO answers the plain way, which still works.
+- **Answers that do not come from FLUJO** (no `x-flujo-fleet-rpc` mark, from a
+  proxy or gateway in front of the machine): a `504` or `524` means
+  something on the way gave up waiting, so the call fails with
+  `PEER_TIMEOUT` (the other machine may still be working on it). A read goes
+  on to the next route; a change goes on only when the answer proves it never
+  arrived (`404` or `421`: no fleet route at that address, or
+  `x-flujo-fleet-undelivered`), else it fails with `PEER_UNREACHABLE` saying
+  it was not sent again.
 - **Reverse inbox**: a machine that cannot be reached (a desktop behind NAT)
   keeps `GET https://<peer>/api/fleet/protocol/inbox` open (SSE, signed,
   re-opened every 50 s because RunPod's proxy cuts requests at 100 s). The
@@ -223,15 +242,23 @@ reply.
   tries encrypted addresses first.
 - **Relay** (two desktops behind NAT): both keep an inbox open on a shared
   always-on machine; requests carry `relayTo` and stay signed end to end by
-  the original caller. The caller puts its wait in the request
+  the original caller. The relay passes the call on down the open line the
+  target keeps there, else straight to an address of the target it checked a
+  moment ago (`passOn`; it checks nothing while the caller waits). A machine
+  that keeps an open line on the caller can be the relay too: the call goes
+  down that line with `relayTo`, and that machine
+  passes it on the same way. This is how a cloud machine that sleeps when
+  idle reaches a home desktop that has not used it lately: through the
+  laptop that does. The caller puts its wait in the request
   (`FleetRpcRequest.timeoutMs`); the relay waits as long for the answer to
   start, at most an hour and a minute (5 minutes for a caller that does not
-  say). A relay that cannot pass a call on (no open line, or only a plain one
-  for keys and logins) answers with the `x-flujo-fleet-undelivered` mark, so
-  the caller may try the next relay even with a change. A change whose
-  connection to a relay broke after it was sent is never sent through
-  another relay or route: it fails with `PEER_UNREACHABLE` saying it was not
-  sent again.
+  say). A relay that cannot pass a call on (no open line and no address that
+  answers, or only plain ones for keys and logins) answers with the
+  `x-flujo-fleet-undelivered` mark (or `undelivered` on the answer down an
+  open line), so the caller may try the next relay even with a change. A
+  change whose connection to a relay broke after it was sent is never sent
+  through another relay or route: it fails with `PEER_UNREACHABLE` saying it
+  was not sent again.
 - The loopback call carries `X-Flujo-Fleet-Internal`, an HMAC token over
   `peerId|scopes|expiry` with the install secret in
   `<data>/fleet/internal.key`. `src/proxy.ts` and the route handlers accept it
@@ -487,7 +514,7 @@ not on this computer, with how to install it.
 | `errors.ts` | `FleetError`, `fleetProblem`, `problemFrom` | all |
 | `sealing.ts` | `sealFleetSecret`, `openFleetSecret` (machine key, accounts, copied logins) | all |
 | `events.ts` | live fleet events for the page | all |
-| `identity.ts`, `links.ts`, `invites.ts`, `signing.ts`, `scopes.ts`, `client.ts` (`fleetFetch`), `protocol/*`, `inbox.ts`, `internalAuth.ts`, `overview.ts`, `open.ts` | identity, pairing, signed calls, reverse inbox, scopes, overview, opening another FLUJO | #1883, #1884 |
+| `identity.ts`, `links.ts`, `invites.ts`, `signing.ts`, `scopes.ts`, `client.ts` (`fleetFetch`, `passOn`), `protocol/*`, `earlyAnswer.ts`, `inbox.ts`, `internalAuth.ts`, `overview.ts`, `open.ts` | identity, pairing, signed calls, reverse inbox, scopes, overview, opening another FLUJO | #1883, #1884 |
 | `accounts.ts`, `machines.ts`, `providers/{docker,modal,runpod,fly}.ts`, `power.ts` (plus `machineFiles.ts`, `machineRoutes.ts`, `providers/{types,request,image,index}.ts`) | provider accounts, cloud machines, sleep when idle | #1885, #1886 |
 | `copy.ts`, `receive.ts`, `loginRoaming.ts`, `use.ts` | copying items and logins, using another machine's models and tools | #1887, #1884 |
 | `copyRules.ts`, `copyShape.ts`, `programCheck.ts`, `codexLogin.ts`, `offers.ts`, `relayTokens.ts`, `remoteWork.ts`, `answers.ts`, `stateFile.ts` | what may be copied and how it is shaped, the Codex login file, offers and the machine directory, relay tokens, asking and teams on another machine, route answers, small state files | #1887, #1884, #1890 |
@@ -576,25 +603,40 @@ tool calls and screens never pass through it, so it keeps scaling to zero.
   checked side by side and used in the order they answer. A call that does not
   arrive at one address falls back to the next.
 - An address that failed a moment ago is not checked again while a call
-  waits: the call goes to the open line and the relays first, and checks it
-  again only when none of them took the call. Once its pause is over (15 s,
-  1 minute, then 5 minutes after repeated failures) it is checked again in the
-  background, and the next call uses it as soon as it answers. Relays are
-  chosen the same way, so a relay that just failed does not hold up a call
-  either.
+  waits for it: the call goes to the open line first. Once its pause is over
+  (15 s, 1 minute, then 5 minutes after repeated failures) it is checked again
+  in the background, and the next call uses it as soon as it answers. When
+  neither the checked addresses nor the open line took the call, a machine
+  last reached through a relay gets the relays first and then its failed
+  addresses checked; any other machine gets its failed addresses checked
+  first, so one lost call never sends the next one through (and wakes)
+  another machine.
+- Relays are tried in this order: up to three machines that keep an open line
+  here, then up to three machines with an address (in both, the one that passed
+  the call on last time first),
+  checked the same way as the target: first their checked addresses, then,
+  when none took the call, their addresses that failed a moment ago, waiting
+  for that check. A relay that sleeps when idle and was not heard from within
+  its idle minutes is left alone, unless it passed calls on last time.
 - An address where another machine answers is skipped for 10 minutes and
   reported once as `ROUTE_MISMATCH` (status 502) on the fleet event stream;
   a learned address that did so is forgotten.
-- Relays are reached the same way (`usableAddresses`).
 - Plain-http home-network addresses are not encrypted. Calls that can carry
   keys or logins never use them (`carriesSecrets`: `/api/fleet/receive`,
   `/api/fleet/logins/**`, every path that needs `logins` or `manage`, and the
   whole interface, which needs `impersonate`); those calls use an https route,
   an encrypted open line or a relay instead. A copy that carries no keys or
   logins goes to `/api/fleet/receive?keys=none` and may use the home network.
-  When only plain routes were left for such a call, the problem says so: keys,
-  logins and screens only travel over an encrypted route, so turn on
-  Tailscale or a Cloudflare tunnel on either machine.
+  When only plain routes of the machine itself were left for such a call (or
+  of a relay, when the machine has no encrypted address of its own), the
+  problem says so: keys, logins and screens only travel over an encrypted
+  route, so turn on Tailscale on both machines (in the same tailnet: a
+  Tailscale address only answers devices in it), or a Cloudflare tunnel on
+  either one.
+- A machine that sleeps when idle and cannot reach another one says why when
+  that one keeps no open line on it: the other machine only keeps the line
+  while it uses this one. The advice is to use this machine from there once,
+  or to set it to always on.
 - When no known address answers, the caller asks up to 3 of its other linked
   machines, at most once a minute per machine,
   `GET /api/fleet/reach/card?machineId=<id>` (through any route, scope
@@ -614,7 +656,8 @@ tool calls and screens never pass through it, so it keeps scaling to zero.
   `X-Forwarded-*`, `X-Real-IP`, `CF-*`, cookies, `Authorization`, owner headers
   and `X-Flujo-Fleet-Internal` from outside, and sets `Host` to the loopback
   origin. When this FLUJO does not answer it says 502 without the fleet marks,
-  so the caller tries its next route.
+  so a read tries its next route; when FLUJO refused the connection, the 502
+  also carries `x-flujo-fleet-undelivered`, so a change may go on too.
 - Port: the one kept in `reach.json`, else the first free of 4210 to 4219,
   else any free port; a port where another program already answers on
   127.0.0.1 is skipped. With the home-network setting on it listens on every
@@ -795,9 +838,10 @@ like every other owner write.
   change that may have arrived fails with `PEER_UNREACHABLE` saying it was
   not sent again.
 - The route order is direct (checked and new addresses), then the reverse
-  inbox when the other machine keeps one open here, then up to three
-  always-on machines both are linked with as relays, and last the addresses
-  that failed a moment ago and what the machine's other links know.
+  inbox when the other machine keeps one open here, then the relays (up to
+  three machines with an open line here, then up to three machines with an
+  address both are linked with) and the addresses that failed a moment ago and what the
+  machine's other links know, in the order "Address check" describes.
   `FleetLinkRecord.lastRoute` and `lastSeenAt` record the route that last
   worked.
 - A machine keeps an inbox open on a linked machine when it has no public
@@ -907,7 +951,10 @@ default one.
   without its package yet.
 - A copy without keys or logins is sent to `/api/fleet/receive?keys=none`,
   so it may travel over the home network; one with keys or logins only over
-  an encrypted route (see "Address check").
+  an encrypted route (see "Address check"). A user name and password inside a
+  model's address or a tool server's address count as a login: without
+  secrets they are left out and listed, with secrets the copy needs an
+  encrypted route.
 - The receiver, `POST /api/fleet/receive` (peer), takes `FleetReceiveRequest`
   `{withSecrets, items: FleetTransferItem[]}` (up to 400) and needs `manage`;
   each item carrying a key or login also needs `logins`. Everything lands in

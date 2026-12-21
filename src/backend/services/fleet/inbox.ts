@@ -77,9 +77,6 @@ export function wasNeverDelivered(error: unknown): boolean {
   return error instanceof FleetError && undelivered.has(error);
 }
 
-/** Set on a relay's refusal when the call never left the relay, so the caller may try another route with a change. */
-export const UNDELIVERED_MARK = 'x-flujo-fleet-undelivered';
-
 const fits = (encrypted: boolean, need: InboxNeed): boolean => encrypted || !need.encrypted;
 
 interface PendingAnswer {
@@ -117,6 +114,11 @@ export function hasOpenInbox(peerId: string, need: InboxNeed = {}, now = Date.no
   if (!state) return false;
   const closedAt = need.encrypted ? state.lastEncryptedClosedAt : state.lastClosedAt;
   return state.streams.some(stream => fits(stream.encrypted, need)) || now - closedAt < REOPEN_GRACE_MS;
+}
+
+/** The machines that keep an open line here now (or did a moment ago, between two streams). */
+export function inboxPeers(now = Date.now()): string[] {
+  return [...holder().inboxes.keys()].filter(peerId => hasOpenInbox(peerId, {}, now));
 }
 
 /** When `peerId` last kept an inbox here (ms), or null. */
@@ -334,7 +336,8 @@ export function sendThroughInbox(peerId: string, envelope: FleetRpcEnvelope, opt
 function applyChunk(state: Holder, id: string, pending: PendingAnswer, chunk: FleetRpcReplyChunk): void {
   if (!pending.headDone) {
     if (chunk.problem) {
-      fail(state, id, pending, new FleetError(chunk.problem));
+      const error = new FleetError(chunk.problem);
+      fail(state, id, pending, chunk.undelivered ? neverDelivered(error) : error);
       return;
     }
     const status = typeof chunk.status === 'number' && chunk.status >= 100 && chunk.status <= 599 ? chunk.status : 502;
@@ -414,7 +417,7 @@ export function powerOf(link: FleetLinkRecord): FleetCardPower | undefined {
   return link.card.power;
 }
 
-function idleWindowMs(power: FleetCardPower): number {
+export function idleWindowMs(power: FleetCardPower): number {
   const minutes = Number.isFinite(power.idleMinutes) ? power.idleMinutes : DEFAULT_IDLE_MINUTES;
   return Math.max(1, minutes) * 60_000;
 }
