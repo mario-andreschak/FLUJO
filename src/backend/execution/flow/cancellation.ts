@@ -16,7 +16,17 @@ export function isIntentionalCancellationAbort(signal: AbortSignal | undefined):
 export interface RunAbortGuard {
   isAborted(): boolean;
   wasCancelledByAncestor(): boolean;
-  reconcile(allowStallOverride?: boolean): 'cancelled' | 'stalled' | null;
+  /**
+   * `replaceOutcome` false keeps a failure the step already reported (for
+   * example a cancelled tool call with its error code) instead of replacing it
+   * with the generic stop message, and leaves a stall to that failure.
+   */
+  reconcile(replaceOutcome?: boolean): 'cancelled' | 'stalled' | null;
+}
+
+function isFailureResponse(response: unknown): boolean {
+  return typeof response === 'object' && response !== null
+    && (response as { success?: unknown }).success === false;
 }
 
 /**
@@ -49,14 +59,16 @@ export function createRunAbortGuard(
   return {
     isAborted: () => isCancelled() || isStalled(),
     wasCancelledByAncestor: () => cancelledByAncestor,
-    reconcile: (allowStallOverride = true) => {
+    reconcile: (replaceOutcome = true) => {
       if (isCancelled()) {
         sharedState.status = 'error';
-        sharedState.lastResponse = { success: false, error: 'Execution cancelled by user.' };
+        if (replaceOutcome || !isFailureResponse(sharedState.lastResponse)) {
+          sharedState.lastResponse = { success: false, error: 'Execution cancelled by user.' };
+        }
         sharedState.lastError = undefined;
         return 'cancelled';
       }
-      if (allowStallOverride && isStalled()) {
+      if (replaceOutcome && isStalled()) {
         sharedState.isCancelled = false;
         sharedState.status = 'error';
         sharedState.lastResponse = { success: false, error: 'The helper stopped making progress.' };

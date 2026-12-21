@@ -115,6 +115,16 @@ describe('stopped vs errored conversation status (#1760)', () => {
     expect(stoppedState.lastError).toBeUndefined();
     expect(stoppedState.lastResponse).toEqual({ success: false, error: 'Execution cancelled by user.' });
 
+    const cancelledToolReport = {
+      success: false,
+      error: 'Execution cancelled.',
+      errorDetails: { code: 'static_tool_cancelled' },
+    };
+    const reportedState = baseState({ status: 'error', lastResponse: cancelledToolReport });
+    const reportedGuard = createRunAbortGuard(reportedState, userStop.signal, new Map());
+    expect(reportedGuard.reconcile(false)).toBe('cancelled');
+    expect(reportedState.lastResponse).toBe(cancelledToolReport);
+
     const stalledState = baseState({ status: 'running' });
     const stallGuard = createRunAbortGuard(stalledState, stalled.signal, new Map());
     expect(stallGuard.reconcile(true)).toBe('stalled');
