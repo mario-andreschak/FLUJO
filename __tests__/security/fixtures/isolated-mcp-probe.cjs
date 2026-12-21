@@ -9,7 +9,7 @@ const ts = require('typescript');
 const repository = path.resolve(__dirname, '../../..');
 const source = path.join(repository, 'src/backend/services/security/isolatedMcp.ts');
 const allowedSources = new Set(['isolatedMcp.ts', 'isolatedMcpInspection.ts', 'windowsPrivateAuthority.ts']
-  .map(name => path.join(path.dirname(source), name)).concat(path.resolve(path.dirname(source), '../../../utils/realpath.ts')));
+  .map(name => path.join(path.dirname(source), name)).concat(['realpath.ts', 'privateFileMode.ts'].map(name => path.resolve(path.dirname(source), '../../../utils', name))));
 require.extensions['.ts'] = (module, filename) => {
   if (!allowedSources.has(filename)) throw new Error('Unexpected source module');
   module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {

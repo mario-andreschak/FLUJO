@@ -59,7 +59,7 @@ Route files: 315.
 | `/api/fleet/links/{machineId}` | DELETE, PATCH | [source](../../src/app/api/fleet/links/[machineId]/route.ts) |
 | `/api/fleet/local/describe` | GET | [source](../../src/app/api/fleet/local/describe/route.ts) |
 | `/api/fleet/logins/codex` | POST | [source](../../src/app/api/fleet/logins/codex/route.ts) |
-| `/api/fleet/machines` | GET, POST | [source](../../src/app/api/fleet/machines/route.ts) |
+| `/api/fleet/machines` | DELETE, GET, POST | [source](../../src/app/api/fleet/machines/route.ts) |
 | `/api/fleet/machines/{machineId}/actions` | POST | [source](../../src/app/api/fleet/machines/[machineId]/actions/route.ts) |
 | `/api/fleet/machines/{machineId}/ask` | POST | [source](../../src/app/api/fleet/machines/[machineId]/ask/route.ts) |
 | `/api/fleet/machines/{machineId}/copy` | POST | [source](../../src/app/api/fleet/machines/[machineId]/copy/route.ts) |

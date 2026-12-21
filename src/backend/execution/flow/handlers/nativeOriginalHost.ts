@@ -34,6 +34,7 @@ import { commitExecutionExtensionMutation, executionExtensionCodexProfile, execu
   type ExecutionExtensionContext } from '@/backend/execution/extensions';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { propertyOf } from '@/shared/utils/records';
+import { grantsOthers } from '@/utils/privateFileMode';
 
 type Binding = { workspace: string; dispatchId: string;
   goalId: string; round: number; revisionId: string; leaseEpoch: string;
@@ -119,8 +120,8 @@ const ledgerHeader = (binding: Binding) => binding.kind === 'persona'
   : { version: 2 as const, kind: 'worker' as const, goalId: binding.goalId, workerId: binding.workerId };
 const ledgerFile = (binding: Binding) => path.join(getWorkspaceDataDir(binding.workspace), 'db',
   'native-session-origins', binding.kind === 'persona' ? 'host-ledger' : 'worker-host-ledger', `${nativeDigest(ledgerOwner(binding))}.json`);
-const privateOwner = (stat: { mode: bigint; uid: bigint }): boolean => process.platform === 'win32'
-  || ((stat.mode & BigInt(0o077)) === BigInt(0) && stat.uid === BigInt(process.getuid!()));
+const privateOwner = (stat: { mode: bigint; uid: bigint; dev: bigint }): boolean => process.platform === 'win32'
+  || (!grantsOthers(stat) && stat.uid === BigInt(process.getuid!()));
 async function assertDirectories(binding: Binding): Promise<void> {
   const base = getWorkspaceDataDir(binding.workspace);
   for (const directory of [base, path.join(base, 'db'), path.dirname(path.dirname(ledgerFile(binding))), path.dirname(ledgerFile(binding))]) {

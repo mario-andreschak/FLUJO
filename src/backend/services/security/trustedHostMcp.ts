@@ -12,6 +12,7 @@ import { windowsPrivateAuthorityStampAsync } from './windowsPrivateAuthority';
 import { BundledConsentDiagnostic, type ConsentDiagnosticStage } from './bundledConsentDiagnostic';
 import { protectedPackageRunnerSchema, assertPackageRunnerDeclaration, assertPackageRunnerResolution } from './protectedPackageRunner';
 import { stampedInspections, type InspectionRecorder } from './stampedInspection';
+import { grantsOthers } from '@/utils/privateFileMode';
 
 /** Admit only own data properties; configuration accessors never run during consent. */
 export function trustedHostEnvironment(config: MCPStdioConfig): Map<string, string> {
@@ -327,7 +328,7 @@ function assertPrivateFilename(filename: string | undefined): asserts filename i
 }
 
 function assertPrivateOwner(stat: BigIntStats): void {
-  if (process.platform !== 'win32' && (stat.mode & BigInt(0o077)) !== BigInt(0)) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
+  if (process.platform !== 'win32' && grantsOthers(stat)) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
   if (process.platform !== 'win32' && typeof process.getuid === 'function'
       && stat.uid !== BigInt(process.getuid()) && stat.uid !== BigInt(0)) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
 }
@@ -339,7 +340,7 @@ async function readPrivateApprovalContentsAsync(filename: string | undefined): P
     for (let directory = path.dirname(path.resolve(filename)); ; directory = path.dirname(directory)) {
       const stat = await fs.promises.lstat(directory, { bigint: true });
       if (!stat.isDirectory() || stat.isSymbolicLink() || (stat.uid !== uid && stat.uid !== BigInt(0))
-          || ((stat.mode & BigInt(0o022)) !== BigInt(0) && (stat.mode & BigInt(0o1000)) === BigInt(0))) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
+          || (grantsOthers(stat, 0o022) && (stat.mode & BigInt(0o1000)) === BigInt(0))) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
       if (path.dirname(directory) === directory) break;
     }
   }
