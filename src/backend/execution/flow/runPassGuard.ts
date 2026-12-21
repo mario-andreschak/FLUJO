@@ -7,6 +7,9 @@ import { countStepNotice, limitLandingMessages, logLandingMessages } from './flu
 import { GRACEFUL_CAP_SUMMARY_INSTRUCTION } from './handlers/gracefulCap';
 import { unansweredOrdinaryCalls } from './stagedHandoff';
 import { createLogger } from '@/utils/logger';
+import { landsAfterRuntimeTurnLimit } from './runtimeTurnLimit';
+
+export { isRuntimeTurnLimit } from './runtimeTurnLimit';
 
 const log = createLogger('backend/execution/flow/runPassGuard');
 
@@ -124,18 +127,6 @@ export function stopAtRunLimit(state: SharedState): void {
   state.cappedReason ??= 'runLimit';
 }
 
-/** True when a step's runtime stopped because it used every round of its own tool loop. */
-export function isRuntimeTurnLimit(error: unknown): boolean {
-  if (error === undefined || error === null) return false;
-  let text: string;
-  try {
-    text = typeof error === 'string' ? error : JSON.stringify(error) ?? '';
-  } catch {
-    return false;
-  }
-  return /\b(?:error_)?max_turns\b/.test(text);
-}
-
 /**
  * A runtime that drives its own tool loop (Claude subscription) ended a step
  * because the step's rounds ran out. Instead of failing the run, ask that step
@@ -143,7 +134,7 @@ export function isRuntimeTurnLimit(error: unknown): boolean {
  * error is anything else or a landing already ran.
  */
 export async function landAfterRuntimeTurnLimit(state: SharedState, error: unknown): Promise<boolean> {
-  if (state.forceSummaryTurn || state.capped || !state.currentNodeId || !isRuntimeTurnLimit(error)) return false;
+  if (!landsAfterRuntimeTurnLimit(state, error)) return false;
   log.warn(`Node ${state.currentNodeId} used every round of its runtime's tool loop on conv ${state.conversationId}; asking it for a closing summary.`);
   const assistant = lastAssistant(state);
   const pending = assistant ? unansweredOrdinaryCalls(state, assistant) : [];
@@ -153,6 +144,8 @@ export async function landAfterRuntimeTurnLimit(state: SharedState, error: unkno
   state.forceSummaryTurn = true;
   state.cappedReason = 'maxTurns';
   state.lastResponse = undefined;
+  state.lastError = undefined;
+  state.errorEventEmitted = false;
   await logLandingMessages(state, added);
   return true;
 }

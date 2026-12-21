@@ -43,6 +43,12 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => {
           sharedState.lastResponse = 'SUMMARY: done so far, still open, next steps.';
           return { sharedState, action: 'FINAL_RESPONSE' };
         }
+        if ((globalThis as any).__runPassMode === 'runtimeLimit') {
+          sharedState.lastResponse = { success: false, error: 'Model execution failed: Antigravity used every round of this step (error_max_turns).' };
+          sharedState.lastError = { message: sharedState.lastResponse.error, code: 'unknown_error' };
+          sharedState.errorEventEmitted = true;
+          return { sharedState, action: 'ERROR' };
+        }
         if ((globalThis as any).__runPassMode === 'pingpong') {
           return { sharedState, action: nodeId === 'worker' ? 'worker->reviewer' : 'reviewer->worker' };
         }
@@ -96,7 +102,7 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { createRunPassGuard, isRuntimeTurnLimit, runPassLimits, RUN_LIMIT_SUMMARY_INSTRUCTION } from '@/backend/execution/flow/runPassGuard';
 import { DEFAULT_AGENTIC_MAX_TURNS } from '@/shared/types/model/model';
 
-function setMode(next: 'tools' | 'pingpong') {
+function setMode(next: 'tools' | 'pingpong' | 'runtimeLimit') {
   (globalThis as any).__runPassMode = next;
 }
 
@@ -127,6 +133,15 @@ describe('run limits land calmly (#1701)', () => {
     expect(notice).toMatchObject({ role: 'user', injected: true, content: RUN_LIMIT_SUMMARY_INSTRUCTION });
     const passes = (FlowExecutor.executeStep as jest.Mock).mock.calls.length;
     expect(passes).toBeLessThanOrEqual(runPassLimits({ flowSnapshot: flowGraph } as unknown as SharedState).idle + 2);
+  });
+  it('a runtime that used every round lands with a summary and leaves no error behind', async () => {
+    setMode('runtimeLimit');
+    const result = await runFlow({ flowId: flowGraph.id, prompt: 'do the long job', mode: 'ephemeral', source: 'schedule' });
+    expect(result.status).toBe('capped');
+    expect(result.sharedState.cappedReason).toBe('maxTurns');
+    expect(result.outputText).toBe(SUMMARY);
+    expect(result.sharedState.lastError).toBeUndefined();
+    expect(result.sharedState.errorEventEmitted).toBe(false);
   });
 });
 
