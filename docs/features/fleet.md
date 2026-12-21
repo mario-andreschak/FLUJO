@@ -326,6 +326,24 @@ otherwise `desktop`.
 - `GET /api/ultrateam/[teamId]/events?after=<cursor>&limit=<n>` pages the
   team's whole event history for the Messages and Graph tabs.
 
+## Routes between machines (as T3 Code does it)
+
+A machine can have several routes at once. Every route is only a hint: the
+caller checks that the answer is signed by the machine it expects before it
+sends anything that matters, and uses the fastest route that works.
+
+| Route | What sits in between | Needs |
+|---|---|---|
+| Direct | nothing (cloud FLUJOs have a public HTTPS address) | — |
+| Home network | nothing; an opt-in listener that answers only the signed `/api/fleet/protocol/*` routes on the local network | "Let FLUJOs on my network reach this one" |
+| Tailscale | the person's tailnet (`tailscale serve` for this FLUJO's loopback port) | Tailscale on both machines (free personal plan) |
+| Cloudflare tunnel | Cloudflare's edge via `cloudflared` started by FLUJO; it exposes only the loopback port, and only the signed protocol routes answer outside requests | nothing for a quick tunnel; or the person's own Cloudflare named tunnel |
+| Reverse inbox / relay | one of the person's own cloud FLUJOs | a linked cloud FLUJO |
+
+Current addresses are published through the registry device directory (#1891)
+when the person signed in with GitHub or Google there. The registry is only the
+control plane (who belongs to whom, current addresses, link approvals); chats,
+tool calls and screens never pass through it, so it keeps scaling to zero.
 ### Owner routes of the link part (#1883, #1884)
 
 All of them run in the browser of the person who owns this FLUJO (or as a
