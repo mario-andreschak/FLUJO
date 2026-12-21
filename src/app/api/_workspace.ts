@@ -25,7 +25,7 @@ import { ConversationLogReadPressureError } from '@/backend/execution/flow/conve
 import { gateAccountRequest } from '@/backend/services/accounts/requestAccess';
 import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { bindAccountStream } from '@/backend/services/accounts/stream';
-import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
+import { declaredLinkedMachine, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { checkFleetPrincipal, fleetAccountPrincipal } from '@/backend/services/fleet/internalAuth';
 import { checkFleetRelayRequest } from '@/backend/services/fleet/relayTokens';
 import { fleetProblemResponse } from '@/backend/services/fleet/wire';
@@ -218,6 +218,8 @@ export function withWorkspaceRoute<A extends unknown[]>(
     // Adapters still authenticate in withRoute; no caller-supplied identity is
     // substituted for their opaque execution authority.
     const transportRequest = (request ?? normalizedRequest) as Request;
+    // A call FLUJO's tool server makes for a linked machine's work stays that machine's work (#1894).
+    const declaredPeer = declaredLinkedMachine(transportRequest);
     const workload = await resolveBundledFlujoWorkloadRequest(normalizedRequest);
     if (workload.kind === 'denied') return workload.response;
     if (workload.kind === 'authorized') {
@@ -236,7 +238,7 @@ export function withWorkspaceRoute<A extends unknown[]>(
               return new Response(JSON.stringify({ error: 'Forbidden.' }), { status: 403 });
             }
             await assertBundledFlujoWorkloadCurrent(workload.authorization, transportRequest);
-            return callHandler(handlerRequest);
+            return declaredPeer === undefined ? callHandler(handlerRequest) : runForLinkedMachine(declaredPeer, () => callHandler(handlerRequest));
           });
           await assertBundledFlujoWorkloadCurrent(workload.authorization, transportRequest);
           return selected instanceof Response
@@ -253,7 +255,7 @@ export function withWorkspaceRoute<A extends unknown[]>(
     let ownerAuthorization: OwnerRequestAuthorization | undefined;
     let accountPrincipal: AccountPrincipal | null | undefined;
     let fleetCall = false;
-    let fleetPeer: string | undefined;
+    let fleetPeer = declaredPeer;
     let relayCall = false;
     if (extensionResponse === undefined) {
       // A linked machine's call (#1883) arrives over loopback with this install's fleet pass, already checked
@@ -262,7 +264,8 @@ export function withWorkspaceRoute<A extends unknown[]>(
       if (fleet.kind === 'refused') return fleet.response;
       if (fleet.kind === 'fleet') {
         fleetCall = true;
-        fleetPeer = fleet.principal.peerId;
+        // A link that allows "impersonate" already acts as the person here; its calls are not marked.
+        fleetPeer = fleet.principal.scopes.includes('impersonate') ? declaredPeer : fleet.principal.peerId;
         try {
           const account = await fleetAccountPrincipal(fleet.principal);
           if (account.multiUser) accountPrincipal = account.principal;
@@ -300,7 +303,8 @@ export function withWorkspaceRoute<A extends unknown[]>(
         const handle = () => callHandler(
           admittedRequest === (request ?? normalizedRequest) ? handlerRequest : admittedRequest,
         );
-        const run = fleetPeer === undefined ? handle : () => runForLinkedMachine(fleetPeer!, handle);
+        const peer = fleetPeer;
+        const run = peer === undefined ? handle : () => runForLinkedMachine(peer, handle);
         if (accountPrincipal) return runWithAccountPrincipal(accountPrincipal, run);
         if (ownerAuthorization && admittedRequest.method === 'GET' && !isWorkerMode()) {
           const { withOriginalOwnerHistoryAccess } = await import('@/backend/services/originalOwner/history');

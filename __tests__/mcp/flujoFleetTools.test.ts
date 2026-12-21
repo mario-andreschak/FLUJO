@@ -5,7 +5,7 @@
 import {
   FLEET_TOOL_NAMES, callFleetTool, fleetToolDefinitions, isFleetTool,
 } from '../../mcp-servers/flujo/src/fleetTools';
-import { fleetToolsEnabled } from '../../mcp-servers/flujo/src/client';
+import { fleetToolsEnabled, withFleetCaller } from '../../mcp-servers/flujo/src/client';
 
 const MACHINE = 'm_abcdefghijklmnopqrstuvwxyz';
 const OTHER = 'm_zyxwvutsrqponmlkjihgfedcba';
@@ -27,7 +27,7 @@ const DIRECTORY = {
   ],
 };
 
-type Call = { url: string; method: string; body?: unknown; workspace: string | null; owner: string | null };
+type Call = { url: string; method: string; body?: unknown; workspace: string | null; owner: string | null; caller: string | null };
 let calls: Call[];
 let answers: Record<string, () => { status: number; body: unknown }>;
 
@@ -45,7 +45,7 @@ beforeEach(() => {
     const method = init?.method ?? 'GET';
     const path = new URL(url).pathname;
     const headers = new Headers(init?.headers);
-    calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined, workspace: headers.get('x-flujo-workspace'), owner: headers.get('x-flujo-owner-action') });
+    calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined, workspace: headers.get('x-flujo-workspace'), owner: headers.get('x-flujo-owner-action'), caller: headers.get('x-flujo-fleet-caller') });
     const make = answers[`${method} ${path}`];
     if (!make) return answer(404, { error: `no route ${method} ${path}` });
     const { status, body } = make();
@@ -189,6 +189,13 @@ describe('teams and power', () => {
     expect(calls.map(call => [call.method, call.owner])).toEqual([
       ['GET', null], ['GET', null], ['GET', null], ['PATCH', '1'], ['GET', null], ['POST', '1'],
     ]);
+  });
+
+  it('names the linked machine whose work called the tool on every call, so FLUJO can refuse it (#1894)', async () => {
+    answers[`POST /api/fleet/machines/${MACHINE}/actions`] = () => ({ status: 200, body: {} });
+    await withFleetCaller({ flujo: { fleetCaller: OTHER } }, () => callFleetTool('fleet_power', { machine: MACHINE, action: 'sleep' }));
+    await withFleetCaller({ flujo: { fleetCaller: 'not a machine' } }, () => callFleetTool('fleet_power', { machine: MACHINE, action: 'sleep' }));
+    expect(calls.map(call => [call.method, call.caller])).toEqual([['GET', OTHER], ['POST', OTHER], ['GET', null], ['POST', null]]);
   });
 
   it('tells the agent what a team needs: one lead, one reviewer and builders, each with its own instructions', () => {

@@ -58,6 +58,24 @@ describe('who set the work going', () => {
     expect(linkedMachineCaller()).toBeUndefined();
   });
 
+  it('runs work as this machine\'s own when no machine is named, also inside a linked machine\'s work', async () => {
+    const seen = await runForLinkedMachine(PEER, () => runForLinkedMachine(undefined, async () => {
+      await new Promise<void>((resolve) => { setImmediate(resolve); });
+      return linkedMachineCaller();
+    }));
+    expect(seen).toBeUndefined();
+  });
+
+  it('refuses planning or starting a planned run in a linked machine\'s work, since it would run later as this machine\'s own', () => {
+    runForLinkedMachine(PEER, () => {
+      expect(fleetToolRefusal('create_planned_execution', FLUJO)).toContain('Automations page');
+      expect(fleetToolRefusal('update_planned_execution', FLUJO)).toContain(PEER);
+      expect(fleetToolRefusal('run_planned_execution', FLUJO)).toContain(PEER);
+      expect(fleetToolRefusal('list_planned_executions', FLUJO)).toBeNull();
+    });
+    expect(fleetToolRefusal('create_planned_execution', FLUJO)).toBeNull();
+  });
+
   it('recognises FLUJO\'s own tool server by its package, whatever it is called', () => {
     expect(isBuiltInFlujoServer(FLUJO)).toBe(true);
     expect(isBuiltInFlujoServer({ ...FLUJO, source: undefined, internalPackage: '@flujo-ai/mcp-flujo' } as unknown as MCPServerConfig)).toBe(true);
