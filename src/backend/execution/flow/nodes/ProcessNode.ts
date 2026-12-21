@@ -41,7 +41,7 @@ import { buildSubflowCommunicationTools } from '../subflowCommunication';
 import { flowService } from '@/backend/services/flow/index';
 import { modelService } from '@/backend/services/model';
 import { replaceResponsesSession } from '@/backend/services/model/adapters/responsesSessionState';
-import { admitCatalogModel, assertCatalogAdmissionCurrent, assertModelCatalogLeaseOwned, withModelCatalogLease, type ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
+import { admissionModelIds, admitCatalogModel, assertCatalogAdmissionCurrent, assertModelCatalogLeaseOwned, withModelCatalogLease, type ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
 import { isOwnerCredentialBoundModel, validateOwnerCredentialBinding } from '@/shared/types/model';
 import { FlowNode } from '@/shared/types/flow';
 import {
@@ -414,7 +414,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     return withModelCatalogLease(async () => {
       const admission = await admitCatalogModel(boundModel);
       return this.prepAdmitted(sharedState, node_params, admission);
-    });
+    }, { modelIds: [boundModel] });
   }
 
   private async prepAdmitted(
@@ -1900,7 +1900,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
       return withModelCatalogLease(async () => {
         await assertCatalogAdmissionCurrent(prepResult.modelCatalogAdmission!);
         return this.discoverBoundModelToolSupportAdmitted(prepResult);
-      });
+      }, { modelIds: admissionModelIds(prepResult.modelCatalogAdmission) });
     }
     return this.discoverBoundModelToolSupportAdmitted(prepResult);
   }

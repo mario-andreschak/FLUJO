@@ -103,6 +103,7 @@ filesystemClock.sleep = (ms) => {
   return filesystemSleep(ms);
 };
 const { StorageKey } = require(path.join(repositoryRoot, 'src/shared/types/storage/index.ts'));
+const { AsyncLocalStorage } = require('node:async_hooks');
 const { loadItem, saveItem } = require(path.join(repositoryRoot, 'src/utils/storage/backend.ts'));
 const {
   admitCatalogModel, assertCatalogAdmissionCurrent, isIndependentAddition, withModelCatalogAdditionLease,
@@ -261,7 +262,7 @@ async function execute(command) {
         return withModelCatalogWriteLease(async () => {
           await saveItem(StorageKey.MODELS, command.models);
           return { saved: true };
-        });
+        }, command.targetScope ? { targetScope: command.targetScope } : undefined);
       case 'catalogAdd':
         return withModelCatalogAdditionLease(async () => {
           const models = await loadItem(StorageKey.MODELS, []);
@@ -309,12 +310,19 @@ async function execute(command) {
             await saveItem(StorageKey.MODELS, command.models);
           }
           state.held = true;
+          state.runInContext = AsyncLocalStorage.snapshot();
           entered({ pid: process.pid, held: true, modelId });
           await finish;
           return { released: true };
         };
-        state.done = (command.mode === 'writer'
-          ? withModelCatalogWriteLease(task) : withModelCatalogLease(task))
+        const parentState = command.parentToken ? catalogGates.get(command.parentToken) : undefined;
+        if (command.parentToken && !parentState?.runInContext) {
+          throw new Error('Unknown parent catalog gate token');
+        }
+        const launch = () => (command.mode === 'writer'
+          ? withModelCatalogWriteLease(task)
+          : withModelCatalogLease(task, command.modelId ? { modelIds: [command.modelId] } : undefined));
+        state.done = (parentState ? parentState.runInContext(launch) : launch())
           .catch(error => { rejected(error); throw error; });
         state.done.catch(() => {});
         return started;

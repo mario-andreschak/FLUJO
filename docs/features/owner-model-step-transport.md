@@ -79,25 +79,28 @@ run concurrently. These are cooperating application paths; arbitrary direct
 filesystem edits or unregistered older workers are outside the protocol.
 
 A model call retains its shared reader across compaction, provider response,
-native adapter tool loops, and tool approval. This keeps a live edit from
-interleaving with a physical attempt. An edit attempted during one of these
-calls fails without changing the catalog; the model API returns HTTP 409 with
-`MODEL_CATALOG_BUSY`, so a client may retry after the call finishes. A tool
-that edits the catalog during its own native model call receives this conflict
-instead of waiting for that call to finish. Adding a model with a new id and
-display name, whose id no fallback policy lists and whose technical name is no
-other model's id, display name or policy alias, is not such an edit: it
-changes no model a running call uses, so it is saved at once, one edit at a
-time, while calls run (#1766). A copy may share an ordinary model's technical
-name. A call's next turn accepts
-a catalog that only grew by such models and refuses every other change. Acquiring the admission gate and
-retiring stale reader locks can still take time; the conflict has no fixed
-response-time guarantee. A legacy backup restore that skips
-models for this reason returns HTTP 409 with `partial: true`, since other
-selected items may already have been restored. The edit does not cancel the
-active call or commit during it. Do not describe this as a liveness-safe final
-transport fence; the owner transport and budget broker remain separate adoption
-gates.
+native adapter tool loops, and tool approval. Each reader registration publishes
+the exact model IDs (and fallback policy member IDs) its active calls use, and a
+helper started inside a running chat registers its model before use (#1768).
+This keeps a live edit from interleaving with a physical attempt on a model in
+use, while letting edits or deletions of unused models and independent additions
+(#1766) proceed at once without waiting for unrelated chats. An edit targeting a
+model with an active call waits up to a bounded timeout (15 seconds by default)
+for those calls to finish and, if they outlast the wait, returns HTTP 409 with
+`MODEL_CATALOG_BUSY` naming what it waited for so a client may retry after the
+call finishes. Unscoped readers (or older processes without per-model
+registrations) conservatively block targeted edits as before. A tool that edits
+a model used by its own native model call receives this conflict immediately
+instead of waiting for that call to finish. A call's next turn accepts unrelated
+edits, deletions, and independent additions, and refuses any change to its
+admitted model, its fallback policy members, or a name shadow affecting it.
+Acquiring the admission gate and retiring stale reader locks can still take
+time; the conflict has no fixed response-time guarantee. A legacy backup restore
+that skips models for this reason returns HTTP 409 with `partial: true`, since
+other selected items may already have been restored. The edit does not cancel
+the active call or commit during it. Do not describe this as a liveness-safe
+final transport fence; the owner transport and budget broker remain separate
+adoption gates.
 
 The generic `configuredExecutionAdapter` is **undefined** for ordinary Source.
 An explicitly enrolled Persona root uses the built-in Original owner described
