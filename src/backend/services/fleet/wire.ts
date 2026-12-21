@@ -22,6 +22,8 @@ export function isFleetProtocolPath(pathname: string): boolean {
 export const RPC_MARK = 'x-flujo-fleet-rpc';
 /** Set (with the code) when the fleet layer itself refused or failed, so it is never mistaken for the route's answer. */
 export const PROBLEM_MARK = 'x-flujo-fleet-problem';
+/** Set when the call surely never reached FLUJO's route there (a relay could not pass it on), so another route may carry even a change. */
+export const UNDELIVERED_MARK = 'x-flujo-fleet-undelivered';
 
 /** A signed rpc as it travels: the signature headers and the exact JSON text of the `FleetRpcRequest` they cover. */
 export interface FleetRpcEnvelope {

@@ -4,7 +4,7 @@ import os from 'node:os';
 import { isPrivateNetworkHost } from './addressKinds';
 import { LONGEST_CALL_MS } from './patientFetch';
 import { PULL_HEADER, PULL_PATH, PULL_WAIT_MS, PullSessions, pieceHeaders } from './pull';
-import { isFleetProtocolPath } from './wire';
+import { isFleetProtocolPath, UNDELIVERED_MARK } from './wire';
 
 /**
  * The protocol-only listener (docs/features/fleet.md, "Routes between machines"): a small HTTP server that answers
@@ -57,14 +57,19 @@ function headRecord(source: http.IncomingHttpHeaders): Record<string, string> {
   return record;
 }
 
-function plain(response: http.ServerResponse, status: number, message: string): void {
+function plain(response: http.ServerResponse, status: number, message: string, extra: Record<string, string> = {}): void {
   if (response.headersSent) {
     response.destroy();
     return;
   }
   const body = JSON.stringify({ error: message });
-  response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'content-length': Buffer.byteLength(body) });
+  response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'content-length': Buffer.byteLength(body), ...extra });
   response.end(body);
+}
+
+/** FLUJO here refused the connection, so the call never reached it and the caller may send even a change elsewhere. */
+function neverReachedFlujo(error: Error): boolean {
+  return (error as NodeJS.ErrnoException).code === 'ECONNREFUSED';
 }
 
 /**
@@ -198,7 +203,7 @@ function forward(request: http.IncomingMessage, response: http.ServerResponse, u
   });
   upstream.on('error', error => {
     if (pullId) pulls.end(pullId, `FLUJO on this computer did not answer: ${error.message}`);
-    else plain(response, 502, `FLUJO on this computer did not answer: ${error.message}`);
+    else plain(response, 502, `FLUJO on this computer did not answer: ${error.message}`, neverReachedFlujo(error) ? { [UNDELIVERED_MARK]: '1' } : {});
   });
   request.pipe(upstream);
 }

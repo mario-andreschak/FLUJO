@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
 import { networkAddresses, startProtocolListener, type ProtocolListener } from '@/backend/services/fleet/listener';
 import { PULL_HEADER, PullSessions, pullingFetch } from '@/backend/services/fleet/pull';
-import { PROBLEM_MARK, RPC_MARK } from '@/backend/services/fleet/wire';
+import { PROBLEM_MARK, RPC_MARK, UNDELIVERED_MARK } from '@/backend/services/fleet/wire';
 import { waitUntil } from '../helpers/waitFor';
 
 /** A stand-in for this FLUJO's own server: what the listener forwards to. */
@@ -126,6 +126,7 @@ describe('protocol-only listener', () => {
       expect(response.status).toBe(502);
       expect(response.headers.get(PROBLEM_MARK)).toBeNull();
       expect(response.headers.get(RPC_MARK)).toBeNull();
+      expect(response.headers.get(UNDELIVERED_MARK)).toBe('1');
     } finally {
       await dead.close();
     }
