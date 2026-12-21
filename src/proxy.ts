@@ -10,6 +10,7 @@ import {
 } from '@/backend/services/security/ownerAccess';
 import { gateAccountRequest } from '@/backend/services/accounts/requestAccess';
 import { checkFleetPrincipal } from '@/backend/services/fleet/internalAuth';
+import { checkFleetRelayRequest } from '@/backend/services/fleet/relayTokens';
 import { isFleetProtocolPath } from '@/backend/services/fleet/wire';
 
 /**
@@ -116,6 +117,15 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     status: fleet.response.status, headers: fleet.response.headers,
   });
   if (fleet.kind === 'fleet') return NextResponse.next();
+
+  // A model or tool server that "use here" made (#1884) calls this FLUJO's own
+  // fleet relay over loopback with its relay token; the token is its only
+  // credential, so owner sign-in and multi-user accounts do not apply to it.
+  const relay = await checkFleetRelayRequest(request);
+  if (relay.kind === 'refused') return new NextResponse(relay.response.body, {
+    status: relay.response.status, headers: relay.response.headers,
+  });
+  if (relay.kind === 'relay') return NextResponse.next();
 
   // Multi-user mode (opt-in, #574): people's own accounts replace the owner
   // policy. While it is off the gate answers `off` and nothing below changes.
