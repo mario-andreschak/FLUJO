@@ -16,6 +16,7 @@ import { ensureAwake, noteActivity } from './machines';
 import { LONGEST_CALL_MS, patientFetch } from './patientFetch';
 import { pullingFetch } from './pull';
 import { reportLinkProblem, reportLinkReached } from './reachReports';
+import { forgetRelayPauses, pauseRelay, relayPaused, startRelayCall } from './relayPauses';
 import {
   carriesSecrets, newRouteNotes, noteAddressFailed, sendDirect, usableAddresses, type RouteCall, type RouteNotes, type RouteStage,
 } from './routes';
@@ -46,14 +47,6 @@ const GET_RETRY_DELAYS_MS = [300, 1000];
 const MAX_RELAYS_TRIED = 3;
 const PERSIST_SEEN_MS = 60_000;
 const RPC_EVENT_MS = 2_000;
-/**
- * A relay that could not pass a call on to a machine is left out for that machine for a while, so a machine that is
- * away does not cost every relay a call on every read: 1 minute, doubling to 10 (the relay that passed calls on to it
- * last is never left out for this). A relay that has no link with the machine at all is left out for 10 minutes,
- * doubling to an hour. Every pause ends by itself, and all of a machine's end as soon as any route reaches it.
- */
-const RELAY_PAUSE = { firstMs: 60_000, longestMs: 10 * 60_000 };
-const NOT_LINKED_PAUSE = { firstMs: 10 * 60_000, longestMs: 60 * 60_000 };
 /** A relayed call from an older FLUJO, which does not say how long it waits, waits this long for its answer to start. */
 const RELAY_FIRST_BYTE_MS = 5 * 60_000;
 
@@ -76,24 +69,18 @@ interface Reach {
   problem?: FleetProblem;
   persistedAt?: number;
   persistedRoute?: FleetRoute;
-}
-
-interface RelayPause {
-  until: number;
-  ms: number;
+  persistedRelayVia?: string;
 }
 
 interface ClientState {
   reach: Map<string, Reach>;
   throttle: Map<string, number>;
-  /** `relayId target` → when that relay may be asked again to pass calls on to that machine. */
-  relayPauses: Map<string, RelayPause>;
 }
 
 interface TransportGlobals { fetcher?: typeof fetch }
 const globals = globalThis as typeof globalThis & { __flujoFleetClient?: TransportGlobals };
 const transport = (): typeof fetch => pullingFetch(globals.__flujoFleetClient?.fetcher ?? patientFetch);
-const shared = (): ClientState => installState<ClientState>('client', () => ({ reach: new Map(), throttle: new Map(), relayPauses: new Map() }));
+const shared = (): ClientState => installState<ClientState>('client', () => ({ reach: new Map(), throttle: new Map() }));
 
 /** Lets tests carry fleet calls without a network. */
 export function setFleetTransportForTests(fetcher: typeof fetch | undefined): void {
@@ -137,13 +124,33 @@ function noteReached(link: FleetLinkRecord, route: FleetRoute, details: { addres
   reachMap.set(link.machineId, reach);
   forgetRelayPauses(link.machineId);
   reportLinkReached(link);
-  if (previous?.persistedRoute === route && now - (previous.persistedAt ?? 0) < PERSIST_SEEN_MS) return;
+  const relayVia = route === 'relay' ? details.relayVia : undefined;
+  if (previous?.persistedRoute === route && previous.persistedRelayVia === relayVia && now - (previous.persistedAt ?? 0) < PERSIST_SEEN_MS) return;
   reach.persistedAt = now;
   reach.persistedRoute = route;
+  reach.persistedRelayVia = relayVia;
   void mutateLinks(links => ({
-    links: links.map(entry => entry.machineId === link.machineId ? { ...entry, lastSeenAt: new Date(now).toISOString(), lastRoute: route } : entry),
+    links: links.map(entry => entry.machineId === link.machineId ? seenEntry(entry, now, route, relayVia) : entry),
     result: undefined,
   })).catch(error => log.warn(`Could not save when ${link.machineId} was last seen`, error));
+}
+
+function seenEntry(entry: FleetLinkRecord, now: number, route: FleetRoute, relayVia: string | undefined): FleetLinkRecord {
+  const next: FleetLinkRecord = { ...entry, lastSeenAt: new Date(now).toISOString(), lastRoute: route };
+  if (relayVia) next.lastRelayVia = relayVia;
+  else delete next.lastRelayVia;
+  return next;
+}
+
+/**
+ * The relay that passed calls on to `link`'s machine last time, if the last route to it was a relay. After a restart
+ * it comes from links.json, so that relay is still asked first and never paused for a refusal.
+ */
+function preferredRelay(link: FleetLinkRecord): string | undefined {
+  const reach = shared().reach.get(link.machineId);
+  if (reach?.relayVia) return reach.relayVia;
+  if (reach?.lastSeenAt) return undefined;
+  return link.lastRoute === 'relay' ? link.lastRelayVia : undefined;
 }
 
 /**
@@ -157,29 +164,51 @@ export function noteLinkProblem(link: FleetLinkRecord, problem: FleetProblem, aw
   reportLinkProblem(link, problem, away);
 }
 
-const pauseKey = (relayId: string, target: string): string => `${relayId} ${target}`;
+/**
+ * Why a relay could not pass a call on: it has no link with the target (`not-linked`), the target's open line there
+ * runs over plain http and the call carries keys (`plain-line`: the relay still works for other calls), or anything
+ * else.
+ */
+type RelayRefusal = 'not-linked' | 'plain-line' | 'other';
 
-function relayPaused(relayId: string, target: string, now = Date.now()): boolean {
-  return (shared().relayPauses.get(pauseKey(relayId, target))?.until ?? 0) > now;
+function refusalOf(problem: FleetProblem | undefined, target: string): RelayRefusal {
+  if (problem?.notLinkedWith === target) return 'not-linked';
+  if (problem?.needsEncryptedRoute) return 'plain-line';
+  return 'other';
 }
 
-/** `relayId` could not pass a call on to `target`: it is left out for that machine for a while (RELAY_PAUSE). */
-function pauseRelay(relayId: string, target: string, notLinked: boolean, now = Date.now()): void {
-  if (!notLinked && shared().reach.get(target)?.relayVia === relayId) return;
-  const pauses = shared().relayPauses;
-  const schedule = notLinked ? NOT_LINKED_PAUSE : RELAY_PAUSE;
-  const previous = pauses.get(pauseKey(relayId, target));
-  const ms = previous ? Math.min(schedule.longestMs, Math.max(schedule.firstMs, previous.ms * 2)) : schedule.firstMs;
-  pauses.set(pauseKey(relayId, target), { until: now + ms, ms });
+/**
+ * A relay refused to pass a call on (relayPauses.ts). A plain-line refusal only says this call needs an encrypted
+ * route, so the relay is not paused; the relay that passed calls on last time is paused only when it has no link
+ * with the target at all.
+ */
+function noteRelayRefusal(attempt: Attempt, relay: FleetLinkRecord, refusal: RelayRefusal): void {
+  if (refusal === 'plain-line') {
+    attempt.notes.targetOnPlainLine = true;
+    return;
+  }
+  if (refusal === 'not-linked') attempt.relays.notLinked.add(relay.machineId);
+  else if (preferredRelay(attempt.link) === relay.machineId) return;
+  pauseRelay(relay, attempt.link.machineId, refusal === 'not-linked');
 }
 
-function forgetRelayPauses(target: string): void {
-  const pauses = shared().relayPauses;
-  for (const key of pauses.keys()) if (key.endsWith(` ${target}`)) pauses.delete(key);
+/**
+ * The relays a call may use, in order: the one that passed calls on last time first, paused ones last. A status read
+ * leaves paused ones out, and every call leaves out a relay that said during the call that it has no link with the
+ * target.
+ */
+function relayOrder(attempt: Attempt, relays: FleetLinkRecord[]): FleetLinkRecord[] {
+  const target = attempt.link.machineId;
+  const preferred = preferredRelay(attempt.link);
+  const rank = (relay: FleetLinkRecord): number => {
+    if (relay.machineId === preferred) return 0;
+    return relayPaused(relay, target, attempt.relays.call) ? 2 : 1;
+  };
+  return relays
+    .filter(relay => !attempt.relays.notLinked.has(relay.machineId) && !(attempt.relays.background && rank(relay) === 2))
+    .sort((a, b) => rank(a) - rank(b))
+    .slice(0, MAX_RELAYS_TRIED);
 }
-
-/** Whether a relay's refusal says it has no link with `target`, so it can never pass calls on to it. */
-const saysNotLinked = (problem: FleetProblem | undefined, target: string): boolean => problem?.notLinkedWith === target;
 
 async function activeLink(machineId: string): Promise<FleetLinkRecord> {
   const link = (await readAllLinks()).find(entry => entry.machineId === machineId);
@@ -309,13 +338,14 @@ function mayBeAsleep(relay: FleetLinkRecord, now = Date.now()): boolean {
 
 /**
  * Linked machines with an address that may pass a call on: the one that did last time first, sleeping ones never, and
- * none that could not pass a call on to `target` a moment ago (RELAY_PAUSE).
+ * paused ones last or, for a status read, not at all (relayOrder).
  */
-async function relayCandidates(target: string): Promise<FleetLinkRecord[]> {
-  const preferred = shared().reach.get(target)?.relayVia;
+async function relayCandidates(attempt: Attempt): Promise<FleetLinkRecord[]> {
+  const target = attempt.link.machineId;
+  const preferred = preferredRelay(attempt.link);
   const links = (await readAllLinks()).filter(link => !link.revokedAt && link.machineId !== target && linkAddresses(link).length > 0
-    && (link.machineId === preferred || !mayBeAsleep(link)) && !relayPaused(link.machineId, target));
-  return links.sort((a, b) => Number(b.machineId === preferred) - Number(a.machineId === preferred)).slice(0, MAX_RELAYS_TRIED);
+    && (link.machineId === preferred || !mayBeAsleep(link)));
+  return relayOrder(attempt, links);
 }
 
 interface Delivered {
@@ -323,6 +353,16 @@ interface Delivered {
   route: FleetRoute;
   address?: string;
   relayVia?: string;
+}
+
+/** What every try of one call shares about relays. */
+interface RelayCall {
+  /** The call's number (`startRelayCall`): pauses set after it started do not count for it. */
+  call: number;
+  /** A status read: paused relays are left out. */
+  background: boolean;
+  /** Relays that said during this call that they have no link with the target. */
+  notLinked: Set<string>;
 }
 
 interface Attempt {
@@ -333,6 +373,7 @@ interface Attempt {
   signal?: AbortSignal;
   idempotent: boolean;
   notes: RouteNotes;
+  relays: RelayCall;
 }
 
 /**
@@ -374,22 +415,19 @@ interface RelayState {
 /**
  * Other linked machines that keep an open line here and pass the call on to the target (down the target's line
  * there, or to an address of it they checked): they are awake and need no address check. The one that passed the
- * call on last time goes first; one that could not pass a call on to the target a moment ago is left out (RELAY_PAUSE).
+ * call on last time goes first; paused ones go last or, for a status read, are left out (relayOrder).
  */
 async function throughLineRelays(attempt: Attempt, relayed: string, state: RelayState): Promise<Delivered | null> {
   const secret = carriesSecrets(attempt.call);
   const target = attempt.link.machineId;
-  const preferred = shared().reach.get(target)?.relayVia;
-  const links = new Map((await readAllLinks()).filter(link => !link.revokedAt).map(link => [link.machineId, link]));
-  const relays = inboxPeers()
-    .filter(peerId => peerId !== target && links.has(peerId) && hasOpenInbox(peerId, { encrypted: secret }) && !relayPaused(peerId, target))
-    .sort((a, b) => Number(b === preferred) - Number(a === preferred))
-    .slice(0, MAX_RELAYS_TRIED);
-  for (const peerId of relays) {
-    const answer = await downOpenLine(attempt, peerId, relayed, `through ${linkName(links.get(peerId)!)}'s open line`);
-    if (answer instanceof Response) return { response: answer, route: 'relay', relayVia: peerId };
-    state.refused.add(peerId);
-    pauseRelay(peerId, target, saysNotLinked(answer, target));
+  const holding = new Set(inboxPeers());
+  const links = (await readAllLinks()).filter(link => !link.revokedAt && link.machineId !== target && holding.has(link.machineId)
+    && hasOpenInbox(link.machineId, { encrypted: secret }));
+  for (const relay of relayOrder(attempt, links)) {
+    const answer = await downOpenLine(attempt, relay.machineId, relayed, `through ${linkName(relay)}'s open line`);
+    if (answer instanceof Response) return { response: answer, route: 'relay', relayVia: relay.machineId };
+    state.refused.add(relay.machineId);
+    noteRelayRefusal(attempt, relay, refusalOf(answer, target));
   }
   return null;
 }
@@ -402,7 +440,7 @@ async function throughLineRelays(attempt: Attempt, relayed: string, state: Relay
  */
 async function throughAddressRelays(attempt: Attempt, relayed: string, stage: RouteStage, state: RelayState): Promise<Delivered | null> {
   const { link, notes } = attempt;
-  for (const relay of await relayCandidates(link.machineId)) {
+  for (const relay of await relayCandidates(attempt)) {
     if (state.refused.has(relay.machineId)) continue;
     const tried = state.tried.get(relay.machineId) ?? new Set<string>();
     state.tried.set(relay.machineId, tried);
@@ -415,7 +453,7 @@ async function throughAddressRelays(attempt: Attempt, relayed: string, stage: Ro
           notes.failures.push(`through ${linkName(relay)}: ${error.message}`);
           if (error.relayRefused) {
             state.refused.add(relay.machineId);
-            pauseRelay(relay.machineId, link.machineId, saysNotLinked(error.problem, link.machineId));
+            noteRelayRefusal(attempt, relay, refusalOf(error.problem, link.machineId));
             break;
           }
           noteAddressFailed(relay.machineId, address, error.message);
@@ -425,7 +463,7 @@ async function throughAddressRelays(attempt: Attempt, relayed: string, stage: Ro
         if (code === 'NOT_LINKED' || (attempt.idempotent && code === 'PEER_UNREACHABLE')) {
           notes.failures.push(`through ${linkName(relay)}: ${(error as FleetError).problem.message}`);
           state.refused.add(relay.machineId);
-          pauseRelay(relay.machineId, link.machineId, code === 'NOT_LINKED');
+          noteRelayRefusal(attempt, relay, refusalOf((error as FleetError).problem, link.machineId));
           break;
         }
         throw error;
@@ -443,11 +481,11 @@ async function throughAddressRelays(attempt: Attempt, relayed: string, stage: Ro
  * an address, then those of their addresses that failed a moment ago.
  */
 async function sendOnce(link: FleetLinkRecord, base: Omit<FleetRpcRequest, 'id'>, timeoutMs: number, signal: AbortSignal | undefined,
-  idempotent: boolean, notes: RouteNotes): Promise<Delivered> {
+  idempotent: boolean, notes: RouteNotes, relayCall: RelayCall): Promise<Delivered> {
   const rpc: FleetRpcRequest = { id: randomUUID(), ...base };
   const body = JSON.stringify(rpc);
   const relayed = JSON.stringify({ ...rpc, relayTo: link.machineId });
-  const attempt: Attempt = { link, rpc, call: { method: base.method, path: base.path }, timeoutMs, signal, idempotent, notes };
+  const attempt: Attempt = { link, rpc, call: { method: base.method, path: base.path }, timeoutMs, signal, idempotent, notes, relays: relayCall };
   const tried = new Set<string>();
   const relays: RelayState = { tried: new Map(), refused: new Set() };
   const direct = async (stage: RouteStage): Promise<Delivered | null> => {
@@ -493,6 +531,7 @@ export async function passOn(targetId: string, envelope: FleetRpcEnvelope, rpc: 
   const timeoutMs = relayWaitMs(rpc);
   const need = { encrypted: carriesSecrets(call) };
   const failures: string[] = [];
+  const plainLineOnly = need.encrypted && hasOpenInbox(targetId) && !hasOpenInbox(targetId, need);
   if (hasOpenInbox(targetId, need)) {
     try {
       return await sendThroughInbox(targetId, envelope, { timeoutMs, signal, need });
@@ -500,7 +539,7 @@ export async function passOn(targetId: string, envelope: FleetRpcEnvelope, rpc: 
       if (!wasNeverDelivered(error)) throw error;
       failures.push((error as FleetError).problem.message);
     }
-  } else if (hasOpenInbox(targetId)) {
+  } else if (plainLineOnly) {
     failures.push('Its open line here runs over plain http, so keys and logins are not sent down it.');
   }
   const target = (await readAllLinks()).find(link => link.machineId === targetId && !link.revokedAt);
@@ -525,6 +564,7 @@ export async function passOn(targetId: string, envelope: FleetRpcEnvelope, rpc: 
   }
   throw neverDelivered(FleetError.of('PEER_UNREACHABLE', 'This machine cannot pass the call on: the machine it is for keeps no open line here that can take it, and no address of it answered here a moment ago.', {
     detail: [targetId, ...new Set(failures)].slice(0, 5).join(' '),
+    ...(plainLineOnly ? { needsEncryptedRoute: true } : {}),
   }));
 }
 
@@ -575,13 +615,14 @@ export async function fleetFetch(machineId: string, path: string, init: FleetFet
     method, path: target, headers, ...(bytes ? { body: bytes.toString('base64') } : {}), ...(init.background ? { background: true } : {}), timeoutMs: Math.min(LONGEST_CALL_MS, timeoutMs),
   };
   const notes = newRouteNotes();
+  const relayCall: RelayCall = { call: startRelayCall(), background: Boolean(init.background), notLinked: new Set() };
   const attempts = idempotent ? GET_RETRY_DELAYS_MS.length + 1 : 1;
   try {
     for (let attempt = 0; attempt < attempts; attempt += 1) {
       if (attempt > 0) await abortableDelay(GET_RETRY_DELAYS_MS[attempt - 1], init.signal);
       if (init.signal?.aborted) throw FleetError.of('PEER_TIMEOUT', 'The call was cancelled.');
       try {
-        const delivered = await sendOnce(link, base, timeoutMs, init.signal, idempotent, notes);
+        const delivered = await sendOnce(link, base, timeoutMs, init.signal, idempotent, notes, relayCall);
         noteReached(link, delivered.route, delivered);
         if (!init.background && !throttled(`rpc:${machineId}`, RPC_EVENT_MS)) {
           recordFleetEvent({ kind: 'rpc', toMachineId: machineId, text: `${method} ${target.split('?')[0]} on ${linkName(link)}` });
@@ -606,7 +647,7 @@ function unreachable(link: FleetLinkRecord, notes: RouteNotes): FleetError {
   const lastSeen = fleetReachability(link).lastSeenAt;
   const detail = [lastSeen ? `Last seen ${lastSeen}.` : 'Not seen since this FLUJO started.', ...[...new Set(notes.failures)].slice(0, 6)].join(' ');
   const ownRoutesEncrypted = linkAddresses(link).some(isEncryptedRoute);
-  if (notes.plainLeftOut || (notes.relayPlainLeftOut && !ownRoutesEncrypted)) {
+  if (notes.plainLeftOut || notes.targetOnPlainLine || (notes.relayPlainLeftOut && !ownRoutesEncrypted)) {
     return FleetError.of('PEER_UNREACHABLE', `Keys, logins and screens only travel over an encrypted route, and none to ${name} works right now.`, {
       detail,
       action: ENCRYPTED_ROUTE_ACTION,

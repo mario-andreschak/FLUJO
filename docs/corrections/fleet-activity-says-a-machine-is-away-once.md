@@ -9,6 +9,12 @@ now reported once per change of state (`reportLinkProblem`), its return as a
 in `links.json`. Repeating a problem on a timer is not a fix: report the change,
 not the check.
 
+Saving work on a machine that is away must never block the calls a person
+makes: relay pauses only leave a relay out of status reads, a person's call
+still tries it, and a relay that answered only that keys need an encrypted
+route is never paused.
+
 Enforced by:
 - `__tests__/fleet/fleetQuietActivity.test.ts`
+- `__tests__/fleet/relayPauses.test.ts`
 - `reportLinkProblem` in `src/backend/services/fleet/reachReports.ts`

@@ -736,6 +736,7 @@ not on this computer, with how to install it.
 | `sealing.ts` | `sealFleetSecret`, `openFleetSecret` (machine key, accounts, copied logins) | all |
 | `events.ts` | live fleet events for the page | all |
 | `reachReports.ts` | what the activity list says about reaching a linked machine: away once, back once | #1947 |
+| `relayPauses.ts` | relays left out of status reads for a machine that is away, and when that ends | #1947 |
 | `identity.ts`, `links.ts`, `invites.ts`, `signing.ts`, `replayFloors.ts`, `scopes.ts`, `client.ts` (`fleetFetch`, `passOn`), `protocol/*`, `earlyAnswer.ts`, `inbox.ts`, `internalAuth.ts`, `overview.ts`, `open.ts` | identity, pairing, signed calls, reverse inbox, scopes, overview, opening another FLUJO | #1883, #1884 |
 | `accounts.ts`, `machines.ts`, `providers/{docker,modal,runpod,fly}.ts`, `power.ts` (plus `machineFiles.ts`, `machineRoutes.ts`, `providers/{types,request,image,index}.ts`) | provider accounts, cloud machines, sleep when idle | #1885, #1886 |
 | `copy.ts`, `receive.ts`, `loginRoaming.ts`, `use.ts` | copying items and logins, using another machine's models and tools | #1887, #1884 |
@@ -850,15 +851,28 @@ tool calls and screens never pass through it, so it keeps scaling to zero.
   when none took the call, their addresses that failed a moment ago, waiting
   for that check. A relay that sleeps when idle and was not heard from within
   its idle minutes is left alone, unless it passed calls on last time.
-- A relay that could not pass a call on to a machine is left out for that
+- A relay that could not pass a call on to a machine is paused for that
   machine for a while, so a machine that is away does not cost every relay a
-  call on every read: 1 minute, doubling to 10 minutes. The relay that passed
-  calls on to that machine last time is never left out for this, so the real
-  relay route is asked on every call. A relay that has no link with the machine
-  at all says so in its refusal (`FleetProblem.notLinkedWith`, still
-  `PEER_UNREACHABLE` with the undelivered mark, so older FLUJOs read it as
-  before) and is left out for 10 minutes, doubling to an hour. Every pause ends
-  by itself, and all pauses for a machine end as soon as any route reaches it.
+  call on every read of the Fleet page: 1 minute, doubling to 10 minutes
+  (`relayPauses.ts`). A relay that has no link with the machine at all says so
+  in its refusal (`FleetProblem.notLinkedWith`, still `PEER_UNREACHABLE` with
+  the undelivered mark, so older FLUJOs read it as before) and is paused for
+  10 minutes, doubling to 30; within one call it is not asked again either.
+  - Only status reads (`background` calls) leave a paused relay out. A call a
+    person makes still tries it, after the others, so a machine that came
+    back behind a relay is reached at once.
+  - The relay that passed calls on to that machine last time is paused only
+    when it has no link with it. It is saved as
+    `FleetLinkRecord.lastRelayVia`, so this holds after a restart too.
+  - A pause counts only for calls that started after it was set, so the
+    retries of one read never skip a relay because its first try failed there.
+  - A refusal that only says the call carries keys and the machine's open line
+    on the relay runs over plain http (`FleetProblem.needsEncryptedRoute`)
+    pauses nothing: the caller says keys need an encrypted route, and the
+    machine does not count as away.
+  - Every pause ends by itself. All pauses for a machine end as soon as any
+    route reaches it, and a relay's pauses end when it is linked again or
+    sends a newer card.
 - An address where another machine answers is skipped for 10 minutes and
   reported once as `ROUTE_MISMATCH` (status 502) on the fleet event stream;
   a learned address that did so is forgotten.
@@ -1096,7 +1110,7 @@ like every other owner write.
   address both are linked with) and the addresses that failed a moment ago and what the
   machine's other links know, in the order "Address check" describes.
   `FleetLinkRecord.lastRoute` and `lastSeenAt` record the route that last
-  worked.
+  worked, and `lastRelayVia` the relay when that route was a relay.
 - A machine keeps an inbox open on a linked machine when it has no public
   address of its own and the other one has one; on a machine that sleeps
   when idle (as this machine set it up, or as its own card says) only while it

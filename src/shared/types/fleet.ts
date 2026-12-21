@@ -96,6 +96,11 @@ export interface FleetProblem {
    * it. The caller then leaves that relay out for that machine for a while.
    */
   notLinkedWith?: string;
+  /**
+   * A relay's refusal: the machine the call was for keeps an open line there, but over plain http, and the call
+   * carries keys or logins. The relay still passes other calls on, so the caller does not leave it out.
+   */
+  needsEncryptedRoute?: boolean;
   at: string;
 }
 
@@ -281,6 +286,8 @@ export interface FleetLinkRecord {
    * again" line, so a restart neither repeats the first nor loses the second.
    */
   unreachableSince?: string;
+  /** The relay that passed calls on to this machine last time, when `lastRoute` is `relay`. */
+  lastRelayVia?: string;
   revokedAt?: string;
   managed?: FleetProviderMachineRef;
   /** Names of copied logins this machine is the home of (Codex login roaming). */
