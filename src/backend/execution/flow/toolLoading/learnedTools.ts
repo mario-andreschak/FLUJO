@@ -282,6 +282,7 @@ export async function resolveLearnedToolsForStep(
       .filter((tool) => tool.server && tool.originalName)
       .map((tool) => `${tool.server}\0${tool.originalName}`),
   );
+  const takenNames = new Set(existingTools.map((tool) => tool.name));
   const existingServers = new Set(
     existingMcpNodes
       .map((node) => node.properties?.boundServer)
@@ -330,11 +331,13 @@ export async function resolveLearnedToolsForStep(
         continue;
       }
       for (const tool of result.value.availableTools) {
+        if (takenNames.has(tool.name)) continue;
         if (tool.server && tool.originalName) {
           const key = `${tool.server}\0${tool.originalName}`;
           if (alreadyBoundPairs.has(key)) continue;
           alreadyBoundPairs.add(key);
         }
+        takenNames.add(tool.name);
         resolvedTools.push(tool);
       }
       if (!existingServers.has(server)) {

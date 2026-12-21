@@ -6,6 +6,7 @@ const callToolMock = jest.fn();
 const loadServerConfigsMock = jest.fn();
 const connectServerMock = jest.fn();
 const listServerToolsMock = jest.fn();
+const listServerResourcesMock = jest.fn();
 
 jest.mock('@/backend/services/mcp', () => {
   const actual = jest.requireActual('@/backend/services/mcp');
@@ -17,6 +18,8 @@ jest.mock('@/backend/services/mcp', () => {
       loadServerConfigs: (...args: unknown[]) => loadServerConfigsMock(...args),
       connectServer: (...args: unknown[]) => connectServerMock(...args),
       listServerTools: (...args: unknown[]) => listServerToolsMock(...args),
+      listServerResources: (...args: unknown[]) => listServerResourcesMock(...args),
+      listServerResourceTemplates: async () => ({ resourceTemplates: [] }),
       setNodeRoots: jest.fn(),
       setToolSchemaHash: jest.fn(),
       getClient: () => ({}),
@@ -114,6 +117,7 @@ beforeEach(async () => {
   listServerToolsMock.mockImplementation(async (server: string) => ({
     tools: SERVER_TOOLS[server] ?? [],
   }));
+  listServerResourcesMock.mockResolvedValue({ resources: [] });
   callToolMock.mockResolvedValue({
     success: true,
     data: { content: [{ type: 'text', text: 'file contents' }] },
@@ -234,6 +238,33 @@ describe('dynamic tool learning (register_tools)', () => {
     const names2 = (prep2.availableTools ?? []).map((tool) => tool.name);
     expect(names2).toContain(encodeToolName('bash', 'run'));
     expect(names2).toContain(encodeToolName('bash', 'shell_info'));
+  });
+
+  it('offers each tool name once after learning from a server that also has resources', async () => {
+    listServerResourcesMock.mockResolvedValue({ resources: [{ uri: 'file:///notes.txt', name: 'notes.txt' }] });
+    const state = newState();
+    const node = new ProcessNode();
+    const stepParams = params([
+      { id: 'mcp-flujo', properties: { boundServer: 'flujo', enabledTools: ['discover_capabilities', 'call_mcp_tool'] } },
+    ]);
+    const prep1 = await node.prep(state, stepParams);
+    expect(prep1.availableTools?.map((tool) => tool.name)).toContain('list_mcp_resources');
+
+    await ModelHandler.processToolCalls({
+      toolCalls: [toolCall('tc-1', REGISTER_TOOLS_TOOL_NAME, { server: 'filesystem', tools: ['read_file'] })],
+      toolNameMap: state.toolNameMap,
+      offeredToolNames: state.offeredToolNames,
+      mcpNodes: state.currentMCPNodes,
+      toolCatalog: state.stepToolCatalog,
+      markToolsLoaded: (names) => addLoadedDeferredTools(state, names),
+      registerLearnedTools: (server, tools) => addLearnedTools(state, server, tools),
+      conversationId: state.conversationId,
+    });
+
+    const names = (await node.prep(state, stepParams)).availableTools?.map((tool) => tool.name) ?? [];
+    expect(names).toContain(encodeToolName('filesystem', 'read_file'));
+    expect(names.filter((name) => name === 'list_mcp_resources')).toHaveLength(1);
+    expect(new Set(names).size).toBe(names.length);
   });
 
   it('rejects disabled or unknown servers and tolerates a learned server going offline later', async () => {

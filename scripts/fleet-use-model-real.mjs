@@ -15,9 +15,10 @@
 // --mode start (the default) needs a production build of this checkout first (node scripts/run-next-build.mjs).
 // The Claude entry is renamed claude-haiku-5-5 here: this check never runs another Claude model.
 import { randomBytes, randomUUID } from 'node:crypto';
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { OWNER_WRITE, call, newSealSecret, pause, startInstance, stopInstance, waitReady } from './fleet-instances.mjs';
 import { closeSharingNoticeWhenShown, gotoWithRetry, loadChromium, settle } from './flujo-drive.mjs';
 import { seedCredentials } from './harness-eval/run.mjs';
@@ -163,13 +164,30 @@ async function conversation(instance, conversationId) {
   return answer.status === 200 ? answer.json : undefined;
 }
 
+/** The tool names of each model request B kept for a conversation, oldest first. */
+async function toolsSentToTheModel(b, conversationId) {
+  const folder = path.join(b.dataDir, 'workspaces', 'default-workspace', 'db', 'model-turns', conversationId);
+  const files = (await readdir(folder).catch(() => [])).filter((file) => file.endsWith('.json.gz'));
+  const requests = await Promise.all(files.map(async (file) => {
+    const archived = JSON.parse(gunzipSync(await readFile(path.join(folder, file))).toString('utf8'));
+    const request = archived.sdkRequest ?? {};
+    const names = (request.tools ?? request.params?.tools ?? request.body?.tools ?? []).map((tool) => tool.name ?? tool.function?.name);
+    return { file, at: archived.entry?.timestamp, names, repeated: names.filter((name, index) => names.indexOf(name) !== index) };
+  }));
+  return requests.toSorted((left, right) => (left.at ?? 0) - (right.at ?? 0));
+}
+
 /** A failed answer names no conversation on B, so keep B's newest ones beside A's to show what ran there. */
 async function keepFailedChat(b, label, messagesA) {
   const listed = await call(b.port, '/v1/chat/conversations');
   const newest = (Array.isArray(listed.json) ? listed.json : [])
     .toSorted((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0))
     .slice(0, 2);
-  const onB = await Promise.all(newest.map(async (item) => ({ id: item.id, messages: (await conversation(b, item.id))?.messages })));
+  const onB = await Promise.all(newest.map(async (item) => ({
+    id: item.id,
+    messages: (await conversation(b, item.id))?.messages,
+    toolsSentToTheModel: await toolsSentToTheModel(b, item.id),
+  })));
   await writeFile(path.join(proofDir, `${label.toLowerCase()}-failed-conversations.json`), `${JSON.stringify({ onA: messagesA, onB }, null, 2)}\n`);
 }
 

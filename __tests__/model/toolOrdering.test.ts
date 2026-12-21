@@ -66,4 +66,13 @@ describe('ToolHandler.prepareTools deterministic ordering (#89)', () => {
     });
     expect(namesOf(result.tools)).toEqual(['Apple', 'Banana', 'apple']);
   });
+
+  it('sends each tool name once, keeping the first definition, because providers refuse repeats', () => {
+    const first = { ...tool('list_mcp_resources'), description: 'first' };
+    const result = prepared({
+      availableTools: [first, tool('read'), { ...tool('list_mcp_resources'), description: 'second' }],
+    });
+    expect(namesOf(result.tools)).toEqual(['list_mcp_resources', 'read']);
+    expect(result.tools[0].function.description).toBe('first');
+  });
 });
