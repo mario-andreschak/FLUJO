@@ -628,7 +628,10 @@ function supervisorGitHub({ runs, jobs = [], jobsOf = {}, openIssues = [], fail 
     if (args[0] === 'api' && args[1].includes('/workflows/release-supervisor.yml/runs')) return JSON.stringify({ workflow_runs: runs });
     const runJobs = /\/actions\/runs\/(\d+)\/jobs/.exec(args[1]);
     if (args[0] === 'api' && runJobs) return JSON.stringify({ jobs: jobsOf[runJobs[1]] ?? jobs });
-    if (args[0] === 'issue' && args[1] === 'list') return JSON.stringify(openIssues);
+    if (args[0] === 'issue' && args[1] === 'list') {
+      const label = args.includes('--label') ? args[args.indexOf('--label') + 1] : null;
+      return JSON.stringify(openIssues.filter((issue) => !label || (issue.labels ?? []).includes(label)));
+    }
     return '';
   };
   return { run, writes: () => calls.filter((args) => args[0] !== 'api' && args[1] !== 'list') };
@@ -685,6 +688,20 @@ test('a version commit or a release tag starts the supervisor at once, even with
   assert.equal(workflow.jobs['release-supervisor-awake'].steps.at(-1).env.HEAD_COMMIT_MESSAGE, '${{ github.event.head_commit.message }}');
   const close = workflowFile('release-supervisor').jobs.supervise.steps.find((step) => /gh issue close/.test(step.run ?? ''));
   assert.equal(close.if, 'success() && !inputs.dry_run', 'a dry run never closes the issue that says the chain stopped');
+});
+
+test('any push to main starts the supervisor while a release waits for a fix on main, so the release moves to that commit (3.50.4)', async () => {
+  const idle = [{ name: 'Start the next supervisor run', conclusion: 'skipped' }];
+  const waiting = supervisorGitHub({ runs: [tick({ updated_at: iso(5) })], jobs: idle,
+    openIssues: [{ number: 1907, title: 'Release 3.50.4 needs attention', labels: ['release-attention'] }] });
+  const logs = await awake(waiting, [], { refType: 'branch', message: 'Merge pull request #1911' });
+  assert.deepEqual(waiting.writes().map((args) => args.slice(0, 3)), [['workflow', 'run', 'release-supervisor.yml']]);
+  assert.match(logs.at(-1), /#1907 waits for a fix on main/);
+
+  const quiet = supervisorGitHub({ runs: [tick({ updated_at: iso(5) })], jobs: idle,
+    openIssues: [{ number: 5, title: 'Release supervisor fails', labels: [] }] });
+  await awake(quiet, [], { refType: 'branch', message: 'Merge pull request #1912' });
+  assert.deepEqual(quiet.writes(), [], 'an issue without the release-attention label starts nothing');
 });
 
 // --- A newer complete release supersedes older releases' red checks (#1695) -----

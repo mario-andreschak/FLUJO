@@ -29,7 +29,8 @@ follow-ups. So the supervisor does not depend on either:
   release in flight and no run has ended or started for 45 minutes, it starts the supervisor again and
   opens one assigned "Release supervisor fails" issue, which the next green run closes. A version commit
   on main, or a pushed `v*` tag (such as the one a person makes after GitHub refused it), starts the
-  supervisor at once.
+  supervisor at once. So does any push while a `release-attention` issue is open: a release stopped by a
+  real failure waits for its fix on main, and no running chain would see that fix land.
 - The schedule, at 7, 22, 37 and 52 minutes past every hour, stays only as a backup.
 
 Every run reads the state from GitHub and npm (release runs, tags, packages, image and installer runs,
