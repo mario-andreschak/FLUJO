@@ -4,8 +4,9 @@
  * Exposes two capabilities to the model at runtime:
  *
  * 1. `list_mcp_resources` — returns the union of resources/list + resources/templates/list
- *    across all bound MCP nodes for the current ProcessNode. Only offered when at least one
- *    server has resources and at least one MCPNode's enabledResources is not [].
+ *    across all bound MCP nodes for the current ProcessNode. ProcessNode.prep offers it from
+ *    the first turn, together with read_resource, on every step that can store a run
+ *    resource; elsewhere only when a bound server lists resources.
  *
  * 2. Native URI dispatch in `read_resource` — when the model calls read_resource with a
  *    URI that is NOT a flujo://run/... marker, this module resolves which bound server owns

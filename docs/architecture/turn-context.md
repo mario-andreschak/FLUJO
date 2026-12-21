@@ -155,6 +155,12 @@ session from the checkpoint view, which fits the CLI's prompt cap by
 construction. A CLI session therefore never holds more than one budget's
 worth of history, however long the chat runs.
 
+The tool list never changes at a roll or when a result is first stored: every
+step of a saved chat offers `read_resource` and `list_mcp_resources` from its
+first turn (`ProcessNode.prep`), because the archive and stored results are
+read with them. Otherwise the turn after the first stored result would change
+the tools and start one more fresh session.
+
 ## What it replaces
 
 The first pull request (#1882) routes every model call through the checkpoint
