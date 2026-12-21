@@ -882,6 +882,11 @@ default one.
   machine that is away keeps its place in the pending list and gets the
   newest login when it is back. A machine that is the home of its own login
   refuses to become someone else's copy (`LOGIN_NOT_COPYABLE`).
+- Only the home copies the login out. A machine that holds a copy refuses to
+  pass it on (`LOGIN_NOT_COPYABLE`, "copy the Codex login from <home>
+  instead"), so it never becomes a second home that stops taking its home's
+  refreshed logins. Once its home is unlinked, it may copy the login and
+  becomes its home.
 - **Claude**: `login` item `claude:<modelId>` copies a model whose key is a
   `claude setup-token`, with the notice that it is the person's own
   subscription and only travels between their own machines.

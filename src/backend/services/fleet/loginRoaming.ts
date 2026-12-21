@@ -85,20 +85,27 @@ async function changeState<R>(change: (state: CodexRoamingState) => { state: Cod
   });
 }
 
-/** The home just copied its login to `machineId`: remember the copy. */
+/**
+ * The home just copied its login to `machineId`: remember the copy. A machine that holds a copy keeps its home while
+ * that home is still linked; once it is unlinked, this machine becomes the login's home.
+ */
 export function noteLoginCopied(machineId: string, login: CodexLogin): Promise<void> {
-  return serial(() => changeState(state => ({
-    state: {
-      ...state,
-      home: undefined,
-      copies: state.copies.includes(machineId) ? state.copies : [...state.copies, machineId],
-      pending: state.pending.filter(id => id !== machineId),
-      hash: login.hash,
-      refreshTokenHash: login.refreshTokenHash,
-      refreshedAt: Math.max(state.refreshedAt, login.refreshedAt),
-    },
-    result: undefined,
-  })));
+  return serial(async () => {
+    const home = (await readRoamingState())?.home;
+    const homeLinked = home ? Boolean(await getLink(home).catch(() => true)) : false;
+    await changeState(state => (homeLinked && state.home === home ? { state, result: undefined } : {
+      state: {
+        ...state,
+        home: undefined,
+        copies: state.copies.includes(machineId) ? state.copies : [...state.copies, machineId],
+        pending: state.pending.filter(id => id !== machineId),
+        hash: login.hash,
+        refreshTokenHash: login.refreshTokenHash,
+        refreshedAt: Math.max(state.refreshedAt, login.refreshedAt),
+      },
+      result: undefined,
+    }));
+  });
 }
 
 /** A copy arrived from `home` (through `POST /api/fleet/receive`): store it and remember where its home is. */

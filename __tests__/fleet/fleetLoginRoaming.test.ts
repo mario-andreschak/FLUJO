@@ -20,6 +20,7 @@ interface Machine {
   online: boolean;
   scopes: FleetScope[];
   linkHomes: string[];
+  unlinked: Set<string>;
 }
 
 const machines = new Map<string, Machine>();
@@ -42,7 +43,9 @@ async function network(from: string, to: string, path: string, body: string): Pr
 }
 
 function boot(id: string): Machine {
-  const machine: Machine = { id, roaming: undefined as unknown as Roaming, state: new Map(), online: true, scopes: ['read', 'manage', 'logins'], linkHomes: [] };
+  const machine: Machine = {
+    id, roaming: undefined as unknown as Roaming, state: new Map(), online: true, scopes: ['read', 'manage', 'logins'], linkHomes: [], unlinked: new Set(),
+  };
   machines.set(id, machine);
   jest.isolateModules(() => {
     jest.doMock('@/backend/services/fleet/codexLogin', () => {
@@ -66,7 +69,7 @@ function boot(id: string): Machine {
       fleetFetch: jest.fn(),
     }));
     jest.doMock('@/backend/services/fleet/links', () => ({
-      getLink: async (other: string) => ({ machineId: other, card: { name: other } }),
+      getLink: async (other: string) => (machine.unlinked.has(other) ? null : { machineId: other, card: { name: other } }),
       updateLink: async (_other: string, change: (link: { loginHomes?: string[] }) => { loginHomes?: string[] }) => {
         machine.linkHomes = change({ loginHomes: machine.linkHomes }).loginHomes ?? [];
       },
@@ -199,6 +202,26 @@ describe('Codex login roaming', () => {
     const { describeCodexLogin, envelopeOf } = jest.requireActual('@/backend/services/fleet/codexLogin') as typeof import('@/backend/services/fleet/codexLogin');
     await expect(home.roaming.receiveCopiedLogin('cloud', envelopeOf(describeCodexLogin(auth('z', 50)))))
       .rejects.toMatchObject({ problem: expect.objectContaining({ code: 'LOGIN_NOT_COPYABLE' }) });
+  });
+
+  it('a copy that passes the login on keeps its home and still takes the home\'s refreshes', async () => {
+    await share(home, laptop);
+    const { describeCodexLogin } = jest.requireActual('@/backend/services/fleet/codexLogin') as typeof import('@/backend/services/fleet/codexLogin');
+    await laptop.roaming.noteLoginCopied('cloud', describeCodexLogin(laptop.login!));
+    expect(await laptop.roaming.readRoamingState()).toMatchObject({ home: 'home', copies: [] });
+    home.login = auth('r2', 5);
+    await home.roaming.roamOnce();
+    expect(tokenOf(laptop)).toBe('r2');
+  });
+
+  it('a copy becomes the login\'s home once its home is unlinked', async () => {
+    await share(home, laptop);
+    laptop.unlinked.add('home');
+    const { describeCodexLogin } = jest.requireActual('@/backend/services/fleet/codexLogin') as typeof import('@/backend/services/fleet/codexLogin');
+    await laptop.roaming.noteLoginCopied('cloud', describeCodexLogin(laptop.login!));
+    const state = await laptop.roaming.readRoamingState();
+    expect(state?.home).toBeUndefined();
+    expect(state?.copies).toEqual(['cloud']);
   });
 
   it('does nothing while no login is shared', async () => {
