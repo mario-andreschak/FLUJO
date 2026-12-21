@@ -325,3 +325,74 @@ otherwise `desktop`.
   effort?, machineId?}`, `retire-member {name}`.
 - `GET /api/ultrateam/[teamId]/events?after=<cursor>&limit=<n>` pages the
   team's whole event history for the Messages and Graph tabs.
+
+### Owner routes of the link part (#1883, #1884)
+
+All of them run in the browser of the person who owns this FLUJO (or as a
+linked machine's call with the scope the table above names). They answer
+`FleetProblem` bodies (`{error, problem}`) on failure, with the status from
+`errors.ts`. Writes (`POST`, `PATCH`, `DELETE`) need
+`Content-Type: application/json` (when a body is sent) and
+`X-Flujo-Owner-Action: 1`, like every other owner write; `DELETE` too.
+
+| Route | Answer |
+|---|---|
+| `GET /api/fleet` (`?refresh=1` skips the short caches) | `FleetOverview` |
+| `GET /api/fleet/events` (`?after=<event id>`) | server-sent events, `event: fleet`, `data: FleetEvent`; a `: ping` every 15 s; the stream ends after 10 minutes and the page's `EventSource` reopens it with `after` |
+| `POST /api/fleet/invites` `FleetInviteRequest {ttlMinutes?, scopes?, address?}` | 201 `FleetInvite` |
+| `GET /api/fleet/links` | `{links: FleetLinkRecord[]}` (revoked ones left out) |
+| `POST /api/fleet/links` `FleetLinkRequest` | 201 `FleetLinkResult {link, fingerprint, inviteFingerprint}` |
+| `PATCH /api/fleet/links/[machineId]` `{name?, scopesGranted?}` | `{link}` |
+| `DELETE /api/fleet/links/[machineId]` | `FleetUnlinkResult {peerTold, problem?}` |
+| `GET` / `PATCH /api/fleet/this` `{name}` | `FleetThisMachine` (signed card + fingerprint) |
+| `GET /api/fleet/local/describe` | `FleetLocalDescription` (what a linked machine sees with `read`) |
+| `GET /api/fleet/machines/[machineId]/resources` | `FleetRemoteResources` of a linked machine |
+| `POST /api/fleet/machines/[machineId]/open` | `FleetOpenResult {url, expiresAt}` |
+
+- `FleetLocalDescription.counts.tools` counts tool servers, not single tools;
+  `resources.tools` lists the tools of connected servers only (each server is
+  asked for at most 3 seconds). A part that could not be read is listed in
+  `problems` instead of failing the whole answer.
+- Unlinking tells the other machine first (at most 8 seconds), then revokes
+  the link here whatever the answer: `peerTold: false` with the `problem`
+  means the other machine still shows the link until it next calls. Revoked
+  links keep their card with every scope removed for 30 days, so a late call
+  is answered `LINK_REVOKED` instead of `NOT_LINKED`.
+- Machine ids use lowercase base32 (`m_` + 26 of `a-z2-7`).
+
+### Calls made by Fleet itself
+
+- `fleetFetch(machineId, path, {background: true})` (and the matching
+  `FleetRpcRequest.background`) marks status reads such as the overview's
+  describe call. They neither wake a sleeping machine nor count as use, so a
+  machine that sleeps when idle is not kept awake by the Fleet page.
+- Reads (`GET`, `HEAD`) are tried again twice (after 0.3 s and 1 s) when the
+  call never reached the other machine; changes are never sent twice. A
+  change that may have arrived fails with `PEER_UNREACHABLE` saying it was
+  not sent again.
+- The route order is direct, then the reverse inbox when the other machine
+  keeps one open here, then up to three always-on machines both are linked
+  with as relays. `FleetLinkRecord.lastRoute` and `lastSeenAt` record the
+  route that last worked.
+- A machine keeps an inbox open on a linked machine when it has no public
+  address of its own and the other one has one; on a machine that sleeps
+  when idle only while it was used within its idle minutes. Each inbox
+  stream lasts 50 seconds; a call waits at most 10 seconds for the next one.
+- In multi-user mode a linked machine's loopback call acts as the
+  installation's first active admin; without one, or with a damaged accounts
+  file, the call is refused with `PEER_REFUSED` saying so.
+- The protocol handlers live in one module, `protocol.ts`; the route files
+  under `src/app/api/fleet/protocol/*/route.ts` only call it.
+- `FLUJO_FLEET_JOIN` is read once when FLUJO starts (`runtime.ts`) and
+  registered as an invite that lives 30 minutes from then.
+
+### Opening another FLUJO: limits
+
+- WebSocket upgrades are not carried; the view answers 501 to them. Pages,
+  API calls and server-sent events work. A FLUJO started with `next dev`
+  therefore loses its live reload inside the view, nothing else.
+- Request bodies are limited to 100 MB; the first byte of an answer may take
+  up to 5 minutes. Cookies set by the other FLUJO are kept on the
+  `<machineId>.localhost` host (their `Domain` is removed).
+- Without a valid cookie the view shows a short page in the person's
+  language saying the link has expired and how to open the machine again.
