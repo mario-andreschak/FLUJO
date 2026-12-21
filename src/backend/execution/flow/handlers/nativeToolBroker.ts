@@ -335,6 +335,7 @@ export function createNativeToolPort(input: NativeBrokerInput): NativeToolPort {
           toolName: kind === 'mcp' ? bound[name].tool : name,
           nodeId: kind === 'mcp' ? bound[name].nodeId : input.receipt.owner.nodeId,
           content: JSON.stringify(result),
+          verbatim: true,
           settings: { ...await getRunResourceSettings(), toolResultMaxLines: 200 },
           // The transport's own fixed limit, not the step's. JSON control-character
           // escaping can expand a preview sixfold; leave room for that, the

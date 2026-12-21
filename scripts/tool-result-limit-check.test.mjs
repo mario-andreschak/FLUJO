@@ -1,19 +1,26 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
-import { BIG_FILE, END_MARKER, FULL_REPLY, MOVED_REPLY, STAGES, bigLog, planLimitCompletion } from './tool-result-limit-check.mjs';
+import { BIG_FILE, END_MARKER, FULL_REPLY, MOVED_REPLY, ONCE_REPLY, STAGES, bigLog, describeArrival, planLimitCompletion } from './tool-result-limit-check.mjs';
 
 const tool = (name) => ({ type: 'function', function: { name, parameters: { type: 'object', properties: {} } } });
 const tools = [tool('filesystem__get_allowed_directories'), tool('filesystem__read_text_file'), tool('filesystem__write_file')];
 const question = { role: 'user', content: `Read ${BIG_FILE} with read_file and tell me how it ends.` };
 
-test('the big log arrives as a tool result of about 220 KB: over the 32 KB the check sets, under the 256 KB safety net', () => {
-  const read = { path: path.join('C:\\sandbox', BIG_FILE), from: 1, to: 2602, totalLines: 2602, truncated: false, content: bigLog(), contentHash: 'h'.repeat(64) };
-  const asToolResult = JSON.stringify({ content: [{ type: 'text', text: JSON.stringify(read, null, 2) }], structuredContent: read });
+const read = { path: path.join('C:\\sandbox', BIG_FILE), from: 1, to: 2603, totalLines: 2603, truncated: false, content: bigLog(), contentHash: 'h'.repeat(64) };
+const readText = JSON.stringify(read, null, 2);
+
+test('the model gets the big log as about 110 KB of text: over the 32 KB the check sets, under the 256 KB safety net', () => {
   assert.ok(Buffer.byteLength(bigLog()) > 100_000, 'over the filesystem app\'s large-file threshold, so it needs pattern "*"');
-  assert.ok(Buffer.byteLength(asToolResult) > 200 * 1024);
-  assert.ok(Buffer.byteLength(asToolResult) < 240 * 1024);
+  assert.ok(Buffer.byteLength(readText) > 100 * 1024);
+  assert.ok(Buffer.byteLength(readText) < 120 * 1024);
   assert.ok(bigLog().trimEnd().endsWith(END_MARKER));
+});
+
+test('tells a result that came once and escaped once from the whole saved envelope', () => {
+  const envelope = JSON.stringify({ content: [{ type: 'text', text: readText }], structuredContent: read });
+  assert.equal(describeArrival(readText), ONCE_REPLY);
+  assert.equal(describeArrival(envelope), 'It came twice, escaped twice.');
 });
 
 test('reads the big log in the folder the app may read, then says how the result arrived', () => {

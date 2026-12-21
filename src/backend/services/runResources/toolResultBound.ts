@@ -1,5 +1,6 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { ToolResultBound } from '@/shared/toolResultLimit';
+import { toolResultModelText } from '@/shared/toolResultModelText';
 
 /**
  * The two pure steps every tool-result path shares (issue #1226): measuring a
@@ -14,10 +15,17 @@ export interface ToolResultMeasure {
   totalBytes: number;
   /** Lines counted (0 when no line limit is active). */
   totalLines: number;
+  /** The text that was measured: what the model reads for this result (#1863). */
+  text: string;
 }
 
-/** Whether `content` is over the bound — the one test every path uses. */
-export function measureToolResult(content: string, bound: Pick<ToolResultBound, 'maxBytes' | 'maxLines'>): ToolResultMeasure {
+/** Whether a saved tool result is over the bound — the one test every path uses. */
+export function measureToolResult(saved: string, bound: Pick<ToolResultBound, 'maxBytes' | 'maxLines'>): ToolResultMeasure {
+  return measureText(toolResultModelText(saved), bound);
+}
+
+/** The same test for text kept exactly as given (the native broker's preserved response). */
+export function measureText(content: string, bound: Pick<ToolResultBound, 'maxBytes' | 'maxLines'>): ToolResultMeasure {
   // Byte check first (cheap) — only count lines when a line budget is active.
   const totalBytes = Buffer.byteLength(content, 'utf8');
   const overBytes = bound.maxBytes > 0 && totalBytes > bound.maxBytes;
@@ -30,7 +38,7 @@ export function measureToolResult(content: string, bound: Pick<ToolResultBound, 
     }
     overLines = totalLines > bound.maxLines;
   }
-  return { over: overBytes || overLines, totalBytes, totalLines };
+  return { over: overBytes || overLines, totalBytes, totalLines, text: content };
 }
 
 /**
