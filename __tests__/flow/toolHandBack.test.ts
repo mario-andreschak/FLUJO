@@ -26,7 +26,7 @@ import OpenAI from 'openai';
 import { ModelHandler } from '@/backend/execution/flow/handlers/ModelHandler';
 import { encodeToolName } from '@/backend/execution/flow/handlers/toolNamespace';
 import {
-  _setHandBackAfterMsForTests,
+  _setHandBackAfterForTests,
   buildHandBackTools,
   cancelHandedBackCalls,
   CANCEL_TOOL_CALL_TOOL_NAME,
@@ -80,11 +80,11 @@ beforeEach(() => {
   conversation++;
   callToolMock.mockReset();
   loadServerConfigsMock.mockReset().mockResolvedValue([]);
-  _setHandBackAfterMsForTests(30);
+  _setHandBackAfterForTests(() => waitForCalls(callToolMock));
 });
 
 afterEach(() => {
-  _setHandBackAfterMsForTests();
+  _setHandBackAfterForTests();
 });
 
 describe('a long tool call hands control back to the model', () => {
@@ -111,6 +111,7 @@ describe('a long tool call hands control back to the model', () => {
 
   it('answers in one go when the tool finishes before the hand-back time', async () => {
     const id = `conv-b-${conversation}`;
+    _setHandBackAfterForTests();
     callToolMock.mockResolvedValue({ success: true, data: { content: [{ type: 'text', text: 'quick' }] } });
     expect(await answer(input(id, [toolCall('c1', SLOW)]))).toContain('quick');
     expect(offersHandBackTools(id)).toBe(false);
