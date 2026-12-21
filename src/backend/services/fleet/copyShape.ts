@@ -53,22 +53,24 @@ export async function shapeModel(model: Model, withSecrets: boolean): Promise<Sh
     apiKey = await openSecret(key, `key of the model "${model.displayName || model.name}"`);
     carriesSecrets = apiKey !== '';
   } else leftOut.add('API key');
-  const baseUrl = model.baseUrl && !withSecrets ? withoutUserInfo(model.baseUrl, leftOut) : model.baseUrl;
+  const login = model.baseUrl ? shapeAddressLogin(model.baseUrl, withSecrets, leftOut) : undefined;
   return {
-    data: { ...rest, ApiKey: apiKey, ...(baseUrl === undefined ? {} : { baseUrl }) },
-    carriesSecrets,
+    data: { ...rest, ApiKey: apiKey, ...(model.baseUrl === undefined ? {} : { baseUrl: login?.address ?? model.baseUrl }) },
+    carriesSecrets: carriesSecrets || Boolean(login?.carriesLogin),
     leftOut: leftOut.list,
   };
 }
 
-function withoutUserInfo(address: string, leftOut: LeftOut): string {
+/** An address with a user name or password inside: kept, and counted as a secret, only `withSecrets`. */
+function shapeAddressLogin(address: string, withSecrets: boolean, leftOut: LeftOut): { address: string; carriesLogin: boolean } {
   let url: URL;
-  try { url = new URL(address); } catch { return address; }
-  if (!url.username && !url.password) return address;
+  try { url = new URL(address); } catch { return { address, carriesLogin: false }; }
+  if (!url.username && !url.password) return { address, carriesLogin: false };
+  if (withSecrets) return { address, carriesLogin: true };
   url.username = '';
   url.password = '';
   leftOut.add('User name and password inside the address');
-  return url.toString();
+  return { address: url.toString(), carriesLogin: false };
 }
 
 /** Fields that only make sense on this machine, or hold a live sign-in. */
@@ -116,6 +118,11 @@ export async function shapeServer(config: MCPServerConfig, withSecrets: boolean)
     copy[key] = structuredClone(value);
   }
   if ('oauthTokens' in config && config.oauthTokens) leftOut.add('Sign-in of the tool server (sign in again on that machine)');
+  if (typeof copy.serverUrl === 'string' && copy.serverUrl) {
+    const login = shapeAddressLogin(copy.serverUrl, withSecrets, leftOut);
+    copy.serverUrl = login.address;
+    if (login.carriesLogin) found.secrets = true;
+  }
   if (copy.env !== undefined) copy.env = await shapeValues(copy.env, 'Environment variable', withSecrets, leftOut, found);
   if (copy.headers !== undefined) copy.headers = await shapeValues(copy.headers, 'Header', withSecrets, leftOut, found);
   if (copy.launch && typeof copy.launch === 'object') {
