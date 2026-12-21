@@ -56,11 +56,17 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/factory-observatory': 'admin', // installation-wide FACTORY connection
   '/api/factory-observatory/fleets': 'admin', // the swarm fleets' connection and controls (#1817)
   '/api/fleet': 'admin', // the Fleet page: every machine linked with this installation (#1883)
+  '/api/fleet/accounts': 'admin', // installation-wide provider accounts for cloud machines (#1886)
+  '/api/fleet/accounts/[accountId]': 'admin',
+  '/api/fleet/accounts/[accountId]/check': 'admin',
+  '/api/fleet/accounts/modal-profile': 'admin', // imports this computer's Modal login
   '/api/fleet/events': 'admin', // live fleet events (#1883)
   '/api/fleet/invites': 'admin', // an invite links another machine with the whole installation (#1883)
   '/api/fleet/links': 'admin', // linked machines (#1883)
   '/api/fleet/links/[machineId]': 'admin', // rename, narrow or remove a link (#1883)
   '/api/fleet/local/describe': 'admin', // what this machine tells linked machines; they act as an admin here (#1883)
+  '/api/fleet/machines': 'admin', // makes cloud machines that cost money (#1885)
+  '/api/fleet/machines/[machineId]/actions': 'admin',
   '/api/fleet/machines/[machineId]/open': 'admin', // opens another FLUJO's whole screen (#1884)
   '/api/fleet/machines/[machineId]/resources': 'admin', // what another machine offers (#1883)
   '/api/fleet/protocol/card': 'protocol', // public self-signed card

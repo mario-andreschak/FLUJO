@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 282.
+Route files: 288.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -42,11 +42,17 @@ Route files: 282.
 | `/api/factory-observatory` | GET | [source](../../src/app/api/factory-observatory/route.ts) |
 | `/api/factory-observatory/fleets` | GET, POST, PUT | [source](../../src/app/api/factory-observatory/fleets/route.ts) |
 | `/api/fleet` | GET | [source](../../src/app/api/fleet/route.ts) |
+| `/api/fleet/accounts` | GET, POST | [source](../../src/app/api/fleet/accounts/route.ts) |
+| `/api/fleet/accounts/modal-profile` | GET, POST | [source](../../src/app/api/fleet/accounts/modal-profile/route.ts) |
+| `/api/fleet/accounts/{accountId}` | DELETE | [source](../../src/app/api/fleet/accounts/[accountId]/route.ts) |
+| `/api/fleet/accounts/{accountId}/check` | POST | [source](../../src/app/api/fleet/accounts/[accountId]/check/route.ts) |
 | `/api/fleet/events` | GET | [source](../../src/app/api/fleet/events/route.ts) |
 | `/api/fleet/invites` | POST | [source](../../src/app/api/fleet/invites/route.ts) |
 | `/api/fleet/links` | GET, POST | [source](../../src/app/api/fleet/links/route.ts) |
 | `/api/fleet/links/{machineId}` | DELETE, PATCH | [source](../../src/app/api/fleet/links/[machineId]/route.ts) |
 | `/api/fleet/local/describe` | GET | [source](../../src/app/api/fleet/local/describe/route.ts) |
+| `/api/fleet/machines` | GET, POST | [source](../../src/app/api/fleet/machines/route.ts) |
+| `/api/fleet/machines/{machineId}/actions` | POST | [source](../../src/app/api/fleet/machines/[machineId]/actions/route.ts) |
 | `/api/fleet/machines/{machineId}/open` | POST | [source](../../src/app/api/fleet/machines/[machineId]/open/route.ts) |
 | `/api/fleet/machines/{machineId}/resources` | GET | [source](../../src/app/api/fleet/machines/[machineId]/resources/route.ts) |
 | `/api/fleet/protocol/card` | GET | [source](../../src/app/api/fleet/protocol/card/route.ts) |

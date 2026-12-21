@@ -23,6 +23,8 @@ const CREATE_ROUTES: Record<string, IdSource> = {
   'api/tickets': { reason: 'The ticket service always makes the id.' },
   'api/harness': { reason: 'The caller must send a UUID; it is also the retry key, so a missing one is refused.' },
   'api/harness/comparisons': { reason: 'The caller must send a UUID; it is also the retry key, so a missing one is refused.' },
+  'api/fleet/accounts': { reason: 'saveAccount always makes the account id (acct_<uuid>, or "docker" for the one local Docker).' },
+  'api/fleet/machines': { reason: 'createCloudMachine always makes the creation id; the machine id comes from the new machine\'s own card.' },
   'v1/chat/conversations': { reason: 'The caller must send a safe id; a missing one is refused with 400.' },
   'v1/chat/conversations/[conversationId]/workflows': { reason: 'startWorkflowRun makes the run id; the caller only names a saved command.' },
   'v1/meetings': { reason: 'createMeetingRecord makes the id when the caller sends none.' },
