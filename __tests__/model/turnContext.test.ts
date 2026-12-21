@@ -1,0 +1,264 @@
+import type { FlujoChatMessage } from '@/shared/types/chat';
+import { toApiMessages } from '@/backend/execution/flow/buildNodeContext';
+import { requestFill, type ContextBudget } from '@/backend/execution/flow/context/budget';
+import { appendToArchive, MAX_CHILDREN, MAX_LEAF_BYTES, writeArchiveTree, type ArchiveEntry, type ArchiveNode, type PersistArchiveNode } from '@/backend/execution/flow/context/archive';
+import { validateContextCheckpoints } from '@/backend/execution/flow/context/checkpoint';
+import { buildTurnContext, CONTEXT_CHECKPOINT_ID } from '@/backend/execution/flow/context/turnContext';
+import { COMPACTION_SUMMARY_MARKER } from '@/backend/execution/flow/handlers/summarizingCompaction';
+
+let sequence = 0;
+const at = () => 1_700_000_000_000 + sequence * 1_000;
+const id = (kind: string) => `${kind}-${++sequence}`;
+
+const system = (content = 'You are a careful agent.'): FlujoChatMessage => ({ id: id('system'), role: 'system', content, timestamp: at() });
+const user = (content: string): FlujoChatMessage => ({ id: id('user'), role: 'user', content, timestamp: at() });
+const reply = (content: string): FlujoChatMessage => ({ id: id('reply'), role: 'assistant', content, timestamp: at() });
+
+/** One step: a tool call and its result. */
+function step(result: string, name = 'read_file'): FlujoChatMessage[] {
+  const call = id('call');
+  return [
+    { id: id('assistant'), role: 'assistant', content: '', timestamp: at(),
+      tool_calls: [{ id: call, type: 'function', function: { name, arguments: JSON.stringify({ path: `src/${call}.ts` }) } }] },
+    { id: id('tool'), role: 'tool', tool_call_id: call, content: result, timestamp: at() },
+  ];
+}
+
+function turn(request: string, steps: number, resultChars: number): FlujoChatMessage[] {
+  const messages = [user(request)];
+  for (let index = 0; index < steps; index++) messages.push(...step(`result ${index} `.padEnd(resultChars, 'x')));
+  messages.push(reply(`Done with "${request.slice(0, 40)}".`));
+  return messages;
+}
+
+/** A budget counted in characters of the provider request, so sizes in tests are exact. */
+function characterBudget(limit: number): ContextBudget {
+  return { limits: [{ name: 'model-window', limit, measure: messages => JSON.stringify(messages).length }] };
+}
+
+function wireFill(budget: ContextBudget, wire: FlujoChatMessage[]): number {
+  return requestFill(budget, toApiMessages(wire));
+}
+
+/** Every tool result follows its call and every call has its result. */
+function expectWellFormed(wire: readonly FlujoChatMessage[]) {
+  const open = new Set<string>();
+  for (const message of wire) {
+    if (message.role === 'tool') {
+      expect(open.has(message.tool_call_id)).toBe(true);
+      open.delete(message.tool_call_id);
+    } else {
+      expect(open.size).toBe(0);
+    }
+    if (message.role === 'assistant') for (const call of message.tool_calls ?? []) open.add(call.id);
+  }
+}
+
+describe('turn-based context', () => {
+  beforeEach(() => { sequence = 0; });
+
+  it('sends the history untouched while it fits', async () => {
+    const messages = [system(), ...turn('Read the config', 3, 200)];
+    const result = await buildTurnContext({ messages, budget: characterBudget(100_000) });
+    expect(result.wire).toBe(messages);
+    expect(result.rolled).toBe(false);
+    expect(result.checkpoint).toBeUndefined();
+  });
+
+  it('folds whole turns into a checkpoint once the request passes three quarters of the budget', async () => {
+    const messages = [system()];
+    for (let index = 0; index < 40; index++) messages.push(...turn(`Task ${index}: check module ${index}`, 4, 400));
+    const budget = characterBudget(60_000);
+    expect(wireFill(budget, messages)).toBeGreaterThan(1);
+
+    const result = await buildTurnContext({ messages, budget });
+
+    expect(result.rolled).toBe(true);
+    expect(result.fillAfter).toBeLessThanOrEqual(0.75);
+    expect(result.wire[0]).toBe(messages[0]);
+    expect(result.wire[2].id).toBe(CONTEXT_CHECKPOINT_ID);
+    expect(String(result.wire[2].content)).toContain(COMPACTION_SUMMARY_MARKER);
+    const firstKept = result.wire[3];
+    expect(firstKept.role).toBe('user');
+    const lastFolded = messages.slice(0, messages.indexOf(firstKept)).filter(message => message.role === 'user').at(-1)!;
+    expect(String(result.wire[2].content)).toContain(String(lastFolded.content));
+    expect(result.checkpoint!.open).toBeUndefined();
+    expect(result.wire.at(-1)).toBe(messages.at(-1));
+    expectWellFormed(result.wire.slice(3));
+  });
+
+  it('keeps the request prefix byte for byte between folds', async () => {
+    const budget = characterBudget(60_000);
+    const messages = [system()];
+    for (let index = 0; index < 40; index++) messages.push(...turn(`Task ${index}`, 4, 400));
+    const first = await buildTurnContext({ messages, budget });
+    expect(first.rolled).toBe(true);
+
+    messages.push(...turn('One more small task', 1, 100));
+    const second = await buildTurnContext({ messages, budget, previous: first.checkpoint });
+
+    expect(second.rolled).toBe(false);
+    const prefix = JSON.stringify(toApiMessages(first.wire));
+    expect(JSON.stringify(toApiMessages(second.wire.slice(0, first.wire.length)))).toBe(prefix);
+    expect(second.wire.slice(first.wire.length)).toEqual(messages.slice(-4));
+  });
+
+  it('folds inside one long turn at step boundaries and keeps the request and what already ran', async () => {
+    const budget = characterBudget(80_000);
+    const messages = [system(), user('Migrate every module to the new API and never touch the tests folder.')];
+    for (let index = 0; index < 400; index++) messages.push(...step(`module ${index} migrated `.padEnd(300, '.'), index % 2 ? 'edit_file' : 'read_file'));
+
+    const result = await buildTurnContext({ messages, budget });
+
+    expect(result.rolled).toBe(true);
+    expect(result.fillAfter).toBeLessThanOrEqual(1);
+    const block = String(result.wire[2].content);
+    expect(result.checkpoint!.open!.id).toBe(messages[1].id);
+    expect(result.checkpoint!.open!.receipts.length).toBeGreaterThan(0);
+    expect(block).toContain('"tool":"edit_file"');
+    // The request itself follows the checkpoint word for word, as the person's own message.
+    expect(result.wire[3]).toBe(messages[1]);
+    expect(result.wire[4].role).toBe('assistant');
+    expectWellFormed(result.wire.slice(3));
+  });
+
+  it('carries a long turn across several folds without losing its request', async () => {
+    const budget = characterBudget(80_000);
+    const messages = [system(), user('Keep going until every file is migrated.')];
+    let checkpoint;
+    for (let round = 0; round < 6; round++) {
+      for (let index = 0; index < 150; index++) messages.push(...step(`round ${round} step ${index} `.padEnd(300, '.')));
+      const result = await buildTurnContext({ messages, budget, previous: checkpoint });
+      expect(result.fillAfter).toBeLessThanOrEqual(1);
+      expect(result.wire.filter(message => message.role === 'user')).toEqual([messages[1]]);
+      expect(result.wire.indexOf(messages[1])).toBe(result.wire.findIndex(message => message.id === CONTEXT_CHECKPOINT_ID) + 1);
+      checkpoint = result.checkpoint;
+    }
+    expect(checkpoint!.foldedTurns).toBe(0);
+    expect(checkpoint!.open!.receipts.length + (checkpoint!.open!.olderReceipts ?? 0)).toBeGreaterThan(500);
+  });
+
+  it('shortens a single message larger than the whole budget and says where the rest is', async () => {
+    const budget = characterBudget(50_000);
+    const messages = [system(), user('Show me the log'), ...step('L'.repeat(400_000), 'read_log')];
+    const stored: FlujoChatMessage[] = [];
+    const result = await buildTurnContext({ messages, budget }, {
+      storeWhole: async message => { stored.push(message); return 'flujo://run/c/whole-log'; },
+    });
+    expect(result.fillAfter).toBeLessThanOrEqual(1);
+    expect(result.clippedIds).toEqual([messages.at(-1)!.id]);
+    expect(stored).toHaveLength(1);
+    expect(String(result.wire.at(-1)!.content)).toContain('flujo://run/c/whole-log');
+    expectWellFormed(result.wire);
+  });
+
+  it('asks for one summary per fold, with input bounded by the budget, and folds without one when it fails', async () => {
+    const budget = characterBudget(60_000);
+    const messages = [system()];
+    for (let index = 0; index < 60; index++) messages.push(...turn(`Task ${index}`, 4, 400));
+    const inputs: number[] = [];
+    const result = await buildTurnContext({ messages, budget }, {
+      summarize: async ({ folded, previousSummary }) => { inputs.push(folded.length + previousSummary.length); return undefined; },
+    });
+    expect(result.rolled).toBe(true);
+    expect(inputs.length).toBeGreaterThanOrEqual(1);
+    expect(inputs.length).toBeLessThanOrEqual(4);
+    for (const size of inputs) expect(size).toBeLessThanOrEqual(0.4 * 60_000);
+    expect(result.checkpoint!.summary).toBe('');
+    expect(result.fillAfter).toBeLessThanOrEqual(1);
+  });
+
+  it('puts the summary into the checkpoint and passes it to the next fold', async () => {
+    const budget = characterBudget(60_000);
+    const messages = [system()];
+    for (let index = 0; index < 40; index++) messages.push(...turn(`Task ${index}`, 4, 400));
+    const seen: string[] = [];
+    const summarize = async ({ previousSummary }: { previousSummary: string }) => {
+      seen.push(previousSummary);
+      return `Summary after ${seen.length} folds.`;
+    };
+    const first = await buildTurnContext({ messages, budget }, { summarize });
+    expect(first.checkpoint!.summary).toBe(`Summary after ${seen.length} folds.`);
+    for (let index = 0; index < 40; index++) messages.push(...turn(`Later task ${index}`, 4, 400));
+    const second = await buildTurnContext({ messages, budget, previous: first.checkpoint }, { summarize });
+    expect(second.rolled).toBe(true);
+    expect(seen).toContain(first.checkpoint!.summary);
+    expect(String(second.wire[2].content)).toContain(second.checkpoint!.summary);
+  });
+
+  it('folds on request even when the history is small', async () => {
+    const messages = [system(), ...turn('First task', 2, 100), ...turn('Second task', 2, 100), user('Now summarize what we did')];
+    const result = await buildTurnContext({ messages, budget: characterBudget(1_000_000), force: true });
+    expect(result.rolled).toBe(true);
+    expect(result.wire.at(-1)).toBe(messages.at(-1));
+    expect(result.wire.filter(message => message.role === 'tool')).toHaveLength(0);
+  });
+
+  it('quotes standing rules from the person in the checkpoint', async () => {
+    const budget = characterBudget(60_000);
+    const messages = [system(), ...turn('Never push to main without a pull request.', 1, 100)];
+    for (let index = 0; index < 40; index++) messages.push(...turn(`Task ${index}`, 4, 400));
+    const result = await buildTurnContext({ messages, budget });
+    expect(result.checkpoint!.rules.map(rule => rule.text)).toContain('Never push to main without a pull request.');
+    expect(String(result.wire[2].content)).toContain('## Standing rules from the user');
+  });
+
+  it('drops a saved checkpoint whose boundary left the conversation and rebuilds it', async () => {
+    const budget = characterBudget(60_000);
+    const messages = [system()];
+    for (let index = 0; index < 40; index++) messages.push(...turn(`Task ${index}`, 4, 400));
+    const first = await buildTurnContext({ messages, budget });
+    const saved = { 'node:full-history': first.checkpoint! };
+    expect(validateContextCheckpoints(saved, messages)).toEqual(saved);
+    const restored = messages.slice(0, 5);
+    expect(validateContextCheckpoints(saved, restored)).toBeUndefined();
+    const rebuilt = await buildTurnContext({ messages: restored, budget, previous: first.checkpoint });
+    expect(rebuilt.wire).toBe(restored);
+  });
+});
+
+describe('conversation archive', () => {
+  const store = () => {
+    const nodes = new Map<string, ArchiveEntry[] | { children: ArchiveNode[] }>();
+    const persist: PersistArchiveNode = async (payload, sourceMessageCount) => {
+      const text = JSON.stringify(payload);
+      expect(Buffer.byteLength(text, 'utf8')).toBeLessThanOrEqual(MAX_LEAF_BYTES);
+      if (!Array.isArray(payload)) expect(payload.children.length).toBeLessThanOrEqual(MAX_CHILDREN);
+      const uri = `flujo://run/c/${nodes.size}`;
+      nodes.set(uri, JSON.parse(text));
+      return { resourceUri: uri, sourceMessageCount };
+    };
+    const walk = (uri: string, depth = 0): { entries: ArchiveEntry[]; depth: number } => {
+      const node = nodes.get(uri)!;
+      if (Array.isArray(node)) return { entries: node, depth };
+      const parts = node.children.map(child => walk(child.resourceUri, depth + 1));
+      return { entries: parts.flatMap(part => part.entries), depth: Math.max(...parts.map(part => part.depth)) };
+    };
+    return { persist, walk, nodes };
+  };
+
+  it('splits a message larger than one stored file into searchable parts', async () => {
+    const { persist, walk } = store();
+    const huge: FlujoChatMessage = { id: 'huge', role: 'tool', tool_call_id: 'call', content: 'needle '.repeat(2_000_000), timestamp: 1 };
+    const root = await writeArchiveTree([huge], persist);
+    const { entries } = walk(root!.resourceUri);
+    expect(entries.length).toBeGreaterThan(1);
+    expect(entries.every(entry => entry.id === 'huge')).toBe(true);
+    expect(entries.map(entry => entry.content).join('')).toBe(huge.content);
+  });
+
+  it('adds every fold without rewriting earlier ones and stays shallow after thousands of folds', async () => {
+    const { persist, walk } = store();
+    let ranges: Awaited<ReturnType<typeof appendToArchive>>['ranges'] = [];
+    let root: ArchiveNode | undefined;
+    for (let fold = 0; fold < 2_000; fold++) {
+      const appended = await appendToArchive(ranges, [{ id: `m${fold}`, role: 'user', content: `fold ${fold}`, timestamp: fold }], persist);
+      ranges = appended.ranges;
+      root = appended.root;
+    }
+    expect(ranges.length).toBeLessThan(MAX_CHILDREN * 3);
+    const { entries, depth } = walk(root!.resourceUri);
+    expect(entries.map(entry => entry.id)).toEqual(Array.from({ length: 2_000 }, (_, fold) => `m${fold}`));
+    expect(depth).toBeLessThanOrEqual(4);
+  });
+});

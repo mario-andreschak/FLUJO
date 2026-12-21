@@ -1,10 +1,11 @@
 /**
- * "/compact" (#1225): a person's request makes the next model call summarize
- * older messages even below the automatic threshold, and later calls keep
- * reusing that summary without calling the summarizer again.
+ * "/compact" (#1225): a person's request makes the next model call fold older
+ * messages into the conversation checkpoint even below the automatic
+ * threshold, and later calls keep sending that checkpoint without summarizing
+ * again (#1877).
  */
 import type { SharedState } from '@/backend/execution/flow/types';
-import { COMPACTION_SUMMARY_MARKER, COMPACTION_SUMMARY_SECTIONS } from '@/backend/execution/flow/handlers/summarizingCompaction';
+import { COMPACTION_SUMMARY_MARKER } from '@/backend/execution/flow/handlers/summarizingCompaction';
 import {
   manualCompactionMode,
   markManualCompactionAttempted,
@@ -43,10 +44,10 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 
 const conversationStates = FlowExecutor.conversationStates as Map<string, SharedState>;
 const runtime = ModelHandler as unknown as {
-  maybeCompactWire: (...args: unknown[]) => Promise<{ wireMessages: SharedState['messages'] } | null>;
+  buildWireContext: (...args: unknown[]) => Promise<{ wireMessages: SharedState['messages'] } | null>;
   generateCompletion: (...args: unknown[]) => Promise<{ success: true; value: { content: string } }>;
 };
-const summary = COMPACTION_SUMMARY_SECTIONS.map(section => section + '\n- None.').join('\n\n');
+const summary = 'The person wants the work continued and nothing published.';
 // A large window keeps every call far below the automatic threshold.
 const model = { id: 'model-1', contextWindow: 1_000_000 };
 
@@ -68,15 +69,15 @@ function seed(conversationId: string, request?: SharedState['compactionRequest']
 }
 
 const compact = (conversationId: string, messages: SharedState['messages']) =>
-  runtime.maybeCompactWire(messages, conversationId, 'node-1', 'full-history', model, 100);
-const hasSummary = (wire: SharedState['messages'] | undefined) =>
-  Boolean(wire?.some(message => String(message.content).startsWith(COMPACTION_SUMMARY_MARKER)));
+  runtime.buildWireContext(messages, conversationId, 'node-1', 'full-history', model, 100);
+const checkpointText = (wire: SharedState['messages'] | undefined) =>
+  String(wire?.find(message => String(message.content).startsWith(COMPACTION_SUMMARY_MARKER))?.content ?? '');
 
 let generate: jest.SpiedFunction<typeof runtime.generateCompletion>;
 
 beforeEach(() => {
   conversationStates.clear();
-  loadItemMock.mockReset().mockResolvedValue({ experimental: { compactionKeepTokens: 20 } });
+  loadItemMock.mockReset().mockResolvedValue({ experimental: {} });
   writeRunResourceMock.mockReset().mockImplementation(async (input: { conversationId: string; name: string }) => ({
     uri: `flujo://run/${input.conversationId}/${input.name}`, size: 1, kind: 'text', mimeType: 'application/json',
   }));
@@ -92,45 +93,45 @@ describe('manual compaction request', () => {
     expect(generate).not.toHaveBeenCalled();
   });
 
-  it('summarizes below the threshold once a person asked, and uses the request up', async () => {
+  it('folds everything before the newest message once a person asked, and uses the request up', async () => {
     const state = seed('asked', { requestedAt: 1 });
     const result = await compact('asked', source);
-    expect(generate).toHaveBeenCalled();
-    expect(hasSummary(result?.wireMessages)).toBe(true);
-    // The original instruction and the recent tail stay word for word.
-    expect(result?.wireMessages).toEqual(expect.arrayContaining([source[0], source[2], source[3]]));
+    expect(generate).toHaveBeenCalledTimes(1);
+    const block = checkpointText(result?.wireMessages);
+    expect(block).toContain(summary);
+    // The person's rule stays word for word; the latest message is sent as it is.
+    expect(block).toContain('Never publish.');
+    expect(result?.wireMessages.at(-1)).toBe(source[3]);
     expect(result?.wireMessages).not.toContainEqual(source[1]);
     expect(state.compactionRequest?.attemptedAt).toEqual(expect.any(Number));
-    expect(state.compactionState?.artifacts).toHaveLength(1);
+    expect(Object.keys(state.contextCheckpoints ?? {})).toEqual(['node-1:full-history']);
   });
 
-  it('keeps reusing that summary on later turns without summarizing again', async () => {
+  it('keeps sending that checkpoint on later turns without summarizing again', async () => {
     seed('kept', { requestedAt: 1 });
-    await compact('kept', source);
-    const calls = generate.mock.calls.length;
+    const first = await compact('kept', source);
     const later: SharedState['messages'] = [...source,
       { id: 'a-answer', role: 'assistant', content: 'Done.', timestamp: 5 },
       { id: 'u-next', role: 'user', content: 'And now the next part.', timestamp: 6 },
     ];
     const result = await compact('kept', later);
-    expect(generate).toHaveBeenCalledTimes(calls);
-    expect(hasSummary(result?.wireMessages)).toBe(true);
-    expect(result?.wireMessages).toEqual(expect.arrayContaining(later.slice(2)));
-    expect(result?.wireMessages).not.toContainEqual(source[1]);
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(result?.wireMessages.slice(0, first!.wireMessages.length)).toEqual(first?.wireMessages);
+    expect(result?.wireMessages.slice(-2)).toEqual(later.slice(-2));
   });
 
-  it('never retries a request that found nothing to summarize', async () => {
-    loadItemMock.mockResolvedValue({ experimental: { compactionKeepTokens: 1_000_000 } });
+  it('never retries a request that found nothing to fold', async () => {
     const state = seed('small', { requestedAt: 1 });
-    expect(await compact('small', source)).toBeNull();
+    const only = [source[3]];
+    expect(await compact('small', only)).toBeNull();
     expect(state.compactionRequest?.attemptedAt).toEqual(expect.any(Number));
-    expect(await compact('small', source)).toBeNull();
+    expect(await compact('small', only)).toBeNull();
     expect(generate).not.toHaveBeenCalled();
   });
 
   it('respects a Process node that switched summaries off, and still uses the request up', async () => {
     const state = seed('off', { requestedAt: 1 });
-    expect(await runtime.maybeCompactWire(source, 'off', 'node-1', 'full-history', model, 100, { compactionMode: 'off' })).toBeNull();
+    expect(await runtime.buildWireContext(source, 'off', 'node-1', 'full-history', model, 100, { compactionMode: 'off' })).toBeNull();
     expect(generate).not.toHaveBeenCalled();
     expect(state.compactionRequest?.attemptedAt).toEqual(expect.any(Number));
   });
