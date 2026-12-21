@@ -52,6 +52,11 @@ function costOf(size: FleetMachineSize, power: FleetPowerMode): FleetCostHint {
     sleepingPerMonthUsd: 0,
     note: `${size.gpu ? 'Plus the GPU. ' : ''}Up to $${round(busy)} an hour while working hard (Modal bills what is used). `
       + (power === 'always-on' ? `About $${(idle * HOURS_PER_MONTH).toFixed(0)} a month when mostly idle.` : 'Nothing while asleep: the data volume is free up to 1 TB.'),
+    notes: [
+      ...(size.gpu ? [{ code: 'plus-gpu' as const }] : []),
+      { code: 'busy-up-to', usd: round(busy) },
+      power === 'always-on' ? { code: 'month-mostly-idle', usd: Math.round(idle * HOURS_PER_MONTH) } : { code: 'asleep-free' },
+    ],
   };
 }
 

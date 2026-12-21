@@ -57,6 +57,9 @@ function costOf(size: FleetMachineSize, power: FleetPowerMode): FleetCostHint {
     note: power === 'always-on'
       ? `About $${monthly.toFixed(0)} a month while always on, plus $${sleeping.toFixed(2)} for the data volume.`
       : `Fly puts it to sleep by itself when nothing uses it; asleep only the ${size.diskGb} GB data volume is billed.`,
+    notes: power === 'always-on'
+      ? [{ code: 'month-always-on', usd: Math.round(monthly) }, { code: 'plus-volume', usd: sleeping }]
+      : [{ code: 'sleeps-itself' }, { code: 'asleep-volume', gb: size.diskGb }],
   };
 }
 

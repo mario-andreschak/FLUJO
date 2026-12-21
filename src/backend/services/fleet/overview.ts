@@ -1,7 +1,8 @@
 import {
-  isFleetMachineBusy, type FleetControlState, type FleetCostHint, type FleetEvent, type FleetLinkRecord, type FleetLocalDescription,
+  isFleetMachineBusy, type FleetControlReason, type FleetControlState, type FleetCostHint, type FleetEvent, type FleetLinkRecord, type FleetLocalDescription,
   type FleetMachineControl, type FleetMachineState, type FleetMachineView, type FleetOverview, type FleetProblem, type FleetProviderAccountView,
-  type FleetProviderMachineRef, type FleetRemoteResources, type FleetResourceCounts, type FleetSwarmSummary, type SignedFleetMachineCard,
+  type FleetProviderMachineRef, type FleetRemoteResources, type FleetResourceCounts, type FleetRouteView, type FleetSwarmSummary,
+  type SignedFleetMachineCard,
 } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace } from '@/utils/workspace';
@@ -13,6 +14,7 @@ import { recentFleetEvents, recordFleetEvent } from './events';
 import { fingerprint, getThisMachine, isValidCard, thisMachineId } from './identity';
 import { listLinks, updateLink } from './links';
 import { describeManaged } from './machines';
+import { routeViews } from './routes';
 import { installState } from './store';
 import { listFleetSwarms } from './swarms';
 
@@ -232,43 +234,60 @@ function managedView(ref: FleetProviderMachineRef): Omit<FleetProviderMachineRef
 }
 
 const yes: FleetControlState = { available: true };
-const no = (why: string): FleetControlState => ({ available: false, why });
+const no = (reason: FleetControlReason, why: string): FleetControlState => ({ available: false, why, reason });
 
 function controlsFor(link: FleetLinkRecord, state: FleetMachineState): Record<FleetMachineControl, FleetControlState> {
   const managed = Boolean(link.managed);
-  const notManaged = no('Fleet did not create this machine, so it cannot switch it on or off, resize or delete it. Do that where it runs.');
+  const notManaged = no('not-managed', 'Fleet did not create this machine, so it cannot switch it on or off, resize or delete it. Do that where it runs.');
+  const unreachable = no('unreachable', 'That machine cannot be reached right now.');
+  const notRunning = no('not-running', 'It is not running right now.');
   const reachable = state === 'online';
   const canWake = managed && ASLEEP.has(state) && state !== 'deleting' && state !== 'creating';
+  const fixedDisk = link.managed?.provider === 'runpod' && link.managed.resources.storage === 'machine-disk';
   return {
     open: !link.scopesHeld.includes('impersonate')
-      ? no('That machine does not let this one open it. On that machine, allow "impersonate" for this one in Fleet.')
-      : reachable || managed ? yes : no('That machine cannot be reached right now.'),
-    wake: !managed ? notManaged : canWake ? yes : no('It is already awake.'),
-    sleep: !managed ? notManaged : state === 'online' ? yes : no('It is not running right now.'),
-    restart: !managed ? notManaged : state === 'online' || state === 'failed' ? yes : no('It is not running right now.'),
-    resize: !managed ? notManaged : yes,
+      ? no('no-impersonate', 'That machine does not let this one open it. On that machine, allow "Open it in a browser" for this one in Fleet.')
+      : reachable || managed ? yes : unreachable,
+    wake: !managed ? notManaged : canWake ? yes : no('awake', 'It is already awake.'),
+    sleep: !managed ? notManaged : state === 'online' ? yes : notRunning,
+    restart: !managed ? notManaged : state === 'online' || state === 'failed' ? yes : notRunning,
+    resize: !managed ? notManaged : fixedDisk
+      ? no('fixed-disk', 'This RunPod machine keeps its data on its own disk, so it cannot change size. Make a new machine of the size you want and copy to it.')
+      : yes,
     'set-power': !managed ? notManaged : yes,
     copy: link.scopesHeld.includes('manage') || link.scopesHeld.includes('logins')
-      ? (reachable || managed ? yes : no('That machine cannot be reached right now.'))
-      : no('That machine does not accept copies from this one. On that machine, allow "manage" or "logins" for this one in Fleet.'),
+      ? (reachable || managed ? yes : unreachable)
+      : no('no-copy-scope', 'That machine does not accept copies from this one. On that machine, allow "Change settings" or "Copy logins" for this one in Fleet.'),
     rename: yes,
     unlink: yes,
     delete: !managed ? notManaged : yes,
   };
 }
 
+const thisFlujo = no('this-flujo', 'This is the FLUJO you are using.');
 const THIS_MACHINE_CONTROLS: Record<FleetMachineControl, FleetControlState> = {
-  open: no('This is the FLUJO you are using.'),
-  wake: no('This machine is running.'),
-  sleep: no('This is the FLUJO you are using.'),
-  restart: no('This is the FLUJO you are using.'),
-  resize: no('This is the FLUJO you are using.'),
-  'set-power': no('This is the FLUJO you are using.'),
-  copy: no('This is the FLUJO you are using.'),
+  open: thisFlujo,
+  wake: thisFlujo,
+  sleep: thisFlujo,
+  restart: thisFlujo,
+  resize: thisFlujo,
+  'set-power': thisFlujo,
+  copy: thisFlujo,
   rename: yes,
-  unlink: no('This is the FLUJO you are using.'),
-  delete: no('This is the FLUJO you are using.'),
+  unlink: thisFlujo,
+  delete: thisFlujo,
 };
+
+const isoTime = (at: number | undefined) => (at === undefined ? undefined : new Date(at).toISOString());
+
+/** The addresses this FLUJO knows for the machine, with what happened on each. */
+function routesOf(link: FleetLinkRecord): FleetRouteView[] {
+  return routeViews(link).map(({ checkedAt, answeredAt, ...view }) => {
+    const checked = isoTime(checkedAt);
+    const answered = isoTime(answeredAt);
+    return { ...view, ...(checked ? { checkedAt: checked } : {}), ...(answered ? { answeredAt: answered } : {}) };
+  });
+}
 
 /** The view of one linked machine; `describe` reads the peer (cached), unless the machine is known to be asleep. */
 export async function machineView(link: FleetLinkRecord, myPublicKey: string, options: { force?: boolean } = {}): Promise<FleetMachineView> {
@@ -311,6 +330,7 @@ export async function machineView(link: FleetLinkRecord, myPublicKey: string, op
     controls: controlsFor(link, state),
     ...(problem ? { problem } : {}),
     fingerprint: fingerprint(myPublicKey, link.card.publicKey),
+    routes: routesOf(link),
   };
 }
 

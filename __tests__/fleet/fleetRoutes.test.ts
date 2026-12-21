@@ -213,7 +213,9 @@ describe('route choice', () => {
     expect(checks.get(ADDRESS.b)).toBe(1);
     expect(rpcs).toEqual([ADDRESS.b, ADDRESS.b, ADDRESS.b]);
     const link = await a.run(() => getLink(ids.b));
-    expect(a.run(() => routeViews(link!))[0]).toMatchObject({ address: ADDRESS.b, state: 'verified', kind: 'public' });
+    expect(a.run(() => routeViews(link!))[0]).toMatchObject({
+      address: ADDRESS.b, state: 'verified', kind: 'public', checkedAt: expect.any(Number), answeredAt: expect.any(Number),
+    });
   });
 
   it('skips an address where another machine answers and says ROUTE_MISMATCH', async () => {
@@ -225,7 +227,10 @@ describe('route choice', () => {
     await a.run(() => fleetJson(ids.b, '/v1/models'));
     expect(checks.get(ADDRESS.wrong)).toBe(1);
     const link = await a.run(() => getLink(ids.b));
-    expect(a.run(() => routeViews(link!)).find(view => view.address === ADDRESS.wrong)).toMatchObject({ state: 'mismatch' });
+    const views = a.run(() => routeViews(link!));
+    expect(views.find(view => view.address === ADDRESS.wrong)).toMatchObject({ state: 'mismatch', checkedAt: expect.any(Number) });
+    expect(views.find(view => view.address === ADDRESS.wrong)).not.toHaveProperty('answeredAt');
+    expect(views.find(view => view.address === ADDRESS.b)).toMatchObject({ answeredAt: expect.any(Number) });
   });
 
   it('uses the fastest checked address first and falls back to the next one', async () => {
