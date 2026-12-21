@@ -933,12 +933,17 @@ default one.
     (with their session headers) to the other machine's `/mcp-proxy/[server]`.
   - Both relays accept only the relay token that "use here" created for that
     machine (`<data>/fleet/relay.json` keeps hashes only). Each token belongs
-    to the one model or tool server it was made for, in its workspace: using
-    that item here again replaces its token, a token works only on the relay
-    that item uses (a tool server's token reaches only its own tool server,
-    never the models), and once the model or tool server is deleted or points
-    elsewhere its token is refused and forgotten (`relayHolders.ts`). The model
-    or tool server stores it encrypted like any key. The relays are called over
+    to the one model or tool server it was made for, in its workspace: a
+    model by its id, a tool server by the relay it points at, so renaming the
+    tool server here keeps its token. Using that item here again updates it
+    (a renamed tool server keeps its new name) and replaces its token; the old
+    token stops only once the item is saved with the new one, so a failed save
+    leaves it working. A token works only on the relay that item uses (a tool
+    server's token reaches only its own tool server, never the models). Once
+    the model or tool server is deleted or points elsewhere, its token is
+    refused and forgotten (`relayHolders.ts`); when the models or tool servers
+    cannot be read, the call fails with that problem and the token stays. The
+    model or tool server stores it encrypted like any key. The relays are called over
     loopback by this FLUJO's own model adapter and tool client, which carry
     no sign-in; under owner sign-in and in multi-user mode `src/proxy.ts`
     and `withWorkspaceRoute` let such a call through only with a valid relay

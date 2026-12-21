@@ -6,8 +6,9 @@
  */
 
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: jest.fn(async () => null) }));
-jest.mock('@/backend/services/model', () => ({
-  modelService: { loadModels: async () => [{ id: 'qwen-on-box', baseUrl: 'http://127.0.0.1:4200/api/fleet/machines/m_abcdefghijklmnopqrstuvwxyz/v1' }] },
+jest.mock('@/backend/services/model', () => ({ modelService: {} }));
+jest.mock('@/backend/services/model/storedModels', () => ({
+  loadStoredModels: async () => ({ models: [{ id: 'qwen-on-box', baseUrl: 'http://127.0.0.1:4200/api/fleet/machines/m_abcdefghijklmnopqrstuvwxyz/v1' }], healed: 0 }),
 }));
 jest.mock('@/backend/services/mcp', () => ({
   mcpService: {
@@ -26,7 +27,7 @@ import { GET as modelsRelay } from '@/app/api/fleet/machines/[machineId]/v1/mode
 import { POST as chatRelay } from '@/app/api/fleet/machines/[machineId]/v1/chat/completions/route';
 import { POST as mcpRelay } from '@/app/api/fleet/machines/[machineId]/mcp/[server]/route';
 import { fleetFetch } from '@/backend/services/fleet/client';
-import { checkFleetRelayRequest, forgetRelayTokens, issueRelayToken } from '@/backend/services/fleet/relayTokens';
+import { checkFleetRelayRequest, forgetRelayTokens, withNewRelayToken } from '@/backend/services/fleet/relayTokens';
 import { issueOwnerCredential } from '@/backend/services/security/ownerCredentials';
 import { DEFAULT_WORKSPACE } from '@/utils/workspace';
 import { useTemporaryDataDir } from '../accounts/helpers';
@@ -68,8 +69,8 @@ const savedOwnerFile = process.env.FLUJO_OWNER_AUTH_FILE;
 beforeEach(async () => {
   ({ dir, restore } = await useTemporaryDataDir());
   await fs.mkdir(path.join(dir, 'workspaces', 'default-workspace', 'db'), { recursive: true });
-  token = await issueRelayToken(MACHINE, { workspace: DEFAULT_WORKSPACE, kind: 'model', id: 'qwen-on-box' });
-  toolToken = await issueRelayToken(MACHINE, { workspace: DEFAULT_WORKSPACE, kind: 'tool-server', id: 'github-on-box' });
+  token = await withNewRelayToken(MACHINE, { workspace: DEFAULT_WORKSPACE, kind: 'model', id: 'qwen-on-box' }, async made => made);
+  toolToken = await withNewRelayToken(MACHINE, { workspace: DEFAULT_WORKSPACE, kind: 'tool-server', id: 'github' }, async made => made);
   jest.mocked(fleetFetch).mockReset().mockImplementation(async () => new Response('{"object":"list","data":[]}', {
     headers: { 'content-type': 'application/json' },
   }));

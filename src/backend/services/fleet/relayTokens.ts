@@ -1,8 +1,11 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createLogger } from '@/utils/logger';
 import { FleetError } from './errors';
 import { isFleetLoopbackRequest } from './internalAuth';
 import { readFleetState, updateFleetState } from './stateFile';
 import { fleetProblemResponse } from './wire';
+
+const log = createLogger('backend/services/fleet/relayTokens');
 
 /**
  * Tokens that a model or tool server created by "use here" sends to this FLUJO's relay routes
@@ -14,7 +17,10 @@ import { fleetProblemResponse } from './wire';
 const STATE = 'relay';
 const PREFIX = 'flujo-fleet-relay-';
 
-/** The model (by id) or tool server (by name) "use here" made with a token, in the workspace it was made in. */
+/**
+ * What "use here" made with a token, in the workspace it was made in: a model by its id, or the tool server that
+ * points at the relay of the other machine's tool server `id`, whatever it is called here.
+ */
 export interface RelayTokenHolder {
   workspace: string;
   kind: 'model' | 'tool-server';
@@ -44,27 +50,34 @@ const isHeld = (entry: StoredRelayToken): entry is RelayToken => Boolean(entry.h
 const heldBy = (entry: StoredRelayToken, machineId: string, holder: RelayTokenHolder) => entry.machineId === machineId
   && entry.holder?.workspace === holder.workspace && entry.holder.kind === holder.kind && entry.holder.id === holder.id;
 
-/** A new token for `holder`; the token it held before stops working. */
-export async function issueRelayToken(machineId: string, holder: RelayTokenHolder): Promise<string> {
+function changeTokens(change: (tokens: StoredRelayToken[]) => StoredRelayToken[]): Promise<void> {
+  return updateFleetState<RelayState, void>(STATE, EMPTY, state => ({ state: { tokens: change(state.tokens) }, result: undefined }));
+}
+
+/**
+ * Makes a new token for `holder` and hands it to `save`, which stores it in the model or tool server. Only once that
+ * save worked does the token the holder had before stop working; when it fails, the new token is dropped and the
+ * old one keeps working.
+ */
+export async function withNewRelayToken<T>(machineId: string, holder: RelayTokenHolder, save: (token: string) => Promise<T>): Promise<T> {
   const token = PREFIX + randomBytes(32).toString('base64url');
-  await updateFleetState<RelayState, void>(STATE, EMPTY, state => ({
-    state: {
-      tokens: [
-        ...state.tokens.filter(entry => isHeld(entry) && !heldBy(entry, machineId, holder)),
-        { hash: hashOf(token), machineId, createdAt: new Date().toISOString(), holder },
-      ],
-    },
-    result: undefined,
-  }));
-  return token;
+  const hash = hashOf(token);
+  await changeTokens(tokens => [...tokens.filter(isHeld), { hash, machineId, createdAt: new Date().toISOString(), holder }]);
+  let saved: T;
+  try {
+    saved = await save(token);
+  } catch (error) {
+    await changeTokens(tokens => tokens.filter(entry => entry.hash !== hash))
+      .catch(dropFailed => log.warn('A relay key nothing holds could not be dropped; it stays unused until the machine is unlinked.', dropFailed));
+    throw error;
+  }
+  await changeTokens(tokens => tokens.filter(entry => entry.hash === hash || !heldBy(entry, machineId, holder)));
+  return saved;
 }
 
 /** Retires the token of `holder`, whose model or tool server is gone or points elsewhere now. */
 export async function retireRelayToken(machineId: string, holder: RelayTokenHolder): Promise<void> {
-  await updateFleetState<RelayState, void>(STATE, EMPTY, state => ({
-    state: { tokens: state.tokens.filter(entry => !heldBy(entry, machineId, holder)) },
-    result: undefined,
-  }));
+  await changeTokens(tokens => tokens.filter(entry => !heldBy(entry, machineId, holder)));
 }
 
 function bearerOf(request: Request): string {
@@ -87,10 +100,7 @@ export async function assertRelayToken(request: Request, machineId: string): Pro
 
 /** Forgets every relay token of a machine, e.g. after it was unlinked. */
 export async function forgetRelayTokens(machineId: string): Promise<void> {
-  await updateFleetState<RelayState, void>(STATE, EMPTY, state => ({
-    state: { tokens: state.tokens.filter(entry => entry.machineId !== machineId) },
-    result: undefined,
-  }));
+  await changeTokens(tokens => tokens.filter(entry => entry.machineId !== machineId));
 }
 
 /** The relay routes "use here" points models and tool servers at; the captured part is the machine they reach. */

@@ -11,7 +11,8 @@ import { recordFleetEvent } from './events';
 import { getLink } from './links';
 import { localOrigin } from './localOrigin';
 import { machineOffers } from './offers';
-import { issueRelayToken } from './relayTokens';
+import { pointsAtRelay } from './relayHolders';
+import { withNewRelayToken } from './relayTokens';
 
 /**
  * "Use here" (#1884): another machine's model, agent or tool server becomes usable on this FLUJO.
@@ -81,21 +82,25 @@ export async function makeUsableHere(machineId: string, request: FleetUseRequest
     if (!server) {
       throw FleetError.of('INVALID_REQUEST', `${machineName} has no tool server called "${request.id}".`, { action: 'Pick one from that machine\'s list.' });
     }
-    const name = safeServerName(server.name, machineName);
-    const token = await issueRelayToken(machineId, { workspace: getCurrentWorkspace(), kind: 'tool-server', id: name });
     const configs = await mcpService.loadServerConfigs();
-    const updated = Array.isArray(configs) && configs.some(config => config.name === name);
-    const config: Partial<MCPStreamableConfig> = {
-      name,
-      transport: 'streamable',
-      serverUrl: relayMcpUrl(machineId, server.name),
-      headers: { Authorization: { value: `Bearer ${token}`, metadata: { isSecret: true } } },
-      disabled: false,
-    };
-    const saved = await mcpService.updateServerConfig(name, config);
-    if ('error' in saved) {
-      throw FleetError.of('INTERNAL', 'The tool server could not be added here.', { detail: String(saved.error) });
-    }
+    const known = Array.isArray(configs) ? configs : [];
+    const route = { kind: 'tool-server', server: server.name } as const;
+    const pointing = known.find(config => 'serverUrl' in config && pointsAtRelay(config.serverUrl, machineId, route));
+    const name = pointing?.name ?? safeServerName(server.name, machineName);
+    const updated = Boolean(pointing) || known.some(config => config.name === name);
+    await withNewRelayToken(machineId, { workspace: getCurrentWorkspace(), kind: 'tool-server', id: server.name }, async token => {
+      const config: Partial<MCPStreamableConfig> = {
+        name,
+        transport: 'streamable',
+        serverUrl: relayMcpUrl(machineId, server.name),
+        headers: { Authorization: { value: `Bearer ${token}`, metadata: { isSecret: true } } },
+        disabled: false,
+      };
+      const saved = await mcpService.updateServerConfig(name, config);
+      if ('error' in saved) {
+        throw FleetError.of('INTERNAL', 'The tool server could not be added here.', { detail: String(saved.error) });
+      }
+    });
     recordFleetEvent({ kind: 'rpc', toMachineId: machineId, text: `Tool server "${server.name}" of ${machineName} is now usable here.` });
     return { kind: request.kind, machineId, localId: name, name, updated };
   }
@@ -110,22 +115,23 @@ export async function makeUsableHere(machineId: string, request: FleetUseRequest
   const models = await modelService.loadModels();
   const existing = models.find(model => model.id === id);
   const displayName = `${offered.name} on ${machineName}`;
-  const token = await issueRelayToken(machineId, { workspace: getCurrentWorkspace(), kind: 'model', id });
-  const model: Model = {
-    ...(existing ?? {}),
-    id,
-    name: offered.callAs,
-    displayName,
-    description: `${request.kind === 'agent' ? 'Agent' : 'Model'} "${offered.name}" running on ${machineName}, reached through Fleet.`,
-    provider: 'openai',
-    adapter: 'openai',
-    baseUrl: relayBase(machineId),
-    ApiKey: token,
-  };
-  const saved = existing ? await modelService.updateModel(model) : await modelService.addModel(model);
-  if (!saved.success) {
-    throw FleetError.of('INVALID_REQUEST', 'The model could not be added here.', { detail: saved.error });
-  }
+  await withNewRelayToken(machineId, { workspace: getCurrentWorkspace(), kind: 'model', id }, async token => {
+    const model: Model = {
+      ...(existing ?? {}),
+      id,
+      name: offered.callAs,
+      displayName,
+      description: `${request.kind === 'agent' ? 'Agent' : 'Model'} "${offered.name}" running on ${machineName}, reached through Fleet.`,
+      provider: 'openai',
+      adapter: 'openai',
+      baseUrl: relayBase(machineId),
+      ApiKey: token,
+    };
+    const saved = existing ? await modelService.updateModel(model) : await modelService.addModel(model);
+    if (!saved.success) {
+      throw FleetError.of('INVALID_REQUEST', 'The model could not be added here.', { detail: saved.error });
+    }
+  });
   recordFleetEvent({ kind: 'rpc', toMachineId: machineId, text: `${displayName} is now usable here.` });
   return { kind: request.kind, machineId, localId: id, name: displayName, updated: Boolean(existing) };
 }

@@ -8,6 +8,7 @@ const store = {
   models: [] as Array<Record<string, unknown>>,
   servers: [] as Array<Record<string, unknown>>,
   relay: { tokens: [] } as unknown,
+  modelsUnreadable: false,
 };
 
 jest.mock('@/app/api/_workspace', () => ({ withWorkspaceRoute: (handler: unknown) => handler }));
@@ -20,6 +21,12 @@ jest.mock('@/backend/services/model', () => ({
       store.models = store.models.map(item => item.id === model.id ? structuredClone(model) : item);
       return { success: true, model };
     }),
+  },
+}));
+jest.mock('@/backend/services/model/storedModels', () => ({
+  loadStoredModels: async () => {
+    if (store.modelsUnreadable) throw new Error('The credential store is being moved; models.json cannot be read yet.');
+    return { models: structuredClone(store.models), healed: 0 };
   },
 }));
 jest.mock('@/backend/services/mcp', () => ({
@@ -46,6 +53,8 @@ jest.mock('@/backend/services/fleet/localOrigin', () => ({ localOrigin: () => 'h
 import type { FleetLinkRecord, FleetOffers } from '@/shared/types/fleet';
 import { fleetFetch, fleetJson } from '@/backend/services/fleet/client';
 import { getLink } from '@/backend/services/fleet/links';
+import { modelService } from '@/backend/services/model';
+import { mcpService } from '@/backend/services/mcp';
 import { FleetError } from '@/backend/services/fleet/errors';
 import { findOffered, makeUsableHere, validateUseRequest } from '@/backend/services/fleet/use';
 import { POST as chatRelay } from '@/app/api/fleet/machines/[machineId]/v1/chat/completions/route';
@@ -76,6 +85,7 @@ beforeEach(() => {
   store.models = [];
   store.servers = [];
   store.relay = { tokens: [] };
+  store.modelsUnreadable = false;
   jest.clearAllMocks();
   jest.mocked(getLink).mockResolvedValue(link());
   jest.mocked(fleetJson).mockResolvedValue(structuredClone(OFFERS));
@@ -262,6 +272,50 @@ describe('relay keys', () => {
     expect(fleetFetch).not.toHaveBeenCalled();
     const own = await mcpRelay(new Request('http://x', { method: 'POST', body: '{}', headers: { authorization: `Bearer ${key}` } }), params({ machineId: MACHINE, server: 'github' }));
     expect(own.status).toBe(200);
+  });
+
+  const tool = (key: string, server = 'github') => mcpRelay(new Request('http://x', { method: 'POST', body: '{}', headers: { authorization: `Bearer ${key}` } }), params({ machineId: MACHINE, server }));
+
+  it('keeps a tool server key working after the tool server is renamed here, and using it again updates that one', async () => {
+    await makeUsableHere(MACHINE, { kind: 'tool-server', id: 'github' });
+    store.servers = store.servers.map(server => ({ ...server, name: 'github' }));
+    const renamed = serverKey();
+    expect((await tool(renamed)).status).toBe(200);
+    expect((store.relay as { tokens: unknown[] }).tokens).toHaveLength(1);
+
+    const again = await makeUsableHere(MACHINE, { kind: 'tool-server', id: 'github' });
+    expect(again).toMatchObject({ localId: 'github', updated: true });
+    expect(store.servers.map(server => server.name)).toEqual(['github']);
+    expect((await tool(renamed)).status).toBe(403);
+    expect((await tool(serverKey())).status).toBe(200);
+  });
+
+  it('keeps a model key when the models cannot be read, and says so instead of forgetting it', async () => {
+    await makeUsableHere(MACHINE, { kind: 'agent', id: 'Writer' });
+    const key = modelKey();
+    store.modelsUnreadable = true;
+    const failed = await chat(key);
+    expect(failed.status).toBe(500);
+    expect((await failed.json()).error.message).toContain('could not read its models');
+    expect((store.relay as { tokens: unknown[] }).tokens).toHaveLength(1);
+    store.modelsUnreadable = false;
+    expect((await chat(key)).status).toBe(200);
+  });
+
+  it('keeps the old key working when the model or tool server could not be saved with the new one', async () => {
+    await makeUsableHere(MACHINE, { kind: 'agent', id: 'Writer' });
+    const key = modelKey();
+    jest.mocked(modelService.updateModel).mockResolvedValueOnce({ success: false, error: 'The model catalog is busy' });
+    await expect(makeUsableHere(MACHINE, { kind: 'agent', id: 'Writer' })).rejects.toMatchObject({ problem: expect.objectContaining({ detail: 'The model catalog is busy' }) });
+    expect((await chat(key)).status).toBe(200);
+    expect((store.relay as { tokens: unknown[] }).tokens).toHaveLength(1);
+
+    await makeUsableHere(MACHINE, { kind: 'tool-server', id: 'github' });
+    const toolKey = serverKey();
+    jest.mocked(mcpService.updateServerConfig).mockResolvedValueOnce({ success: false, error: 'disk full' } as never);
+    await expect(makeUsableHere(MACHINE, { kind: 'tool-server', id: 'github' })).rejects.toThrow('could not be added');
+    expect((await tool(toolKey)).status).toBe(200);
+    expect((store.relay as { tokens: unknown[] }).tokens).toHaveLength(2);
   });
 
   it('no longer accepts a key saved before keys belonged to one model or tool server', async () => {
