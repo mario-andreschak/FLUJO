@@ -51,8 +51,10 @@ export interface UltrateamMemberRecord extends UltrateamMember {
   failures?: number;
   /** The seat already got one automatic fresh agent during this run of failures. */
   autoReplaced?: boolean;
-  /** Set when the member stopped after failing again and again; replacing it lifts this. */
-  failed?: { at: number; error: string };
+  /** Set when the member rests after failing again and again, for `restMs`; replacing it lifts this. */
+  failed?: { at: number; error: string; restMs?: number };
+  /** Rests in a row during this run of failures: each is twice as long, and only the first is told in the chat. */
+  rests?: number;
   /** The member left the team (it owned no open work). */
   retired?: boolean;
   formerOccupants?: UltrateamFormerOccupant[];

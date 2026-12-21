@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { createLogger } from '@/utils/logger';
 import { WORKSPACE_NAME_PATTERN } from '@/utils/workspace';
 import type { ModelReasoningEffort } from '@/shared/types/model/provider';
-import type { FleetProblem } from '@/shared/types/fleet';
+import type { FleetErrorCode, FleetProblem } from '@/shared/types/fleet';
 import { startHelper, type HelperResult } from '@/backend/execution/flow/helperAgents/startHelper';
 import { registerToolSet, type ToolSetOutcome } from '@/backend/execution/flow/toolSets';
 import type { ToolDefinition } from '@/backend/execution/flow/types';
@@ -66,8 +66,30 @@ export interface RemoteTurnRequest {
   effort?: ModelReasoningEffort;
 }
 
-/** A remote turn's result; `unreachable` when no answer came from the member's machine, which is not the agent's fault. */
+/**
+ * A remote turn's result; `unreachable` when the member's machine could not take the turn for a passing reason (it is
+ * off, busy, waking or lost contact), which is not the agent's fault. A lasting refusal (the link is gone or lacks
+ * "chat", the request does not fit that machine) counts as a failed turn, so the team hears of it.
+ */
 export type RemoteTurnResult = HelperResult & { unreachable?: true };
+
+const PASSING_PROBLEMS: ReadonlySet<FleetErrorCode> = new Set<FleetErrorCode>([
+  'PEER_UNREACHABLE', 'PEER_TIMEOUT', 'MACHINE_BUSY', 'MACHINE_BOOT_FAILED', 'PROVIDER_NO_CAPACITY', 'PROVIDER_UNAVAILABLE',
+  'DOCKER_NOT_RUNNING', 'CLOCK_SKEW', 'REPLAYED', 'ROUTE_MISMATCH',
+]);
+const PASSING_STATUSES = new Set([408, 423, 425, 429]);
+
+/** Whether a refused or failed call to the member's machine may work by itself later. */
+export function isPassingProblem(problem: FleetProblem, status?: number): boolean {
+  if (PASSING_PROBLEMS.has(problem.code)) return true;
+  return problem.code === 'PEER_REFUSED' || problem.code === 'INTERNAL'
+    ? status === undefined || status >= 500 || PASSING_STATUSES.has(status)
+    : false;
+}
+
+function failedCall(base: Pick<HelperResult, 'childConversationId'>, problem: FleetProblem, status?: number): RemoteTurnResult {
+  return { ...base, status: 'failed', error: describeProblem(problem), ...(isPassingProblem(problem, status) ? { unreachable: true as const } : {}) };
+}
 
 export type RemoteTurnLine =
   | { type: 'started'; childConversationId: string; chatConversationId: string }
@@ -162,14 +184,14 @@ export async function runRemoteTurn(machineId: string, request: RemoteTurnReques
       signal: controller.signal,
       timeoutMs: CONNECT_MS,
     });
-    if (!response.ok) return { ...base, status: 'failed', unreachable: true, error: describeProblem(await problemOf(response, `The machine ${machineId} refused to run ${request.member}'s turn.`)) };
+    if (!response.ok) return failedCall(base, await problemOf(response, `The machine ${machineId} refused to run ${request.member}'s turn.`), response.status);
     return await readTurn(response, machineId, controller, base);
   } catch (error) {
     if (signal.aborted) {
       void cancelRemoteTurn(machineId, request);
       return { ...base, status: 'cancelled' };
     }
-    return { ...base, status: 'failed', unreachable: true, error: describeProblem(problemFrom(error, 'PEER_UNREACHABLE')) };
+    return failedCall(base, problemFrom(error, 'PEER_UNREACHABLE'), error instanceof FleetError ? error.status : undefined);
   } finally {
     signal.removeEventListener('abort', stop);
   }

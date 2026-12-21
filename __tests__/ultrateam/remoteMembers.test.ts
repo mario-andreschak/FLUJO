@@ -77,15 +77,32 @@ describe('members on other machines (#1889)', () => {
       expect(result).toEqual({ status: 'completed', text: 'Done.', childConversationId: 'c-ana', usage: { inputTokens: 5, outputTokens: 6 } });
     });
 
-    it('turns a refusal, a lost link or an answer without a result into a turn that waits for the machine, with its own words (#1894)', async () => {
-      fleetFetch.mockResolvedValueOnce(Response.json({ error: 'Forbidden', problem: { code: 'SCOPE_DENIED', message: 'This machine may not run chats for you.', detail: 'missing scope chat', action: 'Grant chat on the Fleet page.' } }, { status: 403 }));
-      expect(await runRemoteTurn('laptop-2', request, new AbortController().signal)).toEqual({
-        childConversationId: 'c-ana', status: 'failed', unreachable: true, error: 'This machine may not run chats for you. (missing scope chat) Grant chat on the Fleet page.',
-      });
+    it('turns a machine that is off, busy or lost into a turn that waits for the machine, with its own words (#1894)', async () => {
       fleetFetch.mockRejectedValueOnce(FleetError.of('PEER_UNREACHABLE', 'The machine laptop-2 cannot be reached.', { detail: 'last seen 5 minutes ago' }));
       expect(await runRemoteTurn('laptop-2', request, new AbortController().signal)).toMatchObject({ unreachable: true, error: 'The machine laptop-2 cannot be reached. (last seen 5 minutes ago)' });
+      fleetFetch.mockRejectedValueOnce(new Error('socket hang up'));
+      expect(await runRemoteTurn('laptop-2', request, new AbortController().signal)).toMatchObject({ unreachable: true });
+      fleetFetch.mockResolvedValueOnce(Response.json({ error: 'Busy' }, { status: 503 }));
+      expect(await runRemoteTurn('laptop-2', request, new AbortController().signal)).toMatchObject({ unreachable: true, error: expect.stringMatching(/refused to run ana's turn\. \(Busy\)/) });
+      fleetFetch.mockResolvedValueOnce(Response.json({ problem: { code: 'MACHINE_BUSY', message: 'The machine is busy.' } }, { status: 409 }));
+      expect(await runRemoteTurn('laptop-2', request, new AbortController().signal)).toMatchObject({ unreachable: true });
       fleetFetch.mockResolvedValueOnce(ndjson([{ type: 'alive' }]));
       expect(await runRemoteTurn('laptop-2', request, new AbortController().signal)).toMatchObject({ unreachable: true, error: expect.stringMatching(/ended the turn without an answer/) });
+    });
+
+    it('counts a lasting refusal (no link, a missing scope, a request that does not fit) as a failed turn, so the team hears of it (#1894)', async () => {
+      fleetFetch.mockResolvedValueOnce(Response.json({ error: 'Forbidden', problem: { code: 'SCOPE_DENIED', message: 'This machine may not run chats for you.', detail: 'missing scope chat', action: 'Grant chat on the Fleet page.' } }, { status: 403 }));
+      expect(await runRemoteTurn('laptop-2', request, new AbortController().signal)).toEqual({
+        childConversationId: 'c-ana', status: 'failed', error: 'This machine may not run chats for you. (missing scope chat) Grant chat on the Fleet page.',
+      });
+      fleetFetch.mockRejectedValueOnce(FleetError.of('LINK_REVOKED', 'The link to laptop-2 was removed.'));
+      expect(await runRemoteTurn('laptop-2', request, new AbortController().signal)).not.toHaveProperty('unreachable');
+      fleetFetch.mockRejectedValueOnce(FleetError.of('NOT_LINKED', 'laptop-2 is not linked.'));
+      expect(await runRemoteTurn('laptop-2', request, new AbortController().signal)).not.toHaveProperty('unreachable');
+      fleetFetch.mockResolvedValueOnce(Response.json({ error: 'Invalid model' }, { status: 400 }));
+      expect(await runRemoteTurn('laptop-2', request, new AbortController().signal)).toMatchObject({ status: 'failed', error: expect.stringMatching(/Invalid model/) });
+      ensureAwake.mockRejectedValueOnce(FleetError.of('PROVIDER_AUTH_REJECTED', 'The cloud provider refused the saved key.') as never);
+      expect(await runRemoteTurn('laptop-2', request, new AbortController().signal)).not.toHaveProperty('unreachable');
     });
 
     it('passes on a turn that ran there and failed as the agent\'s own failure', async () => {
