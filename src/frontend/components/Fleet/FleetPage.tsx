@@ -8,12 +8,13 @@ import { alpha, keyframes, useTheme } from '@mui/material/styles';
 import AddRounded from '@mui/icons-material/AddRounded';
 import KeyRounded from '@mui/icons-material/KeyRounded';
 import SatelliteAltRounded from '@mui/icons-material/SatelliteAltRounded';
-import type { FleetTeamStartResult } from '@/shared/types/fleet';
+import type { FleetMachineCreationView, FleetProblem, FleetTeamStartResult } from '@/shared/types/fleet';
 import PageHeader from '@/frontend/components/shared/PageHeader';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import AccountsDialog from './AccountsDialog';
 import ActivityFeed from './ActivityFeed';
 import AddMachineDialog, { type AddMachineMode } from './AddMachineDialog';
+import { FLEET_API } from './api';
 import BuildingPanel from './BuildingPanel';
 import FleetEmptyState from './FleetEmptyState';
 import FleetMap from './FleetMap';
@@ -55,13 +56,18 @@ export default function FleetPage() {
   const [accountsOpen, setAccountsOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [reachShown, setReachShown] = useState(false);
+  const [removedBuilds, setRemovedBuilds] = useState<ReadonlySet<string>>(() => new Set());
+  const [removeProblem, setRemoveProblem] = useState<{ creationId: string; problem: FleetProblem } | null>(null);
   const { overview: reported, refresh } = fleet;
 
   const knownIds = useMemo(() => new Set(reported?.machines.map((machine) => machine.machineId) ?? []), [reported]);
   const stepsSeen = useMemo(() => new Set(fleet.events.flatMap((event) => (event.kind === 'machine.step' && event.creationId ? [event.creationId] : []))), [fleet.events]);
   const machinesInfo = useMachinesInfo(Boolean(reported), (info) => (buildingPollNeeded(info, fleet.events, knownIds, stepsSeen) ? BUILDING_POLL_MS : null));
   const reportedCreations = machinesInfo.info?.creations;
-  const creations = useMemo(() => liveCreations(reportedCreations ?? [], fleet.events, knownIds), [reportedCreations, fleet.events, knownIds]);
+  const creations = useMemo(
+    () => liveCreations(reportedCreations ?? [], fleet.events, knownIds).filter((creation) => !removedBuilds.has(creation.creationId)),
+    [reportedCreations, fleet.events, knownIds, removedBuilds],
+  );
   const buildingWhy = t('fleet.map.buildingWhy');
   const overview = useMemo(
     () => (reported ? withBuilding(reported, creations.map((creation) => buildingMachine(creation, buildingWhy))) : null),
@@ -93,11 +99,34 @@ export default function FleetPage() {
     void refresh({ fresh: true });
   }, [refresh]);
 
+  const removeBuild = async (creation: FleetMachineCreationView) => {
+    setRemoveProblem(null);
+    const result = await actions.run(`remove-build:${creation.creationId}`, FLEET_API.machines, { method: 'DELETE', body: { creationId: creation.creationId } });
+    if (!result.ok) {
+      setRemoveProblem({ creationId: creation.creationId, problem: result.problem });
+      return;
+    }
+    setRemovedBuilds((current) => new Set(current).add(creation.creationId));
+    setSelection(null);
+    setNotice(t('fleet.panel.failedBuildRemoved', { name: creation.name }));
+    machinesInfo.reload();
+  };
+
   const panel = (() => {
     if (!selection || !selectedMachine) return null;
     if (selection.kind === 'machine' && isBuilding(selectedMachine)) {
       const creation = creations.find((entry) => entry.creationId === selectedMachine.creation.creationId);
-      return creation ? <BuildingPanel key={selectedMachine.machineId} creation={creation} events={fleet.events} onClose={() => setSelection(null)} /> : null;
+      return creation ? (
+        <BuildingPanel
+          key={selectedMachine.machineId}
+          creation={creation}
+          events={fleet.events}
+          onClose={() => setSelection(null)}
+          onRemove={() => { void removeBuild(creation); }}
+          removing={actions.isPending(`remove-build:${creation.creationId}`)}
+          removeProblem={removeProblem?.creationId === creation.creationId ? removeProblem.problem : null}
+        />
+      ) : null;
     }
     if (selection.kind === 'machine' || (selection.kind === 'swarm' && !selectedSwarm)) {
       return (

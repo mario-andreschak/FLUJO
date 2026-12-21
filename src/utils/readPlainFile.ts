@@ -1,6 +1,7 @@
 import { constants, promises as fs, type BigIntStats } from 'node:fs';
 import { constants as bufferConstants } from 'node:buffer';
 import { retryTransientFileOperation } from './transientFileRetry';
+import { grantsOthers } from './privateFileMode';
 
 type IdentityField = 'dev' | 'ino' | 'size' | 'mtimeNs' | 'ctimeNs' | 'mode' | 'uid' | 'gid' | 'nlink';
 type AdmissionDetail = 'not-plain-file' | 'hard-linked' | 'permissions'
@@ -57,7 +58,7 @@ export async function readPlainFile(file: string, options: {
     const named = opening[1].value;
     if (!opened.isFile() || !named.isFile() || named.isSymbolicLink() || opened.nlink !== BigInt(1)
         || !sameFile(opened, named) || (options.expected && !sameFile(options.expected, opened))
-        || (options.ownerOnly && process.platform !== 'win32' && (opened.mode & BigInt(0o077)) !== BigInt(0))) {
+        || (options.ownerOnly && process.platform !== 'win32' && grantsOthers(opened))) {
       // Only an allowlisted predicate is exposed; no pathname, identity value,
       // owner record or credential is included in the diagnostic.
       const namedDifference = identityDetail(opened, named);

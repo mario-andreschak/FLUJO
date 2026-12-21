@@ -124,6 +124,22 @@ function costOf(size: FleetMachineSize, power: FleetPowerMode, storage: FleetMac
 /** The GPU RunPod offers as "With a GPU": its cheapest secure-cloud card (16 GB), which can keep its data on its own disk. */
 export const RUNPOD_GPU = 'NVIDIA RTX 2000 Ada Generation';
 
+/**
+ * RunPod places one GPU type per request and never falls back (its create-pod docs, December 2026). FLUJO only needs a
+ * GPU pod's CPUs, memory and disk, so when a card has none free the next similar one is asked for, cheapest first:
+ * secure-cloud cards with 16 GB or more at about $0.24 to $0.28 an hour.
+ */
+const SIMILAR_GPUS: Record<string, readonly string[]> = {
+  [RUNPOD_GPU]: ['NVIDIA RTX A4000', 'NVIDIA RTX 4000 Ada Generation'],
+  'NVIDIA RTX A4000': [RUNPOD_GPU, 'NVIDIA RTX 4000 Ada Generation'],
+  'NVIDIA RTX 4000 Ada Generation': ['NVIDIA RTX A4000', RUNPOD_GPU],
+};
+
+/** The chosen GPU, then the similar cards asked for in order when it has none free. */
+export function runpodGpuChoices(gpu: string): string[] {
+  return [gpu, ...(SIMILAR_GPUS[gpu] ?? []).filter((other) => other !== gpu)];
+}
+
 /** `gpu` gets at least the 2 vCPUs and 8 GB that RunPod gives every GPU pod. */
 const PRESET_SIZES: Record<FleetSizePreset['id'], FleetMachineSize> = {
   small: { cpus: 2, memoryGb: 4, diskGb: 20 },
@@ -476,13 +492,31 @@ export const runpodAdapter: FleetProviderAdapter = {
     const resources = await ensureSecrets(account, spec.machineKey, spec.secrets, options);
     if (storage === 'machine-disk') {
       const [choice] = runpodCpuChoices(spec.size);
-      await journal?.before('create-pod:disk');
-      const made = await createPod(account, { ...spec, dataCenterIds: spec.region ? [spec.region] : [], machineDisk: true }, choice, 'disk', options);
-      await journal?.after('create-pod:disk', { pod: made.id });
+      const gpus = spec.size.gpu ? runpodGpuChoices(spec.size.gpu) : [undefined];
+      let made: { pod: RunpodPod; size: FleetMachineSize } | undefined;
+      let lastNoCapacity: FleetError | undefined;
+      for (const [index, gpu] of gpus.entries()) {
+        const size = gpu ? { ...spec.size, gpu } : spec.size;
+        const key = index === 0 ? 'create-pod:disk' : `create-pod:disk:${gpu}`;
+        if (index > 0 && gpu) journal?.progress?.(`RunPod has no ${gpuName(gpus[index - 1] ?? '')} free right now; asking for the ${gpuName(gpu)} instead.`);
+        await journal?.before(key);
+        try {
+          const pod = await createPod(account, { ...spec, size, dataCenterIds: spec.region ? [spec.region] : [], machineDisk: true }, choice,
+            index === 0 ? 'disk' : `disk-${gpuName(gpu ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, options);
+          await journal?.after(key, { pod: pod.id });
+          made = { pod, size };
+          break;
+        } catch (error) {
+          if (!(isFleetError(error) && error.problem.code === 'PROVIDER_NO_CAPACITY')) throw error;
+          await journal?.after(key);
+          lastNoCapacity = error;
+        }
+      }
+      if (!made) throw lastNoCapacity ?? FleetError.of('PROVIDER_NO_CAPACITY', 'RunPod has no free machine of this kind right now.');
       journal?.progress?.('RunPod is finding a place for the machine.');
-      const placed = await waitForDataCenter(account, made.id, options);
-      const ref = refFrom(account, spec, placed, { ...resources, storage, machineKey: spec.machineKey, name: spec.name }, spec.size);
-      return { ref, address: runpodAddress(made.id) };
+      const placed = await waitForDataCenter(account, made.pod.id, options);
+      const ref = refFrom(account, spec, placed, { ...resources, storage, machineKey: spec.machineKey, name: spec.name }, made.size);
+      return { ref, address: runpodAddress(made.pod.id) };
     }
     const dataCenterIds = await storageDataCenters(account, options.signal);
     let pod: RunpodPod | undefined;

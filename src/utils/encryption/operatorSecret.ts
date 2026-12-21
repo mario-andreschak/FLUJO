@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { getDataDir } from '@/utils/paths';
 import { realpath } from '@/utils/realpath';
+import { grantsOthers } from '@/utils/privateFileMode';
 
 const MAX_BYTES = 1024;
 function sameFile(a: BigIntStats, b: BigIntStats): boolean {
@@ -28,7 +29,7 @@ export async function readVerifiedOperatorSecret(): Promise<{ secret: string; id
   const before = await fs.lstat(file, { bigint: true });
   if (!before.isFile() || before.isSymbolicLink() || before.nlink !== BigInt(1)
       || before.size > BigInt(MAX_BYTES) || path.relative(await realpath(file), file) !== ''
-      || (process.platform !== 'win32' && ((before.mode & BigInt(0o077)) !== BigInt(0)
+      || (process.platform !== 'win32' && (grantsOthers(before)
         || before.uid !== BigInt(process.getuid?.() ?? -1)))) throw new Error('Private encryption secret is unavailable');
   const handle = await fs.open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   try {

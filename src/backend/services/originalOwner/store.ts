@@ -6,6 +6,7 @@ import { getWorkspaceDbDir } from '@/utils/workspace';
 import { withWorkspaceRuntimeLock, type PersonaRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import { readNativeHeldFile } from '@/backend/execution/flow/handlers/nativeHeldFile';
 import { BookSchema, type OriginalOwnerBook, refuse } from './types';
+import { grantsOthers } from '@/utils/privateFileMode';
 
 const MAX_BYTES = 16 * 1024 * 1024;
 const empty = (): OriginalOwnerBook => ({ version: 1, accounts: [], enrollments: [], steps: [] });
@@ -27,7 +28,7 @@ async function directories(create: boolean) {
     if (!stat.isDirectory() || stat.isSymbolicLink()
       || path.relative(directory, await fs.realpath(directory)) !== '') refuse('original_owner_path_changed');
     if (directory !== database && process.platform !== 'win32'
-      && ((stat.mode & 0o077) !== 0 || stat.uid !== process.getuid?.())) refuse('original_owner_path_not_private');
+      && (grantsOthers(stat) || stat.uid !== process.getuid?.())) refuse('original_owner_path_not_private');
   }
 }
 export async function readOriginalOwnerBook(): Promise<OriginalOwnerBook> {

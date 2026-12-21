@@ -449,6 +449,25 @@ tester.run('content-disposition-through-helper', rules['content-disposition-thro
   ],
 });
 
+tester.run('owner-only-mode-through-helper', rules['owner-only-mode-through-helper'], {
+  valid: [
+    'if (grantsOthers(stat)) throw new Error();',
+    'if (grantsOthers(stat, 0o022)) throw new Error();',
+    'const executable = (stat.mode & 0o111) !== 0;',
+    'const kind = (stat.mode & 0o170000) === 0o040000;',
+    'const owner = (stat.mode & BigInt(0o700)) !== BigInt(0o700);',
+    'const sticky = (stat.mode & BigInt(0o1000)) === BigInt(0);',
+    'archive.file(name, data, { unixPermissions: Number(stat.mode & BigInt(0o100777)) });',
+  ],
+  invalid: [
+    { code: 'if ((stat.mode & 0o077) !== 0) throw new Error();', errors: [{ messageId: 'rawModeCheck' }] },
+    { code: 'if ((opened.mode & BigInt(0o077)) !== BigInt(0)) throw new Error();', errors: [{ messageId: 'rawModeCheck' }] },
+    { code: 'const open = (stat.mode & BigInt(0o022)) !== BigInt(0);', errors: [{ messageId: 'rawModeCheck' }] },
+    { code: 'const exact = (stat.mode & 0o777) === 0o700;', errors: [{ messageId: 'rawModeCheck' }] },
+    { code: 'const ok = (0o077 & stat.mode) === 0;', errors: [{ messageId: 'rawModeCheck' }] },
+  ],
+});
+
 tester.run('route-request-required', rules['route-request-required'], {
   valid: [
     'export async function GET(request: Request) { return request; }',

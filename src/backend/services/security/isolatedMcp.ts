@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { realpath } from '../../../utils/realpath';
 import { windowsPrivateAuthorityStampAsync } from './windowsPrivateAuthority';
 import { assertIsolatedMcpContainerInspection, assertIsolatedMcpDaemonInfo } from './isolatedMcpInspection';
+import { grantsOthers } from '../../../utils/privateFileMode';
 
 const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
 /**
@@ -146,7 +147,7 @@ async function privateEnvironmentFile(control: string, environment: ReadonlyMap<
     // Validate the empty file first: a Windows mode bit alone cannot protect a
     // secret, and a failed ACL check must never leave secret bytes on disk.
     if (process.platform === 'win32') await windowsPrivateAuthorityStampAsync(filename);
-    else if (identity.uid !== BigInt(process.getuid!()) || (identity.mode & BigInt(0o077)) !== BigInt(0)) {
+    else if (identity.uid !== BigInt(process.getuid!()) || grantsOthers(identity)) {
       throw new McpIsolationError('ISOLATION_UNAVAILABLE');
     }
     await assertOwned();
