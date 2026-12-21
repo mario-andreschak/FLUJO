@@ -180,6 +180,16 @@ describe('deny-by-default coverage guard', () => {
       // Strict-loopback instance proof contains no workspace data or bearer and
       // must permit discovery before storage migration/unlock has completed.
       'src/app/api/cloud/instance/route.ts',
+      // Fleet peer protocol (#1883): installation-wide, authenticated by the
+      // caller's signature (pairing by the invite proof), and returns no
+      // workspace data. A call to anything else runs over loopback against the
+      // target route, which keeps its own unlock check (a locked FLUJO answers 423).
+      'src/app/api/fleet/protocol/card/route.ts',
+      'src/app/api/fleet/protocol/inbox/route.ts',
+      'src/app/api/fleet/protocol/pair/route.ts',
+      'src/app/api/fleet/protocol/reply/route.ts',
+      'src/app/api/fleet/protocol/rpc/route.ts',
+      'src/app/api/fleet/protocol/unlink/route.ts',
       // Snapshot control has a separate strict-loopback + dedicated bearer
       // boundary. Status/abort/finalize must remain usable during encryption
       // transitions; USER snapshot capture itself refuses an unavailable DEK.

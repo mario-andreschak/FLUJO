@@ -55,6 +55,21 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/env': 'workspace',
   '/api/factory-observatory': 'admin', // installation-wide FACTORY connection
   '/api/factory-observatory/fleets': 'admin', // the swarm fleets' connection and controls (#1817)
+  '/api/fleet': 'admin', // the Fleet page: every machine linked with this installation (#1883)
+  '/api/fleet/events': 'admin', // live fleet events (#1883)
+  '/api/fleet/invites': 'admin', // an invite links another machine with the whole installation (#1883)
+  '/api/fleet/links': 'admin', // linked machines (#1883)
+  '/api/fleet/links/[machineId]': 'admin', // rename, narrow or remove a link (#1883)
+  '/api/fleet/local/describe': 'admin', // what this machine tells linked machines; they act as an admin here (#1883)
+  '/api/fleet/machines/[machineId]/open': 'admin', // opens another FLUJO's whole screen (#1884)
+  '/api/fleet/machines/[machineId]/resources': 'admin', // what another machine offers (#1883)
+  '/api/fleet/protocol/card': 'protocol', // public self-signed card
+  '/api/fleet/protocol/inbox': 'protocol', // fleet signature
+  '/api/fleet/protocol/pair': 'protocol', // invite proof
+  '/api/fleet/protocol/reply': 'protocol', // fleet signature
+  '/api/fleet/protocol/rpc': 'protocol', // fleet signature; runs over loopback with the link's scopes
+  '/api/fleet/protocol/unlink': 'protocol', // fleet signature
+  '/api/fleet/this': 'admin', // this machine's identity and name (#1883)
   '/api/flow': 'workspace',
   '/api/flow/[id]': 'workspace',
   '/api/flow/[id]/convert-process-to-subflow': 'workspace',

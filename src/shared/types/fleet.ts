@@ -151,6 +151,10 @@ export interface FleetLinkRecord {
   managed?: FleetProviderMachineRef;
   /** Names of copied logins this machine is the home of (Codex login roaming). */
   loginHomes?: string[];
+  /** The name the person gave this machine here; shown instead of `card.name`. */
+  localName?: string;
+  /** An address learned outside the signed card (the invite link), tried after `managed.url` and before `card.addresses`. */
+  address?: string;
 }
 
 export interface FleetCostHint {
@@ -358,6 +362,51 @@ export interface FleetRemoteResources {
   personas: Array<{ id: string; name: string }>;
 }
 
+/** `POST /api/fleet/invites` body. The address defaults to this machine's first public address. */
+export interface FleetInviteRequest {
+  ttlMinutes?: number;
+  /** What the machine that uses the invite may do here; every scope when left out. */
+  scopes?: FleetScope[];
+  address?: string;
+}
+
+/** `POST /api/fleet/links` answer. */
+export interface FleetLinkResult {
+  link: FleetLinkRecord;
+  /** Four words over both keys; both machines show the same words (`FleetMachineView.fingerprint`). */
+  fingerprint: string;
+  /** Four words over the other machine's key: the words its invite showed. */
+  inviteFingerprint: string;
+}
+
+/** `DELETE /api/fleet/links/[machineId]` answer. The link is removed here either way. */
+export interface FleetUnlinkResult {
+  /** Whether the other machine heard about it (else it learns on its next call, which answers LINK_REVOKED). */
+  peerTold: boolean;
+  problem?: FleetProblem;
+}
+
+/** `GET` and `PATCH /api/fleet/this`. */
+export interface FleetThisMachine extends SignedFleetMachineCard {
+  /** Four words over this machine's key: what invites from here show. */
+  fingerprint: string;
+}
+
+/**
+ * `GET /api/fleet/local/describe` (scope `read`): what a machine tells its linked machines about itself, for the
+ * Fleet page and the resources view. Names only, never secrets.
+ */
+export interface FleetLocalDescription extends SignedFleetMachineCard {
+  /** `tools` counts tool servers. */
+  counts: FleetResourceCounts;
+  resources: FleetRemoteResources;
+  swarms: FleetSwarmSummary[];
+  /** When a linked machine last used this one (status reads excluded). */
+  lastFleetCallAt?: string;
+  /** Parts that could not be read; everything else is still filled in. */
+  problems?: FleetProblem[];
+}
+
 export interface FleetAccountRequest {
   provider: FleetProvider;
   label?: string;
@@ -404,6 +453,8 @@ export interface FleetRpcRequest {
   body?: string;
   /** Relay only: final target. */
   relayTo?: string;
+  /** A status read: the target does not count it as use (sleep-when-idle machines may still go to sleep). */
+  background?: boolean;
 }
 
 /** One piece of an answer on the reverse inbox. The first carries status and headers. */

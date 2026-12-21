@@ -17,6 +17,7 @@ const CREATE_ROUTES: Record<string, IdSource> = {
   'api/model': { newRecordId: 'src/backend/services/model/index.ts', test: '__tests__/api/modelCreateId.test.ts' },
   'api/flow': { newRecordId: 'src/app/api/flow/route.ts', test: '__tests__/flow/flowRestApi.test.ts' },
   'api/planned-executions': { newRecordId: 'src/backend/services/scheduler/index.ts', test: '__tests__/scheduler/schedulerService.test.ts' },
+  'api/fleet/links': { reason: "The id is the other machine's own machine id, taken from its signed card." },
   'api/mcp/servers': { reason: 'A server is addressed by its checked name, not an id.' },
   'api/model/antigravity/sign-in': { reason: 'Stores no record; the sign-in service gives each attempt a random id.' },
   'api/tickets': { reason: 'The ticket service always makes the id.' },
