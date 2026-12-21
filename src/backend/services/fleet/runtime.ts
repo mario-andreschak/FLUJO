@@ -13,6 +13,8 @@ import {
 import { registerJoinInvite } from './invites';
 import { acceptUnlinkNotice } from './links';
 import { readActiveLink, readAllLinks } from './linkStore';
+import { pullingFetch } from './pull';
+import { startReach, stopReach } from './reach';
 import { verifyFleetRequest } from './signing';
 import { parseRpcRequest, RPC_PATH, type FleetRpcEnvelope } from './wire';
 
@@ -37,7 +39,7 @@ interface RuntimeGlobals {
 
 const globals = globalThis as typeof globalThis & { __flujoFleetRuntime?: RuntimeGlobals };
 const shared = (): RuntimeGlobals => (globals.__flujoFleetRuntime ??= { started: false, unsubscribe: [], activityChecked: new Map() });
-const transport = (): typeof fetch => shared().fetcher ?? fetch;
+const transport = (): typeof fetch => pullingFetch(shared().fetcher ?? fetch);
 
 /** Lets tests carry inbox traffic without a network. */
 export function setRuntimeTransportForTests(fetcher: typeof fetch | undefined): void {
@@ -136,6 +138,7 @@ export async function startFleetRuntime(): Promise<void> {
   state.timer = setInterval(reconsiderSoon, RECHECK_MS);
   state.timer.unref?.();
   reconsiderSoon();
+  void startReach().catch(error => log.warn('Could not start what lets other FLUJOs reach this one', error));
 }
 
 /** Stops everything the runtime started (tests, and a FLUJO shutting down). */
@@ -145,5 +148,6 @@ export function stopFleetRuntime(): void {
   state.timer = undefined;
   for (const unsubscribe of state.unsubscribe.splice(0)) unsubscribe();
   for (const machineId of runningInboxKeepers()) stopInboxKeeper(machineId);
+  void stopReach().catch(error => log.warn('Could not stop what lets other FLUJOs reach this one', error));
   state.started = false;
 }

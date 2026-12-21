@@ -4,7 +4,8 @@ import { noteIncomingCall } from './activity';
 import { noteLinkSeen } from './client';
 import { runFleetRpc } from './dispatch';
 import { FleetError } from './errors';
-import { getThisMachine, thisMachineId } from './identity';
+import { challengedCard } from './challenge';
+import { thisMachineId } from './identity';
 import { acceptReplyChunks, hasOpenInbox, openInboxStream, sendThroughInbox } from './inbox';
 import { acceptPairRequest, acceptUnlinkNotice } from './links';
 import { verifyFleetRequest, type FleetSignatureHeaders } from './signing';
@@ -37,10 +38,13 @@ function signatureHeaders(request: Request): FleetSignatureHeaders {
   };
 }
 
-/** `GET /api/fleet/protocol/card`: this machine's public, self-signed card. */
-export async function handleCard(): Promise<Response> {
+/**
+ * `GET /api/fleet/protocol/card`: this machine's public, self-signed card; with `?challenge=<nonce>&address=<origin>`
+ * also a signature over both, so the caller knows this machine answers at that address.
+ */
+export async function handleCard(request: Request): Promise<Response> {
   try {
-    return Response.json(await getThisMachine(), { headers: NO_STORE });
+    return Response.json(await challengedCard(new URL(request.url)), { headers: NO_STORE });
   } catch (error) {
     return fleetProblemResponse(error);
   }

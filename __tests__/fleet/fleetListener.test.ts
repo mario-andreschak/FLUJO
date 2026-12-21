@@ -1,0 +1,255 @@
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { gzipSync } from 'node:zlib';
+import { networkAddresses, startProtocolListener, type ProtocolListener } from '@/backend/services/fleet/listener';
+import { PULL_HEADER, PullSessions, pullingFetch } from '@/backend/services/fleet/pull';
+import { PROBLEM_MARK, RPC_MARK } from '@/backend/services/fleet/wire';
+import { waitUntil } from '../helpers/waitFor';
+
+/** A stand-in for this FLUJO's own server: what the listener forwards to. */
+let origin: http.Server;
+let originUrl: string;
+let listener: ProtocolListener;
+let listenerUrl: string;
+const seen: Array<{ path: string; headers: http.IncomingHttpHeaders; body: string }> = [];
+let release: () => void = () => undefined;
+let closedEarly = 0;
+
+function held(): Promise<void> {
+  return new Promise(resolve => { release = resolve; });
+}
+
+beforeAll(async () => {
+  origin = http.createServer((request, response) => {
+    let body = '';
+    request.on('data', chunk => { body += String(chunk); });
+    request.on('end', () => {
+      seen.push({ path: request.url ?? '', headers: request.headers, body });
+      const url = new URL(request.url ?? '/', 'http://origin');
+      if (url.pathname === '/api/fleet/protocol/card') {
+        const card = JSON.stringify({ card: { name: 'origin' }, challenge: url.searchParams.get('challenge') });
+        if (/gzip/.test(String(request.headers['accept-encoding']))) {
+          response.writeHead(200, { 'content-type': 'application/json', 'content-encoding': 'gzip' });
+          response.end(gzipSync(card));
+          return;
+        }
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(card);
+        return;
+      }
+      if (url.pathname === '/api/fleet/protocol/rpc') {
+        const second = held();
+        response.writeHead(200, { 'content-type': 'text/event-stream', [RPC_MARK]: '1' });
+        response.flushHeaders();
+        response.write(`data: first ${body}\n\n`);
+        response.on('close', () => { if (!response.writableFinished) closedEarly += 1; });
+        void second.then(() => {
+          response.write('data: second\n\n');
+          response.end();
+        });
+        return;
+      }
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end('<html>the whole FLUJO screen</html>');
+    });
+  });
+  await new Promise<void>(resolve => origin.listen(0, '127.0.0.1', resolve));
+  originUrl = `http://127.0.0.1:${(origin.address() as AddressInfo).port}`;
+  listener = await startProtocolListener({ host: '127.0.0.1', ports: [], origin: () => originUrl });
+  listenerUrl = `http://127.0.0.1:${listener.port}`;
+});
+
+afterAll(async () => {
+  release();
+  await listener.close();
+  await new Promise<void>(resolve => origin.close(() => resolve()));
+});
+
+beforeEach(() => {
+  seen.length = 0;
+});
+
+describe('protocol-only listener', () => {
+  it('forwards fleet protocol calls to this FLUJO and drops headers from outside', async () => {
+    const response = await fetch(`${listenerUrl}/api/fleet/protocol/card?challenge=abc`, {
+      headers: { 'x-flujo-fleet-internal': 'stolen', 'x-forwarded-for': '1.2.3.4', cookie: 'session=1', authorization: 'Bearer x' },
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ card: { name: 'origin' }, challenge: 'abc' });
+    const [call] = seen;
+    expect(call.headers.host).toBe(new URL(originUrl).host);
+    expect(call.headers['x-flujo-fleet-internal']).toBeUndefined();
+    expect(call.headers['x-forwarded-for']).toBeUndefined();
+    expect(call.headers.cookie).toBeUndefined();
+    expect(call.headers.authorization).toBeUndefined();
+  });
+
+  it.each([
+    ['GET', '/'],
+    ['GET', '/api/fleet'],
+    ['GET', '/api/env'],
+    ['GET', '/_next/static/app.js'],
+    ['GET', '/api/fleet/protocolx'],
+    ['PUT', '/api/fleet/protocol/rpc'],
+    ['GET', '/api/fleet/protocol/../../api/env'],
+  ])('answers 404 to %s %s and never forwards it', async (method, path) => {
+    const response = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const request = http.request(`${listenerUrl}${path}`, { method }, answer => {
+        let body = '';
+        answer.on('data', chunk => { body += String(chunk); });
+        answer.on('end', () => resolve({ status: answer.statusCode ?? 0, body }));
+      });
+      request.on('error', reject);
+      request.end();
+    });
+    expect(response.status).toBe(404);
+    expect(response.body).not.toContain('FLUJO screen');
+    expect(seen).toEqual([]);
+  });
+
+  it('streams answers both ways as they are produced', async () => {
+    const response = await fetch(`${listenerUrl}/api/fleet/protocol/rpc`, { method: 'POST', body: 'hello' });
+    expect(response.headers.get('content-type')).toBe('text/event-stream');
+    expect(response.headers.get(RPC_MARK)).toBe('1');
+    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+    expect((await reader.read()).value).toBe('data: first hello\n\n');
+    release();
+    let rest = '';
+    for (let next = await reader.read(); !next.done; next = await reader.read()) rest += next.value;
+    expect(rest).toBe('data: second\n\n');
+  });
+
+  it('answers 502 without the fleet marks when this FLUJO does not answer, so the caller tries another route', async () => {
+    const dead = await startProtocolListener({ host: '127.0.0.1', ports: [], origin: () => 'http://127.0.0.1:9' });
+    try {
+      const response = await fetch(`http://127.0.0.1:${dead.port}/api/fleet/protocol/card`);
+      expect(response.status).toBe(502);
+      expect(response.headers.get(PROBLEM_MARK)).toBeNull();
+      expect(response.headers.get(RPC_MARK)).toBeNull();
+    } finally {
+      await dead.close();
+    }
+  });
+
+  it('keeps the port it was given when it is free and moves on when another program has it', async () => {
+    const taken = await startProtocolListener({ host: '127.0.0.1', ports: [listener.port], origin: () => originUrl });
+    try {
+      expect(taken.port).not.toBe(listener.port);
+    } finally {
+      await taken.close();
+    }
+  });
+});
+
+describe('reading streams through a tunnel that holds every answer', () => {
+  /** Like a Cloudflare quick tunnel: reaches the listener, but hands out each body only once it is complete. */
+  const buffering = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const response = await fetch(`${listenerUrl}${url.pathname}${url.search}`, init);
+    const body = await response.arrayBuffer();
+    return new Response(body, { status: response.status, headers: response.headers });
+  }) as typeof fetch;
+
+  it('hands out each piece while the answer is still being produced', async () => {
+    const fetcher = pullingFetch(buffering);
+    const response = await fetcher('https://quick-tunnel.trycloudflare.com/api/fleet/protocol/rpc', { method: 'POST', body: 'piece' });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/event-stream');
+    expect(response.headers.get(RPC_MARK)).toBe('1');
+    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+    expect((await reader.read()).value).toBe('data: first piece\n\n');
+    release();
+    let rest = '';
+    for (let next = await reader.read(); !next.done; next = await reader.read()) rest += next.value;
+    expect(rest).toBe('data: second\n\n');
+    expect(seen.find(call => call.path === '/api/fleet/protocol/rpc')?.headers[PULL_HEADER]).toBeUndefined();
+  });
+
+  it('reads an answer this FLUJO would compress (Next.js compresses when asked) as plain text', async () => {
+    const fetcher = pullingFetch(buffering);
+    const response = await fetcher('https://quick-tunnel.trycloudflare.com/api/fleet/protocol/card?challenge=abc', { headers: { 'accept-encoding': 'gzip' } });
+    expect(await response.json()).toEqual({ card: { name: 'origin' }, challenge: 'abc' });
+    expect(seen.find(call => call.path.startsWith('/api/fleet/protocol/card?challenge=abc'))?.headers['accept-encoding']).toBe('identity');
+  });
+
+  it('stops the answer on this FLUJO when the caller stops reading', async () => {
+    const before = closedEarly;
+    const fetcher = pullingFetch(buffering);
+    const response = await fetcher('https://quick-tunnel.trycloudflare.com/api/fleet/protocol/rpc', { method: 'POST', body: 'stop' });
+    const reader = response.body!.getReader();
+    await reader.read();
+    await reader.cancel();
+    await waitUntil(() => closedEarly > before, { waitingFor: 'this FLUJO to see the answer stopped', timeoutMs: 5_000 });
+    expect(closedEarly).toBe(before + 1);
+    expect(listener.pulls.size).toBe(0);
+    release();
+  });
+
+  it('passes calls to other addresses through untouched', async () => {
+    const plain = jest.fn(async () => new Response('plain')) as unknown as typeof fetch;
+    const response = await pullingFetch(plain)('https://b.fleet.test/api/fleet/protocol/card');
+    expect(await response.text()).toBe('plain');
+    expect((plain as unknown as jest.Mock).mock.calls[0][1]?.headers).toBeUndefined();
+  });
+});
+
+describe('held answers', () => {
+  it('confirms pieces by offset, so asking twice for the same piece is safe', async () => {
+    const sessions = new PullSessions();
+    const id = sessions.open(() => undefined);
+    sessions.head(id, { status: 200, headers: { 'content-type': 'text/plain' } });
+    sessions.data(id, Buffer.from('abc'), () => undefined);
+    const first = await sessions.take(id, 0, 10);
+    expect(first?.head?.status).toBe(200);
+    expect(first?.bytes.toString()).toBe('abc');
+    const again = await sessions.take(id, 0, 10);
+    expect(again?.bytes.toString()).toBe('abc');
+    sessions.data(id, Buffer.from('def'), () => undefined);
+    sessions.end(id);
+    const last = await sessions.take(id, 3, 10);
+    expect(last).toMatchObject({ offset: 3, done: true });
+    expect(last?.bytes.toString()).toBe('def');
+    expect(sessions.size).toBe(0);
+    expect(await sessions.take(id, 6, 10)).toBeNull();
+  });
+
+  it('stops answers nobody asked for in a minute', () => {
+    let now = 0;
+    const sessions = new PullSessions(() => now);
+    const abort = jest.fn();
+    sessions.open(abort);
+    now = 61_000;
+    sessions.sweep();
+    expect(abort).toHaveBeenCalledTimes(1);
+    expect(sessions.size).toBe(0);
+  });
+
+  it('pauses the producer when the caller falls far behind and resumes once it caught up', async () => {
+    const sessions = new PullSessions();
+    const id = sessions.open(() => undefined);
+    sessions.head(id, { status: 200, headers: {} });
+    const resume = jest.fn();
+    const big = Buffer.alloc(5 * 1024 * 1024);
+    expect(sessions.data(id, big, resume)).toBe(true);
+    expect(sessions.data(id, big, resume)).toBe(false);
+    await sessions.take(id, 0, 10);
+    await sessions.take(id, big.byteLength * 2, 10);
+    expect(resume).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('home-network addresses', () => {
+  it('offers the private IPv4 addresses of interfaces that are up, and nothing else', () => {
+    const entry = (address: string, family: 'IPv4' | 'IPv6', internal = false) => ({ address, family, internal, netmask: '', mac: '', cidr: null });
+    const addresses = networkAddresses(4210, {
+      lo: [entry('127.0.0.1', 'IPv4', true)],
+      eth0: [entry('192.168.1.20', 'IPv4'), entry('fe80::1', 'IPv6')],
+      wifi: [entry('10.0.0.7', 'IPv4')],
+      docker: [entry('172.17.0.1', 'IPv4')],
+      tailscale: [entry('100.101.102.103', 'IPv4')],
+      linkLocal: [entry('169.254.10.10', 'IPv4')],
+      wan: [entry('203.0.113.9', 'IPv4')],
+    } as unknown as NodeJS.Dict<import('node:os').NetworkInterfaceInfo[]>);
+    expect(addresses).toEqual(['http://10.0.0.7:4210', 'http://172.17.0.1:4210', 'http://192.168.1.20:4210']);
+  });
+});

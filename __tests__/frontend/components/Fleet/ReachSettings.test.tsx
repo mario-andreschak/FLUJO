@@ -1,0 +1,96 @@
+/**
+ * "How other FLUJOs reach this one" on the Fleet page's this-machine panel (#1894): the three switches, the live
+ * state of each part and the addresses linked machines use.
+ */
+import React from 'react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { ThemeProvider, createTheme } from '@mui/material/styles';
+import ReachSettings from '@/frontend/components/Fleet/ReachSettings';
+import { I18nProvider } from '@/frontend/contexts/I18nContext';
+import { translate, type Translator } from '@/frontend/i18n/core';
+import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
+import type { FleetReachPatch, FleetReachView } from '@/shared/types/fleet';
+
+const t: Translator = (key, values) => translate('en', key, values);
+const realFetch = global.fetch;
+
+function baseView(): FleetReachView {
+  return {
+    settings: { network: false, tailscale: false, cloudflare: { enabled: true, mode: 'quick', tokenSaved: false } },
+    listener: { state: 'on', port: 4210, reach: 'loopback' },
+    tailscale: { state: 'off' },
+    cloudflare: { state: 'on', mode: 'quick', address: 'https://calm-river.trycloudflare.com', buffered: true, restarts: 0 },
+    addresses: [{ address: 'https://calm-river.trycloudflare.com', kind: 'public', source: 'cloudflare' }],
+    pendingNotices: 1,
+  };
+}
+
+let view: FleetReachView;
+const patches: Array<{ body: FleetReachPatch; owner: boolean }> = [];
+
+beforeEach(() => {
+  view = baseView();
+  patches.length = 0;
+  global.fetch = jest.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === 'PATCH') {
+      const body = JSON.parse(String(init.body)) as FleetReachPatch;
+      const headers = init.headers as Record<string, string>;
+      patches.push({ body, owner: headers['X-Flujo-Owner-Action'] === OWNER_ACTION_HEADERS['X-Flujo-Owner-Action'] });
+      if (body.network !== undefined) {
+        view = {
+          ...view,
+          settings: { ...view.settings, network: body.network },
+          listener: { state: 'on', port: 4210, reach: 'network' },
+          addresses: [...view.addresses, { address: 'http://192.168.1.20:4210', kind: 'network', source: 'network' }],
+        };
+      }
+    }
+    const text = JSON.stringify(view);
+    return { ok: true, status: 200, text: async () => text, json: async () => view } as Response;
+  }) as typeof fetch;
+});
+
+afterEach(() => {
+  global.fetch = realFetch;
+});
+
+function show() {
+  return render(
+    <ThemeProvider theme={createTheme()}>
+      <I18nProvider>
+        <ReachSettings />
+      </I18nProvider>
+    </ThemeProvider>,
+  );
+}
+
+describe('ReachSettings', () => {
+  it('shows each way in, its state and the addresses linked machines use', async () => {
+    show();
+    expect(await screen.findByText('https://calm-river.trycloudflare.com')).toBeInTheDocument();
+    expect(screen.getByText(t('fleet.reach.title'))).toBeInTheDocument();
+    expect(screen.getByText(t('fleet.reach.cloudflare.quickNote'))).toBeInTheDocument();
+    expect(screen.getByText(t('fleet.reach.pending.one'))).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: t('fleet.reach.cloudflare.label') })).toBeChecked();
+    expect(screen.getByRole('switch', { name: t('fleet.reach.network.label') })).not.toBeChecked();
+  });
+
+  it('turns on the home network with an owner change and shows the new address', async () => {
+    show();
+    fireEvent.click(await screen.findByRole('switch', { name: t('fleet.reach.network.label') }));
+    await waitFor(() => expect(patches).toEqual([{ body: { network: true }, owner: true }]));
+    expect(await screen.findByText('http://192.168.1.20:4210')).toBeInTheDocument();
+    expect(screen.getByText(t('fleet.reach.network.help'))).toBeInTheDocument();
+  });
+
+  it('asks for the host name and token of a named tunnel and sends the token only once', async () => {
+    view = { ...baseView(), settings: { ...baseView().settings, cloudflare: { enabled: true, mode: 'named', tokenSaved: false } } };
+    show();
+    fireEvent.change(await screen.findByLabelText(t('fleet.reach.cloudflare.hostname')), { target: { value: 'flujo.example.com' } });
+    fireEvent.change(screen.getByLabelText(t('fleet.reach.cloudflare.token')), { target: { value: 'token-abc' } });
+    fireEvent.click(screen.getByRole('button', { name: t('fleet.reach.save') }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0].body).toEqual({ cloudflare: { hostname: 'flujo.example.com', program: '', token: 'token-abc' } });
+    await waitFor(() => expect(screen.getByLabelText(t('fleet.reach.cloudflare.token'))).toHaveValue(''));
+  });
+});

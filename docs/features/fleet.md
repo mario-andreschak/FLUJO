@@ -190,7 +190,9 @@ reply.
   runs the request against **itself** over loopback
   (`http://127.0.0.1:<own port><path>`) and streams the answer back
   (status, headers, then the body as it is produced, so SSE chat streams and
-  page assets work).
+  page assets work). Which of the peer's addresses a call uses is decided by
+  `routes.ts` (`sendDirect`): only addresses checked to answer as that
+  machine, fastest first (see "Routes between machines" below).
 - **Reverse inbox**: a machine that cannot be reached (a desktop behind NAT)
   keeps `GET https://<peer>/api/fleet/protocol/inbox` open (SSE, signed,
   re-opened every 50 s because RunPod's proxy cuts requests at 100 s). The
@@ -424,7 +426,9 @@ Every failure is a `FleetProblem { code, message, detail?, action?, at }`.
 `message` is plain language for the person; `detail` keeps the provider's or
 peer's own words; `action` says what to do next. Nothing is swallowed: the
 UI shows each problem where it happened (on the machine, the account or the
-step).
+step). `ROUTE_MISMATCH` (502) means another machine answered at an address;
+`PROGRAM_MISSING` (424) means a program FLUJO needs (tailscale, cloudflared) is
+not on this computer, with how to install it.
 
 ## Provider rules followed
 
@@ -460,6 +464,7 @@ step).
 | `copy.ts`, `receive.ts`, `loginRoaming.ts`, `use.ts` | copying items and logins, using another machine's models and tools | #1887, #1884 |
 | `copyRules.ts`, `copyShape.ts`, `programCheck.ts`, `codexLogin.ts`, `offers.ts`, `relayTokens.ts`, `remoteWork.ts`, `answers.ts`, `stateFile.ts` | what may be copied and how it is shaped, the Codex login file, offers and the machine directory, relay tokens, asking and teams on another machine, route answers, small state files | #1887, #1884, #1890 |
 | `swarms.ts`, `swarmActions.ts` + `services/ultrateam/*` | swarm summaries, pausing, resuming and stopping swarms on any machine, members across machines | #1889, #1894 |
+| `challenge.ts`, `addressKinds.ts`, `routes.ts`, `listener.ts`, `pull.ts`, `tailscale.ts`, `cloudflared.ts`, `programRun.ts`, `reach.ts`, `reachStore.ts`, `advertised.ts`, `addressNotices.ts` | routes between machines: the address check, the home-network listener, Tailscale, Cloudflare tunnels, telling linked machines about new addresses | #1894 |
 | `mcp-servers/flujo/src/fleet*.ts` | agent tools | #1890 |
 | `src/frontend/components/Fleet/*`, `src/app/fleet/*`, `src/frontend/i18n/catalogs/fleet.ts` | the Fleet page | #1888 |
 
@@ -485,9 +490,14 @@ a stand-in provider) and the opt-in RunPod check above.
 
 `identity.ts` builds this machine's `addresses` from `FLUJO_FLEET_PUBLIC_URL`
 (comma separated); on RunPod, where the address is known only after the pod
-exists, from `RUNPOD_POD_ID` as `https://<RUNPOD_POD_ID>-4200.proxy.runpod.net`.
-The kind comes from `FLUJO_FLEET_KIND` (`docker`, `modal`, `runpod`, `fly`),
-otherwise `desktop`.
+exists, from `RUNPOD_POD_ID` as `https://<RUNPOD_POD_ID>-4200.proxy.runpod.net`;
+and from the addresses the reach parts found (`advertised.ts`: the home-network
+listener, Tailscale, a Cloudflare tunnel, and the provider address the managing
+machine told it, see "Routes between machines"). An address is an `https`
+origin, or `http` on this computer or a private home-network IPv4 address
+(`fleetAddress`). The card lists them public first, then Tailscale, then the
+home network, then loopback. The kind comes from `FLUJO_FLEET_KIND` (`docker`,
+`modal`, `runpod`, `fly`), otherwise `desktop`.
 
 ### Team API used across machines (#1889, #1890)
 
@@ -511,14 +521,179 @@ sends anything that matters, and uses the fastest route that works.
 |---|---|---|
 | Direct | nothing (cloud FLUJOs have a public HTTPS address) | — |
 | Home network | nothing; an opt-in listener that answers only the signed `/api/fleet/protocol/*` routes on the local network | "Let FLUJOs on my network reach this one" |
-| Tailscale | the person's tailnet (`tailscale serve` for this FLUJO's loopback port) | Tailscale on both machines (free personal plan) |
-| Cloudflare tunnel | Cloudflare's edge via `cloudflared` started by FLUJO; it exposes only the loopback port, and only the signed protocol routes answer outside requests | nothing for a quick tunnel; or the person's own Cloudflare named tunnel |
+| Tailscale | the person's tailnet (`tailscale serve` pointing the machine's tailnet HTTPS name at the protocol-only listener, never at FLUJO's own port) | Tailscale on both machines (free personal plan) |
+| Cloudflare tunnel | Cloudflare's edge via `cloudflared` started by FLUJO; it points at the protocol-only listener, so only the signed protocol routes answer outside requests | `cloudflared` on this computer; nothing else for a quick tunnel, or the person's own Cloudflare named tunnel |
 | Reverse inbox / relay | one of the person's own cloud FLUJOs | a linked cloud FLUJO |
 
 Current addresses are published through the registry device directory (#1891)
 when the person signed in with GitHub or Google there. The registry is only the
 control plane (who belongs to whom, current addresses, link approvals); chats,
 tool calls and screens never pass through it, so it keeps scaling to zero.
+
+### Address check (#1894)
+
+- `GET /api/fleet/protocol/card?challenge=<nonce>&address=<origin>` answers the
+  signed card plus `challenge: FleetRouteChallengeAnswer {nonce, address,
+  signature}`: Ed25519 by the machine key over
+  `flujo-fleet-route:v1\n<nonce>\n<address>`, where `address` is the origin the
+  caller says it used. The nonce is 16 to 64 characters of `A-Z a-z 0-9 _ -`;
+  without a usable nonce or address the plain card comes back.
+- Before the first signed call on an address, and again when a call there did
+  not arrive or 30 minutes passed, the caller sends a fresh challenge (8 s at
+  most) and checks the card's machine id and key against the link
+  (`checkChallengeAnswer` in `challenge.ts`). Checked addresses are kept in
+  memory with how long the check took (`routes.ts`); a newer card in the answer
+  (same key, later `issuedAt`) replaces the stored one.
+- `sendDirect` tries checked addresses fastest first; unchecked ones are
+  checked side by side and used in the order they answer; addresses that failed
+  a moment ago come last (they are skipped for 15 s, 1 minute, then 5 minutes
+  after repeated failures, but still tried when nothing else is left). A call
+  that does not arrive at one address falls back to the next.
+- An address where another machine answers is skipped for 10 minutes and
+  reported once as `ROUTE_MISMATCH` (status 502) on the fleet event stream;
+  a learned address that did so is forgotten.
+- Relays are reached the same way (`usableAddresses`).
+- Plain-http home-network addresses are not encrypted. Calls that can carry
+  keys or logins never use them (`carriesSecrets`: `/api/fleet/receive`,
+  `/api/fleet/logins/**`, every path that needs `logins` or `manage`, and the
+  whole interface, which needs `impersonate`); those calls use an https route,
+  the open line or a relay instead.
+- When no known address answers, the caller asks up to 3 of its other linked
+  machines, at most once a minute per machine,
+  `GET /api/fleet/reach/card?machineId=<id>` (through any route, scope
+  `read`). Their answers are hints: each new address is checked as above
+  before use and kept on the link as `learnedAddresses` (at most 8). Those
+  calls never start another such search.
+
+### Home-network listener (#1894)
+
+- Setting "Let FLUJOs on my network reach this one", off by default, in
+  `<data>/fleet/reach.json` (installation-wide, with the other fleet files).
+- A small `node:http` server (`listener.ts`) answers only
+  `/api/fleet/protocol/*` with `GET`, `HEAD` or `POST`, plus the pull reads
+  below, by passing each request to this FLUJO's own loopback origin
+  (`localOrigin()`) and streaming both ways, server-sent events included.
+  Everything else answers 404. It drops hop-by-hop headers, `Forwarded`,
+  `X-Forwarded-*`, `X-Real-IP`, `CF-*`, cookies, `Authorization`, owner headers
+  and `X-Flujo-Fleet-Internal` from outside, and sets `Host` to the loopback
+  origin. When this FLUJO does not answer it says 502 without the fleet marks,
+  so the caller tries its next route.
+- Port: the one kept in `reach.json`, else the first free of 4210 to 4219,
+  else any free port; a port where another program already answers on
+  127.0.0.1 is skipped. With the home-network setting on it listens on every
+  address (`0.0.0.0`); when only Tailscale or a tunnel need it, on 127.0.0.1.
+- The card offers `http://<address>:<port>` for each private IPv4 address
+  (10/8, 172.16/12, 192.168/16) of an interface that is up; link-local and
+  Tailscale's 100.64/10 addresses are left out.
+- **Windows may ask once whether to let FLUJO (Node.js) through the firewall.**
+  Allow it for private networks; on a public network the listener stays
+  unreachable from other computers.
+- A listener that stops is started again with a growing pause (1 s doubling to
+  60 s); switching every reach setting off closes it.
+
+### Tailscale (#1894)
+
+- "Reach this FLUJO over Tailscale". FLUJO finds the command line at
+  `FLUJO_TAILSCALE`, on the `PATH`, or where the installers put it
+  (`%ProgramFiles%\Tailscale\tailscale.exe`, the macOS app, `/usr/bin`), reads
+  `tailscale status --json` (signed in when `BackendState` is `Running`), then
+  runs `tailscale serve --bg --https=<port> http://127.0.0.1:<listener port>`.
+  The port is 443, or 8443 or 10000 when the person already serves something
+  else there; FLUJO's own port is never shared.
+- The card offers `https://<machine>.<tailnet>.ts.net` (with `:<port>` when not
+  443). The entry FLUJO added is kept in `reach.json`; turning the setting off
+  runs `tailscale serve --https=<port> off` for that entry only, and only while
+  it still points at the listener.
+- Problems: not installed (`PROGRAM_MISSING`, link to tailscale.com/download),
+  not signed in or not running, Serve or HTTPS certificates not allowed on the
+  tailnet (the link Tailscale prints), and on Linux an operator that may not
+  change Serve ("sudo tailscale set --operator=$USER"). It is checked again
+  every 2 minutes. Tailscale is not installed on the computer this was built
+  on: the tests use a stand-in command line that answers like the real one.
+
+### Cloudflare tunnel (#1894)
+
+- "Reach this FLUJO through a Cloudflare tunnel", quick or named. FLUJO finds
+  `cloudflared` at the path in the setting, `FLUJO_CLOUDFLARED`, on the
+  `PATH`, or where winget, Homebrew or Linux packages put it. It never
+  downloads it: when missing the problem is `PROGRAM_MISSING` (status 424) with
+  "winget install --id Cloudflare.cloudflared" (Homebrew on macOS) and a link to
+  Cloudflare's download page.
+- Quick: `cloudflared tunnel --no-autoupdate --url http://127.0.0.1:<listener
+  port>`; the trycloudflare.com address is read from its output and offered
+  once "Registered tunnel connection" appears. Named: `cloudflared tunnel
+  --no-autoupdate run` with the token in `TUNNEL_TOKEN` (never on the command
+  line); the address is `https://<public host name>`, which the person routes
+  to `http://localhost:<listener port>` in Cloudflare. The token is sealed in
+  `reach.json` and never sent back to the page.
+- A tunnel that stops is started again after 2 s, doubling to 5 minutes (back
+  to 2 s after it ran 2 minutes); the page shows how often. It stops when the
+  setting goes off or FLUJO stops.
+- Cloudflare's edge ends TLS, so Cloudflare can read the calls that pass (they
+  stay signed). Tailscale and the home network do not pass through anyone.
+
+**Quick tunnels hold every answer until it is complete.** Measured on
+2026-12-21 with cloudflared 2026.12.2: headers arrived after about 1.5 s, but
+the body of every streamed answer (server-sent events, NDJSON, octet streams,
+plain text, also 130 KB of padding) arrived only when the answer ended.
+Cloudflare also documents that quick tunnels have no uptime guarantee, allow
+200 requests in flight and get a new address on every start. FLUJO therefore
+reads answers through a `*.trycloudflare.com` address in pieces (`pull.ts`):
+
+- The caller marks the request `x-flujo-fleet-pull: 1`. The listener sends it
+  on and answers at once with a pull id and the first piece; the caller then
+  asks `GET /api/fleet/protocol/pull?id=<id>&offset=<bytes read>`, which ends
+  as soon as there is something new or after 20 s. A piece stays until the next
+  read confirms it by its offset, so a repeated read is safe; `&cancel=1` stops
+  the answer, and answers nobody read for a minute are stopped. The listener
+  holds at most 8 MB per answer and pauses this FLUJO's answer beyond that.
+- A pulled answer is asked from this FLUJO uncompressed (`accept-encoding:
+  identity`): Cloudflare asks for gzip on every call and Next.js would
+  compress, but the caller puts the pieces back together as raw bytes.
+- Chat streams, the open line and team turns arrive while they are produced,
+  a poll later. The page says so and recommends a named tunnel for everyday
+  use; named tunnels and every other route stream directly.
+
+### When addresses change (#1894)
+
+- When this machine's addresses change (a new tunnel address, another
+  home-network address, a cloud machine woken on a new address), every linked
+  machine gets the new signed card: `POST /api/fleet/reach/card` with the
+  `SignedFleetMachineCard`, as a signed fleet call through any route that
+  works (scope `read`, answers `FleetReachCardNoticeResult {updated}`). It takes
+  only the calling machine's own card, signed with the key it linked with.
+  Which machines heard about which addresses is kept in `reach.json`;
+  machines that are away are told again after 30 s, doubling to 10 minutes. A
+  machine that cannot take the notice (an older FLUJO, a narrower link) is
+  asked again only after the next change.
+- A cloud machine cannot see its own provider address (Modal gives a sandbox a
+  new one on every start). The machine that manages it sends
+  `POST /api/fleet/reach/address {address}` (scope `operate`) whenever
+  `managed.url` changes; the cloud machine takes it only when that address
+  answers its own challenge, offers it on its card and checks it again every
+  5 minutes (dropped after 3 failed checks).
+- The caller's side is the search described under "Address check".
+
+### Reach routes (#1894)
+
+| Route | Who | Answer |
+|---|---|---|
+| `GET /api/fleet/reach` | owner (installation-wide) | `FleetReachView`: settings, listener, Tailscale, tunnel, addresses offered, linked machines not told yet |
+| `PATCH /api/fleet/reach` `FleetReachPatch` | owner write | `FleetReachView` after the change was applied |
+| `GET /api/fleet/reach/card?machineId=` | linked machine, `read` | `FleetReachCardAnswer` |
+| `POST /api/fleet/reach/card` `SignedFleetMachineCard` | linked machine, `read` | `FleetReachCardNoticeResult` |
+| `POST /api/fleet/reach/address` `{address}` | linked machine, `operate` | `{address}` or `ROUTE_MISMATCH` |
+
+The this-machine panel of the Fleet page shows these settings
+(`src/frontend/components/Fleet/ReachSettings.tsx`, words in
+`src/frontend/i18n/catalogs/fleetReach.ts`).
+
+| Module (`src/backend/services/fleet/`) | What |
+|---|---|
+| `challenge.ts`, `addressKinds.ts`, `routes.ts` | the address check, kinds of address, which address a call uses, finding a machine again |
+| `listener.ts`, `pull.ts` | the protocol-only listener, reading answers through quick tunnels in pieces |
+| `tailscale.ts`, `cloudflared.ts`, `programRun.ts` | the Tailscale and Cloudflare parts, running their command lines with a bounded wait |
+| `reach.ts`, `reachStore.ts`, `advertised.ts`, `addressNotices.ts` | the reach settings and what runs for them, the addresses on the card, telling linked machines |
 
 ## The link part in detail (#1883, #1884)
 

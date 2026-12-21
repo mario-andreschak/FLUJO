@@ -2,6 +2,7 @@ import type { FleetLinkRecord, FleetMachineCard, FleetRpcReplyChunk } from '@/sh
 import { createLogger } from '@/utils/logger';
 import { FleetError, problemFrom } from './errors';
 import { lastCallWith } from './activity';
+import { peerReachesUs } from './addressKinds';
 import { fleetAddress } from './identity';
 import { signFleetRequest } from './signing';
 import { installState } from './store';
@@ -349,22 +350,16 @@ export function acceptReplyChunks(from: string, chunks: FleetRpcReplyChunk[]): {
 
 // ---------- Keeping side: inboxes this machine keeps open on reachable peers ----------
 
-const isLoopbackOrigin = (address: string): boolean => {
-  const host = new URL(address).hostname.replace(/^\[|\]$/g, '');
-  return host === 'localhost' || host === '::1' || host.startsWith('127.');
-};
-
-/** Addresses this machine can try for a peer, best first: the provider's, the invite's, then the card's. */
+/**
+ * Addresses this machine can try for a peer: the provider's, the invite's, the card's, then the ones other linked
+ * machines told about. Each is checked as that machine before a signed call goes there (routes.ts).
+ */
 export function linkAddresses(link: FleetLinkRecord): string[] {
-  const candidates = [link.managed?.url, link.address, ...link.card.addresses];
+  const candidates = [link.managed?.url, link.address, ...link.card.addresses, ...(link.learnedAddresses ?? [])];
   return [...new Set(candidates.map(value => (value ? fleetAddress(value) : null)).filter((value): value is string => Boolean(value)))];
 }
 
-/** Whether the peer can call this machine directly (else it needs the inbox this machine keeps on it). */
-export function peerReachesUs(mine: readonly string[], peer: readonly string[]): boolean {
-  if (mine.some(address => !isLoopbackOrigin(address))) return true;
-  return mine.length > 0 && peer.every(isLoopbackOrigin);
-}
+export { peerReachesUs };
 
 /**
  * An inbox is kept on a peer that has an address while it cannot reach this machine. Sleep-when-idle machines only

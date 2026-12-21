@@ -27,6 +27,7 @@ import KindLogo from './KindLogo';
 import MachineResources from './MachineResources';
 import { defaultOpenWindow, openMachine, reserveWindow, type OpenWindow } from './openMachine';
 import UseHereDialog from './UseHereDialog';
+import ReachSettings from './ReachSettings';
 import { ConfirmMachineDialog, PowerDialog, ResizeDialog } from './MachineDialogs';
 import {
   CONTROL_KEYS, ROUTE_HELP_KEYS, ROUTE_KEYS, SCOPE_KEYS, STATE_KEYS, formatCost, formatSize, kindName, powerText, relativeTime,
@@ -268,6 +269,8 @@ export default function MachinePanel({ machine, actions, onClose, onChanged, onN
               ))}
             </Box>
           )}
+
+          {machine.isThis && <ReachSettings />}
 
           {!machine.isThis && (
             <Box>

@@ -7,6 +7,8 @@ import { recordFleetEvent } from './events';
 import { hasOpenInbox, inboxLastHeardAt, linkAddresses, sendThroughInbox } from './inbox';
 import { mutateLinks, readAllLinks } from './linkStore';
 import { ensureAwake, noteActivity } from './machines';
+import { pullingFetch } from './pull';
+import { sendDirect, usableAddresses } from './routes';
 import { normalizeFleetPath } from './scopes';
 import { signFleetRequest } from './signing';
 import { installState } from './store';
@@ -56,7 +58,7 @@ interface ClientState {
 
 interface TransportGlobals { fetcher?: typeof fetch }
 const globals = globalThis as typeof globalThis & { __flujoFleetClient?: TransportGlobals };
-const transport = (): typeof fetch => globals.__flujoFleetClient?.fetcher ?? fetch;
+const transport = (): typeof fetch => pullingFetch(globals.__flujoFleetClient?.fetcher ?? fetch);
 const shared = (): ClientState => installState<ClientState>('client', () => ({ reach: new Map(), throttle: new Map() }));
 
 /** Lets tests carry fleet calls without a network. */
@@ -197,12 +199,6 @@ async function relayCandidates(target: string): Promise<FleetLinkRecord[]> {
   return links.sort((a, b) => Number(b.machineId === preferred) - Number(a.machineId === preferred)).slice(0, MAX_RELAYS_TRIED);
 }
 
-function orderedAddresses(link: FleetLinkRecord): string[] {
-  const addresses = linkAddresses(link);
-  const last = shared().reach.get(link.machineId)?.address;
-  return last && addresses.includes(last) ? [last, ...addresses.filter(address => address !== last)] : addresses;
-}
-
 interface Delivered {
   response: Response;
   route: FleetRoute;
@@ -214,14 +210,13 @@ async function sendOnce(link: FleetLinkRecord, base: Omit<FleetRpcRequest, 'id'>
   idempotent: boolean, failures: string[]): Promise<Delivered> {
   const rpc: FleetRpcRequest = { id: randomUUID(), ...base };
   const body = JSON.stringify(rpc);
-  for (const address of orderedAddresses(link)) {
-    try {
-      return { response: await postRpc(address, link.machineId, body, timeoutMs, signal, idempotent), route: 'direct', address };
-    } catch (error) {
-      if (!(error instanceof NotDelivered)) throw error;
-      failures.push(error.message);
-    }
-  }
+  const direct = await sendDirect(link, { method: base.method, path: base.path }, {
+    post: address => postRpc(address, link.machineId, body, timeoutMs, signal, idempotent),
+    notDelivered: (error): error is NotDelivered => error instanceof NotDelivered,
+    fetcher: transport(),
+    failures,
+  });
+  if (direct) return { response: direct.response, route: 'direct', address: direct.address };
   if (hasOpenInbox(link.machineId)) {
     const envelope = { headers: await signFleetRequest({ method: 'POST', path: RPC_PATH, to: link.machineId, body }), body };
     try {
@@ -233,7 +228,7 @@ async function sendOnce(link: FleetLinkRecord, base: Omit<FleetRpcRequest, 'id'>
   }
   for (const relay of await relayCandidates(link.machineId)) {
     const relayed = JSON.stringify({ ...rpc, relayTo: link.machineId });
-    for (const address of linkAddresses(relay)) {
+    for (const address of await usableAddresses(relay, { method: base.method, path: base.path }, transport())) {
       try {
         return { response: await postRpc(address, link.machineId, relayed, timeoutMs, signal, idempotent), route: 'relay', relayVia: relay.machineId };
       } catch (error) {

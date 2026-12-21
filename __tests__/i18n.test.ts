@@ -4,6 +4,7 @@ import { localizeFlowIssue } from '@/frontend/i18n/flowValidation';
 import { askFlujoMessageRows } from '@/frontend/i18n/catalogs/askFlujo';
 import { fleetMessageRows } from '@/frontend/i18n/catalogs/fleet';
 import { fleetProblemMessageRows } from '@/frontend/i18n/catalogs/fleetProblems';
+import { fleetReachMessageRows } from '@/frontend/i18n/catalogs/fleetReach';
 import { meetingsMessageRows } from '@/frontend/i18n/catalogs/meetings';
 import { tourMessageRows } from '@/frontend/i18n/catalogs/tour';
 import { userAccountsMessageRows } from '@/frontend/i18n/catalogs/userAccounts';
@@ -77,6 +78,7 @@ describe('screens that used to be English-only (#1563)', () => {
     askFlujo: askFlujoMessageRows,
     fleet: fleetMessageRows,
     fleetProblems: fleetProblemMessageRows,
+    fleetReach: fleetReachMessageRows,
     meetings: meetingsMessageRows,
     tour: tourMessageRows,
     userAccounts: userAccountsMessageRows,

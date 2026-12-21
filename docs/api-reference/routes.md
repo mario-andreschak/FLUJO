@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 306.
+Route files: 309.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -73,6 +73,9 @@ Route files: 306.
 | `/api/fleet/protocol/reply` | POST | [source](../../src/app/api/fleet/protocol/reply/route.ts) |
 | `/api/fleet/protocol/rpc` | POST | [source](../../src/app/api/fleet/protocol/rpc/route.ts) |
 | `/api/fleet/protocol/unlink` | POST | [source](../../src/app/api/fleet/protocol/unlink/route.ts) |
+| `/api/fleet/reach` | GET, PATCH | [source](../../src/app/api/fleet/reach/route.ts) |
+| `/api/fleet/reach/address` | POST | [source](../../src/app/api/fleet/reach/address/route.ts) |
+| `/api/fleet/reach/card` | GET, POST | [source](../../src/app/api/fleet/reach/card/route.ts) |
 | `/api/fleet/receive` | POST | [source](../../src/app/api/fleet/receive/route.ts) |
 | `/api/fleet/swarms/{swarmId}/action` | POST | [source](../../src/app/api/fleet/swarms/[swarmId]/action/route.ts) |
 | `/api/fleet/this` | GET, PATCH | [source](../../src/app/api/fleet/this/route.ts) |

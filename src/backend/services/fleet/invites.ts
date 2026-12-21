@@ -130,7 +130,7 @@ export async function createInvite(options: { address?: string; ttlMinutes?: num
   if (options.address !== undefined && options.address.trim() !== '') {
     const checked = fleetAddress(options.address);
     if (!checked) {
-      throw FleetError.of('INVALID_REQUEST', 'An invite address is an https address (or http on this computer).', { detail: options.address });
+      throw FleetError.of('INVALID_REQUEST', 'An invite address is an https address (or http on this computer or the home network).', { detail: options.address });
     }
     address = checked;
   } else {
