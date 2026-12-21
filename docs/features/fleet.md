@@ -197,7 +197,10 @@ the server answers 401. The server closes after 30 idle minutes.
 Provider adapters live in `src/backend/services/fleet/providers/` and share
 one interface (`FleetProviderAdapter`): `check(account)`, `create(spec)`,
 `status(ref)`, `wake(ref)`, `sleep(ref)`, `restart(ref)`, `resize(ref, size)`,
-`remove(ref)`, `logs(ref)`, `costHint(spec)`.
+`remove(ref)`, `logs(ref)`, `costHint(spec)`; also `sizes()`, `bootTimeoutMs`,
+`find(machineKey)` and `cleanup(machineKey)` for resuming after a restart, and
+the optional `keepAlive(ref, until)` (RunPod's `stopAt`) and
+`setPower(ref)` (applies a new power mode on the provider's side).
 
 | Provider | Machine | Address | Sleep when idle | Data |
 |---|---|---|---|---|
