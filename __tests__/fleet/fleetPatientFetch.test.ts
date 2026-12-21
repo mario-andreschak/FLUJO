@@ -20,12 +20,15 @@ import type { AddressInfo } from 'node:net';
 import { Agent, fetch as undiciFetch } from 'undici';
 import type { FleetLinkRecord } from '@/shared/types/fleet';
 import { fleetFetch } from '@/backend/services/fleet/client';
-import { runFleetRpc } from '@/backend/services/fleet/dispatch';
+import { answerStartsWithinMs, runFleetRpc } from '@/backend/services/fleet/dispatch';
+import type { FleetError } from '@/backend/services/fleet/errors';
 import { getThisMachine } from '@/backend/services/fleet/identity';
 import { mutateLinks } from '@/backend/services/fleet/linkStore';
 import { forgetVerifiedLocalOrigin } from '@/backend/services/fleet/localOrigin';
 import { patientFetch } from '@/backend/services/fleet/patientFetch';
+import { handleCard } from '@/backend/services/fleet/protocol';
 import { fleetSavesSettled } from '@/backend/services/fleet/store';
+import { CARD_PATH } from '@/backend/services/fleet/wire';
 import { makeMachine, removeMachines, SEAL_SECRET, type TestMachine } from './fleetMachines';
 
 const real = jest.requireActual<typeof import('@/backend/services/fleet/patientFetch')>('@/backend/services/fleet/patientFetch');
@@ -99,5 +102,33 @@ describe('fleet calls use it', () => {
       onUnlinkNotice: async () => undefined,
     })).catch(() => undefined);
     expect(jest.mocked(patientFetch).mock.calls.map(([input]) => String(input))).toContain(`${LOOPBACK}/api/fleet/protocol/card`);
+  });
+});
+
+describe('the call a machine makes to itself to answer one', () => {
+  it('stops once the machine that asked has stopped waiting, so the open line it came through is not held until a restart', async () => {
+    const me = (await machine.run(getThisMachine)).card;
+    const caller: FleetLinkRecord = { machineId: PEER, card: { ...me, machineId: PEER }, scopesGranted: ['models'], scopesHeld: [], pairedAt: new Date().toISOString() };
+    let reached: () => void = () => undefined;
+    const started = new Promise<void>(resolve => { reached = resolve; });
+    const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.pathname === CARD_PATH) return machine.run(() => handleCard(new Request(url)));
+      reached();
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('stopped', 'AbortError')));
+      });
+    }) as typeof fetch;
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate', 'Date'] });
+    try {
+      const outcome = machine.run(() => runFleetRpc({ id: 'never-starts', method: 'GET', path: '/v1/models', headers: {}, timeoutMs: 1000 }, caller, new AbortController().signal, {
+        onUnlinkNotice: async () => undefined, fetcher,
+      })).catch((caught: unknown) => caught);
+      await started;
+      await jest.advanceTimersByTimeAsync(answerStartsWithinMs({ timeoutMs: 1000 }));
+      expect(((await outcome) as FleetError).problem.code).toBe('PEER_TIMEOUT');
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
