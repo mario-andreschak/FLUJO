@@ -86,6 +86,9 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/fleet/protocol/reply': 'protocol', // fleet signature
   '/api/fleet/protocol/rpc': 'protocol', // fleet signature; runs over loopback with the link's scopes
   '/api/fleet/protocol/unlink': 'protocol', // fleet signature
+  '/api/fleet/reach': 'admin', // lets other computers, Tailscale or a Cloudflare tunnel reach this FLUJO (#1894)
+  '/api/fleet/reach/address': 'protocol', // the managing machine says where its provider reaches this one; checked first (#1894)
+  '/api/fleet/reach/card': 'protocol', // a linked machine's new addresses, for a linked machine with "read" (#1894)
   '/api/fleet/receive': 'protocol', // a linked machine copies items here; scopes are checked per item (#1887)
   '/api/fleet/this': 'admin', // this machine's identity and name (#1883)
   '/api/flow': 'workspace',

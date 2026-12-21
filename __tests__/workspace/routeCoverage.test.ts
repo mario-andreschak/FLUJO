@@ -21,6 +21,7 @@ const INSTALLATION_WIDE = new Set([
   '/api/fleet/protocol/reply',
   '/api/fleet/protocol/rpc',
   '/api/fleet/protocol/unlink',
+  '/api/fleet/reach',
   '/api/fleet/this',
   '/api/mcp/servers/[name]/host-consent',
   '/api/network-exposure',
