@@ -34,6 +34,8 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+const titleId = (teamId: string) => `ultrateam-title-${teamId}`;
+
 export function teamStatusText(team: UltrateamView, t: (key: TranslationKey, params?: Record<string, string | number>) => string): string {
   return team.status === 'paused' && team.pausedBy === 'chat-stopped' ? t('ultrateam.status.pausedChat') : t(`ultrateam.status.${team.status}` as TranslationKey);
 }
@@ -144,7 +146,7 @@ export function UltrateamTeamView({ teamId, workspace, initialTab = 'members', o
   return (
     <Box data-ultrateam-view={teamId}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-        <Typography variant="h6" component="h2" sx={{ flex: 1, minWidth: 200 }}>
+        <Typography variant="h6" component="h2" id={titleId(teamId)} sx={{ flex: 1, minWidth: 200 }}>
           {view ? (view.title ?? (view.goal.length > 120 ? `${view.goal.slice(0, 119)}…` : view.goal)) : t('ultrateam.card.label')}
         </Typography>
         {view && <Chip size="small" color={teamStatusColor(view.status)} label={teamStatusText(view, t)} />}
@@ -188,9 +190,8 @@ export function UltrateamTeamView({ teamId, workspace, initialTab = 'members', o
 
 /** The team view in a large dialog. */
 export function UltrateamTeamDialog({ open, onClose, ...props }: Omit<UltrateamTeamViewProps, 'onClose'> & { open: boolean; onClose: () => void }) {
-  const { t } = useI18n();
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="lg" aria-label={t('ultrateam.card.label')}>
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="lg" aria-labelledby={titleId(props.teamId)}>
       <DialogContent>{open && <UltrateamTeamView {...props} onClose={onClose} />}</DialogContent>
     </Dialog>
   );

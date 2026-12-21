@@ -68,8 +68,8 @@ const SeatSelects: React.FC<SeatSelectsProps> = ({ idPrefix, model, effort, mach
   return (
     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mt: 1 }}>
       <FormControl size="small" sx={{ minWidth: 180 }} disabled={disabled}>
-        <InputLabel id={`${idPrefix}-model`}>{t('ultrateam.member.model')}</InputLabel>
-        <Select labelId={`${idPrefix}-model`} label={t('ultrateam.member.model')} value={knownModel ? (chosen?.id ?? '') : model}
+        <InputLabel id={`${idPrefix}-model`} shrink>{t('ultrateam.member.model')}</InputLabel>
+        <Select labelId={`${idPrefix}-model`} label={t('ultrateam.member.model')} displayEmpty notched value={knownModel ? (chosen?.id ?? '') : model}
           onChange={(event) => {
             const next = String(event.target.value);
             const nextChoice = choices.find((choice) => choice.id === next);
@@ -80,9 +80,9 @@ const SeatSelects: React.FC<SeatSelectsProps> = ({ idPrefix, model, effort, mach
           {choices.map((choice) => <MenuItem key={choice.id} value={choice.id}>{choice.name}</MenuItem>)}
         </Select>
       </FormControl>
-      <FormControl size="small" sx={{ minWidth: 160 }} disabled={disabled || efforts.length === 0}>
-        <InputLabel id={`${idPrefix}-effort`}>{t('ultrateam.member.effort')}</InputLabel>
-        <Select labelId={`${idPrefix}-effort`} label={t('ultrateam.member.effort')} value={efforts.includes(effort) ? effort : ''}
+      <FormControl size="small" sx={{ minWidth: 160 }} disabled={disabled || efforts.length === 0} title={chosen && efforts.length === 0 ? t('ultrateam.member.effortNone') : undefined}>
+        <InputLabel id={`${idPrefix}-effort`} shrink>{t('ultrateam.member.effort')}</InputLabel>
+        <Select labelId={`${idPrefix}-effort`} label={t('ultrateam.member.effort')} displayEmpty notched value={efforts.includes(effort) ? effort : ''}
           onChange={(event) => onEffort(String(event.target.value))}>
           <MenuItem value="">{t('ultrateam.member.effortDefault')}</MenuItem>
           {efforts.map((level) => <MenuItem key={level} value={level}>{level}</MenuItem>)}
@@ -90,8 +90,8 @@ const SeatSelects: React.FC<SeatSelectsProps> = ({ idPrefix, model, effort, mach
       </FormControl>
       {allowMachine && (
         <FormControl size="small" sx={{ minWidth: 160 }} disabled={disabled}>
-          <InputLabel id={`${idPrefix}-machine`}>{t('ultrateam.member.machine')}</InputLabel>
-          <Select labelId={`${idPrefix}-machine`} label={t('ultrateam.member.machine')} value={machineId}
+          <InputLabel id={`${idPrefix}-machine`} shrink>{t('ultrateam.member.machine')}</InputLabel>
+          <Select labelId={`${idPrefix}-machine`} label={t('ultrateam.member.machine')} displayEmpty notched value={machineId}
             onChange={(event) => onMachine(String(event.target.value))}>
             <MenuItem value={THIS_MACHINE}>{t('ultrateam.member.thisMachine')}</MenuItem>
             {machineId && !machines.some((machine) => machine.machineId === machineId) && <MenuItem value={machineId}>{machineId}</MenuItem>}
@@ -130,9 +130,15 @@ const MemberCard: React.FC<{
         {member.formerOccupants?.length ? ` · ${t('ultrateam.member.formerAgents', { count: member.formerOccupants.length })}` : ''}
       </Typography>
       {member.instructions && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{member.instructions}</Typography>}
-      {!member.outside && (
+      {!member.outside && !editable && (member.model || member.effort) && (
+        <Typography variant="caption" color="text.secondary" component="div">
+          {[member.model ? `${t('ultrateam.member.model')}: ${choices[member.machineId ?? THIS_MACHINE]?.find((choice) => choice.id === member.model)?.name ?? member.model}` : '',
+            member.effort ? `${t('ultrateam.member.effort')}: ${member.effort}` : ''].filter(Boolean).join(' · ')}
+        </Typography>
+      )}
+      {!member.outside && editable && (
         <SeatSelects idPrefix={`member-${member.name}`} model={member.model ?? ''} effort={member.effort ?? ''} machineId={member.machineId ?? THIS_MACHINE}
-          choices={choices[member.machineId ?? THIS_MACHINE] ?? []} machines={machines} disabled={!editable || busy} allowMachine
+          choices={choices[member.machineId ?? THIS_MACHINE] ?? []} machines={machines} disabled={busy} allowMachine
           onModel={(model, effortStillOffered) => { void set({ model: model || null, ...(effortStillOffered ? {} : { effort: null }) }); }}
           onEffort={(effort) => { void set({ effort: effort || null }); }}
           onMachine={(machineId) => { void set({ machineId: machineId || null, model: null, effort: null }); }} />
