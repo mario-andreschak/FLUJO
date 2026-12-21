@@ -1,0 +1,242 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { EventStreamHandlers } from '@/frontend/services/chat';
+import type { ExecutionStreamControl } from '@/shared/types/execution/streamControl';
+import { TextDecoder } from 'node:util';
+
+// A page that joined a long run can lose the run's "done" event: the stream is
+// reset in the final burst of messages, or the browser gives up reconnecting.
+// The server already says the run is over, yet the page kept its spinner (and
+// held back queued messages) until a reload.
+
+const mockListConversations = jest.fn();
+const mockGetConversation = jest.fn();
+const mockSubscribeToEvents = jest.fn();
+const mockStartCompletion = jest.fn();
+
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+}));
+
+jest.mock('@mui/material', () => ({
+  ...jest.requireActual('@mui/material'),
+  useMediaQuery: () => false,
+}));
+
+jest.mock('@/utils/storage', () => {
+  const React = jest.requireActual<typeof import('react')>('react');
+  const StorageKey = {
+    CURRENT_CONVERSATION_ID: 'current-conversation-id',
+    LAST_PICKED_FLOW_ID: 'last-picked-flow-id',
+  };
+  return {
+    StorageKey,
+    useLocalStorage: (key: string, initialValue: unknown) =>
+      React.useState(key === StorageKey.CURRENT_CONVERSATION_ID ? 'conversation-current' : initialValue),
+  };
+});
+
+jest.mock('@/frontend/services/flow', () => ({
+  flowService: {
+    loadFlows: jest.fn(async () => [{ id: 'flow-research', name: 'Research Agent', nodes: [], edges: [] }]),
+    getFlow: jest.fn(async () => ({ id: 'flow-research', name: 'Research Agent', nodes: [], edges: [] })),
+  },
+}));
+
+jest.mock('@/frontend/services/chat', () => {
+  class ChatApiError extends Error {
+    status = 500;
+  }
+  return {
+    ChatApiError,
+    chatService: {
+      listConversations: (...args: unknown[]) => mockListConversations(...args),
+      listConversationPage: async (...args: unknown[]) => {
+        const items = await mockListConversations(...args);
+        return { items, total: items.length, hasMore: false };
+      },
+      getConversation: (...args: unknown[]) => mockGetConversation(...args),
+      getModelTurns: jest.fn(async () => ({ turns: [] })),
+      getModelTurnInspection: jest.fn(),
+      subscribeToSidebarEvents: jest.fn(() => ({ close: jest.fn() })),
+      subscribeToEvents: (...args: unknown[]) => mockSubscribeToEvents(...args),
+      updateConversationFlow: jest.fn(),
+      updateConversationApproval: jest.fn(),
+      updateConversationTitle: jest.fn(),
+      createConversation: jest.fn(),
+      updateConversationPersonaTarget: jest.fn(),
+      deleteConversation: jest.fn(),
+      deleteConversations: jest.fn(),
+      cancel: jest.fn(),
+      injectMessage: jest.fn(async () => ({ delivered: false })),
+      respondToToolCall: jest.fn(),
+      debugContinue: jest.fn(),
+      debugStep: jest.fn(),
+      getDebugState: jest.fn(async () => null),
+      attachDebugger: jest.fn(),
+      detachDebugger: jest.fn(),
+      setBreakpoints: jest.fn(async () => undefined),
+      synthesizeQuickChat: jest.fn(),
+      getChatGoal: jest.fn(async () => null),
+      getSubflowRecoveryOptions: jest.fn(async () => ({ hasRecoverableFamily: false })),
+      setChatGoal: jest.fn(),
+      updateChatGoal: jest.fn(),
+      clearChatGoal: jest.fn(),
+    },
+  };
+});
+
+jest.mock('openai', () => {
+  class OpenAIError extends Error {}
+  class APIError extends OpenAIError {}
+  class OpenAI {
+    chat = { completions: { create: mockStartCompletion } };
+  }
+  return { __esModule: true, default: OpenAI, OpenAIError, APIError };
+});
+
+jest.mock('@/frontend/components/Chat/FlowSelector', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/frontend/components/Chat/ChatTargetSelector', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/frontend/components/Chat/McpAppFrame', () => ({
+  MAX_MCP_APP_CONTEXT_BYTES: 1_000_000,
+  jsonUtf8ByteLength: () => 0,
+}));
+jest.mock('@/frontend/components/Chat/ChatHistory', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/frontend/components/Chat/ChatMessages', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/frontend/components/Chat/ChatInput', () => ({
+  __esModule: true,
+  default: ({ onSendMessage }: { onSendMessage: (content: string) => void }) => (
+    <button type="button" onClick={() => onSendMessage('Next question')}>Send message</button>
+  ),
+}));
+jest.mock('@/frontend/components/Chat/DebuggerCanvas', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/frontend/components/Chat/DebuggerPendingPanel', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/frontend/components/Chat/DevCanvasDock', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/frontend/components/Chat/LiveRunIndicator', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/frontend/components/Chat/TodoDock', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/frontend/components/Chat/ConversationStats', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/frontend/components/Chat/QuickChatDialog', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/frontend/components/Chat/ExecutedFlowPanel', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/frontend/components/shared/Spinner', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/utils/logger', () => ({
+  createLogger: () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), verbose: jest.fn() }),
+}));
+jest.mock('@/frontend/contexts/AskFlujoContext', () => ({
+  useAskFlujo: () => ({
+    open: false,
+    openDock: jest.fn(),
+    closeDock: jest.fn(),
+    toggleDock: jest.fn(),
+    getPageContext: jest.fn(),
+    applyPageAction: jest.fn(),
+    registerPage: jest.fn(() => jest.fn()),
+  }),
+  useAskFlujoPage: jest.fn(() => null),
+}));
+
+import Chat from '@/frontend/components/Chat';
+
+const CONVERSATION_ID = 'conversation-current';
+const question = { id: 'message-user', role: 'user', content: 'Set up the subscriptions', timestamp: 1 };
+const answer = { id: 'message-answer', role: 'assistant', content: 'Pushed. The PR now says Fixes #1740.', timestamp: 3 };
+const running = {
+  id: CONVERSATION_ID,
+  title: 'Quick chat',
+  flowId: 'flow-research',
+  createdAt: 1,
+  updatedAt: 2,
+  lastUserMessageAt: 1,
+  status: 'running',
+  messages: [question],
+};
+const finished = { ...running, status: 'completed', updatedAt: 3, messages: [question, answer] };
+const resetAfterEnd: ExecutionStreamControl = { version: 1, reason: 'slow-consumer', recovery: 'reload-snapshot', nextSeq: 21256 };
+
+const chatStatus = () => document.querySelector('[data-tutorial-chat-status]')?.getAttribute('data-tutorial-chat-status');
+const latestStream = () => mockSubscribeToEvents.mock.calls.at(-1)![1] as EventStreamHandlers;
+const serverReports = (conversation: typeof running | typeof finished) => {
+  mockListConversations.mockResolvedValue([conversation]);
+  mockGetConversation.mockResolvedValue(conversation);
+};
+const waitSeconds = async (seconds: number) => {
+  for (let second = 0; second < seconds; second++) {
+    await act(async () => { await jest.advanceTimersByTimeAsync(1000); });
+  }
+};
+
+async function joinRunningChat() {
+  const view = render(<Chat />);
+  await waitFor(() => expect(mockSubscribeToEvents).toHaveBeenCalledWith(
+    CONVERSATION_ID, expect.anything(), 0, { activityOnly: true },
+  ));
+  expect(chatStatus()).toBe('running');
+  act(() => latestStream().onEvent({
+    type: 'node:enter', conversationId: CONVERSATION_ID, seq: 7, timestamp: 2,
+    node: { nodeId: 'node-chat', nodeName: 'Chat' },
+  } as Parameters<EventStreamHandlers['onEvent']>[0]));
+  return view;
+}
+
+describe('a run whose end this page never heard about', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    Object.defineProperty(globalThis, 'TextDecoder', { value: TextDecoder, configurable: true });
+    Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: jest.fn() });
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: jest.fn() });
+    mockSubscribeToEvents.mockReset().mockImplementation((_id: string, handlers: EventStreamHandlers) => {
+      queueMicrotask(() => handlers.onOpen?.());
+      return { close: jest.fn() };
+    });
+    mockStartCompletion.mockReset();
+    mockListConversations.mockReset();
+    mockGetConversation.mockReset();
+    serverReports(running);
+  });
+  afterEach(() => { jest.useRealTimers(); });
+
+  it('stops showing the run once the server says it finished and the stream stays quiet', async () => {
+    const view = await joinRunningChat();
+    try {
+      serverReports(finished);
+      await waitSeconds(45);
+
+      expect(chatStatus()).toBe('completed');
+    } finally { view.unmount(); }
+  });
+
+  it('lets go at once when a stream reset arrives after the run ended', async () => {
+    const view = await joinRunningChat();
+    try {
+      serverReports(finished);
+      await act(async () => latestStream().onReset?.(resetAfterEnd));
+      await waitFor(() => expect(chatStatus()).toBe('completed'));
+
+      await waitSeconds(5);
+      expect(mockSubscribeToEvents).toHaveBeenCalledTimes(1);
+    } finally { view.unmount(); }
+  });
+
+  it('reopens a stream the browser gave up on while the run goes on', async () => {
+    const view = await joinRunningChat();
+    try {
+      await act(async () => latestStream().onClosed?.());
+      await waitSeconds(5);
+
+      expect(mockSubscribeToEvents).toHaveBeenLastCalledWith(CONVERSATION_ID, expect.anything(), 8, { activityOnly: true });
+      expect(chatStatus()).toBe('running');
+    } finally { view.unmount(); }
+  });
+
+  it('keeps a just-sent run live while the server has not started it yet', async () => {
+    serverReports(finished);
+    mockStartCompletion.mockReturnValue(new Promise(() => undefined));
+    const view = render(<Chat />);
+    try {
+      await waitFor(() => expect(chatStatus()).toBe('completed'));
+      fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+      await waitFor(() => expect(mockStartCompletion).toHaveBeenCalledTimes(1));
+
+      await waitSeconds(45);
+      expect(chatStatus()).toBe('running');
+    } finally { view.unmount(); }
+  });
+});
