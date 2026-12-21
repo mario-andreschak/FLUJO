@@ -35,7 +35,7 @@ describe('RunPod key check', () => {
       { method: 'POST', match: /\/graphql$/, reply: json(200, { data: { myself: { email: 'owner@example.com', clientBalance: 4.4988780438 } } }) },
     ]);
     const result = await runpodAdapter.check(account);
-    expect(result).toEqual({ identity: 'owner@example.com', balanceUsd: 4.5, problem: undefined });
+    expect(result).toMatchObject({ identity: 'owner@example.com', balanceUsd: 4.5 });
     expect(calls.every((call) => call.headers.authorization === 'Bearer rpa_TESTKEY')).toBe(true);
   });
 
@@ -68,12 +68,32 @@ describe('RunPod key check', () => {
     const result = await runpodAdapter.check(account);
     expect(result.problem).toMatchObject({ code: 'PROVIDER_BALANCE_LOW', href: expect.stringContaining('billing') });
   });
+
+  test('under five dollars it warns that RunPod will not make a data volume yet', async () => {
+    fake([
+      { method: 'GET', match: /\/v2\/billing\/balance$/, reply: json(200, { balanceAmount: 4.36 }) },
+      { method: 'POST', match: /\/v2\//, reply: json(422, { detail: 'validation failed' }) },
+      { method: 'POST', match: /\/graphql$/, reply: json(200, { data: { myself: { email: 'owner@example.com' } } }) },
+    ]);
+    const result = await runpodAdapter.check(account);
+    expect(result.problem).toMatchObject({ code: 'PROVIDER_BALANCE_LOW', message: expect.stringContaining('at least $5'), action: expect.stringContaining('keep working') });
+  });
+
+  test('from five dollars there is no warning', async () => {
+    fake([
+      { method: 'GET', match: /\/v2\/billing\/balance$/, reply: json(200, { balanceAmount: 5.2 }) },
+      { method: 'POST', match: /\/v2\//, reply: json(422, { detail: 'validation failed' }) },
+      { method: 'POST', match: /\/graphql$/, reply: json(200, { data: { myself: { email: 'owner@example.com' } } }) },
+    ]);
+    expect((await runpodAdapter.check(account)).problem).toBeUndefined();
+  });
 });
 
 describe('RunPod refusals', () => {
   const answer = (status: number, body: unknown) => ({ status, headers: new Headers(), text: JSON.stringify(body), json: body });
   test.each([
     [402, { detail: 'Insufficient balance to deploy this pod' }, 'PROVIDER_BALANCE_LOW'],
+    [400, { detail: 'You must have at least $5 in your account to create a network volume' }, 'PROVIDER_BALANCE_LOW'],
     [400, { detail: 'There are no instances currently available for this configuration' }, 'PROVIDER_NO_CAPACITY'],
     [429, { detail: 'Too many requests' }, 'PROVIDER_QUOTA'],
     [409, { detail: 'Pod limit reached for your account tier' }, 'PROVIDER_QUOTA'],

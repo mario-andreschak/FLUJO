@@ -1,4 +1,4 @@
-import type { FleetCostHint, FleetMachineSize, FleetMachineState, FleetPowerMode, FleetProviderMachineRef, FleetSizePreset } from '@/shared/types/fleet';
+import type { FleetCostHint, FleetMachineSize, FleetMachineState, FleetPowerMode, FleetProblem, FleetProviderMachineRef, FleetSizePreset } from '@/shared/types/fleet';
 import { FleetError, isFleetError } from '../errors';
 import { HOURS_PER_MONTH, type FleetProviderAdapter, type ProviderAccount, type ProviderCallOptions, type ProviderChange, type ProviderCreateSpec, type ProviderMachine, type ProviderRuntime, type ProviderStatus } from './types';
 import { providerHttp, providerWords, waitFor, type ProviderHttpResponse } from './request';
@@ -21,6 +21,8 @@ const CONSOLE_BILLING = 'https://console.runpod.io/user/billing';
 const VOLUME_GB = 10;
 const VOLUME_USD_PER_GB_MONTH = 0.07;
 const LOW_BALANCE_USD = 1;
+/** RunPod makes a network volume only with at least this much in the account (its own rule, December 2026). */
+const VOLUME_MIN_BALANCE_USD = 5;
 const DATA_PATH = '/workspace';
 
 /** Data centers that can hold network volumes (RunPod's `dataCenters { storageSupport }`, December 2026). */
@@ -99,7 +101,7 @@ export function runpodProblem(response: ProviderHttpResponse, doing: string): Fl
       detail: words, action: 'Copy the key again from runpod.io → Settings → API Keys, or create a new one.', href: CONSOLE_KEYS,
     });
   }
-  if (response.status === 402 || (/insufficient (balance|funds)|balance/.test(lower) && response.status !== 403)) {
+  if (response.status === 402 || (/insufficient (balance|funds)|balance|at least \$\d+ in your account/.test(lower) && response.status !== 403)) {
     return FleetError.of('PROVIDER_BALANCE_LOW', `RunPod has too little balance to ${doing}.`, {
       detail: words, action: 'Add credit on RunPod\'s billing page, then try again.', href: CONSOLE_BILLING,
     });
@@ -340,6 +342,21 @@ async function readSse(response: Response, maxLines: number, windowMs: number): 
   return lines.slice(-maxLines);
 }
 
+function balanceProblem(balanceUsd: number | undefined): FleetProblem | undefined {
+  if (balanceUsd === undefined) return undefined;
+  if (balanceUsd < LOW_BALANCE_USD) {
+    return FleetError.of('PROVIDER_BALANCE_LOW', `Your RunPod balance is $${balanceUsd.toFixed(2)}. Machines stop when it runs out.`, {
+      action: 'Add credit on RunPod\'s billing page.', href: CONSOLE_BILLING,
+    }).problem;
+  }
+  if (balanceUsd < VOLUME_MIN_BALANCE_USD) {
+    return FleetError.of('PROVIDER_BALANCE_LOW', `Your RunPod balance is $${balanceUsd.toFixed(2)}. RunPod makes the data volume of a new machine only with at least $${VOLUME_MIN_BALANCE_USD} in the account.`, {
+      action: `Add credit on RunPod's billing page to reach $${VOLUME_MIN_BALANCE_USD} before you make a machine. Machines you already have keep working.`, href: CONSOLE_BILLING,
+    }).problem;
+  }
+  return undefined;
+}
+
 export const runpodAdapter: FleetProviderAdapter = {
   provider: 'runpod',
   bootTimeoutMs: 8 * 60_000,
@@ -377,11 +394,7 @@ export const runpodAdapter: FleetProviderAdapter = {
     return {
       identity,
       balanceUsd: roundedBalance,
-      problem: roundedBalance !== undefined && roundedBalance < LOW_BALANCE_USD
-        ? FleetError.of('PROVIDER_BALANCE_LOW', `Your RunPod balance is $${roundedBalance.toFixed(2)}. Machines stop when it runs out.`, {
-          action: 'Add credit on RunPod\'s billing page.', href: CONSOLE_BILLING,
-        }).problem
-        : undefined,
+      problem: balanceProblem(roundedBalance),
     };
   },
 

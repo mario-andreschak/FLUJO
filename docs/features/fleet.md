@@ -271,7 +271,11 @@ reached the account is saved as `unchecked` with the problem. Checks:
 - RunPod: the key must create pods, secrets and network volumes (a read-only
   key is refused with how to make a Read/Write key); identity and balance come
   from `myself { email clientBalance }`; under $1 a `PROVIDER_BALANCE_LOW`
-  warning links the billing page.
+  warning links the billing page. Under $5 the same warning says that RunPod
+  makes the data volume of a new machine only with at least $5 in the
+  account (RunPod answers "You must have at least $5 in your account to
+  create a network volume"); a creation refused that way ends as
+  `PROVIDER_BALANCE_LOW` and removes the pod it made.
 - Modal: `TokenInfoGet` names the workspace; a token ID and secret that do not
   belong together are refused.
 - Fly: `GET /v1/tokens/current`; a deploy token limited to apps is refused,
