@@ -1,0 +1,365 @@
+import type {
+  FleetControlState, FleetCostHint, FleetEvent, FleetLinkRecord, FleetLocalDescription, FleetMachineControl, FleetMachineState,
+  FleetMachineView, FleetOverview, FleetProblem, FleetProviderAccountView, FleetProviderMachineRef, FleetRemoteResources,
+  FleetResourceCounts, FleetSwarmSummary, SignedFleetMachineCard,
+} from '@/shared/types/fleet';
+import { createLogger } from '@/utils/logger';
+import { getCurrentWorkspace } from '@/utils/workspace';
+import { listAccountViews } from './accounts';
+import { lastIncomingFleetCallAt } from './activity';
+import { fleetJson, fleetReachability } from './client';
+import { FleetError, problemFrom } from './errors';
+import { recentFleetEvents, recordFleetEvent } from './events';
+import { fingerprint, getThisMachine, isValidCard } from './identity';
+import { listLinks, updateLink } from './links';
+import { describeManaged } from './machines';
+import { listFleetSwarms } from './swarms';
+
+const log = createLogger('backend/services/fleet/overview');
+
+/** Path every machine answers with its own description (scope `read`). */
+export const DESCRIBE_PATH = '/api/fleet/local/describe';
+const DESCRIBE_TIMEOUT_MS = 10_000;
+const DESCRIBE_CACHE_MS = 30_000;
+const LOCAL_CACHE_MS = 15_000;
+const TOOL_COUNT_TIMEOUT_MS = 3_000;
+const MAX_CHATS = 200;
+const ACTIVE_CHAT = new Set(['running', 'awaiting_tool_approval', 'paused_debug']);
+const ASLEEP: ReadonlySet<FleetMachineState> = new Set(['sleeping', 'stopping', 'deleting', 'creating', 'failed', 'offline']);
+
+interface CachedDescription {
+  at: number;
+  value?: FleetLocalDescription;
+  problem?: FleetProblem;
+}
+
+interface OverviewGlobals {
+  peers: Map<string, CachedDescription>;
+  inflight: Map<string, Promise<CachedDescription>>;
+  local: Map<string, { at: number; value: Promise<FleetLocalDescription> }>;
+}
+
+const globals = globalThis as typeof globalThis & { __flujoFleetOverview?: OverviewGlobals };
+const shared = (): OverviewGlobals => (globals.__flujoFleetOverview ??= { peers: new Map(), inflight: new Map(), local: new Map() });
+
+/** Forgets cached descriptions (tests, and after a link changes). */
+export function forgetFleetDescriptions(machineId?: string): void {
+  const state = shared();
+  if (machineId) state.peers.delete(machineId);
+  else { state.peers.clear(); state.local.clear(); }
+}
+
+function partProblem(part: string, error: unknown): FleetProblem {
+  const problem = problemFrom(error);
+  return { ...problem, message: `The ${part} could not be read.`, detail: problem.detail ?? problem.message };
+}
+
+async function withTimeout<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(FleetError.of('PEER_TIMEOUT', `${what} took too long.`)), ms);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function readModels(): Promise<FleetRemoteResources['models']> {
+  const { loadStoredModels } = await import('@/backend/services/model/storedModels');
+  const { models } = await loadStoredModels();
+  return models.map(model => ({ id: model.id, name: model.displayName || model.name, ...(model.provider ? { provider: model.provider } : {}) }));
+}
+
+async function readAgents(): Promise<FleetRemoteResources['agents']> {
+  const { flowService } = await import('@/backend/services/flow');
+  return (await flowService.loadFlows()).map(flow => ({ id: flow.id, name: flow.name }));
+}
+
+async function readTools(problems: FleetProblem[]): Promise<FleetRemoteResources['tools']> {
+  const { mcpService } = await import('@/backend/services/mcp');
+  const configs = await mcpService.loadServerConfigs();
+  if (!Array.isArray(configs)) throw FleetError.of('INTERNAL', 'The tool servers could not be read.', { detail: configs.error });
+  return Promise.all(configs.map(async config => {
+    if (config.disabled) return { name: config.name, tools: 0, status: 'disabled' };
+    const { status } = await mcpService.getServerStatus(config.name);
+    if (status !== 'connected') return { name: config.name, tools: 0, status };
+    try {
+      const listed = await withTimeout(mcpService.listServerTools(config.name), TOOL_COUNT_TIMEOUT_MS, `Listing the tools of ${config.name}`);
+      if (listed.error) problems.push(partProblem(`tool list of ${config.name}`, new Error(listed.error)));
+      return { name: config.name, tools: listed.tools.length, status };
+    } catch (error) {
+      problems.push(partProblem(`tool list of ${config.name}`, error));
+      return { name: config.name, tools: 0, status };
+    }
+  }));
+}
+
+async function readChats(): Promise<{ chats: FleetRemoteResources['chats']; total: number; running: number }> {
+  const [{ listConversationSummaries }, { getConversationStates }] = await Promise.all([
+    import('@/backend/execution/flow/conversationSummaryStore'),
+    import('@/backend/execution/flow/conversationStateRegistry'),
+  ]);
+  const live = getConversationStates();
+  const summaries = (await listConversationSummaries()).filter(summary => !summary.personaOwned && !summary.executionExtensionOwned);
+  const isRunning = (id: string, status?: string) => Boolean(status && ACTIVE_CHAT.has(status) && ACTIVE_CHAT.has(live.get(id)?.status ?? ''));
+  const sorted = [...summaries].sort((a, b) => b.updatedAt - a.updatedAt);
+  return {
+    total: summaries.length,
+    running: summaries.filter(summary => isRunning(summary.id, summary.status)).length,
+    chats: sorted.slice(0, MAX_CHATS).map(summary => ({
+      id: summary.id,
+      title: summary.title,
+      updatedAt: new Date(summary.updatedAt).toISOString(),
+      ...(isRunning(summary.id, summary.status) ? { running: true } : {}),
+    })),
+  };
+}
+
+async function readPersonas(): Promise<FleetRemoteResources['personas']> {
+  const { listPersonas } = await import('@/backend/services/enduringAgents/store');
+  return (await listPersonas()).map(persona => ({ id: persona.id, name: persona.name }));
+}
+
+async function part<T>(name: string, read: () => Promise<T>, empty: T, problems: FleetProblem[]): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    log.warn(`Fleet: the ${name} could not be read for the machine description`, error);
+    problems.push(partProblem(name, error));
+    return empty;
+  }
+}
+
+async function buildLocalDescription(): Promise<FleetLocalDescription> {
+  const problems: FleetProblem[] = [];
+  const [signed, models, agents, tools, chats, personas, swarms] = await Promise.all([
+    getThisMachine(),
+    part('models', readModels, [], problems),
+    part('agents', readAgents, [], problems),
+    part('tool servers', () => readTools(problems), [], problems),
+    part('chats', readChats, { chats: [], total: 0, running: 0 }, problems),
+    part('personas', readPersonas, [], problems),
+    part('swarms', listFleetSwarms, [], problems),
+  ]);
+  const counts: FleetResourceCounts = {
+    models: models.length, agents: agents.length, tools: tools.length, chats: chats.total, runningChats: chats.running,
+    personas: personas.length, swarms: swarms.length,
+  };
+  const lastCall = lastIncomingFleetCallAt();
+  return {
+    ...signed,
+    counts,
+    resources: { models, agents, tools, chats: chats.chats, personas },
+    swarms,
+    ...(lastCall ? { lastFleetCallAt: new Date(lastCall).toISOString() } : {}),
+    ...(problems.length ? { problems } : {}),
+  };
+}
+
+/**
+ * This machine's own description, for `GET /api/fleet/local/describe` and the Fleet page. Reads the workspace the
+ * route selected; kept 15 seconds so linked machines polling it cost little.
+ */
+export async function describeThisMachine(): Promise<FleetLocalDescription> {
+  const workspace = getCurrentWorkspace();
+  const cache = shared().local;
+  const now = Date.now();
+  const hit = cache.get(workspace);
+  if (hit && now - hit.at < LOCAL_CACHE_MS) return hit.value;
+  const value = buildLocalDescription();
+  cache.set(workspace, { at: now, value });
+  value.catch(() => { if (cache.get(workspace)?.value === value) cache.delete(workspace); });
+  return value;
+}
+
+/** Keeps the stored card fresh (name, addresses, version) when the peer's own signed card says something newer. */
+async function refreshCard(link: FleetLinkRecord, signed: SignedFleetMachineCard): Promise<void> {
+  const card = signed.card;
+  if (!isValidCard(card, signed.signature) || card.machineId !== link.machineId || card.publicKey !== link.card.publicKey) return;
+  if (Date.parse(card.issuedAt) <= Date.parse(link.card.issuedAt) || JSON.stringify(card) === JSON.stringify(link.card)) return;
+  await updateLink(link.machineId, current => ({ ...current, card })).catch(error => log.warn(`Could not keep the card of ${link.machineId}`, error));
+}
+
+/** The peer's description, at most every 30 seconds; never wakes a machine (status read). */
+async function describePeer(link: FleetLinkRecord, force = false): Promise<CachedDescription> {
+  const state = shared();
+  const cached = state.peers.get(link.machineId);
+  if (!force && cached && Date.now() - cached.at < DESCRIBE_CACHE_MS) return cached;
+  const running = state.inflight.get(link.machineId);
+  if (running) return running;
+  const work = (async (): Promise<CachedDescription> => {
+    try {
+      const value = await fleetJson<FleetLocalDescription>(link.machineId, DESCRIBE_PATH, {
+        background: true, timeoutMs: DESCRIBE_TIMEOUT_MS, signal: AbortSignal.timeout(DESCRIBE_TIMEOUT_MS + 2_000),
+      });
+      await refreshCard(link, value);
+      return { at: Date.now(), value };
+    } catch (error) {
+      return { at: Date.now(), value: cached?.value, problem: problemFrom(error) };
+    }
+  })();
+  state.inflight.set(link.machineId, work);
+  try {
+    const result = await work;
+    state.peers.set(link.machineId, result);
+    return result;
+  } finally {
+    state.inflight.delete(link.machineId);
+  }
+}
+
+/** What a linked machine offers (names only), read through the link now. Wakes a sleeping machine. */
+export async function remoteResources(machineId: string): Promise<FleetRemoteResources> {
+  const value = await fleetJson<FleetLocalDescription>(machineId, DESCRIBE_PATH, { timeoutMs: DESCRIBE_TIMEOUT_MS * 3 });
+  shared().peers.set(machineId, { at: Date.now(), value });
+  return value.resources;
+}
+
+/** The managed machine without its provider-side resource names (kept for cleanup, not shown). */
+function managedView(ref: FleetProviderMachineRef): Omit<FleetProviderMachineRef, 'resources'> {
+  return {
+    provider: ref.provider, accountId: ref.accountId, providerMachineId: ref.providerMachineId, size: ref.size, power: ref.power,
+    idleMinutes: ref.idleMinutes, image: ref.image, createdAt: ref.createdAt,
+    ...(ref.region ? { region: ref.region } : {}), ...(ref.url ? { url: ref.url } : {}),
+  };
+}
+
+const yes: FleetControlState = { available: true };
+const no = (why: string): FleetControlState => ({ available: false, why });
+
+function controlsFor(link: FleetLinkRecord, state: FleetMachineState): Record<FleetMachineControl, FleetControlState> {
+  const managed = Boolean(link.managed);
+  const notManaged = no('Fleet did not create this machine, so it cannot switch it on or off, resize or delete it. Do that where it runs.');
+  const reachable = state === 'online';
+  const canWake = managed && ASLEEP.has(state) && state !== 'deleting' && state !== 'creating';
+  return {
+    open: !link.scopesHeld.includes('impersonate')
+      ? no('That machine does not let this one open it. On that machine, allow "impersonate" for this one in Fleet.')
+      : reachable || managed ? yes : no('That machine cannot be reached right now.'),
+    wake: !managed ? notManaged : canWake ? yes : no('It is already awake.'),
+    sleep: !managed ? notManaged : state === 'online' ? yes : no('It is not running right now.'),
+    restart: !managed ? notManaged : state === 'online' || state === 'failed' ? yes : no('It is not running right now.'),
+    resize: !managed ? notManaged : yes,
+    'set-power': !managed ? notManaged : yes,
+    copy: link.scopesHeld.includes('manage') || link.scopesHeld.includes('logins')
+      ? (reachable || managed ? yes : no('That machine cannot be reached right now.'))
+      : no('That machine does not accept copies from this one. On that machine, allow "manage" or "logins" for this one in Fleet.'),
+    rename: yes,
+    unlink: yes,
+    delete: !managed ? notManaged : yes,
+  };
+}
+
+const THIS_MACHINE_CONTROLS: Record<FleetMachineControl, FleetControlState> = {
+  open: no('This is the FLUJO you are using.'),
+  wake: no('This machine is running.'),
+  sleep: no('This is the FLUJO you are using.'),
+  restart: no('This is the FLUJO you are using.'),
+  resize: no('This is the FLUJO you are using.'),
+  'set-power': no('This is the FLUJO you are using.'),
+  copy: no('This is the FLUJO you are using.'),
+  rename: yes,
+  unlink: no('This is the FLUJO you are using.'),
+  delete: no('This is the FLUJO you are using.'),
+};
+
+/** The view of one linked machine; `describe` reads the peer (cached), unless the machine is known to be asleep. */
+export async function machineView(link: FleetLinkRecord, myPublicKey: string, options: { force?: boolean } = {}): Promise<FleetMachineView> {
+  let managedState: FleetMachineState | undefined;
+  let cost: FleetCostHint | undefined;
+  let problem: FleetProblem | undefined;
+  if (link.managed) {
+    try {
+      const described = await describeManaged(link);
+      managedState = described.state;
+      cost = described.cost;
+    } catch (error) {
+      problem = problemFrom(error);
+    }
+  }
+  const skipPeer = managedState !== undefined && ASLEEP.has(managedState);
+  const peer = skipPeer ? undefined : await describePeer(link, options.force);
+  const description = peer?.value;
+  const state: FleetMachineState = peer && !peer.problem
+    ? 'online'
+    : managedState ?? (peer?.problem && ['PEER_UNREACHABLE', 'PEER_TIMEOUT'].includes(peer.problem.code) ? 'offline' : 'unknown');
+  problem ??= peer?.problem;
+  const reach = fleetReachability(link);
+  return {
+    machineId: link.machineId,
+    name: link.localName || link.card.name,
+    kind: link.card.kind,
+    isThis: false,
+    state,
+    route: reach.route,
+    flujoVersion: link.card.flujoVersion,
+    platform: link.card.platform,
+    ...(reach.lastSeenAt ? { lastSeenAt: reach.lastSeenAt } : {}),
+    scopesGranted: link.scopesGranted,
+    scopesHeld: link.scopesHeld,
+    ...(link.managed ? { managed: managedView(link.managed) } : {}),
+    ...(cost ? { cost } : {}),
+    ...(description ? { resources: description.counts } : {}),
+    swarms: description?.swarms ?? [],
+    controls: controlsFor(link, state),
+    ...(problem ? { problem } : {}),
+    fingerprint: fingerprint(myPublicKey, link.card.publicKey),
+  };
+}
+
+function thisMachineView(local: FleetLocalDescription): FleetMachineView {
+  return {
+    machineId: local.card.machineId,
+    name: local.card.name,
+    kind: local.card.kind,
+    isThis: true,
+    state: 'online',
+    route: 'local',
+    flujoVersion: local.card.flujoVersion,
+    platform: local.card.platform,
+    lastSeenAt: new Date().toISOString(),
+    scopesGranted: [],
+    scopesHeld: [],
+    resources: local.counts,
+    swarms: local.swarms,
+    controls: THIS_MACHINE_CONTROLS,
+    ...(local.problems?.length ? { problem: local.problems[0] } : {}),
+    fingerprint: fingerprint(local.card.publicKey),
+  };
+}
+
+async function accountViews(): Promise<FleetProviderAccountView[]> {
+  try {
+    return await listAccountViews();
+  } catch (error) {
+    const problem = problemFrom(error);
+    log.warn('Fleet: the provider accounts could not be read', error);
+    recordFleetEvent({ kind: 'problem', text: `Provider accounts: ${problem.message}`, problem });
+    return [];
+  }
+}
+
+/** Everything the Fleet page shows. Peers are read in parallel, each bounded to 10 seconds and cached 30. */
+export async function getFleetOverview(options: { force?: boolean } = {}): Promise<FleetOverview> {
+  const local = await describeThisMachine();
+  const links = await listLinks();
+  const [machines, accounts] = await Promise.all([
+    Promise.all(links.map(link => machineView(link, local.card.publicKey, options))),
+    accountViews(),
+  ]);
+  const swarms: FleetSwarmSummary[] = [...local.swarms];
+  const seen = new Set(swarms.map(swarm => `${swarm.machineId}:${swarm.swarmId}`));
+  for (const machine of machines) {
+    for (const swarm of machine.swarms) {
+      const key = `${swarm.machineId}:${swarm.swarmId}`;
+      if (!seen.has(key)) { seen.add(key); swarms.push(swarm); }
+    }
+  }
+  const events: FleetEvent[] = recentFleetEvents(100);
+  return { thisMachine: thisMachineView(local), machines, accounts, swarms, events };
+}
