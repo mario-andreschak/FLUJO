@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-// Real check of the routes between machines (#1894): starts two throwaway FLUJOs from this checkout, lets FLUJOs on
-// the home network reach B, links A with B using only B's home-network address, sends a signed call and a streamed
-// chat answer, then (with --cloudflared) opens a Cloudflare quick tunnel on B, closes the home-network door, and
-// checks that A finds B through the tunnel: a signed call, a fleet event stream and a chat stream. Prints one line
-// per check and exits 1 when any check fails. Both FLUJOs (and cloudflared with them) are stopped and their
+// Real check of the routes between machines (#1894): starts two throwaway FLUJOs from this checkout without
+// FLUJO_FLEET_PUBLIC_URL. With default settings B's invite carries no address and A is told to turn on the
+// home-network setting on B; once B lets FLUJOs on the home network reach it, B's plain invite carries a
+// home-network address of a real adapter and A links with it. Then a signed call, a streamed chat answer, a copy
+// without keys over the home network and a copy with keys refused there; with --cloudflared, B opens a Cloudflare
+// quick tunnel and closes the home-network door, and A finds B through the tunnel: a signed call, the copy with keys,
+// a fleet event stream and a chat stream. Prints one line per check and exits 1 when any check fails. Both FLUJOs (and cloudflared with them) are stopped and their
 // temporary folders removed at the end, whatever happened.
 //
 //   node scripts/fleet-routes-check.mjs [--mode start|dev] [--cloudflared <path>] [--proof-dir <folder>]
@@ -21,6 +23,15 @@ const OWNER_WRITE = { 'content-type': 'application/json', 'x-flujo-owner-action'
 const STUB_MODEL = 'routes-check-stub';
 const STUB_PIECES = 5;
 const STUB_GAP_MS = 1_500;
+const COPY_MODEL = 'routes-check-copy';
+/** Switches that only reach this computer's own virtual machines, as listener.ts leaves them out. */
+const INTERNAL_SWITCH = /^vEthernet \((?:Default Switch|WSL\b.*)\)$|^(?:docker\d*|br-[0-9a-f]+|virbr\d+|veth\w*|vboxnet\d+|vmnet\d+)$|VirtualBox Host-Only|VMware Network Adapter/i;
+
+/** The name of the network adapter of this computer that holds the host of `address`. */
+function adapterOf(address) {
+  const host = new URL(address).hostname;
+  return Object.entries(os.networkInterfaces()).find(([, entries]) => (entries ?? []).some((entry) => entry.address === host))?.[0] ?? 'unknown';
+}
 
 function option(name, fallback) {
   const index = process.argv.indexOf(`--${name}`);
@@ -273,12 +284,28 @@ async function chatThroughView(view, label) {
   return { status: answer.status, content, firsts: firsts.slice(1), spreadMs: spread, headAfterMs: answer.headAfterMs, pieces: answer.pieces.length };
 }
 
+/** A copy of A's model to B, with or without its key. */
+function copyModel(a, idB, withSecrets) {
+  return call(a.port, `/api/fleet/machines/${idB}/copy`, {
+    method: 'POST', headers: OWNER_WRITE, body: JSON.stringify({ items: [{ kind: 'model', id: COPY_MODEL }], withSecrets }), timeoutMs: 180_000,
+  });
+}
+
 async function steps(a, b, cardA, cardB, stub) {
   check('both FLUJOs have their own machine', cardA.machineId !== cardB.machineId);
   check('B starts with no address of its own', (cardB.addresses ?? []).length === 0, (cardB.addresses ?? []).join(', '));
 
+  const bare = await call(b.port, '/api/fleet/invites', { method: 'POST', headers: OWNER_WRITE, body: '{}' });
+  check('with default settings B\'s invite says it carries no address', bare.status === 201 && bare.json?.inviteLink && !bare.json.address,
+    `${bare.status} address ${bare.json?.address ?? 'none'}`);
+  const refusedLink = await call(a.port, '/api/fleet/links', { method: 'POST', headers: OWNER_WRITE, body: JSON.stringify({ invite: bare.json?.inviteLink, name: 'machine B' }) });
+  const refusedProblem = refusedLink.json?.problem;
+  check('A cannot link with it and is told to turn on the home-network setting on B, then make a new invite',
+    refusedLink.status >= 400 && refusedProblem?.code === 'PEER_UNREACHABLE' && /"Let FLUJOs on my network reach this one"/.test(refusedProblem?.action ?? '')
+      && /new invite/.test(refusedProblem?.action ?? ''), `${refusedLink.status} ${refusedProblem?.action ?? refusedLink.text.slice(0, 300)}`);
+
   const network = await call(b.port, '/api/fleet/reach', { method: 'PATCH', headers: OWNER_WRITE, body: JSON.stringify({ network: true }) });
-  const lan = network.json?.addresses?.find((entry) => entry.kind === 'network')?.address;
+  let lan = network.json?.addresses?.find((entry) => entry.kind === 'network')?.address;
   if (!check('B lets FLUJOs on the home network reach it', network.status === 200 && network.json?.listener?.state === 'on' && lan,
     `${network.status} listener ${network.json?.listener?.state} on port ${network.json?.listener?.port}, ${lan ?? 'no home-network address'}`)) {
     note(network.text.slice(0, 500));
@@ -295,8 +322,20 @@ async function steps(a, b, cardA, cardB, stub) {
   check('the home-network door refuses everything but fleet calls', refusedUi.status === 404 && refusedApi.status === 404,
     `/ ${refusedUi.status}, /api/fleet ${refusedApi.status}`);
 
-  const invite = await call(b.port, '/api/fleet/invites', { method: 'POST', headers: OWNER_WRITE, body: JSON.stringify({ address: lan }) });
-  if (!check('B creates an invite naming only its home-network address', invite.status === 201 && invite.json?.inviteLink, `${invite.status} ${invite.text.slice(0, 200)}`)) return;
+  const offered = (network.json?.addresses ?? []).filter((entry) => entry.kind === 'network').map((entry) => entry.address);
+  note(`B's home-network addresses: ${offered.map((address) => `${address} (${adapterOf(address)})`).join(', ')}`);
+  const realAdapters = Object.keys(os.networkInterfaces()).some((name) => !INTERNAL_SWITCH.test(name) && (os.networkInterfaces()[name] ?? [])
+    .some((entry) => (entry.family === 'IPv4' || entry.family === 4) && !entry.internal && /^(10|172|192)\./.test(entry.address)));
+  check('B offers no address of a switch that only reaches this computer\'s own virtual machines',
+    !realAdapters || offered.every((address) => !INTERNAL_SWITCH.test(adapterOf(address))), offered.map(adapterOf).join(', '));
+
+  const invite = await call(b.port, '/api/fleet/invites', { method: 'POST', headers: OWNER_WRITE, body: '{}' });
+  const carried = invite.json?.address;
+  if (!check('B\'s invite with default settings now carries a home-network address (no FLUJO_FLEET_PUBLIC_URL)',
+    invite.status === 201 && invite.json?.inviteLink && /^http:\/\/(10|172|192)\./.test(carried ?? ''),
+    `${invite.status} ${carried ? `${carried} (${adapterOf(carried)})` : invite.text.slice(0, 200)}`)) return;
+  check('the invite names a real adapter first', !realAdapters || !INTERNAL_SWITCH.test(adapterOf(carried)), adapterOf(carried));
+  lan = carried;
   const linked = await call(a.port, '/api/fleet/links', { method: 'POST', headers: OWNER_WRITE, body: JSON.stringify({ invite: invite.json.inviteLink, name: 'machine B' }) });
   if (!check('A links with B over the home network', linked.status === 201 && linked.json?.link?.machineId === cardB.machineId, `${linked.status} ${linked.text.slice(0, 300)}`)) return;
   const linkAddresses = [linked.json.link.address, ...(linked.json.link.card?.addresses ?? [])].filter(Boolean);
@@ -316,6 +355,21 @@ async function steps(a, b, cardA, cardB, stub) {
   check('a chat answer streams from B over the home network, piece by piece',
     chatLan.status === 200 && chatLan.content.includes(`piece ${STUB_PIECES}`) && chatLan.spreadMs >= (STUB_PIECES - 2) * STUB_GAP_MS,
     `first pieces at ${chatLan.firsts.join(', ')} ms`);
+
+  const copyModelMade = await call(a.port, '/api/model', { method: 'POST', headers: OWNER_WRITE, body: JSON.stringify({
+    id: COPY_MODEL, name: COPY_MODEL, displayName: 'Routes check copy', provider: 'openai', adapter: 'openai',
+    ApiKey: 'stand-in-key-not-a-secret', baseUrl: stub.url,
+  }) });
+  check('A gets a model with a key to copy', copyModelMade.status === 201, `${copyModelMade.status} ${copyModelMade.text.slice(0, 160)}`);
+  const plainCopy = await copyModel(a, cardB.machineId, false);
+  const plainResult = plainCopy.json?.results?.[0];
+  check('A copies the model without its key to B over the home network', plainCopy.status === 200 && plainResult?.ok === true,
+    `${plainCopy.status} ${plainResult?.ok ? `left out: ${plainResult.leftOut?.join(', ')}` : JSON.stringify(plainResult?.problem ?? plainCopy.text.slice(0, 300))}`);
+  const keyedCopy = await copyModel(a, cardB.machineId, true);
+  const keyedResult = keyedCopy.json?.results?.[0];
+  check('the copy with its key is refused over the home network, saying how to get an encrypted route',
+    keyedResult?.ok === false && /encrypted route/.test(keyedResult.problem?.message ?? '') && /Tailscale or a Cloudflare tunnel/.test(keyedResult.problem?.action ?? ''),
+    `${keyedCopy.status} ${keyedResult?.problem?.message ?? keyedCopy.text.slice(0, 300)}`);
 
   if (!cloudflared) {
     note('No --cloudflared given: the Cloudflare tunnel part was not checked.');
@@ -354,6 +408,10 @@ async function steps(a, b, cardA, cardB, stub) {
   const reached = throughTunnel.status === 200 ? { value: throughTunnel, ms: 0 } : await waitFor('a signed call through the tunnel', readB, (answer) => answer?.status === 200, 180_000);
   check('a signed call reaches B through the tunnel', reached.value?.status === 200, throughTunnel.status === 200 ? 'on the first try'
     : `after ${Math.round(reached.ms / 1000)} s more; the first try answered ${throughTunnel.status} ${throughTunnel.json?.problem?.detail ?? throughTunnel.text.slice(0, 300)}`);
+  const tunnelCopy = await copyModel(a, cardB.machineId, true);
+  const tunnelResult = tunnelCopy.json?.results?.[0];
+  check('the copy with its key goes through the tunnel, which is encrypted', tunnelCopy.status === 200 && tunnelResult?.ok === true,
+    `${tunnelCopy.status} ${tunnelResult?.ok ? tunnelResult.name : JSON.stringify(tunnelResult?.problem ?? tunnelCopy.text.slice(0, 300))}`);
 
   const forgot = await waitFor('A dropping B\'s home-network address', cardOnA,
     (addresses) => Array.isArray(addresses) && addresses.includes(tunnelAddress) && !addresses.includes(lan), 240_000);
