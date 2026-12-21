@@ -466,6 +466,27 @@ describe('machines being built', () => {
   });
 });
 
+describe('a machine that failed to be built', () => {
+  it('can be taken off the list and the map from its panel', async () => {
+    showPage({ buildingFailed: true });
+    fireEvent.click(await waitFor(() => within(tree()).getByRole('button', { name: 'Modal helper' })));
+    const panel = await screen.findByTestId('fleet-building-panel');
+    expect(within(panel).getByText(t('fleet.panel.buildFailed', { provider: 'Modal' }))).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole('button', { name: t('fleet.panel.removeFailedBuild') }));
+    await waitFor(() => expect(writes('/api/fleet/machines')).toEqual([expect.objectContaining({ method: 'DELETE', body: { creationId: fixture.building.creationId }, ownerHeader: true })]));
+    await waitFor(() => expect(screen.queryByTestId('fleet-building-panel')).toBeNull());
+    expect(within(tree()).queryByRole('button', { name: 'Modal helper' })).toBeNull();
+    expect(await screen.findByText(t('fleet.panel.failedBuildRemoved', { name: 'Modal helper' }))).toBeInTheDocument();
+  });
+
+  it('offers no removal while the machine is still being built', async () => {
+    showPage({ building: true });
+    fireEvent.click(await waitFor(() => within(tree()).getByRole('button', { name: 'Modal helper' })));
+    const panel = await screen.findByTestId('fleet-building-panel');
+    expect(within(panel).queryByRole('button', { name: t('fleet.panel.removeFailedBuild') })).toBeNull();
+  });
+});
+
 describe('in another language', () => {
   it('shows problems and activity in Spanish, with the server\'s own words behind "Show details"', async () => {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'es');

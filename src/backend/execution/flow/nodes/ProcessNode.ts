@@ -2029,9 +2029,13 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     // Graceful landing (issue #253): record the effective agentic-turn cap this
     // node resolved so runFlow's request/response tool loop can enforce it and
     // land with a forced text summary once the budget is spent.
-    if (execResult.success && typeof execResult.effectiveMaxTurns === 'number' && node_params?.id) {
-      sharedState.turnBudgets = sharedState.turnBudgets ?? {};
-      sharedState.turnBudgets[node_params.id] = execResult.effectiveMaxTurns;
+    if (execResult.success && node_params?.id) {
+      if (typeof execResult.effectiveMaxTurns === 'number') {
+        sharedState.turnBudgets = sharedState.turnBudgets ?? {};
+        sharedState.turnBudgets[node_params.id] = execResult.effectiveMaxTurns;
+      } else if (sharedState.turnBudgets) {
+        delete sharedState.turnBudgets[node_params.id];
+      }
     }
 
     // Tier 2c (named variables): capture this node's final output into the

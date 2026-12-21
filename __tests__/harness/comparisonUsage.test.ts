@@ -273,13 +273,13 @@ describe('comparisons measure score and cost', () => {
     expect(done.summary[0].costPerPassed).toBeNull();
   });
 
-  it('allows a call budget up to the turn budget, not only 40', async () => {
+  it('allows any positive call budget, as a step has no round limit of its own', async () => {
     stepFlow('assistant', 'unbilled');
     script.unbilled = [{ say: 'Fine.' }];
     const id = randomUUID();
-    const tooMany = await post({ id, input: { name: 'Test', variants: [{ flowId: 'assistant' }], cases: [{ input: 'Hi' }], maxModelCallsPerCase: 256 } });
-    expect(tooMany.status).toBe(400);
-    const done = await compare({ variants: [{ flowId: 'assistant' }], cases: [{ input: 'Hi' }], maxModelCallsPerCase: 255 });
+    const none = await post({ id, input: { name: 'Test', variants: [{ flowId: 'assistant' }], cases: [{ input: 'Hi' }], maxModelCallsPerCase: 0 } });
+    expect(none.status).toBe(400);
+    const done = await compare({ variants: [{ flowId: 'assistant' }], cases: [{ input: 'Hi' }], maxModelCallsPerCase: 5_000 });
     expect(done.results[0].status).toBe('passed');
   });
 });

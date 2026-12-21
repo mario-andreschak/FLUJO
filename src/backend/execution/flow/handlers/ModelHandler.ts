@@ -284,10 +284,7 @@ export class ModelHandler {
       !wireMessages &&
       (modelAdapter === 'codex-cli' || modelAdapter === 'antigravity-cli' || modelAdapter === 'claude-cli');
 
-    // Resolve the effective agentic-turn cap. Precedence: per-node override →
-    // bound-model setting → system default (50). This replaces the former
-    // hard-coded 30 that ProcessNode passed straight through as maxTurns and
-    // caused long agentic runs (Claude subscription) to abort mid-execution (#48).
+    // The step's or the model's tool-round limit; none when neither sets one.
     const effectiveMaxTurns = resolveEffectiveMaxTurns(maxTurns, modelMaxTurns);
 
     // Resolve the effective per-completion output-token cap (#189). Precedence:

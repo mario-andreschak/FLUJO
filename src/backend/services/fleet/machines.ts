@@ -83,6 +83,8 @@ interface CreationRecord {
   problem?: FleetProblem;
   /** While `cleaning-up`: why the machine is removed. `problem` adds what keeps the removal waiting. */
   reason?: FleetProblem;
+  /** The person removed this creation from the Fleet page after it stopped; the record stays until it is pruned. */
+  dismissedAt?: string;
   startedAt: string;
   updatedAt: string;
 }
@@ -324,8 +326,15 @@ export async function linkNewMachine(request: Parameters<typeof linkWithInvite>[
         continue;
       }
       const tail = await outputTail(logs);
+      const detail = [problem.detail, tail].filter(Boolean).join('\n');
+      if (problem.code === 'INVITE_INVALID') {
+        throw FleetError.of('MACHINE_BOOT_FAILED', 'The new machine never accepted the join code it was started with.', {
+          detail: [problem.message, detail].filter(Boolean).join('\n'),
+          action: 'Make the machine again. If it fails again, update FLUJO here or pick another region.',
+        });
+      }
       if (!tail) throw error;
-      throw new FleetError({ ...problem, detail: [problem.detail, tail].filter(Boolean).join('\n') });
+      throw new FleetError({ ...problem, detail });
     }
   }
 }
@@ -602,7 +611,23 @@ function creationView(record: CreationRecord): FleetMachineCreationView {
 
 export async function listCreations(): Promise<FleetMachineCreationView[]> {
   const journal = await readJournal();
-  return journal.creations.map(creationView).sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+  return journal.creations.filter((record) => !record.dismissedAt).map(creationView).sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+}
+
+/**
+ * Takes a creation that stopped off the Fleet page for good. One still being made is refused; one whose removal at the
+ * provider is still being tried again keeps being tried, out of sight. A creation that is already gone counts as removed.
+ */
+export async function dismissCreation(creationId: string): Promise<void> {
+  await updateFleetFile(JOURNAL, checkJournal, emptyJournal, (file) => {
+    const current = file.creations.find((record) => record.creationId === creationId);
+    if (!current || current.dismissedAt) return { value: file, result: undefined };
+    if (current.state === 'running') {
+      throw FleetError.of('MACHINE_BUSY', `"${current.name}" is still being made.`, { action: 'Wait until it is ready or has failed, then remove it.' });
+    }
+    const dismissed: CreationRecord = { ...current, dismissedAt: new Date().toISOString() };
+    return { value: { ...file, creations: file.creations.map((record) => (record === current ? dismissed : record)) }, result: undefined };
+  });
 }
 
 export async function machinesInfo(): Promise<FleetMachinesInfo> {

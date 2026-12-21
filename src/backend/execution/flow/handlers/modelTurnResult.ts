@@ -29,7 +29,7 @@ export type ModelTurnContext = {
   emit?: EmitFn;
   /** Live-only drafts; any not confirmed by a durable message are retracted. */
   liveMessageIds: ReadonlySet<string>;
-  effectiveMaxTurns: number;
+  effectiveMaxTurns: number | undefined;
 };
 
 /**
