@@ -372,7 +372,13 @@ version older or newer still renders.
   test and camera move is a pure function in `layout.ts`. Beside it, a list of
   machines, swarms and agents (buttons with the plain names) mirrors the map
   for screen readers, keyboards and the test driver.
+- Names on the map never cover each other or a machine: a name that would
+  loses its second line, then waits until you zoom in. This machine and the
+  one you picked always keep theirs.
 - With nothing linked yet the page opens on three choices: invite a machine,
   link another FLUJO, start a cloud FLUJO.
+- `node scripts/fleet-ui-screens.mjs --base <url> --out <folder>` photographs
+  every state of the page on a throwaway FLUJO, with each fleet route answered
+  from `__tests__/fixtures/fleet/`.
 - Opening a team on this machine uses the team view from #1889 through
   `Fleet/teamView.ts`; until that view exists, "Open team" opens its chat.
