@@ -60,6 +60,8 @@ export interface PackagedModel {
   reasoningSchema?: string;
   temperature?: string;
   reasoningEffort?: string;
+  reasoningEffortOptions?: string[];
+  reasoningEffortWire?: 'reasoning_effort' | 'chat_template_kwargs' | 'both';
   thinkingLevel?: string;
   thinkingBudget?: number;
   serviceTier?: string;

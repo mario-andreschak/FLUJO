@@ -239,6 +239,35 @@ function unwrapProtectedFetchError(error: unknown): never {
   throw error;
 }
 
+/**
+ * Attach OpenAI-compatible reasoning effort fields to a Chat Completions body (#1796).
+ * Defaults to top-level `reasoning_effort`; vLLM / template-driven servers can
+ * choose `chat_template_kwargs` or `both` per model.
+ */
+export function applyOpenAiReasoningEffort(
+  target: object,
+  model: Pick<Model, 'provider' | 'reasoningEffort' | 'reasoningEffortWire'>,
+  disableReasoningForRecovery?: boolean,
+): void {
+  if (disableReasoningForRecovery && model.provider === 'openrouter') {
+    Object.assign(target, { reasoning: { enabled: false } });
+    return;
+  }
+  const effort = typeof model.reasoningEffort === 'string' ? model.reasoningEffort.trim() : '';
+  if (!effort) return;
+  const wire = model.reasoningEffortWire ?? 'reasoning_effort';
+  if (wire === 'reasoning_effort' || wire === 'both') {
+    Object.assign(target, { reasoning_effort: effort });
+  }
+  if (wire === 'chat_template_kwargs' || wire === 'both') {
+    const existingRaw = propertyOf(target, 'chat_template_kwargs');
+    const existing = existingRaw && typeof existingRaw === 'object' && !Array.isArray(existingRaw)
+      ? (existingRaw as Record<string, unknown>)
+      : {};
+    Object.assign(target, { chat_template_kwargs: { ...existing, reasoning_effort: effort } });
+  }
+}
+
 function applyRequestedOutputModalities(
   body: object,
   outputModalities?: string[],
@@ -380,12 +409,11 @@ export class OpenAiAdapter implements CompletionAdapter {
         json_schema: { name: 'flujo_output', strict: true, schema: input.outputSchema } },
         ...(model.provider === 'openrouter' ? { provider: { require_parameters: true } } : {}) } : {}),
     };
-    if (input.disableReasoningForRecovery && model.provider === 'openrouter') {
-      Object.assign(requestParams, { reasoning: { enabled: false } });
-    } else if (model.reasoningEffort) {
-      requestParams.reasoning_effort =
-        model.reasoningEffort as 'low' | 'medium' | 'high';
-    }
+    applyOpenAiReasoningEffort(
+      requestParams,
+      model,
+      input.disableReasoningForRecovery,
+    );
     // Only send a cap when one was resolved; omitting it preserves the previous
     // "no max_tokens" default behavior.
     if (typeof maxTokens === 'number') {
@@ -550,14 +578,14 @@ export class OpenAiAdapter implements CompletionAdapter {
       ...(outputSchema ? { response_format: { type: 'json_schema' as const,
         json_schema: { name: 'flujo_output', strict: true, schema: outputSchema } },
         ...(model.provider === 'openrouter' ? { provider: { require_parameters: true } } : {}) } : {}),
-      ...(disableReasoningForRecovery && model.provider === 'openrouter'
-        ? { reasoning: { enabled: false } }
-        : model.reasoningEffort
-        ? { reasoning_effort: model.reasoningEffort as 'low' | 'medium' | 'high' }
-        : {}),
       ...(typeof maxTokens === 'number' ? { max_tokens: maxTokens } : {}),
       ...(providerTools?.length ? { tools: providerTools } : {}),
     };
+    applyOpenAiReasoningEffort(
+      requestParams,
+      model,
+      disableReasoningForRecovery,
+    );
     applyRequestedOutputModalities(requestParams, model.outputModalities);
     const endpoint = endpointKey(model.provider, model.baseUrl);
     const sendCacheKey =

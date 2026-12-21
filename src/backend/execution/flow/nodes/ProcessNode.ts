@@ -41,6 +41,7 @@ import { buildSubflowCommunicationTools } from '../subflowCommunication';
 import { flowService } from '@/backend/services/flow/index';
 import { modelService } from '@/backend/services/model';
 import { replaceResponsesSession } from '@/backend/services/model/adapters/responsesSessionState';
+import { getModelConfigurationCapabilities } from '@/shared/types/model/provider';
 import { admitCatalogModel, assertCatalogAdmissionCurrent, assertModelCatalogLeaseOwned, withModelCatalogLease, type ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
 import { isOwnerCredentialBoundModel, validateOwnerCredentialBinding } from '@/shared/types/model';
 import { FlowNode } from '@/shared/types/flow';
@@ -443,6 +444,23 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     };
     // A policy is recorded by the members it actually tries, which are not known yet.
     if (!admission.model.fallbackPolicy) recordModelUsed(boundModel);
+    const nodeReasoningEffort = typeof node_params?.properties?.reasoningEffort === 'string'
+      ? node_params.properties.reasoningEffort.trim()
+      : '';
+    if (nodeReasoningEffort && !admission.model.fallbackPolicy) {
+      const caps = getModelConfigurationCapabilities(
+        admission.model.provider,
+        admission.model.adapter,
+        admission.model.name,
+        admission.model.reasoningEffortOptions,
+      );
+      if (!caps.effortLevels?.includes(nodeReasoningEffort)) {
+        const allowed = caps.effortLevels?.length ? ` (allowed: ${caps.effortLevels.join(', ')})` : '';
+        throw new Error(
+          `Process node "${node_params?.label || nodeId || 'Process'}" sets reasoningEffort "${nodeReasoningEffort}", which is not supported by model "${admission.model.displayName || admission.model.name}"${allowed}.`,
+        );
+      }
+    }
     const excludeModelPrompt = node_params?.properties?.excludeModelPrompt || false;
     const excludeStartNodePrompt = node_params?.properties?.excludeStartNodePrompt || false;
     const excludeSystemPrompt = node_params?.properties?.excludeSystemPrompt || false;
@@ -1510,7 +1528,13 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
             // lets the adapter apply its own default when both are unset.
             maxTokens: node_params?.properties?.maxTokens,
             temperatureOverride: prepResult.temperatureOverride,
-            modelOverrides: prepResult.modelOverrides,
+            modelOverrides: (() => {
+              const nodeEffort = typeof node_params?.properties?.reasoningEffort === 'string'
+                ? node_params.properties.reasoningEffort.trim()
+                : '';
+              if (!nodeEffort) return prepResult.modelOverrides;
+              return { reasoningEffort: nodeEffort, ...(prepResult.modelOverrides ?? {}) };
+            })(),
             // Thread the existing Process-node summarizing-compaction settings;
             // ModelHandler previously resolved them with `undefined` (#356).
             compactionMode: node_params?.properties?.compactionMode,

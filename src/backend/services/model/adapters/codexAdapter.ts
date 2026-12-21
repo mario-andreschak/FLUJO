@@ -1044,13 +1044,13 @@ export class CodexAdapter implements CompletionAdapter {
         ...(Object.keys(config).length > 0 ? { config } : {}),
       });
 
+      const codexEffort = model.reasoningEffort
+        && ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(model.reasoningEffort)
+        ? (model.reasoningEffort as 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra')
+        : undefined;
       const threadOptions = {
         model: model.name,
-        ...(model.reasoningEffort
-          ? {
-              modelReasoningEffort: model.reasoningEffort,
-            }
-          : {}),
+        ...(codexEffort ? { modelReasoningEffort: codexEffort } : {}),
         workingDirectory: runtime.workingDirectory,
         skipGitRepoCheck: true,
         approvalPolicy: 'never',

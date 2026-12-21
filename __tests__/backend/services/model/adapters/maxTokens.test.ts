@@ -314,6 +314,9 @@ describe('FLUJO\'s own calls on the side leave room for thinking (#1701)', () =>
   test('a model that does not think keeps the room of its answer, and a small window is not spent on output', () => {
     expect(internalOutputCap({ provider: 'ollama', name: 'qwen2.5:7b' }, 400)).toBe(400);
     expect(internalOutputCap({ provider: 'openai', adapter: 'openai', name: 'gpt-4.1' }, 4000)).toBe(4000);
+    expect(internalOutputCap({ provider: 'ollama', name: 'gemma-4', reasoningEffort: 'off' }, 400)).toBe(400);
+    expect(internalOutputCap({ provider: 'ollama', name: 'gemma-4', reasoningEffort: 'none' }, 400)).toBe(400);
+    expect(internalOutputCap({ provider: 'ollama', name: 'gemma-4', reasoningEffort: 'high' }, 400)).toBe(32_000);
     expect(internalOutputCap({ ...opus, contextWindow: 40_000 }, 400)).toBe(10_000);
     expect(internalOutputCap({ ...opus, contextWindow: 8_000 }, 4000)).toBe(4000);
   });

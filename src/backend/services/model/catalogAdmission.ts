@@ -7,7 +7,7 @@ import {
 } from '@/backend/services/enduringAgents/runtimeLock';
 import { ExecutionExtensionError } from '@/backend/execution/extensions';
 import { hasOwnerBoundFallbackMember, materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
-import type { Model } from '@/shared/types/model';
+import { isOwnerCredentialBoundModel, type Model } from '@/shared/types/model';
 import { resolveModelGuidance, type ResolvedGuidance } from '@/shared/types/model/guidance';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { StorageKey } from '@/shared/types/storage';
@@ -81,8 +81,36 @@ export function isIndependentAddition(model: Model, catalog: readonly Model[]): 
   });
 }
 
+/**
+ * Strip live-editable reasoning effort settings from a non-owner-bound,
+ * non-policy model so updating effort settings (#1796) does not invalidate
+ * running chats or require every chat to be idle.
+ */
+function withoutLiveEffortSettings(model: Model): Model {
+  if (isOwnerCredentialBoundModel(model) || model.fallbackPolicy) return model;
+  const copy: Model = { ...model };
+  delete copy.reasoningEffort;
+  delete copy.reasoningEffortOptions;
+  delete copy.reasoningEffortWire;
+  return copy;
+}
+
+/**
+ * Whether updating `existing` to `next` changes only reasoning effort settings
+ * (`reasoningEffort`, `reasoningEffortOptions`, `reasoningEffortWire`) on a
+ * non-owner-bound, non-policy model (#1796). Such an edit cannot change
+ * credentials, endpoints, routing, or names, so it can save under the short
+ * admission lock and take effect on the next turn without waiting for every
+ * running chat to go idle.
+ */
+export function isReasoningEffortOnlyUpdate(existing: Model, next: Model): boolean {
+  if (isOwnerCredentialBoundModel(existing) || isOwnerCredentialBoundModel(next)) return false;
+  if (existing.fallbackPolicy || next.fallbackPolicy) return false;
+  return JSON.stringify(withoutLiveEffortSettings(existing)) === JSON.stringify(withoutLiveEffortSettings(next));
+}
+
 function catalogGeneration(models: readonly Model[]): string {
-  return createHash('sha256').update(JSON.stringify(models)).digest('hex');
+  return createHash('sha256').update(JSON.stringify(models.map(withoutLiveEffortSettings))).digest('hex');
 }
 
 /** Under a model catalog lease only additions replace the file, each atomically. */
@@ -122,7 +150,7 @@ export async function assertCatalogAdmissionCurrent(admission: ModelCatalogAdmis
   const current = stored && !hasOwnerBoundFallbackMember(stored, models)
     ? materializeFallbackPolicy(stored, models) : null;
   if (!grewOnlyByAdditions(models, admission) || !current
-      || JSON.stringify(current) !== JSON.stringify(admission.model)) {
+      || JSON.stringify(withoutLiveEffortSettings(current)) !== JSON.stringify(withoutLiveEffortSettings(admission.model))) {
     throw new ExecutionExtensionError('execution_model_catalog_changed');
   }
 }

@@ -3,7 +3,22 @@ import { PropertyDefinition } from './types';
 import type { Translator } from '@/frontend/i18n/core';
 
 // Editable per-node properties surfaced in the Process node modal.
-export const getNodeProperties = (t?: Translator): PropertyDefinition[] => [
+export const getNodeProperties = (
+  t?: Translator,
+  effortLevels?: readonly string[],
+  effortLabels?: Record<string, string>,
+): PropertyDefinition[] => [
+  ...(effortLevels?.length ? [{
+    key: 'reasoningEffort',
+    label: t ? t('flows.nodeProperties.reasoningEffort') : 'Reasoning effort (override)',
+    type: 'select' as const,
+    options: [...effortLevels],
+    optionLabels: effortLabels,
+    emptyLabel: t ? t('flows.nodeProperties.inheritModel') : 'Inherit from model',
+    helperText: t
+      ? t('flows.nodeProperties.reasoningEffortHelp')
+      : 'Optional. Replaces the bound model\'s reasoning effort for this node only. Leave empty to inherit the model setting.',
+  }] : []),
   {
     key: 'maxTurns',
     label: t ? t('flows.nodeProperties.maxTurns') : 'Maximum turns (override)',

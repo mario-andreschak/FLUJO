@@ -4,6 +4,7 @@ import {
     ModelAdapter,
     ModelReasoningEffort,
     ModelServiceTier,
+    OpenAiReasoningEffortWire,
 } from './provider';
 
 /**
@@ -65,10 +66,24 @@ export interface Model {
     reasoningSchema?: string;
     temperature?: string;
     /**
-     * Provider-specific reasoning depth. Mapped to OpenAI `reasoning_effort`,
-     * Anthropic/Claude `effort`, or Codex `modelReasoningEffort`.
+     * Provider-specific reasoning depth. Mapped to OpenAI `reasoning_effort`
+     * (and/or `chat_template_kwargs.reasoning_effort` on vLLM), Anthropic/Claude
+     * `effort`, or Codex `modelReasoningEffort`.
      */
     reasoningEffort?: ModelReasoningEffort;
+    /**
+     * Optional per-model allowlist of accepted `reasoningEffort` values for
+     * OpenAI-compatible endpoints (e.g. `['off', 'low', 'high', 'xhigh']`).
+     * When set, the UI offers only these values and save-time validation rejects
+     * anything outside this list (#1796).
+     */
+    reasoningEffortOptions?: string[];
+    /**
+     * Optional per-model wire placement for OpenAI-compatible `reasoningEffort`
+     * (#1796). Defaults to `'reasoning_effort'`; choose `'chat_template_kwargs'`
+     * or `'both'` for vLLM / chat-template servers.
+     */
+    reasoningEffortWire?: OpenAiReasoningEffortWire;
     /** Gemini 3+ qualitative thinking depth. */
     thinkingLevel?: GeminiThinkingLevel;
     /**
