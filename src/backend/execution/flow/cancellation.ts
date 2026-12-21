@@ -2,6 +2,71 @@ import { SharedState } from './types';
 import { MAX_SUBFLOW_DEPTH } from './constants';
 import { workspaceCacheKey } from '@/utils/workspace';
 
+/** Abort reason used when a background child stops making progress (a failure, not a user stop). */
+export const BACKGROUND_CHILD_STALLED_REASON = 'background-child-stalled';
+
+export function isStallAbortSignal(signal: AbortSignal | undefined): boolean {
+  return Boolean(signal?.aborted && signal.reason === BACKGROUND_CHILD_STALLED_REASON);
+}
+
+export function isIntentionalCancellationAbort(signal: AbortSignal | undefined): boolean {
+  return Boolean(signal?.aborted && signal.reason !== BACKGROUND_CHILD_STALLED_REASON);
+}
+
+export interface RunAbortGuard {
+  isAborted(): boolean;
+  wasCancelledByAncestor(): boolean;
+  reconcile(allowStallOverride?: boolean): 'cancelled' | 'stalled' | null;
+}
+
+/**
+ * Coordinates intentional cancellation (user Stop, workflow stop, ancestor
+ * cancellation) separately from background-child stall aborts so stalled
+ * helpers still persist as genuine failures while stopped helpers persist as
+ * cancelled with no spurious provider error.
+ */
+export function createRunAbortGuard(
+  sharedState: SharedState,
+  signal: AbortSignal | undefined,
+  states: ReadonlyMap<string, SharedState>,
+): RunAbortGuard {
+  let cancelledByAncestor = false;
+  const isStalled = (): boolean => isStallAbortSignal(signal);
+  const isCancelled = (): boolean => {
+    if (signal?.aborted) {
+      if (isStalled()) return false;
+      sharedState.isCancelled = true;
+      return true;
+    }
+    if (sharedState.isCancelled) return true;
+    if (isCancelledByAncestry(sharedState.parentRunId, states)) {
+      cancelledByAncestor = true;
+      sharedState.isCancelled = true;
+      return true;
+    }
+    return false;
+  };
+  return {
+    isAborted: () => isCancelled() || isStalled(),
+    wasCancelledByAncestor: () => cancelledByAncestor,
+    reconcile: (allowStallOverride = true) => {
+      if (isCancelled()) {
+        sharedState.status = 'error';
+        sharedState.lastResponse = { success: false, error: 'Execution cancelled by user.' };
+        sharedState.lastError = undefined;
+        return 'cancelled';
+      }
+      if (allowStallOverride && isStalled()) {
+        sharedState.isCancelled = false;
+        sharedState.status = 'error';
+        sharedState.lastResponse = { success: false, error: 'The helper stopped making progress.' };
+        return 'stalled';
+      }
+      return null;
+    },
+  };
+}
+
 /**
  * Run-tree cancellation + deleted-conversation tombstones.
  *

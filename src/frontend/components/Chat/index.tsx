@@ -29,6 +29,7 @@ import { useBatchedCallback, useTimeout } from '@/frontend/hooks/timing';
 import { useKeyChange, useKeyedState } from './hooks/useKeyedState';
 import { readWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import { CONVERSATION_PINS_PREFERENCE } from '@/utils/shared/conversationPins';
+import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import ChatMessages from './ChatMessages';
 import type { CanvasLaunchInfo, PendingElicitation, PendingQuestion } from './ChatMessages';
 import type { HumanTaskAnswerResult } from './HumanTaskCard';
@@ -1337,9 +1338,9 @@ const Chat: React.FC = () => {
       // server so it survives a reload or re-selecting an older errored
       // conversation from the sidebar — previously only a live SSE `error`
       // event ever populated this.
-      if (conversation.status === 'error' && conversation.lastError) {
+      if (conversation.status === 'error' && !isStoppedConversation(conversation) && conversation.lastError) {
         setErrorInfo(conversation.lastError);
-      } else if (conversation.status !== 'error') {
+      } else {
         setErrorInfo(null);
       }
       // Reconcile the sidebar summary with server truth. The backend derives a
@@ -1360,6 +1361,7 @@ const Chat: React.FC = () => {
                 // Status too — without it the sidebar dot for the viewed
                 // conversation stayed stale (e.g. 'running' after completion).
                 status: conversation.status ?? c.status,
+                recovery: conversation.recovery ?? c.recovery,
               }
             : c
         ).sort((a, b) => (b.lastUserMessageAt ?? b.updatedAt) - (a.lastUserMessageAt ?? a.updatedAt))
@@ -2623,6 +2625,22 @@ const Chat: React.FC = () => {
           // server-generated title and sort order show up, without disturbing
           // the current selection or view.
           fetchConversations(undefined, { silent: true });
+        }
+        break;
+      case 'recovery:transition':
+        if (event.conversationId) {
+          const cancelled = event.recovery.classification === 'cancelled';
+          if (cancelled) markConversationStopped(event.conversationId, true);
+          setConversationList(prev => {
+            const idx = prev.findIndex(c => c.id === event.conversationId);
+            if (idx === -1) return prev;
+            const next = [...prev];
+            next[idx] = { ...next[idx], recovery: event.recovery };
+            return next;
+          });
+          setDetailedConversation(prev => (
+            prev?.id === event.conversationId ? { ...prev, recovery: event.recovery } : prev
+          ));
         }
         break;
       case 'recovery:retry':
@@ -5106,14 +5124,19 @@ const Chat: React.FC = () => {
       (!!currentConversationId && runningConvs.has(currentConversationId)) ||
       currentConversationSummary?.status === 'running');
 
-  // The viewed conversation was just Stopped by the user (this session). Its
-  // server status is 'error' with the cancellation message, but we present it
-  // as a neutral "stopped" state rather than a failure. Client-local: on reload
-  // a stopped run reads as a plain error (no dedicated 'cancelled' status).
+  // The viewed conversation was stopped by the user or by its workflow/ancestor.
+  // Its server status stays 'error' for API compatibility while recovery records
+  // classification === 'cancelled'; present it neutrally as "Stopped" rather than
+  // a red failure across reloads, Chain Chat navigation, and stopped helpers.
+  const viewedConversationStatusSource =
+    detailedConversation?.id === currentConversationId
+      ? detailedConversation
+      : currentConversationSummary;
   const viewedConversationStopped =
     !viewedConversationRunning &&
     !!currentConversationId &&
-    stoppedConversationIds.has(currentConversationId);
+    (stoppedConversationIds.has(currentConversationId) ||
+      isStoppedConversation(viewedConversationStatusSource));
   // Drain the queued messages of the VIEWED conversation once it becomes idle
   // and unblocked (issue #177). FIFO, one run at a time: pop the head and push
   // it through the normal send path. Never drains while a run is in flight,
@@ -5130,7 +5153,7 @@ const Chat: React.FC = () => {
     running: runningConvs.has(currentConversationId),
     pendingApproval: !!pendingToolCalls,
     debugPaused: isDebugPaused,
-    hasError: currentConversationSummary?.status === 'error',
+    hasError: currentConversationSummary?.status === 'error' && !viewedConversationStopped,
     stopped: viewedConversationStopped,
   });
   useTimeout(() => {
@@ -5935,7 +5958,7 @@ const Chat: React.FC = () => {
                   running: runningConvs.has(detailedConversation.id),
                   pendingApproval: !!pendingToolCalls,
                   debugPaused: isDebugPaused,
-                  hasError: currentConversationSummary?.status === 'error',
+                  hasError: currentConversationSummary?.status === 'error' && !viewedConversationStopped,
                   stopped: viewedConversationStopped,
                 }))}
               />

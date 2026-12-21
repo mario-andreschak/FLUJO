@@ -8,6 +8,7 @@ import { personaChatRoutingMetadata } from '@/frontend/components/Chat/personaCh
 import type { AskFlujoPageContext, AskFlujoUiAction } from '@/frontend/types/askFlujo';
 import { parseAskFlujoResponse, extractAskFlujoToolActions } from '@/frontend/utils/askFlujoActions';
 import { workspaceLocalStorageKey } from '@/frontend/utils/workspaceSelection';
+import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import type { EyePhase } from './Eyes';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
@@ -98,8 +99,8 @@ export function useAvatarWork({ modelId, context }: { modelId: string | null; co
     const pending = ['running', 'awaiting_tool_approval', 'paused_debug'].includes(canonical.status ?? '');
     setBusy(pending);
     if (!pending) { setActivity(null); awaitingControl.current = false; }
-    setPhase(canonical.status === 'running' ? awaitingControl.current ? 'waiting' : 'thinking' : canonical.status === 'awaiting_tool_approval' || canonical.status === 'paused_debug' ? 'waiting' : canonical.status === 'error' ? 'error' : 'idle');
-    if (canonical.lastError) setError(canonical.lastError.message);
+    setPhase(canonical.status === 'running' ? awaitingControl.current ? 'waiting' : 'thinking' : canonical.status === 'awaiting_tool_approval' || canonical.status === 'paused_debug' ? 'waiting' : canonical.status === 'error' && !isStoppedConversation(canonical) ? 'error' : 'idle');
+    if (canonical.lastError && !isStoppedConversation(canonical)) setError(canonical.lastError.message);
     return canonical;
   }, []);
   const attach = useCallback((id: string, fromSeq = 0) => {

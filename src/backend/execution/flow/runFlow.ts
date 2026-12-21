@@ -52,7 +52,7 @@ import { flowService } from '@/backend/services/flow/index';
 import { releaseUnsavedRunStore, resolveStepToolResults } from './stepToolResults';
 import { StorageKey } from '@/shared/types/storage';
 import { MAX_SUBFLOW_DEPTH } from '@/backend/execution/flow/constants';
-import { isCancelledByAncestry, isConversationDeleted } from '@/backend/execution/flow/cancellation';
+import { createRunAbortGuard, isConversationDeleted } from '@/backend/execution/flow/cancellation';
 import { buildConversationTitle, isDefaultConversationTitle } from '@/utils/shared/conversationTitle';
 import { setElicitationContext, clearElicitationContext } from '@/backend/services/mcp/elicitationContext';
 import { countStepNotice, logLandingMessages, pushStepNotice, turnLimitMessages } from './flujoControlMessage';
@@ -449,7 +449,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   // subflow child has its own SharedState, so the parent's flag only reaches it
   // through the parentRunId chain. Once an ancestor is found cancelled, the flag
   // is copied onto this state so descendants (and later checks) short-circuit.
-  let cancelledByAncestor = false;
   const runtimeAbortSignal = combineAbortSignals(
     input.abortSignal,
     input.executionAuthority?.signal,
@@ -460,19 +459,8 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     writable: true,
     enumerable: false,
   });
-  const runCancelled = (): boolean => {
-    if (runtimeAbortSignal?.aborted) {
-      sharedState.isCancelled = true;
-      return true;
-    }
-    if (sharedState.isCancelled) return true;
-    if (isCancelledByAncestry(sharedState.parentRunId, FlowExecutor.conversationStates)) {
-      cancelledByAncestor = true;
-      sharedState.isCancelled = true;
-      return true;
-    }
-    return false;
-  };
+  const abortGuard = createRunAbortGuard(sharedState, runtimeAbortSignal, FlowExecutor.conversationStates);
+  const runAborted = abortGuard.isAborted;
 
   const processToolCallsRecoverably = async (
     args: Parameters<typeof ModelHandler.processToolCalls>[0],
@@ -579,7 +567,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         conversationId: sharedState.ephemeral ? undefined : sharedState.conversationId,
         runId: logicalRunId,
         node: sharedState.currentNodeId ? { nodeId: sharedState.currentNodeId } : undefined,
-        shouldAbort: runCancelled,
+        shouldAbort: runAborted,
         mcpNodes: sharedState.currentMCPNodes,
       });
       if (!freeResult.success) {
@@ -641,10 +629,9 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         if (passDecision === 'stop') { stopAtRunLimit(sharedState); break; }
         if (passDecision === 'land') { await landAtRunLimit(sharedState); emitNewMessages(); }
 
-        if (runCancelled()) {
-          log.info(`Cancellation flag detected for conv ${effectiveConvId}. Terminating execution.`);
-          sharedState.status = 'error';
-          sharedState.lastResponse = { success: false, error: 'Execution cancelled by user.' };
+        const abortReason = abortGuard.reconcile();
+        if (abortReason) {
+          log.info(`Abort (${abortReason}) detected for conv ${effectiveConvId}. Terminating execution.`);
           currentAction = ERROR_ACTION;
           break;
         }
@@ -754,7 +741,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
             conversationId: sharedState.ephemeral ? undefined : sharedState.conversationId,
             runId: logicalRunId,
             node: sharedState.currentNodeId ? { nodeId: sharedState.currentNodeId } : undefined,
-            shouldAbort: runCancelled,
+            shouldAbort: runAborted,
             mcpNodes: sharedState.currentMCPNodes, // Issue #239: native resource tools
           }, true);
           if (!toolProcessingResult.success) {
@@ -1120,7 +1107,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
           if (await waitForActiveSubflows(sharedState, runtimeAbortSignal)) {
             if (await drainSteering(sharedState, effectiveConvId, emitNewMessages)) continue;
           }
-          if (runCancelled()) break;
+          if (runAborted()) break;
           sharedState.status = 'completed';
           log.info(`Setting conversation status to 'completed' for conv ${effectiveConvId}`);
           break;
@@ -1186,7 +1173,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
                   conversationId: sharedState.ephemeral ? undefined : sharedState.conversationId,
                   runId: logicalRunId,
                   node: sharedState.currentNodeId ? { nodeId: sharedState.currentNodeId } : undefined,
-                  shouldAbort: runCancelled,
+                  shouldAbort: runAborted,
                   mcpNodes: sharedState.currentMCPNodes, // Issue #239: native resource tools
                   unattended: sharedState.unattended, // Issue #258
                 });
@@ -1242,7 +1229,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
                   conversationId: sharedState.ephemeral ? undefined : sharedState.conversationId,
                   runId: logicalRunId,
                   node: sharedState.currentNodeId ? { nodeId: sharedState.currentNodeId } : undefined,
-                  shouldAbort: runCancelled,
+                  shouldAbort: runAborted,
                   mcpNodes: sharedState.currentMCPNodes, // Issue #239: native resource tools
                 });
 
@@ -1624,12 +1611,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   } catch (loopError) {
     sequenceErrorCleanup = true;
     log.error(`Unhandled error during execution loop for conv ${effectiveConvId}`, { loopError });
-    if (currentAction !== ERROR_ACTION && runCancelled()) {
-      // A cancellation can surface as a thrown error (the model-call watch
-      // aborts the in-flight provider request, which throws out of the step).
-      // Report it as the standard cancellation outcome, not a provider failure.
-      sharedState.status = 'error';
-      sharedState.lastResponse = { success: false, error: 'Execution cancelled by user.' };
+    if (abortGuard.reconcile(currentAction !== ERROR_ACTION)) {
       currentAction = ERROR_ACTION;
     }
     if (currentAction !== ERROR_ACTION) {
@@ -1664,10 +1646,11 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   // stop, even when the model's answer won the race.
   // Evaluate cancellation even when the SDK abort became ERROR_ACTION, so its
   // durable recovery record cannot classify an intentional stop as retryable.
-  if (runCancelled() && currentAction !== ERROR_ACTION) {
-    log.info(`Cancellation flag set at run end for conv ${effectiveConvId}; reporting cancelled instead of '${sharedState.status}'.`);
-    sharedState.status = 'error';
-    sharedState.lastResponse = { success: false, error: 'Execution cancelled by user.' };
+  const endAbort = abortGuard.reconcile(currentAction !== ERROR_ACTION);
+  if (endAbort) {
+    if (currentAction !== ERROR_ACTION) {
+      log.info(`Abort (${endAbort}) set at run end for conv ${effectiveConvId}; reporting terminal outcome instead of '${sharedState.status}'.`);
+    }
     currentAction = ERROR_ACTION;
   }
 
@@ -1730,7 +1713,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     if (!ephemeral) await flushConversationLog(effectiveConvId);
   };
   const terminalRecoveryEmit = input.emit ? undefined : publishTerminalEvent;
-  if (finalStatus === 'error' && sharedState.lastError && !errorEventAdmitted) {
+  if (finalStatus === 'error' && sharedState.lastError && !errorEventAdmitted && !sharedState.isCancelled) {
     try {
       await publishTerminalEvent({ type: 'error', message: sharedState.lastError.message, error: sharedState.lastError,
         node: sharedState.currentNodeId ? { nodeId: sharedState.currentNodeId } : undefined });
@@ -1743,8 +1726,8 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     if (sharedState.isCancelled) {
       await commitRecoveryTransition(storageKey, sharedState, 'cancelled', {
         failure: {
-          category: cancelledByAncestor ? 'ancestor_cancelled' : 'user_cancelled',
-          message: cancelledByAncestor
+          category: abortGuard.wasCancelledByAncestor() ? 'ancestor_cancelled' : 'user_cancelled',
+          message: abortGuard.wasCancelledByAncestor()
             ? 'Execution was cancelled because an ancestor run was cancelled.'
             : 'Execution was cancelled by the user.',
           retryable: false,

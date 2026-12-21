@@ -27,6 +27,7 @@ const STATUS_LABELS: Record<ConversationChainNodeStatus, TranslationKey> = {
   awaiting_tool_approval: 'chainChat.statusAwaitingToolApproval',
   paused_debug: 'chainChat.statusPausedDebug',
   completed: 'chainChat.statusCompleted',
+  stopped: 'chainChat.statusStopped',
   error: 'chainChat.statusError',
   capped: 'chainChat.statusCapped',
 };
@@ -36,6 +37,7 @@ const STATUS_TONES: Record<ConversationChainNodeStatus, StatusTone> = {
   awaiting_tool_approval: 'warning',
   paused_debug: 'secondary',
   completed: 'success',
+  stopped: 'default',
   error: 'error',
   capped: 'warning',
 };
@@ -73,7 +75,9 @@ function ChainConversationCardComponent({
   const statusKey = conversation.status ? STATUS_LABELS[conversation.status] : 'chainChat.statusUnknown';
   const statusLabel = t(statusKey);
   const tone: StatusTone = conversation.status ? STATUS_TONES[conversation.status] : 'default';
-  const statusColor = tone === 'default' ? theme.palette.text.disabled : theme.palette[tone].main;
+  const statusColor = tone === 'default'
+    ? (conversation.status === 'stopped' ? theme.palette.text.secondary : theme.palette.text.disabled)
+    : theme.palette[tone].main;
   const preview = conversation.lastMessage;
   const previewText = preview
     ? preview.role === 'tool'
@@ -147,6 +151,7 @@ function ChainConversationCardComponent({
         aria-label={t('chainChat.openConversation', { title })}
         data-testid={`chain-node-${conversation.id}`}
         data-active={conversation.active ? 'true' : 'false'}
+        data-status={conversation.status ?? 'unknown'}
         sx={{
           position: 'relative',
           width: compact ? 214 : 148,

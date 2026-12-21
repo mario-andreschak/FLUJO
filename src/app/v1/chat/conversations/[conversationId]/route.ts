@@ -35,6 +35,7 @@ import { deleteModelTurnArchive } from '@/backend/execution/flow/modelTurnArchiv
 import { markConversationDeleted, unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
 import { deleteCollectionItem } from '@/utils/storage/backend';
 import { reconcileInterruptedRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
+import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { deriveLastErrorFromLastResponse } from '@/backend/execution/flow/normalizeError';
 import {
   deleteConversationSummary,
@@ -265,7 +266,7 @@ async function GET_handler(
         // sidebar. `lastError` is populated for every run started after this
         // change; `deriveLastErrorFromLastResponse` is a read-time fallback for
         // conversations persisted before it existed — no migration needed.
-        ...(sharedState.status === 'error'
+        ...(sharedState.status === 'error' && !isStoppedConversation(sharedState)
           ? { lastError: sharedState.lastError ?? deriveLastErrorFromLastResponse(sharedState.lastResponse) }
           : {}),
       };

@@ -79,6 +79,10 @@ import {
   conversationOriginColor,
   conversationStatusColor,
 } from './conversationCardPalette';
+import {
+  resolveDisplayConversationStatus,
+  type DisplayConversationStatus,
+} from '@/utils/shared/conversationStatus';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { chatService } from '@/frontend/services/chat';
@@ -134,7 +138,7 @@ interface ChatHistoryProps {
 type GroupMode = 'none' | 'date' | 'flow' | 'origin' | 'wave' | 'chain';
 const RECENT_WEEKDAY_MS = 6 * 24 * 60 * 60 * 1000;
 
-type StatusFilter = 'all' | NonNullable<ConversationListItem['status']>;
+type StatusFilter = 'all' | DisplayConversationStatus;
 type DateFilter = 'all' | 'today' | '7d' | '30d';
 type SearchDimension = 'title' | 'content';
 type OriginFilter = 'all' | 'chat' | 'schedule' | 'subflow' | 'meeting';
@@ -167,7 +171,7 @@ const PREF = {
 const MAX_REVEAL_ATTEMPTS = 10;
 const SEARCH_PAGE_SIZE = 50;
 
-const STATUS_OPTIONS: StatusFilter[] = ['all', 'running', 'awaiting_tool_approval', 'paused_debug', 'completed', 'error'];
+const STATUS_OPTIONS: StatusFilter[] = ['all', 'running', 'awaiting_tool_approval', 'paused_debug', 'completed', 'stopped', 'error'];
 const DATE_OPTIONS: DateFilter[] = ['all', 'today', '7d', '30d'];
 const GROUP_OPTIONS: GroupMode[] = ['none', 'date', 'flow', 'origin', 'wave', 'chain'];
 const ORIGIN_FILTER_OPTIONS: OriginFilter[] = ['all', 'chat', 'schedule', 'subflow', 'meeting'];
@@ -418,6 +422,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
     awaiting_tool_approval: t('chat.status.awaiting'),
     paused_debug: t('chat.status.paused'),
     completed: t('chat.status.completed'),
+    stopped: t('chat.status.stopped'),
     capped: t('chat.status.capped'),
     error: t('chat.status.error'),
   })[status];
@@ -458,12 +463,13 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
   );
 
   // Get status description for tooltip
-  const getStatusDescription = (status?: ConversationListItem['status']) => {
+  const getStatusDescription = (status?: DisplayConversationStatus) => {
     switch (status) {
       case 'running': return t('chat.status.processing');
       case 'awaiting_tool_approval': return t('chat.status.waitingTooltip');
       case 'paused_debug': return t('chat.status.pausedTooltip');
       case 'completed': return t('chat.status.completed');
+      case 'stopped': return t('chat.status.stopped');
       case 'capped': return t('chat.status.capped');
       case 'error': return t('chat.status.error');
       default: return '';
@@ -510,7 +516,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
 
     return source
       .filter((c) => {
-        if (statusFilter !== 'all' && c.status !== statusFilter) return false;
+        if (statusFilter !== 'all' && resolveDisplayConversationStatus(c) !== statusFilter) return false;
         if (flowFilter !== 'all' && targetMeta(c).key !== flowFilter) return false;
         if (originFilter !== 'all' && getConversationOrigin(c).key !== originFilter) return false;
         if (dateCutoff && c.updatedAt < dateCutoff) return false;
@@ -793,8 +799,9 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
     const localizedOriginDescription = originDescription(origin.key);
     const OriginIcon = ORIGIN_ICONS[origin.key];
     const originColor = conversationOriginColor(origin.key, muiTheme);
-    const statusColor = conversationStatusColor(conversation.status, muiTheme);
-    const live = conversation.status === 'running' || conversation.status === 'awaiting_tool_approval';
+    const displayStatus = resolveDisplayConversationStatus(conversation);
+    const statusColor = conversationStatusColor(displayStatus, muiTheme);
+    const live = displayStatus === 'running' || displayStatus === 'awaiting_tool_approval';
     const metaTextSx = { display: 'inline-flex', alignItems: 'center', gap: 0.4, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' } as const;
 
     return (
@@ -911,7 +918,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
           aria-label={t('chat.history.openAria', {
             title: conversation.title,
             origin: localizedOriginLabel,
-            status: getStatusDescription(conversation.status) || t('chat.history.unknown'),
+            status: getStatusDescription(displayStatus) || t('chat.history.unknown'),
           })}
           sx={{
             position: 'relative',

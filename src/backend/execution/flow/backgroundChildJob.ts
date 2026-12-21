@@ -4,7 +4,7 @@ import { getTask, patchTask } from '@/backend/services/subflowTasks';
 import { acquireBackgroundPlace, BackgroundPlaceStopped, type BackgroundPlace } from './backgroundPlaces';
 import { startStallWatch } from './stallWatch';
 import { combineAbortSignals } from './combineAbortSignals';
-import { isCancelledByAncestry } from './cancellation';
+import { BACKGROUND_CHILD_STALLED_REASON, isCancelledByAncestry } from './cancellation';
 import { getConversationStates } from './conversationStateRegistry';
 import { publishSubflowCompletion } from './subflowCommunication';
 
@@ -21,7 +21,7 @@ import { publishSubflowCompletion } from './subflowCommunication';
 const log = createLogger('backend/execution/flow/backgroundChildJob');
 
 export const WAITING_FOR_A_PLACE = 'waiting for a free place';
-const STALLED = 'background-child-stalled';
+const STALLED = BACKGROUND_CHILD_STALLED_REASON;
 
 export type BackgroundAttemptResult =
   | { status: 'completed'; outputText?: string }
