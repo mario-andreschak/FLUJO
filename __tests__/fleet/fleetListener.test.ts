@@ -4,6 +4,7 @@ import { gzipSync } from 'node:zlib';
 import { networkAddresses, startProtocolListener, type ProtocolListener } from '@/backend/services/fleet/listener';
 import { PULL_HEADER, PullSessions, pullingFetch } from '@/backend/services/fleet/pull';
 import { PROBLEM_MARK, RPC_MARK } from '@/backend/services/fleet/wire';
+import { waitUntil } from '../helpers/waitFor';
 
 /** A stand-in for this FLUJO's own server: what the listener forwards to. */
 let origin: http.Server;
@@ -178,8 +179,7 @@ describe('reading streams through a tunnel that holds every answer', () => {
     const reader = response.body!.getReader();
     await reader.read();
     await reader.cancel();
-    const deadline = Date.now() + 5000;
-    while (closedEarly === before && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 25));
+    await waitUntil(() => closedEarly > before, { waitingFor: 'this FLUJO to see the answer stopped', timeoutMs: 5_000 });
     expect(closedEarly).toBe(before + 1);
     expect(listener.pulls.size).toBe(0);
     release();

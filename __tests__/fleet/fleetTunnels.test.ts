@@ -127,7 +127,7 @@ describe('Cloudflare tunnel (fake cloudflared)', () => {
   });
 
   it('says how to install cloudflared when it is missing, without downloading it', async () => {
-    expect(await findCloudflared('C:/nowhere/cloudflared.exe', { PATH: '' })).toBeNull();
+    expect(await findCloudflared('C:/nowhere/cloudflared.exe', { ...process.env, PATH: '', FLUJO_CLOUDFLARED: '' })).toBeNull();
     const problem = cloudflaredMissing('C:/nowhere/cloudflared.exe');
     expect(problem).toMatchObject({ code: 'PROGRAM_MISSING', href: expect.stringContaining('developers.cloudflare.com') });
     if (process.platform === 'win32') expect(problem.action).toContain('winget install --id Cloudflare.cloudflared');

@@ -17,6 +17,7 @@ import { forgetVerifiedLocalOrigin } from '@/backend/services/fleet/localOrigin'
 import { handleCard, handlePair, handleRpc } from '@/backend/services/fleet/protocol';
 import { readReach } from '@/backend/services/fleet/reachStore';
 import { carriesSecrets, forgetRouteChecks, routeViews } from '@/backend/services/fleet/routes';
+import { waitUntil } from '../helpers/waitFor';
 import { forgetFleetNonces } from '@/backend/services/fleet/signing';
 import { fleetSavesSettled } from '@/backend/services/fleet/store';
 import { CARD_PATH, PAIR_PATH, RPC_PATH } from '@/backend/services/fleet/wire';
@@ -49,7 +50,8 @@ function notFound(origin: string): never {
   throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(`getaddrinfo ENOTFOUND ${origin}`), { code: 'ENOTFOUND' }) });
 }
 
-const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+// eslint-disable-next-line flujo/no-fixed-sleep-in-tests -- the stand-in network's latency for a slow address is what route ordering is measured against, not a guess at when FLUJO is done
+const latency = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 async function protocolRoute(request: Request): Promise<Response> {
   const url = new URL(request.url);
@@ -106,7 +108,7 @@ const route = (async (input: string | URL | Request, init?: RequestInit) => {
   const target = byOrigin.get(origin);
   if (!target || offline.has(origin)) notFound(origin);
   const delay = slow.get(origin);
-  if (delay) await wait(delay);
+  if (delay) await latency(delay);
   return target.run(() => protocolRoute(request));
 }) as typeof fetch;
 
@@ -231,7 +233,11 @@ describe('route choice', () => {
     await addresses(a, ids.b, ADDRESS.bSlow, [ADDRESS.bFast]);
     await a.run(() => fleetJson(ids.b, '/v1/models'));
     expect(rpcs).toEqual([ADDRESS.bFast]);
-    await new Promise(resolve => setTimeout(resolve, 200));
+    const slowChecked = async () => {
+      const link = await a.run(() => getLink(ids.b));
+      return a.run(() => routeViews(link!)).some(view => view.address === ADDRESS.bSlow && view.state === 'verified');
+    };
+    await waitUntil(slowChecked, { waitingFor: 'the slow address to be checked', timeoutMs: 5_000 });
     await a.run(() => fleetJson(ids.b, '/v1/models'));
     expect(rpcs).toEqual([ADDRESS.bFast, ADDRESS.bFast]);
     expect(checks.get(ADDRESS.bSlow)).toBe(1);
