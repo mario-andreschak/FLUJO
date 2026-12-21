@@ -296,18 +296,36 @@ export function answersWithoutFleet(status: number, body: string): boolean {
   return (status === 404 || status === 405) && body.trim().length > 0;
 }
 
+/** The last lines the machine wrote, for the detail of a problem; reading them never adds a failure of its own. */
+async function outputTail(logs: (() => Promise<string[]>) | undefined): Promise<string> {
+  if (!logs) return '';
+  return logs().then(
+    (lines) => (lines.length ? `Its last output:\n${lines.slice(-15).join('\n')}` : ''),
+    (error: unknown) => `(its output could not be read: ${problemFrom(error).message})`,
+  );
+}
+
+const LINK_AGAIN: ReadonlySet<string> = new Set(['INVITE_INVALID', 'PEER_UNREACHABLE']);
+
 /**
- * A new machine serves its card before its Fleet start has opened the join code it was given, so the first link can
- * arrive too early and find no invite. Linking is tried again until the code had time to open, then the last refusal counts.
+ * A new machine serves its card before its Fleet start has opened the join code it was given, and its provider's proxy
+ * can stop serving it for a moment while it starts, so the first link can find no invite or nobody. Linking is tried
+ * again until the code had time to open; the last refusal counts, with the machine's last output to say why.
  */
-async function linkNewMachine(request: Parameters<typeof linkWithInvite>[0], joinExpiresAt: string, signal: AbortSignal): Promise<FleetLinkRecord> {
+export async function linkNewMachine(request: Parameters<typeof linkWithInvite>[0], joinExpiresAt: string, signal: AbortSignal, logs?: () => Promise<string[]>): Promise<FleetLinkRecord> {
   const deadline = Math.min(Date.now() + JOIN_WAIT_MS, Date.parse(joinExpiresAt) - 60_000);
   for (;;) {
     try {
       return await linkWithInvite(request);
     } catch (error) {
-      if (problemFrom(error).code !== 'INVITE_INVALID' || Date.now() + JOIN_RETRY_MS > deadline) throw error;
-      await waitFor(JOIN_RETRY_MS, signal);
+      const problem = problemFrom(error);
+      if (LINK_AGAIN.has(problem.code) && Date.now() + JOIN_RETRY_MS <= deadline) {
+        await waitFor(JOIN_RETRY_MS, signal);
+        continue;
+      }
+      const tail = await outputTail(logs);
+      if (!tail) throw error;
+      throw new FleetError({ ...problem, detail: [problem.detail, tail].filter(Boolean).join('\n') });
     }
   }
 }
@@ -353,7 +371,7 @@ export async function waitForCard(address: string, timeoutMs: number, options: {
     }
     const elapsed = Date.now() - started;
     if (elapsed > timeoutMs) {
-      const tail = options.logs ? await options.logs().then((lines) => lines.slice(-15).join('\n'), (error: unknown) => `(its output could not be read: ${problemFrom(error).message})`) : '';
+      const tail = await outputTail(options.logs);
       throw FleetError.of('MACHINE_BOOT_FAILED', `The machine did not answer within ${Math.round(timeoutMs / 60_000)} minutes.`, {
         detail: [lastWords, tail].filter(Boolean).join('\n'),
         action: 'Try again. If it happens again, pick a bigger size or another region.',
@@ -487,15 +505,16 @@ async function runCreation(creationId: string, resumed: { ref: FleetProviderMach
     if (!record.machineId) {
       await setStep('boot', 'Waiting for FLUJO to start on the new machine (the first start takes a few minutes).', { ref, address });
       const bootRef = ref;
+      const machineOutput = () => adapter.logs(account as ProviderAccount, bootRef, 40, { signal: AbortSignal.timeout(20_000) });
       const card = await waitForCard(address, Math.min(adapter.bootTimeoutMs, Date.parse(record.joinExpiresAt) - Date.now() - 60_000), {
         signal,
         image: record.image ?? ref.image,
         onWaiting: (minutes) => stepEvent({ creationId }, 'boot', `Still starting (${minutes} min).`),
-        logs: () => adapter.logs(account as ProviderAccount, bootRef, 40, { signal: AbortSignal.timeout(20_000) }),
+        logs: machineOutput,
       });
       await setStep('link', 'Linking the new machine to this FLUJO.');
       const managed: FleetProviderMachineRef = { ...ref, url: address };
-      const link = await linkNewMachine({ invite: buildFleetInviteLink({ address, machineId: card.machineId, code: join }), name: record.name, managed }, record.joinExpiresAt, signal);
+      const link = await linkNewMachine({ invite: buildFleetInviteLink({ address, machineId: card.machineId, code: join }), name: record.name, managed }, record.joinExpiresAt, signal, machineOutput);
       await changeManaged(link.machineId, () => ({ machineId: link.machineId, machineKey: record?.machineKey ?? '', sealedSeal: record?.sealedSeal ?? '', createdAt: new Date().toISOString() }));
       record = await changeCreation(creationId, (value) => ({ ...value, machineId: link.machineId }));
       recordFleetEvent({ kind: 'machine.created', machineId: link.machineId, text: `"${record.name}" was made on ${PROVIDER_NAMES[record.provider]} and linked.` });
