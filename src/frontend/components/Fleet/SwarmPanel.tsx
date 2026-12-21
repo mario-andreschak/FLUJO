@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import {
   Alert, Box, Button, ButtonBase, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, IconButton, LinearProgress, Stack,
   Typography,
@@ -16,9 +16,9 @@ import type { FleetMachineView, FleetProblem, FleetSwarmAction, FleetSwarmSummar
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { isRepeatClick } from '@/frontend/utils/repeatClick';
-import { FLEET_API } from './api';
+import { FLEET_API, made } from './api';
 import FleetProblemAlert from './FleetProblemAlert';
-import { MEMBER_STATE_KEYS, SWARM_KIND_KEYS, swarmState } from './fleetText';
+import { MEMBER_STATE_KEYS, SWARM_KIND_KEYS, roleName, swarmState } from './fleetText';
 import { chatPath, defaultOpenWindow, openMachine, reserveWindow, type OpenWindow } from './openMachine';
 import { loadTeamView, type TeamViewProps } from './teamView';
 import { MEMBER_COLORS, memberTone } from './visuals';
@@ -55,6 +55,7 @@ export default function SwarmPanel({
   const [confirmStop, setConfirmStop] = useState(false);
   const [teamView, setTeamView] = useState<ComponentType<TeamViewProps> | null>(null);
   const [opening, setOpening] = useState(false);
+  const memberId = useId();
   const factory = swarm.kind === 'factory-fleet';
   const here = host.isThis;
   const controllable = here || !factory;
@@ -105,10 +106,17 @@ export default function SwarmPanel({
       return;
     }
     setOpening(true);
-    const view = await loadTeamView().catch(() => null);
-    setOpening(false);
-    if (view) setTeamView(() => view);
-    else if (chat) router.push(chat);
+    try {
+      const view = await loadTeamView();
+      setTeamView(() => view);
+    } catch (error) {
+      setProblem(made('INTERNAL', t('fleet.swarm.teamViewFailed'), {
+        detail: error instanceof Error ? error.message : String(error),
+        action: chat ? t('fleet.swarm.teamViewFailedChat') : t('fleet.swarm.teamViewFailedAction'),
+      }));
+    } finally {
+      setOpening(false);
+    }
   };
 
   const TeamView = teamView;
@@ -136,6 +144,11 @@ export default function SwarmPanel({
       <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', px: 2.25, py: 1.75 }}>
         <Stack spacing={2}>
           {problem && <FleetProblemAlert problem={problem} />}
+          {problem && chat && here && !factory && (
+            <Button size="small" onClick={() => router.push(chat)} sx={{ alignSelf: 'flex-start', textTransform: 'none', fontWeight: 650 }}>
+              {t('fleet.swarm.openChat')}
+            </Button>
+          )}
           <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
             <Button
               variant="contained"
@@ -188,14 +201,17 @@ export default function SwarmPanel({
           <Box>
             <Typography variant="subtitle2" sx={{ fontWeight: 760, mb: 0.75 }}>{tp('fleet.swarm.members', swarm.members.length)}</Typography>
             <Stack spacing={1} component="ul" sx={{ m: 0, p: 0, listStyle: 'none' }} aria-label={t('fleet.swarm.membersLabel')}>
-              {swarm.members.map((member) => {
+              {swarm.members.map((member, index) => {
                 const selected = selectedMember === member.name;
                 const elsewhere = member.machineId && member.machineId !== swarm.machineId ? machineNames.get(member.machineId) ?? member.machineId : null;
+                const ids = { name: `${memberId}-${index}-name`, role: `${memberId}-${index}-role`, state: `${memberId}-${index}-state`, about: `${memberId}-${index}-about`, task: `${memberId}-${index}-task`, error: `${memberId}-${index}-error` };
+                const described = [ids.role, ids.state, ids.about, member.currentTask ? ids.task : null, member.lastError ? ids.error : null].filter(Boolean).join(' ');
                 return (
                   <Box component="li" key={member.name}>
                   <ButtonBase
                     component="div"
-                    aria-label={member.name}
+                    aria-labelledby={ids.name}
+                    aria-describedby={described}
                     aria-current={selected ? 'true' : undefined}
                     onClick={() => onSelectMember(member.name)}
                     sx={{
@@ -211,21 +227,21 @@ export default function SwarmPanel({
                   >
                     <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                       <Box aria-hidden="true" sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: MEMBER_COLORS[member.state], boxShadow: `0 0 10px ${MEMBER_COLORS[member.state]}` }} />
-                      <Typography variant="body2" sx={{ fontWeight: 750, flex: 1, minWidth: 0 }} noWrap>{member.name}</Typography>
-                      <Chip size="small" variant="outlined" label={member.role} />
-                      <Chip size="small" color={memberTone(member.state)} label={t(MEMBER_STATE_KEYS[member.state])} />
+                      <Typography id={ids.name} variant="body2" sx={{ fontWeight: 750, flex: 1, minWidth: 0 }} noWrap>{member.name}</Typography>
+                      <Chip id={ids.role} size="small" variant="outlined" label={roleName(member.role, t)} />
+                      <Chip id={ids.state} size="small" color={memberTone(member.state)} label={t(MEMBER_STATE_KEYS[member.state])} />
                     </Stack>
-                    <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.5 }}>
+                    <Typography id={ids.about} variant="caption" color="text.secondary" component="div" sx={{ mt: 0.5 }}>
                       {[member.model, member.effort ? t('fleet.swarm.effort', { effort: member.effort }) : null, elsewhere ? t('fleet.swarm.runsOn', { name: elsewhere }) : null]
                         .filter(Boolean).join(' · ') || t('fleet.swarm.noModel')}
                     </Typography>
                     {member.currentTask && (
-                      <Typography variant="body2" sx={{ mt: 0.5 }}>
+                      <Typography id={ids.task} variant="body2" sx={{ mt: 0.5 }}>
                         <Box component="span" sx={{ color: 'text.secondary' }}>{t('fleet.swarm.workingOn')} </Box>{member.currentTask}
                       </Typography>
                     )}
                     {member.lastError && (
-                      <Alert severity="error" variant="outlined" sx={{ mt: 0.75, py: 0, borderRadius: 2 }}>{member.lastError}</Alert>
+                      <Alert id={ids.error} severity="error" variant="outlined" sx={{ mt: 0.75, py: 0, borderRadius: 2 }}>{member.lastError}</Alert>
                     )}
                   </ButtonBase>
                   </Box>

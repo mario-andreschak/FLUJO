@@ -8,11 +8,10 @@ import { ThemeProvider, createTheme } from '@mui/material/styles';
 
 const mockPush = jest.fn();
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: mockPush, replace: jest.fn(), back: jest.fn(), prefetch: jest.fn() }) }));
-jest.mock('@/frontend/components/Fleet/teamView', () => ({
-  loadTeamView: async () => function MockTeamDialog({ open, teamId }: { open: boolean; teamId: string }) {
-    return open ? require('react').createElement('div', { role: 'dialog', 'aria-label': `Team ${teamId}` }) : null;
-  },
-}));
+const mockLoadTeamView = jest.fn(async () => function MockTeamDialog({ open, teamId }: { open: boolean; teamId: string }) {
+  return open ? require('react').createElement('div', { role: 'dialog', 'aria-label': `Team ${teamId}` }) : null;
+});
+jest.mock('@/frontend/components/Fleet/teamView', () => ({ loadTeamView: () => mockLoadTeamView() }));
 
 import FleetPage from '@/frontend/components/Fleet';
 import { FLEET_EVENT_NAME } from '@/frontend/components/Fleet/useFleetOverview';
@@ -156,6 +155,31 @@ describe('swarms', () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 
+  it('says when the team view did not load, and offers the team\'s chat instead', async () => {
+    mockPush.mockClear();
+    mockLoadTeamView.mockRejectedValueOnce(new Error('Loading chunk 77 failed.'));
+    showPage();
+    fireEvent.click(await waitFor(() => within(tree()).getByRole('button', { name: 'Website relaunch' })));
+    fireEvent.click(await screen.findByRole('button', { name: t('fleet.swarm.openTeam') }));
+    expect(await screen.findAllByText(t('fleet.swarm.teamViewFailed'))).not.toHaveLength(0);
+    expect(screen.queryByRole('dialog', { name: 'Team team-relaunch' })).toBeNull();
+    expect(mockPush).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: t('fleet.swarm.openChat') }));
+    expect(mockPush).toHaveBeenCalledWith('/chat?conversation=conv-relaunch');
+  });
+
+  it('names each member\'s role in the person\'s language and reads out what the member is doing', async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'de');
+    const de: Translator = (key, values) => translate('de', key, values);
+    showPage();
+    fireEvent.click(await waitFor(() => within(screen.getByRole('navigation', { name: de('fleet.tree.label') })).getByRole('button', { name: 'Website relaunch' })));
+    const panel = await screen.findByRole('region', { name: de('fleet.swarm.panelLabel', { name: 'Website relaunch' }) });
+    const grace = within(panel).getByRole('button', { name: 'Grace' });
+    expect(grace).toHaveAccessibleDescription(expect.stringContaining(de('ultrateam.role.builder')));
+    expect(grace).toHaveAccessibleDescription(expect.stringContaining('Build the pricing table'));
+    expect(within(panel).queryByText('builder')).toBeNull();
+  });
+
   it('controls a team on another machine through that machine, and opens its chat there', async () => {
     showPage();
     fireEvent.click(await waitFor(() => within(tree()).getByRole('button', { name: 'Docs translation' })));
@@ -279,6 +303,18 @@ describe('in another language', () => {
     expect(await screen.findAllByText(runpod?.problem?.message ?? '', { exact: false })).not.toHaveLength(0);
     const feed = screen.getByTestId('fleet-activity');
     expect(feed).toHaveTextContent(es('fleet.activity.swarm', { name: 'Travel laptop' }));
+  });
+});
+
+describe('why a control is off, in the person\'s language', () => {
+  it('words the server\'s reason in German', async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'de');
+    const de: Translator = (key, values) => translate('de', key, values);
+    showPage();
+    fireEvent.click(await waitFor(() => within(screen.getByRole('navigation', { name: de('fleet.tree.label') })).getByRole('button', { name: 'Travel laptop' })));
+    const resize = await screen.findByRole('button', { name: de('fleet.control.resize') });
+    expect(resize).toBeDisabled();
+    expect(resize).toHaveAccessibleDescription(de('fleet.control.why.notManaged'));
   });
 });
 

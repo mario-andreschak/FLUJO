@@ -4,6 +4,8 @@ import React, { useId } from 'react';
 import { Box, Button, CircularProgress, Tooltip, type ButtonProps } from '@mui/material';
 import { visuallyHidden } from '@mui/utils';
 import type { FleetControlState } from '@/shared/types/fleet';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { controlWhy } from './fleetText';
 
 export interface ControlButtonProps extends Omit<ButtonProps, 'disabled'> {
   control: FleetControlState | undefined;
@@ -16,9 +18,10 @@ export interface ControlButtonProps extends Omit<ButtonProps, 'disabled'> {
  * tooltip for the mouse and as the button's description for screen readers.
  */
 export default function ControlButton({ control, busy = false, label, startIcon, sx, ...props }: ControlButtonProps) {
+  const { t } = useI18n();
   const whyId = useId();
   const available = control?.available ?? false;
-  const why = available ? undefined : control?.why;
+  const why = controlWhy(control, t);
   const button = (
     <Button
       {...props}

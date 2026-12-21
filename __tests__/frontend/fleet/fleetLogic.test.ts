@@ -3,7 +3,9 @@ import {
   applyCreationView, applyStepEvent, defaultSize, FALLBACK_SIZES, NO_PROGRESS, sameSize, stepStatuses,
 } from '@/frontend/components/Fleet/cloudSteps';
 import { fingerprintWords } from '@/frontend/components/Fleet/FingerprintWords';
-import { formatCost, formatSize, kindName, machineSubtitle, powerText, PROVIDER_NAMES, relativeTime, swarmState } from '@/frontend/components/Fleet/fleetText';
+import {
+  controlWhy, formatCost, formatSize, kindName, machineSubtitle, powerText, PROVIDER_NAMES, relativeTime, roleName, swarmState,
+} from '@/frontend/components/Fleet/fleetText';
 import { countdownText } from '@/frontend/components/Fleet/InvitePane';
 import { mergeEvents, parseFleetEvent, reconnectDelayMs } from '@/frontend/components/Fleet/useFleetOverview';
 import { translate, type Translator } from '@/frontend/i18n/core';
@@ -128,6 +130,19 @@ describe('words on the page', () => {
       t('fleet.cost.perHour', { amount: '$0.19' }), t('fleet.cost.sleepingPerMonth', { amount: '$0.40' }), 'Storage is billed.',
     ]);
     expect(formatCost(undefined, t, money)).toEqual([]);
+    const coded = { perHourUsd: 0.4, note: 'Up to $0.4 an hour.', notes: [{ code: 'busy-up-to' as const, usd: 0.4 }, { code: 'asleep-free' as const }] };
+    expect(formatCost(coded, t, money)).toEqual([
+      t('fleet.cost.perHour', { amount: '$0.40' }), `${t('fleet.cost.note.busyUpTo', { amount: '$0.40' })} ${t('fleet.cost.note.asleepFree')}`,
+    ]);
+    const de: typeof t = (key, values) => translate('de', key, values);
+    expect(formatCost(coded, de, money)[1]).not.toContain('Up to');
+    const newer = { note: 'Server words.', notes: [{ code: 'from-a-newer-server' as never }] };
+    expect(formatCost(newer, t, money)).toEqual(['Server words.']);
+    expect(roleName('builder', de)).toBe(de('ultrateam.role.builder'));
+    expect(roleName('operator', de)).toBe('operator');
+    expect(controlWhy({ available: false, why: 'English words', reason: 'fixed-disk' }, de)).toBe(de('fleet.control.why.fixedDisk'));
+    expect(controlWhy({ available: false, why: 'English words' }, de)).toBe('English words');
+    expect(controlWhy({ available: true }, de)).toBeUndefined();
     const modal = fixture.overview.machines.find((machine) => machine.machineId === IDS.modal);
     expect(modal && powerText(modal, t)).toBe(t('fleet.power.sleepsAfter', { minutes: 15 }));
     expect(powerText({ managed: undefined }, t)).toBeNull();

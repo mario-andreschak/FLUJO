@@ -49,7 +49,7 @@ function controls(overrides: Partial<Record<FleetMachineControl, FleetControlSta
   return { ...all, ...overrides };
 }
 
-const notManaged = { available: false, why: 'This machine was started by hand, so FLUJO can’t change its size or power.' };
+const notManaged: FleetControlState = { available: false, why: 'This machine was started by hand, so FLUJO can’t change its size or power.', reason: 'not-managed' };
 
 function base64Url(text: string): string {
   return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');

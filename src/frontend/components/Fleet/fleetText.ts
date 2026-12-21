@@ -1,5 +1,8 @@
 import type {
+  FleetControlReason,
+  FleetControlState,
   FleetCostHint,
+  FleetCostNoteCode,
   FleetEvent,
   FleetMachineControl,
   FleetMachineKind,
@@ -133,6 +136,45 @@ export const CONTROL_KEYS: Record<FleetMachineControl, TranslationKey> = {
   delete: 'fleet.control.delete',
 };
 
+export const CONTROL_REASON_KEYS: Record<FleetControlReason, TranslationKey> = {
+  'not-managed': 'fleet.control.why.notManaged',
+  'no-impersonate': 'fleet.control.why.noImpersonate',
+  unreachable: 'fleet.control.why.unreachable',
+  awake: 'fleet.control.why.awake',
+  'not-running': 'fleet.control.why.notRunning',
+  'no-copy-scope': 'fleet.control.why.noCopyScope',
+  'this-flujo': 'fleet.control.why.thisFlujo',
+  'fixed-disk': 'fleet.control.why.fixedDisk',
+};
+
+/** Why a control is off: in the person's language when the server named the reason, else in the server's words. */
+export function controlWhy(control: FleetControlState | undefined, t: T): string | undefined {
+  if (!control || control.available) return undefined;
+  const key = control.reason ? CONTROL_REASON_KEYS[control.reason] : undefined;
+  return key ? t(key) : control.why;
+}
+
+/** A team member's role in the person's language; roles this page does not know are shown as they are. */
+export function roleName(role: string, t: T): string {
+  const known: Record<string, TranslationKey> = { lead: 'ultrateam.role.lead', builder: 'ultrateam.role.builder', reviewer: 'ultrateam.role.reviewer' };
+  return Object.hasOwn(known, role) ? t(known[role]) : role;
+}
+
+const COST_NOTE_KEYS: Record<FleetCostNoteCode, TranslationKey> = {
+  'runs-here': 'fleet.cost.note.runsHere',
+  'plus-gpu': 'fleet.cost.note.plusGpu',
+  'busy-up-to': 'fleet.cost.note.busyUpTo',
+  'month-mostly-idle': 'fleet.cost.note.monthMostlyIdle',
+  'month-always-on': 'fleet.cost.note.monthAlwaysOn',
+  'plus-volume': 'fleet.cost.note.plusVolume',
+  'asleep-free': 'fleet.cost.note.asleepFree',
+  'sleeps-itself': 'fleet.cost.note.sleepsItself',
+  'asleep-volume': 'fleet.cost.note.asleepVolume',
+  'asleep-disk-double': 'fleet.cost.note.asleepDiskDouble',
+  'gpu-price-later': 'fleet.cost.note.gpuPriceLater',
+  'exact-rate-later': 'fleet.cost.note.exactRateLater',
+};
+
 /** "5 minutes ago", "just now", in the person's language. */
 export function relativeTime(iso: string | undefined, languageTag: string, t: T, now = Date.now()): string {
   if (!iso) return t('fleet.time.never');
@@ -166,7 +208,14 @@ export function formatCost(cost: FleetCostHint | undefined, t: T, formatMoney: (
   const lines: string[] = [];
   if (typeof cost.perHourUsd === 'number') lines.push(t('fleet.cost.perHour', { amount: formatMoney(cost.perHourUsd) }));
   if (typeof cost.sleepingPerMonthUsd === 'number') lines.push(t('fleet.cost.sleepingPerMonth', { amount: formatMoney(cost.sleepingPerMonthUsd) }));
-  if (cost.note) lines.push(cost.note);
+  const notes = cost.notes ?? [];
+  if (notes.length > 0 && notes.every((note) => Object.hasOwn(COST_NOTE_KEYS, note.code))) {
+    lines.push(notes.map((note) => t(COST_NOTE_KEYS[note.code], {
+      amount: note.usd === undefined ? '' : formatMoney(note.usd), gb: note.gb ?? '', gpu: note.gpu ?? '',
+    })).join(' '));
+  } else if (cost.note) {
+    lines.push(cost.note);
+  }
   return lines;
 }
 
