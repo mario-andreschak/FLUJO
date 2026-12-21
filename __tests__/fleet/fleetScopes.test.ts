@@ -54,6 +54,7 @@ describe('fleet scopes', () => {
     ['POST', '/api/fleet/receive', 'manage'],
     ['POST', '/api/fleet/logins/codex', 'logins'],
     ['GET', '/api/fleet/offers', 'read'],
+    ['POST', '/api/fleet/swarms/acme-fleet/action', 'operate'],
     ['GET', '/api/fleet/local/describe', 'read'],
     ['POST', '/api/ultrateam', 'operate'],
     ['GET', '/api/ultrateam/team-abc-0123abcd', 'read'],

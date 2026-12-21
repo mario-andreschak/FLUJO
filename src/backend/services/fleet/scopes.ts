@@ -45,8 +45,9 @@ export const FLEET_SCOPE_RULES: readonly FleetScopeRule[] = Object.freeze([
   // tools: tool servers through the MCP proxy and the flows server
   { methods: '*', pattern: '/mcp-proxy/**', scope: 'tools' },
   { methods: '*', pattern: '/mcp-flows/**', scope: 'tools' },
-  // operate: swarms (reading them is `read` above)
+  // operate: swarms (reading them is `read` above), and the FACTORY fleets the machine shows on its Fleet map
   { methods: WRITES, pattern: '/api/ultrateam/**', scope: 'operate' },
+  { methods: ['POST'], pattern: '/api/fleet/swarms/*/action', scope: 'operate' },
   // logins: stored keys and the environment that holds them, and fresh Codex logins sent back home
   { methods: '*', pattern: '/api/env', scope: 'logins' },
   { methods: ['POST'], pattern: '/api/fleet/logins/codex', scope: 'logins' },

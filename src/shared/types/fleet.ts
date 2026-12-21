@@ -71,6 +71,7 @@ export type FleetErrorCode =
   | 'PROVIDER_REFUSED'
   | 'DOCKER_NOT_RUNNING'
   | 'MACHINE_NOT_FOUND'
+  | 'SWARM_NOT_FOUND'
   | 'MACHINE_BOOT_FAILED'
   | 'MACHINE_BUSY'
   | 'COPY_PARTIAL'
@@ -653,6 +654,20 @@ export type FleetSwarmAction = 'pause' | 'resume' | 'stop';
 export interface FleetSwarmActionRequest {
   machineId: string;
   action: FleetSwarmAction;
+  /** The workspace of an Ultrateam (`FleetSwarmSummary.workspace`); without it every workspace there is searched. */
+  workspace?: string;
+}
+
+/** `POST /api/fleet/swarms/[swarmId]/action` answer. */
+export interface FleetSwarmActionResult {
+  ok: true;
+  swarmId: string;
+  machineId: string;
+  action: FleetSwarmAction;
+  /** The swarm's state after the change (an Ultrateam's `status`), when the host says it. */
+  status?: string;
+  /** A FACTORY fleet takes the change about once a minute: the request it was filed as. */
+  factoryRequestId?: string;
 }
 
 // ---------- Peer protocol (machine → machine, signed) ----------
