@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Dialog,
   DialogTitle,
@@ -66,6 +66,7 @@ const ServerDetailsModal: React.FC<ServerDetailsModalProps> = ({
 }) => {
   const { t } = useI18n();
   const [tab, setTab] = useState<DetailsTab>('tools');
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   // Reset to the Tools tab whenever a different server is opened.
   useResetOnChange(server?.name, (name) => {
@@ -73,6 +74,22 @@ const ServerDetailsModal: React.FC<ServerDetailsModalProps> = ({
   });
 
   const open = server !== null;
+
+  useEffect(() => {
+    if (!open) return;
+    const onDocumentKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+      if (event.target !== document.body && event.target !== document.documentElement) return;
+      const dialogRoot = dialogRef.current;
+      if (!dialogRoot) return;
+      const visibleModals = Array.from(document.querySelectorAll('.MuiModal-root:not(.MuiModal-hidden)'));
+      if (visibleModals.length > 0 && visibleModals[visibleModals.length - 1] !== dialogRoot) return;
+      event.stopPropagation();
+      onClose();
+    };
+    document.addEventListener('keydown', onDocumentKeyDown);
+    return () => document.removeEventListener('keydown', onDocumentKeyDown);
+  }, [open, onClose]);
   const serverName = server?.name || '';
   const statusLabel = (status: string) => {
     switch (status) {
@@ -93,6 +110,7 @@ const ServerDetailsModal: React.FC<ServerDetailsModalProps> = ({
 
   return (
     <Dialog
+      ref={dialogRef}
       open={open}
       onClose={onClose}
       fullScreen

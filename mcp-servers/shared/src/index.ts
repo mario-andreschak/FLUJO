@@ -274,6 +274,15 @@ export function killProcessTree(child: ChildProcess, graceMs = 2000): () => void
   return () => clearTimeout(escalation);
 }
 
+function isProcessGroupAlive(pid: number): boolean {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException)?.code === 'EPERM';
+  }
+}
+
 export interface ProcessTreeTerminationResult {
   pid?: number;
   /** True only after the ChildProcess close event has been observed. */
@@ -322,6 +331,7 @@ export async function killProcessTreeAndWait(
   // grace interval before killProcessTree escalates from SIGTERM to SIGKILL.
   const observationMs = Math.max(0, finalWaitMs)
     + (process.platform === 'win32' ? 0 : Math.max(0, graceMs));
+  const deadline = startedAt + observationMs;
   // On a busy Windows PC the close event can arrive after one observation
   // window, and a descendant started while taskkill walked the tree survives
   // it. Ask again and keep waiting a bounded number of windows instead of
@@ -341,7 +351,22 @@ export async function killProcessTreeAndWait(
     if (timeout) clearTimeout(timeout);
   }
   if (!closeObserved) child.removeListener('close', onClose);
+
+  // On POSIX, a shell that already exited lets Node emit "close" as soon as
+  // background children release stdio pipes during exit, before the kernel
+  // finishes reaping them (or if a child closed stdio while still running).
+  // Wait until the process group is empty before cancelling SIGKILL escalation
+  // or reporting the tree as exited.
+  let groupGone = true;
+  if (closeObserved && process.platform !== 'win32') {
+    while (isProcessGroupAlive(pid) && Date.now() < deadline) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      await new Promise<void>((resolve) => { setTimeout(resolve, Math.min(10, remaining)); });
+    }
+    groupGone = !isProcessGroupAlive(pid);
+  }
   cancelEscalation();
 
-  return { pid, exited: closeObserved, durationMs: Date.now() - startedAt };
+  return { pid, exited: closeObserved && groupGone, durationMs: Date.now() - startedAt };
 }
