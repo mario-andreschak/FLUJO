@@ -1059,7 +1059,7 @@ export class CodexAdapter implements CompletionAdapter {
       } as const;
       const ownedThread = nativeOriginalProcessHost ? createOwnedCodexThread({
         host: nativeOriginalProcessHost, env: nativeCodexEnvironment(runtime.env, apiKey),
-        config, options: threadOptions, maxTurns: input.maxTurns!, executable: privateCodexPath,
+        config, options: threadOptions, maxTurns: input.maxTurns, executable: privateCodexPath,
         onThreadStarted: threadId => bridge?.bindNativeThread(threadId),
       }) : undefined;
       ordinaryThread = ordinaryThreadPath ? createCodexAppServerThread({

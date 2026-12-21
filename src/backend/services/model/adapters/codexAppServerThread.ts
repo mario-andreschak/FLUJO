@@ -6,6 +6,7 @@ import { codexRecord as record, codexId as id, parseCodexProtocolUsage, assertSu
 import type { CodexUsageLike } from './codexUsage';
 import type { ModelContextUsage } from '@/shared/types/model/contextUsage';
 import type { CodexAsyncUserInputResult } from './codexUserInput';
+import { roundLimit } from '@/shared/types/model/model';
 
 type Notification = { method?: string; params?: unknown };
 type Child = Awaited<ReturnType<typeof startOwnedCodexAppServer>>;
@@ -358,7 +359,7 @@ export function createCodexAppServerThread(input: {
           yield { type: 'thread.started', thread_id: threadId! };
           let nextInput = prompt;
           let turnCount = 0;
-          const maxTurns = Number.isSafeInteger(input.maxTurns) && input.maxTurns! > 0 ? Math.min(input.maxTurns!, 128) : 128;
+          const maxTurns = roundLimit(input.maxTurns) ?? Number.POSITIVE_INFINITY;
           /** After a drop: reconnect, then find which of these client ids Codex
            * recorded, and the turn that holds the first one. */
           const confirm = async (clientIds: string[]) => {

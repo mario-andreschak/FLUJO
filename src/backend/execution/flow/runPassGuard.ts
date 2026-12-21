@@ -1,7 +1,7 @@
 // The run-level limit: stops loops that make no progress, never long tool work, and lands calmly.
 import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import { DEFAULT_AGENTIC_MAX_TURNS } from '@/shared/types/model/model';
+import { roundLimit } from '@/shared/types/model/model';
 import type { SharedState } from './types';
 import { countStepNotice, limitLandingMessages, logLandingMessages } from './flujoControlMessage';
 import { GRACEFUL_CAP_SUMMARY_INSTRUCTION } from './handlers/gracefulCap';
@@ -41,23 +41,18 @@ function workingSteps(state: SharedState): FlowNodeLike[] {
 
 /**
  * How many passes in a row may go by without tool work, and how many passes
- * the whole run may take. Both grow with the flow: more steps may hand off
- * more often, and every AI step may use its full round budget. Nothing is
- * fixed per installation; a new run always starts from zero.
+ * the whole run may take. The idle count grows with the flow: more steps may
+ * hand off more often. The total is unbounded unless every AI step has a round
+ * limit of its own, because tool work that makes progress is never cut off.
+ * Nothing is fixed per installation; a new run always starts from zero.
  */
 export function runPassLimits(state: SharedState): { idle: number; total: number } {
   const steps = workingSteps(state);
   const idle = 50 + 10 * Math.max(1, steps.length);
-  const budgets = steps.length === 0
-    ? DEFAULT_AGENTIC_MAX_TURNS
-    : steps.reduce((sum, node) => {
-      const authored = Number(node.data?.properties?.maxTurns);
-      return sum + Math.max(
-        DEFAULT_AGENTIC_MAX_TURNS,
-        Number.isFinite(authored) ? authored : 0,
-        state.turnBudgets?.[node.id] ?? 0,
-      );
-    }, 0);
+  const limits = steps.map((node) => roundLimit(node.data?.properties?.maxTurns) ?? state.turnBudgets?.[node.id]);
+  const budgets = steps.length > 0 && limits.every((limit) => limit !== undefined)
+    ? limits.reduce<number>((sum, limit) => sum + limit!, 0)
+    : Number.POSITIVE_INFINITY;
   return { idle, total: budgets + 4 * idle };
 }
 

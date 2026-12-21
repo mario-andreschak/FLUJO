@@ -29,7 +29,7 @@ export function nativeCodexEnvironment(runtime: Record<string, string | undefine
  * No SDK private fields, process monkeypatch, resume, or replacement child. */
 export function createOwnedCodexThread(input: {
   host: NativeOriginalProcessHost; env: NodeJS.ProcessEnv; config: Record<string, unknown>;
-  options: ThreadOptions; maxTurns: number; executable?: string; onThreadStarted?: (threadId: string) => void;
+  options: ThreadOptions; maxTurns: number | undefined; executable?: string; onThreadStarted?: (threadId: string) => void;
 }) {
   assertNativeOriginalProcessHost(input.host);
   const personaTools = nativeOriginalUsesPersonaTools(input.host);

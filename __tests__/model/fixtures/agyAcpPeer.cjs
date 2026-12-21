@@ -17,7 +17,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 
 const fixtures = name => JSON.parse(fs.readFileSync(path.join(__dirname, 'agyAcp', name), 'utf8'));
-const scenario = JSON.parse(process.env.ACP_PEER_SCENARIO || '{}');
+const scenario = JSON.parse(process.env.ACP_PEER_SCENARIO_FILE ? fs.readFileSync(process.env.ACP_PEER_SCENARIO_FILE, 'utf8') : process.env.ACP_PEER_SCENARIO || '{}');
 const logFile = process.env.ACP_PEER_LOG;
 const initializeReply = fixtures('initialize.json').reply.result;
 const sessionReply = fixtures('session-new.json').reply.result;
