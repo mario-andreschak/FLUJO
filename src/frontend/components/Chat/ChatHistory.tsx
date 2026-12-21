@@ -821,7 +821,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
               '& .MuiSvgIcon-root': { fontSize: 15 },
             }}
           >
-            <Tooltip title={pinLabel}>
+            <Tooltip disableInteractive title={pinLabel}>
               <IconButton
                 size="small"
                 aria-label={pinLabel}
@@ -839,7 +839,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
               </IconButton>
             </Tooltip>
             {stoppable && (
-              <Tooltip title={t('chat.history.stop')}>
+              <Tooltip disableInteractive title={t('chat.history.stop')}>
                 <IconButton
                   edge="end"
                   size="small"
@@ -854,7 +854,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
               </Tooltip>
             )}
             <CopyLinkButton target={{ kind: 'conversation', id: conversation.id }} />
-            <Tooltip title={t('chat.history.delete')}>
+            <Tooltip disableInteractive title={t('chat.history.delete')}>
               <IconButton
                 edge="end"
                 size="small"
@@ -940,7 +940,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
                     boxShadow: live ? `0 0 0 3px ${alpha(statusColor, 0.2)}` : 'none',
                   }}
                 />
-                <Tooltip title={conversation.title} enterDelay={500}>
+                <Tooltip disableInteractive title={conversation.title} enterDelay={500}>
                   <Typography
                     component="span"
                     sx={{
@@ -987,7 +987,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
                 {/* Which flow this conversation used (issue #147) — hidden when
                     grouping by flow to avoid redundancy with the section header. */}
                 {groupMode !== 'flow' && (
-                  <Tooltip title={isQuickChat ? t('chat.history.quickNoAgent') : isPersona ? t('chat.history.personaNamed', { persona: meta.label }) : t('chat.history.agentNamed', { agent: meta.label })}>
+                  <Tooltip disableInteractive title={isQuickChat ? t('chat.history.quickNoAgent') : isPersona ? t('chat.history.personaNamed', { persona: meta.label }) : t('chat.history.agentNamed', { agent: meta.label })}>
                     <Box component="span" sx={{ ...metaTextSx, color: isQuickChat ? 'secondary.main' : undefined }}>
                       {isQuickChat && <BoltIcon sx={{ fontSize: 12 }} />}
                       <span>{meta.label}</span>
@@ -996,6 +996,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
                 )}
                 {groupMode !== 'origin' && (
                   <Tooltip
+                    disableInteractive
                     title={`${localizedOriginDescription}${origin.inferred ? ` (${t('chat.history.inferred')})` : ''}`}
                   >
                     <Box component="span" sx={{ ...metaTextSx, flexShrink: 0, color: originColor }}>
@@ -1005,7 +1006,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
                   </Tooltip>
                 )}
                 {conversation.sessionKey && (
-                  <Tooltip title={t('chat.history.session', { key: conversation.sessionKey })}>
+                  <Tooltip disableInteractive title={t('chat.history.session', { key: conversation.sessionKey })}>
                     <Box component="span" sx={metaTextSx}>
                       {t('chat.history.session', { key: conversation.sessionKey })}
                     </Box>
@@ -1016,7 +1017,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
                     never persisted). Without this the row is indistinguishable
                     from a genuine top-level automation/user chat. */}
                 {detached && (
-                  <Tooltip title={t('chat.chain.detachedHelp')}>
+                  <Tooltip disableInteractive title={t('chat.chain.detachedHelp')}>
                     <Box component="span" sx={{ ...metaTextSx, flexShrink: 0, fontStyle: 'italic' }}>
                       <LinkOffRoundedIcon sx={{ fontSize: 12 }} />
                       <span>{t('chat.chain.detached')}</span>
@@ -1126,7 +1127,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
         }}
       >
         {onCollapse && (
-          <Tooltip title={collapsed ? t('chat.history.expand') : t('chat.history.collapse')}>
+          <Tooltip disableInteractive title={collapsed ? t('chat.history.expand') : t('chat.history.collapse')}>
             <IconButton size="small" onClick={onCollapse} aria-label={collapsed ? t('chat.history.expand') : t('chat.history.collapse')}>
               <ViewSidebarIcon />
             </IconButton>
@@ -1143,7 +1144,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
           )}
         </Box>
         {totalConversations > 0 && (
-          <Tooltip title={t('chat.history.deleteAll')}>
+          <Tooltip disableInteractive title={t('chat.history.deleteAll')}>
             <span>{/* span wrapper needed for Tooltip on (potentially) disabled buttons */}
               <IconButton
                 size="small"
@@ -1158,7 +1159,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
           </Tooltip>
         )}
         {filtered.length > 0 && (searchActive || activeFilterCount > 0) && (
-          <Tooltip title={t('chat.history.deleteVisible')}>
+          <Tooltip disableInteractive title={t('chat.history.deleteVisible')}>
             <span>
               <IconButton
                 size="small"
@@ -1173,7 +1174,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
           </Tooltip>
         )}
         {onQuickChat && (
-          <Tooltip title={t('chat.history.quickHelp')}>
+          <Tooltip disableInteractive title={t('chat.history.quickHelp')}>
             <IconButton
               color="primary"
               aria-label={t('chat.history.quickHelp')}
