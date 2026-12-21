@@ -88,11 +88,13 @@ export function guidanceRouteGroup(model: Pick<Model, 'provider' | 'adapter'>): 
   return 'direct';
 }
 
-const EFFORT_ORDER: readonly ModelReasoningEffort[] = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+const EFFORT_ORDER: readonly ModelReasoningEffort[] = ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 
 function belowMeasuredEffort(effort: ModelReasoningEffort | undefined, row: GuidanceEvidenceRow): boolean {
   if (!effort) return !row.measuredWithoutEffort;
-  return EFFORT_ORDER.indexOf(effort) < EFFORT_ORDER.indexOf(row.lowestEffort);
+  const index = EFFORT_ORDER.indexOf(effort);
+  if (index === -1) return false;
+  return index < EFFORT_ORDER.indexOf(row.lowestEffort);
 }
 
 function evidenceFor(model: Model, evidence: readonly GuidanceEvidenceRow[]): GuidanceReason | undefined {

@@ -51,6 +51,8 @@ import AgentTools from './ProcessNodePropertiesModal/ServerTools/AgentTools'; //
 import PromptTemplateEditor from './ProcessNodePropertiesModal/PromptTemplateEditor'; // Adjusted path
 import PromptIOControls from './ProcessNodePropertiesModal/PromptIOControls';
 import NodeProperties from './ProcessNodePropertiesModal/NodeProperties'; // Adjusted path
+import { MODEL_LEVEL_LABELS } from '@/frontend/components/models/levelLabels';
+import { getConversationModelCapabilities } from '@/shared/types/model/overrides';
 import PersonaAbilities, {
   normalizePersonaAbilities,
   type PersonaAbilityId,
@@ -684,8 +686,18 @@ export const ProcessNodePropertiesModal = ({
 
   if (!node || !nodeData) return null;
 
-  const properties = getNodeProperties(t);
   const selectedModelId = nodeData.properties?.boundModel || '';
+  const selectedModel = models.find((candidate) => candidate.id === selectedModelId);
+  const boundEffortLevels = selectedModel
+    ? getConversationModelCapabilities(selectedModel, models).effortLevels
+    : undefined;
+  const boundEffortLabels = boundEffortLevels
+    ? Object.fromEntries(boundEffortLevels.map((level) => {
+        const key = MODEL_LEVEL_LABELS[level];
+        return [level, key ? t(key) : level];
+      }))
+    : undefined;
+  const properties = getNodeProperties(t, boundEffortLevels, boundEffortLabels);
 
   // Issue #300 (feedback): each section fills the scroll-port and snaps "as a
   // whole" so a scroll gesture jumps to the next section instead of drifting

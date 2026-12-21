@@ -56,23 +56,42 @@ const NodeProperties: React.FC<NodePropertiesProps> = ({ nodeData, handlePropert
             helperText={property.helperText}
           />
         );
-      case 'select':
+      case 'select': {
+        const stringValue = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
+        const selectedValue = property.options && stringValue && !property.options.includes(stringValue)
+          ? ''
+          : stringValue;
+        const labelId = `node-property-${property.key}-label`;
         return (
           <FormControl key={property.key} fullWidth margin="normal">
-            <InputLabel>{property.label}</InputLabel>
+            <InputLabel id={labelId}>{property.label}</InputLabel>
             <Select
-              value={typeof value === 'string' || typeof value === 'number' ? value : ''}
+              name={property.key}
+              labelId={labelId}
+              value={selectedValue}
               label={property.label}
-              onChange={(e) => handlePropertyChange(property.key, e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                handlePropertyChange(property.key, next === '' && property.emptyLabel ? undefined : next);
+              }}
             >
+              {property.emptyLabel && (
+                <MenuItem value=""><em>{property.emptyLabel}</em></MenuItem>
+              )}
               {property.options?.map((option: string) => (
                 <MenuItem key={option} value={option}>
-                  {option}
+                  {property.optionLabels?.[option] ?? option}
                 </MenuItem>
               ))}
             </Select>
+            {property.helperText && (
+              <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, ml: 1.75 }}>
+                {property.helperText}
+              </Typography>
+            )}
           </FormControl>
         );
+      }
       case 'boolean':
         return (
           <FormControlLabel

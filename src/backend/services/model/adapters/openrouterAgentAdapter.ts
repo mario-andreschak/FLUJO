@@ -229,7 +229,11 @@ export class OpenRouterAgentAdapter implements CompletionAdapter {
         include: ['reasoning.encrypted_content'],
         ...(input.temperature !== undefined && supports('temperature') ? { temperature: input.temperature } : {}),
         ...(input.maxTokens !== undefined ? { maxOutputTokens: input.maxTokens } : {}),
-        ...(effort && (supports('reasoning') || supports('reasoning_effort')) ? { reasoning: { effort } } : {}),
+        ...(effort
+          && ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(effort)
+          && (supports('reasoning') || supports('reasoning_effort'))
+          ? { reasoning: { effort: effort as 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' } }
+          : {}),
         ...(input.conversationId ? { sessionId: input.conversationId } : {}),
         signal: input.signal,
       }, { timeoutMs: LLM_REQUEST_TIMEOUT_MS, retries: { strategy: 'none' } });

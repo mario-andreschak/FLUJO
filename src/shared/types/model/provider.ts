@@ -89,8 +89,10 @@ export function resolveModelAdapter(provider?: ModelProvider, adapter?: ModelAda
   return adapter || 'openai';
 }
 
-/** Provider-neutral reasoning effort stored on a configured model. */
-export type ModelReasoningEffort =
+/** Well-known provider-neutral reasoning effort levels with localized labels. */
+export type KnownModelReasoningEffort =
+  | 'off'
+  | 'none'
   | 'minimal'
   | 'low'
   | 'medium'
@@ -98,6 +100,93 @@ export type ModelReasoningEffort =
   | 'xhigh'
   | 'max'
   | 'ultra';
+
+/**
+ * Provider-neutral reasoning effort stored on a configured model.
+ * OpenAI-compatible models may also declare custom accepted tokens in
+ * `reasoningEffortOptions` (for example `['off', 'low', 'high', 'xhigh']`).
+ */
+export type ModelReasoningEffort = KnownModelReasoningEffort | (string & {});
+
+/**
+ * How an OpenAI-compatible request carries `reasoningEffort` (#1796):
+ * - `'reasoning_effort'` (default): top-level `reasoning_effort` (or Responses `reasoning.effort`)
+ * - `'chat_template_kwargs'`: `chat_template_kwargs.reasoning_effort` (for vLLM / chat-template servers)
+ * - `'both'`: sends both top-level and `chat_template_kwargs.reasoning_effort`
+ */
+export type OpenAiReasoningEffortWire = 'reasoning_effort' | 'chat_template_kwargs' | 'both';
+
+export const OPENAI_REASONING_EFFORT_WIRES: readonly OpenAiReasoningEffortWire[] = [
+  'reasoning_effort',
+  'chat_template_kwargs',
+  'both',
+];
+
+/** Default effort levels offered for OpenAI-compatible models without an explicit allowed list. */
+export const OPENAI_COMPATIBLE_DEFAULT_EFFORT_LEVELS: readonly KnownModelReasoningEffort[] = [
+  'off',
+  'none',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+];
+
+/** Allowed token shape for custom per-model reasoning effort values. */
+export const REASONING_EFFORT_TOKEN_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,31}$/;
+
+/** Adapters that speak an OpenAI-compatible wire contract. */
+export function isOpenAiCompatibleAdapter(adapter: ModelAdapter): boolean {
+  return adapter === 'openai' || adapter === 'openai-responses' || adapter === 'azure';
+}
+
+/** Validate and normalize an optional per-model list of accepted reasoning effort values. */
+export function normalizeReasoningEffortOptions(
+  raw: unknown,
+): { ok: true; value: string[] | undefined } | { ok: false; error: string } {
+  if (raw === undefined || raw === null) return { ok: true, value: undefined };
+  if (!Array.isArray(raw)) {
+    return { ok: false, error: 'Allowed reasoning effort values must be a list of strings' };
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== 'string') {
+      return { ok: false, error: 'Each allowed reasoning effort value must be a non-empty string' };
+    }
+    const trimmed = entry.trim();
+    if (!trimmed || !REASONING_EFFORT_TOKEN_PATTERN.test(trimmed)) {
+      return {
+        ok: false,
+        error: `Invalid reasoning effort value "${entry}": use 1–32 letters, digits, dots, underscores, colons or hyphens`,
+      };
+    }
+    if (!seen.has(trimmed)) {
+      seen.add(trimmed);
+      out.push(trimmed);
+    }
+  }
+  if (out.length > 32) {
+    return { ok: false, error: 'At most 32 allowed reasoning effort values may be configured' };
+  }
+  return { ok: true, value: out.length > 0 ? out : undefined };
+}
+
+/** Parse comma/whitespace-separated effort values entered in the UI. */
+export function parseReasoningEffortOptionsInput(text: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of text.split(/[\s,]+/)) {
+    const trimmed = part.trim();
+    if (trimmed && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      out.push(trimmed);
+    }
+  }
+  return out;
+}
 
 /** Gemini's qualitative thinking control (Gemini 3+). */
 export type GeminiThinkingLevel = 'minimal' | 'low' | 'medium' | 'high';
@@ -116,6 +205,8 @@ export interface ModelConfigurationCapabilities {
   keepsUnusedCreativity?: boolean;
   /** Provider-supported qualitative reasoning values. */
   effortLevels?: ModelReasoningEffort[];
+  /** True when the adapter accepts per-model allowed effort lists and wire-format selection. */
+  customEffortConfig?: boolean;
   /** Gemini 3+ qualitative thinking levels. */
   thinkingLevels?: GeminiThinkingLevel[];
   /** Gemini 2.5 token-budget thinking control. */
@@ -140,6 +231,8 @@ export function validateModelConfiguration(
     azureApiVersion?: string;
     temperature?: unknown;
     reasoningEffort?: unknown;
+    reasoningEffortOptions?: unknown;
+    reasoningEffortWire?: unknown;
     thinkingLevel?: unknown;
     thinkingBudget?: unknown;
     serviceTier?: unknown;
@@ -159,7 +252,33 @@ export function validateModelConfiguration(
     if (!model.azureApiVersion?.trim()) return 'Azure OpenAI API version is required';
   }
 
-  const capabilities = getModelConfigurationCapabilities(model.provider, model.adapter, model.name ?? '');
+  const resolvedAdapter = resolveModelAdapter(model.provider, model.adapter);
+  const openAiCompatible = isOpenAiCompatibleAdapter(resolvedAdapter);
+
+  const normalizedOptions = normalizeReasoningEffortOptions(model.reasoningEffortOptions);
+  if (!normalizedOptions.ok) return normalizedOptions.error;
+  if (normalizedOptions.value && !openAiCompatible) {
+    return 'Custom reasoning effort values are only supported on OpenAI-compatible models';
+  }
+
+  if (model.reasoningEffortWire !== undefined && model.reasoningEffortWire !== '') {
+    if (!openAiCompatible) {
+      return 'Reasoning effort wire format is only supported on OpenAI-compatible models';
+    }
+    if (
+      typeof model.reasoningEffortWire !== 'string'
+      || !OPENAI_REASONING_EFFORT_WIRES.includes(model.reasoningEffortWire as OpenAiReasoningEffortWire)
+    ) {
+      return `Reasoning effort wire format must be one of: ${OPENAI_REASONING_EFFORT_WIRES.join(', ')}`;
+    }
+  }
+
+  const capabilities = getModelConfigurationCapabilities(
+    model.provider,
+    model.adapter,
+    model.name ?? '',
+    normalizedOptions.value,
+  );
 
   // A model without a Creativity control, such as a newer version of a model
   // that had one, keeps a value saved or copied with it but never sends it, so
@@ -175,7 +294,10 @@ export function validateModelConfiguration(
   }
 
   if (model.reasoningEffort !== undefined && model.reasoningEffort !== '') {
-    if (!capabilities.effortLevels?.includes(model.reasoningEffort as ModelReasoningEffort)) {
+    if (typeof model.reasoningEffort !== 'string' || !capabilities.effortLevels?.includes(model.reasoningEffort as ModelReasoningEffort)) {
+      if (normalizedOptions.value?.length) {
+        return `The selected reasoning effort "${String(model.reasoningEffort)}" is not allowed for this model (allowed: ${normalizedOptions.value.join(', ')})`;
+      }
       return 'The selected reasoning effort is not supported by this model';
     }
   }
@@ -242,14 +364,15 @@ export function requestTemperature(
 
 /**
  * Resolve the controls that have a real request/runtime mapping for a selected
- * provider profile and technical model name. Unknown OpenAI-compatible
- * endpoints deliberately get only Creativity: vendor-specific reasoning fields
- * are not portable across those proxies.
+ * provider profile and technical model name. OpenAI-compatible endpoints accept
+ * an optional per-model `reasoningEffort` (narrowed to `reasoningEffortOptions`
+ * when configured) alongside Creativity (#1796).
  */
 export function getModelConfigurationCapabilities(
   provider?: ModelProvider,
   adapter?: ModelAdapter,
-  modelName = ''
+  modelName = '',
+  reasoningEffortOptions?: readonly string[],
 ): ModelConfigurationCapabilities {
   const resolvedAdapter = resolveModelAdapter(provider, adapter);
   const resolvedProvider = provider || 'openai';
@@ -320,13 +443,18 @@ export function getModelConfigurationCapabilities(
 
   const isOpenAIReasoningModel =
     resolvedProvider === 'openai' && isOpenAiReasoningModel(name);
+  const customOptions = normalizeReasoningEffortOptions(reasoningEffortOptions);
+  const openAiEffortLevels: ModelReasoningEffort[] = customOptions.ok && customOptions.value?.length
+    ? customOptions.value
+    : isOpenAIReasoningModel
+      ? ['low', 'medium', 'high']
+      : [...OPENAI_COMPATIBLE_DEFAULT_EFFORT_LEVELS];
   return {
     ...(!isOpenAIReasoningModel
       ? { creativity: { min: 0, max: 2, step: 0.1 } }
       : {}),
-    ...(isOpenAIReasoningModel
-      ? { effortLevels: ['low', 'medium', 'high'] as ModelReasoningEffort[] }
-      : {}),
+    effortLevels: openAiEffortLevels,
+    customEffortConfig: true,
     maxOutputTokens: true,
   };
 }
