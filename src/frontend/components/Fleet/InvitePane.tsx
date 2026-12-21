@@ -43,15 +43,27 @@ export function inviteAddress(invite: Pick<FleetInvite, 'inviteLink'>): string |
   return parseFleetInviteLink(invite.inviteLink)?.address ?? null;
 }
 
+/** The home network is switched on, yet this computer has no address other computers at home can use. */
+export function networkOnWithoutAddress(reach: Pick<FleetReachView, 'settings' | 'addresses' | 'listener'>): boolean {
+  return reach.settings.network && !reach.listener.problem && !reach.addresses.some((entry) => entry.source === 'network');
+}
+
+/** Calls to a plain `http://` address go through this computer's firewall unencrypted: the home network. */
+function homeNetworkAddress(address: string | null): boolean {
+  return Boolean(address?.toLowerCase().startsWith('http://'));
+}
+
 /**
  * Makes a one-time link for another FLUJO to join this one, with the four words to compare and a live countdown.
- * A link without an address cannot work: the pane says so and offers to let FLUJOs on this network reach this one.
+ * A link without an address cannot work: the pane says so and offers to let FLUJOs on this network reach this one;
+ * when that is on and still gives no address, it points to Tailscale or a tunnel instead.
  */
 export default function InvitePane({ actions, onNotice, onOpenReach }: InvitePaneProps) {
   const { t } = useI18n();
   const [invite, setInvite] = useState<FleetInvite | null>(null);
   const [problem, setProblem] = useState<FleetProblem | null>(null);
   const [reachProblem, setReachProblem] = useState<FleetProblem | null>(null);
+  const [noNetworkAddress, setNoNetworkAddress] = useState(false);
   const [left, setLeft] = useState<number | null>(null);
   const [round, setRound] = useState(0);
   const run = actions.run;
@@ -94,6 +106,7 @@ export default function InvitePane({ actions, onNotice, onOpenReach }: InvitePan
       return;
     }
     if (result.data?.listener?.problem) setReachProblem(result.data.listener.problem);
+    setNoNetworkAddress(Boolean(result.data && networkOnWithoutAddress(result.data)));
     setRound((value) => value + 1);
   };
 
@@ -110,19 +123,22 @@ export default function InvitePane({ actions, onNotice, onOpenReach }: InvitePan
       {invite && !address && (
         <Alert severity="warning" variant="outlined" data-testid="fleet-invite-no-address" sx={{ borderRadius: 2.5 }}>
           <AlertTitle sx={{ fontWeight: 760 }}>{t('fleet.invite.noAddressTitle')}</AlertTitle>
-          <Typography variant="body2" sx={{ mb: 1.25 }}>{t('fleet.invite.noAddressBody')}</Typography>
+          <Typography variant="body2" sx={{ mb: 1.25 }}>{t(noNetworkAddress ? 'fleet.invite.noNetworkAddress' : 'fleet.invite.noAddressBody')}</Typography>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'center' } }}>
-            <Button
-              variant="contained"
-              onClick={() => { void openNetwork(); }}
-              disabled={opening || busy}
-              startIcon={opening || busy ? <CircularProgress size={16} color="inherit" /> : <WifiRounded />}
-              sx={{ fontWeight: 720, textTransform: 'none' }}
-            >
-              {t('fleet.reach.network.label')}
-            </Button>
-            <Button onClick={onOpenReach} sx={{ textTransform: 'none', fontWeight: 650 }}>{t('fleet.invite.otherWays')}</Button>
+            {!noNetworkAddress && (
+              <Button
+                variant="contained"
+                onClick={() => { void openNetwork(); }}
+                disabled={opening || busy}
+                startIcon={opening || busy ? <CircularProgress size={16} color="inherit" /> : <WifiRounded />}
+                sx={{ fontWeight: 720, textTransform: 'none' }}
+              >
+                {t('fleet.reach.network.label')}
+              </Button>
+            )}
+            <Button variant={noNetworkAddress ? 'contained' : 'text'} onClick={onOpenReach} sx={{ textTransform: 'none', fontWeight: 650 }}>{t('fleet.invite.otherWays')}</Button>
           </Stack>
+          {!noNetworkAddress && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>{t('fleet.reach.network.help')}</Typography>}
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>{t('fleet.invite.otherWaysHelp')}</Typography>
         </Alert>
       )}
@@ -180,6 +196,9 @@ export default function InvitePane({ actions, onNotice, onOpenReach }: InvitePan
               <CircularProgress size={14} thickness={5} />
               <Typography variant="body2" color="text.secondary">{t('fleet.invite.waiting')}</Typography>
             </Stack>
+          )}
+          {homeNetworkAddress(address) && !expired && (
+            <Typography variant="caption" color="text.secondary" data-testid="fleet-invite-firewall">{t('fleet.invite.firewallHint')}</Typography>
           )}
         </>
       )}

@@ -215,9 +215,10 @@ export default function FleetPage() {
 
   const hero = empty && (
     <Box
+      data-testid="fleet-empty-backdrop"
       sx={{
         position: { xs: 'relative', md: 'absolute' },
-        inset: { md: 0 },
+        inset: { md: `0 ${insets.right}px 0 0` },
         zIndex: 1,
         display: 'grid',
         placeItems: 'center',
@@ -225,7 +226,7 @@ export default function FleetPage() {
         background: `radial-gradient(ellipse 62% 48% at 50% 52%, ${alpha('#04060f', 0.82)}, ${alpha('#04060f', 0.5)} 62%, ${alpha('#04060f', 0.12)} 100%)`,
       }}
     >
-      <FleetEmptyState onChoose={setAddMode} />
+      <FleetEmptyState onChoose={setAddMode} narrow={panelInset} />
     </Box>
   );
 

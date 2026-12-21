@@ -32,6 +32,8 @@ export interface FleetMockOptions {
   waking?: boolean;
   /** No way in is on yet: invites carry no address until the home network is switched on (`PATCH /api/fleet/reach`). */
   noAddress?: boolean;
+  /** Switching on the home network gives no address: this computer has none other computers can use (a phone hotspot). */
+  noNetworkAddress?: boolean;
   /** The RunPod account works (in the fixture its key was refused). */
   runpodLinked?: boolean;
   /** A machine the page starts fails while booting; only reading the creations again shows it. */
@@ -96,9 +98,13 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
     ...view,
     settings: { ...view.settings, network: true },
     listener: { state: 'on', port: 4210, reach: 'network' },
-    addresses: [{ address: 'http://192.168.1.20:4210', kind: 'network', source: 'network' }],
+    addresses: options.noNetworkAddress ? [] : [{ address: 'http://192.168.1.20:4210', kind: 'network', source: 'network' }],
   });
   let reach: FleetReachView = options.noAddress ? fixture.reach : networkOn(fixture.reach);
+  const inviteNow = () => {
+    if (!reach.addresses.length) return fixture.inviteNoAddress;
+    return options.noAddress ? fixture.inviteNetwork : fixture.invite;
+  };
   const allMachines = (): FleetMachineView[] => [overview.thisMachine, ...overview.machines];
   const machine = (id: string) => allMachines().find((entry) => entry.machineId === id) ?? null;
   let creations: FleetMachineCreationView[] = options.building ? [fixture.building] : [];
@@ -147,7 +153,7 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
       }
       return { status: 200, body: overview };
     }
-    if (path === '/api/fleet/invites' && method === 'POST') return { status: 201, body: reach.addresses.length ? fixture.invite : fixture.inviteNoAddress };
+    if (path === '/api/fleet/invites' && method === 'POST') return { status: 201, body: inviteNow() };
     if (path === '/api/fleet/reach' && method === 'GET') return { status: 200, body: reach };
     if (path === '/api/fleet/reach' && method === 'PATCH') {
       if (record.network === true) reach = networkOn(reach);

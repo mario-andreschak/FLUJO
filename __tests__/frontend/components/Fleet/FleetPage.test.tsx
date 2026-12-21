@@ -22,7 +22,7 @@ import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import type { FleetEvent } from '@/shared/types/fleet';
 import { LOCALE_STORAGE_KEY } from '@/frontend/i18n/locales';
 import {
-  FIXTURE_INVITE_LINK, FIXTURE_INVITE_LINK_NO_ADDRESS, FIXTURE_INVITE_PAYLOAD, IDS, fleetFixture, type FleetFixture,
+  FIXTURE_INVITE_LINK, FIXTURE_INVITE_LINK_NETWORK, FIXTURE_INVITE_LINK_NO_ADDRESS, FIXTURE_NETWORK_ADDRESS, IDS, fleetFixture, type FleetFixture,
 } from '../../../fixtures/fleet/fleetFixture';
 import { createFleetMock, type FleetMock, type FleetMockOptions } from '../../../fixtures/fleet/fleetRoutes';
 
@@ -451,12 +451,42 @@ describe('adding a machine', () => {
     await waitFor(() => expect(within(dialog).getByLabelText(t('fleet.invite.linkLabel'))).toHaveValue(FIXTURE_INVITE_LINK_NO_ADDRESS));
     expect(within(dialog).getByText(t('fleet.invite.noAddressTitle'))).toBeInTheDocument();
     expect(within(dialog).queryByText(t('fleet.invite.waiting'))).toBeNull();
+    expect(within(dialog).getByText(t('fleet.reach.network.help'))).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: t('fleet.reach.network.label') }));
-    await waitFor(() => expect(within(dialog).getByLabelText(t('fleet.invite.linkLabel'))).toHaveValue(FIXTURE_INVITE_LINK));
+    await waitFor(() => expect(within(dialog).getByLabelText(t('fleet.invite.linkLabel'))).toHaveValue(FIXTURE_INVITE_LINK_NETWORK));
     expect(writes('/api/fleet/reach')).toEqual([expect.objectContaining({ method: 'PATCH', body: { network: true }, ownerHeader: true })]);
     expect(within(dialog).queryByText(t('fleet.invite.noAddressTitle'))).toBeNull();
     expect(within(dialog).getByText(t('fleet.invite.waiting'))).toBeInTheDocument();
-    expect(within(dialog).getByText(t('fleet.invite.address', { address: FIXTURE_INVITE_PAYLOAD.address }))).toBeInTheDocument();
+    expect(within(dialog).getByText(t('fleet.invite.address', { address: FIXTURE_NETWORK_ADDRESS }))).toBeInTheDocument();
+    expect(within(dialog).getByText(t('fleet.invite.firewallHint'))).toBeInTheDocument();
+  });
+
+  it('says so when the home network is on but this computer has no address there, and points to the other ways', async () => {
+    showPage({ empty: true, noAddress: true, noNetworkAddress: true });
+    fireEvent.click(await screen.findByRole('button', { name: t('fleet.empty.inviteTitle') }));
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(within(dialog).getByLabelText(t('fleet.invite.linkLabel'))).toHaveValue(FIXTURE_INVITE_LINK_NO_ADDRESS));
+    fireEvent.click(within(dialog).getByRole('button', { name: t('fleet.reach.network.label') }));
+    expect(await within(dialog).findByText(t('fleet.invite.noNetworkAddress'))).toBeInTheDocument();
+    await waitFor(() => expect(writes('/api/fleet/invites')).toHaveLength(2));
+    expect(within(dialog).queryByRole('button', { name: t('fleet.reach.network.label') })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: t('fleet.invite.otherWays') })).toBeInTheDocument();
+    expect(within(dialog).queryByText(t('fleet.invite.waiting'))).toBeNull();
+  });
+
+  it('keeps the three ways to add a machine beside This FLUJO\'s panel when "Other ways" opens it on an empty fleet', async () => {
+    showPage({ empty: true, noAddress: true });
+    fireEvent.click(await screen.findByRole('button', { name: t('fleet.empty.inviteTitle') }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(await within(dialog).findByRole('button', { name: t('fleet.invite.otherWays') }));
+    await screen.findByRole('region', { name: t('fleet.panel.machineLabel', { name: 'Studio PC' }) });
+    const empty = screen.getByTestId('fleet-empty');
+    expect(empty).toHaveAttribute('data-layout', 'narrow');
+    for (const title of ['fleet.empty.inviteTitle', 'fleet.empty.linkTitle', 'fleet.empty.cloudTitle'] as const) {
+      expect(within(empty).getByRole('button', { name: t(title) })).toBeInTheDocument();
+    }
+    fireEvent.click(screen.getByRole('button', { name: t('fleet.panel.close') }));
+    await waitFor(() => expect(screen.getByTestId('fleet-empty')).toHaveAttribute('data-layout', 'wide'));
   });
 
   it('points from an invite without an address to the other ways in on this FLUJO', async () => {

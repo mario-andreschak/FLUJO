@@ -60,6 +60,9 @@ export const FIXTURE_INVITE_PAYLOAD = { address: 'https://studio.example.test:42
 export const FIXTURE_INVITE_LINK = `flujo-fleet:1:${base64Url(JSON.stringify(FIXTURE_INVITE_PAYLOAD))}`;
 /** An invite made while none of the ways in (home network, Tailscale, tunnel) is on: it carries no address. */
 export const FIXTURE_INVITE_LINK_NO_ADDRESS = `flujo-fleet:1:${base64Url(JSON.stringify({ machineId: IDS.studio, code: 'n0Addr3ssYet' }))}`;
+/** The same invite once the home network is switched on: it carries this computer's home-network address. */
+export const FIXTURE_NETWORK_ADDRESS = 'http://192.168.1.20:4210';
+export const FIXTURE_INVITE_LINK_NETWORK = `flujo-fleet:1:${base64Url(JSON.stringify({ address: FIXTURE_NETWORK_ADDRESS, machineId: IDS.studio, code: 'h0meNetw0rk1' }))}`;
 
 export interface FleetFixture {
   overview: FleetOverview;
@@ -76,6 +79,8 @@ export interface FleetFixture {
   invite: FleetInvite;
   /** The same invite before this FLUJO has an address. */
   inviteNoAddress: FleetInvite;
+  /** The same invite with the home-network address. */
+  inviteNetwork: FleetInvite;
   /** `GET /api/fleet/reach` with the home network off and nothing else on. */
   reach: FleetReachView;
   linkPreview: FleetLinkPreview;
@@ -354,6 +359,7 @@ export function fleetFixture(now = Date.now()): FleetFixture {
     copyResult,
     invite: { code: FIXTURE_INVITE_PAYLOAD.code, inviteLink: FIXTURE_INVITE_LINK, fingerprint: 'cedar lantern quartz river', expiresAt: later(10) },
     inviteNoAddress: { code: 'n0Addr3ssYet', inviteLink: FIXTURE_INVITE_LINK_NO_ADDRESS, fingerprint: 'cedar lantern quartz river', expiresAt: later(10) },
+    inviteNetwork: { code: 'h0meNetw0rk1', inviteLink: FIXTURE_INVITE_LINK_NETWORK, fingerprint: 'cedar lantern quartz river', expiresAt: later(10) },
     reach: {
       settings: { network: false, tailscale: false, cloudflare: { enabled: false, mode: 'quick', tokenSaved: false } },
       listener: { state: 'off', port: 4210, reach: 'loopback' },
