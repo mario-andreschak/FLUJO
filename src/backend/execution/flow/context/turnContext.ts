@@ -11,9 +11,13 @@ import {
   MAX_STORED_TEXT,
   renderCheckpoint,
   sendingLayerCharacters,
+  standingRulesWithin,
   type ContextCheckpoint,
+  type StandingRule,
 } from './checkpoint';
-import { clip, cutPoints, isTurnStart, messageText, ruleCandidates, stepReceipt, toolCalls, turnEntry } from './turns';
+import {
+  clip, cutPoints, isTurnStart, messageText, ruleCandidates, ruleKey, standingRule, stepReceipt, toolCalls, turnEntry,
+} from './turns';
 
 /** A request this full folds history into a new checkpoint before it is sent. */
 export const ROLL_AT_FILL = 0.75;
@@ -157,12 +161,10 @@ function newestWithin<T>(items: readonly T[], size: (item: T) => number, maxChar
   return { kept: items.slice(from), dropped: from };
 }
 
-function mergeRules(
-  previous: ReadonlyArray<{ id: string; text: string }>,
-  next: ReadonlyArray<{ id: string; text: string }>,
-): Array<{ id: string; text: string }> {
-  const newer = new Set(next.map(rule => rule.text));
-  return [...previous.filter(rule => !newer.has(rule.text)), ...next];
+/** The rules of both, each once, where it was last said. */
+function mergeRules(previous: readonly StandingRule[], next: readonly StandingRule[]): StandingRule[] {
+  const newer = new Set(next.map(rule => ruleKey(rule.text)));
+  return [...previous.map(rule => standingRule(rule.id, rule.text)).filter(rule => !newer.has(ruleKey(rule.text))), ...next];
 }
 
 /** Characters a layer share holds, sized by the folded messages' own text. */
@@ -178,9 +180,37 @@ function foldedRules(
   boundary: number,
   previous: ContextCheckpoint | undefined,
   chars: (share: number) => number,
-): Array<{ id: string; text: string }> {
-  return newestWithin(mergeRules(previous?.rules ?? [], ruleCandidates(messages.slice(start, boundary + 1))),
+): StandingRule[] {
+  return standingRulesWithin(mergeRules(previous?.rules ?? [], ruleCandidates(messages.slice(start, boundary + 1))),
     rule => rule.text.length, Math.max(4_096, chars(LAYER_SHARES.rules) * 2)).kept;
+}
+
+type ArchiveFields = Pick<ContextCheckpoint, 'archiveUri' | 'archiveRanges' | 'archivedThroughId'>;
+
+/**
+ * Adds to the archive every folded message it does not hold yet, from where
+ * it last reached rather than from this fold's start, so the messages of a
+ * fold whose archive write failed are added by the next write that works.
+ * A failed write keeps the archive as it was.
+ */
+async function archiveFolded(
+  messages: readonly FlujoChatMessage[],
+  leading: number,
+  start: number,
+  boundary: number,
+  previous: ContextCheckpoint | undefined,
+  deps: TurnContextDeps,
+): Promise<ArchiveFields> {
+  const kept: ArchiveFields = previous?.archiveRanges ? {
+    archiveUri: previous.archiveUri,
+    archiveRanges: previous.archiveRanges,
+    archivedThroughId: previous.archivedThroughId ?? previous.boundaryId,
+  } : { archiveUri: previous?.archiveUri };
+  if (!deps.archive) return kept;
+  const reached = kept.archivedThroughId ? findIndexFromEnd(messages, kept.archivedThroughId, leading, start - 1) : -1;
+  const from = reached >= leading ? reached + 1 : leading;
+  const stored = await deps.archive(messages.slice(from, boundary + 1), reached >= leading ? kept.archiveRanges ?? [] : []);
+  return stored ? { archiveUri: stored.uri, archiveRanges: stored.ranges, archivedThroughId: messages[boundary].id } : kept;
 }
 
 async function fold(
@@ -240,17 +270,7 @@ async function fold(
     }
   }
 
-  let archiveUri = previous?.archiveUri;
-  let archiveRanges = previous?.archiveRanges;
-  if (deps.archive) {
-    const rangesHoldEverything = !previous || archiveRanges !== undefined;
-    const stored = await deps.archive(messages.slice(rangesHoldEverything ? start : leading, boundary + 1),
-      rangesHoldEverything ? archiveRanges ?? [] : []);
-    if (stored) {
-      archiveUri = stored.uri;
-      archiveRanges = stored.ranges;
-    }
-  }
+  const { archiveUri, archiveRanges, archivedThroughId } = await archiveFolded(messages, leading, start, boundary, previous, deps);
 
   return {
     checkpoint: {
@@ -264,6 +284,7 @@ async function fold(
       ...(open ? { open } : {}),
       ...(archiveUri ? { archiveUri } : {}),
       ...(archiveRanges ? { archiveRanges } : {}),
+      ...(archivedThroughId ? { archivedThroughId } : {}),
       layerChars: layerCharacters({ summary, turns }, budget),
       createdAt: (deps.now ?? Date.now)(),
     },

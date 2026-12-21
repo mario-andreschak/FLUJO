@@ -17,11 +17,13 @@ export const WAIT_TOOL_CALL_TOOL_NAME = 'wait_tool_call';
 export const CANCEL_TOOL_CALL_TOOL_NAME = 'cancel_tool_call';
 
 const DEFAULT_WAIT_SECONDS = 60;
-let handBackAfterMs = HAND_BACK_AFTER_MS;
+/** Milliseconds, or the moment a test chooses, after which a call answers "still running". */
+type HandBackAfter = number | (() => Promise<unknown>);
+let handBackAfter: HandBackAfter = HAND_BACK_AFTER_MS;
 
-/** Test seam: how long a call runs before it answers "still running". */
-export function _setHandBackAfterMsForTests(ms: number = HAND_BACK_AFTER_MS): void {
-  handBackAfterMs = ms;
+/** Test seam: when a running call answers "still running" instead of the real clock. */
+export function _setHandBackAfterForTests(after: HandBackAfter = HAND_BACK_AFTER_MS): void {
+  handBackAfter = after;
 }
 const LATEST_OUTPUT_CHARS = 2_000;
 
@@ -128,9 +130,10 @@ export async function runOrHandBack(options: {
     if (!call.handedBack) forget(conversationId, toolCallId);
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const handBack = new Promise<'handedBack'>((resolve) => {
-    timer = setTimeout(() => resolve('handedBack'), options.afterMs ?? handBackAfterMs);
-  });
+  const after = options.afterMs ?? handBackAfter;
+  const handBack = typeof after === 'number'
+    ? new Promise<'handedBack'>((resolve) => { timer = setTimeout(() => resolve('handedBack'), after); })
+    : after().then(() => 'handedBack' as const);
   const settled = running.then(() => 'done' as const, () => 'done' as const);
   const first = await Promise.race([settled, handBack]).finally(() => clearTimeout(timer));
   if (first === 'done' || call.done) {

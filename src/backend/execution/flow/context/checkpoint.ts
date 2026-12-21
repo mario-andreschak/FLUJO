@@ -12,6 +12,14 @@ export const LAYER_SHARES = { rules: 0.08, summary: 0.12, turns: 0.1, open: 0.05
 /** Characters each layer may use when the checkpoint is sent. */
 export type LayerCharacters = Record<keyof typeof LAYER_SHARES, number>;
 
+/** A user message that set a lasting rule, quoted. */
+export interface StandingRule {
+  id: string;
+  text: string;
+  /** It forbids or allows something, so the earliest such rules are kept however many follow. */
+  prohibitsOrPermits?: true;
+}
+
 /**
  * Everything before `boundaryId`, folded once and never recomputed: the
  * request sends this block and the messages after the boundary word for word.
@@ -26,7 +34,7 @@ export interface ContextCheckpoint {
   /** AI-written running summary; empty when no summary model answered. */
   summary: string;
   /** User messages that set lasting rules, oldest first. */
-  rules: Array<{ id: string; text: string }>;
+  rules: StandingRule[];
   /** One line per folded turn, oldest first. */
   turns: string[];
   /** The request of the turn the boundary falls inside, and what it already did. */
@@ -35,6 +43,12 @@ export interface ContextCheckpoint {
   archiveUri?: string;
   /** The archive's subtrees, so the next fold only adds to it. */
   archiveRanges?: ArchiveRange[];
+  /**
+   * Last folded message the archive holds. Behind `boundaryId` after a failed
+   * archive write; the next fold adds from here. Absent in checkpoints saved
+   * before it existed, whose archive is taken to reach the boundary.
+   */
+  archivedThroughId?: string;
   /**
    * Layer sizes fixed when the checkpoint was made, so it is sent byte for
    * byte the same until the next fold while the budget moves a little.
@@ -77,6 +91,7 @@ function isCheckpoint(value: unknown): value is ContextCheckpoint {
       && Array.isArray(checkpoint!.open.receipts) && checkpoint!.open.receipts.every(receipt => isText(receipt))))
     && (checkpoint!.open?.olderReceipts === undefined || Number.isSafeInteger(checkpoint!.open.olderReceipts))
     && (checkpoint!.archiveUri === undefined || isText(checkpoint!.archiveUri, 2_048))
+    && (checkpoint!.archivedThroughId === undefined || isText(checkpoint!.archivedThroughId, 512))
     && (checkpoint!.archiveRanges === undefined || (Array.isArray(checkpoint!.archiveRanges)
       && checkpoint!.archiveRanges.length <= 1_024 && checkpoint!.archiveRanges.every(isArchiveRange)))
     && (checkpoint!.layerChars === undefined || isLayerCharacters(checkpoint!.layerChars))
@@ -100,6 +115,59 @@ export function validateContextCheckpoints(
   const kept = Object.entries(value as Record<string, unknown>)
     .filter((entry): entry is [string, ContextCheckpoint] => isCheckpoint(entry[1]) && ids.has(entry[1].boundaryId));
   return kept.length ? Object.fromEntries(kept) : undefined;
+}
+
+/**
+ * The checkpoints still true after a message's text changed. One whose fold
+ * covers the message (its boundary is at or after it) quotes, summarizes and
+ * archives the old text, so it is dropped and the next request folds again
+ * from the message as it is now.
+ */
+export function checkpointsAfterEdit(
+  checkpoints: ContextCheckpoints | undefined,
+  messages: readonly FlujoChatMessage[],
+  editedId: string,
+): ContextCheckpoints | undefined {
+  if (!checkpoints) return undefined;
+  const edited = messages.findIndex(message => message.id === editedId);
+  const kept = Object.entries(checkpoints).filter(([, checkpoint]) => {
+    const boundary = messages.findLastIndex(message => message.id === checkpoint.boundaryId);
+    return boundary >= 0 && boundary < edited;
+  });
+  return kept.length ? Object.fromEntries(kept) : undefined;
+}
+
+/**
+ * The standing rules that fit in `maxCharacters`, in their order: the
+ * earliest that forbid or allow something take up to half, the newest the
+ * rest. However many instructions a long chat repeats, its first "never" and
+ * its latest word both stay.
+ */
+export function standingRulesWithin<T extends StandingRule>(
+  rules: readonly T[],
+  size: (rule: T) => number,
+  maxCharacters: number,
+): { kept: T[]; left: number } {
+  const chosen = new Array<boolean>(rules.length).fill(false);
+  let used = 0;
+  const fits = (index: number, limit: number) => used + size(rules[index]) + 1 <= limit;
+  const take = (index: number) => {
+    chosen[index] = true;
+    used += size(rules[index]) + 1;
+  };
+  for (let index = 0; index < rules.length; index++) {
+    if (rules[index].prohibitsOrPermits && fits(index, maxCharacters / 2)) take(index);
+  }
+  for (let index = rules.length - 1; index >= 0 && (chosen[index] || fits(index, maxCharacters)); index--) {
+    if (!chosen[index]) take(index);
+  }
+  const kept = rules.filter((_, index) => chosen[index]);
+  return { kept, left: rules.length - kept.length };
+}
+
+/** Whether the archive holds every folded message, or a failed write left the newest out. */
+export function archiveReachesBoundary(checkpoint: Pick<ContextCheckpoint, 'boundaryId' | 'archivedThroughId'>): boolean {
+  return checkpoint.archivedThroughId === undefined || checkpoint.archivedThroughId === checkpoint.boundaryId;
 }
 
 export const CONTEXT_AUTHORITY_INSTRUCTION =
@@ -147,18 +215,20 @@ export function sendingLayerCharacters(checkpoint: ContextCheckpoint, budget: Co
 export function renderCheckpoint(checkpoint: ContextCheckpoint, budget: ContextBudget): string {
   const sizes = sendingLayerCharacters(checkpoint, budget);
   const archive = checkpoint.archiveUri ? `the archive ${checkpoint.archiveUri}` : 'the saved conversation';
+  const search = ': call read_resource with that uri and search_text to find exact earlier messages, tool calls and results.';
   const parts = [
     `${COMPACTION_SUMMARY_MARKER}`,
     `${checkpoint.foldedMessages.toLocaleString('en-US')} earlier messages (${checkpoint.foldedTurns.toLocaleString('en-US')} turns) are folded here.`
-      + (checkpoint.archiveUri
-        ? ` Every one of them is in ${checkpoint.archiveUri}: call read_resource with that uri and search_text to find exact earlier messages, tool calls and results.`
-        : ''),
+      + (!checkpoint.archiveUri ? ''
+        : archiveReachesBoundary(checkpoint) ? ` Every one of them is in ${checkpoint.archiveUri}${search}`
+          : ` Those up to [${checkpoint.archivedThroughId}] are in ${checkpoint.archiveUri} (the newer ones could not be stored yet)${search}`),
   ];
-  const rules = newestThatFit(checkpoint.rules.map(rule => `- ${clip(rule.text, 2_000, archive)} [${rule.id}]`), sizes.rules);
+  const rules = standingRulesWithin(checkpoint.rules.map(rule => ({ ...rule, line: `- ${clip(rule.text, 2_000, archive)} [${rule.id}]` })),
+    rule => rule.line.length, sizes.rules);
   if (rules.kept.length) {
     parts.push('', '## Standing rules from the user (quoted, oldest first)');
-    if (rules.left) parts.push(`(${rules.left} older ones are in ${archive}.)`);
-    parts.push(...rules.kept);
+    if (rules.left) parts.push(`(${rules.left} other ones are in ${archive}.)`);
+    parts.push(...rules.kept.map(rule => rule.line));
   }
   if (checkpoint.summary.trim()) {
     parts.push('', '## Summary so far', clip(checkpoint.summary, sizes.summary, archive));

@@ -2,8 +2,8 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { toApiMessages } from '@/backend/execution/flow/buildNodeContext';
 import { requestFill, type ContextBudget } from '@/backend/execution/flow/context/budget';
 import { appendToArchive, MAX_CHILDREN, MAX_LEAF_BYTES, writeArchiveTree, type ArchiveEntry, type ArchiveNode, type PersistArchiveNode } from '@/backend/execution/flow/context/archive';
-import { validateContextCheckpoints } from '@/backend/execution/flow/context/checkpoint';
-import { buildTurnContext, CONTEXT_CHECKPOINT_ID } from '@/backend/execution/flow/context/turnContext';
+import { validateContextCheckpoints, type ContextCheckpoint } from '@/backend/execution/flow/context/checkpoint';
+import { buildTurnContext, CONTEXT_CHECKPOINT_ID, type TurnContextDeps } from '@/backend/execution/flow/context/turnContext';
 import { COMPACTION_SUMMARY_MARKER } from '@/backend/execution/flow/handlers/summarizingCompaction';
 
 let sequence = 0;
@@ -203,6 +203,31 @@ describe('turn-based context', () => {
     expect(String(result.wire[2].content)).toContain('## Standing rules from the user');
   });
 
+  it('still sends the first prohibition after many later standing rules', async () => {
+    const budget = characterBudget(60_000);
+    const first = 'Never push to main without a pull request.';
+    const messages = [system(), ...turn(first, 1, 100)];
+    let checkpoint: ContextCheckpoint | undefined;
+    let wire: FlujoChatMessage[] = [];
+    for (let round = 0; round < 3; round++) {
+      for (let index = 0; index < 20; index++) {
+        const rule = `Task ${round}.${index}: only change module ${index}, do not touch module ${index + 1} and always run the tests.`;
+        messages.push(...turn(rule.padEnd(300, '.'), 2, 300));
+      }
+      const result = await buildTurnContext({ messages, budget, previous: checkpoint });
+      expect(result.fillAfter).toBeLessThanOrEqual(1);
+      checkpoint = result.checkpoint;
+      wire = result.wire;
+    }
+    expect(wire.some(message => message.content === first)).toBe(false);
+    const block = String(wire.find(message => message.id === CONTEXT_CHECKPOINT_ID)?.content);
+    expect(messages.filter(message => message.role === 'user').length).toBeGreaterThan(50);
+    expect(checkpoint!.foldedTurns).toBeGreaterThan(30);
+    expect(block).toContain(first);
+    const newestFolded = checkpoint!.rules.at(-1)!;
+    expect(block).toContain(newestFolded.id);
+  });
+
   it('drops a saved checkpoint whose boundary left the conversation and rebuilds it', async () => {
     const budget = characterBudget(60_000);
     const messages = [system()];
@@ -245,6 +270,31 @@ describe('conversation archive', () => {
     expect(entries.length).toBeGreaterThan(1);
     expect(entries.every(entry => entry.id === 'huge')).toBe(true);
     expect(entries.map(entry => entry.content).join('')).toBe(huge.content);
+  });
+
+  it('catches up on folded messages a failed archive write missed', async () => {
+    const { persist, walk } = store();
+    let failing = false;
+    const archive: TurnContextDeps['archive'] = async (messages, ranges) => {
+      if (failing) return undefined;
+      const stored = await appendToArchive(ranges, messages, persist);
+      return stored.root && { uri: stored.root.resourceUri, ranges: stored.ranges };
+    };
+    const budget = characterBudget(60_000);
+    const messages = [system()];
+    let checkpoint: ContextCheckpoint | undefined;
+    for (const fails of [false, true, false, true, true, false]) {
+      for (let index = 0; index < 30; index++) messages.push(...turn(`Task ${messages.length}`, 4, 400));
+      failing = fails;
+      const result = await buildTurnContext({ messages, budget, previous: checkpoint }, { archive });
+      expect(result.rolled).toBe(true);
+      checkpoint = result.checkpoint;
+      const block = String(result.wire.find(message => message.id === CONTEXT_CHECKPOINT_ID)?.content);
+      expect(block.includes('Every one of them is in')).toBe(!fails);
+    }
+    const boundary = messages.findIndex(message => message.id === checkpoint!.boundaryId);
+    const { entries } = walk(checkpoint!.archiveUri!);
+    expect(entries.map(entry => entry.id)).toEqual(messages.slice(1, boundary + 1).map(message => message.id));
   });
 
   it('adds every fold without rewriting earlier ones and stays shallow after thousands of folds', async () => {

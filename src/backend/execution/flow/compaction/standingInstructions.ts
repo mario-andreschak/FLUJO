@@ -70,6 +70,11 @@ export function userText(message: FlujoChatMessage): string {
     ? part.text : '').join('\n');
 }
 
+/** Whether the text forbids or allows something: the rules a long chat must keep from its first one. */
+export function prohibitsOrPermits(text: string): boolean {
+  return RULES.some(([kind, pattern]) => (kind === 'prohibition' || kind === 'permission') && pattern.test(text));
+}
+
 /** The first matching kind for a user turn, or undefined for plain requests. */
 export function classifyStandingInstruction(message: FlujoChatMessage): StandingInstructionKind | undefined {
   if (message.role !== 'user' || message.flujoNotice) return undefined;

@@ -41,11 +41,15 @@ A **checkpoint** records, per conversation and process node:
 | `turns` | One short entry per recent folded turn: what was asked, what was answered, how many tool calls, where to find them. Bounded; the oldest entries fold into the summary. |
 | `open` | When the boundary falls inside a turn: that turn's request id and one exact receipt per step it already took. |
 | `archiveUri`, `archiveRanges` | Searchable archive of every folded message (`read_resource` with `search_text`) and its subtrees, so the next fold only adds to it. |
+| `archivedThroughId` | Last folded message the archive holds. Behind the boundary only after a failed archive write; the next fold adds everything from there. |
 
 Checkpoints live in the conversation state (`contextCheckpoints`, keyed by
 node and view) and only move forward. A checkpoint whose boundary message is no
-longer in the chat (after a restore) is dropped and rebuilt. The canonical
-history is never changed.
+longer in the chat (after a restore) is dropped and rebuilt. Editing a message
+of a paused chat (`edit-state`) drops every checkpoint whose boundary is at or
+after that message (`checkpointsAfterEdit`), so the next request folds again
+from the edited text instead of quoting, summarizing and archiving the old one.
+The canonical history is never changed.
 
 Code: `src/backend/execution/flow/context/` (`budget.ts`, `turns.ts`,
 `checkpoint.ts`, `archive.ts`, `turnContext.ts`, `wireContext.ts`).
@@ -102,7 +106,8 @@ redrawn smaller only when the budget shrinks by more than a fifth.
 | Messages after the boundary | the rest; about 25 % right after a roll |
 
 Each layer is cut to its share deterministically (newest kept, a pointer to the
-archive for the rest). The shares add up to 100 % by construction.
+archive for the rest; the rules also keep their earliest prohibitions and
+permissions, see step 5 below). The shares add up to 100 % by construction.
 
 ## Rolling a checkpoint
 
@@ -117,16 +122,22 @@ request is sent:
 2. The newly folded messages are added to the archive as one balanced subtree;
    32 subtrees of one level merge into one of the next, so search stays a short
    walk after thousands of rolls. A message larger than one stored file is
-   archived in parts.
+   archived in parts. When an archive write fails the roll goes on: the
+   checkpoint keeps the old archive, records how far it reaches
+   (`archivedThroughId`) and says so in the request, and the next roll adds
+   every message from there, so a failure only delays the archive.
 3. Each folded turn gets a deterministic entry, with no AI involved.
 4. One AI summary request merges the previous summary with the new turn entries
    and step receipts (never raw tool output), its input bounded to 40 % of the
    budget. If no AI summary is available (offline model, refusal, five-minute
    timeout), the deterministic entries stand in. **A summary failure never
    blocks a request.**
-5. Rules are updated from the folded user messages: by the AI summary when
-   available, otherwise by keeping the newest matching user messages within
-   the rules share.
+5. Rules are taken from the folded user messages that set one, never from
+   the AI summary. The same rule said again counts once, where it was last
+   said. Within the rules share, the earliest rules that forbid or allow
+   something keep up to half and the newest rules the rest
+   (`standingRulesWithin`), so the first "never" of a long chat is not crowded
+   out by later instructions, and the latest word still arrives.
 
 A roll frees at least half the budget, so the next roll is far away and the
 request prefix (system, tools, checkpoint block) stays byte-identical between

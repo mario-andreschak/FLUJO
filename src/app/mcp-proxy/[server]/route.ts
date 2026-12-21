@@ -57,7 +57,7 @@ import { readFleetPrincipal } from '@/backend/services/fleet/internalAuth';
 export const runtime = 'nodejs';
 
 const log = createLogger('app/mcp-proxy/[server]/route');
-const PROXY_VERSION = '3.50.3';
+const PROXY_VERSION = '3.50.5';
 
 function jsonError(status: number, message: string): Response {
   return new Response(JSON.stringify({ error: message }), {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { descendantsIn } from './codex-stand-in.mjs';
 import { parseOptions, runCodexAcceptance } from './packaged-codex-acceptance.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -23,4 +24,20 @@ test('needs an absolute app root', () => {
   assert.throws(() => parseOptions([]), /--app-root DIR is required/);
   assert.throws(() => parseOptions(['--app-root', 'relative']), /absolute path/);
   assert.deepEqual(parseOptions(['--app-root', repo]), { appRoot: repo, report: undefined });
+});
+
+test('a process whose parent pid was reused by a later child is not counted as that child\'s', () => {
+  const table = new Map([
+    [100, { ppid: 1, started: 5_000 }],
+    [200, { ppid: 100, started: 6_000 }],
+    [640, { ppid: 200, started: 7_000 }],
+    [736, { ppid: 640, started: 10 }],
+    [900, { ppid: 640, started: 7_500 }],
+  ]);
+  assert.deepEqual([...descendantsIn(table, 100)].sort((a, b) => a - b), [200, 640, 900]);
+});
+
+test('walks every child when start times are unknown', () => {
+  const table = new Map([[200, { ppid: 100, started: 0 }], [300, { ppid: 200, started: 0 }]]);
+  assert.deepEqual([...descendantsIn(table, 100)], [200, 300]);
 });

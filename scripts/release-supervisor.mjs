@@ -391,6 +391,13 @@ export async function checkSupervisorAwake({ run, now = Date.now(), wait, log = 
       await readGitHub(() => run('gh', ['workflow', 'run', SUPERVISOR_WORKFLOW, ...repo, '--ref', 'main']), { what: 'starting the release supervisor', wait });
       return log(`${push.refType === 'tag' ? 'A tag' : 'A version commit'} arrived; the release supervisor was started.`);
     }
+    // A release stopped by a real failure waits for a fix on main, and no chain is going to see it land (3.50.4).
+    const attention = await readGitHub(() => JSON.parse(run('gh', ['issue', 'list', ...repo, '--state', 'open', '--label', ATTENTION_LABEL, '--json', 'number,title'])),
+      { what: 'listing release issues', wait });
+    if (attention.length) {
+      await readGitHub(() => run('gh', ['workflow', 'run', SUPERVISOR_WORKFLOW, ...repo, '--ref', 'main']), { what: 'starting the release supervisor', wait });
+      return log(`${attention.map((issue) => `#${issue.number}`).join(', ')} waits for a fix on main; the release supervisor was started to look at this commit.`);
+    }
     for (const item of runs.filter((entry) => entry.status === 'completed' && entry.display_title === SUPERVISOR_TITLE).sort((a, b) => b.id - a.id).slice(0, 1)) {
       jobsOf.set(item.id, (await api(run, `actions/runs/${item.id}/jobs?per_page=100`, `reading the jobs of run ${item.id}`, wait)).jobs ?? []);
     }
