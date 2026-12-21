@@ -10,6 +10,7 @@ import type { FleetActionRunner } from '@/frontend/components/Fleet/useFleetActi
 import type { FleetRequestInit } from '@/frontend/components/Fleet/api';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { translate, type Translator } from '@/frontend/i18n/core';
+import type { TranslationKey } from '@/frontend/i18n/messages';
 import { fleetActionLimitMs, type FleetMachineAction } from '@/shared/types/fleet';
 import { IDS, fleetFixture } from '../../../fixtures/fleet/fleetFixture';
 
@@ -41,7 +42,7 @@ function showDockerMachine(run: jest.Mock) {
 it.each([
   ['update', 'fleet.control.update'],
   ['restart', 'fleet.control.restart'],
-] as const)('waits for %s as long as FLUJO may work on it', async (action: FleetMachineAction['action'], label: string) => {
+] as const)('waits for %s as long as FLUJO may work on it', async (action: FleetMachineAction['action'], label: TranslationKey) => {
   const run = jest.fn(async () => ({ ok: true, status: 200, data: { machineId: IDS.docker, state: 'online' } }));
   const machine = showDockerMachine(run);
   fireEvent.click(screen.getByRole('button', { name: t(label) }));
