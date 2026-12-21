@@ -302,5 +302,26 @@ step).
 
 Other modules call each other only through the exported functions of these
 files (`listLinks`, `getLink`, `createInvite`, `linkWithInvite`, `updateLink`,
-`unlink`, `fleetFetch`, `fleetJson`, `listAccountViews`, `ensureAwake`,
-`describeManaged`, `listFleetSwarms`, `recordFleetEvent`).
+`unlink`, `fleetFetch`, `fleetJson`, `readFleetPrincipal`, `localOrigin`,
+`listAccountViews`, `ensureAwake`, `describeManaged`, `noteActivity`,
+`listFleetSwarms`, `recordFleetEvent`, `sealFleetSecret`, `openFleetSecret`).
+
+### Addresses of cloud machines
+
+`identity.ts` builds this machine's `addresses` from `FLUJO_FLEET_PUBLIC_URL`
+(comma separated); on RunPod, where the address is known only after the pod
+exists, from `RUNPOD_POD_ID` as `https://<RUNPOD_POD_ID>-4200.proxy.runpod.net`.
+The kind comes from `FLUJO_FLEET_KIND` (`docker`, `modal`, `runpod`, `fly`),
+otherwise `desktop`.
+
+### Team API used across machines (#1889, #1890)
+
+- `POST /api/ultrateam` `{goal, members[{name, role, model?, effort?, machineId?, instructions?}], checklist?, title?, conversationId?}`
+  starts a team without a chat command and answers `{teamId, conversationId}`
+  (a new chat is created when no `conversationId` is given).
+- `PATCH /api/ultrateam/[teamId]` actions: `pause`, `resume`, `stop`,
+  `message {text}` (to the lead), `add-member {member}`, `set-member {name,
+  model?, effort?, machineId?, instructions?}`, `replace-member {name, model?,
+  effort?, machineId?}`, `retire-member {name}`.
+- `GET /api/ultrateam/[teamId]/events?after=<cursor>&limit=<n>` pages the
+  team's whole event history for the Messages and Graph tabs.

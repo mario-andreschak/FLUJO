@@ -12,3 +12,8 @@ export async function describeManaged(link: FleetLinkRecord): Promise<{ state?: 
   void link;
   return {};
 }
+
+/** Called by `fleetFetch` on every call to a machine, so sleep-when-idle machines only sleep when nobody uses them. */
+export function noteActivity(machineId: string): void {
+  void machineId;
+}
