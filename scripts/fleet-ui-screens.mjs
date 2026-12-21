@@ -51,7 +51,7 @@ function fakeFleetStream() {
 }
 
 async function answerRoutes(context, mock, theme) {
-  await context.route(/\/api\/(fleet|model|flow|mcp\/servers|ultrateam|storage)(\/|\?|$)/, async (route) => {
+  await context.route(/\/api\/(fleet|model|flow|mcp\/servers|ultrateam|factory-observatory|storage)(\/|\?|$)/, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     if (url.pathname === '/api/storage') {
@@ -80,14 +80,30 @@ async function answerRoutes(context, mock, theme) {
 const push = (page, event) => page.evaluate((sent) => window.__fleetPush(sent), event);
 const shortly = (page, ms = 600) => page.waitForTimeout(ms);
 
-function pulses(fixture) {
+/** Live events the way the server records them: calls out name only `toMachineId`, calls in name `machineId`. */
+function pulses(fixture, IDS) {
   const at = () => new Date().toISOString();
+  const stamp = Date.now();
   return [
-    { id: `p1-${Date.now()}`, at: at(), kind: 'rpc', machineId: 'm-studio', toMachineId: 'm-laptop', text: 'Chat turn on Travel laptop.' },
-    { id: `p2-${Date.now()}`, at: at(), kind: 'rpc', machineId: 'm-studio', toMachineId: 'm-home', text: 'Board read on Home server.' },
-    { id: `p3-${Date.now()}`, at: at(), kind: 'swarm', machineId: 'm-home', swarmId: 'fleet-nightly', text: 'Nightly checks finished a task.' },
-    { id: `p4-${Date.now()}`, at: at(), kind: 'rpc', machineId: 'm-studio', toMachineId: 'm-fly-edge', text: `Signup check on ${fixture.overview.machines[5].name}.` },
+    { id: `p1-${stamp}`, at: at(), kind: 'rpc', toMachineId: IDS.laptop, text: 'Chat turn on Travel laptop.' },
+    { id: `p2-${stamp}`, at: at(), kind: 'copy', machineId: IDS.home, text: 'Home server sent 2 AI models.' },
+    { id: `p3-${stamp}`, at: at(), kind: 'swarm', toMachineId: IDS.laptop, swarmId: 'team-docs', text: 'Docs translation was resumed.' },
+    { id: `p4-${stamp}`, at: at(), kind: 'rpc', toMachineId: IDS.flyEdge, text: `Signup check on ${fixture.overview.machines[5].name}.` },
+    { id: `p5-${stamp}`, at: at(), kind: 'swarm', swarmId: 'team-relaunch', text: 'Website relaunch finished a task.' },
   ];
+}
+
+const openMachine = (page, name) => page.getByRole('navigation', { name: LIST }).getByRole('button', { name, exact: true }).click();
+
+async function copyWithSecrets(page) {
+  await openMachine(page, 'Travel laptop');
+  await page.getByRole('button', { name: 'Copy to it' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Copy to Travel laptop' });
+  await dialog.getByRole('checkbox', { name: /GPT 6\.1/ }).check();
+  await dialog.getByRole('checkbox', { name: /github/ }).check();
+  await dialog.getByRole('checkbox', { name: /Codex \(ChatGPT\)/ }).check();
+  await dialog.getByRole('button', { name: 'Copy 3 items' }).click();
+  return dialog;
 }
 
 const SCENES = [
@@ -95,18 +111,18 @@ const SCENES = [
   { name: '02-empty-phone', viewport: PHONE, options: { empty: true }, run: async (page) => { await page.getByText('Your FLUJO, everywhere.').waitFor({ timeout: WAIT }); await shortly(page, 1200); } },
   {
     name: '03-map-desktop',
-    run: async (page, fixture) => {
+    run: async (page, fixture, modules) => {
       await shortly(page, 1500);
-      for (const event of pulses(fixture)) await push(page, event);
+      for (const event of pulses(fixture, modules.IDS)) await push(page, event);
       await shortly(page, 450);
     },
   },
   {
     name: '04-map-phone',
     viewport: PHONE,
-    run: async (page, fixture) => {
+    run: async (page, fixture, modules) => {
       await shortly(page, 1500);
-      for (const event of pulses(fixture)) await push(page, event);
+      for (const event of pulses(fixture, modules.IDS)) await push(page, event);
       await shortly(page, 450);
     },
   },
@@ -121,9 +137,88 @@ const SCENES = [
   {
     name: '06-machine-resources',
     run: async (page) => {
-      await page.getByRole('navigation', { name: LIST }).getByRole('button', { name: 'Travel laptop', exact: true }).click();
+      await openMachine(page, 'Travel laptop');
       await page.getByRole('tab', { name: 'AI models' }).scrollIntoViewIfNeeded();
-      await page.getByRole('button', { name: /Use .* here/ }).first().waitFor({ timeout: WAIT });
+      await page.getByText('Qwen 3.5 Coder (local)').waitFor({ timeout: WAIT });
+      await shortly(page, 1600);
+    },
+  },
+  {
+    name: '06b-use-here',
+    run: async (page) => {
+      await openMachine(page, 'Travel laptop');
+      await page.getByRole('button', { name: 'Use here…' }).click();
+      const dialog = page.getByTestId('fleet-use-dialog');
+      await dialog.getByRole('button', { name: 'Use Claude Opus here' }).click();
+      await dialog.getByText(/Added here as/).waitFor({ timeout: WAIT });
+      await shortly(page);
+    },
+  },
+  {
+    name: '06c-copy-secrets',
+    run: async (page) => {
+      await copyWithSecrets(page);
+      await page.getByTestId('fleet-secrets-confirm').waitFor({ timeout: WAIT });
+      await shortly(page);
+    },
+  },
+  {
+    name: '06d-copy-results',
+    run: async (page) => {
+      const dialog = await copyWithSecrets(page);
+      await page.getByTestId('fleet-secrets-confirm').getByRole('button', { name: 'Yes, send them' }).click();
+      await dialog.getByText(/items could not be copied/).waitFor({ timeout: WAIT });
+      await shortly(page, 900);
+    },
+  },
+  {
+    name: '06e-copy-phone',
+    viewport: PHONE,
+    run: async (page) => {
+      const dialog = await copyWithSecrets(page);
+      await page.getByTestId('fleet-secrets-confirm').getByRole('button', { name: 'Yes, send them' }).click();
+      await dialog.getByText(/items could not be copied/).waitFor({ timeout: WAIT });
+      await shortly(page, 900);
+    },
+  },
+  {
+    name: '07b-team-elsewhere',
+    run: async (page) => {
+      await openMachine(page, 'Docs translation');
+      await shortly(page, 1800);
+    },
+  },
+  {
+    name: '07c-factory-elsewhere',
+    run: async (page) => {
+      await openMachine(page, 'Nightly checks');
+      await shortly(page, 1800);
+    },
+  },
+  {
+    name: '21-building',
+    options: { building: true },
+    run: async (page, fixture) => {
+      await shortly(page, 1200);
+      await push(page, { ...fixture.createSteps(fixture.building.creationId, 'link')[3], id: `b-${Date.now()}`, at: new Date().toISOString() });
+      await openMachine(page, 'Modal helper');
+      await page.getByTestId('fleet-building-panel').waitFor({ timeout: WAIT });
+      await shortly(page, 1600);
+    },
+  },
+  {
+    name: '22-waking',
+    options: { waking: true },
+    run: async (page) => {
+      await shortly(page, 2200);
+    },
+  },
+  {
+    name: '23-spanish',
+    locale: 'es',
+    run: async (page) => {
+      await page.getByRole('navigation', { name: 'Máquinas, enjambres y agentes' }).getByRole('button', { name: 'RunPod GPU', exact: true }).click();
+      await page.getByRole('button', { name: 'Ver detalles' }).first().click();
       await shortly(page, 1600);
     },
   },
@@ -246,8 +341,8 @@ const SCENES = [
   {
     name: '19-stale',
     options: { failRefresh: true },
-    run: async (page) => {
-      await push(page, { id: `s-${Date.now()}`, at: new Date().toISOString(), kind: 'machine.state', machineId: 'm-home', text: 'Home server is busy.' });
+    run: async (page, fixture, modules) => {
+      await push(page, { id: `s-${Date.now()}`, at: new Date().toISOString(), kind: 'machine.state', machineId: modules.IDS.home, text: 'Home server is busy.' });
       await page.getByText(/Couldn’t refresh the fleet/).waitFor({ timeout: WAIT });
       await shortly(page);
     },
@@ -274,15 +369,18 @@ async function main() {
     const theme = scene.theme ?? options.theme ?? 'dark';
     const viewport = scene.viewport ?? DESKTOP;
     const phone = viewport === PHONE;
-    const context = await browser.newContext({ viewport, locale: 'en-US', deviceScaleFactor: phone ? 3 : 1, colorScheme: theme, isMobile: phone, hasTouch: phone });
+    const locale = scene.locale ?? 'en';
+    const context = await browser.newContext({ viewport, locale: locale === 'en' ? 'en-US' : locale, deviceScaleFactor: phone ? 3 : 1, colorScheme: theme, isMobile: phone, hasTouch: phone });
     await context.addInitScript(fakeFleetStream);
+    await context.addInitScript((chosen) => { window.localStorage.setItem('flujo.locale', chosen); }, locale);
     await answerRoutes(context, mock, theme);
     const page = await context.newPage();
     await closeSharingNoticeWhenShown(page);
     try {
       await gotoWithRetry(page, routeUrl(base, '/fleet'), log);
       await settle(page, log);
-      await page.getByRole('heading', { name: 'Fleet', exact: true }).waitFor({ timeout: WAIT });
+      await page.getByTestId('fleet-page').waitFor({ timeout: WAIT });
+      await page.locator('[data-page-header] h1').waitFor({ timeout: WAIT });
       await scene.run(page, fixture, modules);
       await page.mouse.move(viewport.width / 2, 56);
       const file = path.join(out, `${scene.name}.png`);

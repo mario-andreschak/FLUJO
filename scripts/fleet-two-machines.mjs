@@ -2,20 +2,16 @@
 // Real check of Fleet's link (#1883) and of opening another FLUJO (#1884): starts two throwaway FLUJOs from this
 // checkout, links them with an invite, calls one from the other through the fleet link and opens it through the
 // view server. Prints one line per check and exits 1 when any check fails. Both instances are stopped and their
-// temporary folders removed at the end, whatever happened.
+// temporary folders removed at the end, whatever happened. With --keep the last step (unlinking) is skipped and both
+// stay running, linked, until this script is stopped (Ctrl+C), so the pair can be looked at in a browser.
 //
-//   node scripts/fleet-two-machines.mjs [--mode dev|start] [--proof-dir <folder>] [--ready-minutes 15]
-import { spawn, spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { mkdir, mkdtemp, open, rm, writeFile } from 'node:fs/promises';
-import http from 'node:http';
+//   node scripts/fleet-two-machines.mjs [--mode dev|start] [--proof-dir <folder>] [--ready-minutes 15] [--keep]
+import { mkdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { freePort, instanceEnv, waitForExit } from './flujo-drive.mjs';
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const OWNER_WRITE = { 'content-type': 'application/json', 'x-flujo-owner-action': '1' };
+import {
+  OWNER_WRITE, call, newSealSecret, pause, startInstance as startFleetInstance, stopInstance, stopOnSignal, waitReady as waitFleetReady,
+} from './fleet-instances.mjs';
 
 function option(name, fallback) {
   const index = process.argv.indexOf(`--${name}`);
@@ -26,7 +22,8 @@ const mode = option('mode', 'dev');
 if (!['dev', 'start'].includes(mode)) throw new Error(`--mode is dev or start, not ${mode}`);
 const proofDir = path.resolve(option('proof-dir', path.join(os.tmpdir(), 'flujo-fleet-two-machines')));
 const readyMs = Number(option('ready-minutes', '15')) * 60_000;
-const sealSecret = randomBytes(32).toString('base64url');
+const sealSecret = newSealSecret();
+const keep = process.argv.includes('--keep');
 
 const results = [];
 function check(name, ok, detail = '') {
@@ -35,79 +32,8 @@ function check(name, ok, detail = '') {
   return Boolean(ok);
 }
 
-const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
-
-/** One HTTP call with an explicit Host header (Node does not resolve *.localhost everywhere). */
-function call(port, pathname, { method = 'GET', host, headers = {}, body, timeoutMs = 900_000 } = {}) {
-  return new Promise((resolve, reject) => {
-    const request = http.request({
-      host: '127.0.0.1', port, path: pathname, method,
-      headers: { host: host ?? `127.0.0.1:${port}`, ...headers, ...(body !== undefined ? { 'content-length': Buffer.byteLength(body) } : {}) },
-      timeout: timeoutMs,
-    }, (response) => {
-      const chunks = [];
-      response.on('data', (chunk) => chunks.push(chunk));
-      response.on('end', () => {
-        const text = Buffer.concat(chunks).toString('utf8');
-        let json;
-        try { json = JSON.parse(text); } catch { json = undefined; }
-        resolve({ status: response.statusCode ?? 0, headers: response.headers, text, json });
-      });
-      response.on('error', reject);
-    });
-    request.on('timeout', () => request.destroy(new Error(`${method} ${pathname} on port ${port} took longer than ${timeoutMs / 1000} s`)));
-    request.on('error', reject);
-    request.end(body);
-  });
-}
-
-async function startInstance(name, extraEnv) {
-  const port = await freePort();
-  const dataDir = await mkdtemp(path.join(os.tmpdir(), `flujo-fleet-check-${name}-`));
-  const distDir = mode === 'dev' ? `.next-fleet-check-${name}-${port}` : undefined;
-  const logFile = path.join(proofDir, `instance-${name}.log`);
-  const log = await open(logFile, 'w');
-  const env = {
-    ...instanceEnv(process.env, { dataDir, port }, () => undefined),
-    FLUJO_FLEET_SEAL_SECRET: sealSecret,
-    NEXT_TELEMETRY_DISABLED: '1',
-    ...(distDir ? { FLUJO_NEXT_DIST_DIR: distDir } : {}),
-    ...extraEnv(port),
-  };
-  const nextArgs = mode === 'dev' ? ['dev', '--webpack', '-p', String(port), '-H', '127.0.0.1'] : ['start', '-p', String(port), '-H', '127.0.0.1'];
-  const child = spawn(process.execPath, ['scripts/launch-next.mjs', ...nextArgs], {
-    cwd: ROOT, env, detached: process.platform !== 'win32', stdio: ['ignore', log.fd, log.fd], windowsHide: true,
-  });
-  await log.close();
-  console.log(`started ${name}: http://127.0.0.1:${port} (pid ${child.pid}, data ${dataDir}, log ${logFile})`);
-  return { name, port, dataDir, distDir, pid: child.pid, child };
-}
-
-async function stopInstance(instance) {
-  if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(instance.pid), '/T', '/F'], { stdio: 'ignore' });
-  else try { process.kill(-instance.pid, 'SIGTERM'); } catch { /* already gone */ }
-  await waitForExit(instance.pid);
-  await rm(instance.dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
-  if (instance.distDir) await rm(path.join(ROOT, instance.distDir), { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
-}
-
-/** Waits until the instance answers its fleet card (the route compiles on first use in dev mode). */
-async function waitReady(instance) {
-  const started = Date.now();
-  let last = '';
-  while (Date.now() - started < readyMs) {
-    if (instance.child.exitCode !== null) throw new Error(`${instance.name} stopped with exit code ${instance.child.exitCode}; see its log`);
-    try {
-      const answer = await call(instance.port, '/api/fleet/protocol/card', { timeoutMs: 120_000 });
-      if (answer.status === 200 && answer.json?.card?.machineId) return answer.json.card;
-      last = `${answer.status} ${answer.text.slice(0, 200)}`;
-    } catch (error) {
-      last = error.message;
-    }
-    await pause(2_000);
-  }
-  throw new Error(`${instance.name} did not answer within ${readyMs / 60_000} minutes: ${last}`);
-}
+const startInstance = (name, extraEnv) => startFleetInstance(name, { mode, proofDir, sealSecret, extraEnv });
+const waitReady = (instance) => waitFleetReady(instance, readyMs);
 
 /** Fleet answers that mean the other FLUJO was still busy (in dev mode: compiling the route the call reached). */
 const BUSY = new Set(['PEER_TIMEOUT', 'PEER_UNREACHABLE']);
@@ -238,6 +164,7 @@ async function steps(a, b, cardA, cardB) {
     check('B\'s page scripts load through the view', script.status === 200 && script.text.length > 0, `${asset} ${script.status}`);
   }
 
+  if (keep) return;
   const unlinked = await call(a.port, `/api/fleet/links/${cardB.machineId}`, { method: 'DELETE', headers: OWNER_WRITE });
   check('A unlinks B and tells it', unlinked.status === 200 && unlinked.json?.peerTold === true, `${unlinked.status} ${unlinked.text.slice(0, 160)}`);
   const linksAfter = await call(b.port, '/api/fleet/links');
@@ -253,6 +180,11 @@ async function main() {
     instances.push(await startInstance('a', () => ({})));
     instances.push(await startInstance('b', (port) => ({ FLUJO_FLEET_PUBLIC_URL: `http://127.0.0.1:${port}` })));
     await run(instances[0], instances[1]);
+    if (keep && results.every((result) => result.ok)) {
+      stopOnSignal(instances);
+      console.log(`\nKept running and linked: A at http://127.0.0.1:${instances[0].port}/fleet, B at http://127.0.0.1:${instances[1].port}/fleet. Press Ctrl+C to stop both.`);
+      await new Promise(() => {});
+    }
   } catch (error) {
     crashed = error;
     check('the check ran to the end', false, error instanceof Error ? error.message : String(error));

@@ -25,6 +25,8 @@ export interface FleetMockOptions {
   noPreview?: boolean;
   /** A Modal machine is being made when the page opens (GET /api/fleet/machines lists it). */
   building?: boolean;
+  /** The sleeping Modal worker is waking up. */
+  waking?: boolean;
 }
 
 const CREATION_ORDER: FleetCreationStep[] = ['prepare', 'create', 'boot', 'link', 'copy', 'done'];
@@ -59,6 +61,9 @@ function machineFailure(status: number, problem: FleetProblem): FleetMockAnswer 
 export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions = {}): FleetMock {
   const calls: FleetMockCall[] = [];
   let overview: FleetOverview = options.empty ? fixture.emptyOverview : fixture.overview;
+  if (options.waking) {
+    overview = { ...overview, machines: overview.machines.map((entry) => (entry.state === 'sleeping' ? { ...entry, state: 'waking' } : entry)) };
+  }
   let overviewReads = 0;
   const allMachines = (): FleetMachineView[] => [overview.thisMachine, ...overview.machines];
   const machine = (id: string) => allMachines().find((entry) => entry.machineId === id) ?? null;

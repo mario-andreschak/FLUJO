@@ -1,0 +1,302 @@
+#!/usr/bin/env node
+// Real proof of the Fleet page (#1888, #1894): starts two throwaway FLUJOs from this checkout, gives the second one a
+// few AI models and a tool server, links them through the page in a real browser (an invite made on B, pasted on A)
+// and photographs what a person sees on a desktop (1440×900) and a phone (390×844): the empty start, the invite and
+// link dialogs, the map with B, B's panel with what it has, the FLUJO B opened from A, "Use here", a copy, the
+// accounts dialog with the Modal login found on this computer (never used) and the activity list. Both FLUJOs are
+// stopped and their data folders removed at the end, whatever happened.
+//
+//   node scripts/fleet-ui-real.mjs --out <folder> [--mode start|dev] [--ready-minutes 15] [--keep]
+//
+// `--mode start` (the default) needs a production build of this checkout. Keep the pictures outside the repository.
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { closeSharingNoticeWhenShown, gotoWithRetry, loadChromium, settle } from './flujo-drive.mjs';
+import { OWNER_WRITE, call, newSealSecret, startInstance, stopInstance, stopOnSignal, waitReady } from './fleet-instances.mjs';
+
+function option(name, fallback) {
+  const index = process.argv.indexOf(`--${name}`);
+  return index === -1 ? fallback : process.argv[index + 1];
+}
+
+const out = option('out');
+if (!out) {
+  console.error('Usage: node scripts/fleet-ui-real.mjs --out <folder> [--mode start|dev] [--ready-minutes 15] [--keep]');
+  process.exit(1);
+}
+const proofDir = path.resolve(out);
+const mode = option('mode', 'start');
+const readyMs = Number(option('ready-minutes', '15')) * 60_000;
+const keep = process.argv.includes('--keep');
+const WAIT = 180_000;
+const DESKTOP = { width: 1440, height: 900 };
+const PHONE = { width: 390, height: 844 };
+const LIST = 'Machines, swarms and agents';
+const B_NAME = 'Machine B';
+const log = (line) => console.log(line);
+
+const results = [];
+function check(name, ok, detail = '') {
+  results.push({ name, ok: Boolean(ok), detail });
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
+  return Boolean(ok);
+}
+
+const LOCAL_MODEL = (name, displayName) => ({
+  id: '', name, displayName, ApiKey: '', provider: 'ollama', adapter: 'openai', baseUrl: 'http://127.0.0.1:11434/v1',
+});
+
+/** What a FLUJO has before it is linked: models that need no key, and a tool server that is switched off. */
+async function seed(instance, models, tools) {
+  for (const model of models) {
+    const answer = await call(instance.port, '/api/model', { method: 'POST', headers: OWNER_WRITE, body: JSON.stringify(model) });
+    check(`${instance.name} has the model ${model.displayName}`, answer.status === 201, `${answer.status} ${answer.text.slice(0, 160)}`);
+  }
+  for (const tool of tools) {
+    const answer = await call(instance.port, '/api/mcp/servers', { method: 'POST', headers: OWNER_WRITE, body: JSON.stringify(tool) });
+    check(`${instance.name} has the tool server ${tool.name}`, answer.status >= 200 && answer.status < 300, `${answer.status} ${answer.text.slice(0, 160)}`);
+  }
+}
+
+async function shot(page, name) {
+  await page.mouse.move(8, 8).catch(() => undefined);
+  await page.waitForTimeout(500);
+  const file = path.join(proofDir, `${name}.png`);
+  await page.screenshot({ path: file });
+  log(`saved ${file}`);
+}
+
+async function openFleet(browser, instance, viewport) {
+  const phone = viewport === PHONE;
+  const context = await browser.newContext({ viewport, locale: 'en-US', deviceScaleFactor: phone ? 3 : 1, isMobile: phone, hasTouch: phone, colorScheme: 'dark' });
+  const page = await context.newPage();
+  await closeSharingNoticeWhenShown(page);
+  await gotoWithRetry(page, `${instance.baseUrl}/fleet`, log);
+  await settle(page, log);
+  await page.getByTestId('fleet-page').waitFor({ timeout: WAIT });
+  return { context, page };
+}
+
+const dialog = (page) => page.getByRole('dialog').last();
+
+async function makeInvite(page) {
+  await page.getByRole('button', { name: 'Add a machine' }).first().click();
+  const box = dialog(page).getByRole('textbox', { name: 'Invite link' });
+  await box.waitFor({ timeout: WAIT });
+  await page.waitForFunction(() => {
+    const input = [...document.querySelectorAll('input, textarea')].find((element) => element.getAttribute('aria-label') === 'Invite link' || element.labels?.[0]?.textContent?.includes('Invite link'));
+    return Boolean(input && input.value.length > 20);
+  }, null, { timeout: WAIT }).catch(() => undefined);
+  return box.inputValue();
+}
+
+async function closeDialog(page) {
+  await page.keyboard.press('Escape');
+  await dialog(page).waitFor({ state: 'detached', timeout: 10_000 }).catch(() => undefined);
+}
+
+async function desktopProof(browser, a, b) {
+  const { context, page } = await openFleet(browser, a, DESKTOP);
+  try {
+    await page.getByText('Your FLUJO, everywhere.').waitFor({ timeout: WAIT });
+    await page.waitForTimeout(1200);
+    await shot(page, '01-empty-desktop');
+
+    const ownInvite = await makeInvite(page);
+    check('A makes an invite on the page', ownInvite.length > 20);
+    await page.waitForTimeout(800);
+    await shot(page, '03-invite-desktop');
+    await closeDialog(page);
+
+    const onB = await openFleet(browser, b, DESKTOP);
+    const invite = await makeInvite(onB.page);
+    check('B makes an invite on its page', invite.length > 20);
+    await onB.context.close();
+
+    await page.getByRole('button', { name: 'Add a machine' }).first().click();
+    await dialog(page).getByRole('tab', { name: 'Link another FLUJO' }).click();
+    await dialog(page).getByRole('textbox', { name: 'Invite link' }).fill(invite);
+    const linkButton = dialog(page).getByRole('button', { name: /^(Yes, they match: link|Link)$/ });
+    await linkButton.waitFor({ timeout: WAIT });
+    const preview = await dialog(page).getByRole('button', { name: 'Yes, they match: link' }).count();
+    check('A shows B\'s four words before linking', preview > 0, preview ? 'from the link preview' : 'the preview route is not there yet: the words show after linking');
+    await dialog(page).getByRole('textbox', { name: 'Name (optional)' }).fill(B_NAME);
+    await page.waitForTimeout(600);
+    await shot(page, '04-link-desktop');
+    await linkButton.click();
+    await dialog(page).getByText(`${B_NAME} joined your fleet!`).waitFor({ timeout: WAIT });
+    await page.waitForTimeout(1500);
+    await shot(page, '05-joined-desktop');
+    check('A links with B through the page', true);
+    await dialog(page).getByRole('button', { name: 'See it on the map' }).click();
+    await page.getByRole('dialog').waitFor({ state: 'detached', timeout: 10_000 }).catch(() => undefined);
+
+    const entry = page.getByRole('navigation', { name: LIST }).getByRole('button', { name: B_NAME, exact: true });
+    await entry.waitFor({ timeout: WAIT });
+    await page.waitForTimeout(2000);
+    await page.getByTestId('fleet-machine-panel').getByRole('button', { name: 'Close' }).click().catch(() => undefined);
+    await page.getByRole('button', { name: 'Show everything' }).click().catch(() => undefined);
+    await page.waitForTimeout(2500);
+    await shot(page, '06-map-desktop');
+
+    await entry.click();
+    const panel = page.getByTestId('fleet-machine-panel');
+    await panel.waitFor({ timeout: WAIT });
+    const hasModel = await panel.getByText('Qwen 3.5 Coder (local)').first().waitFor({ timeout: WAIT }).then(() => true, () => false);
+    check('B\'s panel lists what B has', hasModel);
+    await page.waitForTimeout(800);
+    await shot(page, '07-panel-desktop');
+    await panel.getByText('Qwen 3.5 Coder (local)').first().scrollIntoViewIfNeeded().catch(() => undefined);
+    await shot(page, '07b-panel-resources-desktop');
+
+    const popupPromise = context.waitForEvent('page', { timeout: WAIT });
+    await panel.getByRole('button', { name: `Open ${B_NAME}` }).click();
+    const popup = await popupPromise;
+    await popup.waitForURL((url) => url.href !== 'about:blank', { timeout: WAIT });
+    await popup.waitForLoadState('load', { timeout: WAIT });
+    await settle(popup, log).catch((error) => log(`! the opened FLUJO: ${error.message}`));
+    await popup.waitForTimeout(2500);
+    const viewUrl = new URL(popup.url());
+    check('A opens B in a new window, through the view', viewUrl.port !== String(b.port) && viewUrl.port !== String(a.port), viewUrl.host);
+    await popup.screenshot({ path: path.join(proofDir, '08-open-view-desktop.png') });
+    log(`saved ${path.join(proofDir, '08-open-view-desktop.png')}`);
+    await popup.close();
+
+    await panel.getByRole('button', { name: 'Use here…' }).click();
+    const use = page.getByTestId('fleet-use-dialog');
+    await use.waitFor({ timeout: WAIT });
+    const useButton = use.getByRole('button', { name: 'Use Qwen 3.5 Coder (local) here' });
+    const offered = await useButton.waitFor({ timeout: WAIT }).then(() => true, () => false);
+    check('A sees what B shares', offered);
+    await page.waitForTimeout(600);
+    await shot(page, '09-use-here-desktop');
+    if (offered) {
+      await useButton.click();
+      const added = await use.getByText(/Added here as|Brought up to date/).waitFor({ timeout: WAIT }).then(() => true, () => false);
+      check('A uses B\'s model here', added);
+      await shot(page, '09b-use-here-added-desktop');
+    }
+    await closeDialog(page);
+
+    await panel.getByRole('button', { name: 'Copy to it' }).click();
+    const copy = page.getByRole('dialog', { name: `Copy to ${B_NAME}` });
+    await copy.getByRole('checkbox', { name: /Mistral Small \(local\)/ }).check({ timeout: WAIT });
+    await copy.getByRole('button', { name: 'Copy 1 item' }).click();
+    const copied = await copy.getByText('Copied').first().waitFor({ timeout: WAIT }).then(() => true, () => false);
+    check('A copies a model to B and B answers per item', copied);
+    await page.waitForTimeout(600);
+    await shot(page, '10-copy-desktop');
+    await copy.getByRole('button', { name: 'Done' }).click().catch(() => closeDialog(page));
+    await closeDialog(page);
+
+    await page.getByRole('button', { name: 'Cloud accounts' }).click();
+    const accounts = page.getByRole('dialog', { name: 'Cloud accounts' });
+    await accounts.getByRole('button', { name: 'Link an account' }).click();
+    await accounts.getByRole('button', { name: 'Modal', exact: true }).click();
+    const offer = await accounts.getByRole('button', { name: 'Use it' }).waitFor({ timeout: WAIT }).then(() => true, () => false);
+    check('the accounts dialog offers the Modal login found on this computer (not used)', offer);
+    await page.waitForTimeout(600);
+    await shot(page, '11-accounts-modal-desktop');
+    await closeDialog(page);
+
+    await panel.getByRole('button', { name: 'Close' }).click().catch(() => undefined);
+    await page.waitForTimeout(800);
+    await page.getByTestId('fleet-activity').scrollIntoViewIfNeeded();
+    await shot(page, '12-activity-desktop');
+    await page.getByTestId('fleet-activity').screenshot({ path: path.join(proofDir, '12b-activity-list.png') });
+  } finally {
+    await context.close();
+  }
+}
+
+async function phoneProof(browser, a) {
+  const { context, page } = await openFleet(browser, a, PHONE);
+  try {
+    const entry = page.getByRole('navigation', { name: LIST }).getByRole('button', { name: B_NAME, exact: true });
+    await entry.waitFor({ timeout: WAIT });
+    await page.waitForTimeout(2500);
+    await shot(page, '13-map-phone');
+    await entry.click();
+    const panel = page.getByTestId('fleet-machine-panel');
+    await panel.waitFor({ timeout: WAIT });
+    await panel.getByText('Qwen 3.5 Coder (local)').first().waitFor({ timeout: WAIT }).catch(() => undefined);
+    await page.waitForTimeout(1000);
+    await shot(page, '14-panel-phone');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(800);
+
+    await page.getByRole('button', { name: 'Add a machine' }).first().click();
+    await dialog(page).getByRole('textbox', { name: 'Invite link' }).waitFor({ timeout: WAIT });
+    await page.waitForTimeout(1200);
+    await shot(page, '15-invite-phone');
+    await dialog(page).getByRole('tab', { name: /Link/ }).click();
+    await page.waitForTimeout(800);
+    await shot(page, '16-link-phone');
+    await closeDialog(page);
+
+    await page.getByRole('button', { name: 'Cloud accounts' }).click();
+    const accounts = page.getByRole('dialog', { name: 'Cloud accounts' });
+    await accounts.getByRole('button', { name: 'Link an account' }).click();
+    await accounts.getByRole('button', { name: 'Modal', exact: true }).click();
+    await accounts.getByRole('button', { name: 'Use it' }).waitFor({ timeout: WAIT }).catch(() => undefined);
+    await page.waitForTimeout(600);
+    await shot(page, '17-accounts-modal-phone');
+    await closeDialog(page);
+
+    await page.getByTestId('fleet-activity').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(600);
+    await shot(page, '18-activity-phone');
+  } finally {
+    await context.close();
+  }
+}
+
+async function emptyPhone(browser, a) {
+  const { context, page } = await openFleet(browser, a, PHONE);
+  try {
+    await page.getByText('Your FLUJO, everywhere.').waitFor({ timeout: WAIT });
+    await page.waitForTimeout(1200);
+    await shot(page, '02-empty-phone');
+  } finally {
+    await context.close();
+  }
+}
+
+async function main() {
+  await mkdir(proofDir, { recursive: true });
+  const sealSecret = newSealSecret();
+  const instances = [];
+  let browser;
+  try {
+    instances.push(await startInstance('a', { mode, proofDir, sealSecret }));
+    instances.push(await startInstance('b', { mode, proofDir, sealSecret, extraEnv: (port) => ({ FLUJO_FLEET_PUBLIC_URL: `http://127.0.0.1:${port}` }) }));
+    const [a, b] = instances;
+    await Promise.all([waitReady(a, readyMs), waitReady(b, readyMs)]);
+    await seed(b, [LOCAL_MODEL('qwen3.5-coder', 'Qwen 3.5 Coder (local)'), LOCAL_MODEL('llama3.3', 'Llama 3.3 (local)')], [{
+      name: 'notes', transport: 'stdio', command: 'node', args: ['notes-server.js'], disabled: true, rootPath: '', env: {}, _buildCommand: '', _installCommand: '',
+    }]);
+    await seed(a, [LOCAL_MODEL('mistral-small', 'Mistral Small (local)')], []);
+    browser = await loadChromium();
+    await emptyPhone(browser, a);
+    await desktopProof(browser, a, b);
+    await phoneProof(browser, a);
+    if (keep) {
+      stopOnSignal(instances);
+      console.log(`\nKept running and linked: A at ${a.baseUrl}/fleet, B at ${b.baseUrl}/fleet. Press Ctrl+C to stop both.`);
+      await browser.close();
+      browser = undefined;
+      await new Promise(() => {});
+    }
+  } catch (error) {
+    check('the proof ran to the end', false, error instanceof Error ? error.message.split('\n')[0] : String(error));
+  } finally {
+    await browser?.close().catch(() => undefined);
+    await Promise.all(instances.map((instance) => stopInstance(instance).catch((error) => log(`! could not fully stop ${instance.name}: ${error.message}`))));
+  }
+  const failed = results.filter((result) => !result.ok);
+  await writeFile(path.join(proofDir, 'results.json'), `${JSON.stringify({ mode, at: new Date().toISOString(), results }, null, 2)}\n`);
+  console.log(`\n${results.length - failed.length} passed, ${failed.length} failed`);
+  process.exitCode = failed.length === 0 && results.length > 0 ? 0 : 1;
+}
+
+await main();
