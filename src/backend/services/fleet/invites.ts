@@ -175,7 +175,7 @@ export async function createInvite(options: { address?: string; ttlMinutes?: num
  * Registers `FLUJO_FLEET_JOIN` (an invite link from the FLUJO that created this cloud machine) as an open invite. It
  * stays valid 30 minutes from the first boot that saw it, across restarts, and is used once.
  */
-export async function registerJoinInvite(env: NodeJS.ProcessEnv = process.env, now = Date.now()): Promise<'registered' | 'known' | 'none'> {
+export async function registerJoinInvite(env: Readonly<Record<string, string | undefined>> = process.env, now = Date.now()): Promise<'registered' | 'known' | 'none'> {
   const raw = env.FLUJO_FLEET_JOIN?.trim();
   if (!raw) return 'none';
   let code: string;

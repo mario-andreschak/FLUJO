@@ -1,3 +1,5 @@
+import { installState } from './store';
+
 /**
  * When this FLUJO last talked with each linked machine, in either direction. The reverse inbox stays open to a
  * sleep-when-idle machine only while calls happened within its idle window, and the power part of Fleet can ask
@@ -13,15 +15,15 @@ interface ActivityGlobals {
   listeners: Set<ActivityListener>;
 }
 
-const globals = globalThis as typeof globalThis & { __flujoFleetActivity?: ActivityGlobals };
-const shared = (): ActivityGlobals => (globals.__flujoFleetActivity ??= {
+const shared = (): ActivityGlobals => installState<ActivityGlobals>('activity', () => ({
   outgoing: new Map(), incoming: new Map(), lastIncoming: null, listeners: new Set(),
-});
+}));
 
 function tell(machineId: string): void {
-  for (const listener of shared().listeners) {
+  const listeners = shared().listeners;
+  for (const listener of listeners) {
     queueMicrotask(() => {
-      try { listener(machineId); } catch { shared().listeners.delete(listener); }
+      try { listener(machineId); } catch { listeners.delete(listener); }
     });
   }
 }
@@ -51,6 +53,7 @@ export function lastIncomingFleetCallAt(): number | null {
 
 /** Called (never blocking the caller) after every call to or from a linked machine. */
 export function onFleetActivity(listener: ActivityListener): () => void {
-  shared().listeners.add(listener);
-  return () => { shared().listeners.delete(listener); };
+  const listeners = shared().listeners;
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
 }

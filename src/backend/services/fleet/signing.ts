@@ -119,7 +119,7 @@ export async function verifyFleetRequest(request: {
     });
   }
   if (!/^[A-Za-z0-9_-]{22}$/.test(nonce)) throw FleetError.of('SIGNATURE_REJECTED', 'This request carries no valid nonce.');
-  const key = `${from}:${nonce}`;
+  const key = `${me}:${from}:${nonce}`;
   const state = nonces();
   if (state.seen.has(key) || signedAt <= state.floor) {
     throw FleetError.of('REPLAYED', 'This request was already received once and is not run again.', {

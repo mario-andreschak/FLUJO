@@ -9,6 +9,7 @@ import { mutateLinks, readAllLinks } from './linkStore';
 import { ensureAwake, noteActivity } from './machines';
 import { normalizeFleetPath } from './scopes';
 import { signFleetRequest } from './signing';
+import { installState } from './store';
 import { callerResponse, PROBLEM_MARK, problemInBody, RPC_MARK, RPC_PATH } from './wire';
 
 const log = createLogger('backend/services/fleet/client');
@@ -48,19 +49,19 @@ interface Reach {
   persistedRoute?: FleetRoute;
 }
 
-interface ClientGlobals {
+interface ClientState {
   reach: Map<string, Reach>;
   throttle: Map<string, number>;
-  fetcher?: typeof fetch;
 }
 
-const globals = globalThis as typeof globalThis & { __flujoFleetClient?: ClientGlobals };
-const shared = (): ClientGlobals => (globals.__flujoFleetClient ??= { reach: new Map(), throttle: new Map() });
-const transport = (): typeof fetch => shared().fetcher ?? fetch;
+interface TransportGlobals { fetcher?: typeof fetch }
+const globals = globalThis as typeof globalThis & { __flujoFleetClient?: TransportGlobals };
+const transport = (): typeof fetch => globals.__flujoFleetClient?.fetcher ?? fetch;
+const shared = (): ClientState => installState<ClientState>('client', () => ({ reach: new Map(), throttle: new Map() }));
 
 /** Lets tests carry fleet calls without a network. */
 export function setFleetTransportForTests(fetcher: typeof fetch | undefined): void {
-  shared().fetcher = fetcher;
+  globals.__flujoFleetClient = { fetcher };
 }
 
 function throttled(key: string, everyMs: number, now = Date.now()): boolean {

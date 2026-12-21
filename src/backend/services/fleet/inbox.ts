@@ -4,6 +4,7 @@ import { FleetError, problemFrom } from './errors';
 import { lastCallWith } from './activity';
 import { fleetAddress } from './identity';
 import { signFleetRequest } from './signing';
+import { installState } from './store';
 import {
   hasNoBody, headersToRecord, INBOX_PATH, problemInBody, recordToHeaders, REPLY_PATH, type FleetRpcEnvelope,
 } from './wire';
@@ -63,17 +64,16 @@ interface PendingAnswer {
   cleanup(): void;
 }
 
-interface HolderGlobals {
+interface Holder {
   inboxes: Map<string, InboxState>;
   pending: Map<string, PendingAnswer>;
   sweep?: ReturnType<typeof setInterval>;
 }
 
-const holderGlobals = globalThis as typeof globalThis & { __flujoFleetInboxHolder?: HolderGlobals };
-const holder = (): HolderGlobals => (holderGlobals.__flujoFleetInboxHolder ??= { inboxes: new Map(), pending: new Map() });
+const holder = (): Holder => installState<Holder>('inbox-holder', () => ({ inboxes: new Map(), pending: new Map() }));
 
-function inboxOf(peerId: string): InboxState {
-  const inboxes = holder().inboxes;
+function inboxOf(holding: Holder, peerId: string): InboxState {
+  const inboxes = holding.inboxes;
   let state = inboxes.get(peerId);
   if (!state) {
     state = { streams: [], queue: [], lastClosedAt: 0, lastHeardAt: 0 };
@@ -123,7 +123,7 @@ function flushQueue(state: InboxState, now = Date.now()): void {
 /** The SSE answer to a verified `GET /api/fleet/protocol/inbox` from `peerId`. */
 export function openInboxStream(peerId: string, signal: AbortSignal): Response {
   const encoder = new TextEncoder();
-  const state = inboxOf(peerId);
+  const state = inboxOf(holder(), peerId);
   let finished = false;
   let keepalive: ReturnType<typeof setInterval> | undefined;
   let window: ReturnType<typeof setTimeout> | undefined;
@@ -178,8 +178,7 @@ export function openInboxStream(peerId: string, signal: AbortSignal): Response {
   });
 }
 
-function startSweep(): void {
-  const state = holder();
+function startSweep(state: Holder): void {
   if (state.sweep) return;
   state.sweep = setInterval(() => {
     const now = Date.now();
@@ -190,7 +189,7 @@ function startSweep(): void {
       const error = FleetError.of('PEER_UNREACHABLE', 'The other machine went away while answering.', {
         detail: `Nothing was heard from ${pending.peerId} for ${Math.round(STALE_MS / 1000)} seconds.`,
       });
-      fail(id, pending, error);
+      fail(state, id, pending, error);
     }
     for (const inbox of state.inboxes.values()) flushQueue(inbox, now);
     if (state.pending.size === 0 && [...state.inboxes.values()].every(inbox => inbox.queue.length === 0)) {
@@ -201,8 +200,8 @@ function startSweep(): void {
   state.sweep.unref?.();
 }
 
-function fail(id: string, pending: PendingAnswer, error: FleetError): void {
-  holder().pending.delete(id);
+function fail(state: Holder, id: string, pending: PendingAnswer, error: FleetError): void {
+  state.pending.delete(id);
   pending.cleanup();
   if (!pending.headDone) pending.rejectHead(error);
   else {
@@ -237,12 +236,12 @@ export function sendThroughInbox(peerId: string, envelope: FleetRpcEnvelope, opt
   return new Promise<Response>((resolve, reject) => {
     const onAbort = () => {
       const pending = state.pending.get(id);
-      if (pending) fail(id, pending, FleetError.of('PEER_TIMEOUT', 'The call was cancelled.'));
+      if (pending) fail(state, id, pending, FleetError.of('PEER_TIMEOUT', 'The call was cancelled.'));
     };
     const timer = setTimeout(() => {
       const current = state.pending.get(id);
       if (current && !current.headDone) {
-        fail(id, current, FleetError.of('PEER_TIMEOUT', 'The other machine did not answer in time.', {
+        fail(state, id, current, FleetError.of('PEER_TIMEOUT', 'The other machine did not answer in time.', {
           detail: `No answer within ${Math.round(options.timeoutMs / 1000)} seconds.`,
         }));
       }
@@ -260,7 +259,7 @@ export function sendThroughInbox(peerId: string, envelope: FleetRpcEnvelope, opt
       },
     };
     state.pending.set(id, pending);
-    startSweep();
+    startSweep(state);
     timer.unref?.();
     if (options.signal?.aborted) { onAbort(); return; }
     options.signal?.addEventListener('abort', onAbort, { once: true });
@@ -277,7 +276,7 @@ export function sendThroughInbox(peerId: string, envelope: FleetRpcEnvelope, opt
         }, REOPEN_GRACE_MS),
         fail: error => {
           const current = state.pending.get(id);
-          if (current) fail(id, current, error);
+          if (current) fail(state, id, current, error);
         },
       };
       call.timer.unref?.();
@@ -286,11 +285,10 @@ export function sendThroughInbox(peerId: string, envelope: FleetRpcEnvelope, opt
   });
 }
 
-function applyChunk(id: string, pending: PendingAnswer, chunk: FleetRpcReplyChunk): void {
-  const state = holder();
+function applyChunk(state: Holder, id: string, pending: PendingAnswer, chunk: FleetRpcReplyChunk): void {
   if (!pending.headDone) {
     if (chunk.problem) {
-      fail(id, pending, new FleetError(chunk.problem));
+      fail(state, id, pending, new FleetError(chunk.problem));
       return;
     }
     const status = typeof chunk.status === 'number' && chunk.status >= 100 && chunk.status <= 599 ? chunk.status : 502;
@@ -305,7 +303,7 @@ function applyChunk(id: string, pending: PendingAnswer, chunk: FleetRpcReplyChun
     pending.cleanup();
     pending.resolveHead(new Response(body, { status, headers: recordToHeaders(chunk.headers) }));
   } else if (chunk.problem) {
-    fail(id, pending, new FleetError(chunk.problem));
+    fail(state, id, pending, new FleetError(chunk.problem));
     return;
   }
   if (chunk.data && pending.controller) {
@@ -340,7 +338,7 @@ export function acceptReplyChunks(from: string, chunks: FleetRpcReplyChunk[]): {
     let next: FleetRpcReplyChunk | undefined = chunk;
     while (next) {
       pending.nextSeq += 1;
-      applyChunk(chunk.id, pending, next);
+      applyChunk(state, chunk.id, pending, next);
       if (!state.pending.has(chunk.id)) break;
       next = pending.early.get(pending.nextSeq);
       pending.early.delete(pending.nextSeq);
@@ -390,9 +388,8 @@ export interface InboxKeeperDeps {
   onProblem?(machineId: string, error: FleetError): void;
 }
 
-interface KeeperGlobals { running: Map<string, AbortController> }
-const keeperGlobals = globalThis as typeof globalThis & { __flujoFleetInboxKeepers?: KeeperGlobals };
-const keepers = (): KeeperGlobals => (keeperGlobals.__flujoFleetInboxKeepers ??= { running: new Map() });
+interface Keepers { running: Map<string, AbortController> }
+const keepers = (): Keepers => installState<Keepers>('inbox-keepers', () => ({ running: new Map() }));
 
 export function keeperBackoffMs(failures: number): number {
   return Math.min(KEEPER_MAX_BACKOFF_MS, 1000 * 2 ** Math.max(0, failures - 1));

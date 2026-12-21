@@ -13,6 +13,7 @@ import { recentFleetEvents, recordFleetEvent } from './events';
 import { fingerprint, getThisMachine, isValidCard } from './identity';
 import { listLinks, updateLink } from './links';
 import { describeManaged } from './machines';
+import { installState } from './store';
 import { listFleetSwarms } from './swarms';
 
 const log = createLogger('backend/services/fleet/overview');
@@ -33,14 +34,13 @@ interface CachedDescription {
   problem?: FleetProblem;
 }
 
-interface OverviewGlobals {
+interface OverviewState {
   peers: Map<string, CachedDescription>;
   inflight: Map<string, Promise<CachedDescription>>;
   local: Map<string, { at: number; value: Promise<FleetLocalDescription> }>;
 }
 
-const globals = globalThis as typeof globalThis & { __flujoFleetOverview?: OverviewGlobals };
-const shared = (): OverviewGlobals => (globals.__flujoFleetOverview ??= { peers: new Map(), inflight: new Map(), local: new Map() });
+const shared = (): OverviewState => installState<OverviewState>('overview', () => ({ peers: new Map(), inflight: new Map(), local: new Map() }));
 
 /** Forgets cached descriptions (tests, and after a link changes). */
 export function forgetFleetDescriptions(machineId?: string): void {

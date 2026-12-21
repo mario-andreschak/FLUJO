@@ -158,7 +158,7 @@ export type FleetPrincipalCheck =
  * (with the answer to send) when the request carries `X-Flujo-Fleet-Internal` that is not valid here.
  */
 export async function checkFleetPrincipal(request: Request, now = Date.now()): Promise<FleetPrincipalCheck> {
-  if (!request.headers.has(FLEET_HEADERS.internal)) return { kind: 'none' };
+  if (!request.headers?.get?.(FLEET_HEADERS.internal)) return { kind: 'none' };
   const principal = await readFleetPrincipal(request, now);
   if (!principal) {
     return {

@@ -25,10 +25,27 @@ export function fleetFile(name: string): string {
 interface StoreGlobals {
   chains: Map<string, Promise<unknown>>;
   cache: Map<string, { signature: string; value: unknown }>;
+  installs: Map<string, Map<string, unknown>>;
 }
 
 const globals = globalThis as typeof globalThis & { __flujoFleetStore?: StoreGlobals };
-const shared = (): StoreGlobals => (globals.__flujoFleetStore ??= { chains: new Map(), cache: new Map() });
+const shared = (): StoreGlobals => (globals.__flujoFleetStore ??= { chains: new Map(), cache: new Map(), installs: new Map() });
+
+/**
+ * In-memory fleet state of the install whose data folder is in use (open lines, last routes, activity). A FLUJO
+ * process serves one install; keeping the state per data folder also keeps several installs in one process apart.
+ */
+export function installState<T>(name: string, create: () => T): T {
+  const installs = shared().installs;
+  const dir = fleetDir();
+  let states = installs.get(dir);
+  if (!states) {
+    states = new Map();
+    installs.set(dir, states);
+  }
+  if (!states.has(name)) states.set(name, create());
+  return states.get(name) as T;
+}
 
 /** Runs `task` after every earlier task for the same file in this process. */
 export function inFleetQueue<T>(name: string, task: () => Promise<T>): Promise<T> {
@@ -41,6 +58,12 @@ export function inFleetQueue<T>(name: string, task: () => Promise<T>): Promise<T
     if (chains.get(key) === run) chains.delete(key);
   });
   return run;
+}
+
+/** Resolves once every fleet save queued so far has finished, for example before an install's folder is removed. */
+export async function fleetSavesSettled(): Promise<void> {
+  const chains = shared().chains;
+  while (chains.size > 0) await Promise.allSettled([...chains.values()]);
 }
 
 export async function writePrivateFile(file: string, text: string, label: string): Promise<void> {
