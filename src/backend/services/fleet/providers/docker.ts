@@ -12,6 +12,10 @@ import type { FleetProviderAdapter, ProviderAccount, ProviderCallOptions, Provid
  * - FLUJO's data lives in the named volume `flujo-fleet-<key>`, mounted on the image's own data folder `/app/data`:
  *   Docker copies that folder's owner into a new volume, so FLUJO (user `node` in the image) can write to it.
  * - Memory and memory plus swap are equal (no swapping). Always-on machines restart with Docker unless stopped.
+ * - The image is downloaded only when this computer does not have it yet, so an image built here
+ *   (`FLUJO_FLEET_IMAGE`) is used as it is.
+ * - An update makes a new container from the new image on the same volume and port; the old one is set aside first and
+ *   put back when the new one cannot be made.
  */
 
 const PORT = 4200;
@@ -140,6 +144,8 @@ function splitImage(image: string): { fromImage: string; tag?: string } {
 }
 
 async function pullImage(image: string, options: ProviderCallOptions): Promise<void> {
+  const local = await docker('GET', `/images/${encodeURIComponent(image)}/json`, 'look for the FLUJO image', { allow: [404], signal: options.signal });
+  if (local.status === 200) return;
   const { fromImage, tag } = splitImage(image);
   const query = new URLSearchParams({ fromImage, ...(tag ? { tag } : {}) });
   await options.journal?.before('pull-image');
@@ -204,6 +210,18 @@ async function createContainer(spec: { machineKey: string; image: string; env: R
   if (!id) throw refused(response, 'make the machine');
   await options.journal?.after('create-container', { container: id, port: String(port) });
   return id;
+}
+
+/** After a failed update: the new container goes, the old one gets its name back and runs again. Answers what failed. */
+async function putBack(oldId: string, name: string, start: boolean): Promise<string | undefined> {
+  try {
+    await docker('DELETE', `/containers/${encodeURIComponent(name)}?force=true`, 'remove the new machine', { allow: [404] });
+    await docker('POST', `/containers/${encodeURIComponent(oldId)}/rename?name=${encodeURIComponent(name)}`, 'put the old machine back');
+    if (start) await docker('POST', `/containers/${encodeURIComponent(oldId)}/start`, 'start the old machine', { allow: [304] });
+    return undefined;
+  } catch (error) {
+    return isFleetError(error) ? `${error.problem.message} ${error.problem.detail ?? ''}`.trim() : String(error);
+  }
 }
 
 export const dockerAdapter: FleetProviderAdapter = {
@@ -294,6 +312,46 @@ export const dockerAdapter: FleetProviderAdapter = {
     await docker('POST', `/containers/${encodeURIComponent(ref.providerMachineId)}/update`, 'resize the machine', { body: resourcesOf(size), signal: options.signal });
     await options.journal?.after('update-container');
     return { ref: { ...ref, size }, address: ref.url ?? `http://127.0.0.1:${ref.resources.port}` };
+  },
+
+  async update(_account, ref, runtime, options = {}) {
+    const machineKey = ref.resources.machineKey;
+    if (!machineKey) throw FleetError.of('INTERNAL', 'This Docker machine has no key, so its data volume cannot be found.');
+    const old = await inspect(ref.providerMachineId, options.signal);
+    if (!old) throw FleetError.of('MACHINE_NOT_FOUND', 'Docker no longer has this machine.', { action: 'Delete it in Fleet and make a new one.' });
+    const port = Number(ref.resources.port) || portOf(old);
+    if (!port) throw FleetError.of('INTERNAL', 'This Docker machine has no port saved, so its address cannot be kept.');
+    await pullImage(runtime.image, options);
+    const name = containerName(machineKey);
+    const asideName = `${name}-previous`;
+    const wasRunning = old.State?.Status === 'running';
+    await options.journal?.before('stop-container');
+    await docker('POST', `/containers/${encodeURIComponent(old.Id)}/stop?t=30`, 'stop the machine', { allow: [304], timeoutMs: 90_000, signal: options.signal });
+    await options.journal?.after('stop-container');
+    await docker('DELETE', `/containers/${encodeURIComponent(asideName)}?force=true`, 'remove an earlier copy', { allow: [404], signal: options.signal });
+    await options.journal?.before('rename-container');
+    await docker('POST', `/containers/${encodeURIComponent(old.Id)}/rename?name=${encodeURIComponent(asideName)}`, 'set the old machine aside', { signal: options.signal });
+    await options.journal?.after('rename-container');
+    try {
+      const id = await createContainer({ machineKey, image: runtime.image, env: runtime.env, secrets: runtime.secrets, size: ref.size, alwaysOn: ref.power === 'always-on' }, port, options);
+      await options.journal?.before('start-container');
+      await docker('POST', `/containers/${encodeURIComponent(id)}/start`, 'start the machine', { allow: [304], signal: options.signal });
+      await options.journal?.after('start-container');
+      await options.journal?.before(`delete-container:${old.Id}`);
+      await docker('DELETE', `/containers/${encodeURIComponent(old.Id)}?force=true`, 'remove the old machine', { allow: [404], signal: options.signal });
+      await options.journal?.after(`delete-container:${old.Id}`);
+      const address = `http://127.0.0.1:${port}`;
+      return { ref: { ...ref, providerMachineId: id, image: runtime.image, url: address, resources: { ...ref.resources, container: id, port: String(port) } }, address };
+    } catch (error) {
+      const notBack = await putBack(old.Id, name, wasRunning);
+      if (!notBack) throw error;
+      const problem = isFleetError(error) ? error.problem : FleetError.of('PROVIDER_REFUSED', 'Docker could not update the machine.', { detail: String(error) }).problem;
+      throw new FleetError({
+        ...problem,
+        detail: [problem.detail, `The old machine could not be put back either: ${notBack}`].filter(Boolean).join('\n'),
+        action: `In Docker Desktop, rename the container "${asideName}" back to "${name}" and start it; its data is on the volume "${name}".`,
+      });
+    }
   },
 
   async setPower(_account, ref, options = {}) {

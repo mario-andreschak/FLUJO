@@ -113,3 +113,23 @@ test('sleep suspends small machines, removing deletes the whole app', async () =
     'DELETE /v1/apps/flujo-night-shift-fkey123456',
   ]);
 });
+
+test('update replaces the image in the machine\'s configuration, which starts it, and keeps the rest', async () => {
+  const ref = {
+    provider: 'fly' as const, accountId: 'acct_f', providerMachineId: MACHINE.id, resources: { app: 'flujo-night-shift-fkey123456', machineKey: 'fkey123456' },
+    size: { cpus: 1, memoryGb: 2, diskGb: 10 }, power: 'sleep-when-idle' as const, idleMinutes: 30, url: 'https://flujo-night-shift-fkey123456.fly.dev',
+    image: 'ghcr.io/mario-andreschak/flujo:3.50.3', createdAt: '2026-12-20T00:00:00.000Z',
+  };
+  const configured = { ...MACHINE.config, image: 'ghcr.io/mario-andreschak/flujo:3.50.3', mounts: [{ volume: 'vol_abc', path: '/data' }] };
+  const calls = fake([
+    { method: 'GET', match: /\/machines\/3d8d9e1fc75789$/, reply: json(200, { ...MACHINE, state: 'suspended', config: configured }) },
+    { method: 'POST', match: /\/machines\/3d8d9e1fc75789$/, reply: json(200, MACHINE) },
+    { method: 'GET', match: /\/wait\?state=started/, reply: json(200, { ok: true, state: 'started' }) },
+  ]);
+  const next = 'ghcr.io/mario-andreschak/flujo:3.50.4@sha256:def';
+  const { journal, entries } = recordingJournal();
+  const updated = await flyAdapter.update?.(account, ref, { image: next, env: {}, secrets: {} }, { journal });
+  expect(updated).toEqual({ ref: { ...ref, image: next }, address: ref.url });
+  expect(calls.find((call) => call.method === 'POST')?.body).toEqual({ config: { ...configured, image: next } });
+  expect(entries).toEqual(['before update-machine', 'after update-machine']);
+});

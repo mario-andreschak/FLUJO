@@ -13,6 +13,7 @@ import { providerHttp, providerWords, type ProviderHttpResponse } from './reques
  * - Fly's own proxy is the machine-side safety: sleep-when-idle machines have `autostop` (`suspend` up to 2 GB, which
  *   wakes in about a second, `stop` above) and `autostart`, so they stop by themselves when nothing calls them.
  * - The machine's sealing secret is a Fly app secret, never plain environment.
+ * - An update replaces the machine's image in its configuration; Fly starts it again on the same volume.
  */
 
 export const FLY_API = 'https://api.machines.dev';
@@ -318,6 +319,19 @@ export const flyAdapter: FleetProviderAdapter = {
     });
     await options.journal?.after('update-machine');
     return { ref: { ...ref, size }, address: addressOf(app) } satisfies ProviderChange;
+  },
+
+  async update(account, ref, runtime, options = {}) {
+    const app = appOf(ref);
+    const machine = await getMachine(account, app, ref.providerMachineId, options);
+    if (!machine?.config) throw FleetError.of('MACHINE_NOT_FOUND', 'Fly.io no longer has this machine.');
+    await options.journal?.before('update-machine');
+    await call(account, 'POST', `/v1/apps/${app}/machines/${ref.providerMachineId}`, {
+      ...options, doing: 'start the machine on the new FLUJO version', idempotent: true, timeoutMs: 120_000, json: { config: { ...machine.config, image: runtime.image } },
+    });
+    await options.journal?.after('update-machine');
+    await waitForState(account, app, ref.providerMachineId, 'started', options);
+    return { ref: { ...ref, image: runtime.image }, address: addressOf(app) } satisfies ProviderChange;
   },
 
   async setPower(account, ref, options = {}) {

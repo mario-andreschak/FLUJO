@@ -11,7 +11,9 @@ interface EngineCall { method: string; path: string; body?: Record<string, unkno
 
 const engine = {
   calls: [] as EngineCall[],
-  containers: new Map<string, { Id: string; State: { Status: string }; HostConfig: Record<string, unknown>; Config: { Image: string } }>(),
+  containers: new Map<string, { Id: string; Name: string; State: { Status: string }; HostConfig: Record<string, unknown>; Config: { Image: string; Env: string[] } }>(),
+  images: new Set<string>(),
+  failNextCreate: '',
   server: undefined as http.Server | undefined,
   socket: '',
 };
@@ -39,14 +41,27 @@ function handle(request: http.IncomingMessage, response: http.ServerResponse, te
   if (route === 'GET /_ping') return reply(response, 200, undefined, 'OK');
   if (route === 'GET /version') return reply(response, 200, { Version: '27.3.1', Os: 'linux', Arch: 'amd64', ApiVersion: '1.47' });
   if (route === 'POST /images/create') return reply(response, 200, undefined, '{"status":"Pulling from mario-andreschak/flujo"}\n{"status":"Digest: sha256:8f98"}\n');
+  const image = /^\/images\/(.+)\/json$/.exec(url.pathname);
+  if (request.method === 'GET' && image) {
+    const name = decodeURIComponent(image[1]);
+    return engine.images.has(name) ? reply(response, 200, { Id: `sha256:${name.length}`, RepoTags: [name] }) : reply(response, 404, { message: `No such image: ${name}` });
+  }
   if (route === 'POST /volumes/create') return reply(response, 201, { Name: body?.Name, Driver: 'local', Mountpoint: '/var/lib/docker/volumes/x/_data' });
   if (route === 'POST /containers/create') {
+    if (engine.failNextCreate) {
+      const message = engine.failNextCreate;
+      engine.failNextCreate = '';
+      return reply(response, 500, { message });
+    }
+    const name = url.searchParams.get('name') ?? '';
+    if ([...engine.containers.values()].some((value) => value.Name === `/${name}`)) return reply(response, 409, { message: `Conflict. The container name "/${name}" is already in use.` });
     const id = `c${randomBytes(6).toString('hex')}`;
-    engine.containers.set(id, { Id: id, State: { Status: 'created' }, HostConfig: body?.HostConfig as Record<string, unknown>, Config: { Image: String(body?.Image) } });
+    engine.containers.set(id, { Id: id, Name: `/${name}`, State: { Status: 'created' }, HostConfig: body?.HostConfig as Record<string, unknown>, Config: { Image: String(body?.Image), Env: body?.Env as string[] } });
     return reply(response, 201, { Id: id, Warnings: [] });
   }
   const match = /^\/containers\/([^/]+)(?:\/(\w+))?$/.exec(url.pathname);
-  const container = match ? engine.containers.get(decodeURIComponent(match[1])) ?? [...engine.containers.values()].find((value) => value.Id === match[1]) : undefined;
+  const wanted = match ? decodeURIComponent(match[1]) : '';
+  const container = match ? engine.containers.get(wanted) ?? [...engine.containers.values()].find((value) => value.Name === `/${wanted}`) : undefined;
   if (match && !container) return reply(response, 404, { message: `No such container: ${match[1]}` });
   if (container && match) {
     const action = `${request.method} ${match[2] ?? ''}`;
@@ -54,6 +69,7 @@ function handle(request: http.IncomingMessage, response: http.ServerResponse, te
     if (action === 'POST stop') { container.State.Status = 'exited'; return reply(response, 204); }
     if (action === 'POST restart') { container.State.Status = 'running'; return reply(response, 204); }
     if (action === 'POST update') { Object.assign(container.HostConfig, body); return reply(response, 200, { Warnings: [] }); }
+    if (action === 'POST rename') { container.Name = `/${url.searchParams.get('name')}`; return reply(response, 204); }
     if (action === 'GET json') return reply(response, 200, container);
     if (action === 'GET logs') return reply(response, 200, undefined, Buffer.concat([frame(1, 'FLUJO is ready on 4200\n'), frame(2, 'warn: slow disk\n')]));
     if (action === 'DELETE ') { engine.containers.delete(container.Id); return reply(response, 204); }
@@ -83,6 +99,9 @@ afterAll(async () => {
 beforeEach(() => {
   process.env.DOCKER_HOST = process.platform === 'win32' ? `npipe://${engine.socket.replace(/\\/g, '/')}` : `unix://${engine.socket}`;
   engine.calls = [];
+  engine.containers.clear();
+  engine.images.clear();
+  engine.failNextCreate = '';
 });
 
 afterEach(() => {
@@ -118,10 +137,10 @@ test('a new machine: image pulled, named volume on /app/data, loopback port, mem
   }, { journal });
   expect(made.address).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
   expect(engine.calls.map((call) => `${call.method} ${call.path.split('?')[0]}`)).toEqual([
-    'POST /images/create', 'POST /volumes/create', 'POST /containers/create', `POST /containers/${made.ref.providerMachineId}/start`,
+    `GET /images/${encodeURIComponent(made.ref.image)}/json`, 'POST /images/create', 'POST /volumes/create', 'POST /containers/create', `POST /containers/${made.ref.providerMachineId}/start`,
   ]);
-  expect(engine.calls[0].path).toContain('fromImage=ghcr.io%2Fmario-andreschak%2Fflujo%40sha256%3A8f98');
-  const created = engine.calls[2];
+  expect(engine.calls[1].path).toContain('fromImage=ghcr.io%2Fmario-andreschak%2Fflujo%40sha256%3A8f98');
+  const created = engine.calls[3];
   expect(created.path).toBe('/containers/create?name=flujo-fleet-dkey123456');
   const port = made.address.split(':').pop();
   expect(created.body).toMatchObject({
@@ -149,6 +168,50 @@ test('a new machine: image pulled, named volume on /app/data, loopback port, mem
   expect(engine.calls.filter((call) => call.method === 'DELETE').map((call) => call.path)).toEqual([
     `/containers/${made.ref.providerMachineId}?force=true`, '/containers/flujo-fleet-dkey123456?force=true', '/volumes/flujo-fleet-dkey123456',
   ]);
+});
+
+const spec = {
+  machineKey: 'ukey123456', name: 'Local helper', size: { cpus: 2, memoryGb: 4, diskGb: 20 }, power: 'always-on' as const, idleMinutes: 30,
+  image: 'ghcr.io/mario-andreschak/flujo:3.50.3', env: { FLUJO_FLEET_JOIN: 'JOINCODE' }, secrets: { FLUJO_FLEET_SEAL_SECRET: 'seal-secret-value' },
+};
+
+test('an image this computer already has is not downloaded again', async () => {
+  engine.images.add('flujo-fleet-test:local');
+  await dockerAdapter.create(account, { ...spec, image: 'flujo-fleet-test:local' });
+  expect(engine.calls.some((call) => call.path.startsWith('/images/create'))).toBe(false);
+});
+
+test('update makes a new container from the new image on the same volume and port, and removes the old one', async () => {
+  const made = await dockerAdapter.create(account, spec);
+  engine.images.add('flujo-fleet-test:local');
+  engine.calls = [];
+  const { journal } = recordingJournal();
+  const runtime = { image: 'flujo-fleet-test:local', env: {}, secrets: { FLUJO_FLEET_SEAL_SECRET: 'seal-secret-value' } };
+  const updated = await dockerAdapter.update?.(account, made.ref, runtime, { journal });
+  expect(updated?.address).toBe(made.address);
+  expect(updated?.ref).toMatchObject({ image: 'flujo-fleet-test:local', url: made.address, resources: { volume: 'flujo-fleet-ukey123456', port: made.ref.resources.port } });
+  expect(updated?.ref.providerMachineId).not.toBe(made.ref.providerMachineId);
+  expect(engine.calls.some((call) => call.path.startsWith('/images/create'))).toBe(false);
+  const fresh = engine.containers.get(updated?.ref.providerMachineId ?? '');
+  expect(fresh).toMatchObject({ Name: '/flujo-fleet-ukey123456', State: { Status: 'running' }, Config: { Image: 'flujo-fleet-test:local' } });
+  expect(fresh?.HostConfig).toMatchObject({
+    PortBindings: { '4200/tcp': [{ HostIp: '127.0.0.1', HostPort: made.ref.resources.port }] },
+    Mounts: [{ Type: 'volume', Source: 'flujo-fleet-ukey123456', Target: '/app/data' }],
+    RestartPolicy: { Name: 'unless-stopped' },
+  });
+  expect(fresh?.Config.Env).toEqual(expect.arrayContaining(['FLUJO_FLEET_SEAL_SECRET=seal-secret-value', `FLUJO_FLEET_PUBLIC_URL=${made.address}`, 'FLUJO_DATA_DIR=/app/data']));
+  expect(engine.containers.has(made.ref.providerMachineId)).toBe(false);
+  expect(engine.calls.some((call) => call.method === 'DELETE' && call.path.startsWith('/volumes/'))).toBe(false);
+});
+
+test('when the new container cannot be made, the old one gets its name back and runs again', async () => {
+  const made = await dockerAdapter.create(account, spec);
+  engine.images.add('flujo-fleet-test:local');
+  engine.failNextCreate = 'no space left on device';
+  const error = await dockerAdapter.update?.(account, made.ref, { image: 'flujo-fleet-test:local', env: {}, secrets: {} }).catch((caught: unknown) => caught);
+  expect(isFleetError(error) && error.problem).toMatchObject({ code: 'PROVIDER_QUOTA' });
+  expect(engine.containers.get(made.ref.providerMachineId)).toMatchObject({ Name: '/flujo-fleet-ukey123456', State: { Status: 'running' } });
+  expect(engine.containers.size).toBe(1);
 });
 
 test('Docker\'s multiplexed log frames are split into lines; plain TTY output too', () => {

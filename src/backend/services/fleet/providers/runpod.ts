@@ -21,6 +21,7 @@ import { providerHttp, providerWords, waitFor, type ProviderHttpResponse } from 
  *   gets only `{{ RUNPOD_SECRET_<name> }}`; the join invite is single use and expires, so it may stay plain.
  * - Sleep-when-idle pods carry RunPod's own `stopAt`, pushed forward while they are used (`keepAlive`), so a pod
  *   stops by itself when this FLUJO is off.
+ * - An update sets the pod's image (`PATCH /v2/pods/{id}`) and starts the pod again; the data storage stays.
  */
 
 export const RUNPOD_API = 'https://api.runpod.io';
@@ -552,6 +553,29 @@ export const runpodAdapter: FleetProviderAdapter = {
     if (response.status === 409) throw runpodProblem(response, 'restart the machine');
     await options.journal?.after('restart-pod');
     return { ref, address: runpodAddress(ref.providerMachineId) };
+  },
+
+  async update(account, ref, runtime, options = {}) {
+    await options.journal?.before('set-image');
+    await call(account, 'PATCH', `/v2/pods/${encodeURIComponent(ref.providerMachineId)}`, {
+      ...options, doing: 'change the machine\'s FLUJO version', json: { image: runtime.image }, timeoutMs: 90_000,
+    });
+    await options.journal?.after('set-image');
+    const next: FleetProviderMachineRef = { ...ref, image: runtime.image };
+    const pod = await getPod(account, ref.providerMachineId, options);
+    if (!pod) throw FleetError.of('MACHINE_NOT_FOUND', 'RunPod no longer has this machine.');
+    if (pod.status !== 'RUNNING') {
+      const woken = await runpodAdapter.wake(account, next, runtime, options);
+      return { ...woken, ref: next };
+    }
+    await options.journal?.before('restart-pod');
+    const response = await action(account, ref.providerMachineId, 'restart', options);
+    if (response.status === 409) {
+      const after = await getPod(account, ref.providerMachineId, options);
+      if (after?.status === 'RUNNING' || after?.status === 'EXITED') throw runpodProblem(response, 'restart the machine on the new FLUJO version');
+    }
+    await options.journal?.after('restart-pod');
+    return { ref: next, address: runpodAddress(ref.providerMachineId) };
   },
 
   async resize(account, ref, size, runtime, options = {}) {

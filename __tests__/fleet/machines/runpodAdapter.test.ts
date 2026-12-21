@@ -224,6 +224,32 @@ describe('a RunPod machine\'s life', () => {
     expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({ stopAt: '2026-12-20T12:00:00.000Z' });
   });
 
+  test('update sets the pod\'s image and restarts a running pod; a stopped one is started', async () => {
+    const next = 'ghcr.io/mario-andreschak/flujo:3.50.4@sha256:def';
+    const calls = fake([
+      { method: 'PATCH', match: /\/v2\/pods\/h7x2k9pod$/, reply: json(200, POD) },
+      { method: 'GET', match: /\/v2\/pods\/h7x2k9pod$/, reply: json(200, POD), times: 1 },
+      { method: 'GET', match: /\/v2\/pods\/h7x2k9pod$/, reply: json(200, { ...POD, status: 'EXITED' }) },
+      { method: 'POST', match: /\/action$/, reply: json(200, POD) },
+    ]);
+    const { journal, entries } = recordingJournal();
+    const running = await runpodAdapter.update?.(account, ref, { image: next, env: {}, secrets: {} }, { journal });
+    expect(running).toEqual({ ref: { ...ref, image: next }, address: ref.url });
+    expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({ image: next });
+    expect(entries).toEqual(['before set-image', 'after set-image', 'before restart-pod', 'after restart-pod']);
+    await runpodAdapter.update?.(account, ref, { image: next, env: {}, secrets: {} });
+    expect(calls.filter((call) => call.url.endsWith('/action')).map((call) => (call.body as { action: string }).action)).toEqual(['restart', 'start']);
+  });
+
+  test('update of a pod RunPod no longer has says so', async () => {
+    fake([
+      { method: 'PATCH', match: /\/v2\/pods\/h7x2k9pod$/, reply: json(200, POD) },
+      { method: 'GET', match: /\/v2\/pods\/h7x2k9pod$/, reply: json(404, { detail: 'pod not found' }) },
+    ]);
+    const error = await runpodAdapter.update?.(account, ref, { image: 'img', env: {}, secrets: {} }).catch((caught: unknown) => caught);
+    expect(isFleetError(error) && error.problem.code).toBe('MACHINE_NOT_FOUND');
+  });
+
   test('removing deletes the pod, waits out RunPod\'s five-minute volume rule, and deletes the secret', async () => {
     const calls = fake([
       { method: 'DELETE', match: /\/v2\/pods\/h7x2k9pod$/, reply: json(204, undefined) },
