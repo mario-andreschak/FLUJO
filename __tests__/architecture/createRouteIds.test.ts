@@ -20,6 +20,7 @@ const CREATE_ROUTES: Record<string, IdSource> = {
   'api/mcp/servers': { reason: 'A server is addressed by its checked name, not an id.' },
   'api/model/antigravity/sign-in': { reason: 'Stores no record; the sign-in service gives each attempt a random id.' },
   'api/tickets': { reason: 'The ticket service always makes the id.' },
+  'api/ultrateam': { reason: 'startUltrateam makes the team id; the caller sends no id.' },
   'api/harness': { reason: 'The caller must send a UUID; it is also the retry key, so a missing one is refused.' },
   'api/harness/comparisons': { reason: 'The caller must send a UUID; it is also the retry key, so a missing one is refused.' },
   'v1/chat/conversations': { reason: 'The caller must send a safe id; a missing one is refused with 400.' },
