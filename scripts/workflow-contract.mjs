@@ -93,7 +93,18 @@ export function assertFirstUseJourneyJob(workflow) {
       + 'Add the step to the first-use journey job instead of checking approvals by hand.');
   }
 }
-const ANTIGRAVITY_INSTALL = "node -e \"require('./bin/antigravity-runtime.cjs').resolveBinary().then(binary => console.log(binary))\"";
+/**
+ * A macOS machine costs GitHub ten times a Linux one, so the full check runs its macOS rows only on a release tag;
+ * nights and branches run the other rows. Spelled exactly the way verify-full.yml writes it.
+ */
+export const releaseTagMatrix = (onTag) => {
+  const always = onTag.filter(os => os !== 'macos-latest');
+  return `\${{ fromJSON(startsWith(github.ref, 'refs/tags/v') && '${JSON.stringify(onTag)}' || '${JSON.stringify(always)}') }}`;
+};
+const MAC_AND_WINDOWS = releaseTagMatrix(['macos-latest', 'windows-latest']);
+const LINUX_AND_MAC = releaseTagMatrix(['ubuntu-latest', 'macos-latest']);
+
+const ANTIGRAVITY_INSTALL ="node -e \"require('./bin/antigravity-runtime.cjs').resolveBinary().then(binary => console.log(binary))\"";
 const ANTIGRAVITY_SUITE = 'node scripts/run-local-jest.cjs --ci --selectProjects node --runInBand --runTestsByPath __tests__/model/antigravityCliIntegration.test.ts';
 
 /**
@@ -110,7 +121,7 @@ export function assertAntigravityPlatformJob(workflow) {
   const suite = steps.findIndex(step => step.run === ANTIGRAVITY_SUITE);
   if (!job || job.name !== 'Antigravity CLI (${{ matrix.os }})' || job['runs-on'] !== '${{ matrix.os }}'
       || job.if !== undefined || job['continue-on-error'] || job.strategy['fail-fast'] !== false
-      || Object.keys(matrix ?? {}).join() !== 'os' || JSON.stringify(matrix.os) !== JSON.stringify(['macos-latest', 'windows-latest'])
+      || Object.keys(matrix ?? {}).join() !== 'os' || matrix.os !== MAC_AND_WINDOWS
       || install < 0 || cli <= install || suite <= cli
       || steps.some(step => step.if !== undefined || step['continue-on-error'])) {
     throw new Error('The broad qualification must run the official Antigravity CLI suite on macOS and Windows after installing the CLI the way FLUJO does, with nothing optional.');
@@ -132,7 +143,7 @@ export function assertClaudeCodePlatformJob(workflow) {
   const suite = steps.findIndex(step => step.run === CLAUDE_CODE_SUITES);
   if (!job || job.name !== 'Claude Code (${{ matrix.os }})' || job['runs-on'] !== '${{ matrix.os }}'
       || job.if !== undefined || job['continue-on-error'] || job.strategy['fail-fast'] !== false
-      || Object.keys(matrix ?? {}).join() !== 'os' || JSON.stringify(matrix.os) !== JSON.stringify(['macos-latest', 'windows-latest'])
+      || Object.keys(matrix ?? {}).join() !== 'os' || matrix.os !== MAC_AND_WINDOWS
       || install < 0 || suite <= install
       || steps.some(step => step.if !== undefined || step['continue-on-error'])) {
     throw new Error('The broad qualification must run the bundled Claude Code suites against the Anthropic stand-in on macOS and Windows after installing dependencies, with nothing optional.');
@@ -157,7 +168,7 @@ export function assertContributorGuideJob(workflow) {
   const keep = steps.findIndex(step => step.uses?.startsWith('actions/upload-artifact@'));
   if (!job || job.name !== 'Contributor guide (${{ matrix.os }})' || job['runs-on'] !== '${{ matrix.os }}'
       || job.if !== undefined || job['continue-on-error'] || job.env !== undefined || job.strategy?.['fail-fast'] !== false
-      || Object.keys(matrix ?? {}).join() !== 'os' || JSON.stringify(matrix.os) !== JSON.stringify(['ubuntu-latest', 'macos-latest'])
+      || Object.keys(matrix ?? {}).join() !== 'os' || matrix.os !== LINUX_AND_MAC
       || checkout?.with?.['fetch-depth'] !== 0 || guard < 0 || walk <= guard || keep <= walk || steps[walk].env !== undefined
       || steps[keep].if !== 'always()' || steps[keep].with?.path !== GUIDE_REPORT || steps[keep].with['if-no-files-found'] !== 'error'
       || steps.some(step => step['continue-on-error'] || (step.if !== undefined && step !== steps[keep]))) {
@@ -210,7 +221,7 @@ export function assertSystemKeyStoreJobs(workflow) {
   const matrix = desktop.strategy?.matrix;
   if (desktop.name !== 'System key store (${{ matrix.os }})' || desktop['runs-on'] !== '${{ matrix.os }}'
       || desktop.strategy['fail-fast'] !== false || Object.keys(matrix ?? {}).join() !== 'os'
-      || JSON.stringify(matrix.os) !== JSON.stringify(['macos-latest', 'windows-latest'])) fail();
+      || matrix.os !== MAC_AND_WINDOWS) fail();
   if (linux.name !== 'System key store (Linux keyring)' || linux['runs-on'] !== 'ubuntu-24.04' || linux.strategy !== undefined
       || !runsInOrder(linux.steps, step => step.run === LINUX_KEYRING_INSTALL, step => step.run === SYSTEM_KEY_CHECK)) fail();
 }

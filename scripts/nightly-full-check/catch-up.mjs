@@ -11,9 +11,9 @@ import { fileURLToPath } from 'node:url';
 import { readGitHub, reasonOf } from '../github-run-watch.mjs';
 
 export const WORKFLOW = 'verify-full.yml';
-/** When verify-full.yml's schedule ('23 2 * * *') makes the nightly full check due, in UTC. */
+/** When the nightly full check falls due, in UTC. */
 export const NIGHTLY_UTC = Object.freeze({ hour: 2, minute: 23 });
-/** How long GitHub's own schedule gets before a push to main starts the night's full check. */
+/** How long after the night falls due a push to main starts its full check. */
 export const SCHEDULE_GRACE_MS = 60 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 const ACTIVE = ['queued', 'in_progress', 'waiting', 'pending', 'requested'];
@@ -25,6 +25,9 @@ const VERSION_COMMIT = 'Bump version to ';
  */
 export const isMainFullCheck = (run) => run?.path === `.github/workflows/${WORKFLOW}` && run.head_branch === 'main'
   && ['schedule', 'workflow_dispatch'].includes(run.event);
+
+/** A full check on a release tag checks what main held when the release was cut. */
+export const isReleaseFullCheck = (run) => run?.path === `.github/workflows/${WORKFLOW}` && /^v\d/.test(run.head_branch ?? '');
 
 /** The night a full check started now belongs to: the newest 02:23 UTC whose hour of grace has passed. */
 export function nightOf(now) {
@@ -47,6 +50,8 @@ export function planCatchUp({ runs, now, message = '' }) {
   const since = new Date(night).toISOString();
   const tonight = onMain.find((run) => Date.parse(run.created_at) >= night && run.conclusion !== 'cancelled');
   if (tonight) return { start: false, why: `The full check on main for the night of ${since.slice(0, 10)} has run: ${tonight.html_url}` };
+  const release = runs.find((run) => isReleaseFullCheck(run) && Date.parse(run.created_at) >= night && run.conclusion !== 'cancelled');
+  if (release) return { start: false, why: `The release ${release.head_branch} had its full check since ${since}, which covers the night: ${release.html_url}` };
   if (message.startsWith(VERSION_COMMIT)) {
     return { start: false, why: 'This version commit is checked in full on its release tag; the next push to main starts the nightly full check.' };
   }
@@ -62,8 +67,8 @@ const runCommand = (command, args) => execFileSync(command, args,
  */
 export async function main({ env = process.env, run = runCommand, now = Date.now, wait = sleep, log = console.log, pause = 10_000, limitMs = 3 * 60_000 } = {}) {
   const repo = env.GITHUB_REPOSITORY;
-  const list = async () => (await readGitHub(() => JSON.parse(run('gh', ['api', `repos/${repo}/actions/workflows/${WORKFLOW}/runs?branch=main&per_page=30`])),
-    { what: 'listing the full check runs on main', wait, now })).workflow_runs ?? [];
+  const list = async () => (await readGitHub(() => JSON.parse(run('gh', ['api', `repos/${repo}/actions/workflows/${WORKFLOW}/runs?per_page=60`])),
+    { what: 'listing the full check runs', wait, now })).workflow_runs ?? [];
   try {
     const runs = await list();
     const plan = planCatchUp({ runs, now: now(), message: env.HEAD_COMMIT_MESSAGE ?? '' });
