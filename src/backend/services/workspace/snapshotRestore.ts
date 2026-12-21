@@ -19,6 +19,7 @@ import { atomicWriteWithoutLinks, assertLinkFreeFileParent } from './backupResto
 import { WORKSPACE_LAYOUT_VERSION } from './layoutVersion';
 import { WORKER_SNAPSHOT_FORMAT_VERSION } from './workerCompatibility';
 import { isWorkerMode, setWorkerBootstrapStatus } from './workerMode';
+import { grantsOthers } from '@/utils/privateFileMode';
 
 const MANIFEST_PATH = 'snapshot-manifest.json';
 const RESTORE_MARKER = '.flujo-worker-snapshot.json';
@@ -158,7 +159,7 @@ async function readWorkerUnlockKey(result: WorkerSnapshotRestoreResult, root = g
   if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink > BigInt(1) || stat.size > BigInt(4096)) {
     throw new Error('Worker workspace encryption requires valid bootstrap credentials.');
   }
-  if (process.platform !== 'win32' && (stat.mode & BigInt(0o077)) !== BigInt(0)) {
+  if (process.platform !== 'win32' && grantsOthers(stat)) {
     throw new Error('Worker workspace encryption credentials must be owner-only.');
   }
   const value = parseJson((await readPlainFile(keyPath, {

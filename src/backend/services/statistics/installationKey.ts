@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { promises as fs, type BigIntStats } from 'node:fs';
 import path from 'node:path';
 import { readPlainFile } from '@/utils/readPlainFile';
+import { grantsOthers } from '@/utils/privateFileMode';
 
 export class StatisticsKeyAdmissionError extends Error {
   readonly code = 'UNSAFE_STATISTICS_KEY';
@@ -20,7 +21,7 @@ function ownerIsCurrentUser(stat: BigIntStats): boolean {
 
 function admitDirectory(stat: BigIntStats): void {
   if (!stat.isDirectory() || stat.isSymbolicLink() || !ownerIsCurrentUser(stat)
-      || (process.platform !== 'win32' && (stat.mode & BigInt(0o022)) !== BigInt(0))) {
+      || (process.platform !== 'win32' && grantsOthers(stat, 0o022))) {
     throw new StatisticsKeyAdmissionError();
   }
 }
@@ -29,7 +30,7 @@ async function readKey(keyFile: string, verifyDirectory: () => Promise<void>, ex
   const stat = expected ?? await fs.lstat(keyFile, { bigint: true });
   if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== BigInt(1) || stat.size !== BigInt(32)
       || !ownerIsCurrentUser(stat)
-      || (process.platform !== 'win32' && (stat.mode & BigInt(0o077)) !== BigInt(0))) {
+      || (process.platform !== 'win32' && grantsOthers(stat))) {
     throw new StatisticsKeyAdmissionError();
   }
   const bytes = await readPlainFile(keyFile, {

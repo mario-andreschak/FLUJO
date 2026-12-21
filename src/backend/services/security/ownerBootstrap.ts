@@ -7,6 +7,7 @@ import { getExposureMode } from '../../../utils/http/exposureMode';
 import { authenticateOwnerBearer, issueOwnerCredential, type OwnerPolicy } from './ownerCredentials';
 import { readOwnerPolicy, ownerPolicyRevision } from './ownerPolicy';
 import { createOwnerSession, ownerBrowserRequestAllowed } from './ownerSession';
+import { grantsOthers } from '../../../utils/privateFileMode';
 
 const MAX_PAIRING_AGE = 15 * 60 * 1000;
 async function configuration() {
@@ -27,7 +28,7 @@ async function configuration() {
   })) throw new Error();
   const stat = await fs.lstat(directory, { bigint: true });
   if (!stat.isDirectory() || stat.isSymbolicLink() || await realpath(directory) !== directory
-      || (process.platform !== 'win32' && ((stat.mode & BigInt(0o077)) !== BigInt(0)
+      || (process.platform !== 'win32' && (grantsOthers(stat)
         || stat.uid !== BigInt(process.getuid?.() ?? -1)))) throw new Error();
   try { await fs.lstat(policy); throw new Error('Owner already enrolled'); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
