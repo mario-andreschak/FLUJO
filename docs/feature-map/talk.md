@@ -70,7 +70,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. A fresh instanc
 
 ## Gotchas
 
-- The Quick button's accessible name comes from its tooltip: "Quick Chat: your AI discovers connected apps and saved agents as needed". The text on the button is only "Quick".
+- The Quick Chat button in the sidebar is a lightning-bolt icon button whose accessible name and tooltip are "Quick Chat: your AI discovers connected apps and saved agents as needed".
 - Quick Chat can be switched off in Settings (model access). Then the Quick button, the "Models" tab and the settings under the "Message" box are not shown, and the picker button says "Select an agent or Persona".
 - "New" with no saved agent does not create a chat. It shows the agent/Persona picker instead.
 - Each flujo-drive command is a fresh browser. Open a chat by its `?conversation=<id>` link, or do the whole thing in one `steps` run.
