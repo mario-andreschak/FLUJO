@@ -10,8 +10,8 @@ export const dynamic = 'force-dynamic';
 type RouteContext = { params: Promise<{ machineId: string }> };
 
 /**
- * GET /api/fleet/machines/[machineId]/resources -> `FleetRemoteResources`: the models, agents, tool servers, chats
- * and personas a machine offers (names only), read through the link now (a sleeping machine is woken).
+ * GET /api/fleet/machines/[machineId]/resources -> `FleetRemoteResources`: the models, agents, tool servers, chats,
+ * personas and meetings a machine offers (names only), read through the link now (a sleeping machine is woken).
  */
 async function GET_handler(request: Request, context: RouteContext): Promise<Response> {
   const denied = await fleetReadDenied(request);

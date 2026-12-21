@@ -171,6 +171,8 @@ export const fleetMessageRows = {
   'fleet.resources.tools': ['Tool servers', 'Servidores de herramientas', 'Werkzeug-Server', 'Serveurs d’outils', 'Server di strumenti', 'Servidores de ferramentas', '工具服务器'],
   'fleet.resources.chats': ['Chats', 'Chats', 'Chats', 'Discussions', 'Chat', 'Conversas', '对话'],
   'fleet.resources.personas': ['Personas', 'Personas', 'Personas', 'Personas', 'Personas', 'Personas', '角色'],
+  'fleet.resources.meetings': ['Meetings', 'Reuniones', 'Besprechungen', 'Réunions', 'Riunioni', 'Reuniões', '会议'],
+  'fleet.resources.openThere': ['Open {name} on {machine}', 'Abrir {name} en {machine}', '{name} auf {machine} öffnen', 'Ouvrir {name} sur {machine}', 'Apri {name} su {machine}', 'Abrir {name} em {machine}', '在 {machine} 上打开 {name}'],
   'fleet.resources.swarms': ['Swarms', 'Enjambres', 'Schwärme', 'Essaims', 'Sciami', 'Enxames', '蜂群'],
   'fleet.resources.asleep': ['It is asleep. Looking inside wakes it up.', 'Está dormida. Mirar dentro la despierta.', 'Es schläft. Ein Blick hinein weckt es auf.', 'Il est en veille. Regarder dedans le réveille.', 'È in pausa. Guardare dentro lo sveglia.', 'Ela está dormindo. Olhar dentro a acorda.', '它正在休眠。查看内容会唤醒它。'],
   'fleet.resources.show': ['Wake it and show', 'Despertar y mostrar', 'Aufwecken und zeigen', 'Le réveiller et afficher', 'Sveglialo e mostra', 'Acordar e mostrar', '唤醒并显示'],

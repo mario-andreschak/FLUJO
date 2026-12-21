@@ -11,12 +11,14 @@ jest.mock('@/utils/paths', () => ({
 
 const mockSwarms = jest.fn();
 const mockSummaries = jest.fn();
+const mockMeetings = jest.fn();
 jest.mock('@/backend/services/fleet/swarms', () => ({ listFleetSwarms: (...args: unknown[]) => mockSwarms(...args) }));
 jest.mock('@/backend/services/model/storedModels', () => ({ loadStoredModels: async () => ({ models: [{ id: 'gpt', name: 'gpt', displayName: 'GPT' }] }) }));
 jest.mock('@/backend/services/flow', () => ({ flowService: { loadFlows: async () => [] } }));
 jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: async () => [] } }));
 jest.mock('@/backend/services/enduringAgents/store', () => ({ listPersonas: async () => [] }));
 jest.mock('@/backend/execution/flow/conversationSummaryStore', () => ({ listConversationSummaries: () => mockSummaries() }));
+jest.mock('@/backend/services/meetings/store', () => ({ listMeetingSummaries: () => mockMeetings() }));
 
 import type { FleetSwarmSummary } from '@/shared/types/fleet';
 import { isFleetMachineBusy } from '@/shared/types/fleet';
@@ -53,6 +55,26 @@ beforeEach(() => {
   global.__flujo_conversation_states_by_workspace = undefined;
   mockSummaries.mockReset().mockResolvedValue([{ id: 'c1', title: 'Old chat', updatedAt: 1, status: 'completed' }]);
   mockSwarms.mockReset().mockResolvedValue([team('finished'), team('working', 'factory-fleet')]);
+  mockMeetings.mockReset().mockResolvedValue([]);
+});
+
+it('lists its meetings, newest first, with the one that runs marked', async () => {
+  mockMeetings.mockResolvedValue([
+    { id: 'm-old', title: 'Planning', status: 'completed', updatedAt: 1 },
+    { id: 'm-new', title: 'Design review', status: 'running', updatedAt: 5 },
+  ]);
+  const described = await machine.run(describeThisMachine);
+  expect(described.resources.meetings).toEqual([
+    { id: 'm-new', title: 'Design review', updatedAt: new Date(5).toISOString(), running: true },
+    { id: 'm-old', title: 'Planning', updatedAt: new Date(1).toISOString() },
+  ]);
+});
+
+it('still describes itself when its meetings cannot be read, and says so', async () => {
+  mockMeetings.mockRejectedValue(new Error('disk is busy'));
+  const described = await machine.run(describeThisMachine);
+  expect(described.resources.meetings).toEqual([]);
+  expect(described.problems?.some(problem => /meetings/.test(problem.message))).toBe(true);
 });
 
 it('lists the swarms under this machine\'s own id and is not busy when nothing works here', async () => {

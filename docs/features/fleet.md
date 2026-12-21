@@ -738,6 +738,10 @@ like every other owner write.
   `resources.tools` lists the tools of connected servers only (each server is
   asked for at most 3 seconds). A part that could not be read is listed in
   `problems` instead of failing the whole answer.
+- `resources.meetings` lists the newest 200 meetings (id, title, last change,
+  `running`), as `resources.chats` does for chats. A machine on a FLUJO from
+  before meetings were listed leaves it out; the Fleet page then shows no
+  Meetings tab for it.
 - Unlinking tells the other machine first (at most 8 seconds), then revokes
   the link here whatever the answer: `peerTold: false` with the `problem`
   means the other machine still shows the link until it next calls. Revoked
@@ -975,7 +979,7 @@ contract types in `src/shared/types/fleet.ts`.
 | `DELETE /api/fleet/links/[machineId]` | `{}` | `FleetUnlinkResult` (a cloud machine keeps running) | #1883 |
 | `PATCH /api/fleet/this` | `{ name }` | `FleetThisMachine` (renames this FLUJO) | #1883 |
 | `POST /api/fleet/machines/[machineId]/open` | `FleetOpenRequest` (`{}` opens the start page; `{ path }` asks for a page there: a team's chat, `/models` to sign in, `/automation/waves` for FACTORY) | `FleetOpenResult` | #1884 |
-| `GET /api/fleet/machines/[machineId]/resources` | | `FleetRemoteResources` (browse only) | #1884 |
+| `GET /api/fleet/machines/[machineId]/resources` | | `FleetRemoteResources`: models, agents, tool servers, chats, Personas and (`meetings?`) meetings, names only | #1884 |
 | `GET /api/fleet/directory` | | `{ machines: FleetDirectoryEntry[] }`; "Use here" lists the `offers` of the chosen machine | #1884 |
 | `POST /api/fleet/machines/[machineId]/use` | `FleetUseRequest` | `FleetUseResult` (201) | #1884 |
 | `GET /api/fleet/machines` | | `FleetMachinesInfo` (sizes with cost hints, creations in progress) | #1885 |
@@ -1033,7 +1037,12 @@ contract types in `src/shared/types/fleet.ts`.
 - "Use here…" on a machine's panel lists what it shares
   (`GET /api/fleet/directory`), with the reason when it shares nothing (asleep,
   a scope not granted, "Allow direct model calls" off there). What it has is
-  shown, never used, in the panel itself.
+  shown, never used, in the panel itself: its models, agents, tool servers,
+  chats, Personas and meetings. A chat, agent, Persona or meeting there opens
+  that machine at its page (`/chat?conversation=<id>`, `/flows?flow=<id>`,
+  `/personas/<id>`, `/meetings?meeting=<id>`) through
+  `POST /api/fleet/machines/[machineId]/open`, while "Open" is allowed for
+  it.
 - Copying asks first when keys, passwords or sign-ins would travel and names
   each one; "Copy without them" leaves sign-ins here. Each item answers on its
   own. Antigravity sign-ins never travel: the picker offers "Open … to sign

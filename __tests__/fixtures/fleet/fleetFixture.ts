@@ -281,6 +281,7 @@ export function fleetFixture(now = Date.now()): FleetFixture {
       { id: 'c2', title: 'Trip planning', updatedAt: ago(60 * 5) },
     ],
     personas: [{ id: 'p1', name: 'Travel planner' }],
+    meetings: [{ id: 'mt-1', title: 'Weekly planning', updatedAt: ago(30), running: true }],
   };
 
   const building: FleetMachineCreationView = {

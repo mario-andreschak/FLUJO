@@ -270,6 +270,41 @@ describe('using another machine\'s things here', () => {
   });
 });
 
+describe('what another machine has', () => {
+  async function showResources() {
+    fireEvent.click(await waitFor(() => within(tree()).getByRole('button', { name: 'Travel laptop' })));
+    return screen.findByRole('tablist', { name: t('fleet.resources.title') });
+  }
+  const opened = () => writes(`/api/fleet/machines/${IDS.laptop}/open`).map((call) => call.body);
+
+  it('opens a chat, agent, Persona or meeting on that machine at its own page', async () => {
+    showPage();
+    const tabs = await showResources();
+    const cases: Array<[RegExp, string, string]> = [
+      [/^Chats/, 'Pricing table for the new site', '/chat?conversation=c1'],
+      [/^Agents/, 'Research assistant', '/flows?flow=flow-research'],
+      [/^Personas/, 'Travel planner', '/personas/p1'],
+      [/^Meetings \(1\)/, 'Weekly planning', '/meetings?meeting=mt-1'],
+    ];
+    for (const [tab, name, path] of cases) {
+      fireEvent.click(await within(tabs).findByRole('tab', { name: tab }));
+      fireEvent.click(await screen.findByRole('button', { name: t('fleet.resources.openThere', { name, machine: 'Travel laptop' }) }));
+      await waitFor(() => expect(opened().at(-1)).toEqual({ path }));
+    }
+    await waitFor(() => expect(window.open).toHaveBeenCalledWith(expect.stringContaining('/fleet-open/'), '_blank', 'noopener'));
+    fireEvent.click(within(tabs).getByRole('tab', { name: /^AI models/ }));
+    expect(screen.queryByRole('button', { name: t('fleet.resources.openThere', { name: 'Claude Opus', machine: 'Travel laptop' }) })).not.toBeInTheDocument();
+  });
+
+  it('shows no Meetings tab for a machine on a FLUJO from before meetings were listed', async () => {
+    showPage();
+    delete fixture.resources.meetings;
+    const tabs = await showResources();
+    await within(tabs).findByRole('tab', { name: /^Chats \(2\)/ });
+    expect(within(tabs).queryByRole('tab', { name: /^Meetings/ })).not.toBeInTheDocument();
+  });
+});
+
 describe('machines being built', () => {
   it('shows a cloud machine being built on the list, with its steps, and follows live steps', async () => {
     showPage({ building: true });
