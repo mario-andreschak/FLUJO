@@ -490,17 +490,27 @@ const PY_GOAL = [
   'The lead\'s final answer must contain the full text of both files and the output of the last pytest run.',
 ].join(' ');
 
-function chatMessage(state) {
+/** The machines that were made, each with the team it gets. */
+function teamPlans(state) {
   return [
-    'Please run real work on two cloud machines of my FLUJO fleet, using your fleet tools.',
-    `1. Call fleet_machines and check that "${RUNPOD_NAME}" and "${MODAL_NAME}" are there and which models each offers.`,
-    `2. Call fleet_start_team on machine "${RUNPOD_NAME}" with three members, all with model "${CLAUDE_DISPLAY}": "lena" (role lead), "bob" (role builder) and "rita" (role reviewer).`,
-    `   Goal: ${JS_GOAL}`,
-    `3. Call fleet_start_team on machine "${MODAL_NAME}" with three members, all with model "${state.codexModelName}": "leo" (role lead), "cody" (role builder) and "rhea" (role reviewer).`,
-    `   Goal: ${PY_GOAL}`,
-    '4. Follow both teams with fleet_team (action "status") until each one is finished, failed or stopped. Between checks wait about a minute',
+    state.machines?.runpod && { name: RUNPOD_NAME, model: CLAUDE_DISPLAY, members: '"lena" (role lead), "bob" (role builder) and "rita" (role reviewer)', goal: JS_GOAL },
+    state.machines?.modal && { name: MODAL_NAME, model: state.codexModelName, members: '"leo" (role lead), "cody" (role builder) and "rhea" (role reviewer)', goal: PY_GOAL },
+  ].filter(Boolean);
+}
+
+function chatMessage(state) {
+  const plans = teamPlans(state);
+  const one = plans.length === 1;
+  return [
+    `Please run real work on ${one ? 'a cloud machine' : `${plans.length} cloud machines`} of my FLUJO fleet, using your fleet tools.`,
+    `1. Call fleet_machines and check that ${plans.map((plan) => `"${plan.name}"`).join(' and ')} ${one ? 'is' : 'are'} there and which models ${one ? 'it offers' : 'each offers'}.`,
+    ...plans.flatMap((plan, index) => [
+      `${index + 2}. Call fleet_start_team on machine "${plan.name}" with three members, all with model "${plan.model}": ${plan.members}.`,
+      `   Goal: ${plan.goal}`,
+    ]),
+    `${plans.length + 2}. Follow ${one ? 'the team' : 'every team'} with fleet_team (action "status") until ${one ? 'it is' : 'each one is'} finished, failed or stopped. Between checks wait about a minute`,
     '   (for example run a 60 second sleep with your shell tool). Keep following while any team is still working; do not end your turn early.',
-    '5. Then report for each team: its final status, the files it made, the test results and the reviewer\'s verdict, quoting the lead\'s final answer.',
+    `${plans.length + 3}. Then report for each team: its final status, the files it made, the test results and the reviewer's verdict, quoting the lead's final answer.`,
   ].join('\n');
 }
 
@@ -637,11 +647,11 @@ async function drive(check, options, driver) {
       if (answer.status !== 200 && turns >= 2) break;
       const { swarms } = await teamsOnMachines(port, state);
       if (swarms.length === 0 && turns >= 2) break;
-      if (finished(swarms, 2)) { outcome = 'done'; break; }
+      if (finished(swarms, teamPlans(state).length)) { outcome = 'done'; break; }
       if (turns >= 8 || Date.now() > state.workDeadline) break;
       pending = send(swarms.length === 0
-        ? 'You have not started the teams yet. Please do steps 2 and 3 now with fleet_start_team, then follow both teams as asked.'
-        : 'Please keep following both teams with fleet_team (action "status") until both are finished, then give the report I asked for.');
+        ? 'You have not started the teams yet. Please start them now with fleet_start_team as asked, then follow them as asked.'
+        : 'Please keep following the teams with fleet_team (action "status") until every one is finished, then give the report I asked for.');
     }
   } finally {
     if (outcome === 'running') outcome = 'chat-ended';
@@ -658,16 +668,18 @@ async function drive(check, options, driver) {
   driver.outcome = outcome;
   driver.turns = turns;
   await check.result(`${driver.label} called fleet_machines`, Boolean(counts.fleet_machines), JSON.stringify(counts));
-  await check.result(`${driver.label} started a team on each cloud machine with fleet_start_team`, (counts.fleet_start_team ?? 0) >= 2 && (state.teams ?? []).length >= 2, `${counts.fleet_start_team ?? 0} calls, ${(state.teams ?? []).length} team(s) on the cloud machines`);
+  const wanted = teamPlans(state).length;
+  await check.result(`${driver.label} started a team on each cloud machine with fleet_start_team`, (counts.fleet_start_team ?? 0) >= wanted && (state.teams ?? []).length >= wanted, `${counts.fleet_start_team ?? 0} calls, ${(state.teams ?? []).length} team(s) on ${wanted} cloud machine(s)`);
   await check.result(`${driver.label} followed the teams with fleet_team`, Boolean(counts.fleet_team), `${counts.fleet_team ?? 0} calls`);
-  return (state.teams ?? []).length >= 2;
+  return (state.teams ?? []).length >= wanted;
 }
 
 async function work(check, options) {
   const started = Date.now();
   const { state } = check;
   const port = state.port;
-  if (!state.machines?.runpod || !state.machines?.modal) throw new Error('Both machines must be made first (prepare)');
+  if (!state.machines?.runpod && !state.machines?.modal) throw new Error('No machine was made, so there is no work to run on one.');
+  if (!state.machines?.runpod || !state.machines?.modal) await check.log(`only ${Object.values(state.machines).map((machine) => machine.name).join(' and ')} was made, so the chat runs the work there`);
   state.workDeadline = Date.now() + Number(options['work-minutes'] ?? 120) * 60_000;
   await readCostRates(check, options);
   const models = (await call(port, '/api/model')).json;
@@ -966,8 +978,8 @@ export async function main(argv = process.argv.slice(2)) {
     await makeMachines(check, options);
     if (Object.keys(check.state.machines ?? {}).length === 0) throw new Error('No machine was made, so there is no work to run on one.');
     await work(check, options).catch((error) => check.log(`! the agy chat failed: ${error.stack ?? error.message}`));
-    if ((check.state.teams ?? []).length < 2) {
-      await check.log('agy did not start both teams; starting the missing ones through the Fleet route to check the rest');
+    if ((check.state.teams ?? []).length < Object.keys(check.state.machines ?? {}).length) {
+      await check.log('the chat did not start a team on every machine; starting the missing ones through the Fleet route to check the rest');
       await teamsApi(check, options);
     }
     await proof(check).catch((error) => check.log(`! screenshots failed: ${error.stack ?? error.message}`));
