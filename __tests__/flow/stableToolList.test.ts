@@ -84,7 +84,7 @@ function chat(ephemeral = false): SharedState {
 
 /** The tool block the model receives, serialized exactly as it goes out. */
 function wireTools(prepared: ProcessNodePrepResult) {
-  const result = ToolHandler.prepareTools({ availableTools: prepared.availableTools });
+  const result = ToolHandler.prepareTools({ availableTools: prepared.availableTools ?? [] });
   if (!result.success) throw new Error(result.error.message);
   return result.value.tools;
 }
