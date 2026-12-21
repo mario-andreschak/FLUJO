@@ -262,7 +262,7 @@ async function createPod(account: ProviderAccount, spec: ProviderCreateSpec & { 
     image: spec.image,
     ...(spec.size.gpu ? { gpu: { id: spec.size.gpu, count: 1 } } : { cpu: { id: choice.flavor.id, vcpuCount: choice.vcpuCount } }),
     cloud: 'SECURE',
-    disk: choice.disk,
+    disk: spec.size.gpu ? Math.max(10, spec.size.diskGb) : choice.disk,
     ports: ['4200/http'],
     env: runtimeEnv(spec, spec.machineKey),
     ...(spec.dataCenterIds.length > 0 ? { dataCenterIds: spec.dataCenterIds } : {}),
