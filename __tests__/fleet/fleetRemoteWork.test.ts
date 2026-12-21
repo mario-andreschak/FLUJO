@@ -9,7 +9,11 @@ jest.mock('@/backend/services/fleet/links', () => ({ getLink: jest.fn() }));
 import type { FleetOffers } from '@/shared/types/fleet';
 import { fleetFetch, fleetJson } from '@/backend/services/fleet/client';
 import { getLink } from '@/backend/services/fleet/links';
-import { askMachine, startTeamOn, teamOn, validateAsk, validateTeamStart } from '@/backend/services/fleet/remoteWork';
+import {
+  askMachine, changeTeamOn, checkTeamWorkspace, startTeamOn, teamEventsOn, teamOn, validateAsk, validateTeamChange, validateTeamStart,
+} from '@/backend/services/fleet/remoteWork';
+import { FleetError } from '@/backend/services/fleet/errors';
+import { recentFleetEvents } from '@/backend/services/fleet/events';
 
 const MACHINE = 'm_abcdefghijklmnopqrstuvwxyz';
 const TEAM = 'team-abc123-0123abcd';
@@ -99,11 +103,47 @@ describe('teams on another machine', () => {
     jest.mocked(fleetJson).mockResolvedValue({ team: { id: TEAM, status: 'running' } });
     expect(await teamOn(MACHINE, TEAM, 'status')).toEqual({ team: { id: TEAM, status: 'running' } });
     expect(jest.mocked(fleetJson).mock.calls[0]).toEqual([MACHINE, `/api/ultrateam/${TEAM}`, expect.not.objectContaining({ method: 'PATCH' })]);
-    await teamOn(MACHINE, TEAM, 'message', 'Focus on tests');
+    await teamOn(MACHINE, TEAM, { action: 'message', text: 'Focus on tests' });
     expect(JSON.parse(jest.mocked(fleetJson).mock.calls[1][2]!.body as string)).toEqual({ action: 'message', text: 'Focus on tests' });
-    await teamOn(MACHINE, TEAM, 'stop');
+    await teamOn(MACHINE, TEAM, { action: 'stop' });
     expect(JSON.parse(jest.mocked(fleetJson).mock.calls[2][2]!.body as string)).toEqual({ action: 'stop' });
-    await expect(teamOn(MACHINE, TEAM, 'message', ' ')).rejects.toMatchObject({ problem: expect.objectContaining({ code: 'INVALID_REQUEST' }) });
+    await expect(teamOn(MACHINE, TEAM, { action: 'message', text: ' ' })).rejects.toMatchObject({ problem: expect.objectContaining({ code: 'INVALID_REQUEST' }) });
     await expect(teamOn(MACHINE, '../etc', 'status')).rejects.toMatchObject({ problem: expect.objectContaining({ code: 'INVALID_REQUEST' }) });
+  });
+
+  it('passes member changes on with the bodies the team API takes, in the team\'s workspace there', async () => {
+    jest.mocked(fleetJson).mockResolvedValue({ team: { id: TEAM } });
+    const sent = (index: number) => JSON.parse(jest.mocked(fleetJson).mock.calls[index][2]!.body as string);
+    await changeTeamOn(MACHINE, TEAM, { action: 'add-member', member: { name: 'cy', role: 'builder', model: 'Qwen', extra: 'x' } as never }, 'team-b');
+    expect(jest.mocked(fleetJson).mock.calls[0][1]).toBe(`/api/ultrateam/${TEAM}?workspace=team-b`);
+    expect(sent(0)).toEqual({ action: 'add-member', member: { name: 'cy', role: 'builder', model: 'Qwen' } });
+    await changeTeamOn(MACHINE, TEAM, { action: 'set-member', name: 'ana', model: null, effort: 'high', machineId: '', instructions: 'Docs', text: 'dropped' });
+    expect(sent(1)).toEqual({ action: 'set-member', name: 'ana', model: null, effort: 'high', machineId: '', instructions: 'Docs' });
+    await changeTeamOn(MACHINE, TEAM, { action: 'replace-member', name: 'ana', instructions: 'not for replace' });
+    expect(sent(2)).toEqual({ action: 'replace-member', name: 'ana' });
+    await changeTeamOn(MACHINE, TEAM, { action: 'retire-member', name: 'cy', model: 'x' });
+    expect(sent(3)).toEqual({ action: 'retire-member', name: 'cy' });
+    await changeTeamOn(MACHINE, TEAM, { action: 'stop-member', member: 'ana' });
+    expect(sent(4)).toEqual({ action: 'stop-member', member: 'ana' });
+    for (const bad of [{ action: 'explode' }, { action: 'set-member' }, { action: 'add-member', member: 'cy' }, { action: 'add-member', member: { role: 'builder' } }, { action: 'set-member', name: 'a', model: 5 }]) {
+      expect(() => validateTeamChange(bad)).toThrow(FleetError);
+    }
+    expect(() => checkTeamWorkspace('../x')).toThrow('not a workspace name');
+    expect(checkTeamWorkspace(null)).toBeUndefined();
+  });
+
+  it('reads a page of the team\'s board events there', async () => {
+    jest.mocked(fleetJson).mockResolvedValue({ events: [], cursor: 'ue1:9', more: false });
+    expect(await teamEventsOn(MACHINE, TEAM, { after: 'ue1:3', limit: '1000' }, 'team-b')).toEqual({ events: [], cursor: 'ue1:9', more: false });
+    expect(jest.mocked(fleetJson).mock.calls[0][1]).toBe(`/api/ultrateam/${TEAM}/events?after=ue1%3A3&limit=1000&workspace=team-b`);
+  });
+
+  it('marks the map events with the team', async () => {
+    jest.mocked(fleetJson).mockResolvedValueOnce({ teamId: TEAM }).mockResolvedValue({ team: {} });
+    await startTeamOn(MACHINE, { goal: 'x', members: [{ name: 'a', role: 'lead' }] });
+    await changeTeamOn(MACHINE, TEAM, { action: 'pause' });
+    expect(recentFleetEvents(2).map(event => [event.kind, event.toMachineId, event.swarmId])).toEqual([
+      ['swarm', MACHINE, TEAM], ['swarm', MACHINE, TEAM],
+    ]);
   });
 });
