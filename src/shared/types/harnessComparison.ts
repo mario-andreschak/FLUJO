@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { DEFAULT_AGENTIC_MAX_TURNS } from './model/model';
 
 const Phrase = z.string().trim().min(1).max(500);
 const ToolReply = z.string().max(32_000);
@@ -39,7 +38,7 @@ export const HarnessComparisonInputSchema = z.object({
   name: z.string().trim().min(1).max(200),
   variants: z.array(ComparisonVariantSchema).min(1).max(8),
   cases: z.array(ComparisonCaseSchema).min(1).max(200),
-  maxModelCallsPerCase: z.number().int().min(1).max(DEFAULT_AGENTIC_MAX_TURNS).default(8),
+  maxModelCallsPerCase: z.number().int().min(1).default(8),
   /** Runs every case this many times per variant, to see how much results move by chance. Default 1. */
   repeats: z.number().int().min(1).max(10).optional(),
 }).strict();

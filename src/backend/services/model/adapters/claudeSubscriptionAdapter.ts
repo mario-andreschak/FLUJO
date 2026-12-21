@@ -64,7 +64,7 @@ import { CLAUDE_COMPUTER_LOGIN_ONE_PERSON } from './claudeComputerLogin';
 import { mayUseComputerSignIn } from '@/backend/services/accounts/hostAccess';
 import { createRecordedAt } from './recordedAt';
 import { assertOwnerCredentialAdapterRoute } from '@/backend/execution/extensions';
-import { DEFAULT_AGENTIC_MAX_TURNS } from '@/shared/types/model/model';
+import { roundLimit } from '@/shared/types/model/model';
 import { applyPresetArguments } from '@/backend/utils/resolveDynamicReferences';
 import { traceMark } from '@/backend/execution/flow/turnTrace';
 import {
@@ -84,12 +84,6 @@ import {
 import { propertyOf } from '@/shared/utils/records';
 
 const log = createLogger('backend/services/model/adapters/claudeSubscriptionAdapter');
-
-// Bound the agentic loop when the caller doesn't specify a cap. Aligned with the
-// system default so behaviour is consistent whether or not maxTurns is threaded.
-// In practice ModelHandler always resolves and passes a positive maxTurns, so
-// this fallback is only a safety net.
-const DEFAULT_MAX_TURNS = DEFAULT_AGENTIC_MAX_TURNS;
 
 // Name of the in-process MCP server we expose FLUJO's tools through. The Agent
 // SDK prefixes the model-facing tool names as `mcp__<server>__<tool>`.
@@ -488,7 +482,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
               systemPrompt,
               tools ?? [],
               { systemPromptPolicy, snapshot: systemPromptPolicy !== 'per-turn', model: model.name,
-                effort: model.reasoningEffort, maxTurns: maxTurns ?? DEFAULT_MAX_TURNS,
+                effort: model.reasoningEffort, maxTurns: roundLimit(maxTurns),
                 toolBindings: toolNameMap, exposedToolOrder: (tools ?? []).map(tool => tool.type === 'function' ? tool.function.name : tool.type),
                 localExecutors: Object.entries(localToolExecutors ?? {}).map(([name, executor]) => [name, executor.toString()]),
                 // Allowance groups use a process-random HMAC and cannot bind a
@@ -1105,7 +1099,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
       toolCount: effectiveSdkTools.length,
       hasSystem: Boolean(systemPrompt),
       hasImages,
-      maxTurns: maxTurns && maxTurns > 0 ? maxTurns : DEFAULT_MAX_TURNS,
+      maxTurns: roundLimit(maxTurns),
     });
 
     // Keep one input iterable open for the query lifetime. Agent SDK streamInput
@@ -1251,7 +1245,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
         permissionMode: 'default',
         verbatimPrompts: true,
         abortController,
-        maxTurns: maxTurns && maxTurns > 0 ? maxTurns : DEFAULT_MAX_TURNS,
+        ...(roundLimit(maxTurns) ? { maxTurns: roundLimit(maxTurns) } : {}),
         includePartialMessages: true,
         ...(model.reasoningEffort && model.reasoningEffort !== 'minimal' && model.reasoningEffort !== 'ultra'
           ? {
@@ -1440,7 +1434,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     await assertHostAccess('command-line-model');
     try {
       if (nativeOriginalProcessHost) {
-        await nativeOriginalProcessHost.assertTurnBudget(queryOptions.maxTurns!);
+        await nativeOriginalProcessHost.assertTurnBudget(queryOptions.maxTurns);
         ownedSpawner = createClaudeOwnedProcessSpawner({
           owner: nativeOriginalProcessHost,
           requestSdkStop: () => stopClaude(),

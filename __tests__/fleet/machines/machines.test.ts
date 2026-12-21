@@ -57,7 +57,7 @@ jest.mock('@/backend/services/fleet/links', () => ({
 }));
 
 import {
-  createCloudMachine, describeManaged, ensureAwake, listCreations, machineAction, powerEntry, renewMachine, restoreMachine, resumeCreations,
+  createCloudMachine, describeManaged, dismissCreation, ensureAwake, linkNewMachine, listCreations, machineAction, powerEntry, renewMachine, restoreMachine, resumeCreations,
   answersWithoutFleet, withoutFleetProblem,
 } from '@/backend/services/fleet/machines';
 import { recentFleetEvents, subscribeFleetEvents } from '@/backend/services/fleet/events';
@@ -254,6 +254,39 @@ test('a machine that never answers fails with its last output, is removed, and t
   expect(creation.problem).toMatchObject({
     code: 'MACHINE_BOOT_FAILED', detail: expect.stringContaining('out of memory'), action: expect.stringContaining('pod: pod-1'),
   });
+});
+
+test('a failed creation can be taken off the list for good; one still being made cannot', async () => {
+  mockAdapter.bootTimeoutMs = 1;
+  mockAdapter.create.mockResolvedValue({ ref: refFor('k'), address: 'http://127.0.0.1:9' });
+  const { creationId } = await createCloudMachine(request);
+  await settled(creationId);
+  expect((await listCreations()).map((creation) => creation.creationId)).toEqual([creationId]);
+  await dismissCreation(creationId);
+  expect(await listCreations()).toEqual([]);
+  await dismissCreation(creationId);
+  await dismissCreation('create_gone');
+  const journal = JSON.parse(await fs.readFile(path.join(dataDir, 'fleet', 'machines-journal.json'), 'utf8'));
+  expect(journal.creations[0]).toMatchObject({ creationId, dismissedAt: expect.any(String) });
+
+  let release: () => void = () => undefined;
+  mockAdapter.create.mockImplementation(() => new Promise((resolve) => { release = () => resolve({ ref: refFor('k2'), address }); }));
+  const running = await createCloudMachine(request);
+  await waitUntil(async () => mockAdapter.create.mock.calls.length === 2);
+  await expect(dismissCreation(running.creationId)).rejects.toMatchObject({ problem: { code: 'MACHINE_BUSY' } });
+  release();
+  await settled(running.creationId);
+});
+
+test('a join code the new machine never accepts is told as a failed start, not as a pasted link to copy again', async () => {
+  mockLinkWithInvite.mockRejectedValue(FleetError.of('INVITE_INVALID', 'This invite does not match any invite of this machine.', { action: 'Copy the whole link again.' }));
+  const joinAlmostOver = new Date(Date.now() + 30_000).toISOString();
+  const refused = await linkNewMachine({ invite: 'flujo-fleet:1:x', name: 'Night shift' }, joinAlmostOver, AbortSignal.timeout(10_000), async () => ['Fleet: join code expired'])
+    .then(() => null, (error: FleetError) => error.problem);
+  expect(refused).toMatchObject({ code: 'MACHINE_BOOT_FAILED', action: expect.stringContaining('Make the machine again') });
+  expect(refused?.detail).toContain('This invite does not match any invite of this machine.');
+  expect(refused?.detail).toContain('Fleet: join code expired');
+  expect(mockLinkWithInvite).toHaveBeenCalledTimes(1);
 });
 
 test('when removing a failed machine cannot reach the provider, the next sweep removes it', async () => {

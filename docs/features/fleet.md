@@ -438,7 +438,16 @@ $0.10). The key is read from the file and never printed.
   with `creationId` and `step` (`prepare`, `create`, `boot`, `link`, `copy`,
   `done`); a failure carries `problem`. `GET /api/fleet/machines` gives
   `FleetMachinesInfo`: creations of the last 7 days and each provider's
-  small, medium and large sizes with costs.
+  small, medium and large sizes with costs. A failed creation stays on the
+  page for 30 minutes; its panel's "Remove from the list" button
+  (`DELETE /api/fleet/machines {creationId}`) takes it off for good, here and
+  on every page that reads the list. A creation still being made is refused
+  (`MACHINE_BUSY`); one whose removal at the provider is still being retried
+  keeps being retried out of sight.
+- A new machine that never accepts the join code it was started with (it
+  still answers `INVITE_INVALID` after the 3-minute link retry) fails as
+  `MACHINE_BOOT_FAILED` with "Make the machine again", not with the
+  pasted-invite advice to copy the link again.
 - Every provider call is written to `<data>/fleet/machines-journal.json`
   before it is made and marked done after. A call whose outcome is unknown is
   never sent again. After a restart, a creation whose machine was finished and
@@ -1389,6 +1398,7 @@ and reads every answer with the contract types in `src/shared/types/fleet.ts`.
 | `GET /api/fleet/directory` | | `{ machines: FleetDirectoryEntry[] }`; "Use here" lists the `offers` of the chosen machine | #1884 |
 | `POST /api/fleet/machines/[machineId]/use` | `FleetUseRequest` | `FleetUseResult` (201) | #1884 |
 | `GET /api/fleet/machines` | | `FleetMachinesInfo` (sizes with cost hints, creations in progress) | #1885 |
+| `DELETE /api/fleet/machines` | `{creationId}` | `{ok: true}`; takes a creation that stopped off the list for good; `MACHINE_BUSY` while it is still being made | #1885 |
 | `POST /api/fleet/machines` | `FleetCreateMachineRequest` (`storage?` for RunPod) | 202 `FleetCreateMachineResult`; progress arrives as `machine.step` events with its `creationId`, and the page also reads `GET /api/fleet/machines` every few seconds while a creation runs | #1885 |
 | `POST /api/fleet/machines/[machineId]/actions` | `FleetMachineAction` (`{ action: 'update' }` from "Update to <version>", offered when a machine Fleet made runs an older FLUJO than this one; on or off as the machine's `update` control says) | `FleetMachineActionResult` | #1885, #1894 |
 | `POST /api/fleet/machines/[machineId]/copy` | `FleetCopyRequest` | `FleetCopyResult`, always 200: when some items did not arrive it carries `problem` (`COPY_PARTIAL`) and each item says why | #1887 |
