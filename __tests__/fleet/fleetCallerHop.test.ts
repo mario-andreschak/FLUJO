@@ -140,7 +140,7 @@ describe('the tool call to FLUJO\'s own tool server', () => {
 });
 
 describe('FLUJO\'s route wrapper', () => {
-  const seen = withWorkspaceRoute(async () => Response.json({ caller: linkedMachineCaller() ?? null }));
+  const seen = withWorkspaceRoute(async (_request: Request) => Response.json({ caller: linkedMachineCaller() ?? null }));
   const request = (headers: Record<string, string> = {}) => new Request(`http://${HOST}/api/fleet`, { headers: { host: HOST, ...headers } });
   const callerOf = async (response: Response) => ((await response.json()) as { caller: string | null }).caller;
 
