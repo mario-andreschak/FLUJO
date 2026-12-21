@@ -98,7 +98,11 @@ jobs:
           set -euo pipefail
           volume=$(hdiutil attach -nobrowse dist/flujo-desktop-mac-*.dmg | sed -n 's#.*\(/Volumes/.*\)#\1#p' | tail -1)
           cp -R "$volume/FLUJO Desktop.app" /Applications/
-          hdiutil detach "$volume"
+          for attempt in 1 2 3 4 5; do
+            hdiutil detach "$volume" && break
+            sleep $((attempt * 3))
+          done
+          [ ! -d "$volume" ] || hdiutil detach -force "$volume"
           codesign --verify --strict "/Applications/FLUJO Desktop.app"
           node scripts/smoke.mjs --app "/Applications/FLUJO Desktop.app/Contents/MacOS/FLUJO Desktop" --evidence "$RUNNER_TEMP/evidence"
       - name: Install and use the Linux apps
