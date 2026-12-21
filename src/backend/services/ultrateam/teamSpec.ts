@@ -7,6 +7,7 @@
  */
 
 import { hostedCustomerOutsideWorkersRefusal } from '@/backend/services/security/hostedCustomer';
+import type { ModelReasoningEffort } from '@/shared/types/model/provider';
 
 export type UltrateamRole = 'lead' | 'builder' | 'reviewer';
 
@@ -30,6 +31,10 @@ export interface UltrateamMember {
   apps?: UltrateamApp[];
   instructions?: string;
   outside?: UltrateamOutside;
+  /** How hard this member's AI thinks (the model's own reasoning effort); default: the AI's saved setting. */
+  effort?: ModelReasoningEffort;
+  /** A linked FLUJO (Fleet) that runs this member's turns with its own AIs; default: this machine. */
+  machineId?: string;
 }
 
 export interface UltrateamProposal {
@@ -48,7 +53,10 @@ export interface FactoryAgent {
   purpose: string;
 }
 
-const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$/;
+export const MEMBER_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$/;
+const MACHINE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+/** Every effort a FLUJO model can take; each model offers a part of them (getConversationModelCapabilities). */
+export const ULTRATEAM_EFFORTS: readonly ModelReasoningEffort[] = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 const RESERVED = new Set(['root', 'team', 'lead', 'supervisor', 'all', 'everyone']);
 const ROLE_WORDS: Record<string, UltrateamRole> = {
   lead: 'lead', leader: 'lead', coordinator: 'lead', orchestrator: 'lead', manager: 'lead',
@@ -56,7 +64,7 @@ const ROLE_WORDS: Record<string, UltrateamRole> = {
   reviewer: 'reviewer', verifier: 'reviewer', critic: 'reviewer', checker: 'reviewer', auditor: 'reviewer',
 };
 const GOAL_LIMIT = 20_000;
-const INSTRUCTIONS_LIMIT = 8_000;
+export const INSTRUCTIONS_LIMIT = 8_000;
 
 function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
@@ -82,6 +90,60 @@ function appsOf(value: unknown, name: string): UltrateamApp[] | { error: string 
   return apps;
 }
 
+interface MemberContext {
+  /** Lower-case names already in the team. */
+  taken: Set<string>;
+  outsideAllowed?: boolean;
+  /** Its place in the list, to name a member that has no name. */
+  index?: number;
+}
+
+/**
+ * Checks one member as an agent or a person wrote it: its name (one word,
+ * unique, not one the board uses), role, AI, effort, machine, apps,
+ * instructions and whether it is an outside worker. The first problem is named.
+ */
+export function checkUltrateamMember(input: unknown, context: MemberContext): { ok: true; member: UltrateamMember } | { ok: false; error: string; role?: UltrateamRole } {
+  const entry = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const name = text(entry.name ?? entry.id);
+  const label = name || `member ${(context.index ?? 0) + 1}`;
+  const fail = (error: string) => ({ ok: false as const, error });
+  if (!MEMBER_NAME.test(name)) return fail(`${label}: a name is one word of letters, digits, dot, dash or underscore (at most 48).`);
+  if (RESERVED.has(name.toLowerCase())) return fail(`${name}: this name is taken by the board; choose another.`);
+  if (context.taken.has(name.toLowerCase())) return fail(`${name}: two members have this name.`);
+  const role = roleOf(entry.role);
+  if (!role) return fail(`${name}: role is lead, builder or reviewer.`);
+  const apps = appsOf(entry.apps, name);
+  if (apps && 'error' in apps) return fail(apps.error);
+  const instructions = text(entry.instructions);
+  if (instructions.length > INSTRUCTIONS_LIMIT) return fail(`${name}: keep the instructions under ${INSTRUCTIONS_LIMIT} characters.`);
+  const effort = text(entry.effort).toLowerCase();
+  if (effort && !ULTRATEAM_EFFORTS.includes(effort as ModelReasoningEffort)) return fail(`${name}: effort is one of ${ULTRATEAM_EFFORTS.join(', ')}.`);
+  const machineId = text(entry.machineId);
+  if (machineId && !MACHINE_ID.test(machineId)) return fail(`${name}: machineId is the id of a linked machine (Fleet shows it).`);
+  if (machineId && apps) return fail(`${name}: apps are this computer's own; a member on another machine works with the team's board only. Leave out apps or machineId.`);
+  let outside: UltrateamOutside | undefined;
+  if (entry.outside !== undefined && entry.outside !== null && entry.outside !== false) {
+    const spec = entry.outside as { program?: unknown; folder?: unknown };
+    const program = text(spec.program).toLowerCase();
+    const folder = text(spec.folder);
+    // A member that cannot be an outside worker still holds its role, so the team's roles are not named as missing too.
+    const failOutside = (error: string) => ({ ok: false as const, error, role });
+    const hostedRefusal = hostedCustomerOutsideWorkersRefusal();
+    if (hostedRefusal) return failOutside(`${name}: ${hostedRefusal} Make ${name} a FLUJO member.`);
+    if (!context.outsideAllowed) return failOutside(`${name}: outside workers (Claude Code or Codex with full access to this computer) are switched off. Make ${name} a FLUJO member, or ask the person to allow outside workers.`);
+    if (program !== 'claude' && program !== 'codex') return failOutside(`${name}: an outside worker runs claude or codex.`);
+    if (!folder) return failOutside(`${name}: an outside worker needs the folder it may work in.`);
+    if (role === 'lead') return failOutside(`${name}: the lead is always a FLUJO member, so the chat hears from it.`);
+    if (machineId) return failOutside(`${name}: an outside worker runs on this computer; leave out machineId.`);
+    outside = { program: program as 'claude' | 'codex', folder };
+  }
+  return { ok: true, member: {
+    name, role, ...(text(entry.model) ? { model: text(entry.model) } : {}), ...(effort ? { effort: effort as ModelReasoningEffort } : {}),
+    ...(machineId ? { machineId } : {}), ...(apps ? { apps } : {}), ...(instructions ? { instructions } : {}), ...(outside ? { outside } : {}),
+  } };
+}
+
 /**
  * Checks a proposal as an agent wrote it. Everyday role words ("developer",
  * "critic") are read as the matching role; every problem is named, so the agent
@@ -94,39 +156,22 @@ export function checkUltrateamProposal(input: unknown, options: { outsideAllowed
   if (!goal) errors.push('goal: say what the team should achieve.');
   else if (goal.length > GOAL_LIMIT) errors.push(`goal: keep it under ${GOAL_LIMIT} characters.`);
   const members: UltrateamMember[] = [];
-  const names = new Set<string>();
+  const roles: UltrateamRole[] = [];
+  const taken = new Set<string>();
   if (!Array.isArray(raw.members) || !raw.members.length) errors.push('members: list the team: one lead, at least one builder and one reviewer.');
   for (const [index, item] of (Array.isArray(raw.members) ? raw.members : []).entries()) {
-    const entry = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
-    const name = text(entry.name ?? entry.id);
-    const label = name || `member ${index + 1}`;
-    if (!NAME.test(name)) { errors.push(`${label}: a name is one word of letters, digits, dot, dash or underscore (at most 48).`); continue; }
-    if (RESERVED.has(name.toLowerCase())) { errors.push(`${name}: this name is taken by the board; choose another.`); continue; }
-    if (names.has(name.toLowerCase())) { errors.push(`${name}: two members have this name.`); continue; }
-    names.add(name.toLowerCase());
-    const role = roleOf(entry.role);
-    if (!role) { errors.push(`${name}: role is lead, builder or reviewer.`); continue; }
-    const apps = appsOf(entry.apps, name);
-    if (apps && 'error' in apps) { errors.push(apps.error); continue; }
-    const instructions = text(entry.instructions);
-    if (instructions.length > INSTRUCTIONS_LIMIT) { errors.push(`${name}: keep the instructions under ${INSTRUCTIONS_LIMIT} characters.`); continue; }
-    let outside: UltrateamOutside | undefined;
-    if (entry.outside !== undefined && entry.outside !== null && entry.outside !== false) {
-      const spec = entry.outside as { program?: unknown; folder?: unknown };
-      const program = text(spec.program).toLowerCase();
-      const folder = text(spec.folder);
-      const hostedRefusal = hostedCustomerOutsideWorkersRefusal();
-      if (hostedRefusal) errors.push(`${name}: ${hostedRefusal} Make ${name} a FLUJO member.`);
-      else if (!options.outsideAllowed) errors.push(`${name}: outside workers (Claude Code or Codex with full access to this computer) are switched off. Make ${name} a FLUJO member, or ask the person to allow outside workers.`);
-      else if (program !== 'claude' && program !== 'codex') errors.push(`${name}: an outside worker runs claude or codex.`);
-      else if (!folder) errors.push(`${name}: an outside worker needs the folder it may work in.`);
-      else if (role === 'lead') errors.push(`${name}: the lead is always a FLUJO member, so the chat hears from it.`);
-      else outside = { program: program as 'claude' | 'codex', folder };
+    const checked = checkUltrateamMember(item, { taken, outsideAllowed: options.outsideAllowed, index });
+    const name = text((item as { name?: unknown } | null)?.name ?? (item as { id?: unknown } | null)?.id);
+    if (MEMBER_NAME.test(name) && !RESERVED.has(name.toLowerCase())) taken.add(name.toLowerCase());
+    if (!checked.ok) {
+      errors.push(checked.error);
+      if (checked.role) roles.push(checked.role);
+      continue;
     }
-    members.push({ name, role, ...(text(entry.model) ? { model: text(entry.model) } : {}), ...(apps ? { apps } : {}),
-      ...(instructions ? { instructions } : {}), ...(outside ? { outside } : {}) });
+    members.push(checked.member);
+    roles.push(checked.member.role);
   }
-  const count = (role: UltrateamRole) => members.filter((member) => member.role === role).length;
+  const count = (role: UltrateamRole) => roles.filter((candidate) => candidate === role).length;
   if (Array.isArray(raw.members) && raw.members.length) {
     if (count('lead') !== 1) errors.push(`The team needs exactly one lead (it has ${count('lead')}).`);
     if (count('reviewer') !== 1) errors.push(`The team needs exactly one reviewer (it has ${count('reviewer')}).`);
