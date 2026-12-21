@@ -1,6 +1,7 @@
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
 import { assertHostAccess } from '@/backend/services/accounts/hostAccess';
 import OpenAI from 'openai';
+import { z } from 'zod';
 import { v4 as uuidv4, v5 as uuidv5 } from 'uuid';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 // Type-only imports (erased at compile time, so they don't trigger the ESM
@@ -112,6 +113,21 @@ const HANDOFF_STOP_WAIT_MS = 3_000;
  * so a used-up plan window (429) reads as a rate limit to fallback policies,
  * with the window's reset as its Retry-After.
  */
+function extractSdkToolResultText(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content) || content.length === 0) return '';
+  const parts: string[] = [];
+  for (const block of content) {
+    if (typeof block === 'string') {
+      parts.push(block);
+    } else if (block && typeof block === 'object' && (block as { type?: unknown }).type === 'text'
+      && typeof (block as { text?: unknown }).text === 'string') {
+      parts.push((block as { text: string }).text);
+    }
+  }
+  return parts.length > 0 ? parts.join('\n') : JSON.stringify(content);
+}
+
 function claudeTerminalError(text: string, result: unknown, limitResetsAt: number | undefined): Error {
   const { api_error_status: status, api_error: code } = (result ?? {}) as { api_error_status?: unknown; api_error?: unknown };
   const waitSeconds = limitResetsAt === undefined ? undefined : Math.max(1, Math.ceil(limitResetsAt - Date.now() / 1000));
@@ -654,20 +670,45 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     };
     // canUseTool sees the SDK's stable tool-use id before the in-process handler
     // starts. Record the call there, then let the handler append only its result.
-    const queuedToolCalls = new Map<string, Array<{ id: string; argsJson: string }>>();
+    const queuedToolCalls = new Map<string, Array<{ id: string; argsJson: string; validatedArgsJson?: string }>>();
+    const toolInputSchemas = new Map<string, z.ZodObject<Record<string, z.ZodType>>>();
     const recordedToolCallIds = new Set<string>();
     const nativePermissionBindings = new Map<string, { name: string; argsJson: string }>();
     const recordedNativeToolResults = new Set<string>();
     const partialToolMessageIds = new Map<string, string>();
-    const enqueueToolCall = (name: string, callId: string, argsJson: string): void => {
+    const validatedToolArgsJson = (name: string, args: Record<string, unknown>): string | undefined => {
+      const schema = toolInputSchemas.get(name);
+      if (!schema) return undefined;
+      const parsed = schema.safeParse(args);
+      if (!parsed.success) return undefined;
+      return canonicalSessionValue(parsed.data ?? {});
+    };
+    const enqueueToolCall = (name: string, callId: string, argsJson: string, validatedArgsJson?: string): void => {
       const queue = queuedToolCalls.get(name) ?? [];
-      queue.push({ id: callId, argsJson });
+      queue.push({
+        id: callId,
+        argsJson,
+        ...(validatedArgsJson !== undefined && validatedArgsJson !== argsJson ? { validatedArgsJson } : {}),
+      });
       queuedToolCalls.set(name, queue);
+    };
+    const removeQueuedToolCall = (callId: string): void => {
+      for (const [name, queue] of queuedToolCalls) {
+        const index = queue.findIndex(entry => entry.id === callId);
+        if (index >= 0) {
+          queue.splice(index, 1);
+          if (queue.length === 0) queuedToolCalls.delete(name);
+          return;
+        }
+      }
     };
     const takeToolCall = (name: string, args: Record<string, unknown>): string => {
       const queue = queuedToolCalls.get(name);
       const argsJson = canonicalSessionValue(args ?? {});
-      const matchingIndex = queue?.findIndex(entry => entry.argsJson === argsJson) ?? -1;
+      let matchingIndex = queue?.findIndex(entry => entry.argsJson === argsJson) ?? -1;
+      if (matchingIndex < 0) {
+        matchingIndex = queue?.findIndex(entry => entry.validatedArgsJson === argsJson) ?? -1;
+      }
       const [matching] = matchingIndex >= 0 ? queue!.splice(matchingIndex, 1) : [];
       if (!matching) throw new Error('Claude tool is missing its FLUJO authority binding.');
       const callId = matching.id;
@@ -722,7 +763,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     const takeNativeToolCall = (name: string, args: Record<string, unknown>): string => {
       const queue = queuedToolCalls.get(name);
       const argsJson = canonicalSessionValue(args ?? {});
-      const matches = queue?.filter(entry => entry.argsJson === argsJson) ?? [];
+      const matches = queue?.filter(entry => entry.argsJson === argsJson || entry.validatedArgsJson === argsJson) ?? [];
       if (matches.length !== 1) throw new Error('Native Claude tool-use identity is missing or ambiguous.');
       const index = queue!.findIndex(entry => entry.id === matches[0].id);
       const [matching] = queue!.splice(index, 1);
@@ -756,6 +797,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
         const description = embedSchemaInDescription(t.function.description ?? '', fallbackSchema);
 
         if (handoff) {
+          if (!nativeToolPort) toolInputSchemas.set(fnName, z.object(schemaShape));
           // A spawnable sub-agent's handoff tool carries a `task` param (issue
           // #156); a plain handoff tool is parameter-less. The two end the run
           // differently (see below).
@@ -809,6 +851,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
         }
 
         if (localExec) {
+          if (!nativeToolPort) toolInputSchemas.set(fnName, z.object(schemaShape));
           // Caller-executed virtual tool: run the supplied executor in-loop and
           // hand its JSON result back to the SDK. Keep the exact name — these
           // names are already OpenAI-safe and the caller keys executors by them.
@@ -870,6 +913,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           context,
         } = decoded!;
         const readableName = buildReadableName(server, originalTool, usedNames);
+        if (!nativeToolPort) toolInputSchemas.set(readableName, z.object(schemaShape));
         mcpToolUiByReadableName.set(readableName, {
           serverName: server,
           toolName: originalTool,
@@ -1029,6 +1073,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     const effectiveSdkTools = nativeToolPort
       ? nativeToolPort.advertised.map(advertised => {
           const { shape, fallbackSchema, archiveShape } = buildToolInputShape(advertised.inputSchema);
+          toolInputSchemas.set(advertised.name, z.object(shape));
           nativeToolShapes.push({ name: advertised.name, properties: archiveShape });
           return tool(advertised.name,
             embedSchemaInDescription(advertised.description, fallbackSchema), shape,
@@ -1191,7 +1236,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
               recordToolCall({ id: opts.toolUseID, name: readableName, argsJson });
               recordedToolCallIds.add(opts.toolUseID);
               nativePermissionBindings.set(opts.toolUseID, { name: readableName, argsJson });
-              enqueueToolCall(readableName, opts.toolUseID, argsJson);
+              enqueueToolCall(readableName, opts.toolUseID, argsJson, validatedToolArgsJson(readableName, args));
             }
             return { behavior: 'allow' as const, updatedInput: input };
           }
@@ -1216,7 +1261,9 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           abortController.signal.throwIfAborted();
           if (!prior) {
             nativePermissionBindings.set(opts.toolUseID, binding);
-            if (isHandoffName(readableName)) enqueueToolCall(readableName, opts.toolUseID, binding.argsJson);
+            if (isHandoffName(readableName)) {
+              enqueueToolCall(readableName, opts.toolUseID, binding.argsJson, validatedToolArgsJson(readableName, args));
+            }
           }
           if (shouldEndAgenticTurn?.()) {
             return {
@@ -1231,12 +1278,12 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
               {
                 id: opts.toolUseID,
                 name: readableName,
-                argsJson: canonicalSessionValue(args),
+                argsJson: binding.argsJson,
               },
               partialToolMessageIds.get(opts.toolUseID),
             );
             recordedToolCallIds.add(opts.toolUseID);
-            enqueueToolCall(readableName, opts.toolUseID, canonicalSessionValue(args));
+            enqueueToolCall(readableName, opts.toolUseID, binding.argsJson, validatedToolArgsJson(readableName, args));
           }
       return { behavior: 'allow' as const, updatedInput: input };
     };
@@ -1336,12 +1383,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
               recordToolCall({ id: opts.toolUseID, name: readableName, argsJson: JSON.stringify(args) });
               recordedToolCallIds.add(opts.toolUseID);
             }
-            const queued = queuedToolCalls.get(readableName);
-            if (queued) {
-              const index = queued.findIndex(entry => entry.id === opts.toolUseID);
-              if (index >= 0) queued.splice(index, 1);
-              if (queued.length === 0) queuedToolCalls.delete(readableName);
-            }
+            removeQueuedToolCall(opts.toolUseID);
             const uiLink = linkedTool
               ? await resolveInvokedToolUiLink(
                   linkedTool.serverName,
@@ -1853,6 +1895,22 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
             // truncated one.
             pendingAbortedProse = undefined;
           }
+        } else if (message.type === 'user' && !message.parent_tool_use_id && !readingHandoffTurn) {
+          const content = (message as { message?: { content?: unknown } }).message?.content;
+          if (Array.isArray(content)) {
+            for (const block of content) {
+              if (!block || typeof block !== 'object' || (block as { type?: unknown }).type !== 'tool_result') continue;
+              const toolUseId = (block as { tool_use_id?: unknown }).tool_use_id;
+              if (typeof toolUseId !== 'string' || !unansweredTools.has(toolUseId)) continue;
+              removeQueuedToolCall(toolUseId);
+              const rawText = extractSdkToolResultText((block as { content?: unknown }).content);
+              const redacted = rawText && apiKey ? rawText.split(apiKey).join('[credential redacted]') : rawText;
+              recordToolResult({
+                id: toolUseId,
+                resultContent: redacted || ((block as { is_error?: boolean }).is_error ? 'Tool call failed.' : ''),
+              });
+            }
+          }
         } else if (message.type === 'result') {
           const attribution = resultCorrelation.result(message);
           if (attribution.duplicate) continue;
@@ -1868,7 +1926,10 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           }
           await nativeOriginalProcessHost?.observeSdkUsage(message);
           for (const denial of message.permission_denials ?? []) {
-            if (unansweredTools.has(denial.tool_use_id)) recordToolResult({ id: denial.tool_use_id, resultContent: 'tool denied by Claude permission policy' });
+            if (unansweredTools.has(denial.tool_use_id)) {
+              removeQueuedToolCall(denial.tool_use_id);
+              recordToolResult({ id: denial.tool_use_id, resultContent: 'tool denied by Claude permission policy' });
+            }
           }
           if (!backgroundTasks && unansweredTools.size > 0) throw new Error('Claude terminal result has unresolved tool calls.');
           if (message.subtype === 'success' && !message.is_error) {

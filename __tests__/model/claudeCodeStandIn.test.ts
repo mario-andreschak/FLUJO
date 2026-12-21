@@ -230,6 +230,46 @@ describe('#1092: answers, calls a tool once and continues, through the bundled C
     expect(done.answer).toContain('ships today');
   });
 
+  it('completes when the model passes an extra top-level key that MCP schema validation strips', async () => {
+    standIn.reply = ({ body: raw }) => {
+      const body = raw as Body;
+      const lastUser = [...body.messages].reverse().find(message => message.role === 'user')!;
+      const result = blocksOf(lastUser.content).find(block => block.type === 'tool_result');
+      if (result) return { blocks: [{ type: 'text', text: `Stripped-key reply: ${JSON.stringify(result.content)}` }] };
+      const tool = (body.tools ?? []).find(entry => entry.name.includes('lookup_order'))!;
+      return { blocks: [{ type: 'tool_use', name: tool.name, input: { order_id: 'A-1', extra_paths: '["img.png"]' } }] };
+    };
+    const done = await turn([{ role: 'user', content: 'Look up order A-1 with extra key.' }], withOrderTool);
+    expect(callToolMock).toHaveBeenCalledTimes(1);
+    expect(callToolMock.mock.calls[0].slice(0, 3)).toEqual(['orders', 'lookup_order', { order_id: 'A-1' }]);
+    expect(done.answer).toContain('ships today');
+    const toolMessages = (done.result.transcript ?? []).filter(message => message.role === 'tool');
+    expect(toolMessages).toHaveLength(1);
+  });
+
+  it('recovers cleanly when the model first sends invalid tool arguments rejected by MCP validation', async () => {
+    let calls = 0;
+    standIn.reply = ({ body: raw }) => {
+      const body = raw as Body;
+      const lastUser = [...body.messages].reverse().find(message => message.role === 'user')!;
+      const result = blocksOf(lastUser.content).find(block => block.type === 'tool_result');
+      const tool = (body.tools ?? []).find(entry => entry.name.includes('lookup_order'))!;
+      calls++;
+      if (calls === 1) return { blocks: [{ type: 'tool_use', name: tool.name, input: { order_id: 123 } }] };
+      if (calls === 2) return { blocks: [{ type: 'tool_use', name: tool.name, input: { order_id: 'A-1' } }] };
+      return { blocks: [{ type: 'text', text: `Recovered reply: ${JSON.stringify(result?.content)}` }] };
+    };
+    const done = await turn([{ role: 'user', content: 'Look up order A-1 after a bad call.' }], withOrderTool);
+    expect(callToolMock).toHaveBeenCalledTimes(1);
+    expect(callToolMock.mock.calls[0].slice(0, 3)).toEqual(['orders', 'lookup_order', { order_id: 'A-1' }]);
+    expect(done.answer).toContain('ships today');
+    const toolCalls = (done.result.transcript ?? []).filter(message => message.role === 'assistant' && message.tool_calls?.length);
+    const toolResults = (done.result.transcript ?? []).filter(message => message.role === 'tool');
+    expect(toolCalls).toHaveLength(2);
+    expect(toolResults).toHaveLength(2);
+    expect(String(toolResults[0].content)).toMatch(/Input validation error|invalid_type/i);
+  });
+
   it('continues one Claude session over three turns: later answers remember, only the new message is sent, each turn is counted once', async () => {
     const step = conversation('benchmark');
     const first = await step(ENGLISH, 'Remember ticket 4821.');

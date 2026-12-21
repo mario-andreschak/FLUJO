@@ -179,3 +179,126 @@ describe('ClaudeSubscriptionAdapter — frames Claude Code writes itself', () =>
       .rejects.toThrow('Invalid API key · Please run /login');
   });
 });
+
+describe('ClaudeSubscriptionAdapter — tool schema stripping and SDK-side tool errors', () => {
+  const preToolUseWithInput = (
+    options: SdkOptions,
+    toolName: string,
+    toolUseId: string,
+    toolInput: Record<string, unknown>,
+  ) => options.hooks.PreToolUse[0].hooks[0]({
+    hook_event_name: 'PreToolUse',
+    tool_name: `mcp__flujo__${toolName}`,
+    tool_input: toolInput,
+    tool_use_id: toolUseId,
+  }, toolUseId, { signal: options.abortController.signal });
+
+  it('matches authority binding when the MCP SDK strips unknown top-level keys before calling the handler', async () => {
+    const execute = jest.fn(async (args: Record<string, unknown>) => ({ ok: true, args }));
+    const tools: OpenAI.ChatCompletionFunctionTool[] = [{
+      type: 'function',
+      function: {
+        name: 'call_tool',
+        parameters: {
+          type: 'object',
+          properties: {
+            server: { type: 'string' },
+            tool: { type: 'string' },
+            args: { type: 'object' },
+          },
+          required: ['server', 'tool'],
+        },
+      },
+    }];
+    queryMock.mockImplementationOnce(({ options }: { options: SdkOptions }) => (async function* () {
+      await preToolUseWithInput(options, 'call_tool', 'toolu_stripped', {
+        server: 'filesystem',
+        tool: 'read_file',
+        paths: '["a.png"]',
+      });
+      // Zod's default z.object(shape) strips unknown top-level keys before invoking the handler.
+      const res = await handlerOf(options, 'call_tool')({ server: 'filesystem', tool: 'read_file' });
+      expect(res.isError).not.toBe(true);
+      yield success('all good');
+    })());
+    const result = await new ClaudeSubscriptionAdapter().createCompletion(baseInput({
+      tools,
+      localToolExecutors: { call_tool: execute },
+    }));
+    expect(execute).toHaveBeenCalledWith({ server: 'filesystem', tool: 'read_file' });
+    const toolMessages = result.transcript?.filter(message => message.role === 'tool') ?? [];
+    expect(toolMessages).toHaveLength(1);
+    expect(toolMessages[0]).toMatchObject({ tool_call_id: 'toolu_stripped' });
+  });
+
+  it('reconciles SDK-side tool validation errors from user tool_result frames without failing the terminal result', async () => {
+    const execute = jest.fn(async (args: Record<string, unknown>) => ({ ok: true, args }));
+    const tools: OpenAI.ChatCompletionFunctionTool[] = [{
+      type: 'function',
+      function: {
+        name: 'lookup',
+        parameters: {
+          type: 'object',
+          properties: { order_id: { type: 'string' } },
+          required: ['order_id'],
+        },
+      },
+    }];
+    queryMock.mockImplementationOnce(({ options }: { options: SdkOptions }) => (async function* () {
+      await preToolUseWithInput(options, 'lookup', 'toolu_invalid', { order_id: 123 });
+      // MCP validateToolInput rejects before the handler runs; Claude Code yields the error in a user frame.
+      yield {
+        type: 'user',
+        parent_tool_use_id: null,
+        session_id: 'boundary-session',
+        message: {
+          role: 'user',
+          content: [{
+            type: 'tool_result',
+            tool_use_id: 'toolu_invalid',
+            is_error: true,
+            content: 'MCP error -32602: Input validation error (token: oauth-token)',
+          }],
+        },
+      };
+      // Claude retries with valid arguments and succeeds.
+      await preToolUseWithInput(options, 'lookup', 'toolu_valid', { order_id: 'A-1' });
+      await handlerOf(options, 'lookup')({ order_id: 'A-1' });
+      yield {
+        type: 'user',
+        parent_tool_use_id: null,
+        session_id: 'boundary-session',
+        message: {
+          role: 'user',
+          content: [{ type: 'tool_result', tool_use_id: 'toolu_valid', content: '{"ok":true}' }],
+        },
+      };
+      yield success('recovered');
+    })());
+    const result = await new ClaudeSubscriptionAdapter().createCompletion(baseInput({
+      tools,
+      localToolExecutors: { lookup: execute },
+    }));
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledWith({ order_id: 'A-1' });
+    const toolMessages = result.transcript?.filter(message => message.role === 'tool') ?? [];
+    expect(toolMessages).toHaveLength(2);
+    expect(toolMessages[0]).toMatchObject({
+      tool_call_id: 'toolu_invalid',
+      content: 'MCP error -32602: Input validation error (token: [credential redacted])',
+    });
+    expect(toolMessages[1]).toMatchObject({ tool_call_id: 'toolu_valid' });
+    expect(result.completion.choices[0].message.content).toBe('recovered');
+  });
+
+  it('still fails the terminal result when a tool call has neither a handler result nor an SDK tool_result', async () => {
+    queryMock.mockImplementationOnce(({ options }: { options: SdkOptions }) => (async function* () {
+      await preToolUse(options, 'local', 'toolu_orphaned');
+      yield success('orphan');
+    })());
+    await expect(new ClaudeSubscriptionAdapter().createCompletion(baseInput({
+      tools: localTool(),
+      localToolExecutors: { local: async () => 'ran' },
+    }))).rejects.toThrow('Claude terminal result has unresolved tool calls.');
+  });
+});
