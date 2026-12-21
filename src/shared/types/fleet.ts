@@ -584,6 +584,26 @@ function decodeBase64Url(text: string): string | null {
   }
 }
 
+function encodeBase64Url(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/**
+ * The one way an invite link is written, by `POST /api/fleet/invites` and by Fleet itself when it links a cloud
+ * machine it made: `flujo-fleet:1:<base64url(json{address?, machineId, code})>`. `parseFleetInviteLink` reads it.
+ */
+export function buildFleetInviteLink(payload: FleetInvitePayload): string {
+  const content: FleetInvitePayload = {
+    ...(payload.address ? { address: payload.address } : {}),
+    machineId: payload.machineId,
+    code: payload.code,
+  };
+  return `${FLEET_INVITE_PREFIX}${encodeBase64Url(JSON.stringify(content))}`;
+}
+
 /**
  * Reads an invite link as a person pastes it (surrounding text, spaces and line breaks from copying are ignored).
  * Null when the text holds no well-formed invite. Checking the code is the inviting machine's job.

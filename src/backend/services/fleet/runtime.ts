@@ -121,7 +121,7 @@ export async function startFleetRuntime(): Promise<void> {
   const state = shared();
   if (state.started) return;
   const join = await registerJoinInvite();
-  if (join === 'registered') log.info('Fleet: waiting for the machine that created this one to link (join invite open for 30 minutes)');
+  if (join === 'registered') log.info('Fleet: waiting for the machine that created this one to link (its join code works until FLUJO_FLEET_JOIN_EXPIRES_AT, 30 minutes at most)');
   state.started = true;
   state.unsubscribe.push(subscribeFleetEvents(event => {
     if (event.kind === 'machine.linked' || event.kind === 'machine.unlinked') reconsiderSoon();

@@ -188,7 +188,9 @@ export async function updateLink(machineId: string, change: (link: FleetLinkReco
     const index = links.findIndex(link => link.machineId === machineId && !link.revokedAt);
     if (index === -1) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { detail: machineId });
     const next = change(structuredClone(links[index]));
-    if (next.machineId !== machineId) throw FleetError.of('INTERNAL', 'A link cannot change which machine it is for.');
+    if (next.machineId !== machineId || next.card.machineId !== machineId || next.card.publicKey !== links[index].card.publicKey) {
+      throw FleetError.of('INTERNAL', 'A link cannot change which machine it is for.');
+    }
     const updated = [...links];
     updated[index] = next;
     return { links: updated, result: next };
