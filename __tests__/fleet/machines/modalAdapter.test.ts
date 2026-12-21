@@ -16,6 +16,7 @@ const mockModal = {
   created: [] as Array<{ params: Record<string, unknown>; sandbox: FakeSandbox }>,
   sandboxes: new Map<string, FakeSandbox>(),
   volumesDeleted: [] as string[],
+  volumeVersions: [] as Array<number | undefined>,
   secrets: [] as Array<Record<string, string>>,
   closed: 0,
 };
@@ -40,7 +41,7 @@ jest.mock('modal', () => ({
     apps = { fromName: async (name: string) => ({ appId: `ap-${name}`, name }) };
     images = { fromRegistry: (tag: string) => ({ tag }) };
     volumes = {
-      fromName: async (name: string) => ({ name }),
+      fromName: async (name: string, params?: { version?: number }) => { mockModal.volumeVersions.push(params?.version); return { name }; },
       delete: async (name: string) => { mockModal.volumesDeleted.push(name); },
     };
     secrets = { fromObject: async (values: Record<string, string>) => { mockModal.secrets.push(values); return { secretId: 'st-1' }; } };
@@ -75,6 +76,7 @@ beforeEach(() => {
   mockModal.created = [];
   mockModal.sandboxes.clear();
   mockModal.volumesDeleted = [];
+  mockModal.volumeVersions = [];
   mockModal.secrets = [];
   mockModal.tokenInfo.mockReset();
 });
@@ -120,7 +122,9 @@ test('a new machine is a sandbox with a tunnel on 4200, a data volume and the se
 
 test('FLUJO keeps its data in a real folder inside the volume, because Modal mounts a volume as a link and FLUJO refuses a linked data folder', async () => {
   const made = await modalAdapter.create(account, spec);
+  await modalAdapter.sleep(account, made.ref);
   await modalAdapter.wake(account, made.ref, { image: spec.image, env: {}, secrets: spec.secrets });
+  expect(mockModal.created).toHaveLength(2);
   for (const { params } of mockModal.created) {
     const mounts = Object.keys(params.volumes as Record<string, unknown>);
     const dataDir = (params.env as Record<string, string>).FLUJO_DATA_DIR;
@@ -128,6 +132,13 @@ test('FLUJO keeps its data in a real folder inside the volume, because Modal mou
     expect(dataDir).not.toBe(mounts[0]);
     expect(dataDir.startsWith(`${mounts[0]}/`)).toBe(true);
   }
+});
+
+test('the data volume is of version 2, because version 1 refuses the hard links FLUJO publishes its lock and key files with', async () => {
+  const made = await modalAdapter.create(account, spec);
+  await modalAdapter.sleep(account, made.ref);
+  await modalAdapter.wake(account, made.ref, { image: spec.image, env: {}, secrets: spec.secrets });
+  expect(mockModal.volumeVersions).toEqual([2, 2]);
 });
 
 test('sleep ends the sandbox (Modal saves the volume), wake starts a new one with a new address', async () => {

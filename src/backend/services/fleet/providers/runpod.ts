@@ -161,7 +161,7 @@ export function runpodProblem(response: ProviderHttpResponse, doing: string): Fl
       href: CONSOLE_KEYS,
     });
   }
-  if (/no instances|currently available|no available|capacity|could not be placed|out of stock|not enough free/.test(lower)) {
+  if (/no instances|no longer any instances|currently available|no available|capacity|could not be placed|out of stock|not enough free/.test(lower)) {
     return FleetError.of('PROVIDER_NO_CAPACITY', 'RunPod has no free machine of this kind right now.', {
       detail: words, action: 'Try again in a few minutes, or pick another size.',
     });

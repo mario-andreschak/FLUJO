@@ -8,7 +8,8 @@ import { HOURS_PER_MONTH, type FleetProviderAdapter, type ProviderAccount, type 
  *
  * - A Sandbox from the official image with an encrypted tunnel on port 4200; the tunnel URL is the address.
  * - FLUJO's data lives on a Modal Volume (`flujo-fleet-<key>`) mounted at `/data`, in its folder `/data/flujo`: Modal
- *   mounts a Volume as a link, and FLUJO refuses a linked data folder, so the folder inside it is a real one. Modal commits a Volume every few
+ *   mounts a Volume as a link, and FLUJO refuses a linked data folder, so the folder inside it is a real one. The
+ *   Volume is of version 2: version 1 refuses hard links, which FLUJO uses to publish its lock and key files. Modal commits a Volume every few
  *   seconds while the Sandbox runs and once more when it ends, whatever ends it (sleep, the idle timeout, the 24 h
  *   limit). So sleep is "terminate", wake is "a new Sandbox on the same Volume" (with a new tunnel URL), and an
  *   always-on machine is renewed the same way before Modal's 24 h limit.
@@ -24,6 +25,7 @@ import { HOURS_PER_MONTH, type FleetProviderAdapter, type ProviderAccount, type 
 export const MODAL_APP = 'flujo-fleet';
 const PORT = 4200;
 const VOLUME_PATH = '/data';
+export const VOLUME_VERSION = 2;
 export const MODAL_DATA_DIR = `${VOLUME_PATH}/flujo`;
 const MAX_LIFETIME_MS = 24 * 60 * 60_000;
 /** How much longer than the person's idle minutes Modal waits before it ends an unused Sandbox. */
@@ -162,7 +164,7 @@ interface StartInput {
 async function startSandbox(client: ModalClient, input: StartInput, options: ProviderCallOptions): Promise<{ sandbox: Sandbox; url: string }> {
   const journal = options.journal;
   await journal?.before('open-volume');
-  const volume = await bounded(client.volumes.fromName(volumeName(input.machineKey), { createIfMissing: true }), CALL_TIMEOUT_MS, 'make the data volume');
+  const volume = await bounded(client.volumes.fromName(volumeName(input.machineKey), { createIfMissing: true, version: VOLUME_VERSION }), CALL_TIMEOUT_MS, 'make the data volume');
   await journal?.after('open-volume', { volume: volumeName(input.machineKey) });
   const app = await bounded(client.apps.fromName(MODAL_APP, { createIfMissing: true }), CALL_TIMEOUT_MS, 'open the FLUJO app');
   const image = client.images.fromRegistry(input.runtime.image);

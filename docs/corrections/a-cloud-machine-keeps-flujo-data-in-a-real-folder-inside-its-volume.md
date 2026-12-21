@@ -9,6 +9,10 @@ machine." The data folder is now `/data/flujo`, a real folder FLUJO makes
 inside the volume. When a new machine refuses its link for good, the problem
 now carries the machine's last output, so the next cause like this names itself.
 
+That output named the next cause at once: a Modal Volume of version 1 refuses
+hard links (`EPERM` on `link`), and FLUJO publishes its lock and key files with
+them. Modal machines now get a Volume of version 2, where hard links work.
+
 Enforced by:
 - `__tests__/fleet/machines/modalAdapter.test.ts`
 - `__tests__/fleet/machines/machines.test.ts`
