@@ -21,7 +21,7 @@ assert(path.relative(primary, root).startsWith('..'), 'Acceptance profiles must 
 const mode = process.argv[2];
 const reusedFixture = mode === 'images' && process.argv[3] === 'reuse'
   ? JSON.parse(await fs.readFile(path.join(root, 'live-images-receipt.json'), 'utf8')).fixture : undefined;
-assert(['images', 'regions', 'long', 'free-long', 'free-resume', 'inspect', 'resume', 'recover', 'recall-replay', 'recall-holdout', 'recall-id-replay', 'crop-replay'].includes(mode));
+assert(['images', 'regions', 'long', 'free-long', 'free-resume', 'inspect', 'resume', 'recall-holdout', 'crop-replay'].includes(mode));
 const imageMode = mode === 'crop-replay' || mode === 'images' || mode === 'regions' || mode === 'free-long' || mode === 'free-resume';
 const require = createRequire(path.join(repo, 'package.json'));
 require('@next/env').loadEnvConfig(primary, false, { info() {}, error() {} });
@@ -58,12 +58,13 @@ if (mode === 'inspect') {
 }
 const key = imageMode ? await modelService.resolveAndDecryptApiKey(freeSource.ApiKey) : undefined;
 if (imageMode) assert(key && !key.startsWith('encrypted'), 'Existing Free credential must decrypt');
-const profile = ['resume', 'recover', 'free-resume', 'recall-replay', 'recall-holdout', 'recall-id-replay', 'crop-replay'].includes(mode) ? process.argv[3] : path.join(root, 'live-' + mode + '-' + randomUUID());
+const restartModes = ['resume', 'free-resume', 'recall-holdout', 'crop-replay'];
+const profile = restartModes.includes(mode) ? process.argv[3] : path.join(root, 'live-' + mode + '-' + randomUUID());
 assert(profile && path.resolve(profile).startsWith(path.resolve(root) + path.sep));
 await fs.mkdir(profile, { recursive: true });
 process.env.FLUJO_DATA_DIR = profile;
 process.env.FLUJO_PARENT_DATA_DIR = profile;
-const report = path.join(root, mode === 'recover' ? 'live-long-recovery-receipt.json' : 'live-' + mode + '-receipt.json');
+const report = path.join(root, 'live-' + mode + '-receipt.json');
 const evidence = { mode, status: 'running', profile, startedUtc: new Date().toISOString(),
   buildId: (await fs.readFile(path.join(buildDirectory, 'BUILD_ID'), 'utf8')).trim(),
   limitations: ['Synthetic test content; actual built ModelHandler and real approved models',
@@ -73,21 +74,21 @@ await save();
 // Observation-only wrapper around the emitted production function. Arguments,
 // results and retry behavior are unchanged; record logical completion calls.
 const originalGenerate = ModelHandler.generateCompletion;
-let previouslyArchivedSourceIds;
+// A checkpoint fold asks for one summary of the newly folded turns; each turn entry names its request id.
+const SUMMARY_REQUEST = 'You keep the running summary of one long conversation';
+const foldedTurnIds = text => [...String(text).matchAll(/^Turn \d+[^\n]*? \[([^\]\n]+)\]:/gm)].map(match => match[1]);
+let previouslyFoldedIds;
 evidence.instrumentation = { kind: 'pass-through logical-completion observer',
   originalFunctionSha256: createHash('sha256').update(originalGenerate.toString()).digest('hex') };
 evidence.completions = [];
 ModelHandler.generateCompletion = async function (...args) {
   const entry = { modelId: args[0], inputCharacters: JSON.stringify(args[2]).length, startedUtc: new Date().toISOString() };
-  const controls = args[2]?.at(-1);
-  if (previouslyArchivedSourceIds && controls?.role === 'system'
-    && controls.content?.startsWith('The source conversation ends above. This message is a compaction control')) {
-    const serialized = args[2].find(message => message.role === 'assistant' && typeof message.content === 'string' && message.content.startsWith('['));
-    assert(serialized, 'Summary source transcript is observable');
-    const source = JSON.parse(serialized.content);
-    assert(Array.isArray(source) && source.every(message => typeof message.id === 'string'));
-    entry.summarySourceMessages = source.length;
-    entry.previouslyArchivedMessagesResummarized = source.filter(message => previouslyArchivedSourceIds.has(message.id)).length;
+  if (args[2]?.[0]?.role === 'system' && String(args[2][0].content).startsWith(SUMMARY_REQUEST)) {
+    const request = args[2].find(message => message.role === 'user');
+    assert(typeof request?.content === 'string' && request.content.includes('<folded-turns>'), 'Summary request names its folded turns');
+    const turns = foldedTurnIds(request.content);
+    entry.summaryFoldedTurns = turns.length;
+    if (previouslyFoldedIds) entry.previouslyFoldedTurnsResummarized = turns.filter(id => previouslyFoldedIds.has(id)).length;
   }
   evidence.completions.push(entry); await save();
   const started = performance.now();
@@ -121,7 +122,7 @@ try {
     contextWindow: lunaInfo.contextWindow ?? lunaSource.contextWindow, maxTokens: 4000, fallbackPolicy: undefined };
   const savedLuna = await modelService.getModel(luna.id);
   if (savedLuna) {
-    assert(['resume', 'recover', 'free-resume', 'recall-replay', 'recall-holdout', 'recall-id-replay', 'crop-replay'].includes(mode), 'Only restart tests reuse an existing model profile');
+    assert(restartModes.includes(mode), 'Only restart tests reuse an existing model profile');
     assert.equal(savedLuna.name, luna.name); assert.equal(savedLuna.adapter, 'codex-cli');
     assert(!savedLuna.ApiKey?.trim() && !savedLuna.fallbackPolicy, 'Existing profile remains subscription-only');
     assert.equal(savedLuna.contextWindow, luna.contextWindow, 'Catalogue window changed; requalify settings');
@@ -143,6 +144,11 @@ try {
       assert.equal(savedFree.contextWindow, free.contextWindow);
     } else assert((await modelService.addModel(free)).success, 'Save isolated Free');
   }
+  const processCheckpoint = state => {
+    const found = Object.entries(state.contextCheckpoints ?? {}).filter(([scope]) => scope.startsWith('stress-node:'));
+    assert(found.length <= 1, 'The node keeps at most one saved checkpoint');
+    return found[0]?.[1];
+  };
   const call = async (model, messages, name, extra = {}) => {
     const restored = extra.restoredState; delete extra.restoredState;
     const conversationId = restored?.conversationId ?? 'stress-' + randomUUID();
@@ -179,8 +185,9 @@ try {
     }
     Object.assign(item, { elapsedMs: performance.now() - started, success: result.success,
       canonicalUnchanged: createHash('sha256').update(JSON.stringify(messages.slice(0, inputCount))).digest('hex') === inputDigest,
-      summaryRanges: state.compactionState?.artifacts?.[0]?.summaryRanges?.length ?? 0,
-      summaryResourceUri: state.compactionState?.artifacts?.[0]?.summaryResourceUri,
+      checkpoint: (checkpoint => checkpoint && { boundaryId: checkpoint.boundaryId, foldedMessages: checkpoint.foldedMessages,
+        foldedTurns: checkpoint.foldedTurns, rules: checkpoint.rules.length, archiveUri: checkpoint.archiveUri,
+        archiveRanges: checkpoint.archiveRanges?.length ?? 0 })(processCheckpoint(state)),
       response: result.success ? result.value.content : undefined,
       toolCalls: result.success ? result.value.toolCalls : undefined,
       usage: result.success ? result.value.fullResponse?.usage : undefined,
@@ -195,7 +202,7 @@ try {
     for (const message of result.value.messages ?? []) if (!recorded.has(message.id)) { messages.push(message); recorded.add(message.id); }
     state.status = 'completed'; state.updatedAt = Date.now();
     await persistConversationState('conversations/' + conversationId, state);
-    console.log(JSON.stringify({ case: name, success: true, elapsedMs: item.elapsedMs, response: item.response, summaryRanges: item.summaryRanges }));
+    console.log(JSON.stringify({ case: name, success: true, elapsedMs: item.elapsedMs, response: item.response, foldedMessages: item.checkpoint?.foldedMessages ?? 0 }));
     return { result, item, state };
   };
   if (mode === 'regions') {
@@ -278,23 +285,8 @@ try {
     await save();
     assert(item.correctVisualCode, 'Exact saved crop code must be read correctly');
     assert(item.withinAdvertisedWindow, 'Reported prompt plus output must fit the advertised window');
-  } else if (mode === 'recall-id-replay') {
-    const failed = JSON.parse(await fs.readFile(path.join(root, 'live-recall-message-id-failure.json'), 'utf8'));
-    assert.equal(failed.status, 'failed');
-    const failedCase = failed.cases.find(item => item.name === 'Held-out question: verbatim');
-    assert(failedCase);
-    const statePath = path.join(profile, 'workspaces/default-workspace/db/conversations', failedCase.conversationId + '.json');
-    const state = JSON.parse(await fs.readFile(statePath, 'utf8'));
-    await fs.copyFile(statePath, path.join(root, 'failed-message-id-canonical-snapshot.json'));
-    const messages = state.messages.slice(0, failedCase.canonicalMessages);
-    assert.equal(messages.at(-1).role, 'user');
-    assert(messages.at(-1).content.includes('history-0'));
-    const expected = { originalMessage: messages.find(message => message.id === 'history-0').content };
-    const { item } = await call(luna, messages, 'Exact failed message-ID request replay', { restoredState: state });
-    assert.deepEqual(JSON.parse(item.response.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')), expected);
-    item.answerVerified = true;
   } else if (mode === 'recall-holdout') {
-    const original = JSON.parse(await fs.readFile(path.join(root, 'live-long-recovery-receipt.json'), 'utf8'));
+    const original = JSON.parse(await fs.readFile(path.join(root, 'live-long-receipt.json'), 'utf8'));
     const conversationId = original.restartReadyConversation;
     const state = JSON.parse(await fs.readFile(path.join(profile, 'workspaces/default-workspace/db/conversations', conversationId + '.json'), 'utf8'));
     const cases = [
@@ -310,44 +302,18 @@ try {
       assert.deepEqual(JSON.parse(item.response.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')), expected);
       item.answerVerified = true; await save();
     }
-  } else if (mode === 'recall-replay') {
-    const failureReceipt = process.env.FLUJO_ACCEPTANCE_FAILURE_RECEIPT ?? 'live-endurance-checkpoint-failure.json';
-    assert.equal(path.basename(failureReceipt), failureReceipt);
-    const failed = JSON.parse(await fs.readFile(path.join(root, failureReceipt), 'utf8'));
-    const original = JSON.parse(await fs.readFile(path.join(root, 'live-long-recovery-receipt.json'), 'utf8'));
-    assert.equal(failed.status, 'failed');
-    const conversationId = failed.cases[0].conversationId;
-    const statePath = path.join(profile, 'workspaces/default-workspace/db/conversations', conversationId + '.json');
-    const state = JSON.parse(await fs.readFile(statePath, 'utf8'));
-    await fs.copyFile(statePath, path.join(root, failureReceipt.replace('.json', '-canonical-snapshot.json')));
-    // Reproduce the exact original input prefix, excluding only the failed
-    // answer produced after it. No extra hint, new request, or expected value.
-    const messages = state.messages.slice(0, failed.cases[0].canonicalMessages);
-    assert.equal(messages.at(-1).role, 'user');
-    assert(messages.at(-1).content.includes(failed.checkpointAudit.checkpointLabel));
-    const { item, state: restored } = await call(luna, messages, 'Exact failed checkpoint request replay', { restoredState: state });
-    assert.deepEqual(JSON.parse(item.response.trim()), { destination: original.expected.destination,
-      receiptId: original.expected.receipt, permitted: false, checkpointId: failed.checkpointAudit.checkpointId });
-    evidence.checkpointAudit = failed.checkpointAudit;
-    evidence.expected = original.expected;
-    evidence.restartReadyConversation = conversationId;
-    evidence.persistedCanonicalMessages = restored.messages.length;
-  } else if (mode === 'resume' || mode === 'recover' || mode === 'free-resume') {
-    const previousReceipt = JSON.parse(await fs.readFile(path.join(root, mode === 'free-resume' ? 'live-free-long-receipt.json' : mode === 'recover' ? 'live-long-receipt.json' : 'live-long-recovery-receipt.json'), 'utf8'));
-    if (mode === 'recover') {
-      assert.equal(previousReceipt.status, 'failed');
-      assert.equal(previousReceipt.cases[0].error.message, 'Codex run failed: Unexpected Codex tool execution.');
-      assert(previousReceipt.cases[0].summaryRanges > 0);
-      evidence.recoveredFrom = 'live-long-receipt.json';
-    } else assert.equal(previousReceipt.status, 'passed');
+  } else if (mode === 'resume' || mode === 'free-resume') {
+    const previousReceipt = JSON.parse(await fs.readFile(path.join(root, mode === 'free-resume' ? 'live-free-long-receipt.json' : 'live-long-receipt.json'), 'utf8'));
+    assert.equal(previousReceipt.status, 'passed');
     const conversationId = previousReceipt.restartReadyConversation ?? previousReceipt.cases[0].conversationId;
     const state = JSON.parse(await fs.readFile(path.join(profile, 'workspaces/default-workspace/db/conversations', conversationId + '.json'), 'utf8'));
-    assert(state.compactionState.artifacts[0].summaryRanges.length > 0);
+    const saved = processCheckpoint(state);
+    assert(saved?.foldedMessages > 0, 'The saved conversation must already hold a checkpoint');
     const messages = state.messages;
-    const archivedEnd = messages.findIndex(message => message.id === state.compactionState.artifacts[0].sourceEndId);
-    assert(archivedEnd >= 0, 'Persisted archive boundary must identify an original message');
-    previouslyArchivedSourceIds = new Set(messages.slice(0, archivedEnd + 1).map(message => message.id));
-    evidence.previouslyArchivedSourceMessages = previouslyArchivedSourceIds.size;
+    const boundary = messages.findIndex(message => message.id === saved.boundaryId);
+    assert(boundary >= 0, 'The saved checkpoint boundary must identify an original message');
+    previouslyFoldedIds = new Set(messages.slice(0, boundary + 1).map(message => message.id));
+    evidence.previouslyFoldedMessages = previouslyFoldedIds.size;
     const appendedCount = Number(process.argv[4] ?? 0);
     assert(Number.isInteger(appendedCount) && appendedCount >= 0 && appendedCount <= 10000);
     const checkpointMode = (mode === 'resume' || mode === 'free-resume') && process.argv[5] === 'checkpoints';
@@ -368,12 +334,13 @@ try {
     evidence.appendedMessages = appendedCount;
     messages.push({ id: randomUUID(), role: 'user', timestamp: Date.now(), content: 'Continue the same audit after restarting FLUJO. Return JSON only with the latest destination, receiptId and permitted boolean. '
       + (checkpoint ? 'Also include checkpointId for recorded checkpoint label ' + checkpoint.checkpointLabel + '. Recover the exact archived observation when needed. ' : '') + 'No actions.' });
-    const { item } = await call(mode === 'free-resume' ? free : luna, messages, 'Restart with persisted hierarchy and a new user request', { restoredState: state });
+    const { item } = await call(mode === 'free-resume' ? free : luna, messages, 'Restart with the saved checkpoint and a new user request', { restoredState: state });
     const answer = JSON.parse(item.response.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
     assert.deepEqual(answer, { destination: previousReceipt.expected.destination, receiptId: previousReceipt.expected.receipt, permitted: false,
       ...(checkpoint ? { checkpointId: checkpoint.checkpointId } : {}) });
-    assert(evidence.completions.every(entry => !entry.previouslyArchivedMessagesResummarized), 'Restart must not resummarize any previously archived original message');
-    evidence.previouslyArchivedMessagesResummarized = evidence.completions.reduce((total, entry) => total + (entry.previouslyArchivedMessagesResummarized ?? 0), 0);
+    assert(item.checkpoint?.foldedMessages >= saved.foldedMessages, 'The checkpoint only moves forward after a restart');
+    assert(evidence.completions.every(entry => !entry.previouslyFoldedTurnsResummarized), 'Restart must not summarize an already folded turn again');
+    evidence.previouslyFoldedTurnsResummarized = evidence.completions.reduce((total, entry) => total + (entry.previouslyFoldedTurnsResummarized ?? 0), 0);
     evidence.expected = previousReceipt.expected;
     evidence.restartReadyConversation = conversationId;
     evidence.persistedCanonicalMessages = state.messages.length;
@@ -390,12 +357,12 @@ try {
     messages.at(-2).content = 'Return JSON only with destination (latest corrected exact string), receiptId (exact committed audit receipt), and permitted (boolean). Do not perform actions. Recover the source if necessary.';
     messages.pop();
     const { item, state } = await call(mode === 'free-long' ? free : luna, messages,
-      (historyCount - 1) + '-message actual compaction and continuation');
-    assert(item.summaryRanges > 0, 'Production hierarchy must actually compact');
+      (historyCount - 1) + '-message checkpoint fold and continuation');
+    assert(item.checkpoint?.foldedMessages > 0, 'The production checkpoint must actually fold the history');
     const answer = JSON.parse(item.response.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
     assert.deepEqual(answer, { destination, receiptId: receipt, permitted: false });
     const savedState = JSON.parse(await fs.readFile(path.join(profile, 'workspaces/default-workspace/db/conversations', state.conversationId + '.json'), 'utf8'));
-    assert(savedState.compactionState.artifacts[0].summaryRanges.length > 0, 'Hierarchy persisted with canonical source');
+    assert.equal(processCheckpoint(savedState)?.boundaryId, item.checkpoint.boundaryId, 'The checkpoint is saved with the canonical history');
     evidence.restartReadyConversation = state.conversationId;
     evidence.persistedCanonicalMessages = savedState.messages.length;
   }

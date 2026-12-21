@@ -4,6 +4,34 @@
 > ([design](../architecture/turn-context.md)). The projection summarizer, its
 > summary cache and Anthropic's native summary described below were removed;
 > this page records how they worked and what they measured.
+>
+> The hand-run checks this page names stand as follows (December 21, 2026):
+>
+> - `scripts/compaction-action-acceptance.mjs` (sequential, parallel, cancel,
+>   crash and semantic) now checks turn checkpoints. Every review round adds
+>   history worth most of the model's input budget, so each round folds into a
+>   new checkpoint. The checks: every request after a fold carries the
+>   checkpoint; the original authorization, prohibition and corrections are
+>   still sent, word for word or quoted as standing rules; the review request
+>   itself is never folded; the archive holds every action result unchanged
+>   and no fold rewrites or loses an earlier archived message; no write runs
+>   twice. The model window comes from `COMPACTION_ACCEPTANCE_INPUT_TOKENS`
+>   (input budget, default 12,000 tokens) instead of the removed thresholds.
+>   The results quoted below were measured with the old chain.
+> - `scripts/codex-native-lifecycle-acceptance.mjs` never read the summary
+>   cache. Its resume-or-restart check is the one a checkpoint fold relies on,
+>   so it stays as it was.
+> - Retired, because everything they checked was the removed chain:
+>   `compaction-compatibility-acceptance.mjs` (summary reuse and invalidation,
+>   and its `reference-fidelity`, `field-fidelity`, `prose-recovery` and
+>   `protected-state` modes), `compaction-recovery-acceptance.mjs` (edits and
+>   storage failures around the summary cache) and
+>   `compaction-semantic-acceptance.mjs` with
+>   `validate-compaction-semantic-evidence.mjs` (a side-by-side test of the
+>   removed summarizer's variants). The sections below that run them describe
+>   old runs; those commands no longer exist. Editing a message that is already
+>   folded, and a failed archive write during a fold, have no live check yet;
+>   they are follow-ups on #1877.
 
 This batch implements the generic instruction, receipt and recovery work in
 [#1091](https://github.com/mario-andreschak/FLUJO/issues/1091), alongside the

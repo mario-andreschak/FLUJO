@@ -77,6 +77,19 @@ was calibrated to 1,000-message appends and did not prove leaf reuse. The correc
 guard observes internal summary source IDs and rejects any previously archived
 original being resummarized; answer assertions remain unchanged.
 
+Since #1877 (December 21, 2026) the long-history modes check turn checkpoints
+([design](../architecture/turn-context.md)) instead of the removed summary
+hierarchy: `long` and `free-long` require a saved checkpoint that folded the
+history, and `resume`/`free-resume` start from `live-long-receipt.json` (or
+`live-free-long-receipt.json`), require the checkpoint to move only forward,
+and reject any summary request that folds an already folded turn again. The
+`recover`, `recall-replay` and `recall-id-replay` modes replayed October failures
+saved with the old summary cache and were removed; `recall-holdout` now reads
+`live-long-receipt.json`. The rewritten modes have not been run yet: they need
+the Codex subscription and Free connections described above.
+`__tests__/model/turnContext.scale.test.ts` checks the same size bounds in CI
+without a model.
+
 ## Integrated local verification
 
 The follow-up was applied to `a1382763` (main with #1262, #1263 and #1264).
