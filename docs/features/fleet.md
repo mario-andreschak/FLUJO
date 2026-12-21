@@ -174,10 +174,16 @@ Every peer request carries:
 - `X-Flujo-Fleet-Time`: ISO time (allowed skew ±5 minutes; outside it the
   answer is `CLOCK_SKEW` with both times)
 - `X-Flujo-Fleet-Nonce`: 16 random bytes, base64url (kept 10 minutes to refuse
-  replays). The nonces live in memory, so a request signed before this FLUJO
-  started is refused (`REPLAYED`): one recorded before a restart cannot run
-  again. A caller whose clock runs behind is refused for that long after a
-  restart.
+  replays). The nonces live in memory, so each FLUJO also keeps, per linked
+  machine, the newest signed time it accepted from it, in that machine's own
+  clock (`<data>/fleet/replay-floors.json`, `replayFloors.ts`). A request runs
+  only once that floor on disk covers it; the floor saved runs a second
+  ahead, so a busy link writes about once a second. After a restart, a
+  request signed at or before the floor of its sender is refused
+  (`REPLAYED`): one recorded before a restart cannot run again, however far
+  the two clocks differ. A request signed while the target was not running
+  (a cloud machine its first request wakes) is not refused. When the floor
+  cannot be saved, the request still runs and the activity list says why.
 - `X-Flujo-Fleet-Signature`: Ed25519 over
   `flujo-fleet-req:v1\n<METHOD>\n<path?query>\n<time>\n<nonce>\n<to>\n<sha256-hex(body)>`
 
@@ -466,7 +472,7 @@ not on this computer, with how to install it.
 | `errors.ts` | `FleetError`, `fleetProblem`, `problemFrom` | all |
 | `sealing.ts` | `sealFleetSecret`, `openFleetSecret` (machine key, accounts, copied logins) | all |
 | `events.ts` | live fleet events for the page | all |
-| `identity.ts`, `links.ts`, `invites.ts`, `signing.ts`, `scopes.ts`, `client.ts` (`fleetFetch`), `protocol/*`, `inbox.ts`, `internalAuth.ts`, `overview.ts`, `open.ts` | identity, pairing, signed calls, reverse inbox, scopes, overview, opening another FLUJO | #1883, #1884 |
+| `identity.ts`, `links.ts`, `invites.ts`, `signing.ts`, `replayFloors.ts`, `scopes.ts`, `client.ts` (`fleetFetch`), `protocol/*`, `inbox.ts`, `internalAuth.ts`, `overview.ts`, `open.ts` | identity, pairing, signed calls, reverse inbox, scopes, overview, opening another FLUJO | #1883, #1884 |
 | `accounts.ts`, `machines.ts`, `providers/{docker,modal,runpod,fly}.ts`, `power.ts` (plus `machineFiles.ts`, `machineRoutes.ts`, `providers/{types,request,image,index}.ts`) | provider accounts, cloud machines, sleep when idle | #1885, #1886 |
 | `copy.ts`, `receive.ts`, `loginRoaming.ts`, `use.ts` | copying items and logins, using another machine's models and tools | #1887, #1884 |
 | `copyRules.ts`, `copyShape.ts`, `programCheck.ts`, `codexLogin.ts`, `offers.ts`, `relayTokens.ts`, `relayHolders.ts`, `remoteWork.ts`, `answers.ts`, `stateFile.ts` | what may be copied and how it is shaped, the Codex login file, offers and the machine directory, relay tokens, asking and teams on another machine, route answers, small state files | #1887, #1884, #1890 |
