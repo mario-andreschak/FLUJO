@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import * as nodeModule from 'node:module';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { mayUseComputerSignIn } from '@/backend/services/accounts/hostAccess';
+import { assertHostAccess, mayUseComputerSignIn } from '@/backend/services/accounts/hostAccess';
 import { prepareClaudeRuntimeEnvironment } from './claudeRuntimeHome';
 
 /** Why a Claude model without a token from `claude setup-token` does not run for this person. */
@@ -59,21 +59,24 @@ export function reportsSubscriptionLogin(output: string): boolean {
 export interface ComputerClaudeLoginDependencies {
   mayUse: () => Promise<boolean>;
   program: () => Promise<ClaudeCodeProgram | undefined>;
-  /** Runs the program and resolves its standard output; never rejects. */
+  /** Runs the program and resolves its standard output; rejects only when host access is denied. */
   run: (program: ClaudeCodeProgram, args: string[], options: { cwd: string; env: Record<string, string> }) => Promise<string>;
 }
 
 const COMPUTER: ComputerClaudeLoginDependencies = {
   mayUse: () => mayUseComputerSignIn(),
   program: claudeCodeProgram,
-  run: (program, args, { cwd, env }) => new Promise(resolve => {
-    const childEnv: NodeJS.ProcessEnv = { ...process.env };
-    for (const name of Object.keys(childEnv)) delete childEnv[name];
-    Object.assign(childEnv, env);
-    execFile(program.command, [...program.args, ...args],
-      { cwd, env: childEnv, timeout: STATUS_MS, windowsHide: true, maxBuffer: 1024 * 1024, encoding: 'utf8' },
-      (_error: Error | null, stdout: string) => resolve(stdout ?? ''));
-  }),
+  run: async (program, args, { cwd, env }) => {
+    await assertHostAccess('command-line-model');
+    return new Promise(resolve => {
+      const childEnv: NodeJS.ProcessEnv = { ...process.env };
+      for (const name of Object.keys(childEnv)) delete childEnv[name];
+      Object.assign(childEnv, env);
+      execFile(program.command, [...program.args, ...args],
+        { cwd, env: childEnv, timeout: STATUS_MS, windowsHide: true, maxBuffer: 1024 * 1024, encoding: 'utf8' },
+        (_error: Error | null, stdout: string) => resolve(stdout ?? ''));
+    });
+  },
 };
 
 /**
