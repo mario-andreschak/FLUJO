@@ -23,6 +23,7 @@ import CopyDialog from './CopyDialog';
 import FleetProblemAlert from './FleetProblemAlert';
 import KindLogo from './KindLogo';
 import MachineResources from './MachineResources';
+import ReachSettings from './ReachSettings';
 import type { MachineActionAnswer, UnlinkAnswer } from './routeShapes';
 import { ConfirmMachineDialog, PowerDialog, ResizeDialog } from './MachineDialogs';
 import {
@@ -280,6 +281,8 @@ export default function MachinePanel({ machine, actions, onClose, onChanged, onN
               ))}
             </Box>
           )}
+
+          {machine.isThis && <ReachSettings />}
 
           {!machine.isThis && (
             <Box>
