@@ -12,23 +12,35 @@ export function isFlujo(url, appUrl) {
   return Boolean(target && app && target.protocol === 'http:' && LOOPBACK.has(target.hostname) && target.port === app.port);
 }
 
+const FLEET_VIEW_HOST = /^m_[a-z2-7]{26}\.localhost$/;
+
+/** Another of the person's machines, shown through this FLUJO's Fleet view at `http://<machine id>.localhost:<port>`. */
+export function isFleetView(url) {
+  const target = parse(url);
+  return Boolean(target && target.protocol === 'http:' && FLEET_VIEW_HOST.test(target.hostname) && target.port !== '');
+}
+
 const isWeb = (url) => ['http:', 'https:'].includes(parse(url)?.protocol);
 const isMail = (url) => parse(url)?.protocol === 'mailto:';
 
 /**
- * What a page that opens a window gets: 'app' (a FLUJO page), 'popup' (a sign-in window FLUJO's page follows until it
- * comes back), 'browser' or 'deny'.
+ * What a page that opens a window gets: 'app' (a FLUJO page, or another machine in the Fleet view), 'popup' (a sign-in
+ * window FLUJO's page follows until it comes back), 'browser' or 'deny'.
  */
 export function windowFor({ url, disposition = '', features = '' }, appUrl) {
-  if (isFlujo(url, appUrl)) return 'app';
+  if (isFlujo(url, appUrl) || isFleetView(url)) return 'app';
   if (url === 'about:blank') return 'popup';
   if (isWeb(url)) return disposition === 'new-window' && !/noopener/.test(features) ? 'popup' : 'browser';
   return isMail(url) ? 'browser' : 'deny';
 }
 
-/** What a window does when its page wants to go to another address: 'stay' inside it, 'browser' or 'deny'. */
-export function navigationFor(url, appUrl, { popup = false } = {}) {
+/**
+ * What a window does when its page wants to go to another address: 'stay' inside it, 'browser' or 'deny'. A window
+ * showing another machine (`fleetView`) keeps to that machine's pages and FLUJO's own.
+ */
+export function navigationFor(url, appUrl, { popup = false, fleetView = false } = {}) {
   if (isFlujo(url, appUrl)) return 'stay';
+  if (fleetView && isFleetView(url)) return 'stay';
   if (popup && (isWeb(url) || url === 'about:blank')) return 'stay';
   return isWeb(url) || isMail(url) ? 'browser' : 'deny';
 }

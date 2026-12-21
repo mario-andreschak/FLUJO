@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isFlujo, mayUse, navigationFor, windowFor } from '../src/links.mjs';
+import { isFleetView, isFlujo, mayUse, navigationFor, windowFor } from '../src/links.mjs';
 
 const app = 'http://localhost:4200';
 
@@ -34,4 +34,34 @@ test('only FLUJO may use the microphone, notifications and files', () => {
   assert.equal(mayUse('media', undefined, app), false);
   assert.equal(mayUse('geolocation', 'http://localhost:4200/', app), false);
   assert.equal(mayUse('media', 'http://localhost:4200/', null), false);
+});
+
+const view = 'http://m_abcdefghijklmnopqrstuvwx27.localhost:4200/chat?conversation=c1';
+
+test('knows another machine shown through the Fleet view, on any port, and nothing that only looks like it', () => {
+  for (const url of [view, 'http://m_abcdefghijklmnopqrstuvwx27.localhost:51234/', 'blob:http://m_abcdefghijklmnopqrstuvwx27.localhost:4200/1']) assert.equal(isFleetView(url), true, url);
+  for (const url of [
+    'https://m_abcdefghijklmnopqrstuvwx27.localhost:4200/', 'http://m_abcdefghijklmnopqrstuvwx27.localhost/',
+    'http://m_abcdefghijklmnopqrstuvwx.localhost:4200/', 'http://m_abcdefghijklmnopqrstuvwx01.localhost:4200/',
+    'http://m_abcdefghijklmnopqrstuvwx27.localhost.evil.example:4200/', 'http://evil.example/?m_abcdefghijklmnopqrstuvwx27.localhost:4200',
+    'http://x.m_abcdefghijklmnopqrstuvwx27.localhost:4200/', 'nonsense',
+  ]) assert.equal(isFleetView(url), false, url);
+});
+
+test('another machine opens in a window of the app, even when the page asked for no opener', () => {
+  assert.equal(windowFor({ url: view, disposition: 'new-window', features: 'noopener' }, app), 'app');
+  assert.equal(windowFor({ url: view, disposition: 'foreground-tab' }, app), 'app');
+  assert.equal(windowFor({ url: 'https://m_abcdefghijklmnopqrstuvwx27.localhost:4200/', disposition: 'foreground-tab' }, app), 'browser');
+});
+
+test('a window showing another machine keeps to its pages and sends the rest to the browser', () => {
+  assert.equal(navigationFor('http://m_abcdefghijklmnopqrstuvwx27.localhost:4200/flows?flow=f1', app, { fleetView: true }), 'stay');
+  assert.equal(navigationFor('http://localhost:4200/fleet', app, { fleetView: true }), 'stay');
+  assert.equal(navigationFor('https://example.com/', app, { fleetView: true }), 'browser');
+  assert.equal(navigationFor('file:///etc/passwd', app, { fleetView: true }), 'deny');
+  assert.equal(navigationFor(view, app), 'browser');
+});
+
+test('another machine shown in the app may not use the microphone, notifications or files', () => {
+  for (const permission of ['media', 'notifications', 'clipboard-read', 'fileSystem']) assert.equal(mayUse(permission, view, app), false, permission);
 });

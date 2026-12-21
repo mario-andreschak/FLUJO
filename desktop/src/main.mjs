@@ -6,7 +6,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { installedFlujo, isNewer, loginShellPath, serverEnvironment } from './environment.mjs';
-import { isFlujo, mayUse, navigationFor, windowFor } from './links.mjs';
+import { isFleetView, isFlujo, mayUse, navigationFor, windowFor } from './links.mjs';
 import { loadingPage } from './loading-page.mjs';
 import { applicationMenu, contextMenu, trayMenu } from './menus.mjs';
 import { Preferences, visibleBounds } from './preferences.mjs';
@@ -204,7 +204,9 @@ app.on('web-contents-created', (_event, contents) => {
     return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, icon: path.join(icons, 'icon.png'), webPreferences: SAFE_PAGE } };
   });
   const guard = (event) => {
-    const place = navigationFor(event.url, appUrl(), { popup: !isFlujo(contents.getURL(), appUrl()) });
+    const from = contents.getURL();
+    const fleetView = isFleetView(from);
+    const place = navigationFor(event.url, appUrl(), { popup: !isFlujo(from, appUrl()) && !fleetView, fleetView });
     if (place === 'stay') return;
     event.preventDefault();
     if (place === 'browser') openInBrowser(event.url);

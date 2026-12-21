@@ -783,6 +783,12 @@ like every other owner write.
 - Request bodies are limited to 100 MB; the first byte of an answer may take
   up to 5 minutes. Cookies set by the other FLUJO are kept on the
   `<machineId>.localhost` host (their `Domain` is removed).
+- In the desktop app (`desktop/src/links.mjs`) the view of another machine
+  (`http://m_<26 letters>.localhost:<port>`) opens in a window of the app,
+  also when the page asks for no opener, and that window keeps to that
+  machine's pages and FLUJO's own; any other address goes to the browser.
+  The view never gets the microphone, notifications or files: those stay
+  with FLUJO's own pages.
 - Without a valid cookie the view shows a short page in the person's
   language saying the link has expired and how to open the machine again.
 - `GET /api/ultrateam/models[?machineId=]` lists the AIs a member can use on
