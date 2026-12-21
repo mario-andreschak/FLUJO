@@ -312,10 +312,10 @@ describe('OpenAI-compatible per-model reasoning effort (#1796)', () => {
       expect(nextAdmission.model.reasoningEffort).toBe('xhigh');
       expect(nextAdmission.model.reasoningEffortWire).toBe('both');
 
-      // Meanwhile, non-effort edits still respect the catalog write lease.
+      // Meanwhile, a non-effort edit of the model the chat is using still waits for it.
       const renamedWhileBusy = await putModel(
-        req({ ...vllmQwen, displayName: 'Renamed while busy' }),
-        ctx(vllmQwen.id),
+        req({ ...otherModel, displayName: 'Renamed while busy' }),
+        ctx(otherModel.id),
       );
       expect(renamedWhileBusy.status).toBe(409);
       await expect(renamedWhileBusy.json()).resolves.toMatchObject({ code: 'MODEL_CATALOG_BUSY' });

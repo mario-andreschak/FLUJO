@@ -8,7 +8,9 @@ class Source {
   close = jest.fn();
   onopen: unknown;
   onmessage: ((event: MessageEvent<string>) => void) | null = null;
-  onerror: unknown;
+  onerror: ((event: Event) => void) | null = null;
+  readonly CLOSED = 2;
+  readyState = 0;
   constructor(readonly url: string) { Source.latest = this; }
   addEventListener(type: string, listener: EventListener) { this.listeners.set(type, listener); }
   reset(data: string) { this.listeners.get(EXECUTION_STREAM_CONTROL_EVENT)?.({ data } as unknown as Event); }
@@ -44,4 +46,18 @@ it('preserves normal event bodies and conversation numeric cursor URLs', () => {
   expect(onEvent).toHaveBeenCalledWith(event);
   expect(Source.latest.url).toContain('fromSeq=7');
   expect(Source.latest.url).not.toContain('cursorVersion');
+});
+
+it('tells the page when the browser gives up on the stream, not while it is still retrying', () => {
+  const onClosed = jest.fn();
+  const onError = jest.fn();
+  chatService.subscribeToEvents('c', { onEvent: jest.fn(), onError, onClosed });
+
+  Source.latest.onerror?.(new Event('error'));
+  expect(onClosed).not.toHaveBeenCalled();
+
+  Source.latest.readyState = Source.latest.CLOSED;
+  Source.latest.onerror?.(new Event('error'));
+  expect(onClosed).toHaveBeenCalledTimes(1);
+  expect(onError).toHaveBeenCalledTimes(2);
 });

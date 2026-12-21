@@ -18,6 +18,7 @@ import { getRunResourceSettings } from '@/backend/services/runResources';
 import { boundToolResult } from '@/backend/services/runResources/boundToolResult';
 import { withBoundedToolText } from '@/backend/services/runResources/toolResultBound';
 import { splitToolResultMedia } from '@/backend/services/runResources/toolResultMedia';
+import { toolResultModelText } from '@/shared/toolResultModelText';
 import {
   resolveInvokedToolUiLink,
   toolCancellationReason,
@@ -551,7 +552,7 @@ export class CodexAdapter implements CompletionAdapter {
                 }
                 return isError
                   ? { content: [{ type: 'text', text: resultContent }], isError: true }
-                  : { content: [{ type: 'text', text: resultContent }, ...localMedia] };
+                  : { content: [{ type: 'text', text: toolResultModelText(resultContent) }, ...localMedia] };
               } catch (error) {
                 if (requestSignal?.aborted && unansweredTools.has(callId)) recordToolResult({ id: callId,
                   resultContent: 'The user input request ended before completion; no answer was submitted.' });

@@ -180,10 +180,12 @@ export default function SwarmFleetsPanel() {
   const { t } = useI18n();
   const [data, setData] = useState<FactoryFleets | null>(null);
   const [failed, setFailed] = useState(false);
+  const [localOnly, setLocalOnly] = useState(false);
   const [configured, setConfigured] = useState(true);
   const [connecting, setConnecting] = useState(false);
   const load = useCallback(() => fetch('/api/factory-observatory?fleets', { cache: 'no-store' }).then(async (response) => {
-    if (response.ok) { setData(await response.json() as FactoryFleets); setFailed(false); setConfigured(true); return; }
+    if (response.ok) { setData(await response.json() as FactoryFleets); setFailed(false); setLocalOnly(false); setConfigured(true); return; }
+    if (response.status === 403) { setLocalOnly(true); setFailed(false); return; }
     const body = await response.json().catch(() => null) as { error?: string } | null;
     if (body?.error === 'FACTORY_NOT_CONFIGURED') setConfigured(false); else setFailed(true);
   }, () => setFailed(true)), []);
@@ -191,7 +193,7 @@ export default function SwarmFleetsPanel() {
   const { changes, file } = useFleetRequests(() => { void load(); });
   const working = Boolean(data?.fleets.some((fleet) => fleet.state === 'working' || fleet.state === 'starting'));
   const waiting = changes.some((change) => !change.finishedAt);
-  useInterval(() => { if (document.visibilityState === 'visible') void load(); }, configured ? (working || waiting ? WORKING_REFRESH_MS : RESTING_REFRESH_MS) : null);
+  useInterval(() => { if (document.visibilityState === 'visible') void load(); }, configured && !localOnly ? (working || waiting ? WORKING_REFRESH_MS : RESTING_REFRESH_MS) : null);
   const connection = (
     <Box sx={{ mt: 1 }}>
       <Button size="small" onClick={() => setConnecting((open) => !open)} data-testid="fleet-connection-toggle">
@@ -204,8 +206,9 @@ export default function SwarmFleetsPanel() {
   return (
     <Box data-testid="factory-swarm-fleets" sx={{ mb: 2 }}>
       <Typography variant="h6" sx={{ mb: 1 }}>{t('ultrateam.fleet.title')}</Typography>
-      {failed && <Alert severity="warning" sx={{ mb: 1 }}>{t('ultrateam.fleet.unavailable')}{data ? ` ${t('ultrateam.fleet.stale')}` : ''}</Alert>}
-      {!data && !failed && <Typography color="text.secondary">{t('ultrateam.fleet.loading')}</Typography>}
+      {localOnly && <Alert severity="info" sx={{ mb: 1 }}>{t('ultrateam.fleet.localOnly')}</Alert>}
+      {failed && !localOnly && <Alert severity="warning" sx={{ mb: 1 }}>{t('ultrateam.fleet.unavailable')}{data ? ` ${t('ultrateam.fleet.stale')}` : ''}</Alert>}
+      {!data && !failed && !localOnly && <Typography color="text.secondary">{t('ultrateam.fleet.loading')}</Typography>}
       {data && !data.control && data.fleets.length > 0 && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>{t('ultrateam.fleet.readOnly')}</Typography>}
       <Stack spacing={1}>
         {(data?.fleets ?? []).map((fleet) => (

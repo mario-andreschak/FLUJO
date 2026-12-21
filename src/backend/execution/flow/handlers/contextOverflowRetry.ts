@@ -147,6 +147,16 @@ export async function refitWireAfterContextOverflow(
         sourceArchiveUri,
       });
     }
+    if (emergency.after > retryTarget) {
+      emergency = emergencyRefitMessages(retryMessages, {
+        target: retryTarget,
+        measure: candidate => estimateOutgoingInputTokens(candidate, retryTools, model),
+        keepRecentMessages,
+        resourceMarkers: refitMarkers,
+        sourceArchiveUri,
+        shedOldReceipts: true,
+      });
+    }
     if (emergency.after <= retryTarget) {
       markModelInputMessages(
         modelInputForArchive,

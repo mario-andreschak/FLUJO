@@ -50,7 +50,16 @@ import type { ModelMediaPart } from '@/shared/types/model/media';
 import type { ModelStreamDelta } from './adapters/types';
 import { hasOwnerBoundFallbackMember, materializeFallbackPolicy, validateFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import { FallbackRoutingError } from './adapters/fallbackAdapter';
-import { isIndependentAddition, isReasoningEffortOnlyUpdate, withModelCatalogAdditionLease, withModelCatalogWriteLease } from './catalogAdmission';
+import {
+  affectedModelsForAddition,
+  affectedModelsForDelete,
+  affectedModelsForModelId,
+  affectedModelsForUpdate,
+  isReasoningEffortOnlyUpdate,
+  modelDisplayLabel,
+  withModelCatalogAdditionLease,
+  withModelCatalogWriteLease,
+} from './catalogAdmission';
 import { ModelCatalogBusyError } from '@/backend/services/enduringAgents/runtimeLock';
 import { loadStoredModels } from './storedModels';
 import { newRecordId } from '@/shared/recordId';
@@ -179,18 +188,34 @@ class ModelService {
   }
 
   /**
-   * Add a new model. A model with a new id and new names changes nothing a
-   * running model call uses, so it is saved without waiting for running calls
-   * (see isIndependentAddition). Any other addition waits for them like an edit.
+   * Add a new model. A model whose id and names do not affect any running call
+   * is saved without waiting; any conflict only waits for running calls using
+   * the affected model(s).
    */
   async addModel(model: Model): Promise<ModelOperationResponse> {
     try {
-      let mustWait = false;
-      const added = await withModelCatalogAdditionLease(() => this.addModelWithinLease(model, (saved, models) => {
-        mustWait = !isIndependentAddition(saved, models);
-        return !mustWait;
-      }));
-      return mustWait ? await withModelCatalogWriteLease(() => this.addModelWithinLease(model)) : added;
+      const newId = newRecordId(model.id);
+      if (!newId.ok) return { success: false, error: newId.error };
+      const requested: Model = { ...model, id: newId.id };
+      return await withModelCatalogWriteLease(
+        () => this.addModelWithinLease(requested),
+        {
+          resolveTarget: async () => {
+            let models: Model[];
+            try {
+              ({ models } = await loadStoredModels());
+            } catch {
+              // Let addModelWithinLease report the exact catalog load failure without waiting.
+              return { scope: [] };
+            }
+            const affected = affectedModelsForAddition(requested, models);
+            return {
+              scope: affected.map(item => item.id),
+              modelLabels: affected.map(modelDisplayLabel),
+            };
+          },
+        },
+      );
     } catch (error) {
       return catalogWriteFailure(error);
     }
@@ -316,9 +341,10 @@ class ModelService {
 
   /**
    * Update an existing model. An edit that changes only reasoning effort
-   * settings on a non-owner-bound model (#1796) saves under the short admission
-   * lock and takes effect on the next turn without waiting for every running
-   * chat; all other edits wait under the exclusive write lease.
+   * settings on a non-owner-bound model (#1796) saves at once and takes effect
+   * on the next turn. Any other edit waits only for active calls using this
+   * model, any fallback policy referencing it, or a model whose name it would
+   * shadow.
    */
   async updateModel(model: Model): Promise<ModelOperationResponse> {
     try {
@@ -327,7 +353,26 @@ class ModelService {
         mustWait = !isReasoningEffortOnlyUpdate(existing, next);
         return !mustWait;
       }));
-      return mustWait ? await withModelCatalogWriteLease(() => this.updateModelWithinLease(model)) : updated;
+      if (!mustWait) return updated;
+      return await withModelCatalogWriteLease(
+        () => this.updateModelWithinLease(model),
+        {
+          resolveTarget: async () => {
+            if (!model.id) return { scope: [] };
+            let models: Model[];
+            try {
+              ({ models } = await loadStoredModels());
+            } catch {
+              return { scope: '*' };
+            }
+            const affected = affectedModelsForUpdate(model, models);
+            return {
+              scope: affected.map(item => item.id),
+              modelLabels: affected.map(modelDisplayLabel),
+            };
+          },
+        },
+      );
     } catch (error) {
       return catalogWriteFailure(error);
     }
@@ -335,7 +380,10 @@ class ModelService {
 
   /** Compose the private owner journal with a catalog edit in catalog→journal
    * order. The updater cannot escape this exclusive lease or upgrade a reader. */
-  async withOwnerCatalogUpdate<T>(task: (update: (model: Model) => Promise<ModelOperationResponse>) => Promise<T>): Promise<T> {
+  async withOwnerCatalogUpdate<T>(
+    task: (update: (model: Model) => Promise<ModelOperationResponse>) => Promise<T>,
+    modelId?: string,
+  ): Promise<T> {
     return withModelCatalogWriteLease(async () => {
       let active = true;
       try {
@@ -344,7 +392,20 @@ class ModelService {
           return this.updateModelWithinLease(model);
         });
       } finally { active = false; }
-    });
+    }, modelId ? {
+      resolveTarget: async () => {
+        let models: Model[];
+        try {
+          ({ models } = await loadStoredModels());
+        } catch {
+          return { scope: '*' };
+        }
+        const affected = affectedModelsForModelId(modelId, models);
+        return affected.length > 0
+          ? { scope: affected.map(item => item.id), modelLabels: affected.map(modelDisplayLabel) }
+          : { scope: [modelId] };
+      },
+    } : undefined);
   }
 
   private async updateModelWithinLease(
@@ -484,11 +545,30 @@ class ModelService {
   }
 
   /**
-   * Delete a model by ID
+   * Delete a model by ID. Waits only for active calls using this model or a
+   * fallback policy referencing it.
    */
   async deleteModel(id: string): Promise<ModelServiceResponse> {
     try {
-      return await withModelCatalogWriteLease(() => this.deleteModelWithinLease(id));
+      return await withModelCatalogWriteLease(
+        () => this.deleteModelWithinLease(id),
+        {
+          resolveTarget: async () => {
+            if (!id) return { scope: [] };
+            let models: Model[];
+            try {
+              ({ models } = await loadStoredModels());
+            } catch {
+              return { scope: '*' };
+            }
+            const affected = affectedModelsForDelete(id, models);
+            return {
+              scope: affected.map(item => item.id),
+              modelLabels: affected.map(modelDisplayLabel),
+            };
+          },
+        },
+      );
     } catch (error) {
       return catalogWriteFailure(error);
     }

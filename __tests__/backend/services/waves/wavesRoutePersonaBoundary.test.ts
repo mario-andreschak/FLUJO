@@ -1,6 +1,6 @@
 const assertLocalRequestMock = jest.fn<
   Response | null,
-  [Request, { strictLoopback?: boolean }?]
+  [Request, { strictLoopback?: boolean; ownerGate?: boolean }?]
 >();
 const ensureBackendInitializedMock = jest.fn();
 const schedulerListMock = jest.fn();
@@ -17,7 +17,7 @@ jest.mock('@/utils/encryption/lockGate', () => ({
 }));
 
 jest.mock('@/utils/http/localRequest', () => ({
-  assertLocalRequest: (request: Request, options?: { strictLoopback?: boolean }) =>
+  assertLocalRequest: (request: Request, options?: { strictLoopback?: boolean; ownerGate?: boolean }) =>
     assertLocalRequestMock(request, options),
 }));
 
@@ -86,7 +86,7 @@ describe('Waves Persona boundary', () => {
     expect(response.status).toBe(200);
     expect(assertLocalRequestMock).toHaveBeenCalledWith(
       expect.any(Request),
-      { strictLoopback: true },
+      { strictLoopback: true, ownerGate: true },
     );
     expect(schedulerListMock).toHaveBeenCalledTimes(1);
     expect(ensureBackendInitializedMock).not.toHaveBeenCalled();

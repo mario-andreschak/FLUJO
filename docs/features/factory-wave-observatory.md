@@ -128,7 +128,8 @@ reverse_proxy 127.0.0.1:4200 {
 }
 ```
 
-Only owner views that opt in accept it: this FACTORY view, and the fleets'
-controls with the stricter same-origin rule above. Every
+Only owner views that opt in accept it: the read-only Waves views (Day and
+Playground via `/api/automation-map` and `/api/waves`, plus this FACTORY view),
+and the fleets' controls with the stricter same-origin rule above. Every
 other local-only route stays loopback-only, the FACTORY tokens stay on the server,
 and in network or public exposure mode the header is ignored.
