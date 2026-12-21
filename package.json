@@ -176,7 +176,7 @@
     "react-markdown": "^10.1.0",
     "react-window": "^2.5.4",
     "remark-gfm": "^4.0.1",
-    "simple-git": "^4.1.0",
+    "simple-git": "^4.3.0",
     "slate": "^0.147.8",
     "slate-dom": "^0.147.10",
     "slate-history": "^0.144.0",
