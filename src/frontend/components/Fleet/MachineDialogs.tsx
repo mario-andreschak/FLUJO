@@ -253,3 +253,40 @@ export function ConfirmMachineDialog({ machine, mode, busy, onCancel, onConfirm 
     </Dialog>
   );
 }
+
+export interface UpdateMachineDialogProps {
+  machine: FleetMachineView | null;
+  version: string;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}
+
+/** Asks before a machine this FLUJO made restarts on this FLUJO's own version. */
+export function UpdateMachineDialog({ machine, version, busy, onCancel, onConfirm }: UpdateMachineDialogProps) {
+  const { t } = useI18n();
+  const titleId = useId();
+  const name = machine?.name ?? '';
+  return (
+    <Dialog open={Boolean(machine)} onClose={busy ? undefined : onCancel} maxWidth="xs" fullWidth aria-labelledby={titleId}>
+      <DialogTitle id={titleId} sx={{ fontWeight: 750 }}>{t('fleet.update.title', { name, version })}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={1}>
+          <DialogContentText>{t('fleet.update.body', { name, from: machine?.flujoVersion ?? '', version })}</DialogContentText>
+          <DialogContentText>{t('fleet.update.restarts')}</DialogContentText>
+        </Stack>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2 }}>
+        <Button onClick={onCancel} autoFocus disabled={busy}>{t('fleet.common.cancel')}</Button>
+        <Button
+          variant="contained"
+          disabled={busy}
+          onClick={(event) => { if (!isRepeatClick(event)) onConfirm(); }}
+          startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined}
+        >
+          {t('fleet.update.confirm')}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}

@@ -37,6 +37,8 @@ export interface MapPalette {
   ringLabel: string;
   label: string;
   labelSoft: string;
+  /** Behind machine names, so stars and glow never show through the letters. */
+  labelBackdrop: string;
   sunCore: string;
   sunEdge: string;
   selection: string;
@@ -53,6 +55,7 @@ export function mapPalette(dark: boolean, primary: string, secondary: string): M
     ringLabel: dark ? 'rgba(200, 212, 255, 0.62)' : 'rgba(228, 233, 255, 0.78)',
     label: '#f4f6ff',
     labelSoft: 'rgba(214, 222, 255, 0.72)',
+    labelBackdrop: 'rgba(4, 7, 22, 0.62)',
     sunCore: primary,
     sunEdge: secondary,
     selection: '#ffffff',
@@ -664,10 +667,16 @@ function labelBox(context: CanvasRenderingContext2D, label: NodeLabel, at: Vec, 
 
 const overlaps = (box: LabelBox, others: LabelBox[]) => others.some((other) => box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top);
 
-function drawLabel(context: CanvasRenderingContext2D, label: NodeLabel, at: Vec, scene: Scene, size: LabelSize, alpha: number, withSubtitle = true): void {
+function drawLabel(context: CanvasRenderingContext2D, label: NodeLabel, at: Vec, scene: Scene, size: LabelSize, alpha: number, box: LabelBox, withSubtitle = true): void {
   const { title, subtitle } = labelLines(label, size);
   context.save();
   context.globalAlpha = alpha;
+  if (size === 'machine') {
+    context.fillStyle = scene.palette.labelBackdrop;
+    context.beginPath();
+    context.roundRect(box.left - 3, box.top - 2, box.right - box.left + 6, box.bottom - box.top + 4, 7);
+    context.fill();
+  }
   context.textAlign = 'center';
   context.textBaseline = 'top';
   context.shadowColor = 'rgba(0, 0, 0, 0.75)';
@@ -731,13 +740,13 @@ function drawLabels(context: CanvasRenderingContext2D, scene: Scene, offsets: Ma
     const full = labelBox(context, entry.label, entry.at, scene, entry.size, true);
     if (!blocked(full, entry.node.id)) {
       placed.push(full);
-      drawLabel(context, entry.label, entry.at, scene, entry.size, entry.alpha);
+      drawLabel(context, entry.label, entry.at, scene, entry.size, entry.alpha, full);
       continue;
     }
     const short = labelBox(context, entry.label, entry.at, scene, entry.size, false);
     if (!always && blocked(short, entry.node.id)) continue;
     placed.push(short);
-    drawLabel(context, entry.label, entry.at, scene, entry.size, entry.alpha, false);
+    drawLabel(context, entry.label, entry.at, scene, entry.size, entry.alpha, short, false);
   }
 }
 

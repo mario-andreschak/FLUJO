@@ -11,6 +11,7 @@ import type {
   FleetMachineView,
   FleetProvider,
   FleetRoute,
+  FleetRouteView,
   FleetScope,
   FleetSwarmKind,
   FleetSwarmMemberState,
@@ -82,6 +83,57 @@ export const SCOPE_KEYS: Record<FleetScope, TranslationKey> = {
   logins: 'fleet.scope.logins',
   impersonate: 'fleet.scope.impersonate',
 };
+
+/** What each scope lets the other machine do here, in a sentence. */
+export const SCOPE_HELP_KEYS: Record<FleetScope, TranslationKey> = {
+  read: 'fleet.scope.help.read',
+  chat: 'fleet.scope.help.chat',
+  models: 'fleet.scope.help.models',
+  tools: 'fleet.scope.help.tools',
+  manage: 'fleet.scope.help.manage',
+  operate: 'fleet.scope.help.operate',
+  logins: 'fleet.scope.help.logins',
+  impersonate: 'fleet.scope.help.impersonate',
+};
+
+export const ADDRESS_STATE_KEYS: Record<FleetRouteView['state'], TranslationKey> = {
+  verified: 'fleet.address.verified',
+  mismatch: 'fleet.address.mismatch',
+  failed: 'fleet.address.failed',
+  unchecked: 'fleet.address.unchecked',
+};
+
+export const ADDRESS_KIND_KEYS: Record<FleetRouteView['kind'], TranslationKey> = {
+  public: 'fleet.reach.kind.public',
+  tailnet: 'fleet.reach.kind.tailnet',
+  network: 'fleet.reach.kind.network',
+  loopback: 'fleet.reach.kind.loopback',
+};
+
+/** The address a signed call last went through on, if any did. */
+export function lastUsedAddress(routes: readonly FleetRouteView[]): string | null {
+  let best: FleetRouteView | null = null;
+  for (const route of routes) {
+    if (route.answeredAt && (!best?.answeredAt || route.answeredAt > best.answeredAt)) best = route;
+  }
+  return best?.address ?? null;
+}
+
+function versionParts(version: string): number[] | null {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version.trim());
+  return match ? match.slice(1).map(Number) : null;
+}
+
+/** True when `version` is an older release than `than` (both like 3.50.3); unreadable versions are never older. */
+export function isOlderVersion(version: string | undefined, than: string | undefined): boolean {
+  const mine = version ? versionParts(version) : null;
+  const theirs = than ? versionParts(than) : null;
+  if (!mine || !theirs) return false;
+  for (let index = 0; index < 3; index += 1) {
+    if (mine[index] !== theirs[index]) return mine[index] < theirs[index];
+  }
+  return false;
+}
 
 export const MEMBER_STATE_KEYS: Record<FleetSwarmMemberState, TranslationKey> = {
   working: 'fleet.member.working',

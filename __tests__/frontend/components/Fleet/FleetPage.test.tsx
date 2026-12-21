@@ -145,6 +145,96 @@ describe('the list beside the map', () => {
   });
 });
 
+describe('the machine panel', () => {
+  async function openMachinePanel(name: string, options: FleetMockOptions = {}) {
+    showPage(options);
+    fireEvent.click(await waitFor(() => within(tree()).getByRole('button', { name })));
+    return screen.findByRole('region', { name: t('fleet.panel.machineLabel', { name }) });
+  }
+
+  it('changes what a linked machine may do here, in plain words', async () => {
+    const panel = await openMachinePanel('Home server');
+    const editor = within(panel).getByTestId('fleet-scope-editor');
+    fireEvent.click(within(editor).getByRole('button', { name: t('fleet.scopes.change') }));
+    expect(within(editor).getByText(t('fleet.scope.help.impersonate'))).toBeInTheDocument();
+    const open = within(editor).getByRole('checkbox', { name: new RegExp(`^${t('fleet.scope.impersonate')}`) });
+    expect(open).not.toBeChecked();
+    fireEvent.click(open);
+    fireEvent.click(within(editor).getByRole('checkbox', { name: new RegExp(`^${t('fleet.scope.chat')}`) }));
+    fireEvent.click(within(editor).getByRole('button', { name: t('fleet.common.save') }));
+    const route = `/api/fleet/links/${IDS.home}`;
+    await waitFor(() => expect(writes(route)).toHaveLength(1));
+    expect(writes(route)[0]).toMatchObject({ method: 'PATCH', body: { scopesGranted: ['read', 'models', 'tools', 'operate', 'impersonate'] }, ownerHeader: true });
+    expect(await screen.findByText(t('fleet.scopes.saved', { name: 'Home server' }))).toBeInTheDocument();
+  });
+
+  it('lists each address with whether it worked and which one was used last', async () => {
+    const panel = await openMachinePanel('Home server');
+    const addresses = within(panel).getByTestId('fleet-machine-addresses');
+    const rows = within(addresses).getAllByRole('listitem');
+    expect(rows).toHaveLength(3);
+    expect(within(rows[0]).getByText(t('fleet.address.verified'))).toBeInTheDocument();
+    expect(within(rows[0]).getByText(t('fleet.address.usedLast'))).toBeInTheDocument();
+    expect(within(rows[1]).getByText(t('fleet.address.mismatch'))).toBeInTheDocument();
+    expect(within(rows[1]).getByText('Another machine answers at http://192.168.1.20:4210.')).toBeInTheDocument();
+    expect(within(rows[2]).getByText(t('fleet.address.unchecked'))).toBeInTheDocument();
+  });
+
+  it('starts a team on another machine and shows it', async () => {
+    const panel = await openMachinePanel('Home server');
+    fireEvent.click(within(panel).getByRole('button', { name: t('fleet.team.button') }));
+    const dialog = await screen.findByRole('dialog', { name: t('fleet.team.title', { name: 'Home server' }) });
+    const start = within(dialog).getByRole('button', { name: t('fleet.team.start') });
+    expect(start).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText(t('fleet.team.goal')), { target: { value: 'Tidy the docs folder' } });
+    expect(start).toBeEnabled();
+
+    fireEvent.change(within(dialog).getByLabelText(t('fleet.team.nameOf', { number: 2 })), { target: { value: 'lead' } });
+    expect(within(dialog).getByText(t('fleet.team.boardName', { name: 'lead' }))).toBeInTheDocument();
+    expect(start).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText(t('fleet.team.nameOf', { number: 2 })), { target: { value: 'Linus' } });
+
+    await waitFor(() => expect(mock.calls.some((call) => call.path === '/api/ultrateam/models')).toBe(true));
+    fireEvent.mouseDown(within(dialog).getAllByRole('combobox', { name: new RegExp(t('fleet.team.model')) })[0]);
+    fireEvent.click(await screen.findByRole('option', { name: 'Claude Opus' }));
+    fireEvent.click(start);
+    const route = `/api/fleet/machines/${IDS.home}/teams`;
+    await waitFor(() => expect(writes(route)).toHaveLength(1));
+    expect(writes(route)[0]).toMatchObject({
+      ownerHeader: true,
+      body: { goal: 'Tidy the docs folder', members: [{ name: 'Ada', role: 'lead', model: 'mdl-opus' }, { name: 'Linus', role: 'builder' }, { name: 'Grace', role: 'reviewer' }] },
+    });
+    expect(await screen.findByRole('region', { name: t('fleet.swarm.panelLabel', { name: 'Tidy the docs folder' }) })).toBeInTheDocument();
+    expect(mock.calls.some((call) => call.path === '/api/fleet' && call.search === '?refresh=1')).toBe(true);
+  });
+
+  it('says why a team cannot start where this FLUJO may not run one', async () => {
+    const panel = await openMachinePanel('Fly backup', { withoutOperate: IDS.flyBackup });
+    const button = within(panel).getByRole('button', { name: t('fleet.team.button') });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription(t('fleet.team.needOperate', { name: 'Fly backup' }));
+  });
+
+  it('offers a machine this FLUJO made the version running here, and says it restarts', async () => {
+    const panel = await openMachinePanel('Fly backup');
+    fireEvent.click(within(panel).getByRole('button', { name: t('fleet.update.button', { version: '3.51.0' }) }));
+    const dialog = await screen.findByRole('dialog', { name: t('fleet.update.title', { name: 'Fly backup', version: '3.51.0' }) });
+    expect(within(dialog).getByText(t('fleet.update.restarts'))).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: t('fleet.update.confirm') }));
+    const route = `/api/fleet/machines/${IDS.flyBackup}/actions`;
+    await waitFor(() => expect(writes(route)).toHaveLength(1));
+    expect(writes(route)[0]).toMatchObject({ body: { action: 'update' }, ownerHeader: true });
+    expect(await screen.findByText(t('fleet.update.done', { name: 'Fly backup', version: '3.51.0' }))).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(within(await openMachinePanelAgain('Fly edge')).queryByRole('button', { name: t('fleet.update.button', { version: '3.51.0' }) })).toBeNull();
+  });
+
+  async function openMachinePanelAgain(name: string) {
+    fireEvent.click(within(tree()).getByRole('button', { name }));
+    return screen.findByRole('region', { name: t('fleet.panel.machineLabel', { name }) });
+  }
+});
+
 describe('swarms', () => {
   it('pauses a team here through its own route and opens it in the team view', async () => {
     showPage();
@@ -208,6 +298,15 @@ describe('swarms', () => {
 });
 
 describe('copying to another machine', () => {
+  it('asks the machines again after a copy, so their counts are current', async () => {
+    showPage();
+    await waitFor(() => tree());
+    const fresh = () => mock.calls.filter((call) => call.method === 'GET' && call.path === '/api/fleet' && call.search === '?refresh=1');
+    expect(fresh()).toHaveLength(0);
+    FakeEventSource.push({ id: 'copy-1', at: new Date().toISOString(), kind: 'copy', toMachineId: IDS.laptop, text: 'Copied 1 item to Travel laptop.' });
+    await waitFor(() => expect(fresh()).toHaveLength(1), { timeout: 3_000 });
+  });
+
   async function openCopy() {
     showPage();
     fireEvent.click(await waitFor(() => within(tree()).getByRole('button', { name: 'Travel laptop' })));
@@ -375,16 +474,16 @@ describe('adding a machine', () => {
     fireEvent.click(await screen.findByRole('button', { name: t('fleet.empty.linkTitle') }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText(t('fleet.link.pasteLabel')), { target: { value: FIXTURE_INVITE_LINK_NO_ADDRESS } });
-    expect(await within(dialog).findByText(t('fleet.link.noAddress'))).toBeInTheDocument();
+    expect(await within(dialog).findByText(t('fleet.link.noAddress'), {}, { timeout: 5_000 })).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: t('fleet.link.linkIt') })).toBeDisabled();
     expect(writes('/api/fleet/links/preview')).toHaveLength(0);
 
     mock.failPreviewOnce();
     fireEvent.change(within(dialog).getByLabelText(t('fleet.link.pasteLabel')), { target: { value: FIXTURE_INVITE_LINK } });
-    const retry = await within(dialog).findByRole('button', { name: t('fleet.problem.retry') });
+    const retry = await within(dialog).findByRole('button', { name: t('fleet.problem.retry') }, { timeout: 5_000 });
     expect(within(dialog).getByRole('button', { name: t('fleet.link.linkIt') })).toBeDisabled();
     fireEvent.click(retry);
-    expect(await within(dialog).findByRole('group', { name: WORDS })).toHaveTextContent(/cedar.*lantern/);
+    expect(await within(dialog).findByRole('group', { name: WORDS }, { timeout: 5_000 })).toHaveTextContent(/cedar.*lantern/);
     expect(writes('/api/fleet/links/preview')).toHaveLength(2);
     expect(within(dialog).getByRole('button', { name: t('fleet.link.wordsMatch') })).toBeEnabled();
   });

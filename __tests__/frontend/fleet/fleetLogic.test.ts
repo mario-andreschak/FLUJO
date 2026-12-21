@@ -4,8 +4,12 @@ import {
 } from '@/frontend/components/Fleet/cloudSteps';
 import { fingerprintWords } from '@/frontend/components/Fleet/FingerprintWords';
 import {
-  controlWhy, formatCost, formatSize, kindName, machineSubtitle, powerText, PROVIDER_NAMES, relativeTime, roleName, swarmState,
+  controlWhy, formatCost, formatSize, isOlderVersion, kindName, lastUsedAddress, machineSubtitle, powerText, PROVIDER_NAMES, relativeTime, roleName,
+  swarmState,
 } from '@/frontend/components/Fleet/fleetText';
+import { defaultTeam, teamFormProblems, teamStartRequest } from '@/frontend/components/Fleet/teamForm';
+import { clampIdleMinutes, typedIdleMinutes } from '@/frontend/components/Fleet/MachineDialogs';
+import { runpodStorage } from '@/frontend/components/Fleet/CloudPane';
 import { countdownText } from '@/frontend/components/Fleet/InvitePane';
 import { mergeEvents, parseFleetEvent, reconnectDelayMs } from '@/frontend/components/Fleet/useFleetOverview';
 import { translate, type Translator } from '@/frontend/i18n/core';
@@ -19,6 +23,59 @@ const NOW = Date.parse('2026-12-20T12:00:00.000Z');
 function event(id: string, at: string, extra: Partial<FleetEvent> = {}): FleetEvent {
   return { id, at, kind: 'rpc', text: id, ...extra };
 }
+
+describe('machine panel words', () => {
+  it('knows when a machine runs an older FLUJO than this one', () => {
+    expect(isOlderVersion('3.50.3', '3.51.0')).toBe(true);
+    expect(isOlderVersion('3.51.0', '3.51.0')).toBe(false);
+    expect(isOlderVersion('3.52.0', '3.51.9')).toBe(false);
+    expect(isOlderVersion('3.9.0', '3.10.0')).toBe(true);
+    expect(isOlderVersion('dev', '3.51.0')).toBe(false);
+    expect(isOlderVersion(undefined, '3.51.0')).toBe(false);
+  });
+
+  it('names the address a call went through last', () => {
+    expect(lastUsedAddress([
+      { address: 'a', kind: 'public', state: 'verified', answeredAt: '2026-12-20T10:00:00.000Z' },
+      { address: 'b', kind: 'network', state: 'verified', answeredAt: '2026-12-20T11:00:00.000Z' },
+      { address: 'c', kind: 'tailnet', state: 'unchecked' },
+    ])).toBe('b');
+    expect(lastUsedAddress([{ address: 'c', kind: 'tailnet', state: 'unchecked' }])).toBeNull();
+  });
+
+  it('checks a team the way the team\'s machine does', () => {
+    expect(teamFormProblems(defaultTeam())).toEqual([]);
+    const [lead, builder, reviewer] = defaultTeam();
+    expect(teamFormProblems([{ ...lead, name: 'Lead' }, builder, reviewer]).map((entry) => entry.key)).toEqual(['fleet.team.boardName']);
+    expect(teamFormProblems([lead, { ...builder, name: 'Ada' }, reviewer]).map((entry) => entry.key)).toEqual(['fleet.team.sameName']);
+    expect(teamFormProblems([lead, { ...builder, name: 'two words' }, reviewer]).map((entry) => entry.key)).toEqual(['fleet.team.badName']);
+    expect(teamFormProblems([lead, { ...builder, name: ' ' }, reviewer]).map((entry) => entry.key)).toEqual(['fleet.team.noName']);
+    expect(teamFormProblems([lead, { ...builder, role: 'reviewer' }, reviewer]).map((entry) => entry.key)).toEqual(['fleet.team.oneBuilder', 'fleet.team.oneReviewer']);
+    expect(teamFormProblems([builder, reviewer]).map((entry) => entry.key)).toEqual(['fleet.team.oneLead']);
+    expect(teamStartRequest('  Ship it ', [{ ...lead, name: ' Ada ', model: 'mdl-opus' }, builder])).toEqual({
+      goal: 'Ship it', members: [{ name: 'Ada', role: 'lead', model: 'mdl-opus' }, { name: 'Linus', role: 'builder' }],
+    });
+  });
+
+  it('keeps idle minutes as typed and settles them when the field is left', () => {
+    expect(typedIdleMinutes('')).toBeNull();
+    expect(typedIdleMinutes('3')).toBe(3);
+    expect(typedIdleMinutes('0')).toBeNull();
+    expect(typedIdleMinutes('5000')).toBeNull();
+    expect(clampIdleMinutes('', 15)).toBe(15);
+    expect(clampIdleMinutes('0', 15)).toBe(1);
+    expect(clampIdleMinutes('5000', 15)).toBe(1440);
+  });
+
+  it('keeps RunPod data on a network volume unless a GPU size keeps it on its own disk', () => {
+    const cpu = { cpus: 4, memoryGb: 16, diskGb: 40 };
+    const gpu = { ...cpu, gpu: 'NVIDIA RTX A5000' };
+    expect(runpodStorage(cpu, null)).toBe('network-volume');
+    expect(runpodStorage(cpu, 'machine-disk')).toBe('network-volume');
+    expect(runpodStorage(gpu, null)).toBe('machine-disk');
+    expect(runpodStorage(gpu, 'network-volume')).toBe('network-volume');
+  });
+});
 
 describe('invite links', () => {
   it('reads a link the way core writes it', () => {

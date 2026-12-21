@@ -2,13 +2,15 @@
 // the screenshot script (Playwright page.route). Only erasable TypeScript, so plain Node can load it.
 import type {
   FleetCopyRequest, FleetCreationStep, FleetMachineCreationView, FleetMachineView, FleetOverview, FleetProblem, FleetProvider, FleetReachView,
-  FleetUseResult,
+  FleetScope, FleetUseResult,
 } from '@/shared/types/fleet';
 import type { FleetFixture } from './fleetFixture';
 
 export interface FleetMockCall {
   method: string;
   path: string;
+  /** The query, e.g. `?refresh=1`. */
+  search: string;
   body: unknown;
   ownerHeader: boolean;
 }
@@ -36,6 +38,8 @@ export interface FleetMockOptions {
   failCreation?: boolean;
   /** `GET /api/fleet/machines` (sizes, prices, machines being made) fails. */
   failMachinesInfo?: boolean;
+  /** This machine does not let this FLUJO run agents and teams there (no `operate` scope held). */
+  withoutOperate?: string;
 }
 
 const CREATION_ORDER: FleetCreationStep[] = ['prepare', 'create', 'boot', 'link', 'copy', 'done'];
@@ -72,6 +76,9 @@ function machineFailure(status: number, problem: FleetProblem): FleetMockAnswer 
 export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions = {}): FleetMock {
   const calls: FleetMockCall[] = [];
   let overview: FleetOverview = options.empty ? fixture.emptyOverview : fixture.overview;
+  if (options.withoutOperate) {
+    overview = { ...overview, machines: overview.machines.map((entry) => (entry.machineId === options.withoutOperate ? { ...entry, scopesHeld: entry.scopesHeld.filter((scope) => scope !== 'operate') } : entry)) };
+  }
   if (options.runpodLinked) {
     overview = { ...overview, accounts: overview.accounts.map((entry) => (entry.provider === 'runpod' ? { ...entry, status: 'linked', problem: undefined } : entry)) };
   }
@@ -111,14 +118,17 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
   };
 
   const answer = (method: string, url: string, body: unknown, ownerHeader = false): FleetMockAnswer | null => {
-    const path = new URL(url, 'http://flujo.test').pathname;
-    calls.push({ method, path, body, ownerHeader });
+    const { pathname: path, search } = new URL(url, 'http://flujo.test');
+    calls.push({ method, path, search, body, ownerHeader });
     const parts = path.split('/').filter(Boolean);
     const record = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
 
     if (path === '/api/model' && method === 'GET') return { status: 200, body: LOCAL_MODELS };
     if (path === '/api/flow' && method === 'GET') return { status: 200, body: LOCAL_FLOWS };
     if (path === '/api/mcp/servers' && method === 'GET') return { status: 200, body: LOCAL_SERVERS };
+    if (path === '/api/ultrateam/models' && method === 'GET') {
+      return { status: 200, body: { models: [{ id: 'mdl-opus', name: 'Claude Opus', efforts: ['low', 'medium', 'high'] }, { id: 'mdl-qwen', name: 'Qwen 3.5 Coder', efforts: [] }] } };
+    }
     if (parts[0] === 'api' && parts[1] === 'ultrateam' && method === 'PATCH') return { status: 200, body: { team: { teamId: parts[2], status: record.action === 'pause' ? 'paused' : 'running' } } };
     if (path === '/api/factory-observatory/fleets' && method === 'POST') {
       return { status: 202, body: { fleet: record.fleet, request: { id: 'req-1', status: 'waiting', text: 'Filed; the operator takes requests about once a minute.' } } };
@@ -165,7 +175,8 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
       }
       if (method === 'PATCH') {
         const name = typeof record.name === 'string' ? record.name : target.name;
-        overview = { ...overview, machines: overview.machines.map((entry) => (entry.machineId === target.machineId ? { ...entry, name } : entry)) };
+        const scopesGranted = Array.isArray(record.scopesGranted) ? record.scopesGranted as FleetScope[] : target.scopesGranted;
+        overview = { ...overview, machines: overview.machines.map((entry) => (entry.machineId === target.machineId ? { ...entry, name, scopesGranted } : entry)) };
         return { status: 200, body: { link: { ...fixture.linkAnswer.link, machineId: target.machineId, localName: name } } };
       }
     }
@@ -195,6 +206,19 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
       if (!target) return machineFailure(404, { code: 'MACHINE_NOT_FOUND', message: 'That machine is gone.', at: now() });
       if (parts[4] === 'open' && method === 'POST') return { status: 200, body: { url: `http://127.0.0.1:1/fleet-open/${target.machineId}`, expiresAt: new Date(Date.now() + 60_000).toISOString() } };
       if (parts[4] === 'resources' && method === 'GET') return { status: 200, body: fixture.resources };
+      if (parts[4] === 'teams' && !parts[5] && method === 'POST') {
+        const teamId = `team-${calls.filter((call) => call.method === 'POST' && call.path === path).length}`;
+        const members = (Array.isArray(record.members) ? record.members : []) as Array<{ name: string; role: string; model?: string }>;
+        overview = {
+          ...overview,
+          swarms: [...overview.swarms, {
+            swarmId: teamId, kind: 'ultrateam', machineId: target.machineId, title: String(record.goal ?? '').slice(0, 120), status: 'running', conversationId: `conv-${teamId}`,
+            tasks: { open: 1, working: 0, review: 0, done: 0 },
+            members: members.map((member) => ({ name: member.name, role: member.role, state: 'waiting' as const, ...(member.model ? { model: member.model } : {}) })),
+          }],
+        };
+        return { status: 201, body: { machineId: target.machineId, teamId, conversationId: `conv-${teamId}` } };
+      }
       if (parts[4] === 'teams' && parts[5] && method === 'PATCH') return { status: 200, body: { team: { teamId: parts[5], status: record.action === 'pause' ? 'paused' : 'running' } } };
       if (parts[4] === 'use' && method === 'POST') {
         const offers = fixture.directory.find((entry) => entry.machineId === target.machineId)?.offers;

@@ -8,6 +8,7 @@ import { alpha, keyframes, useTheme } from '@mui/material/styles';
 import AddRounded from '@mui/icons-material/AddRounded';
 import KeyRounded from '@mui/icons-material/KeyRounded';
 import SatelliteAltRounded from '@mui/icons-material/SatelliteAltRounded';
+import type { FleetTeamStartResult } from '@/shared/types/fleet';
 import PageHeader from '@/frontend/components/shared/PageHeader';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import AccountsDialog from './AccountsDialog';
@@ -76,7 +77,7 @@ export default function FleetPage() {
   const selectedSwarm = selection && selection.kind !== 'machine' && selectedMachine && overview
     ? swarmsOf(selectedMachine, overview.swarms).find((swarm) => swarm.swarmId === selection.swarmId) ?? null
     : null;
-  const panelOpen = Boolean(selectedMachine && (selection?.kind === 'machine' || selectedSwarm));
+  const panelOpen = Boolean(selectedMachine && (selection?.kind !== 'agent' || selectedSwarm));
   const panelInset = !phone && panelOpen;
   const insets: Insets = useMemo(() => (panelInset ? { ...NO_INSETS, right: PANEL_WIDTH + PANEL_GAP } : NO_INSETS), [panelInset]);
 
@@ -87,6 +88,10 @@ export default function FleetPage() {
     void refresh();
     setSelection({ kind: 'machine', machineId });
   };
+  const teamStarted = useCallback((started: FleetTeamStartResult) => {
+    setSelection({ kind: 'swarm', machineId: started.machineId, swarmId: started.teamId });
+    void refresh({ fresh: true });
+  }, [refresh]);
 
   const panel = (() => {
     if (!selection || !selectedMachine) return null;
@@ -94,7 +99,7 @@ export default function FleetPage() {
       const creation = creations.find((entry) => entry.creationId === selectedMachine.creation.creationId);
       return creation ? <BuildingPanel key={selectedMachine.machineId} creation={creation} events={fleet.events} onClose={() => setSelection(null)} /> : null;
     }
-    if (selection.kind === 'machine') {
+    if (selection.kind === 'machine' || (selection.kind === 'swarm' && !selectedSwarm)) {
       return (
         <MachinePanel
           key={selectedMachine.machineId}
@@ -106,6 +111,8 @@ export default function FleetPage() {
           onRemoved={() => { setSelection(null); changed(); }}
           onFlyInto={() => setFocusMachineId(selectedMachine.machineId)}
           showReach={reachShown}
+          thisVersion={overview?.thisMachine.flujoVersion}
+          onTeamStarted={teamStarted}
         />
       );
     }
@@ -334,7 +341,8 @@ export default function FleetPage() {
         message={notice ?? ''}
         autoHideDuration={4_000}
         onClose={() => setNotice(null)}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+        anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+        sx={{ top: { xs: 'calc(var(--app-bar-height, 56px) + 72px)', sm: 'calc(var(--app-bar-height, 64px) + 76px)' } }}
       />
     </Box>
   );

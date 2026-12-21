@@ -139,6 +139,11 @@ export function fleetFixture(now = Date.now()): FleetFixture {
     resources: { models: 3, agents: 4, tools: 5, chats: 12, runningChats: 0, personas: 0, swarms: 1 }, swarms: [],
     controls: controls({ resize: notManaged, 'set-power': notManaged, delete: { available: false, why: 'FLUJO can only delete machines it started. Unlink it instead.' } }),
     fingerprint: 'harbor pepper willow comet',
+    routes: [
+      { address: 'https://home.example.test', kind: 'public', state: 'verified', ms: 84, checkedAt: ago(3), answeredAt: ago(1) },
+      { address: 'http://192.168.1.20:4210', kind: 'network', state: 'mismatch', checkedAt: ago(5), problem: { code: 'PEER_REFUSED', message: 'Another machine answers at http://192.168.1.20:4210.', at: ago(5) } },
+      { address: 'http://home-server.tail1234.ts.net:4210', kind: 'tailnet', state: 'unchecked' },
+    ],
   };
   const docker: FleetMachineView = {
     machineId: IDS.docker, name: 'Docker sandbox', kind: 'docker', isThis: false, state: 'online', route: 'direct',

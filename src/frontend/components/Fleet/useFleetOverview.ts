@@ -20,7 +20,8 @@ export interface FleetOverviewState {
   live: FleetLiveState;
   /** Recent events, oldest first. */
   events: FleetEvent[];
-  refresh: () => Promise<void>;
+  /** Reads the overview again; `fresh` asks every linked machine again instead of using descriptions up to 30 s old. */
+  refresh: (options?: { fresh?: boolean }) => Promise<void>;
   /** Live events as they arrive (for pulses on the map). */
   subscribe: (listener: FleetEventListener) => () => void;
 }
@@ -33,6 +34,8 @@ const OVERVIEW_TIMEOUT_MS = 20_000;
 const REFRESH_KINDS = new Set<FleetEvent['kind']>([
   'machine.linked', 'machine.unlinked', 'machine.state', 'machine.created', 'machine.deleted', 'swarm', 'problem', 'copy',
 ]);
+/** Events that change what another machine holds, so its counts are asked again instead of read from the cache. */
+const FRESH_KINDS = new Set<FleetEvent['kind']>(['copy', 'swarm']);
 
 /** The server-sent event name `GET /api/fleet/events` uses for every `FleetEvent`. */
 export const FLEET_EVENT_NAME = 'fleet';
@@ -92,12 +95,16 @@ export function useFleetOverview(): FleetOverviewState {
   const [connection, setConnection] = useState(0);
   const attempts = useRef(0);
   const listeners = useRef(new Set<FleetEventListener>());
-  const inFlight = useRef<Promise<void> | null>(null);
+  const inFlight = useRef<{ promise: Promise<void>; fresh: boolean } | null>(null);
   const lastEventId = useRef<string | null>(null);
+  const freshWanted = useRef(false);
 
-  const refresh = useCallback((): Promise<void> => {
-    if (inFlight.current) return inFlight.current;
-    const run = fleetRequest<FleetOverview>(FLEET_API.overview, { timeoutMs: OVERVIEW_TIMEOUT_MS }, translate.current).then((result) => {
+  const refresh = useCallback(({ fresh = false }: { fresh?: boolean } = {}): Promise<void> => {
+    const running = inFlight.current;
+    if (running && (running.fresh || !fresh)) return running.promise;
+    const url = fresh ? `${FLEET_API.overview}?refresh=1` : FLEET_API.overview;
+    const read = () => fleetRequest<FleetOverview>(url, { timeoutMs: OVERVIEW_TIMEOUT_MS }, translate.current);
+    const run: Promise<void> = (running ? running.promise.then(read) : read()).then((result) => {
       if (result.ok && isOverview(result.data)) {
         setOverview(withDefaults(result.data));
         setProblem(null);
@@ -108,14 +115,18 @@ export function useFleetOverview(): FleetOverviewState {
           : result.problem);
       }
     }).finally(() => {
-      inFlight.current = null;
+      if (inFlight.current?.promise === run) inFlight.current = null;
       setLoading(false);
     });
-    inFlight.current = run;
+    inFlight.current = { promise: run, fresh };
     return run;
   }, [translate]);
 
-  const refreshSoon = useDebouncedCallback(() => { void refresh(); }, REFRESH_AFTER_MS);
+  const refreshSoon = useDebouncedCallback(() => {
+    const fresh = freshWanted.current;
+    freshWanted.current = false;
+    void refresh({ fresh });
+  }, REFRESH_AFTER_MS);
 
   useEffect(() => { void refresh(); }, [refresh]);
 
@@ -134,6 +145,7 @@ export function useFleetOverview(): FleetOverviewState {
       lastEventId.current = event.id;
       setLiveEvents((current) => mergeEvents(current, [event]));
       for (const listener of listeners.current) listener(event);
+      if (FRESH_KINDS.has(event.kind)) freshWanted.current = true;
       if (REFRESH_KINDS.has(event.kind)) refreshSoon();
     };
     source.addEventListener(FLEET_EVENT_NAME, receive);

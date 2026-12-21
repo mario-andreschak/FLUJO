@@ -28,6 +28,8 @@ export const FLEET_API = {
   reach: '/api/fleet/reach',
   /** `POST FleetTeamStartRequest` starts a team on another machine. */
   machineTeams: (machineId: string) => `/api/fleet/machines/${id(machineId)}/teams`,
+  /** The AIs a team member can use on a linked machine. */
+  teamModels: (machineId: string) => `/api/ultrateam/models?machineId=${id(machineId)}`,
   /** A team in a chat on this machine (in another workspace when given). */
   team: (teamId: string, workspace?: string) => `/api/ultrateam/${id(teamId)}${workspace ? `?workspace=${id(workspace)}` : ''}`,
   /** A team in a chat on another machine: `PATCH { action }` pauses, resumes or stops it there. */
