@@ -4,10 +4,12 @@
 // invites, giving each a name. Then, without anyone doing anything more: B lists C and C lists B, marked as
 // introduced by A, with only the introduced rights; B asks C's stand-in AI through the fleet ask route; B and C call
 // themselves by the names given on A, and a rename on A reaches C and B; A's activity has no failed calls; and
-// unlinking C on A removes C from B. Prints one line per check and exits 1 when any check fails. All three
-// instances and the stand-in are stopped and their temporary folders removed at the end, whatever happened.
+// unlinking C on A removes C from B. Before the unlink it photographs, in a real browser, C's panel on B's Fleet page
+// ("Introduced by") and the switch "Introduce my machines to each other" on A (skip with --no-shots). Prints one line
+// per check and exits 1 when any check fails. All three instances and the stand-in are stopped and their temporary
+// folders removed at the end, whatever happened.
 //
-//   node scripts/fleet-mesh-real.mjs [--mode start|dev] [--proof-dir <folder>] [--ready-minutes 15] [--wait-minutes 5]
+//   node scripts/fleet-mesh-real.mjs [--mode start|dev] [--proof-dir <folder>] [--ready-minutes 15] [--wait-minutes 5] [--no-shots]
 //
 // --mode start (the default) needs a production build of this checkout first (node scripts/run-next-build.mjs).
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -29,10 +31,12 @@ const proofDir = path.resolve(option('proof-dir', path.join(os.tmpdir(), 'flujo-
 const readyMs = Number(option('ready-minutes', '15')) * 60_000;
 const waitMs = Number(option('wait-minutes', '5')) * 60_000;
 const sealSecret = newSealSecret();
+const takeShots = !process.argv.includes('--no-shots');
 
 const INTRODUCED = ['chat', 'models', 'operate', 'read', 'tools'];
 const MODEL_NAME = 'Mesh stand-in AI';
-const NAMES = { b: 'Builder B', c: 'Cloud C', renamed: 'Cloud C renamed' };
+const NAMES = { a: 'Main PC', b: 'Builder B', c: 'Cloud C', renamed: 'Cloud C renamed' };
+const WAIT = 120_000;
 
 const results = [];
 function check(name, ok, detail = '') {
@@ -78,6 +82,9 @@ async function steps(a, b, c, ids, stub) {
     body: json({ name: STUB_MODEL_ID, displayName: MODEL_NAME, provider: 'openai', adapter: 'openai', baseUrl: stub.url, ApiKey: 'mesh-check' }),
   });
   check('C has a model (the stand-in AI)', madeModel.status < 300, `${madeModel.status} ${madeModel.text.slice(0, 160)}`);
+
+  const ownNamed = await call(a.port, '/api/fleet/this', { method: 'PATCH', headers: OWNER_WRITE, body: json({ name: NAMES.a }) });
+  check('A is called Main PC', ownNamed.status === 200 && ownNamed.json?.card?.name === NAMES.a, `${ownNamed.status}`);
 
   const setting = await call(a.port, '/api/fleet/introductions');
   check('introductions are on by default', setting.status === 200 && setting.json?.enabled === true, `${setting.status} ${setting.text.slice(0, 120)}`);
@@ -131,6 +138,8 @@ async function steps(a, b, c, ids, stub) {
   const failed = activity.filter((event) => event.kind === 'problem' || event.problem);
   check('A\'s activity has no failed calls', failed.length === 0, failed.map((event) => event.text).join(' / ') || 'none');
 
+  if (takeShots) await photographs(a, b).catch((error) => check('the Fleet pages could be photographed', false, error.message));
+
   const unlinked = await call(a.port, `/api/fleet/links/${ids.c}`, { method: 'DELETE', headers: OWNER_WRITE });
   check('A unlinks C', unlinked.status === 200, `${unlinked.status} ${unlinked.text.slice(0, 160)}`);
   const bAfter = await waitFor('B to forget C', () => overview(b), (view) => Boolean(view?.machines) && !machineIn(view, ids.c));
@@ -140,6 +149,47 @@ async function steps(a, b, c, ids, stub) {
   const cAfter = await waitFor('C to forget B', () => overview(c), (view) => Boolean(view?.machines) && !machineIn(view, ids.b));
   check('and B from C', Boolean(cAfter?.machines) && !machineIn(cAfter, ids.b), `C lists ${cAfter?.machines?.map((machine) => machine.name).join(', ') || 'nothing'}`);
   check('B keeps A', Boolean(machineIn(bAfter, ids.a)));
+}
+
+/** What a person sees: C's panel on B's Fleet page, and the switch on A's own panel. */
+async function photographs(a, b) {
+  const { closeSharingNoticeWhenShown, gotoWithRetry, loadChromium, settle } = await import('./flujo-drive.mjs');
+  const log = (line) => console.log(`  ${line}`);
+  const browser = await loadChromium();
+  try {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US', colorScheme: 'dark' });
+    const open = async (instance) => {
+      const page = await context.newPage();
+      await closeSharingNoticeWhenShown(page);
+      await gotoWithRetry(page, `${instance.baseUrl}/fleet`, log);
+      await settle(page, log);
+      await page.getByTestId('fleet-page').waitFor({ timeout: WAIT });
+      return page;
+    };
+    const onB = await open(b);
+    const row = onB.getByRole('button', { name: NAMES.renamed, exact: true });
+    await row.waitFor({ timeout: WAIT });
+    await onB.getByText(`introduced by ${NAMES.a}`).first().waitFor({ timeout: WAIT });
+    await row.click();
+    const mark = onB.getByTestId('fleet-introduced-by');
+    await mark.waitFor({ timeout: WAIT });
+    const marked = (await mark.textContent())?.trim();
+    await onB.screenshot({ path: path.join(proofDir, 'b-fleet-page-c-panel.png') });
+    check('B\'s Fleet page shows C "Introduced by Main PC"', marked === NAMES.a, `"${marked}"`);
+
+    const onA = await open(a);
+    await onA.getByRole('button', { name: NAMES.a, exact: true }).click();
+    const setting = onA.getByTestId('fleet-introductions');
+    await setting.waitFor({ timeout: WAIT });
+    await setting.scrollIntoViewIfNeeded();
+    const on = await setting.getByRole('switch', { name: 'Introduce my machines to each other' }).isChecked()
+      .catch(async () => setting.getByRole('checkbox', { name: 'Introduce my machines to each other' }).isChecked());
+    await onA.screenshot({ path: path.join(proofDir, 'a-fleet-page-introductions-switch.png') });
+    await setting.screenshot({ path: path.join(proofDir, 'a-introductions-switch.png') });
+    check('A\'s own panel has "Introduce my machines to each other", on', on === true);
+  } finally {
+    await browser.close();
+  }
 }
 
 async function main() {
