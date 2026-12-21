@@ -58,7 +58,7 @@ jest.mock('@/backend/services/fleet/links', () => ({
 
 import {
   createCloudMachine, describeManaged, ensureAwake, listCreations, machineAction, powerEntry, renewMachine, restoreMachine, resumeCreations,
-  withoutFleetProblem,
+  answersWithoutFleet, withoutFleetProblem,
 } from '@/backend/services/fleet/machines';
 import { recentFleetEvents, subscribeFleetEvents } from '@/backend/services/fleet/events';
 import { FleetError } from '@/backend/services/fleet/errors';
@@ -181,6 +181,28 @@ test('a machine is made, waited for, linked with its own join code, and its seal
   expect(text).not.toContain(spec.env.FLUJO_FLEET_JOIN);
   expect(text).not.toContain(spec.secrets.FLUJO_FLEET_SEAL_SECRET);
   expect(await openFleetSecret(journal.machines[0].sealedSeal)).toBe(spec.secrets.FLUJO_FLEET_SEAL_SECRET);
+});
+
+test('a link that comes before the new machine opened its join code is tried again', async () => {
+  mockAdapter.create.mockImplementation(async (_account: unknown, spec: { machineKey: string }) => ({ ref: refFor(spec.machineKey), address }));
+  const linkNormally = mockLinkWithInvite.getMockImplementation();
+  mockLinkWithInvite.mockRejectedValueOnce(FleetError.of('INVITE_INVALID', 'This invite does not match any invite of this machine.'));
+  mockLinkWithInvite.mockImplementation(async (...args: unknown[]) => linkNormally?.(...args));
+  const { creationId } = await createCloudMachine(request);
+  await settled(creationId);
+  expect((await listCreations())[0]).toMatchObject({ state: 'done', machineId: cloudId });
+  expect((await listCreations())[0].problem).toBeUndefined();
+  expect(mockLinkWithInvite).toHaveBeenCalledTimes(2);
+  expect(mockAdapter.cleanup).not.toHaveBeenCalled();
+}, 30_000);
+
+test('an empty 404 from the provider\'s proxy means still starting; only a FLUJO page means FLUJO without Fleet', () => {
+  expect(answersWithoutFleet(404, '')).toBe(false);
+  expect(answersWithoutFleet(404, '  ')).toBe(false);
+  expect(answersWithoutFleet(404, '<!DOCTYPE html><html><body>This page could not be found.</body></html>')).toBe(true);
+  expect(answersWithoutFleet(405, 'Method Not Allowed')).toBe(true);
+  expect(answersWithoutFleet(502, 'Bad Gateway')).toBe(false);
+  expect(answersWithoutFleet(200, '{}')).toBe(false);
 });
 
 test('a refusal while making removes what was made and keeps the provider\'s words', async () => {

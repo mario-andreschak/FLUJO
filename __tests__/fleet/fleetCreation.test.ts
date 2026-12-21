@@ -38,13 +38,13 @@ jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: as
 jest.mock('@/backend/services/flow', () => ({ flowService: { loadFlows: async () => [], getFlow: async () => null, saveFlow: async () => ({ success: true }) } }));
 
 const mockMade: Array<{ env: Record<string, string>; secrets: Record<string, string> }> = [];
-const mockCloud: { boot: (env: Record<string, string>) => Promise<unknown> } = { boot: async () => undefined };
 const CLOUD = 'https://pod-1-4200.proxy.runpod.test';
+const mockCloud: { boot: (env: Record<string, string>) => Promise<unknown>; address: string } = { boot: async () => undefined, address: CLOUD };
 
 jest.mock('@/backend/services/fleet/providers', () => {
   const ref = () => ({
     provider: 'runpod', accountId: 'acct_1', providerMachineId: 'pod-1', resources: { pod: 'pod-1' },
-    size: { cpus: 2, memoryGb: 4, diskGb: 20 }, power: 'sleep-when-idle', idleMinutes: 30, url: CLOUD, image: 'img', createdAt: 'x',
+    size: { cpus: 2, memoryGb: 4, diskGb: 20 }, power: 'sleep-when-idle', idleMinutes: 30, url: mockCloud.address, image: 'img', createdAt: 'x',
   });
   const adapter = {
     provider: 'runpod', bootTimeoutMs: 20_000,
@@ -52,7 +52,7 @@ jest.mock('@/backend/services/fleet/providers', () => {
     create: async (_account: unknown, spec: { env: Record<string, string>; secrets: Record<string, string> }) => {
       mockMade.push({ env: spec.env, secrets: spec.secrets });
       await mockCloud.boot(spec.env);
-      return { ref: ref(), address: CLOUD };
+      return { ref: ref(), address: mockCloud.address };
     },
     status: async () => ({ state: 'online' }),
     logs: async () => ['FLUJO started'],
@@ -120,7 +120,7 @@ const route = (async (input: string | URL | Request, init?: RequestInit) => {
   const request = requestOf(input as string, init);
   const origin = new URL(request.url).origin;
   if (origin === LOOPBACK) return ownRoutes(request);
-  if (origin === CLOUD && cloudOnline) return cloud.run(() => protocolRoute(request));
+  if (origin === mockCloud.address && cloudOnline) return cloud.run(() => protocolRoute(request));
   throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(`connect ECONNREFUSED ${origin}`), { code: 'ECONNREFUSED' }) });
 }) as typeof fetch;
 
@@ -205,4 +205,29 @@ it('makes a machine, waits for it, links it with its join code and copies the ch
     }
   });
   expect(again).toBe('INVITE_USED');
+}, 60_000);
+
+it('links a new machine whose Fleet start has not opened its join code yet', async () => {
+  cloud = await makeMachine('late-cloud');
+  const lateId = (await cloud.run(getThisMachine)).card.machineId;
+  mockCloud.address = 'https://pod-2-4200.proxy.runpod.test';
+  cloudOnline = false;
+  mockCloud.boot = async (env) => {
+    process.env.FLUJO_FLEET_JOIN = env.FLUJO_FLEET_JOIN;
+    process.env.FLUJO_FLEET_JOIN_EXPIRES_AT = env.FLUJO_FLEET_JOIN_EXPIRES_AT;
+    cloudOnline = true;
+  };
+  try {
+    const { creationId } = await home.run(() => createCloudMachine({
+      provider: 'runpod', accountId: 'acct_1', name: 'Late start', size: { cpus: 2, memoryGb: 4, diskGb: 20 }, power: 'sleep-when-idle',
+    }));
+    await settled(creationId);
+    const creation = (await home.run(listCreations)).find(value => value.creationId === creationId);
+    expect(creation).toMatchObject({ state: 'done', machineId: lateId });
+    expect(creation?.problem).toBeUndefined();
+    expect(await home.run(() => getLink(lateId))).toMatchObject({ machineId: lateId, localName: 'Late start' });
+  } finally {
+    delete process.env.FLUJO_FLEET_JOIN;
+    delete process.env.FLUJO_FLEET_JOIN_EXPIRES_AT;
+  }
 }, 60_000);
