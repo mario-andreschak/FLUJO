@@ -121,11 +121,21 @@ function fromSuffix(name: string, from: string): string {
   return `${name} (from ${from})`;
 }
 
+function isModelData(value: unknown): value is Model {
+  return isRecord(value) && typeof value.id === 'string' && typeof value.name === 'string'
+    && (value.ApiKey === undefined || typeof value.ApiKey === 'string');
+}
+
+function isFlowData(value: unknown): value is Flow {
+  return isRecord(value) && typeof value.id === 'string' && typeof value.name === 'string'
+    && Array.isArray(value.nodes) && Array.isArray(value.edges);
+}
+
 async function storeModel(transfer: FleetTransferItem, from: string): Promise<Outcome> {
-  if (!isRecord(transfer.data) || typeof transfer.data.id !== 'string') {
+  if (!isModelData(transfer.data)) {
     throw FleetError.of('INVALID_REQUEST', 'The model did not arrive complete.');
   }
-  const model = { ...(transfer.data as Model) };
+  const model: Model = { ...transfer.data, ApiKey: transfer.data.ApiKey ?? '' };
   const models = await modelService.loadModels();
   const existing = models.find(candidate => candidate.id === model.id);
   if (existing && !transfer.carriesSecrets && !model.ApiKey && existing.ApiKey) model.ApiKey = MASKED_API_KEY;
@@ -187,10 +197,10 @@ async function storeServer(transfer: FleetTransferItem, from: string): Promise<O
 const FLOW_NAME_UNSAFE = /[^A-Za-z0-9 _-]+/g;
 
 async function storeFlow(transfer: FleetTransferItem, from: string): Promise<Outcome> {
-  if (!isRecord(transfer.data) || typeof transfer.data.id !== 'string' || typeof transfer.data.name !== 'string') {
+  if (!isFlowData(transfer.data)) {
     throw FleetError.of('INVALID_REQUEST', 'The agent did not arrive complete.');
   }
-  const flow = { ...(transfer.data as Flow) };
+  const flow: Flow = { ...transfer.data };
   const flows = await flowService.loadFlows();
   if (flows.some(candidate => candidate.id !== flow.id && candidate.name.trim().toLowerCase() === flow.name.trim().toLowerCase())) {
     flow.name = `${flow.name.slice(0, 120)} from ${from.replace(FLOW_NAME_UNSAFE, ' ').trim().slice(0, 40) || 'another machine'}`;

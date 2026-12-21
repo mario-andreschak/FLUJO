@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { readJsonBody } from '@/utils/http/jsonBody';
-import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { FleetError, fleetStatus, isFleetError, problemFrom } from './errors';
 
 const log = createLogger('backend/services/fleet/answers');
@@ -22,10 +21,8 @@ export function fleetFailure(error: unknown, what: string): NextResponse {
   return NextResponse.json({ error: problem.message, problem }, { status: fleetStatus(error), headers: NO_STORE });
 }
 
-/** Runs a fleet route: unlock gate first, then the handler; every failure answers with its problem. */
+/** Runs a fleet route handler (after its unlock gate); every failure answers with its problem. */
 export async function fleetRoute(what: string, handler: () => Promise<Response>): Promise<Response> {
-  const locked = await assertUnlocked();
-  if (locked) return locked;
   try {
     return await handler();
   } catch (error) {
@@ -35,8 +32,6 @@ export async function fleetRoute(what: string, handler: () => Promise<Response>)
 
 /** Like `fleetRoute`, but failures answer in OpenAI's error shape, for the model relay that OpenAI clients call. */
 export async function fleetOpenAiRoute(what: string, handler: () => Promise<Response>): Promise<Response> {
-  const locked = await assertUnlocked({ openai: true });
-  if (locked) return locked;
   try {
     return await handler();
   } catch (error) {
