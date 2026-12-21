@@ -300,7 +300,9 @@ try {
       if (response.status === 'completed') assert.equal(response.model, requestedModel, 'Reject a resolved model change');
       Object.assign(call, { status: upstream.status, elapsedMs: performance.now() - began, response,
         generationId: response.id, actualModel: response.model,
-        usage: response.usage ? { ...response.usage, prompt_tokens: response.usage.prompt_tokens ?? response.usage.input_tokens,
+        // Anthropic reports cached input apart from `input_tokens`; all of it was sent.
+        usage: response.usage ? { ...response.usage, prompt_tokens: response.usage.prompt_tokens ?? (response.usage.input_tokens ?? 0)
+          + (response.usage.cache_creation_input_tokens ?? 0) + (response.usage.cache_read_input_tokens ?? 0),
           completion_tokens: response.usage.completion_tokens ?? response.usage.output_tokens } : undefined });
       await saved(); outgoing.writeHead(upstream.status, { 'Content-Type': upstream.headers.get('content-type') ?? 'application/json' }).end(raw);
     } catch (error) { evidence.relayFailure = redact(error.message); await saved(); outgoing.writeHead(502, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: 'Controlled relay refused or failed', type: 'api_error' } })); }

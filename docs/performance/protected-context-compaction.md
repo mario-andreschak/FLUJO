@@ -17,7 +17,12 @@
 >   and no fold rewrites or loses an earlier archived message; no write runs
 >   twice. The model window comes from `COMPACTION_ACCEPTANCE_INPUT_TOKENS`
 >   (input budget, default 12,000 tokens) instead of the removed thresholds.
->   The results quoted below were measured with the old chain.
+>   First run on checkpoints, December 21, 2026: crash scenario, 5 rounds,
+>   Claude Haiku 5.5 on a seeded entry. It passed: 5 of 5 exact replies, 2
+>   writes and no repeat, one summary request per round, the checkpoint grew
+>   from 5 to 29 folded messages and the archive from 1 to 6 verified pieces;
+>   16 calls, about 60,000 input and 7,200 output tokens. The results quoted
+>   below were measured with the old chain.
 > - `scripts/codex-native-lifecycle-acceptance.mjs` never read the summary
 >   cache. Its resume-or-restart check is the one a checkpoint fold relies on,
 >   so it stays as it was.
