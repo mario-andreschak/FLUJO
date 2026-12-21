@@ -52,9 +52,16 @@ function teamUrl(teamId: string, place: TeamPlace, suffix = '', query?: URLSearc
   return `/api/fleet/machines/${encodeURIComponent(place.machineId)}/teams/${encodeURIComponent(teamId)}${suffix}${search ? `?${search}` : ''}`;
 }
 
-export async function readTeam(teamId: string, place: TeamPlace = {}): Promise<UltrateamView> {
+/** A team, with the machines its members can be placed on besides the team's own, as the team's machine names them. */
+export interface TeamRead {
+  team: UltrateamView;
+  machines?: TeamMachine[];
+  machinesProblem?: string;
+}
+
+export async function readTeam(teamId: string, place: TeamPlace = {}): Promise<TeamRead> {
   const response = await fetch(teamUrl(teamId, place), { cache: 'no-store' });
-  return (await answer<{ team: UltrateamView }>(response)).team;
+  return answer<TeamRead>(response);
 }
 
 export async function readChatTeams(conversationId?: string, workspace?: string): Promise<UltrateamView[]> {
@@ -90,9 +97,18 @@ export async function readAllEvents(teamId: string, after: string | null, place:
   return { events, cursor };
 }
 
-export async function readModelChoices(machineId?: string, workspace?: string): Promise<UltrateamModelChoice[]> {
-  const url = machineId ? `/api/ultrateam/models?machineId=${encodeURIComponent(machineId)}` : '/api/ultrateam/models';
-  const response = await fetch(withWorkspace(url, workspace), { cache: 'no-store' });
+/** Where to read a machine's AIs: here (no machine), a linked machine, or a machine only the team's machine reaches. */
+export interface ModelSource {
+  machineId?: string;
+  through?: string;
+}
+
+export async function readModelChoices(source: ModelSource = {}, workspace?: string): Promise<UltrateamModelChoice[]> {
+  const query = new URLSearchParams();
+  if (source.machineId) query.set('machineId', source.machineId);
+  if (source.machineId && source.through) query.set('through', source.through);
+  const search = query.toString();
+  const response = await fetch(withWorkspace(`/api/ultrateam/models${search ? `?${search}` : ''}`, workspace), { cache: 'no-store' });
   return (await answer<{ models: UltrateamModelChoice[] }>(response)).models;
 }
 

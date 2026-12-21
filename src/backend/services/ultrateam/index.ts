@@ -12,7 +12,9 @@ import { loadUltrateamChats, registerUltrateamTools } from './teamTools';
 export { checkUltrateamProposal } from './teamSpec';
 export { listChatUltrateams, listUltrateams, loadUltrateam } from './teamStore';
 export { pauseUltrateam, resumeUltrateam, stopUltrateam, stopUltrateamMember, startUltrateam } from './teamRunner';
-export { addUltrateamMember, messageUltrateamLead, replaceUltrateamMember, retireUltrateamMember, setUltrateamMember, startUltrateamTeam } from './teamMembers';
+export {
+  addUltrateamMember, memberMachineChoices, messageUltrateamLead, replaceUltrateamMember, retireUltrateamMember, setUltrateamMember, startUltrateamTeam,
+} from './teamMembers';
 export { UltrateamActionError } from './teamErrors';
 export { pageUltrateamEvents, readEventsLimit } from './teamEvents';
 export { listTeamModelChoices } from './teamChat';

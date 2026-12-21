@@ -146,7 +146,11 @@ describe('a team on another machine (#1894)', () => {
   beforeEach(() => {
     popup.closed = false; popup.opener = {}; popup.location.href = ''; popup.close.mockClear();
     window.open = jest.fn(() => popup as unknown as Window);
-    routes[fleetTeam] = routes[`/api/ultrateam/${TEAM}`];
+    const hostAnswer = routes[`/api/ultrateam/${TEAM}`];
+    routes[fleetTeam] = (init) => {
+      const read = hostAnswer(init);
+      return { ...read, body: { ...(read.body as object), machines: [{ machineId: HERE, name: 'Mario laptop' }, { machineId: 'm_gpubox', name: 'GPU Box' }] } };
+    };
     routes[`${fleetTeam}/events`] = routes[`/api/ultrateam/${TEAM}/events`];
     delete routes[`/api/ultrateam/${TEAM}`];
     delete routes[`/api/ultrateam/${TEAM}/events`];
@@ -157,7 +161,7 @@ describe('a team on another machine (#1894)', () => {
     routes[`/api/fleet/machines/${HOST}/open`] = () => ({ body: { url: 'http://m-studiopc.localhost:4200/?ticket=t1', expiresAt: '' } });
   });
 
-  it('reads, changes and replays the team through the Fleet routes, and names the machines as the team sees them', async () => {
+  it('reads, changes and replays the team through the Fleet routes, and offers the machines the team\'s machine is linked to', async () => {
     render(<UltrateamTeamView teamId={TEAM} workspace="team-b" machineId={HOST} />);
     expect(await screen.findByRole('heading', { name: 'Guide team' })).toBeTruthy();
     expect(calls.some((call) => call.url === `${fleetTeam}?teamWorkspace=team-b`)).toBe(true);
@@ -169,7 +173,7 @@ describe('a team on another machine (#1894)', () => {
     await waitFor(() => expect(calls.some((call) => call.url === `/api/ultrateam/models?machineId=${HOST}`)).toBe(true));
 
     fireEvent.mouseDown(within(screen.getByRole('listitem', { name: 'boss' })).getAllByRole('combobox')[2]);
-    expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['Studio PC', 'This machine', 'Laptop']);
+    expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['Studio PC', 'This machine', 'GPU Box']);
     fireEvent.click(screen.getByRole('option', { name: 'This machine' }));
     await waitFor(() => expect(calls.some((call) => call.init?.method === 'PATCH')).toBe(true));
     const moved = calls.find((call) => call.init?.method === 'PATCH')!;
@@ -180,6 +184,17 @@ describe('a team on another machine (#1894)', () => {
     fireEvent.click(within(screen.getByRole('listitem', { name: 'ana' })).getByRole('button', { name: 'Replace' }));
     await waitFor(() => expect(calls.filter((call) => call.init?.method === 'PATCH')).toHaveLength(2));
     expect(JSON.parse(String(calls.filter((call) => call.init?.method === 'PATCH')[1].init!.body))).toEqual({ action: 'replace-member', name: 'ana' });
+  });
+
+  it('reads the AIs of a machine only the team\'s machine is linked to through that machine, and says when the team\'s machine cannot name its machines', async () => {
+    routes[fleetTeam] = () => ({ body: { team: teamView({ members: teamView().members.map((member) => member.name === 'bea' ? { ...member, machineId: 'm_gpubox' } : member) }), machinesProblem: 'The links file is busy.' } });
+    render(<UltrateamTeamView teamId={TEAM} workspace="team-b" machineId={HOST} />);
+    expect(await screen.findByRole('listitem', { name: 'bea' })).toBeTruthy();
+    await waitFor(() => expect(calls.some((call) => call.url === `/api/ultrateam/models?machineId=m_gpubox&through=${HOST}`)).toBe(true));
+    expect(calls.some((call) => call.url === '/api/ultrateam/models?machineId=m_gpubox')).toBe(false);
+    expect(await screen.findByText('The linked machines could not be read: The links file is busy.')).toBeTruthy();
+    fireEvent.mouseDown(within(screen.getByRole('listitem', { name: 'boss' })).getAllByRole('combobox')[2]);
+    expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['Studio PC', 'This machine']);
   });
 
   it('opens a member\'s chat on the machine that holds it, and says when it cannot be opened', async () => {

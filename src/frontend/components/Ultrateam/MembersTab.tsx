@@ -7,7 +7,7 @@ import {
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { UltrateamAction, UltrateamModelChoice, UltrateamView, UltrateamViewMember } from '@/shared/types/ultrateam';
-import { chatPath, openOnMachine, readModelChoices, type TeamMachine, type TeamPlace } from './api';
+import { chatPath, openOnMachine, readModelChoices, type ModelSource, type TeamMachine, type TeamPlace } from './api';
 
 /**
  * The Members tab (#1870, #1880, #1889): each member's AI, effort and machine, its last error, Replace and Retire.
@@ -23,8 +23,10 @@ export interface TeamMachines {
   place: TeamPlace;
   thisMachineId?: string;
   teamMachineName: string;
-  /** The other machines a member can move to. */
+  /** The other machines a member can move to, as the team's machine names them. */
   list: TeamMachine[];
+  /** The machines this FLUJO is linked to itself. */
+  linkedHere: string[];
 }
 
 export function memberStateColor(state: UltrateamViewMember['state']): 'success' | 'default' | 'info' | 'warning' | 'error' {
@@ -39,28 +41,34 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Whose AIs to read for a member's machine: the team's own machine, this machine (no id) or a linked machine. */
-function modelSource(machineId: string, teamMachineId: string | undefined, thisMachineId: string | undefined): string | undefined {
-  if (machineId === TEAM_MACHINE) return teamMachineId;
-  return machineId === thisMachineId ? undefined : machineId;
+/**
+ * Whose AIs to read for a member's machine: the team's own machine, this machine (no id), a machine linked here, or a
+ * machine only the team's machine reaches (read through it).
+ */
+export function modelSource(machineId: string, where: Pick<TeamMachines, 'place' | 'thisMachineId' | 'linkedHere'>): ModelSource {
+  const host = where.place.machineId;
+  if (machineId === TEAM_MACHINE) return host ? { machineId: host } : {};
+  if (machineId === where.thisMachineId) return {};
+  return host && !where.linkedHere.includes(machineId) ? { machineId, through: host } : { machineId };
 }
 
 /** The AIs of each machine, read once per machine while the tab is open. */
 function useModelChoices(machineIds: string[], where: TeamMachines): { choices: Record<string, UltrateamModelChoice[]>; problems: Record<string, string> } {
   const [state, setState] = useState<{ choices: Record<string, UltrateamModelChoice[]>; problems: Record<string, string> }>({ choices: {}, problems: {} });
   const wanted = useMemo(() => [...new Set(machineIds)].sort().join('|'), [machineIds]);
-  const teamMachineId = where.place.machineId;
+  const host = where.place.machineId;
   const { thisMachineId } = where;
+  const linkedHere = where.linkedHere.join('|');
   useEffect(() => {
     let cancelled = false;
     for (const machineId of wanted.split('|')) {
-      void readModelChoices(modelSource(machineId, teamMachineId, thisMachineId)).then(
+      void readModelChoices(modelSource(machineId, { place: { machineId: host }, thisMachineId, linkedHere: linkedHere.split('|') })).then(
         (models) => { if (!cancelled) setState((current) => ({ choices: { ...current.choices, [machineId]: models }, problems: { ...current.problems, [machineId]: '' } })); },
         (error) => { if (!cancelled) setState((current) => ({ ...current, problems: { ...current.problems, [machineId]: errorText(error) } })); },
       );
     }
     return () => { cancelled = true; };
-  }, [wanted, teamMachineId, thisMachineId]);
+  }, [wanted, host, thisMachineId, linkedHere]);
   return state;
 }
 

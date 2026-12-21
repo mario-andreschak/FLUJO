@@ -8,7 +8,7 @@ import type { TranslationKey } from '@/frontend/i18n/messages';
 import { useInterval } from '@/frontend/hooks/timing';
 import type { FleetMachineView } from '@/shared/types/fleet';
 import type { UltrateamAction, UltrateamEvent, UltrateamView } from '@/shared/types/ultrateam';
-import { actOnTeam, readAllEvents, readLinkedMachines, readTeam, type TeamPlace } from './api';
+import { actOnTeam, readAllEvents, readLinkedMachines, readTeam, type TeamMachine, type TeamPlace } from './api';
 import { BoardTab } from './BoardTab';
 import { GraphTab } from './GraphTab';
 import { MembersTab, type TeamMachines } from './MembersTab';
@@ -102,18 +102,25 @@ export interface UltrateamTeamViewProps {
   onChanged?: (team: UltrateamView) => void;
 }
 
-/** The machines as the team's own machine sees them: on a linked machine, this machine is one a member can move to. */
-function teamMachines(place: TeamPlace, fleet: { thisMachineId?: string; list: FleetMachineView[] }, thisMachine: string): TeamMachines {
+/**
+ * The machines as the team's own machine sees them (#1894): for a team on a linked machine, the machines that machine
+ * can place members on, named as it names them (this machine as this machine). Until it answers, only this machine.
+ */
+export function teamMachines(
+  place: TeamPlace, fleet: { thisMachineId?: string; list: FleetMachineView[] }, thisMachine: string, hostMachines?: TeamMachine[],
+): TeamMachines {
   const host = place.machineId;
-  if (!host) return { place, thisMachineId: fleet.thisMachineId, teamMachineName: thisMachine, list: fleet.list };
+  const linkedHere = fleet.list.map((machine) => machine.machineId);
+  if (!host) return { place, thisMachineId: fleet.thisMachineId, teamMachineName: thisMachine, list: fleet.list, linkedHere };
+  const here = fleet.thisMachineId ? [{ machineId: fleet.thisMachineId, name: thisMachine }] : [];
   return {
     place,
     thisMachineId: fleet.thisMachineId,
     teamMachineName: fleet.list.find((machine) => machine.machineId === host)?.name ?? host,
-    list: [
-      ...(fleet.thisMachineId ? [{ machineId: fleet.thisMachineId, name: thisMachine }] : []),
-      ...fleet.list.filter((machine) => machine.machineId !== host),
-    ],
+    list: (hostMachines ?? here)
+      .filter((machine) => machine.machineId !== host)
+      .map((machine) => machine.machineId === fleet.thisMachineId ? { machineId: machine.machineId, name: thisMachine } : machine),
+    linkedHere,
   };
 }
 
@@ -121,7 +128,7 @@ export function UltrateamTeamView({ teamId, workspace, machineId, initialTab = '
   const { t } = useI18n();
   const place = useMemo<TeamPlace>(() => ({ workspace, machineId }), [workspace, machineId]);
   const [tab, setTab] = useState<TabId>(initialTab);
-  const [team, setTeam] = useState<{ teamId: string; view: UltrateamView } | null>(null);
+  const [team, setTeam] = useState<{ teamId: string; view: UltrateamView; machines?: TeamMachine[]; machinesProblem?: string } | null>(null);
   const [readProblem, setReadProblem] = useState<string | null>(null);
   const [actionProblem, setActionProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -130,7 +137,7 @@ export function UltrateamTeamView({ teamId, workspace, machineId, initialTab = '
   const live = view?.status === 'working' || view?.status === 'paused';
 
   const load = useCallback(() => Promise.resolve().then(() => readTeam(teamId, place)).then(
-    (next) => { setTeam({ teamId, view: next }); setReadProblem(null); },
+    (next) => { setTeam({ teamId, view: next.team, machines: next.machines, machinesProblem: next.machinesProblem }); setReadProblem(null); },
     (error) => setReadProblem(errorText(error)),
   ), [teamId, place]);
   useEffect(() => { void load(); }, [load]);
@@ -144,7 +151,9 @@ export function UltrateamTeamView({ teamId, workspace, machineId, initialTab = '
     );
     return () => { cancelled = true; };
   }, []);
-  const machines = useMemo(() => teamMachines(place, fleet, t('ultrateam.member.thisMachine')), [place, fleet, t]);
+  const hostMachines = team?.teamId === teamId ? team.machines : undefined;
+  const machines = useMemo(() => teamMachines(place, fleet, t('ultrateam.member.thisMachine'), hostMachines), [place, fleet, t, hostMachines]);
+  const machinesProblem = fleet.problem ?? (machineId && team?.teamId === teamId ? team.machinesProblem ?? null : null);
   const history = useTeamHistory(teamId, place, live);
   const messages = messagesOf(history.events);
 
@@ -153,7 +162,7 @@ export function UltrateamTeamView({ teamId, workspace, machineId, initialTab = '
     setActionProblem(null);
     try {
       const next = await actOnTeam(teamId, action, place);
-      setTeam({ teamId, view: next });
+      setTeam((current) => ({ ...(current?.teamId === teamId ? current : {}), teamId, view: next }));
       onChanged?.(next);
       return true;
     } catch (error) {
@@ -192,7 +201,7 @@ export function UltrateamTeamView({ teamId, workspace, machineId, initialTab = '
             {TABS.map((entry) => <Tab key={entry.id} value={entry.id} label={t(entry.label)} id={`ultrateam-tab-${entry.id}`} aria-controls={`ultrateam-panel-${entry.id}`} />)}
           </Tabs>
           <Box role="tabpanel" id={`ultrateam-panel-${tab}`} aria-labelledby={`ultrateam-tab-${tab}`}>
-            {tab === 'members' && <MembersTab team={view} act={act} busy={busy} machines={machines} machinesProblem={fleet.problem} />}
+            {tab === 'members' && <MembersTab team={view} act={act} busy={busy} machines={machines} machinesProblem={machinesProblem} />}
             {tab === 'board' && <BoardTab team={view} />}
             {tab === 'messages' && <MessagesTab team={view} messages={messages} />}
             {tab === 'graph' && <GraphTab team={view} messages={messages} machines={machines.list} teamMachineName={machines.teamMachineName} />}
