@@ -331,9 +331,9 @@ otherwise `desktop`.
 All of them run in the browser of the person who owns this FLUJO (or as a
 linked machine's call with the scope the table above names). They answer
 `FleetProblem` bodies (`{error, problem}`) on failure, with the status from
-`errors.ts`. Writes (`POST`, `PATCH`, `DELETE`) need
-`Content-Type: application/json` (when a body is sent) and
-`X-Flujo-Owner-Action: 1`, like every other owner write; `DELETE` too.
+`errors.ts`. Every write (`POST`, `PATCH` and `DELETE`, also without a
+body) needs `Content-Type: application/json` and `X-Flujo-Owner-Action: 1`,
+like every other owner write.
 
 | Route | Answer |
 |---|---|
