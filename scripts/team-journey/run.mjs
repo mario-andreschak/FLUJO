@@ -161,9 +161,10 @@ export async function runTeamJourney({ baseUrl, viewport, out, log = console.log
   const stub = await startStubModel({ plan: planTeamCompletion });
   const evidence = path.join('team-journey', out);
   const report = { startedAt: new Date().toISOString(), baseUrl, viewport, stubModel: stub.url, stages: [], notes: {}, problems: [] };
-  const browser = await loadChromium();
+  let browser;
   let failed = false;
   try {
+    browser = await loadChromium();
     const context = await browser.newContext({ viewport, locale: 'en-US' });
     await context.addInitScript(() => { try { localStorage.setItem('flujo.locale', 'en'); } catch { /* storage blocked */ } });
     const page = await context.newPage();
@@ -187,8 +188,11 @@ export async function runTeamJourney({ baseUrl, viewport, out, log = console.log
         break;
       }
     }
+  } catch (error) {
+    failed = true;
+    report.problems.push(`The browser did not start: ${error.message.split('\n')[0]}`);
   } finally {
-    await browser.close();
+    await browser?.close();
     report.stubCalls = stub.events.map(({ kind, offeredTools, calledTools, answered }) => ({ kind, offeredTools, calledTools, answered }));
     await stub.close();
     const target = path.join(EVIDENCE_DIR, evidence, 'report.json');
