@@ -268,36 +268,42 @@ async function main() {
   const modules = { ...(await fixtures('fleetFixture.ts')), ...(await fixtures('fleetRoutes.ts')) };
   await mkdir(out, { recursive: true });
   const browser = await loadChromium();
+  const shoot = async (scene, attempt) => {
+    const fixture = modules.fleetFixture();
+    const mock = modules.createFleetMock(fixture, scene.options ?? {});
+    const theme = scene.theme ?? options.theme ?? 'dark';
+    const viewport = scene.viewport ?? DESKTOP;
+    const phone = viewport === PHONE;
+    const context = await browser.newContext({ viewport, locale: 'en-US', deviceScaleFactor: phone ? 3 : 1, colorScheme: theme, isMobile: phone, hasTouch: phone });
+    await context.addInitScript(fakeFleetStream);
+    await answerRoutes(context, mock, theme);
+    const page = await context.newPage();
+    await closeSharingNoticeWhenShown(page);
+    try {
+      await gotoWithRetry(page, routeUrl(base, '/fleet'), log);
+      await settle(page, log);
+      await page.getByRole('heading', { name: 'Fleet', exact: true }).waitFor({ timeout: WAIT });
+      await scene.run(page, fixture, modules);
+      await page.mouse.move(viewport.width / 2, 56);
+      const file = path.join(out, `${scene.name}.png`);
+      await page.screenshot({ path: file });
+      log(`saved ${file}`);
+      return true;
+    } catch (error) {
+      const file = path.join(out, `${scene.name}.failed.png`);
+      await page.screenshot({ path: file }).catch(() => undefined);
+      console.error(`! ${scene.name} (try ${attempt}): ${error.message.split('\n')[0]} (see ${file})`);
+      return false;
+    } finally {
+      await context.close();
+    }
+  };
   let failed = 0;
   try {
     for (const scene of SCENES) {
       if (only && !only.has(scene.name)) continue;
-      const fixture = modules.fleetFixture();
-      const mock = modules.createFleetMock(fixture, scene.options ?? {});
-      const theme = scene.theme ?? options.theme ?? 'dark';
-      const viewport = scene.viewport ?? DESKTOP;
-      const context = await browser.newContext({ viewport, locale: 'en-US', deviceScaleFactor: viewport === PHONE ? 3 : 1, colorScheme: theme, isMobile: viewport === PHONE, hasTouch: viewport === PHONE });
-      await context.addInitScript(fakeFleetStream);
-      await answerRoutes(context, mock, theme);
-      const page = await context.newPage();
-      await closeSharingNoticeWhenShown(page);
-      try {
-        await gotoWithRetry(page, routeUrl(base, '/fleet'), log);
-        await settle(page, log);
-        await page.getByRole('heading', { name: 'Fleet', exact: true }).waitFor({ timeout: WAIT });
-        await scene.run(page, fixture, modules);
-        await page.mouse.move(viewport.width / 2, 56);
-        const file = path.join(out, `${scene.name}.png`);
-        await page.screenshot({ path: file });
-        log(`saved ${file}`);
-      } catch (error) {
-        failed += 1;
-        const file = path.join(out, `${scene.name}.failed.png`);
-        await page.screenshot({ path: file }).catch(() => undefined);
-        console.error(`! ${scene.name}: ${error.message.split('\n')[0]} (see ${file})`);
-      } finally {
-        await context.close();
-      }
+      // A dev instance restarts itself when it grows, and the page then compiles again: one more try covers that.
+      if (!(await shoot(scene, 1)) && !(await shoot(scene, 2))) failed += 1;
     }
   } finally {
     await browser.close();

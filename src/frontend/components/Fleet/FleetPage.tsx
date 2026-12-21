@@ -2,7 +2,7 @@
 
 import React, { useCallback, useMemo, useState } from 'react';
 import {
-  Box, Button, CircularProgress, Divider, Drawer, Paper, Snackbar, Stack, Typography, useMediaQuery,
+  Box, Button, CircularProgress, Divider, Drawer, IconButton, Paper, Snackbar, Stack, Tooltip, Typography, useMediaQuery,
 } from '@mui/material';
 import { alpha, keyframes, useTheme } from '@mui/material/styles';
 import AddRounded from '@mui/icons-material/AddRounded';
@@ -106,11 +106,19 @@ export default function FleetPage() {
   })();
 
   const headerActions = (
-    <Stack direction="row" spacing={1} sx={{ width: { xs: '100%', sm: 'auto' } }}>
-      <Button variant="outlined" color="inherit" startIcon={<KeyRounded />} onClick={() => setAccountsOpen(true)} sx={{ minHeight: 44, flex: { xs: 1, sm: 'none' } }}>
-        {t('fleet.page.accounts')}
-      </Button>
-      <Button variant="contained" startIcon={<AddRounded />} onClick={() => setAddMode('invite')} sx={{ minHeight: 44, flex: { xs: 1, sm: 'none' }, fontWeight: 750 }}>
+    <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+      {phone ? (
+        <Tooltip title={t('fleet.page.accounts')}>
+          <IconButton aria-label={t('fleet.page.accounts')} onClick={() => setAccountsOpen(true)} sx={{ width: 44, height: 44, border: 1, borderColor: 'divider' }}>
+            <KeyRounded />
+          </IconButton>
+        </Tooltip>
+      ) : (
+        <Button variant="outlined" color="inherit" startIcon={<KeyRounded />} onClick={() => setAccountsOpen(true)} sx={{ minHeight: 44 }}>
+          {t('fleet.page.accounts')}
+        </Button>
+      )}
+      <Button variant="contained" startIcon={<AddRounded />} onClick={() => setAddMode('invite')} sx={{ minHeight: 44, fontWeight: 750, whiteSpace: 'nowrap' }}>
         {t('fleet.page.addMachine')}
       </Button>
     </Stack>
