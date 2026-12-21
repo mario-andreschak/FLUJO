@@ -427,6 +427,172 @@ describe('ChatHistory', () => {
     }
   });
 
+  it('shows stopped helpers as Stopped (not Error) and separates Stopped from Error in the status filter (#1760)', () => {
+    const conversations: ConversationListItem[] = [
+      {
+        id: 'stopped-helper',
+        title: 'slow one',
+        flowId: 'helper-1',
+        status: 'error',
+        recovery: {
+          version: 1,
+          runId: 'run-stop',
+          attemptId: 'attempt-stop',
+          attempt: 1,
+          classification: 'cancelled',
+          startedAt: 1,
+          updatedAt: 10,
+          failure: {
+            category: 'user_cancelled',
+            message: 'Execution was cancelled by the user.',
+            retryable: false,
+          },
+        },
+        createdAt: 10,
+        updatedAt: 10,
+      },
+      {
+        id: 'failed-helper',
+        title: 'broken helper',
+        flowId: 'helper-2',
+        status: 'error',
+        recovery: {
+          version: 1,
+          runId: 'run-fail',
+          attemptId: 'attempt-fail',
+          attempt: 1,
+          classification: 'permanent_failure',
+          startedAt: 1,
+          updatedAt: 9,
+          failure: {
+            category: 'provider_failure',
+            message: 'Provider 500',
+            retryable: false,
+          },
+        },
+        createdAt: 9,
+        updatedAt: 9,
+      },
+    ];
+
+    render(<ChatHistory {...pinProps} conversations={conversations} />);
+
+    const stoppedRow = screen.getByRole('button', { name: /slow one/ });
+    expect(stoppedRow.getAttribute('aria-label')).toContain('Stopped');
+    expect(stoppedRow.getAttribute('aria-label')).not.toContain('Error');
+
+    const failedRow = screen.getByRole('button', { name: /broken helper/ });
+    expect(failedRow.getAttribute('aria-label')).toContain('Error');
+
+    fireEvent.click(screen.getByRole('button', { name: /Filters and grouping/ }));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Filter by status' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Stopped' }));
+    expect(rowIds(screen.getByRole('list', { name: 'Conversations' }))).toEqual(['stopped-helper']);
+
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Filter by status' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Error' }));
+    expect(rowIds(screen.getByRole('list', { name: 'Conversations' }))).toEqual(['failed-helper']);
+  });
+
+  it('keeps the Conversations heading single-line and lets header actions wrap cleanly when narrow (#1759)', () => {
+    render(
+      <ThemeProvider theme={createTheme()}>
+        <ChatHistory
+          conversations={[
+            {
+              id: 'conv-1',
+              title: 'First chat',
+              flowId: null,
+              createdAt: 1,
+              updatedAt: 1,
+              status: 'completed',
+              source: 'chat',
+            },
+          ]}
+          totalConversations={3}
+          currentConversationId="conv-1"
+          onSelectConversation={jest.fn()}
+          onDeleteConversation={jest.fn()}
+          onBulkDelete={jest.fn(async () => undefined)}
+          onNewConversation={jest.fn()}
+          onQuickChat={jest.fn()}
+          onCollapse={jest.fn()}
+        />
+      </ThemeProvider>,
+    );
+
+    const heading = screen.getByText('Conversations');
+    expect(heading).toHaveAttribute('title', 'AGENT RUNS');
+    expect(getComputedStyle(heading).whiteSpace).toBe('nowrap');
+
+    const newButton = screen.getByRole('button', { name: 'New' });
+    const actionsGroup = newButton.parentElement!;
+    const header = actionsGroup.parentElement!;
+    const titleGroup = header.firstElementChild as HTMLElement;
+
+    expect(getComputedStyle(header).flexWrap).toBe('wrap');
+    expect(titleGroup).toContainElement(heading);
+    expect(titleGroup).not.toContainElement(newButton);
+    expect(actionsGroup).toContainElement(newButton);
+    expect(getComputedStyle(titleGroup).flexShrink).toBe('0');
+  });
+
+  it('lets clicks pass through conversation list tooltips so a hovered row never blocks the row below (#1852)', async () => {
+    jest.useFakeTimers();
+    try {
+      render(
+        <ThemeProvider theme={createTheme()}>
+          <ChatHistory
+            conversations={[
+              {
+                id: 'conv-b', title: 'Approval journey B', flowId: 'flow-a',
+                createdAt: 2, updatedAt: 2, status: 'completed', source: 'chat',
+                sessionKey: 'worker-1',
+              },
+              {
+                id: 'conv-a', title: 'Approval journey A', flowId: 'flow-a',
+                createdAt: 1, updatedAt: 1, status: 'completed', source: 'chat',
+              },
+            ]}
+            currentConversationId="conv-b"
+            onSelectConversation={jest.fn()}
+            onDeleteConversation={jest.fn()}
+            onBulkDelete={jest.fn(async () => undefined)}
+            onNewConversation={jest.fn()}
+            onQuickChat={jest.fn()}
+            onCollapse={jest.fn()}
+          />
+        </ThemeProvider>,
+      );
+
+      const targets = [
+        screen.getByText('Approval journey B'),
+        screen.getAllByText('User chat')[0],
+        screen.getByText('session: worker-1'),
+        screen.getAllByRole('button', { name: 'Pin conversation and children' })[0],
+        screen.getAllByRole('button', { name: 'Delete conversation' })[0],
+        screen.getByRole('button', { name: 'Hide conversation sidebar' }),
+        screen.getByRole('button', { name: 'Delete all conversations' }),
+        screen.getByRole('button', { name: /Quick Chat: your AI/ }),
+      ];
+
+      for (const target of targets) {
+        fireEvent.mouseOver(target);
+        await act(async () => {
+          jest.advanceTimersByTime(600);
+        });
+        const tooltip = screen.getByRole('tooltip');
+        expect(tooltip).not.toHaveClass('MuiTooltip-popperInteractive');
+        fireEvent.mouseLeave(target);
+        await act(async () => {
+          jest.advanceTimersByTime(300);
+        });
+      }
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('exposes the descriptive Quick Chat accessible name on the sidebar icon button (#1770)', () => {
     const onQuickChat = jest.fn();
     render(<ChatHistory {...pinProps} conversations={[]} onQuickChat={onQuickChat} />);

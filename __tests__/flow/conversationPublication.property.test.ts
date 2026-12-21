@@ -14,7 +14,7 @@
  * The model in docs/formal/ConversationWriteHealing.tla states the same healing
  * rules across processes and crashes.
  */
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { getAllocationReservationSnapshot } from '@/backend/execution/flow/allocationReservations';
 
 // The run memory ceiling is not under test here, and loading the real module

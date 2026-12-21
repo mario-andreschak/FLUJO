@@ -71,7 +71,9 @@ const REASONING_PARAMETERS = ['reasoning', 'include_reasoning'];
 /** True when the model's reasoning counts inside the output cap a request sends. */
 function thinksInsideOutputCap(model: Pick<Model, 'provider' | 'adapter' | 'name' | 'reasoningEffort' | 'thinkingLevel' | 'supportedParameters'>): boolean {
   const capabilities = getModelConfigurationCapabilities(model.provider, model.adapter, model.name);
-  return Boolean(model.reasoningEffort || model.thinkingLevel || capabilities.effortLevels?.length || capabilities.thinkingLevels?.length
+  const hasActiveEffort = Boolean(model.reasoningEffort && model.reasoningEffort !== 'off' && model.reasoningEffort !== 'none');
+  const hasNativeEffort = Boolean(capabilities.effortLevels?.length && !capabilities.customEffortConfig);
+  return Boolean(hasActiveEffort || model.thinkingLevel || hasNativeEffort || capabilities.thinkingLevels?.length
     || claudeTakesEffort(model.name) || isOpenAiReasoningModel(model.name)
     || model.supportedParameters?.some(parameter => REASONING_PARAMETERS.includes(parameter)));
 }

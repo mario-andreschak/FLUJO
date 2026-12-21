@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import YAML from 'yaml';
-import { isMainFullCheck, main, NIGHTLY_UTC, nightOf, planCatchUp, SCHEDULE_GRACE_MS, WORKFLOW } from './catch-up.mjs';
+import { isMainFullCheck, isReleaseFullCheck, main, NIGHTLY_UTC, nightOf, planCatchUp, SCHEDULE_GRACE_MS, WORKFLOW } from './catch-up.mjs';
 
 const at = (iso) => Date.parse(iso);
 const workflow = (file) => YAML.parse(readFileSync(new URL(`../../.github/workflows/${file}`, import.meta.url), 'utf8'));
@@ -14,9 +14,10 @@ const fullCheck = (fields) => ({ id: nextId++, path: `.github/workflows/${WORKFL
 const dec10Late = fullCheck({ event: 'schedule', created_at: '2026-12-10T16:56:37Z', conclusion: 'failure' });
 const dec11Afternoon = at('2026-12-11T14:00:00Z');
 
-test('the night begins at 02:23 UTC, the time of verify-full.yml\'s schedule, and the schedule gets an hour first', () => {
-  const [{ cron }] = workflow('verify-full.yml').on.schedule;
-  assert.equal(cron, `${NIGHTLY_UTC.minute} ${NIGHTLY_UTC.hour} * * *`, 'keep NIGHTLY_UTC in step with the schedule');
+test('the night begins at 02:23 UTC and a push starts its full check an hour later', () => {
+  assert.deepEqual(NIGHTLY_UTC, { hour: 2, minute: 23 });
+  assert.equal(workflow('verify-full.yml').on.schedule, undefined,
+    'GitHub ran the schedule late, on commits already checked (#1704); a push to main starts the night instead');
   assert.equal(SCHEDULE_GRACE_MS, 60 * 60_000);
   assert.equal(nightOf(dec11Afternoon), at('2026-12-11T02:23:00Z'));
   assert.equal(nightOf(at('2026-12-12T03:22:59Z')), at('2026-12-11T02:23:00Z'), 'within the hour of grace the night before still counts');
@@ -51,9 +52,10 @@ test('a full check running on main is never cancelled by a new start, a rerun of
   }
 });
 
-test('runs on a release tag or a pull-request branch, and cancelled runs, do not count as the night\'s full check', () => {
+test('runs on a pull-request branch, a release tag of an earlier night, and cancelled runs, do not count as the night\'s full check', () => {
   const others = [
-    fullCheck({ head_branch: 'v3.49.6', created_at: '2026-12-11T03:00:00Z' }),
+    fullCheck({ head_branch: 'v3.49.6', created_at: '2026-12-10T23:00:00Z' }),
+    fullCheck({ head_branch: 'v3.49.7', created_at: '2026-12-11T03:00:00Z', conclusion: 'cancelled' }),
     fullCheck({ head_branch: 'fix/1647-debugger-step-window', created_at: '2026-12-11T04:00:00Z' }),
     fullCheck({ path: '.github/workflows/scorecard-source.yml', created_at: '2026-12-11T04:00:00Z' }),
     fullCheck({ event: 'push', created_at: '2026-12-11T04:00:00Z' }),
@@ -62,7 +64,19 @@ test('runs on a release tag or a pull-request branch, and cancelled runs, do not
   assert.equal(planCatchUp({ runs: [...others, dec10Late], now: dec11Afternoon }).start, true);
   assert.equal(others.filter(isMainFullCheck).length, 1, 'only the cancelled run on main is a full check on main');
   const releaseRunning = fullCheck({ head_branch: 'v3.49.7', status: 'in_progress', conclusion: null, created_at: '2026-12-11T13:00:00Z' });
-  assert.equal(planCatchUp({ runs: [releaseRunning], now: dec11Afternoon }).start, true, 'a full check on a tag runs apart from main');
+  assert.equal(planCatchUp({ runs: [releaseRunning], now: dec11Afternoon }).start, false, 'a running full check on the night\'s release tag covers it');
+});
+
+test('the full check of the night\'s release tag is the night\'s full check, so the same code is not checked twice', () => {
+  for (const conclusion of ['success', 'failure']) {
+    const release = fullCheck({ head_branch: 'v3.50.3', created_at: '2026-12-11T09:00:00Z', conclusion });
+    const plan = planCatchUp({ runs: [release, dec10Late], now: dec11Afternoon });
+    assert.equal(plan.start, false, conclusion);
+    assert.match(plan.why, /The release v3\.50\.3 had its full check since 2026-12-11T02:23:00\.000Z/);
+  }
+  assert.equal(isReleaseFullCheck(fullCheck({ head_branch: 'v3.50.3' })), true);
+  assert.equal(isReleaseFullCheck(fullCheck({ head_branch: 'main' })), false);
+  assert.equal(isReleaseFullCheck(fullCheck({ head_branch: 'v3.50.3', path: '.github/workflows/verify.yml' })), false);
 });
 
 test('GitHub\'s own schedule gets an hour after 02:23 UTC before a push starts the full check', () => {
@@ -87,7 +101,7 @@ function github({ runs = [dec10Late], showAfter = 1, fail } = {}) {
     assert.equal(command, 'gh');
     calls.push(args.join(' '));
     if (fail) throw fail;
-    if (args[0] === 'api' && args[1] === `repos/o/r/actions/workflows/${WORKFLOW}/runs?branch=main&per_page=30`) {
+    if (args[0] === 'api' && args[1] === `repos/o/r/actions/workflows/${WORKFLOW}/runs?per_page=60`) {
       if (pending && pending.left-- <= 0) { list.unshift(pending.run); pending = null; }
       return JSON.stringify({ workflow_runs: list });
     }

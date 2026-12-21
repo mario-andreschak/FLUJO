@@ -11,7 +11,7 @@ import {
   reconcileInterruptedRecovery,
 } from './recoveryCheckpoint';
 import { coalesceLoad, noteRead, noteWrite } from './conversationStateCache';
-import { validateCompactionState } from './compaction/state';
+import { validateContextCheckpoints } from './context/checkpoint';
 import { validateResponsesSessions } from '@/backend/services/model/adapters/responsesSessionState';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { assertExecutionConversationAccess, assertExecutionStateAccess, isExecutionProtectedState } from '@/backend/execution/extensions';
@@ -126,13 +126,9 @@ async function loadFromDurableStorage(conversationId: string): Promise<SharedSta
         // Per-step durability lives in the append-only log; the snapshot is only
         // written at run boundaries. Fold in anything the snapshot missed.
         await recoverMessagesFromLog(state, reservation);
-        // Wire artifacts are derived metadata. Stale or cross-conversation records
-        // are ignored; they are never used to repair or replace canonical messages.
-        state.compactionState = validateCompactionState(
-          state.compactionState,
-          conversationId,
-          state.messages,
-        );
+        // Saves from before #1877 still hold the summary cache of the old trimming chain.
+        delete (state as { compactionState?: unknown }).compactionState;
+        state.contextCheckpoints = validateContextCheckpoints(state.contextCheckpoints, state.messages);
         // Issue #355: a persisted running record owned by a prior process did not
         // reach a terminal boundary. Reclassify it before any resume/control route
         // can accidentally treat it as live. Legacy states without owner metadata

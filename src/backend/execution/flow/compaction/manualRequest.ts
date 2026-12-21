@@ -1,28 +1,22 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ManualCompactionPreview } from '@/shared/types/contextCompaction';
-import { estimateTokens, RETAINED_USER_SHARE, splitHistoryForCompaction } from '../handlers/summarizingCompaction';
-import { requiredInstructionIds } from './standingInstructions';
-import type { WireSummaryArtifact } from './types';
-
-/** The budget compaction assumes when a model publishes no context window. */
-const DEFAULT_PREVIEW_INPUT_BUDGET = 96_000;
+import { toApiMessages } from '../buildNodeContext';
+import { resolveContextBudget } from '../context/budget';
+import type { ContextCheckpoint, ContextCheckpoints } from '../context/checkpoint';
+import { planForcedFold } from '../context/turnContext';
 
 /**
  * A person's explicit "/compact" for one conversation (#1225).
  *
- * FLUJO never rewrites the saved chat. A summary only changes what is sent to
- * the AI, and it is built right before a model call, where the exact view of
- * that step (node, model, tools) is known. So the request is a small marker:
- * the next model call summarizes even below the automatic threshold, and later
- * calls keep reusing that summary until the automatic threshold takes over.
+ * FLUJO never rewrites the saved chat. The request is a small marker: the
+ * next model call folds history into the conversation checkpoint even below
+ * the automatic threshold (#1877), and later calls send that checkpoint.
  */
 export interface ManualCompactionRequest {
   requestedAt: number;
   /** Set by the first model call after the request, whatever its outcome. */
   attemptedAt?: number;
 }
-
-export type ManualCompactionMode = 'force' | 'keep';
 
 export function isManualCompactionRequest(value: unknown): value is ManualCompactionRequest {
   if (!value || typeof value !== 'object') return false;
@@ -32,18 +26,9 @@ export function isManualCompactionRequest(value: unknown): value is ManualCompac
       || (typeof request.attemptedAt === 'number' && Number.isFinite(request.attemptedAt)));
 }
 
-/**
- * `force`: the first model call after the request summarizes now.
- * `keep`: later calls reuse the summary made since the request, pinned at its
- * boundary, so no new summarizer call runs below the automatic threshold.
- */
-export function manualCompactionMode(
-  request: unknown,
-  artifact?: Pick<WireSummaryArtifact, 'createdAt'>,
-): ManualCompactionMode | undefined {
-  if (!isManualCompactionRequest(request)) return undefined;
-  if (request.attemptedAt === undefined) return 'force';
-  return artifact && artifact.createdAt >= request.requestedAt ? 'keep' : undefined;
+/** True until a model call has tried the fold the request asked for. */
+export function isManualCompactionPending(request: unknown): request is ManualCompactionRequest {
+  return isManualCompactionRequest(request) && request.attemptedAt === undefined;
 }
 
 /** One forced attempt per request, so a request never lingers after it ran. */
@@ -54,21 +39,30 @@ export function markManualCompactionAttempted(
   return { requestedAt: request.requestedAt, attemptedAt: now };
 }
 
-/** What a summary right now would replace and keep, from the saved chat. */
+/** The checkpoint the next fold builds on: the newest one whose boundary is still in the chat. */
+function newestCheckpoint(messages: readonly FlujoChatMessage[], checkpoints: ContextCheckpoints | undefined): ContextCheckpoint | undefined {
+  const present = new Set(messages.map(message => message.id));
+  let newest: ContextCheckpoint | undefined;
+  for (const checkpoint of Object.values(checkpoints ?? {})) {
+    if (present.has(checkpoint.boundaryId) && (!newest || checkpoint.createdAt > newest.createdAt)) newest = checkpoint;
+  }
+  return newest;
+}
+
+/** What "/compact" folds at the next model call, worked out from the saved chat. */
 export function previewManualCompaction(
   messages: readonly FlujoChatMessage[],
-  keepTokens: number,
-  inputBudgetTokens = DEFAULT_PREVIEW_INPUT_BUDGET,
+  checkpoints: ContextCheckpoints | undefined,
+  contextWindow?: number,
 ): ManualCompactionPreview {
-  const visible = messages.filter(message => message.role !== 'system' && message.role !== 'developer');
-  const split = splitHistoryForCompaction([...messages], keepTokens);
+  const budget = resolveContextBudget({ id: 'compact-preview', contextWindow }, undefined, undefined);
+  const plan = planForcedFold(messages, newestCheckpoint(messages, checkpoints), budget);
+  const visible = (list: readonly FlujoChatMessage[]) => list.filter(message => message.role !== 'system' && message.role !== 'developer').length;
+  const window = budget.limits.find(limit => limit.name === 'model-window')!;
   return {
-    estimatedTokens: estimateTokens(visible),
-    keepTokens,
-    summarizedMessages: split.toSummarize.filter(message => message.role !== 'user').length,
-    keptRecentMessages: split.toKeep.filter(message => message.role !== 'system' && message.role !== 'developer').length,
-    keptEarlierUserMessages: split.protectedMessages.length,
-    standingInstructions: requiredInstructionIds(split.protectedMessages).size,
-    earlierUserMessagesFit: estimateTokens(split.protectedMessages) <= inputBudgetTokens * RETAINED_USER_SHARE,
+    estimatedTokens: Math.round(window.measure(toApiMessages([...messages]))),
+    summarizedMessages: visible(plan.folded),
+    keptRecentMessages: visible(plan.kept),
+    standingInstructions: plan.rules,
   };
 }

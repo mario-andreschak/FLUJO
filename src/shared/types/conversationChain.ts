@@ -8,12 +8,13 @@
  * and must never become a second, weaker conversation-read path.
  */
 
-/** Mirrors `SharedState['status']` without importing backend code. */
+/** Mirrors `SharedState['status']` plus the projected `'stopped'` state for user/workflow cancellations. */
 export type ConversationChainNodeStatus =
   | 'running'
   | 'awaiting_tool_approval'
   | 'paused_debug'
   | 'completed'
+  | 'stopped'
   | 'error'
   | 'capped';
 

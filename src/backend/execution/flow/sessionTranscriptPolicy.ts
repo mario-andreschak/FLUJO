@@ -9,12 +9,6 @@ import {
   estimateTokens,
   isCompactionSummary,
 } from './handlers/summarizingCompaction';
-import { digestProjectedMessages, digestProjectionIdentity } from './compaction/digest';
-import {
-  COMPACTION_POLICY_VERSION,
-  COMPACTION_PROJECTION_VERSION,
-  type CompactionProjectionIdentity,
-} from './compaction/types';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('backend/execution/flow/sessionTranscriptPolicy');
@@ -181,24 +175,9 @@ export async function prepareResumedSessionTranscript(input: {
     try {
       const modelId = await resolveSummaryModelId(state, input.childFlowId);
       if (!modelId) throw new Error('child flow has no bound Process model');
-      const projection: CompactionProjectionIdentity = {
-        conversationId: input.conversationId,
-        nodeId: input.nodeId,
-        view: 'full-history',
-        handoffPolicy: 'strip-v1',
-        version: COMPACTION_PROJECTION_VERSION,
-      };
-      const sourceDigest = digestProjectedMessages(original);
-      const projectionDigest = digestProjectionIdentity(projection);
       const compacted = await compactHistory(original, {
         keepTokens: lastTurnTokenBudget(original),
         nodeId: input.nodeId,
-        conversationId: input.conversationId,
-        projection,
-        sourceDigest,
-        projectionDigest,
-        policyVersion: COMPACTION_POLICY_VERSION,
-        modelId,
       }, {
         summarize: (messages, prompt) => ModelHandler.summarizeSessionHistory(
           modelId,
@@ -207,7 +186,7 @@ export async function prepareResumedSessionTranscript(input: {
           input.executionAuthority,
         ),
       });
-      if (compacted?.artifact.summaryText.trim()) {
+      if (compacted?.summaryText.trim()) {
         candidate = compacted.wireMessages;
         summarized = true;
       } else {

@@ -40,6 +40,14 @@ const everyCase = {
     command: 'sleep 120 & sleep 1; (cat /proc/$!/winpid 2>/dev/null || echo $!) > pid-sleep.tmp; mv pid-sleep.tmp pid-sleep',
     programs: ['sleep'],
   },
+  ...(!onWindows ? {
+    // Reproduces #1846 deterministically: a background child closes stdio on SIGTERM before exiting.
+    'bash: background program that closes output before leaving': {
+      shell: 'bash',
+      command: 'node -e "const fs=require(\'fs\');fs.writeFileSync(\'pid-late.tmp\',String(process.pid));fs.renameSync(\'pid-late.tmp\',\'pid-late\');process.on(\'SIGTERM\',()=>{try{fs.closeSync(1);fs.closeSync(2);}catch{}setTimeout(()=>process.exit(0),150);});setTimeout(()=>process.exit(0),180000);" & echo started',
+      programs: ['late'],
+    },
+  } : {}),
   ...(onWindows ? {
     'PowerShell: npm': { shell: 'powershell', command: 'npm run hold', programs: ['npm'] },
     'PowerShell: a program whose parent is gone': powershellParentIsGone,

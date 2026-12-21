@@ -208,7 +208,7 @@ const evidence = { issue: 1091, startedUtc: new Date().toISOString(),
   sourceSha256: {}, calls: [], cases: [], compactions: [],
   limits: ['Synthetic read-only receipts; no external tools or business effects are requested',
     nativeRounds ? 'Native compaction uses the owned production transport; vendor-internal inference wire is opaque'
-      : 'Projection rewrites are caller-supplied; this does not qualify provider-native compaction',
+      : 'Changed prefixes are caller-supplied, as a checkpoint fold makes them; this does not qualify provider-native compaction',
     'No Claude SDK, installed release, browser, endurance or full CI qualification'] };
 const save = () => fs.writeFile(report, redact(JSON.stringify(evidence, null, 2)), { mode: 0o600 });
 for (const file of ['scripts/codex-native-lifecycle-acceptance.mjs',
@@ -345,7 +345,7 @@ async function turn(scenario, messages, shouldResume) {
     row.session = session;
     assert.equal(row.text, receipt, 'Exact current Spanish/Unicode receipt');
     assert(session?.threadId, 'A successful native turn must publish session metadata');
-    assert.equal(session.threadId === previousThread, shouldResume, 'Native thread reuse/restart matches projection compatibility');
+    assert.equal(session.threadId === previousThread, shouldResume, 'Native thread reuse/restart follows whether the sent prefix is unchanged');
     assert.equal(hash(JSON.stringify(messages)), inputHash, 'Caller canonical input remains unchanged');
     previousThread = session.threadId;
     history = [...messages, ...result.transcript];
@@ -410,8 +410,8 @@ try {
         { role: 'user', content: 'Repite solo el JSON vigente exacto. Conserva negaciones y la corrección; no inventes el dato desconocido ni repitas operaciones completadas.' }], true);
       continue;
     }
-    // An unchanged native prefix resumes with its appended delta; then a caller
-    // projection rewrite restarts intentionally instead of reusing stale state.
+    // An unchanged native prefix resumes with its appended delta; then a changed
+    // prefix, as after a checkpoint fold (#1877), starts a fresh thread instead of reusing stale state.
     await turn(`resume-${round}`, [...history, { role: 'user', content: 'Repite solo el mismo recibo vigente.' }], true);
     await turn(`rewrite-${round}`, [{ role: 'system', content: system },
       { role: 'user', content: `Estado exacto protegido, proyección ${round}: recibo vigente ${receipt}. Solo lectura; permisos revocados.` },

@@ -37,6 +37,7 @@ import {
   ACTIVE_CONVERSATION_STATUSES,
   isActiveConversationStatus,
 } from '@/utils/shared/conversationActivity';
+import { resolveDisplayConversationStatus } from '@/utils/shared/conversationStatus';
 import {
   countDisplayableConversationSteps,
   extractLatestDisplayableMessage,
@@ -107,7 +108,13 @@ function resolveConversation(summary: ConversationSummary): ResolvedConversation
     live?.flowSnapshot?.name,
     live?.statisticsFlowName,
   );
-  let status = (live?.status ?? summary.status) as ConversationChainNodeStatus | undefined;
+  const rawStatus = live?.status ?? summary.status;
+  const recovery = live?.recovery ?? summary.recovery;
+  let status: ConversationChainNodeStatus | undefined = resolveDisplayConversationStatus({
+    status: rawStatus,
+    isCancelled: live?.isCancelled,
+    recovery,
+  });
   if (!live && status === 'running' && executionEventBus.currentSeq(summary.id) === 0) {
     status = 'error';
   }

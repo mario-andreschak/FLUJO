@@ -735,6 +735,24 @@ function rejectedParam(err: unknown, alreadyDropped: Set<Droppable>): Droppable 
 // Adapter
 // ---------------------------------------------------------------------------
 
+function responsesReasoningFields(
+  model: Pick<CompletionInput['model'], 'provider' | 'reasoningEffort' | 'reasoningEffortWire'>,
+  disableReasoningForRecovery?: boolean,
+): Record<string, unknown> {
+  if (disableReasoningForRecovery && model.provider === 'openrouter') {
+    return { reasoning: { enabled: false } };
+  }
+  const effort = typeof model.reasoningEffort === 'string' ? model.reasoningEffort.trim() : '';
+  if (!effort) return {};
+  const wire = model.reasoningEffortWire ?? 'reasoning_effort';
+  return {
+    ...(wire === 'reasoning_effort' || wire === 'both' ? { reasoning: { effort } } : {}),
+    ...(wire === 'chat_template_kwargs' || wire === 'both'
+      ? { chat_template_kwargs: { reasoning_effort: effort } }
+      : {}),
+  };
+}
+
 export class OpenAiResponsesAdapter implements CompletionAdapter {
   async createCompletion(assessmentInput: CompletionInput): Promise<CompletionResult> {
     assertReadOnlyAssessmentInput(assessmentInput);
@@ -798,9 +816,7 @@ export class OpenAiResponsesAdapter implements CompletionAdapter {
       ...(allTools.length ? { tools: allTools } : {}),
       ...(typeof maxTokens === 'number' ? { max_output_tokens: maxTokens } : {}),
       ...(omit.has('temperature') ? {} : { temperature }),
-      ...(assessmentInput.disableReasoningForRecovery && model.provider === 'openrouter'
-        ? { reasoning: { enabled: false } }
-        : model.reasoningEffort ? { reasoning: { effort: model.reasoningEffort } } : {}),
+      ...responsesReasoningFields(model, assessmentInput.disableReasoningForRecovery),
       // The point of this adapter: get the reasoning trace back so the next turn
       // of the loop doesn't re-derive it.
       ...(omit.has('include') ? {} : { include: ['reasoning.encrypted_content'] }),
@@ -933,9 +949,7 @@ export class OpenAiResponsesAdapter implements CompletionAdapter {
       ...(allTools.length ? { tools: allTools } : {}),
       ...(typeof maxTokens === 'number' ? { max_output_tokens: maxTokens } : {}),
       ...(omit.has('temperature') ? {} : { temperature }),
-      ...(disableReasoningForRecovery && model.provider === 'openrouter'
-        ? { reasoning: { enabled: false } }
-        : model.reasoningEffort ? { reasoning: { effort: model.reasoningEffort } } : {}),
+      ...responsesReasoningFields(model, disableReasoningForRecovery),
       ...(omit.has('include') ? {} : { include: ['reasoning.encrypted_content'] }),
       ...(omit.has('prompt_cache_key') || !promptCacheKey ? {} : { prompt_cache_key: promptCacheKey }),
     });

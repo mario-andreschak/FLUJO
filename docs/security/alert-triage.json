@@ -254,16 +254,6 @@
     },
     {
       "source": "code-scanning",
-      "number": 371,
-      "rule": "js/file-system-race",
-      "location": "scripts/compaction-recovery-acceptance.mjs",
-      "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It works in a throwaway folder it created itself; a race needs someone who can already write there.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
       "number": 372,
       "rule": "js/file-system-race",
       "location": "scripts/operations-acceptance/build-evidence.mjs",
@@ -474,33 +464,13 @@
     },
     {
       "source": "code-scanning",
-      "number": 394,
-      "rule": "js/http-to-file-access",
-      "location": "scripts/compaction-recovery-acceptance.mjs",
-      "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It saves a local test server's reply as a proof file in its own output folder.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 395,
-      "rule": "js/http-to-file-access",
-      "location": "scripts/compaction-recovery-acceptance.mjs",
-      "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It saves a local test server's reply as a proof file in its own output folder.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
       "number": 396,
       "rule": "js/http-to-file-access",
       "location": "scripts/compaction-semantic-acceptance.mjs",
-      "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It saves a local test server's reply as a proof file in its own output folder.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
+      "decision": "fixed-pending-scan",
+      "reason": "The script was removed for #1877: it measured the summary chain that turn checkpoints replaced. The alert closes once main is scanned without the file.",
+      "reviewed": "2026-12-21",
+      "revisitBy": "2027-01-20"
     },
     {
       "source": "code-scanning",

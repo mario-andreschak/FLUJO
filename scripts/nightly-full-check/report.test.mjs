@@ -212,9 +212,8 @@ test('a full check a push to main started is handed over while it still finishes
   assert.deepEqual(stuck.wrote(), []);
 });
 
-test('verify-full runs every night on main, and the report hears of every full check on main exactly once', () => {
+test('the report hears of every full check on main exactly once', () => {
   const full = YAML.parse(readFileSync(new URL('../../.github/workflows/verify-full.yml', import.meta.url), 'utf8'));
-  assert.ok(full.on.schedule?.length, 'verify-full.yml needs a schedule, so a broken journey shows up the next morning');
   const report = YAML.parse(readFileSync(new URL('../../.github/workflows/nightly-full-check-report.yml', import.meta.url), 'utf8'));
   assert.deepEqual(report.on.workflow_run.workflows, [full.name]);
   assert.deepEqual(Object.keys(report.on.workflow_dispatch.inputs), ['run_id', 'run_attempt'], 'nightly-report in verify-full.yml starts it with these');

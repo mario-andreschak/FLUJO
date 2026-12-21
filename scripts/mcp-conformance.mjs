@@ -8,8 +8,8 @@
  *
  * The tool is the publisher's own npm package, pinned in devDependencies
  * (@modelcontextprotocol/conformance, MIT); its client scenarios run in
- * __tests__/mcp/mcpClientConformance.test.ts. Only its pre-release line has the
- * 2026-07-28 scenarios. Results go to a folder outside the repository.
+ * __tests__/mcp/mcpClientConformance.test.ts. Since 0.2.0 it tests the
+ * 2026-07-28 revision by default. Results go to a folder outside the repository.
  * The exit code is non-zero when any scenario failed.
  */
 import { spawn } from 'node:child_process';

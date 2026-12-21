@@ -394,6 +394,67 @@ describe('Talk conversation Agent switch terminology', () => {
     expect(approvalBox()).not.toBeChecked();
   });
 
+  it('shows the stopped banner rather than an error banner when opening a stopped helper chat (#1760)', async () => {
+    const cancelledRecovery = {
+      version: 1 as const,
+      runId: 'run-stop',
+      attemptId: 'attempt-stop',
+      attempt: 1,
+      classification: 'cancelled' as const,
+      startedAt: 1,
+      updatedAt: 20,
+      failure: {
+        category: 'user_cancelled' as const,
+        message: 'Execution was cancelled by the user.',
+        retryable: false,
+      },
+    };
+    const stoppedHelper = {
+      ...detailedConversation,
+      title: 'slow one',
+      status: 'error' as const,
+      recovery: cancelledRecovery,
+    };
+    mockListConversations.mockResolvedValue([{ ...conversationSummary, title: 'slow one', status: 'error', recovery: cancelledRecovery }]);
+    mockGetConversation.mockResolvedValue(stoppedHelper);
+
+    render(<Chat />);
+
+    expect(await screen.findByText(translate('en', 'chat.page.stopped'))).toBeInTheDocument();
+    expect(screen.queryByText(translate('en', 'chat.page.endedError'))).not.toBeInTheDocument();
+  });
+
+  it('still shows the error banner when opening a helper chat that genuinely failed (#1760)', async () => {
+    const failedRecovery = {
+      version: 1 as const,
+      runId: 'run-fail',
+      attemptId: 'attempt-fail',
+      attempt: 1,
+      classification: 'permanent_failure' as const,
+      startedAt: 1,
+      updatedAt: 21,
+      failure: {
+        category: 'provider_failure' as const,
+        message: 'Provider returned 500',
+        retryable: false,
+      },
+    };
+    const failedHelper = {
+      ...detailedConversation,
+      title: 'broken helper',
+      status: 'error' as const,
+      recovery: failedRecovery,
+      lastError: { message: 'Provider returned 500', errorClass: 'provider' as const },
+    };
+    mockListConversations.mockResolvedValue([{ ...conversationSummary, title: 'broken helper', status: 'error', recovery: failedRecovery }]);
+    mockGetConversation.mockResolvedValue(failedHelper);
+
+    render(<Chat />);
+
+    expect(await screen.findByText('Provider returned 500')).toBeInTheDocument();
+    expect(screen.queryByText(translate('en', 'chat.page.stopped'))).not.toBeInTheDocument();
+  });
+
   it('keeps the tool approval box quietly when the save works (#1284)', async () => {
     render(<Chat />);
     // Toggle after the conversation has loaded, as a person would.

@@ -10,10 +10,10 @@
 name: verify-full
 
 on:
-  # Every night on main, so a change that breaks a journey or the scripted pilot shows up the next
-  # morning instead of at the release tag (#1640). nightly-full-check-report.yml files the result.
-  schedule:
-    - cron: '23 2 * * *'
+  # Once a night on main, so a change that breaks a journey or the scripted pilot shows up the next
+  # morning instead of at the release tag (#1640). The first push to main after 03:23 UTC starts it
+  # (scripts/nightly-full-check/catch-up.mjs), unless that day's release tag already had one: a night
+  # without a push has nothing new to check. nightly-full-check-report.yml files the result.
   workflow_dispatch:
     inputs:
       persona_memory_profile:
@@ -630,12 +630,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
           build-mode: none
           queries: security-extended
-      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}
           upload: always
@@ -834,7 +834,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: ${{ fromJSON(startsWith(github.ref, 'refs/tags/v') && '["macos-latest","windows-latest"]' || '["windows-latest"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -866,7 +866,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: ${{ fromJSON(startsWith(github.ref, 'refs/tags/v') && '["macos-latest","windows-latest"]' || '["windows-latest"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -892,7 +892,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: ${{ fromJSON(startsWith(github.ref, 'refs/tags/v') && '["macos-latest","windows-latest"]' || '["windows-latest"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -936,7 +936,7 @@ jobs:
       - name: Prove the system key against the real keyring and its fallbacks
         run: node scripts/check-system-key-store.mjs
 
-  # Follows docs/contributing/README.md word for word on Linux and macOS: a
+  # Follows docs/contributing/README.md word for word on Linux and, for a release tag, macOS: a
   # fresh clone of this commit, the install, the first checks, the throwaway
   # app (it must answer, then stop on Ctrl+C) and the checks before a pull
   # request, including the type check. The commands come from the guide
@@ -948,7 +948,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(startsWith(github.ref, 'refs/tags/v') && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

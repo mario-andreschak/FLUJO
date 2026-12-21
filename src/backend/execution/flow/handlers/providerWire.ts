@@ -127,8 +127,7 @@ export async function prepareProviderWire(
     : messagesWithMaterializedMedia;
   const projectedSourceIndexes: Array<number | undefined> = [];
   const routeAdapter = resolveModelAdapter(model.provider, model.adapter);
-  const projectedMessages = toApiMessages(wireInputMessages,
-    routeAdapter === 'gemini' || (routeAdapter === 'anthropic' && 'anthropicCompaction'), projectedSourceIndexes);
+  const projectedMessages = toApiMessages(wireInputMessages, routeAdapter === 'gemini', projectedSourceIndexes);
   // Antigravity CLI rejects unsupported attachments explicitly in its preflight.
   // Filtering them here would turn an image request into text before that
   // check and allow a response from a model that never received the image.
@@ -156,10 +155,7 @@ export async function prepareProviderWire(
   //   1. scopeMessagesForInput (latest-message mode, settled conversation)
   //   2. stripHandoffPlumbing (handoff prose → plain assistant turn)
   //   3. SubflowNode framed-result push
-  // A compaction request summarizes every message it is given, a final reply
-  // included (#1091): the summary replaces exactly those messages on the wire.
-  const nativeCompaction = Boolean(opts?.nativeCompaction);
-  if (requiresUserLastMessage(model) && !nativeCompaction) {
+  if (requiresUserLastMessage(model)) {
     while (apiMessages.length > 0 && apiMessages[apiMessages.length - 1].role === 'assistant') {
       apiMessages = apiMessages.slice(0, -1);
       apiSourceIds = apiSourceIds.slice(0, -1);
@@ -184,7 +180,7 @@ export async function prepareProviderWire(
   const antigravityMayResume = routeAdapter === 'antigravity-cli' && Boolean(opts?.sessionResume && opts.antigravityMayResume);
   const claudeMayResume = routeAdapter === 'claude-cli' && Boolean(opts?.sessionResume && opts.claudeMayResume);
   const cliMayResume = Boolean(codexMayResume || antigravityMayResume || claudeMayResume);
-  if (routineHistoryAging && !cliMayResume && !nativeCompaction && !opts?.executionExtensionContext && couldCompact(apiMessages, { keepRecentMessages })) {
+  if (routineHistoryAging && !cliMayResume && !opts?.executionExtensionContext && couldCompact(apiMessages, { keepRecentMessages })) {
     const beforeLosslessRefit = apiMessages;
     const compactedMessages = compactForWire(apiMessages, {
       keepRecentMessages,
@@ -344,7 +340,7 @@ export async function prepareProviderWire(
   // turn, which `agy` silently truncates when oversized — dropping the tail
   // where the user's latest message sits. Bound non-resuming dispatches to a
   // safe single-prompt budget while keeping every user turn and resource URI.
-  if (routeAdapter === 'antigravity-cli' && !antigravityMayResume && !nativeCompaction) {
+  if (routeAdapter === 'antigravity-cli' && !antigravityMayResume) {
     let antigravityRefit = refitAntigravityMessagesForInputLimit(apiMessages, {
       resourceMarkers: opts?.runResourceMarkers,
       keepRecentMessages,
@@ -491,13 +487,11 @@ export async function prepareProviderWire(
     if (estimatedInputTokens > inputBudget) {
       // A constrained private run cannot introduce resource tools or persist
       // model content while recovering from an oversized provider request.
-      // A shortened copy would make a native summary miss what it replaces.
-      if (opts?.executionExtensionContext || nativeCompaction) {
+      if (opts?.executionExtensionContext) {
         return {
           success: false,
-          error: createModelError('context_budget_exceeded', nativeCompaction
-            ? "The history is too long for one native summary request; FLUJO's own summary takes over."
-            : "The private execution request exceeds the model's context budget.", modelId),
+          error: createModelError('context_budget_exceeded',
+            "The private execution request exceeds the model's context budget.", modelId),
         };
       }
       let budgetMarkers = opts?.runResourceMarkers;

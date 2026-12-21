@@ -377,7 +377,6 @@ export function estimateFlujoSystemPromptContext(flow: FlowGraphLike | null | un
   const subflows = targets.filter((target) => target.type === 'subflow');
   const callNames = [...buildSubflowToolNameMap(subflows).values()];
   const mcpNodes = attachedNodes(flow, node, 'mcp');
-  const resourceNodes = attachedNodes(flow, node, 'resource');
   const serverTools = boundServerTools(mcpNodes);
   const ownTools = [
     ...callNames,
@@ -386,7 +385,8 @@ export function estimateFlujoSystemPromptContext(flow: FlowGraphLike | null | un
       ? ['subflow_task_get', 'subflow_task_cancel', 'subflow_list', 'subflow_send_message', 'subflow_wait']
       : []),
     ...(properties.allowQuestion === true ? ['question'] : []),
-    ...(mcpNodes.length > 0 || resourceNodes.length > 0 ? ['read_resource'] : []),
+    // A saved chat stores run resources from its first fold on, so its step offers read_resource from turn 1.
+    ...(properties.terminalRouting === 'tool-free' ? [] : ['read_resource']),
     // `auto` depends on the tools a server lists at run time, so only explicit settings show here.
     ...(mcpNodes.length > 0 && properties.toolLoading === 'on-demand' ? ['search_tools'] : []),
     ...(mcpNodes.length > 0 && properties.codeMode === 'on' ? ['run_tool_script'] : []),

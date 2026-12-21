@@ -41,6 +41,7 @@ import { buildSubflowCommunicationTools } from '../subflowCommunication';
 import { flowService } from '@/backend/services/flow/index';
 import { modelService } from '@/backend/services/model';
 import { replaceResponsesSession } from '@/backend/services/model/adapters/responsesSessionState';
+import { getModelConfigurationCapabilities } from '@/shared/types/model/provider';
 import { admissionModelIds, admitCatalogModel, assertCatalogAdmissionCurrent, assertModelCatalogLeaseOwned, withModelCatalogLease, type ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
 import { isOwnerCredentialBoundModel, validateOwnerCredentialBinding } from '@/shared/types/model';
 import { FlowNode } from '@/shared/types/flow';
@@ -443,6 +444,23 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     };
     // A policy is recorded by the members it actually tries, which are not known yet.
     if (!admission.model.fallbackPolicy) recordModelUsed(boundModel);
+    const nodeReasoningEffort = typeof node_params?.properties?.reasoningEffort === 'string'
+      ? node_params.properties.reasoningEffort.trim()
+      : '';
+    if (nodeReasoningEffort && !admission.model.fallbackPolicy) {
+      const caps = getModelConfigurationCapabilities(
+        admission.model.provider,
+        admission.model.adapter,
+        admission.model.name,
+        admission.model.reasoningEffortOptions,
+      );
+      if (!caps.effortLevels?.includes(nodeReasoningEffort)) {
+        const allowed = caps.effortLevels?.length ? ` (allowed: ${caps.effortLevels.join(', ')})` : '';
+        throw new Error(
+          `Process node "${node_params?.label || nodeId || 'Process'}" sets reasoningEffort "${nodeReasoningEffort}", which is not supported by model "${admission.model.displayName || admission.model.name}"${allowed}.`,
+        );
+      }
+    }
     const excludeModelPrompt = node_params?.properties?.excludeModelPrompt || false;
     const excludeStartNodePrompt = node_params?.properties?.excludeStartNodePrompt || false;
     const excludeSystemPrompt = node_params?.properties?.excludeSystemPrompt || false;
@@ -903,8 +921,11 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     const hasNativeResources = availableTools.some(
       (t) => t.name === LIST_MCP_RESOURCES_TOOL_NAME,
     );
-    const armsReadResourceAtPrep = !executionExtensionContext && (
-      hasMcpTools || hasWriteResource || hasResourceNodes || hasNativeResources
+    // A saved conversation stores run resources whatever its tools: the context
+    // fold archives folded turns and an oversized message is stored whole (#1877).
+    const savedConversation = Boolean(sharedState.conversationId) && !sharedState.ephemeral;
+    const armsReadResourceAtPrep = !executionExtensionContext && terminalRouting !== 'tool-free' && (
+      hasMcpTools || hasWriteResource || hasResourceNodes || hasNativeResources || savedConversation
     );
     const offersReadResource = armsReadResourceAtPrep || (
       !executionExtensionContext && (sharedState.armedSyntheticTools ?? []).includes(READ_RESOURCE_TOOL_NAME)
@@ -1228,9 +1249,9 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     //
     // Instead: decide from conditions known AT PREP TIME, before any URI exists —
     // does this step have MCP tools (whose results can be captured/compacted into
-    // a URI), a write_resource tool, wired resource nodes, or native resources?
-    // Resource-free, tool-free steps still get a byte-identical tool set to
-    // before, which is what the original gate was protecting.
+    // a URI), a write_resource tool, wired resource nodes, native resources, or a
+    // saved conversation (whose context fold stores an archive, #1877)? Only a
+    // run that can store nothing keeps a tool set without these two tools.
     const wireForScan = prepResult.wireMessages ?? wireBase;
     // Retained for conversations RESUMED from before this change, whose history
     // already carries a URI but whose step might not match the conditions below.
@@ -1246,8 +1267,8 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
         part => part.resourceUri?.startsWith(RUN_RESOURCE_SCHEME) && !part.localPath,
       ) ?? false;
     });
-    const shouldArmReadResource =
-      armsReadResourceAtPrep || (!executionExtensionContext && historyHasRunResourceUri);
+    const shouldArmReadResource = armsReadResourceAtPrep
+      || (!executionExtensionContext && terminalRouting !== 'tool-free' && historyHasRunResourceUri);
 
     // Sticky arming: a synthetic tool offered once on this conversation keeps
     // being offered. Guards the reverse flip — e.g. a server's resource listing
@@ -1272,9 +1293,8 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     }
     if (armed.has(LIST_MCP_RESOURCES_TOOL_NAME) &&
         !availableTools.some((t) => t.name === LIST_MCP_RESOURCES_TOOL_NAME)) {
-      // Rebuilt from configuration only (no re-probe), so the bytes match the
-      // definition emitted on the turn that armed it.
-      log.info('Re-arming list_mcp_resources from sticky state (probe unavailable this turn)');
+      // Built from configuration only (no probe), so the bytes match the
+      // definition a successful resource probe emits on a later turn.
       availableTools.push(buildListMCPResourcesTool(mcpNodes));
     }
 
@@ -1510,7 +1530,13 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
             // lets the adapter apply its own default when both are unset.
             maxTokens: node_params?.properties?.maxTokens,
             temperatureOverride: prepResult.temperatureOverride,
-            modelOverrides: prepResult.modelOverrides,
+            modelOverrides: (() => {
+              const nodeEffort = typeof node_params?.properties?.reasoningEffort === 'string'
+                ? node_params.properties.reasoningEffort.trim()
+                : '';
+              if (!nodeEffort) return prepResult.modelOverrides;
+              return { reasoningEffort: nodeEffort, ...(prepResult.modelOverrides ?? {}) };
+            })(),
             // Thread the existing Process-node summarizing-compaction settings;
             // ModelHandler previously resolved them with `undefined` (#356).
             compactionMode: node_params?.properties?.compactionMode,

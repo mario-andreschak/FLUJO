@@ -2,7 +2,7 @@ import OpenAI from 'openai';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import type { ModelInputSnapshot, ModelInputProvenanceEntry } from './types';
 import { mediaDataUrl, type ModelMediaPart } from '@/shared/types/model/media';
-import { requireFunctionToolCalls, type ModelProviderMetadata } from '@/shared/types/openai';
+import { requireFunctionToolCalls } from '@/shared/types/openai';
 import { propertyOf } from '@/shared/utils/records';
 import { latestClock, withClock } from './messageClock';
 import { toolResultModelText } from '@/shared/toolResultModelText';
@@ -500,8 +500,7 @@ function modelTextOfToolMessage(message: FlujoChatMessage, saved: string): strin
  */
 export function toApiMessages(
   messages: FlujoChatMessage[],
-  /** true keeps all provider metadata; a key keeps only that kind (a signed Anthropic summary, #1091). */
-  preserveProviderMetadata: boolean | keyof ModelProviderMetadata = false,
+  preserveProviderMetadata = false,
   sourceMessageIndexes?: Array<number | undefined>,
 ): OpenAI.ChatCompletionMessageParam[] {
   const out: OpenAI.ChatCompletionMessageParam[] = [];
@@ -529,10 +528,7 @@ export function toApiMessages(
     const message = stripped[index];
     const sourceIndex = strippedIndexes?.[index];
     const { id, timestamp, disabled, processNodeId, depth, usage, usageNotReported, discardedUsage, contextUsage, cutOff, noAnswer, injected, flujoNotice, agentMessage, triggerEvent, goalTurn, media, providerMetadata, clock, afterCutOff, refusedHandoff, ...wire } = message;
-    const kept = preserveProviderMetadata === true ? providerMetadata
-      : preserveProviderMetadata && providerMetadata?.[preserveProviderMetadata]
-        ? { [preserveProviderMetadata]: providerMetadata[preserveProviderMetadata] } : undefined;
-    const rest = kept ? { ...wire, providerMetadata: kept } : wire;
+    const rest = preserveProviderMetadata && providerMetadata ? { ...wire, providerMetadata } : wire;
     if (rest.role === 'user' && (clock || afterCutOff)) rest.content = withClock(rest.content, clock, afterCutOff);
 
     if (rest.role === 'tool') {

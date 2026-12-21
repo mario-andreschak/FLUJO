@@ -295,16 +295,10 @@ export interface ExperimentalSettings {
    */
   toolDescriptionMaxChars?: number;
   /**
-   * Head-room, in tokens, kept free below the model's context window when
-   * deciding whether to compact pre-flight (compact when the estimated request
-   * size exceeds contextWindow − max(maxTokens, this)).
-   * Missing ⇒ 50000 (~40% of 128k context, targets 30-60% usage).
-   */
-  compactionBufferTokens?: number;
-  /**
-   * How many tokens of the most-recent conversation tail are kept VERBATIM when
-   * compacting (everything older is summarized).
-   * Missing ⇒ 19000 (~15% of 128k context, targets 30-60% usage).
+   * About how many tokens of the newest history stay word for word after a
+   * fold into the turn checkpoint (#1877). It can only lower the checkpoint's
+   * own share (a quarter of the budget, a third of the fold point at most).
+   * A step's own `compactionKeepTokens` wins. Missing ⇒ that share.
    */
   compactionKeepTokens?: number;
   /** Optional 1–100 percent context threshold; per-model settings take precedence. */

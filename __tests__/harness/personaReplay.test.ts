@@ -9,6 +9,8 @@ import { saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 
 const model = { id: 'replay-model', name: 'gpt-6-luna', provider: 'codex', adapter: 'codex-cli' as const, ApiKey: '' };
+// A saved chat offers these from its first turn (#1877); harness runs themselves are throwaway.
+const STORED_RESULT_TOOLS = ['read_resource', 'list_mcp_resources'];
 const attribution = { personaId: 'persona-replay', activityId: 'harness-synthetic', behaviorRevisionId: 'revision-replay' };
 jest.mock('@/backend/utils/PromptRenderer', () => ({ promptRenderer: { renderPrompt: jest.fn(async () => 'Authored operational instructions') } }));
 jest.mock('@/backend/services/flow/index', () => ({ flowService: { getFlow: jest.fn(async (id: string) => ({ id, name: id, nodes: [], edges: [] })) } }));
@@ -50,11 +52,11 @@ it.each([false, true])('preserves real Process Persona schemas and denial rules 
   const replayState = state();
   const replay = await withHarnessExecution(scope(maintenance), () => new ProcessNode().prep(replayState, params));
   expect(replay.availableTools).toEqual(live.availableTools);
-  expect(replay.availableTools?.map(tool => tool.name)).toEqual(['remember', 'report_activity_outcome']);
+  expect(replay.availableTools?.map(tool => tool.name)).toEqual(['remember', 'report_activity_outcome', ...STORED_RESULT_TOOLS]);
   expect(replayState.executionAuthority?.commitPersonaMutation).toBeUndefined();
   expect(liveAuthority.commitPersonaMutation).not.toHaveBeenCalled();
   const ordinaryUnprivileged = await new ProcessNode().prep(state(), params);
-  expect(ordinaryUnprivileged.availableTools).toEqual([]);
+  expect(ordinaryUnprivileged.availableTools?.map(tool => tool.name)).toEqual(STORED_RESULT_TOOLS);
 });
 
 it('replays a prepared Persona outcome tool without invoking its live executor', async () => {

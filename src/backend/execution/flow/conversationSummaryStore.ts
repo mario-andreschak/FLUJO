@@ -14,6 +14,7 @@ import type { NormalizedChatError } from '@/shared/types/execution/errors';
 import { CONVERSATION_SUMMARY_VERSION as SUMMARY_VERSION } from '@/shared/types/conversationSummary';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
+import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { commitExecutionExtensionMutation, isExecutionProtectedState } from '@/backend/execution/extensions';
 
 const log = createLogger('backend/execution/flow/conversationSummaryStore');
@@ -168,7 +169,7 @@ export function summarizeConversation(state: SharedState, fallbackId: string): C
     ...(state.personaAttribution?.behaviorRevisionId
       ? { behaviorRevisionId: state.personaAttribution.behaviorRevisionId }
       : {}),
-    ...(state.status === 'error' ? (() => {
+    ...(state.status === 'error' && !isStoppedConversation(state) ? (() => {
       const err = state.lastError ?? deriveLastErrorFromLastResponse(state.lastResponse);
       return err
         ? { lastError: { message: err.message, ...(err.code ? { code: err.code } : {}), ...(err.errorClass ? { errorClass: err.errorClass } : {}) } }

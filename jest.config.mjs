@@ -66,6 +66,8 @@ const esmOnlyTestPackages = [
   "@xyflow/react",
   "@xyflow/system",
   "d3-[^/]+",
+  // Property-based tests: fast-check 5 ships only ESM.
+  "fast-check",
 ];
 
 function allowEsmOnlyPackages(patterns = []) {
