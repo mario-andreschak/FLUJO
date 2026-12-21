@@ -23,6 +23,12 @@ export const FLEET_SCOPES: readonly FleetScope[] = [
 /** Own devices of the same person get every scope unless the person narrows it. */
 export const OWN_DEVICE_SCOPES: readonly FleetScope[] = FLEET_SCOPES;
 
+/**
+ * The most a link made by an introduction allows each way (docs/features/fleet.md, "Introductions"): never `manage`,
+ * `logins` or `impersonate`, and never more than the introducing FLUJO itself may do on that machine.
+ */
+export const FLEET_INTRODUCED_SCOPES: readonly FleetScope[] = ['read', 'chat', 'models', 'tools', 'operate'];
+
 export type FleetProvider = 'docker' | 'modal' | 'runpod' | 'fly';
 export const FLEET_PROVIDERS: readonly FleetProvider[] = ['docker', 'modal', 'runpod', 'fly'];
 
@@ -281,6 +287,16 @@ export interface FleetLinkRecord {
   address?: string;
   /** Addresses other linked machines told about (hints, newest first); each is checked as this machine before use. */
   learnedAddresses?: string[];
+  /** Set when a FLUJO that may change settings on both machines linked them by introducing them. */
+  introducedBy?: FleetIntroducer;
+}
+
+/** The FLUJO that linked two of its machines with each other (docs/features/fleet.md, "Introductions"). */
+export interface FleetIntroducer {
+  machineId: string;
+  /** Its name here when it made the introduction. */
+  name: string;
+  at: string;
 }
 
 /** One cost remark as a code with its numbers, so the page words it in the person's language. */
@@ -392,6 +408,8 @@ export interface FleetMachineView {
   fingerprint: string;
   /** Each address this FLUJO knows for the machine, best first (left out by older FLUJOs). */
   routes?: FleetRouteView[];
+  /** The FLUJO that linked this machine with this one by introducing them, named as this FLUJO names it. */
+  introducedBy?: { machineId: string; name: string };
 }
 
 export type FleetSwarmKind = 'ultrateam' | 'factory-fleet';
@@ -449,6 +467,7 @@ export interface FleetEvent {
     | 'machine.created'
     | 'machine.deleted'
     | 'machine.step'
+    | 'machine.introduced'
     | 'rpc'
     | 'copy'
     | 'swarm'
@@ -471,6 +490,58 @@ export interface FleetOverview {
   accounts: FleetProviderAccountView[];
   swarms: FleetSwarmSummary[];
   events: FleetEvent[];
+  /** Left out by FLUJOs from before introductions. */
+  introductions?: FleetIntroductionsView;
+}
+
+/** `GET` and `PATCH /api/fleet/introductions`: whether this FLUJO introduces its machines to each other. */
+export interface FleetIntroductionsView {
+  /** On by default. Off: this FLUJO neither introduces its machines to each other nor takes introductions from others. */
+  enabled: boolean;
+}
+
+// ---------- Introductions between machines (peer, scope `manage`) ----------
+
+/** `POST /api/fleet/introductions/invite`: make a one-time invite meant only for `forMachineId`. */
+export interface FleetIntroductionInviteRequest {
+  forMachineId: string;
+  /** Where the introducing FLUJO reaches that machine: hints the new link checks before it uses them. */
+  addresses?: string[];
+}
+
+/** `POST /api/fleet/introductions/accept`: link with an invite another machine made for this one. */
+export interface FleetIntroductionAcceptRequest {
+  invite: string;
+  /** Other addresses the introducing FLUJO knows for the inviting machine, tried after the invite's own. */
+  addresses?: string[];
+}
+
+/**
+ * What a machine answers an introduction: `invite` carries the invite, `linked` the new link's machine, `already`
+ * means the two are linked already, `declined` says why it takes no introduction, and `unreachable` that it could
+ * not reach the other machine (with the problem).
+ */
+export interface FleetIntroductionAnswer {
+  outcome: 'invite' | 'linked' | 'already' | 'declined' | 'unreachable';
+  invite?: string;
+  machineId?: string;
+  /**
+   * `off`: introductions are switched off there; `removed`: the person removed a link between the two by hand; `busy`:
+   * earlier introduction invites there are still open (they close within minutes), so the person's own invites keep room.
+   */
+  reason?: 'off' | 'removed' | 'busy';
+  problem?: FleetProblem;
+}
+
+/** `POST /api/fleet/introductions/forget`: the introducing FLUJO removed `machineId`; drop the link it introduced. */
+export interface FleetIntroductionForgetRequest {
+  machineId: string;
+  /** The machine was deleted, so there is nobody to tell. */
+  gone?: boolean;
+}
+
+export interface FleetIntroductionForgetResult {
+  forgotten: boolean;
 }
 
 // ---------- Owner API (browser → this FLUJO) ----------

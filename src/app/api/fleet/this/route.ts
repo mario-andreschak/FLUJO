@@ -1,5 +1,6 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { fleetAnswer, fleetBody, fleetFailure, fleetReadDenied, fleetWriteDenied } from '@/app/api/fleet/_access';
+import { sendAddressNotices } from '@/backend/services/fleet/addressNotices';
 import { FleetError } from '@/backend/services/fleet/errors';
 import { fingerprint, getThisMachine, renameThisMachine } from '@/backend/services/fleet/identity';
 import type { FleetThisMachine, SignedFleetMachineCard } from '@/shared/types/fleet';
@@ -24,7 +25,10 @@ async function GET_handler(request: Request): Promise<Response> {
   }
 }
 
-/** PATCH /api/fleet/this `{ name }` -> `FleetThisMachine`: the name other machines see. */
+/**
+ * PATCH /api/fleet/this `{ name }` -> `FleetThisMachine`: the name other machines see. A FLUJO that may change this
+ * machine (scope `manage`) sends the name the person gave it there. Every linked machine gets the new card.
+ */
 async function PATCH_handler(request: Request): Promise<Response> {
   const denied = await fleetWriteDenied(request);
   if (denied) return denied;
@@ -34,7 +38,9 @@ async function PATCH_handler(request: Request): Promise<Response> {
   if (!body.ok) return body.response;
   try {
     if (typeof body.value.name !== 'string') throw FleetError.of('INVALID_REQUEST', 'Send the new name as text.');
-    return fleetAnswer(view(await renameThisMachine(body.value.name)));
+    const renamed = view(await renameThisMachine(body.value.name));
+    void sendAddressNotices();
+    return fleetAnswer(renamed);
   } catch (error) {
     return fleetFailure(error);
   }

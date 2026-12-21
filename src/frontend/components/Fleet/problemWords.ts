@@ -71,6 +71,7 @@ export function eventLine(event: FleetEvent, name: string | null, t: Translator,
   switch (event.kind) {
     case 'machine.linked': return t('fleet.activity.linked', { name: who });
     case 'machine.unlinked': return t('fleet.activity.unlinked', { name: who });
+    case 'machine.introduced': return t('fleet.activity.introduced', { name: who });
     case 'machine.created': return t('fleet.activity.created', { name: who });
     case 'machine.deleted': return t('fleet.activity.deleted', { name: who });
     case 'machine.state': return t('fleet.activity.state', { name: who });
