@@ -15,13 +15,47 @@ const COLLECTION = 'ultrateams';
 
 export type UltrateamStatus = 'working' | 'paused' | 'finished' | 'stopped' | 'failed';
 
+/** An agent that sat in a member's seat before its current one (#1880). */
+export interface UltrateamFormerOccupant {
+  childConversationId: string;
+  model?: string;
+  machineId?: string;
+  turns: number;
+  endedAt: number;
+  reason: UltrateamReplaceReason;
+}
+
+export type UltrateamReplaceReason = 'replaced' | 'failed' | 'model-changed' | 'machine-changed';
+
+/**
+ * One member: a seat on the board (its agent id, which owns its tasks) and the
+ * agent sitting in it now (a child conversation). Replacing the member gives the
+ * seat a fresh agent, so the seat's tasks go on (#1880).
+ */
 export interface UltrateamMemberRecord extends UltrateamMember {
-  /** The member's own child conversation, the same for every turn it takes. */
+  /** The current agent's own child conversation, the same for every turn it takes. */
   childConversationId: string;
   stopped?: boolean;
+  /** Every turn the seat took, across all its agents. */
   turns?: number;
+  /** Turns of the current agent; 0 means its next turn is its first. Older records count `turns` instead. */
+  occupantTurns?: number;
+  /** The AI and machine the current agent's conversation was started with; a change gives the seat a fresh agent. */
+  conversationModel?: string;
+  conversationMachineId?: string;
+  /** The instructions the current agent was last given; a change is passed on at its next turn. */
+  instructionsSeen?: string;
   usage?: { inputTokens: number; outputTokens: number };
   lastError?: string;
+  /** Failed turns in a row; a working turn resets it. */
+  failures?: number;
+  /** The seat already got one automatic fresh agent during this run of failures. */
+  autoReplaced?: boolean;
+  /** Set when the member stopped after failing again and again; replacing it lifts this. */
+  failed?: { at: number; error: string };
+  /** The member left the team (it owned no open work). */
+  retired?: boolean;
+  formerOccupants?: UltrateamFormerOccupant[];
 }
 
 /** A message from the team to its chat that waits to be delivered. */
@@ -36,6 +70,8 @@ export interface TeamChatMessage {
 export interface UltrateamRecord {
   teamId: string;
   conversationId: string;
+  /** A short name for a team started without a chat command (POST /api/ultrateam). */
+  title?: string;
   goal: string;
   checklist?: string[];
   status: UltrateamStatus;
