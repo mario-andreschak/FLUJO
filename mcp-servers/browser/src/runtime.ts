@@ -6,6 +6,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { chromium, type Browser, type BrowserContext, type Page } from 'patchright';
+import { launchFailureReason, launchWithManagedChromium } from './managedChromium.js';
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const MAX_TIMEOUT_MS = 60_000;
@@ -475,6 +476,17 @@ function persistentLaunchOptions(
   };
 }
 
+async function installPatchrightChromium(): Promise<void> {
+  const { installChromium } = await import('./patchrightInstall.js');
+  await installChromium();
+}
+
+/** A configured FLUJO_BROWSER_EXECUTABLE_PATH is the person's own browser: downloading Chromium would not fix it. */
+function launchInstallingChromium<T>(launch: () => Promise<T>): Promise<T> {
+  if (process.env.FLUJO_BROWSER_EXECUTABLE_PATH) return launch();
+  return launchWithManagedChromium(launch, installPatchrightChromium);
+}
+
 async function launchSandboxBrowser(downloadsPath: string): Promise<{ browser: Browser; channel: string }> {
   const requested = preferredChannel('sandbox');
   try {
@@ -498,7 +510,7 @@ export async function acquireBrowser(): Promise<Browser> {
   sandboxBrowserPromise = (async () => {
     const downloadsPath = await ensureRuntimeRoot();
     try {
-      const { browser: launched, channel } = await launchSandboxBrowser(downloadsPath);
+      const { browser: launched, channel } = await launchInstallingChromium(() => launchSandboxBrowser(downloadsPath));
       sandboxBrowser = launched;
       launchStates.sandbox = {
         mode: 'sandbox',
@@ -522,10 +534,10 @@ export async function acquireBrowser(): Promise<Browser> {
         }
       });
       return launched;
-    } catch {
+    } catch (error) {
       throw new BrowserMcpError(
         'BROWSER_UNAVAILABLE',
-        'Patchright could not start Chromium. Install the managed browser binary and check the server platform prerequisites.',
+        `Patchright could not start Chromium: ${launchFailureReason(error)}. Check the server platform prerequisites; the managed browser can also be installed with: node mcp-servers/browser/scripts/install-browser.mjs`,
       );
     } finally {
       sandboxBrowserPromise = undefined;
@@ -550,22 +562,27 @@ async function acquireTrustedContext(): Promise<BrowserContext> {
         'Unpacked extensions require FLUJO_BROWSER_CHANNEL=chromium because current Google Chrome/Edge releases removed the side-load command-line flags.',
       );
     }
-      let context: BrowserContext;
-      let channel = requested ?? 'default';
-      try {
-        context = await chromium.launchPersistentContext(
-          profileDir,
-          persistentLaunchOptions(downloadsPath, requested, extensions),
-        );
-      } catch (error) {
-        if (!requested) throw error;
-        const fallbackChannel = requested === 'chromium' ? undefined : 'chromium';
-        context = await chromium.launchPersistentContext(
-          profileDir,
-          persistentLaunchOptions(downloadsPath, fallbackChannel, extensions),
-        );
-        channel = fallbackChannel ?? 'default';
-      }
+      const { context, channel } = await launchInstallingChromium(async () => {
+        try {
+          return {
+            context: await chromium.launchPersistentContext(
+              profileDir,
+              persistentLaunchOptions(downloadsPath, requested, extensions),
+            ),
+            channel: requested ?? 'default',
+          };
+        } catch (error) {
+          if (!requested) throw error;
+          const fallbackChannel = requested === 'chromium' ? undefined : 'chromium';
+          return {
+            context: await chromium.launchPersistentContext(
+              profileDir,
+              persistentLaunchOptions(downloadsPath, fallbackChannel, extensions),
+            ),
+            channel: fallbackChannel ?? 'default',
+          };
+        }
+      });
       trustedContext = context;
       launchStates.trusted = {
         mode: 'trusted',
@@ -595,7 +612,7 @@ async function acquireTrustedContext(): Promise<BrowserContext> {
       if (error instanceof BrowserMcpError) throw error;
       throw new BrowserMcpError(
         'BROWSER_UNAVAILABLE',
-        'Patchright could not start the trusted Chrome profile. Install Chrome (or configure FLUJO_BROWSER_EXECUTABLE_PATH), ensure the profile is not in use, and check that a desktop display is available.',
+        `Patchright could not start the trusted Chrome profile: ${launchFailureReason(error)}. Install Chrome (or configure FLUJO_BROWSER_EXECUTABLE_PATH), ensure the profile is not in use, and check that a desktop display is available.`,
       );
     } finally {
       trustedContextPromise = undefined;
