@@ -1,0 +1,387 @@
+import type { FlujoChatMessage } from '@/shared/types/chat';
+import { toApiMessages } from '../buildNodeContext';
+import type { ArchiveRange } from './archive';
+import { charactersForShare, FillMeter, requestFill, type ContextBudget } from './budget';
+import { calibrateBudget } from './calibration';
+import {
+  CONTEXT_AUTHORITY_INSTRUCTION,
+  CONTEXT_CHECKPOINT_VERSION,
+  LAYER_SHARES,
+  layerCharacters,
+  MAX_STORED_TEXT,
+  renderCheckpoint,
+  sendingLayerCharacters,
+  type ContextCheckpoint,
+} from './checkpoint';
+import { clip, cutPoints, isTurnStart, messageText, ruleCandidates, stepReceipt, toolCalls, turnEntry } from './turns';
+
+/** A request this full folds history into a new checkpoint before it is sent. */
+export const ROLL_AT_FILL = 0.75;
+/** After a fold, about this much of the newest history stays word for word. */
+export const KEEP_FILL = 0.25;
+/** At most this much of the budget goes into one summary request. */
+const SUMMARY_INPUT_SHARE = 0.4;
+/** A message too large for any request is cut to at most this much, so the next steps still fit. */
+const SINGLE_MESSAGE_SHARE = 0.5;
+
+export const CONTEXT_AUTHORITY_ID = 'flujo-context-authority';
+export const CONTEXT_CHECKPOINT_ID = 'flujo-context-checkpoint';
+
+/**
+ * What a fold may use besides the messages. Each returns undefined when it
+ * could not do its part; the fold then keeps what it had.
+ */
+export interface TurnContextDeps {
+  /** Merges the previous summary with newly folded turns. */
+  summarize?: (input: { previousSummary: string; folded: string; maxCharacters: number }) => Promise<string | undefined>;
+  /** Adds newly folded messages to the searchable archive. */
+  archive?: (messages: FlujoChatMessage[], ranges: readonly ArchiveRange[]) => Promise<{ uri: string; ranges: ArchiveRange[] } | undefined>;
+  /** Stores one message too large for any request; returns where it is. */
+  storeWhole?: (message: FlujoChatMessage) => Promise<string | undefined>;
+  now?: () => number;
+}
+
+export interface TurnContextInput {
+  /** The step's projected history, oldest first. */
+  messages: FlujoChatMessage[];
+  previous?: ContextCheckpoint;
+  budget: ContextBudget;
+  /** The person asked to fold now ("/compact"). */
+  force?: boolean;
+  rollAtFill?: number;
+  keepFill?: number;
+  /** The step whose replies report the provider's own token counts. */
+  reportedBy?: string;
+}
+
+export interface TurnContextResult {
+  /** What to send. The input array itself when nothing needed changing. */
+  wire: FlujoChatMessage[];
+  /** The checkpoint in use; new when `rolled`. */
+  checkpoint?: ContextCheckpoint;
+  rolled: boolean;
+  /** The checkpoint differs from the one passed in and must be saved. */
+  checkpointChanged: boolean;
+  /** Messages folded by this call. */
+  foldedIds: string[];
+  /** Messages sent shortened because one alone did not fit. */
+  clippedIds: string[];
+  fillBefore: number;
+  fillAfter: number;
+  summarized: boolean;
+}
+
+function leadingSystemCount(messages: readonly FlujoChatMessage[]): number {
+  let count = 0;
+  while (count < messages.length && (messages[count].role === 'system' || messages[count].role === 'developer')) count++;
+  return count;
+}
+
+function checkpointMessages(checkpoint: ContextCheckpoint, budget: ContextBudget): FlujoChatMessage[] {
+  return [
+    { id: CONTEXT_AUTHORITY_ID, role: 'system', content: CONTEXT_AUTHORITY_INSTRUCTION, timestamp: 0 },
+    { id: CONTEXT_CHECKPOINT_ID, role: 'assistant', content: renderCheckpoint(checkpoint, budget), timestamp: checkpoint.createdAt },
+  ];
+}
+
+class Measure {
+  readonly meter: FillMeter;
+  constructor(readonly budget: ContextBudget, leading: readonly FlujoChatMessage[]) {
+    this.meter = new FillMeter(budget, toApiMessages([...leading]));
+  }
+  cost(message: FlujoChatMessage): number[] {
+    return this.meter.costOf(message, () => toApiMessages([message]));
+  }
+  fill(messages: readonly FlujoChatMessage[]): number {
+    const meter = this.meter.fork();
+    for (const message of messages) meter.add(this.cost(message));
+    return meter.fill();
+  }
+  fillAlone(messages: readonly FlujoChatMessage[]): number {
+    const meter = new FillMeter(this.budget);
+    for (const message of messages) meter.add(this.cost(message));
+    return meter.fill();
+  }
+}
+
+/**
+ * Where to fold, as the index of the last folded message: the earliest turn
+ * start whose turns, to the end, fit in `keepFill`; else the earliest step
+ * boundary that keeps that much; else the newest boundary that is safe at all.
+ * A fold never ends on a request: the request of a turn under way is sent
+ * word for word anyway, so folding it alone would gain nothing.
+ */
+function chooseBoundary(messages: readonly FlujoChatMessage[], start: number, keepFill: number, measure: Measure): number | undefined {
+  const safe = cutPoints(messages, start, messages.length);
+  const tail = new FillMeter(measure.budget);
+  let turnCut: number | undefined;
+  let stepCut: number | undefined;
+  let newestSafe: number | undefined;
+  for (let index = messages.length - 1; index > start; index--) {
+    tail.add(measure.cost(messages[index]));
+    const boundary = index - 1;
+    if (!safe[boundary] || isTurnStart(messages[boundary])) continue;
+    newestSafe ??= boundary;
+    if (tail.fill() > keepFill) break;
+    stepCut = boundary;
+    if (isTurnStart(messages[index])) turnCut = boundary;
+  }
+  return turnCut ?? stepCut ?? newestSafe;
+}
+
+function turnStartAtOrBefore(messages: readonly FlujoChatMessage[], index: number, floor: number): number | undefined {
+  for (let position = index; position >= floor; position--) if (isTurnStart(messages[position])) return position;
+  return undefined;
+}
+
+/** A turn's messages after its request, as steps: an assistant message and the results after it. */
+function steps(messages: readonly FlujoChatMessage[]): FlujoChatMessage[][] {
+  const out: FlujoChatMessage[][] = [];
+  for (const message of messages) {
+    if (message.role === 'assistant' || !out.length) out.push([message]);
+    else out[out.length - 1].push(message);
+  }
+  return out;
+}
+
+/** The newest items within `maxCharacters`, in order, and how many older ones were dropped. */
+function newestWithin<T>(items: readonly T[], size: (item: T) => number, maxCharacters: number): { kept: T[]; dropped: number } {
+  let used = 0;
+  let from = items.length;
+  while (from > 0) {
+    const next = used + size(items[from - 1]) + 1;
+    if (next > maxCharacters && from < items.length) break;
+    used = next;
+    from--;
+  }
+  return { kept: items.slice(from), dropped: from };
+}
+
+function mergeRules(
+  previous: ReadonlyArray<{ id: string; text: string }>,
+  next: ReadonlyArray<{ id: string; text: string }>,
+): Array<{ id: string; text: string }> {
+  const newer = new Set(next.map(rule => rule.text));
+  return [...previous.filter(rule => !newer.has(rule.text)), ...next];
+}
+
+async function fold(
+  messages: readonly FlujoChatMessage[],
+  leading: number,
+  start: number,
+  boundary: number,
+  previous: ContextCheckpoint | undefined,
+  budget: ContextBudget,
+  deps: TurnContextDeps,
+): Promise<{ checkpoint: ContextCheckpoint; summarized: boolean }> {
+  const sample = messages.slice(Math.max(start, boundary - 8), boundary + 1).map(messageText).join('\n').slice(0, 4_096);
+  const chars = (share: number) => charactersForShare(budget, share, sample);
+  const entries: string[] = [];
+  const newReceipts: string[] = [];
+  let ordinal = previous?.foldedTurns ?? 0;
+  let open: ContextCheckpoint['open'];
+  for (let turnStart = turnStartAtOrBefore(messages, start, leading) ?? start; turnStart <= boundary;) {
+    let turnEnd = turnStart + 1;
+    while (turnEnd < messages.length && !isTurnStart(messages[turnEnd])) turnEnd++;
+    const turn = messages.slice(turnStart, turnEnd);
+    if (turnEnd - 1 <= boundary) {
+      entries.push(turnEntry(turn, ++ordinal));
+    } else {
+      const request = isTurnStart(turn[0]) ? turn[0] : undefined;
+      const id = request?.id ?? turn[0].id;
+      const continuing = previous?.open?.id === id ? previous.open : undefined;
+      const done = steps(messages.slice(Math.max(start, turnStart + (request ? 1 : 0)), boundary + 1)).flatMap(stepReceipt);
+      newReceipts.push(...done);
+      open = {
+        id,
+        request: request ? clip(messageText(request), 65_536, 'the archive') : '',
+        receipts: [...(continuing?.receipts ?? []), ...done],
+        olderReceipts: continuing?.olderReceipts ?? 0,
+      };
+    }
+    turnStart = turnEnd;
+  }
+
+  const rules = newestWithin(mergeRules(previous?.rules ?? [], ruleCandidates(messages.slice(start, boundary + 1))),
+    rule => rule.text.length, Math.max(4_096, chars(LAYER_SHARES.rules) * 2)).kept;
+  const turns = newestWithin([...(previous?.turns ?? []), ...entries], entry => entry.length,
+    Math.max(8_192, chars(LAYER_SHARES.turns) * 2)).kept;
+  if (open) {
+    const receipts = newestWithin(open.receipts, receipt => receipt.length, Math.max(4_096, chars(LAYER_SHARES.open) * 2));
+    const olderReceipts = (open.olderReceipts ?? 0) + receipts.dropped;
+    open = { id: open.id, request: open.request, receipts: receipts.kept, ...(olderReceipts ? { olderReceipts } : {}) };
+  }
+
+  let summary = previous?.summary ?? '';
+  let summarized = false;
+  const material = [...entries, ...(open ? [`Still under way: "${clip(open.request, 2_000, 'the archive')}"`, ...newReceipts] : [])];
+  if (deps.summarize && material.length) {
+    const folded = newestWithin(material, item => item.length, chars(SUMMARY_INPUT_SHARE)).kept.join('\n');
+    const next = await deps.summarize({ previousSummary: summary, folded, maxCharacters: chars(LAYER_SHARES.summary) });
+    if (next?.trim()) {
+      summary = clip(next, Math.min(chars(LAYER_SHARES.summary), MAX_STORED_TEXT - 1_024), 'the archive');
+      summarized = true;
+    }
+  }
+
+  let archiveUri = previous?.archiveUri;
+  let archiveRanges = previous?.archiveRanges;
+  if (deps.archive) {
+    const rangesHoldEverything = !previous || archiveRanges !== undefined;
+    const stored = await deps.archive(messages.slice(rangesHoldEverything ? start : leading, boundary + 1),
+      rangesHoldEverything ? archiveRanges ?? [] : []);
+    if (stored) {
+      archiveUri = stored.uri;
+      archiveRanges = stored.ranges;
+    }
+  }
+
+  return {
+    checkpoint: {
+      version: CONTEXT_CHECKPOINT_VERSION,
+      boundaryId: messages[boundary].id,
+      foldedMessages: boundary + 1 - leading,
+      foldedTurns: ordinal,
+      summary,
+      rules,
+      turns,
+      ...(open ? { open } : {}),
+      ...(archiveUri ? { archiveUri } : {}),
+      ...(archiveRanges ? { archiveRanges } : {}),
+      layerChars: layerCharacters({ summary, turns }, budget),
+      createdAt: (deps.now ?? Date.now)(),
+    },
+    summarized,
+  };
+}
+
+/** One message cut down to `maxCharacters`, saying where the whole is. */
+function clipMessage(message: FlujoChatMessage, maxCharacters: number, where: string): FlujoChatMessage {
+  const calls = toolCalls(message);
+  if (calls.length) {
+    const each = Math.max(256, Math.floor(maxCharacters / (calls.length + 1)));
+    return {
+      ...message,
+      content: typeof message.content === 'string' ? clip(message.content, each, where) : message.content,
+      tool_calls: calls.map(call => call.function.arguments.length <= each ? call : {
+        ...call,
+        function: { ...call.function, arguments: JSON.stringify({ flujo_shortened: clip(call.function.arguments, each, where) }) },
+      }),
+    } as FlujoChatMessage;
+  }
+  if (message.content === null || message.content === undefined) return message;
+  return { ...message, content: clip(messageText(message), maxCharacters, where) } as FlujoChatMessage;
+}
+
+function findIndexFromEnd(messages: readonly FlujoChatMessage[], id: string, floor: number, from = messages.length - 1): number {
+  for (let index = from; index >= floor; index--) if (messages[index].id === id) return index;
+  return -1;
+}
+
+/** The person's request of the turn the checkpoint falls inside, sent word for word after the checkpoint. */
+function openRequest(messages: readonly FlujoChatMessage[], checkpoint: ContextCheckpoint, boundary: number, leading: number): FlujoChatMessage | undefined {
+  const open = checkpoint.open;
+  if (!open?.request) return undefined;
+  const index = findIndexFromEnd(messages, open.id, leading, boundary);
+  return index >= 0 ? messages[index] : { id: open.id, role: 'user', content: open.request, timestamp: checkpoint.createdAt };
+}
+
+/**
+ * The request for one model step: the leading system messages, the
+ * checkpoint, and every message after the checkpoint word for word. Folds
+ * history into a new checkpoint when the request passes `rollAtFill`, and
+ * returns a request within every limit of the budget unless the leading system
+ * messages alone exceed it. Between folds the request only grows at its end,
+ * so provider caches and CLI sessions keep their prefix.
+ */
+export async function buildTurnContext(input: TurnContextInput, deps: TurnContextDeps = {}): Promise<TurnContextResult> {
+  const { messages } = input;
+  const rollAt = input.rollAtFill ?? ROLL_AT_FILL;
+  const leading = leadingSystemCount(messages);
+  const system = messages.slice(0, leading);
+
+  let checkpoint = input.previous;
+  let boundary = checkpoint ? findIndexFromEnd(messages, checkpoint.boundaryId, leading) : -1;
+  if (boundary < leading) checkpoint = undefined;
+  const tailStart = () => (checkpoint ? boundary + 1 : leading);
+  const kept = () => {
+    const after = messages.slice(tailStart());
+    const request = checkpoint && openRequest(messages, checkpoint, boundary, leading);
+    return request ? [request, ...after] : after;
+  };
+  const sent = [...system, ...(checkpoint ? checkpointMessages(checkpoint, input.budget) : []), ...kept()];
+  const budget = calibrateBudget(input.budget, sent, input.reportedBy);
+  let checkpointChanged = false;
+  if (checkpoint?.layerChars) {
+    const sizes = sendingLayerCharacters(checkpoint, budget);
+    if (sizes !== checkpoint.layerChars) {
+      checkpoint = { ...checkpoint, layerChars: sizes };
+      checkpointChanged = true;
+    }
+  }
+  const measure = new Measure(budget, system);
+  const framed = (tail: FlujoChatMessage[]) => (checkpoint ? [...checkpointMessages(checkpoint, budget), ...tail] : tail);
+  const fills = () => ({ total: measure.fill(framed(kept())), tail: measure.fillAlone(messages.slice(tailStart())) });
+
+  const before = fills();
+  const foldedIds: string[] = [];
+  let rolled = false;
+  let summarized = false;
+  let keepFill = input.force ? 0 : input.keepFill ?? KEEP_FILL;
+  let current = before;
+  const wantsFold = (attempt: number) => (Boolean(input.force) && attempt === 0)
+    || (current.total > rollAt && current.tail > keepFill);
+  for (let attempt = 0; attempt < 4 && wantsFold(attempt); attempt++) {
+    const start = tailStart();
+    const cut = chooseBoundary(messages, start, keepFill, measure);
+    if (cut === undefined || cut < start) break;
+    const result = await fold(messages, leading, start, cut, checkpoint, budget, deps);
+    for (let index = start; index <= cut; index++) foldedIds.push(messages[index].id);
+    checkpoint = result.checkpoint;
+    boundary = cut;
+    rolled = true;
+    checkpointChanged = true;
+    summarized ||= result.summarized;
+    keepFill /= 2;
+    current = fills();
+  }
+
+  if (!checkpoint && before.total <= 1) {
+    return {
+      wire: messages, rolled: false, checkpointChanged: false, foldedIds: [], clippedIds: [],
+      fillBefore: before.total, fillAfter: before.total, summarized: false,
+    };
+  }
+
+  const tail = kept();
+  const clippedIds: string[] = [];
+  const assemble = () => [...system, ...framed(tail)];
+  let wire = assemble();
+  let fillAfter = requestFill(budget, toApiMessages(wire));
+  const originals = new Map<number, { message: FlujoChatMessage; where: string; cuts: number }>();
+  while (fillAfter > 1) {
+    let largest = -1;
+    let largestFill = 0;
+    tail.forEach((message, index) => {
+      if ((originals.get(index)?.cuts ?? 0) >= 3) return;
+      const fill = measure.meter.fillOf(measure.cost(message));
+      if (fill > largestFill) { largest = index; largestFill = fill; }
+    });
+    if (largest < 0) break;
+    let original = originals.get(largest);
+    if (!original) {
+      const message = tail[largest];
+      original = { message, where: await deps.storeWhole?.(message) ?? 'the saved conversation', cuts: 0 };
+      originals.set(largest, original);
+      clippedIds.push(message.id);
+    }
+    original.cuts++;
+    const room = Math.max(0.005, Math.min(SINGLE_MESSAGE_SHARE, largestFill - (fillAfter - 1) - 0.02));
+    tail[largest] = clipMessage(original.message,
+      charactersForShare(budget, room, messageText(original.message).slice(0, 4_096)), original.where);
+    wire = assemble();
+    fillAfter = requestFill(budget, toApiMessages(wire));
+  }
+
+  return { wire, checkpoint, rolled, checkpointChanged, foldedIds, clippedIds, fillBefore: before.total, fillAfter, summarized };
+}
