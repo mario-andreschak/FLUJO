@@ -8,6 +8,7 @@ import { recordFleetEvent } from './events';
 import { getThisMachine, isMachineId, isValidCard } from './identity';
 import { acceptInviteProof, createInvite as createInviteCode, pairProof, parseInviteLink } from './invites';
 import { mutateLinks, readAllLinks } from './linkStore';
+import { forgetRelayTokens } from './relayTokens';
 import { PAIR_PATH, problemInBody, UNLINK_PATH } from './wire';
 
 /** Owner: #1883 (fleet core). The link store and pairing; these signatures are the contract other parts build on. */
@@ -194,18 +195,23 @@ export async function updateLink(machineId: string, change: (link: FleetLinkReco
   });
 }
 
-/** Marks the link removed (kept 30 days so the other machine hears "removed", not "unknown"). */
+/**
+ * Marks the link removed (kept 30 days so the other machine hears "removed", not "unknown") and forgets the relay
+ * tokens of the models and tool servers "use here" made for it, so they stop working at once.
+ */
 async function revoke(machineId: string): Promise<FleetLinkRecord | null> {
-  return mutateLinks(links => {
+  const removed = await mutateLinks(links => {
     const now = new Date().toISOString();
-    let removed: FleetLinkRecord | null = null;
+    let revoked: FleetLinkRecord | null = null;
     const next = links.map(link => {
       if (link.machineId !== machineId || link.revokedAt) return link;
-      removed = { ...link, revokedAt: now, scopesGranted: [], scopesHeld: [] };
-      return removed;
+      revoked = { ...link, revokedAt: now, scopesGranted: [], scopesHeld: [] };
+      return revoked;
     });
-    return { links: next, result: removed };
+    return { links: next, result: revoked };
   });
+  await forgetRelayTokens(machineId);
+  return removed;
 }
 
 /**

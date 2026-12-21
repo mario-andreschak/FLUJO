@@ -49,6 +49,36 @@ describe('fleet scopes', () => {
     }
   });
 
+  /** Every path Fleet itself sends through a link (`fleetFetch` / `fleetJson` callers), with the scope fleet.md names. */
+  it.each([
+    ['POST', '/api/fleet/receive', 'manage'],
+    ['POST', '/api/fleet/logins/codex', 'logins'],
+    ['GET', '/api/fleet/offers', 'read'],
+    ['GET', '/api/fleet/local/describe', 'read'],
+    ['POST', '/api/ultrateam', 'operate'],
+    ['GET', '/api/ultrateam/team-abc-0123abcd', 'read'],
+    ['PATCH', '/api/ultrateam/team-abc-0123abcd', 'operate'],
+    ['GET', '/api/ultrateam/team-abc-0123abcd/events?after=0&limit=50', 'read'],
+    ['GET', '/api/ultrateam/models', 'read'],
+    ['GET', '/api/ultrateam/models?machineId=m_aaaaaaaaaaaaaaaaaaaaaaaaaa', 'read'],
+    ['POST', '/api/ultrateam/remote/turn', 'chat'],
+    ['DELETE', '/api/ultrateam/remote/turn?teamId=team-abc-0123abcd&member=ada', 'chat'],
+    ['POST', '/api/ultrateam/team-abc-0123abcd/members/ada/board', 'chat'],
+    ['POST', '/mcp-proxy/github', 'tools'],
+    ['GET', '/mcp-proxy/github', 'tools'],
+    ['DELETE', '/mcp-proxy/github', 'tools'],
+    ['GET', '/v1/models', 'models'],
+    ['POST', '/v1/chat/completions', 'models'],
+  ] as const)('a fleet call %s %s needs "%s"', (method, path, scope) => {
+    expect(requiredScope(method, path)).toBe(scope);
+  });
+
+  it('does not let a team member\'s board relay act as a team change', () => {
+    expect(problemOf(() => assertFleetScope('POST', '/api/ultrateam/team-abc-0123abcd/members/ada/board', ['chat']))).toBeNull();
+    expect(problemOf(() => assertFleetScope('POST', '/api/ultrateam/team-abc-0123abcd/members/ada/board', ['operate']))?.problem.code).toBe('SCOPE_DENIED');
+    expect(problemOf(() => assertFleetScope('PATCH', '/api/ultrateam/team-abc-0123abcd', ['chat']))?.problem.code).toBe('SCOPE_DENIED');
+  });
+
   it('reads reads and writes of a swarm as different scopes', () => {
     expect(requiredScope('GET', '/api/ultrateam/team-1/board')).toBe('read');
     expect(requiredScope('PATCH', '/api/ultrateam/team-1')).toBe('operate');

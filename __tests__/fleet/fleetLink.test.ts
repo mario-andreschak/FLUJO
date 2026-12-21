@@ -12,6 +12,7 @@ import { createInvite, getLink, linkWithInvite, setPairingTransportForTests, unl
 import { forgetVerifiedLocalOrigin } from '@/backend/services/fleet/localOrigin';
 import { handleCard, handleInbox, handlePair, handleReply, handleRpc, handleUnlink } from '@/backend/services/fleet/protocol';
 import { reconsiderInboxes, setRuntimeTransportForTests, stopFleetRuntime } from '@/backend/services/fleet/runtime';
+import { assertRelayToken, issueRelayToken } from '@/backend/services/fleet/relayTokens';
 import { forgetFleetNonces } from '@/backend/services/fleet/signing';
 import { CARD_PATH, INBOX_PATH, PAIR_PATH, REPLY_PATH, RPC_PATH, UNLINK_PATH } from '@/backend/services/fleet/wire';
 import { fleetSavesSettled } from '@/backend/services/fleet/store';
@@ -272,7 +273,13 @@ describe('relay', () => {
 describe('unlinking', () => {
   it('tells the other machine, which then refuses the removed machine', async () => {
     stopFleetRuntime();
+    const relayed = (token: string) => new Request('http://127.0.0.1:4999/api/fleet/machines/x/v1/models', { headers: { authorization: `Bearer ${token}` } });
+    const tokenForB = await a.run(() => issueRelayToken(ids.b));
+    const tokenForR = await a.run(() => issueRelayToken(ids.r));
+    await a.run(() => assertRelayToken(relayed(tokenForB), ids.b));
     const result = await a.run(() => unlink(ids.b));
+    expect(await codeOf(a.run(() => assertRelayToken(relayed(tokenForB), ids.b)))).toBe('SCOPE_DENIED');
+    await a.run(() => assertRelayToken(relayed(tokenForR), ids.r));
     expect(result).toEqual({ peerTold: true });
     expect(await a.run(() => getLink(ids.b))).toBeNull();
     expect(await b.run(() => getLink(ids.a))).toBeNull();
@@ -283,10 +290,13 @@ describe('unlinking', () => {
   it('removes the link here even when the other machine cannot be told', async () => {
     offline.add(ADDRESS.r);
     try {
+      const token = await a.run(() => issueRelayToken(ids.r));
       const result = await a.run(() => unlink(ids.r));
       expect(result.peerTold).toBe(false);
       expect(result.problem?.code).toBe('PEER_UNREACHABLE');
       expect(await a.run(() => getLink(ids.r))).toBeNull();
+      const relayed = new Request('http://127.0.0.1:4999/api/fleet/machines/x/mcp/github', { method: 'POST', headers: { authorization: `Bearer ${token}` } });
+      expect(await codeOf(a.run(() => assertRelayToken(relayed, ids.r)))).toBe('SCOPE_DENIED');
     } finally {
       offline.delete(ADDRESS.r);
     }
