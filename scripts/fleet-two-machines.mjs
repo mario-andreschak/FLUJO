@@ -393,8 +393,6 @@ async function changeMembersOnB(a, b, idB, teamId, modelId, idA) {
   const read = await call(a.port, route);
   check('A reads B\'s team in full through the Fleet', read.status === 200 && read.json?.team?.teamId === teamId,
     `${read.status} ${read.json?.team?.members?.map((entry) => entry.name).join(', ') ?? read.text.slice(0, 160)}`);
-  check('B offers A only A itself as a machine for its members (#1894)', json(read.json?.machines?.map((entry) => entry.machineId) ?? null) === json([idA]),
-    json(read.json?.machines ?? read.json?.machinesProblem ?? null));
   const events = await call(a.port, `${route}/events?limit=50`);
   check('A reads the board history of B\'s team through the Fleet', events.status === 200 && Array.isArray(events.json?.events),
     `${events.status} ${events.json?.events?.length ?? events.text.slice(0, 160)} events`);
@@ -404,9 +402,7 @@ async function changeMembersOnB(a, b, idB, teamId, modelId, idA) {
   const added = await change({ action: 'add-member', member: { name: 'nova', role: 'builder', model: modelId, instructions: 'Help with the second part.' } });
   const onB = await teamOn(b, teamId);
   check('A adds a builder to B\'s team', added.status === 200 && member(onB, 'nova')?.role === 'builder', `${added.status} ${added.json?.problem?.message ?? ''} B has ${onB?.members?.map((entry) => entry.name).join(', ')}`);
-  const elsewhere = await change({ action: 'set-member', name: 'nova', machineId: `m_${'x'.repeat(26)}` });
-  check('B refuses A placing a member on a machine other than B or A (#1894)', elsewhere.status >= 400 && /can place members only on the team's machine or on itself/.test(elsewhere.text),
-    `${elsewhere.status} ${elsewhere.text.slice(0, 200)}`);
+  await placementOfALinkWithoutTheWholeScreen(a, b, idA, route, change);
   const set = await change({ action: 'set-member', name: 'nova', instructions: 'Check every fact twice.' });
   const afterSet = await teamOn(b, teamId);
   check('A changes a member\'s instructions on B', set.status === 200 && member(afterSet, 'nova')?.instructions === 'Check every fact twice.',
@@ -420,6 +416,30 @@ async function changeMembersOnB(a, b, idB, teamId, modelId, idA) {
   check('A lets a builder on B leave the team', retired.status === 200 && member(afterRetire, 'nova')?.state === 'retired',
     `${retired.status} ${retired.json?.problem?.message ?? ''} ${member(afterRetire, 'nova')?.state}`);
   await writeFile(path.join(proofDir, 'team-on-b-after-member-changes.json'), `${json(afterRetire ?? null)}\n`);
+}
+
+/**
+ * A link that cannot open B's whole screen works there as the linked machine's own work (#1894): B offers it only
+ * itself as a machine for members and refuses placing one anywhere else. A link that can open it acts as the person.
+ */
+async function placementOfALinkWithoutTheWholeScreen(a, b, idA, route, change) {
+  const links = await call(b.port, '/api/fleet/links');
+  const granted = links.json?.links?.find((link) => link.machineId === idA)?.scopesGranted ?? [];
+  const grant = (scopesGranted) => call(b.port, `/api/fleet/links/${idA}`, { method: 'PATCH', headers: OWNER_WRITE, body: json({ scopesGranted }) });
+  const narrowed = await grant(granted.filter((scope) => scope !== 'impersonate'));
+  check('B takes "open the whole screen" away from A for a moment', narrowed.status === 200 && !narrowed.json?.link?.scopesGranted?.includes('impersonate'),
+    `${narrowed.status} ${json(narrowed.json?.link?.scopesGranted ?? narrowed.text.slice(0, 160))}`);
+  try {
+    const read = await call(a.port, route);
+    check('B offers A only A itself as a machine for its members (#1894)', json(read.json?.machines?.map((entry) => entry.machineId) ?? null) === json([idA]),
+      json(read.json?.machines ?? read.json?.machinesProblem ?? read.text.slice(0, 160)));
+    const elsewhere = await change({ action: 'set-member', name: 'nova', machineId: `m_${'x'.repeat(26)}` });
+    check('B refuses A placing a member on a machine other than B or A (#1894)', elsewhere.status >= 400 && /can place members only on the team's machine or on itself/.test(elsewhere.text),
+      `${elsewhere.status} ${elsewhere.text.slice(0, 200)}`);
+  } finally {
+    const restored = await grant(granted);
+    check('B gives A its scopes back', restored.status === 200 && json(restored.json?.link?.scopesGranted) === json(granted), `${restored.status}`);
+  }
 }
 
 /** #1880 on the real board: a member whose agent fails three times gets a fresh agent, which finishes the seat's task. */
