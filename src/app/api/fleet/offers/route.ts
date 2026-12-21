@@ -19,7 +19,7 @@ async function GET_handler(request: Request) {
     if (!principal?.scopes.includes('read')) {
       throw FleetError.of('SCOPE_DENIED', 'Only a linked machine with "read" can see what this machine offers.');
     }
-    return fleetAnswer(await localOffers());
+    return fleetAnswer(await localOffers(principal.scopes));
   });
 }
 

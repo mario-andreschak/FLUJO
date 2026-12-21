@@ -22,6 +22,7 @@ import { bindToCurrentWorkspace, DEFAULT_WORKSPACE, getCurrentWorkspace } from "
 import { isProtectedExecutionServer } from '@/backend/execution/extensions';
 import { assertExecutionExtensionCurrent, assertExecutionServerConfig, assertExecutionToolDispatch, executionExtensionProtectedServer, executionProtectedServerConfig, type ExecutionExtensionContext } from '@/backend/execution/extensions';
 import { assertMcpIsolationDispatch } from './isolation';
+import { fleetToolRefusal, linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 import { McpIsolationError } from '../security/isolatedMcp';
 import { ExecutionExtensionError } from '@/backend/execution/extensions';
 import { isMcpTransport, MCP_TRANSPORT_INVALID } from './transportAdmission';
@@ -1783,6 +1784,8 @@ export class MCPService {
       try { return { success: true, data: JSON.parse(output) }; }
       catch { return { success: true, data: { content: [{ type: 'text', text: output }] } }; }
     }
+    const fleetRefusal = linkedMachineCaller() ? fleetToolRefusal(toolName, await this.getServerConfig(serverName).catch(() => null)) : null;
+    if (fleetRefusal) return { success: false, error: fleetRefusal, statusCode: 403 };
     // The calling chat's project folder and folder limits (shipped bash/filesystem
     // only). Resolved up front because it reads — and on a chat's first call
     // writes — workspace metadata, which must not sit between the dispatch

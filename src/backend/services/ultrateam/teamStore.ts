@@ -86,6 +86,8 @@ export interface UltrateamRecord {
   pausedBy?: 'person' | 'chat-stopped';
   /** Messages to the chat that could not be delivered yet; the sweep tries again. */
   outbox?: TeamChatMessage[];
+  /** The linked machine whose call started the team (#1894): its members' turns never get this machine's fleet tools. */
+  startedByMachine?: string;
 }
 
 export const ULTRATEAM_GOAL_TASK = 'goal';

@@ -12,6 +12,7 @@ import { factoryAgentsFor, type UltrateamProposal, type UltrateamRole } from './
 import { hostedCustomerOutsideWorkersRefusal } from '@/backend/services/security/hostedCustomer';
 import { deliverTeamMessageToChat, flushTeamOutbox } from './chatDelivery';
 import { runRemoteTurn } from './remoteMembers';
+import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import {
   ULTRATEAM_GOAL_TASK, createUltrateamRecord, listUltrateams, loadUltrateam, mutateUltrateam, ultrateamBoardPath, ultrateamDirectory,
   type UltrateamMemberRecord, type UltrateamRecord, type UltrateamReplaceReason,
@@ -319,12 +320,13 @@ async function runMember(live: LiveTeam, name: string, signal: AbortSignal): Pro
   }
 }
 
-function startLoop(live: LiveTeam, member: UltrateamMemberRecord): void {
+function startLoop(live: LiveTeam, member: UltrateamMemberRecord, startedByMachine?: string): void {
   if (live.loops.has(member.name) || member.stopped || member.outside || member.retired || member.failed) return;
   ensureMemberToolSet(live, member.name);
   const controller = new AbortController();
   live.loops.set(member.name, controller);
-  const run = bindToCurrentWorkspace(() => runMember(live, member.name, controller.signal));
+  const loop = () => runMember(live, member.name, controller.signal);
+  const run = bindToCurrentWorkspace(startedByMachine ? () => runForLinkedMachine(startedByMachine, loop) : loop);
   const ended = run()
     .catch((error) => log.warn('An Ultrateam member stopped unexpectedly; the next sweep starts it again', { teamId: live.teamId, member: member.name, error }))
     .finally(() => { if (live.loops.get(member.name) === controller) { live.loops.delete(member.name); live.ended.delete(member.name); } });
@@ -455,7 +457,7 @@ export async function ensureUltrateamRunning(record: UltrateamRecord): Promise<v
     if (goal?.status === 'accepted') { await finish(current); return; }
   }
   if (record.status === 'working') {
-    for (const member of record.members) startLoop(live, member);
+    for (const member of record.members) startLoop(live, member, record.startedByMachine);
     await startOutsideMembers(live, record);
   }
 }
@@ -510,6 +512,7 @@ export async function startUltrateam(conversationId: string, team: UltrateamProp
     status: 'working',
     members: team.members.map((member) => ({ ...member, childConversationId: randomUUID(), turns: 0, occupantTurns: 0 })),
     createdAt: now, updatedAt: now,
+    ...(linkedMachineCaller() ? { startedByMachine: linkedMachineCaller() } : {}),
   };
   await createUltrateamRecord(record);
   await ensureUltrateamRunning(record);

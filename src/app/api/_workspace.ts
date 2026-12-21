@@ -25,6 +25,7 @@ import { ConversationLogReadPressureError } from '@/backend/execution/flow/conve
 import { gateAccountRequest } from '@/backend/services/accounts/requestAccess';
 import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { bindAccountStream } from '@/backend/services/accounts/stream';
+import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { checkFleetPrincipal, fleetAccountPrincipal } from '@/backend/services/fleet/internalAuth';
 import { checkFleetRelayRequest } from '@/backend/services/fleet/relayTokens';
 import { fleetProblemResponse } from '@/backend/services/fleet/wire';
@@ -252,6 +253,7 @@ export function withWorkspaceRoute<A extends unknown[]>(
     let ownerAuthorization: OwnerRequestAuthorization | undefined;
     let accountPrincipal: AccountPrincipal | null | undefined;
     let fleetCall = false;
+    let fleetPeer: string | undefined;
     let relayCall = false;
     if (extensionResponse === undefined) {
       // A linked machine's call (#1883) arrives over loopback with this install's fleet pass, already checked
@@ -260,6 +262,7 @@ export function withWorkspaceRoute<A extends unknown[]>(
       if (fleet.kind === 'refused') return fleet.response;
       if (fleet.kind === 'fleet') {
         fleetCall = true;
+        fleetPeer = fleet.principal.peerId;
         try {
           const account = await fleetAccountPrincipal(fleet.principal);
           if (account.multiUser) accountPrincipal = account.principal;
@@ -294,9 +297,10 @@ export function withWorkspaceRoute<A extends unknown[]>(
     }
     return withExecutionExtensionRoute((request ?? normalizedRequest) as Request, async (admittedRequest) => {
       const selected = await withWorkspace(admittedRequest, async () => {
-        const run = () => callHandler(
+        const handle = () => callHandler(
           admittedRequest === (request ?? normalizedRequest) ? handlerRequest : admittedRequest,
         );
+        const run = fleetPeer === undefined ? handle : () => runForLinkedMachine(fleetPeer!, handle);
         if (accountPrincipal) return runWithAccountPrincipal(accountPrincipal, run);
         if (ownerAuthorization && admittedRequest.method === 'GET' && !isWorkerMode()) {
           const { withOriginalOwnerHistoryAccess } = await import('@/backend/services/originalOwner/history');

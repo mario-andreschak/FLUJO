@@ -58,13 +58,15 @@ jest.mock('@/backend/services/factory/fleetControl', () => {
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { NextRequest } from 'next/server';
-import { buildFleetInviteLink } from '@/shared/types/fleet';
+import { buildFleetInviteLink, FLEET_HEADERS, type FleetEvent } from '@/shared/types/fleet';
 import { POST as swarmActionRoute } from '@/app/api/fleet/swarms/[swarmId]/action/route';
 import { POST as previewRoute } from '@/app/api/fleet/links/preview/route';
 import { FleetRequestError } from '@/backend/services/factory/fleetControl';
 import { setFleetTransportForTests } from '@/backend/services/fleet/client';
 import { fingerprint, getThisMachine } from '@/backend/services/fleet/identity';
-import { readFleetPrincipal } from '@/backend/services/fleet/internalAuth';
+import { mintFleetInternalToken, readFleetPrincipal } from '@/backend/services/fleet/internalAuth';
+import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
+import { recentFleetEvents } from '@/backend/services/fleet/events';
 import { openInviteCount } from '@/backend/services/fleet/invites';
 import { createInvite, getLink, linkWithInvite, previewInvite, setPairingTransportForTests } from '@/backend/services/fleet/links';
 import { forgetVerifiedLocalOrigin } from '@/backend/services/fleet/localOrigin';
@@ -102,8 +104,7 @@ async function ownRoutes(incoming: Request): Promise<Response> {
   }
   const swarm = /^\/api\/fleet\/swarms\/([^/]+)\/action$/.exec(url.pathname);
   if (swarm && request.method === 'POST') {
-    const parsed = JSON.parse(body ?? '{}') as { machineId: string; action: 'pause' | 'resume' | 'stop' };
-    return Response.json(await actOnSwarm(decodeURIComponent(swarm[1]), parsed));
+    return swarmActionRoute(new NextRequest(incoming.url, { method: 'POST', headers, body }), { params: Promise.resolve({ swarmId: decodeURIComponent(swarm[1]) }) });
   }
   return Response.json({ error: 'no such route' }, { status: 404 });
 }
@@ -225,6 +226,35 @@ describe('pausing, resuming and stopping a swarm from the Fleet map', () => {
     expect(await codeOf(a.run(() => actOnSwarm(TEAM, { machineId: ids.c, action: 'stop' })))).toBe('SCOPE_DENIED');
     expect(remoteCalls).toEqual([]);
     expect(await codeOf(a.run(() => actOnSwarm(TEAM, { machineId: 'm_aaaaaaaaaaaaaaaaaaaaaaaaaa', action: 'stop' })))).toBe('NOT_LINKED');
+  });
+
+  it('lets a linked machine change only this machine\'s own swarms, never pass a change on to a third machine', async () => {
+    mockTeams.set(TEAM, { workspace: 'default', status: 'working' });
+    const fromB = async (machineId: string) => new NextRequest(`${LOOPBACK}/api/fleet/swarms/${TEAM}/action`, {
+      method: 'POST',
+      headers: { host: '127.0.0.1:4996', 'content-type': 'application/json', [FLEET_HEADERS.internal]: await a.run(() => mintFleetInternalToken(ids.b, ['operate'])) },
+      body: JSON.stringify({ machineId, action: 'stop' }),
+    });
+    const params = { params: Promise.resolve({ swarmId: TEAM }) };
+    const relayed = await a.run(async () => swarmActionRoute(await fromB(ids.c), params));
+    expect(relayed.status).toBe(403);
+    expect((await relayed.json()).problem).toMatchObject({ code: 'SCOPE_DENIED', message: expect.stringContaining('only change the swarms of the machine it calls') });
+    expect(remoteCalls).toEqual([]);
+    const own = await a.run(async () => swarmActionRoute(await fromB(ids.a), params));
+    expect(own.status).toBe(200);
+    expect(mockActions).toEqual([{ teamId: TEAM, action: 'stop', workspace: 'default' }]);
+    expect(await a.run(() => runForLinkedMachine(ids.b, () => codeOf(actOnSwarm(TEAM, { machineId: ids.c, action: 'pause' }))))).toBe('SCOPE_DENIED');
+  });
+
+  it('marks the map event with the swarm and the machine it ran on', async () => {
+    mockTeams.set(TEAM, { workspace: 'default', status: 'working' });
+    await a.run(() => actOnSwarm(TEAM, { machineId: ids.a, action: 'pause' }));
+    await a.run(() => actOnSwarm(TEAM, { machineId: ids.b, action: 'pause' }));
+    const seen = recentFleetEvents(50).filter((event: FleetEvent) => event.kind === 'swarm').slice(-2);
+    expect(seen.map(event => ({ machineId: event.machineId, toMachineId: event.toMachineId, swarmId: event.swarmId }))).toEqual([
+      { machineId: ids.a, toMachineId: undefined, swarmId: TEAM },
+      { machineId: undefined, toMachineId: ids.b, swarmId: TEAM },
+    ]);
   });
 
   it('the route checks what it is sent and answers every failure as a fleet problem', async () => {

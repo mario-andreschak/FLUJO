@@ -1,6 +1,7 @@
 /**
  * A linked machine reaches this FLUJO's tool servers through `/mcp-proxy/[server]` (#1884). With the fleet
- * `tools` scope it may use every enabled server; an ordinary local caller still needs "expose as MCP server".
+ * `tools` scope it may use every enabled server but FLUJO's own; an ordinary local caller still needs "expose as
+ * MCP server".
  */
 
 jest.mock('@/app/api/_workspace', () => ({ withWorkspaceRoute: (handler: unknown) => handler }));
@@ -29,15 +30,15 @@ const call = () => POST(new Request('http://localhost:4200/mcp-proxy/github', {
 
 beforeEach(() => jest.clearAllMocks());
 
-it('asks for the linked-machine rule only when the caller holds "tools"', async () => {
+it('asks for the linked-machine rule with the scopes the caller\'s link grants', async () => {
   expect((await call()).status).toBe(404);
-  expect(isServerExposed).toHaveBeenLastCalledWith('github', { linkedMachine: false });
+  expect(isServerExposed).toHaveBeenLastCalledWith('github', {});
 
   jest.mocked(readFleetPrincipal).mockResolvedValueOnce({ peerId: 'm_abcdefghijklmnopqrstuvwxyz', scopes: ['read', 'chat'] });
   await call();
-  expect(isServerExposed).toHaveBeenLastCalledWith('github', { linkedMachine: false });
+  expect(isServerExposed).toHaveBeenLastCalledWith('github', { linkedMachine: ['read', 'chat'] });
 
   jest.mocked(readFleetPrincipal).mockResolvedValueOnce({ peerId: 'm_abcdefghijklmnopqrstuvwxyz', scopes: ['tools'] });
   await call();
-  expect(isServerExposed).toHaveBeenLastCalledWith('github', { linkedMachine: true });
+  expect(isServerExposed).toHaveBeenLastCalledWith('github', { linkedMachine: ['tools'] });
 });

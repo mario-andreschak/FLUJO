@@ -1,4 +1,4 @@
-import type { FleetDirectoryEntry, FleetLinkRecord, FleetOffers } from '@/shared/types/fleet';
+import type { FleetDirectoryEntry, FleetLinkRecord, FleetOffers, FleetScope } from '@/shared/types/fleet';
 import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
@@ -6,6 +6,7 @@ import { mcpService } from '@/backend/services/mcp';
 import { isDirectModelCallsEnabled } from '@/backend/services/workspace/modelAccess';
 import { fleetJson } from './client';
 import { FleetError, problemFrom } from './errors';
+import { isBuiltInFlujoServer } from './fleetCaller';
 import { listLinks } from './links';
 import { describeManaged } from './machines';
 
@@ -16,7 +17,11 @@ import { describeManaged } from './machines';
 
 const OFFERS_TIMEOUT_MS = 10_000;
 
-export async function localOffers(): Promise<FleetOffers> {
+/**
+ * `forScopes`: the scopes of the linked machine that asks. FLUJO's own tool server is left out unless its link
+ * allows `impersonate` (`/mcp-proxy` refuses it otherwise, see `isServerExposed`).
+ */
+export async function localOffers(forScopes?: readonly FleetScope[]): Promise<FleetOffers> {
   const [models, flows, servers] = await Promise.all([
     isDirectModelCallsEnabled().then(enabled => enabled ? modelService.loadModelsFor('outside-app') : []),
     flowService.loadFlows(),
@@ -37,7 +42,9 @@ export async function localOffers(): Promise<FleetOffers> {
     agents: (Array.isArray(flows) ? flows : []).map(flow => ({
       id: flow.id, name: flow.name, callAs: `flow-${flow.name}`, ...(flow.id === DEFAULT_FLUJO_AGENT_ID ? { isDefault: true } : {}),
     })),
-    tools: (Array.isArray(servers) ? servers : []).map(server => ({ name: server.name, enabled: !server.disabled })),
+    tools: (Array.isArray(servers) ? servers : [])
+      .filter(server => !forScopes || forScopes.includes('impersonate') || !isBuiltInFlujoServer(server))
+      .map(server => ({ name: server.name, enabled: !server.disabled })),
   };
 }
 
