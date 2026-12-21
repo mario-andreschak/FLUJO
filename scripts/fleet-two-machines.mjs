@@ -140,7 +140,7 @@ async function steps(a, b, cardA, cardB) {
   check('the view refuses without its ticket', noTicket.status === 401, `${noTicket.status}`);
   const ticket = await call(viewPort, `${viewUrl.pathname}${viewUrl.search}`, { host: viewHost });
   const cookie = String(ticket.headers['set-cookie']?.[0] ?? '').split(';')[0];
-  if (!check('the ticket becomes a cookie for the view', ticket.status === 303 && cookie.startsWith('flujo_fleet_open='), `${ticket.status}`)) return;
+  if (!check('the ticket becomes a cookie for the view', ticket.status === 200 && cookie.startsWith('flujo_fleet_open=') && ticket.text.includes('http-equiv="refresh"'), `${ticket.status}`)) return;
 
   const models = await patiently('models through the view', () => call(viewPort, '/v1/models', { host: viewHost, headers: { cookie } }));
   check('B\'s /v1/models answers through the view', models.status === 200 && models.json?.object === 'list', `${models.status} ${models.text.slice(0, 160)}`);

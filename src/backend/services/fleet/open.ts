@@ -75,14 +75,26 @@ const EXPIRED_PAGE: ReadonlyArray<readonly [string, string, string]> = [
   ['zh', '此窗口需要新的链接', '请在 FLUJO 的“机群”中重新打开这台机器。每个链接只能使用一次。'],
 ];
 
-function pickLanguage(acceptLanguage: string | undefined): readonly [string, string, string] {
+const OPENING_PAGE: ReadonlyArray<readonly [string, string, string]> = [
+  ['en', 'Opening the other FLUJO…', 'Continue'],
+  ['es', 'Abriendo el otro FLUJO…', 'Continuar'],
+  ['de', 'Das andere FLUJO wird geöffnet…', 'Weiter'],
+  ['fr', 'Ouverture de l’autre FLUJO…', 'Continuer'],
+  ['it', 'Apertura dell’altro FLUJO…', 'Continua'],
+  ['pt', 'Abrindo o outro FLUJO…', 'Continuar'],
+  ['zh', '正在打开另一个 FLUJO…', '继续'],
+];
+
+function pickRow(rows: ReadonlyArray<readonly [string, string, string]>, acceptLanguage: string | undefined): readonly [string, string, string] {
   const wanted = (acceptLanguage ?? '').split(',').map(part => part.split(';')[0].trim().toLowerCase().split('-')[0]).filter(Boolean);
   for (const language of wanted) {
-    const row = EXPIRED_PAGE.find(entry => entry[0] === language);
+    const row = rows.find(entry => entry[0] === language);
     if (row) return row;
   }
-  return EXPIRED_PAGE[0];
+  return rows[0];
 }
+
+const pickLanguage = (acceptLanguage: string | undefined) => pickRow(EXPIRED_PAGE, acceptLanguage);
 
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
 
@@ -97,6 +109,25 @@ function sendExpired(request: http.IncomingMessage, response: http.ServerRespons
   const [language, title, text] = pickLanguage(request.headers['accept-language']);
   response.writeHead(401, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
   response.end(page(language, title, text));
+}
+
+/**
+ * Answers a ticket with the window's cookie and a page that moves on to `location` by itself. The window was opened
+ * from another site, and a browser keeps a SameSite=Strict cookie off every request of that navigation, redirects
+ * included; the page's own navigation is same-site, so the cookie goes along.
+ */
+function sendSession(request: http.IncomingMessage, response: http.ServerResponse, session: string, location: string): void {
+  const [language, title, onward] = pickRow(OPENING_PAGE, request.headers['accept-language']);
+  const target = escapeHtml(location);
+  response.writeHead(200, {
+    'content-type': 'text/html; charset=utf-8',
+    'set-cookie': `${COOKIE}=${session}; HttpOnly; SameSite=Strict; Path=/`,
+    'cache-control': 'no-store',
+    'referrer-policy': 'no-referrer',
+  });
+  response.end(`<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=${target}">`
+    + `<title>${escapeHtml(title)}</title></head><body style="font-family:system-ui,sans-serif;max-width:36rem;margin:15vh auto;padding:0 1.5rem">`
+    + `<p>${escapeHtml(title)}</p><p><a href="${target}">${escapeHtml(onward)}</a></p></body></html>`);
 }
 
 function sendProblem(request: http.IncomingMessage, response: http.ServerResponse, problem: FleetProblem, status: number): void {
@@ -182,12 +213,7 @@ async function handle(state: OpenServer, request: http.IncomingMessage, response
     const session = randomBytes(32).toString('base64url');
     state.sessions.add(session);
     url.searchParams.delete(TICKET_PARAM);
-    response.writeHead(303, {
-      location: `${url.pathname}${url.search}`,
-      'set-cookie': `${COOKIE}=${session}; HttpOnly; SameSite=Strict; Path=/`,
-      'cache-control': 'no-store',
-    });
-    response.end();
+    sendSession(request, response, session, `${url.pathname}${url.search}`);
     return;
   }
   if (!hasSession(state, request)) {
