@@ -85,6 +85,7 @@ export function refitCodexMessagesForInputLimit(
     measure: candidate => estimateCodexInputCharacters(candidate, options.resourceMarkers),
     keepRecentMessages: options.keepRecentMessages ?? 12,
     resourceMarkers: options.resourceMarkers,
+    shedOldReceipts: true,
   });
   return {
     messages: result.messages,

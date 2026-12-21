@@ -39,8 +39,11 @@ function notice(
   counts: EmergencyContextRefitResult['omitted'],
   receipts: string[],
   sourceArchiveUri?: string,
+  receiptLimit = receipts.length,
 ): OpenAI.ChatCompletionAssistantMessageParam {
   const total = counts.assistant + counts.tool + counts.user + counts.other;
+  const listed = receipts.slice(receipts.length - Math.min(receipts.length, receiptLimit));
+  const unlisted = receipts.length - listed.length;
   return {
     role: 'assistant',
     content: [
@@ -50,7 +53,11 @@ function notice(
       'The canonical FLUJO conversation remains intact. This is a deterministic last-resort refit, not an AI-generated summary.',
       'Continue from the retained recent context.',
       ...(sourceArchiveUri ? [`Exact pre-refit context is archived at ${sourceArchiveUri}. Use read_resource with search_text or bounded ranges to recover earlier decisions and observations before acting; do not repeat past actions to reconstruct them.`] : []),
-      ...receipts,
+      ...(receipts.length ? [
+        'Recorded tool calls below already have observed results. This does not assert that a side effect succeeded. Read the archived result before deciding how to recover; do not repeat a call because its detail was compacted.',
+        ...(unlisted ? [`${unlisted} older recorded tool calls also have observed results but are not listed, so this request fits its limit${sourceArchiveUri ? '; the archive above holds them' : ''}. Do not repeat them to rebuild context.`] : []),
+        ...listed,
+      ] : []),
     ].join('\n'),
   };
 }
@@ -60,6 +67,7 @@ function materialize(
   omitted: ReadonlySet<number>,
   resourceMarkers?: Map<string, ToolResourceMarker>,
   sourceArchiveUri?: string,
+  receiptLimit?: number,
 ): OpenAI.ChatCompletionMessageParam[] {
   if (omitted.size === 0) return messages.slice();
   const leadingSystem: OpenAI.ChatCompletionMessageParam[] = [];
@@ -70,7 +78,7 @@ function materialize(
   }
   return [
     ...leadingSystem,
-    notice(countOmitted(messages, omitted), omittedReceipts(messages, omitted, resourceMarkers), sourceArchiveUri),
+    notice(countOmitted(messages, omitted), omittedReceipts(messages, omitted, resourceMarkers), sourceArchiveUri, receiptLimit),
     ...messages.slice(index).filter((_message, messageIndex) => !omitted.has(messageIndex + index)),
   ];
 }
@@ -144,10 +152,7 @@ function omittedReceipts(
         resources: results.map(result => capturedResultUri(result, resourceMarkers)) }));
     }
   }
-  return receipts.length ? [
-    'Recorded tool calls below already have observed results. This does not assert that a side effect succeeded. Read the archived result before deciding how to recover; do not repeat a call because its detail was compacted.',
-    ...receipts,
-  ] : [];
+  return receipts;
 }
 
 function completeToolChunk(
@@ -225,6 +230,8 @@ export function emergencyRefitMessages(
     resourceMarkers?: Map<string, ToolResourceMarker>;
     /** Exact durable pre-refit source, including omitted assistant decisions. */
     sourceArchiveUri?: string;
+    /** List only the newest call receipts that fit, once nothing else is left to omit. */
+    shedOldReceipts?: boolean;
   },
 ): EmergencyContextRefitResult {
   const target = Math.max(1, options.target);
@@ -249,6 +256,18 @@ export function emergencyRefitMessages(
     for (; offset < end; offset++) chunks[offset].indexes.forEach(index => omitted.add(index));
     fitted = materialize(messages, omitted, options.resourceMarkers, options.sourceArchiveUri);
     if (options.measure(fitted) <= target) break;
+  }
+
+  // One receipt per omitted call grows with the history: hundreds of them
+  // can outweigh everything that was kept. List the newest that fit.
+  if (options.shedOldReceipts && options.measure(fitted) > target && omitted.size > 0) {
+    const receiptCount = omittedReceipts(messages, omitted, options.resourceMarkers).length;
+    fitted = materialize(messages, omitted, options.resourceMarkers, options.sourceArchiveUri, 0);
+    for (let fewest = 0, most = receiptCount - 1; fewest <= most;) {
+      const limit = Math.floor((fewest + most) / 2);
+      const candidate = materialize(messages, omitted, options.resourceMarkers, options.sourceArchiveUri, limit);
+      if (options.measure(candidate) <= target) { fitted = candidate; fewest = limit + 1; } else most = limit - 1;
+    }
   }
 
   // No text truncation or absolute guard may weaken the protected contract.
