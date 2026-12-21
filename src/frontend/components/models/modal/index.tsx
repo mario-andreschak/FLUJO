@@ -36,9 +36,12 @@ import AntigravitySignInPanel, { type AntigravityAccountStatus } from '@/fronten
 import {
   ModelProvider,
   ModelAdapter,
+  OpenAiReasoningEffortWire,
   PROVIDER_PROFILES,
   getModelConfigurationCapabilities,
   getProviderProfile,
+  normalizeReasoningEffortOptions,
+  parseReasoningEffortOptionsInput,
   resolveModelAdapter,
   supportsProviderModelDiscovery,
   supportsLocalModelAuth,
@@ -117,6 +120,7 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
   const router = useRouter();
   const { globalEnvVars } = useStorage();
   const [formState, setFormState] = useState<Partial<Model>>(() => formForModel(open, model).form);
+  const [effortOptionsText, setEffortOptionsText] = useState<string>(() => (open ? (model.reasoningEffortOptions ?? []).join(', ') : ''));
   // Multi-user mode (#575): "Anna is editing" notes, "someone else saved
   // first", and who changed what. All stay off (no request) while it is off.
   const editLease = useEditLease('model', model.id, open && Boolean(model.name));
@@ -366,6 +370,7 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
   const resetForm = () => {
     const next = formForModel(open, model);
     setFormState(next.form);
+    setEffortOptionsText(open ? (model.reasoningEffortOptions ?? []).join(', ') : '');
     setIsApiKeyBound(next.boundToGlobalVar !== null);
     setBoundToGlobalVar(next.boundToGlobalVar);
     setErrors({});
@@ -385,7 +390,12 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
   const savedCreativity = model.name ? String(model.temperature ?? '').trim() : '';
   const listedModel = openRouterModels.find(candidate => candidate.id === formState.name);
   const configurationCapabilities = withListedCapabilities(
-    getModelConfigurationCapabilities(formState.provider, formState.adapter, formState.name),
+    getModelConfigurationCapabilities(
+      formState.provider,
+      formState.adapter,
+      formState.name,
+      formState.reasoningEffortOptions,
+    ),
     currentProfile.adapter,
     listedModel,
   );
@@ -493,6 +503,12 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
         });
       }
     }
+    if (configurationCapabilities.customEffortConfig && formState.reasoningEffortOptions?.length) {
+      const checkedOptions = normalizeReasoningEffortOptions(formState.reasoningEffortOptions);
+      if (!checkedOptions.ok) {
+        newErrors.reasoningEffortOptions = checkedOptions.error;
+      }
+    }
     // Local-auth CLI profiles can use the login on the host running FLUJO.
     if (!isApiKeyBound && !formState.ApiKey?.trim() && !apiKeyOptional) {
       newErrors.ApiKey = t('models.modal.apiKeyRequired');
@@ -528,6 +544,12 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
             : undefined,
         reasoningEffort: configurationCapabilities.effortLevels?.includes(formState.reasoningEffort!)
           ? formState.reasoningEffort
+          : undefined,
+        reasoningEffortOptions: configurationCapabilities.customEffortConfig
+          ? formState.reasoningEffortOptions
+          : undefined,
+        reasoningEffortWire: configurationCapabilities.customEffortConfig && formState.reasoningEffortWire
+          ? formState.reasoningEffortWire
           : undefined,
         thinkingLevel: configurationCapabilities.thinkingLevels?.includes(formState.thinkingLevel!)
           ? formState.thinkingLevel
@@ -985,7 +1007,11 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
                         name="reasoningEffort"
                         labelId="reasoning-effort-label"
                         label={t('models.modal.effort')}
-                        value={formState.reasoningEffort || ''}
+                        value={
+                          formState.reasoningEffort && configurationCapabilities.effortLevels.includes(formState.reasoningEffort)
+                            ? formState.reasoningEffort
+                            : ''
+                        }
                         onChange={(e) => setFormState(prev => ({
                           ...prev,
                           reasoningEffort: e.target.value
@@ -1004,6 +1030,73 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
                         {t('models.modal.effortHelp')}
                       </Typography>
                     </FormControl>
+                  )}
+
+                  {configurationCapabilities.customEffortConfig && (
+                    <>
+                      <TextField
+                        fullWidth
+                        margin="dense"
+                        name="reasoningEffortOptions"
+                        label={t('models.modal.reasoningEffortOptions')}
+                        placeholder="off, low, high, xhigh"
+                        value={effortOptionsText}
+                        error={(() => {
+                          const parsed = parseReasoningEffortOptionsInput(effortOptionsText);
+                          return parsed.length > 0 && !normalizeReasoningEffortOptions(parsed).ok;
+                        })()}
+                        helperText={(() => {
+                          const parsed = parseReasoningEffortOptionsInput(effortOptionsText);
+                          if (parsed.length > 0) {
+                            const check = normalizeReasoningEffortOptions(parsed);
+                            if (!check.ok) return check.error;
+                          }
+                          return t('models.modal.reasoningEffortOptionsHelp');
+                        })()}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          setEffortOptionsText(raw);
+                          const parsed = parseReasoningEffortOptionsInput(raw);
+                          const nextOptions = parsed.length > 0 ? parsed : undefined;
+                          setFormState(prev => ({
+                            ...prev,
+                            reasoningEffortOptions: nextOptions,
+                            reasoningEffort: nextOptions && prev.reasoningEffort && !nextOptions.includes(prev.reasoningEffort)
+                              ? undefined
+                              : prev.reasoningEffort,
+                          }));
+                        }}
+                      />
+                      <FormControl fullWidth margin="dense">
+                        <InputLabel id="reasoning-effort-wire-label">{t('models.modal.reasoningEffortWire')}</InputLabel>
+                        <Select
+                          name="reasoningEffortWire"
+                          labelId="reasoning-effort-wire-label"
+                          label={t('models.modal.reasoningEffortWire')}
+                          value={formState.reasoningEffortWire || 'reasoning_effort'}
+                          onChange={(e) => {
+                            const nextWire = e.target.value as OpenAiReasoningEffortWire;
+                            setFormState(prev => ({
+                              ...prev,
+                              reasoningEffortWire: nextWire === 'reasoning_effort' ? undefined : nextWire,
+                            }));
+                          }}
+                        >
+                          <MenuItem value="reasoning_effort">
+                            {t('models.modal.reasoningEffortWire.reasoning_effort')}
+                          </MenuItem>
+                          <MenuItem value="chat_template_kwargs">
+                            {t('models.modal.reasoningEffortWire.chat_template_kwargs')}
+                          </MenuItem>
+                          <MenuItem value="both">
+                            {t('models.modal.reasoningEffortWire.both')}
+                          </MenuItem>
+                        </Select>
+                        <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, ml: 1.75 }}>
+                          {t('models.modal.reasoningEffortWireHelp')}
+                        </Typography>
+                      </FormControl>
+                    </>
                   )}
 
                   {configurationCapabilities.thinkingLevels && (

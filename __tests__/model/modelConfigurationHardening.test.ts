@@ -70,10 +70,18 @@ describe('generation settings validation (#329)', () => {
       provider: 'openai', adapter: 'openai-responses', name: 'gpt-5', reasoningEffort: 'ultra',
     })).toMatch(/reasoning effort is not supported/);
 
-    // An ordinary OpenAI-compatible endpoint has no portable reasoning field.
+    // OpenAI-compatible endpoints accept configured reasoning effort levels and reject unsupported ones (#1796).
     expect(validateModelConfiguration({
       provider: 'openrouter', adapter: 'openai', name: 'vendor/model', reasoningEffort: 'high',
+    })).toBeUndefined();
+    expect(validateModelConfiguration({
+      provider: 'openrouter', adapter: 'openai', name: 'vendor/model', reasoningEffort: 'ultra',
     })).toMatch(/reasoning effort is not supported/);
+    expect(validateModelConfiguration({
+      provider: 'openrouter', adapter: 'openai', name: 'vendor/model',
+      reasoningEffortOptions: ['off', 'low', 'high', 'xhigh'],
+      reasoningEffort: 'medium',
+    })).toMatch(/not allowed/);
   });
 
   it('accepts Interactions thinking levels and rejects old numeric budgets', () => {

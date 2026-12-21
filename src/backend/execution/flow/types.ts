@@ -271,6 +271,11 @@ export interface ProcessNodeProperties {
      */
     maxTokens?: number;
     /**
+     * Per-node override of the bound model's `reasoningEffort` (#1796).
+     * Precedence: conversation override → node override → bound-model default.
+     */
+    reasoningEffort?: import('@/shared/types/model').ModelReasoningEffort;
+    /**
      * Per-node summarizing-compaction control (issue #248). Compaction is on
      * for every node (#1449); `'off'` opts this node OUT, `'auto'` (or unset)
      * keeps it.

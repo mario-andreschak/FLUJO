@@ -20,6 +20,7 @@ import {
   supportsLocalModelAuth,
   resolveModelAdapter,
   normalizeModelTemperature,
+  normalizeReasoningEffortOptions,
   validateModelConfiguration,
 } from '@/shared/types/model/provider';
 import { MASKED_API_KEY } from '@/shared/types/constants';
@@ -54,7 +55,9 @@ import {
   affectedModelsForDelete,
   affectedModelsForModelId,
   affectedModelsForUpdate,
+  isReasoningEffortOnlyUpdate,
   modelDisplayLabel,
+  withModelCatalogAdditionLease,
   withModelCatalogWriteLease,
 } from './catalogAdmission';
 import { ModelCatalogBusyError } from '@/backend/services/enduringAgents/runtimeLock';
@@ -272,10 +275,19 @@ class ModelService {
       // copied server-side, so the browser never holds it (#1278).
       const { credentialSourceId, ...incoming } = model as Model & { credentialSourceId?: unknown };
       const credentialSource = typeof credentialSourceId === 'string' ? models.find(item => item.id === credentialSourceId) : undefined;
+      const normalizedEffortOptions = normalizeReasoningEffortOptions(incoming.reasoningEffortOptions);
       const modelToSave: Model = {
         ...incoming,
+        ...(typeof incoming.reasoningEffort === 'string' && incoming.reasoningEffort.trim()
+          ? { reasoningEffort: incoming.reasoningEffort.trim() } : {}),
+        ...(normalizedEffortOptions.ok && normalizedEffortOptions.value
+          ? { reasoningEffortOptions: normalizedEffortOptions.value } : {}),
+        ...(incoming.reasoningEffortWire ? { reasoningEffortWire: incoming.reasoningEffortWire } : {}),
         ApiKey: await this.resolveApiKeyForSave(incoming.ApiKey, credentialSource?.ApiKey)
       };
+      if (!modelToSave.reasoningEffort) delete modelToSave.reasoningEffort;
+      if (!modelToSave.reasoningEffortOptions?.length) delete modelToSave.reasoningEffortOptions;
+      if (!modelToSave.reasoningEffortWire) delete modelToSave.reasoningEffortWire;
 
       await saveItem(StorageKey.MODELS, [...models, modelToSave]);
 
@@ -328,11 +340,20 @@ class ModelService {
   }
 
   /**
-   * Update an existing model. Waits only for active calls using this model,
-   * any fallback policy referencing it, or a model whose name it would shadow.
+   * Update an existing model. An edit that changes only reasoning effort
+   * settings on a non-owner-bound model (#1796) saves at once and takes effect
+   * on the next turn. Any other edit waits only for active calls using this
+   * model, any fallback policy referencing it, or a model whose name it would
+   * shadow.
    */
   async updateModel(model: Model): Promise<ModelOperationResponse> {
     try {
+      let mustWait = false;
+      const updated = await withModelCatalogAdditionLease(() => this.updateModelWithinLease(model, (existing, next) => {
+        mustWait = !isReasoningEffortOnlyUpdate(existing, next);
+        return !mustWait;
+      }));
+      if (!mustWait) return updated;
       return await withModelCatalogWriteLease(
         () => this.updateModelWithinLease(model),
         {
@@ -387,7 +408,10 @@ class ModelService {
     } : undefined);
   }
 
-  private async updateModelWithinLease(model: Model): Promise<ModelOperationResponse> {
+  private async updateModelWithinLease(
+    model: Model,
+    maySave: (existing: Model, next: Model) => boolean = () => true,
+  ): Promise<ModelOperationResponse> {
     log.debug('updateModel: Entering method');
     try {
       log.debug('updateModel: validating model metadata', {
@@ -418,7 +442,9 @@ class ModelService {
         return { success: false, error: 'Provider is required' };
       }
 
-      const configurationError = validateModelConfiguration(model) ?? hostedCustomerModelRefusal({ ...existingModel, ...model });
+      const candidateForValidation: Model = { ...existingModel, ...model };
+      const configurationError = validateModelConfiguration(candidateForValidation)
+        ?? hostedCustomerModelRefusal(candidateForValidation);
       if (configurationError) {
         return { success: false, error: configurationError };
       }
@@ -456,10 +482,21 @@ class ModelService {
       }
       
       // Prepare update data
-      const updatedModel = {
+      const normalizedEffortOptions = normalizeReasoningEffortOptions(
+        'reasoningEffortOptions' in model ? model.reasoningEffortOptions : existingModel.reasoningEffortOptions,
+      );
+      const rawEffort = 'reasoningEffort' in model ? model.reasoningEffort : existingModel.reasoningEffort;
+      const rawWire = 'reasoningEffortWire' in model ? model.reasoningEffortWire : existingModel.reasoningEffortWire;
+      const updatedModel: Model = {
         ...existingModel,
-        ...model
+        ...model,
+        reasoningEffort: typeof rawEffort === 'string' && rawEffort.trim() ? rawEffort.trim() : undefined,
+        reasoningEffortOptions: normalizedEffortOptions.ok ? normalizedEffortOptions.value : undefined,
+        reasoningEffortWire: rawWire || undefined,
       };
+      if (updatedModel.reasoningEffort === undefined) delete updatedModel.reasoningEffort;
+      if (updatedModel.reasoningEffortOptions === undefined) delete updatedModel.reasoningEffortOptions;
+      if (updatedModel.reasoningEffortWire === undefined) delete updatedModel.reasoningEffortWire;
 
       // Resolve the API key against the existing stored value. Critically, a masked
       // placeholder coming from the frontend means "unchanged" and must preserve the
@@ -470,6 +507,7 @@ class ModelService {
       if (isOwnerCredentialBoundModel(updatedModel) && resolveCompletionAdapterRoute(updatedModel) !== 'openai') {
         return { success: false, error: 'Owner-bound models require the OpenAI-compatible completion route' };
       }
+      if (!maySave(existingModel, updatedModel)) return { success: false };
 
       // Update all the models
       const updatedModels = models.map(m => 
