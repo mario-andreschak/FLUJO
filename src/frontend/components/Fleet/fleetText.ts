@@ -1,0 +1,162 @@
+import type {
+  FleetCostHint,
+  FleetEvent,
+  FleetMachineControl,
+  FleetMachineKind,
+  FleetMachineSize,
+  FleetMachineState,
+  FleetMachineView,
+  FleetProvider,
+  FleetRoute,
+  FleetScope,
+  FleetSwarmKind,
+  FleetSwarmMemberState,
+} from '@/shared/types/fleet';
+import type { TranslationKey } from '@/frontend/i18n/messages';
+import type { TranslationValues } from '@/frontend/i18n/core';
+import type { MachineGroup } from './layout';
+
+type T = (key: TranslationKey, values?: TranslationValues) => string;
+
+/** Provider names are brand names: the same in every language. */
+export const PROVIDER_NAMES: Record<FleetProvider, string> = {
+  docker: 'Docker',
+  modal: 'Modal',
+  runpod: 'RunPod',
+  fly: 'Fly.io',
+};
+
+/** Where a machine runs, in words: "Computer", "Server" or the provider's name. */
+export function kindName(kind: FleetMachineKind, t: T): string {
+  if (kind === 'desktop') return t('fleet.kind.desktop');
+  if (kind === 'server') return t('fleet.kind.server');
+  return PROVIDER_NAMES[kind];
+}
+
+export function groupName(group: MachineGroup, t: T): string {
+  return group === 'desktop' ? t('fleet.group.desktop') : PROVIDER_NAMES[group];
+}
+
+export const STATE_KEYS: Record<FleetMachineState, TranslationKey> = {
+  online: 'fleet.state.online',
+  offline: 'fleet.state.offline',
+  sleeping: 'fleet.state.sleeping',
+  waking: 'fleet.state.waking',
+  starting: 'fleet.state.starting',
+  creating: 'fleet.state.creating',
+  stopping: 'fleet.state.stopping',
+  deleting: 'fleet.state.deleting',
+  failed: 'fleet.state.failed',
+  unknown: 'fleet.state.unknown',
+};
+
+export const ROUTE_KEYS: Record<FleetRoute, TranslationKey> = {
+  local: 'fleet.route.local',
+  direct: 'fleet.route.direct',
+  reverse: 'fleet.route.reverse',
+  relay: 'fleet.route.relay',
+  none: 'fleet.route.none',
+};
+
+export const ROUTE_HELP_KEYS: Record<FleetRoute, TranslationKey> = {
+  local: 'fleet.route.localHelp',
+  direct: 'fleet.route.directHelp',
+  reverse: 'fleet.route.reverseHelp',
+  relay: 'fleet.route.relayHelp',
+  none: 'fleet.route.noneHelp',
+};
+
+export const SCOPE_KEYS: Record<FleetScope, TranslationKey> = {
+  read: 'fleet.scope.read',
+  chat: 'fleet.scope.chat',
+  models: 'fleet.scope.models',
+  tools: 'fleet.scope.tools',
+  manage: 'fleet.scope.manage',
+  operate: 'fleet.scope.operate',
+  logins: 'fleet.scope.logins',
+  impersonate: 'fleet.scope.impersonate',
+};
+
+export const MEMBER_STATE_KEYS: Record<FleetSwarmMemberState, TranslationKey> = {
+  working: 'fleet.member.working',
+  waiting: 'fleet.member.waiting',
+  idle: 'fleet.member.idle',
+  paused: 'fleet.member.paused',
+  failed: 'fleet.member.failed',
+  stopped: 'fleet.member.stopped',
+  done: 'fleet.member.done',
+  unknown: 'fleet.member.unknown',
+};
+
+export const SWARM_KIND_KEYS: Record<FleetSwarmKind, TranslationKey> = {
+  ultrateam: 'fleet.swarm.kind.ultrateam',
+  'factory-fleet': 'fleet.swarm.kind.factory',
+};
+
+export const CONTROL_KEYS: Record<FleetMachineControl, TranslationKey> = {
+  open: 'fleet.control.open',
+  wake: 'fleet.control.wake',
+  sleep: 'fleet.control.sleep',
+  restart: 'fleet.control.restart',
+  resize: 'fleet.control.resize',
+  'set-power': 'fleet.control.power',
+  copy: 'fleet.control.copy',
+  rename: 'fleet.control.rename',
+  unlink: 'fleet.control.unlink',
+  delete: 'fleet.control.delete',
+};
+
+/** "5 minutes ago", "just now", in the person's language. */
+export function relativeTime(iso: string | undefined, languageTag: string, t: T, now = Date.now()): string {
+  if (!iso) return t('fleet.time.never');
+  const at = Date.parse(iso);
+  if (!Number.isFinite(at)) return t('fleet.time.never');
+  const seconds = Math.round((at - now) / 1000);
+  if (Math.abs(seconds) < 45) return t('fleet.time.justNow');
+  const format = new Intl.RelativeTimeFormat(languageTag, { numeric: 'auto' });
+  const minutes = Math.round(seconds / 60);
+  if (Math.abs(minutes) < 60) return format.format(minutes, 'minute');
+  const hours = Math.round(minutes / 60);
+  if (Math.abs(hours) < 24) return format.format(hours, 'hour');
+  const days = Math.round(hours / 24);
+  if (Math.abs(days) < 30) return format.format(days, 'day');
+  return format.format(Math.round(days / 30), 'month');
+}
+
+export function formatSize(size: FleetMachineSize, t: T): string {
+  const parts = [
+    t('fleet.size.cpus', { count: size.cpus }),
+    t('fleet.size.memory', { gb: size.memoryGb }),
+    t('fleet.size.disk', { gb: size.diskGb }),
+  ];
+  if (size.gpu) parts.push(t('fleet.size.gpu', { gpu: size.gpu }));
+  return parts.join(' · ');
+}
+
+/** Cost hints as plain sentences, from the provider adapter's own numbers. */
+export function formatCost(cost: FleetCostHint | undefined, t: T, formatMoney: (value: number) => string): string[] {
+  if (!cost) return [];
+  const lines: string[] = [];
+  if (typeof cost.perHourUsd === 'number') lines.push(t('fleet.cost.perHour', { amount: formatMoney(cost.perHourUsd) }));
+  if (typeof cost.sleepingPerMonthUsd === 'number') lines.push(t('fleet.cost.sleepingPerMonth', { amount: formatMoney(cost.sleepingPerMonthUsd) }));
+  if (cost.note) lines.push(cost.note);
+  return lines;
+}
+
+export function powerText(machine: Pick<FleetMachineView, 'managed'>, t: T): string | null {
+  const managed = machine.managed;
+  if (!managed) return null;
+  return managed.power === 'always-on' ? t('fleet.power.alwaysOn') : t('fleet.power.sleepsAfter', { minutes: managed.idleMinutes });
+}
+
+/** A one-line summary of the machine's state for lists and the map. */
+export function machineSubtitle(machine: FleetMachineView, t: T): string {
+  if (machine.isThis) return t('fleet.map.thisFlujo');
+  if (machine.state === 'failed' && machine.problem) return machine.problem.message;
+  return t(STATE_KEYS[machine.state]);
+}
+
+/** Which machine an event is about, in words for the activity list. */
+export function eventMachineName(event: FleetEvent, names: Map<string, string>): string | null {
+  return event.machineId ? names.get(event.machineId) ?? null : null;
+}
