@@ -7,7 +7,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { FleetError } from '@/backend/services/fleet/errors';
 import { getThisMachine } from '@/backend/services/fleet/identity';
-import { changeReachSettings, reachView, setReachDepsForTests, stopReach } from '@/backend/services/fleet/reach';
+import { applyReach, changeReachSettings, reachView, setReachDepsForTests, stopReach } from '@/backend/services/fleet/reach';
 import { parseReachPatch, readReach } from '@/backend/services/fleet/reachStore';
 import { fleetSavesSettled } from '@/backend/services/fleet/store';
 import { waitUntil } from '../helpers/waitFor';
@@ -96,6 +96,20 @@ describe('reach settings', () => {
     expect((await fake.tailscaleState()).serve).toEqual({});
     expect((await machine.run(readReach)).tailscaleServe).toBeUndefined();
     expect((await machine.run(getThisMachine)).card.addresses).not.toContain('https://box.tail1234.ts.net');
+  });
+
+  it('keeps sharing over Tailscale when a later check cannot read what Tailscale shares', async () => {
+    const view = await machine.run(() => changeReachSettings({ tailscale: true }));
+    const target = `http://127.0.0.1:${view.listener.port}`;
+    await fake.setTailscale({ serve: { 443: target }, serveStatusFails: true });
+    await machine.run(() => applyReach(true));
+    const after = await machine.run(() => reachView());
+    expect(after.tailscale).toMatchObject({ state: 'on', address: 'https://box.tail1234.ts.net', problem: { code: 'PEER_UNREACHABLE' } });
+    expect((await machine.run(getThisMachine)).card.addresses).toContain('https://box.tail1234.ts.net');
+    expect((await fake.tailscaleState()).serve).toEqual({ 443: target });
+    await fake.setTailscale({ serve: { 443: target } });
+    expect((await machine.run(() => changeReachSettings({ tailscale: false }))).tailscale.state).toBe('off');
+    expect((await fake.tailscaleState()).serve).toEqual({});
   });
 
   it('needs the token and host name for a named tunnel, and never shows the token', async () => {

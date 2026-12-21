@@ -442,6 +442,12 @@ export interface FleetCopyRequest {
   withSecrets: boolean;
 }
 
+/** `GET /api/fleet/copyable-settings`: the settings of this workspace that can be copied to another machine. */
+export interface FleetCopyableSettings {
+  /** Storage keys of the allow-listed settings that have a value here, in the order they are offered. */
+  settings: string[];
+}
+
 export interface FleetCopyResultItem {
   item: FleetCopyItem;
   ok: boolean;
@@ -629,6 +635,8 @@ export interface FleetRemoteResources {
   tools: Array<{ name: string; tools: number; status?: string }>;
   chats: Array<{ id: string; title: string; updatedAt?: string; running?: boolean }>;
   personas: Array<{ id: string; name: string }>;
+  /** Left out by machines on a FLUJO from before meetings were listed. */
+  meetings?: Array<{ id: string; title: string; updatedAt?: string; running?: boolean }>;
 }
 
 /** `POST /api/fleet/invites` body. The address defaults to this machine's first public address. */

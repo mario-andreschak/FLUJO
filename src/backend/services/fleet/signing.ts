@@ -4,6 +4,7 @@ import { FleetError } from './errors';
 import { sha256Hex } from './encoding';
 import { isMachineId, signAsThisMachine, thisMachineId, verifySignature } from './identity';
 import { readAllLinks } from './linkStore';
+import { floorAtStart, forgetReplayFloorsInMemory, holdFloor } from './replayFloors';
 
 /**
  * Signed peer requests (docs/features/fleet.md, "Signed requests"). Every request carries who sent it, who it is
@@ -45,10 +46,15 @@ export async function signFleetRequest(request: {
   };
 }
 
+/**
+ * The nonces seen live in memory only; what refuses a request recorded before a restart is its sender's floor on
+ * disk (`replayFloors.ts`).
+ */
 interface NonceEntry { expiresAt: number; signedAt: number }
 interface NonceGlobals { seen: Map<string, NonceEntry>; floor: number }
 const globals = globalThis as typeof globalThis & { __flujoFleetNonces?: NonceGlobals };
-const nonces = (): NonceGlobals => (globals.__flujoFleetNonces ??= { seen: new Map(), floor: Number.NEGATIVE_INFINITY });
+const freshNonces = (): NonceGlobals => ({ seen: new Map(), floor: Number.NEGATIVE_INFINITY });
+const nonces = (): NonceGlobals => (globals.__flujoFleetNonces ??= freshNonces());
 
 function rememberNonce(key: string, signedAt: number, now: number): void {
   const state = nonces();
@@ -120,17 +126,31 @@ export async function verifyFleetRequest(request: {
   }
   if (!/^[A-Za-z0-9_-]{22}$/.test(nonce)) throw FleetError.of('SIGNATURE_REJECTED', 'This request carries no valid nonce.');
   const key = `${me}:${from}:${nonce}`;
+  const before = await floorAtStart(from);
   const state = nonces();
+  if (signedAt <= before) {
+    throw FleetError.of('REPLAYED', 'This request was signed before this FLUJO last started and may have run then, so it is not run again.', {
+      detail: `Signed at ${time}; requests from that machine signed up to ${new Date(before).toISOString()} may have run before.`,
+      action: 'Send it again as a new request.',
+    });
+  }
   if (state.seen.has(key) || signedAt <= state.floor) {
     throw FleetError.of('REPLAYED', 'This request was already received once and is not run again.', {
       action: 'Send it again as a new request.',
     });
   }
   rememberNonce(key, signedAt, now);
+  await holdFloor(from, signedAt, now - FLEET_CLOCK_SKEW_MS);
   return { from, to, link };
 }
 
 /** Forgets every remembered nonce (tests). */
 export function forgetFleetNonces(): void {
-  globals.__flujoFleetNonces = { seen: new Map(), floor: Number.NEGATIVE_INFINITY };
+  globals.__flujoFleetNonces = freshNonces();
+}
+
+/** Forgets everything remembered about signed requests, as a restart of the install whose data folder is in use does (tests). */
+export function restartFleetSigning(): void {
+  forgetFleetNonces();
+  forgetReplayFloorsInMemory();
 }

@@ -25,6 +25,7 @@ const DESCRIBE_CACHE_MS = 30_000;
 const LOCAL_CACHE_MS = 15_000;
 const TOOL_COUNT_TIMEOUT_MS = 3_000;
 const MAX_CHATS = 200;
+const MAX_MEETINGS = 200;
 const ACTIVE_CHAT = new Set(['running', 'awaiting_tool_approval', 'paused_debug']);
 const ASLEEP: ReadonlySet<FleetMachineState> = new Set(['sleeping', 'stopping', 'deleting', 'creating', 'failed', 'offline']);
 
@@ -126,6 +127,17 @@ async function readPersonas(): Promise<FleetRemoteResources['personas']> {
   return (await listPersonas()).map(persona => ({ id: persona.id, name: persona.name }));
 }
 
+async function readMeetings(): Promise<NonNullable<FleetRemoteResources['meetings']>> {
+  const { listMeetingSummaries } = await import('@/backend/services/meetings/store');
+  const sorted = (await listMeetingSummaries()).sort((a, b) => b.updatedAt - a.updatedAt);
+  return sorted.slice(0, MAX_MEETINGS).map(meeting => ({
+    id: meeting.id,
+    title: meeting.title,
+    updatedAt: new Date(meeting.updatedAt).toISOString(),
+    ...(meeting.status === 'running' ? { running: true } : {}),
+  }));
+}
+
 async function part<T>(name: string, read: () => Promise<T>, empty: T, problems: FleetProblem[]): Promise<T> {
   try {
     return await read();
@@ -138,13 +150,14 @@ async function part<T>(name: string, read: () => Promise<T>, empty: T, problems:
 
 async function buildLocalDescription(): Promise<FleetLocalDescription> {
   const problems: FleetProblem[] = [];
-  const [signed, models, agents, tools, chats, personas, swarms] = await Promise.all([
+  const [signed, models, agents, tools, chats, personas, meetings, swarms] = await Promise.all([
     getThisMachine(),
     part('models', readModels, [], problems),
     part('agents', readAgents, [], problems),
     part('tool servers', () => readTools(problems), [], problems),
     part('chats', readChats, { chats: [], total: 0, running: 0, live: 0 }, problems),
     part('personas', readPersonas, [], problems),
+    part('meetings', readMeetings, [], problems),
     part('swarms', async () => listFleetSwarms({ machineId: await thisMachineId() }), [], problems),
   ]);
   const counts: FleetResourceCounts = {
@@ -156,7 +169,7 @@ async function buildLocalDescription(): Promise<FleetLocalDescription> {
     ...signed,
     busy: chats.live > 0 || isFleetMachineBusy({ counts, swarms }),
     counts,
-    resources: { models, agents, tools, chats: chats.chats, personas },
+    resources: { models, agents, tools, chats: chats.chats, personas, meetings },
     swarms,
     ...(lastCall ? { lastFleetCallAt: new Date(lastCall).toISOString() } : {}),
     ...(problems.length ? { problems } : {}),

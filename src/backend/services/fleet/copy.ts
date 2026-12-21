@@ -1,5 +1,5 @@
 import type {
-  FleetCopyItem, FleetCopyItemKind, FleetCopyRequest, FleetCopyResult, FleetCopyResultItem, FleetTransferItem,
+  FleetCopyableSettings, FleetCopyItem, FleetCopyItemKind, FleetCopyRequest, FleetCopyResult, FleetCopyResultItem, FleetTransferItem,
 } from '@/shared/types/fleet';
 import type { Model } from '@/shared/types/model';
 import type { MCPServerConfig } from '@/shared/types/mcp';
@@ -15,7 +15,7 @@ import { recordFleetEvent } from './events';
 import { getLink } from './links';
 import { shapeFlow, shapeModel, shapeServer } from './copyShape';
 import { envelopeOf, readCodexLogin } from './codexLogin';
-import { noteLoginCopied } from './loginRoaming';
+import { noteLoginCopied, readRoamingState } from './loginRoaming';
 import { CLAUDE_LOGIN_NOTICE, COPYABLE_SETTINGS } from './copyRules';
 
 export { CLAUDE_LOGIN_NOTICE, COPYABLE_SETTINGS };
@@ -169,6 +169,12 @@ async function gatherFlow(item: FleetCopyItem, need: Need): Promise<FleetTransfe
   return { item, name: flow.name, data: shaped.data, carriesSecrets: false };
 }
 
+/** `GET /api/fleet/copyable-settings`: the allow-listed settings that have a value in this workspace. */
+export async function copyableSettings(): Promise<FleetCopyableSettings> {
+  const values = await Promise.all(COPYABLE_SETTINGS.map(async key => ({ key, value: await loadItem<unknown>(key, null) })));
+  return { settings: values.filter(({ value }) => value !== null && value !== undefined).map(({ key }) => key) };
+}
+
 async function gatherSetting(item: FleetCopyItem): Promise<FleetTransferItem> {
   const key = COPYABLE_SETTINGS.find(candidate => candidate === item.id);
   if (!key) {
@@ -181,6 +187,22 @@ async function gatherSetting(item: FleetCopyItem): Promise<FleetTransferItem> {
   return { item, name: key, data: value, carriesSecrets: false };
 }
 
+/**
+ * Only the login's home copies it out: a machine that holds a copy would make itself a second home, stop taking its
+ * home's refreshed logins, and one of the machines would end up signed out. Once the home is unlinked, the copy here
+ * is the login's only holder and may become its home.
+ */
+async function assertCodexLoginHome(): Promise<void> {
+  const home = (await readRoamingState())?.home;
+  if (!home) return;
+  const link = await getLink(home);
+  if (!link) return;
+  const name = link.localName || link.card.name;
+  throw FleetError.of('LOGIN_NOT_COPYABLE', `This machine holds a copy of the Codex login of ${name}, so it cannot pass it on.`, {
+    action: `Copy the Codex login from ${name} instead, or sign in to Codex on that machine.`,
+  });
+}
+
 async function gatherLogin(item: FleetCopyItem, withSecrets: boolean, catalog: Catalog): Promise<FleetTransferItem> {
   if (/^(?:antigravity|agy)(?::|$)/i.test(item.id)) {
     throw FleetError.of('LOGIN_NOT_COPYABLE', 'Antigravity sign-ins are never copied (Google\'s terms).', {
@@ -191,6 +213,7 @@ async function gatherLogin(item: FleetCopyItem, withSecrets: boolean, catalog: C
     throw FleetError.of('INVALID_REQUEST', 'Logins are copied only with secrets.', { action: 'Turn on "with secrets" and copy again.' });
   }
   if (item.id === 'codex') {
+    await assertCodexLoginHome();
     const login = await readCodexLogin();
     if (!login) {
       throw FleetError.of('INVALID_REQUEST', 'This machine has no ChatGPT Codex login to copy.', {

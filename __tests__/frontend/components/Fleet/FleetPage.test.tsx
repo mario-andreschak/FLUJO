@@ -225,6 +225,25 @@ describe('copying to another machine', () => {
     expect(within(dialog).queryByText('mdl-gpt')).not.toBeInTheDocument();
   });
 
+  it('copies settings that have a value here, named in plain words', async () => {
+    showPage();
+    fireEvent.click(await waitFor(() => within(tree()).getByRole('button', { name: 'Travel laptop' })));
+    fireEvent.click(await screen.findByRole('button', { name: t('fleet.control.copy') }));
+    const dialog = await screen.findByRole('dialog', { name: t('fleet.copy.title', { name: 'Travel laptop' }) });
+    const settings = await within(dialog).findByRole('group', { name: t('fleet.copy.settings') });
+    expect(within(settings).getAllByRole('checkbox').map((box) => box.closest('label')?.textContent)).toEqual([
+      t('fleet.copy.setting.theme'), t('fleet.copy.setting.speech_settings'),
+    ]);
+    fireEvent.click(within(settings).getByRole('checkbox', { name: t('fleet.copy.setting.theme') }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Copy 1 item' }));
+    const route = `/api/fleet/machines/${IDS.laptop}/copy`;
+    await waitFor(() => expect(writes(route)).toHaveLength(1));
+    expect(writes(route)[0].body).toEqual({ withSecrets: false, items: [{ kind: 'setting', id: 'theme' }] });
+    const results = await within(dialog).findByRole('list', { name: t('fleet.copy.results') });
+    expect(within(results).getByText(t('fleet.copy.setting.theme'))).toBeInTheDocument();
+    expect(within(dialog).queryByText(t('fleet.copy.someListsFailed'))).not.toBeInTheDocument();
+  });
+
   it('offers to sign in to Antigravity on that machine, since its sign-in never travels', async () => {
     showPage();
     fireEvent.click(await waitFor(() => within(tree()).getByRole('button', { name: 'Travel laptop' })));
@@ -248,6 +267,41 @@ describe('using another machine\'s things here', () => {
     expect(writes(route)[0]).toMatchObject({ body: { kind: 'model', id: 'mdl-opus' }, ownerHeader: true });
     expect(await within(dialog).findByText(/Added here as/)).toBeInTheDocument();
     expect(within(dialog).getByText('browser')).toBeInTheDocument();
+  });
+});
+
+describe('what another machine has', () => {
+  async function showResources() {
+    fireEvent.click(await waitFor(() => within(tree()).getByRole('button', { name: 'Travel laptop' })));
+    return screen.findByRole('tablist', { name: t('fleet.resources.title') });
+  }
+  const opened = () => writes(`/api/fleet/machines/${IDS.laptop}/open`).map((call) => call.body);
+
+  it('opens a chat, agent, Persona or meeting on that machine at its own page', async () => {
+    showPage();
+    const tabs = await showResources();
+    const cases: Array<[RegExp, string, string]> = [
+      [/^Chats/, 'Pricing table for the new site', '/chat?conversation=c1'],
+      [/^Agents/, 'Research assistant', '/flows?flow=flow-research'],
+      [/^Personas/, 'Travel planner', '/personas/p1'],
+      [/^Meetings \(1\)/, 'Weekly planning', '/meetings?meeting=mt-1'],
+    ];
+    for (const [tab, name, path] of cases) {
+      fireEvent.click(await within(tabs).findByRole('tab', { name: tab }));
+      fireEvent.click(await screen.findByRole('button', { name: t('fleet.resources.openThere', { name, machine: 'Travel laptop' }) }));
+      await waitFor(() => expect(opened().at(-1)).toEqual({ path }));
+    }
+    await waitFor(() => expect(window.open).toHaveBeenCalledWith(expect.stringContaining('/fleet-open/'), '_blank', 'noopener'));
+    fireEvent.click(within(tabs).getByRole('tab', { name: /^AI models/ }));
+    expect(screen.queryByRole('button', { name: t('fleet.resources.openThere', { name: 'Claude Opus', machine: 'Travel laptop' }) })).not.toBeInTheDocument();
+  });
+
+  it('shows no Meetings tab for a machine on a FLUJO from before meetings were listed', async () => {
+    showPage();
+    delete fixture.resources.meetings;
+    const tabs = await showResources();
+    await within(tabs).findByRole('tab', { name: /^Chats \(2\)/ });
+    expect(within(tabs).queryByRole('tab', { name: /^Meetings/ })).not.toBeInTheDocument();
   });
 });
 

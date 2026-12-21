@@ -174,7 +174,16 @@ Every peer request carries:
 - `X-Flujo-Fleet-Time`: ISO time (allowed skew ±5 minutes; outside it the
   answer is `CLOCK_SKEW` with both times)
 - `X-Flujo-Fleet-Nonce`: 16 random bytes, base64url (kept 10 minutes to refuse
-  replays)
+  replays). The nonces live in memory, so each FLUJO also keeps, per linked
+  machine, the newest signed time it accepted from it, in that machine's own
+  clock (`<data>/fleet/replay-floors.json`, `replayFloors.ts`). A request runs
+  only once that floor on disk covers it; the floor saved runs a second
+  ahead, so a busy link writes about once a second. After a restart, a
+  request signed at or before the floor of its sender is refused
+  (`REPLAYED`): one recorded before a restart cannot run again, however far
+  the two clocks differ. A request signed while the target was not running
+  (a cloud machine its first request wakes) is not refused. When the floor
+  cannot be saved, the request still runs and the activity list says why.
 - `X-Flujo-Fleet-Signature`: Ed25519 over
   `flujo-fleet-req:v1\n<METHOD>\n<path?query>\n<time>\n<nonce>\n<to>\n<sha256-hex(body)>`
 
@@ -367,6 +376,10 @@ them through its own stores, so encryption stays per machine.
 - **API keys, models, tool servers (with their environment), agents**: copied
   as they are. Tool servers that need a program not on the target are
   reported per server, never silently dropped.
+- **Settings**: the picker lists the plain settings `copyRules.ts` allows
+  (look, voice, tool server checks, how much runs at once and the like) that
+  have a value here, in plain words; a copied setting replaces the same
+  setting there.
 - **Claude (`claude setup-token` saved as a model key)**: copied only between
   the person's own linked machines, with a notice that it is the person's own
   subscription.
@@ -459,10 +472,10 @@ not on this computer, with how to install it.
 | `errors.ts` | `FleetError`, `fleetProblem`, `problemFrom` | all |
 | `sealing.ts` | `sealFleetSecret`, `openFleetSecret` (machine key, accounts, copied logins) | all |
 | `events.ts` | live fleet events for the page | all |
-| `identity.ts`, `links.ts`, `invites.ts`, `signing.ts`, `scopes.ts`, `client.ts` (`fleetFetch`), `protocol/*`, `inbox.ts`, `internalAuth.ts`, `overview.ts`, `open.ts` | identity, pairing, signed calls, reverse inbox, scopes, overview, opening another FLUJO | #1883, #1884 |
+| `identity.ts`, `links.ts`, `invites.ts`, `signing.ts`, `replayFloors.ts`, `scopes.ts`, `client.ts` (`fleetFetch`), `protocol/*`, `inbox.ts`, `internalAuth.ts`, `overview.ts`, `open.ts` | identity, pairing, signed calls, reverse inbox, scopes, overview, opening another FLUJO | #1883, #1884 |
 | `accounts.ts`, `machines.ts`, `providers/{docker,modal,runpod,fly}.ts`, `power.ts` (plus `machineFiles.ts`, `machineRoutes.ts`, `providers/{types,request,image,index}.ts`) | provider accounts, cloud machines, sleep when idle | #1885, #1886 |
 | `copy.ts`, `receive.ts`, `loginRoaming.ts`, `use.ts` | copying items and logins, using another machine's models and tools | #1887, #1884 |
-| `copyRules.ts`, `copyShape.ts`, `programCheck.ts`, `codexLogin.ts`, `offers.ts`, `relayTokens.ts`, `remoteWork.ts`, `answers.ts`, `stateFile.ts` | what may be copied and how it is shaped, the Codex login file, offers and the machine directory, relay tokens, asking and teams on another machine, route answers, small state files | #1887, #1884, #1890 |
+| `copyRules.ts`, `copyShape.ts`, `programCheck.ts`, `codexLogin.ts`, `offers.ts`, `relayTokens.ts`, `relayHolders.ts`, `remoteWork.ts`, `answers.ts`, `stateFile.ts` | what may be copied and how it is shaped, the Codex login file, offers and the machine directory, relay tokens, asking and teams on another machine, route answers, small state files | #1887, #1884, #1890 |
 | `swarms.ts`, `swarmActions.ts` + `services/ultrateam/*` | swarm summaries, pausing, resuming and stopping swarms on any machine, members across machines | #1889, #1894 |
 | `challenge.ts`, `addressKinds.ts`, `routes.ts`, `listener.ts`, `pull.ts`, `tailscale.ts`, `cloudflared.ts`, `programRun.ts`, `reach.ts`, `reachStore.ts`, `advertised.ts`, `addressNotices.ts` | routes between machines: the address check, the home-network listener, Tailscale, Cloudflare tunnels, telling linked machines about new addresses | #1894 |
 | `mcp-servers/flujo/src/fleet*.ts` | agent tools | #1890 |
@@ -604,6 +617,14 @@ tool calls and screens never pass through it, so it keeps scaling to zero.
   443). The entry FLUJO added is kept in `reach.json`; turning the setting off
   runs `tailscale serve --https=<port> off` for that entry only, and only while
   it still points at the listener.
+- FLUJO reads `tailscale serve status --json` before every change. When that
+  fails, times out or cannot be read, or Tailscale is not connected, FLUJO
+  changes nothing (it never takes a port it cannot see is free and never
+  removes an entry it cannot see is its own), shows the problem and asks
+  again on its next check. While its own entry in `reach.json` points at the
+  same listener, sharing stays on: the tailnet address stays on the card and
+  linked machines are not told about a change, and the problem shows next to
+  it until a check reads the status again.
 - Problems: not installed (`PROGRAM_MISSING`, link to tailscale.com/download),
   not signed in or not running, Serve or HTTPS certificates not allowed on the
   tailnet (the link Tailscale prints), and on Linux an operator that may not
@@ -726,6 +747,10 @@ like every other owner write.
   `resources.tools` lists the tools of connected servers only (each server is
   asked for at most 3 seconds). A part that could not be read is listed in
   `problems` instead of failing the whole answer.
+- `resources.meetings` lists the newest 200 meetings (id, title, last change,
+  `running`), as `resources.chats` does for chats. A machine on a FLUJO from
+  before meetings were listed leaves it out; the Fleet page then shows no
+  Meetings tab for it.
 - Unlinking tells the other machine first (at most 8 seconds), then revokes
   the link here whatever the answer: `peerTold: false` with the `problem`
   means the other machine still shows the link until it next calls. Revoked
@@ -767,6 +792,14 @@ like every other owner write.
 - Request bodies are limited to 100 MB; the first byte of an answer may take
   up to 5 minutes. Cookies set by the other FLUJO are kept on the
   `<machineId>.localhost` host (their `Domain` is removed).
+- In the desktop app (`desktop/src/links.mjs`) the view of another machine
+  (`http://m_<26 letters>.localhost:<port>`) opens in a window of the app
+  when FLUJO's own page (or that machine's view itself) opens it, also when
+  the page asks for no opener. That window keeps to that machine's view
+  (the same host and port) and FLUJO's own pages; another machine's view, a
+  program on another port and any other address go to the browser.
+  The view never gets the microphone, notifications or files: those stay
+  with FLUJO's own pages.
 - Without a valid cookie the view shows a short page in the person's
   language saying the link has expired and how to open the machine again.
 - `GET /api/ultrateam/models[?machineId=]` lists the AIs a member can use on
@@ -874,6 +907,13 @@ default one.
   machine that is away keeps its place in the pending list and gets the
   newest login when it is back. A machine that is the home of its own login
   refuses to become someone else's copy (`LOGIN_NOT_COPYABLE`).
+- Only the home copies the login out. A machine that holds a copy refuses to
+  pass it on (`LOGIN_NOT_COPYABLE`, "copy the Codex login from <home>
+  instead"), so it never becomes a second home that stops taking its home's
+  refreshed logins. Once its home is unlinked, it may copy the login and
+  becomes its home. This is decided once, before the copy: after a copy was
+  delivered, the machine that sent it is always the login's home and keeps
+  the receiver in its list of copies, the same as the receiver records it.
 - **Claude**: `login` item `claude:<modelId>` copies a model whose key is a
   `claude setup-token`, with the notice that it is the person's own
   subscription and only travels between their own machines.
@@ -899,8 +939,18 @@ default one.
     `/api/fleet/machines/[machineId]/mcp/[server]`, which passes MCP requests
     (with their session headers) to the other machine's `/mcp-proxy/[server]`.
   - Both relays accept only the relay token that "use here" created for that
-    machine (`<data>/fleet/relay.json` keeps hashes only); the model or tool
-    server stores it encrypted like any key. The relays are called over
+    machine (`<data>/fleet/relay.json` keeps hashes only). Each token belongs
+    to the one model or tool server it was made for, in its workspace: a
+    model by its id, a tool server by the relay it points at, so renaming the
+    tool server here keeps its token. Using that item here again updates it
+    (a renamed tool server keeps its new name) and replaces its token; the old
+    token stops only once the item is saved with the new one, so a failed save
+    leaves it working. A token works only on the relay that item uses (a tool
+    server's token reaches only its own tool server, never the models). Once
+    the model or tool server is deleted or points elsewhere, its token is
+    refused and forgotten (`relayHolders.ts`); when the models or tool servers
+    cannot be read, the call fails with that problem and the token stays. The
+    model or tool server stores it encrypted like any key. The relays are called over
     loopback by this FLUJO's own model adapter and tool client, which carry
     no sign-in; under owner sign-in and in multi-user mode `src/proxy.ts`
     and `withWorkspaceRoute` let such a call through only with a valid relay
@@ -953,13 +1003,14 @@ contract types in `src/shared/types/fleet.ts`.
 | `DELETE /api/fleet/links/[machineId]` | `{}` | `FleetUnlinkResult` (a cloud machine keeps running) | #1883 |
 | `PATCH /api/fleet/this` | `{ name }` | `FleetThisMachine` (renames this FLUJO) | #1883 |
 | `POST /api/fleet/machines/[machineId]/open` | `FleetOpenRequest` (`{}` opens the start page; `{ path }` asks for a page there: a team's chat, `/models` to sign in, `/automation/waves` for FACTORY) | `FleetOpenResult` | #1884 |
-| `GET /api/fleet/machines/[machineId]/resources` | | `FleetRemoteResources` (browse only) | #1884 |
+| `GET /api/fleet/machines/[machineId]/resources` | | `FleetRemoteResources`: models, agents, tool servers, chats, Personas and (`meetings?`) meetings, names only | #1884 |
 | `GET /api/fleet/directory` | | `{ machines: FleetDirectoryEntry[] }`; "Use here" lists the `offers` of the chosen machine | #1884 |
 | `POST /api/fleet/machines/[machineId]/use` | `FleetUseRequest` | `FleetUseResult` (201) | #1884 |
 | `GET /api/fleet/machines` | | `FleetMachinesInfo` (sizes with cost hints, creations in progress) | #1885 |
 | `POST /api/fleet/machines` | `FleetCreateMachineRequest` (`storage?` for RunPod) | 202 `FleetCreateMachineResult`; progress arrives as `machine.step` events with its `creationId`, and the page also reads `GET /api/fleet/machines` every few seconds while a creation runs | #1885 |
 | `POST /api/fleet/machines/[machineId]/actions` | `FleetMachineAction` | `FleetMachineActionResult` | #1885 |
 | `POST /api/fleet/machines/[machineId]/copy` | `FleetCopyRequest` | `FleetCopyResult`: 200 when every item arrived, 207 with `problem` (`COPY_PARTIAL`) when some did not | #1887 |
+| `GET /api/fleet/copyable-settings` | | `FleetCopyableSettings`: the storage keys of the allowed settings (`COPYABLE_SETTINGS`) that have a value in this workspace, which the picker offers under "Settings" | #1887 |
 | `GET /api/fleet/accounts` | | `FleetAccountsInfo` | #1886 |
 | `POST /api/fleet/accounts` | `FleetAccountRequest` | `FleetAccountAnswer` | #1886 |
 | `POST /api/fleet/accounts/[accountId]/check` | `{}` | `FleetAccountAnswer` | #1886 |
@@ -1010,7 +1061,12 @@ contract types in `src/shared/types/fleet.ts`.
 - "Use here…" on a machine's panel lists what it shares
   (`GET /api/fleet/directory`), with the reason when it shares nothing (asleep,
   a scope not granted, "Allow direct model calls" off there). What it has is
-  shown, never used, in the panel itself.
+  shown, never used, in the panel itself: its models, agents, tool servers,
+  chats, Personas and meetings. A chat, agent, Persona or meeting there opens
+  that machine at its page (`/chat?conversation=<id>`, `/flows?flow=<id>`,
+  `/personas/<id>`, `/meetings?meeting=<id>`) through
+  `POST /api/fleet/machines/[machineId]/open`, while "Open" is allowed for
+  it.
 - Copying asks first when keys, passwords or sign-ins would travel and names
   each one; "Copy without them" leaves sign-ins here. Each item answers on its
   own. Antigravity sign-ins never travel: the picker offers "Open … to sign

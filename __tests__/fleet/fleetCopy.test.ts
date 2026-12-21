@@ -33,16 +33,19 @@ jest.mock('@/backend/services/fleet/codexLogin', () => ({
   readCodexLogin: jest.fn(async () => null),
   envelopeOf: (login: { lastRefresh?: string }) => ({ login: 'codex', auth: 'YXV0aA==', lastRefresh: login.lastRefresh }),
 }));
-jest.mock('@/backend/services/fleet/loginRoaming', () => ({ noteLoginCopied: jest.fn(async () => undefined) }));
+jest.mock('@/backend/services/fleet/loginRoaming', () => ({
+  noteLoginCopied: jest.fn(async () => undefined),
+  readRoamingState: jest.fn(async () => undefined),
+}));
 
 import type { FleetCopyResult, FleetLinkRecord, FleetReceiveRequest } from '@/shared/types/fleet';
 import { fleetJson } from '@/backend/services/fleet/client';
 import { getLink } from '@/backend/services/fleet/links';
 import { readCodexLogin } from '@/backend/services/fleet/codexLogin';
-import { noteLoginCopied } from '@/backend/services/fleet/loginRoaming';
+import { noteLoginCopied, readRoamingState } from '@/backend/services/fleet/loginRoaming';
 import { FleetError } from '@/backend/services/fleet/errors';
 import { recentFleetEvents } from '@/backend/services/fleet/events';
-import { copyToMachine, gatherCopy, validateCopyRequest } from '@/backend/services/fleet/copy';
+import { copyableSettings, copyToMachine, gatherCopy, validateCopyRequest } from '@/backend/services/fleet/copy';
 
 const MACHINE = 'm_abcdefghijklmnopqrstuvwxyz';
 
@@ -82,6 +85,17 @@ beforeEach(() => {
   jest.mocked(getLink).mockReset().mockResolvedValue(link());
   jest.mocked(readCodexLogin).mockReset().mockResolvedValue(null);
   jest.mocked(noteLoginCopied).mockClear();
+  jest.mocked(readRoamingState).mockReset().mockResolvedValue(undefined);
+});
+
+describe('copyableSettings', () => {
+  it('lists only the allowed settings that have a value here, so every one listed can be copied', async () => {
+    store.settings = { theme: 'dark', encryption_key: 'k', speech_settings: { voice: 'a' }, memory_settings: null };
+    const { settings } = await copyableSettings();
+    expect(settings).toEqual(['theme', 'speech_settings']);
+    const gathered = await gatherCopy({ items: settings.map(id => ({ kind: 'setting' as const, id })), withSecrets: false });
+    expect(gathered.failures).toEqual([]);
+  });
 });
 
 describe('validateCopyRequest', () => {
@@ -204,6 +218,30 @@ describe('copyToMachine', () => {
     await copyToMachine(MACHINE, { items: [{ kind: 'login', id: 'codex' }], withSecrets: true });
     expect(sent().items[0]).toMatchObject({ item: { kind: 'login', id: 'codex' }, carriesSecrets: true, data: { login: 'codex' } });
     expect(noteLoginCopied).toHaveBeenCalledWith(MACHINE, login);
+  });
+
+  it('does not pass on a Codex login this machine only holds a copy of, and names its home', async () => {
+    const HOME = 'm_hhhhhhhhhhhhhhhhhhhhhhhhhh';
+    const login = { bytes: Buffer.from('{}'), refreshedAt: 5, lastRefresh: '2026-12-20T10:00:00Z', hash: 'h', refreshTokenHash: 'r' };
+    jest.mocked(readCodexLogin).mockResolvedValue(login);
+    jest.mocked(readRoamingState).mockResolvedValue({ home: HOME, copies: [], pending: [], refreshedAt: 5, usedRefreshTokens: [] });
+    jest.mocked(getLink).mockImplementation(async (id: string) => (id === HOME ? { ...link(), machineId: HOME, localName: 'Laptop' } : link()));
+    const result = await copyToMachine(MACHINE, { items: [{ kind: 'login', id: 'codex' }], withSecrets: true });
+    expect(result.results).toEqual([expect.objectContaining({
+      ok: false, problem: expect.objectContaining({ code: 'LOGIN_NOT_COPYABLE', action: expect.stringContaining('from Laptop') }),
+    })]);
+    expect(fleetJson).not.toHaveBeenCalled();
+    expect(noteLoginCopied).not.toHaveBeenCalled();
+  });
+
+  it('passes the Codex login on once the machine it came from is no longer linked', async () => {
+    const HOME = 'm_hhhhhhhhhhhhhhhhhhhhhhhhhh';
+    jest.mocked(readCodexLogin).mockResolvedValue({ bytes: Buffer.from('{}'), refreshedAt: 5, lastRefresh: '2026-12-20T10:00:00Z', hash: 'h', refreshTokenHash: 'r' });
+    jest.mocked(readRoamingState).mockResolvedValue({ home: HOME, copies: [], pending: [], refreshedAt: 5, usedRefreshTokens: [] });
+    jest.mocked(getLink).mockImplementation(async (id: string) => (id === HOME ? null : link()));
+    const gathered = await gatherCopy({ items: [{ kind: 'login', id: 'codex' }], withSecrets: true });
+    expect(gathered.failures).toEqual([]);
+    expect(gathered.items.map(item => item.item.id)).toEqual(['codex']);
   });
 
   it('names the machine the way this FLUJO calls it in the activity line', async () => {

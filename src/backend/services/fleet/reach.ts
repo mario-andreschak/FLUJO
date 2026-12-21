@@ -183,7 +183,7 @@ async function applyTailscale(state: ReachState, file: ReachFile, listener: Prot
   const target = `http://127.0.0.1:${listener.port}`;
   const recent = Date.now() - (state.tailscale.checkedAt ?? 0) < TAILSCALE_CHECK_MS;
   if (!force && recent && (state.tailscale.state !== 'on' || file.tailscaleServe?.target === target)) return;
-  const served = await serveOverTailscale(target, file.tailscaleServe?.httpsPort, deps);
+  const served = await serveOverTailscale(target, file.tailscaleServe, deps);
   if (!served.ok) {
     setAdvertisedAddresses('tailscale', []);
     const status = served.problem.code === 'PROGRAM_MISSING' ? 'not-installed'
@@ -194,7 +194,10 @@ async function applyTailscale(state: ReachState, file: ReachFile, listener: Prot
   if (file.tailscaleServe?.httpsPort !== served.httpsPort || file.tailscaleServe?.target !== target) {
     await changeReach(current => ({ file: { ...current, tailscaleServe: { httpsPort: served.httpsPort, target } }, result: undefined }));
   }
-  state.tailscale = { state: 'on', address: served.address, dnsName: new URL(served.address).hostname, checkedAt: Date.now() };
+  state.tailscale = {
+    state: 'on', address: served.address, dnsName: new URL(served.address).hostname, checkedAt: Date.now(),
+    ...(served.problem ? { problem: served.problem } : {}),
+  };
   setAdvertisedAddresses('tailscale', [served.address]);
 }
 

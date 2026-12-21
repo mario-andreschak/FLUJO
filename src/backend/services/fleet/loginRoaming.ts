@@ -85,7 +85,11 @@ async function changeState<R>(change: (state: CodexRoamingState) => { state: Cod
   });
 }
 
-/** The home just copied its login to `machineId`: remember the copy. */
+/**
+ * This machine just copied its login to `machineId`, which now names this machine as the login's home: remember the
+ * copy and be its home. Whether this machine may copy the login out at all is decided once, before the copy
+ * (`copy.ts`, only the home or a copy whose home was unlinked).
+ */
 export function noteLoginCopied(machineId: string, login: CodexLogin): Promise<void> {
   return serial(() => changeState(state => ({
     state: {

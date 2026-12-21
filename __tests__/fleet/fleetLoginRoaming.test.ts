@@ -20,6 +20,8 @@ interface Machine {
   online: boolean;
   scopes: FleetScope[];
   linkHomes: string[];
+  unlinked: Set<string>;
+  linksUnreadable: boolean;
 }
 
 const machines = new Map<string, Machine>();
@@ -42,7 +44,9 @@ async function network(from: string, to: string, path: string, body: string): Pr
 }
 
 function boot(id: string): Machine {
-  const machine: Machine = { id, roaming: undefined as unknown as Roaming, state: new Map(), online: true, scopes: ['read', 'manage', 'logins'], linkHomes: [] };
+  const machine: Machine = {
+    id, roaming: undefined as unknown as Roaming, state: new Map(), online: true, scopes: ['read', 'manage', 'logins'], linkHomes: [], unlinked: new Set(), linksUnreadable: false,
+  };
   machines.set(id, machine);
   jest.isolateModules(() => {
     jest.doMock('@/backend/services/fleet/codexLogin', () => {
@@ -66,7 +70,10 @@ function boot(id: string): Machine {
       fleetFetch: jest.fn(),
     }));
     jest.doMock('@/backend/services/fleet/links', () => ({
-      getLink: async (other: string) => ({ machineId: other, card: { name: other } }),
+      getLink: async (other: string) => {
+        if (machine.linksUnreadable) throw new Error('links.json could not be read');
+        return machine.unlinked.has(other) ? null : { machineId: other, card: { name: other } };
+      },
       updateLink: async (_other: string, change: (link: { loginHomes?: string[] }) => { loginHomes?: string[] }) => {
         machine.linkHomes = change({ loginHomes: machine.linkHomes }).loginHomes ?? [];
       },
@@ -199,6 +206,30 @@ describe('Codex login roaming', () => {
     const { describeCodexLogin, envelopeOf } = jest.requireActual('@/backend/services/fleet/codexLogin') as typeof import('@/backend/services/fleet/codexLogin');
     await expect(home.roaming.receiveCopiedLogin('cloud', envelopeOf(describeCodexLogin(auth('z', 50)))))
       .rejects.toMatchObject({ problem: expect.objectContaining({ code: 'LOGIN_NOT_COPYABLE' }) });
+  });
+
+  it('a copy that passed the login on is its home afterwards, even when its links cannot be read then', async () => {
+    await share(home, laptop);
+    laptop.unlinked.add('home');
+    laptop.linksUnreadable = true;
+    await share(laptop, cloud);
+    const state = await laptop.roaming.readRoamingState();
+    expect(state?.home).toBeUndefined();
+    expect(state?.copies).toEqual(['cloud']);
+    laptop.linksUnreadable = false;
+    cloud.login = auth('r2', 5);
+    await cloud.roaming.roamOnce();
+    expect(tokenOf(laptop)).toBe('r2');
+  });
+
+  it('a copy becomes the login\'s home once its home is unlinked', async () => {
+    await share(home, laptop);
+    laptop.unlinked.add('home');
+    const { describeCodexLogin } = jest.requireActual('@/backend/services/fleet/codexLogin') as typeof import('@/backend/services/fleet/codexLogin');
+    await laptop.roaming.noteLoginCopied('cloud', describeCodexLogin(laptop.login!));
+    const state = await laptop.roaming.readRoamingState();
+    expect(state?.home).toBeUndefined();
+    expect(state?.copies).toEqual(['cloud']);
   });
 
   it('does nothing while no login is shared', async () => {

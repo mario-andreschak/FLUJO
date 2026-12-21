@@ -2,12 +2,18 @@ jest.mock('@/utils/paths', () => ({
   ...jest.requireActual('@/utils/paths'),
   getDataDir: () => jest.requireActual('./fleetMachines').currentDataDir(),
 }));
+jest.mock('@/backend/services/fleet/store', () => {
+  const actual = jest.requireActual('@/backend/services/fleet/store');
+  return { ...actual, writeFleetFile: jest.fn(actual.writeFleetFile) };
+});
 
 import { OWN_DEVICE_SCOPES, type FleetLinkRecord, type SignedFleetMachineCard } from '@/shared/types/fleet';
 import { FleetError } from '@/backend/services/fleet/errors';
+import { recentFleetEvents } from '@/backend/services/fleet/events';
 import { getThisMachine } from '@/backend/services/fleet/identity';
 import { mutateLinks } from '@/backend/services/fleet/linkStore';
-import { forgetFleetNonces, signFleetRequest, verifyFleetRequest } from '@/backend/services/fleet/signing';
+import { forgetFleetNonces, restartFleetSigning, signFleetRequest, verifyFleetRequest } from '@/backend/services/fleet/signing';
+import { writeFleetFile } from '@/backend/services/fleet/store';
 import { makeMachine, removeMachines, SEAL_SECRET, type TestMachine } from './fleetMachines';
 
 const RPC = '/api/fleet/protocol/rpc';
@@ -92,8 +98,8 @@ describe('signed fleet requests', () => {
     expect(error).toBeInstanceOf(FleetError);
     expect((error as FleetError).problem.code).toBe('CLOCK_SKEW');
     expect((error as FleetError).problem.detail).toContain(new Date(signedAt).toISOString());
-    const within = await a.run(() => signFleetRequest({ method: 'GET', path: RPC, to: cardB.card.machineId, now: Date.now() - 4 * 60_000 }));
-    expect(await codeOf(b.run(() => verifyFleetRequest({ method: 'GET', path: RPC, headers: within })))).toBe('OK');
+    const within = await a.run(() => signFleetRequest({ method: 'GET', path: RPC, to: cardB.card.machineId }));
+    expect(await codeOf(b.run(() => verifyFleetRequest({ method: 'GET', path: RPC, headers: within }, { now: Date.now() + 4 * 60_000 })))).toBe('OK');
   });
 
   it('refuses the same request twice', async () => {
@@ -119,5 +125,69 @@ describe('signed fleet requests', () => {
     await storeLink(b, { ...cardC, card: { ...cardC.card, publicKey: cardA.card.publicKey } });
     const headers = await c.run(() => signFleetRequest({ method: 'GET', path: RPC, to: cardB.card.machineId }));
     expect(await codeOf(b.run(() => verifyFleetRequest({ method: 'GET', path: RPC, headers })))).toBe('SIGNATURE_REJECTED');
+  });
+});
+
+describe('signed requests across a restart', () => {
+  interface Pair { caller: TestMachine; target: TestMachine; callerId: string; targetId: string }
+  async function linkedPair(): Promise<Pair> {
+    const [caller, target] = await Promise.all([makeMachine('caller'), makeMachine('target')]);
+    const [callerCard, targetCard] = [await caller.run(getThisMachine), await target.run(getThisMachine)];
+    await storeLink(target, callerCard);
+    await storeLink(caller, targetCard);
+    return { caller, target, callerId: callerCard.card.machineId, targetId: targetCard.card.machineId };
+  }
+  const send = async (pair: Pair, signedAt: number, body = 'stop') => {
+    const headers = await pair.caller.run(() => signFleetRequest({ method: 'POST', path: RPC, to: pair.targetId, body, now: signedAt }));
+    return () => pair.target.run(() => verifyFleetRequest({ method: 'POST', path: RPC, headers, body }));
+  };
+  const floorWrites = () => jest.mocked(writeFleetFile).mock.calls.filter(([name]) => name === 'replay-floors.json').length;
+
+  it('runs a request signed while this FLUJO was not running yet, as when a request wakes a sleeping cloud machine', async () => {
+    const pair = await linkedPair();
+    expect(await codeOf((await send(pair, Date.now() - 3 * 60_000))())).toBe('OK');
+    const waking = await send(pair, Date.now() - 20_000);
+    pair.target.run(restartFleetSigning);
+    expect(await codeOf(waking())).toBe('OK');
+  });
+
+  it('runs new requests after a restart from a caller whose clock runs behind', async () => {
+    const pair = await linkedPair();
+    const restartTakes = 5_000;
+    const callerClock = Date.now() - 2 * 60_000;
+    expect(await codeOf((await send(pair, callerClock, 'before'))())).toBe('OK');
+    pair.target.run(restartFleetSigning);
+    expect(await codeOf((await send(pair, callerClock + restartTakes, 'after'))())).toBe('OK');
+  });
+
+  it('refuses a request recorded before a restart, also when the caller\'s clock runs ahead', async () => {
+    const pair = await linkedPair();
+    const ahead = 3 * 60_000;
+    const recorded = await send(pair, Date.now() + ahead);
+    expect(await codeOf(recorded())).toBe('OK');
+    pair.target.run(restartFleetSigning);
+    const error = await recorded().catch((caught: unknown) => caught);
+    expect((error as FleetError).problem).toMatchObject({ code: 'REPLAYED', message: expect.stringContaining('before this FLUJO last started') });
+    expect(await codeOf((await send(pair, Date.now() + ahead + 2_000))())).toBe('OK');
+  });
+
+  it('saves the floor about once a second on a busy link', async () => {
+    const pair = await linkedPair();
+    const start = Date.now();
+    jest.mocked(writeFleetFile).mockClear();
+    for (const offset of [0, 200, 400, 600, 800]) expect(await codeOf((await send(pair, start + offset, `call ${offset}`))())).toBe('OK');
+    expect(floorWrites()).toBe(1);
+    expect(await codeOf((await send(pair, start + 1_500, 'later'))())).toBe('OK');
+    expect(floorWrites()).toBe(2);
+  });
+
+  it('still runs the request when the floor cannot be saved, and the Fleet page says why', async () => {
+    const pair = await linkedPair();
+    jest.mocked(writeFleetFile).mockRejectedValueOnce(new Error('ENOSPC: no space left on device'));
+    expect(await codeOf((await send(pair, Date.now()))())).toBe('OK');
+    expect(recentFleetEvents()).toContainEqual(expect.objectContaining({
+      kind: 'problem', machineId: pair.callerId, text: expect.stringContaining('could not save'),
+      problem: expect.objectContaining({ detail: expect.stringContaining('ENOSPC') }),
+    }));
   });
 });
