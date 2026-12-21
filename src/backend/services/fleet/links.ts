@@ -6,7 +6,7 @@ import { FleetError, problemFrom } from './errors';
 import { canonicalJson, sameText } from './encoding';
 import { recordFleetEvent } from './events';
 import { fingerprint, getThisMachine, isMachineId, isValidCard } from './identity';
-import { acceptInviteProof, createInvite as createInviteCode, pairProof, parseInviteLink } from './invites';
+import { acceptInviteProof, createInvite as createInviteCode, pairProof, parseInviteLink, registerJoinInvite } from './invites';
 import { mutateLinks, readAllLinks } from './linkStore';
 import { forgetRelayTokens } from './relayTokens';
 import { CARD_PATH, PAIR_PATH, problemInBody, UNLINK_PATH } from './wire';
@@ -235,6 +235,7 @@ export async function acceptPairRequest(value: unknown): Promise<FleetPairRespon
   }
   const held = checkScopes(request.scopesGranted ?? [], 'Scopes');
   const cardJson = canonicalJson(card);
+  await registerJoinInvite().catch(() => 'none');
   const accepted = await acceptInviteProof(request.proof, code => pairProof(code, cardJson, me.card.machineId));
   const granted = accepted.scopes ?? [...OWN_DEVICE_SCOPES];
   const link = await storeLink({ machineId: card.machineId, card, scopesGranted: granted, scopesHeld: held, lastSeenAt: new Date().toISOString() });

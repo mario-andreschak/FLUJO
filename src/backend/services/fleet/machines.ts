@@ -42,6 +42,8 @@ const STATUS_FRESH_MS = 30_000;
 const AWAKE_FRESH_MS = 60_000;
 const STATUS_CHECK_MS = 20_000;
 const NO_FLEET_GRACE_MS = 90_000;
+const JOIN_WAIT_MS = 3 * 60_000;
+const JOIN_RETRY_MS = 5_000;
 const CARD_PATH = '/api/fleet/protocol/card';
 const DEFAULT_IDLE_MINUTES = 30;
 
@@ -287,6 +289,30 @@ export async function withoutFleetProblem(image: string | undefined, linked: boo
 }
 
 /**
+ * Whether an answer on the card path comes from a FLUJO without Fleet. A FLUJO answers an unknown route with a page;
+ * RunPod's proxy answers an empty 404 until the machine serves its port, which only means it is still starting.
+ */
+export function answersWithoutFleet(status: number, body: string): boolean {
+  return (status === 404 || status === 405) && body.trim().length > 0;
+}
+
+/**
+ * A new machine serves its card before its Fleet start has opened the join code it was given, so the first link can
+ * arrive too early and find no invite. Linking is tried again until the code had time to open, then the last refusal counts.
+ */
+async function linkNewMachine(request: Parameters<typeof linkWithInvite>[0], joinExpiresAt: string, signal: AbortSignal): Promise<FleetLinkRecord> {
+  const deadline = Math.min(Date.now() + JOIN_WAIT_MS, Date.parse(joinExpiresAt) - 60_000);
+  for (;;) {
+    try {
+      return await linkWithInvite(request);
+    } catch (error) {
+      if (problemFrom(error).code !== 'INVITE_INVALID' || Date.now() + JOIN_RETRY_MS > deadline) throw error;
+      await waitFor(JOIN_RETRY_MS, signal);
+    }
+  }
+}
+
+/**
  * Polls `<address>/api/fleet/protocol/card` until the machine answers with its signed card, bounded by `timeoutMs`.
  * With `machineId` (waking, restarting or resizing a machine that is already linked) only that machine's card counts.
  * `image` is what the machine was started from, for the advice when it answers without Fleet.
@@ -316,7 +342,7 @@ export async function waitForCard(address: string, timeoutMs: number, options: {
       } else {
         lastWords = `HTTP ${response.status} ${text.replace(/\s+/g, ' ').slice(0, 200)}`;
       }
-      if (response.status === 404 || response.status === 405) firstAnswerAt ??= Date.now();
+      if (answersWithoutFleet(response.status, text)) firstAnswerAt ??= Date.now();
       if (firstAnswerAt && Date.now() - firstAnswerAt > NO_FLEET_GRACE_MS) {
         throw await withoutFleetProblem(options.image, Boolean(options.machineId), lastWords);
       }
@@ -469,7 +495,7 @@ async function runCreation(creationId: string, resumed: { ref: FleetProviderMach
       });
       await setStep('link', 'Linking the new machine to this FLUJO.');
       const managed: FleetProviderMachineRef = { ...ref, url: address };
-      const link = await linkWithInvite({ invite: buildFleetInviteLink({ address, machineId: card.machineId, code: join }), name: record.name, managed });
+      const link = await linkNewMachine({ invite: buildFleetInviteLink({ address, machineId: card.machineId, code: join }), name: record.name, managed }, record.joinExpiresAt, signal);
       await changeManaged(link.machineId, () => ({ machineId: link.machineId, machineKey: record?.machineKey ?? '', sealedSeal: record?.sealedSeal ?? '', createdAt: new Date().toISOString() }));
       record = await changeCreation(creationId, (value) => ({ ...value, machineId: link.machineId }));
       recordFleetEvent({ kind: 'machine.created', machineId: link.machineId, text: `"${record.name}" was made on ${PROVIDER_NAMES[record.provider]} and linked.` });
