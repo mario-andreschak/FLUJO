@@ -2,34 +2,31 @@
 
 import React, { useEffect, useState } from 'react';
 import {
-  Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, ButtonBase, CircularProgress, FormControl, InputLabel, List, ListItem, ListItemIcon,
-  ListItemText, MenuItem, Select, Stack, TextField, Typography,
+  Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, ButtonBase, CircularProgress, FormControl, InputLabel, MenuItem, Select, Stack,
+  TextField, Typography,
 } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
-import CheckCircleRounded from '@mui/icons-material/CheckCircleRounded';
-import ErrorOutlineRounded from '@mui/icons-material/ErrorOutlineRounded';
 import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
-import RadioButtonUncheckedRounded from '@mui/icons-material/RadioButtonUncheckedRounded';
 import RocketLaunchRounded from '@mui/icons-material/RocketLaunchRounded';
 import type {
   FleetCopyItem, FleetCreateMachineRequest, FleetMachineSize, FleetPowerMode, FleetProblem, FleetProvider, FleetProviderAccountView,
 } from '@/shared/types/fleet';
-import { FLEET_PROVIDERS } from '@/shared/types/fleet';
+import { FLEET_PROVIDERS, type FleetCreateMachineResult } from '@/shared/types/fleet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import type { TranslationKey } from '@/frontend/i18n/messages';
 import { CREATE_TIMEOUT_MS, FLEET_API } from './api';
 import AccountForm from './AccountForm';
 import type { JoinedMachine } from './Celebration';
 import CopyPicker, { useLocalItems } from './CopyPicker';
+import CreationSteps, { STEP_LABELS } from './CreationSteps';
+import SecretsConfirm, { secretsToSend, travelsAnything, withoutSecrets } from './SecretsConfirm';
 import FleetProblemAlert from './FleetProblemAlert';
 import KindLogo from './KindLogo';
 import { PowerOptions, SizeOptions } from './MachineDialogs';
 import {
-  applyCreationView, applyStepEvent, defaultSize, FALLBACK_SIZES, NO_PROGRESS, sameSize, stepStatuses, type CreationProgress, type StepStatus,
+  applyCreationView, applyStepEvent, defaultSize, FALLBACK_SIZES, NO_PROGRESS, sameSize, type CreationProgress,
 } from './cloudSteps';
 import { formatSize, PROVIDER_NAMES } from './fleetText';
 import { PROVIDER_INFO } from './providers';
-import { CREATION_STEPS, type CreateMachineAnswer, type CreationStep } from './routeShapes';
 import { useMachinesInfo } from './useMachinesInfo';
 import type { FleetActionRunner } from './useFleetAction';
 import type { FleetEventListener } from './useFleetOverview';
@@ -46,48 +43,6 @@ export interface CloudPaneProps {
 /** How often the page asks how far a creation got, so progress shows even when the live stream is down. */
 const PROGRESS_POLL_MS = 4_000;
 
-export const STEP_LABELS: Record<CreationStep, TranslationKey> = {
-  prepare: 'fleet.cloud.step.prepare',
-  create: 'fleet.cloud.step.create',
-  boot: 'fleet.cloud.step.boot',
-  link: 'fleet.cloud.step.link',
-  copy: 'fleet.cloud.step.copy',
-  done: 'fleet.cloud.step.done',
-};
-
-function StepIcon({ status }: { status: StepStatus }) {
-  if (status === 'running') return <CircularProgress size={16} thickness={5} />;
-  if (status === 'done') return <CheckCircleRounded color="success" fontSize="small" />;
-  if (status === 'failed') return <ErrorOutlineRounded color="error" fontSize="small" />;
-  return <RadioButtonUncheckedRounded fontSize="small" sx={{ color: 'text.disabled' }} />;
-}
-
-function StepList({ progress, withCopy }: { progress: CreationProgress; withCopy: boolean }) {
-  const { t } = useI18n();
-  const statuses = stepStatuses(progress);
-  const steps = CREATION_STEPS.filter((step) => withCopy || step !== 'copy');
-  return (
-    <List dense aria-label={t('fleet.cloud.steps')} aria-live="polite" sx={{ py: 0 }}>
-      {steps.map((step) => {
-        const status = statuses[step];
-        const current = status === 'running' || status === 'failed';
-        return (
-          <ListItem key={step} disableGutters sx={{ alignItems: 'flex-start' }}>
-            <ListItemIcon sx={{ minWidth: 32, mt: 0.4 }}><StepIcon status={status} /></ListItemIcon>
-            <ListItemText
-              primary={t(STEP_LABELS[step])}
-              secondary={current && progress.text ? progress.text : undefined}
-              slotProps={{
-                primary: { sx: { fontWeight: current ? 750 : 500, color: status === 'failed' ? 'error.main' : status === 'waiting' ? 'text.secondary' : 'text.primary' } },
-              }}
-            />
-          </ListItem>
-        );
-      })}
-    </List>
-  );
-}
-
 /** Starts a new FLUJO with a cloud provider: pick where, link the account if needed, choose size and power, go. */
 export default function CloudPane({ accounts, actions, subscribe, onAccountsChanged, onLinked }: CloudPaneProps) {
   const { t, formatNumber } = useI18n();
@@ -100,7 +55,8 @@ export default function CloudPane({ accounts, actions, subscribe, onAccountsChan
   const [power, setPower] = useState<{ power: FleetPowerMode; idleMinutes: number }>({ power: 'sleep-when-idle', idleMinutes: 15 });
   const [copyOpen, setCopyOpen] = useState(false);
   const [copyItems, setCopyItems] = useState<FleetCopyItem[]>([]);
-  const [withSecrets, setWithSecrets] = useState(true);
+  const [withSecrets, setWithSecrets] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [creation, setCreation] = useState<{ creationId: string; name: string; withCopy: boolean; provider: FleetProvider; size: FleetMachineSize } | null>(null);
   const [progress, setProgress] = useState<CreationProgress>(NO_PROGRESS);
   const [problem, setProblem] = useState<FleetProblem | null>(null);
@@ -142,7 +98,15 @@ export default function CloudPane({ accounts, actions, subscribe, onAccountsChan
     setProblem(null);
   };
 
-  const start = async () => {
+  const travel = secretsToSend(copyItems, local.items);
+
+  const ask = () => {
+    if (copyItems.length > 0 && withSecrets && travelsAnything(travel)) setAsking(true);
+    else void start(withSecrets);
+  };
+
+  const start = async (secrets: boolean) => {
+    setAsking(false);
     if (!provider || !account || !chosenSize) return;
     const machineName = name.trim() || defaultName;
     setProblem(null);
@@ -156,9 +120,9 @@ export default function CloudPane({ accounts, actions, subscribe, onAccountsChan
       region: region.trim() || undefined,
       power: power.power,
       idleMinutes: power.power === 'sleep-when-idle' ? power.idleMinutes : undefined,
-      copy: copyItems.length ? { items: copyItems, withSecrets } : undefined,
+      copy: copyItems.length ? { items: secrets ? copyItems : withoutSecrets(copyItems), withSecrets: secrets } : undefined,
     };
-    const result = await actions.run<CreateMachineAnswer>('create', FLEET_API.machines, { method: 'POST', body, timeoutMs: CREATE_TIMEOUT_MS });
+    const result = await actions.run<FleetCreateMachineResult>('create', FLEET_API.machines, { method: 'POST', body, timeoutMs: CREATE_TIMEOUT_MS });
     if (!result.ok) {
       setProblem(result.problem);
       return;
@@ -181,10 +145,10 @@ export default function CloudPane({ accounts, actions, subscribe, onAccountsChan
           </Box>
         </Stack>
         <Box sx={{ border: 1, borderColor: alpha(theme.palette.primary.main, 0.4), borderRadius: 3, px: 2, py: 1 }}>
-          <StepList progress={shown} withCopy={creation.withCopy} />
+          <CreationSteps progress={shown} withCopy={creation.withCopy} />
           {following && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', pb: 1 }}>{t('fleet.cloud.canClose')}</Typography>}
         </Box>
-        {shown.problem && <FleetProblemAlert problem={shown.problem} onRetry={() => { void start(); }} retrying={sending} />}
+        {shown.problem && <FleetProblemAlert problem={shown.problem} onRetry={() => { void start(withSecrets); }} retrying={sending} />}
         {shown.failed && (
           <Stack direction="row" sx={{ justifyContent: 'flex-end' }}>
             <Button onClick={() => { setCreation(null); setProgress(NO_PROGRESS); }} sx={{ fontWeight: 700 }}>{t('fleet.cloud.changeSettings')}</Button>
@@ -199,7 +163,7 @@ export default function CloudPane({ accounts, actions, subscribe, onAccountsChan
       <Typography variant="body1" color="text.secondary">{t('fleet.cloud.intro')}</Typography>
       {others.length > 0 && (
         <Alert severity="info" variant="outlined" sx={{ borderRadius: 2.5 }}>
-          {others.map((entry) => t('fleet.cloud.alreadyMaking', { name: entry.name ?? '', step: t(STEP_LABELS[entry.step]) })).join(' ')}
+          {others.map((entry) => t('fleet.cloud.alreadyMaking', { name: entry.name, step: t(STEP_LABELS[entry.step]) })).join(' ')}
         </Alert>
       )}
       <Box role="radiogroup" aria-label={t('fleet.cloud.where')} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 1.25 }}>
@@ -318,7 +282,7 @@ export default function CloudPane({ accounts, actions, subscribe, onAccountsChan
             </AccordionDetails>
           </Accordion>
 
-          {problem && <FleetProblemAlert problem={problem} onRetry={() => { void start(); }} retrying={sending} />}
+          {problem && <FleetProblemAlert problem={problem} onRetry={ask} retrying={sending} />}
 
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}>
             <Typography variant="body2" color="text.secondary">
@@ -328,7 +292,7 @@ export default function CloudPane({ accounts, actions, subscribe, onAccountsChan
               variant="contained"
               size="large"
               disabled={working || !chosenSize}
-              onClick={() => { void start(); }}
+              onClick={ask}
               startIcon={working ? <CircularProgress size={18} color="inherit" /> : <RocketLaunchRounded />}
               sx={{ fontWeight: 780, borderRadius: 2.5, px: 3 }}
             >
@@ -337,6 +301,14 @@ export default function CloudPane({ accounts, actions, subscribe, onAccountsChan
           </Stack>
         </Stack>
       )}
+      <SecretsConfirm
+        open={asking}
+        machineName={name.trim() || defaultName}
+        travel={travel}
+        onSend={() => { void start(true); }}
+        onWithout={() => { setWithSecrets(false); void start(false); }}
+        onCancel={() => setAsking(false)}
+      />
     </Stack>
   );
 }

@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import {
   Alert, Box, Button, ButtonBase, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, IconButton, LinearProgress, Stack,
-  Typography, useMediaQuery,
+  Typography,
 } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
 import CloseRounded from '@mui/icons-material/CloseRounded';
@@ -12,13 +12,14 @@ import OpenInNewRounded from '@mui/icons-material/OpenInNewRounded';
 import PauseRounded from '@mui/icons-material/PauseRounded';
 import type { ComponentType } from 'react';
 import { useRouter } from 'next/navigation';
-import type { FleetMachineView, FleetOpenResult, FleetProblem, FleetSwarmAction, FleetSwarmSummary } from '@/shared/types/fleet';
+import type { FleetMachineView, FleetProblem, FleetSwarmAction, FleetSwarmSummary } from '@/shared/types/fleet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { isRepeatClick } from '@/frontend/utils/repeatClick';
 import { FLEET_API } from './api';
 import FleetProblemAlert from './FleetProblemAlert';
 import { MEMBER_STATE_KEYS, SWARM_KIND_KEYS, swarmState } from './fleetText';
+import { chatPath, defaultOpenWindow, openMachine, reserveWindow, type OpenWindow } from './openMachine';
 import { loadTeamView, type TeamViewProps } from './teamView';
 import { MEMBER_COLORS, memberTone } from './visuals';
 import type { FleetActionRunner } from './useFleetAction';
@@ -34,73 +35,80 @@ export interface SwarmPanelProps {
   onNotice: (text: string) => void;
   onSelectMachine: (machineId: string) => void;
   onSelectMember: (name: string) => void;
-  openWindow?: (url: string, popup: Window | null) => void;
+  openWindow?: OpenWindow;
 }
 
-function defaultOpenWindow(url: string, popup: Window | null): void {
-  if (popup && !popup.closed) {
-    popup.opener = null;
-    popup.location.href = url;
-    return;
-  }
-  window.open(url, '_blank', 'noopener');
-}
+const WAVES_PATH = '/automation/waves';
 
-/** A swarm: its members with what each is doing, its board in numbers, and pause, resume, stop and "Open team". */
+/**
+ * A swarm: its members with what each is doing, its board in numbers, and pause, resume, stop and "Open team".
+ * A team in a chat is controlled where it runs (`/api/ultrateam` here, through its machine elsewhere); a FACTORY
+ * swarm takes requests through this machine's FACTORY connection, so one on another machine is paused there.
+ */
 export default function SwarmPanel({
   swarm, host, machineNames, selectedMember, actions, onClose, onChanged, onNotice, onSelectMachine, onSelectMember, openWindow = defaultOpenWindow,
 }: SwarmPanelProps) {
   const { t, tp } = useI18n();
   const router = useRouter();
   const theme = useTheme();
-  const phone = useMediaQuery(theme.breakpoints.down('sm'));
   const [problem, setProblem] = useState<FleetProblem | null>(null);
   const [confirmStop, setConfirmStop] = useState(false);
   const [teamView, setTeamView] = useState<ComponentType<TeamViewProps> | null>(null);
   const [opening, setOpening] = useState(false);
-  const local = host.isThis && swarm.kind === 'ultrateam';
+  const factory = swarm.kind === 'factory-fleet';
+  const here = host.isThis;
+  const controllable = here || !factory;
+  const stoppable = !factory;
   const key = (name: string) => `swarm:${swarm.machineId}:${swarm.swarmId}:${name}`;
   const total = swarm.tasks.open + swarm.tasks.working + swarm.tasks.review + swarm.tasks.done;
   const state = swarmState(swarm.status, t);
   const { paused, over } = state;
 
+  const send = (action: FleetSwarmAction) => {
+    if (factory) {
+      return actions.run(key(action), FLEET_API.factoryFleets, {
+        method: 'POST', body: { fleet: swarm.swarmId, kind: action, ...(action === 'pause' ? { why: t('fleet.swarm.pauseReason') } : {}) },
+      });
+    }
+    const url = here ? FLEET_API.team(swarm.swarmId, swarm.workspace) : FLEET_API.machineTeam(swarm.machineId, swarm.swarmId);
+    return actions.run(key(action), url, { method: 'PATCH', body: { action }, timeoutMs: 60_000 });
+  };
+
   const control = async (action: FleetSwarmAction) => {
     setProblem(null);
-    const result = local
-      ? await actions.run(key(action), FLEET_API.team(swarm.swarmId), { method: 'PATCH', body: { action } })
-      : await actions.run(key(action), FLEET_API.swarmAction(swarm.swarmId), { method: 'POST', body: { machineId: swarm.machineId, action } });
+    const result = await send(action);
     setConfirmStop(false);
     if (!result.ok) {
       setProblem(result.problem);
       return;
     }
-    const notices = { pause: 'fleet.swarm.pausedNotice', resume: 'fleet.swarm.resumedNotice', stop: 'fleet.swarm.stoppedNotice' } as const;
-    onNotice(t(notices[action], { name: swarm.title }));
+    if (factory) {
+      onNotice(t(action === 'pause' ? 'fleet.swarm.pauseFiled' : 'fleet.swarm.resumeFiled', { name: swarm.title }));
+    } else {
+      const notices = { pause: 'fleet.swarm.pausedNotice', resume: 'fleet.swarm.resumedNotice', stop: 'fleet.swarm.stoppedNotice' } as const;
+      onNotice(t(notices[action], { name: swarm.title }));
+    }
     onChanged();
   };
 
+  const chat = swarm.conversationId ? chatPath(swarm.conversationId, swarm.workspace) : null;
+
   const openTeam = async () => {
     setProblem(null);
-    if (local) {
-      setOpening(true);
-      const view = await loadTeamView().catch(() => null);
-      setOpening(false);
-      if (view) {
-        setTeamView(() => view);
-        return;
-      }
-      if (swarm.conversationId) router.push(`/chat?conversation=${encodeURIComponent(swarm.conversationId)}`);
+    if (!here) {
+      const failed = await openMachine(actions, key('open'), swarm.machineId, reserveWindow(), openWindow, factory || !chat ? WAVES_PATH : chat);
+      if (failed) setProblem(failed);
       return;
     }
-    const popup = typeof window.open === 'function' ? window.open('about:blank', '_blank') : null;
-    const path = swarm.conversationId ? `/chat?conversation=${encodeURIComponent(swarm.conversationId)}` : '/automation/waves';
-    const result = await actions.run<FleetOpenResult>(key('open'), FLEET_API.machineOpen(swarm.machineId), { method: 'POST', body: { path }, timeoutMs: 2 * 60_000 });
-    if (!result.ok || !result.data?.url) {
-      popup?.close();
-      if (!result.ok) setProblem(result.problem);
+    if (factory) {
+      router.push(WAVES_PATH);
       return;
     }
-    openWindow(result.data.url, popup);
+    setOpening(true);
+    const view = await loadTeamView().catch(() => null);
+    setOpening(false);
+    if (view) setTeamView(() => view);
+    else if (chat) router.push(chat);
   };
 
   const TeamView = teamView;
@@ -132,13 +140,13 @@ export default function SwarmPanel({
             <Button
               variant="contained"
               startIcon={opening || actions.isPending(key('open')) ? <CircularProgress size={16} color="inherit" /> : <OpenInNewRounded />}
-              disabled={opening || actions.isPending(key('open')) || (local && !swarm.conversationId && swarm.kind !== 'ultrateam')}
+              disabled={opening || actions.isPending(key('open'))}
               onClick={() => { void openTeam(); }}
               sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 2.5 }}
             >
-              {local ? t('fleet.swarm.openTeam') : t('fleet.swarm.openOn', { name: host.name })}
+              {here ? t('fleet.swarm.openTeam') : t('fleet.swarm.openOn', { name: host.name })}
             </Button>
-            {paused ? (
+            {controllable && (paused ? (
               <Button variant="outlined" disabled={over || actions.isPending(key('resume'))} startIcon={<ActionIcon.Resume />} onClick={() => { void control('resume'); }} sx={{ textTransform: 'none', fontWeight: 650 }}>
                 {t('fleet.swarm.resume')}
               </Button>
@@ -146,11 +154,15 @@ export default function SwarmPanel({
               <Button variant="outlined" disabled={over || actions.isPending(key('pause'))} startIcon={<PauseRounded />} onClick={() => { void control('pause'); }} sx={{ textTransform: 'none', fontWeight: 650 }}>
                 {t('fleet.swarm.pause')}
               </Button>
+            ))}
+            {controllable && stoppable && (
+              <Button color="error" disabled={over || actions.isPending(key('stop'))} startIcon={<ActionIcon.Stop />} onClick={() => setConfirmStop(true)} sx={{ textTransform: 'none', fontWeight: 650 }}>
+                {t('fleet.swarm.stop')}
+              </Button>
             )}
-            <Button color="error" disabled={over || actions.isPending(key('stop'))} startIcon={<ActionIcon.Stop />} onClick={() => setConfirmStop(true)} sx={{ textTransform: 'none', fontWeight: 650 }}>
-              {t('fleet.swarm.stop')}
-            </Button>
           </Stack>
+          {!controllable && <Typography variant="caption" color="text.secondary">{t('fleet.swarm.controlsThere', { name: host.name })}</Typography>}
+          {controllable && !stoppable && <Typography variant="caption" color="text.secondary">{t('fleet.swarm.noStop')}</Typography>}
 
           <Box>
             <Stack direction="row" sx={{ justifyContent: 'space-between', mb: 0.75 }}>
@@ -235,15 +247,7 @@ export default function SwarmPanel({
         </DialogActions>
       </Dialog>
 
-      {TeamView && (
-        <Dialog open onClose={() => setTeamView(null)} fullScreen={phone} fullWidth maxWidth="lg" aria-label={swarm.title}>
-          <DialogTitle sx={{ fontWeight: 750, display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Box sx={{ flex: 1 }}>{swarm.title}</Box>
-            <IconButton aria-label={t('fleet.panel.close')} onClick={() => setTeamView(null)}><CloseRounded /></IconButton>
-          </DialogTitle>
-          <DialogContent dividers><TeamView teamId={swarm.swarmId} /></DialogContent>
-        </Dialog>
-      )}
+      {TeamView && <TeamView open teamId={swarm.swarmId} workspace={swarm.workspace} onClose={() => setTeamView(null)} />}
     </Box>
   );
 }

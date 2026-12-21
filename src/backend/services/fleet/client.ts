@@ -317,7 +317,7 @@ export async function fleetFetch(machineId: string, path: string, init: FleetFet
         : 'That machine has no address this one can call. Open FLUJO there so it reconnects, or give it a public address (FLUJO_FLEET_PUBLIC_URL).',
     });
   } catch (error) {
-    if (error instanceof FleetError) noteLinkProblem(link, error.problem);
+    if (error instanceof FleetError && !init.signal?.aborted) noteLinkProblem(link, error.problem);
     throw error;
   }
 }

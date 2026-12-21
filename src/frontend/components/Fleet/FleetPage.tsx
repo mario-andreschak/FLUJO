@@ -13,22 +13,27 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import AccountsDialog from './AccountsDialog';
 import ActivityFeed from './ActivityFeed';
 import AddMachineDialog, { type AddMachineMode } from './AddMachineDialog';
+import BuildingPanel from './BuildingPanel';
 import FleetEmptyState from './FleetEmptyState';
 import FleetMap from './FleetMap';
 import FleetProblemAlert from './FleetProblemAlert';
 import FleetTree from './FleetTree';
 import MachinePanel from './MachinePanel';
 import SwarmPanel from './SwarmPanel';
+import { buildingMachine, buildingPollNeeded, isBuilding, liveCreations, withBuilding } from './creations';
 import { relativeTime } from './fleetText';
 import { NO_INSETS, machinesInOrder, selectionNodeId, selectionOf, swarmsOf, type FleetSelection, type Insets, type MapNode } from './layout';
 import { useFleetAction } from './useFleetAction';
 import { useFleetOverview } from './useFleetOverview';
+import { useMachinesInfo } from './useMachinesInfo';
 
 const PAGE_HEIGHT = {
   xs: 'calc(100dvh - var(--app-bar-height))',
   md: 'calc(100dvh - var(--app-bar-height) - var(--active-subnav-height))',
 } as const;
 const PANEL_WIDTH = 408;
+/** How often the page asks how cloud machines being built are getting on, in case the live stream misses a step. */
+const BUILDING_POLL_MS = 8_000;
 const PANEL_GAP = 12;
 
 const slideIn = keyframes`
@@ -48,7 +53,18 @@ export default function FleetPage() {
   const [addMode, setAddMode] = useState<AddMachineMode | null>(null);
   const [accountsOpen, setAccountsOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const { overview, refresh } = fleet;
+  const { overview: reported, refresh } = fleet;
+
+  const knownIds = useMemo(() => new Set(reported?.machines.map((machine) => machine.machineId) ?? []), [reported]);
+  const stepsSeen = useMemo(() => new Set(fleet.events.flatMap((event) => (event.kind === 'machine.step' && event.creationId ? [event.creationId] : []))), [fleet.events]);
+  const machinesInfo = useMachinesInfo(Boolean(reported), (info) => (buildingPollNeeded(info, fleet.events, knownIds, stepsSeen) ? BUILDING_POLL_MS : null));
+  const reportedCreations = machinesInfo.info?.creations;
+  const creations = useMemo(() => liveCreations(reportedCreations ?? [], fleet.events, knownIds), [reportedCreations, fleet.events, knownIds]);
+  const buildingWhy = t('fleet.map.buildingWhy');
+  const overview = useMemo(
+    () => (reported ? withBuilding(reported, creations.map((creation) => buildingMachine(creation, buildingWhy))) : null),
+    [reported, creations, buildingWhy],
+  );
 
   const machines = useMemo(() => (overview ? machinesInOrder(overview.thisMachine, overview.machines) : []), [overview]);
   const machineNames = useMemo(() => new Map(machines.map((machine) => [machine.machineId, machine.name])), [machines]);
@@ -73,6 +89,10 @@ export default function FleetPage() {
 
   const panel = (() => {
     if (!selection || !selectedMachine) return null;
+    if (selection.kind === 'machine' && isBuilding(selectedMachine)) {
+      const creation = creations.find((entry) => entry.creationId === selectedMachine.creation.creationId);
+      return creation ? <BuildingPanel key={selectedMachine.machineId} creation={creation} events={fleet.events} onClose={() => setSelection(null)} /> : null;
+    }
     if (selection.kind === 'machine') {
       return (
         <MachinePanel
@@ -219,7 +239,7 @@ export default function FleetPage() {
             anchor="bottom"
             open={panelOpen}
             onClose={() => setSelection(null)}
-            slotProps={{ paper: { sx: { height: '84dvh', borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: 'hidden' } } }}
+            slotProps={{ paper: { sx: { height: '84dvh', borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: 'hidden', bgcolor: 'background.paper', backdropFilter: 'none' } } }}
           >
             <Box aria-hidden="true" sx={{ width: 40, height: 4, borderRadius: 2, bgcolor: 'divider', mx: 'auto', mt: 1 }} />
             {panel}

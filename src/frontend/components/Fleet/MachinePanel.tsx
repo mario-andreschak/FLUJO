@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { Box, Button, Chip, Divider, IconButton, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
+import AddLinkRounded from '@mui/icons-material/AddLinkRounded';
 import BedtimeRounded from '@mui/icons-material/BedtimeRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import LinkOffRounded from '@mui/icons-material/LinkOffRounded';
@@ -12,7 +13,8 @@ import SpeedRounded from '@mui/icons-material/SpeedRounded';
 import WbSunnyRounded from '@mui/icons-material/WbSunnyRounded';
 import ZoomInRounded from '@mui/icons-material/ZoomInRounded';
 import type {
-  FleetMachineAction, FleetMachineControl, FleetMachineSize, FleetMachineView, FleetOpenResult, FleetPowerMode, FleetProblem, FleetScope,
+  FleetMachineAction, FleetMachineActionResult, FleetMachineControl, FleetMachineSize, FleetMachineView, FleetPowerMode, FleetProblem,
+  FleetScope, FleetUnlinkResult,
 } from '@/shared/types/fleet';
 import { FLEET_SCOPES } from '@/shared/types/fleet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -23,7 +25,8 @@ import CopyDialog from './CopyDialog';
 import FleetProblemAlert from './FleetProblemAlert';
 import KindLogo from './KindLogo';
 import MachineResources from './MachineResources';
-import type { MachineActionAnswer, UnlinkAnswer } from './routeShapes';
+import { defaultOpenWindow, openMachine, reserveWindow, type OpenWindow } from './openMachine';
+import UseHereDialog from './UseHereDialog';
 import { ConfirmMachineDialog, PowerDialog, ResizeDialog } from './MachineDialogs';
 import {
   CONTROL_KEYS, ROUTE_HELP_KEYS, ROUTE_KEYS, SCOPE_KEYS, STATE_KEYS, formatCost, formatSize, kindName, powerText, relativeTime,
@@ -40,7 +43,7 @@ export interface MachinePanelProps {
   onRemoved: () => void;
   onFlyInto: () => void;
   /** Opens a URL from the machine's own window, after the button press that asked for it. */
-  openWindow?: (url: string, popup: Window | null) => void;
+  openWindow?: OpenWindow;
 }
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
@@ -58,29 +61,20 @@ function scopeText(scopes: FleetScope[], t: ReturnType<typeof useI18n>['t']): st
   return FLEET_SCOPES.filter((scope) => scopes.includes(scope)).map((scope) => t(SCOPE_KEYS[scope])).join(', ');
 }
 
-function defaultOpenWindow(url: string, popup: Window | null): void {
-  if (popup && !popup.closed) {
-    popup.opener = null;
-    popup.location.href = url;
-    return;
-  }
-  window.open(url, '_blank', 'noopener');
-}
-
 /** The selected machine: what it is, how it is reached, what it costs, its problem, and every control it offers. */
 export default function MachinePanel({ machine, actions, onClose, onChanged, onNotice, onRemoved, onFlyInto, openWindow = defaultOpenWindow }: MachinePanelProps) {
   const { t, localeInfo, formatNumber } = useI18n();
   const theme = useTheme();
   const [problem, setProblem] = useState<FleetProblem | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<'resize' | 'power' | 'copy' | 'unlink' | 'delete' | null>(null);
+  const [dialog, setDialog] = useState<'resize' | 'power' | 'copy' | 'use' | 'unlink' | 'delete' | null>(null);
   const money = (amount: number) => formatNumber(amount, { style: 'currency', currency: 'USD', maximumFractionDigits: amount < 1 ? 3 : 2 });
   const control = (name: FleetMachineControl) => machine.controls?.[name];
   const key = (name: string) => `${machine.machineId}:${name}`;
 
   const act = async (name: string, action: FleetMachineAction, done: string) => {
     setProblem(null);
-    const result = await actions.run<MachineActionAnswer>(key(name), FLEET_API.machineAction(machine.machineId), { method: 'POST', body: action, timeoutMs: 5 * 60_000 });
+    const result = await actions.run<FleetMachineActionResult>(key(name), FLEET_API.machineAction(machine.machineId), { method: 'POST', body: action, timeoutMs: 5 * 60_000 });
     if (!result.ok) {
       setProblem(result.problem);
       return false;
@@ -92,14 +86,8 @@ export default function MachinePanel({ machine, actions, onClose, onChanged, onN
 
   const open = async () => {
     setProblem(null);
-    const popup = typeof window !== 'undefined' && typeof window.open === 'function' ? window.open('about:blank', '_blank') : null;
-    const result = await actions.run<FleetOpenResult>(key('open'), FLEET_API.machineOpen(machine.machineId), { method: 'POST', body: {}, timeoutMs: 2 * 60_000 });
-    if (!result.ok || !result.data?.url) {
-      popup?.close();
-      if (!result.ok) setProblem(result.problem);
-      return;
-    }
-    openWindow(result.data.url, popup);
+    const failed = await openMachine(actions, key('open'), machine.machineId, reserveWindow(), openWindow);
+    if (failed) setProblem(failed);
   };
 
   const rename = async () => {
@@ -122,7 +110,7 @@ export default function MachinePanel({ machine, actions, onClose, onChanged, onN
 
   const unlink = async () => {
     setProblem(null);
-    const result = await actions.run<UnlinkAnswer>(key('unlink'), FLEET_API.link(machine.machineId), { method: 'DELETE', body: {} });
+    const result = await actions.run<FleetUnlinkResult>(key('unlink'), FLEET_API.link(machine.machineId), { method: 'DELETE', body: {} });
     setDialog(null);
     if (!result.ok) {
       setProblem(result.problem);
@@ -283,8 +271,19 @@ export default function MachinePanel({ machine, actions, onClose, onChanged, onN
 
           {!machine.isThis && (
             <Box>
-              <Typography variant="subtitle2" sx={{ fontWeight: 760, mb: 0.5 }}>{t('fleet.resources.title')}</Typography>
-              <MachineResources key={machine.machineId} machine={machine} actions={actions} onNotice={onNotice} />
+              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 0.5 }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 760 }}>{t('fleet.resources.title')}</Typography>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<AddLinkRounded />}
+                  onClick={() => setDialog('use')}
+                  sx={{ textTransform: 'none', fontWeight: 650, borderRadius: 2 }}
+                >
+                  {t('fleet.use.open')}
+                </Button>
+              </Stack>
+              <MachineResources key={machine.machineId} machine={machine} />
             </Box>
           )}
 
@@ -300,7 +299,8 @@ export default function MachinePanel({ machine, actions, onClose, onChanged, onN
         </Stack>
       </Box>
 
-      <CopyDialog machine={dialog === 'copy' ? machine : null} actions={actions} onClose={() => setDialog(null)} onCopied={onNotice} />
+      <CopyDialog machine={dialog === 'copy' ? machine : null} actions={actions} onClose={() => setDialog(null)} onCopied={onNotice} openWindow={openWindow} />
+      {dialog === 'use' && <UseHereDialog machine={machine} actions={actions} onClose={() => setDialog(null)} onNotice={onNotice} />}
       <ResizeDialog machine={dialog === 'resize' ? machine : null} busy={actions.isPending(key('resize'))} onClose={() => setDialog(null)} onResize={(size) => { void resize(size); }} />
       <PowerDialog machine={dialog === 'power' ? machine : null} busy={actions.isPending(key('set-power'))} onClose={() => setDialog(null)} onSave={(power, minutes) => { void setPower(power, minutes); }} />
       <ConfirmMachineDialog

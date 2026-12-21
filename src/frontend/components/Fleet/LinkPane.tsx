@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Stack, TextField, Typography } from '@mui/material';
 import ContentPasteRounded from '@mui/icons-material/ContentPasteRounded';
 import LinkRounded from '@mui/icons-material/LinkRounded';
-import type { FleetLinkPreview, FleetProblem } from '@/shared/types/fleet';
+import type { FleetLinkPreview, FleetLinkResult, FleetProblem } from '@/shared/types/fleet';
 import { parseFleetInviteLink } from '@/shared/types/fleet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDebouncedValue } from '@/frontend/hooks/timing';
@@ -13,7 +13,6 @@ import FingerprintWords from './FingerprintWords';
 import FleetProblemAlert from './FleetProblemAlert';
 import KindLogo from './KindLogo';
 import type { JoinedMachine } from './Celebration';
-import type { LinkAnswer } from './routeShapes';
 import type { FleetActionRunner } from './useFleetAction';
 
 export interface LinkPaneProps {
@@ -70,7 +69,7 @@ export default function LinkPane({ actions, onLinked }: LinkPaneProps) {
 
   const link = async () => {
     setProblem(null);
-    const result = await actions.run<LinkAnswer>('link', FLEET_API.links, {
+    const result = await actions.run<FleetLinkResult>('link', FLEET_API.links, {
       method: 'POST', body: { invite: text.trim(), name: name.trim() || undefined }, timeoutMs: LINK_TIMEOUT_MS,
     });
     if (!result.ok) {

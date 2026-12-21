@@ -8,7 +8,7 @@ import AddRounded from '@mui/icons-material/AddRounded';
 import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
 import FitScreenRounded from '@mui/icons-material/FitScreenRounded';
 import RemoveRounded from '@mui/icons-material/RemoveRounded';
-import type { FleetEvent, FleetOverview } from '@/shared/types/fleet';
+import type { FleetOverview } from '@/shared/types/fleet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { frameLoop } from '@/frontend/hooks/timing';
 import { useLatest } from '@/frontend/hooks/useLatest';
@@ -30,7 +30,6 @@ import {
   starfield,
   zoomAround,
   type Camera,
-  type FleetLayout,
   type Insets,
   type MachineGroup,
   type MapNode,
@@ -39,7 +38,7 @@ import {
 } from './layout';
 import { drawMinimap, drawScene, mapPalette, type Arrival, type NodeLabel, type Pulse, type Scene } from './mapRender';
 import { MEMBER_STATE_KEYS, groupName, machineSubtitle } from './fleetText';
-import { pulseColor } from './visuals';
+import { pulsesFor } from './pulses';
 import type { FleetEventListener } from './useFleetOverview';
 
 export interface FleetMapProps {
@@ -57,7 +56,6 @@ export interface FleetMapProps {
 }
 
 const MINIMAP: Viewport = { width: 168, height: 112 };
-const PULSE_MS = 1_300;
 const ARRIVAL_MS = 1_500;
 const AMBIENT_FRAME_MS = 40;
 const DRAG_THRESHOLD = 4;
@@ -72,26 +70,6 @@ function canvasSupported(): boolean {
   return typeof window !== 'undefined' && !/jsdom/i.test(window.navigator.userAgent);
 }
 
-/** Pulses for one live event: along the link(s) the call travelled, or from a machine to its swarm. */
-export function pulsesFor(event: FleetEvent, layout: FleetLayout, now: number): Pulse[] {
-  const color = pulseColor(event);
-  const center = layout.centerId;
-  const pulse = (linkId: string, reverse: boolean, delay = 0): Pulse => ({ linkId, reverse, color, startedAt: now + delay, duration: PULSE_MS });
-  if (event.kind === 'swarm' && event.machineId && event.swarmId) {
-    return [pulse(`tether:swarm:${event.machineId}:${event.swarmId}`, false)];
-  }
-  if (event.kind !== 'rpc' && event.kind !== 'copy' && event.kind !== 'problem' && event.kind !== 'machine.state') return [];
-  const from = event.machineId ?? center;
-  const to = event.toMachineId ?? (from === center ? undefined : center);
-  if (!to || from === to) return from !== center && layout.byId.has(from) ? [pulse(`link:${from}`, true)] : [];
-  if (from === center) return layout.byId.has(to) ? [pulse(`link:${to}`, false)] : [];
-  if (to === center) return layout.byId.has(from) ? [pulse(`link:${from}`, true)] : [];
-  return [
-    ...(layout.byId.has(from) ? [pulse(`link:${from}`, true)] : []),
-    ...(layout.byId.has(to) ? [pulse(`link:${to}`, false, PULSE_MS * 0.85)] : []),
-  ];
-}
-
 /**
  * The fleet as a navigable space map. Drag to move, scroll or pinch to zoom, click to select, double-click to fly
  * into a machine. Animates only while it is on screen and the tab is visible, and holds still for reduced motion.
@@ -100,7 +78,7 @@ export default function FleetMap({
   overview, selectedId, focusMachineId, onSelect, onFocusMachine, subscribe, insets = NO_INSETS, showMinimap = true, backdrop = false,
 }: FleetMapProps) {
   const theme = useTheme();
-  const { t, tp } = useI18n();
+  const { t, tp, locale } = useI18n();
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const minimapRef = useRef<HTMLCanvasElement>(null);
@@ -116,7 +94,7 @@ export default function FleetMap({
     for (const node of layout.nodes) {
       if (node.kind === 'machine') {
         const machine = node.machine;
-        const subtitle = machine.isThis || machine.state !== 'online' ? machineSubtitle(machine, t) : undefined;
+        const subtitle = machine.isThis || machine.state !== 'online' ? machineSubtitle(machine, t, locale) : undefined;
         map.set(node.id, { title: machine.name, subtitle, tone: machine.state === 'failed' ? 'problem' : 'state' });
       } else if (node.kind === 'swarm') {
         const working = node.swarm.members.filter((member) => member.state === 'working').length;
@@ -129,7 +107,7 @@ export default function FleetMap({
       }
     }
     return map;
-  }, [layout, t, tp]);
+  }, [layout, t, tp, locale]);
 
   const ringLabels = useMemo(
     () => Object.fromEntries(MACHINE_GROUPS.map((group) => [group, groupName(group, t)])) as Record<MachineGroup, string>,
@@ -245,14 +223,9 @@ export default function FleetMap({
     if (!canvas || !container || !canvasSupported() || viewport.width === 0) return undefined;
     const context = canvas.getContext('2d');
     if (!context) return undefined;
-    const minimapContext = minimapRef.current?.getContext('2d') ?? null;
     const pixelRatio = Math.min(2, window.devicePixelRatio || 1);
     canvas.width = Math.round(viewport.width * pixelRatio);
     canvas.height = Math.round(viewport.height * pixelRatio);
-    if (minimapRef.current) {
-      minimapRef.current.width = Math.round(MINIMAP.width * pixelRatio);
-      minimapRef.current.height = Math.round(MINIMAP.height * pixelRatio);
-    }
     const fontFamily = getComputedStyle(document.body).fontFamily || 'system-ui, sans-serif';
     const motionQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
     reducedMotion.current = prefersReducedMotion();
@@ -288,7 +261,13 @@ export default function FleetMap({
       };
       context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
       drawScene(context, scene);
-      if (minimapContext) {
+      const minimap = minimapRef.current;
+      const minimapContext = minimap?.getContext('2d') ?? null;
+      if (minimap && minimapContext) {
+        const width = Math.round(MINIMAP.width * pixelRatio);
+        const height = Math.round(MINIMAP.height * pixelRatio);
+        if (minimap.width !== width) minimap.width = width;
+        if (minimap.height !== height) minimap.height = height;
         minimapContext.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
         drawMinimap(minimapContext, scene, MINIMAP, minimapTransform(inputs.layout.bounds, MINIMAP));
       }

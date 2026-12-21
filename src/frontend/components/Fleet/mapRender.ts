@@ -25,6 +25,8 @@ import {
   worldToMinimap,
 } from './layout';
 import { GROUP_COLORS, KIND_GLYPHS, MEMBER_COLORS, STATE_COLORS, THIS_GLYPH, isTransition } from './visuals';
+import { isBuilding } from './creations';
+import { buildProgress, progressArc, ringLabelPoint, wakeBrightness, wakeRipples } from './mapMotion';
 
 export interface MapPalette {
   dark: boolean;
@@ -298,12 +300,11 @@ function drawRings(context: CanvasRenderingContext2D, scene: Scene, center: Vec)
     context.stroke();
 
     if (camera.zoom >= 0.3) {
-      const angle = ring.labelAngle;
-      const at = { x: center.x + Math.cos(angle) * radius, y: center.y + Math.sin(angle) * radius };
       const text = `${scene.ringLabels[ring.group].toUpperCase()} · ${ring.count}`;
       context.setLineDash([]);
       context.font = '700 10px ' + scene.fontFamily;
       const width = context.measureText(text).width + 16;
+      const at = ringLabelPoint(center, radius, ring.labelAngle, { width, height: 18 }, scene.viewport);
       context.fillStyle = 'rgba(6, 9, 24, 0.66)';
       context.strokeStyle = withAlpha(color, 0.45);
       context.beginPath();
@@ -494,7 +495,42 @@ function machineVisual(machine: FleetMachineView): { color: string; alpha: numbe
   const base = GROUP_COLORS[machineGroup(machine.kind)];
   if (machine.state === 'sleeping') return { color: mixColor(base, '#8a96c4', 0.65), alpha: 0.6 };
   if (machine.state === 'offline' || machine.state === 'unknown') return { color: mixColor(base, '#6b7280', 0.75), alpha: 0.45 };
+  if (isBuilding(machine) && machine.state !== 'failed') return { color: mixColor(base, '#c7f9ff', 0.35), alpha: 0.72 };
   return { color: base, alpha: 1 };
+}
+
+function drawWaking(context: CanvasRenderingContext2D, at: Vec, radius: number, time: number, still: boolean): void {
+  const glow = wakeBrightness(time, still);
+  drawGlow(context, STATE_COLORS.waking, at, radius * 3.2 * glow, 0.34 * glow);
+  context.lineWidth = 1.4;
+  for (const ripple of wakeRipples(time, still)) {
+    context.strokeStyle = withAlpha(STATE_COLORS.waking, ripple.alpha);
+    context.beginPath();
+    context.arc(at.x, at.y, radius * ripple.scale, 0, Math.PI * 2);
+    context.stroke();
+  }
+}
+
+function drawBuilding(context: CanvasRenderingContext2D, machine: FleetMachineView, at: Vec, radius: number, time: number, still: boolean): void {
+  if (!isBuilding(machine) || machine.state === 'failed') return;
+  const ring = radius + 6;
+  context.save();
+  context.strokeStyle = withAlpha(STATE_COLORS.creating, 0.45);
+  context.lineWidth = 1.4;
+  context.setLineDash([3, 4]);
+  context.lineDashOffset = still ? 0 : -time * 0.01;
+  context.beginPath();
+  context.arc(at.x, at.y, ring, 0, Math.PI * 2);
+  context.stroke();
+  const arc = progressArc(buildProgress(machine.creation.step));
+  context.setLineDash([]);
+  context.strokeStyle = withAlpha(STATE_COLORS.creating, 0.95);
+  context.lineWidth = 2.6;
+  context.lineCap = 'round';
+  context.beginPath();
+  context.arc(at.x, at.y, ring, arc.start, arc.end);
+  context.stroke();
+  context.restore();
 }
 
 function drawMachine(context: CanvasRenderingContext2D, scene: Scene, node: MapMachineNode, offsets: Map<string, Vec>): void {
@@ -557,7 +593,10 @@ function drawMachine(context: CanvasRenderingContext2D, scene: Scene, node: MapM
 
   drawGlyph(context, isThis ? THIS_GLYPH : KIND_GLYPHS[machine.kind], at, radius * (isThis ? 1.1 : 1.08), isThis ? 'rgba(255, 255, 255, 0.95)' : 'rgba(8, 11, 26, 0.74)');
 
-  if (isTransition(machine.state)) {
+  if (machine.state === 'waking') drawWaking(context, at, radius, time, still);
+  drawBuilding(context, machine, at, radius, time, still);
+
+  if (isTransition(machine.state) && machine.state !== 'waking' && !isBuilding(machine)) {
     const start = still ? 0 : time * 0.005;
     context.strokeStyle = withAlpha(STATE_COLORS[machine.state], 0.95);
     context.lineWidth = 2.2;

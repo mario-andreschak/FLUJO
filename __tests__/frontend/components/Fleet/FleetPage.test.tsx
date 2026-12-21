@@ -8,6 +8,11 @@ import { ThemeProvider, createTheme } from '@mui/material/styles';
 
 const mockPush = jest.fn();
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: mockPush, replace: jest.fn(), back: jest.fn(), prefetch: jest.fn() }) }));
+jest.mock('@/frontend/components/Fleet/teamView', () => ({
+  loadTeamView: async () => function MockTeamDialog({ open, teamId }: { open: boolean; teamId: string }) {
+    return open ? require('react').createElement('div', { role: 'dialog', 'aria-label': `Team ${teamId}` }) : null;
+  },
+}));
 
 import FleetPage from '@/frontend/components/Fleet';
 import { FLEET_EVENT_NAME } from '@/frontend/components/Fleet/useFleetOverview';
@@ -15,7 +20,8 @@ import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { translate, type Translator } from '@/frontend/i18n/core';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import type { FleetEvent } from '@/shared/types/fleet';
-import { FIXTURE_INVITE_LINK, fleetFixture, type FleetFixture } from '../../../fixtures/fleet/fleetFixture';
+import { LOCALE_STORAGE_KEY } from '@/frontend/i18n/locales';
+import { FIXTURE_INVITE_LINK, IDS, fleetFixture, type FleetFixture } from '../../../fixtures/fleet/fleetFixture';
 import { createFleetMock, type FleetMock, type FleetMockOptions } from '../../../fixtures/fleet/fleetRoutes';
 
 const t: Translator = (key, values) => translate('en', key, values);
@@ -97,9 +103,14 @@ beforeAll(() => {
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: jest.fn(async () => undefined), readText: jest.fn(async () => FIXTURE_INVITE_LINK) } });
 });
 
+beforeEach(() => {
+  window.open = jest.fn(() => null) as typeof window.open;
+});
+
 afterEach(() => {
   global.fetch = realFetch;
   FakeEventSource.instances = [];
+  window.localStorage.removeItem(LOCALE_STORAGE_KEY);
 });
 
 describe('the list beside the map', () => {
@@ -120,35 +131,154 @@ describe('the list beside the map', () => {
     showPage();
     fireEvent.click(await waitFor(() => within(tree()).getByRole('button', { name: 'RunPod GPU' })));
     expect(within(tree()).getByRole('button', { name: 'RunPod GPU' })).toHaveAttribute('aria-current', 'true');
-    const message = fixture.overview.machines.find((machine) => machine.machineId === 'm-runpod')?.problem?.message ?? '';
+    const message = fixture.overview.machines.find((machine) => machine.machineId === IDS.runpod)?.problem?.message ?? '';
     expect(await screen.findAllByText(message)).not.toHaveLength(0);
     const open = screen.getByRole('button', { name: t('fleet.control.openNamed', { name: 'RunPod GPU' }) });
     expect(open).toBeDisabled();
     expect(open).toHaveAccessibleDescription('It isn’t running. Fix the problem above, then wake it up.');
 
     fireEvent.click(screen.getByRole('button', { name: t('fleet.control.wake') }));
-    await waitFor(() => expect(writes('/api/fleet/machines/m-runpod/actions')).toHaveLength(1));
-    expect(writes('/api/fleet/machines/m-runpod/actions')[0]).toMatchObject({ body: { action: 'wake' }, ownerHeader: true });
+    await waitFor(() => expect(writes(`/api/fleet/machines/${IDS.runpod}/actions`)).toHaveLength(1));
+    expect(writes(`/api/fleet/machines/${IDS.runpod}/actions`)[0]).toMatchObject({ body: { action: 'wake' }, ownerHeader: true });
     expect(await screen.findAllByText(t('fleet.problem.showDetails'))).not.toHaveLength(0);
   });
 });
 
 describe('swarms', () => {
-  it('pauses a team here through its own route and a fleet elsewhere through the fleet route', async () => {
+  it('pauses a team here through its own route and opens it in the team view', async () => {
     showPage();
     fireEvent.click(await waitFor(() => within(tree()).getByRole('button', { name: 'Website relaunch' })));
     fireEvent.click(await screen.findByRole('button', { name: t('fleet.swarm.pause') }));
     await waitFor(() => expect(writes('/api/ultrateam/team-relaunch')).toHaveLength(1));
-    expect(writes('/api/ultrateam/team-relaunch')[0].body).toEqual({ action: 'pause' });
+    expect(writes('/api/ultrateam/team-relaunch')[0]).toMatchObject({ body: { action: 'pause' }, ownerHeader: true });
     fireEvent.click(screen.getByRole('button', { name: t('fleet.swarm.openTeam') }));
-    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/chat?conversation=conv-relaunch'));
+    expect(await screen.findByRole('dialog', { name: 'Team team-relaunch' })).toBeInTheDocument();
+    expect(mockPush).not.toHaveBeenCalled();
+  });
 
-    fireEvent.click(within(tree()).getByRole('button', { name: 'Nightly checks' }));
+  it('controls a team on another machine through that machine, and opens its chat there', async () => {
+    showPage();
+    fireEvent.click(await waitFor(() => within(tree()).getByRole('button', { name: 'Docs translation' })));
+    const panel = await screen.findByRole('region', { name: t('fleet.swarm.panelLabel', { name: 'Docs translation' }) });
+    fireEvent.click(within(panel).getByRole('button', { name: t('fleet.swarm.resume') }));
+    const route = `/api/fleet/machines/${IDS.laptop}/teams/team-docs`;
+    await waitFor(() => expect(writes(route)).toHaveLength(1));
+    expect(writes(route)[0]).toMatchObject({ method: 'PATCH', body: { action: 'resume' }, ownerHeader: true });
+    fireEvent.click(within(panel).getByRole('button', { name: t('fleet.swarm.openOn', { name: 'Travel laptop' }) }));
+    const open = `/api/fleet/machines/${IDS.laptop}/open`;
+    await waitFor(() => expect(writes(open)).toHaveLength(1));
+    expect(writes(open)[0].body).toEqual({ path: '/chat?conversation=conv-docs' });
+    await waitFor(() => expect(window.open).toHaveBeenCalledWith(`http://127.0.0.1:1/fleet-open/${IDS.laptop}`, '_blank', 'noopener'));
+  });
+
+  it('leaves a FACTORY fleet on another machine to that machine', async () => {
+    showPage();
+    fireEvent.click(await waitFor(() => within(tree()).getByRole('button', { name: 'Nightly checks' })));
     const panel = await screen.findByRole('region', { name: t('fleet.swarm.panelLabel', { name: 'Nightly checks' }) });
     expect(within(panel).getByRole('button', { name: 'Builder 3' })).toBeInTheDocument();
-    fireEvent.click(within(panel).getByRole('button', { name: t('fleet.swarm.pause') }));
-    await waitFor(() => expect(writes('/api/fleet/swarms/fleet-nightly/action')).toHaveLength(1));
-    expect(writes('/api/fleet/swarms/fleet-nightly/action')[0]).toMatchObject({ body: { machineId: 'm-home', action: 'pause' }, ownerHeader: true });
+    expect(within(panel).queryByRole('button', { name: t('fleet.swarm.pause') })).toBeNull();
+    expect(within(panel).getByText(t('fleet.swarm.controlsThere', { name: 'Home server' }))).toBeInTheDocument();
+  });
+});
+
+describe('copying to another machine', () => {
+  async function openCopy() {
+    showPage();
+    fireEvent.click(await waitFor(() => within(tree()).getByRole('button', { name: 'Travel laptop' })));
+    fireEvent.click(await screen.findByRole('button', { name: t('fleet.control.copy') }));
+    const dialog = await screen.findByRole('dialog', { name: t('fleet.copy.title', { name: 'Travel laptop' }) });
+    fireEvent.click(await within(dialog).findByRole('checkbox', { name: /GPT 6\.1/ }));
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Codex \(ChatGPT\)/ }));
+    return dialog;
+  }
+
+  it('asks before keys and sign-ins travel, then shows each item\'s result', async () => {
+    const dialog = await openCopy();
+    expect(within(dialog).getByRole('switch', { name: new RegExp(t('fleet.copy.withSecrets')) })).toBeChecked();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Copy 2 items' }));
+    const ask = await screen.findByTestId('fleet-secrets-confirm');
+    expect(ask).toHaveTextContent('GPT 6.1');
+    expect(ask).toHaveTextContent('Codex (ChatGPT)');
+    expect(writes(`/api/fleet/machines/${IDS.laptop}/copy`)).toHaveLength(0);
+    fireEvent.click(within(ask).getByRole('button', { name: t('fleet.copy.secretsSend') }));
+
+    const route = `/api/fleet/machines/${IDS.laptop}/copy`;
+    await waitFor(() => expect(writes(route)).toHaveLength(1));
+    expect(writes(route)[0]).toMatchObject({ body: { withSecrets: true, items: [{ kind: 'model', id: 'mdl-gpt' }, { kind: 'login', id: 'codex' }] }, ownerHeader: true });
+    expect(await within(dialog).findByText('1 of 2 items could not be copied.')).toBeInTheDocument();
+    expect(within(dialog).getByText(t('fleet.copy.itemDone'))).toBeInTheDocument();
+    fireEvent.click((await within(dialog).findAllByRole('button', { name: t('fleet.copy.signInThere', { name: 'Travel laptop' }) })).at(-1) as HTMLElement);
+    const open = `/api/fleet/machines/${IDS.laptop}/open`;
+    await waitFor(() => expect(writes(open)).toHaveLength(1));
+    expect(writes(open)[0].body).toEqual({ path: '/models' });
+  });
+
+  it('copies without keys when asked, and says the sign-ins stayed here', async () => {
+    const dialog = await openCopy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Copy 2 items' }));
+    fireEvent.click(within(await screen.findByTestId('fleet-secrets-confirm')).getByRole('button', { name: t('fleet.copy.secretsWithout') }));
+    const route = `/api/fleet/machines/${IDS.laptop}/copy`;
+    await waitFor(() => expect(writes(route)).toHaveLength(1));
+    expect(writes(route)[0].body).toEqual({ withSecrets: false, items: [{ kind: 'model', id: 'mdl-gpt' }] });
+    expect(await within(dialog).findByText(t('fleet.copy.loginsStayed'))).toBeInTheDocument();
+    expect(within(dialog).getByText('GPT 6.1')).toBeInTheDocument();
+    expect(within(dialog).queryByText('mdl-gpt')).not.toBeInTheDocument();
+  });
+
+  it('offers to sign in to Antigravity on that machine, since its sign-in never travels', async () => {
+    showPage();
+    fireEvent.click(await waitFor(() => within(tree()).getByRole('button', { name: 'Travel laptop' })));
+    fireEvent.click(await screen.findByRole('button', { name: t('fleet.control.copy') }));
+    const row = await screen.findByTestId('fleet-copy-antigravity');
+    expect(within(row).getByRole('checkbox', { name: t('fleet.copy.antigravityLogin') })).toBeDisabled();
+    fireEvent.click(within(row).getByRole('button', { name: t('fleet.copy.signInThere', { name: 'Travel laptop' }) }));
+    await waitFor(() => expect(writes(`/api/fleet/machines/${IDS.laptop}/open`)[0]?.body).toEqual({ path: '/models' }));
+  });
+});
+
+describe('using another machine\'s things here', () => {
+  it('lists what that machine shares and adds a model here', async () => {
+    showPage();
+    fireEvent.click(await waitFor(() => within(tree()).getByRole('button', { name: 'Travel laptop' })));
+    fireEvent.click(await screen.findByRole('button', { name: t('fleet.use.open') }));
+    const dialog = await screen.findByTestId('fleet-use-dialog');
+    fireEvent.click(await within(dialog).findByRole('button', { name: t('fleet.resources.useHereNamed', { name: 'Claude Opus' }) }));
+    const route = `/api/fleet/machines/${IDS.laptop}/use`;
+    await waitFor(() => expect(writes(route)).toHaveLength(1));
+    expect(writes(route)[0]).toMatchObject({ body: { kind: 'model', id: 'mdl-opus' }, ownerHeader: true });
+    expect(await within(dialog).findByText(/Added here as/)).toBeInTheDocument();
+    expect(within(dialog).getByText('browser')).toBeInTheDocument();
+  });
+});
+
+describe('machines being built', () => {
+  it('shows a cloud machine being built on the list, with its steps, and follows live steps', async () => {
+    showPage({ building: true });
+    const entry = await waitFor(() => within(tree()).getByRole('button', { name: 'Modal helper' }));
+    expect(entry).toHaveAccessibleDescription(expect.stringContaining(t('fleet.map.buildingStep', { step: t('fleet.cloud.step.boot') })));
+    fireEvent.click(entry);
+    const panel = await screen.findByTestId('fleet-building-panel');
+    expect(within(panel).getByText(t('fleet.panel.building', { provider: 'Modal' }))).toBeInTheDocument();
+    expect(within(panel).getByText(t('fleet.cloud.stepHelp.boot'))).toBeInTheDocument();
+    FakeEventSource.push({ ...fixture.createSteps(fixture.building.creationId, 'link')[3], id: 'live-link', at: new Date().toISOString() });
+    expect(await within(panel).findByText(t('fleet.cloud.stepHelp.link'))).toBeInTheDocument();
+  });
+});
+
+describe('in another language', () => {
+  it('shows problems and activity in Spanish, with the server\'s own words behind "Show details"', async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'es');
+    const es: Translator = (key, values) => translate('es', key, values);
+    showPage();
+    const list = await screen.findByRole('navigation', { name: es('fleet.tree.label') });
+    fireEvent.click(within(list).getByRole('button', { name: 'RunPod GPU' }));
+    expect(await screen.findAllByText(es('fleet.problemCode.PROVIDER_BALANCE_LOW'))).not.toHaveLength(0);
+    const runpod = fixture.overview.machines.find((machine) => machine.machineId === IDS.runpod);
+    expect(screen.queryByText(runpod?.problem?.message ?? '')).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: es('fleet.problem.showDetails') })[0]);
+    expect(await screen.findAllByText(runpod?.problem?.message ?? '', { exact: false })).not.toHaveLength(0);
+    const feed = screen.getByTestId('fleet-activity');
+    expect(feed).toHaveTextContent(es('fleet.activity.swarm', { name: 'Travel laptop' }));
   });
 });
 
@@ -208,9 +338,34 @@ describe('adding a machine', () => {
     const steps = await within(dialog).findByRole('list', { name: t('fleet.cloud.steps') });
     const events = fixture.createSteps('cr-1', 'done');
     for (const step of events.slice(0, 3)) FakeEventSource.push(step);
-    await waitFor(() => expect(within(steps).getByText(fixture.createSteps('cr-1', 'boot')[2].text)).toBeInTheDocument());
+    await waitFor(() => expect(within(steps).getByText(t('fleet.cloud.stepHelp.boot'))).toBeInTheDocument());
+    fireEvent.click(within(dialog).getByRole('button', { name: t('fleet.problem.showDetails') }));
+    expect(await within(dialog).findByText(events[2].text)).toBeInTheDocument();
     for (const step of events.slice(3)) FakeEventSource.push(step);
     expect(await within(dialog).findByText(t('fleet.joined.title', { name: 'Modal helper' }))).toBeInTheDocument();
+  });
+});
+
+describe('a cloud FLUJO with copies', () => {
+  it('asks before a key travels to the new machine, and can leave the keys here', async () => {
+    showPage({ empty: true });
+    fireEvent.click(await screen.findByRole('button', { name: t('fleet.empty.cloudTitle') }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Modal' }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: t('fleet.account.useModalLogin') }));
+    const start = await within(dialog).findByRole('button', { name: t('fleet.cloud.start', { provider: 'Modal' }) });
+    fireEvent.click(within(dialog).getByText(t('fleet.cloud.copyTitle')));
+    fireEvent.click(await within(dialog).findByRole('checkbox', { name: /GPT 6\.1/ }));
+    const secrets = within(dialog).getByRole('switch', { name: new RegExp(t('fleet.copy.withSecrets')) });
+    expect(secrets).not.toBeChecked();
+    fireEvent.click(secrets);
+    fireEvent.click(start);
+    const ask = await screen.findByTestId('fleet-secrets-confirm');
+    expect(ask).toHaveTextContent('GPT 6.1');
+    expect(writes('/api/fleet/machines')).toHaveLength(0);
+    fireEvent.click(within(ask).getByRole('button', { name: t('fleet.copy.secretsWithout') }));
+    await waitFor(() => expect(writes('/api/fleet/machines')).toHaveLength(1));
+    expect(writes('/api/fleet/machines')[0].body).toMatchObject({ copy: { items: [{ kind: 'model', id: 'mdl-gpt' }], withSecrets: false } });
   });
 });
 
@@ -234,7 +389,7 @@ describe('when the fleet cannot be read again', () => {
   it('keeps the last picture and says so', async () => {
     showPage({ failRefresh: true });
     await waitFor(() => within(tree()).getByRole('button', { name: 'Home server' }));
-    FakeEventSource.push({ id: 'live-1', at: new Date().toISOString(), kind: 'machine.state', machineId: 'm-home', text: 'Home server is busy.' });
+    FakeEventSource.push({ id: 'live-1', at: new Date().toISOString(), kind: 'machine.state', machineId: IDS.home, text: 'Home server is busy.' });
     expect(await screen.findByText(/Couldn’t refresh the fleet/, undefined, { timeout: 4000 })).toBeInTheDocument();
     expect(within(tree()).getByRole('button', { name: 'Home server' })).toBeInTheDocument();
   });

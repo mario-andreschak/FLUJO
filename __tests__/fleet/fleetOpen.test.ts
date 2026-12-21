@@ -52,7 +52,7 @@ async function openView(): Promise<{ port: number; ticketPath: string; cookie: s
   const port = Number(url.port);
   const ticketPath = `${url.pathname}${url.search}`;
   const answer = await call(port, ticketPath);
-  expect(answer.status).toBe(303);
+  expect(answer.status).toBe(200);
   const cookie = String(answer.headers['set-cookie']?.[0] ?? '').split(';')[0];
   return { port, ticketPath, cookie };
 }
@@ -114,8 +114,9 @@ describe('opening another FLUJO', () => {
     expect(noTicket.status).toBe(401);
     expect(noTicket.body).toContain('lang="de"');
     const first = await call(port, `${url.pathname}${url.search}`);
-    expect(first.status).toBe(303);
-    expect(first.headers.location).toBe('/');
+    expect(first.status).toBe(200);
+    expect(first.headers.location).toBeUndefined();
+    expect(first.body).toContain('<meta http-equiv="refresh" content="0; url=/">');
     expect(String(first.headers['set-cookie'])).toMatch(/^flujo_fleet_open=[A-Za-z0-9_-]+; HttpOnly; SameSite=Strict; Path=\/$/);
     expect((await call(port, `${url.pathname}${url.search}`)).status).toBe(401);
   });

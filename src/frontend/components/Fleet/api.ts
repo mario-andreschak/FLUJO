@@ -23,8 +23,13 @@ export const FLEET_API = {
   account: (accountId: string) => `/api/fleet/accounts/${id(accountId)}`,
   accountCheck: (accountId: string) => `/api/fleet/accounts/${id(accountId)}/check`,
   modalProfile: '/api/fleet/accounts/modal-profile',
-  swarmAction: (swarmId: string) => `/api/fleet/swarms/${id(swarmId)}/action`,
-  team: (teamId: string) => `/api/ultrateam/${id(teamId)}`,
+  directory: '/api/fleet/directory',
+  /** A team in a chat on this machine (in another workspace when given). */
+  team: (teamId: string, workspace?: string) => `/api/ultrateam/${id(teamId)}${workspace ? `?workspace=${id(workspace)}` : ''}`,
+  /** A team in a chat on another machine: `PATCH { action }` pauses, resumes or stops it there. */
+  machineTeam: (machineId: string, teamId: string) => `/api/fleet/machines/${id(machineId)}/teams/${id(teamId)}`,
+  /** FACTORY swarms configured on this machine: `POST { fleet, kind, why? }`. */
+  factoryFleets: '/api/factory-observatory/fleets',
 } as const;
 
 export type FleetResult<T> = { ok: true; data: T; status: number } | { ok: false; problem: FleetProblem; status: number };
@@ -68,17 +73,27 @@ export function asProblem(value: unknown): FleetProblem | null {
   };
 }
 
-function made(code: FleetErrorCode, message: string, extra: Partial<FleetProblem> = {}): FleetProblem {
-  return { code, message, at: new Date().toISOString(), ...extra };
+/** A problem this page wrote itself, already in the person's language (the server's problems are translated by code). */
+export type PageProblem = FleetProblem & { madeHere: true };
+
+export function isMadeHere(problem: FleetProblem): problem is PageProblem {
+  return 'madeHere' in problem && problem.madeHere === true;
+}
+
+export function made(code: FleetErrorCode, message: string, extra: Partial<FleetProblem> = {}): PageProblem {
+  return { code, message, at: new Date().toISOString(), ...extra, madeHere: true };
 }
 
 function timeoutSignal(ms: number): AbortSignal | undefined {
   return typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(ms) : undefined;
 }
 
-/** The problem for a failed answer: the server's own problem when it sent one, otherwise its words as detail. */
+/**
+ * The problem for a failed answer: the server's own problem when it sent one, otherwise its words as detail. Fleet
+ * routes answer `{ error, problem }`; the machine and account routes answer `{ error: problem }`.
+ */
 export function problemFromAnswer(status: number, body: unknown, text: string, t: Translator): FleetProblem {
-  const sent = isRecord(body) ? asProblem(body.problem) ?? asProblem(body) : null;
+  const sent = isRecord(body) ? asProblem(body.problem) ?? asProblem(body.error) ?? asProblem(body) : null;
   if (sent) return sent;
   const words = isRecord(body) && typeof body.error === 'string' ? body.error
     : isRecord(body) && isRecord(body.error) && typeof body.error.message === 'string' ? body.error.message

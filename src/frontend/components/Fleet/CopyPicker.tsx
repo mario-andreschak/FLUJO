@@ -2,7 +2,9 @@
 
 import React, { useEffect, useState } from 'react';
 import { Alert, Box, Button, Checkbox, CircularProgress, FormControlLabel, Stack, Switch, Typography } from '@mui/material';
+import LoginRounded from '@mui/icons-material/LoginRounded';
 import type { FleetCopyItem, FleetCopyItemKind } from '@/shared/types/fleet';
+import { isModelAdapter, isModelProvider, resolveModelAdapter, type ModelAdapter } from '@/shared/types/model/provider';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 
@@ -40,7 +42,18 @@ async function readList(url: string): Promise<unknown[] | null> {
 
 const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
 
-/** This FLUJO's models, agents, tool servers and logins, as things that can be copied to another machine. */
+/** Which program drives a model (the provider decides when no adapter was saved), e.g. `claude-cli` for a Claude login. */
+export function adapterOf(model: Record<string, unknown>): ModelAdapter {
+  if (isModelAdapter(model.adapter)) return model.adapter;
+  if (model.provider === 'codex') return 'codex-cli';
+  if (model.provider === 'claude-subscription') return 'claude-cli';
+  return resolveModelAdapter(isModelProvider(model.provider) ? model.provider : undefined);
+}
+
+/**
+ * This FLUJO's models, agents, tool servers and logins, as things that can be copied to another machine. Antigravity
+ * models are listed (their settings copy); their Google sign-in never does, so it is not offered as a login.
+ */
 export async function loadLocalItems(): Promise<LocalItems> {
   const [models, flows, servers] = await Promise.all([readList('/api/model'), readList('/api/flow'), readList('/api/mcp/servers')]);
   const failed: LocalItems['failed'] = [];
@@ -49,20 +62,20 @@ export async function loadLocalItems(): Promise<LocalItems> {
   if (!servers) failed.push('tools');
   const modelRecords = (models ?? []).filter(isRecord);
   const logins: LocalItem[] = [];
-  if (modelRecords.some((model) => model.provider === 'codex')) {
+  if (modelRecords.some((model) => adapterOf(model) === 'codex-cli')) {
     logins.push({ item: { kind: 'login', id: 'codex' }, label: 'Codex (ChatGPT)', hint: 'codex' });
   }
   for (const model of modelRecords) {
     const id = text(model.id);
-    if (id && model.provider === 'claude-subscription') {
+    if (id && adapterOf(model) === 'claude-cli') {
       logins.push({ item: { kind: 'login', id: `claude:${id}` }, label: `Claude · ${text(model.displayName) ?? text(model.name) ?? id}`, hint: 'claude' });
     }
   }
   return {
     models: modelRecords.flatMap((model) => {
       const id = text(model.id);
-      if (!id || model.provider === 'antigravity-cli') return [];
-      return [{ item: { kind: 'model' as const, id }, label: text(model.displayName) ?? text(model.name) ?? id, hint: text(model.provider) ?? undefined }];
+      if (!id) return [];
+      return [{ item: { kind: 'model' as const, id }, label: text(model.displayName) ?? text(model.name) ?? id, hint: adapterOf(model) }];
     }),
     agents: (flows ?? []).filter(isRecord).flatMap((flow) => {
       const id = text(flow.id);
@@ -73,7 +86,7 @@ export async function loadLocalItems(): Promise<LocalItems> {
       return name ? [{ item: { kind: 'mcp-server' as const, id: name }, label: name }] : [];
     }),
     logins,
-    hasAntigravity: modelRecords.some((model) => model.provider === 'antigravity-cli'),
+    hasAntigravity: modelRecords.some((model) => adapterOf(model) === 'antigravity-cli'),
     failed,
   };
 }
@@ -106,10 +119,12 @@ export interface CopyPickerProps {
   onChange: (value: FleetCopyItem[]) => void;
   withSecrets: boolean;
   onWithSecretsChange: (value: boolean) => void;
+  /** The machine the copy goes to, so an Antigravity sign-in (never copied) can be done there instead. */
+  signInThere?: { name: string; open: () => void; busy?: boolean };
 }
 
 /** Choose what to copy: AI models, agents, tool servers and logins, each list with "Select all". */
-export default function CopyPicker({ items, loading, value, onChange, withSecrets, onWithSecretsChange }: CopyPickerProps) {
+export default function CopyPicker({ items, loading, value, onChange, withSecrets, onWithSecretsChange, signInThere }: CopyPickerProps) {
   const { t } = useI18n();
   if (loading || !items) {
     return (
@@ -119,7 +134,10 @@ export default function CopyPicker({ items, loading, value, onChange, withSecret
       </Stack>
     );
   }
-  const toggle = (item: FleetCopyItem, on: boolean) => onChange(on ? [...value.filter((entry) => !sameItem(entry, item)), item] : value.filter((entry) => !sameItem(entry, item)));
+  const toggle = (item: FleetCopyItem, on: boolean) => {
+    onChange(on ? [...value.filter((entry) => !sameItem(entry, item)), item] : value.filter((entry) => !sameItem(entry, item)));
+    if (on && item.kind === 'login' && !withSecrets) onWithSecretsChange(true);
+  };
   return (
     <Stack spacing={2}>
       {items.failed.length > 0 && (
@@ -143,7 +161,7 @@ export default function CopyPicker({ items, loading, value, onChange, withSecret
                   </Button>
                 )}
               </Stack>
-              {list.length === 0 && <Typography variant="body2" color="text.secondary">{t('fleet.copy.nothingHere')}</Typography>}
+              {list.length === 0 && !(section.key === 'logins' && items.hasAntigravity) && <Typography variant="body2" color="text.secondary">{t('fleet.copy.nothingHere')}</Typography>}
               <Stack sx={{ maxHeight: 180, overflow: 'auto' }}>
                 {list.map((entry) => (
                   <FormControlLabel
@@ -161,7 +179,18 @@ export default function CopyPicker({ items, loading, value, onChange, withSecret
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>{t('fleet.copy.codexNote')}</Typography>
               )}
               {section.key === 'logins' && items.hasAntigravity && (
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>{t('fleet.copy.antigravityNote')}</Typography>
+                <Box data-testid="fleet-copy-antigravity" sx={{ mt: 0.75, p: 1, borderRadius: 2, border: 1, borderColor: 'info.main', borderStyle: 'dashed' }}>
+                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                    <Checkbox size="small" disabled checked={false} slotProps={{ input: { 'aria-label': t('fleet.copy.antigravityLogin') } }} sx={{ p: 0.25 }} />
+                    <Typography variant="body2" sx={{ fontWeight: 650, flex: 1, minWidth: 0 }} noWrap>{t('fleet.copy.antigravityLogin')}</Typography>
+                  </Stack>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>{t('fleet.copy.antigravityNote')}</Typography>
+                  {signInThere && (
+                    <Button size="small" onClick={signInThere.open} disabled={signInThere.busy} startIcon={<LoginRounded fontSize="small" />} sx={{ mt: 0.5, textTransform: 'none', fontWeight: 700, px: 0.5 }}>
+                      {t('fleet.copy.signInThere', { name: signInThere.name })}
+                    </Button>
+                  )}
+                </Box>
               )}
             </Box>
           );

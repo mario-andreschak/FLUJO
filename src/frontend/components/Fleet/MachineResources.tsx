@@ -2,15 +2,13 @@
 
 import React, { useEffect, useState } from 'react';
 import { Box, Button, Chip, CircularProgress, List, ListItem, ListItemText, Stack, Tab, Tabs, Typography } from '@mui/material';
-import type { FleetMachineView, FleetProblem, FleetRemoteResources, FleetScope } from '@/shared/types/fleet';
+import type { FleetMachineView, FleetProblem, FleetRemoteResources } from '@/shared/types/fleet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { FLEET_API, fleetRequest } from './api';
 import FleetProblemAlert from './FleetProblemAlert';
 import { relativeTime } from './fleetText';
-import type { UseAnswer, UseKind } from './routeShapes';
-import type { FleetActionRunner } from './useFleetAction';
 
 type ResourceTab = 'models' | 'agents' | 'tools' | 'chats' | 'personas';
 const TABS: Array<{ key: ResourceTab; label: TranslationKey }> = [
@@ -21,17 +19,16 @@ const TABS: Array<{ key: ResourceTab; label: TranslationKey }> = [
   { key: 'personas', label: 'fleet.resources.personas' },
 ];
 
-const USE_SCOPE: Record<UseKind, FleetScope> = { model: 'models', agent: 'models', 'tool-server': 'tools' };
-const USE_NOTICE: Record<UseKind, TranslationKey> = {
-  model: 'fleet.resources.modelAdded',
-  agent: 'fleet.resources.agentAdded',
-  'tool-server': 'fleet.resources.toolAdded',
-};
-
 export interface MachineResourcesProps {
   machine: FleetMachineView;
-  actions: FleetActionRunner;
-  onNotice: (text: string) => void;
+}
+
+/** A tool server's state there, in plain words. */
+export function toolStatusKey(status: string | undefined): TranslationKey | null {
+  if (!status) return null;
+  if (status === 'connected') return 'fleet.resources.running';
+  if (status === 'disabled') return 'fleet.resources.toolOff';
+  return 'fleet.resources.toolStopped';
 }
 
 function emptyResources(value: Partial<FleetRemoteResources> | null): FleetRemoteResources {
@@ -44,8 +41,8 @@ function emptyResources(value: Partial<FleetRemoteResources> | null): FleetRemot
   };
 }
 
-/** What another machine offers (its models, agents, tool servers, chats and Personas), with "Use here". */
-export default function MachineResources({ machine, actions, onNotice }: MachineResourcesProps) {
+/** What another machine has: its models, agents, tool servers, chats and Personas ("Use here" picks from what it shares). */
+export default function MachineResources({ machine }: MachineResourcesProps) {
   const { t, localeInfo } = useI18n();
   const translate = useLatest(t);
   const [tab, setTab] = useState<ResourceTab>('models');
@@ -53,7 +50,6 @@ export default function MachineResources({ machine, actions, onNotice }: Machine
   const [resources, setResources] = useState<FleetRemoteResources | null>(null);
   const [problem, setProblem] = useState<FleetProblem | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [useProblem, setUseProblem] = useState<FleetProblem | null>(null);
 
   useEffect(() => {
     if (!requested) return undefined;
@@ -70,16 +66,6 @@ export default function MachineResources({ machine, actions, onNotice }: Machine
     return () => { current = false; };
   }, [machine.machineId, requested, attempt, translate]);
 
-  const use = async (kind: UseKind, id: string, name: string) => {
-    setUseProblem(null);
-    const result = await actions.run<UseAnswer>(`use:${kind}:${id}`, FLEET_API.machineUse(machine.machineId), { method: 'POST', body: { kind, id }, timeoutMs: 60_000 });
-    if (!result.ok) {
-      setUseProblem(result.problem);
-      return;
-    }
-    onNotice(t(USE_NOTICE[kind], { name: result.data?.name ?? name, machine: machine.name }));
-  };
-
   if (!requested) {
     return (
       <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
@@ -89,32 +75,16 @@ export default function MachineResources({ machine, actions, onNotice }: Machine
     );
   }
 
-  const hereButton = (kind: UseKind, id: string, name: string) => {
-    const key = `use:${kind}:${id}`;
-    return (
-      <Button
-        size="small"
-        variant="outlined"
-        disabled={actions.isPending(key) || !machine.scopesHeld.includes(USE_SCOPE[kind])}
-        onClick={() => { void use(kind, id, name); }}
-        aria-label={t('fleet.resources.useHereNamed', { name })}
-        startIcon={actions.isPending(key) ? <CircularProgress size={12} color="inherit" /> : undefined}
-        sx={{ flexShrink: 0, textTransform: 'none', fontWeight: 650 }}
-      >
-        {t('fleet.resources.useHere')}
-      </Button>
-    );
-  };
-
   const list = (() => {
     if (!resources) return null;
-    const rows: Array<{ key: string; primary: string; secondary?: string; action?: React.ReactNode; chip?: string }> = (() => {
+    const rows: Array<{ key: string; primary: string; secondary?: string; chip?: string }> = (() => {
       switch (tab) {
-        case 'models': return resources.models.map((model) => ({ key: model.id, primary: model.name, secondary: model.provider, action: hereButton('model', model.id, model.name) }));
-        case 'agents': return resources.agents.map((agent) => ({ key: agent.id, primary: agent.name, action: hereButton('agent', agent.id, agent.name) }));
-        case 'tools': return resources.tools.map((tool) => ({
-          key: tool.name, primary: tool.name, secondary: t('fleet.resources.toolCount', { count: tool.tools }), chip: tool.status, action: hereButton('tool-server', tool.name, tool.name),
-        }));
+        case 'models': return resources.models.map((model) => ({ key: model.id, primary: model.name, secondary: model.provider }));
+        case 'agents': return resources.agents.map((agent) => ({ key: agent.id, primary: agent.name }));
+        case 'tools': return resources.tools.map((tool) => {
+          const status = toolStatusKey(tool.status);
+          return { key: tool.name, primary: tool.name, secondary: t('fleet.resources.toolCount', { count: tool.tools }), chip: status ? t(status) : undefined };
+        });
         case 'chats': return resources.chats.map((chat) => ({
           key: chat.id, primary: chat.title, secondary: relativeTime(chat.updatedAt, localeInfo.languageTag, t), chip: chat.running ? t('fleet.resources.running') : undefined,
         }));
@@ -128,7 +98,6 @@ export default function MachineResources({ machine, actions, onNotice }: Machine
           <ListItem key={row.key} disableGutters sx={{ gap: 1, borderBottom: 1, borderColor: 'divider', py: 0.75 }}>
             <ListItemText primary={row.primary} secondary={row.secondary} slotProps={{ primary: { noWrap: true, sx: { fontWeight: 600 } } }} sx={{ minWidth: 0 }} />
             {row.chip && <Chip size="small" label={row.chip} variant="outlined" />}
-            {row.action}
           </ListItem>
         ))}
       </List>
@@ -161,7 +130,6 @@ export default function MachineResources({ machine, actions, onNotice }: Machine
           </Stack>
         )}
         {problem && <FleetProblemAlert problem={problem} onRetry={() => setAttempt((value) => value + 1)} />}
-        {useProblem && <Box sx={{ mb: 1 }}><FleetProblemAlert problem={useProblem} dense /></Box>}
         {list}
       </Box>
     </Box>

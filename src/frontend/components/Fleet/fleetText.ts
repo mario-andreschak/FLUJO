@@ -14,7 +14,10 @@ import type {
 } from '@/shared/types/fleet';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { TranslationValues } from '@/frontend/i18n/core';
+import { STEP_LABELS } from './cloudSteps';
+import { BUILDING_PREFIX, isBuilding } from './creations';
 import type { MachineGroup } from './layout';
+import { problemWords } from './problemWords';
 
 type T = (key: TranslationKey, values?: TranslationValues) => string;
 
@@ -174,13 +177,31 @@ export function powerText(machine: Pick<FleetMachineView, 'managed'>, t: T): str
 }
 
 /** A one-line summary of the machine's state for lists and the map. */
-export function machineSubtitle(machine: FleetMachineView, t: T): string {
+export function machineSubtitle(machine: FleetMachineView, t: T, locale = 'en'): string {
   if (machine.isThis) return t('fleet.map.thisFlujo');
-  if (machine.state === 'failed' && machine.problem) return machine.problem.message;
+  if (machine.state === 'failed' && machine.problem) return problemWords(machine.problem, t, locale).title;
+  if (isBuilding(machine)) return t('fleet.map.buildingStep', { step: t(STEP_LABELS[machine.creation.step]) });
   return t(STATE_KEYS[machine.state]);
 }
 
-/** Which machine an event is about, in words for the activity list. */
+/**
+ * Which machine an event is about: where a call went, else where it came from, else the machine being built. Only an
+ * id the page knows a name for counts.
+ */
+export function eventMachineId(event: FleetEvent, names: Map<string, string>): string | null {
+  const candidates = [event.toMachineId, event.machineId, event.creationId ? `${BUILDING_PREFIX}${event.creationId}` : undefined];
+  return candidates.find((id): id is string => Boolean(id && names.has(id))) ?? null;
+}
+
+/** The name of the machine an event is about, for the activity list. */
 export function eventMachineName(event: FleetEvent, names: Map<string, string>): string | null {
-  return event.machineId ? names.get(event.machineId) ?? null : null;
+  const id = eventMachineId(event, names);
+  return id ? names.get(id) ?? null : null;
+}
+
+/** A line split around the first mention of a machine's name, so the name can be a link; no name, no split. */
+export function splitOnName(line: string, name: string | null): { before: string; name: string | null; after: string } {
+  const at = name ? line.indexOf(name) : -1;
+  if (!name || at < 0) return { before: '', name: null, after: line };
+  return { before: line.slice(0, at), name, after: line.slice(at + name.length) };
 }

@@ -221,7 +221,10 @@ server inside this FLUJO on `127.0.0.1:<free port>`, bound to the host name
 request to it travels through the fleet link to the other FLUJO's root, so
 `/_next/*` assets, API calls and live streams work unchanged. The first URL
 carries a one-time ticket that becomes a cookie for that host; without it
-the server answers 401. The server closes after 30 idle minutes.
+the server answers 401. The ticket is answered with a small page that sets
+the cookie and moves on by itself, not with a redirect: the window was opened
+from this FLUJO, another site, and a browser keeps a `SameSite=Strict` cookie
+off every hop of that navigation. The server closes after 30 idle minutes.
 `FleetOpenRequest {path?}` chooses the first page (`/chat?conversation=<id>`,
 say); the path must stay on that FLUJO (`normalizeFleetPath`), and the ticket
 is put on it in place of any ticket the path already carried.
@@ -753,54 +756,96 @@ default one.
   the other side's words in brackets and "What to do: ...". They are not
   offered to a worker FLUJO or to a bundled workload credential, whose
   reviewed tool list does not include them.
-### Owner routes the Fleet page calls (#1888)
+### Owner routes the Fleet page calls (#1888, #1894)
 Every write sends `Content-Type: application/json` and `X-Flujo-Owner-Action: 1`
-(`assertOwnerWriteRequest`). Every failure answers `{ problem: FleetProblem }`
-(`FleetProblemAnswer`) with the status from `errors.ts`; the page shows the
-problem where it happened and never replaces it with its own words. The page
-keeps these paths in one place, `src/frontend/components/Fleet/api.ts`.
+(`OWNER_ACTION_HEADERS`), DELETE included. A failure answers a `FleetProblem` in
+one of two shapes, and the page reads both (`problemFromAnswer` in `api.ts`):
+`{ error: message, problem }` (`fleetFailure` in `answers.ts`, `wire.ts`) and
+`{ error: FleetProblem }` (`fleetFailure` in `machineRoutes.ts`: machines,
+actions, accounts, the Modal login). The page never replaces a server problem
+with its own words; problems it makes itself (no answer, a page that is not
+JSON) are marked `madeHere`. The page keeps these paths in one place,
+`src/frontend/components/Fleet/api.ts`, and reads every answer with the
+contract types in `src/shared/types/fleet.ts`.
 | Route | Body | Answer | Built in |
 |---|---|---|---|
 | `GET /api/fleet` | | `FleetOverview` | #1883 |
 | `GET /api/fleet/events` | | Server-sent events (`event: fleet`, one `FleetEvent` per `data:`); the page reconnects with a growing pause (1 s … 30 s) and `?after=<last id>`, and reloads the overview after each reconnect | #1883 |
 | `POST /api/fleet/invites` | `FleetInviteRequest` (`{}`) | `FleetInvite` | #1883 |
-| `POST /api/fleet/links/preview` | `{ invite }` | `FleetLinkPreview` (the invite's four words before linking). A FLUJO without the route (404) still links: the page then shows `inviteFingerprint` right after linking | #1883, #1894 |
+| `POST /api/fleet/links/preview` | `{ invite }` | `FleetLinkPreview` (the invite's four words before linking). A FLUJO without the route (404 or 405, whatever the body) still links: the page then shows `inviteFingerprint` right after linking | #1883, #1894 |
 | `POST /api/fleet/links` | `FleetLinkRequest` | `FleetLinkResult` | #1883 |
 | `PATCH /api/fleet/links/[machineId]` | `FleetLinkPatch` | `{ link }` | #1883 |
 | `DELETE /api/fleet/links/[machineId]` | `{}` | `FleetUnlinkResult` (a cloud machine keeps running) | #1883 |
 | `PATCH /api/fleet/this` | `{ name }` | `FleetThisMachine` (renames this FLUJO) | #1883 |
-| `POST /api/fleet/machines/[machineId]/open` | `FleetOpenRequest` (`{}` opens the start page; `{ path }` asks for e.g. a chat) | `FleetOpenResult` | #1884 |
-| `GET /api/fleet/machines/[machineId]/resources` | | `FleetRemoteResources` | #1884 |
-| `POST /api/fleet/machines/[machineId]/use` | `FleetUseRequest` | `FleetUseResult` | #1887 |
+| `POST /api/fleet/machines/[machineId]/open` | `FleetOpenRequest` (`{}` opens the start page; `{ path }` asks for a page there: a team's chat, `/models` to sign in, `/automation/waves` for FACTORY) | `FleetOpenResult` | #1884 |
+| `GET /api/fleet/machines/[machineId]/resources` | | `FleetRemoteResources` (browse only) | #1884 |
+| `GET /api/fleet/directory` | | `{ machines: FleetDirectoryEntry[] }`; "Use here" lists the `offers` of the chosen machine | #1884 |
+| `POST /api/fleet/machines/[machineId]/use` | `FleetUseRequest` | `FleetUseResult` (201) | #1884 |
 | `GET /api/fleet/machines` | | `FleetMachinesInfo` (sizes with cost hints, creations in progress) | #1885 |
-| `POST /api/fleet/machines` | `FleetCreateMachineRequest` (`storage?` for RunPod) | 202 `FleetCreateMachineResult`; progress arrives as `machine.step` events with its `creationId`, and the page also reads `GET /api/fleet/machines` every few seconds | #1885 |
+| `POST /api/fleet/machines` | `FleetCreateMachineRequest` (`storage?` for RunPod) | 202 `FleetCreateMachineResult`; progress arrives as `machine.step` events with its `creationId`, and the page also reads `GET /api/fleet/machines` every few seconds while a creation runs | #1885 |
 | `POST /api/fleet/machines/[machineId]/actions` | `FleetMachineAction` | `FleetMachineActionResult` | #1885 |
-| `POST /api/fleet/machines/[machineId]/copy` | `FleetCopyRequest` | `FleetCopyResult` | #1887 |
+| `POST /api/fleet/machines/[machineId]/copy` | `FleetCopyRequest` | `FleetCopyResult`: 200 when every item arrived, 207 with `problem` (`COPY_PARTIAL`) when some did not | #1887 |
 | `GET /api/fleet/accounts` | | `FleetAccountsInfo` | #1886 |
 | `POST /api/fleet/accounts` | `FleetAccountRequest` | `FleetAccountAnswer` | #1886 |
 | `POST /api/fleet/accounts/[accountId]/check` | `{}` | `FleetAccountAnswer` | #1886 |
 | `DELETE /api/fleet/accounts/[accountId]` | `{}` | `{ ok: true }` | #1886 |
 | `GET /api/fleet/accounts/modal-profile` | | `FleetModalProfileOffer` | #1886 |
 | `POST /api/fleet/accounts/modal-profile` | `{}` | `FleetAccountAnswer` | #1886 |
-| `PATCH /api/ultrateam/[teamId]` | `{ action }` | the team (teams on this machine) | existing |
-| `POST /api/fleet/swarms/[swarmId]/action` | `FleetSwarmActionRequest` | `FleetSwarmActionResult` (teams on any machine, FACTORY fleets) | #1889, #1894 |
-The page reads these answers through `src/frontend/components/Fleet/routeShapes.ts`,
-which keeps every field a route may leave out optional, so a FLUJO one
-version older or newer still renders.
-### The Fleet page (#1888)
+| `PATCH /api/ultrateam/[teamId]?workspace=` | `{ action: pause \| resume \| stop }` | `{ team }` (teams on this machine) | existing |
+| `PATCH /api/fleet/machines/[machineId]/teams/[teamId]` | `{ action: message \| pause \| resume \| stop }` | `{ team }` (teams on another machine) | #1890 |
+| `POST /api/factory-observatory/fleets` | `{ fleet, kind: pause \| resume, why }` (`why` is required for pause) | 202 `{ fleet, request }`: FACTORY takes the request on its next turn; there is no stop | existing |
+| `POST /api/fleet/swarms/[swarmId]/action` | `FleetSwarmActionRequest` | `FleetSwarmActionResult` (pause, resume or stop a team or FACTORY fleet on any machine) | #1889, #1894 |
+
+### The Fleet page (#1888, #1894)
 - `src/app/fleet/page.tsx` renders `src/frontend/components/Fleet`. Its words
-  live in `src/frontend/i18n/catalogs/fleet.ts` (7 languages).
+  live in `src/frontend/i18n/catalogs/fleet.ts` and `fleetProblems.ts`
+  (7 languages).
 - The map is a Canvas 2D drawing (`FleetMap.tsx`); every position, ring, hit
-  test and camera move is a pure function in `layout.ts`. Beside it, a list of
+  test and camera move is a pure function in `layout.ts`, every pulse in
+  `pulses.ts` and every motion in `mapMotion.ts`. Beside it, a list of
   machines, swarms and agents (buttons with the plain names) mirrors the map
   for screen readers, keyboards and the test driver.
+- Pulses follow the events the server records: a call out (`toMachineId`) runs
+  from this machine to the other, a call in (`machineId`) runs back, a call
+  between two other machines passes through here. A swarm command runs out to
+  its machine and on to the swarm when the event names it (`swarmId`); each
+  creation step runs out to the machine being built.
+- A cloud machine being made shows on the map and in the list before it has a
+  fleet id (`creations.ts`, id `creation:<creationId>`): a dashed ring that
+  fills step by step, its step under its name, and a panel with the steps. It
+  leaves when it joins; one that failed stays red for 30 minutes with its
+  problem. A waking machine glows and sends out slow rings instead of
+  blinking; with reduced motion everything holds still.
 - Names on the map never cover each other or a machine: a name that would
   loses its second line, then waits until you zoom in. This machine and the
   one you picked always keep theirs.
 - With nothing linked yet the page opens on three choices: invite a machine,
   link another FLUJO, start a cloud FLUJO.
+- Problems in the person's language (`problemWords.ts`): the server writes in
+  English. In English the page shows the server's own words; in every other
+  language it shows the plain message and next step for the problem's `code`,
+  and the server's words move behind "Show details". Creation steps show a
+  plain line for the step they are on, with the server's line behind "Show
+  details"; activity lines are written per event kind.
+- "Open team" opens a team on this machine in the team view
+  (`UltrateamTeamDialog`, loaded through `Fleet/teamView.ts`), and a FACTORY
+  fleet here on Waves. A team on another machine is paused, resumed and
+  stopped through that machine and opened there at its chat; a FACTORY fleet
+  on another machine is only shown, its controls stay on that machine.
+- "Use here…" on a machine's panel lists what it shares
+  (`GET /api/fleet/directory`), with the reason when it shares nothing (asleep,
+  a scope not granted, "Allow direct model calls" off there). What it has is
+  shown, never used, in the panel itself.
+- Copying asks first when keys, passwords or sign-ins would travel and names
+  each one; "Copy without them" leaves sign-ins here. Each item answers on its
+  own. Antigravity sign-ins never travel: the picker offers "Open … to sign
+  in" instead, and a refused sign-in (`LOGIN_NOT_COPYABLE`) gets the same
+  button, which opens that machine at `/models`.
 - `node scripts/fleet-ui-screens.mjs --base <url> --out <folder>` photographs
   every state of the page on a throwaway FLUJO, with each fleet route answered
   from `__tests__/fixtures/fleet/`.
-- Opening a team on this machine uses the team view from #1889 through
-  `Fleet/teamView.ts`; until that view exists, "Open team" opens its chat.
+- `node scripts/fleet-ui-real.mjs --out <folder>` (after a production build)
+  starts two throwaway FLUJOs, links them through the page in a real browser
+  and photographs the result on a desktop and a phone.
+  `node scripts/fleet-two-machines.mjs --keep` leaves its linked pair running
+  until Ctrl+C.

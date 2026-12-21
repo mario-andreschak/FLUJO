@@ -34,7 +34,7 @@ import {
   type MapMachineNode,
   type MapNode,
 } from '@/frontend/components/Fleet/layout';
-import { fleetFixture } from '../../fixtures/fleet/fleetFixture';
+import { IDS, fleetFixture } from '../../fixtures/fleet/fleetFixture';
 
 const VIEWPORT = { width: 1200, height: 800 };
 const fixture = fleetFixture(Date.parse('2026-12-20T10:00:00Z'));
@@ -95,7 +95,7 @@ describe('Fleet map layout', () => {
   it('links every machine to this one with the route it uses', () => {
     for (const machine of overview.machines) {
       const link = layout.links.find((entry) => entry.id === `link:${machine.machineId}`);
-      expect(link).toMatchObject({ kind: 'machine', fromId: 'm-studio', toId: machine.machineId, route: machine.route });
+      expect(link).toMatchObject({ kind: 'machine', fromId: IDS.studio, toId: machine.machineId, route: machine.route });
       expect(pointOnCurve(link!, 0)).toEqual({ x: link!.from.x, y: link!.from.y });
       expect(pointOnCurve(link!, 1)).toEqual({ x: link!.to.x, y: link!.to.y });
     }
@@ -135,8 +135,8 @@ describe('Fleet map layout', () => {
   });
 
   it('hangs a swarm below its machine past the machine\'s name', () => {
-    const laptop = layout.byId.get('m-laptop');
-    const docs = layout.byId.get(swarmNodeId('m-laptop', 'team-docs'));
+    const laptop = layout.byId.get(IDS.laptop);
+    const docs = layout.byId.get(swarmNodeId(IDS.laptop, 'team-docs'));
     expect(laptop && docs).toBeTruthy();
     if (laptop?.kind !== 'machine' || docs?.kind !== 'swarm') return;
     const gap = Math.hypot(docs.x - laptop.x, docs.y - laptop.y) - laptop.r - docs.r;
@@ -161,7 +161,7 @@ describe('Fleet map layout', () => {
   });
 
   it('lists swarms from the machine and the overview once each', () => {
-    const laptop = overview.machines.find((machine) => machine.machineId === 'm-laptop')!;
+    const laptop = overview.machines.find((machine) => machine.machineId === IDS.laptop)!;
     const withOwn = { ...laptop, swarms: [overview.swarms[2]] };
     expect(swarmsOf(withOwn, overview.swarms).map((swarm) => swarm.swarmId)).toEqual(['team-docs']);
   });
@@ -206,7 +206,7 @@ describe('Fleet map camera', () => {
   });
 
   it('focuses a node in the visible part, close enough to read', () => {
-    const swarm = layout.byId.get(swarmNodeId('m-home', 'fleet-nightly'))!;
+    const swarm = layout.byId.get(swarmNodeId(IDS.home, 'fleet-nightly'))!;
     const insets = { top: 0, left: 0, bottom: 0, right: 400 };
     const camera = focusCamera(swarm, VIEWPORT, { x: 0, y: 0, zoom: 0.5 }, insets);
     expect(camera.zoom).toBeGreaterThanOrEqual(1.9);
@@ -234,21 +234,21 @@ describe('Fleet map camera', () => {
   it('finds what was clicked: agents before machines before swarms, small things still clickable', () => {
     const lead = layout.nodes.find((node) => node.kind === 'agent' && node.member.name === 'Ada')!;
     expect(hitTest(layout, { x: lead.x + 1, y: lead.y }, 1)?.id).toBe(lead.id);
-    const swarm = layout.byId.get(swarmNodeId('m-studio', 'team-relaunch'))!;
+    const swarm = layout.byId.get(swarmNodeId(IDS.studio, 'team-relaunch'))!;
     const between = layout.nodes.filter((node) => node.kind === 'agent' && node.swarmId === 'team-relaunch');
     const gap = { x: swarm.x + swarm.r - 2, y: swarm.y };
     const hit = hitTest(layout, gap, 1);
     expect(hit && (hit.id === swarm.id || between.some((agent) => agent.id === hit.id))).toBe(true);
-    const laptop = layout.byId.get('m-laptop')!;
+    const laptop = layout.byId.get(IDS.laptop)!;
     const nearLaptop = { x: laptop.x + 10 / 0.2 - 1, y: laptop.y };
     expect(nearLaptop.x - laptop.x).toBeGreaterThan(laptop.r);
-    expect(hitTest(layout, nearLaptop, 0.2)?.id).toBe('m-laptop');
+    expect(hitTest(layout, nearLaptop, 0.2)?.id).toBe(IDS.laptop);
     expect(hitTest(layout, { x: 99_999, y: 99_999 }, 1)).toBeNull();
   });
 
   it('frames one machine with its swarms for flying into it', () => {
-    const bounds = machineBounds(layout, 'm-home')!;
-    const swarm = layout.byId.get(swarmNodeId('m-home', 'fleet-nightly'))!;
+    const bounds = machineBounds(layout, IDS.home)!;
+    const swarm = layout.byId.get(swarmNodeId(IDS.home, 'fleet-nightly'))!;
     expect(bounds.minX).toBeLessThanOrEqual(swarm.x - swarm.r);
     expect(bounds.maxX).toBeGreaterThanOrEqual(swarm.x + swarm.r);
     expect(machineBounds(layout, 'nope')).toBeNull();
@@ -302,9 +302,9 @@ describe('Fleet map helpers', () => {
   it('turns a selection into a node id and back', () => {
     const layout = layoutFleet(overview.thisMachine, overview.machines, overview.swarms);
     const selections = [
-      { kind: 'machine', machineId: 'm-laptop' },
-      { kind: 'swarm', machineId: 'm-home', swarmId: 'fleet-nightly' },
-      { kind: 'agent', machineId: 'm-laptop', swarmId: 'team-docs', name: 'Lingua' },
+      { kind: 'machine', machineId: IDS.laptop },
+      { kind: 'swarm', machineId: IDS.home, swarmId: 'fleet-nightly' },
+      { kind: 'agent', machineId: IDS.laptop, swarmId: 'team-docs', name: 'Lingua' },
     ] as const;
     for (const selection of selections) {
       const id = selectionNodeId(selection);
