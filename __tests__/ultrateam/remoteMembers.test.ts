@@ -34,6 +34,12 @@ import {
   type RemoteTurnRequest,
 } from '@/backend/services/ultrateam/remoteMembers';
 import { answerMemberBoard } from '@/backend/services/ultrateam/memberBoard';
+import { ensureUltrateamRunning, runningTurnMachine, stopUltrateam } from '@/backend/services/ultrateam/teamRunner';
+
+async function until(done: () => boolean): Promise<void> {
+  for (let step = 0; step < 2000 && !done(); step += 1) await new Promise((resolve) => setImmediate(resolve));
+  expect(done()).toBe(true);
+}
 
 const TEAM = 'team-k1-0123abcd';
 const request: RemoteTurnRequest = {
@@ -71,15 +77,21 @@ describe('members on other machines (#1889)', () => {
       expect(result).toEqual({ status: 'completed', text: 'Done.', childConversationId: 'c-ana', usage: { inputTokens: 5, outputTokens: 6 } });
     });
 
-    it('turns a refusal, a lost link or an answer without a result into a failed turn with the machine\'s own words', async () => {
+    it('turns a refusal, a lost link or an answer without a result into a turn that waits for the machine, with its own words (#1894)', async () => {
       fleetFetch.mockResolvedValueOnce(Response.json({ error: 'Forbidden', problem: { code: 'SCOPE_DENIED', message: 'This machine may not run chats for you.', detail: 'missing scope chat', action: 'Grant chat on the Fleet page.' } }, { status: 403 }));
       expect(await runRemoteTurn('laptop-2', request, new AbortController().signal)).toEqual({
-        childConversationId: 'c-ana', status: 'failed', error: 'This machine may not run chats for you. (missing scope chat) Grant chat on the Fleet page.',
+        childConversationId: 'c-ana', status: 'failed', unreachable: true, error: 'This machine may not run chats for you. (missing scope chat) Grant chat on the Fleet page.',
       });
       fleetFetch.mockRejectedValueOnce(FleetError.of('PEER_UNREACHABLE', 'The machine laptop-2 cannot be reached.', { detail: 'last seen 5 minutes ago' }));
-      expect((await runRemoteTurn('laptop-2', request, new AbortController().signal)).error).toBe('The machine laptop-2 cannot be reached. (last seen 5 minutes ago)');
+      expect(await runRemoteTurn('laptop-2', request, new AbortController().signal)).toMatchObject({ unreachable: true, error: 'The machine laptop-2 cannot be reached. (last seen 5 minutes ago)' });
       fleetFetch.mockResolvedValueOnce(ndjson([{ type: 'alive' }]));
-      expect((await runRemoteTurn('laptop-2', request, new AbortController().signal)).error).toMatch(/ended the turn without an answer/);
+      expect(await runRemoteTurn('laptop-2', request, new AbortController().signal)).toMatchObject({ unreachable: true, error: expect.stringMatching(/ended the turn without an answer/) });
+    });
+
+    it('passes on a turn that ran there and failed as the agent\'s own failure', async () => {
+      fleetFetch.mockResolvedValueOnce(ndjson([{ type: 'result', result: { status: 'failed', error: 'The model is down.', childConversationId: 'x' } }]));
+      const result = await runRemoteTurn('laptop-2', request, new AbortController().signal);
+      expect(result).toEqual({ status: 'failed', error: 'The model is down.', childConversationId: 'c-ana' });
     });
 
     it('stops the turn on the machine when the member is stopped at home', async () => {
@@ -103,7 +115,7 @@ describe('members on other machines (#1889)', () => {
         const turn = runRemoteTurn('laptop-2', request, new AbortController().signal);
         for (let step = 0; step < 5; step += 1) await new Promise((resolve) => setImmediate(resolve));
         jest.advanceTimersByTime(91_000);
-        expect((await turn).error).toMatch(/Lost contact with the machine laptop-2: no word from it for 90 seconds/);
+        expect(await turn).toMatchObject({ unreachable: true, error: expect.stringMatching(/Lost contact with the machine laptop-2: no word from it for 90 seconds/) });
       } finally { jest.useRealTimers(); }
     });
   });
@@ -199,6 +211,43 @@ describe('members on other machines (#1889)', () => {
       expect((await answerMemberBoard(principal, TEAM, 'ana', { id: 3, method: 'initialize' })).body.result).toMatchObject({ serverInfo: { name: 'flujo-ultrateam-board' } });
       records.set(TEAM, { ...record(), status: 'finished' });
       expect((await answerMemberBoard(principal, TEAM, 'ana', { id: 4, method: 'tools/list' })).body.error?.message).toMatch(/not at work anymore/);
+    });
+
+    it('keeps answering the machine a moved member\'s running turn started on, until that turn ends (#1894)', async () => {
+      records.set(TEAM, record());
+      board.waits.set('ana', [{ reason: 'work', actions: [{ taskId: 'part-1', action: 'claim', candidateId: null }] }]);
+      const encoder = new TextEncoder();
+      let finish!: () => void;
+      fleetFetch.mockImplementation(async (_machine: string, _path: string, init: { method?: string }) => {
+        if (init.method === 'DELETE') return Response.json({ stopped: true });
+        return new Response(new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode(`${JSON.stringify({ type: 'started', childConversationId: 'c-ana', chatConversationId: 'x' })}\n`));
+            finish = () => {
+              controller.enqueue(encoder.encode(`${JSON.stringify({ type: 'result', result: { status: 'completed', childConversationId: 'c-ana' } })}\n`));
+              controller.close();
+            };
+          },
+        }), { status: 200 });
+      });
+      await ensureUltrateamRunning(records.get(TEAM)!);
+      await until(() => runningTurnMachine(TEAM, 'ana') === 'laptop-2');
+      records.set(TEAM, { ...record(), members: record().members.map((entry) => entry.name === 'ana' ? { ...entry, machineId: 'tablet' } : entry) });
+      const ask = (peerId: string, id: number) => answerMemberBoard({ peerId, scopes: ['chat'] }, TEAM, 'ana', { id, method: 'tools/list' });
+      expect((await ask('laptop-2', 1)).status).toBe(200);
+      expect((await ask('tablet', 2)).status).toBe(200);
+      finish();
+      await until(() => runningTurnMachine(TEAM, 'ana') === undefined);
+      expect(await ask('laptop-2', 3)).toMatchObject({ status: 403, body: { problem: { code: 'SCOPE_DENIED' } } });
+      await stopUltrateam(TEAM);
+    });
+
+    it('refuses work for a member who left and shows its seat as retired (#1894)', async () => {
+      records.set(TEAM, { ...record(), members: [...record().members, { name: 'cy', role: 'builder', childConversationId: 'c-cy', turns: 0, retired: true }] });
+      const principal = { peerId: 'laptop-2', scopes: ['chat' as const] };
+      const assigned = await answerMemberBoard(principal, TEAM, 'ana', { id: 1, method: 'tools/call', params: { name: 'factory_assign', arguments: { assignee: 'cy', taskId: 'x' } } });
+      expect(assigned.body.result).toMatchObject({ isError: true, content: [{ text: expect.stringMatching(/cy left the team and takes no new work/) }] });
+      expect(board.memberCalls).toEqual([]);
     });
   });
 });

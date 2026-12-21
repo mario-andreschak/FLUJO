@@ -207,6 +207,20 @@ describe('changing an Ultrateam while it works (#1870, #1880, #1889)', () => {
       records.set(TEAM, record());
       await refused(retireUltrateamMember(TEAM, 'ana'), /only builder\. Add another builder first/, 409);
     });
+
+    it('marks the member as leaving before it looks for open work, so nothing can be given to it in between, and takes the mark back when it owns work (#1894)', async () => {
+      const seenWhileChecking: Array<boolean | undefined> = [];
+      board.tasks.push({ taskId: 'part-2', assignee: 'bea', status: 'running' });
+      const list = board.tasks;
+      Object.defineProperty(board, 'tasks', { configurable: true, get: () => { seenWhileChecking.push(member('bea').retired); return list; } });
+      try {
+        await refused(retireUltrateamMember(TEAM, 'bea'), /bea still owns open work \(part-2\)/, 409);
+      } finally {
+        Object.defineProperty(board, 'tasks', { configurable: true, writable: true, value: list });
+      }
+      expect(seenWhileChecking).toEqual([true]);
+      expect(member('bea').retired).toBeUndefined();
+    });
   });
 
   it('message: brings the person\'s words to the lead', async () => {

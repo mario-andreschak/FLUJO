@@ -22,8 +22,9 @@ import { createTeamChat, resolveTeamModel } from './teamChat';
  *    `POST /api/ultrateam/remote/turn` through the fleet link (`fleetFetch`).
  *    The answer streams one JSON line at a time: `started`, `alive` every
  *    15 seconds while the turn runs, then `result`. Silence for 90 seconds
- *    counts as a lost connection and a failed turn (the failure policy in
- *    teamRunner.ts takes over).
+ *    counts as a lost connection. A machine that cannot be reached, refuses
+ *    or loses contact is waited for (`unreachable`): teamRunner.ts tries the
+ *    turn again later and never counts it against the member's agent.
  * 2. The member's machine runs the turn as a helper under one chat per team
  *    ("Team from <home>: <goal>"), so the person there sees its conversations.
  * 3. The member's board tools are a relay: each call goes back through the
@@ -65,6 +66,9 @@ export interface RemoteTurnRequest {
   effort?: ModelReasoningEffort;
 }
 
+/** A remote turn's result; `unreachable` when no answer came from the member's machine, which is not the agent's fault. */
+export type RemoteTurnResult = HelperResult & { unreachable?: true };
+
 export type RemoteTurnLine =
   | { type: 'started'; childConversationId: string; chatConversationId: string }
   | { type: 'alive' }
@@ -97,11 +101,11 @@ export async function cancelRemoteTurn(machineId: string, request: Pick<RemoteTu
 }
 
 /** Reads the turn's lines until its result; silence longer than SILENCE_MS ends it as a lost connection. */
-async function readTurn(response: Response, machineId: string, controller: AbortController, base: Pick<HelperResult, 'childConversationId'>): Promise<HelperResult> {
-  if (!response.body) return { ...base, status: 'failed', error: `The machine ${machineId} answered the turn without any content.` };
+async function readTurn(response: Response, machineId: string, controller: AbortController, base: Pick<HelperResult, 'childConversationId'>): Promise<RemoteTurnResult> {
+  if (!response.body) return { ...base, status: 'failed', unreachable: true, error: `The machine ${machineId} answered the turn without any content.` };
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
-  const lost: HelperResult = { ...base, status: 'failed', error: `Lost contact with the machine ${machineId}: no word from it for ${SILENCE_MS / 1000} seconds while the turn ran.` };
+  const lost: RemoteTurnResult = { ...base, status: 'failed', unreachable: true, error: `Lost contact with the machine ${machineId}: no word from it for ${SILENCE_MS / 1000} seconds while the turn ran.` };
   let buffered = '';
   let silent = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -128,7 +132,7 @@ async function readTurn(response: Response, machineId: string, controller: Abort
         if (parsed.type === 'result') return { ...parsed.result, childConversationId: base.childConversationId };
       }
     }
-    return { ...base, status: 'failed', error: `The machine ${machineId} ended the turn without an answer.` };
+    return { ...base, status: 'failed', unreachable: true, error: `The machine ${machineId} ended the turn without an answer.` };
   } catch (error) {
     if (silent) return lost;
     throw error;
@@ -140,9 +144,10 @@ async function readTurn(response: Response, machineId: string, controller: Abort
 
 /**
  * Runs one turn of a member on its machine and waits for the result. Never throws: a machine that cannot be reached,
- * refuses or goes silent gives a failed result with its own words, which the failure policy counts.
+ * refuses or goes silent gives a failed result with its own words, marked `unreachable` so the team waits for the
+ * machine instead of counting it against the member's agent. A turn that ran there and failed counts as usual.
  */
-export async function runRemoteTurn(machineId: string, request: RemoteTurnRequest, signal: AbortSignal): Promise<HelperResult> {
+export async function runRemoteTurn(machineId: string, request: RemoteTurnRequest, signal: AbortSignal): Promise<RemoteTurnResult> {
   const base = { childConversationId: request.childConversationId };
   if (signal.aborted) return { ...base, status: 'cancelled' };
   const controller = new AbortController();
@@ -157,14 +162,14 @@ export async function runRemoteTurn(machineId: string, request: RemoteTurnReques
       signal: controller.signal,
       timeoutMs: CONNECT_MS,
     });
-    if (!response.ok) return { ...base, status: 'failed', error: describeProblem(await problemOf(response, `The machine ${machineId} refused to run ${request.member}'s turn.`)) };
+    if (!response.ok) return { ...base, status: 'failed', unreachable: true, error: describeProblem(await problemOf(response, `The machine ${machineId} refused to run ${request.member}'s turn.`)) };
     return await readTurn(response, machineId, controller, base);
   } catch (error) {
     if (signal.aborted) {
       void cancelRemoteTurn(machineId, request);
       return { ...base, status: 'cancelled' };
     }
-    return { ...base, status: 'failed', error: describeProblem(problemFrom(error, 'PEER_UNREACHABLE')) };
+    return { ...base, status: 'failed', unreachable: true, error: describeProblem(problemFrom(error, 'PEER_UNREACHABLE')) };
   } finally {
     signal.removeEventListener('abort', stop);
   }

@@ -184,30 +184,40 @@ export async function replaceUltrateamMember(teamId: string, input: { name?: unk
   return updated;
 }
 
-/** Lets a builder leave the team, only when it owns no open work (otherwise replace it, so the work goes on). */
+/**
+ * Lets a builder leave the team, only when it owns no open work (otherwise replace it, so the work goes on). The member
+ * is marked as leaving first, so no task can be given to it between the check and the change (the board refuses
+ * `factory_assign` to a member who left); when it still owns open work, the mark is taken back.
+ */
 export async function retireUltrateamMember(teamId: string, name: unknown): Promise<UltrateamRecord> {
   const record = await liveRecord(teamId);
   const member = memberOf(record, name);
   if (member.retired) return record;
   if (member.role === 'lead') throw new UltrateamActionError(`${member.name} leads the team and stays. Replace it to give the seat a fresh agent.`, 409);
   if (member.role === 'reviewer') throw new UltrateamActionError(`${member.name} is the team's one reviewer and stays. Replace it to give the seat a fresh agent.`, 409);
-  if (!record.members.some((candidate) => candidate.role === 'builder' && !candidate.retired && candidate.name !== member.name)) {
+  const onlyBuilder = (current: UltrateamRecord) => !current.members.some((candidate) => candidate.role === 'builder' && !candidate.retired && candidate.name !== member.name);
+  if (onlyBuilder(record)) throw new UltrateamActionError(`${member.name} is the team's only builder. Add another builder first, or replace ${member.name}.`, 409);
+  const marked = await mutateUltrateam(teamId, (current) => onlyBuilder(current) ? undefined : {
+    ...current, members: current.members.map((candidate) => candidate.name === member.name ? { ...candidate, retired: true } : candidate),
+  });
+  if (!marked) throw new UltrateamActionError('There is no such team.', 404);
+  if (!marked.members.find((candidate) => candidate.name === member.name)?.retired) {
     throw new UltrateamActionError(`${member.name} is the team's only builder. Add another builder first, or replace ${member.name}.`, 409);
   }
   const listed = await withUltrateamBoard(teamId, (team) => team.supervisor().call('factory_workflow', { action: 'list' })) as { tasks?: Array<{ taskId: string; assignee: string; status: string }> };
   const open = (listed.tasks ?? []).filter((task) => task.assignee === member.name && !CLOSED_TASK.has(task.status)).map((task) => task.taskId);
   if (open.length) {
+    const back = await mutateUltrateam(teamId, (current) => ({
+      ...current, members: current.members.map((candidate) => candidate.name === member.name ? { ...candidate, retired: undefined } : candidate),
+    }));
+    if (back?.status === 'working') await ensureUltrateamRunning(back);
     throw new UltrateamActionError(`${member.name} still owns open work (${open.join(', ')}). Replace it instead, so a fresh agent finishes that work.`, 409);
   }
   await stopMemberLoop(teamId, member.name);
   if (member.outside) await stopOutsideWorker(teamId, member.name);
   releaseMember(teamId, member.name);
-  const updated = await mutateUltrateam(teamId, (current) => ({
-    ...current, members: current.members.map((candidate) => candidate.name === member.name ? { ...candidate, retired: true } : candidate),
-  }));
-  if (!updated) throw new UltrateamActionError('There is no such team.', 404);
-  await tellLead(updated, `${member.name} left the team. Do not give it new work; factory_status shows who is on the team now.`);
-  return updated;
+  await tellLead(marked, `${member.name} left the team. Do not give it new work; factory_status shows who is on the team now.`);
+  return marked;
 }
 
 /** A message from the person to the team's lead. */
