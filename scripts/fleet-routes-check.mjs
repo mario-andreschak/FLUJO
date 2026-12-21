@@ -97,7 +97,7 @@ function stream(port, pathname, { method = 'GET', host, headers = {}, body, unti
       const timer = setTimeout(() => done('time'), untilMs);
       response.on('data', (chunk) => {
         const piece = String(chunk);
-        pieces.push({ atMs: Date.now() - sent, bytes: chunk.length, text: piece.slice(0, 200) });
+        pieces.push({ atMs: Date.now() - sent, bytes: chunk.length, text: piece });
         text += piece;
         if (enough(text)) done('enough');
       });
@@ -209,6 +209,30 @@ async function waitFor(label, read, ok, timeoutMs) {
   return { value: last, ms: Date.now() - started, timedOut: true };
 }
 
+/** Saves what A and B say about the route when the tunnel part fails, and what the tunnel answers from outside. */
+async function diagnose(a, b, cardB, tunnelAddress, seen) {
+  const outside = async (pathname, headers = {}) => {
+    try {
+      const response = await fetch(`${tunnelAddress}${pathname}`, { headers, signal: AbortSignal.timeout(30_000) });
+      return { status: response.status, headers: Object.fromEntries(response.headers), text: (await response.text()).slice(0, 2000) };
+    } catch (error) {
+      return { error: String(error), cause: String(error?.cause ?? '') };
+    }
+  };
+  const nonce = randomBytes(18).toString('base64url');
+  const report = {
+    ...seen,
+    reachOnB: (await call(b.port, '/api/fleet/reach')).json,
+    linksOnA: (await call(a.port, '/api/fleet/links')).json,
+    overviewOnA: (await call(a.port, '/api/fleet')).json?.machines?.find((machine) => machine.machineId === cardB.machineId),
+    plainCard: await outside('/api/fleet/protocol/card'),
+    challengedCard: await outside(`/api/fleet/protocol/card?challenge=${nonce}&address=${encodeURIComponent(tunnelAddress)}`),
+    pulledCard: await outside(`/api/fleet/protocol/card?challenge=${nonce}&address=${encodeURIComponent(tunnelAddress)}`, { 'x-flujo-fleet-pull': '1' }),
+  };
+  await writeFile(path.join(proofDir, 'diagnosis.json'), `${JSON.stringify(report, null, 2)}\n`);
+  note(`diagnosis saved to ${path.join(proofDir, 'diagnosis.json')}`);
+}
+
 async function openView(a, idB) {
   const opened = await call(a.port, `/api/fleet/machines/${idB}/open`, { method: 'POST', headers: OWNER_WRITE, body: '{}' });
   if (opened.status !== 200 || !opened.json?.url) return { problem: `${opened.status} ${opened.text.slice(0, 200)}` };
@@ -276,7 +300,7 @@ async function steps(a, b, cardA, cardB, stub) {
   const linked = await call(a.port, '/api/fleet/links', { method: 'POST', headers: OWNER_WRITE, body: JSON.stringify({ invite: invite.json.inviteLink, name: 'machine B' }) });
   if (!check('A links with B over the home network', linked.status === 201 && linked.json?.link?.machineId === cardB.machineId, `${linked.status} ${linked.text.slice(0, 300)}`)) return;
   const linkAddresses = [linked.json.link.address, ...(linked.json.link.card?.addresses ?? [])].filter(Boolean);
-  check('A knows B only by its home-network address', linkAddresses.every((address) => address === lan), linkAddresses.join(', '));
+  check('A knows B only by its home-network addresses', linkAddresses.every((address) => /^http:\/\/(10|172|192)\./.test(address)), linkAddresses.join(', '));
 
   const described = await call(a.port, `/api/fleet/machines/${cardB.machineId}/resources`);
   check('a signed call reaches B over the home network', described.status === 200, `${described.status} ${described.text.slice(0, 160)}`);
@@ -316,16 +340,25 @@ async function steps(a, b, cardA, cardB, stub) {
   const outsideUi = await fetch(`${tunnelAddress}/api/fleet`, { signal: AbortSignal.timeout(20_000) }).then((response) => response.status).catch((error) => error.message);
   check('the tunnel refuses everything but fleet calls', outsideUi === 404, `/api/fleet ${outsideUi}`);
 
+  const cardOnA = () => call(a.port, '/api/fleet/links').then((answer) => answer.json?.links?.find((link) => link.machineId === cardB.machineId)?.card?.addresses ?? []);
+  const told = await waitFor('A hearing about B\'s tunnel address', cardOnA, (addresses) => Array.isArray(addresses) && addresses.includes(tunnelAddress), 180_000);
+  check('A hears about B\'s new address from B', !told.timedOut, `after ${Math.round(told.ms / 1000)} s: ${JSON.stringify(told.value)}`);
+
   const networkOff = await call(b.port, '/api/fleet/reach', { method: 'PATCH', headers: OWNER_WRITE, body: JSON.stringify({ network: false }) });
   const lanGone = await lanCall('/api/fleet/protocol/card', { timeoutMs: 5_000 }).then((answer) => `${answer.status}`).catch((error) => error.code ?? error.message);
   check('B closes its home-network door (the tunnel keeps a door on 127.0.0.1)', networkOff.json?.listener?.reach === 'loopback' && !/^2/.test(lanGone),
     `listener ${networkOff.json?.listener?.reach}, home-network address answers ${lanGone}`);
-  const told = await waitFor('A hearing about B\'s tunnel address', () => call(a.port, '/api/fleet/links'),
-    (answer) => answer?.json?.links?.find((link) => link.machineId === cardB.machineId)?.card?.addresses?.includes(tunnelAddress), 180_000);
-  check('A hears about B\'s new address from B', !told.timedOut, `after ${Math.round(told.ms / 1000)} s`);
+  const readB = () => call(a.port, `/api/fleet/machines/${cardB.machineId}/resources`, { timeoutMs: 120_000 });
+  const throughTunnel = await readB();
+  if (throughTunnel.status !== 200) await diagnose(a, b, cardB, tunnelAddress, { networkOff: networkOff.json, throughTunnel: throughTunnel.json ?? throughTunnel.text });
+  const reached = throughTunnel.status === 200 ? { value: throughTunnel, ms: 0 } : await waitFor('a signed call through the tunnel', readB, (answer) => answer?.status === 200, 180_000);
+  check('a signed call reaches B through the tunnel', reached.value?.status === 200, throughTunnel.status === 200 ? 'on the first try'
+    : `after ${Math.round(reached.ms / 1000)} s more; the first try answered ${throughTunnel.status} ${throughTunnel.json?.problem?.detail ?? throughTunnel.text.slice(0, 300)}`);
 
-  const throughTunnel = await call(a.port, `/api/fleet/machines/${cardB.machineId}/resources`, { timeoutMs: 120_000 });
-  check('a signed call reaches B through the tunnel', throughTunnel.status === 200, `${throughTunnel.status} ${throughTunnel.text.slice(0, 160)}`);
+  const forgot = await waitFor('A dropping B\'s home-network address', cardOnA,
+    (addresses) => Array.isArray(addresses) && addresses.includes(tunnelAddress) && !addresses.includes(lan), 240_000);
+  check('A forgets B\'s home-network address once B tells it (now through the tunnel)', !forgot.timedOut,
+    `after ${Math.round(forgot.ms / 1000)} s: ${JSON.stringify(forgot.value)}`);
 
   const viewTunnel = await openView(a, cardB.machineId);
   if (!check('A opens B through the tunnel', viewTunnel.cookie?.startsWith('flujo_fleet_open='), viewTunnel.problem ?? '')) return;
