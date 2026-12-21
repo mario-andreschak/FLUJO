@@ -959,7 +959,8 @@ describe('bash background sessions', () => {
 
       child.emit('close', null);
       if (!isWin) {
-        await new Promise(resolve => { setTimeout(resolve, 50); });
+        const groupProbes = () => killSignal.mock.calls.filter(([pid, signal]) => pid === -54321 && signal === 0).length;
+        await waitUntil(() => groupProbes() >= 2, { waitingFor: 'the kill to look at the process group again' });
         expect(settled).toBe(false);
       }
       groupAlive = false;
