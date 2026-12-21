@@ -34,7 +34,7 @@ function Dot({ color, glow = false }: { color: string; glow?: boolean }) {
  * keyboards, screen readers and the test driver, and a quick index for everyone.
  */
 export default function FleetTree({ overview, selection, onSelect }: FleetTreeProps) {
-  const { t, tp } = useI18n();
+  const { t, tp, locale } = useI18n();
   const theme = useTheme();
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const machines = machinesInOrder(overview.thisMachine, overview.machines);
@@ -81,7 +81,7 @@ export default function FleetTree({ overview, selection, onSelect }: FleetTreePr
               component="div"
               sx={{ color: machine.state === 'failed' ? 'error.main' : 'text.secondary' }}
             >
-              {machine.isThis ? machineSubtitle(machine, t) : `${kindName(machine.kind, t)} · ${machineSubtitle(machine, t)}`}
+              {machine.isThis ? machineSubtitle(machine, t, locale) : `${kindName(machine.kind, t)} · ${machineSubtitle(machine, t, locale)}`}
             </Typography>
           </Box>
           <Dot color={STATE_COLORS[machine.state]} glow={machine.state === 'online' || machine.state === 'failed'} />

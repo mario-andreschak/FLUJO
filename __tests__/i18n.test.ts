@@ -3,6 +3,7 @@ import { catalogs } from '@/frontend/i18n/messages';
 import { localizeFlowIssue } from '@/frontend/i18n/flowValidation';
 import { askFlujoMessageRows } from '@/frontend/i18n/catalogs/askFlujo';
 import { fleetMessageRows } from '@/frontend/i18n/catalogs/fleet';
+import { fleetProblemMessageRows } from '@/frontend/i18n/catalogs/fleetProblems';
 import { meetingsMessageRows } from '@/frontend/i18n/catalogs/meetings';
 import { tourMessageRows } from '@/frontend/i18n/catalogs/tour';
 import { userAccountsMessageRows } from '@/frontend/i18n/catalogs/userAccounts';
@@ -75,6 +76,7 @@ describe('screens that used to be English-only (#1563)', () => {
   const catalogsToCheck = {
     askFlujo: askFlujoMessageRows,
     fleet: fleetMessageRows,
+    fleetProblems: fleetProblemMessageRows,
     meetings: meetingsMessageRows,
     tour: tourMessageRows,
     userAccounts: userAccountsMessageRows,

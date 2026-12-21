@@ -6,6 +6,7 @@ import OpenInNewRounded from '@mui/icons-material/OpenInNewRounded';
 import type { FleetProblem } from '@/shared/types/fleet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import { problemWords } from './problemWords';
 
 export interface FleetProblemAlertProps {
   problem: FleetProblem;
@@ -22,14 +23,16 @@ export interface FleetProblemAlertProps {
 const WARNING_CODES = new Set<FleetProblem['code']>(['PROVIDER_BALANCE_LOW', 'PROVIDER_QUOTA', 'PROVIDER_NO_CAPACITY', 'COPY_PARTIAL', 'MACHINE_BUSY']);
 
 /**
- * One fleet problem in plain words: what happened, what to do next, a link to where it is fixed, and, on request,
- * the provider's or other machine's own words.
+ * One fleet problem in plain words and in the person's language: what happened, what to do next, a link to where it
+ * is fixed, and, on request, the provider's or other machine's own words.
  */
 export default function FleetProblemAlert({ problem, onRetry, retrying = false, dense = false, severity, heading }: FleetProblemAlertProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [open, setOpen] = useState(false);
   const detailId = useId();
   const tone = severity ?? (WARNING_CODES.has(problem.code) ? 'warning' : 'error');
+  const words = problemWords(problem, t, locale);
+  const detail = words.details.join('\n\n');
   return (
     <Alert
       severity={tone}
@@ -42,18 +45,18 @@ export default function FleetProblemAlert({ problem, onRetry, retrying = false, 
         </Button>
       ) : undefined}
     >
-      <AlertTitle sx={{ fontWeight: 700, mb: heading || problem.action || problem.detail || problem.href ? 0.4 : 0, fontSize: dense ? '0.85rem' : undefined }}>
-        {heading ?? problem.message}
+      <AlertTitle sx={{ fontWeight: 700, mb: heading || words.action || detail || problem.href ? 0.4 : 0, fontSize: dense ? '0.85rem' : undefined }}>
+        {heading ?? words.title}
       </AlertTitle>
       <Stack spacing={0.6}>
-        {heading && <Typography variant="body2" sx={{ fontSize: dense ? '0.8rem' : undefined }}>{problem.message}</Typography>}
-        {problem.action && (
+        {heading && <Typography variant="body2" sx={{ fontSize: dense ? '0.8rem' : undefined }}>{words.title}</Typography>}
+        {words.action && (
           <Typography variant="body2" sx={{ fontSize: dense ? '0.8rem' : undefined }}>
             <Box component="span" sx={{ fontWeight: 650 }}>{t('fleet.problem.nextStep')} </Box>
-            {problem.action}
+            {words.action}
           </Typography>
         )}
-        {(problem.href || problem.detail) && (
+        {(problem.href || detail) && (
           <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
             {problem.href && (
               <Link href={problem.href} target="_blank" rel="noopener noreferrer" variant="body2" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.4, fontWeight: 650 }}>
@@ -61,7 +64,7 @@ export default function FleetProblemAlert({ problem, onRetry, retrying = false, 
                 <OpenInNewRounded sx={{ fontSize: 14 }} />
               </Link>
             )}
-            {problem.detail && (
+            {detail && (
               <Button
                 size="small"
                 color="inherit"
@@ -75,7 +78,7 @@ export default function FleetProblemAlert({ problem, onRetry, retrying = false, 
             )}
           </Stack>
         )}
-        {problem.detail && (
+        {detail && (
           <Collapse in={open} id={detailId}>
             <Box
               component="pre"
@@ -92,7 +95,7 @@ export default function FleetProblemAlert({ problem, onRetry, retrying = false, 
                 overflow: 'auto',
               }}
             >
-              {problem.detail}
+              {detail}
             </Box>
           </Collapse>
         )}
