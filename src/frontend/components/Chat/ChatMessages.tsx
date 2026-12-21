@@ -18,7 +18,6 @@ import {
   Button,
   Switch,
   FormControlLabel,
-  Collapse,
   CircularProgress,
   TextField,
   Checkbox,
@@ -43,8 +42,6 @@ import MicIcon from '@mui/icons-material/Mic';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import HandymanIcon from '@mui/icons-material/Handyman';
 import TerminalIcon from '@mui/icons-material/Terminal';
-import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlined';
-import ErrorOutlineIcon from '@mui/icons-material/ErrorOutlined';
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import ThumbUpIcon from '@mui/icons-material/ThumbUp'; // For Approve
 import ThumbDownIcon from '@mui/icons-material/ThumbDown'; // For Reject
@@ -67,6 +64,8 @@ import { HANDOFF_TOOL_PREFIX, slugifyHandoffTarget } from '@/shared/utils/handof
 import { type CapturedToolResource, type ToolCallPair } from './toolCallPairing'; // #95: merge tool call + result onto the narration anchor
 import type { FlujoFunctionToolCall } from '@/shared/types/openai';
 import McpAppFrame from './McpAppFrame'; // #97: read-only, sandboxed MCP App (ui:// resource) renderer
+import ToolUseTree from './ToolUseTree';
+import type { McpToolCatalog, ResolvedToolCall } from './toolUseGrouping';
 import { createLogger } from '@/utils/logger'; // Import the logger
 import type { LazyToolPayloadRef, McpAppModelContext } from '@/shared/types/chat';
 import { mediaDataUrl, type ModelMediaPart } from '@/shared/types/model/media';
@@ -703,29 +702,6 @@ const PagedRemoteToolResult: React.FC<{ payload: LazyToolPayloadRef }> = ({ payl
   );
 };
 
-type ToolCallStatus = 'pending' | 'done' | 'error';
-
-/** Classify a tool result: pending (none yet), error (MCP `isError` / an `error` field), else done. */
-function toolCallStatus(result?: ChatMessage): ToolCallStatus {
-  if (!result) return 'pending';
-  if (result.ui?.isError) return 'error';
-  if (typeof result.content === 'string' && result.content.length <= LARGE_TOOL_RESULT_CHARS) {
-    try {
-      const parsed = JSON.parse(result.content);
-      if (parsed && (parsed.isError === true || parsed.error != null)) return 'error';
-    } catch {
-      /* a non-JSON string result is a normal (done) result */
-    }
-  }
-  return 'done';
-}
-
-function toolCallStatusIcon(status: ToolCallStatus): React.ReactElement {
-  if (status === 'pending') return <CircularProgress size={14} thickness={6} />;
-  if (status === 'error') return <ErrorOutlineIcon fontSize="small" />;
-  return <CheckCircleOutlineIcon fontSize="small" />;
-}
-
 const toolPayloadRequestCache = new Map<string, Promise<string>>();
 
 function requestToolPayload(payload: LazyToolPayloadRef): Promise<string> {
@@ -837,11 +813,12 @@ const LiveToolOutputView: React.FC<{ toolCallId: string }> = ({ toolCallId }) =>
 
 const ToolCallDetails: React.FC<{
   pair: ToolCallPair<ChatMessage>;
+  resolvedCall?: ResolvedToolCall<ChatMessage>;
   showRaw: boolean;
   onRawChange: (showRaw: boolean) => void;
   /** Issue #357: cancel THIS still-running tool call (confirmed first). */
   onCancelToolCall?: (toolCallId: string) => void;
-}> = ({ pair, showRaw, onRawChange, onCancelToolCall }) => {
+}> = ({ pair, resolvedCall, showRaw, onRawChange, onCancelToolCall }) => {
   const { t, formatNumber } = useI18n();
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [cancelRequested, setCancelRequested] = useState(false);
@@ -853,14 +830,21 @@ const ToolCallDetails: React.FC<{
     toolName: pairUi.toolName ?? pair.toolCall.function.name,
     toolArgs: pairUi.toolArgs ?? args.value,
   } : null;
+  const resolvedTesterTarget = resolvedCall?.serverName && resolvedCall.toolName
+    ? {
+        serverName: resolvedCall.serverName,
+        toolName: resolvedCall.toolName,
+        toolArgs: resolvedCall.innerArgsJson,
+      }
+    : undefined;
   const toolTesterDestination = launchInfo?.toolName
-    ? { serverName: launchInfo.serverName, toolName: launchInfo.toolName }
-    : pair.mcpDestination;
+    ? { serverName: launchInfo.serverName, toolName: launchInfo.toolName, toolArgs: launchInfo.toolArgs }
+    : resolvedTesterTarget ?? (pair.mcpDestination ? { ...pair.mcpDestination, toolArgs: undefined } : undefined);
   const openInToolTester = toolTesterDestination && !args.loading
     ? () => {
         let parsedArgs: Record<string, unknown> = {};
         try {
-          const parsed = JSON.parse(launchInfo?.toolArgs ?? args.value);
+          const parsed = JSON.parse(toolTesterDestination.toolArgs ?? args.value);
           if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) parsedArgs = parsed;
         } catch { /* malformed arguments safely prefill as an empty object */ }
         const query = new URLSearchParams({
@@ -1032,19 +1016,20 @@ const ToolCallDetails: React.FC<{
 };
 
 /**
- * Merged tool-call view (#95): a horizontal, wrapping timeline of the assistant
- * turn's (non-handoff) tool calls, rendered at the bottom of its bubble. Each
- * node shows the tool name + a status chip (pending spinner / done check / error).
- * Clicking a node expands an inline panel showing that call's parameters AND its
- * result together — replacing the old separate tool-call and tool-result bubbles.
- * One panel open at a time. Expansion + the per-result raw/rendered toggle are
- * local state; the component is keyed by the stable message id so the state
- * survives the parent list's re-renders.
+ * Merged tool-call view (#95, #1862): a compact expandable tree of the assistant
+ * turn's (non-handoff) tool calls, rendered at the bottom of its bubble. The
+ * top-level "Agent used N Tools" line expands into human-readable / MCP-described
+ * tool groups (unwrapping `call_mcp_tool` envelopes), and expanding a line
+ * reveals individual `Params/Result` panels while mounting at most one active
+ * payload viewer at a time.
  */
 export const ToolCallTimeline: React.FC<{
   pairs: ToolCallPair<ChatMessage>[];
   messageId: string;
   conversationId?: string;
+  defaultExpanded?: boolean;
+  toolCatalog?: McpToolCatalog;
+  pendingApprovalToolCallIds?: ReadonlySet<string>;
   onAppMessage?: (text: string) => boolean | Promise<boolean>;
   onUpdateModelContext?: (
     appKey: string,
@@ -1065,6 +1050,9 @@ export const ToolCallTimeline: React.FC<{
   pairs,
   messageId,
   conversationId,
+  defaultExpanded = false,
+  toolCatalog,
+  pendingApprovalToolCallIds,
   onCancelToolCall,
   onAppMessage,
   onUpdateModelContext,
@@ -1077,24 +1065,11 @@ export const ToolCallTimeline: React.FC<{
   onMcpAppManualOpen,
   mcpAppHostResultIds,
 }) => {
-  const { t, tp } = useI18n();
-  const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [rawByKey, setRawByKey] = useState<Record<string, boolean>>({});
-  const keyFor = (pair: ToolCallPair<ChatMessage>, index: number) =>
-    pair.toolCall.id || `tc-${messageId}-${index}`;
   const appGroups = useMemo(() => groupMcpAppOccurrences(pairs), [pairs]);
-  const expandedPairIndex = pairs.findIndex((pair, index) => keyFor(pair, index) === expandedKey);
-  const expandedPair = expandedPairIndex >= 0 ? pairs[expandedPairIndex] : undefined;
 
   return (
     <Box sx={{ mt: 0.75, pt: 0.75, borderTop: '1px solid', borderColor: 'divider' }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', color: 'primary.main', mb: 0.5 }}>
-        <HandymanIcon sx={{ mr: 0.75, fontSize: 15 }} />
-        <Typography variant="caption" sx={{ fontWeight: 600 }}>
-          {tp('chat.messages.toolUsed', pairs.length)}
-        </Typography>
-      </Box>
-
       {/* Apps are first-class output, not an easter egg inside the tool-detail
           collapse. Per-server MCP Apps permission is already enforced before a
           ui link reaches the transcript; the optional Settings restriction only
@@ -1151,52 +1126,29 @@ export const ToolCallTimeline: React.FC<{
         );
       })}
 
-      {/* Horizontal, wrapping timeline of clickable nodes. */}
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.5 }}>
-        {pairs.map((pair, index) => {
-          const key = keyFor(pair, index);
-          const status = toolCallStatus(pair.result);
-          const isOpen = expandedKey === key;
-          return (
-            <React.Fragment key={key}>
-              {index > 0 && (
-                <Box sx={{ width: 14, height: '2px', bgcolor: 'divider', flexShrink: 0 }} />
-              )}
-              <Tooltip title={isOpen ? t('chat.messages.hideTool') : t('chat.messages.showTool')}>
-                <Chip
-                  icon={toolCallStatusIcon(status)}
-                  label={displayToolName(pair.toolCall.function.name)}
-                  size="small"
-                  clickable
-                  variant={isOpen ? 'filled' : 'outlined'}
-                  color={status === 'error' ? 'error' : status === 'pending' ? 'default' : 'primary'}
-                  onClick={() => setExpandedKey(isOpen ? null : key)}
-                  sx={{ maxWidth: '100%' }}
-                />
-              </Tooltip>
-            </React.Fragment>
-          );
-        })}
-      </Box>
+      <ToolUseTree
+        pairs={pairs}
+        messageId={messageId}
+        defaultExpanded={defaultExpanded}
+        toolCatalog={toolCatalog}
+        pendingApprovalToolCallIds={pendingApprovalToolCallIds}
+        renderDetails={(pair, resolved) => (
+          <ToolCallDetails
+            key={resolved.key}
+            pair={pair}
+            resolvedCall={resolved}
+            onCancelToolCall={onCancelToolCall}
+            showRaw={Boolean(rawByKey[resolved.key])}
+            onRawChange={(showRaw) => {
+              setRawByKey((prev) => ({ ...prev, [resolved.key]: showRaw }));
+            }}
+          />
+        )}
+      />
 
       {pairs.map((pair) => (!pair.result && pair.toolCall.id
         ? <LiveToolOutputView key={`live-${pair.toolCall.id}`} toolCallId={pair.toolCall.id} />
         : null))}
-
-      {/* Only the open node mounts/parses/fetches its payload. */}
-      <Collapse in={Boolean(expandedPair)} unmountOnExit>
-        {expandedPair && (
-          <ToolCallDetails
-            key={expandedKey}
-            pair={expandedPair}
-            onCancelToolCall={onCancelToolCall}
-            showRaw={Boolean(expandedKey && rawByKey[expandedKey])}
-            onRawChange={(showRaw) => {
-              if (expandedKey) setRawByKey((prev) => ({ ...prev, [expandedKey]: showRaw }));
-            }}
-          />
-        )}
-      </Collapse>
     </Box>
   );
 };

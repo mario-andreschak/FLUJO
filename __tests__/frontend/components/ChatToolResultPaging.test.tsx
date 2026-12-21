@@ -40,7 +40,8 @@ function resultPair(content: string): ToolCallPair<FlujoChatMessage> {
 }
 
 function expandResult() {
-  fireEvent.click(screen.getByRole('button', { name: 'Show call and result' }));
+  fireEvent.click(screen.getByRole('button', { name: /Agent used 1 Tool/i }));
+  fireEvent.click(screen.getByRole('button', { name: /Large result/i }));
 }
 
 afterEach(() => {

@@ -29,10 +29,10 @@ function taskToolPair(id: string, name: string, data?: unknown): ToolCallPair<Fl
   };
 }
 
-function taskToolChip(name: string): HTMLElement {
-  const chip = screen.getByText(name).closest<HTMLElement>('[role="button"]');
-  if (!chip) throw new Error(`Missing tool timeline chip: ${name}`);
-  return chip;
+function taskToolRow(name: string): HTMLElement {
+  const row = document.querySelector<HTMLElement>(`button[data-tool-name="${name}"]`);
+  if (!row) throw new Error(`Missing tool tree row: ${name}`);
+  return row;
 }
 
 it('keeps the latest failed getter separate from its historical working launch (#540)', async () => {
@@ -47,13 +47,15 @@ it('keeps the latest failed getter separate from its historical working launch (
     <ToolCallTimeline pairs={[historicalLaunch, pendingGetter]} messageId="assistant-detached" />,
   );
 
-  fireEvent.click(taskToolChip('start_subflow_worker'));
+  fireEvent.click(screen.getByRole('button', { name: /Agent used 2 Tools/i }));
+
+  fireEvent.click(taskToolRow('start_subflow_worker'));
   expect(await screen.findByText(/"status": "working"/)).toBeInTheDocument();
-  expect(within(taskToolChip('subflow_task_get')).getByRole('progressbar')).toBeInTheDocument();
+  expect(within(taskToolRow('subflow_task_get')).getByRole('progressbar')).toBeInTheDocument();
 
   // Keep the latest getter open while its result arrives; the launch is an
   // earlier tool response, rather than an independent current-task status.
-  fireEvent.click(taskToolChip('subflow_task_get'));
+  fireEvent.click(taskToolRow('subflow_task_get'));
   expect(screen.queryByText(/"status": "working"/)).not.toBeInTheDocument();
   const failedGetter = taskToolPair('get-call', 'subflow_task_get', {
     task: { ...working, status: 'failed', updatedAt: 2, completedAt: 2 },
@@ -66,8 +68,8 @@ it('keeps the latest failed getter separate from its historical working launch (
     <ToolCallTimeline pairs={[historicalLaunch, failedGetter]} messageId="assistant-detached" />,
   );
 
-  expect(taskToolChip('subflow_task_get')).toHaveClass('MuiChip-colorError');
-  expect(within(taskToolChip('subflow_task_get')).queryByRole('progressbar')).not.toBeInTheDocument();
+  expect(taskToolRow('subflow_task_get')).toHaveAttribute('data-tool-status', 'error');
+  expect(within(taskToolRow('subflow_task_get')).queryByRole('progressbar')).not.toBeInTheDocument();
   expect(await screen.findByText(/"status": "failed"/)).toBeInTheDocument();
   expect(screen.getByText(/Manual recovery is required; interrupted work was not replayed/)).toBeInTheDocument();
   expect(screen.queryByText(/"status": "working"/)).not.toBeInTheDocument();
@@ -75,10 +77,10 @@ it('keeps the latest failed getter separate from its historical working launch (
   // The original launch stays auditable under its own call ID. Switching back
   // to the latest getter must restore the terminal result, without cached data
   // from the launch replacing it.
-  fireEvent.click(taskToolChip('start_subflow_worker'));
+  fireEvent.click(taskToolRow('start_subflow_worker'));
   expect(await screen.findByText(/"status": "working"/)).toBeInTheDocument();
   expect(screen.queryByText(/"status": "failed"/)).not.toBeInTheDocument();
-  fireEvent.click(taskToolChip('subflow_task_get'));
+  fireEvent.click(taskToolRow('subflow_task_get'));
   expect(await screen.findByText(/"status": "failed"/)).toBeInTheDocument();
   expect(screen.queryByText(/"status": "working"/)).not.toBeInTheDocument();
 });

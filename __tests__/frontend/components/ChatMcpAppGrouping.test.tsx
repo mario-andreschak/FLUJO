@@ -93,7 +93,10 @@ describe('Chat MCP App grouping', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(screen.queryByText(/full-argument-value/)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Show call and result' }));
+    fireEvent.click(screen.getByRole('button', { name: /Agent used 1 Tool/i }));
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /Lazy tool/i }));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     expect(await screen.findByText(/full-argument-value/)).toBeInTheDocument();

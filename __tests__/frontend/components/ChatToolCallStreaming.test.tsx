@@ -29,8 +29,10 @@ function streamingPair(args: string): ToolCallPair<FlujoChatMessage> {
   return { toolCall };
 }
 
-const expand = () =>
-  fireEvent.click(screen.getByRole('button', { name: 'Show call and result' }));
+const expand = () => {
+  fireEvent.click(screen.getByRole('button', { name: /Agent used 1 Tool/i }));
+  fireEvent.click(screen.getByRole('button', { name: /^Search docs/i }));
+};
 
 describe('streamed tool-call arguments (#337)', () => {
   it('renders a partial payload with a streaming affordance and no result yet', () => {
@@ -41,7 +43,7 @@ describe('streamed tool-call arguments (#337)', () => {
 
     expect(screen.getByText('streaming…')).toBeInTheDocument();
     // The visible preview is the repaired prefix, not an error or empty box.
-    expect(screen.getByText(/live streaming ar/)).toBeInTheDocument();
+    expect(screen.getByText(/"query": "live streaming ar"/)).toBeInTheDocument();
   });
 
   it('drops the streaming affordance once the arguments are complete', () => {
