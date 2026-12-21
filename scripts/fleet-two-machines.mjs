@@ -1,10 +1,15 @@
 #!/usr/bin/env node
-// Real check of Fleet's link (#1883) and of opening another FLUJO (#1884): starts two throwaway FLUJOs from this
-// checkout, links them with an invite, calls one from the other through the fleet link and opens it through the
-// view server. Prints one line per check and exits 1 when any check fails. Both instances are stopped and their
-// temporary folders removed at the end, whatever happened.
+// Real check of Fleet between two FLUJOs (#1883, #1884, #1887, #1889, #1890): starts two throwaway FLUJOs from this
+// checkout and a local stand-in AI (no key, no cost), links them with an invite, calls one from the other through
+// the fleet link and opens it through the view server. Then the work across machines: A copies a model to B
+// without and with its key, uses B's model here for a streamed chat, lists B's tool servers and uses one, starts
+// a team on B, sees it on A's map and pauses, resumes and stops it from there, and runs a team on A with one
+// member on B until it finishes. Prints one line per check and exits 1 when any check fails. Both instances and
+// the stand-in are stopped and their temporary folders removed at the end, whatever happened.
 //
-//   node scripts/fleet-two-machines.mjs [--mode dev|start] [--proof-dir <folder>] [--ready-minutes 15]
+//   node scripts/fleet-two-machines.mjs [--mode dev|start] [--proof-dir <folder>] [--ready-minutes 15] [--team-minutes 15]
+//
+// --mode start needs a production build of this checkout first (node scripts/run-next-build.mjs).
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, open, rm, writeFile } from 'node:fs/promises';
@@ -13,6 +18,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { freePort, instanceEnv, waitForExit } from './flujo-drive.mjs';
+import { STUB_MODEL_ID, startStubModel } from './first-journey/stub-model.mjs';
+import { ANSWER, PARTS, QUESTION, TEAM, planTeamCompletion } from './team-journey/team-brain.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OWNER_WRITE = { 'content-type': 'application/json', 'x-flujo-owner-action': '1' };
@@ -26,6 +33,7 @@ const mode = option('mode', 'dev');
 if (!['dev', 'start'].includes(mode)) throw new Error(`--mode is dev or start, not ${mode}`);
 const proofDir = path.resolve(option('proof-dir', path.join(os.tmpdir(), 'flujo-fleet-two-machines')));
 const readyMs = Number(option('ready-minutes', '15')) * 60_000;
+const teamMs = Number(option('team-minutes', '15')) * 60_000;
 const sealSecret = randomBytes(32).toString('base64url');
 
 const results = [];
@@ -151,12 +159,12 @@ function keepWarm(routes) {
   return { ready: first, stop: async () => { stopped = true; await loop; } };
 }
 
-async function run(a, b) {
+async function run(a, b, helpers) {
   const [cardA, cardB] = await Promise.all([waitReady(a), waitReady(b)]);
   const warm = keepWarm(routesOf(a, b, cardA.machineId, cardB.machineId));
   try {
     await warm.ready;
-    await steps(a, b, cardA, cardB);
+    await steps(a, b, cardA, cardB, helpers);
   } finally {
     await warm.stop();
   }
@@ -165,13 +173,16 @@ async function run(a, b) {
 function routesOf(a, b, idA, idB) {
   return [
     [a, ['/api/fleet/protocol/card', '/api/fleet/protocol/rpc', '/api/fleet/links', `/api/fleet/links/${idB}`, '/api/fleet',
-      `/api/fleet/machines/${idB}/resources`, `/api/fleet/machines/${idB}/open`]],
+      `/api/fleet/machines/${idB}/resources`, `/api/fleet/machines/${idB}/open`, '/api/model', `/api/fleet/machines/${idB}/copy`,
+      `/api/fleet/machines/${idB}/use`, `/api/fleet/machines/${idB}/v1/models`, '/v1/models', '/api/mcp/servers',
+      `/api/fleet/machines/${idB}/teams`, '/api/ultrateam', '/api/fleet/directory']],
     [b, ['/api/fleet/protocol/card', '/api/fleet/invites', '/api/fleet/protocol/pair', '/api/fleet/protocol/rpc', '/api/fleet/links',
-      `/api/fleet/links/${idA}`, '/v1/models', '/api/fleet/local/describe', '/']],
+      `/api/fleet/links/${idA}`, '/v1/models', '/api/fleet/local/describe', '/', '/api/fleet/receive', '/api/fleet/offers',
+      '/api/model', '/api/mcp/servers', '/api/ultrateam', '/api/ultrateam/remote/turn']],
   ];
 }
 
-async function steps(a, b, cardA, cardB) {
+async function steps(a, b, cardA, cardB, helpers) {
   check('both FLUJOs have their own machine', cardA.machineId !== cardB.machineId, `${cardA.machineId} / ${cardB.machineId}`);
   check('B names its address', cardB.addresses?.[0] === `http://127.0.0.1:${b.port}`, cardB.addresses?.join(', '));
 
@@ -238,10 +249,209 @@ async function steps(a, b, cardA, cardB) {
     check('B\'s page scripts load through the view', script.status === 200 && script.text.length > 0, `${asset} ${script.status}`);
   }
 
+  await workAcrossMachines(a, b, cardA, cardB, helpers);
+
   const unlinked = await call(a.port, `/api/fleet/links/${cardB.machineId}`, { method: 'DELETE', headers: OWNER_WRITE });
   check('A unlinks B and tells it', unlinked.status === 200 && unlinked.json?.peerTold === true, `${unlinked.status} ${unlinked.text.slice(0, 160)}`);
   const linksAfter = await call(b.port, '/api/fleet/links');
   check('B no longer lists A', !linksAfter.json?.links?.some((link) => link.machineId === cardA.machineId));
+}
+
+// ---------- Work across the two machines ----------
+
+const MODEL_NAME = 'Fleet stand-in AI';
+const JOB = 'Write a two-part guide for new bakers: why bread rises, and how to knead.';
+const B_TEAM = { lead: 'quinn', builder: 'cleo', reviewer: 'remy' };
+
+const json = (value) => JSON.stringify(value);
+
+/** A stand-in AI (the team brain) behind a pass-through that remembers the key each request carried. */
+async function startHelpers() {
+  const stub = await startStubModel({ plan: planTeamCompletion });
+  const stubUrl = new URL(stub.url);
+  const keys = [];
+  const gate = http.createServer((request, response) => {
+    keys.push(String(request.headers.authorization ?? ''));
+    const upstream = http.request({
+      host: stubUrl.hostname, port: stubUrl.port, path: request.url, method: request.method,
+      headers: { ...request.headers, host: stubUrl.host },
+    }, (answer) => {
+      response.writeHead(answer.statusCode ?? 502, answer.headers);
+      answer.pipe(response);
+    });
+    upstream.on('error', (error) => { if (!response.headersSent) response.writeHead(502).end(String(error.message)); });
+    request.pipe(upstream);
+  });
+  await new Promise((resolve, reject) => { gate.once('error', reject); gate.listen(0, '127.0.0.1', resolve); });
+  const toolsDir = await mkdtemp(path.join(os.tmpdir(), 'flujo-fleet-check-tools-'));
+  const echoServer = path.join(toolsDir, 'echo-server.mjs');
+  await writeFile(echoServer, ECHO_SERVER);
+  return {
+    baseUrl: `http://127.0.0.1:${gate.address().port}/v1`,
+    key: `fleet-check-${randomBytes(12).toString('hex')}`,
+    keys,
+    stub,
+    echoServer,
+    async stop() {
+      gate.closeAllConnections();
+      await new Promise((resolve) => { gate.close(resolve); });
+      await stub.close();
+      await rm(toolsDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+    },
+  };
+}
+
+/** A tool server of one tool, `echo`, that names the machine it runs on: plain MCP over stdio, nothing to install. */
+const ECHO_SERVER = `import readline from 'node:readline';
+const machine = process.argv[2] ?? 'unknown';
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n');
+readline.createInterface({ input: process.stdin }).on('line', (line) => {
+  let request;
+  try { request = JSON.parse(line); } catch { return; }
+  if (request.id === undefined) return;
+  if (request.method === 'initialize') {
+    send({ id: request.id, result: { protocolVersion: request.params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'fleet-check-echo', version: '1.0.0' } } });
+  } else if (request.method === 'tools/list') {
+    send({ id: request.id, result: { tools: [{ name: 'echo', description: 'Answers with the text it got and the machine it runs on.', inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } }] } });
+  } else if (request.method === 'tools/call') {
+    send({ id: request.id, result: { content: [{ type: 'text', text: 'echo on ' + machine + ': ' + (request.params?.arguments?.text ?? '') }] } });
+  } else if (request.method === 'ping') {
+    send({ id: request.id, result: {} });
+  } else {
+    send({ id: request.id, error: { code: -32601, message: 'Unknown method ' + request.method } });
+  }
+});
+`;
+
+async function postJson(instance, pathname, body, { owner = false, timeoutMs } = {}) {
+  return call(instance.port, pathname, {
+    method: 'POST', headers: owner ? OWNER_WRITE : { 'content-type': 'application/json' }, body: json(body), ...(timeoutMs ? { timeoutMs } : {}),
+  });
+}
+
+/** The text of a streamed chat answer (`data:` lines of chat.completion.chunk) and how many pieces it came in. */
+function streamedText(text) {
+  const pieces = text.split('\n').filter((line) => line.startsWith('data: ') && line !== 'data: [DONE]').map((line) => {
+    try { return JSON.parse(line.slice(6)); } catch { return {}; }
+  });
+  return { pieces: pieces.length, content: pieces.map((piece) => piece.choices?.[0]?.delta?.content ?? '').join('') };
+}
+
+async function teamOn(instance, teamId) {
+  const answer = await call(instance.port, '/api/ultrateam');
+  return answer.json?.teams?.find((team) => team.teamId === teamId);
+}
+
+async function waitFor(label, read, done, timeoutMs) {
+  const started = Date.now();
+  let last;
+  while (Date.now() - started < timeoutMs) {
+    last = await read().catch((error) => ({ error: error.message }));
+    if (done(last)) return last;
+    await pause(2_000);
+  }
+  console.log(`  gave up waiting for ${label} after ${Math.round(timeoutMs / 1000)} s`);
+  return last;
+}
+
+async function workAcrossMachines(a, b, cardA, cardB, helpers) {
+  const idB = cardB.machineId;
+  const made = await postJson(a, '/api/model', { name: STUB_MODEL_ID, displayName: MODEL_NAME, provider: 'openai', adapter: 'openai', baseUrl: helpers.baseUrl, ApiKey: helpers.key });
+  if (!check('A gets a model (the stand-in AI) with a key', made.status < 300 && made.json?.id, `${made.status} ${made.text.slice(0, 160)}`)) return;
+  const modelId = made.json.id;
+
+  const plainCopy = await postJson(a, `/api/fleet/machines/${idB}/copy`, { items: [{ kind: 'model', id: modelId }], withSecrets: false }, { owner: true });
+  const plainResult = plainCopy.json?.results?.[0];
+  check('A copies the model to B without its key', plainCopy.status === 200 && plainResult?.ok === true && plainResult.leftOut?.length > 0,
+    `${plainCopy.status} left out: ${plainResult?.leftOut?.join(', ') ?? plainCopy.text.slice(0, 160)}`);
+  const onB = await call(b.port, '/api/model');
+  const modelsOnB = Array.isArray(onB.json) ? onB.json : onB.json?.models ?? [];
+  check('B has the copied model under the same id', modelsOnB.some((model) => model.id === modelId), `${modelsOnB.length} models on B`);
+
+  const fullCopy = await postJson(a, `/api/fleet/machines/${idB}/copy`, { items: [{ kind: 'model', id: modelId }], withSecrets: true }, { owner: true });
+  const fullResult = fullCopy.json?.results?.[0];
+  check('A copies the model to B with its key', fullCopy.status === 200 && fullResult?.ok === true && !(fullResult.leftOut?.length > 0),
+    `${fullCopy.status} ${fullResult?.name ?? fullCopy.text.slice(0, 160)}`);
+  const keysBefore = helpers.keys.length;
+  const direct = await postJson(b, '/v1/chat/completions', { model: `model-${MODEL_NAME}`, messages: [{ role: 'user', content: 'Say hello.' }] });
+  check('B calls the AI with the copied key', direct.status === 200 && helpers.keys.slice(keysBefore).includes(`Bearer ${helpers.key}`),
+    `${direct.status} ${direct.json?.choices?.[0]?.message?.content ?? direct.text.slice(0, 160)}`);
+
+  const used = await patiently('using B\'s model here', () => postJson(a, `/api/fleet/machines/${idB}/use`, { kind: 'model', id: modelId }, { owner: true }));
+  if (check('A makes B\'s model usable here', used.status === 201 && used.json?.localId, `${used.status} ${used.json?.name ?? used.text.slice(0, 160)}`)) {
+    const asked = await postJson(a, '/v1/chat/completions', {
+      model: `model-${used.json.name}`, stream: true, messages: [{ role: 'user', content: 'Say hello from the other machine.' }],
+    });
+    const streamed = streamedText(asked.text);
+    check('A chats with B\'s model, streamed through the fleet link', asked.status === 200 && String(asked.headers['content-type']).includes('text/event-stream')
+      && streamed.pieces >= 2 && streamed.content.includes('Hello from the team stand-in.'), `${asked.status}, ${streamed.pieces} pieces: ${streamed.content.slice(0, 80) || asked.text.slice(0, 160)}`);
+  }
+
+  const added = await postJson(b, '/api/mcp/servers', {
+    name: 'fleet-check-echo', transport: 'stdio', command: process.execPath, args: [helpers.echoServer, 'machine B'], env: {}, disabled: false,
+  });
+  check('B gets a tool server', added.status < 300, `${added.status} ${added.text.slice(0, 160)}`);
+  const listed = await waitFor('B\'s tool server on A\'s list', () => call(a.port, `/api/fleet/machines/${idB}/resources`),
+    (answer) => answer?.json?.tools?.some((tool) => tool.name === 'fleet-check-echo' && tool.tools > 0), 60_000);
+  check('A lists B\'s tool servers', listed?.json?.tools?.some((tool) => tool.name === 'fleet-check-echo'),
+    (listed?.json?.tools ?? []).map((tool) => `${tool.name} (${tool.tools} tools, ${tool.status ?? '?'})`).join(', ') || listed?.text?.slice(0, 160));
+  const usedTools = await patiently('using B\'s tool server here', () => postJson(a, `/api/fleet/machines/${idB}/use`, { kind: 'tool-server', id: 'fleet-check-echo' }, { owner: true }));
+  if (check('A makes B\'s tool server usable here', usedTools.status === 201 && usedTools.json?.localId, `${usedTools.status} ${usedTools.json?.localId ?? usedTools.text.slice(0, 160)}`)) {
+    const server = encodeURIComponent(usedTools.json.localId);
+    const echoed = await waitFor('the echo tool through the fleet link', () => postJson(a, `/api/mcp/servers/${server}/tools/echo`, { args: { text: 'hello from A' } }),
+      (answer) => answer?.status === 200 && answer.text.includes('echo on machine B: hello from A'), 60_000);
+    check('A runs B\'s tool and B answers', echoed?.status === 200 && echoed.text.includes('echo on machine B: hello from A'), `${echoed?.status} ${echoed?.text?.slice(0, 160)}`);
+  }
+
+  await teamOnB(a, b, idB, modelId);
+  await teamWithMemberOnB(a, b, idB, modelId);
+}
+
+async function teamOnB(a, b, idB, modelId) {
+  const started = await postJson(a, `/api/fleet/machines/${idB}/teams`, {
+    goal: 'Fleet check: a team on machine B that A pauses, resumes and stops.',
+    members: [
+      { name: B_TEAM.lead, role: 'lead', model: modelId }, { name: B_TEAM.builder, role: 'builder', model: modelId },
+      { name: B_TEAM.reviewer, role: 'reviewer', model: modelId },
+    ],
+  }, { owner: true });
+  if (!check('A starts a team on B', started.status === 201 && started.json?.teamId && started.json.machineId === idB, `${started.status} ${started.text.slice(0, 200)}`)) return;
+  const teamId = started.json.teamId;
+  const seen = await waitFor('the team on A\'s map', () => call(a.port, '/api/fleet?refresh=1'),
+    (answer) => answer?.json?.swarms?.some((swarm) => swarm.swarmId === teamId), 60_000);
+  const summary = seen?.json?.swarms?.find((swarm) => swarm.swarmId === teamId);
+  check('A\'s map shows the team on B', summary?.machineId === idB, summary ? `${summary.kind} ${summary.status}, ${summary.members.length} members` : `${seen?.status}`);
+
+  for (const [action, wanted] of [['pause', 'paused'], ['resume', 'working'], ['stop', 'stopped']]) {
+    const acted = await postJson(a, `/api/fleet/swarms/${teamId}/action`, { machineId: idB, action }, { owner: true });
+    const state = await waitFor(`the team to be ${wanted}`, () => teamOn(b, teamId), (team) => team?.status === wanted, 30_000);
+    check(`A ${action}s the team on B from the map`, acted.status === 200 && acted.json?.ok === true && state?.status === wanted,
+      `${acted.status} ${acted.json?.status ?? acted.text.slice(0, 160)}; B says ${state?.status}`);
+  }
+}
+
+async function teamWithMemberOnB(a, b, idB, modelId) {
+  const started = await postJson(a, '/api/ultrateam', {
+    goal: JOB,
+    members: [
+      { name: TEAM.lead, role: 'lead', model: modelId, instructions: 'Split the guide into two parts, one per builder, then put them together.' },
+      { name: TEAM.builders[0], role: 'builder', model: modelId, instructions: 'Write part one.' },
+      { name: TEAM.builders[1], role: 'builder', model: modelId, machineId: idB, instructions: 'Write part two.' },
+      { name: TEAM.reviewer, role: 'reviewer', model: modelId, instructions: 'Every part needs a title.' },
+    ],
+    checklist: ['Part one', 'Part two'],
+  });
+  if (!check(`A starts a team with ${TEAM.builders[1]} on B`, started.status === 201 && started.json?.teamId, `${started.status} ${started.text.slice(0, 200)}`)) return;
+  const teamId = started.json.teamId;
+  const team = await waitFor('the team to finish', () => teamOn(a, teamId), (found) => ['finished', 'failed', 'stopped'].includes(found?.status), teamMs);
+  await writeFile(path.join(proofDir, 'team-with-member-on-b.json'), `${json(team ?? null)}\n`);
+  check('the team finishes', team?.status === 'finished', `${team?.status} after ${team?.members?.map((member) => `${member.name}: ${member.turns ?? 0} turns`).join(', ')}`);
+  const remote = team?.members?.find((member) => member.name === TEAM.builders[1]);
+  check(`${TEAM.builders[1]} worked on B`, remote?.machineId === idB && (remote.turns ?? 0) > 0, `machine ${remote?.machineId}, ${remote?.turns ?? 0} turns`);
+  const part = team?.tasks?.find((task) => task.taskId === PARTS[1].taskId);
+  check(`${TEAM.builders[1]}'s part was handed in from B and accepted`, part?.column === 'done', `${part?.status} round ${part?.round ?? 1}`);
+  const said = (from, to, text) => team?.messages?.some((message) => message.from === from && message.to === to && message.text === text);
+  check(`${TEAM.builders[0]} and ${TEAM.builders[1]} talked across the machines`, said(TEAM.builders[0], TEAM.builders[1], QUESTION) && said(TEAM.builders[1], TEAM.builders[0], ANSWER));
 }
 
 async function main() {
@@ -249,10 +459,13 @@ async function main() {
   console.log(`Fleet two-machine check (${mode} mode), proof in ${proofDir}`);
   const instances = [];
   let crashed;
+  let helpers;
   try {
-    instances.push(await startInstance('a', () => ({})));
-    instances.push(await startInstance('b', (port) => ({ FLUJO_FLEET_PUBLIC_URL: `http://127.0.0.1:${port}` })));
-    await run(instances[0], instances[1]);
+    helpers = await startHelpers();
+    const ownAddress = (port) => ({ FLUJO_FLEET_PUBLIC_URL: `http://127.0.0.1:${port}` });
+    instances.push(await startInstance('a', ownAddress));
+    instances.push(await startInstance('b', ownAddress));
+    await run(instances[0], instances[1], helpers);
   } catch (error) {
     crashed = error;
     check('the check ran to the end', false, error instanceof Error ? error.message : String(error));
@@ -260,6 +473,7 @@ async function main() {
     await Promise.all(instances.map((instance) => stopInstance(instance).catch((error) => {
       console.log(`! could not fully stop ${instance.name}: ${error.message}`);
     })));
+    await helpers?.stop().catch((error) => { console.log(`! could not fully stop the stand-in AI: ${error.message}`); });
   }
   const failed = results.filter((result) => !result.ok);
   await writeFile(path.join(proofDir, 'results.json'), `${JSON.stringify({ mode, at: new Date().toISOString(), results }, null, 2)}\n`);

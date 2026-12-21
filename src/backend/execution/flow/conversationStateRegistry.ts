@@ -39,7 +39,7 @@ export function countLiveConversations(statuses: ReadonlySet<string>): number {
   let count = 0;
   for (const states of maps) {
     if (!states) continue;
-    for (const state of states.values()) if (statuses.has(state.status)) count++;
+    for (const state of states.values()) if (state.status && statuses.has(state.status)) count++;
   }
   return count;
 }
