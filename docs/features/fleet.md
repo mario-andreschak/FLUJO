@@ -334,7 +334,8 @@ reach that machine's other machines.
   its own through
   `PATCH /api/fleet/this {name}` (`manage`; a name is no secret, so it may
   travel over the home network), once per name: a name the person later
-  gives it on the machine itself stays. A renamed machine tells every linked
+  gives it on the machine itself stays. The machine's activity says who named
+  it, its own Fleet page shows the name at once, and it tells every linked
   machine its new signed card (the address notice of "When addresses change"
   now includes the name), so the name shows everywhere. Machines made before
   this version get their name the same way after an update.

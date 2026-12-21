@@ -4,6 +4,8 @@ import {
 } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
 import { fleetAddressKind, isEncryptedRoute } from './addressKinds';
+import { sendAddressNotices } from './addressNotices';
+import { noteDescriptionChanged } from './describeFreshness';
 import { sha256Hex } from './encoding';
 import { FleetError, fleetProblem, problemFrom } from './errors';
 import { recordFleetEvent, subscribeFleetEvents } from './events';
@@ -342,6 +344,21 @@ async function giveNames(file: IntroductionsFile, links: FleetLinkRecord[], now:
       }
     }
   }
+}
+
+/**
+ * This machine took a new name (`PATCH /api/fleet/this`, from its own page or from a FLUJO that may change it): its
+ * Fleet page shows it at once, the activity says who named it, and every linked machine gets the new card.
+ */
+export async function announceOwnName(name: string, by: FleetPrincipal | null): Promise<void> {
+  noteDescriptionChanged();
+  const link = by ? await getLink(by.peerId) : null;
+  recordFleetEvent({
+    kind: 'machine.state',
+    ...(link ? { machineId: link.machineId } : {}),
+    text: link ? `${linkName(link)} named this FLUJO "${name}"` : `This FLUJO is now called "${name}"`,
+  });
+  void sendAddressNotices();
 }
 
 // ---------- The sweep ----------

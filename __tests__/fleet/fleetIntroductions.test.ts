@@ -15,7 +15,7 @@ import { getThisMachine, givenMachineName, renameThisMachine } from '@/backend/s
 import { readFleetPrincipal } from '@/backend/services/fleet/internalAuth';
 import { parseInviteLink } from '@/backend/services/fleet/invites';
 import {
-  acceptIntroduction, changeIntroductionSettings, forgetIntroduced, INTRODUCTION_INVITE_PATH, noteRenamed, offerIntroductionInvite,
+  acceptIntroduction, announceOwnName, changeIntroductionSettings, forgetIntroduced, INTRODUCTION_INVITE_PATH, noteRenamed, offerIntroductionInvite,
   sweepIntroductions,
 } from '@/backend/services/fleet/introductions';
 import { pairKey, readIntroductions } from '@/backend/services/fleet/introductionStore';
@@ -78,6 +78,7 @@ async function ownRoutes(incoming: Request): Promise<Response> {
       case 'POST /api/fleet/reach/card': return Response.json(await acceptPeerCard(principal, body));
       case 'PATCH /api/fleet/this': {
         const renamed = await renameThisMachine(String(body.name));
+        await announceOwnName(renamed.card.name, principal);
         await sendAddressNotices();
         return Response.json({ ...renamed, fingerprint: 'test' });
       }
@@ -322,6 +323,7 @@ describe('names (#1946)', () => {
     expect((await x.machine.run(getThisMachine)).card.name).toBe('Build box');
     expect((await hub.machine.run(() => getLink(x.id)))?.card.name).toBe('Build box');
     expect((await y.machine.run(() => getLink(x.id)))?.card.name).toBe('Build box');
+    expect(x.machine.run(() => recentFleetEvents()).some(event => event.machineId === hub.id && event.text.includes('named this FLUJO "Build box"'))).toBe(true);
     expect((await hub.machine.run(readIntroductions)).names[x.id]).toMatchObject({ name: 'Build box', told: 'Build box' });
   });
 

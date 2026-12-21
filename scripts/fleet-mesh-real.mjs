@@ -167,9 +167,9 @@ async function photographs(a, b) {
       return page;
     };
     const onB = await open(b);
-    const row = onB.getByRole('button', { name: NAMES.renamed, exact: true });
+    const row = onB.getByTestId('fleet-tree').getByRole('button', { name: NAMES.renamed, exact: true });
     await row.waitFor({ timeout: WAIT });
-    await onB.getByText(`introduced by ${NAMES.a}`).first().waitFor({ timeout: WAIT });
+    await onB.getByTestId('fleet-tree').getByText(`introduced by ${NAMES.a}`).waitFor({ timeout: WAIT });
     await row.click();
     const mark = onB.getByTestId('fleet-introduced-by');
     await mark.waitFor({ timeout: WAIT });
@@ -178,7 +178,7 @@ async function photographs(a, b) {
     check('B\'s Fleet page shows C "Introduced by Main PC"', marked === NAMES.a, `"${marked}"`);
 
     const onA = await open(a);
-    await onA.getByRole('button', { name: NAMES.a, exact: true }).click();
+    await onA.getByTestId('fleet-tree').getByRole('button', { name: NAMES.a, exact: true }).click();
     const setting = onA.getByTestId('fleet-introductions');
     await setting.waitFor({ timeout: WAIT });
     await setting.scrollIntoViewIfNeeded();
