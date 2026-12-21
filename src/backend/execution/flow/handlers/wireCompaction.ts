@@ -67,6 +67,11 @@ import {
   countLeadingSystemMessages,
   peekAntigravitySessionRecord,
 } from '@/backend/services/model/adapters/antigravityAcpSession';
+import {
+  ANTIGRAVITY_TARGET_INPUT_CHARS,
+  estimateAntigravityInputCharacters,
+  estimateAntigravityToolGuideCharacters,
+} from '@/backend/services/model/adapters/antigravityInputCompaction';
 import { canResumeClaudeHistory, sessionKey as claudeSessionKey } from '@/backend/services/model/adapters/claudeSessionStore';
 import { canResumeCodexHistory, codexSessionKey } from '@/backend/services/model/adapters/codexSessionStore';
 
@@ -83,10 +88,34 @@ export type WireCompactionResult = {
   wireMessages: FlujoChatMessage[];
   artifact?: WireSummaryArtifact;
   summarizedMessageIds: string[];
+  /** Messages sent shortened, their whole content stored. */
+  truncatedMessageIds?: string[];
   event: ContextCompactionEvent;
 };
 
 const PROMPT_DIGEST = createHash('sha256').update(buildCompactionPrompt().system).digest('hex').slice(0, 16);
+
+/**
+ * agy receives a fresh session's whole history as ONE prompt and cuts it off
+ * past ANTIGRAVITY_TARGET_INPUT_CHARS, however large the model's window. The
+ * cap is in characters, so it is converted with this history's own
+ * characters-per-token: the summary starts while it still fits, its own
+ * requests fit the same cap, and the tail kept verbatim leaves room for it.
+ */
+function antigravityPromptCeiling(
+  messages: readonly OpenAI.ChatCompletionMessageParam[],
+  tools: OpenAI.ChatCompletionFunctionTool[] | undefined,
+  estimatedTokens: number,
+): { trigger: number; budget: number; keepTokens: number } | undefined {
+  const characters = estimateAntigravityInputCharacters(messages, undefined, estimateAntigravityToolGuideCharacters(tools));
+  if (characters <= 0 || estimatedTokens <= 0) return undefined;
+  const budget = Math.max(1, Math.floor(ANTIGRAVITY_TARGET_INPUT_CHARS * estimatedTokens / characters));
+  return {
+    trigger: Math.max(1, Math.floor(budget * 0.75)),
+    budget,
+    keepTokens: Math.max(1, Math.floor(budget * 0.25)),
+  };
+}
 const RECEIPTS_HEADING = '\n\n## Execution Receipts\n';
 
 function receiptCount(summaryText: string): number {
@@ -136,13 +165,20 @@ export async function compactWireProjection(
     if (source.length < 4) return null;
 
     const global = await getCompactionGlobalSettings();
-    const eff = resolveEffectiveCompaction(nodeCompaction, model, global);
-    if (!eff.enabled) return null;
+    const settings = resolveEffectiveCompaction(nodeCompaction, model, global);
+    if (!settings.enabled) return null;
 
     // Previous usage excludes newly appended observations, instructions and
     // tool schemas. Budget the current provider projection every time.
     const wireModel = model.provider ? { provider: model.provider, adapter: model.adapter, name: model.name ?? '' } : undefined;
-    const estimate = estimateOutgoingInputTokens(toApiMessages(source), tools, wireModel);
+    const apiSource = toApiMessages(source);
+    const estimate = estimateOutgoingInputTokens(apiSource, tools, wireModel);
+    const promptCeiling = resolveModelAdapter(model.provider, model.adapter) === 'antigravity-cli'
+      ? antigravityPromptCeiling(apiSource, tools, estimate)
+      : undefined;
+    const eff = promptCeiling
+      ? { ...settings, keepTokens: Math.min(settings.keepTokens, promptCeiling.keepTokens) }
+      : settings;
     // Some CLI/provider catalogues do not publish a context window. The
     // opt-in summarizer must still be useful for them, so use a conservative
     // provider-neutral trigger instead of silently disabling compaction.
@@ -152,9 +188,11 @@ export async function compactWireProjection(
       : (model.contextWindow
           ? model.contextWindow - Math.max(effectiveMaxTokens ?? 0, eff.bufferTokens)
           : 96_000));
-    // Codex also bounds text in one turn/start independently of model tokens.
-    // A size the provider refused recently is a ceiling too (#1327).
+    // Codex also bounds text in one turn/start independently of model tokens,
+    // and agy one prompt. A size the provider refused recently is a ceiling
+    // too (#1327).
     const threshold = Math.min(model.adapter === 'codex-cli' ? Math.min(tokenThreshold, 220_000) : tokenThreshold,
+      promptCeiling?.trigger ?? Infinity,
       learnedInputBudget(model.id) ?? Infinity);
     const overThreshold = threshold !== undefined && threshold > 0 && estimate >= threshold;
     if (!overThreshold && !state?.compactionRequest) return null;
@@ -510,6 +548,7 @@ export async function compactWireProjection(
       inputBudgetTokens: Math.min(
         effectiveInputBudget(model.id, model.contextWindow, effectiveMaxTokens) ?? 96_000,
         model.adapter === 'codex-cli' ? 220_000 : Number.MAX_SAFE_INTEGER,
+        promptCeiling?.budget ?? Number.MAX_SAFE_INTEGER,
       ),
       nodeId,
       conversationId,
@@ -620,9 +659,8 @@ export interface CliSessionResumeProbe {
 }
 
 /**
- * Checks whether a native CLI session checkpoint already holds this exact
- * history prefix (and the user did not explicitly request `/compact`) so wire
- * summarization can be skipped without breaking native session resume.
+ * Checks whether a native CLI session already holds this exact request
+ * prefix, so only the newest messages need to be sent to it.
  */
 export async function probeCliSessionResume(params: {
   sessionResume?: boolean;
@@ -631,13 +669,14 @@ export async function probeCliSessionResume(params: {
   modelAdapter?: ModelAdapter;
   projectedMessages: FlujoChatMessage[];
   codexSession?: CodexSessionMetadata;
+  /** The request starts from a new checkpoint, so no session holds its prefix. */
+  fresh?: boolean;
 }): Promise<CliSessionResumeProbe> {
-  const { sessionResume, conversationId, nodeId, modelAdapter, projectedMessages, codexSession } = params;
-  const stateForCompaction = conversationId ? getConversationStates().get(conversationId) : undefined;
+  const { sessionResume, conversationId, nodeId, modelAdapter, projectedMessages, codexSession, fresh } = params;
   let antigravityMayResume = false;
   let claudeMayResume = false;
   let codexMayResume = false;
-  if (sessionResume && conversationId && nodeId && !stateForCompaction?.compactionRequest) {
+  if (sessionResume && conversationId && nodeId && !fresh) {
     if (modelAdapter === 'antigravity-cli') {
       try {
         const checkpoint = await peekAntigravitySessionRecord(conversationId, nodeId);
@@ -708,14 +747,19 @@ export function applyWireCompactionResult(params: {
     : projectedMessages;
   const effectiveModelInput = cloneModelInputSnapshot(modelInputForArchive);
   if (compaction) {
+    const summarized = Boolean(compaction.artifact) || compaction.event.kind === 'summary';
     markModelInputMessages(
       effectiveModelInput,
       compaction.summarizedMessageIds,
-      compaction.artifact ? 'summarized' : 'content-truncated',
-      compaction.artifact
+      summarized ? 'summarized' : 'content-truncated',
+      summarized
         ? 'Replaced on the provider wire by the injected FLUJO conversation summary.'
         : 'Stale bulky tool output replaced on the provider wire by a resource-backed observation mask.',
     );
+    if (compaction.truncatedMessageIds?.length) {
+      markModelInputMessages(effectiveModelInput, compaction.truncatedMessageIds, 'content-truncated',
+        'Too large for one request: sent shortened, the whole message is stored where the marker says.');
+    }
     recordContextCompaction(effectiveModelInput, compaction.event);
   }
   return { effectiveMessages, effectiveModelInput };

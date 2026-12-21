@@ -24,7 +24,9 @@ const log = createLogger('app/api/automation-map/route');
  *
  * Complete, read-only Automation Playground graph. Like GET /api/waves, this
  * never arms, fires, or persists anything. It preserves the same strict-local
- * Persona boundary while adding full Flow definitions and package provenance.
+ * Persona boundary (also accepting the owner's sign-in gate via `ownerGate`,
+ * see `hasOwnerGateProof`) while adding full Flow definitions and package
+ * provenance.
  */
 async function GET_handler(request: Request) {
   const lock = await assertUnlocked();
@@ -36,7 +38,7 @@ async function GET_handler(request: Request) {
     const containsPersonaWork = preflightEntries.some((entry) => (
       isPersonaControlledPlannedExecution(entry.execution)
     ));
-    const personaControlAllowed = assertLocalRequest(request, { strictLoopback: true }) === null;
+    const personaControlAllowed = assertLocalRequest(request, { strictLoopback: true, ownerGate: true }) === null;
 
     let listEntries = preflightEntries;
     if (personaControlAllowed || !containsPersonaWork) {

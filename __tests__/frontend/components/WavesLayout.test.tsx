@@ -18,6 +18,7 @@ function deferred<T>() {
 }
 
 jest.mock('@/frontend/services/automationMap', () => ({
+  ...jest.requireActual<typeof import('@/frontend/services/automationMap')>('@/frontend/services/automationMap'),
   automationMapService: { load: (signal?: AbortSignal) => mockLoad(signal) },
 }));
 
@@ -41,6 +42,7 @@ jest.mock('@/frontend/components/Waves/PlaygroundCanvas', () => ({
 }));
 
 import WavesManager from '@/frontend/components/Waves';
+import { AutomationMapHttpError } from '@/frontend/services/automationMap';
 
 describe('Waves full-page layout (#325)', () => {
   beforeEach(() => {
@@ -365,5 +367,44 @@ describe('Waves full-page layout (#325)', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Loading your calendar');
     await act(async () => { returning.resolve(emptyMap); });
     expect(screen.getByTestId('waves-day-view')).toBeInTheDocument();
+  });
+
+  it.each(['day', 'playground'])('shows a clear local-only message (not a raw error) when %s gets 403 and links to FACTORY when available', async (view) => {
+    jest.useFakeTimers();
+    mockSavedView = view;
+    mockFactoryConfigured = true;
+    mockLoad.mockRejectedValue(new AutomationMapHttpError(403));
+    const rendered = render(<WavesManager />);
+    try {
+      await act(async () => { await Promise.resolve(); });
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveTextContent(
+        view === 'day'
+          ? 'The Day view is only available on the computer running FLUJO or through the owner’s sign-in gate.'
+          : 'The Playground view is only available on the computer running FLUJO or through the owner’s sign-in gate.',
+      );
+      expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+      // Does not keep polling a 403 endpoint every 30 s.
+      await act(async () => { jest.advanceTimersByTime(60_000); await Promise.resolve(); });
+      expect(mockLoad).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open FACTORY' }));
+      expect(await screen.findByTestId('factory-observatory')).toBeInTheDocument();
+    } finally {
+      rendered.unmount();
+      jest.useRealTimers();
+    }
+  });
+
+  it('omits the Open FACTORY action on a 403 local-only message when FACTORY is not configured', async () => {
+    mockSavedView = 'day';
+    mockFactoryConfigured = false;
+    mockLoad.mockRejectedValueOnce(new AutomationMapHttpError(403));
+    render(<WavesManager />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The Day view is only available on the computer running FLUJO or through the owner’s sign-in gate.',
+    );
+    expect(screen.queryByRole('button', { name: 'Open FACTORY' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 });

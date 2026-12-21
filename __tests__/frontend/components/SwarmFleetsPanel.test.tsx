@@ -123,3 +123,10 @@ test('without the control token the card stays read only', async () => {
   expect(within(card).queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument();
   expect(within(card).queryByRole('button', { name: 'Retry with a fresh team' })).not.toBeInTheDocument();
 });
+
+test('shows a clear local-only message when /api/factory-observatory?fleets answers 403', async () => {
+  global.fetch = jest.fn(async () => ({ ok: false, status: 403, json: async () => ({ error: 'Forbidden' }) })) as unknown as typeof fetch;
+  render(<SwarmFleetsPanel />);
+  expect(await screen.findByText('Swarm fleets are only available on the computer running FLUJO or through the owner’s sign-in gate.')).toBeInTheDocument();
+  expect(screen.queryByText('The swarm fleets cannot be reached right now.')).not.toBeInTheDocument();
+});

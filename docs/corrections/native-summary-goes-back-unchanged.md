@@ -10,4 +10,3 @@ comes back.
 Enforced by:
 - `placeCompactionBlock` in `src/backend/services/model/adapters/anthropicCompaction.ts`
 - `__tests__/model/anthropicNativeCompaction.test.ts` (installed SDK, stand-in server with the documented compaction rules)
-- `__tests__/model/anthropicNativeCompactionFlow.test.ts`

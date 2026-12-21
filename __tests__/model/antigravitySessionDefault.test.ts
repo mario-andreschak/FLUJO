@@ -112,7 +112,7 @@ it('refits an oversized non-resuming Antigravity CLI prompt in providerWire whil
   expect(call.messages.some((m: { role?: string; content?: unknown }) => m.role === 'user' && m.content === 'commit and pr')).toBe(true);
 });
 
-it('skips redundant wire summarization when a compatible Antigravity ACP checkpoint already holds the history prefix', async () => {
+it('sends a history that fits unchanged, so a compatible Antigravity ACP checkpoint can take only the new message', async () => {
   const acpSession = await import('@/backend/services/model/adapters/antigravityAcpSession');
   const { toApiMessages } = await import('@/backend/execution/flow/buildNodeContext');
   const conversationId = `resumable-antigravity-${Date.now()}`;
@@ -132,15 +132,16 @@ it('skips redundant wire summarization when a compatible Antigravity ACP checkpo
     historyHash: acpSession.antigravityHistoryHash(previousWire, 0),
   });
   await saved!.release();
-  const compactSpy = jest.spyOn(ModelHandler as unknown as { maybeCompactWire: (...args: unknown[]) => unknown }, 'maybeCompactWire');
+  const contextSpy = jest.spyOn(ModelHandler as unknown as { buildWireContext: (...args: unknown[]) => Promise<unknown> }, 'buildWireContext');
   try {
     const result = await callModel(conversationId, {
       messages: [...previousHistory, { role: 'user', content: 'commit and pr', id: 'u1', timestamp: 3 }],
     });
     expect(result.success).toBe(true);
-    expect(compactSpy).not.toHaveBeenCalled();
+    expect(await contextSpy.mock.results[0].value).toBeNull();
+    expect(createCompletionMock.mock.calls[0][0].messages).toEqual([...previousWire, { role: 'user', content: 'commit and pr' }]);
   } finally {
-    compactSpy.mockRestore();
+    contextSpy.mockRestore();
     const cleanup = await acpSession.openAntigravitySession(conversationId, 'process-node');
     await cleanup?.forget();
     await cleanup?.release();

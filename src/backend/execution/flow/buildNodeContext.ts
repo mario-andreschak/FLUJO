@@ -5,6 +5,7 @@ import { mediaDataUrl, type ModelMediaPart } from '@/shared/types/model/media';
 import { requireFunctionToolCalls, type ModelProviderMetadata } from '@/shared/types/openai';
 import { propertyOf } from '@/shared/utils/records';
 import { latestClock, withClock } from './messageClock';
+import { toolResultModelText } from '@/shared/toolResultModelText';
 
 /** True when this assistant turn is mid-action (made tool calls). */
 function isToolCallTurn(
@@ -461,6 +462,16 @@ function userContentWithMedia(
   return parts;
 }
 
+const toolMessageModelText = new WeakMap<FlujoChatMessage, { saved: string; text: string }>();
+
+function modelTextOfToolMessage(message: FlujoChatMessage, saved: string): string {
+  const cached = toolMessageModelText.get(message);
+  if (cached?.saved === saved) return cached.text;
+  const text = toolResultModelText(saved);
+  toolMessageModelText.set(message, { saved, text });
+  return text;
+}
+
 /**
  * Media reaches a model only through an INPUT channel.
  *
@@ -485,6 +496,7 @@ function userContentWithMedia(
  * call that produced it and the prompt-cache prefix stays stable.
  * When requested, sourceMessageIndexes receives one input index per emitted
  * message, or undefined for an inserted media turn with no canonical message.
+ * Tool messages carry the saved CallToolResult; the model reads its text.
  */
 export function toApiMessages(
   messages: FlujoChatMessage[],
@@ -527,6 +539,7 @@ export function toApiMessages(
       // Tool-produced media (captureToolResult) rides on the tool message but
       // cannot stay there — buffer it until the tool block is over.
       if (media?.length) pendingMedia.push(...media);
+      if (typeof rest.content === 'string') rest.content = modelTextOfToolMessage(message, rest.content);
       push(rest as OpenAI.ChatCompletionMessageParam, sourceIndex);
       continue;
     }
