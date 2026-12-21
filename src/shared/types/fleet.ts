@@ -91,6 +91,11 @@ export interface FleetProblem {
   action?: string;
   /** A page the person can open to fix it (provider console, docs). */
   href?: string;
+  /**
+   * A relay's refusal: the machine the call was for, which the relay has no link with, so it can never pass calls on to
+   * it. The caller then leaves that relay out for that machine for a while.
+   */
+  notLinkedWith?: string;
   at: string;
 }
 
@@ -271,6 +276,11 @@ export interface FleetLinkRecord {
   pairedAt: string;
   lastSeenAt?: string;
   lastRoute?: FleetRoute;
+  /**
+   * Since when no route reached this machine. Set when the activity list said so and cleared with its "can be reached
+   * again" line, so a restart neither repeats the first nor loses the second.
+   */
+  unreachableSince?: string;
   revokedAt?: string;
   managed?: FleetProviderMachineRef;
   /** Names of copied logins this machine is the home of (Codex login roaming). */
@@ -449,6 +459,7 @@ export interface FleetEvent {
     | 'machine.created'
     | 'machine.deleted'
     | 'machine.step'
+    | 'machine.reachable'
     | 'rpc'
     | 'copy'
     | 'swarm'

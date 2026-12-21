@@ -31,7 +31,7 @@ export function pulsesFor(event: FleetEvent, layout: FleetLayout, now: number): 
     if (tether && hasLink(tether)) pulses.push(pulse(tether, false, travels ? PULSE_MS * 0.85 : 0));
     return pulses;
   }
-  if (event.kind !== 'rpc' && event.kind !== 'copy' && event.kind !== 'problem' && event.kind !== 'machine.state') return [];
+  if (!['rpc', 'copy', 'problem', 'machine.state', 'machine.reachable'].includes(event.kind)) return [];
   const to = event.toMachineId;
   const from = event.machineId;
   if (to && to !== center) {

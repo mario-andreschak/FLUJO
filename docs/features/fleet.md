@@ -726,6 +726,7 @@ not on this computer, with how to install it.
 | `errors.ts` | `FleetError`, `fleetProblem`, `problemFrom` | all |
 | `sealing.ts` | `sealFleetSecret`, `openFleetSecret` (machine key, accounts, copied logins) | all |
 | `events.ts` | live fleet events for the page | all |
+| `reachReports.ts` | what the activity list says about reaching a linked machine: away once, back once | #1947 |
 | `identity.ts`, `links.ts`, `invites.ts`, `signing.ts`, `replayFloors.ts`, `scopes.ts`, `client.ts` (`fleetFetch`, `passOn`), `protocol/*`, `earlyAnswer.ts`, `inbox.ts`, `internalAuth.ts`, `overview.ts`, `open.ts` | identity, pairing, signed calls, reverse inbox, scopes, overview, opening another FLUJO | #1883, #1884 |
 | `accounts.ts`, `machines.ts`, `providers/{docker,modal,runpod,fly}.ts`, `power.ts` (plus `machineFiles.ts`, `machineRoutes.ts`, `providers/{types,request,image,index}.ts`) | provider accounts, cloud machines, sleep when idle | #1885, #1886 |
 | `copy.ts`, `receive.ts`, `loginRoaming.ts`, `use.ts` | copying items and logins, using another machine's models and tools | #1887, #1884 |
@@ -840,6 +841,15 @@ tool calls and screens never pass through it, so it keeps scaling to zero.
   when none took the call, their addresses that failed a moment ago, waiting
   for that check. A relay that sleeps when idle and was not heard from within
   its idle minutes is left alone, unless it passed calls on last time.
+- A relay that could not pass a call on to a machine is left out for that
+  machine for a while, so a machine that is away does not cost every relay a
+  call on every read: 1 minute, doubling to 10 minutes. The relay that passed
+  calls on to that machine last time is never left out for this, so the real
+  relay route is asked on every call. A relay that has no link with the machine
+  at all says so in its refusal (`FleetProblem.notLinkedWith`, still
+  `PEER_UNREACHABLE` with the undelivered mark, so older FLUJOs read it as
+  before) and is left out for 10 minutes, doubling to an hour. Every pause ends
+  by itself, and all pauses for a machine end as soon as any route reaches it.
 - An address where another machine answers is skipped for 10 minutes and
   reported once as `ROUTE_MISMATCH` (status 502) on the fleet event stream;
   a learned address that did so is forgotten.
@@ -1086,6 +1096,14 @@ like every other owner write.
   next one.
 - Problems and activity lines name a linked machine the way this machine
   calls it (its name here, else its own name).
+- A machine no route reaches ("cannot be reached right now", or an open line
+  this machine keeps there that cannot connect) is put on the activity list
+  once, and once more as a `machine.reachable` event ("can be reached again")
+  when any route reaches it, however often the page, the open lines or the
+  relays try it in between (#1947). `FleetLinkRecord.unreachableSince` keeps
+  that it is away, so a restart neither repeats the first line nor loses the
+  second; linking the machine again starts afresh. Every other problem with a
+  linked machine is put on the list once until the machine answers again.
 - In multi-user mode a linked machine's loopback call acts as the
   installation's first active admin; without one, or with a damaged accounts
   file, the call is refused with `PEER_REFUSED` saying so.
