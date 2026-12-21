@@ -53,6 +53,7 @@ export default function FleetPage() {
   const [addMode, setAddMode] = useState<AddMachineMode | null>(null);
   const [accountsOpen, setAccountsOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [reachShown, setReachShown] = useState(false);
   const { overview: reported, refresh } = fleet;
 
   const knownIds = useMemo(() => new Set(reported?.machines.map((machine) => machine.machineId) ?? []), [reported]);
@@ -80,8 +81,8 @@ export default function FleetPage() {
   const insets: Insets = useMemo(() => (panelInset ? { ...NO_INSETS, right: PANEL_WIDTH + PANEL_GAP } : NO_INSETS), [panelInset]);
 
   const changed = useCallback(() => { void refresh(); }, [refresh]);
-  const select = useCallback((next: FleetSelection | null) => setSelection(next), []);
-  const onMapSelect = useCallback((node: MapNode | null) => setSelection(node ? selectionOf(node) : null), []);
+  const select = useCallback((next: FleetSelection | null) => { setReachShown(false); setSelection(next); }, []);
+  const onMapSelect = useCallback((node: MapNode | null) => { setReachShown(false); setSelection(node ? selectionOf(node) : null); }, []);
   const joined = (machineId: string) => {
     void refresh();
     setSelection({ kind: 'machine', machineId });
@@ -104,6 +105,7 @@ export default function FleetPage() {
           onNotice={setNotice}
           onRemoved={() => { setSelection(null); changed(); }}
           onFlyInto={() => setFocusMachineId(selectedMachine.machineId)}
+          showReach={reachShown}
         />
       );
     }
@@ -306,6 +308,11 @@ export default function FleetPage() {
         onAccountsChanged={changed}
         onNotice={setNotice}
         onJoined={joined}
+        onOpenReach={() => {
+          if (!overview) return;
+          setReachShown(true);
+          setSelection({ kind: 'machine', machineId: overview.thisMachine.machineId });
+        }}
       />
       <AccountsDialog
         open={accountsOpen}

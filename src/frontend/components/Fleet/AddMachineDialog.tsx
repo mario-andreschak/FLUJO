@@ -29,11 +29,13 @@ export interface AddMachineDialogProps {
   onNotice: (text: string) => void;
   /** A machine joined (by any of the three ways); the page flies to it. */
   onJoined: (machineId: string) => void;
+  /** Shows this FLUJO's own panel with how other FLUJOs reach it. */
+  onOpenReach: () => void;
 }
 
 /** The three ways to add a machine: invite one to this FLUJO, link to another FLUJO, or start one in the cloud. */
 export default function AddMachineDialog({
-  mode, accounts, actions, subscribe, machineName, onModeChange, onClose, onAccountsChanged, onNotice, onJoined,
+  mode, accounts, actions, subscribe, machineName, onModeChange, onClose, onAccountsChanged, onNotice, onJoined, onOpenReach,
 }: AddMachineDialogProps) {
   const { t } = useI18n();
   const phone = useMediaQuery(useTheme().breakpoints.down('sm'));
@@ -44,9 +46,11 @@ export default function AddMachineDialog({
     if (mode !== 'invite') return undefined;
     return subscribe((event) => {
       if (event.kind !== 'machine.linked' || !event.machineId) return;
-      setJoined({ machineId: event.machineId, name: machineName(event.machineId) ?? event.text });
+      setJoined({ machineId: event.machineId, name: '' });
     });
-  }, [mode, subscribe, machineName]);
+  }, [mode, subscribe]);
+
+  const shown = joined && { ...joined, name: machineName(joined.machineId) ?? (joined.name || t('fleet.link.anotherFlujo')) };
 
   const close = () => { setJoined(null); onClose(); };
   const see = () => {
@@ -84,8 +88,8 @@ export default function AddMachineDialog({
         </Tabs>
       )}
       <DialogContent sx={{ pt: '20px !important', pb: 3, minHeight: { sm: 420 } }}>
-        {joined && <Celebration joined={joined} onSee={see} />}
-        {!joined && mode === 'invite' && <InvitePane actions={actions} onNotice={onNotice} />}
+        {shown && <Celebration joined={shown} onSee={see} />}
+        {!joined && mode === 'invite' && <InvitePane actions={actions} onNotice={onNotice} onOpenReach={() => { close(); onOpenReach(); }} />}
         {!joined && mode === 'link' && <LinkPane actions={actions} onLinked={setJoined} />}
         {!joined && mode === 'cloud' && (
           <CloudPane accounts={accounts} actions={actions} subscribe={subscribe} onAccountsChanged={onAccountsChanged} onLinked={setJoined} />

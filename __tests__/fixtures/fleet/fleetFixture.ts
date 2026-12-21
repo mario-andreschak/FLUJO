@@ -18,6 +18,7 @@ import type {
   FleetOverview,
   FleetProblem,
   FleetProviderAccountView,
+  FleetReachView,
   FleetRemoteResources,
   FleetScope,
   FleetSwarmSummary,
@@ -57,6 +58,8 @@ function base64Url(text: string): string {
 
 export const FIXTURE_INVITE_PAYLOAD = { address: 'https://studio.example.test:4200', machineId: IDS.studio, code: 'k7Qm2xPz9vLr' };
 export const FIXTURE_INVITE_LINK = `flujo-fleet:1:${base64Url(JSON.stringify(FIXTURE_INVITE_PAYLOAD))}`;
+/** An invite made while none of the ways in (home network, Tailscale, tunnel) is on: it carries no address. */
+export const FIXTURE_INVITE_LINK_NO_ADDRESS = `flujo-fleet:1:${base64Url(JSON.stringify({ machineId: IDS.studio, code: 'n0Addr3ssYet' }))}`;
 
 export interface FleetFixture {
   overview: FleetOverview;
@@ -71,6 +74,10 @@ export interface FleetFixture {
   /** `POST /api/fleet/machines/[id]/copy` with one refused Antigravity sign-in (answered with 207). */
   copyResult: FleetCopyResult;
   invite: FleetInvite;
+  /** The same invite before this FLUJO has an address. */
+  inviteNoAddress: FleetInvite;
+  /** `GET /api/fleet/reach` with the home network off and nothing else on. */
+  reach: FleetReachView;
   linkPreview: FleetLinkPreview;
   linkAnswer: FleetLinkResult;
   modalProfile: FleetModalProfileOffer;
@@ -336,6 +343,15 @@ export function fleetFixture(now = Date.now()): FleetFixture {
     directory,
     copyResult,
     invite: { code: FIXTURE_INVITE_PAYLOAD.code, inviteLink: FIXTURE_INVITE_LINK, fingerprint: 'cedar lantern quartz river', expiresAt: later(10) },
+    inviteNoAddress: { code: 'n0Addr3ssYet', inviteLink: FIXTURE_INVITE_LINK_NO_ADDRESS, fingerprint: 'cedar lantern quartz river', expiresAt: later(10) },
+    reach: {
+      settings: { network: false, tailscale: false, cloudflare: { enabled: false, mode: 'quick', tokenSaved: false } },
+      listener: { state: 'off', port: 4210, reach: 'loopback' },
+      tailscale: { state: 'off' },
+      cloudflare: { state: 'off', mode: 'quick', buffered: false, restarts: 0 },
+      addresses: [],
+      pendingNotices: 0,
+    },
     linkPreview: { machineId: IDS.office, fingerprint: 'cedar lantern quartz river', name: 'Office desktop', kind: 'desktop', flujoVersion: '3.51.0' },
     linkAnswer: {
       link: {

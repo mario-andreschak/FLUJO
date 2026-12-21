@@ -81,6 +81,9 @@ function errorWords(error: unknown): string {
  * is read from the invite's address and must be that machine's, so the person can compare the four words first.
  * Only the card is read: the invite is not used up and nothing is linked.
  */
+const NO_ADDRESS_ACTION = 'On the other FLUJO, open the invite again and press "Let FLUJOs on my network reach this one" '
+  + '(or set up Tailscale or a tunnel under This FLUJO), then copy the new link. Or make an invite here and paste it there.';
+
 export async function previewInvite(text: string): Promise<FleetLinkPreview> {
   const invite = parseInviteLink(text);
   const me = await getThisMachine();
@@ -88,8 +91,8 @@ export async function previewInvite(text: string): Promise<FleetLinkPreview> {
     throw FleetError.of('SELF_LINK', 'This invite was created on this FLUJO.', { action: 'Paste it into Fleet on the other machine instead.' });
   }
   if (!invite.address) {
-    throw FleetError.of('PEER_UNREACHABLE', 'The invite carries no address this machine can call.', {
-      action: 'Link it anyway and compare the words afterwards, or create the invite on the machine that has a public address.',
+    throw FleetError.of('PEER_UNREACHABLE', 'The invite has no address, so this FLUJO cannot reach the one that made it.', {
+      action: NO_ADDRESS_ACTION,
     });
   }
   let response: Response;
@@ -135,8 +138,8 @@ export async function linkWithInvite(request: FleetLinkRequest & { managed?: Fle
   }
   const address = invite.address ?? request.managed?.url;
   if (!address) {
-    throw FleetError.of('PEER_UNREACHABLE', 'The invite carries no address this machine can call.', {
-      action: 'Create the invite on the machine that has a public address (a cloud FLUJO) and paste it here, or paste this machine\'s invite there.',
+    throw FleetError.of('PEER_UNREACHABLE', 'The invite has no address, so this FLUJO cannot reach the one that made it.', {
+      action: NO_ADDRESS_ACTION,
     });
   }
   const granted = request.scopes === undefined ? [...OWN_DEVICE_SCOPES] : checkScopes(request.scopes, 'Scopes');

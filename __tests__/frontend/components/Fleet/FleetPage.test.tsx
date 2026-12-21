@@ -20,7 +20,9 @@ import { translate, type Translator } from '@/frontend/i18n/core';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import type { FleetEvent } from '@/shared/types/fleet';
 import { LOCALE_STORAGE_KEY } from '@/frontend/i18n/locales';
-import { FIXTURE_INVITE_LINK, IDS, fleetFixture, type FleetFixture } from '../../../fixtures/fleet/fleetFixture';
+import {
+  FIXTURE_INVITE_LINK, FIXTURE_INVITE_LINK_NO_ADDRESS, FIXTURE_INVITE_PAYLOAD, IDS, fleetFixture, type FleetFixture,
+} from '../../../fixtures/fleet/fleetFixture';
 import { createFleetMock, type FleetMock, type FleetMockOptions } from '../../../fixtures/fleet/fleetRoutes';
 
 const t: Translator = (key, values) => translate('en', key, values);
@@ -331,6 +333,60 @@ describe('adding a machine', () => {
     expect(within(dialog).getByRole('group', { name: WORDS })).toHaveTextContent(/cedar.*lantern.*quartz.*river/);
     expect(within(dialog).getByText(/\d+:\d\d/)).toBeInTheDocument();
     expect(writes('/api/fleet/invites')[0].ownerHeader).toBe(true);
+  });
+
+  it('says when an invite has no address, and gives it one by letting FLUJOs on the network reach this one', async () => {
+    showPage({ empty: true, noAddress: true });
+    fireEvent.click(await screen.findByRole('button', { name: t('fleet.empty.inviteTitle') }));
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(within(dialog).getByLabelText(t('fleet.invite.linkLabel'))).toHaveValue(FIXTURE_INVITE_LINK_NO_ADDRESS));
+    expect(within(dialog).getByText(t('fleet.invite.noAddressTitle'))).toBeInTheDocument();
+    expect(within(dialog).queryByText(t('fleet.invite.waiting'))).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: t('fleet.reach.network.label') }));
+    await waitFor(() => expect(within(dialog).getByLabelText(t('fleet.invite.linkLabel'))).toHaveValue(FIXTURE_INVITE_LINK));
+    expect(writes('/api/fleet/reach')).toEqual([expect.objectContaining({ method: 'PATCH', body: { network: true }, ownerHeader: true })]);
+    expect(within(dialog).queryByText(t('fleet.invite.noAddressTitle'))).toBeNull();
+    expect(within(dialog).getByText(t('fleet.invite.waiting'))).toBeInTheDocument();
+    expect(within(dialog).getByText(t('fleet.invite.address', { address: FIXTURE_INVITE_PAYLOAD.address }))).toBeInTheDocument();
+  });
+
+  it('points from an invite without an address to the other ways in on this FLUJO', async () => {
+    showPage({ noAddress: true });
+    await waitFor(() => tree());
+    fireEvent.click(screen.getByRole('button', { name: t('fleet.page.addMachine') }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(await within(dialog).findByRole('button', { name: t('fleet.invite.otherWays') }));
+    const panel = await screen.findByRole('region', { name: t('fleet.panel.machineLabel', { name: 'Studio PC' }) });
+    expect(await within(panel).findByRole('switch', { name: t('fleet.reach.tailscale.label') })).toBeInTheDocument();
+  });
+
+  it('names the machine that joined through an invite, never the activity line', async () => {
+    showPage({ empty: true });
+    fireEvent.click(await screen.findByRole('button', { name: t('fleet.empty.inviteTitle') }));
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(within(dialog).getByLabelText(t('fleet.invite.linkLabel'))).toHaveValue(FIXTURE_INVITE_LINK));
+    FakeEventSource.push({ id: 'joined-1', at: new Date().toISOString(), kind: 'machine.linked', machineId: 'fm_brand_new', text: 'Linked with Garage box' });
+    expect(await within(dialog).findByText(t('fleet.joined.title', { name: t('fleet.link.anotherFlujo') }))).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Linked with/)).toBeNull();
+  });
+
+  it('explains a pasted invite without an address and checks a failed invite again on request', async () => {
+    showPage({ empty: true });
+    fireEvent.click(await screen.findByRole('button', { name: t('fleet.empty.linkTitle') }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText(t('fleet.link.pasteLabel')), { target: { value: FIXTURE_INVITE_LINK_NO_ADDRESS } });
+    expect(await within(dialog).findByText(t('fleet.link.noAddress'))).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: t('fleet.link.linkIt') })).toBeDisabled();
+    expect(writes('/api/fleet/links/preview')).toHaveLength(0);
+
+    mock.failPreviewOnce();
+    fireEvent.change(within(dialog).getByLabelText(t('fleet.link.pasteLabel')), { target: { value: FIXTURE_INVITE_LINK } });
+    const retry = await within(dialog).findByRole('button', { name: t('fleet.problem.retry') });
+    expect(within(dialog).getByRole('button', { name: t('fleet.link.linkIt') })).toBeDisabled();
+    fireEvent.click(retry);
+    expect(await within(dialog).findByRole('group', { name: WORDS })).toHaveTextContent(/cedar.*lantern/);
+    expect(writes('/api/fleet/links/preview')).toHaveLength(2);
+    expect(within(dialog).getByRole('button', { name: t('fleet.link.wordsMatch') })).toBeEnabled();
   });
 
   it('links a pasted invite after showing its four words, then celebrates', async () => {

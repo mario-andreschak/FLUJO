@@ -1,7 +1,8 @@
 // Answers FLUJO's fleet routes from the fixture the way the real routes answer, for page tests (mocked fetch) and
 // the screenshot script (Playwright page.route). Only erasable TypeScript, so plain Node can load it.
 import type {
-  FleetCopyRequest, FleetCreationStep, FleetMachineCreationView, FleetMachineView, FleetOverview, FleetProblem, FleetProvider, FleetUseResult,
+  FleetCopyRequest, FleetCreationStep, FleetMachineCreationView, FleetMachineView, FleetOverview, FleetProblem, FleetProvider, FleetReachView,
+  FleetUseResult,
 } from '@/shared/types/fleet';
 import type { FleetFixture } from './fleetFixture';
 
@@ -27,6 +28,8 @@ export interface FleetMockOptions {
   building?: boolean;
   /** The sleeping Modal worker is waking up. */
   waking?: boolean;
+  /** No way in is on yet: invites carry no address until the home network is switched on (`PATCH /api/fleet/reach`). */
+  noAddress?: boolean;
 }
 
 const CREATION_ORDER: FleetCreationStep[] = ['prepare', 'create', 'boot', 'link', 'copy', 'done'];
@@ -35,6 +38,8 @@ export interface FleetMock {
   calls: FleetMockCall[];
   overview: () => FleetOverview;
   answer: (method: string, url: string, body: unknown, ownerHeader?: boolean) => FleetMockAnswer | null;
+  /** The next invite check answers that the other machine can't be reached (its listener is still starting). */
+  failPreviewOnce: () => void;
 }
 
 const LOCAL_MODELS = [
@@ -65,6 +70,14 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
     overview = { ...overview, machines: overview.machines.map((entry) => (entry.state === 'sleeping' ? { ...entry, state: 'waking' } : entry)) };
   }
   let overviewReads = 0;
+  let previewFailures = 0;
+  const networkOn = (view: FleetReachView): FleetReachView => ({
+    ...view,
+    settings: { ...view.settings, network: true },
+    listener: { state: 'on', port: 4210, reach: 'network' },
+    addresses: [{ address: 'http://192.168.1.20:4210', kind: 'network', source: 'network' }],
+  });
+  let reach: FleetReachView = options.noAddress ? fixture.reach : networkOn(fixture.reach);
   const allMachines = (): FleetMachineView[] => [overview.thisMachine, ...overview.machines];
   const machine = (id: string) => allMachines().find((entry) => entry.machineId === id) ?? null;
   let creations: FleetMachineCreationView[] = options.building ? [fixture.building] : [];
@@ -104,7 +117,12 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
       }
       return { status: 200, body: overview };
     }
-    if (path === '/api/fleet/invites' && method === 'POST') return { status: 201, body: fixture.invite };
+    if (path === '/api/fleet/invites' && method === 'POST') return { status: 201, body: reach.addresses.length ? fixture.invite : fixture.inviteNoAddress };
+    if (path === '/api/fleet/reach' && method === 'GET') return { status: 200, body: reach };
+    if (path === '/api/fleet/reach' && method === 'PATCH') {
+      if (record.network === true) reach = networkOn(reach);
+      return { status: 200, body: reach };
+    }
     if (path === '/api/fleet/directory' && method === 'GET') return { status: 200, body: { machines: fixture.directory } };
     if (path === '/api/fleet/this' && method === 'PATCH') {
       const name = typeof record.name === 'string' ? record.name : overview.thisMachine.name;
@@ -112,6 +130,10 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
       return { status: 200, body: { card: { ...fixture.linkAnswer.link.card, machineId: overview.thisMachine.machineId, name }, signature: 'sig', fingerprint: overview.thisMachine.fingerprint } };
     }
     if (path === '/api/fleet/links/preview' && method === 'POST') {
+      if (previewFailures > 0) {
+        previewFailures -= 1;
+        return fleetFailure(502, { code: 'PEER_UNREACHABLE', message: 'The other machine cannot be reached at the address in the invite.', detail: 'connect ECONNREFUSED', at: now() });
+      }
       return options.noPreview ? { status: 404, body: '<!DOCTYPE html><title>404</title>' } : { status: 200, body: fixture.linkPreview };
     }
     if (path === '/api/fleet/links' && method === 'POST') {
@@ -240,5 +262,5 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
     return { status: 404, body: { error: `No fixture for ${method} ${path}` } };
   };
 
-  return { calls, overview: () => overview, answer };
+  return { calls, overview: () => overview, answer, failPreviewOnce: () => { previewFailures += 1; } };
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Box, Button, Chip, Divider, IconButton, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
 import AddLinkRounded from '@mui/icons-material/AddLinkRounded';
@@ -45,6 +45,8 @@ export interface MachinePanelProps {
   onFlyInto: () => void;
   /** Opens a URL from the machine's own window, after the button press that asked for it. */
   openWindow?: OpenWindow;
+  /** Brings "How other FLUJOs reach this one" into view (this FLUJO only). */
+  showReach?: boolean;
 }
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
@@ -63,7 +65,9 @@ function scopeText(scopes: FleetScope[], t: ReturnType<typeof useI18n>['t']): st
 }
 
 /** The selected machine: what it is, how it is reached, what it costs, its problem, and every control it offers. */
-export default function MachinePanel({ machine, actions, onClose, onChanged, onNotice, onRemoved, onFlyInto, openWindow = defaultOpenWindow }: MachinePanelProps) {
+export default function MachinePanel({
+  machine, actions, onClose, onChanged, onNotice, onRemoved, onFlyInto, openWindow = defaultOpenWindow, showReach = false,
+}: MachinePanelProps) {
   const { t, localeInfo, formatNumber } = useI18n();
   const theme = useTheme();
   const [problem, setProblem] = useState<FleetProblem | null>(null);
@@ -72,6 +76,11 @@ export default function MachinePanel({ machine, actions, onClose, onChanged, onN
   const money = (amount: number) => formatNumber(amount, { style: 'currency', currency: 'USD', maximumFractionDigits: amount < 1 ? 3 : 2 });
   const control = (name: FleetMachineControl) => machine.controls?.[name];
   const key = (name: string) => `${machine.machineId}:${name}`;
+  const reachRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (showReach) reachRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+  }, [showReach]);
 
   const act = async (name: string, action: FleetMachineAction, done: string) => {
     setProblem(null);
@@ -175,7 +184,7 @@ export default function MachinePanel({ machine, actions, onClose, onChanged, onN
                   label={t('fleet.panel.newName')}
                   value={renaming}
                   onChange={(event) => setRenaming(event.target.value)}
-                  slotProps={{ htmlInput: { maxLength: 80 } }}
+                  slotProps={{ htmlInput: { maxLength: 64 } }}
                   sx={{ flex: 1 }}
                 />
                 <Button type="submit" size="small" variant="contained" disabled={actions.isPending(key('rename'))}>{t('fleet.common.save')}</Button>
@@ -270,7 +279,7 @@ export default function MachinePanel({ machine, actions, onClose, onChanged, onN
             </Box>
           )}
 
-          {machine.isThis && <ReachSettings />}
+          {machine.isThis && <Box ref={reachRef}><ReachSettings /></Box>}
 
           {!machine.isThis && (
             <Box>

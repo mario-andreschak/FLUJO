@@ -24,6 +24,10 @@ export const FLEET_API = {
   accountCheck: (accountId: string) => `/api/fleet/accounts/${id(accountId)}/check`,
   modalProfile: '/api/fleet/accounts/modal-profile',
   directory: '/api/fleet/directory',
+  /** How other FLUJOs reach this one: `GET` reads it, `PATCH FleetReachPatch` changes it. */
+  reach: '/api/fleet/reach',
+  /** `POST FleetTeamStartRequest` starts a team on another machine. */
+  machineTeams: (machineId: string) => `/api/fleet/machines/${id(machineId)}/teams`,
   /** A team in a chat on this machine (in another workspace when given). */
   team: (teamId: string, workspace?: string) => `/api/ultrateam/${id(teamId)}${workspace ? `?workspace=${id(workspace)}` : ''}`,
   /** A team in a chat on another machine: `PATCH { action }` pauses, resumes or stops it there. */
