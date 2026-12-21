@@ -909,7 +909,9 @@ default one.
   pass it on (`LOGIN_NOT_COPYABLE`, "copy the Codex login from <home>
   instead"), so it never becomes a second home that stops taking its home's
   refreshed logins. Once its home is unlinked, it may copy the login and
-  becomes its home.
+  becomes its home. This is decided once, before the copy: after a copy was
+  delivered, the machine that sent it is always the login's home and keeps
+  the receiver in its list of copies, the same as the receiver records it.
 - **Claude**: `login` item `claude:<modelId>` copies a model whose key is a
   `claude setup-token`, with the notice that it is the person's own
   subscription and only travels between their own machines.
