@@ -85,6 +85,9 @@ export interface EventStreamHandlers {
   onReset?: (control: ExecutionStreamControl) => void;
   onOpen?: () => void;
   onError?: (err: Event) => void;
+  /** The browser gave up and will not reconnect (for example a refused
+   * reconnect). Recover from a snapshot like after a reset. */
+  onClosed?: () => void;
 }
 
 export interface EventReplayOptions {
@@ -800,9 +803,9 @@ class ChatService {
       }
     };
     es.onerror = (err) => {
-      // EventSource auto-reconnects; nothing to do unless the caller wants it.
       log.debug('SSE stream error (browser will retry if still open)');
       handlers.onError?.(err);
+      if (es.readyState === es.CLOSED) handlers.onClosed?.();
     };
     return es;
   }
