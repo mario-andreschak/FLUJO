@@ -131,11 +131,17 @@ function listen(server: http.Server, port: number, host: string): Promise<number
   });
 }
 
+/**
+ * Hands the call to this FLUJO. A pulled answer is handed out as raw pieces that the caller puts back together, so it
+ * is asked for uncompressed: the caller's fetch never sees the compression to undo it.
+ */
 function forward(request: http.IncomingMessage, response: http.ServerResponse, url: URL, origin: string, pulls: PullSessions, pulled: boolean): void {
   const target = new URL(`${url.pathname}${url.search}`, origin);
+  const headers = forwardedRequestHeaders(request.headers, target.host);
+  if (pulled) headers['accept-encoding'] = 'identity';
   const upstream = http.request(target, {
     method: request.method,
-    headers: forwardedRequestHeaders(request.headers, target.host),
+    headers,
     timeout: UPSTREAM_REQUEST_MS,
   });
   let pullId: string | undefined;

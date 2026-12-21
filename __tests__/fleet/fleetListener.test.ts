@@ -1,5 +1,6 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { gzipSync } from 'node:zlib';
 import { networkAddresses, startProtocolListener, type ProtocolListener } from '@/backend/services/fleet/listener';
 import { PULL_HEADER, PullSessions, pullingFetch } from '@/backend/services/fleet/pull';
 import { PROBLEM_MARK, RPC_MARK } from '@/backend/services/fleet/wire';
@@ -25,8 +26,14 @@ beforeAll(async () => {
       seen.push({ path: request.url ?? '', headers: request.headers, body });
       const url = new URL(request.url ?? '/', 'http://origin');
       if (url.pathname === '/api/fleet/protocol/card') {
+        const card = JSON.stringify({ card: { name: 'origin' }, challenge: url.searchParams.get('challenge') });
+        if (/gzip/.test(String(request.headers['accept-encoding']))) {
+          response.writeHead(200, { 'content-type': 'application/json', 'content-encoding': 'gzip' });
+          response.end(gzipSync(card));
+          return;
+        }
         response.writeHead(200, { 'content-type': 'application/json' });
-        response.end(JSON.stringify({ card: { name: 'origin' }, challenge: url.searchParams.get('challenge') }));
+        response.end(card);
         return;
       }
       if (url.pathname === '/api/fleet/protocol/rpc') {
@@ -155,6 +162,13 @@ describe('reading streams through a tunnel that holds every answer', () => {
     for (let next = await reader.read(); !next.done; next = await reader.read()) rest += next.value;
     expect(rest).toBe('data: second\n\n');
     expect(seen.find(call => call.path === '/api/fleet/protocol/rpc')?.headers[PULL_HEADER]).toBeUndefined();
+  });
+
+  it('reads an answer this FLUJO would compress (Next.js compresses when asked) as plain text', async () => {
+    const fetcher = pullingFetch(buffering);
+    const response = await fetcher('https://quick-tunnel.trycloudflare.com/api/fleet/protocol/card?challenge=abc', { headers: { 'accept-encoding': 'gzip' } });
+    expect(await response.json()).toEqual({ card: { name: 'origin' }, challenge: 'abc' });
+    expect(seen.find(call => call.path.startsWith('/api/fleet/protocol/card?challenge=abc'))?.headers['accept-encoding']).toBe('identity');
   });
 
   it('stops the answer on this FLUJO when the caller stops reading', async () => {

@@ -544,6 +544,9 @@ reads answers through a `*.trycloudflare.com` address in pieces (`pull.ts`):
   read confirms it by its offset, so a repeated read is safe; `&cancel=1` stops
   the answer, and answers nobody read for a minute are stopped. The listener
   holds at most 8 MB per answer and pauses this FLUJO's answer beyond that.
+- A pulled answer is asked from this FLUJO uncompressed (`accept-encoding:
+  identity`): Cloudflare asks for gzip on every call and Next.js would
+  compress, but the caller puts the pieces back together as raw bytes.
 - Chat streams, the open line and team turns arrive while they are produced,
   a poll later. The page says so and recommends a named tunnel for everyday
   use; named tunnels and every other route stream directly.
