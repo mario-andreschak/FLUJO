@@ -15,12 +15,12 @@ export interface ProgramResult {
   startError?: string;
 }
 
-export type ProgramRunner = (program: string, args: readonly string[], options: { timeoutMs: number }) => Promise<ProgramResult>;
+export type ProgramRunner = (program: string, args: readonly string[], options: { timeoutMs: number; env?: NodeJS.ProcessEnv }) => Promise<ProgramResult>;
 
 const MAX_OUTPUT = 1024 * 1024;
 const AFTER_KILL_MS = 5_000;
 
-export const runProgram: ProgramRunner = (program, args, { timeoutMs }) => new Promise<ProgramResult>(resolve => {
+export const runProgram: ProgramRunner = (program, args, { timeoutMs, env }) => new Promise<ProgramResult>(resolve => {
   let stdout = '';
   let stderr = '';
   let timedOut = false;
@@ -34,7 +34,7 @@ export const runProgram: ProgramRunner = (program, args, { timeoutMs }) => new P
   };
   let child: ReturnType<typeof spawn>;
   try {
-    child = spawn(program, [...args], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    child = spawn(program, [...args], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...(env ? { env } : {}) });
   } catch (error) {
     resolve({ code: null, stdout, stderr, timedOut, startError: error instanceof Error ? error.message : String(error) });
     return;

@@ -95,17 +95,23 @@ export interface ProtocolListener {
   close(): Promise<void>;
 }
 
-async function portIsFree(port: number, host: string): Promise<boolean> {
-  return new Promise(resolve => {
-    const probe = net.createServer();
-    probe.once('error', () => resolve(false));
-    probe.listen({ port, host, exclusive: true }, () => probe.close(() => resolve(true)));
-  });
-}
+const PROBE_MS = 1_000;
 
-/** Whether nothing listens on `port` on this computer, on loopback and on every address. */
-async function freeEverywhere(port: number): Promise<boolean> {
-  return (await portIsFree(port, '127.0.0.1')) && (await portIsFree(port, '0.0.0.0'));
+/**
+ * Whether another program already answers on 127.0.0.1:`port` (on loopback or on every address). Binding next to it
+ * could take its loopback calls on some systems, so such a port is skipped. Connecting asks no firewall question.
+ */
+function somethingListens(port: number): Promise<boolean> {
+  return new Promise(resolve => {
+    const socket = net.connect({ port, host: '127.0.0.1' });
+    const done = (answer: boolean) => {
+      socket.destroy();
+      resolve(answer);
+    };
+    socket.setTimeout(PROBE_MS, () => done(false));
+    socket.once('connect', () => done(true));
+    socket.once('error', () => done(false));
+  });
 }
 
 function listen(server: http.Server, port: number, host: string): Promise<number> {
@@ -224,7 +230,7 @@ export async function startProtocolListener(options: ProtocolListenerOptions): P
   sweep.unref?.();
   let port = 0;
   for (const candidate of options.ports) {
-    if (!(await freeEverywhere(candidate))) continue;
+    if (await somethingListens(candidate)) continue;
     try {
       port = await listen(server, candidate, options.host);
       break;

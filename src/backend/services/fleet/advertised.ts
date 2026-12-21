@@ -1,17 +1,18 @@
 import type { FleetReachAddressView } from '@/shared/types/fleet';
 import { byAddressKind, fleetAddressKind } from './addressKinds';
+import { installState } from './store';
 
 /**
  * Addresses this machine offers on its card besides FLUJO_FLEET_PUBLIC_URL: the home-network listener, Tailscale,
- * a Cloudflare tunnel and the address the machine that manages this one told it. Kept on `globalThis`, because the
- * runtime that finds them and the routes that sign the card are separate module copies in Next.js.
+ * a Cloudflare tunnel and the address the machine that manages this one told it. Kept in the install's shared state
+ * (on `globalThis`), because the runtime that finds them and the routes that sign the card are separate module
+ * copies in Next.js.
  */
 
 type Source = FleetReachAddressView['source'];
 
-interface AdvertisedGlobals { bySource: Map<Source, string[]>; listeners: Set<() => void> }
-const globals = globalThis as typeof globalThis & { __flujoFleetAdvertised?: AdvertisedGlobals };
-const shared = (): AdvertisedGlobals => (globals.__flujoFleetAdvertised ??= { bySource: new Map(), listeners: new Set() });
+interface AdvertisedState { bySource: Map<Source, string[]>; listeners: Set<() => void> }
+const shared = (): AdvertisedState => installState<AdvertisedState>('advertised', () => ({ bySource: new Map(), listeners: new Set() }));
 
 /** Replaces the addresses one source offers; listeners hear about it only when something changed. */
 export function setAdvertisedAddresses(source: Source, addresses: readonly string[]): void {

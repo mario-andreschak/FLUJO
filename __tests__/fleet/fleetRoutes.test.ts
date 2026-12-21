@@ -1,0 +1,336 @@
+jest.mock('@/utils/paths', () => ({
+  ...jest.requireActual('@/utils/paths'),
+  getDataDir: () => jest.requireActual('./fleetMachines').currentDataDir(),
+}));
+
+import { randomBytes } from 'node:crypto';
+import { acceptPeerCard, acceptToldAddress, reachCardAnswer, sendAddressNotices, setNoticeTransportForTests } from '@/backend/services/fleet/addressNotices';
+import { setAdvertisedAddresses } from '@/backend/services/fleet/advertised';
+import { challengedCard, checkChallengeAnswer } from '@/backend/services/fleet/challenge';
+import { fleetJson, setFleetTransportForTests } from '@/backend/services/fleet/client';
+import { FleetError } from '@/backend/services/fleet/errors';
+import { recentFleetEvents } from '@/backend/services/fleet/events';
+import { getThisMachine } from '@/backend/services/fleet/identity';
+import { readFleetPrincipal } from '@/backend/services/fleet/internalAuth';
+import { createInvite, getLink, linkWithInvite, setPairingTransportForTests, updateLink } from '@/backend/services/fleet/links';
+import { forgetVerifiedLocalOrigin } from '@/backend/services/fleet/localOrigin';
+import { handleCard, handlePair, handleRpc } from '@/backend/services/fleet/protocol';
+import { readReach } from '@/backend/services/fleet/reachStore';
+import { carriesSecrets, forgetRouteChecks, routeViews } from '@/backend/services/fleet/routes';
+import { forgetFleetNonces } from '@/backend/services/fleet/signing';
+import { fleetSavesSettled } from '@/backend/services/fleet/store';
+import { CARD_PATH, PAIR_PATH, RPC_PATH } from '@/backend/services/fleet/wire';
+import { makeMachine, removeMachines, requestOf, SEAL_SECRET, type TestMachine } from './fleetMachines';
+
+const LOOPBACK = 'http://127.0.0.1:4998';
+const ADDRESS = {
+  a: 'https://a.fleet.test',
+  b: 'https://b.fleet.test',
+  c: 'https://c.fleet.test',
+  bFast: 'https://b-fast.fleet.test',
+  bSlow: 'https://b-slow.fleet.test',
+  bMoved: 'https://b-moved.fleet.test',
+  bProvider: 'https://b-provider.fleet.test',
+  bLan: 'http://192.168.50.7:4210',
+  wrong: 'https://wrong.fleet.test',
+};
+
+let a: TestMachine, b: TestMachine, c: TestMachine;
+let ids: Record<'a' | 'b' | 'c', string>;
+const byOrigin = new Map<string, TestMachine>();
+const offline = new Set<string>();
+const slow = new Map<string, number>();
+const checks = new Map<string, number>();
+const rpcs: string[] = [];
+const notices: Array<{ from: string; to: string; path: string }> = [];
+let refuseNoticesOn: string | null = null;
+
+function notFound(origin: string): never {
+  throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(`getaddrinfo ENOTFOUND ${origin}`), { code: 'ENOTFOUND' }) });
+}
+
+const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+async function protocolRoute(request: Request): Promise<Response> {
+  const url = new URL(request.url);
+  switch (url.pathname) {
+    case CARD_PATH:
+      if (url.searchParams.has('challenge')) checks.set(url.origin, (checks.get(url.origin) ?? 0) + 1);
+      return handleCard(request);
+    case PAIR_PATH: return handlePair(request);
+    case RPC_PATH:
+      rpcs.push(url.origin);
+      return handleRpc(request);
+    default: return new Response('<html>not FLUJO</html>', { status: 404 });
+  }
+}
+
+function problemAnswer(error: unknown): Response {
+  const problem = error instanceof FleetError ? error.problem : { code: 'INTERNAL', message: String(error), at: new Date().toISOString() };
+  return Response.json({ error: problem.message, problem }, { status: error instanceof FleetError ? 400 : 500 });
+}
+
+/** This FLUJO's own routes, reached over loopback by the dispatcher of whichever machine runs the call. */
+async function ownRoutes(incoming: Request): Promise<Response> {
+  const url = new URL(incoming.url);
+  const headers = new Headers(incoming.headers);
+  headers.set('host', url.host);
+  const body = incoming.method === 'GET' || incoming.method === 'HEAD' ? undefined : await incoming.text();
+  const request = new Request(incoming.url, { method: incoming.method, headers, body });
+  if (url.pathname === CARD_PATH) return handleCard(request);
+  const me = (await getThisMachine()).card.machineId;
+  const principal = await readFleetPrincipal(request);
+  try {
+    if (url.pathname === '/v1/models') return Response.json({ machine: me, from: principal?.peerId });
+    if (url.pathname === '/api/fleet/receive') return Response.json({ stored: true });
+    if (url.pathname === '/api/fleet/reach/card' && request.method === 'GET') return Response.json(await reachCardAnswer(url.searchParams.get('machineId')));
+    if (url.pathname === '/api/fleet/reach/card') {
+      notices.push({ from: principal?.peerId ?? '', to: me, path: url.pathname });
+      if (refuseNoticesOn === me) return Response.json({ error: 'no such route' }, { status: 404 });
+      return Response.json(await acceptPeerCard(principal, JSON.parse(body ?? '{}') as Record<string, unknown>));
+    }
+    if (url.pathname === '/api/fleet/reach/address') {
+      notices.push({ from: principal?.peerId ?? '', to: me, path: url.pathname });
+      return Response.json(await acceptToldAddress(principal, JSON.parse(body ?? '{}') as Record<string, unknown>));
+    }
+  } catch (error) {
+    return problemAnswer(error);
+  }
+  return Response.json({ error: 'no such route' }, { status: 404 });
+}
+
+const route = (async (input: string | URL | Request, init?: RequestInit) => {
+  const request = requestOf(input as string, init);
+  const origin = new URL(request.url).origin;
+  if (origin === LOOPBACK) return ownRoutes(request);
+  const target = byOrigin.get(origin);
+  if (!target || offline.has(origin)) notFound(origin);
+  const delay = slow.get(origin);
+  if (delay) await wait(delay);
+  return target.run(() => protocolRoute(request));
+}) as typeof fetch;
+
+async function pair(holder: TestMachine, joiner: TestMachine, address: string): Promise<void> {
+  const invite = await holder.run(() => createInvite({ address }));
+  await joiner.run(() => linkWithInvite({ invite: invite.inviteLink }));
+}
+
+async function codeOf(work: Promise<unknown>): Promise<string> {
+  try {
+    await work;
+  } catch (error) {
+    if (error instanceof FleetError) return error.problem.code;
+    throw error;
+  }
+  return 'OK';
+}
+
+function reset(): void {
+  checks.clear();
+  rpcs.length = 0;
+  notices.length = 0;
+  offline.clear();
+  slow.clear();
+  for (const machine of [a, b, c]) machine.run(() => forgetRouteChecks());
+}
+
+/** Points the link `on` keeps for `to` at exactly these addresses. */
+async function addresses(on: TestMachine, to: string, first: string | undefined, learned: string[] = []): Promise<void> {
+  await on.run(() => updateLink(to, link => ({ ...link, address: first, learnedAddresses: learned, card: { ...link.card, addresses: [] } })));
+}
+
+beforeAll(async () => {
+  process.env.FLUJO_FLEET_SEAL_SECRET = SEAL_SECRET;
+  process.env.__NEXT_PRIVATE_ORIGIN = LOOPBACK;
+  [a, b, c] = await Promise.all([makeMachine('a'), makeMachine('b'), makeMachine('c')]);
+  for (const [origin, machine] of [
+    [ADDRESS.a, a], [ADDRESS.b, b], [ADDRESS.c, c], [ADDRESS.bFast, b], [ADDRESS.bSlow, b], [ADDRESS.bMoved, b],
+    [ADDRESS.bProvider, b], [ADDRESS.bLan, b], [ADDRESS.wrong, c],
+  ] as const) byOrigin.set(origin, machine);
+  ids = {
+    a: (await a.run(getThisMachine)).card.machineId,
+    b: (await b.run(getThisMachine)).card.machineId,
+    c: (await c.run(getThisMachine)).card.machineId,
+  };
+  setFleetTransportForTests(route);
+  setPairingTransportForTests(route);
+  setNoticeTransportForTests(route);
+  jest.spyOn(globalThis, 'fetch').mockImplementation(route);
+  await pair(b, a, ADDRESS.b);
+  await pair(c, a, ADDRESS.c);
+  await pair(b, c, ADDRESS.b);
+});
+
+afterAll(async () => {
+  setFleetTransportForTests(undefined);
+  setPairingTransportForTests(undefined);
+  setNoticeTransportForTests(undefined);
+  jest.restoreAllMocks();
+  forgetVerifiedLocalOrigin();
+  delete process.env.FLUJO_FLEET_SEAL_SECRET;
+  delete process.env.__NEXT_PRIVATE_ORIGIN;
+  await fleetSavesSettled();
+  await removeMachines();
+});
+
+beforeEach(() => {
+  forgetFleetNonces();
+  reset();
+});
+
+describe('address check', () => {
+  it('signs the nonce and the address the caller used with the machine key', async () => {
+    const nonce = randomBytes(18).toString('base64url');
+    const answer = await b.run(() => challengedCard(new URL(`${ADDRESS.b}${CARD_PATH}?challenge=${nonce}&address=${encodeURIComponent(ADDRESS.b)}`)));
+    const expected = { machineId: ids.b, publicKey: answer.card.publicKey };
+    expect(answer.challenge).toMatchObject({ nonce, address: ADDRESS.b });
+    expect(checkChallengeAnswer(answer, expected, nonce, ADDRESS.b)).toMatchObject({ ok: true });
+    expect(checkChallengeAnswer(answer, expected, nonce, ADDRESS.bFast)).toMatchObject({ ok: false, reason: 'no-proof' });
+    expect(checkChallengeAnswer(answer, expected, randomBytes(18).toString('base64url'), ADDRESS.b)).toMatchObject({ ok: false, reason: 'no-proof' });
+    const other = await c.run(getThisMachine);
+    expect(checkChallengeAnswer(answer, { machineId: ids.c, publicKey: other.card.publicKey }, nonce, ADDRESS.b)).toMatchObject({ ok: false, reason: 'other-machine' });
+    expect(checkChallengeAnswer({ error: 'nope' }, expected, nonce, ADDRESS.b)).toMatchObject({ ok: false, reason: 'not-a-card' });
+  });
+
+  it('answers the plain card when the challenge or the address is not usable', async () => {
+    const short = await b.run(() => challengedCard(new URL(`${ADDRESS.b}${CARD_PATH}?challenge=short&address=${encodeURIComponent(ADDRESS.b)}`)));
+    expect(short.challenge).toBeUndefined();
+    const plainHttp = await b.run(() => challengedCard(new URL(`${ADDRESS.b}${CARD_PATH}?challenge=${'x'.repeat(20)}&address=${encodeURIComponent('http://example.com')}`)));
+    expect(plainHttp.challenge).toBeUndefined();
+    const lan = await b.run(() => challengedCard(new URL(`${ADDRESS.bLan}${CARD_PATH}?challenge=${'x'.repeat(20)}&address=${encodeURIComponent(ADDRESS.bLan)}`)));
+    expect(lan.challenge?.address).toBe(ADDRESS.bLan);
+  });
+});
+
+describe('route choice', () => {
+  it('checks an address once before the first signed call and reuses it', async () => {
+    await addresses(a, ids.b, ADDRESS.b);
+    for (let call = 0; call < 3; call += 1) {
+      expect(await a.run(() => fleetJson<{ machine: string }>(ids.b, '/v1/models'))).toMatchObject({ machine: ids.b, from: ids.a });
+    }
+    expect(checks.get(ADDRESS.b)).toBe(1);
+    expect(rpcs).toEqual([ADDRESS.b, ADDRESS.b, ADDRESS.b]);
+    const link = await a.run(() => getLink(ids.b));
+    expect(a.run(() => routeViews(link!))[0]).toMatchObject({ address: ADDRESS.b, state: 'verified', kind: 'public' });
+  });
+
+  it('skips an address where another machine answers and says ROUTE_MISMATCH', async () => {
+    await addresses(a, ids.b, ADDRESS.wrong, [ADDRESS.b]);
+    expect(await a.run(() => fleetJson<{ machine: string }>(ids.b, '/v1/models'))).toMatchObject({ machine: ids.b });
+    expect(rpcs).toEqual([ADDRESS.b]);
+    const mismatch = a.run(() => recentFleetEvents()).find(event => event.problem?.code === 'ROUTE_MISMATCH' && event.machineId === ids.b);
+    expect(mismatch?.problem?.detail).toContain(ids.c);
+    await a.run(() => fleetJson(ids.b, '/v1/models'));
+    expect(checks.get(ADDRESS.wrong)).toBe(1);
+    const link = await a.run(() => getLink(ids.b));
+    expect(a.run(() => routeViews(link!)).find(view => view.address === ADDRESS.wrong)).toMatchObject({ state: 'mismatch' });
+  });
+
+  it('uses the fastest checked address first and falls back to the next one', async () => {
+    slow.set(ADDRESS.bSlow, 150);
+    await addresses(a, ids.b, ADDRESS.bSlow, [ADDRESS.bFast]);
+    await a.run(() => fleetJson(ids.b, '/v1/models'));
+    expect(rpcs).toEqual([ADDRESS.bFast]);
+    await new Promise(resolve => setTimeout(resolve, 200));
+    await a.run(() => fleetJson(ids.b, '/v1/models'));
+    expect(rpcs).toEqual([ADDRESS.bFast, ADDRESS.bFast]);
+    expect(checks.get(ADDRESS.bSlow)).toBe(1);
+    offline.add(ADDRESS.bFast);
+    expect(await a.run(() => fleetJson<{ machine: string }>(ids.b, '/v1/models'))).toMatchObject({ machine: ids.b });
+    expect(rpcs.at(-1)).toBe(ADDRESS.bSlow);
+  });
+
+  it('keeps keys and logins off home-network addresses, which are not encrypted', async () => {
+    await addresses(a, ids.b, ADDRESS.bLan);
+    expect(await a.run(() => fleetJson<{ machine: string }>(ids.b, '/v1/models'))).toMatchObject({ machine: ids.b });
+    expect(rpcs).toEqual([ADDRESS.bLan]);
+    await a.run(() => fleetJson(ids.b, '/api/fleet/receive', { method: 'POST', body: '{}', timeoutMs: 3000 })).catch(() => undefined);
+    expect(rpcs.filter(origin => origin === ADDRESS.bLan)).toHaveLength(1);
+    expect(carriesSecrets({ method: 'POST', path: '/api/fleet/receive' })).toBe(true);
+    expect(carriesSecrets({ method: 'GET', path: '/api/env' })).toBe(true);
+    expect(carriesSecrets({ method: 'GET', path: '/some/ui/page' })).toBe(true);
+    expect(carriesSecrets({ method: 'POST', path: '/v1/chat/completions' })).toBe(false);
+  });
+
+  it('asks the other linked machines where a machine went when no known address answers', async () => {
+    await addresses(a, ids.b, ADDRESS.b);
+    await addresses(c, ids.b, ADDRESS.b, [ADDRESS.bMoved]);
+    offline.add(ADDRESS.b);
+    expect(await a.run(() => fleetJson<{ machine: string }>(ids.b, '/v1/models'))).toMatchObject({ machine: ids.b });
+    expect(rpcs.at(-1)).toBe(ADDRESS.bMoved);
+    expect((await a.run(() => getLink(ids.b)))?.learnedAddresses).toEqual([ADDRESS.bMoved]);
+  });
+});
+
+describe('telling linked machines about new addresses', () => {
+  it('sends the new signed card once to every linked machine, which keeps it', async () => {
+    await addresses(b, ids.a, ADDRESS.a);
+    await addresses(b, ids.c, ADDRESS.c);
+    await addresses(a, ids.b, ADDRESS.b);
+    const tunnel = 'https://b-tunnel.trycloudflare.com';
+    b.run(() => setAdvertisedAddresses('cloudflare', [tunnel]));
+    try {
+      await b.run(() => sendAddressNotices());
+      expect(notices.filter(entry => entry.from === ids.b).map(entry => entry.to).sort()).toEqual([ids.a, ids.c].sort());
+      expect((await a.run(() => getLink(ids.b)))?.card.addresses).toContain(tunnel);
+      expect((await c.run(() => getLink(ids.b)))?.card.addresses).toContain(tunnel);
+      notices.length = 0;
+      await b.run(() => sendAddressNotices());
+      expect(notices).toEqual([]);
+      const delivered = (await b.run(readReach)).delivered ?? {};
+      expect(Object.keys(delivered).sort()).toEqual([ids.a, ids.c].sort());
+    } finally {
+      b.run(() => setAdvertisedAddresses('cloudflare', []));
+    }
+  });
+
+  it('takes only the calling machine\'s own card with the linked key', async () => {
+    const signedB = await b.run(getThisMachine);
+    const signedC = await c.run(getThisMachine);
+    expect(await codeOf(a.run(() => acceptPeerCard({ peerId: ids.c, scopes: ['read'] }, signedB as unknown as Record<string, unknown>)))).toBe('SIGNATURE_REJECTED');
+    expect(await codeOf(a.run(() => acceptPeerCard(null, signedB as unknown as Record<string, unknown>)))).toBe('SCOPE_DENIED');
+    expect(await codeOf(a.run(() => acceptPeerCard({ peerId: ids.b, scopes: ['read'] }, { ...signedB, signature: signedC.signature } as unknown as Record<string, unknown>)))).toBe('SIGNATURE_REJECTED');
+    expect(await a.run(() => acceptPeerCard({ peerId: ids.b, scopes: ['read'] }, signedB as unknown as Record<string, unknown>))).toEqual({ updated: expect.any(Boolean) });
+  });
+
+  it('stops telling a machine that cannot take the notice until the next change', async () => {
+    await addresses(b, ids.a, ADDRESS.a);
+    await addresses(b, ids.c, ADDRESS.c);
+    refuseNoticesOn = ids.a;
+    b.run(() => setAdvertisedAddresses('cloudflare', ['https://b-second.trycloudflare.com']));
+    try {
+      await b.run(() => sendAddressNotices());
+      expect(notices.filter(entry => entry.to === ids.a)).toHaveLength(1);
+      notices.length = 0;
+      await b.run(() => sendAddressNotices());
+      expect(notices).toEqual([]);
+    } finally {
+      refuseNoticesOn = null;
+      b.run(() => setAdvertisedAddresses('cloudflare', []));
+    }
+  });
+
+  it('tells a cloud machine its provider address, which it checks before offering it', async () => {
+    await addresses(a, ids.b, ADDRESS.b);
+    await a.run(() => updateLink(ids.b, link => ({
+      ...link,
+      managed: {
+        provider: 'modal', accountId: 'acc', providerMachineId: 'sb-1', resources: {}, size: { cpus: 1, memoryGb: 1, diskGb: 1 },
+        power: 'always-on', idleMinutes: 30, url: ADDRESS.bProvider, image: 'flujo', createdAt: new Date().toISOString(),
+      },
+    })));
+    try {
+      await a.run(() => sendAddressNotices());
+      expect(notices.filter(entry => entry.path === '/api/fleet/reach/address')).toEqual([{ from: ids.a, to: ids.b, path: '/api/fleet/reach/address' }]);
+      expect((await b.run(getThisMachine)).card.addresses).toContain(ADDRESS.bProvider);
+      expect(await codeOf(b.run(() => acceptToldAddress({ peerId: ids.a, scopes: ['operate'] }, { address: ADDRESS.wrong })))).toBe('ROUTE_MISMATCH');
+      expect(await codeOf(b.run(() => acceptToldAddress({ peerId: ids.a, scopes: ['read'] }, { address: ADDRESS.bProvider })))).toBe('SCOPE_DENIED');
+      expect(await codeOf(b.run(() => acceptToldAddress({ peerId: ids.a, scopes: ['operate'] }, { address: ADDRESS.bLan })))).toBe('INVALID_REQUEST');
+    } finally {
+      await a.run(() => updateLink(ids.b, link => {
+        const { managed: _managed, ...rest } = link;
+        return rest;
+      }));
+    }
+  });
+});

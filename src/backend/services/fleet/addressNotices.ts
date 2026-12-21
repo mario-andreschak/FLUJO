@@ -83,7 +83,7 @@ const FINAL_CODES = new Set(['SCOPE_DENIED', 'NOT_LINKED', 'LINK_REVOKED', 'INVA
 function failed(key: string, error: unknown, now: number): boolean {
   const pending = shared().pending;
   const problem = problemFrom(error);
-  if (FINAL_CODES.has(problem.code)) {
+  if (FINAL_CODES.has(problem.code) || (problem.code === 'PEER_REFUSED' && /^40[45]:/.test(problem.detail ?? ''))) {
     pending.delete(key);
     log.info(`A linked machine did not take a notice (${key}): ${problem.message}`);
     return true;
@@ -115,7 +115,8 @@ async function sweep(now: number): Promise<void> {
         if (failed(cardKey, error, now)) done[link.machineId] = key;
       }
     }
-    const providerAddress = link.managed?.url ? fleetAddress(link.managed.url) : null;
+    const managedUrl = link.managed?.url ? fleetAddress(link.managed.url) : null;
+    const providerAddress = managedUrl && fleetAddressKind(managedUrl) === 'public' ? managedUrl : null;
     const toldKey = `told:${link.machineId}`;
     if (providerAddress && toldMachines[link.machineId] !== providerAddress && due(toldKey, now)) {
       try {
