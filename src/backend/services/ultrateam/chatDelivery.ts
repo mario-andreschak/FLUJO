@@ -8,6 +8,7 @@ import { enqueueSteeringMessage } from '@/backend/execution/flow/steeringInbox';
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
+import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { mutateUltrateam, type TeamChatMessage, type UltrateamRecord } from './teamStore';
 
 export type { TeamChatMessage } from './teamStore';
@@ -18,7 +19,9 @@ export type { TeamChatMessage } from './teamStore';
  * safe point, like a background child's message; an idle chat gets a turn of
  * its own, so its agent can answer. Whatever cannot be delivered now (FLUJO is
  * busy, or about to restart) stays in the team's outbox and the next sweep
- * delivers it, so nothing is lost and nothing blocks the team.
+ * delivers it, so nothing is lost and nothing blocks the team. The chat's turn
+ * is the work of whoever started the team (#1894), whichever caller brought the
+ * message along.
  */
 
 const log = createLogger('backend/services/ultrateam/chatDelivery');
@@ -72,7 +75,7 @@ async function deliverNow(record: UltrateamRecord, message: TeamChatMessage): Pr
 /** Delivers now, or keeps the message in the team's outbox for the next sweep. */
 export async function deliverTeamMessageToChat(record: UltrateamRecord, message: TeamChatMessage): Promise<void> {
   let outcome: 'delivered' | 'later' | 'gone';
-  try { outcome = await deliverNow(record, message); }
+  try { outcome = await runForLinkedMachine(record.startedByMachine, () => deliverNow(record, message)); }
   catch (error) { log.warn('Could not deliver a team message to its chat yet', { teamId: record.teamId, error }); outcome = 'later'; }
   await mutateUltrateam(record.teamId, (current) => {
     const waiting = current.outbox?.some((item) => item.id === message.id) ?? false;

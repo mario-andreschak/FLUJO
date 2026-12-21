@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'crypto';
 import { BACKGROUND_PAUSE_RETRY_MS, backgroundWorkPause } from '@/backend/services/accounts/background';
 import { bindPersonaNativeOriginalAuthority } from '@/backend/execution/flow/handlers/nativeOriginalHost';
 import { captureOriginalOwnerAuthority, runOriginalOwnerNativeFlow } from '@/backend/services/originalOwner/producer';
+import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { ownerDigest } from '@/backend/services/originalOwner/types';
 import { createHeldReadScope } from '@/backend/execution/flow/heldReadScope';
 
@@ -372,6 +373,8 @@ export interface PersonaFlowDispatchRecord {
   behaviorRevisionId?: string;
   /** Frozen trusted identity/mission context for this exact Activity. */
   instructionContext?: PersonaInstructionContext;
+  /** The linked machine whose call submitted this dispatch (#1894): its Flow runs as that machine's work. */
+  linkedMachine?: string;
   /** Private, bounded evidence plan for a restricted maintenance Activity. */
   maintenancePlan?: MemoryMaintenancePlan;
   /** Durable, inspectable validation and persistence outcome for maintenance output. */
@@ -1519,6 +1522,7 @@ export class PersonaFlowDispatcher {
     if (this.quiescedPersonas.has(input.personaId)) {
       throw new PersonaFlowDispatcherQuiescedError(input.personaId);
     }
+    const linkedMachine = linkedMachineCaller();
     const rawKey = input.idempotencyKey.trim();
     if (!rawKey || rawKey.length > 512) {
       throw new TypeError('idempotencyKey must contain 1-512 characters.');
@@ -1567,6 +1571,7 @@ export class PersonaFlowDispatcher {
           state: 'queued',
           admission,
           flowInput,
+          ...(linkedMachine ? { linkedMachine } : {}),
           ...(maintenancePlan ? { maintenancePlan } : {}),
           createdAt: now,
           updatedAt: now,
@@ -3088,7 +3093,7 @@ export class PersonaFlowDispatcher {
       }));
       await this.inWorkspace(() => bindPersonaNativeOriginalAuthority(authority, originalInput));
       await this.inWorkspace(() => captureOriginalOwnerAuthority(authority, originalInput));
-      result = await this.inWorkspace(() => runOriginalOwnerNativeFlow({
+      result = await this.inWorkspace(() => runForLinkedMachine(record.linkedMachine, () => runOriginalOwnerNativeFlow({
         ...flowInput,
         // Persona Apps are projected only into this Activity-local Core clone.
         // The persisted Core revision and generic Behavior Flow remain unchanged.
@@ -3107,7 +3112,7 @@ export class PersonaFlowDispatcher {
         ...(instructionContext
           ? { personaInstructionContext: structuredClone(instructionContext) }
           : {}),
-      },input => this.dependencies.runFlow(input)));
+      },input => this.dependencies.runFlow(input))));
       if (
         record.maintenancePlan
         && claim.activity.kind === 'maintenance'
@@ -3608,12 +3613,13 @@ export class PersonaFlowDispatcher {
       rerunRequested: false,
       cancelRequested: false,
     } as PumpControl;
-    control.promise = this.inWorkspace(async () => {
+    // Each dispatch runs as the work of whoever submitted it, never of whoever first woke the pump.
+    control.promise = runForLinkedMachine(undefined, () => this.inWorkspace(async () => {
       do {
         control.rerunRequested = false;
         await this.drain(personaId, control);
       } while (control.rerunRequested && !control.cancelRequested);
-    }).finally(() => {
+    })).finally(() => {
       if (this.pumps.get(personaId) === control) this.pumps.delete(personaId);
     });
     this.pumps.set(personaId, control);

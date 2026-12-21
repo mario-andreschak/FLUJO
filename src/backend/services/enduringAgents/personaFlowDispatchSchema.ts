@@ -198,6 +198,7 @@ export const PersonaFlowDispatchRecordSchema = z.object({
   activityId: EnduringAgentIdSchema.optional(),
   behaviorRevisionId: EnduringAgentIdSchema.optional(),
   instructionContext: PersonaInstructionContextSchema.optional(),
+  linkedMachine: z.string().regex(/^m_[A-Za-z0-9]{26}$/).optional(),
   maintenancePlan: MemoryMaintenancePlanSchema.optional(),
   maintenanceResult: MemoryMaintenanceResultSchema.optional(),
   memoryCandidateLimit: z.number().int().min(0).max(3).optional(),
