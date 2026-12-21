@@ -29,6 +29,8 @@ stage passed.`;
 const visible = (locator) => locator.filter({ visible: true }).first();
 const seeText = (scope, text, timeout = WAIT) => scope.getByText(text).filter({ visible: true }).first().waitFor({ timeout });
 const card = (page) => visible(page.getByRole('region', { name: 'Ultrateam' }));
+const teamView = (page) => visible(page.getByRole('dialog', { name: 'Ultrateam' }));
+const showTab = (page, name) => visible(teamView(page).getByRole('tab', { name })).click({ timeout: WAIT });
 
 async function postJson(baseUrl, route, body, log, attempts = 3) {
   for (let attempt = 1; ; attempt += 1) {
@@ -79,7 +81,9 @@ export const STAGES = [
       await box.fill(`/ultrateam ${JOB}`);
       await page.keyboard.press('Enter');
       await card(page).waitFor({ timeout: WAIT });
-      for (const member of [TEAM.lead, ...TEAM.builders, TEAM.reviewer]) await seeText(card(page), member);
+      // The card is a compact header; "Open" shows the whole team, starting with its members.
+      await visible(card(page).getByRole('button', { name: 'Open', exact: true })).click({ timeout: WAIT });
+      for (const member of [TEAM.lead, ...TEAM.builders, TEAM.reviewer]) await visible(teamView(page).getByRole('listitem', { name: member, exact: true })).waitFor({ timeout: WAIT });
       await settle(page, log);
     },
   },
@@ -87,7 +91,7 @@ export const STAGES = [
     id: 'team-works',
     title: 'The team finishes: part two is sent back and fixed, and the builders message each other',
     async run({ page, baseUrl, log, notes }) {
-      await seeText(card(page), 'Done: the reviewer accepted the whole job');
+      await seeText(teamView(page), 'Done: the reviewer accepted the whole job');
       const url = new URL(page.url());
       const conversationId = url.searchParams.get('conversation');
       if (!conversationId) throw new Error(`The chat has no conversation id in its address: ${page.url()}`);
@@ -99,16 +103,38 @@ export const STAGES = [
       if (!team.tasks.every((task) => task.column === 'done')) throw new Error(`Not every task is accepted: ${JSON.stringify(notes.team.tasks)}`);
       const said = (from, to, text) => team.messages.some((message) => message.from === from && message.to === to && message.text === text);
       if (!said('ana', 'ben', QUESTION) || !said('ben', 'ana', ANSWER)) throw new Error(`The builders did not message each other: ${JSON.stringify(team.messages)}`);
-      await seeText(card(page), QUESTION);
-      await seeText(card(page), ANSWER);
-      await seeText(card(page), 'round 2');
+      await showTab(page, 'Messages');
+      await seeText(teamView(page), QUESTION);
+      await seeText(teamView(page), ANSWER);
       await settle(page, log);
+    },
+  },
+  {
+    id: 'team-board',
+    title: 'The Board tab shows every task accepted, part two after a second round',
+    async run({ page, log }) {
+      await showTab(page, 'Board');
+      await visible(teamView(page).getByRole('group', { name: 'Accepted' })).getByText('round 2').waitFor({ timeout: WAIT });
+      await settle(page, log);
+    },
+  },
+  {
+    id: 'team-graph',
+    title: 'The Graph tab replays who talked to whom',
+    async run({ page }) {
+      await showTab(page, 'Graph');
+      await visible(teamView(page).getByRole('img', { name: 'Who talked to whom' })).waitFor({ timeout: WAIT });
+      await seeText(teamView(page), TEAM.builders[1]);
+      await visible(teamView(page).getByRole('button', { name: 'Play' })).click({ timeout: WAIT });
+      await seeText(teamView(page), /Message 2 of \d+/);
     },
   },
   {
     id: 'final-answer',
     title: 'The lead\'s accepted answer comes back into the chat and the chat writes the final answer',
     async run({ page, log }) {
+      await visible(teamView(page).getByRole('button', { name: 'Close' })).click({ timeout: WAIT });
+      await teamView(page).waitFor({ state: 'hidden', timeout: WAIT });
       await seeText(page, FINAL_PREFIX);
       await seeText(page, 'Why bread rises');
       await settle(page, log);
@@ -116,7 +142,7 @@ export const STAGES = [
   },
   {
     id: 'waves-factory',
-    title: 'The Waves "FACTORY" view shows the chat team',
+    title: 'The Waves "FACTORY" view shows the chat team and opens it',
     async run({ page, baseUrl, log }) {
       await gotoWithRetry(page, routeUrl(baseUrl, 'automation/waves'), log);
       await settle(page, log);
@@ -124,6 +150,9 @@ export const STAGES = [
       await visible(page.getByRole('button', { name: 'FACTORY swarm' })).click({ timeout: WAIT });
       await visible(page.getByTestId('factory-chat-teams')).waitFor({ timeout: WAIT });
       await seeText(page.getByTestId('factory-chat-teams'), JOB.slice(0, 40));
+      await visible(page.getByTestId('factory-chat-teams').getByRole('button', { name: 'Open team' })).click({ timeout: WAIT });
+      await visible(teamView(page).getByRole('tab', { name: 'Graph' })).waitFor({ timeout: WAIT });
+      await settle(page, log);
     },
   },
 ];
