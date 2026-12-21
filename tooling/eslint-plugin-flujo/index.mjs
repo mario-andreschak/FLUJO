@@ -22,6 +22,7 @@ import noWorkaroundComment from './rules/no-workaround-comment.mjs';
 import platformSkipNeedsBaseline from './rules/platform-skip-needs-baseline.mjs';
 import routeRequestRequired from './rules/route-request-required.mjs';
 import singleToolApprovalGate from './rules/single-tool-approval-gate.mjs';
+import visuallyHiddenFromMui from './rules/visually-hidden-from-mui.mjs';
 
 export default {
   meta: { name: 'eslint-plugin-flujo' },
@@ -48,5 +49,6 @@ export default {
     'platform-skip-needs-baseline': platformSkipNeedsBaseline,
     'route-request-required': routeRequestRequired,
     'single-tool-approval-gate': singleToolApprovalGate,
+    'visually-hidden-from-mui': visuallyHiddenFromMui,
   },
 };

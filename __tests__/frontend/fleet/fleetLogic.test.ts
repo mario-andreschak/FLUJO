@@ -1,0 +1,212 @@
+import { FLEET_API, fleetRequest, problemFromAnswer } from '@/frontend/components/Fleet/api';
+import {
+  applyCreationView, applyStepEvent, defaultSize, FALLBACK_SIZES, NO_PROGRESS, sameSize, stepStatuses,
+} from '@/frontend/components/Fleet/cloudSteps';
+import { fingerprintWords } from '@/frontend/components/Fleet/FingerprintWords';
+import { formatCost, formatSize, kindName, machineSubtitle, powerText, PROVIDER_NAMES, relativeTime, swarmState } from '@/frontend/components/Fleet/fleetText';
+import { countdownText } from '@/frontend/components/Fleet/InvitePane';
+import { mergeEvents, parseFleetEvent, reconnectDelayMs } from '@/frontend/components/Fleet/useFleetOverview';
+import { translate, type Translator } from '@/frontend/i18n/core';
+import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
+import { FLEET_INVITE_PREFIX, parseFleetInviteLink, type FleetEvent } from '@/shared/types/fleet';
+import { FIXTURE_INVITE_LINK, FIXTURE_INVITE_PAYLOAD, fleetFixture } from '../../fixtures/fleet/fleetFixture';
+
+const t: Translator = (key, values) => translate('en', key, values);
+const NOW = Date.parse('2026-12-20T12:00:00.000Z');
+
+function event(id: string, at: string, extra: Partial<FleetEvent> = {}): FleetEvent {
+  return { id, at, kind: 'rpc', text: id, ...extra };
+}
+
+describe('invite links', () => {
+  it('reads a link the way core writes it', () => {
+    expect(FIXTURE_INVITE_LINK.startsWith(FLEET_INVITE_PREFIX)).toBe(true);
+    expect(parseFleetInviteLink(FIXTURE_INVITE_LINK)).toEqual(FIXTURE_INVITE_PAYLOAD);
+  });
+
+  it('ignores the text, spaces and line breaks around a pasted link', () => {
+    const half = Math.floor(FIXTURE_INVITE_LINK.length / 2);
+    const pasted = `Here is my link:\n  ${FIXTURE_INVITE_LINK.slice(0, half)}\n${FIXTURE_INVITE_LINK.slice(half)}  `;
+    expect(parseFleetInviteLink(pasted)).toEqual(FIXTURE_INVITE_PAYLOAD);
+  });
+
+  it('refuses text that is not a whole invite', () => {
+    expect(parseFleetInviteLink('')).toBeNull();
+    expect(parseFleetInviteLink('https://example.test/invite')).toBeNull();
+    expect(parseFleetInviteLink(`${FLEET_INVITE_PREFIX}not-json`)).toBeNull();
+    expect(parseFleetInviteLink(`${FLEET_INVITE_PREFIX}${Buffer.from('{"machineId":"m"}').toString('base64url')}`)).toBeNull();
+    expect(parseFleetInviteLink(`${FLEET_INVITE_PREFIX}${Buffer.from('{"machineId":"m","code":"c","address":7}').toString('base64url')}`)).toBeNull();
+  });
+});
+
+describe('the live stream', () => {
+  it('waits longer after each failure, up to 30 seconds', () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 20].map(reconnectDelayMs)).toEqual([1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000]);
+    expect(reconnectDelayMs(-3)).toBe(1000);
+  });
+
+  it('keeps every event once, oldest first', () => {
+    const a = event('a', '2026-12-20T10:00:00.000Z');
+    const b = event('b', '2026-12-20T11:00:00.000Z');
+    const c = event('c', '2026-12-20T09:00:00.000Z');
+    expect(mergeEvents([a, b], [b, c]).map((entry) => entry.id)).toEqual(['c', 'a', 'b']);
+  });
+
+  it('reads an event and refuses anything else', () => {
+    const sent = event('e1', '2026-12-20T10:00:00.000Z', { kind: 'swarm', swarmId: 's1', machineId: 'm1' });
+    expect(parseFleetEvent(JSON.stringify(sent))).toEqual(sent);
+    expect(parseFleetEvent('not json')).toBeNull();
+    expect(parseFleetEvent(JSON.stringify({ id: 'x' }))).toBeNull();
+    expect(parseFleetEvent(42)).toBeNull();
+  });
+});
+
+describe('cloud machine progress', () => {
+  const fixture = fleetFixture(NOW);
+
+  it('follows only its own creation', () => {
+    let progress = NO_PROGRESS;
+    for (const step of fixture.createSteps('cr-1', 'boot')) progress = applyStepEvent(progress, step, 'cr-1');
+    progress = applyStepEvent(progress, { ...fixture.createSteps('cr-2', 'done')[5] }, 'cr-1');
+    expect(progress.step).toBe('boot');
+    expect(progress.done).toBe(false);
+    expect(stepStatuses(progress)).toEqual({ prepare: 'done', create: 'done', boot: 'running', link: 'waiting', copy: 'waiting', done: 'waiting' });
+  });
+
+  it('is done when the last step arrives, with the new machine', () => {
+    let progress = NO_PROGRESS;
+    for (const step of fixture.createSteps('cr-1', 'done')) progress = applyStepEvent(progress, step, 'cr-1');
+    expect(progress).toMatchObject({ step: 'done', done: true, failed: false, machineId: fixture.linkedMachine.machineId });
+    expect(Object.values(stepStatuses(progress)).every((status) => status === 'done')).toBe(true);
+  });
+
+  it('marks the step that failed and keeps the problem', () => {
+    const problem = { code: 'PROVIDER_NO_CAPACITY' as const, message: 'Modal has no room right now.', at: new Date(NOW).toISOString() };
+    let progress = applyStepEvent(NO_PROGRESS, fixture.createSteps('cr-1', 'create')[1], 'cr-1');
+    progress = applyStepEvent(progress, { ...fixture.createSteps('cr-1', 'create')[1], id: 'x', problem }, 'cr-1');
+    expect(progress.failed).toBe(true);
+    expect(progress.problem).toEqual(problem);
+    expect(stepStatuses(progress).create).toBe('failed');
+  });
+
+  it('takes the server view when it is further along', () => {
+    const behind = applyStepEvent(NO_PROGRESS, fixture.createSteps('cr-1', 'prepare')[0], 'cr-1');
+    const view = { creationId: 'cr-1', state: 'running' as const, step: 'link' as const };
+    expect(applyCreationView(behind, view).step).toBe('link');
+    expect(applyCreationView(behind, { ...view, step: 'prepare', state: 'failed' }).failed).toBe(true);
+    expect(applyCreationView(behind, { ...view, step: 'done', state: 'done', machineId: 'm-x' })).toMatchObject({ done: true, machineId: 'm-x' });
+    expect(applyCreationView(behind, undefined)).toBe(behind);
+  });
+
+  it('picks the medium size, and compares sizes by value', () => {
+    expect(defaultSize(FALLBACK_SIZES)).toEqual(FALLBACK_SIZES[1].size);
+    expect(defaultSize([FALLBACK_SIZES[2]])).toEqual(FALLBACK_SIZES[2].size);
+    expect(defaultSize([])).toBeNull();
+    expect(sameSize({ cpus: 2, memoryGb: 4, diskGb: 20 }, { cpus: 2, memoryGb: 4, diskGb: 20 })).toBe(true);
+    expect(sameSize({ cpus: 2, memoryGb: 4, diskGb: 20 }, { cpus: 2, memoryGb: 4, diskGb: 20, gpu: 'L4' })).toBe(false);
+  });
+});
+
+describe('words on the page', () => {
+  const fixture = fleetFixture(NOW);
+
+  it('splits the four words and counts down the invite', () => {
+    expect(fingerprintWords(' cedar  lantern quartz-river ')).toEqual(['cedar', 'lantern', 'quartz', 'river']);
+    expect(countdownText(14 * 60_000 + 5_000)).toBe('14:05');
+    expect(countdownText(999)).toBe('0:01');
+    expect(countdownText(-5_000)).toBe('0:00');
+  });
+
+  it('says how long ago, sizes, costs and power in plain words', () => {
+    expect(relativeTime(undefined, 'en-US', t, NOW)).toBe(t('fleet.time.never'));
+    expect(relativeTime(new Date(NOW - 10_000).toISOString(), 'en-US', t, NOW)).toBe(t('fleet.time.justNow'));
+    expect(relativeTime(new Date(NOW - 5 * 60_000).toISOString(), 'en-US', t, NOW)).toBe('5 minutes ago');
+    expect(relativeTime(new Date(NOW - 3 * 3_600_000).toISOString(), 'en-US', t, NOW)).toBe('3 hours ago');
+    expect(formatSize({ cpus: 4, memoryGb: 8, diskGb: 40, gpu: 'L4' }, t)).toContain('L4');
+    const money = (value: number) => `$${value.toFixed(2)}`;
+    expect(formatCost({ perHourUsd: 0.19, sleepingPerMonthUsd: 0.4, note: 'Storage is billed.' }, t, money)).toEqual([
+      t('fleet.cost.perHour', { amount: '$0.19' }), t('fleet.cost.sleepingPerMonth', { amount: '$0.40' }), 'Storage is billed.',
+    ]);
+    expect(formatCost(undefined, t, money)).toEqual([]);
+    const modal = fixture.overview.machines.find((machine) => machine.machineId === 'm-modal');
+    expect(modal && powerText(modal, t)).toBe(t('fleet.power.sleepsAfter', { minutes: 15 }));
+    expect(powerText({ managed: undefined }, t)).toBeNull();
+  });
+
+  it('names providers by brand and shows a failed machine by its problem', () => {
+    expect(PROVIDER_NAMES).toEqual({ docker: 'Docker', modal: 'Modal', runpod: 'RunPod', fly: 'Fly.io' });
+    expect(kindName('runpod', t)).toBe('RunPod');
+    expect(kindName('desktop', t)).toBe(t('fleet.kind.desktop'));
+    const runpod = fixture.overview.machines.find((machine) => machine.machineId === 'm-runpod');
+    expect(runpod && machineSubtitle(runpod, t)).toBe(runpod?.problem?.message);
+    expect(machineSubtitle(fixture.overview.thisMachine, t)).toBe(t('fleet.map.thisFlujo'));
+  });
+
+  it('says what a team or FACTORY swarm is doing in plain words', () => {
+    expect(swarmState('working', t)).toEqual({ label: 'Working', tone: 'success', paused: false, over: false });
+    expect(swarmState('paused', t)).toMatchObject({ label: 'Paused', tone: 'warning', paused: true });
+    expect(swarmState('finished', t)).toMatchObject({ label: 'Finished', over: true });
+    expect(swarmState('retired', t)).toMatchObject({ label: 'Finished', over: true });
+    expect(swarmState('failed', t)).toMatchObject({ label: t('fleet.swarm.state.failed'), tone: 'error', over: true });
+    expect(swarmState('not-reporting', t)).toMatchObject({ label: 'Not answering', tone: 'warning', over: false });
+    expect(swarmState('resting', t)).toMatchObject({ label: 'Resting', over: false });
+    expect(swarmState('Mystery', t)).toEqual({ label: 'Mystery', tone: 'default', paused: false, over: false });
+  });
+});
+
+describe('calling the fleet routes', () => {
+  const realFetch = global.fetch;
+  afterEach(() => { global.fetch = realFetch; });
+
+  const installFetch = (mock: jest.Mock) => { global.fetch = mock as unknown as typeof fetch; };
+
+  function answer(status: number, body: unknown) {
+    const text = typeof body === 'string' ? body : JSON.stringify(body);
+    return jest.fn(async (_url: string, _init?: RequestInit) => new Response(text, { status }));
+  }
+
+  it('sends the owner header and JSON on writes only', async () => {
+    const fetchMock = answer(201, { code: 'c' });
+    installFetch(fetchMock);
+    await fleetRequest(FLEET_API.invites, { method: 'POST', body: {} }, t);
+    await fleetRequest(FLEET_API.overview, {}, t);
+    const [writeUrl, writeInit] = fetchMock.mock.calls[0];
+    const [, readInit] = fetchMock.mock.calls[1];
+    expect(writeUrl).toBe('/api/fleet/invites');
+    expect(writeInit?.headers).toEqual(OWNER_ACTION_HEADERS);
+    expect(writeInit?.body).toBe('{}');
+    expect(readInit?.headers).toEqual({ Accept: 'application/json' });
+    expect(readInit?.body).toBeUndefined();
+  });
+
+  it('passes the server problem on unchanged', async () => {
+    const fixture = fleetFixture(NOW);
+    installFetch(answer(401, { problem: fixture.runpodRefusal }));
+    const result = await fleetRequest(FLEET_API.accounts, { method: 'POST', body: {} }, t);
+    expect(result).toEqual({ ok: false, status: 401, problem: fixture.runpodRefusal });
+  });
+
+  it('keeps the server words as detail when it sent no problem', async () => {
+    installFetch(answer(500, 'Something broke deep inside'));
+    const result = await fleetRequest(FLEET_API.overview, {}, t);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.problem.message).toBe(t('fleet.problem.http', { status: 500 }));
+      expect(result.problem.detail).toBe('Something broke deep inside');
+      expect(result.problem.action).toBe(t('fleet.problem.tryAgainAction'));
+    }
+    expect(problemFromAnswer(404, { error: 'Not found' }, '', t)).toMatchObject({ message: t('fleet.problem.missing'), detail: 'Not found' });
+    expect(problemFromAnswer(423, null, '', t).message).toBe(t('fleet.problem.locked'));
+  });
+
+  it('turns a dropped connection into a problem instead of throwing', async () => {
+    installFetch(jest.fn(async () => { throw new TypeError('fetch failed'); }));
+    const result = await fleetRequest(FLEET_API.overview, {}, t);
+    expect(result).toMatchObject({ ok: false, status: 0, problem: { message: t('fleet.problem.offline'), detail: 'fetch failed' } });
+  });
+
+  it('builds machine paths with safe ids', () => {
+    expect(FLEET_API.machineAction('m/1')).toBe('/api/fleet/machines/m%2F1/actions');
+    expect(FLEET_API.link('m 2')).toBe('/api/fleet/links/m%202');
+  });
+});

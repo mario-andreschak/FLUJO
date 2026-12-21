@@ -282,6 +282,8 @@ export interface FleetEvent {
   creationId?: string;
   /** `machine.step`: which step of creating a cloud machine. */
   step?: FleetCreationStep;
+  /** `swarm` events: the swarm on `machineId` the event is about (a pulse from the machine to it). */
+  swarmId?: string;
 }
 
 export interface FleetOverview {
@@ -484,6 +486,11 @@ export type FleetMachineAction =
   | { action: 'set-power'; power: FleetPowerMode; idleMinutes?: number }
   | { action: 'delete' };
 
+/** `POST /api/fleet/machines/[machineId]/open` body: the page to show first (default `/`), e.g. `/chat?conversation=<id>`. */
+export interface FleetOpenRequest {
+  path?: string;
+}
+
 export interface FleetOpenResult {
   /** Loopback URL of the impersonation view, including its one-time ticket. */
   url: string;
@@ -548,6 +555,82 @@ export interface FleetAccountRequest {
   label?: string;
   /** Modal: `{tokenId, tokenSecret}`; RunPod: `{apiKey}`; Fly: `{token, org?}`; Docker: `{}`. */
   secret: Record<string, string>;
+}
+
+// ---------- Owner API used by the Fleet page (#1888) ----------
+
+/** Every owner route answers a failure as `{ problem }` with the status from `errors.ts`. */
+export interface FleetProblemAnswer {
+  problem: FleetProblem;
+}
+
+export const FLEET_INVITE_PREFIX = 'flujo-fleet:1:';
+
+/** What an invite link carries: `flujo-fleet:1:<base64url(json{address?, machineId, code})>`. */
+export interface FleetInvitePayload {
+  address?: string;
+  machineId: string;
+  code: string;
+}
+
+function decodeBase64Url(text: string): string | null {
+  if (!/^[A-Za-z0-9_-]+$/.test(text)) return null;
+  const base64 = text.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(text.length / 4) * 4, '=');
+  try {
+    const binary = atob(base64);
+    return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reads an invite link as a person pastes it (surrounding text, spaces and line breaks from copying are ignored).
+ * Null when the text holds no well-formed invite. Checking the code is the inviting machine's job.
+ */
+export function parseFleetInviteLink(text: string): FleetInvitePayload | null {
+  const compact = text.replace(/\s+/g, '');
+  const start = compact.indexOf(FLEET_INVITE_PREFIX);
+  if (start < 0) return null;
+  const json = decodeBase64Url(compact.slice(start + FLEET_INVITE_PREFIX.length).replace(/[^A-Za-z0-9_-].*$/, ''));
+  if (!json) return null;
+  let value: unknown;
+  try { value = JSON.parse(json); } catch { return null; }
+  if (!value || typeof value !== 'object') return null;
+  const { address, machineId, code } = value as Record<string, unknown>;
+  if (typeof machineId !== 'string' || !machineId || typeof code !== 'string' || !code) return null;
+  if (address !== undefined && typeof address !== 'string') return null;
+  return { machineId, code, ...(address ? { address } : {}) };
+}
+
+/**
+ * `POST /api/fleet/links/preview {invite}`: what the pasted invite points at, before anything is linked, so the
+ * person can compare the four words with the other screen. `name`, `kind` and `flujoVersion` are there when the
+ * other machine answered.
+ */
+export interface FleetLinkPreview {
+  machineId: string;
+  address?: string;
+  fingerprint: string;
+  name?: string;
+  kind?: FleetMachineKind;
+  flujoVersion?: string;
+}
+
+/** `POST /api/fleet/accounts`, `…/[accountId]/check` and `POST …/modal-profile` answer `{ account }`. */
+export interface FleetAccountAnswer {
+  account: FleetProviderAccountView;
+}
+
+export type FleetSwarmAction = 'pause' | 'resume' | 'stop';
+
+/**
+ * `POST /api/fleet/swarms/[swarmId]/action` for a swarm hosted on another machine (or a FACTORY fleet). Teams on
+ * this machine use `PATCH /api/ultrateam/[teamId]` directly.
+ */
+export interface FleetSwarmActionRequest {
+  machineId: string;
+  action: FleetSwarmAction;
 }
 
 // ---------- Peer protocol (machine → machine, signed) ----------

@@ -1,0 +1,125 @@
+import type { FleetErrorCode, FleetProblem } from '@/shared/types/fleet';
+import type { Translator } from '@/frontend/i18n/core';
+import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
+
+const id = (value: string) => encodeURIComponent(value);
+
+/** Every route the Fleet page calls (docs/features/fleet.md, "Owner routes the Fleet page calls"). */
+export const FLEET_API = {
+  overview: '/api/fleet',
+  events: '/api/fleet/events',
+  thisMachine: '/api/fleet/this',
+  invites: '/api/fleet/invites',
+  links: '/api/fleet/links',
+  linkPreview: '/api/fleet/links/preview',
+  link: (machineId: string) => `/api/fleet/links/${id(machineId)}`,
+  machines: '/api/fleet/machines',
+  machineAction: (machineId: string) => `/api/fleet/machines/${id(machineId)}/actions`,
+  machineOpen: (machineId: string) => `/api/fleet/machines/${id(machineId)}/open`,
+  machineResources: (machineId: string) => `/api/fleet/machines/${id(machineId)}/resources`,
+  machineUse: (machineId: string) => `/api/fleet/machines/${id(machineId)}/use`,
+  machineCopy: (machineId: string) => `/api/fleet/machines/${id(machineId)}/copy`,
+  accounts: '/api/fleet/accounts',
+  account: (accountId: string) => `/api/fleet/accounts/${id(accountId)}`,
+  accountCheck: (accountId: string) => `/api/fleet/accounts/${id(accountId)}/check`,
+  modalProfile: '/api/fleet/accounts/modal-profile',
+  swarmAction: (swarmId: string) => `/api/fleet/swarms/${id(swarmId)}/action`,
+  team: (teamId: string) => `/api/ultrateam/${id(teamId)}`,
+} as const;
+
+export type FleetResult<T> = { ok: true; data: T; status: number } | { ok: false; problem: FleetProblem; status: number };
+
+export type FleetMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+
+export interface FleetRequestInit {
+  method?: FleetMethod;
+  body?: unknown;
+  /** Bounded wait for the whole answer. */
+  timeoutMs?: number;
+}
+
+/** How long most calls may take; creating a cloud machine waits much longer (its steps arrive as events). */
+export const DEFAULT_TIMEOUT_MS = 30_000;
+export const CREATE_TIMEOUT_MS = 2 * 60_000;
+
+const ERROR_CODES = new Set<FleetErrorCode>([
+  'PEER_UNREACHABLE', 'PEER_TIMEOUT', 'PEER_REFUSED', 'SIGNATURE_REJECTED', 'NOT_LINKED', 'LINK_REVOKED', 'SCOPE_DENIED',
+  'INVITE_INVALID', 'INVITE_EXPIRED', 'INVITE_USED', 'CLOCK_SKEW', 'REPLAYED', 'VERSION_MISMATCH', 'SELF_LINK',
+  'ACCOUNT_NOT_LINKED', 'PROVIDER_AUTH_REJECTED', 'PROVIDER_PERMISSION', 'PROVIDER_QUOTA', 'PROVIDER_NO_CAPACITY',
+  'PROVIDER_BALANCE_LOW', 'PROVIDER_UNAVAILABLE', 'PROVIDER_REFUSED', 'DOCKER_NOT_RUNNING', 'MACHINE_NOT_FOUND',
+  'MACHINE_BOOT_FAILED', 'MACHINE_BUSY', 'COPY_PARTIAL', 'LOGIN_NOT_COPYABLE', 'INVALID_REQUEST', 'INTERNAL',
+]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** A problem as the server sent it, or null when the value is not one. */
+export function asProblem(value: unknown): FleetProblem | null {
+  if (!isRecord(value) || typeof value.message !== 'string' || typeof value.code !== 'string') return null;
+  const code = ERROR_CODES.has(value.code as FleetErrorCode) ? value.code as FleetErrorCode : 'INTERNAL';
+  return {
+    code,
+    message: value.message,
+    at: typeof value.at === 'string' ? value.at : new Date().toISOString(),
+    ...(typeof value.detail === 'string' ? { detail: value.detail } : {}),
+    ...(typeof value.action === 'string' ? { action: value.action } : {}),
+    ...(typeof value.href === 'string' ? { href: value.href } : {}),
+  };
+}
+
+function made(code: FleetErrorCode, message: string, extra: Partial<FleetProblem> = {}): FleetProblem {
+  return { code, message, at: new Date().toISOString(), ...extra };
+}
+
+function timeoutSignal(ms: number): AbortSignal | undefined {
+  return typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(ms) : undefined;
+}
+
+/** The problem for a failed answer: the server's own problem when it sent one, otherwise its words as detail. */
+export function problemFromAnswer(status: number, body: unknown, text: string, t: Translator): FleetProblem {
+  const sent = isRecord(body) ? asProblem(body.problem) ?? asProblem(body) : null;
+  if (sent) return sent;
+  const words = isRecord(body) && typeof body.error === 'string' ? body.error
+    : isRecord(body) && isRecord(body.error) && typeof body.error.message === 'string' ? body.error.message
+      : text.trim().slice(0, 400) || undefined;
+  if (status === 404) return made('INTERNAL', t('fleet.problem.missing'), { detail: words, action: t('fleet.problem.missingAction') });
+  if (status === 403) return made('SCOPE_DENIED', t('fleet.problem.ownerOnly'), { detail: words, action: t('fleet.problem.ownerOnlyAction') });
+  if (status === 423) return made('INTERNAL', t('fleet.problem.locked'), { detail: words, action: t('fleet.problem.lockedAction') });
+  return made('INTERNAL', t('fleet.problem.http', { status }), { detail: words, action: t('fleet.problem.tryAgainAction') });
+}
+
+/**
+ * Calls one of FLUJO's own fleet routes. Never throws: a failure comes back as the problem to show, with the
+ * server's or provider's own words kept in `detail`. Writes carry the owner-action header the routes require.
+ */
+export async function fleetRequest<T>(url: string, init: FleetRequestInit, t: Translator): Promise<FleetResult<T>> {
+  const method = init.method ?? 'GET';
+  const write = method !== 'GET';
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method,
+      cache: 'no-store',
+      headers: write ? OWNER_ACTION_HEADERS : { Accept: 'application/json' },
+      body: write ? JSON.stringify(init.body ?? {}) : undefined,
+      signal: timeoutSignal(init.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+    });
+  } catch (error) {
+    const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+    return {
+      ok: false,
+      status: 0,
+      problem: timedOut
+        ? made('PEER_TIMEOUT', t('fleet.problem.timeout'), { action: t('fleet.problem.tryAgainAction') })
+        : made('INTERNAL', t('fleet.problem.offline'), { detail: error instanceof Error ? error.message : undefined, action: t('fleet.problem.offlineAction') }),
+    };
+  }
+  const text = await response.text().catch(() => '');
+  let body: unknown = null;
+  if (text) {
+    try { body = JSON.parse(text); } catch { body = null; }
+  }
+  if (!response.ok) return { ok: false, status: response.status, problem: problemFromAnswer(response.status, body, text, t) };
+  return { ok: true, status: response.status, data: body as T };
+}

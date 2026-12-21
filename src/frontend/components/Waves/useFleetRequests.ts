@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useInterval } from '@/frontend/hooks/timing';
+import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import { FACTORY_FLEET_REQUEST_FINAL, type FactoryFleetRequestKind, type FactoryFleetRequestStatus } from '@/shared/types/factoryFleets';
 
 /** A change the owner made on a fleet card, as it goes: sending → waiting/queued/running → done/failed/refused. */
@@ -20,8 +21,7 @@ export interface FleetChange {
 const POLL_MS = 5_000;
 const KEEP_FINISHED_MS = 120_000;
 export const FLEET_CONTROL_URL = '/api/factory-observatory/fleets';
-/** Marks a request as one of FLUJO's own pages (see assertOwnerWriteRequest). */
-export const OWNER_ACTION_HEADERS = { 'Content-Type': 'application/json', 'X-Flujo-Owner-Action': '1' } as const;
+export { OWNER_ACTION_HEADERS };
 
 const newRequestId = () => `flujo-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 

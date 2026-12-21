@@ -1,0 +1,9 @@
+[
+  { "do": "expect-text", "text": "Your FLUJO, everywhere." },
+  { "do": "wait-for", "role": "button", "name": "Invite to this FLUJO" },
+  { "do": "wait-for", "role": "button", "name": "Link another FLUJO" },
+  { "do": "wait-for", "role": "button", "name": "Start a cloud FLUJO" },
+  { "do": "wait-for", "role": "navigation", "name": "Machines, swarms and agents" },
+  { "do": "shot", "out": "fleet/empty-state.png" },
+  { "do": "aria", "out": "fleet/empty-state.yml" }
+]
