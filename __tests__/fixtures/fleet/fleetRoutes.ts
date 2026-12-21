@@ -28,6 +28,8 @@ export interface FleetMockOptions {
   noPreview?: boolean;
   /** A Modal machine is being made when the page opens (GET /api/fleet/machines lists it). */
   building?: boolean;
+  /** The Modal machine being made has already failed when the page opens. */
+  buildingFailed?: boolean;
   /** The sleeping Modal worker is waking up. */
   waking?: boolean;
   /** No way in is on yet: invites carry no address until the home network is switched on (`PATCH /api/fleet/reach`). */
@@ -115,7 +117,11 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
   };
   const allMachines = (): FleetMachineView[] => [overview.thisMachine, ...overview.machines];
   const machine = (id: string) => allMachines().find((entry) => entry.machineId === id) ?? null;
-  let creations: FleetMachineCreationView[] = options.building ? [fixture.building] : [];
+  const failedBuild: FleetMachineCreationView = {
+    ...fixture.building, state: 'failed', step: 'link', updatedAt: now(),
+    problem: { code: 'MACHINE_BOOT_FAILED', message: 'The new machine never accepted the join code it was started with.', action: 'Make the machine again.', at: now() },
+  };
+  let creations: FleetMachineCreationView[] = options.buildingFailed ? [failedBuild] : options.building ? [fixture.building] : [];
   const join = (joined: FleetMachineView) => {
     overview = { ...overview, machines: [...overview.machines.filter((entry) => entry.machineId !== joined.machineId), joined] };
   };
@@ -208,6 +214,12 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
       const answered = { status: 200, body: { ...fixture.machinesInfo, sizes, creations } };
       advanceCreations();
       return answered;
+    }
+    if (path === '/api/fleet/machines' && method === 'DELETE') {
+      const entry = creations.find((value) => value.creationId === record.creationId);
+      if (entry?.state === 'running') return fleetFailure(409, { code: 'MACHINE_BUSY', message: `"${entry.name}" is still being made.`, at: now() });
+      creations = creations.filter((value) => value.creationId !== record.creationId);
+      return { status: 200, body: { ok: true } };
     }
     if (path === '/api/fleet/machines' && method === 'POST') {
       const creationId = `cr-${creations.length + 1}`;
