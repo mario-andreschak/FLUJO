@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
 import { FLEET_HEADERS, type FleetLinkRecord } from '@/shared/types/fleet';
 import { FleetError } from './errors';
 import { sha256Hex } from './encoding';
@@ -45,10 +46,15 @@ export async function signFleetRequest(request: {
   };
 }
 
+/**
+ * The nonces seen live in memory only. A request signed before this FLUJO started is refused, so one recorded before
+ * a restart cannot run a second time while its signature is still inside the clock-skew window.
+ */
 interface NonceEntry { expiresAt: number; signedAt: number }
-interface NonceGlobals { seen: Map<string, NonceEntry>; floor: number }
+interface NonceGlobals { seen: Map<string, NonceEntry>; floor: number; startedAt: number }
 const globals = globalThis as typeof globalThis & { __flujoFleetNonces?: NonceGlobals };
-const nonces = (): NonceGlobals => (globals.__flujoFleetNonces ??= { seen: new Map(), floor: Number.NEGATIVE_INFINITY });
+const freshNonces = (): NonceGlobals => ({ seen: new Map(), floor: Number.NEGATIVE_INFINITY, startedAt: performance.timeOrigin });
+const nonces = (): NonceGlobals => (globals.__flujoFleetNonces ??= freshNonces());
 
 function rememberNonce(key: string, signedAt: number, now: number): void {
   const state = nonces();
@@ -121,6 +127,12 @@ export async function verifyFleetRequest(request: {
   if (!/^[A-Za-z0-9_-]{22}$/.test(nonce)) throw FleetError.of('SIGNATURE_REJECTED', 'This request carries no valid nonce.');
   const key = `${me}:${from}:${nonce}`;
   const state = nonces();
+  if (signedAt <= state.startedAt) {
+    throw FleetError.of('REPLAYED', 'This request was signed before this FLUJO started, so it is not run.', {
+      detail: `Signed at ${time}; this FLUJO started at ${new Date(state.startedAt).toISOString()}.`,
+      action: 'Send it again. If this keeps happening, let both computers set their time automatically.',
+    });
+  }
   if (state.seen.has(key) || signedAt <= state.floor) {
     throw FleetError.of('REPLAYED', 'This request was already received once and is not run again.', {
       action: 'Send it again as a new request.',
@@ -130,7 +142,7 @@ export async function verifyFleetRequest(request: {
   return { from, to, link };
 }
 
-/** Forgets every remembered nonce (tests). */
+/** Forgets every remembered nonce, as a restart does (tests). */
 export function forgetFleetNonces(): void {
-  globals.__flujoFleetNonces = { seen: new Map(), floor: Number.NEGATIVE_INFINITY };
+  globals.__flujoFleetNonces = freshNonces();
 }

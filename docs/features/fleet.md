@@ -174,7 +174,10 @@ Every peer request carries:
 - `X-Flujo-Fleet-Time`: ISO time (allowed skew ±5 minutes; outside it the
   answer is `CLOCK_SKEW` with both times)
 - `X-Flujo-Fleet-Nonce`: 16 random bytes, base64url (kept 10 minutes to refuse
-  replays)
+  replays). The nonces live in memory, so a request signed before this FLUJO
+  started is refused (`REPLAYED`): one recorded before a restart cannot run
+  again. A caller whose clock runs behind is refused for that long after a
+  restart.
 - `X-Flujo-Fleet-Signature`: Ed25519 over
   `flujo-fleet-req:v1\n<METHOD>\n<path?query>\n<time>\n<nonce>\n<to>\n<sha256-hex(body)>`
 

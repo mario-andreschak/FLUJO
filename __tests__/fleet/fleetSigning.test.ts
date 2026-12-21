@@ -3,6 +3,7 @@ jest.mock('@/utils/paths', () => ({
   getDataDir: () => jest.requireActual('./fleetMachines').currentDataDir(),
 }));
 
+import { performance } from 'node:perf_hooks';
 import { OWN_DEVICE_SCOPES, type FleetLinkRecord, type SignedFleetMachineCard } from '@/shared/types/fleet';
 import { FleetError } from '@/backend/services/fleet/errors';
 import { getThisMachine } from '@/backend/services/fleet/identity';
@@ -92,14 +93,24 @@ describe('signed fleet requests', () => {
     expect(error).toBeInstanceOf(FleetError);
     expect((error as FleetError).problem.code).toBe('CLOCK_SKEW');
     expect((error as FleetError).problem.detail).toContain(new Date(signedAt).toISOString());
-    const within = await a.run(() => signFleetRequest({ method: 'GET', path: RPC, to: cardB.card.machineId, now: Date.now() - 4 * 60_000 }));
-    expect(await codeOf(b.run(() => verifyFleetRequest({ method: 'GET', path: RPC, headers: within })))).toBe('OK');
+    const within = await a.run(() => signFleetRequest({ method: 'GET', path: RPC, to: cardB.card.machineId }));
+    expect(await codeOf(b.run(() => verifyFleetRequest({ method: 'GET', path: RPC, headers: within }, { now: Date.now() + 4 * 60_000 })))).toBe('OK');
   });
 
   it('refuses the same request twice', async () => {
     const headers = await a.run(() => signFleetRequest({ method: 'POST', path: RPC, to: cardB.card.machineId, body: 'once' }));
     expect(await codeOf(b.run(() => verifyFleetRequest({ method: 'POST', path: RPC, headers, body: 'once' })))).toBe('OK');
     expect(await codeOf(b.run(() => verifyFleetRequest({ method: 'POST', path: RPC, headers, body: 'once' })))).toBe('REPLAYED');
+  });
+
+  it('refuses a request signed before this FLUJO started, so one recorded before a restart cannot run again', async () => {
+    const startedAt = performance.timeOrigin;
+    const now = startedAt + 60_000;
+    const recorded = await a.run(() => signFleetRequest({ method: 'POST', path: RPC, to: cardB.card.machineId, body: 'stop', now: startedAt - 60_000 }));
+    const error = await b.run(() => verifyFleetRequest({ method: 'POST', path: RPC, headers: recorded, body: 'stop' }, { now })).catch((caught: unknown) => caught);
+    expect((error as FleetError).problem).toMatchObject({ code: 'REPLAYED', message: expect.stringContaining('before this FLUJO started') });
+    const fresh = await a.run(() => signFleetRequest({ method: 'POST', path: RPC, to: cardB.card.machineId, body: 'stop', now: startedAt + 30_000 }));
+    expect(await codeOf(b.run(() => verifyFleetRequest({ method: 'POST', path: RPC, headers: fresh, body: 'stop' }, { now })))).toBe('OK');
   });
 
   it('refuses a machine that is not linked', async () => {
