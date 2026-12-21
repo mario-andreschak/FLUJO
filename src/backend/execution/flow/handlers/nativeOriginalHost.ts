@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
 import type { PersonaAttribution } from '@/shared/types/enduringAgent';
-import { DEFAULT_AGENTIC_MAX_TURNS } from '@/shared/types/model/model';
+import { roundLimit } from '@/shared/types/model/model';
 import type { FlowExecutionAuthority } from '../types';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { getCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
@@ -50,17 +50,15 @@ export { inheritNativeOriginalAuthority } from '../nativeOriginalAuthorityInheri
 const held = (reason?: string): never => {
   throw new Error(`Native Original authority or reservation is held.${reason ? ` Reason: ${reason}.` : ''}`);
 };
-const positive = (value: unknown): number | undefined =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined;
 const modelPlan = (value: Model | null) => ({ id: value?.id, name: value?.name, adapter: value?.adapter,
   provider: value?.provider, maxTurns: value?.maxTurns, temperature: value?.temperature,
   reasoningEffort: value?.reasoningEffort, fallbackPolicy: value?.fallbackPolicy });
 type Reservation = { invocationId: string; descriptorDigest: string; owner: NativeInvocationSession['descriptor']['receipt']['owner'];
-  lineageDigest: string; acceptanceDigest: string; planDigest: string; modelId: string; maxTurns: number;
+  lineageDigest: string; acceptanceDigest: string; planDigest: string; modelId: string; maxTurns?: number;
   state: 'accepted' | 'registered' | 'exited' | 'released';
   retryRetirement?: { reason: 'failed-without-tools'; retiredAt: number; failedReservationDigest: string;
     dispatchId: string; activityId: string; round: number };
-  codexBudget?: { scope: 'outer-turn'; admittedTurns: 1; maxTurns: number; completedTurns?: 1 };
+  codexBudget?: { scope: 'outer-turn'; admittedTurns: 1; maxTurns?: number; completedTurns?: 1 };
   handoff?: { protocol: NativeHandoffProtocol; toolInvocationIds: string[]; state: 'requested' | 'confirmed' };
   sdkUsage?: { source: 'claude-sdk-result'|'codex-app-server-turn'; numTurns?: number; outerTurns?:number; inputTokens?: number;
     outputTokens?: number; cacheReadTokens?: number; cacheCreationTokens?: number; totalCostUsd?: number; durationMs?: number };
@@ -332,7 +330,7 @@ export interface NativeOriginalProcessHost {
   assertOutputCurrent(): Promise<void>;
   readonly terminationProtocol: NativeHandoffProtocol;
   readonly codexProfile?: Readonly<RestrictedCodexProfile>;
-  assertTurnBudget(maxTurns: number): Promise<void>;
+  assertTurnBudget(maxTurns: number | undefined): Promise<void>;
   register(process: ClaudeOwnedProcessRegistration | CodexOwnedProcessRegistration): Promise<void>;
   beforeFirstPrompt(): Promise<void>;
   waitForExit(): Promise<void>;
@@ -482,7 +480,7 @@ async function createBoundNativeOriginalHost(input: NativeOriginalHostInput): Pr
   if (!node || node.data.properties?.boundModel !== input.modelId) return held();
   const handoffProtocol = adapter === 'claude-cli' ? NATIVE_HANDOFF_PROTOCOL : CODEX_NATIVE_HANDOFF_PROTOCOL;
   if (model.id !== input.modelId || model.fallbackPolicy) return held();
-  const maxTurns = positive(node.data.properties?.maxTurns) ?? positive(model.maxTurns) ?? DEFAULT_AGENTIC_MAX_TURNS;
+  const maxTurns = roundLimit(node.data.properties?.maxTurns) ?? roundLimit(model.maxTurns);
   const modelPlanDigest = nativeDigest(modelPlan(model));
   const assertGoalCurrent = async () => {
     authority.signal.throwIfAborted();
@@ -681,7 +679,7 @@ async function createBoundNativeOriginalHost(input: NativeOriginalHostInput): Pr
         }
         reservation.sdkUsage = receipt;
       }));
-      if (receipt.numTurns !== undefined && receipt.numTurns > maxTurns) return held();
+      if (receipt.numTurns !== undefined && maxTurns !== undefined && receipt.numTurns > maxTurns) return held();
     },
     assertTurnBudget: async value => {
       if (!original || value !== maxTurns

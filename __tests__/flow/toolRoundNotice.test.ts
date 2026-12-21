@@ -29,6 +29,7 @@ describe('the tool budget notice', () => {
     expect(noted.map((item) => item.content)).toEqual(['first', 'second\n\n[FLUJO] Tool round 232 of 255, 41 min since this request.']);
     expect(round[1].content).toBe('second');
     expect(withToolRoundNotice(round, { currentNodeId: 'step', turnBudgets: { step: 255 } }, new Map([['step', 12]]))).toBe(round);
+    expect(withToolRoundNotice(round, { currentNodeId: 'step' }, new Map([['step', 5_000]]))).toBe(round);
   });
 
   it('stays with the tool work an isolated or latest-message step keeps, next to its request', () => {
