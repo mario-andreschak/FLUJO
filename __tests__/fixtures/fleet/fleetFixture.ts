@@ -42,7 +42,7 @@ export const IDS = {
 
 const IMAGE = 'ghcr.io/mario-andreschak/flujo:3.51.0';
 const ALL_SCOPES: FleetScope[] = ['read', 'chat', 'models', 'tools', 'manage', 'operate', 'logins', 'impersonate'];
-const CONTROLS: FleetMachineControl[] = ['open', 'wake', 'sleep', 'restart', 'resize', 'set-power', 'copy', 'rename', 'unlink', 'delete'];
+const CONTROLS: FleetMachineControl[] = ['open', 'wake', 'sleep', 'restart', 'update', 'resize', 'set-power', 'copy', 'rename', 'unlink', 'delete'];
 
 function controls(overrides: Partial<Record<FleetMachineControl, FleetControlState>> = {}): Record<FleetMachineControl, FleetControlState> {
   const all = Object.fromEntries(CONTROLS.map((name) => [name, { available: true }])) as Record<FleetMachineControl, FleetControlState>;

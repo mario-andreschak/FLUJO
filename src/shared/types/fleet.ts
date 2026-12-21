@@ -295,6 +295,7 @@ export type FleetMachineControl =
   | 'wake'
   | 'sleep'
   | 'restart'
+  | 'update'
   | 'resize'
   | 'set-power'
   | 'copy'

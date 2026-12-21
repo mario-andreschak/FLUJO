@@ -246,6 +246,7 @@ function controlsFor(link: FleetLinkRecord, state: FleetMachineState): Record<Fl
     wake: !managed ? notManaged : canWake ? yes : no('It is already awake.'),
     sleep: !managed ? notManaged : state === 'online' ? yes : no('It is not running right now.'),
     restart: !managed ? notManaged : state === 'online' || state === 'failed' ? yes : no('It is not running right now.'),
+    update: !managed ? notManaged : yes,
     resize: !managed ? notManaged : yes,
     'set-power': !managed ? notManaged : yes,
     copy: link.scopesHeld.includes('manage') || link.scopesHeld.includes('logins')
@@ -262,6 +263,7 @@ const THIS_MACHINE_CONTROLS: Record<FleetMachineControl, FleetControlState> = {
   wake: no('This machine is running.'),
   sleep: no('This is the FLUJO you are using.'),
   restart: no('This is the FLUJO you are using.'),
+  update: no('This is the FLUJO you are using.'),
   resize: no('This is the FLUJO you are using.'),
   'set-power': no('This is the FLUJO you are using.'),
   copy: no('This is the FLUJO you are using.'),
