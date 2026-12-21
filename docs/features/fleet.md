@@ -621,7 +621,10 @@ tool calls and screens never pass through it, so it keeps scaling to zero.
   fails, times out or cannot be read, or Tailscale is not connected, FLUJO
   changes nothing (it never takes a port it cannot see is free and never
   removes an entry it cannot see is its own), shows the problem and asks
-  again on its next check.
+  again on its next check. While its own entry in `reach.json` points at the
+  same listener, sharing stays on: the tailnet address stays on the card and
+  linked machines are not told about a change, and the problem shows next to
+  it until a check reads the status again.
 - Problems: not installed (`PROGRAM_MISSING`, link to tailscale.com/download),
   not signed in or not running, Serve or HTTPS certificates not allowed on the
   tailnet (the link Tailscale prints), and on Linux an operator that may not

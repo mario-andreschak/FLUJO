@@ -143,19 +143,30 @@ export function tailnetAddress(dnsName: string, httpsPort: number): string {
 
 const ENABLE_LINK = /https:\/\/login\.tailscale\.com\/\S+/;
 
-export type ServeResult = { ok: true; httpsPort: number; address: string } | { ok: false; problem: FleetProblem };
+export type ServeResult =
+  | { ok: true; httpsPort: number; address: string; problem?: FleetProblem }
+  | { ok: false; problem: FleetProblem };
+
+/** The serve entry FLUJO added before (kept in reach.json). */
+export interface OwnedServe { httpsPort: number; target: string }
 
 /**
- * Points the tailnet HTTPS name at `target` (the listener). Keeps an entry FLUJO added before (`ownedPort`), and
- * never takes a port the person serves something else on.
+ * Points the tailnet HTTPS name at `target` (the listener). Keeps the entry FLUJO added before (`owned`), and never
+ * takes a port the person serves something else on. When Tailscale does not say what it shares, FLUJO changes
+ * nothing: its own entry for this same listener stays in use and the answer carries the problem.
  */
-export async function serveOverTailscale(target: string, ownedPort: number | undefined, deps: TailscaleDeps = defaultTailscaleDeps): Promise<ServeResult> {
+export async function serveOverTailscale(target: string, owned: OwnedServe | undefined, deps: TailscaleDeps = defaultTailscaleDeps): Promise<ServeResult> {
   const status = await tailscaleStatus(deps);
   if (status.state !== 'ready') return { ok: false, problem: status.problem };
   const { program, self } = status;
   const serves = await currentServes(program, self.dnsName, deps, 'shares this FLUJO');
-  if ('problem' in serves) return { ok: false, problem: serves.problem };
+  if ('problem' in serves) {
+    return owned?.target === target
+      ? { ok: true, httpsPort: owned.httpsPort, address: tailnetAddress(self.dnsName, owned.httpsPort), problem: serves.problem }
+      : { ok: false, problem: serves.problem };
+  }
   const { entries } = serves;
+  const ownedPort = owned?.httpsPort;
   const already = entries.find(entry => entry.target === target);
   if (already) return { ok: true, httpsPort: already.httpsPort, address: tailnetAddress(self.dnsName, already.httpsPort) };
   const taken = new Set(entries.filter(entry => entry.httpsPort !== ownedPort).map(entry => entry.httpsPort));

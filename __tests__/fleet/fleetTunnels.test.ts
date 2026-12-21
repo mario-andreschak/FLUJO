@@ -43,7 +43,7 @@ describe('Tailscale (fake tailscale command line)', () => {
     const state = await fake.tailscaleState();
     expect(state.serve).toEqual({ 443: TARGET });
     expect(state.calls).toContainEqual(['serve', '--bg', '--https=443', TARGET]);
-    const again = await serveOverTailscale(TARGET, 443, fake.tailscale);
+    const again = await serveOverTailscale(TARGET, { httpsPort: 443, target: TARGET }, fake.tailscale);
     expect(again).toMatchObject({ ok: true, httpsPort: 443 });
     expect((await fake.tailscaleState()).calls.filter(call => call[0] === 'serve' && call[1] === '--bg')).toHaveLength(1);
   });
@@ -81,6 +81,17 @@ describe('Tailscale (fake tailscale command line)', () => {
     expect(await stopServingOverTailscale(443, TARGET, fake.tailscale)).toMatchObject({ code: 'PEER_UNREACHABLE' });
     expect((await fake.tailscaleState()).serve).toEqual({ 443: TARGET });
     expect((await fake.tailscaleState()).calls.some(call => call.at(-1) === 'off')).toBe(false);
+  });
+
+  it('keeps using its own entry for the same listener when Tailscale does not say what it shares', async () => {
+    await fake.setTailscale({ serve: { 8443: TARGET }, serveStatusFails: true });
+    const kept = await serveOverTailscale(TARGET, { httpsPort: 8443, target: TARGET }, fake.tailscale);
+    expect(kept).toMatchObject({ ok: true, httpsPort: 8443, address: 'https://box.tail1234.ts.net:8443', problem: { code: 'PEER_UNREACHABLE' } });
+    const moved = await serveOverTailscale('http://127.0.0.1:4999', { httpsPort: 8443, target: TARGET }, fake.tailscale);
+    expect(moved.ok).toBe(false);
+    const state = await fake.tailscaleState();
+    expect(state.serve).toEqual({ 8443: TARGET });
+    expect(state.calls.some(call => call[0] === 'serve' && call[1] === '--bg')).toBe(false);
   });
 
   it('removes nothing while Tailscale is not connected, and says it tries again', async () => {
