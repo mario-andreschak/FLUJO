@@ -355,6 +355,9 @@ async function pack(target, destination) {
   return path.join(destination, result[0].filename);
 }
 
+/** What the packed flujo server lists against the fake API: its one tool, then the Fleet tools an owner FLUJO adds (#1893). */
+const PACKED_FLUJO_TOOLS = ['list_flows', 'fleet_machines', 'fleet_ask', 'fleet_start_team', 'fleet_team', 'fleet_power'];
+
 async function startFakeFlujoApi() {
   const server = createHttpServer((request, response) => {
     response.setHeader('content-type', 'application/json');
@@ -496,7 +499,9 @@ async function smokePackedArtifacts(candidateDirectory) {
     try {
       await withStdio(entries.flujo, { FLUJO_BASE_URL: fakeApi.url }, [], async (client, child) => {
         const names = (await client.listTools()).tools.map((tool) => tool.name);
-        if (names.join(',') !== 'list_flows' || child.pid === process.pid) throw new Error('Packed flujo did not cross a process boundary.');
+        if (names.join(',') !== PACKED_FLUJO_TOOLS.join(',') || child.pid === process.pid) {
+          throw new Error(`Packed flujo did not cross a process boundary: it listed ${names.join(', ')}; expected ${PACKED_FLUJO_TOOLS.join(', ')}.`);
+        }
         const called = await client.callTool({ name: 'list_flows', arguments: {} });
         if (!JSON.stringify(called.content).includes('packed-pong')) throw new Error('Packed flujo did not call its localhost control API.');
       });
