@@ -184,7 +184,9 @@ describe('provider profiles', () => {
       expect(supportsLocalModelAuth(adapter)).toBe(true);
       expect(isSelfOrchestratingAdapter(adapter)).toBe(true);
     }
-    for (const adapter of [undefined, 'gemini', 'gemini-cli', 'openai', 'claude-cli']) {
+    // A Claude model without a token runs on the computer's claude login (#1740).
+    expect(supportsLocalModelAuth('claude-cli')).toBe(true);
+    for (const adapter of [undefined, 'gemini', 'gemini-cli', 'openai']) {
       expect(supportsLocalModelAuth(adapter)).toBe(false);
     }
     expect(isSelfOrchestratingAdapter('gemini')).toBe(false);

@@ -1449,7 +1449,8 @@ export class ModelHandler {
           // An outer rate-limit replay must not restart that decision (including
           // a disabled trigger or steering/approval activity observed inside it).
           if (model.fallbackPolicy) return attemptResult;
-          if (supportsLocalModelAuth(resolveModelAdapter(model.provider, model.adapter))) return attemptResult;
+          const retryAdapter = resolveModelAdapter(model.provider, model.adapter);
+          if (retryAdapter === 'codex-cli' || retryAdapter === 'antigravity-cli') return attemptResult;
           const plan = planAutomaticRetry(attemptResult.error, { retriesUsed: automaticRetryUse.retries });
           if (!plan) return attemptResult;
           if (!mayFollowRetryPlan(plan, automaticRetryUse)) {
