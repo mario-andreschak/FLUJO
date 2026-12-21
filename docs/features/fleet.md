@@ -285,3 +285,21 @@ step).
 - Following another machine's settings, models and tool servers (#1892).
   Two-way merging of one chat edited on two machines is not planned; chats
   can be opened remotely, copied and moved.
+
+## Code map
+
+| Module (`src/backend/services/fleet/`) | What | Issue |
+|---|---|---|
+| `errors.ts` | `FleetError`, `fleetProblem`, `problemFrom` | all |
+| `events.ts` | live fleet events for the page | all |
+| `identity.ts`, `links.ts`, `invites.ts`, `signing.ts`, `scopes.ts`, `client.ts` (`fleetFetch`), `protocol/*`, `inbox.ts`, `internalAuth.ts`, `overview.ts`, `open.ts` | identity, pairing, signed calls, reverse inbox, scopes, overview, opening another FLUJO | #1883, #1884 |
+| `accounts.ts`, `machines.ts`, `providers/{docker,modal,runpod,fly}.ts`, `power.ts` | provider accounts, cloud machines, sleep when idle | #1885, #1886 |
+| `copy.ts`, `receive.ts`, `loginRoaming.ts`, `use.ts` | copying items and logins, using another machine's models and tools | #1887, #1884 |
+| `swarms.ts` + `services/ultrateam/*` | swarm summaries, members across machines | #1889 |
+| `mcp-servers/flujo/src/fleet*.ts` | agent tools | #1890 |
+| `src/frontend/components/Fleet/*`, `src/app/fleet/*`, `src/frontend/i18n/catalogs/fleet.ts` | the Fleet page | #1888 |
+
+Other modules call each other only through the exported functions of these
+files (`listLinks`, `getLink`, `createInvite`, `linkWithInvite`, `updateLink`,
+`unlink`, `fleetFetch`, `fleetJson`, `listAccountViews`, `ensureAwake`,
+`describeManaged`, `listFleetSwarms`, `recordFleetEvent`).
