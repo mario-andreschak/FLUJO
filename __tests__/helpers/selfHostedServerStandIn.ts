@@ -353,7 +353,7 @@ export class SelfHostedServerStandIn {
       + words((body.tools ?? []).map(tool => tool.function?.name ?? '').join(' '));
     // vLLM and llama.cpp let a reply run to the end of the context when no cap is sent.
     const cap = typeof body.max_tokens === 'number' ? body.max_tokens : Math.max(1, this.maxModelLen - promptTokens);
-    if (messages.some(message => contentText(message.content).includes('This message is a compaction control'))) {
+    if (messages.some(message => /This message is a compaction control|<folded-turns>/.test(contentText(message.content)))) {
       this.summaries++;
       const asJson = messages.some(message => contentText(message.content).includes('return ONLY a JSON object'));
       const text = asJson ? JSON.stringify({ summary: SUMMARY, protectedUserIds: [] }) : SUMMARY;

@@ -88,6 +88,8 @@ export type WireCompactionResult = {
   wireMessages: FlujoChatMessage[];
   artifact?: WireSummaryArtifact;
   summarizedMessageIds: string[];
+  /** Messages sent shortened, their whole content stored. */
+  truncatedMessageIds?: string[];
   event: ContextCompactionEvent;
 };
 
@@ -657,9 +659,8 @@ export interface CliSessionResumeProbe {
 }
 
 /**
- * Checks whether a native CLI session checkpoint already holds this exact
- * history prefix (and the user did not explicitly request `/compact`) so wire
- * summarization can be skipped without breaking native session resume.
+ * Checks whether a native CLI session already holds this exact request
+ * prefix, so only the newest messages need to be sent to it.
  */
 export async function probeCliSessionResume(params: {
   sessionResume?: boolean;
@@ -668,13 +669,14 @@ export async function probeCliSessionResume(params: {
   modelAdapter?: ModelAdapter;
   projectedMessages: FlujoChatMessage[];
   codexSession?: CodexSessionMetadata;
+  /** The request starts from a new checkpoint, so no session holds its prefix. */
+  fresh?: boolean;
 }): Promise<CliSessionResumeProbe> {
-  const { sessionResume, conversationId, nodeId, modelAdapter, projectedMessages, codexSession } = params;
-  const stateForCompaction = conversationId ? getConversationStates().get(conversationId) : undefined;
+  const { sessionResume, conversationId, nodeId, modelAdapter, projectedMessages, codexSession, fresh } = params;
   let antigravityMayResume = false;
   let claudeMayResume = false;
   let codexMayResume = false;
-  if (sessionResume && conversationId && nodeId && !stateForCompaction?.compactionRequest) {
+  if (sessionResume && conversationId && nodeId && !fresh) {
     if (modelAdapter === 'antigravity-cli') {
       try {
         const checkpoint = await peekAntigravitySessionRecord(conversationId, nodeId);
@@ -745,14 +747,19 @@ export function applyWireCompactionResult(params: {
     : projectedMessages;
   const effectiveModelInput = cloneModelInputSnapshot(modelInputForArchive);
   if (compaction) {
+    const summarized = Boolean(compaction.artifact) || compaction.event.kind === 'summary';
     markModelInputMessages(
       effectiveModelInput,
       compaction.summarizedMessageIds,
-      compaction.artifact ? 'summarized' : 'content-truncated',
-      compaction.artifact
+      summarized ? 'summarized' : 'content-truncated',
+      summarized
         ? 'Replaced on the provider wire by the injected FLUJO conversation summary.'
         : 'Stale bulky tool output replaced on the provider wire by a resource-backed observation mask.',
     );
+    if (compaction.truncatedMessageIds?.length) {
+      markModelInputMessages(effectiveModelInput, compaction.truncatedMessageIds, 'content-truncated',
+        'Too large for one request: sent shortened, the whole message is stored where the marker says.');
+    }
     recordContextCompaction(effectiveModelInput, compaction.event);
   }
   return { effectiveMessages, effectiveModelInput };

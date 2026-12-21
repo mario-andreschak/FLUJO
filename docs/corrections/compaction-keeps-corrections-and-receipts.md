@@ -3,3 +3,5 @@
 Enforced by:
 - `requiredInstructionIds` in `src/backend/execution/flow/compaction/standingInstructions.ts`
 - `__tests__/model/compactionFidelity.test.ts`
+- `ruleCandidates` in `src/backend/execution/flow/context/turns.ts`
+- `__tests__/model/turnContext.test.ts`

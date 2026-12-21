@@ -481,7 +481,7 @@ describe('Stage 1 -> Stage 2 -> Stage 3 end-to-end wireCompaction orchestration'
 
     const result = await compactWireProjection(
       { generateCompletion, isConversationCancelled: () => false },
-      history, 'wire-agy-prompt-cap', 'chat-node', 'full-history', agy,
+      history, 'wire-agy-prompt-cap', 'chat-node', 'full-history', agy, undefined,
     );
 
     expect(result).not.toBeNull();
@@ -491,7 +491,7 @@ describe('Stage 1 -> Stage 2 -> Stage 3 end-to-end wireCompaction orchestration'
     const sameHistoryOtherRoute = await compactWireProjection(
       { generateCompletion, isConversationCancelled: () => false },
       history, 'wire-agy-prompt-cap', 'chat-node', 'full-history',
-      { ...agy, provider: 'openrouter', adapter: 'openai' },
+      { ...agy, provider: 'openrouter', adapter: 'openai' }, undefined,
     );
     expect(sameHistoryOtherRoute).toBeNull();
     getConversationStates().delete('wire-agy-prompt-cap');
