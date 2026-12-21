@@ -1,5 +1,6 @@
 import { constants, promises as fs, type BigIntStats } from 'node:fs';
 import path from 'node:path';
+import { grantsOthers } from '../../../../utils/privateFileMode';
 
 const same = (a: BigIntStats, b: BigIntStats) => a.dev === b.dev && a.ino === b.ino
   && a.size === b.size && a.mode === b.mode && a.uid === b.uid && a.gid === b.gid
@@ -16,7 +17,7 @@ export async function readNativeHeldFile(file: string, maximum: number, options:
     const opened = await handle.stat({ bigint: true });
     if (!opened.isFile() || opened.nlink !== BigInt(1) || opened.size < BigInt(1)
       || opened.size > BigInt(maximum) || (options.privateOwner && process.platform !== 'win32'
-        && ((opened.mode & BigInt(0o077)) !== BigInt(0) || opened.uid !== BigInt(process.getuid!())))) {
+        && (grantsOthers(opened) || opened.uid !== BigInt(process.getuid!())))) {
       throw new Error('Native source file is unsafe.');
     }
     const directories: Array<[string, BigIntStats]> = [];

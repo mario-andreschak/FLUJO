@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import type { BigIntStats } from 'node:fs';
 import path from 'node:path';
 import { realpath } from '../../../utils/realpath';
+import { grantsOthers } from '../../../utils/privateFileMode';
 
 export class RuntimeDirectoryAdmissionError extends Error {
   readonly code = 'UNSAFE_MCP_RUNTIME_DIRECTORY';
@@ -23,8 +24,8 @@ function validateDirectory(stat: BigIntStats, privateAnchor: boolean): void {
   if (process.platform !== 'win32') {
     const uid = process.geteuid?.() ?? process.getuid?.();
     if (uid === undefined || stat.uid !== BigInt(uid)
-        || (privateAnchor ? (stat.mode & BigInt(0o777)) !== BigInt(0o700)
-          : (stat.mode & BigInt(0o022)) !== BigInt(0))) {
+        || (privateAnchor ? (stat.mode & BigInt(0o700)) !== BigInt(0o700) || grantsOthers(stat)
+          : grantsOthers(stat, 0o022))) {
       throw new RuntimeDirectoryAdmissionError();
     }
   }

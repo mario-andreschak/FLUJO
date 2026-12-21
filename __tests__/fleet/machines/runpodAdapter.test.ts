@@ -1,4 +1,4 @@
-import { runpodAdapter, runpodCpuChoices, runpodProblem, runpodStorage } from '@/backend/services/fleet/providers/runpod';
+import { RUNPOD_GPU, runpodAdapter, runpodCpuChoices, runpodGpuChoices, runpodProblem, runpodStorage } from '@/backend/services/fleet/providers/runpod';
 import { isFleetError } from '@/backend/services/fleet/errors';
 import type { FleetProviderMachineRef } from '@/shared/types/fleet';
 import { installFakeFetch, json, recordingJournal, type FakeRoute } from './fakeHttp';
@@ -182,6 +182,60 @@ describe('making a RunPod machine', () => {
     expect(calls.some((call) => call.url.includes('network-volumes') || call.url.endsWith('/graphql'))).toBe(false);
     expect(runpodAdapter.costHint({ size: { cpus: 4, memoryGb: 16, diskGb: 40, gpu: 'NVIDIA RTX A4000' }, power: 'sleep-when-idle' }))
       .toMatchObject({ sleepingPerMonthUsd: 2, note: expect.stringContaining('double') });
+  });
+
+  test('when RunPod has no RTX 2000 Ada free, it asks for the similar cards in order and the machine shows the one it got', async () => {
+    const noneFree = json(400, { title: 'Bad Request', status: 400, detail: 'There are no longer any instances available with the requested specifications. Please refresh and try again.' });
+    const calls = fake([
+      { method: 'POST', match: /\/v2\/account\/secrets$/, reply: json(201, { id: 'sec_1', name: 'flujo_fleet_abcde12345_seal' }) },
+      { method: 'POST', match: /\/v2\/pods$/, reply: noneFree, times: 1 },
+      { method: 'POST', match: /\/v2\/pods$/, reply: json(201, { ...POD, status: 'PROVISIONING', dataCenterId: null }) },
+      { method: 'GET', match: /\/v2\/pods\/h7x2k9pod$/, reply: json(200, { ...POD, dataCenterId: 'EU-RO-1' }) },
+    ]);
+    const { journal, entries } = recordingJournal();
+    const progress: string[] = [];
+    const made = await runpodAdapter.create(account, {
+      machineKey: 'abcde12345', name: 'Studio', size: { cpus: 2, memoryGb: 8, diskGb: 20, gpu: RUNPOD_GPU }, power: 'sleep-when-idle', idleMinutes: 30,
+      image: 'ghcr.io/mario-andreschak/flujo:3.51.0', env: {}, secrets: { FLUJO_FLEET_SEAL_SECRET: 'seal-secret-value' },
+    }, { journal: { ...journal, progress: (line: string) => { progress.push(line); } } });
+    const asked = calls.filter((call) => call.method === 'POST' && call.url.endsWith('/v2/pods'));
+    expect(asked.map((call) => (call.body as { gpu: { id: string } }).gpu.id)).toEqual([RUNPOD_GPU, 'NVIDIA RTX A4000']);
+    expect(new Set(asked.map((call) => call.headers['idempotency-key'])).size).toBe(2);
+    expect(made.ref.size.gpu).toBe('NVIDIA RTX A4000');
+    expect(entries).toEqual([
+      'before create-secret:flujo_fleet_abcde12345_seal', 'after create-secret:flujo_fleet_abcde12345_seal',
+      'before create-pod:disk', 'after create-pod:disk', 'before create-pod:disk:NVIDIA RTX A4000', 'after create-pod:disk:NVIDIA RTX A4000',
+    ]);
+    expect(progress).toContain('RunPod has no RTX 2000 Ada free right now; asking for the RTX A4000 instead.');
+  });
+
+  test('when none of the similar cards is free, it says so after asking for each once', async () => {
+    const calls = fake([
+      { method: 'POST', match: /\/v2\/account\/secrets$/, reply: json(201, { id: 'sec_1', name: 'flujo_fleet_abcde12345_seal' }) },
+      { method: 'POST', match: /\/v2\/pods$/, reply: json(400, { detail: 'There are no longer any instances available with the requested specifications.' }) },
+    ]);
+    const error = await runpodAdapter.create(account, {
+      machineKey: 'abcde12345', name: 'Studio', size: { cpus: 2, memoryGb: 8, diskGb: 20, gpu: RUNPOD_GPU }, power: 'sleep-when-idle', idleMinutes: 30,
+      image: 'img', env: {}, secrets: {},
+    }).catch((caught: unknown) => caught);
+    expect(isFleetError(error) && error.problem.code).toBe('PROVIDER_NO_CAPACITY');
+    expect(calls.filter((call) => call.method === 'POST' && call.url.endsWith('/v2/pods')).map((call) => (call.body as { gpu: { id: string } }).gpu.id))
+      .toEqual(runpodGpuChoices(RUNPOD_GPU));
+    expect(runpodGpuChoices(RUNPOD_GPU)).toEqual([RUNPOD_GPU, 'NVIDIA RTX A4000', 'NVIDIA RTX 4000 Ada Generation']);
+    expect(runpodGpuChoices('NVIDIA H100 80GB HBM3')).toEqual(['NVIDIA H100 80GB HBM3']);
+  });
+
+  test('a refusal that is not about free machines stops at the first card', async () => {
+    const calls = fake([
+      { method: 'POST', match: /\/v2\/account\/secrets$/, reply: json(201, { id: 'sec_1', name: 'flujo_fleet_abcde12345_seal' }) },
+      { method: 'POST', match: /\/v2\/pods$/, reply: json(402, { title: 'Payment Required', detail: 'Your balance is too low to deploy this pod.' }) },
+    ]);
+    const error = await runpodAdapter.create(account, {
+      machineKey: 'abcde12345', name: 'Studio', size: { cpus: 2, memoryGb: 8, diskGb: 20, gpu: RUNPOD_GPU }, power: 'sleep-when-idle', idleMinutes: 30,
+      image: 'img', env: {}, secrets: {},
+    }).catch((caught: unknown) => caught);
+    expect(isFleetError(error) && error.problem.code).toBe('PROVIDER_BALANCE_LOW');
+    expect(calls.filter((call) => call.method === 'POST' && call.url.endsWith('/v2/pods'))).toHaveLength(1);
   });
 
   test('a machine without a GPU keeps its data on a network volume, because RunPod gives it no disk of its own', () => {

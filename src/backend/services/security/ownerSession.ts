@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { type OwnerPolicy, type OwnerPrincipal } from './ownerCredentials';
 import { ownerPolicyRevision, readOwnerPolicy } from './ownerPolicy';
 import type { AuthenticatedOwnerPrincipal } from './ownerAccess';
+import { grantsOthers } from '../../../utils/privateFileMode';
 
 const MAX_SESSION_BYTES = 4096;
 export const OWNER_SESSION_MAX_AGE_MS = 8 * 60 * 60 * 1000;
@@ -75,7 +76,7 @@ async function privateDirectory(filename: string, create = false): Promise<strin
   }
   const stat = await fs.lstat(directory);
   if (!stat.isDirectory() || stat.isSymbolicLink()
-      || (process.platform !== 'win32' && ((stat.mode & 0o077) !== 0 || stat.uid !== process.getuid?.()))) {
+      || (process.platform !== 'win32' && (grantsOthers(stat) || stat.uid !== process.getuid?.()))) {
     throw new Error('Unsafe owner session directory');
   }
   return directory;
@@ -94,7 +95,7 @@ async function readSession(file: string): Promise<Session | null> {
     const named = await fs.lstat(file, { bigint: true });
     if (!stat.isFile() || !named.isFile() || named.isSymbolicLink() || stat.nlink !== BigInt(1)
         || stat.size > BigInt(MAX_SESSION_BYTES) || !sameFile(stat, named)
-        || (process.platform !== 'win32' && ((stat.mode & BigInt(0o077)) !== BigInt(0)
+        || (process.platform !== 'win32' && (grantsOthers(stat)
           || stat.uid !== BigInt(process.getuid?.() ?? -1)))) {
       throw new Error('Unsafe owner session record');
     }
