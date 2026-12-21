@@ -166,14 +166,33 @@ Every path Fleet itself reaches on another machine has its rule (#1894,
 needs `manage`.
 
 A scope never lends this machine's own links to the caller (#1894). Work a
-linked machine starts here (any request with its fleet pass, and every turn
-of a team it started, `startedByMachine`) runs marked as that machine's
-(`runForLinkedMachine` in `src/backend/services/fleet/fleetCaller.ts`). In
-such work the fleet tools of the built-in FLUJO tool server (`fleet_ask`,
+linked machine starts here runs marked as that machine's
+(`runForLinkedMachine` in `src/backend/services/fleet/fleetCaller.ts`):
+
+- any request with its fleet pass, unless the link has `impersonate` (that
+  caller already has the whole interface, so its work is the person's own);
+- every member turn of a team it started (`startedByMachine`) and every chat
+  turn a message of that team starts, whoever brought the message; a team
+  the person started stays the person's own even when a linked machine's
+  call set its loop going;
+- a Persona dispatch it submitted (`linkedMachine` on the dispatch record);
+  the dispatcher's pump itself and every other dispatch run unmarked.
+
+In such work the fleet tools of the built-in FLUJO tool server (`fleet_ask`,
 `fleet_start_team`, `fleet_team`, `fleet_power`, `fleet_machines`) answer
 403 with a plain refusal instead of running (`answerWithoutServer` in
 `src/backend/services/mcp/callWithoutServer.ts`), so text a linked machine
 sends an agent here cannot make it act on this machine's other machines.
+The planned-run tools (`create_planned_execution`,
+`update_planned_execution`, `run_planned_execution`) are refused too,
+because a planned run starts later as this machine's own work. The mark
+also crosses the built-in tool server's own calls back into FLUJO
+(`call_mcp_tool`, `execute_flow` and the rest): the call carries
+`_meta.flujo.fleetCaller`, the tool server sends it back as the
+`x-flujo-fleet-caller` header, and the route wrapper marks that request
+again. A fleet pass always wins over the header, so a caller cannot name
+another machine there. The owner routes of Fleet answer marked work 403
+`SCOPE_DENIED` ("only the person on this machine can use its Fleet").
 `/mcp-proxy/flujo` and `GET /api/fleet/offers` leave the built-in FLUJO tool
 server out for a caller without `impersonate`.
 
@@ -407,9 +426,14 @@ them through its own stores, so encryption stays per machine.
   `workspace`, its workspace there. It then reads and changes the team
   through this machine's `GET|PATCH /api/fleet/machines/[machineId]/teams/[teamId]?teamWorkspace=`
   and `GET .../events`, with the owner mark on every change; every member
-  change works as for a team here. Machines are named as the team's machine
-  sees them: no machine id means the team's own machine, and this machine is
-  one a member can move to. **Open chat** opens a member's chat where it
+  change works as for a team here. The machines a member can move to are the
+  ones the team's machine names in its answer (`machines`), not this
+  machine's own links; this machine is shown as "This machine". A linked
+  machine without `impersonate` is offered only the team's machine and
+  itself. The AIs of a machine that only the team's machine is linked to are
+  read through it (`GET /api/ultrateam/models?machineId=&through=`). When
+  the team's machine cannot name its machines, its reason is shown
+  (`machinesProblem`). **Open chat** opens a member's chat where it
   lives: here as a link, or on the machine that holds it through
   `POST /api/fleet/machines/[machineId]/open {path: '/chat?conversation=…'}`,
   with the problem shown when it cannot.
@@ -542,6 +566,16 @@ home network, then loopback. The kind comes from `FLUJO_FLEET_KIND` (`docker`,
   effort?, machineId?}`, `retire-member {name}`.
 - `GET /api/ultrateam/[teamId]/events?after=<cursor>&limit=<n>` pages the
   team's whole event history for the Messages and Graph tabs.
+- `GET /api/ultrateam/[teamId]` answers `{team, machines?, machinesProblem?}`:
+  `machines` (`UltrateamMachineChoice[]`, `{machineId, name}`) are the linked
+  machines a member can be placed on as this machine names them (a linked
+  machine asking sees only itself), and `machinesProblem` is the reason they
+  could not be read.
+- Work a linked machine started can place members only on the team's
+  machine or on that linked machine itself: a team start (`POST`, or the
+  chat's `team_start`), `add-member`, `set-member` and `replace-member` with
+  any other `machineId` answer 403 and change nothing (`checkMemberMachine`
+  in `src/backend/services/ultrateam/teamMembers.ts`).
 
 ## Routes between machines (as T3 Code does it)
 
@@ -801,9 +835,12 @@ like every other owner write.
   `<machineId>.localhost` host (their `Domain` is removed).
 - Without a valid cookie the view shows a short page in the person's
   language saying the link has expired and how to open the machine again.
-- `GET /api/ultrateam/models[?machineId=]` lists the AIs a member can use on
-  this machine, or on a linked machine through the link, each with the
-  efforts that AI offers (`UltrateamModelChoice`).
+- `GET /api/ultrateam/models[?machineId=[&through=]]` lists the AIs a member
+  can use on this machine, or on a linked machine through the link, each
+  with the efforts that AI offers (`UltrateamModelChoice`). With `through`
+  the list is read through that linked machine (the one that hosts a team
+  and is linked to `machineId` itself); `through` without `machineId` is
+  400.
 ### Seats, fresh agents and failed members (#1880)
 - A member is a seat on the team's FACTORY board: its name, role and tasks.
   The agent in the seat is one child conversation. `replace-member` (or the
@@ -821,12 +858,18 @@ like every other owner write.
   failed with its last error, the lead's chat gets a note naming
   `team_member {action:"replace"}`, and the rest of the team goes on. After
   15 minutes (`FAILED_REST_MS`) the sweep lets it try again by itself, so a
-  passing outage never stops it for good (#1894).
+  passing outage never stops it for good (#1894). A member that keeps
+  failing rests longer each time (15, 30, 60 minutes, at most 2 hours:
+  `restAfter`, `FAILED_REST_MAX_MS`; the record keeps `rests` and
+  `failed.restMs`) and only its first rest is told in the chat; one turn
+  that works forgets the rests.
 - `retire-member` takes only a builder with no open task; the answer for a
   member that owns open work says to replace it instead. The lead, the one
   reviewer and the last builder stay. The member is marked as leaving before
   its open work is looked up and the mark is taken back when it owns work,
-  so nothing can be given to it in between. A member who left takes no new
+  so nothing can be given to it in between. When its open work cannot be
+  looked up, the mark is taken back too and the answer (409) says to try
+  again in a moment. A member who left takes no new
   work: `factory_assign` to it is refused in plain words, `factory_status`
   shows its seat as `retired`, and the lead hears once of each open task
   still given to it (#1894).
@@ -842,13 +885,18 @@ board and its lead stay on the machine that started the team ("home").
   /api/ultrateam/remote/turn', RemoteTurnRequest)`. The machine answers a
   stream of lines (`application/x-ndjson`): `started`, `alive` every 15
   seconds, and one `result` with the turn's outcome. No line for 90 seconds
-  ends the turn as a lost connection. A machine that cannot be reached,
-  refuses the turn, loses contact or ends without a result is waited for
-  (`unreachable`): home tries the same turn again with waits that double
+  ends the turn as a lost connection. A machine that cannot be reached, is
+  off, busy or starting, answers 5xx, 408, 423, 425 or 429, loses contact or
+  ends without a result is waited for (`unreachable`, `isPassingProblem` in
+  `remoteMembers.ts`): home tries the same turn again with waits that double
   from 30 seconds to at most 10 minutes, shows "FLUJO tries again by itself
   in … seconds" as the member's last error, and never counts it against the
-  agent or gives the seat a fresh one (#1894). A turn that ran there and
-  failed counts as usual. When a person stops the member, home sends `DELETE
+  agent or gives the seat a fresh one (#1894). When a member's machine stays
+  out of reach for 30 minutes, the chat gets one note per outage naming
+  `team_member {action:"replace", name, machineId:""}` to bring the member
+  home. A lasting refusal (the link is gone, a scope is missing, the request
+  does not fit) and a turn that ran there and failed count as failed turns
+  as usual, so the member rests and the chat hears of it. When a person stops the member, home sends `DELETE
   /api/ultrateam/remote/turn?teamId=&member=`.
 - The machine runs the turn as a child of one chat per team
   (`fleet-team-<hash of home and team>`), created on first use with the
