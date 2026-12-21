@@ -319,11 +319,141 @@ export interface FleetCopyResultItem {
   item: FleetCopyItem;
   ok: boolean;
   problem?: FleetProblem;
+  /** The item's name for people ("Claude Haiku", "github"). */
+  name?: string;
+  /** Set when the item was added because a picked item needs it. */
+  neededBy?: FleetCopyItem;
+  /** Something the person should know, e.g. that a Claude login is their own subscription. */
+  notice?: string;
+  /** Values that were left out (keys without "with secrets", a sign-in), in plain words. */
+  leftOut?: string[];
 }
 
 export interface FleetCopyResult {
   results: FleetCopyResultItem[];
+  /** `COPY_PARTIAL` when some items failed; each failed item carries its own problem. */
+  problem?: FleetProblem;
 }
+
+/** One item on its way to another machine (`POST /api/fleet/receive`). */
+export interface FleetTransferItem {
+  item: FleetCopyItem;
+  name: string;
+  /**
+   * The record in the sender's own words: a model, a tool server config, a flow, a setting value or a login.
+   * Secrets are plain text only when the request was made with secrets, so the receiver encrypts them with its own key.
+   */
+  data: unknown;
+  /** True when `data` holds secrets (a key, a password, a login). The receiver then needs the `logins` scope. */
+  carriesSecrets: boolean;
+  neededBy?: FleetCopyItem;
+  notice?: string;
+  leftOut?: string[];
+}
+
+export interface FleetReceiveRequest {
+  withSecrets: boolean;
+  items: FleetTransferItem[];
+}
+
+/** A login as it travels between linked machines (`codex`: the ChatGPT Codex login FLUJO uses). */
+export interface FleetLoginEnvelope {
+  login: 'codex';
+  /** The auth.json bytes, base64. */
+  auth: string;
+  /** `last_refresh` inside the login, ISO time. */
+  lastRefresh?: string;
+}
+
+/** `POST /api/fleet/logins/codex` answer: which side's login is the newest; `login` is sent back when it is the receiver's. */
+export interface FleetLoginPushResult {
+  kept: 'sent' | 'mine' | 'same';
+  login?: FleetLoginEnvelope;
+}
+
+/** What one machine offers to its linked machines (names only, no secrets). */
+export interface FleetOffers {
+  machineId?: string;
+  /** `callAs` is the name to use on `/v1/chat/completions` (`model-<name>` or `flow-<name>`). */
+  models: Array<{ id: string; name: string; callAs: string; provider?: string }>;
+  agents: Array<{ id: string; name: string; callAs: string; isDefault?: boolean }>;
+  tools: Array<{ name: string; enabled: boolean }>;
+}
+
+/** One machine as fleet tools for agents see it (`GET /api/fleet/directory`). */
+export interface FleetDirectoryEntry {
+  machineId: string;
+  name: string;
+  kind: FleetMachineKind;
+  isThis: boolean;
+  state: FleetMachineState;
+  lastSeenAt?: string;
+  scopesHeld: FleetScope[];
+  offers?: FleetOffers;
+  problem?: FleetProblem;
+}
+
+export type FleetUseKind = 'model' | 'agent' | 'tool-server';
+
+/** `POST /api/fleet/machines/[machineId]/use`: make another machine's model, agent or tool server usable here. */
+export interface FleetUseRequest {
+  kind: FleetUseKind;
+  /** The id, name or `callAs` name from that machine's offers. */
+  id: string;
+}
+
+export interface FleetUseResult {
+  kind: FleetUseKind;
+  machineId: string;
+  /** The model id or tool server name created here. */
+  localId: string;
+  name: string;
+  /** True when it already existed here and was brought up to date. */
+  updated: boolean;
+}
+
+/** `POST /api/fleet/machines/[machineId]/ask`: run an agent or model on another machine and wait for its answer. */
+export interface FleetAskRequest {
+  agent?: string;
+  model?: string;
+  message: string;
+  conversationId?: string;
+  timeoutSeconds?: number;
+}
+
+export interface FleetAskResult {
+  machineId: string;
+  /** The `callAs` name that answered. */
+  asked: string;
+  answer: string;
+  conversationId?: string;
+}
+
+export interface FleetTeamMemberRequest {
+  name: string;
+  role: string;
+  model?: string;
+  effort?: string;
+  machineId?: string;
+  instructions?: string;
+}
+
+/** `POST /api/fleet/machines/[machineId]/teams`, passed on to that machine's `POST /api/ultrateam`. */
+export interface FleetTeamStartRequest {
+  goal: string;
+  members: FleetTeamMemberRequest[];
+  checklist?: string[];
+  title?: string;
+  conversationId?: string;
+}
+
+export interface FleetTeamStartResult {
+  machineId: string;
+  teamId: string;
+  conversationId?: string;
+}
+
+export type FleetTeamAction = 'status' | 'message' | 'pause' | 'resume' | 'stop';
 
 export interface FleetCreateMachineRequest {
   provider: FleetProvider;
