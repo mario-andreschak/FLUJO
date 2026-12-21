@@ -27,7 +27,7 @@ import { paceToolCallArguments } from './toolArgumentPacing';
 import { extractMediaParts, extractNativeMediaParts } from './messageUtils';
 import { classifyStatisticsError, createStatisticsEvent, recordStatisticsEvent } from '@/backend/services/statistics';
 import { applyPresetArguments } from '@/backend/utils/resolveDynamicReferences';
-import { DEFAULT_AGENTIC_MAX_TURNS } from '@/shared/types/model/model';
+import { roundLimit } from '@/shared/types/model/model';
 import { ANTIGRAVITY_STARTUP_TIMEOUT_MS, antigravityProfileFor } from './antigravityAcpProfile';
 import { antigravityAbortError, antigravityProblem, isAntigravityProblem } from './antigravityAcpErrors';
 import { antigravityContinueNote, AntigravityRestarts } from './antigravityRestart';
@@ -162,8 +162,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
     const profile = await antigravityProfileFor(apiKey);
 
     const abortController = new AbortController();
-    const maxTurns = Number.isFinite(input.maxTurns) && (input.maxTurns ?? 0) > 0
-      ? Math.floor(input.maxTurns!) : DEFAULT_AGENTIC_MAX_TURNS;
+    const maxTurns = roundLimit(input.maxTurns);
     const closingTools = new AbortController();
     const toolSignal = AbortSignal.any([abortController.signal, closingTools.signal]);
     const awaitTool = <T>(task: () => Promise<T>): Promise<T> => new Promise((resolve, reject) => {
@@ -656,7 +655,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
     // Steering: a second prompt while the first runs; agy folds it into the running turn.
     const source = steeringSource(input);
     let steering: SteeringDelivery | undefined;
-    let steersLeft = maxTurns;
+    let steersLeft = maxTurns ?? Number.POSITIVE_INFINITY;
     const watcher = watchSteering({
       source,
       canDeliver: () => Boolean(activeTurn?.open) && !activeToolCount && !steering && steersLeft > 0
@@ -690,7 +689,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
     let checkpointKept = true;
     let outcome: AntigravityTurnOutcome | undefined;
     const restarts = new AntigravityRestarts();
-    const rounds = new AntigravityRounds(maxTurns);
+    const rounds = new AntigravityRounds(maxTurns ?? Number.POSITIVE_INFINITY);
     const refusedByGoogle = (error: unknown): boolean => isAntigravityProblem(error) && error.code === 'request_rejected';
     let refused = false;
     /** Usage of the sessions that failed before the run went on; a failed session may not have told any. */

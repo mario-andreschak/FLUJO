@@ -1,28 +1,12 @@
-import { DEFAULT_AGENTIC_MAX_TURNS } from '@/shared/types/model/model';
+import { roundLimit } from '@/shared/types/model/model';
 
 /**
- * Resolve the effective agentic-turn cap for a Process-node model call.
+ * The tool-round limit of a Process-node model call: the step's own limit,
+ * else its model's, else none (`undefined`). There is no system default.
  *
- * Precedence: per-node override → bound-model setting → system default (255).
- * Non-positive / non-finite / undefined values at each level are ignored and
- * fall through to the next. This is the single source of truth that replaced the
- * former hard-coded cap of 30 in ProcessNode (issue #48): unset everywhere now
- * yields 255 (raised from 50 in issue #399), so no existing flow is tightened.
- *
- * @param nodeOverride Per-Process-node override (ProcessNodeProperties.maxTurns).
- * @param modelSetting Bound model's configured cap (Model.maxTurns).
- * @param fallback     System default (defaults to DEFAULT_AGENTIC_MAX_TURNS).
+ * @param nodeOverride Per-Process-node limit (ProcessNodeProperties.maxTurns).
+ * @param modelSetting Bound model's limit (Model.maxTurns).
  */
-export function resolveEffectiveMaxTurns(
-  nodeOverride?: number,
-  modelSetting?: number,
-  fallback: number = DEFAULT_AGENTIC_MAX_TURNS,
-): number {
-  if (typeof nodeOverride === 'number' && Number.isFinite(nodeOverride) && nodeOverride > 0) {
-    return nodeOverride;
-  }
-  if (typeof modelSetting === 'number' && Number.isFinite(modelSetting) && modelSetting > 0) {
-    return modelSetting;
-  }
-  return fallback;
+export function resolveEffectiveMaxTurns(nodeOverride?: number, modelSetting?: number): number | undefined {
+  return roundLimit(nodeOverride) ?? roundLimit(modelSetting);
 }

@@ -8,13 +8,12 @@
  * step keeps its in-flight tool work, so the notice travels with it, while a
  * separate message would cut that work off.
  */
-import { DEFAULT_AGENTIC_MAX_TURNS } from '@/shared/types/model/model';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { SharedState } from './types';
 
-/** The notice for `round` of `cap`, or nothing before the last tenth. */
-export function toolRoundNotice(round: number, cap: number, requestAt?: number, now: number = Date.now()): string | undefined {
-  if (!Number.isFinite(cap) || cap < 2 || round < 1) return undefined;
+/** The notice for `round` of `cap`, or nothing before the last tenth or for a step without a limit. */
+export function toolRoundNotice(round: number, cap: number | undefined, requestAt?: number, now: number = Date.now()): string | undefined {
+  if (cap === undefined || !Number.isFinite(cap) || cap < 2 || round < 1) return undefined;
   if (round < cap - Math.max(1, Math.ceil(cap / 10))) return undefined;
   const minutes = typeof requestAt === 'number' && requestAt <= now ? `, ${Math.floor((now - requestAt) / 60_000)} min since this request` : '';
   return `[FLUJO] Tool round ${round} of ${cap}${minutes}.`;
@@ -29,7 +28,7 @@ export function withToolRoundNotice(
 ): FlujoChatMessage[] {
   const step = state.currentNodeId;
   const notice = step
-    ? toolRoundNotice(roundsByStep.get(step) ?? 0, state.turnBudgets?.[step] ?? DEFAULT_AGENTIC_MAX_TURNS, state.lastUserMessageAt, now)
+    ? toolRoundNotice(roundsByStep.get(step) ?? 0, state.turnBudgets?.[step], state.lastUserMessageAt, now)
     : undefined;
   const last = notice ? messages.findLastIndex((message) => message.role === 'tool') : -1;
   if (last < 0) return messages;
