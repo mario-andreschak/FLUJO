@@ -1,13 +1,16 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
-  FLEET_PROVIDERS, type FleetCopyRequest, type FleetCopyResult, type FleetCostHint, type FleetCreateMachineRequest,
+  buildFleetInviteLink, FLEET_MACHINE_STORAGES, FLEET_PROVIDERS, type FleetCopyRequest, type FleetCostHint, type FleetCreateMachineRequest,
   type FleetCreateMachineResult, type FleetCreationState, type FleetCreationStep, type FleetLinkRecord, type FleetMachineAction,
   type FleetMachineActionResult, type FleetMachineCard, type FleetMachineCreationView, type FleetMachineSize, type FleetMachineState,
-  type FleetMachinesInfo, type FleetPowerMode, type FleetProblem, type FleetProvider, type FleetProviderMachineRef,
+  type FleetMachinesInfo, type FleetMachineStorage, type FleetPowerMode, type FleetProblem, type FleetProvider, type FleetProviderMachineRef,
 } from '@/shared/types/fleet';
 import { openAccount } from './accounts';
+import { base32 } from './encoding';
 import { FleetError, fleetProblem, isFleetError, problemFrom } from './errors';
 import { recordFleetEvent } from './events';
+import { isValidCard } from './identity';
+import { JOIN_TTL_MINUTES, newInviteCode } from './invites';
 import { getLink, linkWithInvite, unlink, updateLink } from './links';
 import { readFleetFile, updateFleetFile } from './machineFiles';
 import { adapterFor, allSizes } from './providers';
@@ -29,7 +32,6 @@ import { openFleetSecret, sealFleetSecret } from './sealing';
  */
 
 const JOURNAL = 'machines-journal.json';
-const JOIN_MINUTES = 30;
 const RESUME_MARGIN_MS = 2 * 60_000;
 const KEEP_FINISHED_MS = 7 * 24 * 60 * 60_000;
 const KEEP_FINISHED_COUNT = 50;
@@ -38,7 +40,6 @@ const AWAKE_FRESH_MS = 60_000;
 const NO_FLEET_GRACE_MS = 90_000;
 const CARD_PATH = '/api/fleet/protocol/card';
 const DEFAULT_IDLE_MINUTES = 30;
-const COPY_MODULE = 'copy';
 
 const PROVIDER_NAMES: Record<FleetProvider, string> = { docker: 'Docker', modal: 'Modal', runpod: 'RunPod', fly: 'Fly.io' };
 
@@ -55,6 +56,7 @@ interface CreationRecord {
   power: FleetPowerMode;
   idleMinutes: number;
   copy?: FleetCopyRequest;
+  storage?: FleetMachineStorage;
   image?: string;
   state: FleetCreationState;
   step: FleetCreationStep;
@@ -168,20 +170,8 @@ function actionJournal(machineId: string, action: FleetMachineAction['action']):
 
 // ---------- Requests ----------
 
-function base32(bytes: Buffer): string {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-  let bits = 0, value = 0, out = '';
-  for (const byte of bytes) {
-    value = (value << 8) | byte;
-    bits += 8;
-    while (bits >= 5) { out += alphabet[(value >>> (bits - 5)) & 31]; bits -= 5; }
-  }
-  if (bits > 0) out += alphabet[(value << (5 - bits)) & 31];
-  return out;
-}
-
 function newMachineKey(): string {
-  return base32(randomBytes(7)).toLowerCase().slice(0, 10);
+  return base32(randomBytes(7)).slice(0, 10);
 }
 
 function inRange(value: unknown, min: number, max: number): value is number {
@@ -230,24 +220,31 @@ export function cleanCreateRequest(value: unknown): Omit<CreationRecord, 'creati
     }
     copy = { items: request.copy.items, withSecrets: request.copy.withSecrets };
   }
+  if (request.storage !== undefined && !(FLEET_MACHINE_STORAGES as readonly unknown[]).includes(request.storage)) {
+    throw FleetError.of('INVALID_REQUEST', 'Keep the data on the machine\'s own disk or on a network volume.');
+  }
   return {
     provider: request.provider, accountId: request.accountId, name, size, ...(region ? { region } : {}),
     power: cleanPower(request.power), idleMinutes: cleanIdle(request.idleMinutes), ...(copy && copy.items.length > 0 ? { copy } : {}),
+    ...(request.storage ? { storage: request.storage } : {}),
   };
 }
 
 // ---------- Waiting for a machine to answer ----------
 
+/** The machine's card as `GET /api/fleet/protocol/card` serves it (`SignedFleetMachineCard`), when its own key signed it. */
 function cardFrom(value: unknown): FleetMachineCard | null {
   if (!value || typeof value !== 'object') return null;
-  const record = value as { card?: unknown; machineId?: unknown };
-  if (record.card && typeof record.card === 'object') return cardFrom(record.card);
-  return typeof record.machineId === 'string' && record.machineId ? value as FleetMachineCard : null;
+  const signed = value as { card?: unknown; signature?: unknown };
+  return isValidCard(signed.card, signed.signature) ? signed.card : null;
 }
 
-/** Polls `<address>/api/fleet/protocol/card` until the machine answers with its card, bounded by `timeoutMs`. */
+/**
+ * Polls `<address>/api/fleet/protocol/card` until the machine answers with its signed card, bounded by `timeoutMs`.
+ * With `machineId` (waking, restarting or resizing a machine that is already linked) only that machine's card counts.
+ */
 export async function waitForCard(address: string, timeoutMs: number, options: {
-  signal?: AbortSignal; onWaiting?: (minutes: number) => void; logs?: () => Promise<string[]>;
+  signal?: AbortSignal; onWaiting?: (minutes: number) => void; logs?: () => Promise<string[]>; machineId?: string;
 } = {}): Promise<FleetMachineCard> {
   const started = Date.now();
   let firstAnswerAt: number | undefined;
@@ -264,8 +261,10 @@ export async function waitForCard(address: string, timeoutMs: number, options: {
         let parsed: unknown;
         try { parsed = JSON.parse(text); } catch { parsed = undefined; }
         const card = cardFrom(parsed);
-        if (card) return card;
-        lastWords = `The answer was not a machine card: ${text.slice(0, 200)}`;
+        if (card && (!options.machineId || card.machineId === options.machineId)) return card;
+        lastWords = card
+          ? `The address answers as another machine (${card.machineId}, not ${options.machineId}).`
+          : `The answer was not a machine card signed by its own key: ${text.slice(0, 200)}`;
       } else {
         lastWords = `HTTP ${response.status} ${text.replace(/\s+/g, ' ').slice(0, 200)}`;
       }
@@ -294,35 +293,14 @@ export async function waitForCard(address: string, timeoutMs: number, options: {
   }
 }
 
-function inviteLink(address: string, machineId: string, code: string): string {
-  return `flujo-fleet:1:${Buffer.from(JSON.stringify({ address, machineId, code })).toString('base64url')}`;
-}
+// ---------- Copying chosen items (copy.ts, #1887) ----------
 
-// ---------- Copying chosen items (copy.ts belongs to #1887) ----------
-
-type Copier = (machineId: string, request: FleetCopyRequest) => Promise<FleetCopyResult>;
-
-async function loadCopier(): Promise<Copier | null> {
-  try {
-    const loaded: unknown = await import(/* webpackInclude: /[\\/]copy\.ts$/ */ `./${COPY_MODULE}`);
-    const copier = loaded && typeof loaded === 'object' ? (loaded as { copyToMachine?: unknown }).copyToMachine : undefined;
-    return typeof copier === 'function' ? copier as Copier : null;
-  } catch (error) {
-    if (error && typeof error === 'object' && 'code' in error && (error as { code: unknown }).code === 'MODULE_NOT_FOUND') return null;
-    throw error;
-  }
-}
-
+/** copy.ts reaches machines through `fleetFetch`, which wakes machines through this module, so it is loaded when used. */
 async function copyChosen(record: CreationRecord, machineId: string): Promise<FleetProblem | undefined> {
   if (!record.copy) return undefined;
-  const copier = await loadCopier();
-  if (!copier) {
-    return fleetProblem('COPY_PARTIAL', 'Nothing was copied: this FLUJO cannot copy items to other machines yet.', {
-      action: 'Copy them later from the machine\'s page once copying is available.',
-    });
-  }
   try {
-    const result = await copier(machineId, record.copy);
+    const { copyToMachine } = await import('./copy');
+    const result = await copyToMachine(machineId, record.copy);
     const failed = result.results.filter((item) => !item.ok);
     if (failed.length === 0) return undefined;
     return fleetProblem('COPY_PARTIAL', `${failed.length} of ${result.results.length} items were not copied.`, {
@@ -351,6 +329,7 @@ function stepEvent(record: Pick<CreationRecord, 'creationId'>, step: FleetCreati
 function specFor(record: CreationRecord, image: string, join: string, seal: string) {
   return {
     machineKey: record.machineKey, name: record.name, size: record.size, region: record.region, power: record.power, idleMinutes: record.idleMinutes,
+    ...(record.storage ? { storage: record.storage } : {}),
     image,
     env: { FLUJO_FLEET_JOIN: join, FLUJO_FLEET_JOIN_EXPIRES_AT: record.joinExpiresAt },
     secrets: { FLUJO_FLEET_SEAL_SECRET: seal },
@@ -414,7 +393,7 @@ async function runCreation(creationId: string, resumed: { ref: FleetProviderMach
       });
       await setStep('link', 'Linking the new machine to this FLUJO.');
       const managed: FleetProviderMachineRef = { ...ref, url: address };
-      const link = await linkWithInvite({ invite: inviteLink(address, card.machineId, join), name: record.name, managed });
+      const link = await linkWithInvite({ invite: buildFleetInviteLink({ address, machineId: card.machineId, code: join }), name: record.name, managed });
       await changeManaged(link.machineId, () => ({ machineId: link.machineId, machineKey: record?.machineKey ?? '', sealedSeal: record?.sealedSeal ?? '', createdAt: new Date().toISOString() }));
       record = await changeCreation(creationId, (value) => ({ ...value, machineId: link.machineId }));
       recordFleetEvent({ kind: 'machine.created', machineId: link.machineId, text: `"${record.name}" was made on ${PROVIDER_NAMES[record.provider]} and linked.` });
@@ -464,8 +443,8 @@ export async function createCloudMachine(request: FleetCreateMachineRequest): Pr
     machineKey: newMachineKey(),
     state: 'running',
     step: 'prepare',
-    sealedJoin: await sealFleetSecret(base32(randomBytes(16))),
-    joinExpiresAt: new Date(now.getTime() + JOIN_MINUTES * 60_000).toISOString(),
+    sealedJoin: await sealFleetSecret(newInviteCode()),
+    joinExpiresAt: new Date(now.getTime() + JOIN_TTL_MINUTES * 60_000).toISOString(),
     sealedSeal: await sealFleetSecret(randomBytes(32).toString('base64url')),
     resources: {},
     calls: [],
@@ -630,11 +609,16 @@ async function runtimeFor(machineId: string, ref: FleetProviderMachineRef, signa
   };
 }
 
+/**
+ * A Modal wake or a RunPod resize gives the machine a new address. The link keeps the provider's new reference and
+ * address (`managed.url`, tried first) and the address it learned before is moved along; the other machine's signed
+ * card stays as that machine wrote it.
+ */
 async function applyChange(machineId: string, change: ProviderChange): Promise<void> {
   await updateLink(machineId, (link) => {
     const previous = link.managed?.url;
-    const addresses = [change.address, ...link.card.addresses.filter((address) => address !== change.address && address !== previous)];
-    return { ...link, managed: { ...change.ref, url: change.address }, card: { ...link.card, addresses } };
+    const address = !link.address || link.address === previous ? change.address : link.address;
+    return { ...link, managed: { ...change.ref, url: change.address }, address };
   });
 }
 
@@ -665,7 +649,7 @@ async function wakeNow(link: FleetLinkRecord & { managed: FleetProviderMachineRe
     if (change.address !== link.managed.url || change.ref.providerMachineId !== link.managed.providerMachineId) await applyChange(machineId, change);
     address = change.address;
   }
-  await waitForCard(address, adapter.bootTimeoutMs, { signal });
+  await waitForCard(address, adapter.bootTimeoutMs, { signal, machineId });
   setState(machineId, 'online');
   recordFleetEvent({ kind: 'machine.state', machineId, text: `"${link.card.name}" is awake.` });
   return address;
@@ -694,7 +678,8 @@ export async function describeManaged(link: FleetLinkRecord): Promise<{ state?: 
   const ref = link.managed;
   if (!ref) return {};
   const adapter = adapterFor(ref.provider);
-  const cost = adapter.costHint({ size: ref.size, power: ref.power });
+  const storage = ref.resources.storage === 'machine-disk' || ref.resources.storage === 'network-volume' ? ref.resources.storage : undefined;
+  const cost = adapter.costHint({ size: ref.size, power: ref.power, ...(storage ? { storage } : {}) });
   const entry = powerEntry(link.machineId);
   if (entry.waking) return { state: 'waking', cost };
   if (entry.state && entry.stateAt && Date.now() - entry.stateAt < STATUS_FRESH_MS) return { state: entry.state, cost: { ...cost, ...entry.cost } };
@@ -745,7 +730,7 @@ export async function machineAction(machineId: string, action: FleetMachineActio
         await finish();
         await applyChange(machineId, change);
         setState(machineId, 'starting');
-        await waitForCard(change.address, adapter.bootTimeoutMs, { signal });
+        await waitForCard(change.address, adapter.bootTimeoutMs, { signal, machineId });
         setState(machineId, 'online');
         recordFleetEvent({ kind: 'machine.state', machineId, text: `"${link.card.name}" restarted.` });
         return { machineId, state: 'online', address: change.address };
@@ -758,7 +743,7 @@ export async function machineAction(machineId: string, action: FleetMachineActio
         await applyChange(machineId, change);
         const after = await adapter.status(account, change.ref, { signal });
         if (before.state === 'online' && after.state !== 'online' && after.state !== 'failed') {
-          await waitForCard(change.address, adapter.bootTimeoutMs, { signal });
+          await waitForCard(change.address, adapter.bootTimeoutMs, { signal, machineId });
           setState(machineId, 'online');
         } else {
           setState(machineId, after.state);

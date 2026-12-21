@@ -1,4 +1,4 @@
-import type { FleetLinkRecord, FleetProviderMachineRef } from '@/shared/types/fleet';
+import type { FleetLinkRecord, FleetLocalDescription, FleetProviderMachineRef } from '@/shared/types/fleet';
 
 const mockLinks: FleetLinkRecord[] = [];
 const mockMachineAction = jest.fn();
@@ -12,10 +12,12 @@ jest.mock('@/backend/services/fleet/providers', () => ({
   adapterFor: () => ({ status: (...args: unknown[]) => mockStatus(...args), keepAlive: (...args: unknown[]) => mockKeepAlive(...args) }),
 }));
 jest.mock('@/backend/services/fleet/client', () => ({
-  fleetJson: async (machineId: string, ...rest: unknown[]) => {
-    const { noteActivity } = jest.requireActual('@/backend/services/fleet/machines');
-    noteActivity(machineId);
-    return mockFleetJson(machineId, ...rest);
+  fleetJson: async (machineId: string, path: string, init: { background?: boolean } = {}) => {
+    if (!init.background) {
+      const { noteActivity } = jest.requireActual('@/backend/services/fleet/machines');
+      noteActivity(machineId);
+    }
+    return mockFleetJson(machineId, path, init);
   },
 }));
 jest.mock('@/backend/services/fleet/machines', () => {
@@ -60,7 +62,7 @@ test('an idle machine that says it is not busy is put to sleep', async () => {
   idleFor('idle', 45);
   mockFleetJson.mockResolvedValue({ busy: false, resources: { runningChats: 0 }, swarms: [{ status: 'done' }] });
   await sweepFleetPower();
-  expect(mockFleetJson).toHaveBeenCalledWith('idle', '/api/fleet/local/describe', expect.objectContaining({ timeoutMs: expect.any(Number) }));
+  expect(mockFleetJson).toHaveBeenCalledWith('idle', '/api/fleet/local/describe', expect.objectContaining({ timeoutMs: expect.any(Number), background: true }));
   expect(mockMachineAction).toHaveBeenCalledWith('idle', { action: 'sleep' });
 });
 
@@ -131,7 +133,31 @@ test('always-on machines are never put to sleep; always-on Modal sandboxes are r
 test('busy means chats, agent runs or swarms that are working', () => {
   expect(isBusy({})).toBe(false);
   expect(isBusy({ busy: true })).toBe(true);
+  expect(isBusy({ busy: false, counts: { runningChats: 3 } })).toBe(false);
+  expect(isBusy({ counts: { runningChats: 1 } })).toBe(true);
   expect(isBusy({ resources: { runningChats: 2 } })).toBe(true);
-  expect(isBusy({ swarms: [{ status: 'paused' }, { status: 'done' }] })).toBe(false);
+  expect(isBusy({ resources: { chats: [{ id: 'c', title: 'c' }, { id: 'd', title: 'd', running: true }] } })).toBe(true);
+  expect(isBusy({ resources: { chats: [{ id: 'c', title: 'c' }], models: [] } })).toBe(false);
+  expect(isBusy({ swarms: [{ status: 'paused' }, { status: 'done' }, { status: 'finished' }, { status: 'resting' }] })).toBe(false);
   expect(isBusy({ swarms: [{ status: 'running' }] })).toBe(true);
+  expect(isBusy({ swarms: [{ status: 'working', kind: 'ultrateam' }] })).toBe(true);
+  expect(isBusy({ swarms: [{ status: 'working', kind: 'factory-fleet' }] })).toBe(false);
+});
+
+test('the machine\'s own describe answer is read the same way', async () => {
+  mockLinks.push(link('described'));
+  idleFor('described', 45);
+  const description: FleetLocalDescription = {
+    card: link('described').card, signature: 'sig', busy: false,
+    counts: { models: 1, agents: 0, tools: 0, chats: 1, runningChats: 0, personas: 0, swarms: 1 },
+    resources: { models: [], agents: [], tools: [], chats: [{ id: 'c', title: 'Old chat' }], personas: [] },
+    swarms: [{ swarmId: 't', kind: 'ultrateam', machineId: 'described', title: 'Team', status: 'finished', members: [], tasks: { open: 0, working: 0, review: 0, done: 1 } }],
+  };
+  mockFleetJson.mockResolvedValue({ ...description, busy: true });
+  await sweepFleetPower();
+  expect(mockMachineAction).not.toHaveBeenCalled();
+  idleFor('described', 45);
+  mockFleetJson.mockResolvedValue(description);
+  await sweepFleetPower();
+  expect(mockMachineAction).toHaveBeenCalledWith('described', { action: 'sleep' });
 });

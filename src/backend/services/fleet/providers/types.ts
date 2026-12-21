@@ -1,5 +1,5 @@
 import type {
-  FleetCostHint, FleetMachineSize, FleetMachineState, FleetPowerMode, FleetProblem, FleetProvider, FleetProviderMachineRef,
+  FleetCostHint, FleetMachineSize, FleetMachineState, FleetMachineStorage, FleetPowerMode, FleetProblem, FleetProvider, FleetProviderMachineRef,
   FleetSizePreset,
 } from '@/shared/types/fleet';
 
@@ -43,6 +43,8 @@ export interface ProviderCreateSpec extends ProviderRuntime {
   region?: string;
   power: FleetPowerMode;
   idleMinutes: number;
+  /** Where the data lives while the machine sleeps, when the person chose; providers without a choice ignore it. */
+  storage?: FleetMachineStorage;
 }
 
 /** Called by an adapter around every provider call that changes something, so a restart never repeats one blindly. */
@@ -96,7 +98,7 @@ export interface FleetProviderAdapter {
   remove(account: ProviderAccount, ref: FleetProviderMachineRef, options?: ProviderCallOptions): Promise<void>;
   /** The machine's last output lines. */
   logs(account: ProviderAccount, ref: FleetProviderMachineRef, lines?: number, options?: ProviderCallOptions): Promise<string[]>;
-  costHint(spec: { size: FleetMachineSize; power: FleetPowerMode }): FleetCostHint;
+  costHint(spec: { size: FleetMachineSize; power: FleetPowerMode; storage?: FleetMachineStorage }): FleetCostHint;
   /** How long a new machine may take to answer, so the wait is bounded per provider. */
   readonly bootTimeoutMs: number;
   /**

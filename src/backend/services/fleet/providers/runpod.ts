@@ -1,4 +1,6 @@
-import type { FleetCostHint, FleetMachineSize, FleetMachineState, FleetPowerMode, FleetProblem, FleetProviderMachineRef, FleetSizePreset } from '@/shared/types/fleet';
+import type {
+  FleetCostHint, FleetMachineSize, FleetMachineState, FleetMachineStorage, FleetPowerMode, FleetProblem, FleetProviderMachineRef, FleetSizePreset,
+} from '@/shared/types/fleet';
 import { FleetError, isFleetError } from '../errors';
 import { HOURS_PER_MONTH, type FleetProviderAdapter, type ProviderAccount, type ProviderCallOptions, type ProviderChange, type ProviderCreateSpec, type ProviderMachine, type ProviderRuntime, type ProviderStatus } from './types';
 import { providerHttp, providerWords, waitFor, type ProviderHttpResponse } from './request';
@@ -6,9 +8,15 @@ import { providerHttp, providerWords, waitFor, type ProviderHttpResponse } from 
 /**
  * RunPod (https://docs.runpod.io/api-reference-v2, REST API v2 at api.runpod.io).
  *
- * - CPU pod from the official image, port `4200/http`, address `https://<pod>-4200.proxy.runpod.net`.
- * - CPU pods cannot keep a volume disk, so FLUJO's data lives on a 10 GB network volume mounted at `/workspace`
- *   (`FLUJO_DATA_DIR=/workspace/flujo`). The volume is made in the data center the scheduler picked, then mounted.
+ * - A pod from the official image, port `4200/http`, address `https://<pod>-4200.proxy.runpod.net`. FLUJO's data
+ *   lives at `/workspace` (`FLUJO_DATA_DIR=/workspace/flujo`) on one of two kinds of storage (`FleetMachineStorage`):
+ *   - `machine-disk` (the default where RunPod allows it): the pod's own 10 GB volume disk (`mounts.persistent`), made
+ *     with the pod. Nothing else to make, no minimum balance, but a stopped pod's data stays on that one computer, so
+ *     waking needs a free GPU there, the pod cannot change size, and RunPod bills the disk double while stopped. RunPod
+ *     does not give CPU pods a volume disk.
+ *   - `network-volume` (CPU pods, or when chosen): a 10 GB network volume made in the data center the scheduler
+ *     picked, then mounted. Any computer of that data center can start the pod, and resizing moves the volume to a
+ *     new pod; RunPod makes one only with at least $5 in the account.
  * - Pod environment is readable in RunPod's console and API: the seal secret goes into a RunPod secret and the pod
  *   gets only `{{ RUNPOD_SECRET_<name> }}`; the join invite is single use and expires, so it may stay plain.
  * - Sleep-when-idle pods carry RunPod's own `stopAt`, pushed forward while they are used (`keepAlive`), so a pod
@@ -19,7 +27,9 @@ export const RUNPOD_API = 'https://api.runpod.io';
 const CONSOLE_KEYS = 'https://console.runpod.io/user/settings';
 const CONSOLE_BILLING = 'https://console.runpod.io/user/billing';
 const VOLUME_GB = 10;
-const VOLUME_USD_PER_GB_MONTH = 0.07;
+/** RunPod's prices per GB and month (docs.runpod.io/pods/pricing, December 2026). */
+const VOLUME_USD_PER_GB_MONTH = 0.09;
+const DISK_STOPPED_USD_PER_GB_MONTH = 0.2;
 const LOW_BALANCE_USD = 1;
 /** RunPod makes a network volume only with at least this much in the account (its own rule, December 2026). */
 const VOLUME_MIN_BALANCE_USD = 5;
@@ -63,20 +73,39 @@ export function runpodCpuChoices(size: FleetMachineSize): CpuChoice[] {
   });
 }
 
-function sleepingPerMonth(): number {
-  return Math.round(VOLUME_GB * VOLUME_USD_PER_GB_MONTH * 100) / 100;
+/** Where a machine of this size keeps its data: the person's choice, else the machine's own disk where RunPod has one. */
+export function runpodStorage(size: FleetMachineSize, chosen?: FleetMachineStorage): FleetMachineStorage {
+  const storage = chosen ?? (size.gpu ? 'machine-disk' : 'network-volume');
+  if (storage === 'machine-disk' && !size.gpu) {
+    throw FleetError.of('INVALID_REQUEST', 'At RunPod, only machines with a GPU can keep their data on their own disk.', {
+      action: 'Keep the data on a network volume, or pick a size with a GPU.',
+    });
+  }
+  return storage;
 }
 
-function costOf(size: FleetMachineSize, power: FleetPowerMode): FleetCostHint {
-  if (size.gpu) return { sleepingPerMonthUsd: sleepingPerMonth(), note: `GPU ${size.gpu}: RunPod shows the hourly price when the machine is made.` };
+function storageOfRef(ref: FleetProviderMachineRef): FleetMachineStorage {
+  return ref.resources.storage === 'machine-disk' ? 'machine-disk' : 'network-volume';
+}
+
+function sleepingPerMonth(storage: FleetMachineStorage): number {
+  const rate = storage === 'machine-disk' ? DISK_STOPPED_USD_PER_GB_MONTH : VOLUME_USD_PER_GB_MONTH;
+  return Math.round(VOLUME_GB * rate * 100) / 100;
+}
+
+function costOf(size: FleetMachineSize, power: FleetPowerMode, storage: FleetMachineStorage = size.gpu ? 'machine-disk' : 'network-volume'): FleetCostHint {
+  const asleep = storage === 'machine-disk'
+    ? `While asleep only its ${VOLUME_GB} GB disk is billed (RunPod charges a stopped machine's disk double).`
+    : `While asleep only the ${VOLUME_GB} GB data volume is billed.`;
+  if (size.gpu) return { sleepingPerMonthUsd: sleepingPerMonth(storage), note: `GPU ${size.gpu}: RunPod shows the hourly price when the machine is made. ${asleep}` };
   const [choice] = runpodCpuChoices(size);
   const perHour = Math.round(choice.flavor.usdPerVcpuHour * choice.vcpuCount * 1000) / 1000;
   return {
     perHourUsd: perHour,
-    sleepingPerMonthUsd: sleepingPerMonth(),
+    sleepingPerMonthUsd: sleepingPerMonth(storage),
     note: power === 'always-on'
       ? `About $${(perHour * HOURS_PER_MONTH).toFixed(0)} a month while always on. RunPod shows the exact rate once the machine exists.`
-      : `While asleep only the ${VOLUME_GB} GB data volume is billed. RunPod shows the exact rate once the machine exists.`,
+      : `${asleep} RunPod shows the exact rate once the machine exists.`,
   };
 }
 
@@ -113,7 +142,7 @@ export function runpodProblem(response: ProviderHttpResponse, doing: string): Fl
       href: CONSOLE_KEYS,
     });
   }
-  if (/no instances|currently available|no available|capacity|could not be placed|out of stock/.test(lower)) {
+  if (/no instances|currently available|no available|capacity|could not be placed|out of stock|not enough free/.test(lower)) {
     return FleetError.of('PROVIDER_NO_CAPACITY', 'RunPod has no free machine of this kind right now.', {
       detail: words, action: 'Try again in a few minutes, or pick another size.',
     });
@@ -226,18 +255,19 @@ async function waitForDataCenter(account: ProviderAccount, podId: string, option
   }
 }
 
-async function createPod(account: ProviderAccount, spec: ProviderCreateSpec & { dataCenterIds: string[]; volumeId?: string }, choice: CpuChoice, keySuffix: string, options: ProviderCallOptions): Promise<RunpodPod> {
+async function createPod(account: ProviderAccount, spec: ProviderCreateSpec & { dataCenterIds: string[]; volumeId?: string; machineDisk?: boolean }, choice: CpuChoice, keySuffix: string, options: ProviderCallOptions): Promise<RunpodPod> {
   const stopAt = stopAtFor(spec.power, spec.idleMinutes);
   const body = {
     name: podName(spec),
     image: spec.image,
     ...(spec.size.gpu ? { gpu: { id: spec.size.gpu, count: 1 } } : { cpu: { id: choice.flavor.id, vcpuCount: choice.vcpuCount } }),
     cloud: 'SECURE',
-    disk: choice.disk,
+    disk: spec.size.gpu ? Math.max(10, spec.size.diskGb) : choice.disk,
     ports: ['4200/http'],
     env: runtimeEnv(spec, spec.machineKey),
-    dataCenterIds: spec.dataCenterIds,
+    ...(spec.dataCenterIds.length > 0 ? { dataCenterIds: spec.dataCenterIds } : {}),
     ...(spec.volumeId ? { mounts: { network: [{ volumeId: spec.volumeId, path: DATA_PATH }] } } : {}),
+    ...(spec.machineDisk ? { mounts: { persistent: { size: VOLUME_GB, path: DATA_PATH } } } : {}),
     ...(stopAt ? { stopAt } : {}),
   };
   const response = await call(account, 'POST', '/v2/pods', {
@@ -342,6 +372,16 @@ async function readSse(response: Response, maxLines: number, windowMs: number): 
   return lines.slice(-maxLines);
 }
 
+/** RunPod's own words when a woken machine's computer has no room: the next step is never "try another computer". */
+function hostFull(error: FleetError, name: string): FleetError {
+  return FleetError.of('PROVIDER_NO_CAPACITY', `The RunPod computer that keeps ${name}'s data has no free GPU right now.`, {
+    detail: error.problem.detail ?? error.problem.message,
+    action: 'Try again in a while; RunPod frees GPUs often. If it stays full, make a new machine and copy your things to it from Fleet '
+      + '(delete this one afterwards, its data stays on that computer until then), or keep the data on a network volume next time '
+      + 'so the machine can start on any computer in its data center.',
+  });
+}
+
 function balanceProblem(balanceUsd: number | undefined): FleetProblem | undefined {
   if (balanceUsd === undefined) return undefined;
   if (balanceUsd < LOW_BALANCE_USD) {
@@ -350,8 +390,8 @@ function balanceProblem(balanceUsd: number | undefined): FleetProblem | undefine
     }).problem;
   }
   if (balanceUsd < VOLUME_MIN_BALANCE_USD) {
-    return FleetError.of('PROVIDER_BALANCE_LOW', `Your RunPod balance is $${balanceUsd.toFixed(2)}. RunPod makes the data volume of a new machine only with at least $${VOLUME_MIN_BALANCE_USD} in the account.`, {
-      action: `Add credit on RunPod's billing page to reach $${VOLUME_MIN_BALANCE_USD} before you make a machine. Machines you already have keep working.`, href: CONSOLE_BILLING,
+    return FleetError.of('PROVIDER_BALANCE_LOW', `Your RunPod balance is $${balanceUsd.toFixed(2)}. RunPod makes the network volume of a new machine only with at least $${VOLUME_MIN_BALANCE_USD} in the account.`, {
+      action: `Add credit on RunPod's billing page to reach $${VOLUME_MIN_BALANCE_USD} before you make a machine without a GPU. Machines with a GPU keep their data on their own disk and do not need it; machines you already have keep working.`, href: CONSOLE_BILLING,
     }).problem;
   }
   return undefined;
@@ -406,13 +446,24 @@ export const runpodAdapter: FleetProviderAdapter = {
     });
   },
 
-  costHint({ size, power }) {
-    return costOf(size, power);
+  costHint({ size, power, storage }) {
+    return costOf(size, power, storage);
   },
 
   async create(account, spec, options = {}) {
     const journal = options.journal;
+    const storage = runpodStorage(spec.size, spec.storage);
     const resources = await ensureSecrets(account, spec.machineKey, spec.secrets, options);
+    if (storage === 'machine-disk') {
+      const [choice] = runpodCpuChoices(spec.size);
+      await journal?.before('create-pod:disk');
+      const made = await createPod(account, { ...spec, dataCenterIds: spec.region ? [spec.region] : [], machineDisk: true }, choice, 'disk', options);
+      await journal?.after('create-pod:disk', { pod: made.id });
+      journal?.progress?.('RunPod is finding a place for the machine.');
+      const placed = await waitForDataCenter(account, made.id, options);
+      const ref = refFrom(account, spec, placed, { ...resources, storage, machineKey: spec.machineKey, name: spec.name }, spec.size);
+      return { ref, address: runpodAddress(made.id) };
+    }
     const dataCenterIds = await storageDataCenters(account, options.signal);
     let pod: RunpodPod | undefined;
     let lastNoCapacity: FleetError | undefined;
@@ -448,7 +499,7 @@ export const runpodAdapter: FleetProviderAdapter = {
       ...options, doing: 'attach the data volume', idempotencyKey: undefined, json: { mounts: { network: [{ volumeId, path: DATA_PATH }] } },
     });
     await journal?.after('mount-volume');
-    const ref = refFrom(account, spec, placed, { ...resources, volume: volumeId, dataCenter, machineKey: spec.machineKey, name: spec.name }, spec.size);
+    const ref = refFrom(account, spec, placed, { ...resources, storage, volume: volumeId, dataCenter, machineKey: spec.machineKey, name: spec.name }, spec.size);
     return { ref, address: runpodAddress(pod.id) };
   },
 
@@ -458,7 +509,7 @@ export const runpodAdapter: FleetProviderAdapter = {
     return {
       state: stateOf(pod.status),
       address: runpodAddress(pod.id),
-      cost: { perHourUsd: typeof pod.cost === 'number' ? pod.cost : undefined, sleepingPerMonthUsd: sleepingPerMonth() },
+      cost: { perHourUsd: typeof pod.cost === 'number' ? pod.cost : undefined, sleepingPerMonthUsd: sleepingPerMonth(storageOfRef(ref)) },
       detail: pod.status,
     };
   },
@@ -466,10 +517,17 @@ export const runpodAdapter: FleetProviderAdapter = {
   async wake(account, ref, _runtime, options = {}) {
     const stopAt = stopAtFor(ref.power, ref.idleMinutes);
     await options.journal?.before('start-pod');
-    const response = await action(account, ref.providerMachineId, 'start', { ...options, stopAt });
-    if (response.status === 409) {
-      const pod = await getPod(account, ref.providerMachineId, options);
-      if (pod?.status !== 'RUNNING' && pod?.status !== 'STARTING' && pod?.status !== 'PROVISIONING') throw runpodProblem(response, 'start the machine');
+    try {
+      const response = await action(account, ref.providerMachineId, 'start', { ...options, stopAt });
+      if (response.status === 409) {
+        const pod = await getPod(account, ref.providerMachineId, options);
+        if (pod?.status !== 'RUNNING' && pod?.status !== 'STARTING' && pod?.status !== 'PROVISIONING') throw runpodProblem(response, 'start the machine');
+      }
+    } catch (error) {
+      if (storageOfRef(ref) === 'machine-disk' && isFleetError(error) && error.problem.code === 'PROVIDER_NO_CAPACITY') {
+        throw hostFull(error, ref.resources.name ?? 'this machine');
+      }
+      throw error;
     }
     await options.journal?.after('start-pod');
     return { ref, address: runpodAddress(ref.providerMachineId) };
@@ -499,7 +557,11 @@ export const runpodAdapter: FleetProviderAdapter = {
   async resize(account, ref, size, runtime, options = {}) {
     const volumeId = ref.resources.volume;
     const dataCenter = ref.resources.dataCenter ?? ref.region;
-    if (!volumeId || !dataCenter) throw FleetError.of('INVALID_REQUEST', 'This RunPod machine has no data volume to move, so it cannot be resized.');
+    if (storageOfRef(ref) === 'machine-disk' || !volumeId || !dataCenter) {
+      throw FleetError.of('INVALID_REQUEST', 'This RunPod machine keeps its data on its own disk, so it cannot change size.', {
+        action: 'Make a new machine of the size you want and copy your models, tool servers and agents to it from Fleet.',
+      });
+    }
     await runpodAdapter.sleep(account, ref, options);
     const spec: ProviderCreateSpec = { ...runtime, machineKey: ref.resources.machineKey ?? ref.providerMachineId.toLowerCase(), name: ref.resources.name ?? 'flujo', size, power: ref.power, idleMinutes: ref.idleMinutes, region: dataCenter };
     let created: RunpodPod | undefined;

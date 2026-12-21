@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 304.
+Route files: 306.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -50,6 +50,7 @@ Route files: 304.
 | `/api/fleet/events` | GET | [source](../../src/app/api/fleet/events/route.ts) |
 | `/api/fleet/invites` | POST | [source](../../src/app/api/fleet/invites/route.ts) |
 | `/api/fleet/links` | GET, POST | [source](../../src/app/api/fleet/links/route.ts) |
+| `/api/fleet/links/preview` | POST | [source](../../src/app/api/fleet/links/preview/route.ts) |
 | `/api/fleet/links/{machineId}` | DELETE, PATCH | [source](../../src/app/api/fleet/links/[machineId]/route.ts) |
 | `/api/fleet/local/describe` | GET | [source](../../src/app/api/fleet/local/describe/route.ts) |
 | `/api/fleet/logins/codex` | POST | [source](../../src/app/api/fleet/logins/codex/route.ts) |
@@ -73,6 +74,7 @@ Route files: 304.
 | `/api/fleet/protocol/rpc` | POST | [source](../../src/app/api/fleet/protocol/rpc/route.ts) |
 | `/api/fleet/protocol/unlink` | POST | [source](../../src/app/api/fleet/protocol/unlink/route.ts) |
 | `/api/fleet/receive` | POST | [source](../../src/app/api/fleet/receive/route.ts) |
+| `/api/fleet/swarms/{swarmId}/action` | POST | [source](../../src/app/api/fleet/swarms/[swarmId]/action/route.ts) |
 | `/api/fleet/this` | GET, PATCH | [source](../../src/app/api/fleet/this/route.ts) |
 | `/api/flow` | GET, POST | [source](../../src/app/api/flow/route.ts) |
 | `/api/flow/assist` | POST | [source](../../src/app/api/flow/assist/route.ts) |

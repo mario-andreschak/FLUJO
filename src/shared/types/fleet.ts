@@ -71,6 +71,7 @@ export type FleetErrorCode =
   | 'PROVIDER_REFUSED'
   | 'DOCKER_NOT_RUNNING'
   | 'MACHINE_NOT_FOUND'
+  | 'SWARM_NOT_FOUND'
   | 'MACHINE_BOOT_FAILED'
   | 'MACHINE_BUSY'
   | 'COPY_PARTIAL'
@@ -467,6 +468,14 @@ export interface FleetTeamStartResult {
 
 export type FleetTeamAction = 'status' | 'message' | 'pause' | 'resume' | 'stop';
 
+/**
+ * Where a cloud machine keeps FLUJO's data while it sleeps (RunPod): `machine-disk` is the machine's own volume disk
+ * (made with it, kept on that one computer); `network-volume` is a separate volume in the data center that any
+ * computer there can start with. Left out, the provider picks what the size allows (docs/features/fleet.md).
+ */
+export type FleetMachineStorage = 'machine-disk' | 'network-volume';
+export const FLEET_MACHINE_STORAGES: readonly FleetMachineStorage[] = ['machine-disk', 'network-volume'];
+
 export interface FleetCreateMachineRequest {
   provider: FleetProvider;
   accountId: string;
@@ -476,6 +485,7 @@ export interface FleetCreateMachineRequest {
   power: FleetPowerMode;
   idleMinutes?: number;
   copy?: FleetCopyRequest;
+  storage?: FleetMachineStorage;
 }
 
 export type FleetMachineAction =
@@ -539,7 +549,9 @@ export interface FleetThisMachine extends SignedFleetMachineCard {
  * `GET /api/fleet/local/describe` (scope `read`): what a machine tells its linked machines about itself, for the
  * Fleet page and the resources view. Names only, never secrets.
  */
-export interface FleetLocalDescription extends SignedFleetMachineCard {
+export interface FleetLocalDescription extends SignedFleetMachineCard, FleetLocalBusyState {
+  /** Chats or agent runs are working in any workspace, or one of this machine's Ultrateams is (`isFleetMachineBusy`). */
+  busy: boolean;
   /** `tools` counts tool servers. */
   counts: FleetResourceCounts;
   resources: FleetRemoteResources;
@@ -582,6 +594,26 @@ function decodeBase64Url(text: string): string | null {
   } catch {
     return null;
   }
+}
+
+function encodeBase64Url(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/**
+ * The one way an invite link is written, by `POST /api/fleet/invites` and by Fleet itself when it links a cloud
+ * machine it made: `flujo-fleet:1:<base64url(json{address?, machineId, code})>`. `parseFleetInviteLink` reads it.
+ */
+export function buildFleetInviteLink(payload: FleetInvitePayload): string {
+  const content: FleetInvitePayload = {
+    ...(payload.address ? { address: payload.address } : {}),
+    machineId: payload.machineId,
+    code: payload.code,
+  };
+  return `${FLEET_INVITE_PREFIX}${encodeBase64Url(JSON.stringify(content))}`;
 }
 
 /**
@@ -631,6 +663,20 @@ export type FleetSwarmAction = 'pause' | 'resume' | 'stop';
 export interface FleetSwarmActionRequest {
   machineId: string;
   action: FleetSwarmAction;
+  /** The workspace of an Ultrateam (`FleetSwarmSummary.workspace`); without it every workspace there is searched. */
+  workspace?: string;
+}
+
+/** `POST /api/fleet/swarms/[swarmId]/action` answer. */
+export interface FleetSwarmActionResult {
+  ok: true;
+  swarmId: string;
+  machineId: string;
+  action: FleetSwarmAction;
+  /** The swarm's state after the change (an Ultrateam's `status`), when the host says it. */
+  status?: string;
+  /** A FACTORY fleet takes the change about once a minute: the request it was filed as. */
+  factoryRequestId?: string;
 }
 
 // ---------- Peer protocol (machine → machine, signed) ----------
@@ -752,10 +798,29 @@ export interface FleetAccountsInfo {
 
 /** What a linked machine says about itself on `GET /api/fleet/local/describe`, as far as sleeping when idle needs it. */
 export interface FleetLocalBusyState {
-  /** True while chats, agent runs or swarms are working on that machine. */
+  /** True while chats, agent runs or swarms are working on that machine (every workspace). */
   busy?: boolean;
-  resources?: Partial<FleetResourceCounts>;
-  swarms?: Array<Pick<FleetSwarmSummary, 'status'>>;
+  /** Older machines answered counts here; newer ones answer `counts` and list the resources here. */
+  resources?: Partial<FleetResourceCounts> | Partial<FleetRemoteResources>;
+  counts?: Partial<FleetResourceCounts>;
+  swarms?: Array<Pick<FleetSwarmSummary, 'status'> & Partial<Pick<FleetSwarmSummary, 'kind'>>>;
+}
+
+/** Swarm states that mean work is going on: Ultrateam `working`, and what other or older hosts say for it. */
+const WORKING_SWARM = /^(working|running|starting)$/i;
+
+/**
+ * Whether a machine is working, read from its `GET /api/fleet/local/describe` answer. A machine that says `busy`
+ * is believed; for an older one, running chats or one of its own working swarms count. FACTORY fleets run on
+ * FACTORY's servers, so they never keep a FLUJO machine awake.
+ */
+export function isFleetMachineBusy(state: FleetLocalBusyState): boolean {
+  if (typeof state.busy === 'boolean') return state.busy;
+  if ((state.counts?.runningChats ?? 0) > 0) return true;
+  const resources: Record<string, unknown> = { ...(state.resources ?? {}) };
+  if (typeof resources.runningChats === 'number' && resources.runningChats > 0) return true;
+  if (Array.isArray(resources.chats) && resources.chats.some(chat => Boolean(chat && typeof chat === 'object' && (chat as { running?: unknown }).running))) return true;
+  return (state.swarms ?? []).some(swarm => swarm.kind !== 'factory-fleet' && WORKING_SWARM.test(swarm.status));
 }
 
 /** `POST /api/fleet/machines/[machineId]/actions`: where the machine stands after the action. */

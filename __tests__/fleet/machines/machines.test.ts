@@ -3,7 +3,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
-import type { FleetEvent, FleetLinkRecord, FleetProviderMachineRef } from '@/shared/types/fleet';
+import type { FleetCopyRequest, FleetEvent, FleetLinkRecord, FleetProviderMachineRef, SignedFleetMachineCard } from '@/shared/types/fleet';
 
 const mockLinks = new Map<string, FleetLinkRecord>();
 const mockAdapter = {
@@ -25,6 +25,7 @@ const mockAdapter = {
   setPower: jest.fn(),
 };
 const mockLinkWithInvite = jest.fn();
+const mockCopyToMachine = jest.fn();
 
 jest.mock('@/backend/services/fleet/providers', () => ({
   adapterFor: () => mockAdapter,
@@ -34,6 +35,7 @@ jest.mock('@/backend/services/fleet/providers/image', () => ({ officialImage: as
 jest.mock('@/backend/services/fleet/accounts', () => ({
   openAccount: async (accountId: string) => ({ accountId, provider: 'runpod', secret: { apiKey: 'k' } }),
 }));
+jest.mock('@/backend/services/fleet/copy', () => ({ copyToMachine: (...args: unknown[]) => mockCopyToMachine(...args) }));
 jest.mock('@/backend/services/fleet/links', () => ({
   listLinks: async () => [...mockLinks.values()],
   getLink: async (machineId: string) => mockLinks.get(machineId) ?? null,
@@ -49,22 +51,33 @@ jest.mock('@/backend/services/fleet/links', () => ({
 }));
 
 import {
-  createCloudMachine, describeManaged, ensureAwake, listCreations, machineAction, resumeCreations,
+  createCloudMachine, describeManaged, ensureAwake, listCreations, machineAction, powerEntry, resumeCreations,
 } from '@/backend/services/fleet/machines';
 import { subscribeFleetEvents } from '@/backend/services/fleet/events';
 import { FleetError } from '@/backend/services/fleet/errors';
+import { forgetLoadedIdentity, getThisMachine } from '@/backend/services/fleet/identity';
 import { openFleetSecret, sealFleetSecret } from '@/backend/services/fleet/sealing';
 
 let dataDir: string;
 let cardServer: http.Server;
 let address: string;
+/** The new machine: a real FLUJO identity whose signed card the card server answers with. */
+let cloudCard: SignedFleetMachineCard;
+let cloudId: string;
+let cloudDir: string;
 const saved = { ...process.env };
 
 beforeAll(async () => {
+  cloudDir = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-machines-cloud-'));
+  process.env.FLUJO_DATA_DIR = cloudDir;
+  process.env.FLUJO_FLEET_SEAL_SECRET = 'test-seal-secret-with-more-than-32-characters';
+  cloudCard = await getThisMachine();
+  cloudId = cloudCard.card.machineId;
+  forgetLoadedIdentity();
   cardServer = http.createServer((request, response) => {
     if (request.url === '/api/fleet/protocol/card') {
       response.setHeader('content-type', 'application/json');
-      response.end(JSON.stringify({ card: { protocol: 1, machineId: 'cloud-1', name: 'Night shift', kind: 'runpod', addresses: [], publicKey: 'pk' }, signature: 'sig' }));
+      response.end(JSON.stringify(cloudCard));
       return;
     }
     response.statusCode = 404;
@@ -76,6 +89,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await new Promise<void>((resolve) => { cardServer.close(() => resolve()); });
+  await fs.rm(cloudDir, { recursive: true, force: true });
 });
 
 beforeEach(async () => {
@@ -96,6 +110,7 @@ beforeEach(async () => {
     return link;
   });
   mockLinks.clear();
+  mockCopyToMachine.mockReset();
 });
 
 afterEach(async () => {
@@ -138,17 +153,17 @@ test('a machine is made, waited for, linked with its own join code, and its seal
   const { creationId } = await createCloudMachine(request);
   const events = await settled(creationId);
   const [creation] = await listCreations();
-  expect(creation).toMatchObject({ creationId, state: 'done', step: 'done', machineId: 'cloud-1', address });
+  expect(creation).toMatchObject({ creationId, state: 'done', step: 'done', machineId: cloudId, address });
   expect(events.filter((event) => event.kind === 'machine.step').map((event) => event.step)).toEqual(['create', 'boot', 'link', 'done']);
 
   const spec = mockAdapter.create.mock.calls[0][1] as { env: Record<string, string>; secrets: Record<string, string>; image: string };
   expect(spec.image).toBe('ghcr.io/mario-andreschak/flujo:3.50.3@sha256:abc');
-  expect(spec.env.FLUJO_FLEET_JOIN).toMatch(/^[A-Z2-7]{26}$/);
+  expect(spec.env.FLUJO_FLEET_JOIN).toMatch(/^[a-z2-7]{26}$/);
   expect(Date.parse(spec.env.FLUJO_FLEET_JOIN_EXPIRES_AT) - Date.now()).toBeGreaterThan(25 * 60_000);
   expect(spec.secrets.FLUJO_FLEET_SEAL_SECRET.length).toBeGreaterThanOrEqual(32);
   const linkRequest = mockLinkWithInvite.mock.calls[0][0] as { invite: string; name: string; managed: FleetProviderMachineRef };
   expect(JSON.parse(Buffer.from(linkRequest.invite.slice('flujo-fleet:1:'.length), 'base64url').toString('utf8')))
-    .toEqual({ address, machineId: 'cloud-1', code: spec.env.FLUJO_FLEET_JOIN });
+    .toEqual({ address, machineId: cloudId, code: spec.env.FLUJO_FLEET_JOIN });
   expect(linkRequest).toMatchObject({ name: 'Night shift', managed: { provider: 'runpod', providerMachineId: 'pod-1', url: address } });
 
   const journal = JSON.parse(await fs.readFile(path.join(dataDir, 'fleet', 'machines-journal.json'), 'utf8'));
@@ -185,19 +200,73 @@ test('a machine that never answers fails with its last output, is removed, and t
   });
 });
 
-test('copying with no copy module in this FLUJO is reported, and the machine is still ready', async () => {
+test('the chosen items are copied after linking, with copy.ts\'s own request shape', async () => {
   mockAdapter.create.mockImplementation(async (_account: unknown, spec: { machineKey: string }) => ({ ref: refFor(spec.machineKey), address }));
-  const { creationId } = await createCloudMachine({ ...request, copy: { items: [{ kind: 'model', id: 'gpt' }], withSecrets: false } });
+  mockCopyToMachine.mockResolvedValue({ results: [{ item: { kind: 'model', id: 'gpt' }, ok: true, name: 'GPT' }] });
+  const copy: FleetCopyRequest = { items: [{ kind: 'model', id: 'gpt' }], withSecrets: true };
+  const { creationId } = await createCloudMachine({ ...request, copy });
+  const events = await settled(creationId);
+  const [creation] = await listCreations();
+  expect(creation).toMatchObject({ state: 'done', machineId: cloudId });
+  expect(creation.problem).toBeUndefined();
+  expect(mockCopyToMachine).toHaveBeenCalledWith(cloudId, copy);
+  expect(events.filter((event) => event.kind === 'machine.step').map((event) => event.step)).toEqual(['create', 'boot', 'link', 'copy', 'done']);
+});
+
+test('items that were not copied are reported, and the machine is still ready', async () => {
+  mockAdapter.create.mockImplementation(async (_account: unknown, spec: { machineKey: string }) => ({ ref: refFor(spec.machineKey), address }));
+  mockCopyToMachine.mockResolvedValueOnce({
+    results: [
+      { item: { kind: 'model', id: 'gpt' }, ok: true },
+      { item: { kind: 'mcp-server', id: 'github' }, ok: false, problem: { code: 'COPY_PARTIAL', message: 'Install npx there.', at: 'x' } },
+    ],
+  });
+  const { creationId } = await createCloudMachine({ ...request, copy: { items: [{ kind: 'model', id: 'gpt' }, { kind: 'mcp-server', id: 'github' }], withSecrets: false } });
   await settled(creationId);
   const [creation] = await listCreations();
-  expect(creation).toMatchObject({ state: 'done', machineId: 'cloud-1', problem: { code: 'COPY_PARTIAL' } });
+  expect(creation).toMatchObject({
+    state: 'done', machineId: cloudId, problem: { code: 'COPY_PARTIAL', message: '1 of 2 items were not copied.', detail: expect.stringContaining('Install npx there.') },
+  });
+  mockCopyToMachine.mockRejectedValueOnce(FleetError.of('PEER_UNREACHABLE', 'Night shift cannot be reached right now.'));
+  const second = await createCloudMachine({ ...request, copy: { items: [{ kind: 'model', id: 'gpt' }], withSecrets: false } });
+  await settled(second.creationId);
+  const failed = (await listCreations()).find((value) => value.creationId === second.creationId);
+  expect(failed).toMatchObject({ state: 'done', problem: { code: 'COPY_PARTIAL', detail: expect.stringContaining('cannot be reached') } });
 });
+
+test('a machine whose card is not signed by its own key is not taken for the new machine', async () => {
+  const fake = http.createServer((_request, response) => {
+    response.setHeader('content-type', 'application/json');
+    response.end(JSON.stringify({ card: { ...cloudCard.card, name: 'Someone else' }, signature: cloudCard.signature }));
+  });
+  await new Promise<void>((resolve) => { fake.listen(0, '127.0.0.1', resolve); });
+  try {
+    const fakeAddress = `http://127.0.0.1:${(fake.address() as AddressInfo).port}`;
+    mockAdapter.bootTimeoutMs = 2_500;
+    mockAdapter.create.mockResolvedValue({ ref: refFor('k', fakeAddress), address: fakeAddress });
+    const { creationId } = await createCloudMachine(request);
+    await settled(creationId);
+    const [creation] = await listCreations();
+    expect(creation.problem).toMatchObject({ code: 'MACHINE_BOOT_FAILED', detail: expect.stringContaining('not a machine card signed by its own key') });
+    expect(mockLinkWithInvite).not.toHaveBeenCalled();
+  } finally {
+    await new Promise<void>((resolve) => { fake.close(() => resolve()); });
+  }
+}, 30_000);
 
 test('requests are checked before anything is made', async () => {
   await expect(createCloudMachine({ ...request, name: '' })).rejects.toMatchObject({ problem: { code: 'INVALID_REQUEST' } });
   await expect(createCloudMachine({ ...request, size: { cpus: 2, memoryGb: 0, diskGb: 20 } })).rejects.toMatchObject({ problem: { code: 'INVALID_REQUEST' } });
   await expect(createCloudMachine({ ...request, provider: 'fly' })).rejects.toMatchObject({ problem: { code: 'INVALID_REQUEST', message: expect.stringContaining('belongs to RunPod') } });
+  await expect(createCloudMachine({ ...request, storage: 'floppy' as never })).rejects.toMatchObject({ problem: { code: 'INVALID_REQUEST' } });
   expect(mockAdapter.create).not.toHaveBeenCalled();
+});
+
+test('the chosen storage reaches the provider', async () => {
+  mockAdapter.create.mockImplementation(async (_account: unknown, spec: { machineKey: string }) => ({ ref: refFor(spec.machineKey), address }));
+  const { creationId } = await createCloudMachine({ ...request, storage: 'network-volume' });
+  await settled(creationId);
+  expect(mockAdapter.create.mock.calls[0][1]).toMatchObject({ storage: 'network-volume' });
 });
 
 describe('after FLUJO restarts', () => {
@@ -206,7 +275,7 @@ describe('after FLUJO restarts', () => {
     const base = {
       creationId: 'create_r1', machineKey: 'rkey123456', provider: 'runpod', accountId: 'acct_1', name: 'Night shift', size: request.size,
       power: 'sleep-when-idle', idleMinutes: 30, state: 'running', step: 'create',
-      sealedJoin: await sealFleetSecret('JOINJOINJOINJOINJOINJOIN22'), joinExpiresAt: new Date(Date.now() + 20 * 60_000).toISOString(),
+      sealedJoin: await sealFleetSecret('joinjoinjoinjoinjoinjoin22'), joinExpiresAt: new Date(Date.now() + 20 * 60_000).toISOString(),
       sealedSeal: await sealFleetSecret('s'.repeat(43)), resources: {}, calls: [], startedAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
     };
     await fs.writeFile(path.join(dataDir, 'fleet', 'machines-journal.json'), JSON.stringify({ version: 1, creations: [{ ...base, ...record }], machines: [] }), 'utf8');
@@ -227,9 +296,9 @@ describe('after FLUJO restarts', () => {
     await resumeCreations();
     await settled('create_r1');
     const [creation] = await listCreations();
-    expect(creation).toMatchObject({ state: 'done', machineId: 'cloud-1' });
+    expect(creation).toMatchObject({ state: 'done', machineId: cloudId });
     const invite = (mockLinkWithInvite.mock.calls[0][0] as { invite: string }).invite;
-    expect(JSON.parse(Buffer.from(invite.slice('flujo-fleet:1:'.length), 'base64url').toString('utf8')).code).toBe('JOINJOINJOINJOINJOINJOIN22');
+    expect(JSON.parse(Buffer.from(invite.slice('flujo-fleet:1:'.length), 'base64url').toString('utf8')).code).toBe('joinjoinjoinjoinjoinjoin22');
   });
 
   test('when the join code has run out the machine is removed instead', async () => {
@@ -255,15 +324,26 @@ describe('a machine Fleet made', () => {
   }
 
   test('waking starts it again with its sealing secret and moves the link to the new address; callers waiting together share one wake', async () => {
-    await linked('m-wake', refFor('k', 'https://old.modal.host'));
+    await linked(cloudId, refFor('k', 'https://old.modal.host'));
+    Object.assign(powerEntry(cloudId), { state: 'sleeping', stateAt: 0 });
     mockAdapter.status.mockResolvedValue({ state: 'sleeping' });
     mockAdapter.wake.mockImplementation(async (_account: unknown, ref: FleetProviderMachineRef) => ({ ref: { ...ref, providerMachineId: 'sb-2' }, address }));
-    await Promise.all([ensureAwake('m-wake'), ensureAwake('m-wake')]);
+    await Promise.all([ensureAwake(cloudId), ensureAwake(cloudId)]);
     expect(mockAdapter.wake).toHaveBeenCalledTimes(1);
     expect((mockAdapter.wake.mock.calls[0][2] as { secrets: Record<string, string> }).secrets).toEqual({ FLUJO_FLEET_SEAL_SECRET: 'seal-'.repeat(9) });
-    expect(mockLinks.get('m-wake')).toMatchObject({ card: { addresses: [address] }, managed: { providerMachineId: 'sb-2', url: address } });
-    expect(await describeManaged(mockLinks.get('m-wake') as FleetLinkRecord)).toMatchObject({ state: 'online', cost: { perHourUsd: 0.06 } });
+    expect(mockLinks.get(cloudId)).toMatchObject({ address, card: { addresses: ['https://old.modal.host'] }, managed: { providerMachineId: 'sb-2', url: address } });
+    expect(await describeManaged(mockLinks.get(cloudId) as FleetLinkRecord)).toMatchObject({ state: 'online', cost: { perHourUsd: 0.06 } });
   });
+
+  test('a woken machine that answers as another machine is not taken as awake', async () => {
+    await linked('m_aaaaaaaaaaaaaaaaaaaaaaaaaa', refFor('k', 'https://old.modal.host'));
+    mockAdapter.bootTimeoutMs = 2_500;
+    mockAdapter.status.mockResolvedValue({ state: 'sleeping' });
+    mockAdapter.wake.mockImplementation(async (_account: unknown, ref: FleetProviderMachineRef) => ({ ref: { ...ref, providerMachineId: 'sb-3' }, address }));
+    await expect(ensureAwake('m_aaaaaaaaaaaaaaaaaaaaaaaaaa')).rejects.toMatchObject({
+      problem: { code: 'MACHINE_BOOT_FAILED', detail: expect.stringContaining('answers as another machine') },
+    });
+  }, 30_000);
 
   test('sleep, power mode and delete go through the provider', async () => {
     await linked('m-life', refFor('k'));

@@ -120,6 +120,21 @@ describe('opening another FLUJO', () => {
     expect((await call(port, `${url.pathname}${url.search}`)).status).toBe(401);
   });
 
+  it('opens the page asked for (FleetOpenRequest.path), with the ticket dropped before the page loads', async () => {
+    const opened = await here.run(() => openMachine(other.card.machineId, { path: '/chat?conversation=c1&fleet-ticket=planted' }));
+    const url = new URL(opened.url);
+    expect(url.pathname).toBe('/chat');
+    expect(url.searchParams.get('conversation')).toBe('c1');
+    expect(url.searchParams.getAll('fleet-ticket')).toHaveLength(1);
+    expect(url.searchParams.get('fleet-ticket')).not.toBe('planted');
+    const first = await call(Number(url.port), `${url.pathname}${url.search}`);
+    expect(first.status).toBe(303);
+    expect(first.headers.location).toBe('/chat?conversation=c1');
+    for (const path of ['https://elsewhere.example/', '//elsewhere.example/', '/a\\b', 'chat']) {
+      await expect(here.run(() => openMachine(other.card.machineId, { path }))).rejects.toMatchObject({ problem: { code: 'INVALID_REQUEST' } });
+    }
+  });
+
   it('carries pages, assets and API calls to the other FLUJO and keeps its cookies on this host', async () => {
     const { port, cookie } = await openView();
     const page = await call(port, '/', { cookie });

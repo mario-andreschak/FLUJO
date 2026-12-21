@@ -73,6 +73,24 @@ describe('fleet tool definitions', () => {
     expect(isFleetTool('flujo_list_flows')).toBe(false);
   });
 
+  it('are not offered to a bundled workload credential, whose reviewed tool list does not include them', () => {
+    const saved = { token: process.env.FLUJO_MCP_WORKLOAD_TOKEN, audience: process.env.FLUJO_MCP_WORKLOAD_AUDIENCE, workspace: process.env.FLUJO_WORKSPACE };
+    process.env.FLUJO_MCP_WORKLOAD_TOKEN = `flo_mcp1_${'a'.repeat(43)}`;
+    process.env.FLUJO_MCP_WORKLOAD_AUDIENCE = 'http://127.0.0.1:4317';
+    process.env.FLUJO_WORKSPACE = 'default';
+    try {
+      jest.isolateModules(() => {
+        const isolated = jest.requireActual('../../mcp-servers/flujo/src/client') as typeof import('../../mcp-servers/flujo/src/client');
+        expect(isolated.fleetToolsEnabled({ NODE_ENV: 'test' })).toBe(false);
+      });
+    } finally {
+      for (const [name, value] of [['FLUJO_MCP_WORKLOAD_TOKEN', saved.token], ['FLUJO_MCP_WORKLOAD_AUDIENCE', saved.audience], ['FLUJO_WORKSPACE', saved.workspace]] as const) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
+
   it('are offered only outside worker mode', () => {
     expect(fleetToolsEnabled({ NODE_ENV: 'test' })).toBe(true);
     expect(fleetToolsEnabled({ NODE_ENV: 'test', FLUJO_WORKER_MODE: '1' })).toBe(false);

@@ -65,6 +65,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/fleet/invites': 'admin', // an invite links another machine with the whole installation (#1883)
   '/api/fleet/links': 'admin', // linked machines (#1883)
   '/api/fleet/links/[machineId]': 'admin', // rename, narrow or remove a link (#1883)
+  '/api/fleet/links/preview': 'admin', // reads the card an invite leads to before linking (#1894)
   '/api/fleet/local/describe': 'admin', // what this machine tells linked machines; they act as an admin here (#1883)
   '/api/fleet/logins/codex': 'protocol', // a linked machine sends a refreshed Codex login; the fleet principal is checked (#1887)
   '/api/fleet/machines': 'admin', // makes cloud machines that cost money (#1885)
@@ -87,6 +88,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/fleet/protocol/rpc': 'protocol', // fleet signature; runs over loopback with the link's scopes
   '/api/fleet/protocol/unlink': 'protocol', // fleet signature
   '/api/fleet/receive': 'protocol', // a linked machine copies items here; scopes are checked per item (#1887)
+  '/api/fleet/swarms/[swarmId]/action': 'admin', // pauses, resumes or stops a swarm here or on a linked machine (#1894)
   '/api/fleet/this': 'admin', // this machine's identity and name (#1883)
   '/api/flow': 'workspace',
   '/api/flow/[id]': 'workspace',

@@ -3,7 +3,10 @@
  *
  * Keep this definition deliberately neutral: the user chooses the model and
  * supplies the conversation prompt. The Process node starts with a deliberate
- * allowlist from each of the four shipped MCP servers.
+ * allowlist from each of the four shipped MCP servers. The fleet tools are in
+ * that list too; the FLUJO tool server itself leaves them out in worker mode
+ * and for a bundled workload credential, and a tool the server does not offer
+ * is never given to the model.
  */
 import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
@@ -12,7 +15,7 @@ import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
 import { flowService } from './index';
 
 export { DEFAULT_FLUJO_AGENT_ID };
-export const DEFAULT_FLUJO_AGENT_VERSION = 3;
+export const DEFAULT_FLUJO_AGENT_VERSION = 4;
 export const DEFAULT_FLUJO_AGENT_SERVERS = [
   'bash',
   'browser',
@@ -70,6 +73,11 @@ export const DEFAULT_FLUJO_AGENT_TOOLS = {
     'discover_capabilities',
     'find_mcp_server',
     'find_best_mcp_server',
+    'fleet_machines',
+    'fleet_ask',
+    'fleet_start_team',
+    'fleet_team',
+    'fleet_power',
   ],
 } as const satisfies Record<
   (typeof DEFAULT_FLUJO_AGENT_SERVERS)[number],
@@ -205,8 +213,29 @@ export async function adoptFirstModelForDefaultAgent(model: Pick<Model, 'id' | '
   return true;
 }
 
+function withProcessVersion(flow: Flow, processId: string, version: number, changeNode: (node: Flow['nodes'][number]) => Flow['nodes'][number]): Flow {
+  return {
+    ...flow,
+    nodes: flow.nodes.map((node) => node.id === processId
+      ? { ...node, data: { ...node.data, properties: { ...(node.data.properties ?? {}), defaultAgentVersion: version } } }
+      : changeNode(node)),
+  };
+}
+
+function isExactly(enabled: unknown, shipped: readonly string[]): enabled is string[] {
+  return Array.isArray(enabled) && enabled.length === shipped.length && shipped.every((tool) => enabled.includes(tool));
+}
+
 /** The bash tools version 2 shipped. `run` tells the model to call `shell_info`, which it lacked (#1701). */
 const VERSION_2_BASH_TOOLS = DEFAULT_FLUJO_AGENT_TOOLS.bash.filter((tool) => tool !== 'shell_info');
+
+/** The fleet tools version 4 added (#1890, #1894): work with the person's other FLUJO machines. */
+export const DEFAULT_FLUJO_AGENT_FLEET_TOOLS = ['fleet_machines', 'fleet_ask', 'fleet_start_team', 'fleet_team', 'fleet_power'] as const;
+
+/** The FLUJO tools versions 2 and 3 shipped. */
+const VERSION_3_FLUJO_TOOLS = DEFAULT_FLUJO_AGENT_TOOLS.flujo.filter(
+  (tool) => !(DEFAULT_FLUJO_AGENT_FLEET_TOOLS as readonly string[]).includes(tool),
+);
 
 /**
  * Give version 2 the `shell_info` tool its `run` description names. Only an
@@ -218,27 +247,49 @@ function addShellInfo(flow: Flow): Flow | null {
   if (Number(process?.data.properties?.defaultAgentVersion ?? 0) !== 2) return null;
   const bash = flow.nodes.find((node) => node.type === 'mcp' && node.data.properties?.boundServer === 'bash');
   const enabled = bash?.data.properties?.enabledTools;
-  if (!process || !bash || !Array.isArray(enabled) || enabled.length !== VERSION_2_BASH_TOOLS.length
-    || !VERSION_2_BASH_TOOLS.every((tool) => enabled.includes(tool))) return null;
-  return {
-    ...flow,
-    nodes: flow.nodes.map((node) => {
-      if (node.id === process.id) {
-        return { ...node, data: { ...node.data, properties: { ...(node.data.properties ?? {}), defaultAgentVersion: DEFAULT_FLUJO_AGENT_VERSION } } };
-      }
-      if (node.id === bash.id) {
-        return { ...node, data: { ...node.data, properties: { ...(node.data.properties ?? {}), enabledTools: [...enabled, 'shell_info'] } } };
-      }
-      return node;
-    }),
-  };
+  if (!process || !bash || !isExactly(enabled, VERSION_2_BASH_TOOLS)) return null;
+  return withProcessVersion(flow, process.id, 3, (node) => node.id === bash.id
+    ? { ...node, data: { ...node.data, properties: { ...(node.data.properties ?? {}), enabledTools: [...enabled, 'shell_info'] } } }
+    : node);
+}
+
+/**
+ * Give versions 2 and 3 the fleet tools. Only an Agent whose FLUJO tools are
+ * still exactly the shipped list changes; an edited selection stays the user's.
+ */
+function addFleetTools(flow: Flow): Flow | null {
+  const process = flow.nodes.find((node) => node.type === 'process');
+  const version = Number(process?.data.properties?.defaultAgentVersion ?? 0);
+  if (version !== 2 && version !== 3) return null;
+  const flujo = flow.nodes.find((node) => node.type === 'mcp' && node.data.properties?.boundServer === 'flujo');
+  const enabled = flujo?.data.properties?.enabledTools;
+  if (!process || !flujo || !isExactly(enabled, VERSION_3_FLUJO_TOOLS)) return null;
+  return withProcessVersion(flow, process.id, 4, (node) => node.id === flujo.id
+    ? { ...node, data: { ...node.data, properties: { ...(node.data.properties ?? {}), enabledTools: [...enabled, ...DEFAULT_FLUJO_AGENT_FLEET_TOOLS] } } }
+    : node);
+}
+
+/** The bundled-version repairs, in order; each one takes the Agent one version further when it applies. */
+function upgradeDefaultAgent(flow: Flow): Flow | null {
+  const toolless = upgradeToollessDefaultAgent(flow);
+  if (toolless) return toolless;
+  let current = flow;
+  let changed = false;
+  for (const step of [addShellInfo, addFleetTools]) {
+    const next = step(current);
+    if (next) {
+      current = next;
+      changed = true;
+    }
+  }
+  return changed ? current : null;
 }
 
 /** Seed the shipped Agent when missing and apply narrow bundled-version repairs. */
 export async function ensureDefaultFlujoAgent(): Promise<Flow> {
   const existing = await flowService.getFlow(DEFAULT_FLUJO_AGENT_ID);
   if (existing) {
-    const upgraded = upgradeToollessDefaultAgent(existing) ?? addShellInfo(existing);
+    const upgraded = upgradeDefaultAgent(existing);
     if (!upgraded) return existing;
     const saved = await flowService.saveFlow(upgraded);
     if (!saved.success) {

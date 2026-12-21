@@ -26,6 +26,7 @@ import { gateAccountRequest } from '@/backend/services/accounts/requestAccess';
 import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { bindAccountStream } from '@/backend/services/accounts/stream';
 import { checkFleetPrincipal, fleetAccountPrincipal } from '@/backend/services/fleet/internalAuth';
+import { checkFleetRelayRequest } from '@/backend/services/fleet/relayTokens';
 import { fleetProblemResponse } from '@/backend/services/fleet/wire';
 import type { AccountPrincipal } from '@/shared/types/accounts';
 
@@ -251,6 +252,7 @@ export function withWorkspaceRoute<A extends unknown[]>(
     let ownerAuthorization: OwnerRequestAuthorization | undefined;
     let accountPrincipal: AccountPrincipal | null | undefined;
     let fleetCall = false;
+    let relayCall = false;
     if (extensionResponse === undefined) {
       // A linked machine's call (#1883) arrives over loopback with this install's fleet pass, already checked
       // against the link's scopes. In multi-user mode it acts as the installation's first active admin.
@@ -264,9 +266,14 @@ export function withWorkspaceRoute<A extends unknown[]>(
         } catch (error) {
           return fleetProblemResponse(error);
         }
+      } else {
+        // A model or tool server made by "use here" (#1884) reaches the fleet relay with its own relay token.
+        const relay = await checkFleetRelayRequest(transportRequest);
+        if (relay.kind === 'refused') return relay.response;
+        relayCall = relay.kind === 'relay';
       }
     }
-    if (extensionResponse === undefined && !fleetCall) {
+    if (extensionResponse === undefined && !fleetCall && !relayCall) {
       // Multi-user mode (opt-in, #574) replaces the owner policy; while it is
       // off the gate answers `off` and the owner checks below run unchanged.
       const accountGate = await gateAccountRequest(transportRequest);
@@ -300,6 +307,10 @@ export function withWorkspaceRoute<A extends unknown[]>(
       if (fleetCall && selected instanceof Response) {
         return bindAccountStream(selected, transportRequest, transportRequest.signal,
           async () => (await checkFleetPrincipal(transportRequest)).kind === 'fleet');
+      }
+      if (relayCall && selected instanceof Response) {
+        return bindAccountStream(selected, transportRequest, transportRequest.signal,
+          async () => (await checkFleetRelayRequest(transportRequest)).kind === 'relay');
       }
       if (accountPrincipal !== undefined && selected instanceof Response) {
         return bindAccountStream(selected, transportRequest, transportRequest.signal);

@@ -1,18 +1,20 @@
 import {
-  FLEET_SCOPES, OWN_DEVICE_SCOPES, type FleetInvite, type FleetLinkRecord, type FleetLinkRequest, type FleetPairRequest,
+  FLEET_SCOPES, OWN_DEVICE_SCOPES, type FleetInvite, type FleetLinkPreview, type FleetLinkRecord, type FleetLinkRequest, type FleetPairRequest,
   type FleetPairResponse, type FleetProblem, type FleetScope,
 } from '@/shared/types/fleet';
 import { FleetError, problemFrom } from './errors';
 import { canonicalJson, sameText } from './encoding';
 import { recordFleetEvent } from './events';
-import { getThisMachine, isMachineId, isValidCard } from './identity';
+import { fingerprint, getThisMachine, isMachineId, isValidCard } from './identity';
 import { acceptInviteProof, createInvite as createInviteCode, pairProof, parseInviteLink } from './invites';
 import { mutateLinks, readAllLinks } from './linkStore';
-import { PAIR_PATH, problemInBody, UNLINK_PATH } from './wire';
+import { forgetRelayTokens } from './relayTokens';
+import { CARD_PATH, PAIR_PATH, problemInBody, UNLINK_PATH } from './wire';
 
 /** Owner: #1883 (fleet core). The link store and pairing; these signatures are the contract other parts build on. */
 
 const PAIR_TIMEOUT_MS = 20_000;
+const PREVIEW_TIMEOUT_MS = 15_000;
 const UNLINK_NOTICE_TIMEOUT_MS = 8_000;
 const REVOKED_KEEP_MS = 30 * 24 * 60 * 60_000;
 
@@ -70,6 +72,57 @@ async function storeLink(next: Omit<FleetLinkRecord, 'pairedAt'>): Promise<Fleet
   });
 }
 
+function errorWords(error: unknown): string {
+  return error instanceof Error ? (error.cause instanceof Error ? error.cause.message : error.message) : String(error);
+}
+
+/**
+ * What a pasted invite leads to, before linking (`POST /api/fleet/links/preview`): the inviting machine's signed card
+ * is read from the invite's address and must be that machine's, so the person can compare the four words first.
+ * Only the card is read: the invite is not used up and nothing is linked.
+ */
+export async function previewInvite(text: string): Promise<FleetLinkPreview> {
+  const invite = parseInviteLink(text);
+  const me = await getThisMachine();
+  if (invite.machineId === me.card.machineId) {
+    throw FleetError.of('SELF_LINK', 'This invite was created on this FLUJO.', { action: 'Paste it into Fleet on the other machine instead.' });
+  }
+  if (!invite.address) {
+    throw FleetError.of('PEER_UNREACHABLE', 'The invite carries no address this machine can call.', {
+      action: 'Link it anyway and compare the words afterwards, or create the invite on the machine that has a public address.',
+    });
+  }
+  let response: Response;
+  try {
+    response = await (shared().fetcher ?? fetch)(`${invite.address}${CARD_PATH}`, { signal: AbortSignal.timeout(PREVIEW_TIMEOUT_MS), cache: 'no-store' });
+  } catch (error) {
+    throw FleetError.of('PEER_UNREACHABLE', 'The other machine cannot be reached at the address in the invite.', {
+      detail: `${invite.address}: ${errorWords(error)}`,
+      action: 'Check that FLUJO is running there and the address is right.',
+    });
+  }
+  const textBody = await response.text();
+  if (!response.ok) {
+    throw FleetError.of('PEER_REFUSED', 'The address in the invite did not answer as a FLUJO.', {
+      detail: `${response.status}: ${textBody.replace(/\s+/g, ' ').slice(0, 300)}`,
+      action: response.status === 404 ? 'Update FLUJO on the other machine; older versions cannot link.' : 'Check the address in the invite.',
+    });
+  }
+  let signed: { card?: unknown; signature?: unknown } | null = null;
+  try { signed = JSON.parse(textBody) as { card?: unknown; signature?: unknown }; } catch { signed = null; }
+  if (!signed || !isValidCard(signed.card, signed.signature) || signed.card.machineId !== invite.machineId) {
+    throw FleetError.of('SIGNATURE_REJECTED', 'The machine at that address is not the one that created the invite.', {
+      detail: `Expected ${invite.machineId} at ${invite.address}.`,
+      action: 'Make sure the invite was copied from the right machine and its address is right.',
+    });
+  }
+  const card = signed.card;
+  return {
+    machineId: card.machineId, address: invite.address, fingerprint: fingerprint(card.publicKey),
+    name: card.name, kind: card.kind, flujoVersion: card.flujoVersion,
+  };
+}
+
 /**
  * Links this machine with the one that created `request.invite`: calls its `POST /api/fleet/protocol/pair` with this
  * machine's card and a proof of the invite code, checks the other side's proof and card, and stores the link.
@@ -106,7 +159,7 @@ export async function linkWithInvite(request: FleetLinkRequest & { managed?: Fle
     });
   } catch (error) {
     throw FleetError.of('PEER_UNREACHABLE', 'The other machine cannot be reached at the address in the invite.', {
-      detail: `${address}: ${error instanceof Error ? (error.cause instanceof Error ? error.cause.message : error.message) : String(error)}`,
+      detail: `${address}: ${errorWords(error)}`,
       action: 'Check that FLUJO is running there and the address is right, then paste the invite again.',
     });
   }
@@ -187,25 +240,32 @@ export async function updateLink(machineId: string, change: (link: FleetLinkReco
     const index = links.findIndex(link => link.machineId === machineId && !link.revokedAt);
     if (index === -1) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { detail: machineId });
     const next = change(structuredClone(links[index]));
-    if (next.machineId !== machineId) throw FleetError.of('INTERNAL', 'A link cannot change which machine it is for.');
+    if (next.machineId !== machineId || next.card.machineId !== machineId || next.card.publicKey !== links[index].card.publicKey) {
+      throw FleetError.of('INTERNAL', 'A link cannot change which machine it is for.');
+    }
     const updated = [...links];
     updated[index] = next;
     return { links: updated, result: next };
   });
 }
 
-/** Marks the link removed (kept 30 days so the other machine hears "removed", not "unknown"). */
+/**
+ * Marks the link removed (kept 30 days so the other machine hears "removed", not "unknown") and forgets the relay
+ * tokens of the models and tool servers "use here" made for it, so they stop working at once.
+ */
 async function revoke(machineId: string): Promise<FleetLinkRecord | null> {
-  return mutateLinks(links => {
+  const removed = await mutateLinks(links => {
     const now = new Date().toISOString();
-    let removed: FleetLinkRecord | null = null;
+    let revoked: FleetLinkRecord | null = null;
     const next = links.map(link => {
       if (link.machineId !== machineId || link.revokedAt) return link;
-      removed = { ...link, revokedAt: now, scopesGranted: [], scopesHeld: [] };
-      return removed;
+      revoked = { ...link, revokedAt: now, scopesGranted: [], scopesHeld: [] };
+      return revoked;
     });
-    return { links: next, result: removed };
+    return { links: next, result: revoked };
   });
+  await forgetRelayTokens(machineId);
+  return removed;
 }
 
 /**

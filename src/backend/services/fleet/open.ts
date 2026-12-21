@@ -3,13 +3,14 @@ import type { AddressInfo, Socket } from 'node:net';
 import { Readable } from 'node:stream';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import { randomBytes } from 'node:crypto';
-import type { FleetOpenResult, FleetProblem } from '@/shared/types/fleet';
+import type { FleetOpenRequest, FleetOpenResult, FleetProblem } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
 import { fleetFetch, type FleetFetchInit } from './client';
 import { sameText, sha256Hex } from './encoding';
 import { FleetError, problemFrom } from './errors';
 import { recordFleetEvent } from './events';
 import { getLink } from './links';
+import { normalizeFleetPath } from './scopes';
 
 const log = createLogger('backend/services/fleet/open');
 
@@ -296,7 +297,23 @@ function serverFor(machineId: string): Promise<OpenServer> {
 }
 
 /** Starts (or reuses) the view of `machineId` and returns its address with a fresh one-time ticket. */
-export async function openMachine(machineId: string): Promise<FleetOpenResult> {
+/** The page to open first: a plain path on the other FLUJO (`/` when none is asked for). */
+function startPath(path: string | undefined): URL {
+  if (path === undefined || path === '') return new URL('/', 'http://view.invalid');
+  if (typeof path !== 'string' || path.length > 2_000) {
+    throw FleetError.of('INVALID_REQUEST', 'The page to open is a path such as /chat?id=… on that machine.', { detail: String(path).slice(0, 200) });
+  }
+  const url = new URL(normalizeFleetPath(path), 'http://view.invalid');
+  url.searchParams.delete(TICKET_PARAM);
+  return url;
+}
+
+/**
+ * Opens the other FLUJO in its own view. `path` (`FleetOpenRequest`) names the first page, for example a chat; the
+ * one-time ticket rides on that address and the view drops it before the page loads.
+ */
+export async function openMachine(machineId: string, request: FleetOpenRequest = {}): Promise<FleetOpenResult> {
+  const start = startPath(request.path);
   const link = await getLink(machineId);
   if (!link) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { detail: machineId, action: 'Link it from Fleet first.' });
   if (!link.scopesHeld.includes('impersonate')) {
@@ -311,7 +328,8 @@ export async function openMachine(machineId: string): Promise<FleetOpenResult> {
   state.tickets.set(sha256Hex(ticket), now + TICKET_TTL_MS);
   state.lastUsedAt = now;
   recordFleetEvent({ kind: 'rpc', toMachineId: machineId, machineId, text: `Opened ${link.localName ?? link.card.name}` });
-  return { url: `http://${state.host}/?${TICKET_PARAM}=${ticket}`, expiresAt: new Date(now + TICKET_TTL_MS).toISOString() };
+  start.searchParams.set(TICKET_PARAM, ticket);
+  return { url: `http://${state.host}${start.pathname}${start.search}`, expiresAt: new Date(now + TICKET_TTL_MS).toISOString() };
 }
 
 /** Closes every open view (tests, shutdown). */

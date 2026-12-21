@@ -41,9 +41,14 @@ export async function localOffers(): Promise<FleetOffers> {
   };
 }
 
-/** Another machine's offers, through the fleet link (scope `read`). */
-export async function machineOffers(machineId: string): Promise<FleetOffers> {
-  const offers = await fleetJson<FleetOffers>(machineId, '/api/fleet/offers', { timeoutMs: OFFERS_TIMEOUT_MS });
+/**
+ * Another machine's offers, through the fleet link (scope `read`). A `background` read (the directory) neither wakes
+ * the machine nor counts as use, so listing the fleet never keeps a sleep-when-idle machine awake.
+ */
+export async function machineOffers(machineId: string, options: { background?: boolean } = {}): Promise<FleetOffers> {
+  const offers = await fleetJson<FleetOffers>(machineId, '/api/fleet/offers', {
+    timeoutMs: OFFERS_TIMEOUT_MS, ...(options.background ? { background: true } : {}),
+  });
   if (!offers || !Array.isArray(offers.models) || !Array.isArray(offers.agents) || !Array.isArray(offers.tools)) {
     throw FleetError.of('PEER_REFUSED', 'The other machine did not say what it offers.', {
       action: 'Update FLUJO on that machine to the same version as this one.',
@@ -67,7 +72,7 @@ async function entryFor(link: FleetLinkRecord): Promise<FleetDirectoryEntry> {
   }
   if (!link.scopesHeld.includes('read')) return { ...base, state: managed.state ?? 'unknown' };
   try {
-    return { ...base, state: managed.state ?? 'online', offers: await machineOffers(link.machineId) };
+    return { ...base, state: managed.state ?? 'online', offers: await machineOffers(link.machineId, { background: true }) };
   } catch (error) {
     const problem = problemFrom(error);
     const state = problem.code === 'PEER_UNREACHABLE' || problem.code === 'PEER_TIMEOUT' ? 'offline' : managed.state ?? 'unknown';

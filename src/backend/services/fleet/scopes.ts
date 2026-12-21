@@ -19,8 +19,14 @@ const READS = ['GET', 'HEAD'] as const;
 const WRITES = ['POST', 'PUT', 'PATCH', 'DELETE'] as const;
 
 export const FLEET_SCOPE_RULES: readonly FleetScopeRule[] = Object.freeze([
-  // read: card, state, resource names and swarms
+  // chat: a member of another machine's team runs its turns here, and its board tools reach home. These come
+  // before the general `/api/ultrateam` rules, which would read them as `read` or `operate`.
+  { methods: '*', pattern: '/api/ultrateam/remote/**', scope: 'chat' },
+  { methods: ['POST'], pattern: '/api/ultrateam/*/members/*/board', scope: 'chat' },
+  // read: card, state, resource names, offers and swarms
   { methods: READS, pattern: '/api/fleet/local/describe', scope: 'read' },
+  { methods: READS, pattern: '/api/fleet/offers', scope: 'read' },
+  { methods: READS, pattern: '/api/ultrateam/models', scope: 'read' },
   { methods: READS, pattern: '/api/ultrateam/**', scope: 'read' },
   // models: OpenAI- and Anthropic-style model calls
   { methods: READS, pattern: '/v1/models', scope: 'models' },
@@ -39,10 +45,12 @@ export const FLEET_SCOPE_RULES: readonly FleetScopeRule[] = Object.freeze([
   // tools: tool servers through the MCP proxy and the flows server
   { methods: '*', pattern: '/mcp-proxy/**', scope: 'tools' },
   { methods: '*', pattern: '/mcp-flows/**', scope: 'tools' },
-  // operate: swarms (reading them is `read` above)
+  // operate: swarms (reading them is `read` above), and the FACTORY fleets the machine shows on its Fleet map
   { methods: WRITES, pattern: '/api/ultrateam/**', scope: 'operate' },
-  // logins: stored keys and the environment that holds them
+  { methods: ['POST'], pattern: '/api/fleet/swarms/*/action', scope: 'operate' },
+  // logins: stored keys and the environment that holds them, and fresh Codex logins sent back home
   { methods: '*', pattern: '/api/env', scope: 'logins' },
+  { methods: ['POST'], pattern: '/api/fleet/logins/codex', scope: 'logins' },
   // manage: models, tool servers, agents, personas, meetings, settings, and copies sent by Fleet
   { methods: ['POST'], pattern: '/api/fleet/receive', scope: 'manage' },
   { methods: '*', pattern: '/api/model', scope: 'manage' },

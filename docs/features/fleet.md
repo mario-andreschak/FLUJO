@@ -102,16 +102,37 @@ puts a one-time invite into the new machine's environment
 and pairs. The invite expires after 30 minutes and is burned on first use, so
 seeing it in a provider console later is harmless.
 
-How the join works (#1885): the creating FLUJO makes the code itself (128
-random bits, base32, the same form as an invite code) and gives the new
-machine `FLUJO_FLEET_JOIN=<code>` and `FLUJO_FLEET_JOIN_EXPIRES_AT=<ISO time>`.
-On start, a FLUJO with `FLUJO_FLEET_JOIN` set holds that code as one open,
-single-use invite for its own `machineId` until it expires (#1883). The
-creating FLUJO waits for `GET <address>/api/fleet/protocol/card` (the
-machine's card, bare or as `{card, signature}`), builds
-`flujo-fleet:1:<base64url({address, machineId: card.machineId, code})>` and
-calls `linkWithInvite({invite, name, managed})`. The code never leaves the
+How the join works (#1885, #1894): the creating FLUJO makes the code itself
+with the same `newInviteCode()` as every invite (128 random bits, 26
+lower-case base32 characters) and gives the new machine
+`FLUJO_FLEET_JOIN=<code>` and `FLUJO_FLEET_JOIN_EXPIRES_AT=<ISO time>`.
+On start, a FLUJO with `FLUJO_FLEET_JOIN` set (a bare code or a whole invite
+link) holds that code as one open, single-use invite for its own `machineId`
+until it expires (#1883); `registerJoinInvite` answers `registered`, `known`,
+`expired` or `none`. `FLUJO_FLEET_JOIN_EXPIRES_AT` can shorten the time but
+never make it longer than 30 minutes from the machine's first start. The
+creating FLUJO waits for `GET <address>/api/fleet/protocol/card` and takes
+only a `SignedFleetMachineCard` whose signature its own key made
+(`isValidCard`), builds the link with `buildFleetInviteLink({address,
+machineId: card.machineId, code})` and calls
+`linkWithInvite({invite, name, managed})`. The code never leaves the
 creating FLUJO except into the new machine's environment.
+
+Invite links are written and read in one place, `buildFleetInviteLink` and
+`parseFleetInviteLink` in `src/shared/types/fleet.ts`, so the Fleet page, the
+server and machine creation agree on the format; the server then checks the
+machine id, the code (26 lower-case base32 characters) and the address and
+answers `INVITE_INVALID` otherwise. `POST /api/fleet/links/preview {invite}`
+reads the inviting machine's signed card before linking and answers
+`FleetLinkPreview` (machine id, address, four-word fingerprint, name, kind,
+FLUJO version), so the person can compare the words first.
+
+After a wake, restart or resize, Fleet waits for the card again and accepts
+it only when it is signed by the machine's own key and names the same
+`machineId`; a machine that answers as another machine is refused. A new
+address changes only `managed.url` (and the link's address when it was the
+old managed one); the stored signed card is never edited, and `updateLink`
+refuses a change of a link's machine id or public key.
 
 ### Scopes
 
@@ -132,7 +153,17 @@ Own devices of the same person get every scope by default; the person can
 narrow them per link. A request outside the granted scopes answers 403
 `SCOPE_DENIED` naming the missing scope. The path-to-scope table is
 `FLEET_SCOPE_RULES` in `src/backend/services/fleet/scopes.ts`; a path that no
-rule names is denied.
+rule names needs `impersonate`. The first rule that matches decides; `*`
+stands for one path segment and a trailing `/**` for everything below.
+Every path Fleet itself reaches on another machine has its rule (#1894,
+`__tests__/fleet/fleetScopes.test.ts` lists them): a member's turn
+(`/api/ultrateam/remote/**`) and its board relay
+(`POST /api/ultrateam/*/members/*/board`) need `chat`;
+`GET /api/fleet/local/describe`, `GET /api/fleet/offers` and reading
+`/api/ultrateam/**` need `read`; changing a team (`/api/ultrateam/**`) and
+`POST /api/fleet/swarms/*/action` need `operate`; a fresh Codex login
+(`POST /api/fleet/logins/codex`) needs `logins`; `POST /api/fleet/receive`
+needs `manage`.
 
 ### Signed requests
 
@@ -191,6 +222,9 @@ request to it travels through the fleet link to the other FLUJO's root, so
 `/_next/*` assets, API calls and live streams work unchanged. The first URL
 carries a one-time ticket that becomes a cookie for that host; without it
 the server answers 401. The server closes after 30 idle minutes.
+`FleetOpenRequest {path?}` chooses the first page (`/chat?conversation=<id>`,
+say); the path must stay on that FLUJO (`normalizeFleetPath`), and the ticket
+is put on it in place of any ticket the path already carried.
 
 ### Cloud machines
 
@@ -206,7 +240,7 @@ the optional `keepAlive(ref, until)` (RunPod's `stopAt`) and
 |---|---|---|---|---|
 | Docker | container from the official image, memory = memory + swap, `unless-stopped` when always on | `http://127.0.0.1:<port>` | `docker stop` / `start` | named volume `flujo-fleet-<key>` at the image's own `/app/data` (a new volume takes that folder's owner, so FLUJO's `node` user can write) |
 | Modal | Sandbox from the official image, `encryptedPorts` 4200, app `flujo-fleet` | Modal tunnel URL (new on every start; the link's addresses follow through `updateLink`) | terminate (Modal commits the volume when a sandbox ends); wake = new sandbox on the same volume; Modal's own idle timeout ends an unused sandbox; always-on sandboxes are renewed before Modal's 24 h limit | Modal Volume `flujo-fleet-<key>` at `/data` |
-| RunPod | CPU (or GPU) pod from the official image, port `4200/http`, REST API v2 (`api.runpod.io/v2`) | `https://<pod>-4200.proxy.runpod.net` | stop / start (the data volume is still billed; shown); RunPod's own `stopAt`, pushed forward while used | 10 GB network volume at `/workspace` (`FLUJO_DATA_DIR=/workspace/flujo`); CPU pods cannot keep a volume disk |
+| RunPod | CPU (or GPU) pod from the official image, port `4200/http`, REST API v2 (`api.runpod.io/v2`) | `https://<pod>-4200.proxy.runpod.net` | stop / start (the data storage is still billed; shown); RunPod's own `stopAt`, pushed forward while used | at `/workspace` (`FLUJO_DATA_DIR=/workspace/flujo`): the pod's own 10 GB volume disk for GPU pods, a 10 GB network volume for CPU pods or when chosen (see "RunPod storage") |
 | Fly | Machine with an https service and `autostop = suspend` (≤ 2 GB) or `stop` | `https://<app>.fly.dev` | Fly's own autostop; autostart on request | Fly volume at `/data`; the machine starts as root, hands `/data` to `node`, then runs FLUJO as `node` |
 
 - The image is always the official `ghcr.io/mario-andreschak/flujo:<this
@@ -217,6 +251,29 @@ the optional `keepAlive(ref, until)` (RunPod's `stopAt`) and
 - Every provider call has a bounded timeout and is retried on transient
   errors; a refusal keeps the provider's own words in `FleetProblem.detail`.
 - Cost hints come from the adapter (`costHint`), never from guesses in the UI.
+
+#### RunPod storage (#1885)
+
+`FleetCreateMachineRequest.storage` (`FleetMachineStorage`) says where a
+RunPod machine keeps FLUJO's data while it sleeps. Left out, RunPod machines
+with a GPU keep it on their own disk and machines without one on a network
+volume (`runpodStorage(size, chosen)`); the ref remembers the choice in
+`resources.storage`.
+
+| | `machine-disk` (the pod's own volume disk, `mounts.persistent`) | `network-volume` (`mounts.network`) |
+|---|---|---|
+| Who can have it | GPU pods only: RunPod refuses a volume disk on CPU pods, so asking for one there answers `INVALID_REQUEST` with the next step | every pod |
+| Making it | made with the pod: no second call, no data center to wait for, no minimum balance | made after the pod found its data center; RunPod makes one only with at least $5 in the account |
+| Waking | the pod starts again on the same computer, because its data lives there. When that computer has no free GPU, waking answers `PROVIDER_NO_CAPACITY` with RunPod's words and the next steps: try again in a while, or make a new machine, copy the things over from Fleet and delete this one, or use a network volume next time | any computer of the data center can start the pod |
+| Changing size | refused (`INVALID_REQUEST`): make a new machine and copy | a new pod is made on the same volume |
+| Asleep, 10 GB (December 2026 prices) | $2.00 a month: RunPod bills a stopped pod's disk at $0.20 per GB, twice the running price | $0.90 a month ($0.09 per GB), running or not |
+
+A real RunPod check, `__tests__/fleet/machines/runpodLive.test.ts`, runs only
+with `FLUJO_RUNPOD_LIVE_KEY_FILE` set: it makes a GPU machine on its own
+disk, waits for FLUJO to answer at its address, writes a file to the disk,
+puts the machine to sleep, wakes it, finds the file again and removes
+everything, stopping before it spends `FLUJO_RUNPOD_LIVE_MAX_USD` (default
+$0.10). The key is read from the file and never printed.
 
 #### Making, changing and sleeping cloud machines (#1885)
 
@@ -241,17 +298,29 @@ the optional `keepAlive(ref, until)` (RunPod's `stopAt`) and
   answers `FleetMachineActionResult`. Resizing a RunPod machine makes a new
   pod on the same volume; waking a Modal machine makes a new sandbox. Both
   move the link's address.
-- Optional copying after linking loads `copy.ts` lazily and calls
+- Optional copying after linking loads `copy.ts` lazily
+  (`await import('./copy')`) and calls
   `copyToMachine(machineId, FleetCopyRequest): Promise<FleetCopyResult>`
-  (#1887). Items that fail, or a FLUJO without that module, give
-  `COPY_PARTIAL`; the machine is still ready.
+  (#1887). Items that fail give `COPY_PARTIAL`; the machine is still ready.
 - Sleep when idle (`power.ts`, started at server start and by every fleet
   route): every minute, a sleep-when-idle machine without fleet calls for
   `idleMinutes` is asked `GET /api/fleet/local/describe` through
-  `fleetJson`. The answer is read as `FleetLocalBusyState`; the machine sleeps
-  only when it is not busy (no running chats, no working swarms, `busy` not
-  set), or when it has not answered for three sweeps while its provider
-  reports it running. The sweep's own question does not count as use.
+  `fleetJson`. The answer is read as `FleetLocalBusyState` with
+  `isFleetMachineBusy` (shared, `src/shared/types/fleet.ts`): a `busy`
+  boolean wins; otherwise running chats in `counts` or `resources`, or a
+  working, running or starting team, mean busy (a FACTORY fleet is listed but
+  runs elsewhere, so it does not keep the machine awake). The machine sleeps
+  only when it is not busy, or when it has not answered for three sweeps
+  while its provider reports it running.
+- `GET /api/fleet/local/describe` answers `FleetLocalDescription`: the signed
+  card, `counts`, `swarms` (`listFleetSwarms({ machineId: thisMachineId() })`,
+  teams and FACTORY fleets) and `busy`, which is true while any conversation
+  of any workspace is running or a team works.
+- Use wakes, looking does not: `fleetFetch` wakes a sleeping machine
+  (`ensureAwake`) and counts as use (`noteActivity`) unless the call is made
+  with `background: true`. The sleep sweep's own question and the directory
+  of offers are background calls, and a sweep that sees real use start while
+  it asked leaves the machine awake.
 
 ### Provider accounts
 
@@ -318,6 +387,17 @@ them through its own stores, so encryption stays per machine.
   (an animated replay of the team's messages, #1870).
 - FACTORY cloud fleets keep their existing control door
   (`services/factory/fleetControl.ts`) and appear on the same map.
+- `POST /api/fleet/swarms/[swarmId]/action` (owner, and scope `operate` from
+  a linked machine) takes `FleetSwarmActionRequest`
+  `{machineId, action: 'pause'|'resume'|'stop', workspace?}` and answers
+  `FleetSwarmActionResult` `{ok, swarmId, machineId, action, status?,
+  factoryRequestId?}`. On this machine a team is paused, resumed or stopped
+  in its workspace (every workspace is searched without `workspace`); a
+  FACTORY fleet gets a request through its control door (pause and resume
+  only: stopping a fleet is refused with `INVALID_REQUEST`). On another
+  machine a team goes through that machine's `PATCH /api/ultrateam/[teamId]`
+  and a FACTORY fleet through that machine's own swarm action route. An
+  unknown swarm answers 404 `SWARM_NOT_FOUND`.
 
 ### Agent tools
 
@@ -326,6 +406,14 @@ what they offer), `fleet_ask` (run an agent or model on a machine and return
 its answer), `fleet_start_team` (start a team on a machine), `fleet_team`
 (status, message, pause, resume, stop), `fleet_power` (wake or sleep a
 machine). They call this FLUJO's own `/api/fleet/*` routes.
+
+The default FLUJO agent lists them from version 4
+(`DEFAULT_FLUJO_AGENT_VERSION`, `DEFAULT_FLUJO_AGENT_FLEET_TOOLS` in
+`src/backend/services/flow/defaultAgent.ts`). Saved agents move up one
+version at a time (no tools, then the shell note, then the fleet tools); an
+agent the person changed keeps its own tool list. The server still hides the
+fleet tools in worker mode and for a bundled workload credential, and a tool
+the server does not offer is never given to the model.
 
 ### Errors
 
@@ -368,7 +456,7 @@ step).
 | `accounts.ts`, `machines.ts`, `providers/{docker,modal,runpod,fly}.ts`, `power.ts` (plus `machineFiles.ts`, `machineRoutes.ts`, `providers/{types,request,image,index}.ts`) | provider accounts, cloud machines, sleep when idle | #1885, #1886 |
 | `copy.ts`, `receive.ts`, `loginRoaming.ts`, `use.ts` | copying items and logins, using another machine's models and tools | #1887, #1884 |
 | `copyRules.ts`, `copyShape.ts`, `programCheck.ts`, `codexLogin.ts`, `offers.ts`, `relayTokens.ts`, `remoteWork.ts`, `answers.ts`, `stateFile.ts` | what may be copied and how it is shaped, the Codex login file, offers and the machine directory, relay tokens, asking and teams on another machine, route answers, small state files | #1887, #1884, #1890 |
-| `swarms.ts` + `services/ultrateam/*` | swarm summaries, members across machines | #1889 |
+| `swarms.ts`, `swarmActions.ts` + `services/ultrateam/*` | swarm summaries, pausing, resuming and stopping swarms on any machine, members across machines | #1889, #1894 |
 | `mcp-servers/flujo/src/fleet*.ts` | agent tools | #1890 |
 | `src/frontend/components/Fleet/*`, `src/app/fleet/*`, `src/frontend/i18n/catalogs/fleet.ts` | the Fleet page | #1888 |
 
@@ -377,6 +465,18 @@ files (`listLinks`, `getLink`, `createInvite`, `linkWithInvite`, `updateLink`,
 `unlink`, `fleetFetch`, `fleetJson`, `readFleetPrincipal`, `localOrigin`,
 `listAccountViews`, `ensureAwake`, `describeManaged`, `noteActivity`,
 `listFleetSwarms`, `recordFleetEvent`, `sealFleetSecret`, `openFleetSecret`).
+
+The whole of it is checked end to end by `scripts/fleet-two-machines.mjs`
+(`--mode start` after `node scripts/run-next-build.mjs`): two throwaway
+FLUJOs and a local stand-in AI (`scripts/team-journey/team-brain.mjs`, no key
+and no cost). It links them, opens B through the view server, copies a model
+to B without and with its key, uses B's model on A for a streamed chat, lists
+B's tool servers and runs one from A, starts a team on B, finds it on A's map
+and pauses, resumes and stops it from there, runs a team on A with one member
+on B until it finishes, and unlinks. Every step prints PASS or FAIL;
+`--proof-dir` keeps the results and both FLUJOs' logs. The cloud side is
+covered by `__tests__/fleet/fleetCreation.test.ts` (a whole creation against
+a stand-in provider) and the opt-in RunPod check above.
 
 ### Addresses of cloud machines
 
@@ -440,7 +540,9 @@ like every other owner write.
 | `GET` / `PATCH /api/fleet/this` `{name}` | `FleetThisMachine` (signed card + fingerprint) |
 | `GET /api/fleet/local/describe` | `FleetLocalDescription` (what a linked machine sees with `read`) |
 | `GET /api/fleet/machines/[machineId]/resources` | `FleetRemoteResources` of a linked machine |
-| `POST /api/fleet/machines/[machineId]/open` | `FleetOpenResult {url, expiresAt}` |
+| `POST /api/fleet/machines/[machineId]/open` `FleetOpenRequest {path?}` | `FleetOpenResult {url, expiresAt}` |
+| `POST /api/fleet/links/preview` `{invite}` | `FleetLinkPreview` (read from the inviting machine's signed card; nothing is linked) |
+| `POST /api/fleet/swarms/[swarmId]/action` `FleetSwarmActionRequest` | `FleetSwarmActionResult` |
 
 - `FleetLocalDescription.counts.tools` counts tool servers, not single tools;
   `resources.tools` lists the tools of connected servers only (each server is
@@ -620,7 +722,13 @@ default one.
     (with their session headers) to the other machine's `/mcp-proxy/[server]`.
   - Both relays accept only the relay token that "use here" created for that
     machine (`<data>/fleet/relay.json` keeps hashes only); the model or tool
-    server stores it encrypted like any key.
+    server stores it encrypted like any key. The relays are called over
+    loopback by this FLUJO's own model adapter and tool client, which carry
+    no sign-in; under owner sign-in and in multi-user mode `src/proxy.ts`
+    and `withWorkspaceRoute` let such a call through only with a valid relay
+    token for that machine (`checkFleetRelayRequest`), and only to the two
+    relay routes. Unlinking a machine forgets its relay tokens, so its "use
+    here" models and tool servers stop at once.
 - On the other machine `/mcp-proxy/[server]` lets a linked machine with
   `tools` use every enabled tool server, exposed or not
   (`isServerExposed(name, {linkedMachine})`); ordinary local callers still
@@ -656,7 +764,7 @@ keeps these paths in one place, `src/frontend/components/Fleet/api.ts`.
 | `GET /api/fleet` | | `FleetOverview` | #1883 |
 | `GET /api/fleet/events` | | Server-sent events (`event: fleet`, one `FleetEvent` per `data:`); the page reconnects with a growing pause (1 s … 30 s) and `?after=<last id>`, and reloads the overview after each reconnect | #1883 |
 | `POST /api/fleet/invites` | `FleetInviteRequest` (`{}`) | `FleetInvite` | #1883 |
-| `POST /api/fleet/links/preview` | `{ invite }` | `FleetLinkPreview` (the invite's four words before linking). Optional: without it (404) the page shows `inviteFingerprint` right after linking | #1883 |
+| `POST /api/fleet/links/preview` | `{ invite }` | `FleetLinkPreview` (the invite's four words before linking). A FLUJO without the route (404) still links: the page then shows `inviteFingerprint` right after linking | #1883, #1894 |
 | `POST /api/fleet/links` | `FleetLinkRequest` | `FleetLinkResult` | #1883 |
 | `PATCH /api/fleet/links/[machineId]` | `FleetLinkPatch` | `{ link }` | #1883 |
 | `DELETE /api/fleet/links/[machineId]` | `{}` | `FleetUnlinkResult` (a cloud machine keeps running) | #1883 |
@@ -665,7 +773,7 @@ keeps these paths in one place, `src/frontend/components/Fleet/api.ts`.
 | `GET /api/fleet/machines/[machineId]/resources` | | `FleetRemoteResources` | #1884 |
 | `POST /api/fleet/machines/[machineId]/use` | `FleetUseRequest` | `FleetUseResult` | #1887 |
 | `GET /api/fleet/machines` | | `FleetMachinesInfo` (sizes with cost hints, creations in progress) | #1885 |
-| `POST /api/fleet/machines` | `FleetCreateMachineRequest` | 202 `FleetCreateMachineResult`; progress arrives as `machine.step` events with its `creationId`, and the page also reads `GET /api/fleet/machines` every few seconds | #1885 |
+| `POST /api/fleet/machines` | `FleetCreateMachineRequest` (`storage?` for RunPod) | 202 `FleetCreateMachineResult`; progress arrives as `machine.step` events with its `creationId`, and the page also reads `GET /api/fleet/machines` every few seconds | #1885 |
 | `POST /api/fleet/machines/[machineId]/actions` | `FleetMachineAction` | `FleetMachineActionResult` | #1885 |
 | `POST /api/fleet/machines/[machineId]/copy` | `FleetCopyRequest` | `FleetCopyResult` | #1887 |
 | `GET /api/fleet/accounts` | | `FleetAccountsInfo` | #1886 |
@@ -675,7 +783,7 @@ keeps these paths in one place, `src/frontend/components/Fleet/api.ts`.
 | `GET /api/fleet/accounts/modal-profile` | | `FleetModalProfileOffer` | #1886 |
 | `POST /api/fleet/accounts/modal-profile` | `{}` | `FleetAccountAnswer` | #1886 |
 | `PATCH /api/ultrateam/[teamId]` | `{ action }` | the team (teams on this machine) | existing |
-| `POST /api/fleet/swarms/[swarmId]/action` | `FleetSwarmActionRequest` | `{ ok: true }` (swarms on other machines, FACTORY fleets) | #1889 |
+| `POST /api/fleet/swarms/[swarmId]/action` | `FleetSwarmActionRequest` | `FleetSwarmActionResult` (teams on any machine, FACTORY fleets) | #1889, #1894 |
 The page reads these answers through `src/frontend/components/Fleet/routeShapes.ts`,
 which keeps every field a route may leave out optional, so a FLUJO one
 version older or newer still renders.

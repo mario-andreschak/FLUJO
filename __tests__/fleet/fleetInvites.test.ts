@@ -5,10 +5,11 @@ jest.mock('@/utils/paths', () => ({
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { buildFleetInviteLink, parseFleetInviteLink } from '@/shared/types/fleet';
 import { FleetError } from '@/backend/services/fleet/errors';
 import { fingerprint, getThisMachine } from '@/backend/services/fleet/identity';
 import {
-  acceptInviteProof, createInvite, inviteLinkFor, openInviteCount, pairProof, parseInviteLink, registerJoinInvite,
+  acceptInviteProof, createInvite, inviteLinkFor, newInviteCode, openInviteCount, pairProof, parseInviteLink, registerJoinInvite,
 } from '@/backend/services/fleet/invites';
 import { FINGERPRINT_WORDS } from '@/backend/services/fleet/words';
 import { makeMachine, removeMachines, SEAL_SECRET, type TestMachine } from './fleetMachines';
@@ -133,6 +134,47 @@ describe('the join invite a created machine starts with', () => {
   it('does nothing without FLUJO_FLEET_JOIN or with something else in it', async () => {
     expect(await b.run(() => registerJoinInvite({}))).toBe('none');
     expect(await b.run(() => registerJoinInvite({ FLUJO_FLEET_JOIN: 'hello' }))).toBe('none');
+    expect(await b.run(() => registerJoinInvite({ FLUJO_FLEET_JOIN: 'JOINCODEJOINCODEJOINCODE22' }))).toBe('none');
+  });
+
+  it('takes the bare code Fleet gives a machine it makes, until FLUJO_FLEET_JOIN_EXPIRES_AT', async () => {
+    const joining = await makeMachine('join-bare');
+    const machineId = (await joining.run(getThisMachine)).card.machineId;
+    const code = newInviteCode();
+    expect(code).toMatch(/^[a-z2-7]{26}$/);
+    const boot = Date.now();
+    const env = { FLUJO_FLEET_JOIN: code, FLUJO_FLEET_JOIN_EXPIRES_AT: new Date(boot + 12 * 60_000).toISOString() };
+    expect(await joining.run(() => registerJoinInvite(env, boot))).toBe('registered');
+    const expected = (candidate: string) => pairProof(candidate, CALLER_CARD, machineId);
+    expect(await codeOf(joining.run(() => acceptInviteProof(expected(code), expected, boot + 13 * 60_000)))).toBe('INVITE_EXPIRED');
+
+    const second = await makeMachine('join-bare-ok');
+    const secondId = (await second.run(getThisMachine)).card.machineId;
+    const fresh = newInviteCode();
+    const later = Date.now();
+    await second.run(() => registerJoinInvite({ FLUJO_FLEET_JOIN: fresh, FLUJO_FLEET_JOIN_EXPIRES_AT: new Date(later + 12 * 60_000).toISOString() }, later));
+    const proof = (candidate: string) => pairProof(candidate, CALLER_CARD, secondId);
+    await expect(second.run(() => acceptInviteProof(proof(fresh), proof, later + 11 * 60_000))).resolves.toMatchObject({ kind: 'join' });
+  });
+
+  it('never keeps a join code longer than 30 minutes, and does not open one that already expired', async () => {
+    const joining = await makeMachine('join-capped');
+    const machineId = (await joining.run(getThisMachine)).card.machineId;
+    const code = newInviteCode();
+    const boot = Date.now();
+    await joining.run(() => registerJoinInvite({ FLUJO_FLEET_JOIN: code, FLUJO_FLEET_JOIN_EXPIRES_AT: new Date(boot + 5 * 60 * 60_000).toISOString() }, boot));
+    const expected = (candidate: string) => pairProof(candidate, CALLER_CARD, machineId);
+    expect(await codeOf(joining.run(() => acceptInviteProof(expected(code), expected, boot + 31 * 60_000)))).toBe('INVITE_EXPIRED');
+    const stale = { FLUJO_FLEET_JOIN: newInviteCode(), FLUJO_FLEET_JOIN_EXPIRES_AT: new Date(boot - 60_000).toISOString() };
+    expect(await joining.run(() => registerJoinInvite(stale, boot))).toBe('expired');
+  });
+
+  it('writes and reads invite links with the one shared reader the page uses', () => {
+    const payload = { address: 'https://pod-4200.proxy.runpod.net', machineId: 'm_abcdefghijklmnopqrstuvwxyz', code: newInviteCode() };
+    const link = inviteLinkFor(payload);
+    expect(link).toBe(buildFleetInviteLink(payload));
+    expect(parseFleetInviteLink(`Here it is: "${link.slice(0, 30)}\n${link.slice(30)}" thanks`)).toEqual(payload);
+    expect(parseInviteLink(link)).toEqual(payload);
   });
 });
 
