@@ -254,7 +254,7 @@ export const OWNER_GATE_HEADER = 'x-flujo-owner-gate';
  * only through a password gate in front of it (for example Caddy with basic auth, which rewrites Host and Origin to
  * localhost). That proxy adds `X-Flujo-Owner-Gate: <FLUJO_OWNER_GATE_TOKEN>` after the sign-in and overwrites any
  * such header a client sent. Only routes that opt in (`ownerGate: true`, read-only owner views such as the Waves
- * FACTORY view) accept it; everything else stays strict loopback. Needs a token of at least 32 characters.
+ * views) accept it; everything else stays strict loopback. Needs a token of at least 32 characters.
  */
 export function hasOwnerGateProof(request: Request): boolean {
   const expected = process.env.FLUJO_OWNER_GATE_TOKEN ?? '';

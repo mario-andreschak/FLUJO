@@ -117,4 +117,38 @@ describe('provider-neutral emergency context refit', () => {
     expect(wrong.capacityExceeded).toBe(true);
     expect(wrong.messages).toEqual(messages);
   });
+
+  it('lists only the newest call receipts when hundreds of them would not fit', () => {
+    const calls = 500;
+    const messages: OpenAI.ChatCompletionMessageParam[] = [
+      { role: 'system', content: 'system' },
+      { role: 'user', content: 'Work through the board.' },
+      ...Array.from({ length: calls }, (_, index): OpenAI.ChatCompletionMessageParam[] => [
+        { role: 'assistant', content: null, tool_calls: [{ id: `call-${index}`, type: 'function',
+          function: { name: 'call_mcp_tool', arguments: JSON.stringify({ step: index, note: 'n'.repeat(180) }) } }] },
+        { role: 'tool', tool_call_id: `call-${index}`, content: 'output '.repeat(800) },
+      ]).flat(),
+      { role: 'user', content: 'You were woken up: claim the next issue.' },
+    ];
+    const resourceMarkers = new Map(Array.from({ length: calls }, (_, index) => [`call-${index}`, {
+      result: { uri: `flujo://run/conv/result-${index}`, producedBy: { toolCallId: `call-${index}` } } as RunResourceEntry,
+    }]));
+    const target = 20_000;
+    const options = { target, measure, keepRecentMessages: 2, resourceMarkers, sourceArchiveUri: 'flujo://run/conv/archive' };
+    expect(emergencyRefitMessages(messages, options).capacityExceeded).toBe(true);
+    const result = emergencyRefitMessages(messages, { ...options, shedOldReceipts: true });
+
+    expect(result.capacityExceeded).toBe(false);
+    expect(result.after).toBeLessThanOrEqual(target);
+    const notice = result.messages.find(message => typeof message.content === 'string'
+      && message.content.startsWith(EMERGENCY_CONTEXT_REFIT_MARKER))?.content as string;
+    const listed = notice.split('\n').filter(line => line.startsWith('{"call_id"'));
+    expect(listed.length).toBeGreaterThan(0);
+    expect(listed.length).toBeLessThan(calls);
+    // The newest call is still on the wire in full; the newest receipt is the one before it.
+    expect(listed.at(-1)).toContain(`"call_id":"call-${calls - 2}"`);
+    expect(notice).toContain(`${calls - 1 - listed.length} older recorded tool calls also have observed results but are not listed`);
+    expect(notice).toContain('flujo://run/conv/archive');
+    expect(result.messages.filter(message => message.role === 'user')).toEqual(messages.filter(message => message.role === 'user'));
+  });
 });

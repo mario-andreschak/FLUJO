@@ -92,9 +92,9 @@ export default function ConnectionSetup({ onClose, onVerified, onOther }: { onCl
       <button className={styles.textButton} onClick={() => { setCandidate(null); setToken(''); }} disabled={busy}>← {t('world.back')}</button>
       <h3>{candidate.label}</h3><p>{description(candidate)}</p>
       {candidate.kind === 'codex-subscription' && candidate.authentication !== 'login-detected' && <p className={styles.help}>{t('world.codexHelp')}</p>}
-      {candidate.kind === 'claude-subscription' && <><p className={styles.help}>{t('world.claudeHelp')}</p><label>{t('world.token')}<input type="password" value={token} onChange={event => setToken(event.target.value)} autoComplete="off" spellCheck={false} disabled={busy} /></label></>}
+      {candidate.kind === 'claude-subscription' && candidate.authentication !== 'login-detected' && <><p className={styles.help}>{t('world.claudeHelp')}</p><label>{t('world.token')}<input type="password" value={token} onChange={event => setToken(event.target.value)} autoComplete="off" spellCheck={false} disabled={busy} /></label></>}
       {!candidate.modelId && <><label>{t('world.model')}<input list="avatar-model-choices" value={choice} onChange={event => setChoice(event.target.value)} disabled={busy} maxLength={128} autoComplete="off" /></label><datalist id="avatar-model-choices">{candidate.modelChoices.map(model => <option key={model.id} value={model.id}>{model.label}</option>)}</datalist><small>{t('world.fallback')}{candidate.modelChoices[0]?.updatedAt && <> · {formatDate(candidate.modelChoices[0].updatedAt, { dateStyle: 'medium', timeStyle: 'short' })}</>}</small></>}
-      <button className={styles.primary} onClick={() => void verify()} disabled={busy || !choice || candidate.runtime !== 'available' || candidate.kind === 'claude-subscription' && !token.trim()
+      <button className={styles.primary} onClick={() => void verify()} disabled={busy || !choice || candidate.runtime !== 'available' || candidate.kind === 'claude-subscription' && candidate.authentication !== 'login-detected' && !token.trim()
         || candidate.kind === 'codex-subscription' && candidate.authentication !== 'login-detected'}>{busy ? t('world.verifying') : t('world.verify')}</button>
       {candidate.runtime !== 'available' && <button onClick={onOther} disabled={busy}>{t('world.other')}</button>}
     </div>}

@@ -24,7 +24,7 @@ import HubRoundedIcon from '@mui/icons-material/HubRounded';
 import ViewInArRoundedIcon from '@mui/icons-material/ViewInArRounded';
 import WavesRoundedIcon from '@mui/icons-material/WavesRounded';
 import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
-import { automationMapService } from '@/frontend/services/automationMap';
+import { automationMapService, isAutomationMapLocalOnlyError } from '@/frontend/services/automationMap';
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import { useTimeout } from '@/frontend/hooks/timing';
 import PageHeader from '@/frontend/components/shared/PageHeader';
@@ -77,7 +77,7 @@ export default function WavesManager({ height = '100%' }: WavesManagerProps) {
   const { t, tp } = useI18n();
   const [data, setData] = useState<AutomationMapResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
+  const [loadError, setLoadError] = useState<'failed' | 'localOnly' | null>(null);
   const loadRequest = useRef(0);
   const activeLoad = useRef<AbortController | null>(null);
   const [finishedLoads, setFinishedLoads] = useState(0);
@@ -102,11 +102,11 @@ export default function WavesManager({ height = '100%' }: WavesManagerProps) {
       .then((response) => {
         if (request !== loadRequest.current) return;
         setData(response);
-        setLoadError(false);
+        setLoadError(null);
       }, (error) => {
         if (request !== loadRequest.current) return;
         log.warn('Automation map load failed', error);
-        setLoadError(true);
+        setLoadError(isAutomationMapLocalOnlyError(error) ? 'localOnly' : 'failed');
       })
       .finally(() => {
         if (request === loadRequest.current) {
@@ -141,7 +141,8 @@ export default function WavesManager({ height = '100%' }: WavesManagerProps) {
     };
   }, [loadMap, view]);
   // Poll again only once the last load has finished, including timeouts, so recovery stays usable.
-  useTimeout(refresh, view !== 'factory' && !loading ? POLL_INTERVAL_MS : null, finishedLoads);
+  // Skip background retries when the server explicitly requires a local connection (403).
+  useTimeout(refresh, view !== 'factory' && !loading && loadError !== 'localOnly' ? POLL_INTERVAL_MS : null, finishedLoads);
 
   useEffect(() => {
     if (!data || !activeWaveId) return;
@@ -211,6 +212,12 @@ export default function WavesManager({ height = '100%' }: WavesManagerProps) {
     </Button>
   );
 
+  const openFactoryAction = factoryConfigured ? (
+    <Button color="inherit" onClick={() => setView('factory')} sx={{ minHeight: 44, width: { xs: '100%', sm: 'auto' } }}>
+      {t('waves.openFactory')}
+    </Button>
+  ) : undefined;
+
   return (
     <Box sx={{ height, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
       <PageHeader
@@ -235,10 +242,15 @@ export default function WavesManager({ height = '100%' }: WavesManagerProps) {
           pb: { xs: 1, sm: 1.5 },
         }}
       >
-        {view !== 'factory' && data && loadError && (
+        {view !== 'factory' && data && loadError === 'failed' && (
           <Alert severity="warning" icon={false} aria-busy={loading} sx={RECOVERY_ALERT_SX} action={retryAction}>
             {t('waves.staleMap')}
             {loading && <Typography variant="body2" role="status" aria-live="polite">{t('waves.refreshing')}</Typography>}
+          </Alert>
+        )}
+        {view !== 'factory' && data && loadError === 'localOnly' && (
+          <Alert severity="info" sx={RECOVERY_ALERT_SX} action={openFactoryAction}>
+            {t(view === 'day' ? 'waves.dayLocalOnly' : 'waves.playgroundLocalOnly')}
           </Alert>
         )}
         {view !== 'factory' && loading && !data && (
@@ -250,7 +262,19 @@ export default function WavesManager({ height = '100%' }: WavesManagerProps) {
           </Box>
         )}
 
-        {view !== 'factory' && !loading && !data && loadError && (
+        {view !== 'factory' && !loading && !data && loadError === 'localOnly' && (
+          <Box sx={{ flex: 1, display: 'grid', placeItems: 'center', p: 2 }}>
+            <Alert
+              severity="info"
+              sx={{ ...RECOVERY_ALERT_SX, width: '100%', maxWidth: 520 }}
+              action={openFactoryAction}
+            >
+              {t(view === 'day' ? 'waves.dayLocalOnly' : 'waves.playgroundLocalOnly')}
+            </Alert>
+          </Box>
+        )}
+
+        {view !== 'factory' && !loading && !data && loadError === 'failed' && (
           <Box sx={{ flex: 1, display: 'grid', placeItems: 'center', p: 2 }}>
             <Alert
               severity="error"

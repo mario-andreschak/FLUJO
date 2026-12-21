@@ -19,7 +19,11 @@ const added: Model = { id: 'added-model', name: 'added-fixture', provider: 'open
 let environment: PersonaProcessEnvironment;
 let workers: PersonaProcessClient[];
 
+let savedWriterWait: string | undefined;
+
 beforeEach(async () => {
+  savedWriterWait = process.env.FLUJO_MODEL_CATALOG_WRITER_WAIT_MS;
+  process.env.FLUJO_MODEL_CATALOG_WRITER_WAIT_MS = '1500';
   environment = await createPersonaProcessEnvironment('model-catalog');
   workers = [await startPersonaProcess(environment), await startPersonaProcess(environment)];
 });
@@ -27,6 +31,8 @@ beforeEach(async () => {
 afterEach(async () => {
   await Promise.allSettled(workers.map(worker => worker.kill()));
   await removePersonaProcessEnvironment(environment);
+  if (savedWriterWait === undefined) delete process.env.FLUJO_MODEL_CATALOG_WRITER_WAIT_MS;
+  else process.env.FLUJO_MODEL_CATALOG_WRITER_WAIT_MS = savedWriterWait;
 });
 
 it('admits concurrent readers and rejects an edit promptly until both release', async () => {
@@ -113,4 +119,57 @@ it('leaves workspace capture available after a busy catalog edit', async () => {
   await reader.request({ type: 'catalogGateLeave', token: 'preparing' });
   await expect(writer.request({ type: 'catalogReplace', models: [bound] }))
     .resolves.toEqual({ saved: true });
+});
+
+it('allows another process to edit an unused model while a call runs on a different model (#1768)', async () => {
+  const [reader, writer] = workers;
+  const unused: Model = { id: 'unused-model', name: 'unused-fixture', provider: 'openai', adapter: 'openai', ApiKey: '' };
+  const unusedEdited: Model = { ...unused, displayName: 'Unused Edited' };
+  await writer.request({ type: 'catalogReplace', models: [ordinary, unused] });
+  await reader.request({ type: 'catalogGateEnter', mode: 'reader', token: 'ordinary-call', modelId: ordinary.id });
+
+  // Editing the unused model from another OS process succeeds immediately without waiting.
+  await expect(writer.request({
+    type: 'catalogReplace',
+    models: [ordinary, unusedEdited],
+    targetScope: [unused.id],
+  }, 5_000)).resolves.toEqual({ saved: true });
+
+  // The running call on `ordinary` remains current after the unrelated edit.
+  await expect(reader.request({ type: 'catalogGateCheck', token: 'ordinary-call' })).resolves.toEqual({ current: true });
+
+  // Editing `ordinary` itself from another OS process is still blocked while `ordinary-call` runs.
+  await expect(writer.request({
+    type: 'catalogReplace',
+    models: [bound, unusedEdited],
+    targetScope: [ordinary.id],
+  }, 5_000)).rejects.toMatchObject({ code: 'MODEL_CATALOG_BUSY' });
+
+  // Starting a nested helper on `unused` inside `ordinary-call` publishes `unused` across processes.
+  await reader.request({
+    type: 'catalogGateEnter',
+    mode: 'reader',
+    token: 'nested-helper',
+    parentToken: 'ordinary-call',
+    modelId: unused.id,
+  });
+  await expect(writer.request({
+    type: 'catalogReplace',
+    models: [ordinary, { ...unusedEdited, displayName: 'Blocked By Helper' }],
+    targetScope: [unused.id],
+  }, 5_000)).rejects.toMatchObject({ code: 'MODEL_CATALOG_BUSY' });
+
+  await reader.request({ type: 'catalogGateLeave', token: 'nested-helper' });
+  await expect(writer.request({
+    type: 'catalogReplace',
+    models: [ordinary, { ...unusedEdited, displayName: 'Edited After Helper' }],
+    targetScope: [unused.id],
+  }, 5_000)).resolves.toEqual({ saved: true });
+
+  await reader.request({ type: 'catalogGateLeave', token: 'ordinary-call' });
+  await expect(writer.request({
+    type: 'catalogReplace',
+    models: [bound, { ...unusedEdited, displayName: 'Edited After Helper' }],
+    targetScope: [ordinary.id],
+  })).resolves.toEqual({ saved: true });
 });

@@ -111,7 +111,7 @@ export class FallbackAdapter implements CompletionAdapter {
       try {
         await input.beforeModelDispatch?.();
         const key = await resolveAndDecryptApiKey(model.ApiKey);
-        const apiKey = key ?? (model.adapter === 'codex-cli' && !model.ApiKey?.trim() ? '' : null);
+        const apiKey = key ?? ((model.adapter === 'codex-cli' || model.adapter === 'claude-cli') && !model.ApiKey?.trim() ? '' : null);
         if (apiKey === null) throw new Error('Failed to resolve a policy member credential.');
         await input.onRoutingModel?.(model);
         const memberInput: CompletionInput = {

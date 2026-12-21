@@ -25,7 +25,8 @@ when their applicability to a specific model is not established.
   lane supplies no plan reading, the check reads the same OAuth usage endpoint
   as the installed official CLI with the selected setup-token. Both paths are
   usage reads, not inference. A denied reading remains explicit; there is no
-  switch to a personal local login. HTTP 429 preserves the provider's Retry-After
+  switch to a personal local login. A Claude model without a setup-token runs
+  on the computer's own `claude` login (#1740); FLUJO reads no allowance for it. HTTP 429 preserves the provider's Retry-After
   deadline, disables the affected account's check and blocks backend retries.
   The endpoint and SDK capability are experimental; failed or malformed data
   never imply a balance. Claude's own usage page remains available as a link.

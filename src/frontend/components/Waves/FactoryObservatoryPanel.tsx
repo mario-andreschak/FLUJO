@@ -32,9 +32,14 @@ class FactoryNotConfigured extends Error {
   constructor() { super('FACTORY is not configured for this FLUJO instance.'); }
 }
 
+class FactoryLocalOnly extends Error {
+  constructor() { super('FACTORY view is only available on the computer running FLUJO or through the owner’s sign-in gate.'); }
+}
+
 async function loadSnapshot(): Promise<FactoryObservatorySnapshot> {
   const response = await fetch('/api/factory-observatory', { cache: 'no-store' });
   if (!response.ok) {
+    if (response.status === 403) throw new FactoryLocalOnly();
     const body = await response.json().catch(() => null) as { error?: string } | null;
     if (body?.error === 'FACTORY_NOT_CONFIGURED') throw new FactoryNotConfigured();
     throw new Error('FACTORY is unavailable.');
@@ -45,18 +50,22 @@ async function loadSnapshot(): Promise<FactoryObservatorySnapshot> {
 export default function FactoryObservatoryPanel() {
   const [snapshot, setSnapshot] = useState<FactoryObservatorySnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [localOnly, setLocalOnly] = useState(false);
   const [configured, setConfigured] = useState(true);
   const refresh = useCallback(() => loadSnapshot().then((next) => {
     setSnapshot(next);
     setError(null);
+    setLocalOnly(false);
   }, (failure) => {
     if (failure instanceof FactoryNotConfigured) { setConfigured(false); return; }
+    if (failure instanceof FactoryLocalOnly) { setLocalOnly(true); setError(failure.message); return; }
+    setLocalOnly(false);
     setError(failure instanceof Error ? failure.message : 'FACTORY is unavailable.');
   }), []);
   useEffect(() => {
     void refresh();
   }, [refresh]);
-  useInterval(() => { void refresh(); }, configured ? POLL_MS : null);
+  useInterval(() => { void refresh(); }, configured && !localOnly ? POLL_MS : null);
   const cells = useMemo(() => treeOrder(snapshot?.cells ?? []), [snapshot]);
   const taskCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -76,7 +85,7 @@ export default function FactoryObservatoryPanel() {
           <Box sx={{ flex: 1 }} />
           <Button size="small" onClick={() => { void refresh(); }}>Refresh</Button>
         </Stack>
-        {error && <Alert severity="warning" sx={{ mb: 1 }}>{error}{snapshot ? ' Showing the last received snapshot.' : ''}</Alert>}
+        {error && <Alert severity={localOnly ? 'info' : 'warning'} sx={{ mb: 1 }}>{error}{!localOnly && snapshot ? ' Showing the last received snapshot.' : ''}</Alert>}
         {!snapshot && !error && <Typography color="text.secondary">Connecting to FACTORY…</Typography>}
         {snapshot && (
           <>

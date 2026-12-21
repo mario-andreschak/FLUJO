@@ -6,9 +6,11 @@ import {
   assertModelCatalogFilesystemLeaseOwned,
   ModelCatalogBusyError,
   retireIdleModelCatalogReader,
+  scopeModelCatalogFilesystemLease,
   withModelCatalogFilesystemAdditionLease,
   withModelCatalogFilesystemLease,
   withModelCatalogFilesystemWriteLease,
+  type ModelCatalogWaitInfo,
 } from '@/backend/services/enduringAgents/runtimeLock';
 import { getPersonaFilesystemClock } from '@/backend/services/enduringAgents/runtimeClock';
 import { waitUntil } from '../helpers/waitFor';
@@ -282,5 +284,185 @@ describe('model catalog lease dynamic lifetime', () => {
     await Promise.all([edit, addition]);
     expect(order).toEqual(['edit', 'addition']);
     expect(await locks()).toEqual([]);
+  });
+
+  it('publishes per-model scopes on disk so edits to unrelated models never wait (#1768)', async () => {
+    process.env.FLUJO_MODEL_CATALOG_WRITER_WAIT_MS = '100';
+    const inside = deferred();
+    const finish = deferred();
+    const call = readerLease(async () => {
+      inside.resolve();
+      await finish.promise;
+      await assertModelCatalogFilesystemLeaseOwned();
+    }, { modelIds: ['model-a', 'member-a'] });
+
+    await inside.promise;
+    const readerFiles = await readers();
+    expect(readerFiles).toHaveLength(1);
+    const lockRecord = JSON.parse(await fs.readFile(
+      path.join(mockDbDir, '.runtime-locks', 'enduring-agents', readerFiles[0]),
+      'utf8',
+    ));
+    expect(lockRecord.catalogModels).toEqual(['member-a', 'model-a']);
+
+    // Editing an unrelated model succeeds at once without disturbing model-a's registration.
+    await expect(writerLease(async () => 'edited-b', {
+      targetScope: ['model-b'],
+      modelLabels: ['Model B'],
+    })).resolves.toBe('edited-b');
+    expect(await readers()).toEqual(readerFiles);
+
+    // Editing model-a or its fallback member waits and reports what it waited for.
+    const waits: ModelCatalogWaitInfo[] = [];
+    await expect(writerLease(async () => 'edited-a', {
+      targetScope: ['member-a'],
+      modelLabels: ['Member A'],
+      onWait: info => waits.push(info),
+    })).rejects.toThrow(/Waited .+ for an active model call using "Member A"/);
+    expect(waits).toHaveLength(1);
+    expect(waits[0]).toMatchObject({
+      targetScope: ['member-a'],
+      blockingModelIds: ['member-a'],
+      modelLabels: ['Member A'],
+      activeReaders: 1,
+    });
+
+    finish.resolve();
+    await call;
+    await expect(writerLease(async () => 'edited-a', {
+      targetScope: ['member-a'],
+      modelLabels: ['Member A'],
+    })).resolves.toBe('edited-a');
+    expect(await locks()).toEqual([]);
+  });
+
+  it('narrows unscoped readers on scopeModelCatalogFilesystemLease and widens safely for fallback members', async () => {
+    process.env.FLUJO_MODEL_CATALOG_WRITER_WAIT_MS = '100';
+    const narrowed = deferred();
+    const widened = deferred();
+    const finish = deferred();
+    const call = readerLease(async () => {
+      const first = await scopeModelCatalogFilesystemLease(['policy-1']);
+      expect(first).toEqual({ changed: true, widened: false });
+      narrowed.resolve();
+      await widened.promise;
+      const second = await scopeModelCatalogFilesystemLease(['policy-1', 'member-1', 'member-2']);
+      expect(second).toEqual({ changed: true, widened: true });
+      await assertModelCatalogFilesystemLeaseOwned();
+      await finish.promise;
+    });
+
+    await narrowed.promise;
+    // Narrowed to policy-1 only, so member-1 is not yet blocked.
+    await expect(writerLease(async () => 'ok', { targetScope: ['unrelated'] })).resolves.toBe('ok');
+    widened.resolve();
+    await waitUntil(async () => {
+      const files = await readers();
+      if (files.length !== 1) return false;
+      const rec = JSON.parse(await fs.readFile(path.join(mockDbDir, '.runtime-locks', 'enduring-agents', files[0]), 'utf8'));
+      return Array.isArray(rec.catalogModels) && rec.catalogModels.includes('member-2');
+    }, { waitingFor: 'reader registration to widen to policy members' });
+
+    await expect(writerLease(async () => 'blocked', { targetScope: ['member-2'] }))
+      .rejects.toBeInstanceOf(ModelCatalogBusyError);
+    await expect(writerLease(async () => 'ok', { targetScope: ['unrelated'] })).resolves.toBe('ok');
+    finish.resolve();
+    await call;
+  });
+
+  it('lets a nested helper register a different model while a writer waits on its parent without deadlock (#1768)', async () => {
+    process.env.FLUJO_MODEL_CATALOG_WRITER_WAIT_MS = '5000';
+    const parentInside = deferred();
+    const triggerHelper = deferred();
+    const helperInside = deferred();
+    const finishHelper = deferred();
+    const finishParent = deferred();
+
+    const parent = readerLease(async () => {
+      parentInside.resolve();
+      await triggerHelper.promise;
+      await readerLease(async () => {
+        helperInside.resolve();
+        await finishHelper.promise;
+        await assertModelCatalogFilesystemLeaseOwned();
+      }, { modelIds: ['helper-model'] });
+      await finishParent.promise;
+    }, { modelIds: ['parent-model'] });
+
+    await parentInside.promise;
+    const waitStarted = deferred();
+    const parentWriter = writerLease(async () => 'parent-updated', {
+      targetScope: ['parent-model'],
+      modelLabels: ['Parent'],
+      onWait: () => waitStarted.resolve(),
+    });
+    await waitStarted.promise;
+
+    // Even while parentWriter is waiting on parent-model, the nested helper registers helper-model immediately.
+    triggerHelper.resolve();
+    await helperInside.promise;
+
+    // A writer targeting helper-model is blocked while the helper runs.
+    process.env.FLUJO_MODEL_CATALOG_WRITER_WAIT_MS = '100';
+    await expect(writerLease(async () => 'helper-blocked', {
+      targetScope: ['helper-model'],
+      modelLabels: ['Helper'],
+    })).rejects.toThrow(/Helper/);
+
+    // A writer targeting an unrelated model succeeds immediately even while parentWriter waits.
+    await expect(writerLease(async () => 'unrelated-ok', {
+      targetScope: ['unrelated-model'],
+    })).resolves.toBe('unrelated-ok');
+
+    finishHelper.resolve();
+    finishParent.resolve();
+    await parent;
+    await expect(parentWriter).resolves.toBe('parent-updated');
+    // Only the helper's idle registration remains (parent's registration and the waiter are gone).
+    const remaining = await locks();
+    expect(remaining).toHaveLength(1);
+    const remainingRecord = JSON.parse(await fs.readFile(
+      path.join(mockDbDir, '.runtime-locks', 'enduring-agents', remaining[0]),
+      'utf8',
+    ));
+    expect(remainingRecord.catalogModels).toEqual(['helper-model']);
+    await retireIdleModelCatalogReader();
+    expect(await locks()).toEqual([]);
+  });
+
+  it('treats legacy reader lock files without catalogModels as blocking all targeted writes', async () => {
+    process.env.FLUJO_MODEL_CATALOG_WRITER_WAIT_MS = '100';
+    const inside = deferred();
+    const finish = deferred();
+    // Unscoped reader (cannot name its model) blocks targeted writes just like a legacy process.
+    const call = readerLease(async () => {
+      inside.resolve();
+      await finish.promise;
+    });
+    await inside.promise;
+    await expect(writerLease(async () => 'blocked', {
+      targetScope: ['specific-model'],
+      modelLabels: ['Specific'],
+    })).rejects.toBeInstanceOf(ModelCatalogBusyError);
+    finish.resolve();
+    await call;
+    await expect(writerLease(async () => 'ok', { targetScope: ['specific-model'] })).resolves.toBe('ok');
+  });
+
+  it('retires a stale waiter lock left behind by a dead process so readers are never stuck', async () => {
+    const lockRoot = path.join(mockDbDir, '.runtime-locks', 'enduring-agents');
+    await fs.mkdir(lockRoot, { recursive: true });
+    const deadWaiter = path.join(lockRoot, '.model-catalog-waiter-11111111-1111-4111-8111-111111111111.lock');
+    await fs.writeFile(deadWaiter, JSON.stringify({
+      ownerId: '22222222-2222-4222-8222-222222222222',
+      processInstanceId: 'dead-process',
+      pid: 999_999_999,
+      workspace: 'catalog-lease-lifetime-test',
+      acquiredAt: Date.now() - 60_000,
+      catalogModels: ['model-a'],
+    }));
+
+    await expect(readerLease(async () => 'admitted', { modelIds: ['model-a'] })).resolves.toBe('admitted');
+    expect((await locks()).filter(name => name.startsWith('.model-catalog-waiter-'))).toEqual([]);
   });
 });

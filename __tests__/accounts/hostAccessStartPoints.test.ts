@@ -25,6 +25,8 @@ const CHECKED: Readonly<Record<string, RegExp>> = {
     String.raw`await assertHostAccess\('command-line-model'\);\s*if \(profile\.mode === 'account'\) \{`
     + String.raw`[^}]*if \(purpose === 'session'\) await assertAntigravitySignInUse\(\);\s*else await assertAntigravitySignInHolder\(\);`),
   'src/backend/services/model/adapters/codexAppServerProcess.ts': /await assertHostAccess\('command-line-model'\)/,
+  // `claude auth status` for a Claude model without a token; it also needs the computer's sign-in (mayUseComputerSignIn).
+  'src/backend/services/model/adapters/claudeComputerLogin.ts': /await assertHostAccess\('command-line-model'\);\s*return new Promise/,
   'src/backend/services/originalOwner/nativeToolEffects.ts': /await assertHostAccess\('owner-native-tool'\)/,
 };
 

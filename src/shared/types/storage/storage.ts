@@ -96,7 +96,9 @@ export enum StorageKey {
   /** Persona history cleanup: what the last run left aside, read once per run (#1678). */
   PERSONA_RUNTIME_RETENTION_SET_ASIDE = 'persona_runtime_retention_set_aside',
   /** FACTORY fleets for the Waves FACTORY view (#1817): address, encrypted viewer and control tokens. */
-  FACTORY_FLEETS = 'factory_fleets'
+  FACTORY_FLEETS = 'factory_fleets',
+  /** Subscriptions FLUJO already added a model for on its own, so a deleted one never comes back (#1740). */
+  SUBSCRIPTION_AUTO_SETUP = 'subscription_auto_setup'
 }
 
 export const StorageKeys = {
@@ -145,6 +147,7 @@ export const StorageKeys = {
   PERSONA_RUNTIME_RETENTION_STATE: StorageKey.PERSONA_RUNTIME_RETENTION_STATE,
   PERSONA_RUNTIME_RETENTION_SET_ASIDE: StorageKey.PERSONA_RUNTIME_RETENTION_SET_ASIDE,
   FACTORY_FLEETS: StorageKey.FACTORY_FLEETS,
+  SUBSCRIPTION_AUTO_SETUP: StorageKey.SUBSCRIPTION_AUTO_SETUP,
 } as const;
 
 /**

@@ -463,7 +463,7 @@ describe('ChatHistory', () => {
         screen.getAllByRole('button', { name: 'Delete conversation' })[0],
         screen.getByRole('button', { name: 'Hide conversation sidebar' }),
         screen.getByRole('button', { name: 'Delete all conversations' }),
-        screen.getByRole('button', { name: 'Quick' }),
+        screen.getByRole('button', { name: /Quick Chat: your AI/ }),
       ];
 
       for (const target of targets) {
@@ -481,5 +481,17 @@ describe('ChatHistory', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('exposes the descriptive Quick Chat accessible name on the sidebar icon button (#1770)', () => {
+    const onQuickChat = jest.fn();
+    render(<ChatHistory {...pinProps} conversations={[]} onQuickChat={onQuickChat} />);
+
+    const button = screen.getByRole('button', { name: /Quick Chat: your AI/ });
+    expect(button).toHaveAccessibleName(
+      'Quick Chat: your AI discovers connected apps and saved agents as needed',
+    );
+    fireEvent.click(button);
+    expect(onQuickChat).toHaveBeenCalledTimes(1);
   });
 });

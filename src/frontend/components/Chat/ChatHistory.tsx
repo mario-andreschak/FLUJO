@@ -1177,7 +1177,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
           <Tooltip disableInteractive title={t('chat.history.quickHelp')}>
             <IconButton
               color="primary"
-              aria-label={t('chat.history.quick')}
+              aria-label={t('chat.history.quickHelp')}
               onClick={onQuickChat}
               size="small"
               sx={{ border: 1, borderColor: 'divider', width: 26, height: 26 }}

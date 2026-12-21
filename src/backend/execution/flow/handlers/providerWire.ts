@@ -42,7 +42,8 @@ import {
   listRunResources,
 } from '@/backend/services/runResources';
 import { parseDataUrl } from '@/backend/services/model/adapters/messageUtils';
-import { commitFlowDurableMutation } from '@/backend/execution/flow/executionAuthority';
+import { commitFlowDurableMutation, rethrowFlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
+import { archiveContextForRefit } from './archiveContextForRefit';
 import { historyWireAging, toolDescriptionCap } from './modelHandlerSettings';
 import {
   captureOversizedToolResultsForRefit,
@@ -361,12 +362,25 @@ export async function prepareProviderWire(
       markModelInputMessages(modelInputForArchive, capturedMessages.flatMap((message, index) =>
         message === apiMessages[index] ? [] : [apiSourceIds[index]]), 'content-truncated',
       'Oversized tool content was stored exactly and replaced with a resource-backed excerpt before Antigravity CLI dispatch.');
+      // The refit may list only the newest call receipts; keep the rest findable.
+      let sourceArchiveUri: string | undefined;
+      try {
+        sourceArchiveUri = await archiveContextForRefit(
+          apiMessages, apiSourceIds, opts.conversationId, opts.nodeId, opts.durableContext,
+        );
+      } catch (error) {
+        rethrowFlowExecutionAuthorityError(error);
+        log.warn('Could not archive the history before the Antigravity CLI refit; refitting without it', { error });
+      }
       apiMessages = capturedMessages;
-      sanitizedTools = ensureReadResourceArmed(apiMessages, sanitizedTools);
+      sanitizedTools = ensureReadResourceArmed(sourceArchiveUri
+        ? [...apiMessages, { role: 'assistant', content: sourceArchiveUri }]
+        : apiMessages, sanitizedTools);
       antigravityRefit = refitAntigravityMessagesForInputLimit(apiMessages, {
         resourceMarkers: markers,
         keepRecentMessages,
         toolGuideChars: estimateAntigravityToolGuideCharacters(sanitizedTools),
+        sourceArchiveUri,
       });
     }
     if (antigravityRefit.capacityExceeded) {
@@ -557,6 +571,15 @@ export async function prepareProviderWire(
             measure: candidate => estimateOutgoingInputTokens(candidate, emergencyTools, model),
             keepRecentMessages,
             resourceMarkers: budgetMarkers,
+          });
+        }
+        if (emergency.after > inputBudget) {
+          emergency = emergencyRefitMessages(refittedMessages, {
+            target: inputBudget,
+            measure: candidate => estimateOutgoingInputTokens(candidate, emergencyTools, model),
+            keepRecentMessages,
+            resourceMarkers: budgetMarkers,
+            shedOldReceipts: true,
           });
         }
 

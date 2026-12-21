@@ -80,6 +80,8 @@ export function refitAntigravityMessagesForInputLimit(
     targetCharacters?: number;
     keepRecentMessages?: number;
     toolGuideChars?: number;
+    /** Exact pre-refit history, for what the refit leaves out. */
+    sourceArchiveUri?: string;
   } = {},
 ): AntigravityInputRefitResult {
   const target = Math.max(8_192, Math.floor(options.targetCharacters ?? ANTIGRAVITY_TARGET_INPUT_CHARS));
@@ -89,6 +91,8 @@ export function refitAntigravityMessagesForInputLimit(
     measure: candidate => estimateAntigravityInputCharacters(candidate, options.resourceMarkers, toolGuideChars),
     keepRecentMessages: options.keepRecentMessages ?? 12,
     resourceMarkers: options.resourceMarkers,
+    sourceArchiveUri: options.sourceArchiveUri,
+    shedOldReceipts: true,
   });
   return {
     messages: result.messages,

@@ -1,5 +1,5 @@
 // The browser FLUJO's browser tool drives (Chromium, about 150 MB). It belongs to this computer, not to the installer,
-// so it is fetched once after the first start, while FLUJO is already usable.
+// so it is fetched in the background after a start, while FLUJO is already usable. When it is there, nothing is fetched.
 import { spawn } from 'node:child_process';
 import { closeSync, mkdirSync, openSync } from 'node:fs';
 import path from 'node:path';

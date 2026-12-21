@@ -111,12 +111,12 @@ function updateFound({ version, ready }) {
   if (tell('FLUJO', t(ready ? 'updateReady' : 'updateAvailable', { version }), () => void actions.update())) void preferences.set('toldAboutUpdateAt', Date.now());
 }
 
-async function fetchToolBrowserOnce(version, environment) {
-  if (toolBrowser || preferences.get('toolBrowserFor') === version) return;
+// Checked at every start: a cache that was cleared or never filled is fetched again. When it is there, this ends at once.
+async function fetchToolBrowserOnce(environment) {
+  if (toolBrowser) return;
   toolBrowser = fetchToolBrowser({ node, flujoPackage, environment, logFile: path.join(logs, 'tool-browser.log') });
   const fetched = await toolBrowser.done;
-  note(`Browser for the browser tool: ${fetched ? 'ready' : 'not fetched, trying again at the next start'}`);
-  if (fetched) await preferences.set('toolBrowserFor', version);
+  note(`Browser for the browser tool: ${fetched ? 'ready' : 'not fetched, the browser tool fetches it when it is first used'}`);
 }
 
 function refreshTray() {
@@ -256,7 +256,7 @@ async function startServer() {
     note(`FLUJO: ${JSON.stringify(state)}`);
     showState(state);
     if (state.name === 'failed') void explainFailure();
-    if (state.name === 'ready' && !state.shared) void fetchToolBrowserOnce(version, environment);
+    if (state.name === 'ready' && !state.shared) void fetchToolBrowserOnce(environment);
   });
   server.start();
   return true;

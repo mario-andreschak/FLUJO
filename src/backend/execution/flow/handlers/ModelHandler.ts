@@ -34,7 +34,7 @@ import { NATIVE_HANDOFF_PROTOCOL, CODEX_NATIVE_HANDOFF_PROTOCOL } from './native
 import { stripHandoffPlumbing } from '../buildNodeContext';
 import OpenAI from 'openai';
 import { modelService } from '@/backend/services/model';
-import { assertCatalogAdmissionCurrent, assertModelCatalogLeaseOwned, withModelCatalogLease, type ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
+import { admissionModelIds, assertCatalogAdmissionCurrent, assertModelCatalogLeaseOwned, withModelCatalogLease, type ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
 import { hydrateRunResourceMedia } from '@/backend/services/model/mediaHandoff';
 import { loadCallModel, loadCallModelFacts } from './callModel';
 import { resolveEffectiveMaxTurns } from './maxTurns';
@@ -228,7 +228,7 @@ export class ModelHandler {
       return await withModelCatalogLease(async () => {
         await assertCatalogAdmissionCurrent(input.modelCatalogAdmission!);
         return this.callModelCore(input);
-      });
+      }, { modelIds: admissionModelIds(input.modelCatalogAdmission) });
     } catch (error) {
       return shapeCompletionError(error, input.modelId, false);
     }
@@ -510,7 +510,7 @@ export class ModelHandler {
       return await withModelCatalogLease(async () => {
         await assertCatalogAdmissionCurrent(admission);
         return traceSpan('model.generate', () => this.generateCompletionCore(...args));
-      });
+      }, { modelIds: admissionModelIds(admission) });
     } catch (error) {
       return shapeCompletionError(error, args[0], false);
     }
@@ -1449,7 +1449,7 @@ export class ModelHandler {
           // An outer rate-limit replay must not restart that decision (including
           // a disabled trigger or steering/approval activity observed inside it).
           if (model.fallbackPolicy) return attemptResult;
-          if (supportsLocalModelAuth(resolveModelAdapter(model.provider, model.adapter))) return attemptResult;
+          if (['codex-cli', 'antigravity-cli'].includes(resolveModelAdapter(model.provider, model.adapter))) return attemptResult;
           const plan = planAutomaticRetry(attemptResult.error, { retriesUsed: automaticRetryUse.retries });
           if (!plan) return attemptResult;
           if (!mayFollowRetryPlan(plan, automaticRetryUse)) {
