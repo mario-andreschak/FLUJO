@@ -8,7 +8,8 @@ import { HOURS_PER_MONTH, type FleetProviderAdapter, type ProviderAccount, type 
  *
  * - A Sandbox from the official image with an encrypted tunnel on port 4200; the tunnel URL is the address.
  * - FLUJO's data lives on a Modal Volume (`flujo-fleet-<key>`) mounted at `/data`, in its folder `/data/flujo`: Modal
- *   mounts a Volume as a link, and FLUJO refuses a linked data folder, so the folder inside it is a real one. The
+ *   mounts a Volume as a link, and FLUJO refuses a linked data folder and a link above its Codex login, so the folder
+ *   inside it is a real one and FLUJO starts with that folder's real path. The
  *   Volume is of version 2: version 1 refuses hard links, which FLUJO uses to publish its lock and key files. Modal commits a Volume every few
  *   seconds while the Sandbox runs and once more when it ends, whatever ends it (sleep, the idle timeout, the 24 h
  *   limit). So sleep is "terminate", wake is "a new Sandbox on the same Volume" (with a new tunnel URL), and an
@@ -26,6 +27,8 @@ export const MODAL_APP = 'flujo-fleet';
 const PORT = 4200;
 const VOLUME_PATH = '/data';
 export const VOLUME_VERSION = 2;
+export const START_ON_REAL_DATA_PATH = 'mkdir -p "$FLUJO_DATA_DIR" && FLUJO_DATA_DIR="$(cd "$FLUJO_DATA_DIR" && pwd -P)" && export FLUJO_DATA_DIR'
+  + ` && exec node scripts/launch-next.mjs start -p ${PORT} -H 0.0.0.0`;
 export const MODAL_DATA_DIR = `${VOLUME_PATH}/flujo`;
 const MAX_LIFETIME_MS = 24 * 60 * 60_000;
 /** How much longer than the person's idle minutes Modal waits before it ends an unused Sandbox. */
@@ -176,7 +179,7 @@ async function startSandbox(client: ModalClient, input: StartInput, options: Pro
     timeoutMs: MAX_LIFETIME_MS,
     ...(input.power === 'sleep-when-idle' ? { idleTimeoutMs: (input.idleMinutes + MODAL_IDLE_MARGIN_MINUTES) * 60_000 } : {}),
     workdir: '/app',
-    command: ['node', 'scripts/launch-next.mjs', 'start', '-p', String(PORT), '-H', '0.0.0.0'],
+    command: ['sh', '-c', START_ON_REAL_DATA_PATH],
     env: { ...input.runtime.env, FLUJO_FLEET_KIND: 'modal', FLUJO_DATA_DIR: MODAL_DATA_DIR },
     secrets: [secret],
     volumes: { [VOLUME_PATH]: volume },
