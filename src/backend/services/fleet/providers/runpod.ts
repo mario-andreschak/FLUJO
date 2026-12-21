@@ -50,14 +50,14 @@ function powerOfTwoAtLeast(value: number): number {
   return result;
 }
 
-/** The CPU flavors that fit a size, cheapest generation first (the next one is tried when the first has no capacity). */
+/** For each CPU generation the cheapest flavor that fits a size; the second is tried when the first has no capacity. */
 export function runpodCpuChoices(size: FleetMachineSize): CpuChoice[] {
-  const ratio = size.memoryGb / Math.max(1, size.cpus);
-  const kind = ratio <= 2 ? 'c' : ratio <= 4 ? 'g' : 'm';
   return ['cpu3', 'cpu5'].map((generation) => {
-    const flavor = FLAVORS.find((candidate) => candidate.id === `${generation}${kind}`) ?? FLAVORS[0];
-    const vcpuCount = powerOfTwoAtLeast(Math.max(size.cpus, Math.ceil(size.memoryGb / flavor.ramPerVcpu)));
-    return { flavor, vcpuCount, disk: Math.max(10, Math.min(size.diskGb, vcpuCount * flavor.diskPerVcpu)) };
+    const choices = FLAVORS.filter((flavor) => flavor.id.startsWith(generation)).map((flavor) => {
+      const vcpuCount = powerOfTwoAtLeast(Math.max(size.cpus, Math.ceil(size.memoryGb / flavor.ramPerVcpu)));
+      return { flavor, vcpuCount, disk: Math.max(10, Math.min(size.diskGb, vcpuCount * flavor.diskPerVcpu)) };
+    });
+    return choices.reduce((best, choice) => (choice.vcpuCount * choice.flavor.usdPerVcpuHour < best.vcpuCount * best.flavor.usdPerVcpuHour ? choice : best));
   });
 }
 

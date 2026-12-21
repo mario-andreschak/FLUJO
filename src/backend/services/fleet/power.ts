@@ -94,16 +94,22 @@ async function sweepOne(link: FleetLinkRecord & { managed: FleetProviderMachineR
   const activityBefore = entry.lastActivity;
   const callsBefore = entry.calls;
   let described: FleetLocalBusyState | null = null;
+  let failed = false;
+  let failure: unknown;
   try {
     described = await fleetJson<FleetLocalBusyState>(link.machineId, DESCRIBE_PATH, { timeoutMs: 20_000 });
     entry.unreachable = 0;
   } catch (error) {
+    failed = true;
+    failure = error;
     entry.unreachable = (entry.unreachable ?? 0) + 1;
-    if (entry.unreachable < UNREACHABLE_SWEEPS_BEFORE_SLEEP) return;
-    reportOnce(`"${link.card.name}" has not answered for ${entry.unreachable} minutes while its provider runs it; it is put to sleep.`, error, link.machineId);
   }
   if (entry.calls - callsBefore > 1) return;
   entry.lastActivity = activityBefore;
+  if (failed) {
+    if ((entry.unreachable ?? 0) < UNREACHABLE_SWEEPS_BEFORE_SLEEP) return;
+    reportOnce(`"${link.card.name}" has not answered for ${entry.unreachable} minutes while its provider runs it; it is put to sleep.`, failure, link.machineId);
+  }
   if (described && isBusy(described)) {
     entry.lastActivity = Date.now();
     return;
