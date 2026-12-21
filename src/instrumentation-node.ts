@@ -63,6 +63,13 @@ export async function initializeNodeRuntime(): Promise<void> {
       startSandboxServer();
     });
 
+    // Fleet (#1887): a Codex login shared with linked machines follows its
+    // refreshes; the watcher only reads a small file while nothing changed.
+    void untilItWorks('Fleet login roaming start', async () => {
+      const { startLoginRoaming } = await import('@/backend/services/fleet/loginRoaming');
+      startLoginRoaming();
+    });
+
     // Enumerating all workspaces ensures inactive workspaces still arm
     // automations; slow MCP connections do not hold Next's readiness gate open.
     return untilItWorks('workspace initialization', async () => {
