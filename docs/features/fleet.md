@@ -102,9 +102,12 @@ Code lives in `src/backend/services/fleet/`; shared shapes in
 
 - Every FLUJO install has one Ed25519 key pair, created on first use with
   Node's `crypto` and kept in `<data>/fleet/machine.json`. The private key is
-  sealed with the install's system key (`utils/encryption/systemKey.ts`); where
-  no system key exists it is sealed with a key derived from
-  `FLUJO_ENCRYPTION_SECRET`.
+  sealed (`sealing.ts`) with, in this order: the operator secret file
+  (`FLUJO_ENCRYPTION_SECRET_FILE`), `FLUJO_FLEET_SEAL_SECRET` (which Fleet
+  gives every cloud machine it makes), or the install's system key
+  (`utils/encryption/systemKey.ts`). FLUJO never keeps a generated key beside
+  its data, so a container started without any of them cannot hold a fleet
+  key, and its card answers with the problem that says how to give it one.
 - `machineId` = `m_` + the first 26 characters of the base32 SHA-256 of the
   raw public key. It never changes for an install.
 - The **machine card** (`FleetMachineCard`) is the public description: id,
