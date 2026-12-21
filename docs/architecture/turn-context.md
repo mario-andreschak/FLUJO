@@ -76,6 +76,23 @@ the whole history.
 
 The measure returns a **fill** (1.0 = full) so all routes share one allocator.
 
+### Counted the provider's way
+
+FLUJO estimates four characters per token. In the real check on Claude, a
+chat of documents full of numbers counted twice that: 281,000 tokens where
+FLUJO estimated 135,000. So each reply's own count of the request it answered
+(`contextUsage.promptTokens`) calibrates the next one: when the provider
+counted more than FLUJO estimated for the same messages, the model-window
+limit shrinks by that ratio (never grows, at most eight times). A window the
+model reports about itself (Claude Haiku 5.5: 1M, Codex: 258,400) replaces
+the 200,000 default when none is configured; a configured window still wins
+when it is smaller. Antigravity reports no counts; its character cap is what
+binds it.
+
+The checkpoint keeps the layer sizes it was made with, so it is sent byte for
+byte the same while the measured ratio moves a little between turns. It is
+redrawn smaller only when the budget shrinks by more than a fifth.
+
 | Layer | Share of the budget |
 |---|---|
 | Rules | at most 8 % |
