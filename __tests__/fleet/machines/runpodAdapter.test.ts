@@ -95,6 +95,7 @@ describe('RunPod refusals', () => {
     [402, { detail: 'Insufficient balance to deploy this pod' }, 'PROVIDER_BALANCE_LOW'],
     [400, { detail: 'You must have at least $5 in your account to create a network volume' }, 'PROVIDER_BALANCE_LOW'],
     [400, { detail: 'There are no instances currently available for this configuration' }, 'PROVIDER_NO_CAPACITY'],
+    [400, { detail: 'There are no longer any instances available with the requested specifications. Please refresh and try again.' }, 'PROVIDER_NO_CAPACITY'],
     [429, { detail: 'Too many requests' }, 'PROVIDER_QUOTA'],
     [409, { detail: 'Pod limit reached for your account tier' }, 'PROVIDER_QUOTA'],
     [500, { detail: 'internal error' }, 'PROVIDER_UNAVAILABLE'],
