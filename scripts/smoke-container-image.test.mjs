@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import test from 'node:test';
 import { RESULT_PREFIX, VOICE_LIMITS } from './container-smoke/inside.mjs';
-import { checkContainerBase, fleetCardAnswers, parseOptions, readPhaseResult, summarize } from './smoke-container-image.mjs';
+import { checkContainerBase, fleetCardAnswers, fleetSealEnv, parseOptions, readPhaseResult, summarize } from './smoke-container-image.mjs';
 import { containerBaseRecord } from './verify-ci-node.mjs';
 
 test('options need an image and an absolute report path', () => {
@@ -83,9 +83,18 @@ test('the fleet card check passes on a card signed by the key it names', async (
 
 test('the fleet card check fails without a card, on a wrong signature and on a machine id of another key', async () => {
   const body = signedCard();
-  await assert.rejects(fleetCardAnswers(1, { fetchImpl: answer(404, { error: 'Not found' }) }), /answered 404/);
+  await assert.rejects(fleetCardAnswers(1, { fetchImpl: answer(404, { error: 'Not found' }) }), /answered 404 \{"error":"Not found"\}/);
   await assert.rejects(fleetCardAnswers(1, { fetchImpl: answer(200, { error: 'locked' }) }), /not a signed card/);
   await assert.rejects(fleetCardAnswers(1, { fetchImpl: answer(200, { ...body, card: { ...body.card, name: 'changed' } }) }), /signature does not match/);
   const other = signedCard();
   await assert.rejects(fleetCardAnswers(1, { fetchImpl: answer(200, { ...body, card: { ...body.card, machineId: other.card.machineId } }) }), /does not belong to its key/);
+});
+
+test('the container gets its own fleet sealing secret, as Fleet gives every cloud machine', () => {
+  const [flag, value] = fleetSealEnv();
+  assert.equal(flag, '--env');
+  const [name, secret] = value.split('=');
+  assert.equal(name, 'FLUJO_FLEET_SEAL_SECRET');
+  assert.match(secret, /^[A-Za-z0-9_-]{43}$/);
+  assert.notEqual(fleetSealEnv()[1], value);
 });

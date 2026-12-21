@@ -11,7 +11,7 @@
 //
 // Usage: node scripts/smoke-container-image.mjs --image <image id or reference> [--report <file>] [--keep]
 import { spawn } from 'node:child_process';
-import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto';
+import { createHash, createPublicKey, randomBytes, randomUUID, verify } from 'node:crypto';
 import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -156,11 +156,19 @@ export function fleetCardProblem(body) {
   return 'its signature does not match the card';
 }
 
+/**
+ * The sealing secret Fleet gives every cloud machine it makes (docs/features/fleet.md). The image keeps no key
+ * beside its data, so without it (or a system key or FLUJO_ENCRYPTION_SECRET_FILE) it cannot hold a fleet key.
+ */
+export function fleetSealEnv() {
+  return ['--env', `FLUJO_FLEET_SEAL_SECRET=${randomBytes(32).toString('base64url')}`];
+}
+
 /** The image hands out the signed fleet card another machine reads before it links. */
 export async function fleetCardAnswers(port, { fetchImpl = fetch } = {}) {
   const response = await fetchImpl(`http://127.0.0.1:${port}/api/fleet/protocol/card`, { redirect: 'error', signal: AbortSignal.timeout(15_000) });
   const body = await response.json().catch(() => undefined);
-  const problem = response.status === 200 ? fleetCardProblem(body) : `it answered ${response.status}`;
+  const problem = response.status === 200 ? fleetCardProblem(body) : `it answered ${response.status}${body ? ` ${JSON.stringify(body).slice(0, 500)}` : ''}`;
   if (problem) throw new Error(`The fleet card on /api/fleet/protocol/card is missing: ${problem}.`);
   return { machineId: body.card.machineId };
 }
@@ -237,7 +245,7 @@ export async function main(argv = process.argv.slice(2)) {
         '--publish', `127.0.0.1:${port}:4200`,
         // Claude Code sends its model requests to the stand-in; the subscription token stays a placeholder.
         '--env', `ANTHROPIC_BASE_URL=http://127.0.0.1:${STAND_IN_PORTS.anthropic}`, '--env', 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1',
-        '--env', 'DISABLE_AUTOUPDATER=1', '--env', `FLUJO_TURN_TRACE_FILE=${TRACE_FILE}`, report.imageId]);
+        '--env', 'DISABLE_AUTOUPDATER=1', '--env', `FLUJO_TURN_TRACE_FILE=${TRACE_FILE}`, ...fleetSealEnv(), report.imageId]);
       created = true;
       return { healthyAfterMs: await waitHealthy(name, logs) };
     });
