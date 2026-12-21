@@ -10,13 +10,14 @@ import LinkOffRounded from '@mui/icons-material/LinkOffRounded';
 import OpenInNewRounded from '@mui/icons-material/OpenInNewRounded';
 import PowerSettingsNewRounded from '@mui/icons-material/PowerSettingsNewRounded';
 import SpeedRounded from '@mui/icons-material/SpeedRounded';
+import SystemUpdateAltRounded from '@mui/icons-material/SystemUpdateAltRounded';
 import WbSunnyRounded from '@mui/icons-material/WbSunnyRounded';
 import ZoomInRounded from '@mui/icons-material/ZoomInRounded';
 import type {
   FleetMachineAction, FleetMachineActionResult, FleetMachineControl, FleetMachineSize, FleetMachineView, FleetPowerMode, FleetProblem,
   FleetScope, FleetUnlinkResult,
 } from '@/shared/types/fleet';
-import { FLEET_SCOPES } from '@/shared/types/fleet';
+import { FLEET_SCOPES, fleetActionLimitMs } from '@/shared/types/fleet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { FLEET_API } from './api';
@@ -47,6 +48,8 @@ export interface MachinePanelProps {
   openWindow?: OpenWindow;
 }
 
+const ANSWER_MARGIN_MS = 60_000;
+
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <Box sx={{ display: 'grid', gridTemplateColumns: '112px 1fr', gap: 1, py: 0.6, alignItems: 'baseline' }}>
@@ -75,7 +78,9 @@ export default function MachinePanel({ machine, actions, onClose, onChanged, onN
 
   const act = async (name: string, action: FleetMachineAction, done: string) => {
     setProblem(null);
-    const result = await actions.run<FleetMachineActionResult>(key(name), FLEET_API.machineAction(machine.machineId), { method: 'POST', body: action, timeoutMs: 5 * 60_000 });
+    const result = await actions.run<FleetMachineActionResult>(key(name), FLEET_API.machineAction(machine.machineId), {
+      method: 'POST', body: action, timeoutMs: fleetActionLimitMs(action.action) + ANSWER_MARGIN_MS,
+    });
     if (!result.ok) {
       setProblem(result.problem);
       return false;
@@ -225,6 +230,8 @@ export default function MachinePanel({ machine, actions, onClose, onChanged, onN
                 )}
                 <ControlButton control={control('restart')} busy={actions.isPending(key('restart'))} label={t(CONTROL_KEYS.restart)} variant="outlined" startIcon={<ActionIcon.Restart />}
                   onClick={() => { void act('restart', { action: 'restart' }, t('fleet.panel.restarting', { name: machine.name })); }} />
+                <ControlButton control={control('update')} busy={actions.isPending(key('update'))} label={t(CONTROL_KEYS.update)} variant="outlined" startIcon={<SystemUpdateAltRounded />}
+                  onClick={() => { void act('update', { action: 'update' }, t('fleet.panel.updated', { name: machine.name })); }} />
                 <ControlButton control={control('copy')} label={t(CONTROL_KEYS.copy)} variant="outlined" startIcon={<ActionIcon.Copy />} onClick={() => setDialog('copy')} />
                 <ControlButton control={control('resize')} busy={actions.isPending(key('resize'))} label={t(CONTROL_KEYS.resize)} variant="outlined" startIcon={<SpeedRounded />} onClick={() => setDialog('resize')} />
                 <ControlButton control={control('set-power')} busy={actions.isPending(key('set-power'))} label={t(CONTROL_KEYS['set-power'])} variant="outlined" startIcon={<PowerSettingsNewRounded />} onClick={() => setDialog('power')} />

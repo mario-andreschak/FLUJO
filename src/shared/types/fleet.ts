@@ -305,6 +305,7 @@ export type FleetMachineControl =
   | 'wake'
   | 'sleep'
   | 'restart'
+  | 'update'
   | 'resize'
   | 'set-power'
   | 'copy'
@@ -633,6 +634,17 @@ export type FleetMachineAction =
   | { action: 'delete' }
   /** Restart the machine on this FLUJO's own version (the official image of the version running here). */
   | { action: 'update' };
+
+/** The longest any provider takes to start FLUJO; every adapter's `bootTimeoutMs` stays within it. */
+export const FLEET_SLOWEST_START_MS = 8 * 60_000;
+
+/**
+ * How long FLUJO works on one machine action before it gives up: the provider's start time plus 10 minutes, and for
+ * an update 20 more, because the new FLUJO image may be downloaded first. The page waits at least this long.
+ */
+export function fleetActionLimitMs(action: FleetMachineAction['action'], startMs: number = FLEET_SLOWEST_START_MS): number {
+  return startMs + 10 * 60_000 + (action === 'update' ? 20 * 60_000 : 0);
+}
 
 /** `POST /api/fleet/machines/[machineId]/open` body: the page to show first (default `/`), e.g. `/chat?conversation=<id>`. */
 export interface FleetOpenRequest {

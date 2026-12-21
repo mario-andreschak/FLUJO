@@ -11,8 +11,12 @@ import { HOURS_PER_MONTH, type FleetProviderAdapter, type ProviderAccount, type 
  *   seconds while the Sandbox runs and once more when it ends, whatever ends it (sleep, the idle timeout, the 24 h
  *   limit). So sleep is "terminate", wake is "a new Sandbox on the same Volume" (with a new tunnel URL), and an
  *   always-on machine is renewed the same way before Modal's 24 h limit.
- * - Sleep-when-idle Sandboxes get Modal's own idle timeout: with no open connection through the tunnel for
- *   `idleMinutes` Modal ends the Sandbox, so it never runs on while this FLUJO is off. The data stays on the Volume.
+ * - Sleep-when-idle Sandboxes get Modal's own idle timeout, `idleMinutes` plus a margin: with no connection through
+ *   the tunnel for that long Modal ends the Sandbox, so it never runs on while this FLUJO is off. The margin lets this
+ *   FLUJO decide first: it asks the machine whether it is working before the timeout runs out, and while it is used
+ *   or working `keepAlive` opens a connection through the tunnel, which starts Modal's idle time again. The data
+ *   stays on the Volume.
+ * - An update is a restart on the new image: a new Sandbox on the same Volume.
  * - Secrets reach the Sandbox as a Modal Secret, never as plain environment.
  */
 
@@ -20,7 +24,10 @@ export const MODAL_APP = 'flujo-fleet';
 const PORT = 4200;
 const DATA_PATH = '/data';
 const MAX_LIFETIME_MS = 24 * 60 * 60_000;
+/** How much longer than the person's idle minutes Modal waits before it ends an unused Sandbox. */
+export const MODAL_IDLE_MARGIN_MINUTES = 15;
 const CALL_TIMEOUT_MS = 60_000;
+const CARD_PATH = '/api/fleet/protocol/card';
 const USD_PER_CORE_SECOND = 0.00003942;
 const USD_PER_GIB_SECOND = 0.00000667;
 const TOKENS_PAGE = 'https://modal.com/settings/tokens';
@@ -158,7 +165,7 @@ async function startSandbox(client: ModalClient, input: StartInput, options: Pro
   const sandbox = await bounded(client.sandboxes.create(app, image, {
     ...resources(input.size),
     timeoutMs: MAX_LIFETIME_MS,
-    ...(input.power === 'sleep-when-idle' ? { idleTimeoutMs: input.idleMinutes * 60_000 } : {}),
+    ...(input.power === 'sleep-when-idle' ? { idleTimeoutMs: (input.idleMinutes + MODAL_IDLE_MARGIN_MINUTES) * 60_000 } : {}),
     workdir: '/app',
     command: ['node', 'scripts/launch-next.mjs', 'start', '-p', String(PORT), '-H', '0.0.0.0'],
     env: { ...input.runtime.env, FLUJO_FLEET_KIND: 'modal', FLUJO_DATA_DIR: DATA_PATH },
@@ -188,8 +195,8 @@ async function stopSandbox(client: ModalClient, sandboxId: string): Promise<void
   await bounded(sandbox.terminate({ wait: true }), 3 * 60_000, 'stop the machine and save its data');
 }
 
-function refAfterStart(ref: FleetProviderMachineRef, sandbox: Sandbox, url: string, size: FleetMachineSize): FleetProviderMachineRef {
-  return { ...ref, providerMachineId: sandbox.sandboxId, size, url, resources: { ...ref.resources, sandbox: sandbox.sandboxId, startedAt: new Date().toISOString() } };
+function refAfterStart(ref: FleetProviderMachineRef, sandbox: Sandbox, url: string, size: FleetMachineSize, image: string): FleetProviderMachineRef {
+  return { ...ref, providerMachineId: sandbox.sandboxId, size, url, image, resources: { ...ref.resources, sandbox: sandbox.sandboxId, startedAt: new Date().toISOString() } };
 }
 
 async function restartOn(account: ProviderAccount, ref: FleetProviderMachineRef, size: FleetMachineSize, runtime: ProviderRuntime, options: ProviderCallOptions, doing: string): Promise<ProviderChange> {
@@ -200,7 +207,7 @@ async function restartOn(account: ProviderAccount, ref: FleetProviderMachineRef,
     const machineKey = ref.resources.machineKey;
     if (!machineKey) throw FleetError.of('INTERNAL', 'This Modal machine has no key, so its data volume cannot be found.');
     const { sandbox, url } = await startSandbox(client, { machineKey, size, power: ref.power, idleMinutes: ref.idleMinutes, region: ref.region, runtime }, options);
-    return { ref: refAfterStart(ref, sandbox, url, size), address: url };
+    return { ref: refAfterStart(ref, sandbox, url, size, runtime.image), address: url };
   });
 }
 
@@ -268,7 +275,7 @@ export const modalAdapter: FleetProviderAdapter = {
       const machineKey = ref.resources.machineKey;
       if (!machineKey) throw FleetError.of('INTERNAL', 'This Modal machine has no key, so its data volume cannot be found.');
       const { sandbox, url } = await startSandbox(client, { machineKey, size: ref.size, power: ref.power, idleMinutes: ref.idleMinutes, region: ref.region, runtime }, options);
-      return { ref: refAfterStart(ref, sandbox, url, ref.size), address: url };
+      return { ref: refAfterStart(ref, sandbox, url, ref.size, runtime.image), address: url };
     });
   },
 
@@ -286,6 +293,24 @@ export const modalAdapter: FleetProviderAdapter = {
 
   async resize(account, ref, size, runtime, options = {}) {
     return restartOn(account, ref, size, runtime, options, 'resize the machine');
+  },
+
+  async update(account, ref, runtime, options = {}) {
+    return restartOn(account, ref, ref.size, runtime, options, 'start the machine on the new FLUJO version');
+  },
+
+  async keepAlive(_account, ref, _untilMs, options = {}) {
+    if (ref.power !== 'sleep-when-idle' || !ref.url) return;
+    const signal = options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000);
+    try {
+      const response = await fetch(`${ref.url}${CARD_PATH}`, { headers: { accept: 'application/json' }, signal });
+      await response.arrayBuffer();
+    } catch (error) {
+      throw FleetError.of('PEER_UNREACHABLE', 'The machine did not answer through its Modal address, so Modal may end it while it works.', {
+        detail: error instanceof Error ? error.message : String(error),
+        action: 'Check the internet connection; FLUJO tries again in a minute.',
+      });
+    }
   },
 
   async remove(account, ref, options = {}) {

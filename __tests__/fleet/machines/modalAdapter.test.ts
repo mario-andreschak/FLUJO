@@ -1,5 +1,5 @@
 import type { FleetProviderMachineRef } from '@/shared/types/fleet';
-import { recordingJournal } from './fakeHttp';
+import { installFakeFetch, json, recordingJournal } from './fakeHttp';
 
 interface FakeSandbox {
   sandboxId: string;
@@ -108,7 +108,7 @@ test('a new machine is a sandbox with a tunnel on 4200, a data volume and the se
   expect(made.ref).toMatchObject({ providerMachineId: 'sb-1', resources: { app: 'flujo-fleet', volume: 'flujo-fleet-mkey123456', sandbox: 'sb-1', machineKey: 'mkey123456' } });
   const { params } = mockModal.created[0];
   expect(params).toMatchObject({
-    encryptedPorts: [4200], timeoutMs: 24 * 60 * 60_000, idleTimeoutMs: 30 * 60_000, workdir: '/app',
+    encryptedPorts: [4200], timeoutMs: 24 * 60 * 60_000, idleTimeoutMs: (30 + 15) * 60_000, workdir: '/app',
     command: ['node', 'scripts/launch-next.mjs', 'start', '-p', '4200', '-H', '0.0.0.0'],
     env: { FLUJO_FLEET_JOIN: 'JOINCODE', FLUJO_FLEET_KIND: 'modal', FLUJO_DATA_DIR: '/data' },
     volumes: { '/data': { name: 'flujo-fleet-mkey123456' } }, memoryMiB: 2048, name: 'flujo-mkey123456', tags: { flujo_fleet: 'mkey123456' },
@@ -137,6 +137,33 @@ test('an always-on sandbox has no idle timeout; removing deletes the sandbox and
   await modalAdapter.remove(account, made.ref);
   expect(mockModal.sandboxes.get('sb-1')?.terminate).toHaveBeenCalled();
   expect(mockModal.volumesDeleted).toEqual(['flujo-fleet-mkey123456']);
+});
+
+test('update starts a new sandbox on the new image and the same volume, and the ref names the image', async () => {
+  const made = await modalAdapter.create(account, spec);
+  const next = 'ghcr.io/mario-andreschak/flujo:3.50.4@sha256:def';
+  const updated = await modalAdapter.update?.(account, made.ref, { image: next, env: {}, secrets: spec.secrets });
+  expect(mockModal.sandboxes.get('sb-1')?.terminate).toHaveBeenCalled();
+  expect(updated).toMatchObject({ address: 'https://sb2.mockModal.host', ref: { image: next, providerMachineId: 'sb-2', resources: { volume: 'flujo-fleet-mkey123456' } } });
+  expect(mockModal.created[1].params).toMatchObject({ volumes: { '/data': { name: 'flujo-fleet-mkey123456' } }, idleTimeoutMs: 45 * 60_000 });
+});
+
+test('keeping a sleep-when-idle machine alive opens a connection through its Modal address', async () => {
+  const made = await modalAdapter.create(account, spec);
+  const fake = installFakeFetch([{ method: 'GET', match: /^https:\/\/sb1\.mockModal\.host\/api\/fleet\/protocol\/card$/, reply: json(200, { card: {} }) }]);
+  try {
+    await modalAdapter.keepAlive?.(account, made.ref, Date.now() + 60 * 60_000);
+    await modalAdapter.keepAlive?.(account, { ...made.ref, power: 'always-on' }, Date.now() + 60 * 60_000);
+    expect(fake.calls.map((call) => call.url)).toEqual(['https://sb1.mockModal.host/api/fleet/protocol/card']);
+  } finally {
+    fake.restore();
+  }
+  const down = installFakeFetch([]);
+  try {
+    await expect(modalAdapter.keepAlive?.(account, made.ref, Date.now())).rejects.toMatchObject({ problem: { code: 'PEER_UNREACHABLE' } });
+  } finally {
+    down.restore();
+  }
 });
 
 test('the machine\'s output comes from the sandbox logs', async () => {

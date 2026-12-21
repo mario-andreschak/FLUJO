@@ -4,24 +4,33 @@ import { fleetJson } from './client';
 import { problemFrom } from './errors';
 import { recordFleetEvent } from './events';
 import { listLinks } from './links';
-import { machineAction, powerEntry, resumeCreations } from './machines';
+import { machineAction, machineName, powerEntry, renewMachine, restoreMachine, resumeCreations, sandboxStartedAt } from './machines';
 import { adapterFor } from './providers';
 
 /**
  * Sleep when idle (#1885). Every minute this FLUJO looks at the machines it made in sleep-when-idle mode:
  * - used within `idleMinutes` (a fleet call, or the machine said it was busy): the provider's own stop time is
- *   pushed forward (RunPod `stopAt`), so the machine still stops by itself if this FLUJO goes away;
+ *   pushed forward (RunPod `stopAt`, a connection through Modal's tunnel), so the machine still stops by itself if
+ *   this FLUJO goes away, and not while it works;
  * - unused for `idleMinutes`: the machine is asked on `GET /api/fleet/local/describe` whether chats, agent runs or
  *   swarms are working; only when it says no (or has not answered for three sweeps while its provider bills it) it
  *   is put to sleep.
- * Always-on Modal sandboxes are renewed before Modal's 24-hour limit. Unfinished creations are resumed once.
+ * Modal ends every sandbox after 24 hours, so a running Modal machine that is still wanted is started again before
+ * that, at a moment it is not working when there is one. An always-on Modal machine that Modal ended anyway is started
+ * again, unless a sleep action put it to sleep. Unfinished creations, and removals that could not reach the provider,
+ * are tried again on every sweep.
  */
 
 const SWEEP_MS = 60_000;
 const FIRST_SWEEP_MS = 20_000;
 const KEEPALIVE_EVERY_MS = 10 * 60_000;
 const KEEPALIVE_MARGIN_MS = 30 * 60_000;
-const MODAL_RENEW_AFTER_MS = 23 * 60 * 60_000;
+/** From here a Modal sandbox is renewed at the first sweep where it says it is not working. */
+const MODAL_RENEW_FROM_MS = 21 * 60 * 60_000;
+/** From here it is renewed even while it works: Modal ends it at 24 hours either way. */
+const MODAL_RENEW_BY_MS = 23 * 60 * 60_000;
+/** How long an always-on Modal machine seen running is trusted to still run before its provider is asked again. */
+const ALWAYS_ON_CHECK_MS = 5 * 60_000;
 const ASLEEP_FRESH_MS = 10 * 60_000;
 const UNREACHABLE_SWEEPS_BEFORE_SLEEP = 3;
 const DESCRIBE_PATH = '/api/fleet/local/describe';
@@ -30,7 +39,6 @@ interface PowerRuntime {
   timer?: ReturnType<typeof setInterval>;
   first?: ReturnType<typeof setTimeout>;
   sweeping?: Promise<void>;
-  resumed?: boolean;
   lastProblem?: string;
 }
 
@@ -54,13 +62,58 @@ function reportOnce(text: string, error: unknown, machineId?: string): void {
   recordFleetEvent({ kind: 'problem', ...(machineId ? { machineId } : {}), text, problem });
 }
 
+/** The provider's word on whether the machine runs, remembered for the other checks of this sweep. */
+async function providerState(ref: FleetProviderMachineRef, machineId: string) {
+  const entry = powerEntry(machineId);
+  const account = await openAccount(ref.accountId);
+  const status = await adapterFor(ref.provider).status(account, ref, { signal: AbortSignal.timeout(20_000) });
+  entry.state = status.state;
+  entry.stateAt = Date.now();
+  return status.state;
+}
+
+/**
+ * Whether the machine says it is working. One that does not answer (busy, or the network failed for a moment) counts
+ * as working, and that is told once: it is renewed when it says it is not working, or from 23 hours on.
+ */
+async function working(link: FleetLinkRecord): Promise<boolean> {
+  try {
+    return isFleetMachineBusy(await fleetJson<FleetLocalBusyState>(link.machineId, DESCRIBE_PATH, { timeoutMs: 20_000, background: true }));
+  } catch (error) {
+    reportOnce(`"${machineName(link)}" did not say whether it is working; it is renewed when it says it is not, or 23 hours after it started.`, error, link.machineId);
+    return true;
+  }
+}
+
+/**
+ * Renews a Modal sandbox before Modal's 24-hour limit by starting it again on the same volume. Only a sandbox that
+ * runs and is still wanted is renewed: always on, or sleep when idle but used. One the person put to sleep stays
+ * asleep, and one that is working is left alone until the limit is close. `renewMachine` checks again under the
+ * machine's lock, so a sleep pressed meanwhile wins.
+ */
 async function renewModal(link: FleetLinkRecord, ref: FleetProviderMachineRef, now: number): Promise<boolean> {
+  if (ref.provider !== 'modal') return false;
+  const startedAt = sandboxStartedAt(ref);
+  const started = Date.parse(startedAt);
+  if (!Number.isFinite(started) || now - started < MODAL_RENEW_FROM_MS) return false;
+  const entry = powerEntry(link.machineId);
+  if (ref.power === 'sleep-when-idle' && now - entry.lastActivity >= ref.idleMinutes * 60_000) return false;
+  if (entry.state === 'sleeping' && entry.stateAt && now - entry.stateAt < ASLEEP_FRESH_MS) return false;
+  if (await providerState(ref, link.machineId) !== 'online') return false;
+  if (now - started < MODAL_RENEW_BY_MS && await working(link)) return false;
+  return renewMachine(link.machineId, startedAt);
+}
+
+/**
+ * Modal ends sandboxes by itself: at its 24-hour limit while this computer was off, after a renewal that failed half
+ * way, or by the idle limit a sandbox keeps from before its machine was switched to always on. An always-on Modal
+ * machine that is not running is started again, unless a sleep action put it to sleep (`restoreMachine` checks).
+ */
+async function restoreModal(link: FleetLinkRecord, ref: FleetProviderMachineRef, now: number): Promise<boolean> {
   if (ref.provider !== 'modal' || ref.power !== 'always-on') return false;
-  const started = Date.parse(ref.resources.startedAt ?? ref.createdAt);
-  if (!Number.isFinite(started) || now - started < MODAL_RENEW_AFTER_MS) return false;
-  recordFleetEvent({ kind: 'machine.state', machineId: link.machineId, text: `Renewing "${link.card.name}" before Modal's 24-hour limit; its data stays.` });
-  await machineAction(link.machineId, { action: 'restart' });
-  return true;
+  const entry = powerEntry(link.machineId);
+  if (entry.state === 'online' && entry.stateAt && now - entry.stateAt < ALWAYS_ON_CHECK_MS) return false;
+  return restoreMachine(link.machineId);
 }
 
 async function sweepOne(link: FleetLinkRecord & { managed: FleetProviderMachineRef }, now: number): Promise<void> {
@@ -68,6 +121,7 @@ async function sweepOne(link: FleetLinkRecord & { managed: FleetProviderMachineR
   const entry = powerEntry(link.machineId);
   if (entry.waking) return;
   if (await renewModal(link, ref, now)) return;
+  if (await restoreModal(link, ref, now)) return;
   if (ref.power !== 'sleep-when-idle') return;
   const adapter = adapterFor(ref.provider);
   const idleMs = ref.idleMinutes * 60_000;
@@ -80,11 +134,7 @@ async function sweepOne(link: FleetLinkRecord & { managed: FleetProviderMachineR
     return;
   }
   if (entry.state === 'sleeping' && entry.stateAt && now - entry.stateAt < ASLEEP_FRESH_MS) return;
-  const account = await openAccount(ref.accountId);
-  const status = await adapter.status(account, ref, { signal: AbortSignal.timeout(20_000) });
-  entry.state = status.state;
-  entry.stateAt = Date.now();
-  if (status.state !== 'online') return;
+  if (await providerState(ref, link.machineId) !== 'online') return;
 
   const callsBefore = entry.calls;
   let described: FleetLocalBusyState | null = null;
@@ -101,28 +151,26 @@ async function sweepOne(link: FleetLinkRecord & { managed: FleetProviderMachineR
   if (entry.calls !== callsBefore) return;
   if (failed) {
     if ((entry.unreachable ?? 0) < UNREACHABLE_SWEEPS_BEFORE_SLEEP) return;
-    reportOnce(`"${link.card.name}" has not answered for ${entry.unreachable} minutes while its provider runs it; it is put to sleep.`, failure, link.machineId);
+    reportOnce(`"${machineName(link)}" has not answered for ${entry.unreachable} minutes while its provider runs it; it is put to sleep.`, failure, link.machineId);
   }
   if (described && isFleetMachineBusy(described)) {
     entry.lastActivity = Date.now();
+    entry.lastKeepAlive = undefined;
     return;
   }
   await machineAction(link.machineId, { action: 'sleep' });
   entry.unreachable = 0;
-  recordFleetEvent({ kind: 'machine.state', machineId: link.machineId, text: `"${link.card.name}" went to sleep after ${ref.idleMinutes} minutes without use.` });
+  recordFleetEvent({ kind: 'machine.state', machineId: link.machineId, text: `"${machineName(link)}" went to sleep after ${ref.idleMinutes} minutes without use.` });
 }
 
 /** One pass over the machines this FLUJO made. Runs one at a time; a second call waits for the running one. */
 export function sweepFleetPower(now = Date.now()): Promise<void> {
   if (runtime.sweeping) return runtime.sweeping;
   runtime.sweeping = (async () => {
-    if (!runtime.resumed) {
-      try {
-        await resumeCreations();
-        runtime.resumed = true;
-      } catch (error) {
-        reportOnce('Machines that were being made when FLUJO stopped could not be checked yet; FLUJO tries again in a minute.', error);
-      }
+    try {
+      await resumeCreations();
+    } catch (error) {
+      reportOnce('Machines that were being made or removed could not be checked yet; FLUJO tries again in a minute.', error);
     }
     const links = await listLinks();
     for (const link of links) {
@@ -130,7 +178,7 @@ export function sweepFleetPower(now = Date.now()): Promise<void> {
       try {
         await sweepOne(link as FleetLinkRecord & { managed: FleetProviderMachineRef }, now);
       } catch (error) {
-        reportOnce(`Checking whether "${link.card.name}" can sleep failed; FLUJO tries again in a minute.`, error, link.machineId);
+        reportOnce(`Checking whether "${machineName(link)}" can sleep failed; FLUJO tries again in a minute.`, error, link.machineId);
       }
     }
   })().catch((error: unknown) => {
@@ -154,5 +202,4 @@ export function stopFleetPower(): void {
   if (runtime.first) clearTimeout(runtime.first);
   runtime.timer = undefined;
   runtime.first = undefined;
-  runtime.resumed = false;
 }

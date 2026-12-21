@@ -94,6 +94,11 @@ export interface FleetProviderAdapter {
   sleep(account: ProviderAccount, ref: FleetProviderMachineRef, options?: ProviderCallOptions): Promise<void>;
   restart(account: ProviderAccount, ref: FleetProviderMachineRef, runtime: ProviderRuntime, options?: ProviderCallOptions): Promise<ProviderChange>;
   resize(account: ProviderAccount, ref: FleetProviderMachineRef, size: FleetMachineSize, runtime: ProviderRuntime, options?: ProviderCallOptions): Promise<ProviderChange>;
+  /**
+   * Starts the machine again on `runtime.image` (another FLUJO version), keeping its data; the answer's ref names that
+   * image. Absent where the provider cannot change a machine's image (the update is then refused with the way out).
+   */
+  update?(account: ProviderAccount, ref: FleetProviderMachineRef, runtime: ProviderRuntime, options?: ProviderCallOptions): Promise<ProviderChange>;
   /** Removes everything Fleet made for the machine. Parts that are already gone count as removed. */
   remove(account: ProviderAccount, ref: FleetProviderMachineRef, options?: ProviderCallOptions): Promise<void>;
   /** The machine's last output lines. */
@@ -110,7 +115,7 @@ export interface FleetProviderAdapter {
   cleanup(account: ProviderAccount, machineKey: string, partial: Record<string, string>, options?: ProviderCallOptions): Promise<void>;
   /**
    * Machine-side safety for sleep-when-idle machines: pushes the provider's own stop time forward while the machine
-   * is used, so it stops by itself when this FLUJO is off. A no-op where the provider stops idle machines itself.
+   * is used or working, so it stops by itself when this FLUJO is off and not while it works.
    */
   keepAlive?(account: ProviderAccount, ref: FleetProviderMachineRef, untilMs: number, options?: ProviderCallOptions): Promise<void>;
   /**

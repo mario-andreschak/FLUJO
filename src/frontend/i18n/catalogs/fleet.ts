@@ -129,6 +129,7 @@ export const fleetMessageRows = {
   'fleet.control.wake': ['Wake up', 'Despertar', 'Aufwecken', 'Réveiller', 'Sveglia', 'Acordar', '唤醒'],
   'fleet.control.sleep': ['Put to sleep', 'Dormir', 'Schlafen legen', 'Mettre en veille', 'Metti in pausa', 'Pôr para dormir', '休眠'],
   'fleet.control.restart': ['Restart', 'Reiniciar', 'Neu starten', 'Redémarrer', 'Riavvia', 'Reiniciar', '重启'],
+  'fleet.control.update': ['Update', 'Actualizar', 'Aktualisieren', 'Mettre à jour', 'Aggiorna', 'Atualizar', '更新'],
   'fleet.control.resize': ['Change size', 'Cambiar tamaño', 'Größe ändern', 'Changer la taille', 'Cambia dimensione', 'Mudar tamanho', '调整大小'],
   'fleet.control.power': ['Power', 'Encendido', 'Strom', 'Alimentation', 'Accensione', 'Energia', '电源'],
   'fleet.control.copy': ['Copy to it', 'Copiar allí', 'Dorthin kopieren', 'Y copier', 'Copia lì', 'Copiar para lá', '复制过去'],
@@ -164,6 +165,7 @@ export const fleetMessageRows = {
   'fleet.panel.waking': ['{name} is waking up.', '{name} se está despertando.', '{name} wacht auf.', '{name} se réveille.', '{name} si sta svegliando.', '{name} está acordando.', '{name} 正在唤醒。'],
   'fleet.panel.sleeping': ['{name} is going to sleep.', '{name} se va a dormir.', '{name} legt sich schlafen.', '{name} se met en veille.', '{name} va in pausa.', '{name} vai dormir.', '{name} 正在进入休眠。'],
   'fleet.panel.restarting': ['{name} is restarting.', '{name} se está reiniciando.', '{name} startet neu.', '{name} redémarre.', '{name} si sta riavviando.', '{name} está reiniciando.', '{name} 正在重启。'],
+  'fleet.panel.updated': ['{name} now runs the same FLUJO version as this one. Its data stayed.', '{name} ahora usa la misma versión de FLUJO que este. Sus datos se mantienen.', '{name} läuft jetzt mit derselben FLUJO-Version wie dieses. Seine Daten sind geblieben.', '{name} utilise maintenant la même version de FLUJO que celui-ci. Ses données sont conservées.', '{name} ora usa la stessa versione di FLUJO di questo. I suoi dati sono rimasti.', '{name} agora usa a mesma versão do FLUJO que este. Os dados dela continuam lá.', '{name} 现在运行与这里相同的 FLUJO 版本，数据都还在。'],
 
   'fleet.resources.title': ['What it has', 'Lo que tiene', 'Was es hat', 'Ce qu’il contient', 'Cosa contiene', 'O que ela tem', '它拥有的内容'],
   'fleet.resources.models': ['AI models', 'Modelos de IA', 'KI-Modelle', 'Modèles d’IA', 'Modelli di IA', 'Modelos de IA', 'AI 模型'],

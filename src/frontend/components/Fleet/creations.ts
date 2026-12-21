@@ -48,7 +48,7 @@ export function liveCreations(
   });
 }
 
-const CONTROLS: FleetMachineControl[] = ['open', 'wake', 'sleep', 'restart', 'resize', 'set-power', 'copy', 'rename', 'unlink', 'delete'];
+const CONTROLS: FleetMachineControl[] = ['open', 'wake', 'sleep', 'restart', 'update', 'resize', 'set-power', 'copy', 'rename', 'unlink', 'delete'];
 
 /** A creation as a machine on the map: its provider's kind, "creating" (or "failed"), no controls yet. */
 export function buildingMachine(creation: FleetMachineCreationView, why: string): BuildingMachine {
