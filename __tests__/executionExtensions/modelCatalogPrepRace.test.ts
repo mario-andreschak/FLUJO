@@ -53,6 +53,8 @@ it('rejects catalog edits during awaited Process preparation effects, then rejec
   let worker: PersonaProcessClient | undefined;
   let releaseRender: (() => void) | undefined;
   let releaseDiscovery: (() => void) | undefined;
+  const savedWait = process.env.FLUJO_MODEL_CATALOG_WRITER_WAIT_MS;
+  process.env.FLUJO_MODEL_CATALOG_WRITER_WAIT_MS = '1500';
   try {
     worker = await startPersonaProcess(environment);
     let enteredRender!: () => void;
@@ -93,6 +95,8 @@ it('rejects catalog edits during awaited Process preparation effects, then rejec
     expect(render).toHaveBeenCalledTimes(1);
     expect(discovery).toHaveBeenCalledTimes(1);
   } finally {
+    if (savedWait === undefined) delete process.env.FLUJO_MODEL_CATALOG_WRITER_WAIT_MS;
+    else process.env.FLUJO_MODEL_CATALOG_WRITER_WAIT_MS = savedWait;
     releaseRender?.();
     releaseDiscovery?.();
     jest.restoreAllMocks();

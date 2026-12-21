@@ -688,3 +688,11 @@ it('does not offer OrcaRouter among paid cloud providers', () => {
   expect(screen.getByRole('heading', { name: 'OpenRouter' })).toBeInTheDocument();
   global.fetch = originalFetch;
 });
+
+it('opens directly on the subscription step chosen in the empty model list (#1740)', async () => {
+  global.fetch = jest.fn(async () => { throw new Error('offline'); });
+  renderWizard({ initialSetup: 'claude-subscription' });
+  expect(await screen.findByText(/operating system could not be identified/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /no idea/i })).not.toBeInTheDocument();
+  global.fetch = originalFetch;
+});

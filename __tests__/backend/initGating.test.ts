@@ -119,6 +119,10 @@ jest.mock('@/utils/encryption/secure', () => ({
 jest.mock('@/backend/services/flow/defaultAgent', () => ({
   ensureDefaultFlujoAgent: (...a: unknown[]) => ensureDefaultFlujoAgentMock(...a),
 }));
+// Startup never looks at this computer's real AI sign-ins in a test.
+jest.mock('@/backend/services/model/subscriptionAutoSetup', () => ({
+  addDetectedSubscriptionModels: jest.fn(async () => []),
+}));
 jest.mock('@/backend/services/enduringAgents', () => ({
   listPersonas: (...a: unknown[]) => listPersonasMock(...a),
   reconcilePersonaRoleBehaviors: (...a: unknown[]) => reconcilePersonaRoleBehaviorsMock(...a),

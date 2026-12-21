@@ -140,4 +140,22 @@ export const ultrateamMessageRows = {
   "ultrateam.fleet.connection.fromEnv": ["Set by this server's environment; saving here replaces it.", "Lo fija el entorno de este servidor; guardar aquí lo reemplaza.", "Von der Umgebung dieses Servers gesetzt; hier speichern ersetzt sie.", "Défini par l’environnement de ce serveur ; enregistrer ici le remplace.", "Impostato dall’ambiente di questo server; salvare qui lo sostituisce.", "Definido pelo ambiente deste servidor; salvar aqui o substitui.", "由此服务器的环境变量设置；在此保存会替换它。"],
   "ultrateam.fleet.connection.saved": ["Saved", "Guardado", "Gespeichert", "Enregistré", "Salvato", "Salvo", "已保存"],
   "ultrateam.fleet.connection.failed": ["Not saved: {message}", "No guardado: {message}", "Nicht gespeichert: {message}", "Non enregistré : {message}", "Non salvato: {message}", "Não salvo: {message}", "未保存：{message}"],
+  "ultrateam.waves.localOnly": [
+    "Chat teams are only available on the computer running FLUJO.",
+    "Los equipos de chat solo están disponibles en el equipo que ejecuta FLUJO.",
+    "Chat-Teams sind nur auf dem Computer verfügbar, auf dem FLUJO läuft.",
+    "Les équipes de discussion sont uniquement disponibles sur l’ordinateur qui exécute FLUJO.",
+    "I team di chat sono disponibili solo sul computer che esegue FLUJO.",
+    "As equipes de chat só estão disponíveis no computador que executa o FLUJO.",
+    "聊天团队仅在运行 FLUJO 的计算机上可用。",
+  ],
+  "ultrateam.fleet.localOnly": [
+    "Swarm fleets are only available on the computer running FLUJO or through the owner’s sign-in gate.",
+    "Las flotas del enjambre solo están disponibles en el equipo que ejecuta FLUJO o a través de la puerta de acceso del propietario.",
+    "Schwarm-Flotten sind nur auf dem Computer verfügbar, auf dem FLUJO läuft, oder über die Anmeldung des Besitzers.",
+    "Les flottes d’essaim sont uniquement disponibles sur l’ordinateur qui exécute FLUJO ou via le portail de connexion du propriétaire.",
+    "Le flotte dello sciame sono disponibili solo sul computer che esegue FLUJO o tramite il portale di accesso del proprietario.",
+    "As frotas do enxame só estão disponíveis no computador que executa o FLUJO ou pelo acesso do proprietário.",
+    "集群舰队仅在运行 FLUJO 的计算机上或通过所有者的登录网关可用。",
+  ],
 } satisfies Record<string, MessageRow>;

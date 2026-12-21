@@ -1,9 +1,24 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { batches, changedFiles, changedPaths, directTests, importName, importPattern, jestOwn, neighbourTests, nodeTests, parseArgs, testFiles } from './test-related.mjs';
+import {
+  OPT_IN_JEST_SUITES,
+  batches,
+  changedFiles,
+  changedPaths,
+  directTests,
+  importName,
+  importPattern,
+  jestOwn,
+  neighbourTests,
+  nodeTests,
+  parseArgs,
+  partitionRunnableJestTests,
+  testFiles,
+} from './test-related.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -155,4 +170,112 @@ test('in this repository a change to a script runs the suite beside it that impo
   const suites = nodeTests(['scripts/test-related.mjs'], realGit);
   assert.ok(suites.includes('scripts/test-related.test.mjs'), suites.join(', '));
   assert.ok(!suites.includes('scripts/next-lint-glob.test.mjs'), 'package pins only run for package changes');
+});
+
+test('partitionRunnableJestTests omits unset opt-in suites and includes them when their env settings are active (#1754)', () => {
+  const winRoot = 'C:\\repo';
+  const endurance = 'C:\\repo\\__tests__\\enduringAgents\\goalEnduranceAcceptance.test.ts';
+  const ordinary = 'C:\\repo\\__tests__\\model\\codexAdapter.test.ts';
+  const emptyOrdinary = 'C:\\repo\\__tests__\\model\\brokenEmptySuite.test.ts';
+
+  const unset = partitionRunnableJestTests([endurance, ordinary, emptyOrdinary], {
+    root: winRoot,
+    env: {},
+    platform: 'win32',
+  });
+  assert.deepEqual(unset.runnable, [ordinary, emptyOrdinary]);
+  assert.deepEqual(unset.skipped.map((item) => item.suite), ['__tests__/enduringAgents/goalEnduranceAcceptance.test.ts']);
+
+  const enabled = partitionRunnableJestTests([endurance, ordinary], {
+    root: winRoot,
+    env: { PERSONA_GOAL_ENDURANCE_PHASE: 'bootstrap' },
+    platform: 'win32',
+  });
+  assert.deepEqual(enabled.runnable, [endurance, ordinary]);
+  assert.deepEqual(enabled.skipped, []);
+
+  const posixSkipped = partitionRunnableJestTests(
+    ['/repo/__tests__/flow/nativeArchiveFifo.test.ts', '/repo/__tests__/mcp/bashNpmRunEnv.test.ts'],
+    { root: '/repo', env: {}, platform: 'linux' },
+  );
+  assert.deepEqual(posixSkipped.runnable, ['/repo/__tests__/flow/nativeArchiveFifo.test.ts']);
+  assert.deepEqual(posixSkipped.skipped.map((item) => item.suite), ['__tests__/mcp/bashNpmRunEnv.test.ts']);
+
+  const agyLocal = partitionRunnableJestTests(
+    ['/repo/__tests__/model/antigravityCliIntegration.test.ts'],
+    { root: '/repo', env: { FLUJO_TEST_AGY: '/tmp/agy' }, platform: 'linux' },
+  );
+  assert.deepEqual(agyLocal.runnable, ['/repo/__tests__/model/antigravityCliIntegration.test.ts']);
+  assert.deepEqual(agyLocal.skipped, []);
+});
+
+test('a change to codexAdapter skips opt-in acceptance/live suites unless enabled, keeping ordinary suites (#1754)', () => {
+  const covering = directTests(['src/backend/services/model/adapters/codexAdapter.ts'], realGit);
+  assert.ok(covering.includes('__tests__/enduringAgents/goalEnduranceAcceptance.test.ts'));
+  assert.ok(covering.includes('__tests__/enduringAgents/goalAcceptance.test.ts'));
+  assert.ok(covering.includes('__tests__/model/codexAdapter.test.ts'));
+
+  const unset = partitionRunnableJestTests(covering, { env: {}, platform: 'win32' });
+  assert.ok(!unset.runnable.includes('__tests__/enduringAgents/goalEnduranceAcceptance.test.ts'));
+  assert.ok(!unset.runnable.includes('__tests__/enduringAgents/goalAcceptance.test.ts'));
+  assert.ok(!unset.runnable.includes('__tests__/model/codexOrdinary.live.test.ts'));
+  assert.ok(!unset.runnable.includes('__tests__/model/codexUserInput.live.test.ts'));
+  assert.ok(unset.runnable.includes('__tests__/model/codexAdapter.test.ts'));
+
+  const withEndurance = partitionRunnableJestTests(covering, {
+    env: { PERSONA_GOAL_ENDURANCE_PHASE: 'recover' },
+    platform: 'win32',
+  });
+  assert.ok(withEndurance.runnable.includes('__tests__/enduringAgents/goalEnduranceAcceptance.test.ts'));
+});
+
+test('OPT_IN_JEST_SUITES stays in sync with every whole-file conditionally skipped Jest suite in __tests__/', () => {
+  const registered = OPT_IN_JEST_SUITES.map((entry) => entry.file);
+  assert.equal(new Set(registered).size, registered.length, 'OPT_IN_JEST_SUITES must not contain duplicates');
+  for (const file of registered) {
+    assert.ok(existsSync(path.join(ROOT, file)), `OPT_IN_JEST_SUITES entry no longer exists: ${file}`);
+  }
+  const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return walk(full);
+    return /\.test\.tsx?$/.test(entry.name) ? [path.relative(ROOT, full).replaceAll('\\', '/')] : [];
+  });
+  const wholeFileGated = walk(path.join(ROOT, '__tests__')).filter((file) => {
+    const source = readFileSync(path.join(ROOT, file), 'utf8');
+    if (!/(?:describe|it|test)\.skip\b/.test(source)) return false;
+    const hasTopLevelUnconditional = /^(?:describe|it|test)(?:\.each)?\s*\(/m.test(source);
+    const hasAnyUnconditionalCase = /^\s*(?:it|test)(?:\.each)?\s*\(/m.test(source);
+    return !(hasTopLevelUnconditional && hasAnyUnconditionalCase);
+  });
+  const missing = wholeFileGated.filter((file) => !registered.includes(file));
+  assert.deepEqual(missing, [], `Register whole-file opt-in/platform-gated suites in OPT_IN_JEST_SUITES: ${missing.join(', ')}`);
+});
+
+test('every OPT_IN_JEST_SUITES entry toggles on and off with its documented env or platform', () => {
+  const cases = [
+    ['__tests__/enduringAgents/goalAcceptance.test.ts', { PERSONA_GOAL_ACCEPTANCE_MODE: 'offline' }, 'linux', 'linux'],
+    ['__tests__/enduringAgents/goalEnduranceAcceptance.test.ts', { PERSONA_GOAL_ENDURANCE_PHASE: 'bootstrap' }, 'linux', 'linux'],
+    ['__tests__/enduringAgents/memoryScanPerf.test.ts', { FLUJO_PERF_TESTS: '1' }, 'linux', 'linux'],
+    ['__tests__/enduringAgents/memorySemanticRecallPerf.test.ts', { FLUJO_PERF_TESTS: '1' }, 'linux', 'linux'],
+    ['__tests__/flow/nativeOriginalHost.live.test.ts', { FLUJO_LIVE_CODEX_ORIGINAL_RECEIPT: '/tmp/r.json' }, 'linux', 'linux'],
+    ['__tests__/mcp/isolatedMcpContainerSource.test.ts', { FLUJO_RUN_ISOLATION_SOURCE_PROBE: '1' }, 'linux', 'linux'],
+    ['__tests__/model/antigravityCliIntegration.test.ts', { GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted' }, 'linux', 'linux'],
+    ['__tests__/model/codexAppServerProcess.live.test.ts', { FLUJO_LIVE_CODEX_PATH: '/bin/codex', FLUJO_LIVE_CODEX_HOME: '/tmp/h', FLUJO_LIVE_CODEX_RECEIPT: '/tmp/r.json' }, 'linux', 'linux'],
+    ['__tests__/model/codexNativeQualification.live.test.ts', { FLUJO_LIVE_CODEX_CATALOG: '/tmp/c.json', FLUJO_LIVE_CODEX_RECEIPT: '/tmp/r.json' }, 'linux', 'linux'],
+    ['__tests__/model/codexOrdinary.live.test.ts', { FLUJO_CODEX_ORDINARY_ACCEPTANCE: '1', FLUJO_CODEX_ORDINARY_ACCEPTANCE_ROOT: '/tmp/root' }, 'linux', 'linux'],
+    ['__tests__/model/codexUserInput.live.test.ts', { FLUJO_CODEX_USER_INPUT_ACCEPTANCE: '1', FLUJO_CODEX_USER_INPUT_ACCEPTANCE_ROOT: '/tmp/root' }, 'linux', 'linux'],
+    ['__tests__/model/conversationRecovery.live.test.ts', { FLUJO_RECOVERY_ACCEPTANCE: '1', FLUJO_RECOVERY_ACCEPTANCE_ROOT: '/tmp/root' }, 'linux', 'linux'],
+    ['__tests__/flow/nativeArchiveFifo.test.ts', {}, 'linux', 'win32'],
+    ['__tests__/mcp/sandboxShutdownPaths.test.ts', {}, 'linux', 'win32'],
+    ['__tests__/mcp/bashNpmRunEnv.test.ts', {}, 'win32', 'linux'],
+  ];
+  assert.deepEqual(cases.map(([file]) => file).sort(), OPT_IN_JEST_SUITES.map((entry) => entry.file).sort());
+  for (const [file, enabledEnv, enabledPlatform, disabledPlatform] of cases) {
+    const disabled = partitionRunnableJestTests([file], { root: '/repo', env: {}, platform: disabledPlatform });
+    assert.deepEqual(disabled.runnable, [], `${file} should be skipped when disabled`);
+    assert.equal(disabled.skipped.length, 1, `${file} should report skip reason`);
+    const enabled = partitionRunnableJestTests([file], { root: '/repo', env: enabledEnv, platform: enabledPlatform });
+    assert.deepEqual(enabled.runnable, [file], `${file} should run when enabled`);
+    assert.deepEqual(enabled.skipped, []);
+  }
 });

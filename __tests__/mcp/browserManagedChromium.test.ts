@@ -1,0 +1,139 @@
+/**
+ * A missing managed Chromium is downloaded once and the launch tried again, instead of the browser tool
+ * failing until someone runs the installer by hand (#1857).
+ */
+import {
+  installManagedChromiumOnce,
+  isMissingManagedBrowser,
+  launchFailureReason,
+  launchWithManagedChromium,
+} from '../../mcp-servers/browser/src/managedChromium';
+import { openSession, shutdownBrowserRuntime } from '../../mcp-servers/browser/src/runtime';
+
+const MISSING = new Error(
+  "browserType.launch: Executable doesn't exist at C:\\Users\\me\\AppData\\Local\\ms-playwright\\chromium-1248\\chrome-win64\\chrome.exe\n"
+  + '╔══════════════════════════════════╗\n║ Looks like Patchright was just installed or updated. ║',
+);
+
+const mockLaunchBrowser = jest.fn();
+jest.mock('patchright', () => ({
+  chromium: {
+    launch: (...args: unknown[]) => mockLaunchBrowser(...args),
+    launchPersistentContext: jest.fn(),
+  },
+}));
+
+const mockInstallChromium = jest.fn();
+jest.mock('../../mcp-servers/browser/src/patchrightInstall', () => ({
+  installChromium: () => mockInstallChromium(),
+}));
+
+function workingBrowser() {
+  const page = {
+    close: jest.fn(async () => undefined),
+    isClosed: jest.fn(() => false),
+    mainFrame: jest.fn(() => ({})),
+    on: jest.fn(),
+    url: jest.fn(() => 'about:blank'),
+  };
+  const context = {
+    close: jest.fn(async () => undefined),
+    newPage: jest.fn(async () => page),
+    route: jest.fn(async () => undefined),
+  };
+  return {
+    close: jest.fn(async () => undefined),
+    isConnected: jest.fn(() => true),
+    newContext: jest.fn(async () => context),
+    once: jest.fn(),
+  };
+}
+
+describe('managed Chromium download', () => {
+  it('recognises Patchright\'s missing-browser error and keeps only its first line', () => {
+    expect(isMissingManagedBrowser(MISSING)).toBe(true);
+    expect(isMissingManagedBrowser(new Error('Target page, context or browser has been closed'))).toBe(false);
+    expect(launchFailureReason(MISSING)).toMatch(/^browserType\.launch: Executable doesn't exist at .*chrome\.exe$/);
+    expect(launchFailureReason(new Error('fetch https://user:secret@proxy.example/x failed'))).not.toContain('secret');
+  });
+
+  it('downloads once and launches again when the browser is missing', async () => {
+    const install = jest.fn(async () => undefined);
+    const launch = jest.fn().mockRejectedValueOnce(MISSING).mockResolvedValueOnce('browser');
+
+    await expect(launchWithManagedChromium(launch, install)).resolves.toBe('browser');
+    expect(install).toHaveBeenCalledTimes(1);
+    expect(launch).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not download for other launch failures', async () => {
+    const install = jest.fn(async () => undefined);
+    const failure = new Error('Missing X server or $DISPLAY');
+
+    await expect(launchWithManagedChromium(jest.fn().mockRejectedValue(failure), install)).rejects.toBe(failure);
+    expect(install).not.toHaveBeenCalled();
+  });
+
+  it('shares one download between callers and tries again after a failed one', async () => {
+    let finish: () => void = () => undefined;
+    const install = jest.fn<Promise<void>, []>()
+      .mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }))
+      .mockResolvedValue(undefined);
+
+    const first = installManagedChromiumOnce(install);
+    const second = installManagedChromiumOnce(install);
+    finish();
+    await Promise.all([first, second]);
+    expect(install).toHaveBeenCalledTimes(1);
+
+    const failing = jest.fn(async () => { throw new Error('offline'); });
+    await expect(installManagedChromiumOnce(failing)).rejects.toThrow('offline');
+    await expect(installManagedChromiumOnce(install)).resolves.toBeUndefined();
+    expect(install).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('browser sessions without a downloaded Chromium', () => {
+  const savedEnv = { ...process.env };
+
+  afterEach(async () => {
+    await shutdownBrowserRuntime();
+    mockLaunchBrowser.mockReset();
+    mockInstallChromium.mockReset();
+    process.env = { ...savedEnv };
+  });
+
+  it('opens a session after downloading the missing browser', async () => {
+    let installed = false;
+    mockInstallChromium.mockImplementation(async () => { installed = true; });
+    mockLaunchBrowser.mockImplementation(async () => {
+      if (!installed) throw MISSING;
+      return workingBrowser();
+    });
+
+    await expect(openSession('fresh-desktop', new AbortController().signal, 'run:owner'))
+      .resolves.toMatchObject({ id: 'fresh-desktop' });
+    expect(mockInstallChromium).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the cause when the download fails as well', async () => {
+    mockInstallChromium.mockRejectedValue(new Error('Downloading Chromium failed: exit 1: getaddrinfo ENOTFOUND cdn.playwright.dev'));
+    mockLaunchBrowser.mockRejectedValue(MISSING);
+
+    await expect(openSession('offline-desktop', new AbortController().signal, 'run:owner')).rejects.toMatchObject({
+      code: 'BROWSER_UNAVAILABLE',
+      message: expect.stringContaining('ENOTFOUND cdn.playwright.dev'),
+    });
+  });
+
+  it('leaves a configured browser executable alone', async () => {
+    process.env.FLUJO_BROWSER_EXECUTABLE_PATH = 'C:\\missing\\chrome.exe';
+    mockLaunchBrowser.mockRejectedValue(MISSING);
+
+    await expect(openSession('own-browser', new AbortController().signal, 'run:owner')).rejects.toMatchObject({
+      code: 'BROWSER_UNAVAILABLE',
+      message: expect.stringContaining("Executable doesn't exist"),
+    });
+    expect(mockInstallChromium).not.toHaveBeenCalled();
+  });
+});

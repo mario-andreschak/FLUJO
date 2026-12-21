@@ -30,7 +30,8 @@ Only do this with a file from the links above. You can check where a file comes 
 `gh attestation verify <file> --repo mario-andreschak/FLUJO`.
 
 The first start takes longer than later ones. In the background the app then downloads the browser that FLUJO's browser
-tool uses (about 150 MB, once).
+tool uses (about 150 MB, once). If that download did not finish, or the browser was removed later, the browser tool
+downloads it the next time it is used, and the app checks for it again at its next start.
 
 ## Closing and quitting
 

@@ -66,6 +66,8 @@ interface ModelListProps {
   onSetFolder?: (modelId: string, folder: string | undefined) => void;
   /** Toggle a model's favorite flag (#146). When omitted the star is hidden. */
   onToggleFavorite?: (modelId: string) => void;
+  /** Shown while there is no model, such as the subscriptions found on this computer (#1740). */
+  emptyShortcuts?: React.ReactNode;
 }
 
 /** How cards are grouped into collapsible sections: none, by user folder, or by the active sort key. */
@@ -84,6 +86,7 @@ export const ModelList = ({
     folders = [],
     onSetFolder,
     onToggleFavorite,
+    emptyShortcuts,
 }: ModelListProps) => {
     const { t, tp } = useI18n();
     const theme = useTheme();
@@ -244,6 +247,7 @@ export const ModelList = ({
                         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.7, mb: 2 }}>
                             {t('models.emptyDescription')}
                         </Typography>
+                        {emptyShortcuts}
                         <Box>
                             <IconButton color="primary" onClick={onAdd} title={t('models.connectAi')}>
                                 <MemoryIcon />

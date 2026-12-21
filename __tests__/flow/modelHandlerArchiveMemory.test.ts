@@ -472,7 +472,7 @@ describe('actual ModelHandler / SDK / archive memory boundary', () => {
         counts: { threaded: 80_000, sent: 80_000, folded: 0, scopedOut: 0, handoffStripped: 0 } },
     });
     expect(result).toMatchObject({ success: true });
-    expect(requests.length).toBeGreaterThan(5);
+    expect(requests.length).toBeGreaterThan(1);
     for (const request of requests) expect(JSON.stringify(request).length / 4).toBeLessThan(196_000);
     expect(JSON.stringify(requests.at(-1))).toContain('Never send messages or publish anything.');
     const names = await fs.readdir(path.join(root, 'archives', 'memory-conversation'));

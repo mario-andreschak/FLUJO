@@ -517,7 +517,7 @@ async function testModelTransports(params: ModelTestParams): Promise<ModelTestRe
       : `The ${adapter} adapter failed: ${asSentence(sdk.error?.message)}. ` +
         `Check the model name and the ${
         adapter === 'claude-cli'
-          ? 'OAuth token (claude setup-token) and that the `claude` CLI is installed'
+          ? 'OAuth token (claude setup-token), or without one the `claude` login on the computer running FLUJO'
           : adapter === 'antigravity-cli'
             ? 'Gemini API key, or the Google sign-in of Antigravity in AI Setup (Sign in with Google)'
           : adapter === 'codex-cli'

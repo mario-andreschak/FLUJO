@@ -144,6 +144,10 @@ export const ENVIRONMENT_ALLOWLIST: Readonly<Record<string, EnvironmentEntry>> =
     OPENAI_BASE_URL: 'Standard endpoint of the OpenAI tools FLUJO starts.',
     OPENROUTER_API_KEY: 'Standard OpenRouter key.',
     CODEX_API_KEY: 'Standard key of the Codex CLI FLUJO starts.',
+    CLAUDE_CONFIG_DIR: 'Standard folder of the Claude Code login on this computer, which a Claude model without a token uses.',
+    CLAUDE_SECURESTORAGE_CONFIG_DIR: 'Standard folder Claude Code keeps its login in, when it differs from CLAUDE_CONFIG_DIR.',
+    CLAUDE_CODE_OAUTH_TOKEN: 'Standard Claude Code token; the computer login check leaves it out so it reports the login itself.',
+    ANTHROPIC_API_KEY: 'Standard Anthropic key; the computer login check leaves it out so it reports the login itself.',
   }),
   ...entries('test', {
     FLUJO_TEST_CLAUDE_SESSION_DIR: 'Tests keep Claude sessions in a temporary folder.',

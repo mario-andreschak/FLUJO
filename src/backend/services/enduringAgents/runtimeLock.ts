@@ -108,7 +108,9 @@ declare global {
   var __flujo_workspace_writer_admission_chains: Map<string, Promise<void>> | undefined;
   var __flujo_shared_workspace_writer_leases: Map<string, SharedWriterLease> | undefined;
   var __flujo_shared_model_catalog_readers_v2: Map<string, SharedCatalogReader> | undefined;
+  var __flujo_shared_model_catalog_readers_v3: Map<string, Map<string, SharedCatalogReader>> | undefined;
   var __flujo_pending_model_catalog_writers: Map<string, number> | undefined;
+  var __flujo_pending_model_catalog_writers_v2: Map<string, Map<string, ModelCatalogScope>> | undefined;
   var __flujo_pending_workspace_captures: Map<string, number> | undefined;
   var __flujo_model_catalog_lease_scope: AsyncLocalStorage<ModelCatalogLeaseStore> | undefined;
 }
@@ -119,11 +121,74 @@ const ISSUED_RUNTIME_LOCKS = global.__flujo_enduring_agent_issued_runtime_lock_s
   ??= new WeakMap<object, IssuedRuntimeLockScope>();
 const DEFERRED_CLEANUP_KEYS = global.__flujo_enduring_agent_deferred_lock_cleanups
   ??= new Set<string>();
+/**
+ * Exact set of model IDs (including fallback policy members) covered by a
+ * catalog reader registration or writer target, or `'*'` when every model is
+ * covered (for whole-catalog writes or callers that cannot name a model).
+ */
+export type ModelCatalogScope = readonly string[] | '*';
+
+export interface ModelCatalogBusyDetails {
+  /** Model IDs whose active calls prevented the catalog edit, when known. */
+  readonly modelIds?: readonly string[];
+  /** Human-readable model names/labels currently in use, when known. */
+  readonly modelLabels?: readonly string[];
+  /** How many milliseconds the edit waited (0 for an immediate same-call conflict). */
+  readonly waitedMs?: number;
+  /** Number of live reader registrations holding a conflicting model. */
+  readonly activeReaders?: number;
+}
+
+export interface ModelCatalogWaitInfo {
+  readonly targetScope: ModelCatalogScope;
+  readonly blockingModelIds?: readonly string[];
+  readonly modelLabels?: readonly string[];
+  readonly activeReaders: number;
+  readonly waitedMs: number;
+  readonly maxWaitMs: number;
+}
+
+export interface ModelCatalogLeaseOptions {
+  /** Exact model IDs (and fallback policy members) this call will use, if already known. */
+  readonly modelIds?: readonly string[];
+}
+
+export interface ModelCatalogWriteTarget {
+  readonly scope: ModelCatalogScope;
+  readonly modelLabels?: readonly string[];
+}
+
+export interface ModelCatalogWriteLeaseOptions {
+  /** Static target scope when already known before acquiring admission. */
+  readonly targetScope?: ModelCatalogScope;
+  /** Human-readable labels for the models targeted by this edit. */
+  readonly modelLabels?: readonly string[];
+  /**
+   * Re-evaluated under `.model-catalog-admission.lock` before checking readers
+   * and executing the write, so targets always reflect the latest catalog.
+   */
+  readonly resolveTarget?: () => Promise<ModelCatalogWriteTarget>;
+  /** Optional observer invoked when a write begins waiting on conflicting calls. */
+  readonly onWait?: (info: ModelCatalogWaitInfo) => void;
+}
+
 interface ModelCatalogLeaseStore {
   lock: PersonaRuntimeLock;
   workspace: string;
   writer: boolean;
   readerId?: string;
+  /** Scope currently covered by this reader lease; updated atomically on scope transitions. */
+  scope?: string[] | '*';
+  /** True only for the owning call (never an inherited child), so children cannot narrow a parent. */
+  ownsScope?: boolean;
+  /** Owning parent store for an inherited child, so widening attaches cleanup to the owner. */
+  ownerStore?: ModelCatalogLeaseStore;
+  /** Shared reader currently backing this owning call. */
+  shared?: SharedCatalogReader;
+  /** Earlier shared readers kept alive until this call ends when children overlapped a transition. */
+  retainedShareds?: SharedCatalogReader[];
+  /** Serializes concurrent scope transitions on this lease store. */
+  transition?: Promise<void>;
   /** Absent for writers and for stores of older bundles. */
   call?: CatalogReaderCall;
 }
@@ -142,6 +207,11 @@ interface LockOwnerRecord {
   processBirthMarkerV2?: string;
   workspace: string;
   acquiredAt: number;
+  /**
+   * For model catalog reader and waiter locks: the exact model IDs covered by
+   * this registration, or `'*'` (or omitted by older processes) for all models.
+   */
+  catalogModels?: string[] | '*';
 }
 
 interface RecoveryOwnerRecord extends LockOwnerRecord {
@@ -219,12 +289,45 @@ export class PersonaRuntimeLockTimeoutError extends Error {
   }
 }
 
+function formatCatalogWaitDuration(ms: number): string {
+  if (ms >= 1_000) {
+    const seconds = ms / 1_000;
+    return `${Number.isInteger(seconds) ? seconds : seconds.toFixed(1)}s`;
+  }
+  return `${Math.max(1, Math.round(ms))}ms`;
+}
+
+function formatModelCatalogBusyMessage(details?: ModelCatalogBusyDetails): string {
+  const labels = (details?.modelLabels ?? details?.modelIds ?? [])
+    .map(label => label.trim())
+    .filter(Boolean);
+  const uniqueLabels = [...new Set(labels)];
+  const targetText = uniqueLabels.length > 0
+    ? uniqueLabels.map(label => `"${label}"`).join(', ')
+    : '';
+  const waitedMs = details?.waitedMs ?? 0;
+  const activeReaders = details?.activeReaders ?? 1;
+  if (waitedMs > 0) {
+    const duration = formatCatalogWaitDuration(waitedMs);
+    const callPhrase = activeReaders > 1 ? `${activeReaders} active model calls` : 'an active model call';
+    const pronoun = activeReaders > 1 ? 'they finish' : 'it finishes';
+    return targetText
+      ? `Waited ${duration} for ${callPhrase} using ${targetText} to finish; retry after ${pronoun}.`
+      : `Waited ${duration} for ${callPhrase} to finish; retry after ${pronoun}.`;
+  }
+  return targetText
+    ? `Cannot edit ${targetText} during an active model call using it; retry after it finishes.`
+    : 'Cannot edit the model catalog during an active model call; retry after it finishes.';
+}
+
 export class ModelCatalogBusyError extends Error {
   readonly code = 'MODEL_CATALOG_BUSY' as const;
+  readonly details?: ModelCatalogBusyDetails;
 
-  constructor() {
-    super('Cannot edit the model catalog during an active model call; retry after it finishes.');
+  constructor(details?: ModelCatalogBusyDetails) {
+    super(formatModelCatalogBusyMessage(details));
     this.name = 'ModelCatalogBusyError';
+    if (details) this.details = details;
   }
 }
 
@@ -314,6 +417,12 @@ function isLockOwnerRecord(parsed: Record<string, unknown>): parsed is ReadRecor
     )
     || typeof parsed.workspace !== 'string'
     || typeof parsed.acquiredAt !== 'number'
+    || (
+      parsed.catalogModels !== undefined
+      && parsed.catalogModels !== '*'
+      && (!Array.isArray(parsed.catalogModels)
+        || parsed.catalogModels.some(item => typeof item !== 'string' || item.trim() === ''))
+    )
   );
 }
 
@@ -1119,7 +1228,11 @@ function scheduleOwnedCanonicalRetirement(
   });
 }
 
-async function acquireFilesystemLock(personaId: string, timeoutMs = LOCK_ACQUIRE_TIMEOUT_MS): Promise<{
+async function acquireFilesystemLock(
+  personaId: string,
+  timeoutMs = LOCK_ACQUIRE_TIMEOUT_MS,
+  ownerExtras?: Pick<LockOwnerRecord, 'catalogModels'>,
+): Promise<{
   lock: PersonaRuntimeLock;
   release: () => Promise<void>;
   /** Canonical directory holding the lock file. */
@@ -1135,6 +1248,7 @@ async function acquireFilesystemLock(personaId: string, timeoutMs = LOCK_ACQUIRE
     ...(processBirthMarkerV2 ? { processBirthMarkerV2 } : {}),
     workspace: getCurrentWorkspace(),
     acquiredAt: clockForLock().now(),
+    ...(ownerExtras?.catalogModels !== undefined ? { catalogModels: ownerExtras.catalogModels } : {}),
   };
   ACTIVE_OWNER_IDS.add(owner.ownerId);
   const acquireStartedAt = clockForLock().monotonicNow();
@@ -1340,26 +1454,36 @@ export function withWorkspaceRuntimeLock<T>(
 }
 
 /**
- * Cross-process shared readers / exclusive writer for the whole models file.
- * A reader registers a unique owned lock under a short admission gate, then
- * releases the gate during prompt preparation or a provider call. Model calls
- * of one process share that registration (SharedCatalogReader), and it stays
- * published for a while after the last call, so the next call joins it. A
- * writer closes admission, waits a bounded time for live readers to leave and
- * refuses the edit if one remains before replacing models.json. An addition
- * (a model with a new id and new names, see isIndependentAddition) leaves every
- * admitted model as it was: it closes admission like a writer, so edits still
- * run one at a time, but it does not wait for readers.
- * None of this enters the workspace mutation gate: preparation can still write
- * run resources while a workspace snapshot is pending.
+ * Cross-process per-model shared readers / targeted exclusive writers for models.json.
+ *
+ * - Each reader registration (`.model-catalog-reader-<uuid>.lock`) publishes the
+ *   exact model IDs (including fallback policy members) its active calls use, or
+ *   `'*'` when a caller cannot name a model. Calls of one process using the same
+ *   scope share that registration (`SharedCatalogReader`), and it stays published
+ *   for `catalogReaderIdleMs` after the last call so consecutive turns reuse it.
+ * - `.model-catalog-admission.lock` is held only briefly: to publish a reader
+ *   registration or to verify zero conflicting readers and commit a catalog edit.
+ *   It is never held across a writer wait, so editing model A never blocks new
+ *   chats, helpers, additions, or edits touching unrelated model B.
+ * - While a writer waits for active calls on its target model(s), it publishes a
+ *   `.model-catalog-waiter-<uuid>.lock` naming its target scope so conflicting
+ *   idle readers retire promptly and new top-level calls on the same model do
+ *   not starve the writer. Nested helpers inside an active call never wait on a
+ *   waiter overlapping their parent, preventing deadlocks while still passing
+ *   through `.model-catalog-admission.lock` before using any new model.
+ * - None of this enters the workspace mutation gate: preparation can still write
+ *   run resources while a workspace snapshot is pending.
  */
 const MODEL_CATALOG_LOCK = '.model-catalog-admission';
 const MODEL_CATALOG_READER_PREFIX = '.model-catalog-reader-';
 const MODEL_CATALOG_READER_LOCK = /^\.model-catalog-reader-[0-9a-f-]{36}\.lock$/;
+const MODEL_CATALOG_WAITER_PREFIX = '.model-catalog-waiter-';
+const MODEL_CATALOG_WAITER_LOCK = /^\.model-catalog-waiter-[0-9a-f-]{36}\.lock$/;
 const MODEL_CATALOG_WAIT_MS = 120_000;
 const MODEL_CATALOG_READER_IDLE_MS = 30_000;
 const MODEL_CATALOG_READER_WATCH_MS = 250;
-const MODEL_CATALOG_WRITER_WAIT_MS = 2_000;
+export const DEFAULT_MODEL_CATALOG_WRITER_WAIT_MS = 15_000;
+const MODEL_CATALOG_WRITER_WAIT_MS = DEFAULT_MODEL_CATALOG_WRITER_WAIT_MS;
 const MODEL_CATALOG_WRITER_POLL_MS = 50;
 
 function nonNegativeMsFromEnv(name: string, fallback: number, max: number): number {
@@ -1373,9 +1497,63 @@ function catalogReaderIdleMs(): number {
   return nonNegativeMsFromEnv('FLUJO_MODEL_CATALOG_READER_IDLE_MS', MODEL_CATALOG_READER_IDLE_MS, 300_000);
 }
 
-/** How long a catalog edit waits for running model calls before it is refused. */
+/** How long a catalog edit waits for running calls using its target model(s) before giving up. */
 function catalogWriterWaitMs(): number {
   return nonNegativeMsFromEnv('FLUJO_MODEL_CATALOG_WRITER_WAIT_MS', MODEL_CATALOG_WRITER_WAIT_MS, 60_000);
+}
+
+function normalizeModelIdKey(id: string): string {
+  return id.trim().toLowerCase();
+}
+
+function normalizeCatalogScope(scope?: ModelCatalogScope): string[] | '*' {
+  if (scope === undefined || scope === '*') return '*';
+  const unique = new Map<string, string>();
+  for (const raw of scope) {
+    if (typeof raw !== 'string') continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const key = normalizeModelIdKey(trimmed);
+    if (!unique.has(key)) unique.set(key, trimmed);
+  }
+  return [...unique.values()].sort((a, b) => a.localeCompare(b));
+}
+
+function normalizeReaderScope(modelIds?: readonly string[]): string[] | '*' {
+  if (!modelIds || modelIds.length === 0) return '*';
+  const normalized = normalizeCatalogScope(modelIds);
+  return Array.isArray(normalized) && normalized.length > 0 ? normalized : '*';
+}
+
+function catalogScopeKey(scope: string[] | '*'): string {
+  return scope === '*' ? '*' : JSON.stringify(scope);
+}
+
+function catalogScopesOverlap(a: ModelCatalogScope, b: ModelCatalogScope): boolean {
+  if (Array.isArray(a) && a.length === 0) return false;
+  if (Array.isArray(b) && b.length === 0) return false;
+  if (a === '*' || b === '*') return true;
+  const setA = new Set(a.map(normalizeModelIdKey));
+  return b.some(id => setA.has(normalizeModelIdKey(id)));
+}
+
+function catalogScopeCovers(superset: ModelCatalogScope, subset: ModelCatalogScope): boolean {
+  if (superset === '*') return true;
+  if (subset === '*') return false;
+  const set = new Set(superset.map(normalizeModelIdKey));
+  return subset.every(id => set.has(normalizeModelIdKey(id)));
+}
+
+function unionCatalogScopes(a: ModelCatalogScope, b: ModelCatalogScope): string[] | '*' {
+  if (a === '*' || b === '*') return '*';
+  return normalizeCatalogScope([...a, ...b]);
+}
+
+function overlappingModelIds(readerScope: ModelCatalogScope, targetScope: ModelCatalogScope): string[] {
+  if (targetScope === '*') return Array.isArray(readerScope) ? [...readerScope] : [];
+  if (readerScope === '*') return [...targetScope];
+  const readerKeys = new Set(readerScope.map(normalizeModelIdKey));
+  return targetScope.filter(id => readerKeys.has(normalizeModelIdKey(id)));
 }
 
 /** One model call's use of a reader registration; children it admitted drain before it ends. */
@@ -1388,80 +1566,173 @@ interface CatalogReaderCall {
 /** Which catalog lease a task holds; see MODEL_CATALOG_LOCK. */
 type CatalogLeaseKind = 'reader' | 'writer' | 'addition';
 
+function activeInheritedCatalogStore(): ModelCatalogLeaseStore | undefined {
+  const inherited = modelCatalogLeaseScope.getStore();
+  if (!inherited || inherited.workspace !== getCurrentWorkspace()) return undefined;
+  const issued = ISSUED_RUNTIME_LOCKS.get(inherited.lock);
+  if (!issued || issued.closing || inherited.call?.open === false) return undefined;
+  return inherited;
+}
+
 async function withModelCatalogPhysicalLease<T>(
   task: () => Promise<T>,
   kind: CatalogLeaseKind,
+  readerOptions?: ModelCatalogLeaseOptions,
+  writeOptions?: ModelCatalogWriteLeaseOptions,
 ): Promise<T> {
-  const inherited = modelCatalogLeaseScope.getStore();
-  // Deferred callbacks keep their ALS store after their call ended. Only a
-  // still-issued, non-closing lease of a call that is still running can admit
-  // a nested operation; later work must join or acquire a lease itself.
-  // Already admitted children still drain.
-  const issued = inherited && ISSUED_RUNTIME_LOCKS.get(inherited.lock);
-  const call = inherited?.call;
-  if (inherited?.workspace === getCurrentWorkspace() && issued && !issued.closing && call?.open !== false) {
-    // An agentic model call can synchronously start a child Process. It shares
-    // the parent's lease rather than waiting on its own physical lock. Editing
-    // the catalog inside that call would invalidate its admitted snapshot; an
-    // addition would not, so it closes admission itself below.
-    if (kind === 'writer' || (kind === 'addition' && inherited.writer)) throw new ModelCatalogBusyError();
+  const inherited = activeInheritedCatalogStore();
+  if (inherited) {
+    if (kind === 'addition' && inherited.writer) throw new ModelCatalogBusyError();
+    if (kind === 'writer') {
+      if (inherited.writer) throw new ModelCatalogBusyError();
+      const staticTarget = writeOptions?.resolveTarget ? undefined : normalizeCatalogScope(writeOptions?.targetScope);
+      if (staticTarget !== undefined && catalogScopesOverlap(inherited.scope ?? '*', staticTarget)) {
+        throw new ModelCatalogBusyError({
+          modelIds: Array.isArray(staticTarget) ? staticTarget : undefined,
+          modelLabels: writeOptions?.modelLabels,
+          waitedMs: 0,
+        });
+      }
+      // If a write targets a model unrelated to the inherited reader (or uses
+      // resolveTarget to verify under admission), fall through to the targeted
+      // write path below, which checks inherited overlap under admission.
+    }
     if (kind === 'reader') {
       if (inherited.writer) throw new Error('Cannot prepare a model during a model catalog edit.');
-      if (call) call.children += 1;
-      try {
-        return await withIssuedPersonaRuntimeLockOperation(inherited.lock, inherited.readerId!, task);
-      } finally {
-        if (call && --call.children === 0) {
-          for (const resolve of call.drained) resolve();
-          call.drained.clear();
+      const requestedScope = normalizeReaderScope(readerOptions?.modelIds);
+      if (catalogScopeCovers(inherited.scope ?? '*', requestedScope)) {
+        const call = inherited.call;
+        if (call) call.children += 1;
+        try {
+          return await withIssuedPersonaRuntimeLockOperation(
+            inherited.lock,
+            inherited.readerId!,
+            () => modelCatalogLeaseScope.run(
+              { ...inherited, ownsScope: false, ownerStore: inherited.ownerStore ?? inherited },
+              task,
+            ),
+          );
+        } finally {
+          if (call && --call.children === 0) {
+            for (const resolve of call.drained) resolve();
+            call.drained.clear();
+          }
         }
       }
     }
   }
   return systemLockTime.run(true, async () => {
     const key = getWorkspaceDbDir();
-    if (kind === 'addition') return withCatalogAdmission(task, { waitForReaders: false });
+    if (kind === 'addition') return withCatalogAdditionAdmission(task);
     if (kind === 'writer') {
-      // Stop this process's model calls from joining the shared registration
-      // and retire an idle one before admission closes; see SharedCatalogReader.
-      PENDING_LOCAL_CATALOG_WRITERS.set(key, (PENDING_LOCAL_CATALOG_WRITERS.get(key) ?? 0) + 1);
-      try {
-        await retireIdleCatalogReader(key);
-        return await withCatalogAdmission(task, { waitForReaders: true });
-      } finally {
-        const remaining = (PENDING_LOCAL_CATALOG_WRITERS.get(key) ?? 1) - 1;
-        if (remaining > 0) PENDING_LOCAL_CATALOG_WRITERS.set(key, remaining);
-        else PENDING_LOCAL_CATALOG_WRITERS.delete(key);
-      }
+      return withCatalogTargetedWrite(key, task, writeOptions, inherited);
     }
-    const shared = await enterCatalogReader(key);
+    const requestedScope = normalizeReaderScope(readerOptions?.modelIds);
+    const shared = await enterCatalogReader(key, requestedScope, {
+      insideInheritedReader: Boolean(inherited && !inherited.writer),
+    });
     const readerCall: CatalogReaderCall = { open: true, children: 0, drained: new Set() };
+    const store: ModelCatalogLeaseStore = {
+      lock: (await shared.registered).lock,
+      workspace: getCurrentWorkspace(),
+      writer: false,
+      readerId: shared.readerId,
+      scope: requestedScope,
+      ownsScope: true,
+      shared,
+      call: readerCall,
+    };
     try {
-      const reader = await shared.registered;
       try {
-        await reader.lock.assertOwned();
+        await store.lock.assertOwned();
       } catch (error) {
         // A lost or unreadable registration admits no further readers.
         closeCatalogReader(key, shared);
         throw error;
       }
-      return await modelCatalogLeaseScope.run(
-        { lock: reader.lock, workspace: getCurrentWorkspace(), writer: false, readerId: shared.readerId, call: readerCall },
-        task,
-      );
+      return await modelCatalogLeaseScope.run(store, task);
     } finally {
+      if (store.transition) await store.transition.catch(() => undefined);
       if (readerCall.children > 0) await new Promise<void>(resolve => readerCall.drained.add(resolve));
       readerCall.open = false;
-      await leaveCatalogReader(key, shared);
+      const toRelease: SharedCatalogReader[] = [];
+      if (store.shared) toRelease.push(store.shared);
+      if (store.retainedShareds?.length) toRelease.push(...store.retainedShareds);
+      for (const item of toRelease) {
+        await leaveCatalogReader(key, item);
+      }
     }
   });
 }
 
-/** Hold the admission lock for one catalog edit; a writer first waits for running model calls. */
-async function withCatalogAdmission<T>(task: () => Promise<T>, options: { waitForReaders: boolean }): Promise<T> {
+/**
+ * Narrow an unscoped reader lease to the admitted model(s), or widen a scoped
+ * reader lease to include newly discovered fallback policy members or another
+ * model before the caller relies on the catalog snapshot.
+ */
+export async function scopeModelCatalogFilesystemLease(
+  modelIds: readonly string[],
+): Promise<{ changed: boolean; widened: boolean }> {
+  const store = activeInheritedCatalogStore();
+  const owner = store?.ownerStore ?? store;
+  if (!store || !owner || store.writer || !owner.shared) return { changed: false, widened: false };
+  const needed = normalizeCatalogScope(modelIds);
+  if (!Array.isArray(needed) || needed.length === 0) return { changed: false, widened: false };
+
+  let result: { changed: boolean; widened: boolean } = { changed: false, widened: false };
+  const runTransition = async (): Promise<void> => {
+    const currentScope = owner.scope ?? '*';
+    if (Array.isArray(currentScope) && catalogScopeCovers(currentScope, needed)) {
+      result = { changed: false, widened: false };
+      return;
+    }
+    if (currentScope === '*' && !store.ownsScope) {
+      // An inherited child must never narrow its parent's unscoped lease.
+      result = { changed: false, widened: false };
+      return;
+    }
+    const widened = currentScope !== '*';
+    const nextScope = widened ? unionCatalogScopes(currentScope, needed) : needed;
+    await systemLockTime.run(true, async () => {
+      const key = getWorkspaceDbDir();
+      const oldShared = owner.shared!;
+      const newShared = await enterCatalogReader(key, nextScope, { insideInheritedReader: true });
+      try {
+        const newReader = await newShared.registered;
+        await newReader.lock.assertOwned();
+        owner.lock = newReader.lock;
+        owner.readerId = newShared.readerId;
+        owner.scope = nextScope;
+        owner.shared = newShared;
+        if (store !== owner) {
+          store.lock = newReader.lock;
+          store.readerId = newShared.readerId;
+          store.scope = nextScope;
+        }
+      } catch (error) {
+        await leaveCatalogReader(key, newShared, { retireIfIdle: true }).catch(() => undefined);
+        throw error;
+      }
+      if (owner.call && owner.call.children > 0) {
+        (owner.retainedShareds ??= []).push(oldShared);
+      } else {
+        await leaveCatalogReader(key, oldShared, { retireIfIdle: true }).catch(() => undefined);
+      }
+    });
+    result = { changed: true, widened };
+  };
+
+  const previous = owner.transition ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(runTransition);
+  owner.transition = next;
+  await next;
+  return result;
+}
+
+/** Hold the admission lock for an independent catalog addition without waiting for readers. */
+async function withCatalogAdditionAdmission<T>(task: () => Promise<T>): Promise<T> {
   const admission = await acquireFilesystemLock(MODEL_CATALOG_LOCK, MODEL_CATALOG_WAIT_MS);
   try {
-    if (options.waitForReaders) await waitForCatalogReaders(admission.lock);
     await admission.lock.assertOwned();
     return await modelCatalogLeaseScope.run(
       { lock: admission.lock, workspace: getCurrentWorkspace(), writer: true },
@@ -1472,61 +1743,196 @@ async function withCatalogAdmission<T>(task: () => Promise<T>, options: { waitFo
   }
 }
 
+interface ConflictingReaderScan {
+  activeReaders: number;
+  blockingModelIds: string[];
+}
+
 /**
- * Wait until no live reader of another call remains, or refuse the edit with
- * ModelCatalogBusyError after catalogWriterWaitMs. New readers cannot register
- * meanwhile (this writer holds admission) and no reader joins a shared
- * registration while a writer waits, so the wait cannot be starved. Readers of
- * a crashed process are retired through the usual liveness protocol.
+ * Inspect live `.model-catalog-reader-*.lock` files and retire any owned by a
+ * crashed process. Only readers whose scope overlaps `targetScope` block.
  */
-async function waitForCatalogReaders(admission: PersonaRuntimeLock): Promise<void> {
-  const deadline = clockForLock().monotonicNow() + catalogWriterWaitMs();
-  const root = await ensureRuntimeLockRoot();
-  while (true) {
-    await admission.assertOwned();
-    let live = false;
-    const readers = (await fs.readdir(root)).filter(name => MODEL_CATALOG_READER_LOCK.test(name));
-    for (const name of readers) {
-      const readerPath = path.join(root, name);
-      const owner = await readOwner(readerPath);
-      if (!owner) continue;
-      if (owner.workspace !== getCurrentWorkspace()) throw new Error('Model catalog reader has foreign ownership.');
-      const abandoned = await listAbandonedOwnerIds(root, readerPath);
-      if (await isOwnerProcessAlive(owner, abandoned)) {
-        live = true;
-        continue;
-      }
-      const retired = await acquireFilesystemLock(name.slice(0, -'.lock'.length));
-      await retired.release();
+async function scanConflictingCatalogReaders(
+  root: string,
+  targetScope: ModelCatalogScope,
+  admission?: PersonaRuntimeLock,
+): Promise<ConflictingReaderScan> {
+  if (Array.isArray(targetScope) && targetScope.length === 0) {
+    return { activeReaders: 0, blockingModelIds: [] };
+  }
+  let activeReaders = 0;
+  const blocking = new Set<string>();
+  const readers = (await fs.readdir(root)).filter(name => MODEL_CATALOG_READER_LOCK.test(name));
+  for (const name of readers) {
+    if (admission) await admission.assertOwned();
+    const readerPath = path.join(root, name);
+    const owner = await readOwner(readerPath);
+    if (!owner) continue;
+    if (owner.workspace !== getCurrentWorkspace()) throw new Error('Model catalog reader has foreign ownership.');
+    const readerScope: ModelCatalogScope = owner.catalogModels ?? '*';
+    if (!catalogScopesOverlap(readerScope, targetScope)) continue;
+    const abandoned = await listAbandonedOwnerIds(root, readerPath);
+    if (await isOwnerProcessAlive(owner, abandoned)) {
+      activeReaders += 1;
+      for (const id of overlappingModelIds(readerScope, targetScope)) blocking.add(id);
+      continue;
     }
-    if (!live) return;
-    if (clockForLock().monotonicNow() >= deadline) throw new ModelCatalogBusyError();
-    await clockForLock().sleep(MODEL_CATALOG_WRITER_POLL_MS);
+    const retired = await acquireFilesystemLock(name.slice(0, -'.lock'.length));
+    await retired.release();
+  }
+  return { activeReaders, blockingModelIds: [...blocking] };
+}
+
+function setLocalPendingWriter(key: string, token: string, scope: ModelCatalogScope): void {
+  let map = PENDING_LOCAL_CATALOG_WRITERS.get(key);
+  if (!map) {
+    map = new Map<string, ModelCatalogScope>();
+    PENDING_LOCAL_CATALOG_WRITERS.set(key, map);
+  }
+  map.set(token, scope);
+}
+
+function clearLocalPendingWriter(key: string, token: string): void {
+  const map = PENDING_LOCAL_CATALOG_WRITERS.get(key);
+  if (!map) return;
+  map.delete(token);
+  if (map.size === 0) PENDING_LOCAL_CATALOG_WRITERS.delete(key);
+}
+
+/**
+ * Targeted catalog write: resolves its affected model scope under the short
+ * admission lock, runs immediately when no live reader uses any affected model,
+ * and otherwise publishes a targeted waiter lock and waits (without holding the
+ * global admission lock) until conflicting calls finish or the bounded wait ends.
+ */
+async function withCatalogTargetedWrite<T>(
+  key: string,
+  task: () => Promise<T>,
+  writeOptions?: ModelCatalogWriteLeaseOptions,
+  inherited?: ModelCatalogLeaseStore,
+): Promise<T> {
+  const maxWaitMs = catalogWriterWaitMs();
+  const startedAt = clockForLock().monotonicNow();
+  const deadline = startedAt + maxWaitMs;
+  const waiterToken = randomUUID();
+  const root = await ensureRuntimeLockRoot();
+  const initialScope = writeOptions?.resolveTarget ? undefined : normalizeCatalogScope(writeOptions?.targetScope);
+  if (initialScope !== undefined) {
+    setLocalPendingWriter(key, waiterToken, initialScope);
+    await retireIdleCatalogReaders(key, initialScope);
+  }
+
+  let waiterLock: Awaited<ReturnType<typeof acquireFilesystemLock>> | undefined;
+  let waiterLockScopeKey: string | undefined;
+  let notifiedWait = false;
+
+  const ensureWaiterLock = async (scope: string[] | '*'): Promise<void> => {
+    const scopeKey = catalogScopeKey(scope);
+    if (waiterLock && waiterLockScopeKey === scopeKey) return;
+    if (waiterLock) {
+      await waiterLock.release().catch(() => undefined);
+      waiterLock = undefined;
+      waiterLockScopeKey = undefined;
+    }
+    const waiterId = `${MODEL_CATALOG_WAITER_PREFIX}${randomUUID()}`;
+    waiterLock = await acquireFilesystemLock(waiterId, MODEL_CATALOG_WAIT_MS, { catalogModels: scope });
+    waiterLockScopeKey = scopeKey;
+  };
+
+  try {
+    while (true) {
+      let waitingTarget: ModelCatalogWriteTarget | undefined;
+      let waitingScan: ConflictingReaderScan | undefined;
+
+      const admission = await acquireFilesystemLock(MODEL_CATALOG_LOCK, MODEL_CATALOG_WAIT_MS);
+      try {
+        await admission.lock.assertOwned();
+        const rawTarget: ModelCatalogWriteTarget = writeOptions?.resolveTarget
+          ? await writeOptions.resolveTarget()
+          : { scope: initialScope ?? '*', modelLabels: writeOptions?.modelLabels };
+        const targetScope = normalizeCatalogScope(rawTarget.scope);
+        const target: ModelCatalogWriteTarget = { scope: targetScope, modelLabels: rawTarget.modelLabels };
+
+        if (inherited && !inherited.writer && catalogScopesOverlap(inherited.scope ?? '*', targetScope)) {
+          throw new ModelCatalogBusyError({
+            modelIds: Array.isArray(targetScope) ? targetScope : undefined,
+            modelLabels: target.modelLabels,
+            waitedMs: 0,
+          });
+        }
+
+        if (Array.isArray(targetScope) && targetScope.length > 0 || targetScope === '*') {
+          setLocalPendingWriter(key, waiterToken, targetScope);
+          await retireIdleCatalogReaders(key, targetScope);
+        } else {
+          clearLocalPendingWriter(key, waiterToken);
+        }
+
+        const scan = await scanConflictingCatalogReaders(root, targetScope, admission.lock);
+        if (scan.activeReaders === 0) {
+          await admission.lock.assertOwned();
+          return await modelCatalogLeaseScope.run(
+            { lock: admission.lock, workspace: getCurrentWorkspace(), writer: true },
+            task,
+          );
+        }
+
+        const now = clockForLock().monotonicNow();
+        if (now >= deadline) {
+          throw new ModelCatalogBusyError({
+            modelIds: scan.blockingModelIds.length > 0
+              ? scan.blockingModelIds
+              : (Array.isArray(targetScope) ? targetScope : undefined),
+            modelLabels: target.modelLabels,
+            waitedMs: Math.max(1, now - startedAt),
+            activeReaders: scan.activeReaders,
+          });
+        }
+
+        await ensureWaiterLock(targetScope);
+        waitingTarget = target;
+        waitingScan = scan;
+      } finally {
+        await admission.release();
+      }
+
+      // Poll outside the global admission lock so unrelated models, helpers,
+      // and additions are never stalled while this writer waits.
+      if (!notifiedWait && waitingTarget && waitingScan) {
+        notifiedWait = true;
+        writeOptions?.onWait?.({
+          targetScope: waitingTarget.scope,
+          blockingModelIds: waitingScan.blockingModelIds,
+          modelLabels: waitingTarget.modelLabels,
+          activeReaders: waitingScan.activeReaders,
+          waitedMs: clockForLock().monotonicNow() - startedAt,
+          maxWaitMs,
+        });
+      }
+
+      while (true) {
+        await clockForLock().sleep(MODEL_CATALOG_WRITER_POLL_MS);
+        await retireIdleCatalogReaders(key, waitingTarget!.scope);
+        const pollScan = await scanConflictingCatalogReaders(root, waitingTarget!.scope);
+        if (pollScan.activeReaders === 0 || clockForLock().monotonicNow() >= deadline) break;
+      }
+    }
+  } finally {
+    clearLocalPendingWriter(key, waiterToken);
+    if (waiterLock) {
+      await waiterLock.release().catch(() => undefined);
+    }
   }
 }
 
 /**
- * One published reader registration covering the model calls of this process
- * (issues #757 and #1408). Registering takes the exclusive admission lock and
- * two lock files with a flush to disk each, about 30 ms per model call. The
- * first call registers and the others join while it is published:
- *
- * - A writer sees a live reader for as long as the registration exists, so it
- *   never replaces the catalog under a running call.
- * - After the last call leaves, the registration stays published for
- *   catalogReaderIdleMs, so the next model call (the next turn of a voice
- *   conversation) joins it instead of registering again.
- * - A call joins only while no writer waits: never while a writer of this
- *   process is pending and never while the admission lock exists. A waiting
- *   writer holds that lock, so calls stop joining as soon as it starts.
- * - An idle registration retires at once when a writer of this process starts,
- *   and checks every MODEL_CATALOG_READER_WATCH_MS for a writer of another
- *   process, so such a writer waits at most about that long for it.
- * - A crashed process leaves a reader lock that writers retire through the
- *   existing liveness protocol.
+ * One published reader registration covering model calls of this process that
+ * share the same model scope (issues #757, #1408, #1768).
  */
 interface SharedCatalogReader {
   readonly readerId: string;
+  readonly scope: string[] | '*';
+  readonly scopeKey: string;
   readonly registered: Promise<Awaited<ReturnType<typeof acquireFilesystemLock>>>;
   /** Restores the registering call's async context for a release by another call. */
   readonly inContext: <R>(fn: () => R) => R;
@@ -1538,33 +1944,93 @@ interface SharedCatalogReader {
   retiring?: Promise<void>;
 }
 
-const SHARED_CATALOG_READERS = global.__flujo_shared_model_catalog_readers_v2
-  ??= new Map<string, SharedCatalogReader>();
-const PENDING_LOCAL_CATALOG_WRITERS = global.__flujo_pending_model_catalog_writers
-  ??= new Map<string, number>();
+const SHARED_CATALOG_READERS = global.__flujo_shared_model_catalog_readers_v3
+  ??= new Map<string, Map<string, SharedCatalogReader>>();
+const PENDING_LOCAL_CATALOG_WRITERS = global.__flujo_pending_model_catalog_writers_v2
+  ??= new Map<string, Map<string, ModelCatalogScope>>();
 
-function catalogWriterWaiting(key: string): boolean {
-  return (PENDING_LOCAL_CATALOG_WRITERS.get(key) ?? 0) > 0;
+function workspaceSharedReaders(key: string): Map<string, SharedCatalogReader> {
+  let map = SHARED_CATALOG_READERS.get(key);
+  if (!map) {
+    map = new Map<string, SharedCatalogReader>();
+    SHARED_CATALOG_READERS.set(key, map);
+  }
+  return map;
 }
 
-async function catalogAdmissionPresent(shared: SharedCatalogReader): Promise<boolean> {
+function catalogWriterWaiting(key: string, scope: ModelCatalogScope): boolean {
+  const pending = PENDING_LOCAL_CATALOG_WRITERS.get(key);
+  if (!pending || pending.size === 0) return false;
+  for (const targetScope of pending.values()) {
+    if (catalogScopesOverlap(targetScope, scope)) return true;
+  }
+  return false;
+}
+
+async function hasLiveConflictingDiskWaiter(
+  lockRoot: string,
+  scope: ModelCatalogScope,
+  retireDead: boolean,
+): Promise<boolean> {
+  let entries: string[];
+  try {
+    entries = await fs.readdir(lockRoot);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ENOENT';
+  }
+  const waiters = entries.filter(name => MODEL_CATALOG_WAITER_LOCK.test(name));
+  for (const name of waiters) {
+    const waiterPath = path.join(lockRoot, name);
+    const owner = await readOwner(waiterPath);
+    if (!owner) continue;
+    if (owner.workspace !== getCurrentWorkspace()) continue;
+    const waiterScope: ModelCatalogScope = owner.catalogModels ?? '*';
+    if (!catalogScopesOverlap(waiterScope, scope)) continue;
+    const abandoned = await listAbandonedOwnerIds(lockRoot, waiterPath);
+    if (await isOwnerProcessAlive(owner, abandoned)) return true;
+    if (retireDead) {
+      const retired = await acquireFilesystemLock(name.slice(0, -'.lock'.length));
+      await retired.release();
+    }
+  }
+  return false;
+}
+
+async function catalogAdmissionOrWaiterPresent(shared: SharedCatalogReader): Promise<boolean> {
   const reader = await shared.registered;
   try {
     await fs.lstat(path.join(reader.lockRoot, `${MODEL_CATALOG_LOCK}.lock`));
     return true;
   } catch (error) {
     // Only a definite absence admits a join; uncertainty registers normally.
-    return (error as NodeJS.ErrnoException).code !== 'ENOENT';
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return true;
+  }
+  return hasLiveConflictingDiskWaiter(reader.lockRoot, shared.scope, false);
+}
+
+async function waitForConflictingDiskWaiters(scope: ModelCatalogScope): Promise<void> {
+  const root = await ensureRuntimeLockRoot();
+  const deadline = clockForLock().monotonicNow() + MODEL_CATALOG_WAIT_MS;
+  while (await hasLiveConflictingDiskWaiter(root, scope, true)) {
+    if (clockForLock().monotonicNow() >= deadline) break;
+    await clockForLock().sleep(MODEL_CATALOG_WRITER_POLL_MS);
   }
 }
 
-async function registerCatalogReader(readerId: string): Promise<Awaited<ReturnType<typeof acquireFilesystemLock>>> {
+async function registerCatalogReader(
+  readerId: string,
+  scope: string[] | '*',
+  options: { insideInheritedReader: boolean },
+): Promise<Awaited<ReturnType<typeof acquireFilesystemLock>>> {
+  if (!options.insideInheritedReader) {
+    await waitForConflictingDiskWaiters(scope);
+  }
   let reader: Awaited<ReturnType<typeof acquireFilesystemLock>> | undefined;
   await traceSpan('lock.catalogAdmit', async () => {
     const admission = await acquireFilesystemLock(MODEL_CATALOG_LOCK, MODEL_CATALOG_WAIT_MS);
     try {
       await admission.lock.assertOwned();
-      reader = await acquireFilesystemLock(readerId, MODEL_CATALOG_WAIT_MS);
+      reader = await acquireFilesystemLock(readerId, MODEL_CATALOG_WAIT_MS, { catalogModels: scope });
     } finally {
       try {
         await admission.release();
@@ -1577,10 +2043,16 @@ async function registerCatalogReader(readerId: string): Promise<Awaited<ReturnTy
   return reader!;
 }
 
-/** Join this process's published registration, or start one that later callers join. */
-async function enterCatalogReader(key: string): Promise<SharedCatalogReader> {
-  const open = SHARED_CATALOG_READERS.get(key);
-  if (open && !open.closing && !catalogWriterWaiting(key)) {
+/** Join this process's published registration for `scope`, or start one that later callers join. */
+async function enterCatalogReader(
+  key: string,
+  scope: string[] | '*',
+  options: { insideInheritedReader: boolean },
+): Promise<SharedCatalogReader> {
+  const sKey = catalogScopeKey(scope);
+  const byScope = workspaceSharedReaders(key);
+  const open = byScope.get(sKey);
+  if (open && !open.closing && !catalogWriterWaiting(key, scope)) {
     // Pin before awaiting so the registration cannot retire under this call.
     open.users += 1;
     open.idleGeneration += 1;
@@ -1590,7 +2062,9 @@ async function enterCatalogReader(key: string): Promise<SharedCatalogReader> {
     try {
       await traceSpan('lock.catalogJoin', async () => {
         await open.registered;
-        joined = !await catalogAdmissionPresent(open) && !catalogWriterWaiting(key) && !open.closing;
+        joined = !await catalogAdmissionOrWaiterPresent(open)
+          && !catalogWriterWaiting(key, scope)
+          && !open.closing;
       });
     } catch (error) {
       open.users -= 1;
@@ -1598,22 +2072,23 @@ async function enterCatalogReader(key: string): Promise<SharedCatalogReader> {
       throw error;
     }
     if (joined) return open;
-    // A writer waits: admit no further calls and register behind it. A failed
-    // release of the old registration belongs to it, not to this call.
+    // A writer waits for this scope: admit no further calls and register behind it.
     closeCatalogReader(key, open);
     await leaveCatalogReader(key, open).catch(() => undefined);
   }
   const readerId = `${MODEL_CATALOG_READER_PREFIX}${randomUUID()}`;
   const shared: SharedCatalogReader = {
     readerId,
-    registered: registerCatalogReader(readerId),
+    scope,
+    scopeKey: sKey,
+    registered: registerCatalogReader(readerId, scope, options),
     inContext: AsyncLocalStorage.snapshot(),
     users: 1,
     closing: false,
     idleGeneration: 0,
   };
-  const replaced = SHARED_CATALOG_READERS.get(key);
-  SHARED_CATALOG_READERS.set(key, shared);
+  const replaced = byScope.get(sKey);
+  byScope.set(sKey, shared);
   // Concurrent first calls each register; the newest is the shared one and an
   // idle older one retires now instead of when it would have expired.
   if (replaced && replaced !== shared && replaced.users === 0) void retireCatalogReader(key, replaced).catch(() => undefined);
@@ -1629,7 +2104,11 @@ async function enterCatalogReader(key: string): Promise<SharedCatalogReader> {
 
 function closeCatalogReader(key: string, shared: SharedCatalogReader): void {
   shared.closing = true;
-  if (SHARED_CATALOG_READERS.get(key) === shared) SHARED_CATALOG_READERS.delete(key);
+  const byScope = SHARED_CATALOG_READERS.get(key);
+  if (byScope?.get(shared.scopeKey) === shared) {
+    byScope.delete(shared.scopeKey);
+    if (byScope.size === 0) SHARED_CATALOG_READERS.delete(key);
+  }
 }
 
 function retireCatalogReader(key: string, shared: SharedCatalogReader): Promise<void> {
@@ -1642,12 +2121,18 @@ function retireCatalogReader(key: string, shared: SharedCatalogReader): Promise<
   return shared.retiring;
 }
 
-async function leaveCatalogReader(key: string, shared: SharedCatalogReader): Promise<void> {
+async function leaveCatalogReader(
+  key: string,
+  shared: SharedCatalogReader,
+  options?: { retireIfIdle?: boolean },
+): Promise<void> {
   shared.users -= 1;
   if (shared.users > 0) return;
-  let retire = shared.closing || catalogWriterWaiting(key) || catalogReaderIdleMs() === 0
-    || SHARED_CATALOG_READERS.get(key) !== shared;
-  if (!retire) retire = await catalogAdmissionPresent(shared);
+  const byScope = SHARED_CATALOG_READERS.get(key);
+  let retire = Boolean(options?.retireIfIdle) || shared.closing
+    || catalogWriterWaiting(key, shared.scope) || catalogReaderIdleMs() === 0
+    || byScope?.get(shared.scopeKey) !== shared;
+  if (!retire) retire = await catalogAdmissionOrWaiterPresent(shared);
   // A call may have joined while that check ran; its own departure decides.
   if (shared.users > 0) return;
   if (retire || shared.closing) {
@@ -1657,7 +2142,7 @@ async function leaveCatalogReader(key: string, shared: SharedCatalogReader): Pro
   watchIdleCatalogReader(key, shared, systemClock.monotonicNow() + catalogReaderIdleMs());
 }
 
-/** Keep an idle registration until its idle time ends or a writer waits. */
+/** Keep an idle registration until its idle time ends or a conflicting writer waits. */
 function watchIdleCatalogReader(key: string, shared: SharedCatalogReader, retireAt: number): void {
   const generation = shared.idleGeneration;
   const wait = Math.max(0, Math.min(MODEL_CATALOG_READER_WATCH_MS, retireAt - systemClock.monotonicNow()));
@@ -1667,8 +2152,8 @@ function watchIdleCatalogReader(key: string, shared: SharedCatalogReader, retire
     void (async () => {
       const stale = () => shared.users > 0 || shared.closing || shared.idleGeneration !== generation;
       if (stale()) return;
-      const retire = systemClock.monotonicNow() >= retireAt || catalogWriterWaiting(key)
-        || await catalogAdmissionPresent(shared);
+      const retire = systemClock.monotonicNow() >= retireAt || catalogWriterWaiting(key, shared.scope)
+        || await catalogAdmissionOrWaiterPresent(shared);
       if (stale()) return;
       if (retire) await retireCatalogReader(key, shared);
       else watchIdleCatalogReader(key, shared, retireAt);
@@ -1679,27 +2164,37 @@ function watchIdleCatalogReader(key: string, shared: SharedCatalogReader, retire
   shared.idleTimer = timer;
 }
 
-/** Retire this process's idle shared reader registration for a workspace. */
-async function retireIdleCatalogReader(key: string): Promise<void> {
-  const shared = SHARED_CATALOG_READERS.get(key);
-  if (shared && shared.users === 0) await retireCatalogReader(key, shared).catch(() => undefined);
+/** Retire idle shared reader registrations in this process whose scope overlaps `targetScope`. */
+async function retireIdleCatalogReaders(key: string, targetScope: ModelCatalogScope = '*'): Promise<void> {
+  const byScope = SHARED_CATALOG_READERS.get(key);
+  if (!byScope) return;
+  const idle = [...byScope.values()].filter(
+    shared => shared.users === 0 && catalogScopesOverlap(shared.scope, targetScope),
+  );
+  await Promise.all(idle.map(shared => retireCatalogReader(key, shared).catch(() => undefined)));
 }
 
 /**
- * Release this process's idle model catalog reader registration for a
+ * Release this process's idle model catalog reader registrations for a
  * workspace, so a reader of the workspace files sees the lock directory
- * without it while no model call runs.
+ * without them while no model call runs.
  */
 export async function retireIdleModelCatalogReader(workspace?: string): Promise<void> {
-  await retireIdleCatalogReader(getWorkspaceDbDir(workspace));
+  await retireIdleCatalogReaders(getWorkspaceDbDir(workspace), '*');
 }
 
-export function withModelCatalogFilesystemLease<T>(task: () => Promise<T>): Promise<T> {
-  return withModelCatalogPhysicalLease(task, 'reader');
+export function withModelCatalogFilesystemLease<T>(
+  task: () => Promise<T>,
+  options?: ModelCatalogLeaseOptions,
+): Promise<T> {
+  return withModelCatalogPhysicalLease(task, 'reader', options);
 }
 
-export function withModelCatalogFilesystemWriteLease<T>(task: () => Promise<T>): Promise<T> {
-  return withModelCatalogPhysicalLease(task, 'writer');
+export function withModelCatalogFilesystemWriteLease<T>(
+  task: () => Promise<T>,
+  options?: ModelCatalogWriteLeaseOptions,
+): Promise<T> {
+  return withModelCatalogPhysicalLease(task, 'writer', undefined, options);
 }
 
 /** For an edit that changes no model a running call may use: it does not wait for model calls. */
@@ -1708,9 +2203,8 @@ export function withModelCatalogFilesystemAdditionLease<T>(task: () => Promise<T
 }
 
 export async function assertModelCatalogFilesystemLeaseOwned(): Promise<void> {
-  const inherited = modelCatalogLeaseScope.getStore();
-  if (!inherited || inherited.workspace !== getCurrentWorkspace()
-      || !ISSUED_RUNTIME_LOCKS.has(inherited.lock) || inherited.call?.open === false) {
+  const inherited = activeInheritedCatalogStore();
+  if (!inherited) {
     throw new Error('Model catalog lease is missing.');
   }
   await traceSpan('lock.catalogAssert', () => inherited.lock.assertOwned());
