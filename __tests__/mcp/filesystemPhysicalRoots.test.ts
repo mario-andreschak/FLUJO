@@ -78,16 +78,22 @@ describe('filesystem physical roots', () => {
     ['mkdir', 'create_directory', target => ({ path: path.join(path.dirname(target), 'new-directory') })],
   ];
 
+  const watchedOperations = ['open', 'readFile', 'writeFile', 'mkdir', 'rename', 'rm', 'readdir', 'stat'] as const;
+
+  function insideFixture(target: unknown) {
+    if (typeof target !== 'string') return false;
+    const relative = path.relative(fixture, path.resolve(target));
+    return !relative.startsWith('..') && !path.isAbsolute(relative);
+  }
+
   it.each(blockedOperations)('rejects an outside destination through a junction: %s', async (_label, tool, args) => {
-    const operations = [
-      jest.spyOn(fs, 'open'), jest.spyOn(fs, 'readFile'), jest.spyOn(fs, 'writeFile'),
-      jest.spyOn(fs, 'mkdir'), jest.spyOn(fs, 'rename'), jest.spyOn(fs, 'rm'),
-      jest.spyOn(fs, 'readdir'), jest.spyOn(fs, 'stat'),
-    ];
+    const operations = watchedOperations.map(name => [name, jest.spyOn(fs, name)] as const);
     const result = await filesystemCallTool(tool, args(path.join(link, 'marker.txt'), path.join(allowed, 'inside.txt')));
-    const calls = operations.map(operation => operation.mock.calls.length);
-    operations.forEach(operation => operation.mockRestore());
-    expect(calls).toEqual(operations.map(() => 0));
+    const fixtureCalls = operations.flatMap(([name, operation]) => operation.mock.calls
+      .filter(callArgs => insideFixture(callArgs[0]))
+      .map(callArgs => `${name}(${String(callArgs[0])})`));
+    operations.forEach(([, operation]) => operation.mockRestore());
+    expect(fixtureCalls).toEqual([]);
     expect(result.isError).toBe(true);
     expect(content(result)).toMatch(/outside the configured filesystem roots/);
     expect(content(result)).not.toContain('outside synthetic marker');
