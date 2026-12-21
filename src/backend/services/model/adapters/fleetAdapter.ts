@@ -157,6 +157,23 @@ function isModelKind(model: Model): boolean {
   return !model.name.startsWith('flow-');
 }
 
+/**
+ * The other machine counts text written together with its last tool call (often the hand-off to Finish) as the
+ * answer when nothing follows. The text moves from that step to the answer, so it shows once, as the answer.
+ */
+function answerWrittenWithLastStep(
+  transcript: FlujoChatMessage[],
+  lastStep: FlujoChatMessage,
+  onTranscriptMessage: ((message: FlujoChatMessage) => void) | undefined,
+): string {
+  const text = textOf(lastStep.content);
+  if (!text.trim()) return '';
+  const withoutAnswer: FlujoChatMessage = { ...lastStep, content: '' };
+  transcript[transcript.indexOf(lastStep)] = withoutAnswer;
+  onTranscriptMessage?.(withoutAnswer);
+  return text;
+}
+
 export class FleetAdapter implements CompletionAdapter {
   createStreamCompletion(input: CompletionInput): Promise<CompletionResult> {
     return this.createCompletion(input);
@@ -185,6 +202,7 @@ export class FleetAdapter implements CompletionAdapter {
     let segment = 0;
     let segmentId = `${namespace}_${segment}`;
     let segmentText = '';
+    let lastStep: FlujoChatMessage | undefined;
     const unanswered = new Map<string, string>();
     let mark: FleetAgentMark | undefined;
     let status: FleetAgentStatus | undefined;
@@ -208,14 +226,15 @@ export class FleetAdapter implements CompletionAdapter {
               ? { serverName: `${call.server} · ${machineName}`, toolName: call.tool }
               : { serverName: machineName, toolName: call.name };
           }
-          record({
+          lastStep = {
             id: segmentId,
             timestamp: nextMessageTime(),
             role: 'assistant',
             content: segmentText,
             tool_calls: step.calls.map(call => ({ id: call.id, type: 'function', function: { name: call.name, arguments: call.arguments ?? '' } })),
             mcpToolCalls: destinations,
-          });
+          };
+          record(lastStep);
           segment += 1;
           segmentId = `${namespace}_${segment}`;
           segmentText = '';
@@ -255,14 +274,15 @@ export class FleetAdapter implements CompletionAdapter {
       ...(mark?.conversationId ? { conversationId: mark.conversationId } : {}),
       ...(notice ? { notice } : {}),
     };
-    record({ id: segmentId, timestamp: nextMessageTime(), role: 'assistant', content: segmentText, fleetRun });
+    const answer = segmentText.trim() || !lastStep ? segmentText : answerWrittenWithLastStep(transcript, lastStep, onTranscriptMessage);
+    record({ id: segmentId, timestamp: nextMessageTime(), role: 'assistant', content: answer, fleetRun });
 
     const completion: OpenAI.Chat.Completions.ChatCompletion = {
       id: `fleet_${uuidv4()}`,
       object: 'chat.completion',
       created: Math.floor(Date.now() / 1000),
       model: model.name,
-      choices: [{ index: 0, finish_reason: 'stop', logprobs: null, message: { role: 'assistant', content: segmentText || null, refusal: null } }],
+      choices: [{ index: 0, finish_reason: 'stop', logprobs: null, message: { role: 'assistant', content: answer || null, refusal: null } }],
     };
     return { completion, transcript, liveMessageId: segmentId, contextUsage: null };
   }

@@ -129,6 +129,24 @@ describe('what comes back', () => {
     expect(live.map(message => message.id)).toEqual(result.transcript!.map(message => message.id));
   });
 
+  it('answers with the text written together with the last step when nothing follows it, as the other machine does', async () => {
+    const { result, live } = await run(fleetModel(), [
+      { flujo_fleet_agent: { conversationId: 'b-3' } },
+      { flujo_step: { type: 'tool_call', calls: [{ id: 'c1', name: 'call_mcp_tool', arguments: '{}', server: 'flujo', tool: 'call_mcp_tool' }] } },
+      { flujo_step: { type: 'tool_result', toolCallId: 'c1', content: 'MARKER-3' } },
+      delta('MARKER-3'),
+      { flujo_step: { type: 'tool_call', calls: [{ id: 'c2', name: 'handoff_to_finish_node', arguments: '{}' }] } },
+      { flujo_step: { type: 'tool_result', toolCallId: 'c2', content: '{"status":"Handoff processed"}' } },
+      { choices: [{ index: 0, delta: { content: '' }, finish_reason: 'stop' }], flujo_status: 'completed' },
+      '[DONE]',
+    ]);
+    expect(result.completion.choices[0].message.content).toBe('MARKER-3');
+    const handoff = result.transcript!.find(message => message.role === 'assistant' && message.tool_calls?.[0]?.id === 'c2');
+    expect(handoff?.content).toBe('');
+    expect(live.filter(message => message.id === handoff?.id).map(message => message.content)).toEqual(['MARKER-3', '']);
+    expect(result.transcript!.at(-1)).toMatchObject({ content: 'MARKER-3', fleetRun: { conversationId: 'b-3' } });
+  });
+
   it('says once that an older machine answered without its tools', async () => {
     const { result } = await run(fleetModel(), [delta('Plain answer'), { choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'c', function: { name: 'x' } }] } }] }, '[DONE]']);
     const answer = result.transcript!.at(-1)!;
