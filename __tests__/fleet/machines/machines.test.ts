@@ -23,15 +23,21 @@ const mockAdapter = {
   find: jest.fn(),
   cleanup: jest.fn(),
   setPower: jest.fn(),
+  update: jest.fn() as jest.Mock | undefined,
 };
 const mockLinkWithInvite = jest.fn();
+const mockOfficialImage = jest.fn(async () => 'ghcr.io/mario-andreschak/flujo:3.50.3@sha256:abc');
 const mockCopyToMachine = jest.fn();
 
 jest.mock('@/backend/services/fleet/providers', () => ({
   adapterFor: () => mockAdapter,
   allSizes: () => ({ docker: [], modal: [], runpod: [], fly: [] }),
 }));
-jest.mock('@/backend/services/fleet/providers/image', () => ({ officialImage: async () => 'ghcr.io/mario-andreschak/flujo:3.50.3@sha256:abc' }));
+jest.mock('@/backend/services/fleet/providers/image', () => ({
+  ...jest.requireActual('@/backend/services/fleet/providers/image'),
+  officialImage: () => mockOfficialImage(),
+  flujoVersion: async () => '3.50.4',
+}));
 jest.mock('@/backend/services/fleet/accounts', () => ({
   openAccount: async (accountId: string) => ({ accountId, provider: 'runpod', secret: { apiKey: 'k' } }),
 }));
@@ -51,10 +57,11 @@ jest.mock('@/backend/services/fleet/links', () => ({
 }));
 
 import {
-  createCloudMachine, describeManaged, ensureAwake, listCreations, machineAction, powerEntry, resumeCreations,
+  createCloudMachine, describeManaged, ensureAwake, listCreations, machineAction, powerEntry, resumeCreations, withoutFleetProblem,
 } from '@/backend/services/fleet/machines';
-import { subscribeFleetEvents } from '@/backend/services/fleet/events';
+import { recentFleetEvents, subscribeFleetEvents } from '@/backend/services/fleet/events';
 import { FleetError } from '@/backend/services/fleet/errors';
+import { waitUntil } from '../../helpers/waitFor';
 import { forgetLoadedIdentity, getThisMachine } from '@/backend/services/fleet/identity';
 import { openFleetSecret, sealFleetSecret } from '@/backend/services/fleet/sealing';
 
@@ -96,7 +103,9 @@ beforeEach(async () => {
   dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-machines-'));
   process.env.FLUJO_DATA_DIR = dataDir;
   process.env.FLUJO_FLEET_SEAL_SECRET = 'test-seal-secret-with-more-than-32-characters';
+  mockAdapter.update = jest.fn();
   for (const mock of Object.values(mockAdapter)) if (typeof mock === 'function' && 'mockReset' in mock) mock.mockReset();
+  mockOfficialImage.mockReset().mockResolvedValue('ghcr.io/mario-andreschak/flujo:3.50.3@sha256:abc');
   mockAdapter.bootTimeoutMs = 60_000;
   mockAdapter.logs.mockResolvedValue(['booting', 'out of memory']);
   mockLinkWithInvite.mockReset().mockImplementation(async (request: { invite: string; name: string; managed: FleetProviderMachineRef }) => {
@@ -262,6 +271,35 @@ test('requests are checked before anything is made', async () => {
   expect(mockAdapter.create).not.toHaveBeenCalled();
 });
 
+test('a version without a published image is refused before anything is asked of the provider', async () => {
+  mockOfficialImage.mockRejectedValue(FleetError.of('IMAGE_NOT_PUBLISHED', 'FLUJO 3.50.4 has no published image yet, so a cloud machine cannot run this version.'));
+  await expect(createCloudMachine(request)).rejects.toMatchObject({ problem: { code: 'IMAGE_NOT_PUBLISHED' } });
+  expect(mockAdapter.create).not.toHaveBeenCalled();
+  expect(await listCreations()).toEqual([]);
+});
+
+test('a creation that fails before the provider was asked for anything ends without a cleanup call', async () => {
+  mockAdapter.create.mockRejectedValue(FleetError.of('PROVIDER_AUTH_REJECTED', 'RunPod refused the API key.'));
+  const { creationId } = await createCloudMachine(request);
+  await settled(creationId);
+  expect((await listCreations())[0]).toMatchObject({ state: 'cleaned-up', problem: { code: 'PROVIDER_AUTH_REJECTED' } });
+  expect(mockAdapter.cleanup).not.toHaveBeenCalled();
+});
+
+test('a machine that answers without Fleet gets advice by which side is older', async () => {
+  const older = (await withoutFleetProblem('ghcr.io/mario-andreschak/flujo:3.50.3@sha256:abc', true, 'HTTP 404 not found')).problem;
+  expect(older).toMatchObject({ code: 'VERSION_MISMATCH', message: expect.stringContaining('older than this FLUJO (3.50.4)'), action: expect.stringContaining('"Update"'), detail: 'HTTP 404 not found' });
+  expect(older.action).not.toContain('Update FLUJO here');
+  expect((await withoutFleetProblem('ghcr.io/mario-andreschak/flujo:3.50.3', false, '')).problem.action).toContain('FLUJO_FLEET_IMAGE');
+  const same = (await withoutFleetProblem('ghcr.io/mario-andreschak/flujo:3.50.4', false, '')).problem;
+  expect(same).toMatchObject({ message: expect.stringContaining('development build'), action: expect.stringContaining('make the machine again') });
+  expect(same.action).toContain('FLUJO_FLEET_IMAGE');
+  expect((await withoutFleetProblem('ghcr.io/mario-andreschak/flujo:3.51.0', true, '')).problem.action).toContain('Update FLUJO here to 3.51.0');
+  expect((await withoutFleetProblem('flujo-fleet-test:local', true, '')).problem).toMatchObject({
+    message: expect.stringContaining('flujo-fleet-test:local'), action: expect.stringContaining('then use "Update" on the machine'),
+  });
+});
+
 test('the chosen storage reaches the provider', async () => {
   mockAdapter.create.mockImplementation(async (_account: unknown, spec: { machineKey: string }) => ({ ref: refFor(spec.machineKey), address }));
   const { creationId } = await createCloudMachine({ ...request, storage: 'network-volume' });
@@ -272,11 +310,12 @@ test('the chosen storage reaches the provider', async () => {
 describe('after FLUJO restarts', () => {
   async function writeJournal(record: Record<string, unknown>): Promise<void> {
     await fs.mkdir(path.join(dataDir, 'fleet'), { recursive: true });
+    const beforeTheRestart = new Date(Date.now() - 10 * 60_000).toISOString();
     const base = {
       creationId: 'create_r1', machineKey: 'rkey123456', provider: 'runpod', accountId: 'acct_1', name: 'Night shift', size: request.size,
       power: 'sleep-when-idle', idleMinutes: 30, state: 'running', step: 'create',
       sealedJoin: await sealFleetSecret('joinjoinjoinjoinjoinjoin22'), joinExpiresAt: new Date(Date.now() + 20 * 60_000).toISOString(),
-      sealedSeal: await sealFleetSecret('s'.repeat(43)), resources: {}, calls: [], startedAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+      sealedSeal: await sealFleetSecret('s'.repeat(43)), resources: {}, calls: [], startedAt: beforeTheRestart, updatedAt: beforeTheRestart,
     };
     await fs.writeFile(path.join(dataDir, 'fleet', 'machines-journal.json'), JSON.stringify({ version: 1, creations: [{ ...base, ...record }], machines: [] }), 'utf8');
   }
@@ -299,6 +338,27 @@ describe('after FLUJO restarts', () => {
     expect(creation).toMatchObject({ state: 'done', machineId: cloudId });
     const invite = (mockLinkWithInvite.mock.calls[0][0] as { invite: string }).invite;
     expect(JSON.parse(Buffer.from(invite.slice('flujo-fleet:1:'.length), 'base64url').toString('utf8')).code).toBe('joinjoinjoinjoinjoinjoin22');
+  });
+
+  test('a creation that could not be checked is checked again on the next call, and its problem is shown once', async () => {
+    await writeJournal({ step: 'boot', ref: refFor('rkey123456'), address, calls: [{ key: 'create-pod', state: 'done', at: 'x' }] });
+    mockAdapter.find.mockRejectedValue(FleetError.of('PROVIDER_UNAVAILABLE', 'api.runpod.io did not answer.'));
+    const problemsBefore = recentFleetEvents(500).filter((event) => event.creationId === 'create_r1' && event.kind === 'problem').length;
+    expect(await resumeCreations()).toBe(false);
+    expect(await resumeCreations()).toBe(false);
+    expect(recentFleetEvents(500).filter((event) => event.creationId === 'create_r1' && event.kind === 'problem')).toHaveLength(problemsBefore + 1);
+    expect((await listCreations())[0].state).toBe('running');
+    expect(mockAdapter.cleanup).not.toHaveBeenCalled();
+    mockAdapter.find.mockResolvedValue({ ref: refFor('rkey123456'), address });
+    expect(await resumeCreations()).toBe(true);
+    await settled('create_r1');
+    expect((await listCreations())[0]).toMatchObject({ state: 'done', machineId: cloudId });
+  });
+
+  test('a creation this FLUJO started itself is left to its own run', async () => {
+    await writeJournal({ startedAt: new Date(Date.now() + 1_000).toISOString(), calls: [] });
+    expect(await resumeCreations()).toBe(true);
+    expect((await listCreations())[0].state).toBe('running');
   });
 
   test('when the join code has run out the machine is removed instead', async () => {
@@ -362,6 +422,104 @@ describe('a machine Fleet made', () => {
     mockLinks.set('m-own', { machineId: 'm-own', card: { protocol: 1, machineId: 'm-own', publicKey: 'pk', name: 'Laptop', kind: 'desktop', flujoVersion: '3.50.3', platform: 'win32', addresses: [], issuedAt: 'x' }, scopesGranted: [], scopesHeld: [], pairedAt: 'x' });
     await expect(machineAction('m-own', { action: 'sleep' })).rejects.toMatchObject({ problem: { code: 'INVALID_REQUEST', message: expect.stringContaining('Laptop') } });
     await expect(ensureAwake('m-own')).resolves.toBeUndefined();
+  });
+
+  test('when the provider cannot be asked, calls to a machine not known to be asleep go ahead; it is asked again after a minute', async () => {
+    await linked('m-api-down', refFor('k'));
+    mockAdapter.status.mockRejectedValue(FleetError.of('PROVIDER_AUTH_REJECTED', 'RunPod refused the API key.'));
+    await expect(ensureAwake('m-api-down')).resolves.toBeUndefined();
+    await expect(ensureAwake('m-api-down')).resolves.toBeUndefined();
+    expect(mockAdapter.status).toHaveBeenCalledTimes(1);
+    expect(mockAdapter.wake).not.toHaveBeenCalled();
+    expect(recentFleetEvents(500).filter((event) => event.machineId === 'm-api-down' && event.problem?.code === 'PROVIDER_AUTH_REJECTED')).toHaveLength(1);
+    powerEntry('m-api-down').statusFailedAt = Date.now() - 61_000;
+    await ensureAwake('m-api-down');
+    expect(mockAdapter.status).toHaveBeenCalledTimes(2);
+  });
+
+  test('a machine known to be asleep is not called blindly when its provider cannot be asked', async () => {
+    await linked('m-asleep', refFor('k'));
+    Object.assign(powerEntry('m-asleep'), { state: 'sleeping', stateAt: Date.now() });
+    mockAdapter.status.mockRejectedValue(FleetError.of('PROVIDER_UNAVAILABLE', 'api.runpod.io did not answer.'));
+    await expect(ensureAwake('m-asleep')).rejects.toMatchObject({ problem: { code: 'PROVIDER_UNAVAILABLE' } });
+    expect(powerEntry('m-asleep').state).toBe('sleeping');
+  });
+
+  test('a machine that answered within the last minute is not asked about again', async () => {
+    await linked('m-seen', refFor('k'));
+    mockLinks.set('m-seen', { ...(mockLinks.get('m-seen') as FleetLinkRecord), lastSeenAt: new Date().toISOString() });
+    await ensureAwake('m-seen');
+    expect(mockAdapter.status).not.toHaveBeenCalled();
+  });
+
+  test('an action that waited behind a wake acts on the machine the wake made', async () => {
+    await linked(cloudId, refFor('k', 'https://old.modal.host'));
+    Object.assign(powerEntry(cloudId), { state: 'sleeping', stateAt: 0 });
+    mockAdapter.status.mockResolvedValue({ state: 'sleeping' });
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    mockAdapter.wake.mockImplementation(async (_account: unknown, ref: FleetProviderMachineRef) => { await gate; return { ref: { ...ref, providerMachineId: 'sb-new' }, address }; });
+    const waking = ensureAwake(cloudId);
+    await waitUntil(() => mockAdapter.wake.mock.calls.length > 0, { waitingFor: 'the wake to reach the provider' });
+    const sleeping = machineAction(cloudId, { action: 'sleep' });
+    release();
+    await waking;
+    await sleeping;
+    expect(mockAdapter.sleep.mock.calls[0][1]).toMatchObject({ providerMachineId: 'sb-new', url: address });
+  });
+
+  test('a failed action leaves nothing pending, so it can be tried again at once', async () => {
+    await linked('m-retry', refFor('k'));
+    const size = { cpus: 4, memoryGb: 8, diskGb: 20 };
+    mockAdapter.status.mockResolvedValue({ state: 'sleeping' });
+    type Journal = { before: (key: string) => Promise<void>; after: (key: string) => Promise<void> };
+    mockAdapter.resize.mockImplementationOnce(async (_account: unknown, _ref: unknown, _size: unknown, _runtime: unknown, options: { journal: Journal }) => {
+      await options.journal.before('update-container');
+      throw FleetError.of('PROVIDER_UNAVAILABLE', 'Docker did not answer in time.');
+    });
+    await expect(machineAction('m-retry', { action: 'resize', size })).rejects.toMatchObject({ problem: { code: 'PROVIDER_UNAVAILABLE' } });
+    mockAdapter.resize.mockImplementationOnce(async (_account: unknown, ref: FleetProviderMachineRef, next: typeof size, _runtime: unknown, options: { journal: Journal }) => {
+      await options.journal.before('update-container');
+      await options.journal.after('update-container');
+      return { ref: { ...ref, size: next }, address: ref.url };
+    });
+    await expect(machineAction('m-retry', { action: 'resize', size })).resolves.toMatchObject({ state: 'sleeping' });
+    const journal = JSON.parse(await fs.readFile(path.join(dataDir, 'fleet', 'machines-journal.json'), 'utf8'));
+    expect(journal.machines[0].pending).toBeUndefined();
+  });
+
+  test('update starts the machine again on this FLUJO\'s image, keeps its data and stores the image it runs', async () => {
+    await linked(cloudId, refFor('k'));
+    mockOfficialImage.mockResolvedValue('ghcr.io/mario-andreschak/flujo:3.50.4@sha256:def');
+    mockAdapter.update?.mockImplementation(async (_account: unknown, ref: FleetProviderMachineRef) => ({ ref: { ...ref, providerMachineId: 'pod-2' }, address }));
+    expect(await machineAction(cloudId, { action: 'update' })).toEqual({ machineId: cloudId, state: 'online', address });
+    expect(mockAdapter.update?.mock.calls[0][2]).toEqual({ image: 'ghcr.io/mario-andreschak/flujo:3.50.4@sha256:def', env: {}, secrets: { FLUJO_FLEET_SEAL_SECRET: 'seal-'.repeat(9) } });
+    expect(mockLinks.get(cloudId)?.managed).toMatchObject({ image: 'ghcr.io/mario-andreschak/flujo:3.50.4@sha256:def', providerMachineId: 'pod-2', resources: { volume: 'vol-1' } });
+    expect(mockAdapter.restart).not.toHaveBeenCalled();
+    expect(recentFleetEvents(500).some((event) => event.machineId === cloudId && event.text.includes('now runs FLUJO 3.50.4'))).toBe(true);
+  });
+
+  test('update is refused before the machine is touched when this version has no published image', async () => {
+    await linked('m-unpublished', refFor('k'));
+    mockOfficialImage.mockRejectedValue(FleetError.of('IMAGE_NOT_PUBLISHED', 'FLUJO 3.50.4 has no published image yet, so a cloud machine cannot run this version.'));
+    await expect(machineAction('m-unpublished', { action: 'update' })).rejects.toMatchObject({ problem: { code: 'IMAGE_NOT_PUBLISHED' } });
+    expect(mockAdapter.update).not.toHaveBeenCalled();
+    expect(mockAdapter.restart).not.toHaveBeenCalled();
+  });
+
+  test('a provider that cannot change a machine\'s image says so', async () => {
+    await linked('m-fixed', refFor('k'));
+    mockAdapter.update = undefined;
+    await expect(machineAction('m-fixed', { action: 'update' })).rejects.toMatchObject({
+      problem: { code: 'INVALID_REQUEST', message: expect.stringContaining('cannot change their FLUJO version'), action: expect.stringContaining('copy') },
+    });
+  });
+
+  test('event lines name the machine as it was named here', async () => {
+    await linked('m-named', refFor('k'));
+    mockLinks.set('m-named', { ...(mockLinks.get('m-named') as FleetLinkRecord), localName: 'Studio box' });
+    await machineAction('m-named', { action: 'sleep' });
+    expect(recentFleetEvents(500).filter((event) => event.machineId === 'm-named').map((event) => event.text)).toContain('"Studio box" is asleep.');
   });
 
   test('a state that cannot be read shows as unknown, with the provider\'s words as an event', async () => {

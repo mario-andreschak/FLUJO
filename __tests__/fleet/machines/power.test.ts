@@ -5,6 +5,7 @@ const mockMachineAction = jest.fn();
 const mockFleetJson = jest.fn();
 const mockStatus = jest.fn();
 const mockKeepAlive = jest.fn();
+const mockResume = jest.fn();
 
 jest.mock('@/backend/services/fleet/links', () => ({ listLinks: async () => mockLinks }));
 jest.mock('@/backend/services/fleet/accounts', () => ({ openAccount: async (accountId: string) => ({ accountId, provider: 'runpod', secret: {} }) }));
@@ -22,11 +23,12 @@ jest.mock('@/backend/services/fleet/client', () => ({
 }));
 jest.mock('@/backend/services/fleet/machines', () => {
   const actual = jest.requireActual('@/backend/services/fleet/machines');
-  return { ...actual, machineAction: (...args: unknown[]) => mockMachineAction(...args), resumeCreations: async () => undefined };
+  return { ...actual, machineAction: (...args: unknown[]) => mockMachineAction(...args), resumeCreations: () => mockResume() };
 });
 
-import { isBusy, sweepFleetPower } from '@/backend/services/fleet/power';
+import { isBusy, stopFleetPower, sweepFleetPower } from '@/backend/services/fleet/power';
 import { noteActivity, powerEntry } from '@/backend/services/fleet/machines';
+import { recentFleetEvents } from '@/backend/services/fleet/events';
 
 const MINUTE = 60_000;
 
@@ -45,6 +47,7 @@ function link(machineId: string, change: Partial<FleetProviderMachineRef> = {}):
 beforeEach(() => {
   mockLinks.length = 0;
   for (const mock of [mockMachineAction, mockFleetJson, mockStatus, mockKeepAlive]) mock.mockReset();
+  mockResume.mockReset().mockResolvedValue(true);
   mockStatus.mockResolvedValue({ state: 'online' });
   mockMachineAction.mockResolvedValue({ state: 'sleeping' });
 });
@@ -126,8 +129,74 @@ test('always-on machines are never put to sleep; always-on Modal sandboxes are r
   mockLinks.push(link('modal-old', { provider: 'modal', power: 'always-on', resources: { startedAt: new Date(Date.now() - 23.5 * 60 * MINUTE).toISOString() } }));
   mockLinks.push(link('modal-new', { provider: 'modal', power: 'always-on', resources: { startedAt: new Date(Date.now() - 2 * 60 * MINUTE).toISOString() } }));
   idleFor('always', 600);
+  mockFleetJson.mockResolvedValue({ busy: false });
   await sweepFleetPower();
   expect(mockMachineAction.mock.calls).toEqual([['modal-old', { action: 'restart' }]]);
+});
+
+const HOUR = 60 * MINUTE;
+const startedHoursAgo = (hours: number) => ({ startedAt: new Date(Date.now() - hours * HOUR).toISOString() });
+
+test('a Modal machine the person put to sleep is not started again by the renewal', async () => {
+  mockLinks.push(link('modal-asleep', { provider: 'modal', power: 'always-on', resources: startedHoursAgo(23.5) }));
+  powerEntry('modal-asleep').state = undefined;
+  mockStatus.mockResolvedValue({ state: 'sleeping' });
+  await sweepFleetPower();
+  await sweepFleetPower();
+  expect(mockMachineAction).not.toHaveBeenCalled();
+  expect(mockStatus).toHaveBeenCalledTimes(1);
+});
+
+test('a working Modal machine is renewed at a quiet moment, and near the limit even while it works', async () => {
+  mockLinks.push(link('modal-busy', { provider: 'modal', power: 'always-on', resources: startedHoursAgo(22) }));
+  mockFleetJson.mockResolvedValue({ busy: true });
+  await sweepFleetPower();
+  expect(mockMachineAction).not.toHaveBeenCalled();
+  mockFleetJson.mockResolvedValue({ busy: false });
+  await sweepFleetPower();
+  expect(mockMachineAction.mock.calls).toEqual([['modal-busy', { action: 'restart' }]]);
+  mockMachineAction.mockClear();
+  mockLinks[0] = link('modal-busy', { provider: 'modal', power: 'always-on', resources: startedHoursAgo(23.5) });
+  mockFleetJson.mockResolvedValue({ busy: true });
+  await sweepFleetPower();
+  expect(mockMachineAction.mock.calls).toEqual([['modal-busy', { action: 'restart' }]]);
+});
+
+test('a sleep-when-idle Modal machine nobody uses is put to sleep rather than renewed', async () => {
+  mockLinks.push(link('modal-idle', { provider: 'modal', resources: startedHoursAgo(23.5) }));
+  idleFor('modal-idle', 45);
+  mockFleetJson.mockResolvedValue({ busy: false });
+  await sweepFleetPower();
+  expect(mockMachineAction.mock.calls).toEqual([['modal-idle', { action: 'sleep' }]]);
+});
+
+test('a machine that says it is working is kept alive at the next sweep', async () => {
+  mockLinks.push(link('working', { provider: 'modal' }));
+  idleFor('working', 45);
+  powerEntry('working').lastKeepAlive = Date.now() - MINUTE;
+  mockFleetJson.mockResolvedValue({ busy: true });
+  await sweepFleetPower();
+  expect(mockKeepAlive).not.toHaveBeenCalled();
+  await sweepFleetPower();
+  expect(mockKeepAlive).toHaveBeenCalledTimes(1);
+  expect(mockMachineAction).not.toHaveBeenCalled();
+});
+
+test('creations left by a restart are checked again on every sweep until each one is handled', async () => {
+  stopFleetPower();
+  mockResume.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  await sweepFleetPower();
+  await sweepFleetPower();
+  await sweepFleetPower();
+  expect(mockResume).toHaveBeenCalledTimes(2);
+});
+
+test('sweep events name the machine as it was named here', async () => {
+  mockLinks.push({ ...link('named'), localName: 'Night shift' });
+  idleFor('named', 45);
+  mockFleetJson.mockResolvedValue({ busy: false });
+  await sweepFleetPower();
+  expect(recentFleetEvents(500).filter((event) => event.machineId === 'named').map((event) => event.text)).toContain('"Night shift" went to sleep after 30 minutes without use.');
 });
 
 test('busy means chats, agent runs or swarms that are working', () => {
