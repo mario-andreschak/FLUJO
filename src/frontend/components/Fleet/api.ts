@@ -47,13 +47,16 @@ export interface FleetRequestInit {
 export const DEFAULT_TIMEOUT_MS = 30_000;
 export const CREATE_TIMEOUT_MS = 2 * 60_000;
 
-const ERROR_CODES = new Set<FleetErrorCode>([
-  'PEER_UNREACHABLE', 'PEER_TIMEOUT', 'PEER_REFUSED', 'SIGNATURE_REJECTED', 'NOT_LINKED', 'LINK_REVOKED', 'SCOPE_DENIED',
-  'INVITE_INVALID', 'INVITE_EXPIRED', 'INVITE_USED', 'CLOCK_SKEW', 'REPLAYED', 'VERSION_MISMATCH', 'SELF_LINK',
-  'ACCOUNT_NOT_LINKED', 'PROVIDER_AUTH_REJECTED', 'PROVIDER_PERMISSION', 'PROVIDER_QUOTA', 'PROVIDER_NO_CAPACITY',
-  'PROVIDER_BALANCE_LOW', 'PROVIDER_UNAVAILABLE', 'PROVIDER_REFUSED', 'DOCKER_NOT_RUNNING', 'MACHINE_NOT_FOUND',
-  'MACHINE_BOOT_FAILED', 'MACHINE_BUSY', 'COPY_PARTIAL', 'LOGIN_NOT_COPYABLE', 'INVALID_REQUEST', 'INTERNAL',
-]);
+const KNOWN_CODES: Record<FleetErrorCode, true> = {
+  PEER_UNREACHABLE: true, PEER_TIMEOUT: true, PEER_REFUSED: true, SIGNATURE_REJECTED: true, NOT_LINKED: true, LINK_REVOKED: true,
+  SCOPE_DENIED: true, INVITE_INVALID: true, INVITE_EXPIRED: true, INVITE_USED: true, CLOCK_SKEW: true, REPLAYED: true,
+  VERSION_MISMATCH: true, SELF_LINK: true, ACCOUNT_NOT_LINKED: true, ACCOUNT_IN_USE: true, PROVIDER_AUTH_REJECTED: true,
+  PROVIDER_PERMISSION: true, PROVIDER_QUOTA: true, PROVIDER_NO_CAPACITY: true, PROVIDER_BALANCE_LOW: true, PROVIDER_UNAVAILABLE: true,
+  PROVIDER_REFUSED: true, DOCKER_NOT_RUNNING: true, MACHINE_NOT_FOUND: true, SWARM_NOT_FOUND: true, MACHINE_BOOT_FAILED: true,
+  MACHINE_BUSY: true, COPY_PARTIAL: true, LOGIN_NOT_COPYABLE: true, INVALID_REQUEST: true, INTERNAL: true, ROUTE_MISMATCH: true,
+  PROGRAM_MISSING: true, IMAGE_NOT_PUBLISHED: true,
+};
+const isKnownCode = (code: unknown): code is FleetErrorCode => typeof code === 'string' && Object.hasOwn(KNOWN_CODES, code);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -62,7 +65,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** A problem as the server sent it, or null when the value is not one. */
 export function asProblem(value: unknown): FleetProblem | null {
   if (!isRecord(value) || typeof value.message !== 'string' || typeof value.code !== 'string') return null;
-  const code = ERROR_CODES.has(value.code as FleetErrorCode) ? value.code as FleetErrorCode : 'INTERNAL';
+  const code = isKnownCode(value.code) ? value.code : 'INTERNAL';
   return {
     code,
     message: value.message,

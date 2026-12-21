@@ -383,6 +383,21 @@ describe('provider accounts', () => {
     expect(within(dialog).getAllByText(fixture.runpodRefusal.detail ?? '').length).toBeGreaterThan(0);
     expect(writes('/api/fleet/accounts')[0]).toMatchObject({ body: { provider: 'runpod', secret: { apiKey: 'rpa_bad' } }, ownerHeader: true });
   });
+
+  it('says before removing an account that its machines go first, and says it plainly when some are left', async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'de');
+    const de: Translator = (key, values) => translate('de', key, values);
+    showPage();
+    fireEvent.click(await screen.findByRole('button', { name: de('fleet.page.accounts') }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: de('fleet.account.removeNamed', { label: 'Fly.io personal' }) }));
+    const confirm = await screen.findByRole('dialog', { name: de('fleet.account.removeTitle', { label: 'Fly.io personal' }) });
+    expect(confirm).toHaveTextContent(de('fleet.account.removeBody'));
+    fireEvent.click(within(confirm).getByRole('button', { name: de('fleet.account.remove') }));
+    expect(await screen.findAllByText(de('fleet.problemCode.ACCOUNT_IN_USE'))).not.toHaveLength(0);
+    expect(screen.getAllByText(de('fleet.problemCode.ACCOUNT_IN_USE.action')).length).toBeGreaterThan(0);
+    expect(screen.queryByText(de('fleet.problemCode.MACHINE_BUSY'))).toBeNull();
+  });
 });
 
 describe('when the fleet cannot be read again', () => {

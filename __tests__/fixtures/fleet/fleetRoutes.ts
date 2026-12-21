@@ -226,6 +226,13 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
       if (!account) return machineFailure(404, { code: 'ACCOUNT_NOT_LINKED', message: 'That account is not linked.', at: now() });
       if (parts[4] === 'check' && method === 'POST') return { status: 200, body: { account } };
       if (method === 'DELETE') {
+        const users = overview.machines.filter((entry) => entry.managed?.accountId === account.accountId).map((entry) => entry.name);
+        if (users.length > 0) {
+          return machineFailure(409, {
+            code: 'ACCOUNT_IN_USE', message: `This account still runs ${users.length} machines: ${users.join(', ')}.`,
+            action: 'Delete those machines first (Fleet → the machine → Delete), then remove the account.', at: now(),
+          });
+        }
         overview = { ...overview, accounts: overview.accounts.filter((entry) => entry.accountId !== account.accountId) };
         return { status: 200, body: { ok: true } };
       }

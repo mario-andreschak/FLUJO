@@ -215,7 +215,7 @@ async function machinesUsing(accountId: string): Promise<string[]> {
 export async function deleteAccount(accountId: string): Promise<void> {
   const users = await machinesUsing(accountId);
   if (users.length > 0) {
-    throw FleetError.of('MACHINE_BUSY', `This account still runs ${users.length === 1 ? 'a machine' : `${users.length} machines`}: ${users.join(', ')}.`, {
+    throw FleetError.of('ACCOUNT_IN_USE', `This account still runs ${users.length === 1 ? 'a machine' : `${users.length} machines`}: ${users.join(', ')}.`, {
       action: 'Delete those machines first (Fleet → the machine → Delete), then remove the account.',
     });
   }

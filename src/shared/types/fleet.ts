@@ -62,6 +62,7 @@ export type FleetErrorCode =
   | 'VERSION_MISMATCH'
   | 'SELF_LINK'
   | 'ACCOUNT_NOT_LINKED'
+  | 'ACCOUNT_IN_USE'
   | 'PROVIDER_AUTH_REJECTED'
   | 'PROVIDER_PERMISSION'
   | 'PROVIDER_QUOTA'
@@ -272,12 +273,36 @@ export interface FleetLinkRecord {
   learnedAddresses?: string[];
 }
 
+/** One cost remark as a code with its numbers, so the page words it in the person's language. */
+export type FleetCostNoteCode =
+  | 'runs-here'
+  | 'plus-gpu'
+  | 'busy-up-to'
+  | 'month-mostly-idle'
+  | 'month-always-on'
+  | 'plus-volume'
+  | 'asleep-free'
+  | 'sleeps-itself'
+  | 'asleep-volume'
+  | 'asleep-disk-double'
+  | 'gpu-price-later'
+  | 'exact-rate-later';
+
+export interface FleetCostNote {
+  code: FleetCostNoteCode;
+  usd?: number;
+  gb?: number;
+  gpu?: string;
+}
+
 export interface FleetCostHint {
   /** While running. */
   perHourUsd?: number;
   /** While asleep (storage). */
   sleepingPerMonthUsd?: number;
+  /** The remarks in English, for agent tools and older pages. */
   note?: string;
+  notes?: FleetCostNote[];
 }
 
 export interface FleetResourceCounts {
@@ -302,10 +327,36 @@ export type FleetMachineControl =
   | 'unlink'
   | 'delete';
 
+/** Why a control is off, as a code the page words in the person's language (`why` keeps the English words). */
+export type FleetControlReason =
+  | 'not-managed'
+  | 'no-impersonate'
+  | 'unreachable'
+  | 'awake'
+  | 'not-running'
+  | 'no-copy-scope'
+  | 'this-flujo'
+  | 'fixed-disk';
+
 export interface FleetControlState {
   available: boolean;
   /** Why it is not available, in plain words. */
   why?: string;
+  reason?: FleetControlReason;
+}
+
+/** What this FLUJO knows about one address of a linked machine (`routeViews` in services/fleet/routes.ts). */
+export interface FleetRouteView {
+  address: string;
+  kind: FleetAddressKind;
+  /** `verified`: the machine answered there with its own key; `mismatch`: another machine answers there. */
+  state: 'verified' | 'mismatch' | 'failed' | 'unchecked';
+  /** How long its last check took, in milliseconds. */
+  ms?: number;
+  checkedAt?: string;
+  /** When a signed call last went through on it. */
+  answeredAt?: string;
+  problem?: FleetProblem;
 }
 
 export interface FleetMachineView {
@@ -328,6 +379,8 @@ export interface FleetMachineView {
   problem?: FleetProblem;
   /** Four words both sides show while pairing and afterwards, to compare. */
   fingerprint: string;
+  /** Each address this FLUJO knows for the machine, best first (left out by older FLUJOs). */
+  routes?: FleetRouteView[];
 }
 
 export type FleetSwarmKind = 'ultrateam' | 'factory-fleet';

@@ -186,6 +186,14 @@ describe('calling the fleet routes', () => {
     expect(result).toEqual({ ok: false, status: 401, problem: fixture.runpodRefusal });
   });
 
+  it('keeps every problem code the server sends, also the newer ones', () => {
+    for (const code of ['ROUTE_MISMATCH', 'SWARM_NOT_FOUND', 'PROGRAM_MISSING', 'IMAGE_NOT_PUBLISHED', 'ACCOUNT_IN_USE'] as const) {
+      expect(problemFromAnswer(409, { error: { code, message: 'words', at: 'x' } }, '', t).code).toBe(code);
+    }
+    expect(problemFromAnswer(409, { error: { code: 'NOT_A_CODE', message: 'words', at: 'x' } }, '', t).code).toBe('INTERNAL');
+    expect(problemFromAnswer(409, { error: { code: 'toString', message: 'words', at: 'x' } }, '', t).code).toBe('INTERNAL');
+  });
+
   it('keeps the server words as detail when it sent no problem', async () => {
     installFetch(answer(500, 'Something broke deep inside'));
     const result = await fleetRequest(FLEET_API.overview, {}, t);
