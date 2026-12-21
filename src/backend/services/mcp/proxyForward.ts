@@ -48,15 +48,19 @@ export { isLocalRequest } from '@/utils/http/localRequest';
  * exist, be enabled, and have `exposeAsMcpServer === true`. The route returns
  * 404 when this is false so non-exposed servers are indistinguishable from
  * unknown ones.
+ *
+ * `linkedMachine`: the caller is one of the person's own linked machines that
+ * holds the fleet `tools` scope (#1884). It may use every enabled server,
+ * exposed or not, because the person granted it this machine's tools.
  */
-export async function isServerExposed(serverName: string): Promise<boolean> {
+export async function isServerExposed(serverName: string, access: { linkedMachine?: boolean } = {}): Promise<boolean> {
   const configs = await mcpService.loadServerConfigs();
   if (!Array.isArray(configs)) {
     log.warn('isServerExposed: failed to load server configs', { error: configs.error });
     return false;
   }
   const cfg = configs.find((c) => c.name === serverName);
-  return !!cfg && !cfg.disabled && cfg.exposeAsMcpServer === true;
+  return !!cfg && !cfg.disabled && (cfg.exposeAsMcpServer === true || access.linkedMachine === true);
 }
 
 /**

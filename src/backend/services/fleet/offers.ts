@@ -1,0 +1,82 @@
+import type { FleetDirectoryEntry, FleetLinkRecord, FleetOffers } from '@/shared/types/fleet';
+import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
+import { flowService } from '@/backend/services/flow';
+import { modelService } from '@/backend/services/model';
+import { mcpService } from '@/backend/services/mcp';
+import { isDirectModelCallsEnabled } from '@/backend/services/workspace/modelAccess';
+import { fleetJson } from './client';
+import { FleetError, problemFrom } from './errors';
+import { listLinks } from './links';
+import { describeManaged } from './machines';
+
+/**
+ * What a machine offers to its linked machines (#1884, #1890): its models and agents under the names its
+ * OpenAI-compatible surface answers to (`/v1/models`), and its tool servers. Names only, never a key.
+ */
+
+const OFFERS_TIMEOUT_MS = 10_000;
+
+export async function localOffers(): Promise<FleetOffers> {
+  const [models, flows, servers] = await Promise.all([
+    isDirectModelCallsEnabled().then(enabled => enabled ? modelService.loadModelsFor('outside-app') : []),
+    flowService.loadFlows(),
+    mcpService.loadServerConfigs(),
+  ]);
+  const seen = new Set<string>();
+  const offeredModels: FleetOffers['models'] = [];
+  for (const model of models) {
+    const name = (model.fallbackPolicy ? model.name : model.displayName?.trim() || model.name || '').trim();
+    if (!name) continue;
+    const callAs = model.fallbackPolicy ? name : `model-${name}`;
+    if (seen.has(callAs)) continue;
+    seen.add(callAs);
+    offeredModels.push({ id: model.id, name, callAs, ...(model.provider ? { provider: model.provider } : {}) });
+  }
+  return {
+    models: offeredModels,
+    agents: (Array.isArray(flows) ? flows : []).map(flow => ({
+      id: flow.id, name: flow.name, callAs: `flow-${flow.name}`, ...(flow.id === DEFAULT_FLUJO_AGENT_ID ? { isDefault: true } : {}),
+    })),
+    tools: (Array.isArray(servers) ? servers : []).map(server => ({ name: server.name, enabled: !server.disabled })),
+  };
+}
+
+/** Another machine's offers, through the fleet link (scope `read`). */
+export async function machineOffers(machineId: string): Promise<FleetOffers> {
+  const offers = await fleetJson<FleetOffers>(machineId, '/api/fleet/offers', { timeoutMs: OFFERS_TIMEOUT_MS });
+  if (!offers || !Array.isArray(offers.models) || !Array.isArray(offers.agents) || !Array.isArray(offers.tools)) {
+    throw FleetError.of('PEER_REFUSED', 'The other machine did not say what it offers.', {
+      action: 'Update FLUJO on that machine to the same version as this one.',
+    });
+  }
+  return { ...offers, machineId };
+}
+
+async function entryFor(link: FleetLinkRecord): Promise<FleetDirectoryEntry> {
+  const base = {
+    machineId: link.machineId,
+    name: link.card.name,
+    kind: link.card.kind,
+    isThis: false,
+    scopesHeld: link.scopesHeld,
+    ...(link.lastSeenAt ? { lastSeenAt: link.lastSeenAt } : {}),
+  };
+  const managed = await describeManaged(link).catch(() => ({ state: undefined }));
+  if (managed.state === 'sleeping' || managed.state === 'deleting' || managed.state === 'creating') {
+    return { ...base, state: managed.state };
+  }
+  if (!link.scopesHeld.includes('read')) return { ...base, state: managed.state ?? 'unknown' };
+  try {
+    return { ...base, state: managed.state ?? 'online', offers: await machineOffers(link.machineId) };
+  } catch (error) {
+    const problem = problemFrom(error);
+    const state = problem.code === 'PEER_UNREACHABLE' || problem.code === 'PEER_TIMEOUT' ? 'offline' : managed.state ?? 'unknown';
+    return { ...base, state, problem };
+  }
+}
+
+/** Every linked machine with its state and offers, for fleet tools and the "use here" picker. Sleeping machines are not woken. */
+export async function fleetDirectory(): Promise<FleetDirectoryEntry[]> {
+  const links = (await listLinks()).filter(link => !link.revokedAt);
+  return Promise.all(links.map(entryFor));
+}

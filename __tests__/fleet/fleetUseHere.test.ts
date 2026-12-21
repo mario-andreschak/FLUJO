@@ -1,0 +1,216 @@
+/**
+ * "Use here" (#1884): another machine's model or agent becomes an OpenAI-compatible model whose address is this
+ * FLUJO's relay, and its tool server a streamable tool server pointing at the tool relay. The relays check their
+ * own token, pass the request through the fleet link and stream the answer back as it arrives.
+ */
+
+const store = {
+  models: [] as Array<Record<string, unknown>>,
+  servers: [] as Array<Record<string, unknown>>,
+  relay: { tokens: [] } as unknown,
+};
+
+jest.mock('@/app/api/_workspace', () => ({ withWorkspaceRoute: (handler: unknown) => handler }));
+jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: jest.fn(async () => null) }));
+jest.mock('@/backend/services/model', () => ({
+  modelService: {
+    loadModels: async () => structuredClone(store.models),
+    addModel: jest.fn(async (model: Record<string, unknown>) => { store.models.push(structuredClone(model)); return { success: true, model }; }),
+    updateModel: jest.fn(async (model: Record<string, unknown>) => {
+      store.models = store.models.map(item => item.id === model.id ? structuredClone(model) : item);
+      return { success: true, model };
+    }),
+  },
+}));
+jest.mock('@/backend/services/mcp', () => ({
+  mcpService: {
+    loadServerConfigs: async () => structuredClone(store.servers),
+    updateServerConfig: jest.fn(async (name: string, config: Record<string, unknown>) => {
+      store.servers = [...store.servers.filter(item => item.name !== name), structuredClone(config)];
+      return config;
+    }),
+  },
+}));
+jest.mock('@/backend/services/fleet/stateFile', () => ({
+  readFleetState: async () => structuredClone(store.relay),
+  updateFleetState: async (_name: string, _fallback: unknown, change: (state: unknown) => { state: unknown; result: unknown }) => {
+    const { state, result } = change(structuredClone(store.relay));
+    store.relay = state;
+    return result;
+  },
+}));
+jest.mock('@/backend/services/fleet/client', () => ({ fleetJson: jest.fn(), fleetFetch: jest.fn() }));
+jest.mock('@/backend/services/fleet/links', () => ({ getLink: jest.fn() }));
+jest.mock('@/backend/services/fleet/localOrigin', () => ({ localOrigin: () => 'http://127.0.0.1:4200' }));
+
+import type { FleetLinkRecord, FleetOffers } from '@/shared/types/fleet';
+import { fleetFetch, fleetJson } from '@/backend/services/fleet/client';
+import { getLink } from '@/backend/services/fleet/links';
+import { FleetError } from '@/backend/services/fleet/errors';
+import { findOffered, makeUsableHere, validateUseRequest } from '@/backend/services/fleet/use';
+import { POST as chatRelay } from '@/app/api/fleet/machines/[machineId]/v1/chat/completions/route';
+import { GET as modelsRelay } from '@/app/api/fleet/machines/[machineId]/v1/models/route';
+import { POST as mcpRelay } from '@/app/api/fleet/machines/[machineId]/mcp/[server]/route';
+import { POST as useRoute } from '@/app/api/fleet/machines/[machineId]/use/route';
+
+const MACHINE = 'm_abcdefghijklmnopqrstuvwxyz';
+const OTHER = 'm_zyxwvutsrqponmlkjihgfedcba';
+
+const OFFERS: FleetOffers = {
+  models: [{ id: 'm1', name: 'Qwen 3.5', callAs: 'model-Qwen 3.5', provider: 'ollama' }],
+  agents: [{ id: 'default-agent', name: 'FLUJO', callAs: 'flow-FLUJO', isDefault: true }, { id: 'w', name: 'Writer', callAs: 'flow-Writer' }],
+  tools: [{ name: 'github', enabled: true }, { name: 'off', enabled: false }],
+};
+
+function link(scopesHeld: FleetLinkRecord['scopesHeld'] = ['read', 'models', 'tools']): FleetLinkRecord {
+  return {
+    machineId: MACHINE,
+    card: { protocol: 1, machineId: MACHINE, publicKey: 'k', name: 'GPU Box', kind: 'runpod', flujoVersion: '3.50.3', platform: 'linux', addresses: [], issuedAt: '' },
+    scopesGranted: [], scopesHeld, pairedAt: '',
+  };
+}
+
+const params = <T extends Record<string, string>>(value: T) => ({ params: Promise.resolve(value) });
+
+beforeEach(() => {
+  store.models = [];
+  store.servers = [];
+  store.relay = { tokens: [] };
+  jest.clearAllMocks();
+  jest.mocked(getLink).mockResolvedValue(link());
+  jest.mocked(fleetJson).mockResolvedValue(structuredClone(OFFERS));
+});
+
+describe('choosing what to use', () => {
+  it('finds an offer by id, name or the name it answers to', () => {
+    expect(findOffered(OFFERS, 'model', 'm1')?.name).toBe('Qwen 3.5');
+    expect(findOffered(OFFERS, 'model', 'qwen 3.5')?.id).toBe('m1');
+    expect(findOffered(OFFERS, 'agent', 'flow-Writer')?.id).toBe('w');
+    expect(findOffered(OFFERS, 'agent', 'nobody')).toBeUndefined();
+  });
+
+  it('refuses a request without kind or id', () => {
+    expect(() => validateUseRequest({ kind: 'printer', id: 'x' })).toThrow(FleetError);
+    expect(validateUseRequest({ kind: 'agent', id: ' Writer ' })).toEqual({ kind: 'agent', id: 'Writer' });
+  });
+});
+
+describe('makeUsableHere', () => {
+  it('adds another machine\'s agent as a model whose address is the relay, and updates it the second time', async () => {
+    const first = await makeUsableHere(MACHINE, { kind: 'agent', id: 'Writer' });
+    expect(first).toMatchObject({ kind: 'agent', machineId: MACHINE, name: 'Writer on GPU Box', updated: false });
+    expect(store.models).toEqual([expect.objectContaining({
+      id: first.localId, name: 'flow-Writer', provider: 'openai', adapter: 'openai',
+      baseUrl: `http://127.0.0.1:4200/api/fleet/machines/${MACHINE}/v1`,
+      ApiKey: expect.stringMatching(/^flujo-fleet-relay-/),
+    })]);
+    expect(fleetJson).toHaveBeenCalledWith(MACHINE, '/api/fleet/offers', expect.anything());
+    const second = await makeUsableHere(MACHINE, { kind: 'agent', id: 'flow-Writer' });
+    expect(second).toMatchObject({ localId: first.localId, updated: true });
+    expect(store.models).toHaveLength(1);
+  });
+
+  it('adds another machine\'s tool server as a streamable tool server with a secret relay token', async () => {
+    const result = await makeUsableHere(MACHINE, { kind: 'tool-server', id: 'GitHub' });
+    expect(result).toMatchObject({ kind: 'tool-server', localId: 'github-on-gpu-box', updated: false });
+    expect(store.servers).toEqual([{
+      name: 'github-on-gpu-box', transport: 'streamable', disabled: false,
+      serverUrl: `http://127.0.0.1:4200/api/fleet/machines/${MACHINE}/mcp/github`,
+      headers: { Authorization: { value: expect.stringMatching(/^Bearer flujo-fleet-relay-/), metadata: { isSecret: true } } },
+    }]);
+  });
+
+  it('says plainly what is missing', async () => {
+    await expect(makeUsableHere(MACHINE, { kind: 'model', id: 'gpt-9' }))
+      .rejects.toMatchObject({ problem: expect.objectContaining({ code: 'INVALID_REQUEST', message: 'GPU Box has no model called "gpt-9".' }) });
+    jest.mocked(getLink).mockResolvedValue(link(['read']));
+    await expect(makeUsableHere(MACHINE, { kind: 'tool-server', id: 'github' }))
+      .rejects.toMatchObject({ problem: expect.objectContaining({ code: 'SCOPE_DENIED', action: expect.stringContaining('"tools"') }) });
+  });
+
+  it('answers through the route with 201 and the problem on failure', async () => {
+    const ok = await useRoute(new Request('http://x/api', { method: 'POST', body: JSON.stringify({ kind: 'model', id: 'Qwen 3.5' }) }), params({ machineId: MACHINE }));
+    expect(ok.status).toBe(201);
+    const bad = await useRoute(new Request('http://x/api', { method: 'POST', body: '{}' }), params({ machineId: MACHINE }));
+    expect(bad.status).toBe(400);
+    expect(await bad.json()).toMatchObject({ error: expect.any(String), problem: { code: 'INVALID_REQUEST' } });
+  });
+});
+
+describe('relays', () => {
+  async function token(): Promise<string> {
+    await makeUsableHere(MACHINE, { kind: 'agent', id: 'Writer' });
+    return store.models[0].ApiKey as string;
+  }
+
+  it('streams a chat answer from the other machine as it arrives', async () => {
+    const key = await token();
+    const encoder = new TextEncoder();
+    let push!: (chunk: string | null) => void;
+    const upstream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        push = chunk => chunk === null ? controller.close() : controller.enqueue(encoder.encode(chunk));
+      },
+    });
+    jest.mocked(fleetFetch).mockResolvedValue(new Response(upstream, {
+      status: 200, headers: { 'content-type': 'text/event-stream', 'set-cookie': 'secret=1', 'cache-control': 'no-cache' },
+    }));
+    const body = JSON.stringify({ model: 'flow-Writer', stream: true, messages: [{ role: 'user', content: 'hi' }] });
+    const response = await chatRelay(new Request('http://x/v1/chat/completions', {
+      method: 'POST', body, headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json', cookie: 'mine=1' },
+    }), params({ machineId: MACHINE }));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/event-stream');
+    expect(response.headers.get('set-cookie')).toBeNull();
+    const [machineId, path, init] = jest.mocked(fleetFetch).mock.calls[0];
+    expect([machineId, path]).toEqual([MACHINE, '/v1/chat/completions']);
+    expect(new TextDecoder().decode(init!.body as Uint8Array)).toBe(body);
+    expect(init!.headers).toEqual({ 'content-type': 'application/json' });
+
+    const reader = response.body!.getReader();
+    push('data: {"choices":[{"delta":{"content":"Hel"}}]}\n\n');
+    expect(new TextDecoder().decode((await reader.read()).value)).toContain('Hel');
+    push('data: [DONE]\n\n');
+    push(null);
+    expect(new TextDecoder().decode((await reader.read()).value)).toContain('[DONE]');
+    expect((await reader.read()).done).toBe(true);
+  });
+
+  it('refuses a request without this machine\'s relay token in OpenAI\'s error shape', async () => {
+    const key = await token();
+    const missing = await modelsRelay(new Request('http://x/v1/models'), params({ machineId: MACHINE }));
+    expect(missing.status).toBe(403);
+    expect(await missing.json()).toEqual({ error: expect.objectContaining({ type: 'fleet_error', code: 'SCOPE_DENIED' }) });
+    const otherMachine = await modelsRelay(new Request('http://x/v1/models', { headers: { authorization: `Bearer ${key}` } }), params({ machineId: OTHER }));
+    expect(otherMachine.status).toBe(403);
+    expect(fleetFetch).not.toHaveBeenCalled();
+  });
+
+  it('passes the other side\'s failure through in its own words', async () => {
+    const key = await token();
+    jest.mocked(fleetFetch).mockRejectedValue(FleetError.of('PEER_UNREACHABLE', 'GPU Box is not reachable.', { detail: 'connect ECONNREFUSED' }));
+    const response = await chatRelay(new Request('http://x', { method: 'POST', body: '{}', headers: { authorization: `Bearer ${key}` } }), params({ machineId: MACHINE }));
+    expect(response.status).toBe(502);
+    expect((await response.json()).error.message).toContain('connect ECONNREFUSED');
+  });
+
+  it('passes tool server calls with their MCP session to the other machine\'s tool proxy', async () => {
+    await makeUsableHere(MACHINE, { kind: 'tool-server', id: 'github' });
+    const header = ((store.servers[0].headers as Record<string, { value: string }>).Authorization).value;
+    jest.mocked(fleetFetch).mockResolvedValue(new Response('{"jsonrpc":"2.0","id":1,"result":{}}', {
+      status: 200, headers: { 'content-type': 'application/json', 'mcp-session-id': 's-1' },
+    }));
+    const response = await mcpRelay(new Request('http://x', {
+      method: 'POST', body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}',
+      headers: { authorization: header, 'content-type': 'application/json', 'mcp-session-id': 's-1', 'mcp-protocol-version': '2025-06-18' },
+    }), params({ machineId: MACHINE, server: 'github' }));
+    expect(response.headers.get('mcp-session-id')).toBe('s-1');
+    const [, path, init] = jest.mocked(fleetFetch).mock.calls[0];
+    expect(path).toBe('/mcp-proxy/github');
+    expect(init!.headers).toMatchObject({ 'mcp-session-id': 's-1', 'mcp-protocol-version': '2025-06-18' });
+    expect(init!.headers).not.toHaveProperty('authorization');
+
+    const traversal = await mcpRelay(new Request('http://x', { method: 'POST', headers: { authorization: header } }), params({ machineId: MACHINE, server: '../api' }));
+    expect(traversal.status).toBe(400);
+  });
+});
