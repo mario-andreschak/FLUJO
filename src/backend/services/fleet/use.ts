@@ -4,6 +4,7 @@ import type { Model } from '@/shared/types/model';
 import type { MCPStreamableConfig } from '@/shared/types/mcp';
 import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
+import { getCurrentWorkspace } from '@/utils/workspace';
 import { fleetFetch } from './client';
 import { FleetError } from './errors';
 import { recordFleetEvent } from './events';
@@ -81,7 +82,7 @@ export async function makeUsableHere(machineId: string, request: FleetUseRequest
       throw FleetError.of('INVALID_REQUEST', `${machineName} has no tool server called "${request.id}".`, { action: 'Pick one from that machine\'s list.' });
     }
     const name = safeServerName(server.name, machineName);
-    const token = await issueRelayToken(machineId);
+    const token = await issueRelayToken(machineId, { workspace: getCurrentWorkspace(), kind: 'tool-server', id: name });
     const configs = await mcpService.loadServerConfigs();
     const updated = Array.isArray(configs) && configs.some(config => config.name === name);
     const config: Partial<MCPStreamableConfig> = {
@@ -109,7 +110,7 @@ export async function makeUsableHere(machineId: string, request: FleetUseRequest
   const models = await modelService.loadModels();
   const existing = models.find(model => model.id === id);
   const displayName = `${offered.name} on ${machineName}`;
-  const token = await issueRelayToken(machineId);
+  const token = await issueRelayToken(machineId, { workspace: getCurrentWorkspace(), kind: 'model', id });
   const model: Model = {
     ...(existing ?? {}),
     id,

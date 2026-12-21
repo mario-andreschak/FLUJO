@@ -296,8 +296,8 @@ describe('unlinking', () => {
   it('tells the other machine, which then refuses the removed machine', async () => {
     stopFleetRuntime();
     const relayed = (token: string) => new Request('http://127.0.0.1:4999/api/fleet/machines/x/v1/models', { headers: { authorization: `Bearer ${token}` } });
-    const tokenForB = await a.run(() => issueRelayToken(ids.b));
-    const tokenForR = await a.run(() => issueRelayToken(ids.r));
+    const tokenForB = await a.run(() => issueRelayToken(ids.b, { workspace: 'default-workspace', kind: 'model', id: 'model-on-b' }));
+    const tokenForR = await a.run(() => issueRelayToken(ids.r, { workspace: 'default-workspace', kind: 'tool-server', id: 'github-on-r' }));
     await a.run(() => assertRelayToken(relayed(tokenForB), ids.b));
     const result = await a.run(() => unlink(ids.b));
     expect(await codeOf(a.run(() => assertRelayToken(relayed(tokenForB), ids.b)))).toBe('SCOPE_DENIED');
@@ -312,7 +312,7 @@ describe('unlinking', () => {
   it('removes the link here even when the other machine cannot be told', async () => {
     offline.add(ADDRESS.r);
     try {
-      const token = await a.run(() => issueRelayToken(ids.r));
+      const token = await a.run(() => issueRelayToken(ids.r, { workspace: 'default-workspace', kind: 'tool-server', id: 'github-on-r' }));
       const result = await a.run(() => unlink(ids.r));
       expect(result.peerTold).toBe(false);
       expect(result.problem?.code).toBe('PEER_UNREACHABLE');

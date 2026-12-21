@@ -6,8 +6,14 @@
  */
 
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: jest.fn(async () => null) }));
-jest.mock('@/backend/services/model', () => ({ modelService: {} }));
-jest.mock('@/backend/services/mcp', () => ({ mcpService: {} }));
+jest.mock('@/backend/services/model', () => ({
+  modelService: { loadModels: async () => [{ id: 'qwen-on-box', baseUrl: 'http://127.0.0.1:4200/api/fleet/machines/m_abcdefghijklmnopqrstuvwxyz/v1' }] },
+}));
+jest.mock('@/backend/services/mcp', () => ({
+  mcpService: {
+    loadServerConfigs: async () => [{ name: 'github-on-box', transport: 'streamable', serverUrl: 'http://127.0.0.1:4200/api/fleet/machines/m_abcdefghijklmnopqrstuvwxyz/mcp/github' }],
+  },
+}));
 jest.mock('@/backend/services/fleet/client', () => ({ fleetFetch: jest.fn(), fleetJson: jest.fn() }));
 
 import fs from 'node:fs/promises';
@@ -22,6 +28,7 @@ import { POST as mcpRelay } from '@/app/api/fleet/machines/[machineId]/mcp/[serv
 import { fleetFetch } from '@/backend/services/fleet/client';
 import { checkFleetRelayRequest, forgetRelayTokens, issueRelayToken } from '@/backend/services/fleet/relayTokens';
 import { issueOwnerCredential } from '@/backend/services/security/ownerCredentials';
+import { DEFAULT_WORKSPACE } from '@/utils/workspace';
 import { useTemporaryDataDir } from '../accounts/helpers';
 
 const HOST = '127.0.0.1:4200';
@@ -42,6 +49,7 @@ function relayRequest(method: string, route: string, headers: Record<string, str
 }
 
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+const tokenFor = (route: string) => (route.includes('/mcp/') ? toolToken : token);
 const passed = (response: Response) => response.headers.get('x-middleware-next') === '1';
 const params = (value: Record<string, string>) => ({ params: Promise.resolve(value) });
 
@@ -54,12 +62,14 @@ async function routeFor(method: string, route: string, request: Request): Promis
 let restore: () => Promise<void>;
 let dir: string;
 let token: string;
+let toolToken: string;
 const savedOwnerFile = process.env.FLUJO_OWNER_AUTH_FILE;
 
 beforeEach(async () => {
   ({ dir, restore } = await useTemporaryDataDir());
   await fs.mkdir(path.join(dir, 'workspaces', 'default-workspace', 'db'), { recursive: true });
-  token = await issueRelayToken(MACHINE);
+  token = await issueRelayToken(MACHINE, { workspace: DEFAULT_WORKSPACE, kind: 'model', id: 'qwen-on-box' });
+  toolToken = await issueRelayToken(MACHINE, { workspace: DEFAULT_WORKSPACE, kind: 'tool-server', id: 'github-on-box' });
   jest.mocked(fleetFetch).mockReset().mockImplementation(async () => new Response('{"object":"list","data":[]}', {
     headers: { 'content-type': 'application/json' },
   }));
@@ -107,8 +117,8 @@ describe.each([
   beforeEach(async () => { await setUp(); }, 60_000);
 
   it.each(RELAYS)('%s %s passes the proxy, the handler boundary and the route with its relay token', async (method, route) => {
-    expect(passed(await proxy(relayRequest(method, route, bearer(token))))).toBe(true);
-    const answer = await routeFor(method, route, relayRequest(method, route, bearer(token)));
+    expect(passed(await proxy(relayRequest(method, route, bearer(tokenFor(route)))))).toBe(true);
+    const answer = await routeFor(method, route, relayRequest(method, route, bearer(tokenFor(route))));
     expect(answer.status).toBe(200);
     expect(jest.mocked(fleetFetch)).toHaveBeenCalledWith(MACHINE, expect.stringMatching(/^\/(v1\/models|v1\/chat\/completions|mcp-proxy\/github)$/), expect.anything());
   }, 30_000);

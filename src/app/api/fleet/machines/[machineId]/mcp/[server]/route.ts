@@ -1,7 +1,7 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { checkMachineId, fleetRoute } from '@/backend/services/fleet/answers';
-import { assertRelayToken } from '@/backend/services/fleet/relayTokens';
+import { assertRelayTokenHeld } from '@/backend/services/fleet/relayHolders';
 import { relay, relayMcpPath } from '@/backend/services/fleet/use';
 
 export const runtime = 'nodejs';
@@ -18,8 +18,9 @@ async function handle(request: Request, { params }: Params): Promise<Response> {
   return fleetRoute('Relaying a tool server call to another machine', async () => {
     const { machineId, server } = await params;
     checkMachineId(machineId);
-    await assertRelayToken(request, machineId);
-    return relay(machineId, request, relayMcpPath(server));
+    const path = relayMcpPath(server);
+    await assertRelayTokenHeld(request, machineId, { kind: 'tool-server', server });
+    return relay(machineId, request, path);
   });
 }
 

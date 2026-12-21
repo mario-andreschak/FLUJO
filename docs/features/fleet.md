@@ -465,7 +465,7 @@ not on this computer, with how to install it.
 | `identity.ts`, `links.ts`, `invites.ts`, `signing.ts`, `scopes.ts`, `client.ts` (`fleetFetch`), `protocol/*`, `inbox.ts`, `internalAuth.ts`, `overview.ts`, `open.ts` | identity, pairing, signed calls, reverse inbox, scopes, overview, opening another FLUJO | #1883, #1884 |
 | `accounts.ts`, `machines.ts`, `providers/{docker,modal,runpod,fly}.ts`, `power.ts` (plus `machineFiles.ts`, `machineRoutes.ts`, `providers/{types,request,image,index}.ts`) | provider accounts, cloud machines, sleep when idle | #1885, #1886 |
 | `copy.ts`, `receive.ts`, `loginRoaming.ts`, `use.ts` | copying items and logins, using another machine's models and tools | #1887, #1884 |
-| `copyRules.ts`, `copyShape.ts`, `programCheck.ts`, `codexLogin.ts`, `offers.ts`, `relayTokens.ts`, `remoteWork.ts`, `answers.ts`, `stateFile.ts` | what may be copied and how it is shaped, the Codex login file, offers and the machine directory, relay tokens, asking and teams on another machine, route answers, small state files | #1887, #1884, #1890 |
+| `copyRules.ts`, `copyShape.ts`, `programCheck.ts`, `codexLogin.ts`, `offers.ts`, `relayTokens.ts`, `relayHolders.ts`, `remoteWork.ts`, `answers.ts`, `stateFile.ts` | what may be copied and how it is shaped, the Codex login file, offers and the machine directory, relay tokens, asking and teams on another machine, route answers, small state files | #1887, #1884, #1890 |
 | `swarms.ts`, `swarmActions.ts` + `services/ultrateam/*` | swarm summaries, pausing, resuming and stopping swarms on any machine, members across machines | #1889, #1894 |
 | `challenge.ts`, `addressKinds.ts`, `routes.ts`, `listener.ts`, `pull.ts`, `tailscale.ts`, `cloudflared.ts`, `programRun.ts`, `reach.ts`, `reachStore.ts`, `advertised.ts`, `addressNotices.ts` | routes between machines: the address check, the home-network listener, Tailscale, Cloudflare tunnels, telling linked machines about new addresses | #1894 |
 | `mcp-servers/flujo/src/fleet*.ts` | agent tools | #1890 |
@@ -902,8 +902,13 @@ default one.
     `/api/fleet/machines/[machineId]/mcp/[server]`, which passes MCP requests
     (with their session headers) to the other machine's `/mcp-proxy/[server]`.
   - Both relays accept only the relay token that "use here" created for that
-    machine (`<data>/fleet/relay.json` keeps hashes only); the model or tool
-    server stores it encrypted like any key. The relays are called over
+    machine (`<data>/fleet/relay.json` keeps hashes only). Each token belongs
+    to the one model or tool server it was made for, in its workspace: using
+    that item here again replaces its token, a token works only on the relay
+    that item uses (a tool server's token reaches only its own tool server,
+    never the models), and once the model or tool server is deleted or points
+    elsewhere its token is refused and forgotten (`relayHolders.ts`). The model
+    or tool server stores it encrypted like any key. The relays are called over
     loopback by this FLUJO's own model adapter and tool client, which carry
     no sign-in; under owner sign-in and in multi-user mode `src/proxy.ts`
     and `withWorkspaceRoute` let such a call through only with a valid relay

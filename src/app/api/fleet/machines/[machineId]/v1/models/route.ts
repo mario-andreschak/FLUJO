@@ -1,7 +1,7 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { checkMachineId, fleetOpenAiRoute } from '@/backend/services/fleet/answers';
-import { assertRelayToken } from '@/backend/services/fleet/relayTokens';
+import { assertRelayTokenHeld } from '@/backend/services/fleet/relayHolders';
 import { relay } from '@/backend/services/fleet/use';
 
 export const runtime = 'nodejs';
@@ -14,7 +14,7 @@ async function GET_handler(request: Request, { params }: Params) {
   if (locked) return locked;
   return fleetOpenAiRoute('Listing another machine\'s models', async () => {
     const machineId = checkMachineId((await params).machineId);
-    await assertRelayToken(request, machineId);
+    await assertRelayTokenHeld(request, machineId, { kind: 'model' });
     return relay(machineId, request, '/v1/models');
   });
 }

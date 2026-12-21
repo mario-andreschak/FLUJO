@@ -214,3 +214,60 @@ describe('relays', () => {
     expect(traversal.status).toBe(400);
   });
 });
+
+describe('relay keys', () => {
+  const chat = (key: string) => chatRelay(new Request('http://x', { method: 'POST', body: '{}', headers: { authorization: `Bearer ${key}` } }), params({ machineId: MACHINE }));
+  const modelKey = () => store.models[0].ApiKey as string;
+  const serverKey = () => ((store.servers[0].headers as Record<string, { value: string }>).Authorization).value.replace(/^Bearer /, '');
+
+  beforeEach(() => {
+    jest.mocked(fleetFetch).mockImplementation(async () => new Response('{}', { headers: { 'content-type': 'application/json' } }));
+  });
+
+  it('retires the old key when the same model is used here again', async () => {
+    await makeUsableHere(MACHINE, { kind: 'agent', id: 'Writer' });
+    const first = modelKey();
+    await makeUsableHere(MACHINE, { kind: 'agent', id: 'Writer' });
+    expect((await chat(first)).status).toBe(403);
+    expect((await chat(modelKey())).status).toBe(200);
+    expect((store.relay as { tokens: unknown[] }).tokens).toHaveLength(1);
+  });
+
+  it('stops a key once its model is deleted here, and forgets it', async () => {
+    await makeUsableHere(MACHINE, { kind: 'agent', id: 'Writer' });
+    const key = modelKey();
+    store.models = [];
+    const refused = await chat(key);
+    expect(refused.status).toBe(403);
+    expect((await refused.json()).error.message).toContain('is gone or was changed');
+    expect((store.relay as { tokens: unknown[] }).tokens).toHaveLength(0);
+    expect(fleetFetch).not.toHaveBeenCalled();
+  });
+
+  it('stops a key once its tool server is deleted here', async () => {
+    await makeUsableHere(MACHINE, { kind: 'tool-server', id: 'github' });
+    const key = serverKey();
+    store.servers = [];
+    const refused = await mcpRelay(new Request('http://x', { method: 'POST', body: '{}', headers: { authorization: `Bearer ${key}` } }), params({ machineId: MACHINE, server: 'github' }));
+    expect(refused.status).toBe(403);
+    expect((store.relay as { tokens: unknown[] }).tokens).toHaveLength(0);
+  });
+
+  it('lets a tool server key reach only its own tool server, never the models', async () => {
+    await makeUsableHere(MACHINE, { kind: 'tool-server', id: 'github' });
+    const key = serverKey();
+    const other = await mcpRelay(new Request('http://x', { method: 'POST', body: '{}', headers: { authorization: `Bearer ${key}` } }), params({ machineId: MACHINE, server: 'off' }));
+    expect(other.status).toBe(403);
+    expect((await chat(key)).status).toBe(403);
+    expect(fleetFetch).not.toHaveBeenCalled();
+    const own = await mcpRelay(new Request('http://x', { method: 'POST', body: '{}', headers: { authorization: `Bearer ${key}` } }), params({ machineId: MACHINE, server: 'github' }));
+    expect(own.status).toBe(200);
+  });
+
+  it('no longer accepts a key saved before keys belonged to one model or tool server', async () => {
+    await makeUsableHere(MACHINE, { kind: 'agent', id: 'Writer' });
+    const relay = store.relay as { tokens: Array<Record<string, unknown>> };
+    relay.tokens = relay.tokens.map(({ holder: _holder, ...rest }) => rest);
+    expect((await chat(modelKey())).status).toBe(403);
+  });
+});

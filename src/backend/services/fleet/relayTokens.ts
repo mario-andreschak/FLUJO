@@ -7,40 +7,78 @@ import { fleetProblemResponse } from './wire';
 /**
  * Tokens that a model or tool server created by "use here" sends to this FLUJO's relay routes
  * (`/api/fleet/machines/[machineId]/v1/*` and `/mcp/[server]`). Only hashes are kept; each token works for one
- * machine. The model or tool server keeps its token encrypted like any key.
+ * machine and belongs to the one model or tool server it was made for. Using that item again replaces its token.
+ * The model or tool server keeps its token encrypted like any key.
  */
 
 const STATE = 'relay';
 const PREFIX = 'flujo-fleet-relay-';
 
+/** The model (by id) or tool server (by name) "use here" made with a token, in the workspace it was made in. */
+export interface RelayTokenHolder {
+  workspace: string;
+  kind: 'model' | 'tool-server';
+  id: string;
+}
+
+/** A token saved before tokens belonged to one model or tool server has no holder and no longer works. */
+interface StoredRelayToken {
+  hash: string;
+  machineId: string;
+  createdAt: string;
+  holder?: RelayTokenHolder;
+}
+
+export type RelayToken = Required<StoredRelayToken>;
+
 interface RelayState {
-  tokens: Array<{ hash: string; machineId: string; createdAt: string }>;
+  tokens: StoredRelayToken[];
 }
 
 const EMPTY: RelayState = { tokens: [] };
 
 const hashOf = (token: string) => createHash('sha256').update(token).digest('hex');
 
-export async function issueRelayToken(machineId: string): Promise<string> {
+const isHeld = (entry: StoredRelayToken): entry is RelayToken => Boolean(entry.holder);
+
+const heldBy = (entry: StoredRelayToken, machineId: string, holder: RelayTokenHolder) => entry.machineId === machineId
+  && entry.holder?.workspace === holder.workspace && entry.holder.kind === holder.kind && entry.holder.id === holder.id;
+
+/** A new token for `holder`; the token it held before stops working. */
+export async function issueRelayToken(machineId: string, holder: RelayTokenHolder): Promise<string> {
   const token = PREFIX + randomBytes(32).toString('base64url');
   await updateFleetState<RelayState, void>(STATE, EMPTY, state => ({
-    state: { tokens: [...state.tokens, { hash: hashOf(token), machineId, createdAt: new Date().toISOString() }] },
+    state: {
+      tokens: [
+        ...state.tokens.filter(entry => isHeld(entry) && !heldBy(entry, machineId, holder)),
+        { hash: hashOf(token), machineId, createdAt: new Date().toISOString(), holder },
+      ],
+    },
     result: undefined,
   }));
   return token;
+}
+
+/** Retires the token of `holder`, whose model or tool server is gone or points elsewhere now. */
+export async function retireRelayToken(machineId: string, holder: RelayTokenHolder): Promise<void> {
+  await updateFleetState<RelayState, void>(STATE, EMPTY, state => ({
+    state: { tokens: state.tokens.filter(entry => !heldBy(entry, machineId, holder)) },
+    result: undefined,
+  }));
 }
 
 function bearerOf(request: Request): string {
   return /^Bearer\s+(\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1] ?? '';
 }
 
-/** Throws SCOPE_DENIED unless the request carries a relay token issued for `machineId`. */
-export async function assertRelayToken(request: Request, machineId: string): Promise<void> {
+/** Throws SCOPE_DENIED unless the request carries a relay token issued for `machineId`; answers that token. */
+export async function assertRelayToken(request: Request, machineId: string): Promise<RelayToken> {
   const token = bearerOf(request);
   if (token.startsWith(PREFIX)) {
     const hash = Buffer.from(hashOf(token), 'hex');
     const { tokens } = await readFleetState<RelayState>(STATE, EMPTY);
-    if (tokens.some(entry => entry.machineId === machineId && timingSafeEqual(Buffer.from(entry.hash, 'hex'), hash))) return;
+    const found = tokens.filter(isHeld).find(entry => entry.machineId === machineId && timingSafeEqual(Buffer.from(entry.hash, 'hex'), hash));
+    if (found) return found;
   }
   throw FleetError.of('SCOPE_DENIED', 'This relay only answers models and tool servers that Fleet set up.', {
     action: 'Use the machine\'s model or tool server again from the Fleet page.',
