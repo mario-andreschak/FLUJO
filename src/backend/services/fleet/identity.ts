@@ -8,7 +8,7 @@ import {
   FLEET_PROTOCOL_VERSION, type FleetMachineCard, type FleetMachineKind, type SignedFleetMachineCard,
 } from '@/shared/types/fleet';
 import { byAddressKind, isLoopbackHost, isPrivateNetworkHost } from './addressKinds';
-import { advertisedAddresses } from './advertised';
+import { advertisedAddresses, advertisedPower } from './advertised';
 import { FleetError, isFleetError } from './errors';
 import { base32, canonicalJson, fromBase64Url, sha256 } from './encoding';
 import { openFleetSecret, sealFleetSecret } from './sealing';
@@ -227,6 +227,7 @@ export function thisMachineAddresses(env: NodeJS.ProcessEnv = process.env): stri
 }
 
 function cardFields(identity: LoadedIdentity): Omit<FleetMachineCard, 'issuedAt'> {
+  const power = advertisedPower();
   return {
     protocol: FLEET_PROTOCOL_VERSION,
     machineId: identity.machineId,
@@ -236,6 +237,7 @@ function cardFields(identity: LoadedIdentity): Omit<FleetMachineCard, 'issuedAt'
     flujoVersion: packageJson.version,
     platform: `${process.platform}-${process.arch}`,
     addresses: byAddressKind([...new Set([...thisMachineAddresses(), ...advertisedAddresses()])]),
+    ...(power ? { power } : {}),
   };
 }
 

@@ -2,8 +2,9 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import { isPrivateNetworkHost } from './addressKinds';
+import { LONGEST_CALL_MS } from './patientFetch';
 import { PULL_HEADER, PULL_PATH, PULL_WAIT_MS, PullSessions, pieceHeaders } from './pull';
-import { isFleetProtocolPath } from './wire';
+import { isFleetProtocolPath, UNDELIVERED_MARK } from './wire';
 
 /**
  * The protocol-only listener (docs/features/fleet.md, "Routes between machines"): a small HTTP server that answers
@@ -14,7 +15,9 @@ import { isFleetProtocolPath } from './wire';
 
 export const PREFERRED_PORTS = [4210, 4211, 4212, 4213, 4214, 4215, 4216, 4217, 4218, 4219];
 const FORWARDED_METHODS = new Set(['GET', 'HEAD', 'POST']);
-const UPSTREAM_REQUEST_MS = 10 * 60_000;
+/** FLUJO may think as long as a fleet call may wait before its answer starts; the caller going away ends it sooner. */
+const UPSTREAM_QUIET_MS = LONGEST_CALL_MS;
+const REQUEST_ARRIVES_MS = 10 * 60_000;
 
 const HOP_BY_HOP = new Set([
   'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection', 'te', 'trailer',
@@ -54,27 +57,51 @@ function headRecord(source: http.IncomingHttpHeaders): Record<string, string> {
   return record;
 }
 
-function plain(response: http.ServerResponse, status: number, message: string): void {
+function plain(response: http.ServerResponse, status: number, message: string, extra: Record<string, string> = {}): void {
   if (response.headersSent) {
     response.destroy();
     return;
   }
   const body = JSON.stringify({ error: message });
-  response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'content-length': Buffer.byteLength(body) });
+  response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'content-length': Buffer.byteLength(body), ...extra });
   response.end(body);
 }
 
-/** `http://<address>:<port>` for every private IPv4 address of an interface that is up. */
+/** FLUJO here refused the connection, so the call never reached it and the caller may send even a change elsewhere. */
+function neverReachedFlujo(error: Error): boolean {
+  return (error as NodeJS.ErrnoException).code === 'ECONNREFUSED';
+}
+
+/**
+ * Switches that only connect this computer with its own virtual machines and containers (Hyper-V's default switch,
+ * WSL, Docker, VirtualBox and VMware host-only networks). Other computers never reach this one there.
+ */
+const INTERNAL_SWITCH = /^vEthernet \((?:Default Switch|WSL\b.*)\)$|^(?:docker\d*|br-[0-9a-f]+|virbr\d+|veth\w*|vboxnet\d+|vmnet\d+)$|VirtualBox Host-Only|VMware Network Adapter/i;
+/** Other Hyper-V switches: an external one carries the computer's real network, so it is kept, after real adapters. */
+const OTHER_SWITCH = /^vEthernet \(/i;
+
+function adapterRank(name: string): number {
+  if (INTERNAL_SWITCH.test(name)) return 2;
+  return OTHER_SWITCH.test(name) ? 1 : 0;
+}
+
+/**
+ * `http://<address>:<port>` for every private IPv4 address of an interface that is up: real adapters first, then
+ * other Hyper-V switches. Switches that reach only this computer's own virtual machines are left out when any other
+ * address exists, so other machines do not spend their address checks on them.
+ */
 export function networkAddresses(port: number, interfaces: ReturnType<typeof os.networkInterfaces> = os.networkInterfaces()): string[] {
-  const addresses: string[] = [];
-  for (const entries of Object.values(interfaces)) {
+  const found: Array<{ address: string; rank: number }> = [];
+  for (const [name, entries] of Object.entries(interfaces)) {
     for (const entry of entries ?? []) {
       const family: unknown = entry.family;
       if ((family !== 'IPv4' && family !== 4) || entry.internal || !isPrivateNetworkHost(entry.address)) continue;
-      addresses.push(`http://${entry.address}:${port}`);
+      found.push({ address: `http://${entry.address}:${port}`, rank: adapterRank(name) });
     }
   }
-  return [...new Set(addresses)].sort();
+  const reachable = found.some(entry => entry.rank < 2) ? found.filter(entry => entry.rank < 2) : found;
+  const ordered = reachable.sort((a, b) => a.rank - b.rank || a.address.localeCompare(b.address));
+  return [...new Set(ordered.map(entry => entry.address))];
 }
 
 export interface ProtocolListenerOptions {
@@ -142,7 +169,7 @@ function forward(request: http.IncomingMessage, response: http.ServerResponse, u
   const upstream = http.request(target, {
     method: request.method,
     headers,
-    timeout: UPSTREAM_REQUEST_MS,
+    timeout: UPSTREAM_QUIET_MS,
   });
   let pullId: string | undefined;
   const stop = () => upstream.destroy();
@@ -176,7 +203,7 @@ function forward(request: http.IncomingMessage, response: http.ServerResponse, u
   });
   upstream.on('error', error => {
     if (pullId) pulls.end(pullId, `FLUJO on this computer did not answer: ${error.message}`);
-    else plain(response, 502, `FLUJO on this computer did not answer: ${error.message}`);
+    else plain(response, 502, `FLUJO on this computer did not answer: ${error.message}`, neverReachedFlujo(error) ? { [UNDELIVERED_MARK]: '1' } : {});
   });
   request.pipe(upstream);
 }
@@ -229,7 +256,7 @@ export async function startProtocolListener(options: ProtocolListenerOptions): P
     }
     forward(request, response, url, origin, pulls, request.headers[PULL_HEADER] === '1');
   });
-  server.requestTimeout = UPSTREAM_REQUEST_MS;
+  server.requestTimeout = REQUEST_ARRIVES_MS;
   server.headersTimeout = 60_000;
   server.keepAliveTimeout = 30_000;
   const sweep = setInterval(() => pulls.sweep(), 15_000);

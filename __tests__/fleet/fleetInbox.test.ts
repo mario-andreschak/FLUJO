@@ -7,7 +7,8 @@ import type { FleetLinkRecord, FleetMachineCard } from '@/shared/types/fleet';
 import { noteOutgoingCall } from '@/backend/services/fleet/activity';
 import { FleetError } from '@/backend/services/fleet/errors';
 import {
-  acceptReplyChunks, hasOpenInbox, inboxWanted, keeperBackoffMs, openInboxStream, sendThroughInbox,
+  acceptReplyChunks, hasOpenInbox, inboxPathFor, inboxRequestEncrypted, inboxWanted, keeperBackoffMs, keeperOrder, openInboxStream,
+  sendThroughInbox, wasNeverDelivered,
 } from '@/backend/services/fleet/inbox';
 import type { FleetSignatureHeaders } from '@/backend/services/fleet/signing';
 import type { FleetRpcEnvelope } from '@/backend/services/fleet/wire';
@@ -116,6 +117,63 @@ describe('holding an inbox', () => {
   });
 });
 
+describe('keys and logins on an open line', () => {
+  const SECRET_PEER = 'm_' + 'f'.repeat(26);
+
+  it('go only down a line the other machine opened over an encrypted route', async () => {
+    const plain = new AbortController();
+    holder.run(() => openInboxStream(SECRET_PEER, plain.signal, { encrypted: false }));
+    expect(holder.run(() => hasOpenInbox(SECRET_PEER))).toBe(true);
+    expect(holder.run(() => hasOpenInbox(SECRET_PEER, { encrypted: true }))).toBe(false);
+    const refused = await holder.run(() => sendThroughInbox(SECRET_PEER, envelope().envelope, { timeoutMs: 1000, need: { encrypted: true } }))
+      .catch((caught: unknown) => caught);
+    expect((refused as FleetError).problem).toMatchObject({ code: 'PEER_UNREACHABLE', message: expect.stringContaining('not encrypted') });
+    expect(wasNeverDelivered(refused)).toBe(true);
+
+    const safe = new AbortController();
+    const stream = holder.run(() => openInboxStream(SECRET_PEER, safe.signal, { encrypted: true }));
+    expect(holder.run(() => hasOpenInbox(SECRET_PEER, { encrypted: true }))).toBe(true);
+    const { envelope: call, id } = envelope();
+    const answer = holder.run(() => sendThroughInbox(SECRET_PEER, call, { timeoutMs: 2000, need: { encrypted: true } }));
+    const [frame] = await readFrames(stream.body!, 1);
+    expect(JSON.parse(frame)).toEqual(call);
+    holder.run(() => acceptReplyChunks(SECRET_PEER, [{ id, seq: 0, status: 200, done: true }]));
+    expect((await answer).status).toBe(200);
+    plain.abort();
+    safe.abort();
+  });
+
+  it('a call the line never took is marked so another route may still carry a change', async () => {
+    const unknown = 'm_' + 'g'.repeat(26);
+    const error = await holder.run(() => sendThroughInbox(unknown, envelope().envelope, { timeoutMs: 1000 })).catch((caught: unknown) => caught);
+    expect(wasNeverDelivered(error)).toBe(true);
+    const stop = new AbortController();
+    holder.run(() => openInboxStream(SECRET_PEER, stop.signal, { encrypted: true }));
+    const timedOut = await holder.run(() => sendThroughInbox(SECRET_PEER, envelope().envelope, { timeoutMs: 50 })).catch((caught: unknown) => caught);
+    expect((timedOut as FleetError).problem.code).toBe('PEER_TIMEOUT');
+    expect(wasNeverDelivered(timedOut)).toBe(false);
+    stop.abort();
+  });
+
+  it('the keeper says in its signed path whether it reached the holder over an encrypted route', () => {
+    expect(inboxPathFor('https://cloud.example.test')).toBe('/api/fleet/protocol/inbox?encrypted=1');
+    expect(inboxPathFor('http://127.0.0.1:4200')).toBe('/api/fleet/protocol/inbox?encrypted=1');
+    expect(inboxPathFor('http://192.168.1.20:4210')).toBe('/api/fleet/protocol/inbox');
+    expect(inboxRequestEncrypted(new URL('https://h.test/api/fleet/protocol/inbox?encrypted=1'))).toBe(true);
+    expect(inboxRequestEncrypted(new URL('https://h.test/api/fleet/protocol/inbox'))).toBe(false);
+  });
+
+  it('the keeper tries encrypted addresses first and one that just failed last', () => {
+    const lan = 'http://192.168.1.20:4210';
+    const tunnel = 'https://home.trycloudflare.com';
+    const tailnet = 'https://desk.tailnet.ts.net';
+    const now = Date.now();
+    expect(keeperOrder([lan, tunnel, tailnet], new Map(), now)).toEqual([tunnel, tailnet, lan]);
+    expect(keeperOrder([lan, tunnel, tailnet], new Map([[tunnel, { failures: 1, until: now + 1000 }]]), now)).toEqual([tailnet, lan, tunnel]);
+    expect(keeperOrder([lan, tunnel], new Map([[tunnel, { failures: 1, until: now - 1 }]]), now)).toEqual([tunnel, lan]);
+  });
+});
+
 describe('keeping an inbox', () => {
   const me: FleetMachineCard = {
     protocol: 1, machineId: 'm_' + 'e'.repeat(26), publicKey: 'x', name: 'desktop', kind: 'desktop', flujoVersion: '1', platform: 'win32-x64',
@@ -150,6 +208,17 @@ describe('keeping an inbox', () => {
     holder.run(() => noteOutgoingCall(PEER));
     expect(holder.run(() => inboxWanted(sleepy, me))).toBe(true);
     expect(holder.run(() => inboxWanted(sleepy, me, Date.now() + 11 * 60_000))).toBe(false);
+  });
+
+  it('keeps a machine whose card says it sleeps when idle only while it was used, also when another machine manages it', () => {
+    const CLOUD = 'm_' + 'h'.repeat(26);
+    const cloud = peer({ machineId: CLOUD, card: { ...me, machineId: CLOUD, addresses: ['https://cloud.example.test'], power: { mode: 'sleep-when-idle', idleMinutes: 5 } } });
+    expect(holder.run(() => inboxWanted(cloud, me))).toBe(false);
+    holder.run(() => noteOutgoingCall(CLOUD));
+    expect(holder.run(() => inboxWanted(cloud, me))).toBe(true);
+    expect(holder.run(() => inboxWanted(cloud, me, Date.now() + 6 * 60_000))).toBe(false);
+    const alwaysOn = peer({ machineId: CLOUD, card: { ...me, machineId: CLOUD, addresses: ['https://cloud.example.test'], power: { mode: 'always-on', idleMinutes: 5 } } });
+    expect(holder.run(() => inboxWanted(alwaysOn, me, Date.now() + 6 * 60_000))).toBe(true);
   });
 
   it('waits longer after each failure, at most two minutes', () => {

@@ -196,11 +196,32 @@ describe('copyToMachine', () => {
         : { item: item.item, ok: true, name: item.name }) } satisfies FleetCopyResult;
     });
     const result = await copyToMachine(MACHINE, { items: [{ kind: 'flow', id: 'writer' }, { kind: 'persona', id: 'p' }], withSecrets: false });
-    expect(jest.mocked(fleetJson)).toHaveBeenCalledWith(MACHINE, '/api/fleet/receive', expect.objectContaining({ method: 'POST' }));
+    expect(jest.mocked(fleetJson)).toHaveBeenCalledWith(MACHINE, '/api/fleet/receive?keys=none', expect.objectContaining({ method: 'POST' }));
     expect(sent().withSecrets).toBe(false);
     expect(result.results).toHaveLength(6);
     expect(result.results.filter(item => !item.ok).map(item => item.item.id).sort()).toEqual(['helper', 'p']);
     expect(result.problem).toMatchObject({ code: 'COPY_PARTIAL', message: '2 of 6 items could not be copied.' });
+  });
+
+  it('counts a user name and password inside an address as a login, so such a copy never takes the home network', async () => {
+    store.models.push({ id: 'ollama', name: 'llama', displayName: 'Ollama at home', ApiKey: '', baseUrl: 'https://me:pw@ollama.home/v1' });
+    store.servers.push({ name: 'notes', transport: 'streamable', serverUrl: 'https://me:pw@notes.home/mcp' });
+    const pick = [{ kind: 'model' as const, id: 'ollama' }, { kind: 'mcp-server' as const, id: 'notes' }];
+    const kept = await gatherCopy({ items: pick, withSecrets: true });
+    const keptModel = kept.items.find(item => item.item.id === 'ollama')!;
+    const keptServer = kept.items.find(item => item.item.id === 'notes')!;
+    expect([keptModel.carriesSecrets, keptServer.carriesSecrets]).toEqual([true, true]);
+    expect((keptModel.data as { baseUrl: string }).baseUrl).toBe('https://me:pw@ollama.home/v1');
+    expect((keptServer.data as { serverUrl: string }).serverUrl).toBe('https://me:pw@notes.home/mcp');
+    const left = await gatherCopy({ items: pick, withSecrets: false });
+    const leftModel = left.items.find(item => item.item.id === 'ollama')!;
+    const leftServer = left.items.find(item => item.item.id === 'notes')!;
+    expect((leftModel.data as { baseUrl: string }).baseUrl).toBe('https://ollama.home/v1');
+    expect((leftServer.data as { serverUrl: string }).serverUrl).toBe('https://notes.home/mcp');
+    expect(leftServer.leftOut).toContain('User name and password inside the address');
+    jest.mocked(fleetJson).mockResolvedValue({ results: [] });
+    await copyToMachine(MACHINE, { items: [{ kind: 'model', id: 'ollama' }], withSecrets: true });
+    expect(jest.mocked(fleetJson)).toHaveBeenCalledWith(MACHINE, '/api/fleet/receive', expect.objectContaining({ method: 'POST' }));
   });
 
   it('marks every item failed with the other side\'s own words when the call fails', async () => {
@@ -216,6 +237,7 @@ describe('copyToMachine', () => {
       results: (JSON.parse(init!.body as string) as FleetReceiveRequest).items.map(item => ({ item: item.item, ok: true })),
     }));
     await copyToMachine(MACHINE, { items: [{ kind: 'login', id: 'codex' }], withSecrets: true });
+    expect(jest.mocked(fleetJson)).toHaveBeenCalledWith(MACHINE, '/api/fleet/receive', expect.objectContaining({ method: 'POST' }));
     expect(sent().items[0]).toMatchObject({ item: { kind: 'login', id: 'codex' }, carriesSecrets: true, data: { login: 'codex' } });
     expect(noteLoginCopied).toHaveBeenCalledWith(MACHINE, login);
   });

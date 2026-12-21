@@ -10,6 +10,10 @@ jest.mock('@/utils/paths', () => ({
   ...jest.requireActual('@/utils/paths'),
   getDataDir: () => jest.requireActual('./fleetMachines').currentDataDir(),
 }));
+jest.mock('@/backend/services/fleet/patientFetch', () => ({
+  ...jest.requireActual('@/backend/services/fleet/patientFetch'),
+  patientFetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args),
+}));
 
 const mockStores = new Map<string, { models: Array<Record<string, unknown>> }>();
 function mockStore(): { models: Array<Record<string, unknown>> } {

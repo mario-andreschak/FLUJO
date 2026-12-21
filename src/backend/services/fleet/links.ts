@@ -34,6 +34,23 @@ function checkScopes(scopes: unknown, what: string): FleetScope[] {
   return [...new Set(scopes as FleetScope[])];
 }
 
+/** The name this machine gives a linked machine: the one the person gave it here, else its own. */
+export function linkName(link: Pick<FleetLinkRecord, 'localName' | 'card' | 'machineId'>): string {
+  return link.localName || link.card.name || link.machineId;
+}
+
+/**
+ * Why an invite without an address cannot be used, and the real next step: the machine that made it turns on a way
+ * to be reached and makes a new invite. Between two home computers that is the home-network setting.
+ */
+function noAddressProblem(): FleetError {
+  return FleetError.of('PEER_UNREACHABLE', 'The invite carries no address this machine can call.', {
+    detail: 'The machine that made the invite had no way to be reached turned on when it made it.',
+    action: 'On the machine that made the invite, open Fleet and turn on "Let FLUJOs on my network reach this one" '
+      + '(or Tailscale on both machines, in the same tailnet, or a Cloudflare tunnel there), then make a new invite and paste that one here.',
+  });
+}
+
 /** Active links (removed ones are left out unless asked for). */
 export async function listLinks(options: { includeRevoked?: boolean } = {}): Promise<FleetLinkRecord[]> {
   const links = await readAllLinks();
@@ -87,11 +104,7 @@ export async function previewInvite(text: string): Promise<FleetLinkPreview> {
   if (invite.machineId === me.card.machineId) {
     throw FleetError.of('SELF_LINK', 'This invite was created on this FLUJO.', { action: 'Paste it into Fleet on the other machine instead.' });
   }
-  if (!invite.address) {
-    throw FleetError.of('PEER_UNREACHABLE', 'The invite carries no address this machine can call.', {
-      action: 'Link it anyway and compare the words afterwards, or create the invite on the machine that has a public address.',
-    });
-  }
+  if (!invite.address) throw noAddressProblem();
   let response: Response;
   try {
     response = await (shared().fetcher ?? fetch)(`${invite.address}${CARD_PATH}`, { signal: AbortSignal.timeout(PREVIEW_TIMEOUT_MS), cache: 'no-store' });
@@ -134,11 +147,7 @@ export async function linkWithInvite(request: FleetLinkRequest & { managed?: Fle
     throw FleetError.of('SELF_LINK', 'This invite was created on this FLUJO.', { action: 'Paste it into Fleet on the other machine instead.' });
   }
   const address = invite.address ?? request.managed?.url;
-  if (!address) {
-    throw FleetError.of('PEER_UNREACHABLE', 'The invite carries no address this machine can call.', {
-      action: 'Create the invite on the machine that has a public address (a cloud FLUJO) and paste it here, or paste this machine\'s invite there.',
-    });
-  }
+  if (!address) throw noAddressProblem();
   const granted = request.scopes === undefined ? [...OWN_DEVICE_SCOPES] : checkScopes(request.scopes, 'Scopes');
   const cardJson = canonicalJson(me.card);
   const pair: FleetPairRequest = {
@@ -199,7 +208,7 @@ export async function linkWithInvite(request: FleetLinkRequest & { managed?: Fle
     ...(request.managed ? { managed: request.managed } : {}),
     ...(request.name?.trim() ? { localName: request.name.trim().slice(0, 64) } : {}),
   });
-  recordFleetEvent({ kind: 'machine.linked', machineId: link.machineId, text: `Linked with ${link.localName ?? link.card.name}` });
+  recordFleetEvent({ kind: 'machine.linked', machineId: link.machineId, text: `Linked with ${linkName(link)}` });
   return link;
 }
 
@@ -230,7 +239,7 @@ export async function acceptPairRequest(value: unknown): Promise<FleetPairRespon
   const link = await storeLink({ machineId: card.machineId, card, scopesGranted: granted, scopesHeld: held, lastSeenAt: new Date().toISOString() });
   recordFleetEvent({
     kind: 'machine.linked', machineId: link.machineId,
-    text: accepted.kind === 'join' ? `Linked with ${card.name}, which created this machine` : `Linked with ${card.name}`,
+    text: accepted.kind === 'join' ? `Linked with ${linkName(link)}, which created this machine` : `Linked with ${linkName(link)}`,
   });
   return { card: me.card, cardSignature: me.signature, scopesGranted: granted, proof: pairProof(accepted.code, canonicalJson(me.card), card.machineId) };
 }
@@ -289,7 +298,7 @@ export async function unlink(machineId: string): Promise<{ peerTold: boolean; pr
   await revoke(machineId);
   recordFleetEvent({
     kind: 'machine.unlinked', machineId,
-    text: peerTold ? `Removed the link with ${link.localName ?? link.card.name}` : `Removed the link with ${link.localName ?? link.card.name}; it did not hear about it`,
+    text: peerTold ? `Removed the link with ${linkName(link)}` : `Removed the link with ${linkName(link)}; it did not hear about it`,
     ...(problem ? { problem } : {}),
   });
   return { peerTold, ...(problem ? { problem } : {}) };
@@ -298,5 +307,5 @@ export async function unlink(machineId: string): Promise<{ peerTold: boolean; pr
 /** The other machine removed the link: remove it here too. */
 export async function acceptUnlinkNotice(link: FleetLinkRecord): Promise<void> {
   const removed = await revoke(link.machineId);
-  if (removed) recordFleetEvent({ kind: 'machine.unlinked', machineId: link.machineId, text: `${link.localName ?? link.card.name} removed the link` });
+  if (removed) recordFleetEvent({ kind: 'machine.unlinked', machineId: link.machineId, text: `${linkName(link)} removed the link` });
 }

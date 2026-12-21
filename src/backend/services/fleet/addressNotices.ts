@@ -1,17 +1,17 @@
 import { randomBytes } from 'node:crypto';
 import type {
-  FleetLinkRecord, FleetProblem, FleetReachCardAnswer, FleetReachCardNoticeResult, FleetScope, SignedFleetMachineCard,
+  FleetCardPower, FleetLinkRecord, FleetMachineCard, FleetProblem, FleetReachCardAnswer, FleetReachCardNoticeResult, FleetScope,
 } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
 import { fleetAddressKind } from './addressKinds';
-import { setAdvertisedAddresses } from './advertised';
+import { samePower, setAdvertisedAddresses, setAdvertisedPower } from './advertised';
 import { checkChallengeAnswer } from './challenge';
 import { FleetError, problemFrom } from './errors';
 import { recordFleetEvent } from './events';
 import { fleetAddress, getThisMachine, isValidCard } from './identity';
 import { linkAddresses } from './inbox';
 import type { FleetPrincipal } from './internalAuth';
-import { getLink, listLinks, updateLink } from './links';
+import { getLink, linkName, listLinks, updateLink } from './links';
 import { changeReach, readReach } from './reachStore';
 import { forgetRoutes } from './routes';
 import { installState } from './store';
@@ -26,6 +26,8 @@ const log = createLogger('backend/services/fleet/addressNotices');
  * call, so it reaches them by any route that works. A machine that is away gets it when it can be reached again.
  * A cloud machine cannot see its own provider address (a Modal sandbox gets a new one on every start), so the
  * machine that manages it tells it with `POST /api/fleet/reach/address`, and it checks the address reaches itself.
+ * The same call tells it when it sleeps when idle; it says so on its card, so every linked machine keeps its open
+ * line there only while it uses it.
  */
 
 export const REACH_CARD_PATH = '/api/fleet/reach/card';
@@ -58,8 +60,10 @@ export function setNoticeTransportForTests(fetcher: typeof fetch | undefined): v
   shared().fetcher = fetcher;
 }
 
-const addressesKey = (card: SignedFleetMachineCard['card']): string => card.addresses.join(' ');
-const nameOf = (link: FleetLinkRecord): string => link.localName || link.card.name || link.machineId;
+const powerKey = (power: FleetCardPower | undefined): string => (power ? `${power.mode}/${power.idleMinutes}` : '');
+
+/** What linked machines must hear about when it changes: the addresses, and how the machine sleeps. */
+const noticeKey = (card: FleetMachineCard): string => [card.addresses.join(' '), ...(card.power ? [`power=${powerKey(card.power)}`] : [])].join(' ');
 
 function backoff(failures: number): number {
   return NOTICE_BACKOFF_MS[Math.min(NOTICE_BACKOFF_MS.length - 1, Math.max(0, failures - 1))];
@@ -96,12 +100,14 @@ function failed(key: string, error: unknown, now: number): boolean {
 async function sweep(now: number): Promise<void> {
   const links = await listLinks();
   const signed = await getThisMachine();
-  const key = addressesKey(signed.card);
+  const key = noticeKey(signed.card);
   const file = await readReach();
   const delivered = file.delivered ?? {};
   const toldMachines = file.toldMachines ?? {};
+  const toldPowers = file.toldPowers ?? {};
   const done: Record<string, string> = {};
   const told: Record<string, string> = {};
+  const toldPower: Record<string, string> = {};
   const active = new Set(links.map(link => link.machineId));
   for (const id of shared().pending.keys()) if (!active.has(id.slice(id.indexOf(':') + 1))) shared().pending.delete(id);
   await Promise.all(links.map(async link => {
@@ -113,6 +119,17 @@ async function sweep(now: number): Promise<void> {
         shared().pending.delete(cardKey);
       } catch (error) {
         if (failed(cardKey, error, now)) done[link.machineId] = key;
+      }
+    }
+    const managedPower = link.managed ? powerKey({ mode: link.managed.power, idleMinutes: link.managed.idleMinutes }) : '';
+    const powerNotice = `power:${link.machineId}`;
+    if (link.managed && toldPowers[link.machineId] !== managedPower && due(powerNotice, now)) {
+      try {
+        await noticeOnce(link, REACH_ADDRESS_PATH, { power: { mode: link.managed.power, idleMinutes: link.managed.idleMinutes } });
+        toldPower[link.machineId] = managedPower;
+        shared().pending.delete(powerNotice);
+      } catch (error) {
+        if (failed(powerNotice, error, now)) toldPower[link.machineId] = managedPower;
       }
     }
     const managedUrl = link.managed?.url ? fleetAddress(link.managed.url) : null;
@@ -129,11 +146,17 @@ async function sweep(now: number): Promise<void> {
     }
   }));
   const stale = (record: Record<string, string> | undefined) => Object.keys(record ?? {}).some(id => !active.has(id));
-  if (Object.keys(done).length > 0 || Object.keys(told).length > 0 || stale(file.delivered) || stale(file.toldMachines)) {
+  const added = [done, told, toldPower].some(record => Object.keys(record).length > 0);
+  if (added || stale(file.delivered) || stale(file.toldMachines) || stale(file.toldPowers)) {
     await changeReach(current => {
-      const keep = (record: Record<string, string> | undefined, added: Record<string, string>) =>
-        Object.fromEntries(Object.entries({ ...record, ...added }).filter(([id]) => active.has(id)));
-      return { file: { ...current, delivered: keep(current.delivered, done), toldMachines: keep(current.toldMachines, told) }, result: undefined };
+      const keep = (record: Record<string, string> | undefined, more: Record<string, string>) =>
+        Object.fromEntries(Object.entries({ ...record, ...more }).filter(([id]) => active.has(id)));
+      return {
+        file: {
+          ...current, delivered: keep(current.delivered, done), toldMachines: keep(current.toldMachines, told), toldPowers: keep(current.toldPowers, toldPower),
+        },
+        result: undefined,
+      };
     });
   }
 }
@@ -158,7 +181,7 @@ export function sendAddressNotices(): Promise<void> {
 /** How many linked machines have not heard about this machine's newest addresses yet, and the last problem telling them. */
 export async function noticeBacklog(): Promise<{ pending: number; problem?: FleetProblem }> {
   const [links, signed, file] = await Promise.all([listLinks(), getThisMachine(), readReach()]);
-  const key = addressesKey(signed.card);
+  const key = noticeKey(signed.card);
   const pending = links.filter(link => (file.delivered ?? {})[link.machineId] !== key).length;
   const last = [...shared().pending.values()].filter(entry => entry.problem).sort((a, b) => b.nextAt - a.nextAt)[0];
   return { pending, ...(last?.problem ? { problem: last.problem } : {}) };
@@ -192,7 +215,8 @@ export async function acceptPeerCard(principal: FleetPrincipal | null, body: Rec
     throw FleetError.of('SIGNATURE_REJECTED', 'This card has another key than the linked machine.', { action: 'Link the two machines again from Fleet.' });
   }
   const sameAddresses = card.addresses.length === link.card.addresses.length && card.addresses.every((address, index) => address === link.card.addresses[index]);
-  if (sameAddresses && card.name === link.card.name && card.flujoVersion === link.card.flujoVersion) return { updated: false };
+  const sameFacts = card.name === link.card.name && card.flujoVersion === link.card.flujoVersion && samePower(card.power, link.card.power);
+  if (sameAddresses && sameFacts) return { updated: false };
   const updated = await updateLink(peer.peerId, current => ({
     ...current,
     card,
@@ -202,7 +226,7 @@ export async function acceptPeerCard(principal: FleetPrincipal | null, body: Rec
   if (!sameAddresses) {
     recordFleetEvent({
       kind: 'machine.state', machineId: peer.peerId,
-      text: card.addresses.length > 0 ? `${nameOf(updated)} can now be reached at ${card.addresses.join(', ')}` : `${nameOf(updated)} has no address of its own now`,
+      text: card.addresses.length > 0 ? `${linkName(updated)} can now be reached at ${card.addresses.join(', ')}` : `${linkName(updated)} has no address of its own now`,
     });
   }
   return { updated: true };
@@ -260,9 +284,47 @@ export async function acceptToldAddress(principal: FleetPrincipal | null, body: 
   return { address };
 }
 
+function cardPower(value: unknown): FleetCardPower {
+  const power = value as Partial<FleetCardPower> | null;
+  const minutes = power?.idleMinutes;
+  if (!power || (power.mode !== 'always-on' && power.mode !== 'sleep-when-idle') || !Number.isSafeInteger(minutes) || (minutes as number) < 1) {
+    throw FleetError.of('INVALID_REQUEST', 'Send the power mode ("always-on" or "sleep-when-idle") and the idle minutes (1 or more).');
+  }
+  return { mode: power.mode, idleMinutes: minutes as number };
+}
+
+/**
+ * The machine that manages this one says how it set it to run. A machine that sleeps when idle says so on its card,
+ * so the other linked machines keep their open line on it only while they use it.
+ */
+export async function acceptToldPower(principal: FleetPrincipal | null, body: Record<string, unknown>): Promise<{ power: FleetCardPower }> {
+  const peer = needPeer(principal, 'operate');
+  const power = cardPower(body.power);
+  await changeReach(file => ({ file: { ...file, toldPower: { ...power, by: peer.peerId, at: new Date().toISOString() } }, result: undefined }));
+  setAdvertisedPower(power);
+  return { power };
+}
+
+/** `POST /api/fleet/reach/address {address?, power?}`: what the machine that manages this one tells it. */
+export async function acceptManagerNotice(principal: FleetPrincipal | null, body: Record<string, unknown>): Promise<{ address?: string; power?: FleetCardPower }> {
+  if (body.address === undefined && body.power === undefined) {
+    throw FleetError.of('INVALID_REQUEST', 'Send the provider address ("address"), the power mode ("power"), or both.');
+  }
+  return {
+    ...(body.address !== undefined ? await acceptToldAddress(principal, body) : {}),
+    ...(body.power !== undefined ? await acceptToldPower(principal, body) : {}),
+  };
+}
+
+/** Says on the card how the machine that manages this one set it to run, while that machine is still linked. */
+async function publishPower(told: { by: string } & FleetCardPower | undefined): Promise<void> {
+  setAdvertisedPower(told && await getLink(told.by) ? told : undefined);
+}
+
 /** Offers the told addresses that still reach this machine (also after a restart) and drops the ones that stopped. */
 export async function checkToldAddresses(): Promise<void> {
   const file = await readReach();
+  await publishPower(file.toldPower);
   const { toldFailures: failures, toldVerified: verified } = shared();
   const gone: string[] = [];
   await Promise.all(Object.entries(file.told ?? {}).map(async ([teller, entry]) => {

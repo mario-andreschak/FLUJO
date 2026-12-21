@@ -1,4 +1,4 @@
-import type { FleetCloudflareMode, FleetReachPatch, FleetReachSettingsView } from '@/shared/types/fleet';
+import type { FleetCardPower, FleetCloudflareMode, FleetReachPatch, FleetReachSettingsView } from '@/shared/types/fleet';
 import { FleetError } from './errors';
 import { openFleetSecret, sealFleetSecret } from './sealing';
 import { inFleetQueue, readFleetFile, writeFleetFile } from './store';
@@ -32,6 +32,10 @@ export interface ReachFile {
   delivered?: Record<string, string>;
   /** Per managed machine: the provider address this machine last told it about. */
   toldMachines?: Record<string, string>;
+  /** How the machine that manages this one set it to run, and which machine said so. */
+  toldPower?: FleetCardPower & { by: string; at: string };
+  /** Per managed machine: the power mode this machine last told it about. */
+  toldPowers?: Record<string, string>;
 }
 
 export const DEFAULT_REACH: ReachFile = { version: 1, network: false, tailscale: false, cloudflare: { enabled: false, mode: 'quick' } };

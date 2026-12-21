@@ -1,15 +1,16 @@
-import { FLEET_HEADERS, type FleetRpcReplyChunk } from '@/shared/types/fleet';
+import { FLEET_HEADERS, type FleetRpcReplyChunk, type FleetRpcRequest } from '@/shared/types/fleet';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { noteIncomingCall } from './activity';
-import { noteLinkSeen } from './client';
+import { noteLinkSeen, passOn } from './client';
 import { runFleetRpc } from './dispatch';
+import { earlyAnswer, wantsEarlyAnswer } from './earlyAnswer';
 import { FleetError } from './errors';
 import { challengedCard } from './challenge';
 import { thisMachineId } from './identity';
-import { acceptReplyChunks, hasOpenInbox, openInboxStream, sendThroughInbox } from './inbox';
+import { acceptReplyChunks, inboxRequestEncrypted, openInboxStream, wasNeverDelivered } from './inbox';
 import { acceptPairRequest, acceptUnlinkNotice } from './links';
 import { verifyFleetRequest, type FleetSignatureHeaders } from './signing';
-import { fleetProblemResponse, isFleetProblem, parseRpcRequest } from './wire';
+import { fleetProblemResponse, isFleetProblem, parseRpcRequest, UNDELIVERED_MARK } from './wire';
 
 /**
  * The peer protocol behind `/api/fleet/protocol/*` (docs/features/fleet.md). These routes skip the exposure-mode
@@ -18,9 +19,14 @@ import { fleetProblemResponse, isFleetProblem, parseRpcRequest } from './wire';
  */
 
 const NO_STORE = { 'cache-control': 'no-store' };
-/** A relayed call waits this long at most for the final machine to start answering; the caller's own bound is shorter. */
-const RELAY_FIRST_BYTE_MS = 5 * 60_000;
 const MAX_PAIR_BYTES = 64 * 1024;
+
+/** A refusal the caller may answer by trying another route, also with a change, when the call never left here. */
+function refusal(error: unknown): Response {
+  const answer = fleetProblemResponse(error);
+  if (wasNeverDelivered(error)) answer.headers.set(UNDELIVERED_MARK, '1');
+  return answer;
+}
 
 function pathOf(request: Request): string {
   const url = new URL(request.url);
@@ -64,6 +70,16 @@ export async function handlePair(request: Request): Promise<Response> {
   }
 }
 
+/**
+ * Runs `work` for the caller: as an early answer (earlyAnswer.ts) when it asked for one, which starts at once so no
+ * proxy on the way gives up on a long call, else answering when the work does.
+ */
+function answer(request: Request, rpc: FleetRpcRequest, work: (signal: AbortSignal) => Promise<Response>): Promise<Response> {
+  if (!wantsEarlyAnswer(request)) return work(request.signal);
+  const stop = new AbortController();
+  return Promise.resolve(earlyAnswer(rpc.id, work(AbortSignal.any([request.signal, stop.signal])), () => stop.abort()));
+}
+
 /** `POST /api/fleet/protocol/rpc`: a signed call from a linked machine, run here, or passed on to a third machine. */
 export async function handleRpc(request: Request): Promise<Response> {
   try {
@@ -73,18 +89,13 @@ export async function handleRpc(request: Request): Promise<Response> {
     const me = await thisMachineId();
     if (verified.to !== me) {
       if (rpc.relayTo !== verified.to) throw FleetError.of('INVALID_REQUEST', 'This call was meant for another machine.');
-      if (!hasOpenInbox(verified.to)) {
-        throw FleetError.of('PEER_UNREACHABLE', 'This machine has no open line to the machine the call is for.', { detail: verified.to });
-      }
-      return await sendThroughInbox(verified.to, { headers: signatureHeaders(request), body: text }, {
-        timeoutMs: RELAY_FIRST_BYTE_MS, signal: request.signal,
-      });
+      return await answer(request, rpc, signal => passOn(verified.to, { headers: signatureHeaders(request), body: text }, rpc, signal));
     }
     if (rpc.relayTo && rpc.relayTo !== me) throw FleetError.of('INVALID_REQUEST', 'This call names another machine to pass it to.');
     if (!rpc.background) noteIncomingCall(verified.from);
-    return await runFleetRpc(rpc, verified.link, request.signal, { onUnlinkNotice: acceptUnlinkNotice });
+    return await answer(request, rpc, signal => runFleetRpc(rpc, verified.link, signal, { onUnlinkNotice: acceptUnlinkNotice }));
   } catch (error) {
-    return fleetProblemResponse(error);
+    return refusal(error);
   }
 }
 
@@ -93,7 +104,7 @@ export async function handleInbox(request: Request): Promise<Response> {
   try {
     const verified = await verifyFleetRequest({ method: request.method, path: pathOf(request), headers: request.headers });
     noteLinkSeen(verified.link, 'reverse');
-    return openInboxStream(verified.from, request.signal);
+    return openInboxStream(verified.from, request.signal, { encrypted: inboxRequestEncrypted(new URL(request.url)) });
   } catch (error) {
     return fleetProblemResponse(error);
   }
@@ -108,7 +119,8 @@ function validChunk(value: unknown): value is FleetRpcReplyChunk {
       && Object.values(chunk.headers).every(item => typeof item === 'string')))
     && (chunk.data === undefined || typeof chunk.data === 'string')
     && (chunk.done === undefined || typeof chunk.done === 'boolean')
-    && (chunk.problem === undefined || isFleetProblem(chunk.problem));
+    && (chunk.problem === undefined || isFleetProblem(chunk.problem))
+    && (chunk.undelivered === undefined || typeof chunk.undelivered === 'boolean');
 }
 
 /** `POST /api/fleet/protocol/reply`: pieces of answers to calls this machine sent through an inbox. */
