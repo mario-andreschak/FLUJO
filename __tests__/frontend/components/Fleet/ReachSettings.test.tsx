@@ -3,13 +3,13 @@
  * state of each part and the addresses linked machines use.
  */
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import ReachSettings from '@/frontend/components/Fleet/ReachSettings';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { translate, type Translator } from '@/frontend/i18n/core';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
-import type { FleetReachPatch, FleetReachView } from '@/shared/types/fleet';
+import type { FleetProblem, FleetReachPatch, FleetReachView } from '@/shared/types/fleet';
 
 const t: Translator = (key, values) => translate('en', key, values);
 const realFetch = global.fetch;
@@ -27,11 +27,27 @@ function baseView(): FleetReachView {
 
 let view: FleetReachView;
 const patches: Array<{ body: FleetReachPatch; owner: boolean }> = [];
+let reads = 0;
+let refuseSave: FleetProblem | null = null;
+let holdReads = false;
+const held: Array<() => void> = [];
 
 beforeEach(() => {
   view = baseView();
   patches.length = 0;
+  reads = 0;
+  refuseSave = null;
+  holdReads = false;
+  held.length = 0;
   global.fetch = jest.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method !== 'PATCH') {
+      reads += 1;
+      if (holdReads) await new Promise<void>((resolve) => { held.push(resolve); });
+    }
+    if (init?.method === 'PATCH' && refuseSave) {
+      const refusal = JSON.stringify({ error: refuseSave.message, problem: refuseSave });
+      return { ok: false, status: 400, text: async () => refusal, json: async () => JSON.parse(refusal) } as Response;
+    }
     if (init?.method === 'PATCH') {
       const body = JSON.parse(String(init.body)) as FleetReachPatch;
       const headers = init.headers as Record<string, string>;
@@ -52,7 +68,13 @@ beforeEach(() => {
 
 afterEach(() => {
   global.fetch = realFetch;
+  jest.useRealTimers();
+  Reflect.deleteProperty(document, 'visibilityState');
 });
+
+function hideTab() {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+}
 
 function show() {
   return render(
@@ -81,6 +103,38 @@ describe('ReachSettings', () => {
     await waitFor(() => expect(patches).toEqual([{ body: { network: true }, owner: true }]));
     expect(await screen.findByText('http://192.168.1.20:4210')).toBeInTheDocument();
     expect(screen.getByText(t('fleet.reach.network.help'))).toBeInTheDocument();
+  });
+
+  it('keeps a refused save on screen while the settings are read again', async () => {
+    jest.useFakeTimers();
+    view = { ...baseView(), settings: { ...baseView().settings, cloudflare: { enabled: true, mode: 'named', tokenSaved: true } } };
+    refuseSave = { code: 'INVALID_REQUEST', message: 'The public host name is a name like flujo.example.com.', at: new Date().toISOString() };
+    show();
+    fireEvent.change(await screen.findByLabelText(t('fleet.reach.cloudflare.hostname')), { target: { value: 'my tunnel' } });
+    fireEvent.click(screen.getByRole('button', { name: t('fleet.reach.save') }));
+    expect(await screen.findByText(t('fleet.reach.notSaved'))).toBeInTheDocument();
+    const before = reads;
+    await act(async () => { jest.advanceTimersByTime(11_000); });
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+    expect(screen.getByText(t('fleet.reach.notSaved'))).toBeInTheDocument();
+    expect(screen.getByText(refuseSave.message)).toBeInTheDocument();
+  });
+
+  it('reads again only while the tab is shown, and never twice at once', async () => {
+    jest.useFakeTimers();
+    show();
+    expect(await screen.findByText('https://calm-river.trycloudflare.com')).toBeInTheDocument();
+    hideTab();
+    const hidden = reads;
+    await act(async () => { jest.advanceTimersByTime(30_000); });
+    expect(reads).toBe(hidden);
+    Reflect.deleteProperty(document, 'visibilityState');
+    holdReads = true;
+    await act(async () => { jest.advanceTimersByTime(30_000); });
+    expect(reads).toBe(hidden + 1);
+    await act(async () => { held.splice(0).forEach((resolve) => resolve()); });
+    await act(async () => { jest.advanceTimersByTime(5_100); });
+    expect(reads).toBe(hidden + 2);
   });
 
   it('asks for the host name and token of a named tunnel and sends the token only once', async () => {
