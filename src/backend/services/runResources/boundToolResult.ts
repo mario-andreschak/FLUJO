@@ -2,7 +2,7 @@ import { createLogger } from '@/utils/logger';
 import type { RunResourceSettings } from '@/shared/types/runResources';
 import { resolveToolResultBound, type StepToolResultLimit, type ToolResultBound } from '@/shared/toolResultLimit';
 import { writeRunResource } from './index';
-import { measureToolResult } from './toolResultBound';
+import { measureText, measureToolResult } from './toolResultBound';
 
 /**
  * Tool-boundary result bound (issue #251, settings in #1226).
@@ -36,8 +36,13 @@ export interface BoundToolResultInput {
   server?: string;
   toolName?: string;
   nodeId?: string;
-  /** The already-stringified tool result (JSON of the CallToolResult data). */
+  /**
+   * The already-stringified tool result (JSON of the CallToolResult data).
+   * Measured, previewed and stored as the text the model reads (#1863).
+   */
   content: string;
+  /** Measure, preview and store `content` exactly as given: a response kept as evidence of a tool's effect. */
+  verbatim?: boolean;
   settings: RunResourceSettings;
   /**
    * Context window (tokens) of the model that reads this result. Sizes the
@@ -120,11 +125,13 @@ function buildPreview(
 }
 
 export async function boundToolResult(input: BoundToolResultInput): Promise<BoundToolResultOutcome> {
-  const { conversationId, toolCallId, server, toolName, nodeId, content, settings } = input;
+  const { conversationId, toolCallId, server, toolName, nodeId, settings } = input;
 
   const bound = resolveToolResultBound(settings, input.contextWindow, input.limit);
-  const { over, totalBytes } = measureToolResult(content, bound);
-  if (!over) return { content, spilled: false };
+  const { over, totalBytes, text: content } = input.verbatim
+    ? measureText(input.content, bound)
+    : measureToolResult(input.content, bound);
+  if (!over) return { content: input.content, spilled: false };
 
   // Over a limit: spill the FULL content unconditionally so the model always
   // has a dereferenceable URI for the whole thing. Never throws at the caller.

@@ -130,7 +130,7 @@ export async function createOriginalOwnerAccount(request: Request, input: unknow
       || current.ApiKey !== '') refuse('original_owner_model_binding_changed');
     account.state = 'active'; account.updatedAt = Date.now();
     return { id, modelId: model.id, kind: account.kind, state: account.state };
-  }));
+  }), parsed.modelId);
 }
 export async function enrollOriginalOwnerTask(request: Request, input: unknown) {
   const auth = await administration(request), parsed = EnrollmentInput.parse(input);

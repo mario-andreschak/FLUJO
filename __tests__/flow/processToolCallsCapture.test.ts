@@ -232,7 +232,7 @@ describe('processToolCalls auto-capture', () => {
     expect(result.success).toBe(true);
     if (!result.success) throw result.error;
     expect(writeRunResourceMock).toHaveBeenCalledWith(expect.objectContaining({
-      mimeType: 'text/plain', data: { text: full },
+      mimeType: 'text/plain', data: { text: data.content[0].text },
       producedBy: expect.objectContaining({ source: 'tool-result', payloadRole: 'tool-message', toolCallId: 'call1' }),
     }));
     const content = result.value.toolCallMessages[0].content;
@@ -287,7 +287,7 @@ describe('processToolCalls auto-capture', () => {
     expect(captureToolResultMock).toHaveBeenCalledWith(expect.objectContaining({ result: data, toolCallId: 'call1' }));
     expect(writeRunResourceMock).toHaveBeenCalledTimes(1);
     expect(writeRunResourceMock).toHaveBeenCalledWith(expect.objectContaining({
-      mimeType: 'text/plain', data: { text: full },
+      mimeType: 'text/plain', data: { text: protectedData.content.map(block => block.text).join('\n') },
       producedBy: expect.objectContaining({ source: 'tool-result', payloadRole: 'tool-message', toolCallId: 'call1' }),
     }));
     expect(result.value.toolCallMessages).toHaveLength(1);
@@ -446,8 +446,9 @@ describe('processToolCalls tool-args capture (#168)', () => {
 
 describe('tool result size limit on the FLUJO tool loop (#1226)', () => {
   const bigText = (bytes: number) => ({ isError: false, content: [{ type: 'text', text: 'x'.repeat(bytes) }] });
-  const fullCopies = (data: object) => writeRunResourceMock.mock.calls
-    .filter(([input]) => (input as { data: { text?: string } }).data.text === JSON.stringify(data));
+  // The chat's display copy keeps the saved result; a moved result is stored as the text the model reads (#1863).
+  const fullCopies = (data: { content: Array<{ text: string }> }) => writeRunResourceMock.mock.calls
+    .filter(([input]) => [JSON.stringify(data), data.content[0].text].includes((input as { data: { text?: string } }).data.text ?? ''));
 
   beforeEach(() => {
     writeRunResourceMock.mockImplementation(async (input: { data: { text: string } }) => ({

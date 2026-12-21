@@ -1,6 +1,6 @@
 const assertLocalRequestMock = jest.fn<
   Response | null,
-  [Request, { strictLoopback?: boolean }?]
+  [Request, { strictLoopback?: boolean; ownerGate?: boolean }?]
 >();
 const ensureBackendInitializedMock = jest.fn();
 const schedulerListMock = jest.fn();
@@ -19,7 +19,7 @@ jest.mock('@/utils/encryption/lockGate', () => ({
 }));
 
 jest.mock('@/utils/http/localRequest', () => ({
-  assertLocalRequest: (request: Request, options?: { strictLoopback?: boolean }) =>
+  assertLocalRequest: (request: Request, options?: { strictLoopback?: boolean; ownerGate?: boolean }) =>
     assertLocalRequestMock(request, options),
 }));
 
@@ -109,7 +109,7 @@ describe('Automation Map route', () => {
     const response = await GET(new Request('https://flujo.example.com/api/automation-map'));
 
     expect(response.status).toBe(200);
-    expect(assertLocalRequestMock).toHaveBeenCalledWith(expect.any(Request), { strictLoopback: true });
+    expect(assertLocalRequestMock).toHaveBeenCalledWith(expect.any(Request), { strictLoopback: true, ownerGate: true });
     expect(schedulerListMock).toHaveBeenCalledTimes(1);
     expect(ensureBackendInitializedMock).not.toHaveBeenCalled();
     expect(loadPackagesMock).toHaveBeenCalledTimes(1);

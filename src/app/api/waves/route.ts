@@ -16,6 +16,8 @@ const log = createLogger('app/api/waves/route');
  * GET /api/waves
  * Read-only, deterministic resolution of Planned Executions into Wave chains
  * for the /waves visualization. Never arms, fires or persists anything.
+ * Accepts direct loopback requests and the owner's sign-in gate (`ownerGate`,
+ * see `hasOwnerGateProof`) for the Persona boundary.
  * Response: WavesResponse { paused, generatedAt, waves, orphans }.
  */
 async function GET_handler(request: Request) {
@@ -29,7 +31,7 @@ async function GET_handler(request: Request) {
     // Persona work before ownership has been classified.
     const preflightEntries = await scheduler.list();
     const containsPersonaWork = preflightEntries.some((entry) => Boolean(entry.execution.personaId));
-    const personaControlAllowed = assertLocalRequest(request, { strictLoopback: true }) === null;
+    const personaControlAllowed = assertLocalRequest(request, { strictLoopback: true, ownerGate: true }) === null;
 
     let listEntries = preflightEntries;
     if (personaControlAllowed || !containsPersonaWork) {

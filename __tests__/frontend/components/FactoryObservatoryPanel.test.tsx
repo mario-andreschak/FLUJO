@@ -48,3 +48,15 @@ test('without FACTORY settings shows only the chat teams, live from their own bo
   expect(screen.queryByText('FACTORY swarm')).not.toBeInTheDocument();
   expect(screen.queryByText(/FACTORY is not configured/)).not.toBeInTheDocument();
 });
+
+test('shows clear local-only messages when /api/ultrateam or /api/factory-observatory answers 403', async () => {
+  global.fetch = jest.fn(async (url: string) => {
+    if (url === '/api/ultrateam') return { ok: false, status: 403, json: async () => ({ error: 'Forbidden' }) };
+    if (url === '/api/factory-observatory?fleets') return { ok: false, status: 503, json: async () => ({ error: 'FACTORY_NOT_CONFIGURED' }) };
+    return { ok: false, status: 403, json: async () => ({ error: 'Forbidden' }) };
+  }) as unknown as typeof fetch;
+  render(<FactoryObservatoryPanel />);
+  expect(await screen.findByText('Chat teams are only available on the computer running FLUJO.')).toBeInTheDocument();
+  expect(await screen.findByText('FACTORY view is only available on the computer running FLUJO or through the owner’s sign-in gate.')).toBeInTheDocument();
+  expect(screen.queryByText('FACTORY is unavailable.')).not.toBeInTheDocument();
+});

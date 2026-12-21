@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The tool result size limit (#1226, #1491) checked the way a person uses it, in a browser on a
 // throwaway FLUJO from the production build with a local stand-in model: a new workspace sends an
-// agent's 220 KB tool result whole, the Settings slider moves to 32 KB and stays there, the same run
+// agent's 110 KB tool result whole and only once, the Settings slider moves to 32 KB and stays there, the same run
 // then gets the result behind a flujo://run/ link, and the agent's AI step with its own "Keep results
 // in full" gets the whole result again. Screenshots, page snapshots and report.json are saved per stage.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -29,17 +29,29 @@ export const NAMES = Object.freeze({
   goal: `Use the connected app to read ${BIG_FILE} and say how it ends.`,
   question: `Read ${BIG_FILE} with read_file and tell me how it ends.`,
 });
+/** The log's first line names a Windows folder, so the model's copy shows how often it was escaped. */
+export const LOG_FOLDER = 'C:\\logs';
 /**
- * About 105 KB of text. The filesystem app answers with it twice (as text and as structured data), so
- * the tool result the model gets is about 220 KB, like a long command output: far over the 32 KB the
- * check sets, and under the 256 KB safety net of a model that does not state its context window, so
- * the default sends it whole.
+ * About 105 KB of text. The filesystem app answers with it as JSON text and again as structured data;
+ * the model gets that JSON text once (#1863), about 110 KB, like a long command output: far over the
+ * 32 KB the check sets, and under the 256 KB safety net of a model that does not state its context
+ * window, so the default sends it whole.
  */
 export function bigLog() {
   const lines = Array.from({ length: 2600 },(_, index) => `log line ${String(index).padStart(4, '0')}: everything is fine so far`);
-  return `${lines.join('\n')}\n${END_MARKER}\n`;
+  return `written to ${LOG_FOLDER}\\${BIG_FILE}\n${lines.join('\n')}\n${END_MARKER}\n`;
 }
 export const MOVED_REPLY = 'The result was moved to';
+export const ONCE_REPLY = 'It came once, escaped once.';
+
+const times = (count) => (count === 1 ? 'once' : count === 2 ? 'twice' : `${count} times`);
+
+/** How many copies of the log reached the model, and how many JSON layers its folder name went through. */
+export function describeArrival(resultText) {
+  const copies = resultText.split(END_MARKER).length - 1;
+  const slashes = /C:(\\+)logs/.exec(resultText)?.[1].length ?? 0;
+  return `It came ${times(copies)}, escaped ${times(Math.round(Math.log2(Math.max(1, slashes))))}.`;
+}
 /** The filesystem app reads a file over 100 KB whole only with this reserved pattern. */
 export const READ_WHOLE_FILE = '*';
 export const FULL_REPLY = 'The whole result arrived:';
@@ -72,7 +84,9 @@ export function planLimitCompletion(body, folder) {
   const resultText = text(result?.content);
   const link = /flujo:\/\/run\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+/.exec(resultText)?.[0];
   if (link) return { role: 'assistant', content: `${MOVED_REPLY} \`${link}\`` };
-  if (resultText.includes(END_MARKER)) return { role: 'assistant', content: `${FULL_REPLY} ${resultText.length} characters ending with "${END_MARKER}".` };
+  if (resultText.includes(END_MARKER)) {
+    return { role: 'assistant', content: `${FULL_REPLY} ${resultText.length} characters ending with "${END_MARKER}". ${describeArrival(resultText)}` };
+  }
   return { role: 'assistant', content: `I could not read ${BIG_FILE}.` };
 }
 
@@ -182,7 +196,7 @@ export const STAGES = [
   },
   {
     id: 'big-result-whole-by-default',
-    title: 'Run an agent whose tool returns about 220 KB: with the default the model gets all of it',
+    title: 'Run an agent whose tool returns about 110 KB: with the default the model gets all of it, once',
     async run({ page, baseUrl, log }) {
       await gotoWithRetry(page, routeUrl(baseUrl, 'flows'), log);
       await settle(page, log);
@@ -199,6 +213,7 @@ export const STAGES = [
       await settle(page, log);
       await ask(page, NAMES.question, FULL_REPLY);
       await seeText(page, END_MARKER);
+      await seeText(page, ONCE_REPLY);
     },
   },
   {
@@ -217,7 +232,7 @@ export const STAGES = [
   },
   {
     id: 'big-result-moved',
-    title: 'Run the agent again: the model now gets a flujo://run/ link instead of the 220 KB',
+    title: 'Run the agent again: the model now gets a flujo://run/ link instead of the 110 KB',
     async run({ page, baseUrl, log }) {
       await gotoWithRetry(page, routeUrl(baseUrl, 'flows'), log);
       await settle(page, log);
@@ -256,6 +271,7 @@ export const STAGES = [
       await settle(page, log);
       await ask(page, NAMES.question, FULL_REPLY);
       await seeText(page, END_MARKER);
+      await seeText(page, ONCE_REPLY);
     },
   },
   {
