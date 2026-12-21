@@ -21,7 +21,7 @@ const LABEL = 'io.flujo.fleet';
 
 interface DockerEndpoint { socketPath?: string; host?: string; port?: number }
 
-export function dockerEndpoint(env: { DOCKER_HOST?: string } = process.env, platform: NodeJS.Platform = process.platform): DockerEndpoint {
+export function dockerEndpoint(env: Readonly<Record<string, string | undefined>> = process.env, platform: NodeJS.Platform = process.platform): DockerEndpoint {
   const configured = env.DOCKER_HOST?.trim();
   if (configured?.startsWith('npipe://')) return { socketPath: configured.slice('npipe://'.length).replace(/\//g, '\\') };
   if (configured?.startsWith('unix://')) return { socketPath: configured.slice('unix://'.length) };
