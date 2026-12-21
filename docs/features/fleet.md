@@ -344,6 +344,9 @@ Current addresses are published through the registry device directory (#1891)
 when the person signed in with GitHub or Google there. The registry is only the
 control plane (who belongs to whom, current addresses, link approvals); chats,
 tool calls and screens never pass through it, so it keeps scaling to zero.
+
+## The link part in detail (#1883, #1884)
+
 ### Owner routes of the link part (#1883, #1884)
 
 All of them run in the browser of the person who owns this FLUJO (or as a
