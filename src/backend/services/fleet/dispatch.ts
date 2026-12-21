@@ -3,6 +3,7 @@ import { FleetError } from './errors';
 import { thisMachineId } from './identity';
 import { mintFleetInternalToken } from './internalAuth';
 import { verifiedLocalOrigin } from './localOrigin';
+import { patientFetch } from './patientFetch';
 import { assertFleetScope, normalizeFleetPath } from './scopes';
 import { hasNoBody, loopbackRequestHeaders, peerResponseHeaders, RPC_MARK, UNLINK_PATH } from './wire';
 
@@ -26,7 +27,7 @@ export async function runFleetRpc(rpc: FleetRpcRequest, link: FleetLinkRecord, s
   }
   const path = normalizeFleetPath(rpc.path);
   assertFleetScope(method, path, link.scopesGranted);
-  const fetcher = hooks.fetcher ?? fetch;
+  const fetcher = hooks.fetcher ?? patientFetch;
   const origin = await verifiedLocalOrigin(await thisMachineId(), fetcher);
   const headers = loopbackRequestHeaders(rpc.headers, origin);
   headers.set(FLEET_HEADERS.internal, await mintFleetInternalToken(link.machineId, link.scopesGranted));

@@ -8,6 +8,10 @@ jest.mock('@/utils/paths', () => ({
   ...jest.requireActual('@/utils/paths'),
   getDataDir: () => jest.requireActual('./fleetMachines').currentDataDir(),
 }));
+jest.mock('@/backend/services/fleet/patientFetch', () => ({
+  ...jest.requireActual('@/backend/services/fleet/patientFetch'),
+  patientFetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args),
+}));
 
 const mockEnsureAwake = jest.fn(async (_machineId: string) => undefined);
 const mockNoteActivity = jest.fn((_machineId: string) => undefined);

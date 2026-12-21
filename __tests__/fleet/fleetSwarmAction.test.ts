@@ -10,6 +10,10 @@ jest.mock('@/utils/paths', () => ({
   ...jest.requireActual('@/utils/paths'),
   getDataDir: () => jest.requireActual('./fleetMachines').currentDataDir(),
 }));
+jest.mock('@/backend/services/fleet/patientFetch', () => ({
+  ...jest.requireActual('@/backend/services/fleet/patientFetch'),
+  patientFetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args),
+}));
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: jest.fn(async () => null) }));
 
 const mockTeams = new Map<string, { workspace: string; status: string }>();

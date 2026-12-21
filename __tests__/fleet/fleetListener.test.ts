@@ -239,8 +239,10 @@ describe('held answers', () => {
 });
 
 describe('home-network addresses', () => {
+  const entry = (address: string, family: 'IPv4' | 'IPv6', internal = false) => ({ address, family, internal, netmask: '', mac: '', cidr: null });
+  type Interfaces = NodeJS.Dict<import('node:os').NetworkInterfaceInfo[]>;
+
   it('offers the private IPv4 addresses of interfaces that are up, and nothing else', () => {
-    const entry = (address: string, family: 'IPv4' | 'IPv6', internal = false) => ({ address, family, internal, netmask: '', mac: '', cidr: null });
     const addresses = networkAddresses(4210, {
       lo: [entry('127.0.0.1', 'IPv4', true)],
       eth0: [entry('192.168.1.20', 'IPv4'), entry('fe80::1', 'IPv6')],
@@ -249,7 +251,20 @@ describe('home-network addresses', () => {
       tailscale: [entry('100.101.102.103', 'IPv4')],
       linkLocal: [entry('169.254.10.10', 'IPv4')],
       wan: [entry('203.0.113.9', 'IPv4')],
-    } as unknown as NodeJS.Dict<import('node:os').NetworkInterfaceInfo[]>);
-    expect(addresses).toEqual(['http://10.0.0.7:4210', 'http://172.17.0.1:4210', 'http://192.168.1.20:4210']);
+    } as unknown as Interfaces);
+    expect(addresses).toEqual(['http://10.0.0.7:4210', 'http://192.168.1.20:4210']);
+  });
+
+  it('leaves out switches that reach only this computer\'s own virtual machines, and puts other virtual switches last', () => {
+    const windows = {
+      'vEthernet (Default Switch)': [entry('172.27.192.1', 'IPv4')],
+      'vEthernet (WSL (Hyper-V firewall))': [entry('192.168.96.1', 'IPv4')],
+      'vEthernet (Office switch)': [entry('10.10.0.4', 'IPv4')],
+      WLAN: [entry('192.168.1.141', 'IPv4')],
+      'VMware Network Adapter VMnet8': [entry('192.168.200.1', 'IPv4')],
+    } as unknown as Interfaces;
+    expect(networkAddresses(4210, windows)).toEqual(['http://192.168.1.141:4210', 'http://10.10.0.4:4210']);
+    const onlyVirtual = { 'vEthernet (WSL)': [entry('192.168.96.1', 'IPv4')], docker0: [entry('172.17.0.1', 'IPv4')] } as unknown as Interfaces;
+    expect(networkAddresses(4210, onlyVirtual)).toEqual(['http://172.17.0.1:4210', 'http://192.168.96.1:4210']);
   });
 });
