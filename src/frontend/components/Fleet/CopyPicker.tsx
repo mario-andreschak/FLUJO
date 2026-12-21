@@ -6,11 +6,15 @@ import LoginRounded from '@mui/icons-material/LoginRounded';
 import type { FleetCopyItem, FleetCopyItemKind } from '@/shared/types/fleet';
 import { isModelAdapter, isModelProvider, resolveModelAdapter, type ModelAdapter } from '@/shared/types/model/provider';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { Translator } from '@/frontend/i18n/core';
 import type { TranslationKey } from '@/frontend/i18n/messages';
+import { FLEET_API } from './api';
 
 export interface LocalItem {
   item: FleetCopyItem;
   label: string;
+  /** The label in the person's language, when the page knows the item (settings). */
+  labelKey?: TranslationKey;
   hint?: string;
 }
 
@@ -19,11 +23,32 @@ export interface LocalItems {
   agents: LocalItem[];
   tools: LocalItem[];
   logins: LocalItem[];
+  settings: LocalItem[];
   /** An Antigravity sign-in exists here; it is never copied. */
   hasAntigravity: boolean;
   /** Lists that could not be read (shown, never silently empty). */
-  failed: Array<'models' | 'agents' | 'tools'>;
+  failed: Array<'models' | 'agents' | 'tools' | 'settings'>;
 }
+
+/** The settings `copyRules.ts` allows to copy, in plain words. */
+const SETTING_LABELS: Record<string, TranslationKey> = {
+  theme: 'fleet.copy.setting.theme',
+  theme_style: 'fleet.copy.setting.theme_style',
+  living_world_enabled: 'fleet.copy.setting.living_world_enabled',
+  speech_settings: 'fleet.copy.setting.speech_settings',
+  mcp_auto_install_settings: 'fleet.copy.setting.mcp_auto_install_settings',
+  mcp_quality_settings: 'fleet.copy.setting.mcp_quality_settings',
+  run_resource_settings: 'fleet.copy.setting.run_resource_settings',
+  memory_settings: 'fleet.copy.setting.memory_settings',
+  subflow_task_settings: 'fleet.copy.setting.subflow_task_settings',
+  agent_capacity_settings: 'fleet.copy.setting.agent_capacity_settings',
+  mcp_remote_task_settings: 'fleet.copy.setting.mcp_remote_task_settings',
+  kv_store_settings: 'fleet.copy.setting.kv_store_settings',
+  experimental_settings: 'fleet.copy.setting.experimental_settings',
+};
+
+/** An item's name in the person's language. */
+export const itemLabel = (entry: LocalItem, t: Translator) => (entry.labelKey ? t(entry.labelKey) : entry.label);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -40,6 +65,17 @@ async function readList(url: string): Promise<unknown[] | null> {
   }
 }
 
+async function readSettings(): Promise<string[] | null> {
+  try {
+    const response = await fetch(FLEET_API.copyableSettings, { cache: 'no-store' });
+    if (!response.ok) return null;
+    const body: unknown = await response.json();
+    return isRecord(body) && Array.isArray(body.settings) ? body.settings.filter((key): key is string => typeof key === 'string') : null;
+  } catch {
+    return null;
+  }
+}
+
 const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
 
 /** Which program drives a model (the provider decides when no adapter was saved), e.g. `claude-cli` for a Claude login. */
@@ -51,15 +87,19 @@ export function adapterOf(model: Record<string, unknown>): ModelAdapter {
 }
 
 /**
- * This FLUJO's models, agents, tool servers and logins, as things that can be copied to another machine. Antigravity
- * models are listed (their settings copy); their Google sign-in never does, so it is not offered as a login.
+ * This FLUJO's models, agents, tool servers, logins and settings, as things that can be copied to another machine.
+ * Antigravity models are listed (their settings copy); their Google sign-in never does, so it is not offered as a
+ * login. Settings are the ones the server allows to copy that have a value here.
  */
 export async function loadLocalItems(): Promise<LocalItems> {
-  const [models, flows, servers] = await Promise.all([readList('/api/model'), readList('/api/flow'), readList('/api/mcp/servers')]);
+  const [models, flows, servers, settings] = await Promise.all([
+    readList('/api/model'), readList('/api/flow'), readList('/api/mcp/servers'), readSettings(),
+  ]);
   const failed: LocalItems['failed'] = [];
   if (!models) failed.push('models');
   if (!flows) failed.push('agents');
   if (!servers) failed.push('tools');
+  if (!settings) failed.push('settings');
   const modelRecords = (models ?? []).filter(isRecord);
   const logins: LocalItem[] = [];
   if (modelRecords.some((model) => adapterOf(model) === 'codex-cli')) {
@@ -86,6 +126,7 @@ export async function loadLocalItems(): Promise<LocalItems> {
       return name ? [{ item: { kind: 'mcp-server' as const, id: name }, label: name }] : [];
     }),
     logins,
+    settings: (settings ?? []).map((key) => ({ item: { kind: 'setting' as const, id: key }, label: key, labelKey: SETTING_LABELS[key] })),
     hasAntigravity: modelRecords.some((model) => adapterOf(model) === 'antigravity-cli'),
     failed,
   };
@@ -105,11 +146,12 @@ export function useLocalItems(enabled: boolean): { items: LocalItems | null; loa
 
 export const sameItem = (a: FleetCopyItem, b: FleetCopyItem) => a.kind === b.kind && a.id === b.id;
 
-const SECTIONS: Array<{ key: 'models' | 'agents' | 'tools' | 'logins'; title: TranslationKey; kind: FleetCopyItemKind }> = [
+const SECTIONS: Array<{ key: 'models' | 'agents' | 'tools' | 'logins' | 'settings'; title: TranslationKey; kind: FleetCopyItemKind }> = [
   { key: 'models', title: 'fleet.copy.models', kind: 'model' },
   { key: 'agents', title: 'fleet.copy.agents', kind: 'flow' },
   { key: 'tools', title: 'fleet.copy.tools', kind: 'mcp-server' },
   { key: 'logins', title: 'fleet.copy.logins', kind: 'login' },
+  { key: 'settings', title: 'fleet.copy.settings', kind: 'setting' },
 ];
 
 export interface CopyPickerProps {
@@ -123,7 +165,7 @@ export interface CopyPickerProps {
   signInThere?: { name: string; open: () => void; busy?: boolean };
 }
 
-/** Choose what to copy: AI models, agents, tool servers and logins, each list with "Select all". */
+/** Choose what to copy: AI models, agents, tool servers, logins and settings, each list with "Select all". */
 export default function CopyPicker({ items, loading, value, onChange, withSecrets, onWithSecretsChange, signInThere }: CopyPickerProps) {
   const { t } = useI18n();
   if (loading || !items) {
@@ -167,11 +209,14 @@ export default function CopyPicker({ items, loading, value, onChange, withSecret
                   <FormControlLabel
                     key={`${entry.item.kind}:${entry.item.id}`}
                     control={<Checkbox size="small" checked={value.some((item) => sameItem(item, entry.item))} onChange={(event) => toggle(entry.item, event.target.checked)} />}
-                    label={<Typography variant="body2" noWrap title={entry.label}>{entry.label}</Typography>}
+                    label={<Typography variant="body2" noWrap title={itemLabel(entry, t)}>{itemLabel(entry, t)}</Typography>}
                     sx={{ mr: 0, minWidth: 0, '& .MuiFormControlLabel-label': { minWidth: 0 } }}
                   />
                 ))}
               </Stack>
+              {section.key === 'settings' && list.length > 0 && (
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>{t('fleet.copy.settingsNote')}</Typography>
+              )}
               {section.key === 'logins' && items.logins.some((entry) => entry.hint === 'claude') && (
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>{t('fleet.copy.claudeNote')}</Typography>
               )}

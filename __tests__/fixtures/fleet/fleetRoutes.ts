@@ -96,6 +96,7 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
       return { status: 202, body: { fleet: record.fleet, request: { id: 'req-1', status: 'waiting', text: 'Filed; the operator takes requests about once a minute.' } } };
     }
     if (parts[0] !== 'api' || parts[1] !== 'fleet') return null;
+    if (path === '/api/fleet/copyable-settings' && method === 'GET') return { status: 200, body: { settings: ['theme', 'speech_settings'] } };
 
     if (path === '/api/fleet' && method === 'GET') {
       overviewReads += 1;

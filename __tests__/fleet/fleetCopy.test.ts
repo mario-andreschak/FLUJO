@@ -45,7 +45,7 @@ import { readCodexLogin } from '@/backend/services/fleet/codexLogin';
 import { noteLoginCopied, readRoamingState } from '@/backend/services/fleet/loginRoaming';
 import { FleetError } from '@/backend/services/fleet/errors';
 import { recentFleetEvents } from '@/backend/services/fleet/events';
-import { copyToMachine, gatherCopy, validateCopyRequest } from '@/backend/services/fleet/copy';
+import { copyableSettings, copyToMachine, gatherCopy, validateCopyRequest } from '@/backend/services/fleet/copy';
 
 const MACHINE = 'm_abcdefghijklmnopqrstuvwxyz';
 
@@ -86,6 +86,16 @@ beforeEach(() => {
   jest.mocked(readCodexLogin).mockReset().mockResolvedValue(null);
   jest.mocked(noteLoginCopied).mockClear();
   jest.mocked(readRoamingState).mockReset().mockResolvedValue(undefined);
+});
+
+describe('copyableSettings', () => {
+  it('lists only the allowed settings that have a value here, so every one listed can be copied', async () => {
+    store.settings = { theme: 'dark', encryption_key: 'k', speech_settings: { voice: 'a' }, memory_settings: null };
+    const { settings } = await copyableSettings();
+    expect(settings).toEqual(['theme', 'speech_settings']);
+    const gathered = await gatherCopy({ items: settings.map(id => ({ kind: 'setting' as const, id })), withSecrets: false });
+    expect(gathered.failures).toEqual([]);
+  });
 });
 
 describe('validateCopyRequest', () => {

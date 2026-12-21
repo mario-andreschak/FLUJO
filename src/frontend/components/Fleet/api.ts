@@ -19,6 +19,7 @@ export const FLEET_API = {
   machineResources: (machineId: string) => `/api/fleet/machines/${id(machineId)}/resources`,
   machineUse: (machineId: string) => `/api/fleet/machines/${id(machineId)}/use`,
   machineCopy: (machineId: string) => `/api/fleet/machines/${id(machineId)}/copy`,
+  copyableSettings: '/api/fleet/copyable-settings',
   accounts: '/api/fleet/accounts',
   account: (accountId: string) => `/api/fleet/accounts/${id(accountId)}`,
   accountCheck: (accountId: string) => `/api/fleet/accounts/${id(accountId)}/check`,

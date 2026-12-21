@@ -1,5 +1,5 @@
 import type {
-  FleetCopyItem, FleetCopyItemKind, FleetCopyRequest, FleetCopyResult, FleetCopyResultItem, FleetTransferItem,
+  FleetCopyableSettings, FleetCopyItem, FleetCopyItemKind, FleetCopyRequest, FleetCopyResult, FleetCopyResultItem, FleetTransferItem,
 } from '@/shared/types/fleet';
 import type { Model } from '@/shared/types/model';
 import type { MCPServerConfig } from '@/shared/types/mcp';
@@ -167,6 +167,12 @@ async function gatherFlow(item: FleetCopyItem, need: Need): Promise<FleetTransfe
   for (const flowId of references.flowIds ?? []) if (flowId !== flow.id) need({ kind: 'flow', id: flowId }, item);
   const shaped = shapeFlow(flow);
   return { item, name: flow.name, data: shaped.data, carriesSecrets: false };
+}
+
+/** `GET /api/fleet/copyable-settings`: the allow-listed settings that have a value in this workspace. */
+export async function copyableSettings(): Promise<FleetCopyableSettings> {
+  const values = await Promise.all(COPYABLE_SETTINGS.map(async key => ({ key, value: await loadItem<unknown>(key, null) })));
+  return { settings: values.filter(({ value }) => value !== null && value !== undefined).map(({ key }) => key) };
 }
 
 async function gatherSetting(item: FleetCopyItem): Promise<FleetTransferItem> {

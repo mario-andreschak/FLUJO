@@ -212,6 +212,7 @@ describe('copying and using things', () => {
     agents: [{ item: { kind: 'flow', id: 'flow-review' }, label: 'Code reviewer' }],
     tools: [{ item: { kind: 'mcp-server', id: 'github' }, label: 'github' }],
     logins: [{ item: { kind: 'login', id: 'codex' }, label: 'Codex (ChatGPT)', hint: 'codex' }],
+    settings: [],
     hasAntigravity: true,
     failed: [],
   };

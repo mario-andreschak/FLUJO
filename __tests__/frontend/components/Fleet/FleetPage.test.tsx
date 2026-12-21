@@ -225,6 +225,25 @@ describe('copying to another machine', () => {
     expect(within(dialog).queryByText('mdl-gpt')).not.toBeInTheDocument();
   });
 
+  it('copies settings that have a value here, named in plain words', async () => {
+    showPage();
+    fireEvent.click(await waitFor(() => within(tree()).getByRole('button', { name: 'Travel laptop' })));
+    fireEvent.click(await screen.findByRole('button', { name: t('fleet.control.copy') }));
+    const dialog = await screen.findByRole('dialog', { name: t('fleet.copy.title', { name: 'Travel laptop' }) });
+    const settings = await within(dialog).findByRole('group', { name: t('fleet.copy.settings') });
+    expect(within(settings).getAllByRole('checkbox').map((box) => box.closest('label')?.textContent)).toEqual([
+      t('fleet.copy.setting.theme'), t('fleet.copy.setting.speech_settings'),
+    ]);
+    fireEvent.click(within(settings).getByRole('checkbox', { name: t('fleet.copy.setting.theme') }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Copy 1 item' }));
+    const route = `/api/fleet/machines/${IDS.laptop}/copy`;
+    await waitFor(() => expect(writes(route)).toHaveLength(1));
+    expect(writes(route)[0].body).toEqual({ withSecrets: false, items: [{ kind: 'setting', id: 'theme' }] });
+    const results = await within(dialog).findByRole('list', { name: t('fleet.copy.results') });
+    expect(within(results).getByText(t('fleet.copy.setting.theme'))).toBeInTheDocument();
+    expect(within(dialog).queryByText(t('fleet.copy.someListsFailed'))).not.toBeInTheDocument();
+  });
+
   it('offers to sign in to Antigravity on that machine, since its sign-in never travels', async () => {
     showPage();
     fireEvent.click(await waitFor(() => within(tree()).getByRole('button', { name: 'Travel laptop' })));

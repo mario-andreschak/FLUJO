@@ -370,6 +370,10 @@ them through its own stores, so encryption stays per machine.
 - **API keys, models, tool servers (with their environment), agents**: copied
   as they are. Tool servers that need a program not on the target are
   reported per server, never silently dropped.
+- **Settings**: the picker lists the plain settings `copyRules.ts` allows
+  (look, voice, tool server checks, how much runs at once and the like) that
+  have a value here, in plain words; a copied setting replaces the same
+  setting there.
 - **Claude (`claude setup-token` saved as a model key)**: copied only between
   the person's own linked machines, with a notice that it is the person's own
   subscription.
@@ -978,6 +982,7 @@ contract types in `src/shared/types/fleet.ts`.
 | `POST /api/fleet/machines` | `FleetCreateMachineRequest` (`storage?` for RunPod) | 202 `FleetCreateMachineResult`; progress arrives as `machine.step` events with its `creationId`, and the page also reads `GET /api/fleet/machines` every few seconds while a creation runs | #1885 |
 | `POST /api/fleet/machines/[machineId]/actions` | `FleetMachineAction` | `FleetMachineActionResult` | #1885 |
 | `POST /api/fleet/machines/[machineId]/copy` | `FleetCopyRequest` | `FleetCopyResult`: 200 when every item arrived, 207 with `problem` (`COPY_PARTIAL`) when some did not | #1887 |
+| `GET /api/fleet/copyable-settings` | | `FleetCopyableSettings`: the storage keys of the allowed settings (`COPYABLE_SETTINGS`) that have a value in this workspace, which the picker offers under "Settings" | #1887 |
 | `GET /api/fleet/accounts` | | `FleetAccountsInfo` | #1886 |
 | `POST /api/fleet/accounts` | `FleetAccountRequest` | `FleetAccountAnswer` | #1886 |
 | `POST /api/fleet/accounts/[accountId]/check` | `{}` | `FleetAccountAnswer` | #1886 |

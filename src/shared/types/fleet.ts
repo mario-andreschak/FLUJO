@@ -442,6 +442,12 @@ export interface FleetCopyRequest {
   withSecrets: boolean;
 }
 
+/** `GET /api/fleet/copyable-settings`: the settings of this workspace that can be copied to another machine. */
+export interface FleetCopyableSettings {
+  /** Storage keys of the allow-listed settings that have a value here, in the order they are offered. */
+  settings: string[];
+}
+
 export interface FleetCopyResultItem {
   item: FleetCopyItem;
   ok: boolean;

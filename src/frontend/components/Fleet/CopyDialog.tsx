@@ -12,7 +12,7 @@ import type { FleetCopyItem, FleetCopyResult, FleetCopyResultItem, FleetMachineV
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
 import { FLEET_API } from './api';
-import CopyPicker, { sameItem, useLocalItems, type LocalItems } from './CopyPicker';
+import CopyPicker, { itemLabel, sameItem, useLocalItems, type LocalItems } from './CopyPicker';
 import FleetProblemAlert from './FleetProblemAlert';
 import { problemWords } from './problemWords';
 import { defaultOpenWindow, openMachine, reserveWindow, type OpenWindow } from './openMachine';
@@ -32,7 +32,7 @@ const COPY_TIMEOUT_MS = 5 * 60_000;
 const MODELS_PATH = '/models';
 
 function localItemOf(item: FleetCopyItem, items: LocalItems | null) {
-  const all = items ? [...items.models, ...items.agents, ...items.tools, ...items.logins] : [];
+  const all = items ? [...items.models, ...items.agents, ...items.tools, ...items.logins, ...items.settings] : [];
   return all.find((entry) => sameItem(entry.item, item)) ?? null;
 }
 
@@ -49,7 +49,7 @@ export function noticeText(entry: FleetCopyResultItem, items: LocalItems | null,
   return entry.notice;
 }
 
-/** Copy models, agents, tool servers and logins to another machine; each item answers on its own. */
+/** Copy models, agents, tool servers, logins and settings to another machine; each item answers on its own. */
 export default function CopyDialog({ machine, actions, onClose, onCopied, openWindow = defaultOpenWindow }: CopyDialogProps) {
   const { t, tp, locale } = useI18n();
   const phone = useMediaQuery(useTheme().breakpoints.down('sm'));
@@ -130,17 +130,19 @@ export default function CopyDialog({ machine, actions, onClose, onCopied, openWi
               {result.results.map((entry) => {
                 const signIn = !entry.ok && entry.problem?.code === 'LOGIN_NOT_COPYABLE' ? problemWords(entry.problem, t, locale) : null;
                 const notice = noticeText(entry, items, t, locale);
+                const local = localItemOf(entry.item, items);
+                const neededBy = entry.neededBy ? localItemOf(entry.neededBy, items) : null;
                 return (
                   <ListItem key={`${entry.item.kind}:${entry.item.id}`} sx={{ alignItems: 'flex-start', px: 0, gap: 1, flexWrap: { xs: 'wrap', sm: 'nowrap' } }}>
                     <ListItemIcon sx={{ minWidth: 34, mt: 0.5 }}>
                       {entry.ok ? <CheckCircleRounded color="success" fontSize="small" /> : signIn ? <LoginRounded color="info" fontSize="small" /> : <ErrorOutlineRounded color="error" fontSize="small" />}
                     </ListItemIcon>
                     <ListItemText
-                      primary={entry.name ?? localItemOf(entry.item, items)?.label ?? entry.item.id}
+                      primary={local?.labelKey ? itemLabel(local, t) : entry.name ?? local?.label ?? entry.item.id}
                       secondary={(
                         <>
                           {entry.ok && <Box component="span" sx={{ display: 'block' }}>{t('fleet.copy.itemDone')}</Box>}
-                          {entry.neededBy && <Box component="span" sx={{ display: 'block' }}>{t('fleet.copy.neededBy', { name: localItemOf(entry.neededBy, items)?.label ?? entry.neededBy.id })}</Box>}
+                          {entry.neededBy && <Box component="span" sx={{ display: 'block' }}>{t('fleet.copy.neededBy', { name: neededBy ? itemLabel(neededBy, t) : entry.neededBy.id })}</Box>}
                           {notice && <Box component="span" sx={{ display: 'block' }}>{notice}</Box>}
                           {entry.leftOut && entry.leftOut.length > 0 && (
                             <Box component="span" sx={{ display: 'block' }}>{t('fleet.copy.leftOut', { list: entry.leftOut.join(', ') })}</Box>
