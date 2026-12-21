@@ -20,7 +20,11 @@ jest.mock('@/backend/services/ultrateam', () => {
 });
 jest.mock('@/backend/services/ultrateam/teamEvents', () => ({ ...jest.requireActual('@/backend/services/ultrateam/teamEvents') }));
 let principal: { peerId: string; scopes: string[] } | null = null;
-jest.mock('@/backend/services/fleet/internalAuth', () => ({ readFleetPrincipal: async () => principal }));
+jest.mock('@/backend/services/fleet/internalAuth', () => ({
+  readFleetPrincipal: async () => principal,
+  checkFleetPrincipal: async () => (principal ? { kind: 'fleet', principal } : { kind: 'none' }),
+  fleetAccountPrincipal: async () => ({ multiUser: false }),
+}));
 const answerMemberBoard = jest.fn();
 jest.mock('@/backend/services/ultrateam/memberBoard', () => ({ answerMemberBoard: (...args: unknown[]) => answerMemberBoard(...args) }));
 const remote = { serveRemoteTurn: jest.fn(), cancelServedTurn: jest.fn() };

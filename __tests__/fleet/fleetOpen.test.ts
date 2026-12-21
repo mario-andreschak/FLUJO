@@ -129,8 +129,9 @@ describe('opening another FLUJO', () => {
     expect(url.searchParams.getAll('fleet-ticket')).toHaveLength(1);
     expect(url.searchParams.get('fleet-ticket')).not.toBe('planted');
     const first = await call(Number(url.port), `${url.pathname}${url.search}`);
-    expect(first.status).toBe(303);
-    expect(first.headers.location).toBe('/chat?conversation=c1');
+    expect(first.status).toBe(200);
+    expect(first.headers.location).toBeUndefined();
+    expect(first.body).toContain('<meta http-equiv="refresh" content="0; url=/chat?conversation=c1">');
     for (const path of ['https://elsewhere.example/', '//elsewhere.example/', '/a\\b', 'chat']) {
       await expect(here.run(() => openMachine(other.card.machineId, { path }))).rejects.toMatchObject({ problem: { code: 'INVALID_REQUEST' } });
     }

@@ -91,7 +91,7 @@ async function ownRoutes(incoming: Request): Promise<Response> {
   headers.set('host', url.host);
   const body = incoming.method === 'GET' || incoming.method === 'HEAD' ? undefined : await incoming.text();
   const request = new Request(incoming.url, { method: incoming.method, headers, body });
-  if (url.pathname === CARD_PATH) return handleCard();
+  if (url.pathname === CARD_PATH) return handleCard(request);
   if (!(await readFleetPrincipal(request))) return Response.json({ error: 'no fleet principal' }, { status: 401 });
   const me = (await getThisMachine()).card.machineId;
   remoteCalls.push({ machine: me, method: request.method, path: `${url.pathname}${url.search}` });
@@ -114,7 +114,7 @@ const route = (async (input: string | URL | Request, init?: RequestInit) => {
   if (url.origin === LOOPBACK) return ownRoutes(request);
   const target = url.origin === B_ADDRESS ? b : url.origin === C_ADDRESS ? c : null;
   if (!target) throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(`getaddrinfo ENOTFOUND ${url.host}`), { code: 'ENOTFOUND' }) });
-  return target.run(() => url.pathname === PAIR_PATH ? handlePair(request) : url.pathname === RPC_PATH ? handleRpc(request) : url.pathname === CARD_PATH ? handleCard() : new Response('not FLUJO', { status: 404 }));
+  return target.run(() => url.pathname === PAIR_PATH ? handlePair(request) : url.pathname === RPC_PATH ? handleRpc(request) : url.pathname === CARD_PATH ? handleCard(request) : new Response('not FLUJO', { status: 404 }));
 }) as typeof fetch;
 
 function ownerPost(path: string, body: unknown): NextRequest {

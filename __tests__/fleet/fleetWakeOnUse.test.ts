@@ -43,7 +43,7 @@ async function ownRoutes(incoming: Request): Promise<Response> {
   const headers = new Headers(incoming.headers);
   headers.set('host', url.host);
   const request = new Request(incoming.url, { method: incoming.method, headers });
-  if (url.pathname === CARD_PATH) return handleCard();
+  if (url.pathname === CARD_PATH) return handleCard(request);
   if (!(await readFleetPrincipal(request))) return Response.json({ error: 'no fleet principal' }, { status: 401 });
   calls.push(url.pathname);
   if (url.pathname === '/api/fleet/offers') return Response.json(OFFERS);
@@ -56,7 +56,7 @@ const route = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = new URL(request.url);
   if (url.origin === LOOPBACK) return ownRoutes(request);
   if (url.origin === B_ADDRESS) {
-    return b.run(() => url.pathname === PAIR_PATH ? handlePair(request) : url.pathname === RPC_PATH ? handleRpc(request) : handleCard());
+    return b.run(() => url.pathname === PAIR_PATH ? handlePair(request) : url.pathname === RPC_PATH ? handleRpc(request) : handleCard(request));
   }
   throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(`connect ECONNREFUSED ${url.origin}`), { code: 'ECONNREFUSED' }) });
 }) as typeof fetch;

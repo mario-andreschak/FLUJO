@@ -88,7 +88,7 @@ const receivedBy: string[] = [];
 
 async function protocolRoute(request: Request): Promise<Response> {
   switch (new URL(request.url).pathname) {
-    case CARD_PATH: return handleCard();
+    case CARD_PATH: return handleCard(request);
     case PAIR_PATH: return handlePair(request);
     case RPC_PATH: return handleRpc(request);
     default: return new Response('<html>not FLUJO</html>', { status: 404 });
@@ -102,7 +102,7 @@ async function ownRoutes(incoming: Request): Promise<Response> {
   headers.set('host', url.host);
   const body = incoming.method === 'GET' || incoming.method === 'HEAD' ? undefined : await incoming.text();
   const request = new Request(incoming.url, { method: incoming.method, headers, body });
-  if (url.pathname === CARD_PATH) return handleCard();
+  if (url.pathname === CARD_PATH) return handleCard(request);
   if (url.pathname === '/api/fleet/receive' && request.method === 'POST') {
     const principal = await readFleetPrincipal(request);
     if (!principal) return Response.json({ error: 'no fleet principal' }, { status: 401 });
