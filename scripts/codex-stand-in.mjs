@@ -260,11 +260,18 @@ export function startAppServer({ executable, env, cwd, frames = [], args = FLUJO
 /** Every running process as pid -> parent pid, from one OS listing. The
  * listing program itself (and its console host) is left out. */
 export async function listProcesses() {
+  return new Map([...await processTable()].map(([pid, { ppid }]) => [pid, ppid]));
+}
+
+/** pid -> { ppid, started }. `started` (ms since 1601, Windows only) tells a
+ * real child from a process whose parent pid was reused: Windows keeps a dead
+ * parent's pid as ParentProcessId, and a new process may get that pid. */
+async function processTable() {
   let lister;
   const listing = await new Promise((resolve, reject) => {
     const command = process.platform === 'win32'
       ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-        'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }']]
+        'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $(if ($_.CreationDate) { [math]::Floor($_.CreationDate.ToFileTimeUtc() / 10000) } else { 0 })" }']]
       : ['ps', ['-A', '-o', 'pid=,ppid=']];
     lister = spawn(command[0], command[1], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
     let output = '';
@@ -274,18 +281,27 @@ export async function listProcesses() {
   });
   const table = new Map();
   for (const line of listing.split(/\r?\n/)) {
-    const [pid, ppid] = line.trim().split(/\s+/).map(Number);
-    if (Number.isSafeInteger(pid) && Number.isSafeInteger(ppid) && pid !== ppid) table.set(pid, ppid);
+    const [pid, ppid, started = 0] = line.trim().split(/\s+/).map(Number);
+    if (Number.isSafeInteger(pid) && Number.isSafeInteger(ppid) && pid !== ppid) {
+      table.set(pid, { ppid, started: Number.isSafeInteger(started) ? started : 0 });
+    }
   }
-  for (const [pid, ppid] of [...table]) if (pid === lister.pid || ppid === lister.pid) table.delete(pid);
+  for (const [pid, { ppid }] of [...table]) if (pid === lister.pid || ppid === lister.pid) table.delete(pid);
   return table;
 }
 
-/** Process ids below `root` (not including it). */
+/** Process ids below `root` (not including it). A process that started before
+ * its listed parent is not that parent's child: its parent pid was reused. */
 export async function descendantProcessIds(root = process.pid) {
-  const table = await listProcesses();
+  return descendantsIn(await processTable(), root);
+}
+
+/** The walk behind descendantProcessIds, over a pid -> { ppid, started } table. */
+export function descendantsIn(table, root) {
   const children = new Map();
-  for (const [pid, ppid] of table) {
+  for (const [pid, { ppid, started }] of table) {
+    const parentStarted = table.get(ppid)?.started ?? 0;
+    if (started && parentStarted && started < parentStarted) continue;
     if (!children.has(ppid)) children.set(ppid, []);
     children.get(ppid).push(pid);
   }
