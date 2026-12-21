@@ -1116,88 +1116,94 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
     <>
       <Box
         sx={{
-          px: 1.25,
+          px: 1,
           py: 0.6,
           display: 'flex',
+          flexWrap: 'wrap',
           justifyContent: 'space-between',
           alignItems: 'center',
-          gap: 0.5,
-          '& .MuiButton-root': { minHeight: 26, px: 1, fontSize: '0.75rem' },
+          columnGap: 0.5,
+          rowGap: 0.5,
+          '& .MuiButton-root': { minHeight: 26, px: 1, fontSize: '0.75rem', whiteSpace: 'nowrap' },
           '& .MuiButton-startIcon': { mr: 0.5, '& > *:nth-of-type(1)': { fontSize: 16 } },
         }}
       >
-        {onCollapse && (
-          <Tooltip disableInteractive title={collapsed ? t('chat.history.expand') : t('chat.history.collapse')}>
-            <IconButton size="small" onClick={onCollapse} aria-label={collapsed ? t('chat.history.expand') : t('chat.history.collapse')}>
-              <ViewSidebarIcon />
-            </IconButton>
-          </Tooltip>
-        )}
-        <Box sx={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'baseline', gap: 0.75 }}>
-          <Typography noWrap title={t('chat.history.agentRuns')} sx={{ fontSize: '0.85rem', fontWeight: 650 }}>
-            {t('chat.history.title')}
-          </Typography>
-          {totalConversations > 0 && (
-            <Typography component="span" sx={{ fontSize: '0.7rem', color: 'text.secondary' }}>
-              {totalConversations}
-            </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flex: '1 0 auto', maxWidth: '100%', minWidth: 0 }}>
+          {onCollapse && (
+            <Tooltip disableInteractive title={collapsed ? t('chat.history.expand') : t('chat.history.collapse')}>
+              <IconButton size="small" onClick={onCollapse} aria-label={collapsed ? t('chat.history.expand') : t('chat.history.collapse')}>
+                <ViewSidebarIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
           )}
+          <Box sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', alignItems: 'baseline', gap: 0.5 }}>
+            <Typography noWrap title={t('chat.history.agentRuns')} sx={{ fontSize: '0.85rem', fontWeight: 650 }}>
+              {t('chat.history.title')}
+            </Typography>
+            {totalConversations > 0 && (
+              <Typography component="span" sx={{ fontSize: '0.7rem', color: 'text.secondary', flexShrink: 0 }}>
+                {totalConversations}
+              </Typography>
+            )}
+          </Box>
         </Box>
-        {totalConversations > 0 && (
-          <Tooltip disableInteractive title={t('chat.history.deleteAll')}>
-            <span>{/* span wrapper needed for Tooltip on (potentially) disabled buttons */}
+        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5, flexShrink: 0, ml: 'auto', maxWidth: '100%' }}>
+          {totalConversations > 0 && (
+            <Tooltip disableInteractive title={t('chat.history.deleteAll')}>
+              <span>{/* span wrapper needed for Tooltip on (potentially) disabled buttons */}
+                <IconButton
+                  size="small"
+                  color="error"
+                  aria-label={t('chat.history.deleteAll')}
+                  disabled={bulkResolving}
+                  onClick={() => void openDeleteAllDialog()}
+                >
+                  <DeleteForeverIcon fontSize="small" />
+                </IconButton>
+              </span>
+            </Tooltip>
+          )}
+          {filtered.length > 0 && (searchActive || activeFilterCount > 0) && (
+            <Tooltip disableInteractive title={t('chat.history.deleteVisible')}>
+              <span>
+                <IconButton
+                  size="small"
+                  color="error"
+                  aria-label={t('chat.history.deleteVisible')}
+                  disabled={bulkResolving}
+                  onClick={() => void openDeleteVisibleDialog()}
+                >
+                  <DeleteSweepIcon fontSize="small" />
+                </IconButton>
+              </span>
+            </Tooltip>
+          )}
+          {onQuickChat && (
+            <Tooltip disableInteractive title={t('chat.history.quickHelp')}>
               <IconButton
+                color="primary"
+                aria-label={t('chat.history.quickHelp')}
+                onClick={onQuickChat}
                 size="small"
-                color="error"
-                aria-label={t('chat.history.deleteAll')}
-                disabled={bulkResolving}
-                onClick={() => void openDeleteAllDialog()}
+                sx={{ border: 1, borderColor: 'divider', width: 26, height: 26 }}
               >
-                <DeleteForeverIcon fontSize="small" />
+                <BoltIcon sx={{ fontSize: 16 }} />
               </IconButton>
-            </span>
-          </Tooltip>
-        )}
-        {filtered.length > 0 && (searchActive || activeFilterCount > 0) && (
-          <Tooltip disableInteractive title={t('chat.history.deleteVisible')}>
-            <span>
-              <IconButton
-                size="small"
-                color="error"
-                aria-label={t('chat.history.deleteVisible')}
-                disabled={bulkResolving}
-                onClick={() => void openDeleteVisibleDialog()}
-              >
-                <DeleteSweepIcon fontSize="small" />
-              </IconButton>
-            </span>
-          </Tooltip>
-        )}
-        {onQuickChat && (
-          <Tooltip disableInteractive title={t('chat.history.quickHelp')}>
-            <IconButton
-              color="primary"
-              aria-label={t('chat.history.quickHelp')}
-              onClick={onQuickChat}
-              size="small"
-              sx={{ border: 1, borderColor: 'divider', width: 26, height: 26 }}
-            >
-              <BoltIcon sx={{ fontSize: 16 }} />
-            </IconButton>
-          </Tooltip>
-        )}
-        <Button
-          variant="contained"
-          color="primary"
-          data-tour="chat-new-conversation"
-          startIcon={<AddIcon />}
-          onClick={(event) => {
-            if (!isRepeatClick(event)) onNewConversation();
-          }}
-          size="small"
-        >
-          {t('chat.history.new')}
-        </Button>
+            </Tooltip>
+          )}
+          <Button
+            variant="contained"
+            color="primary"
+            data-tour="chat-new-conversation"
+            startIcon={<AddIcon />}
+            onClick={(event) => {
+              if (!isRepeatClick(event)) onNewConversation();
+            }}
+            size="small"
+          >
+            {t('chat.history.new')}
+          </Button>
+        </Box>
       </Box>
 
       <Divider />
