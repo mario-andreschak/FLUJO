@@ -14,7 +14,7 @@ import { FleetError, fleetProblem, problemFrom } from './errors';
 import { recordFleetEvent } from './events';
 import type { FleetPrincipal } from './internalAuth';
 import { getLink } from './links';
-import { CLAUDE_LOGIN_NOTICE, COPYABLE_SETTINGS } from './copy';
+import { CLAUDE_LOGIN_NOTICE, COPYABLE_SETTINGS } from './copyRules';
 import { missingPrograms } from './programCheck';
 import { receiveCopiedLogin } from './loginRoaming';
 

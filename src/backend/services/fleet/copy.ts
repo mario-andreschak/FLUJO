@@ -3,7 +3,6 @@ import type {
 } from '@/shared/types/fleet';
 import type { Model } from '@/shared/types/model';
 import type { MCPServerConfig } from '@/shared/types/mcp';
-import { StorageKey } from '@/shared/types/storage';
 import { collectFlowReferences } from '@/shared/types/package/package.serialize';
 import { stepModelIds } from '@/utils/shared/flowModelBoundary';
 import { loadItem } from '@/utils/storage/backend';
@@ -17,6 +16,9 @@ import { getLink } from './links';
 import { shapeFlow, shapeModel, shapeServer } from './copyShape';
 import { envelopeOf, readCodexLogin } from './codexLogin';
 import { noteLoginCopied } from './loginRoaming';
+import { CLAUDE_LOGIN_NOTICE, COPYABLE_SETTINGS } from './copyRules';
+
+export { CLAUDE_LOGIN_NOTICE, COPYABLE_SETTINGS };
 
 /**
  * Copy models, tool servers, agents, settings and logins to a linked machine (#1887).
@@ -29,17 +31,6 @@ import { noteLoginCopied } from './loginRoaming';
 const MAX_ITEMS = 200;
 const RECEIVE_TIMEOUT_MS = 120_000;
 const KINDS: readonly FleetCopyItemKind[] = ['model', 'mcp-server', 'flow', 'persona', 'login', 'setting'];
-
-/** Plain settings without secrets that may be copied, by storage key. */
-export const COPYABLE_SETTINGS: readonly StorageKey[] = [
-  StorageKey.THEME, StorageKey.THEME_STYLE, StorageKey.LIVING_WORLD_ENABLED, StorageKey.SPEECH_SETTINGS,
-  StorageKey.MCP_AUTO_INSTALL_SETTINGS, StorageKey.MCP_QUALITY_SETTINGS, StorageKey.RUN_RESOURCE_SETTINGS,
-  StorageKey.MEMORY_SETTINGS, StorageKey.SUBFLOW_TASK_SETTINGS, StorageKey.AGENT_CAPACITY_SETTINGS,
-  StorageKey.MCP_REMOTE_TASK_SETTINGS, StorageKey.KV_STORE_SETTINGS, StorageKey.EXPERIMENTAL_SETTINGS,
-];
-
-export const CLAUDE_LOGIN_NOTICE = 'This is your own Claude subscription (the token from "claude setup-token"). '
-  + 'It is copied only between your own linked machines, and Claude Code runs unchanged on each of them.';
 
 const ORDER: Record<FleetCopyItemKind, number> = { setting: 0, login: 1, model: 2, 'mcp-server': 3, flow: 4, persona: 5 };
 
