@@ -207,6 +207,7 @@ export const TASKS = Object.freeze([
       await button(details, 'Test tool', true).click();
       await seeText(page, PRACTICE_PHRASE);
       await page.keyboard.press('Escape');
+      await details.waitFor({ state: 'hidden', timeout: WAIT });
     },
   },
   {

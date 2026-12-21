@@ -174,6 +174,9 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
   // #374: whether THIS instance pushed the `?server=` history entry (vs. it
   // being present on initial load from a deep link) — see handleOpenDetails.
   const detailsPushedByUsRef = useRef(false);
+  // While router.back()/replace('/mcp') is still clearing `?server=` after a close,
+  // ignore server-list updates so retryServer() cannot reopen the closed modal.
+  const closingDetailsServerRef = useRef<string | null>(null);
   const [toolPrefill, setToolPrefill] = useState<ToolTesterPrefill | undefined>();
   const [showAppsDashboard, setShowAppsDashboard] = useState(false);
   // #396: app the MCP Apps dashboard should preview when opened from the
@@ -230,6 +233,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
       log.debug(`Not opening details for ${serverName} (missing or disabled)`);
       return;
     }
+    closingDetailsServerRef.current = null;
     setDetailsServerName(serverName);
     // #374: opening the modal is a real history entry, so Back closes it
     // instead of leaving the page. `detailsPushedByUsRef` remembers whether
@@ -239,22 +243,22 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
     router.push(magicLinkPath({ kind: 'mcp-server', id: serverName }));
   };
 
-  // While the details modal is open, a browser Back should close it (and only
-  // it) rather than leaving `/mcp` entirely — mirrors the FlowBuilder's
-  // history-guarded editor (#374).
+  // While the details modal is open (or finishing its close navigation), keep
+  // URL popstate in sync with modal state (#374).
   useEffect(() => {
-    if (typeof window === 'undefined' || !detailsServerName) return;
+    if (typeof window === 'undefined') return;
     const handlePopState = () => {
       const query = new URLSearchParams(window.location.search);
       if (!query.get('server')) {
         detailsPushedByUsRef.current = false;
+        closingDetailsServerRef.current = null;
         setDetailsServerName(null);
         setToolPrefill(undefined);
       }
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [detailsServerName]);
+  }, []);
 
   // `?server=<id>` alone is the magic link (#374): opens the details modal and
   // stays in the URL (durable) so Back/Forward and refresh keep it in sync,
@@ -264,7 +268,11 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
     if (typeof window === 'undefined' || servers.length === 0) return;
     const query = new URLSearchParams(window.location.search);
     const serverName = query.get('server');
-    if (!serverName) return;
+    if (!serverName) {
+      closingDetailsServerRef.current = null;
+      return;
+    }
+    if (closingDetailsServerRef.current === serverName) return;
     const toolName = query.get('tool');
     const server = servers.find((candidate) => candidate.name === serverName);
     if (!server || server.disabled) return;
@@ -326,9 +334,11 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
       // Pop the entry this instance pushed when it opened the modal, so Back
       // afterwards leaves `/mcp` instead of re-opening it.
       detailsPushedByUsRef.current = false;
+      closingDetailsServerRef.current = name;
       router.back();
     } else if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('server')) {
       // The modal was opened from a deep link with nothing safe to pop back to.
+      closingDetailsServerRef.current = name;
       router.replace('/mcp');
     }
     // Opening the modal (Tool tester / resources) self-heals a stale connection via the

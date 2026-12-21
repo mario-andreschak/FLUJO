@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useId } from 'react';
+import React, { useState, useId, useRef } from 'react';
 import { 
   Box, 
   Paper, 
@@ -90,6 +90,8 @@ const ToolTester: React.FC<ToolTesterProps> = ({
   const [isCancelling, setIsCancelling] = useState(false);
   const [showRawResult, setShowRawResult] = useState(false); // State for toggling raw/rendered view
   const [appliedPrefill, setAppliedPrefill] = useState<ToolTesterPrefill | null>(null);
+  const testerRef = useRef<HTMLDivElement>(null);
+  const testButtonRef = useRef<HTMLButtonElement>(null);
 
   // A prefill applies once, as soon as its tool is listed; a new prefill applies again.
   if (!prefill && appliedPrefill) setAppliedPrefill(null);
@@ -137,6 +139,12 @@ const ToolTester: React.FC<ToolTesterProps> = ({
     log.debug(`Testing tool: ${selectedTool} with params:`, JSON.stringify(params));
     log.debug(`Timeout: ${timeoutValue} seconds`);
     
+    // Keep focus inside the tester before disabling the button; otherwise
+    // browser focus-fixup drops activeElement to document.body and Escape is
+    // missed until MUI FocusTrap's 50ms poll recovers focus.
+    if (typeof document !== 'undefined' && document.activeElement === testButtonRef.current) {
+      testerRef.current?.focus({ preventScroll: true });
+    }
     // Reset progress and result
     setProgress(null);
     setActiveProgressToken(null);
@@ -247,8 +255,11 @@ const ToolTester: React.FC<ToolTesterProps> = ({
   
   return (
     <Paper
+      ref={testerRef}
+      tabIndex={-1}
       sx={{
         p: 2,
+        outline: 'none',
         bgcolor: (theme) => theme.palette.background.paper,
         color: (theme) => theme.palette.text.primary,
         borderRadius: 2,
@@ -378,6 +389,7 @@ const ToolTester: React.FC<ToolTesterProps> = ({
 
           <Box sx={{ display: 'flex', gap: 1 }}>
             <Button
+              ref={testButtonRef}
               variant="contained"
               color="primary"
               onClick={handleTest}

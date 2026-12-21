@@ -932,8 +932,13 @@ describe('bash background sessions', () => {
       signal: null,
     } as never);
     // The close-event contract applies on both platforms. Keep the synthetic
-    // PID away from real POSIX process groups instead of skipping that branch.
-    const killSignal = jest.spyOn(process, 'kill').mockReturnValue(true);
+    // PID away from real POSIX process groups instead of skipping that branch:
+    // the fake group stays alive until the test says its last member is gone.
+    let groupAlive = true;
+    const killSignal = jest.spyOn(process, 'kill').mockImplementation(((_pid: number, signal?: string | number) => {
+      if (signal === 0 && !groupAlive) throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' });
+      return true;
+    }) as typeof process.kill);
     try {
       let settled = false;
       const killing = bashCallTool('kill', { sessionId: start.sessionId as string });
@@ -953,6 +958,12 @@ describe('bash background sessions', () => {
       expect(parse(await bashCallTool('status', { sessionId: start.sessionId as string })).running).toBe(true);
 
       child.emit('close', null);
+      if (!isWin) {
+        const groupProbes = () => killSignal.mock.calls.filter(([pid, signal]) => pid === -54321 && signal === 0).length;
+        await waitUntil(() => groupProbes() >= 2, { waitingFor: 'the kill to look at the process group again' });
+        expect(settled).toBe(false);
+      }
+      groupAlive = false;
       const killed = parse(await killing);
       expect(killed).toEqual(expect.objectContaining({ killed: true, running: false }));
       expect(parse(await bashCallTool('wait', {
