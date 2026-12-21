@@ -2,8 +2,11 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Box, Button, Chip, Paper, Stack, Typography } from '@mui/material';
+import Link from 'next/link';
+import SatelliteAltRounded from '@mui/icons-material/SatelliteAltRounded';
 import type { FactoryObservatorySnapshot } from '@/shared/types/factoryObservatory';
 import { useInterval } from '@/frontend/hooks/timing';
+import { useI18n } from '@/frontend/contexts/I18nContext';
 import ChatTeamsPanel from './ChatTeamsPanel';
 import SwarmFleetsPanel from './SwarmFleetsPanel';
 
@@ -48,6 +51,7 @@ async function loadSnapshot(): Promise<FactoryObservatorySnapshot> {
 }
 
 export default function FactoryObservatoryPanel() {
+  const { t } = useI18n();
   const [snapshot, setSnapshot] = useState<FactoryObservatorySnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [localOnly, setLocalOnly] = useState(false);
@@ -75,6 +79,14 @@ export default function FactoryObservatoryPanel() {
 
   return (
     <Paper variant="outlined" data-testid="factory-observatory" sx={{ flex: 1, minHeight: 0, overflow: 'auto', borderRadius: 4, p: 2 }}>
+      <Alert
+        severity="info"
+        icon={<SatelliteAltRounded fontSize="inherit" />}
+        sx={{ mb: 1.5, borderRadius: 3 }}
+        action={<Button component={Link} href="/fleet" color="inherit" size="small" sx={{ whiteSpace: 'nowrap', fontWeight: 700 }}>{t('fleet.fromWaves.open')}</Button>}
+      >
+        {t('fleet.fromWaves.text')}
+      </Alert>
       <ChatTeamsPanel />
       <SwarmFleetsPanel />
       {configured && (<>

@@ -40,6 +40,7 @@ import {
   MoreHorizRounded,
   OpenInNewRounded,
   PeopleAltRounded,
+  SatelliteAltRounded,
   SchoolRounded,
   SettingsRounded,
   ScienceRounded,
@@ -91,6 +92,7 @@ const navItems: NavItem[] = [
   { type: 'link', label: 'nav.connectedApps', path: '/mcp', tour: 'nav-mcp', icon: HubRounded },
   { type: 'link', label: 'nav.agents', path: '/flows', tour: 'nav-flows', icon: AccountTreeRounded },
   { type: 'link', label: 'nav.talk', path: '/chat', tour: 'nav-chat', icon: ChatBubbleRounded },
+  { type: 'link', label: 'nav.fleet', path: '/fleet', tour: 'nav-fleet', icon: SatelliteAltRounded },
   {
     type: 'group',
     label: 'nav.more',
@@ -183,6 +185,7 @@ const PAGE_HELP: Array<{ label: TranslationKey; doc: string }> = [
   { label: 'nav.connectedApps', doc: 'docs/features/mcp' },
   { label: 'nav.agents', doc: 'docs/features/flows' },
   { label: 'nav.talk', doc: 'docs/getting-started/README.md' },
+  { label: 'nav.fleet', doc: 'docs/features/fleet.md' },
   { label: 'nav.automations', doc: 'docs/features/scheduled-occurrences.md' },
   { label: 'harness.title', doc: 'docs/features/harness-lab.md' },
 ];

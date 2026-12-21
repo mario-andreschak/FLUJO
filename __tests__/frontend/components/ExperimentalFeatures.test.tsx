@@ -95,6 +95,7 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
       'Connected Apps',
       'Agents',
       'Talk',
+      'Fleet',
       'More',
     ]);
     expect(primaryLinks.map((link) => link.getAttribute('href'))).toEqual([
@@ -102,6 +103,7 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
       '/mcp',
       '/flows',
       '/chat',
+      '/fleet',
       '/automation/triggers',
     ]);
     expect(within(primaryNavigation).getByRole('link', { name: 'Agents' })).toHaveAttribute('href', '/flows');
