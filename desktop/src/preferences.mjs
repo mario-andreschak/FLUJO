@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-const DEFAULTS = Object.freeze({ keepRunning: true, toldAboutTray: false, toldAboutUpdateAt: 0, toolBrowserFor: null, window: null });
+const DEFAULTS = Object.freeze({ keepRunning: true, toldAboutTray: false, toldAboutUpdateAt: 0, window: null });
 
 export class Preferences {
   #file;

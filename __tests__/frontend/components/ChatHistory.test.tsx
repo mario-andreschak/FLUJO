@@ -493,4 +493,16 @@ describe('ChatHistory', () => {
     fireEvent.click(screen.getByRole('option', { name: 'Error' }));
     expect(rowIds(screen.getByRole('list', { name: 'Conversations' }))).toEqual(['failed-helper']);
   });
+
+  it('exposes the descriptive Quick Chat accessible name on the sidebar icon button (#1770)', () => {
+    const onQuickChat = jest.fn();
+    render(<ChatHistory {...pinProps} conversations={[]} onQuickChat={onQuickChat} />);
+
+    const button = screen.getByRole('button', { name: /Quick Chat: your AI/ });
+    expect(button).toHaveAccessibleName(
+      'Quick Chat: your AI discovers connected apps and saved agents as needed',
+    );
+    fireEvent.click(button);
+    expect(onQuickChat).toHaveBeenCalledTimes(1);
+  });
 });

@@ -28,13 +28,20 @@ export interface LearnedToolEntry {
   tools: string[];
 }
 
+/**
+ * The live implementation is the `mcpService` class instance, whose methods use
+ * `this`. The `this` parameters make TypeScript reject calling a method that was
+ * taken off the service (`const { connectServer } = service`), which fails at
+ * runtime with "Cannot read properties of undefined (reading 'getClient')" (#1856).
+ */
 export interface RegisterToolsService {
-  loadServerConfigs?: () => Promise<MCPServerConfig[] | MCPServiceResponse>;
-  connectServer?: (serverName: string) => Promise<MCPServiceResponse>;
-  listServerTools?: (
+  loadServerConfigs?(this: RegisterToolsService): Promise<MCPServerConfig[] | MCPServiceResponse>;
+  connectServer?(this: RegisterToolsService, serverName: string): Promise<MCPServiceResponse>;
+  listServerTools?(
+    this: RegisterToolsService,
     serverName: string,
     audience?: ToolListAudience,
-  ) => Promise<{ tools: MCPToolResponse[]; error?: string }>;
+  ): Promise<{ tools: MCPToolResponse[]; error?: string }>;
 }
 
 export function isRegisterToolsName(name: string): boolean {
@@ -175,12 +182,12 @@ export async function executeRegisterTools(
     requestedTools = cleaned;
   }
 
-  const { loadServerConfigs, connectServer, listServerTools } = context.service;
-  if (!loadServerConfigs || !connectServer || !listServerTools) {
+  const { service } = context;
+  if (!service.loadServerConfigs || !service.connectServer || !service.listServerTools) {
     return fail('Dynamic tool registration is unavailable in this runtime.');
   }
 
-  const configs = await loadServerConfigs();
+  const configs = await service.loadServerConfigs();
   if (!Array.isArray(configs)) {
     return fail(configs?.error ?? 'Could not load configured MCP servers.');
   }
@@ -192,12 +199,12 @@ export async function executeRegisterTools(
     return fail(`MCP server "${server}" is disabled. Enable it on the Connected apps page first.`);
   }
 
-  const connectResult = await connectServer(server);
+  const connectResult = await service.connectServer(server);
   if (!connectResult.success) {
     return fail(`Could not connect to MCP server "${server}": ${connectResult.error ?? 'connection failed'}`);
   }
 
-  const listed = await listServerTools(server, 'model');
+  const listed = await service.listServerTools(server, 'model');
   if (listed.error) {
     return fail(`Could not list tools for MCP server "${server}": ${listed.error}`);
   }

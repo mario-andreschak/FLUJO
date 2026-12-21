@@ -143,6 +143,26 @@ describe('boundToolResult FLUJO boundary', () => {
     expect(Buffer.byteLength(outcome.content, 'utf8')).toBeLessThanOrEqual(400_000 + 1_024);
   });
 
+  it('measures, previews and stores a saved MCP result as the text the model reads (#1863)', async () => {
+    const envelope = (payload: Record<string, unknown>) => JSON.stringify({
+      content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+      structuredContent: payload,
+    });
+
+    const small = envelope({ output: 'x'.repeat(9_000) });
+    expect(Buffer.byteLength(small, 'utf8')).toBeGreaterThan(16_384);
+    const settings = { ...DEFAULT_RUN_RESOURCE_SETTINGS, toolResultTruncationEnabled: true, toolResultLimitMode: 'auto' as const };
+    expect(await boundToolResult({ ...baseInput(small), settings, contextWindow: 200_000 }))
+      .toEqual({ content: small, spilled: false });
+
+    const big = { output: Array.from({ length: 5_000 }, (_, index) => `C:\\src\\file${index}.ts`).join('\n') };
+    const outcome = await boundToolResult({ ...baseInput(envelope(big)), settings, contextWindow: 200_000 });
+    expect(outcome.spilled).toBe(true);
+    expect(outcome.content.startsWith('{\n  "output": "C:\\\\src\\\\file0.ts\\nC:\\\\src\\\\file1.ts')).toBe(true);
+    expect(outcome.content).not.toContain('"structuredContent"');
+    expect(writeRunResourceMock).toHaveBeenCalledWith(expect.objectContaining({ data: { text: JSON.stringify(big, null, 2) } }));
+  });
+
   it.each(['stored', 'refused'])('still moves a result too big for the model when the limit is off (%s spill)', async (spill) => {
     // Unknown window ⇒ 128K tokens ⇒ a 262,144-byte safety ceiling.
     const content = `START${'x'.repeat(300_000)}END`;

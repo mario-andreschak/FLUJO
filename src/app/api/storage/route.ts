@@ -25,6 +25,8 @@ const RESERVED_INTERNAL_KEYS = new Set<StorageKey>([
   StorageKey.PERSONA_RUNTIME_RETENTION_SET_ASIDE,
   // The fleet address and its tokens: a raw write could point the tokens at another server (#1817).
   StorageKey.FACTORY_FLEETS,
+  // Clearing it would bring back a subscription model the person deleted (#1740).
+  StorageKey.SUBSCRIPTION_AUTO_SETUP,
 ]);
 
 function isGenericStorageKey(key: string | null | undefined): key is StorageKey {

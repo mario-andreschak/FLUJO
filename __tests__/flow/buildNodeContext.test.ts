@@ -449,6 +449,21 @@ describe('toApiMessages (provider boundary — OpenAI-spec fields only)', () => 
     ]);
   });
 
+  it('sends a saved MCP result to the model as its text, once (#1863)', () => {
+    const payload = { path: 'C:\\Users\\Moe\\a.ts', content: 'const a = "x";\n' };
+    const saved = JSON.stringify({
+      content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+      structuredContent: payload,
+      _meta: { 'io.flujo/host-owner-scope': 'run:1' },
+    });
+    const message = toolResult('t1', 'call-x', saved);
+
+    const out = toApiMessages([user('q', 'u1'), toolCallAssistant('a1', 'call-x'), message]);
+
+    expect(out[2]).toEqual({ role: 'tool', tool_call_id: 'call-x', content: JSON.stringify(payload, null, 2) });
+    expect(message.content).toBe(saved);
+  });
+
   it('composes with stripHandoffPlumbing (handoff mechanics gone AND fields clean)', () => {
     const messages: FlujoChatMessage[] = [
       sys('NODE', 'node-sys'),

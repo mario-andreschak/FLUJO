@@ -25,7 +25,7 @@ import ChatHistory from './ChatHistory';
 import { LocalOnlyConversationIds } from './localOnlyConversations';
 import { startSidebarRefresh } from './sidebarRefresh';
 import { withDeadline } from './deadline';
-import { useBatchedCallback, useTimeout } from '@/frontend/hooks/timing';
+import { useBatchedCallback, useInterval, useTimeout } from '@/frontend/hooks/timing';
 import { useKeyChange, useKeyedState } from './hooks/useKeyedState';
 import { readWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import { CONVERSATION_PINS_PREFERENCE } from '@/utils/shared/conversationPins';
@@ -375,6 +375,11 @@ const SIDEBAR_PAGE_SIZE = 50;
 const MODEL_DELTA_COMMIT_INTERVAL_MS = 125;
 const TOOL_PROGRESS_COMMIT_INTERVAL_MS = 100;
 const CHAT_HYDRATION_MESSAGE_LIMIT = 200;
+// Once the server reports the shown run finished, how long the page waits for
+// that run's own "done" event before it reloads the chat to check.
+const MISSED_RUN_END_QUIET_MS = 10_000;
+const isFinishedRunStatus = (status: Conversation['status']): boolean =>
+  status === 'completed' || status === 'error' || status === 'capped';
 
 const CANCELLED_MESSAGE_RE = /cancelled by user|execution cancelled/i;
 const isCancellationError = (err: unknown): boolean => {
@@ -959,6 +964,12 @@ const Chat: React.FC = () => {
   const handleDebugCloseRef = useRef<(() => Promise<void>) | null>(null);
   // Highest event seq applied, for ordering + dedupe across SSE reconnects.
   const lastSeqRef = useRef<number>(-1);
+  const lastEventAtRef = useRef(0);
+  // The conversation whose current run the server has confirmed: it sent an
+  // event of that run, or reported it running when the page joined. A run this
+  // page has only just asked for is not confirmed until its first event.
+  const serverConfirmedRunRef = useRef<string | null>(null);
+  const missedRunEndCheckRef = useRef(false);
   const pendingInputPositionRef = useRef<{ conversationId: string | null; seq: number }>({ conversationId: null, seq: -1 });
   const pendingInputSnapshotGenerationRef = useRef(0);
   const mcpAppContextsByConversationRef = useRef<Map<string, McpAppModelContextMap>>(
@@ -1367,6 +1378,7 @@ const Chat: React.FC = () => {
         ).sort((a, b) => (b.lastUserMessageAt ?? b.updatedAt) - (a.lastUserMessageAt ?? a.updatedAt))
       );
       log.info('Fetched detailed conversation successfully', { conversationId: id });
+      return conversation.status;
     } catch (err: unknown) { // Use any for error checking
        log.error('Error fetching detailed conversation:', { conversationId: id, err });
        // Ignore errors for a selection that is no longer current.
@@ -2164,6 +2176,20 @@ const Chat: React.FC = () => {
     }
   }, [enqueueToolProgress, flushModelDeltas]);
 
+  // Take down the live view (indicator, stream, input gate) of a run that
+  // ended, unless the view already follows another conversation's run.
+  const releaseLiveView = useCallback((conversationId?: string): boolean => {
+    const owner = loadingConversationIdRef.current;
+    if (conversationId && owner && owner !== conversationId) return false;
+    setLiveStats(null);
+    setLiveActivity(EMPTY_LIVE_ACTIVITY);
+    setLiveLanes(EMPTY_LIVE_LANES);
+    setIsLoading(false);
+    setLoadingConversationId(null);
+    closeEventStream();
+    return true;
+  }, [closeEventStream]);
+
   // Patch one conversation's sidebar status in place. No re-sort: a status
   // change alone must not reshuffle the list; identity is kept when unchanged.
   const patchConversationStatus = useCallback(
@@ -2189,6 +2215,8 @@ const Chat: React.FC = () => {
       if (event.seq <= lastSeqRef.current) return;
       lastSeqRef.current = event.seq;
     }
+    lastEventAtRef.current = Date.now();
+    if (event.conversationId) serverConfirmedRunRef.current = event.conversationId;
     const inputControlEvent = event.type === 'run:awaiting_question' || event.type === 'run:question_resolved'
       || event.type === 'run:awaiting_elicitation' || event.type === 'run:elicitation_resolved'
       || event.type === 'run:elicitation_cancelled' || event.type === 'run:done';
@@ -2603,19 +2631,7 @@ const Chat: React.FC = () => {
         // that run's stream, but a straggler for another conversation (e.g. a
         // late event applied after the user started a run elsewhere) must not
         // dismantle the newer run's live view.
-        if (
-          event.conversationId &&
-          loadingConversationIdRef.current &&
-          event.conversationId !== loadingConversationIdRef.current
-        ) {
-          break;
-        }
-        setLiveStats(null);
-        setLiveActivity(EMPTY_LIVE_ACTIVITY);
-        setLiveLanes(EMPTY_LIVE_LANES);
-        setIsLoading(false);
-        setLoadingConversationId(null);
-        closeEventStream();
+        if (!releaseLiveView(event.conversationId)) break;
         // Only refresh the view if this run is the one being viewed (a
         // background run must not hijack the displayed conversation).
         if (event.conversationId && event.conversationId === currentConversationIdRef.current) {
@@ -2673,7 +2689,31 @@ const Chat: React.FC = () => {
         touch({});
         break;
     }
-  }, [closeEventStream, enqueueModelDelta, enqueueToolProgress, fetchDetailedConversation, fetchConversations, flushModelDeltas, flushToolProgress, markConvRunning, patchConversationStatus, markConversationStopped, refreshPendingInputs, refreshWorkflows, t]);
+  }, [enqueueModelDelta, enqueueToolProgress, fetchDetailedConversation, fetchConversations, flushModelDeltas, flushToolProgress, markConvRunning, patchConversationStatus, markConversationStopped, refreshPendingInputs, refreshWorkflows, releaseLiveView, t]);
+
+  // The stream lost its place (a reset, or the browser gave up reconnecting).
+  // Reload the chat: a confirmed run the server reports finished is let go
+  // here, because its "done" event may already be behind the resume point;
+  // anything else reconnects from `nextSeq` a few seconds later.
+  const recoverLiveStream = useCallback(async (conversationId: string, nextSeq: number) => {
+    const confirmed = serverConfirmedRunRef.current === conversationId;
+    closeEventStream();
+    pendingInputSnapshotGenerationRef.current++;
+    pendingInputPositionRef.current = { conversationId, seq: -1 };
+    const recoveryGeneration = eventStreamGenerationRef.current;
+    try {
+      const status = await fetchDetailedConversation(conversationId);
+      if (eventStreamGenerationRef.current !== recoveryGeneration || currentConversationIdRef.current !== conversationId) return;
+      if (confirmed && isFinishedRunStatus(status)) {
+        markConvRunning(conversationId, false);
+        releaseLiveView(conversationId);
+        return;
+      }
+      setStreamRecovery({ conversationId, nextSeq, generation: recoveryGeneration });
+    } catch (err) {
+      log.warn('Failed to recover execution snapshot', { conversationId, err });
+    }
+  }, [closeEventStream, fetchDetailedConversation, markConvRunning, releaseLiveView]);
 
   // Open the SSE stream for a conversation and resolve once it is connected
   // (or after a short timeout). Callers await this BEFORE issuing the run's POST
@@ -2689,6 +2729,8 @@ const Chat: React.FC = () => {
     const streamGeneration = eventStreamGenerationRef.current;
     // Accept events at/after the replay position (fromSeq) or everything (-1).
     lastSeqRef.current = fromSeq !== undefined ? fromSeq - 1 : -1;
+    // A stream opened from the live end comes before this page's own request.
+    if (fromSeq === undefined) serverConfirmedRunRef.current = null;
     // Lane rows are rebuilt from the replay; without this, rows from a
     // previously-viewed conversation would merge with the replayed ones.
     setLiveLanes(EMPTY_LIVE_LANES);
@@ -2722,14 +2764,12 @@ const Chat: React.FC = () => {
             onReset: (control) => {
               settle();
               if (eventStreamGenerationRef.current !== streamGeneration) return;
-              closeEventStream();
-              pendingInputSnapshotGenerationRef.current++;
-              pendingInputPositionRef.current = { conversationId, seq: -1 };
-              const recoveryGeneration = eventStreamGenerationRef.current;
-              void fetchDetailedConversation(conversationId).then(() => {
-                if (eventStreamGenerationRef.current !== recoveryGeneration || currentConversationIdRef.current !== conversationId) return;
-                setStreamRecovery({ conversationId, nextSeq: control.nextSeq, generation: recoveryGeneration });
-              }).catch(err => log.warn('Failed to recover execution snapshot', { conversationId, err }));
+              void recoverLiveStream(conversationId, control.nextSeq);
+            },
+            onClosed: () => {
+              settle();
+              if (eventStreamGenerationRef.current !== streamGeneration) return;
+              void recoverLiveStream(conversationId, lastSeqRef.current + 1);
             },
           },
           fromSeq,
@@ -2740,7 +2780,7 @@ const Chat: React.FC = () => {
         settle();
       }
     }), 1500, () => undefined);
-  }, [applyExecutionEvent, closeEventStream, fetchDetailedConversation, refreshPendingInputs]);
+  }, [applyExecutionEvent, closeEventStream, recoverLiveStream, refreshPendingInputs]);
 
   useTimeout(() => {
     const recovery = streamRecovery;
@@ -2777,6 +2817,7 @@ const Chat: React.FC = () => {
     }
     log.info('Re-attaching to in-progress run', { conversationId: currentConversationId });
     loadingConversationIdRef.current = currentConversationId; // guard re-entry before state commits
+    serverConfirmedRunRef.current = currentConversationId;
     setIsLoading(true);
     setLoadingConversationId(currentConversationId);
     markConvRunning(currentConversationId, true);
@@ -2786,6 +2827,22 @@ const Chat: React.FC = () => {
     // megabytes through React before the live tail even attaches.
     openEventStream(currentConversationId, 0, { activityOnly: true });
   }, [currentConversationId, currentConversationSummary?.status, openEventStream]);
+
+  // The sidebar reports the run on screen finished, yet its "done" never came
+  // over this page's stream (lost in a reset, or the stream went quiet). After a
+  // quiet spell, check with a fresh snapshot instead of spinning until a reload.
+  const missedRunEndSuspect = isLoading && loadingConversationId === currentConversationId
+    && isFinishedRunStatus(currentConversationSummary?.status)
+    ? currentConversationId
+    : null;
+  useInterval(() => {
+    if (!missedRunEndSuspect || missedRunEndCheckRef.current) return;
+    if (serverConfirmedRunRef.current !== missedRunEndSuspect) return;
+    if (Date.now() - lastEventAtRef.current < MISSED_RUN_END_QUIET_MS) return;
+    missedRunEndCheckRef.current = true;
+    void recoverLiveStream(missedRunEndSuspect, lastSeqRef.current + 1)
+      .finally(() => { missedRunEndCheckRef.current = false; });
+  }, missedRunEndSuspect ? MISSED_RUN_END_QUIET_MS : null);
 
   // Delete conversation
   const deleteConversation = async (conversationId: string) => {
