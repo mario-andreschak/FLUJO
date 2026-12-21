@@ -54,7 +54,10 @@ bytes against the recorded digest and linux/amd64 image.
 
 1. The image runs the shipped container Node, from the recorded official base.
 2. The container starts, its own `HEALTHCHECK` passes and the published port
-   answers.
+   answers. It hands out its signed fleet card on
+   `GET /api/fleet/protocol/card` (what another machine reads before it links,
+   #1894): the machine id belongs to the card's key and the signature
+   matches.
 3. `scripts/container-smoke/inside.mjs first-chat` runs inside the container: a
    stand-in OpenAI-compatible model answers a first chat through a flow
    (streamed and not) and a direct model call, and the chat is stored.

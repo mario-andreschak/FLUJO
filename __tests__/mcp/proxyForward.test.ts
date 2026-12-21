@@ -98,6 +98,31 @@ describe('isServerExposed', () => {
     svc.loadServerConfigs.mockResolvedValue({ error: 'boom' });
     expect(await isServerExposed('a')).toBe(false);
   });
+
+  it('lets a linked machine with the fleet "tools" scope use every enabled server (#1884)', async () => {
+    svc.loadServerConfigs.mockResolvedValue([
+      { name: 'c', disabled: false, exposeAsMcpServer: false },
+      { name: 'd', disabled: false },
+      { name: 'b', disabled: true, exposeAsMcpServer: true },
+    ]);
+    expect(await isServerExposed('c', { linkedMachine: ['tools'] })).toBe(true);
+    expect(await isServerExposed('d', { linkedMachine: ['tools'] })).toBe(true);
+    expect(await isServerExposed('b', { linkedMachine: ['tools'] })).toBe(false);
+    expect(await isServerExposed('missing', { linkedMachine: ['tools'] })).toBe(false);
+    expect(await isServerExposed('c', { linkedMachine: ['read', 'chat'] })).toBe(false);
+    expect(await isServerExposed('c')).toBe(false);
+  });
+
+  it('never hands FLUJO\'s own tool server to a linked machine with "tools" alone, even when it is exposed here (#1894)', async () => {
+    const flujo = { name: 'my-flujo', transport: 'stdio', disabled: false, exposeAsMcpServer: true, source: { type: 'marketplace', id: '@mario.andreschak/mcp-flujo' } };
+    const legacy = { ...flujo, name: 'old-flujo', source: undefined, internalPackage: '@flujo-ai/mcp-flujo' };
+    svc.loadServerConfigs.mockResolvedValue([flujo, legacy, { name: 'github', transport: 'stdio', disabled: false, exposeAsMcpServer: true }]);
+    expect(await isServerExposed('my-flujo')).toBe(true);
+    expect(await isServerExposed('my-flujo', { linkedMachine: ['tools'] })).toBe(false);
+    expect(await isServerExposed('old-flujo', { linkedMachine: ['tools', 'models', 'chat', 'operate'] })).toBe(false);
+    expect(await isServerExposed('github', { linkedMachine: ['tools'] })).toBe(true);
+    expect(await isServerExposed('my-flujo', { linkedMachine: ['impersonate'] })).toBe(true);
+  });
 });
 
 describe('proxyListTools', () => {

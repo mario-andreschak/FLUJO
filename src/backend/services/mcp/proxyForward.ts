@@ -15,6 +15,8 @@
 import { createLogger } from '@/utils/logger';
 import { mcpService } from '@/backend/services/mcp';
 import { isLocked } from '@/utils/encryption/lockGate';
+import { isBuiltInFlujoServer } from '@/backend/services/fleet/fleetCaller';
+import type { FleetScope } from '@/shared/types/fleet';
 import type { Tool, CallToolResult, Resource, ResourceTemplate, ReadResourceResult } from '@modelcontextprotocol/sdk/types.js';
 import { McpError, ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { MCP_APPS_EXTENSION_ID } from './appsProtocol';
@@ -48,15 +50,26 @@ export { isLocalRequest } from '@/utils/http/localRequest';
  * exist, be enabled, and have `exposeAsMcpServer === true`. The route returns
  * 404 when this is false so non-exposed servers are indistinguishable from
  * unknown ones.
+ *
+ * `linkedMachine`: the caller is one of the person's own linked machines, with
+ * the fleet scopes its link grants (#1884). With `tools` it may use every
+ * enabled server, exposed or not, because the person granted it this machine's
+ * tools; FLUJO's own tool server stays out unless the link allows
+ * `impersonate`, because it acts with this machine's links and settings.
  */
-export async function isServerExposed(serverName: string): Promise<boolean> {
+export async function isServerExposed(serverName: string, access: { linkedMachine?: readonly FleetScope[] } = {}): Promise<boolean> {
   const configs = await mcpService.loadServerConfigs();
   if (!Array.isArray(configs)) {
     log.warn('isServerExposed: failed to load server configs', { error: configs.error });
     return false;
   }
   const cfg = configs.find((c) => c.name === serverName);
-  return !!cfg && !cfg.disabled && cfg.exposeAsMcpServer === true;
+  if (!cfg || cfg.disabled) return false;
+  const scopes = access.linkedMachine;
+  if (!scopes) return cfg.exposeAsMcpServer === true;
+  if (scopes.includes('impersonate')) return true;
+  if (isBuiltInFlujoServer(cfg)) return false;
+  return cfg.exposeAsMcpServer === true || scopes.includes('tools');
 }
 
 /**

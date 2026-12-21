@@ -18,9 +18,13 @@ const COLUMN: Record<string, UltrateamViewTask['column']> = {
 const MESSAGES_SHOWN = 50;
 
 interface BoardTask {
-  taskId: string; problem: string; assignee: string; reviewerId: string; status: string; parentTask?: string | null;
-  candidate?: { id: string; round?: number } | null; checklist?: { summary: string };
+  taskId: string; problem: string; acceptance?: string; assignee: string; reviewerId: string; status: string; parentTask?: string | null;
+  candidate?: { id: string; round?: number } | null;
+  checklist?: { summary: string; items?: Array<{ content: string; status: NonNullable<UltrateamViewTask['checklistItems']>[number]['status'] }> };
+  review?: { accepted: boolean; rationale?: string } | null;
 }
+
+const NOTE_CHARACTERS = 2_000;
 
 export async function viewUltrateam(record: UltrateamRecord): Promise<UltrateamView> {
   const busy = busyUltrateamMembers(record.teamId);
@@ -31,7 +35,9 @@ export async function viewUltrateam(record: UltrateamRecord): Promise<UltrateamV
     const status = await root.call('factory_status').catch(() => ({})) as { unreadMessages?: Record<string, number> };
     const members: UltrateamViewMember[] = record.members.map((member) => {
       let state: UltrateamViewMember['state'];
-      if (member.stopped) state = 'stopped';
+      if (member.retired) state = 'retired';
+      else if (member.failed) state = 'failed';
+      else if (member.stopped) state = 'stopped';
       else if (member.outside) {
         const worker = workers.find((candidate) => candidate.agentId === member.name)?.state;
         state = worker === 'running' ? 'working' : worker === 'waiting' || worker === 'starting' ? 'waiting' : worker ? 'done' : 'waiting';
@@ -43,8 +49,13 @@ export async function viewUltrateam(record: UltrateamRecord): Promise<UltrateamV
       }
       return {
         name: member.name, role: member.role, state, childConversationId: member.childConversationId,
-        ...(member.model ? { model: member.model } : {}), ...(member.outside ? { outside: member.outside.program } : {}),
-        turns: member.turns ?? 0, ...(member.usage ? { usage: member.usage } : {}), ...(member.lastError ? { lastError: member.lastError } : {}),
+        ...(member.model ? { model: member.model } : {}), ...(member.effort ? { effort: member.effort } : {}),
+        ...(member.machineId ? { machineId: member.machineId } : {}), ...(member.instructions ? { instructions: member.instructions } : {}),
+        ...(member.outside ? { outside: member.outside.program } : {}),
+        ...(member.failures ? { failures: member.failures } : {}),
+        ...(member.formerOccupants?.length ? { formerOccupants: member.formerOccupants } : {}),
+        turns: member.turns ?? 0, ...(member.usage ? { usage: member.usage } : {}),
+        ...(member.failed ? { lastError: member.failed.error } : member.lastError ? { lastError: member.lastError } : {}),
         unread: status.unreadMessages?.[member.name] ?? 0,
       };
     });
@@ -52,6 +63,10 @@ export async function viewUltrateam(record: UltrateamRecord): Promise<UltrateamV
       taskId: task.taskId, title: String(task.problem ?? '').split('\n')[0].slice(0, 200), assignee: task.assignee, reviewer: task.reviewerId,
       status: task.status, column: COLUMN[task.status] ?? 'todo', ...(task.parentTask ? { parentTask: task.parentTask } : {}),
       ...(task.checklist ? { checklist: task.checklist.summary } : {}), ...(task.candidate?.round ? { round: task.candidate.round } : {}),
+      ...(task.problem ? { problem: String(task.problem).slice(0, NOTE_CHARACTERS) } : {}),
+      ...(task.acceptance ? { acceptance: String(task.acceptance).slice(0, NOTE_CHARACTERS) } : {}),
+      ...(task.checklist?.items?.length ? { checklistItems: task.checklist.items.map((item) => ({ content: item.content, status: item.status })) } : {}),
+      ...(task.review ? { reviewAccepted: task.review.accepted, ...(task.review.rationale ? { reviewNote: task.review.rationale.slice(0, NOTE_CHARACTERS) } : {}) } : {}),
     }));
     const messages = (await recentUltrateamEvents(record.teamId))
       .filter((event): event is Extract<TeamEvent, { type: 'message_sent' }> => event.topic === 'message' && event.type === 'message_sent')
@@ -59,10 +74,11 @@ export async function viewUltrateam(record: UltrateamRecord): Promise<UltrateamV
       .filter((event, index, all) => !event.groupId || all.findIndex((other) => other.groupId === event.groupId) === index)
       .slice(-MESSAGES_SHOWN)
       .map((event) => ({ messageId: event.groupId ?? event.messageId, from: event.from, to: event.audience === 'team' ? 'team' : event.to, text: event.text,
-        ...(event.kind ? { kind: event.kind } : {}), ...(event.mentions?.length ? { mentions: event.mentions } : {}), at: event.at }));
+        ...(event.kind ? { kind: event.kind } : {}), ...(event.mentions?.length ? { mentions: event.mentions } : {}),
+        ...(event.replyTo ? { replyTo: event.replyTo } : {}), at: event.at }));
     const goal = viewTasks.find((task) => task.taskId === ULTRATEAM_GOAL_TASK);
     return {
-      teamId: record.teamId, conversationId: record.conversationId, goal: record.goal, status: record.status,
+      teamId: record.teamId, conversationId: record.conversationId, ...(record.title ? { title: record.title } : {}), goal: record.goal, status: record.status,
       ...(record.pausedBy ? { pausedBy: record.pausedBy } : {}), createdAt: record.createdAt,
       ...(record.finishedAt ? { finishedAt: record.finishedAt } : {}), ...(record.result ? { result: record.result } : {}),
       ...(goal?.checklist ? { checklist: goal.checklist } : {}),

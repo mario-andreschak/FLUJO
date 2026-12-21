@@ -122,6 +122,7 @@ export default defineConfig([
       'flujo/lazy-load-needs-boundary': 'error',
       'flujo/action-icons-from-table': 'error',
       'flujo/no-literal-output-cap': 'error',
+      'flujo/visually-hidden-from-mui': 'error',
       '@typescript-eslint/ban-ts-comment': ['error', {
         'ts-expect-error': 'allow-with-description',
         'ts-ignore': true,

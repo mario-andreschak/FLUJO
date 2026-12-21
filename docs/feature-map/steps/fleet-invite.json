@@ -1,0 +1,9 @@
+[
+  { "do": "click", "role": "button", "name": "Invite to this FLUJO" },
+  { "do": "wait-for", "role": "dialog", "name": "Add a machine" },
+  { "do": "wait-for", "role": "textbox", "name": "Invite link", "within": { "role": "dialog", "name": "Add a machine" } },
+  { "do": "expect-text", "text": "The other FLUJO will show these four words. They must match." },
+  { "do": "expect-text", "text": "Waiting for the other FLUJO" },
+  { "do": "shot", "out": "fleet/invite.png" },
+  { "do": "aria", "out": "fleet/invite.yml" }
+]

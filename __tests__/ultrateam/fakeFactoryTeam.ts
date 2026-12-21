@@ -1,0 +1,80 @@
+/**
+ * A stand-in for `flujo-factory/team` (not in Jest's ESM transform list): one shared board the tests steer.
+ * Use: jest.mock('flujo-factory/team', () => jest.requireActual('./fakeFactoryTeam'), { virtual: true }).
+ */
+
+export type Wait = { reason: string; actions: Array<Record<string, unknown>>; unread?: number; open?: number; done?: boolean; fingerprint?: string };
+export type Batch = { events: unknown[]; cursor: string; more?: boolean };
+
+export const board = {
+  waits: new Map<string, Wait[]>(),
+  pending: new Map<string, { actions: Array<Record<string, unknown>>; done?: boolean }>(),
+  listeners: [] as Array<(batch: { events: unknown[] }) => void>,
+  supervisorCalls: [] as Array<[string, unknown]>,
+  memberCalls: [] as Array<[string, string, unknown]>,
+  added: [] as Array<Record<string, unknown>>,
+  created: [] as Array<Record<string, unknown>>,
+  tasks: [] as Array<Record<string, unknown>>,
+  /** Board history: `changes({after})` yields the batch whose `after` matches. */
+  history: new Map<string | 0, Batch>(),
+  addRefusal: null as string | null,
+  /** Like FACTORY, a paused board takes no new members and no messages. */
+  paused: false,
+  reset() {
+    this.waits.clear(); this.pending.clear(); this.listeners.length = 0; this.supervisorCalls.length = 0; this.memberCalls.length = 0;
+    this.added.length = 0; this.created.length = 0; this.tasks.length = 0; this.history.clear(); this.addRefusal = null; this.paused = false;
+  },
+};
+
+class FakeMember {
+  constructor(public agentId: string) {}
+  tools = [{ name: 'factory_workflow', description: 'The job board.', inputSchema: { type: 'object' } }];
+  prompt(options: { instructions?: string; rolePrompt?: string } = {}) {
+    return `You are ${this.agentId}, one agent of a FACTORY team.\n${options.rolePrompt ?? 'role'}\n${options.instructions ?? ''}`;
+  }
+  pending() {
+    const pending = board.pending.get(this.agentId);
+    return { open: 1, actions: pending?.actions ?? [], unread: 0, fingerprint: '', done: pending?.done ?? false };
+  }
+  async waitForWork(options: { signal?: AbortSignal } = {}): Promise<Wait> {
+    const queue = board.waits.get(this.agentId) ?? [];
+    const next = queue.shift();
+    if (next) return next;
+    return new Promise((resolve) => {
+      if (options.signal?.aborted) return resolve({ reason: 'aborted', actions: [] });
+      options.signal?.addEventListener('abort', () => resolve({ reason: 'aborted', actions: [] }), { once: true });
+    });
+  }
+  async call(name: string, args: Record<string, unknown> = {}) {
+    if (this.agentId === 'root') board.supervisorCalls.push([name, args]);
+    else board.memberCalls.push([this.agentId, name, args]);
+    if (name === 'factory_pause') board.paused = true;
+    if (name === 'factory_resume') board.paused = false;
+    if (name === 'factory_message' && board.paused) throw new Error('Factory is paused.');
+    if (name === 'factory_workflow' && args.action === 'get') return { status: 'working', candidate: { id: 'goal-v1', summary: 'The guide.' } };
+    if (name === 'factory_workflow' && args.action === 'list') return { tasks: board.tasks };
+    if (name === 'factory_candidate_files') return args.path ? { text: '# Guide\n' } : { files: [{ path: 'guide.md', size: 8 }] };
+    if (name === 'factory_workers') return { workers: [] };
+    if (name === 'factory_message') return { messageId: 'm-sent', recipient: args.recipient };
+    return {};
+  }
+}
+
+export class FactoryTeam {
+  constructor(public database: string) {}
+  member(id: string) { return new FakeMember(id); }
+  supervisor() { return new FakeMember('root'); }
+  subscribe(listener: (batch: { events: unknown[] }) => void) { board.listeners.push(listener); return () => undefined; }
+  async *changes(options: { after?: string | 0; signal?: AbortSignal } = {}) {
+    const batch = board.history.get(options.after ?? 0);
+    if (batch) yield batch;
+  }
+  notify() { /* nothing */ }
+  close() { /* nothing */ }
+  create(input: Record<string, unknown>) { board.created.push(input); }
+  addMember(input: Record<string, unknown>) {
+    if (board.addRefusal) throw new Error(board.addRefusal);
+    if (board.paused) throw new Error('Factory is paused.');
+    board.added.push(input);
+  }
+}

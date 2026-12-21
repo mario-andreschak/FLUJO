@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 267.
+Route files: 311.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -41,6 +41,46 @@ Route files: 267.
 | `/api/env` | GET, POST | [source](../../src/app/api/env/route.ts) |
 | `/api/factory-observatory` | GET | [source](../../src/app/api/factory-observatory/route.ts) |
 | `/api/factory-observatory/fleets` | GET, POST, PUT | [source](../../src/app/api/factory-observatory/fleets/route.ts) |
+| `/api/fleet` | GET | [source](../../src/app/api/fleet/route.ts) |
+| `/api/fleet/accounts` | GET, POST | [source](../../src/app/api/fleet/accounts/route.ts) |
+| `/api/fleet/accounts/modal-profile` | GET, POST | [source](../../src/app/api/fleet/accounts/modal-profile/route.ts) |
+| `/api/fleet/accounts/{accountId}` | DELETE | [source](../../src/app/api/fleet/accounts/[accountId]/route.ts) |
+| `/api/fleet/accounts/{accountId}/check` | POST | [source](../../src/app/api/fleet/accounts/[accountId]/check/route.ts) |
+| `/api/fleet/copyable-settings` | GET | [source](../../src/app/api/fleet/copyable-settings/route.ts) |
+| `/api/fleet/directory` | GET | [source](../../src/app/api/fleet/directory/route.ts) |
+| `/api/fleet/events` | GET | [source](../../src/app/api/fleet/events/route.ts) |
+| `/api/fleet/invites` | POST | [source](../../src/app/api/fleet/invites/route.ts) |
+| `/api/fleet/links` | GET, POST | [source](../../src/app/api/fleet/links/route.ts) |
+| `/api/fleet/links/preview` | POST | [source](../../src/app/api/fleet/links/preview/route.ts) |
+| `/api/fleet/links/{machineId}` | DELETE, PATCH | [source](../../src/app/api/fleet/links/[machineId]/route.ts) |
+| `/api/fleet/local/describe` | GET | [source](../../src/app/api/fleet/local/describe/route.ts) |
+| `/api/fleet/logins/codex` | POST | [source](../../src/app/api/fleet/logins/codex/route.ts) |
+| `/api/fleet/machines` | GET, POST | [source](../../src/app/api/fleet/machines/route.ts) |
+| `/api/fleet/machines/{machineId}/actions` | POST | [source](../../src/app/api/fleet/machines/[machineId]/actions/route.ts) |
+| `/api/fleet/machines/{machineId}/ask` | POST | [source](../../src/app/api/fleet/machines/[machineId]/ask/route.ts) |
+| `/api/fleet/machines/{machineId}/copy` | POST | [source](../../src/app/api/fleet/machines/[machineId]/copy/route.ts) |
+| `/api/fleet/machines/{machineId}/mcp/{server}` | DELETE, GET, POST | [source](../../src/app/api/fleet/machines/[machineId]/mcp/[server]/route.ts) |
+| `/api/fleet/machines/{machineId}/open` | POST | [source](../../src/app/api/fleet/machines/[machineId]/open/route.ts) |
+| `/api/fleet/machines/{machineId}/resources` | GET | [source](../../src/app/api/fleet/machines/[machineId]/resources/route.ts) |
+| `/api/fleet/machines/{machineId}/teams` | POST | [source](../../src/app/api/fleet/machines/[machineId]/teams/route.ts) |
+| `/api/fleet/machines/{machineId}/teams/{teamId}` | GET, PATCH | [source](../../src/app/api/fleet/machines/[machineId]/teams/[teamId]/route.ts) |
+| `/api/fleet/machines/{machineId}/teams/{teamId}/events` | GET | [source](../../src/app/api/fleet/machines/[machineId]/teams/[teamId]/events/route.ts) |
+| `/api/fleet/machines/{machineId}/use` | POST | [source](../../src/app/api/fleet/machines/[machineId]/use/route.ts) |
+| `/api/fleet/machines/{machineId}/v1/chat/completions` | POST | [source](../../src/app/api/fleet/machines/[machineId]/v1/chat/completions/route.ts) |
+| `/api/fleet/machines/{machineId}/v1/models` | GET | [source](../../src/app/api/fleet/machines/[machineId]/v1/models/route.ts) |
+| `/api/fleet/offers` | GET | [source](../../src/app/api/fleet/offers/route.ts) |
+| `/api/fleet/protocol/card` | GET | [source](../../src/app/api/fleet/protocol/card/route.ts) |
+| `/api/fleet/protocol/inbox` | GET | [source](../../src/app/api/fleet/protocol/inbox/route.ts) |
+| `/api/fleet/protocol/pair` | POST | [source](../../src/app/api/fleet/protocol/pair/route.ts) |
+| `/api/fleet/protocol/reply` | POST | [source](../../src/app/api/fleet/protocol/reply/route.ts) |
+| `/api/fleet/protocol/rpc` | POST | [source](../../src/app/api/fleet/protocol/rpc/route.ts) |
+| `/api/fleet/protocol/unlink` | POST | [source](../../src/app/api/fleet/protocol/unlink/route.ts) |
+| `/api/fleet/reach` | GET, PATCH | [source](../../src/app/api/fleet/reach/route.ts) |
+| `/api/fleet/reach/address` | POST | [source](../../src/app/api/fleet/reach/address/route.ts) |
+| `/api/fleet/reach/card` | GET, POST | [source](../../src/app/api/fleet/reach/card/route.ts) |
+| `/api/fleet/receive` | POST | [source](../../src/app/api/fleet/receive/route.ts) |
+| `/api/fleet/swarms/{swarmId}/action` | POST | [source](../../src/app/api/fleet/swarms/[swarmId]/action/route.ts) |
+| `/api/fleet/this` | GET, PATCH | [source](../../src/app/api/fleet/this/route.ts) |
 | `/api/flow` | GET, POST | [source](../../src/app/api/flow/route.ts) |
 | `/api/flow/assist` | POST | [source](../../src/app/api/flow/assist/route.ts) |
 | `/api/flow/compile` | POST | [source](../../src/app/api/flow/compile/route.ts) |
@@ -174,9 +214,13 @@ Route files: 267.
 | `/api/tickets/{id}` | DELETE, GET, PATCH | [source](../../src/app/api/tickets/[id]/route.ts) |
 | `/api/tool-result-limit` | GET, PATCH | [source](../../src/app/api/tool-result-limit/route.ts) |
 | `/api/transcription` | POST | [source](../../src/app/api/transcription/route.ts) |
-| `/api/ultrateam` | GET | [source](../../src/app/api/ultrateam/route.ts) |
+| `/api/ultrateam` | GET, POST | [source](../../src/app/api/ultrateam/route.ts) |
+| `/api/ultrateam/models` | GET | [source](../../src/app/api/ultrateam/models/route.ts) |
+| `/api/ultrateam/remote/turn` | DELETE, POST | [source](../../src/app/api/ultrateam/remote/turn/route.ts) |
 | `/api/ultrateam/settings` | GET, PUT | [source](../../src/app/api/ultrateam/settings/route.ts) |
 | `/api/ultrateam/{teamId}` | GET, PATCH | [source](../../src/app/api/ultrateam/[teamId]/route.ts) |
+| `/api/ultrateam/{teamId}/events` | GET | [source](../../src/app/api/ultrateam/[teamId]/events/route.ts) |
+| `/api/ultrateam/{teamId}/members/{member}/board` | POST | [source](../../src/app/api/ultrateam/[teamId]/members/[member]/board/route.ts) |
 | `/api/update` | GET, POST | [source](../../src/app/api/update/route.ts) |
 | `/api/waves` | GET | [source](../../src/app/api/waves/route.ts) |
 | `/api/webhooks/mcp/{id}` | POST | [source](../../src/app/api/webhooks/mcp/[id]/route.ts) |

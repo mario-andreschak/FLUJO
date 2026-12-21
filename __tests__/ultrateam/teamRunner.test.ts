@@ -1,44 +1,13 @@
 /** @jest-environment node */
 import type { UltrateamRecord } from '@/backend/services/ultrateam/teamStore';
+import { board } from './fakeFactoryTeam';
 
-type Wait = { reason: string; actions: Array<Record<string, unknown>>; unread?: number; open?: number; done?: boolean; fingerprint?: string };
-const waits = new Map<string, Wait[]>();
-const listeners: Array<(batch: { events: unknown[] }) => void> = [];
-const supervisorCalls: Array<[string, unknown]> = [];
-
-jest.mock('flujo-factory/team', () => {
-  class FakeMember {
-    constructor(public agentId: string) {}
-    tools = [{ name: 'factory_workflow', description: 'The job board.', inputSchema: { type: 'object' } }];
-    prompt(options: { instructions?: string; rolePrompt?: string } = {}) { return `You are ${this.agentId}, one agent of a FACTORY team.\n${options.rolePrompt ?? 'role'}\n${options.instructions ?? ''}`; }
-    pending() { return { open: 1, actions: [], unread: 0, fingerprint: '', done: false }; }
-    async waitForWork(): Promise<Wait> {
-      const queue = waits.get(this.agentId) ?? [];
-      return queue.shift() ?? new Promise(() => undefined);
-    }
-    async call(name: string, args: unknown) {
-      if (this.agentId === 'root') supervisorCalls.push([name, args]);
-      if (name === 'factory_workflow' && (args as { action?: string }).action === 'get') return { status: 'working', candidate: { id: 'goal-v1', summary: 'The guide.' } };
-      if (name === 'factory_candidate_files') return (args as { path?: string }).path ? { text: '# Guide\n' } : { files: [{ path: 'guide.md', size: 8 }] };
-      if (name === 'factory_workers') return { workers: [] };
-      return {};
-    }
-  }
-  class FactoryTeam {
-    constructor(public database: string) {}
-    member(id: string) { return new FakeMember(id); }
-    supervisor() { return new FakeMember('root'); }
-    subscribe(listener: (batch: { events: unknown[] }) => void) { listeners.push(listener); return () => undefined; }
-    async *changes() { /* no history */ }
-    notify() { /* nothing */ }
-    close() { /* nothing */ }
-    create() { /* nothing */ }
-  }
-  return { FactoryTeam };
-}, { virtual: true });
+jest.mock('flujo-factory/team', () => jest.requireActual('./fakeFactoryTeam'), { virtual: true });
 
 const startHelper = jest.fn();
 jest.mock('@/backend/execution/flow/helperAgents/startHelper', () => ({ startHelper: (...args: unknown[]) => startHelper(...args) }));
+const runRemoteTurn = jest.fn();
+jest.mock('@/backend/services/ultrateam/remoteMembers', () => ({ runRemoteTurn: (...args: unknown[]) => runRemoteTurn(...args) }));
 const deliverTeamMessageToChat = jest.fn(async () => undefined);
 jest.mock('@/backend/services/ultrateam/chatDelivery', () => ({ deliverTeamMessageToChat: (...args: unknown[]) => deliverTeamMessageToChat(...(args as [])), flushTeamOutbox: jest.fn() }));
 const records = new Map<string, UltrateamRecord>();
@@ -59,41 +28,47 @@ jest.mock('@/backend/services/ultrateam/teamStore', () => ({
 }));
 jest.mock('node:fs/promises', () => ({ mkdir: jest.fn(async () => undefined) }));
 
-import { ensureUltrateamRunning, memberLabel, stopUltrateam, ultrateamToolSetName } from '@/backend/services/ultrateam/teamRunner';
+import {
+  FAILED_REST_MAX_MS, FAILED_REST_MS, busyUltrateamMembers, restAfter, callMemberBoardTool, ensureUltrateamRunning, memberLabel, runningTurnMachine, startUltrateam, stopMemberLoop,
+  stopUltrateam, ultrateamToolSetName,
+} from '@/backend/services/ultrateam/teamRunner';
+import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { isToolSetRegistered } from '@/backend/execution/flow/toolSets';
 
-function record(teamId: string): UltrateamRecord {
+function record(teamId: string, change: (members: UltrateamRecord['members']) => UltrateamRecord['members'] = (members) => members): UltrateamRecord {
   return {
     teamId, conversationId: 'chat-1', goal: 'Write a guide', status: 'working', createdAt: 1, updatedAt: 1,
-    members: [
+    members: change([
       { name: 'boss', role: 'lead', childConversationId: 'c-boss', turns: 0 },
       { name: 'ana', role: 'builder', childConversationId: 'c-ana', turns: 0, instructions: 'Write part one.' },
       { name: 'rita', role: 'reviewer', childConversationId: 'c-rita', turns: 0 },
-    ],
+    ]),
   };
 }
 
-/** Lets the runner's loops take their next steps until `done` holds. */
-async function until(done: () => boolean): Promise<void> {
-  for (let step = 0; step < 1000 && !done(); step += 1) await new Promise((resolve) => setImmediate(resolve));
+const member = (teamId: string, name: string) => records.get(teamId)!.members.find((candidate) => candidate.name === name)!;
+const work = (taskId = 'part-1') => ({ reason: 'work', actions: [{ taskId, action: 'claim', candidateId: null }] });
+
+/** Lets the runner's loops take their next steps (and, with fake timers, its pauses pass) until `done` holds. */
+async function until(done: () => boolean, advanceMs = 0): Promise<void> {
+  for (let step = 0; step < 2000 && !done(); step += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+    if (advanceMs) jest.advanceTimersByTime(advanceMs);
+  }
   expect(done()).toBe(true);
 }
 
 describe('the Ultrateam runner (#1706)', () => {
-  beforeEach(() => { waits.clear(); listeners.length = 0; records.clear(); startHelper.mockReset(); deliverTeamMessageToChat.mockClear(); supervisorCalls.length = 0; });
+  beforeEach(() => { board.reset(); records.clear(); startHelper.mockReset(); runRemoteTurn.mockReset(); deliverTeamMessageToChat.mockClear(); });
 
   it('runs each member as a helper in one conversation, woken by the board, with its board tools under its own name', async () => {
     records.set('team-a', record('team-a'));
-    waits.set('ana', [
-      { reason: 'work', actions: [{ taskId: 'part-1', action: 'claim', candidateId: null }] },
-      { reason: 'work', actions: [{ action: 'read_messages', unread: 2 }] },
-      { reason: 'done', actions: [] },
-    ]);
-    waits.set('boss', [{ reason: 'done', actions: [] }]);
-    waits.set('rita', [{ reason: 'done', actions: [] }]);
+    board.waits.set('ana', [work(), { reason: 'work', actions: [{ action: 'read_messages', unread: 2 }] }, { reason: 'done', actions: [] }]);
+    board.waits.set('boss', [{ reason: 'done', actions: [] }]);
+    board.waits.set('rita', [{ reason: 'done', actions: [] }]);
     startHelper.mockResolvedValue({ status: 'completed', text: 'ok', childConversationId: 'c-ana', usage: { inputTokens: 10, outputTokens: 5 } });
     await ensureUltrateamRunning(records.get('team-a')!);
-    await until(() => records.get('team-a')!.members.find((member) => member.name === 'ana')!.turns === 2);
+    await until(() => member('team-a', 'ana').turns === 2);
     expect(isToolSetRegistered(ultrateamToolSetName('team-a', 'ana'))).toBe(true);
     const calls = startHelper.mock.calls.map(([request]) => request);
     expect(calls).toHaveLength(2);
@@ -102,8 +77,325 @@ describe('the Ultrateam runner (#1706)', () => {
     expect(calls[0].prompt).toMatch(/You are ana, one agent of a FACTORY team[\s\S]*Write part one\.[\s\S]*The team's goal: Write a guide[\s\S]*claim part-1/);
     expect(calls[1]).toMatchObject({ childConversationId: 'c-ana', continueConversation: true });
     expect(calls[1].prompt).toMatch(/2 unread messages \(read them with factory_inbox\)/);
-    expect(records.get('team-a')!.members.find((member) => member.name === 'ana')).toMatchObject({ turns: 2, usage: { inputTokens: 20, outputTokens: 10 } });
+    expect(member('team-a', 'ana')).toMatchObject({ turns: 2, occupantTurns: 2, usage: { inputTokens: 20, outputTokens: 10 }, conversationModel: '', conversationMachineId: '' });
     await stopUltrateam('team-a');
+    expect(isToolSetRegistered(ultrateamToolSetName('team-a', 'ana'))).toBe(false);
+  });
+
+  it('gives the member\'s effort to its conversation on every turn, and clears it for a member without one (#1889)', async () => {
+    records.set('team-e', record('team-e', (members) => members.map((entry) => entry.name === 'ana' ? { ...entry, model: 'gpt-x', effort: 'high' } : entry)));
+    board.waits.set('ana', [work()]);
+    board.waits.set('boss', [work('goal')]);
+    startHelper.mockImplementation(async (request: { childConversationId: string }) => ({ status: 'completed', childConversationId: request.childConversationId }));
+    await ensureUltrateamRunning(records.get('team-e')!);
+    await until(() => startHelper.mock.calls.length === 2);
+    const byChild = Object.fromEntries(startHelper.mock.calls.map(([request]) => [request.childConversationId, request]));
+    expect(byChild['c-ana']).toMatchObject({ model: 'gpt-x', modelOverrides: { reasoningEffort: 'high' } });
+    expect(byChild['c-boss'].modelOverrides).toBeNull();
+    await stopUltrateam('team-e');
+  });
+
+  it('registers the board tools of a member added after the team started, when its loop starts', async () => {
+    records.set('team-g', record('team-g'));
+    await ensureUltrateamRunning(records.get('team-g')!);
+    expect(isToolSetRegistered(ultrateamToolSetName('team-g', 'bea'))).toBe(false);
+    records.set('team-g', { ...records.get('team-g')!, members: [...records.get('team-g')!.members, { name: 'bea', role: 'builder', childConversationId: 'c-bea', turns: 0 }] });
+    await ensureUltrateamRunning(records.get('team-g')!);
+    expect(isToolSetRegistered(ultrateamToolSetName('team-g', 'bea'))).toBe(true);
+    await stopUltrateam('team-g');
+  });
+
+  describe('when a member fails again and again (#1880)', () => {
+    beforeEach(() => jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] }));
+    afterEach(() => jest.useRealTimers());
+
+    it('gives the seat one fresh agent on the same AI, then stops only that member, says so in the chat, and the team goes on', async () => {
+      records.set('team-f', record('team-f'));
+      board.waits.set('ana', Array.from({ length: 8 }, () => work()));
+      board.waits.set('boss', [work('goal')]);
+      startHelper.mockImplementation(async (request: { childConversationId: string }) => request.childConversationId === 'c-boss'
+        ? { status: 'completed', childConversationId: 'c-boss' }
+        : { status: 'failed', error: 'The model is down.', childConversationId: request.childConversationId });
+      await ensureUltrateamRunning(records.get('team-f')!);
+      await until(() => Boolean(member('team-f', 'ana').failed), 30_000);
+
+      const anaCalls = startHelper.mock.calls.map(([request]) => request).filter((request) => request.label.startsWith('ana'));
+      expect(anaCalls).toHaveLength(6);
+      // Three failed turns of the first agent, then three of the fresh one in a new conversation.
+      expect(anaCalls.slice(0, 3).every((request) => request.childConversationId === 'c-ana' && request.continueConversation === undefined)).toBe(true);
+      const fresh = anaCalls[3].childConversationId;
+      expect(fresh).not.toBe('c-ana');
+      expect(anaCalls.slice(3).every((request) => request.childConversationId === fresh)).toBe(true);
+      expect(anaCalls[3].prompt).toMatch(/You take over the seat ana from an earlier agent \(the agent before you kept failing\)/);
+      expect(member('team-f', 'ana')).toMatchObject({
+        failed: { error: 'The model is down.' }, lastError: 'The model is down.', autoReplaced: true, childConversationId: fresh,
+        formerOccupants: [expect.objectContaining({ childConversationId: 'c-ana', reason: 'failed', turns: 0 })],
+      });
+      expect(deliverTeamMessageToChat).toHaveBeenCalledWith(expect.objectContaining({ teamId: 'team-f' }), expect.objectContaining({
+        kind: 'message', content: expect.stringMatching(/ana paused its work[\s\S]*The model is down\.[\s\S]*tries again by itself in 15 minutes[\s\S]*team_member \{action:"replace", name:"ana"\}/),
+      }));
+      expect(records.get('team-f')!.status).toBe('working');
+      expect(member('team-f', 'boss')).toMatchObject({ turns: 1, occupantTurns: 1 });
+      expect(member('team-f', 'boss').failed).toBeUndefined();
+      // The failed member waits for a person or the chat: no more turns.
+      const before = startHelper.mock.calls.length;
+      for (let step = 0; step < 20; step += 1) {
+        jest.advanceTimersByTime(60_000);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      expect(startHelper.mock.calls.length).toBe(before);
+      await stopUltrateam('team-f');
+    });
+
+    it('waits for a member\'s machine that cannot be reached, without counting it against the agent or giving the seat a fresh one (#1894)', async () => {
+      records.set('team-u', record('team-u', (members) => members.map((entry) => entry.name === 'ana' ? { ...entry, machineId: 'laptop-2' } : entry)));
+      board.waits.set('ana', [work()]);
+      board.pending.set('ana', { actions: work().actions });
+      const unreachable = { status: 'failed', unreachable: true, error: 'laptop-2 cannot be reached right now.', childConversationId: 'c-ana' };
+      for (let attempt = 0; attempt < 6; attempt += 1) runRemoteTurn.mockResolvedValueOnce(unreachable);
+      runRemoteTurn.mockResolvedValue({ status: 'completed', childConversationId: 'c-ana' });
+      await ensureUltrateamRunning(records.get('team-u')!);
+      await until(() => Boolean(member('team-u', 'ana').lastError));
+      expect(member('team-u', 'ana').lastError).toBe('laptop-2 cannot be reached right now. FLUJO tries again by itself in 30 seconds.');
+      jest.advanceTimersByTime(29_000);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(runRemoteTurn).toHaveBeenCalledTimes(1);
+      await until(() => member('team-u', 'ana').occupantTurns === 1, 30_000);
+      expect(runRemoteTurn).toHaveBeenCalledTimes(7);
+      expect(runRemoteTurn.mock.calls.every(([, request]) => request.childConversationId === 'c-ana' && request.continueConversation === false)).toBe(true);
+      expect(member('team-u', 'ana')).toMatchObject({ turns: 1, failures: 0, childConversationId: 'c-ana' });
+      expect(member('team-u', 'ana').failed).toBeUndefined();
+      expect(member('team-u', 'ana').formerOccupants).toBeUndefined();
+      expect(member('team-u', 'ana').lastError).toBeUndefined();
+      await stopUltrateam('team-u');
+    });
+
+    it('tells the chat once when a member\'s machine stays out of reach for a long time, and keeps waiting for it (#1894)', async () => {
+      records.set('team-q', record('team-q', (members) => members.map((entry) => entry.name === 'ana' ? { ...entry, machineId: 'laptop-2' } : entry)));
+      board.waits.set('ana', [work()]);
+      board.pending.set('ana', { actions: work().actions });
+      const unreachable = { status: 'failed', unreachable: true, error: 'laptop-2 cannot be reached right now.', childConversationId: 'c-ana' };
+      for (let attempt = 0; attempt < 10; attempt += 1) runRemoteTurn.mockResolvedValueOnce(unreachable);
+      runRemoteTurn.mockResolvedValue({ status: 'completed', childConversationId: 'c-ana' });
+      await ensureUltrateamRunning(records.get('team-q')!);
+      await until(() => member('team-q', 'ana').occupantTurns === 1, 60_000);
+      const notes = (deliverTeamMessageToChat.mock.calls as unknown as Array<[unknown, { content: string }]>)
+        .filter(([, message]) => message.content.includes('has not reached its machine'));
+      expect(notes).toHaveLength(1);
+      expect(notes[0][1].content).toMatch(/^ana has not reached its machine laptop-2 for 3\d minutes: laptop-2 cannot be reached right now\.[\s\S]*team_member \{action:"replace", name:"ana", machineId:""\}/);
+      expect(member('team-q', 'ana')).toMatchObject({ failures: 0, childConversationId: 'c-ana' });
+      expect(member('team-q', 'ana').failed).toBeUndefined();
+      await stopUltrateam('team-q');
+    });
+
+    it('rests longer each time a member keeps failing, and tells the chat only the first time (#1894)', async () => {
+      records.set('team-n', record('team-n', (members) => members.map((entry) => entry.name === 'ana'
+        ? { ...entry, failed: { at: Date.now() - FAILED_REST_MS - 1_000, error: 'The model is gone.', restMs: FAILED_REST_MS }, rests: 1, failures: 3, autoReplaced: true }
+        : entry)));
+      board.waits.set('ana', Array.from({ length: 6 }, () => work()));
+      board.pending.set('ana', { actions: work().actions });
+      startHelper.mockImplementation(async (request: { label: string; childConversationId: string }) => (request.label.startsWith('ana')
+        ? { status: 'failed', error: 'The model is gone.', childConversationId: request.childConversationId }
+        : { status: 'completed', childConversationId: request.childConversationId }));
+      await ensureUltrateamRunning(records.get('team-n')!);
+      await until(() => Boolean(member('team-n', 'ana').failed), 30_000);
+      expect(member('team-n', 'ana')).toMatchObject({ rests: 2, failed: { error: 'The model is gone.', restMs: 2 * FAILED_REST_MS }, childConversationId: 'c-ana' });
+      expect(deliverTeamMessageToChat).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(FAILED_REST_MS + 60_000);
+      await ensureUltrateamRunning(records.get('team-n')!);
+      expect(member('team-n', 'ana').failed).toBeDefined();
+      jest.advanceTimersByTime(FAILED_REST_MS);
+      await ensureUltrateamRunning(records.get('team-n')!);
+      expect(member('team-n', 'ana').failed).toBeUndefined();
+      expect([restAfter(1), restAfter(2), restAfter(3), restAfter(20)]).toEqual([FAILED_REST_MS, 2 * FAILED_REST_MS, 4 * FAILED_REST_MS, FAILED_REST_MAX_MS]);
+      await stopUltrateam('team-n');
+    });
+
+    it('waits longer after each failed turn and forgets the failures after a turn works', async () => {
+      records.set('team-r', record('team-r'));
+      board.waits.set('ana', [work(), work()]);
+      startHelper
+        .mockResolvedValueOnce({ status: 'failed', error: 'busy', childConversationId: 'c-ana' })
+        .mockResolvedValue({ status: 'completed', childConversationId: 'c-ana' });
+      await ensureUltrateamRunning(records.get('team-r')!);
+      await until(() => member('team-r', 'ana').failures === 1);
+      expect(startHelper).toHaveBeenCalledTimes(1);
+      jest.advanceTimersByTime(29_000);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(startHelper).toHaveBeenCalledTimes(1);
+      await until(() => member('team-r', 'ana').occupantTurns === 1, 1_000);
+      expect(member('team-r', 'ana')).toMatchObject({ failures: 0, turns: 2 });
+      expect(member('team-r', 'ana').lastError).toBeUndefined();
+      // The failed first turn did not count for the agent: its second try still got the whole first prompt.
+      expect(startHelper.mock.calls[1][0].continueConversation).toBeUndefined();
+      await stopUltrateam('team-r');
+    });
+  });
+
+  it('lets a member that failed again and again try again by itself after its rest (#1894)', async () => {
+    const failedAt = (ago: number) => ({ at: Date.now() - ago, error: 'The model is down.' });
+    records.set('team-h', record('team-h', (members) => members.map((entry) => entry.name === 'ana'
+      ? { ...entry, failed: failedAt(FAILED_REST_MS + 1_000), failures: 3, autoReplaced: true, lastError: 'The model is down.' }
+      : entry.name === 'rita' ? { ...entry, failed: failedAt(60_000), failures: 3, autoReplaced: true } : entry)));
+    board.waits.set('ana', [work()]);
+    board.waits.set('rita', [work('review-1')]);
+    startHelper.mockImplementation(async (request: { childConversationId: string }) => ({ status: 'completed', childConversationId: request.childConversationId }));
+    await ensureUltrateamRunning(records.get('team-h')!);
+    await until(() => member('team-h', 'ana').occupantTurns === 1);
+    expect(member('team-h', 'ana')).toMatchObject({ failures: 0, autoReplaced: undefined, childConversationId: 'c-ana' });
+    expect(member('team-h', 'ana').failed).toBeUndefined();
+    // A member that only just stopped still rests.
+    expect(member('team-h', 'rita').failed).toBeDefined();
+    expect(startHelper.mock.calls.some(([request]) => request.childConversationId === 'c-rita')).toBe(false);
+    await stopUltrateam('team-h');
+  });
+
+  it('keeps the working mark of a member\'s new loop when the old loop\'s turn ends late (#1894)', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] });
+    try {
+      records.set('team-k', record('team-k'));
+      board.waits.set('ana', [work(), work('part-2')]);
+      const turns: Array<(result: unknown) => void> = [];
+      startHelper.mockImplementation((request: { label: string }) => new Promise((resolve) => { if (request.label.startsWith('ana')) turns.push(resolve); }));
+      await ensureUltrateamRunning(records.get('team-k')!);
+      await until(() => turns.length === 1);
+      expect(busyUltrateamMembers('team-k').has('ana')).toBe(true);
+      const stopping = stopMemberLoop('team-k', 'ana');
+      jest.advanceTimersByTime(30_000);
+      await stopping;
+      await ensureUltrateamRunning(records.get('team-k')!);
+      await until(() => turns.length === 2);
+      turns[0]({ status: 'cancelled', childConversationId: 'c-ana' });
+      for (let step = 0; step < 20; step += 1) await new Promise((resolve) => setImmediate(resolve));
+      expect(busyUltrateamMembers('team-k').has('ana')).toBe(true);
+      turns[1]({ status: 'completed', childConversationId: 'c-ana' });
+      await until(() => !busyUltrateamMembers('team-k').has('ana'));
+      await stopUltrateam('team-k');
+    } finally { jest.useRealTimers(); }
+  });
+
+  it('knows which machine a member\'s running turn runs on (#1894)', async () => {
+    records.set('team-z', record('team-z', (members) => members.map((entry) => entry.name === 'ana' ? { ...entry, machineId: 'laptop-2' } : entry)));
+    board.waits.set('ana', [work()]);
+    let finish!: (result: unknown) => void;
+    runRemoteTurn.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    await ensureUltrateamRunning(records.get('team-z')!);
+    await until(() => runningTurnMachine('team-z', 'ana') === 'laptop-2');
+    expect(runningTurnMachine('team-z', 'boss')).toBeUndefined();
+    finish({ status: 'completed', childConversationId: 'c-ana' });
+    await until(() => runningTurnMachine('team-z', 'ana') === undefined);
+    await stopUltrateam('team-z');
+  });
+
+  describe('members who left the team (#1894)', () => {
+    const status = { cells: [{ id: 'boss', status: 'idle' }, { id: 'ana', status: 'idle' }, { id: 'cy', status: 'idle' }], tasks: [] };
+    const handle = { call: jest.fn(async (name: string) => (name === 'factory_status' ? status : { taskId: 'part-9' })) };
+    beforeEach(() => {
+      handle.call.mockClear();
+      records.set('team-l', record('team-l', (members) => [...members, { name: 'cy', role: 'builder', childConversationId: 'c-cy', turns: 0, retired: true }]));
+    });
+
+    it('get no new work: assigning to one is refused in plain words', async () => {
+      await expect(callMemberBoardTool('team-l', handle, 'factory_assign', { assignee: 'cy', taskId: 'part-9' })).rejects.toThrow(/cy left the team and takes no new work/);
+      expect(handle.call).not.toHaveBeenCalled();
+      expect(await callMemberBoardTool('team-l', handle, 'factory_assign', { assignee: 'ana', taskId: 'part-9' })).toEqual({ taskId: 'part-9' });
+    });
+
+    it('show as retired on the board, so the lead does not count on them', async () => {
+      expect(await callMemberBoardTool('team-l', handle, 'factory_status', {})).toEqual({
+        tasks: [], cells: [{ id: 'boss', status: 'idle' }, { id: 'ana', status: 'idle' }, { id: 'cy', status: 'retired', note: 'Left the team; takes no new work.' }],
+      });
+    });
+
+    it('the lead hears once of open work still given to one', async () => {
+      board.tasks.push({ taskId: 'part-4', assignee: 'cy', status: 'running' }, { taskId: 'part-5', assignee: 'cy', status: 'accepted' });
+      await ensureUltrateamRunning(records.get('team-l')!);
+      await ensureUltrateamRunning(records.get('team-l')!);
+      const told = board.supervisorCalls.filter(([name, args]) => name === 'factory_message' && String((args as { text: string }).text).includes('cy, who left the team'));
+      expect(told).toEqual([['factory_message', expect.objectContaining({ recipient: 'boss', text: expect.stringMatching(/^part-4 is still given to cy/) })]]);
+      await stopUltrateam('team-l');
+    });
+  });
+
+  it('runs every turn of a team a linked machine started as that machine\'s work, also after a restart (#1894)', async () => {
+    const seen: Array<string | undefined> = [];
+    startHelper.mockImplementation(async (request: { childConversationId: string }) => { seen.push(linkedMachineCaller()); return { status: 'completed', childConversationId: request.childConversationId }; });
+    const started = await runForLinkedMachine('m_abcdefghijklmnopqrstuvwxyz', () => startUltrateam('chat-9', {
+      goal: 'Write a guide', members: [{ name: 'boss', role: 'lead' }, { name: 'ana', role: 'builder' }, { name: 'rita', role: 'reviewer' }],
+    }));
+    expect(started.startedByMachine).toBe('m_abcdefghijklmnopqrstuvwxyz');
+    await stopUltrateam(started.teamId);
+    records.set(started.teamId, { ...started, status: 'working' });
+    board.waits.set('ana', [work()]);
+    await ensureUltrateamRunning(records.get(started.teamId)!);
+    await until(() => seen.length === 1);
+    expect(seen).toEqual(['m_abcdefghijklmnopqrstuvwxyz']);
+    await stopUltrateam(started.teamId);
+  });
+
+  it('runs the turns of a team the person started as this machine\'s own work, even when a linked machine\'s call set its loop going (#1894)', async () => {
+    const seen: string[] = [];
+    startHelper.mockImplementation(async (request: { childConversationId: string }) => { seen.push(linkedMachineCaller() ?? 'this machine'); return { status: 'completed', childConversationId: request.childConversationId }; });
+    records.set('team-o', record('team-o'));
+    board.waits.set('ana', [work()]);
+    await runForLinkedMachine('m_abcdefghijklmnopqrstuvwxyz', () => ensureUltrateamRunning(records.get('team-o')!));
+    await until(() => seen.length === 1);
+    expect(seen).toEqual(['this machine']);
+    await stopUltrateam('team-o');
+  });
+
+  it('gives the seat a fresh agent when its AI changed, and the fresh agent goes on with the seat\'s work (#1880)', async () => {
+    records.set('team-m', record('team-m', (members) => members.map((entry) => entry.name === 'ana'
+      ? { ...entry, model: 'model-b', turns: 4, occupantTurns: 4, conversationModel: 'model-a', conversationMachineId: '' } : entry)));
+    board.waits.set('ana', [work()]);
+    startHelper.mockImplementation(async (request: { childConversationId: string }) => ({ status: 'completed', childConversationId: request.childConversationId }));
+    await ensureUltrateamRunning(records.get('team-m')!);
+    await until(() => startHelper.mock.calls.length === 1);
+    const request = startHelper.mock.calls[0][0];
+    expect(request.childConversationId).not.toBe('c-ana');
+    expect(request.continueConversation).toBeUndefined();
+    expect(request).toMatchObject({ model: 'model-b', toolSets: ['ultrateam.team-m.ana'] });
+    expect(request.prompt).toMatch(/You take over the seat ana from an earlier agent \(the seat got another AI\)\. Everything the seat owns is still yours/);
+    await until(() => member('team-m', 'ana').occupantTurns === 1);
+    expect(member('team-m', 'ana')).toMatchObject({
+      turns: 5, conversationModel: 'model-b',
+      formerOccupants: [expect.objectContaining({ childConversationId: 'c-ana', model: 'model-a', reason: 'model-changed', turns: 4 })],
+    });
+    await stopUltrateam('team-m');
+  });
+
+  it('runs a member on another machine through the fleet link (#1889)', async () => {
+    records.set('team-x', record('team-x', (members) => members.map((entry) => entry.name === 'ana' ? { ...entry, machineId: 'laptop-2', model: 'qwen', effort: 'low' } : entry)));
+    board.waits.set('ana', [work()]);
+    runRemoteTurn.mockResolvedValue({ status: 'completed', childConversationId: 'c-ana', usage: { inputTokens: 3, outputTokens: 4 } });
+    await ensureUltrateamRunning(records.get('team-x')!);
+    await until(() => member('team-x', 'ana').turns === 1);
+    expect(startHelper).not.toHaveBeenCalled();
+    expect(runRemoteTurn).toHaveBeenCalledWith('laptop-2', expect.objectContaining({
+      teamId: 'team-x', member: 'ana', childConversationId: 'c-ana', continueConversation: false, model: 'qwen', effort: 'low', goal: 'Write a guide',
+      prompt: expect.stringContaining('claim part-1'),
+    }), expect.any(AbortSignal));
+    expect(member('team-x', 'ana')).toMatchObject({ conversationMachineId: 'laptop-2', usage: { inputTokens: 3, outputTokens: 4 } });
+    await stopUltrateam('team-x');
+  });
+
+  it('counts a turn the member\'s machine stopped on its own as failed, not as the chat being stopped', async () => {
+    records.set('team-y', record('team-y', (members) => members.map((entry) => entry.name === 'ana' ? { ...entry, machineId: 'laptop-2' } : entry)));
+    board.waits.set('ana', [work()]);
+    runRemoteTurn.mockResolvedValue({ status: 'cancelled', childConversationId: 'c-ana' });
+    await ensureUltrateamRunning(records.get('team-y')!);
+    await until(() => member('team-y', 'ana').failures === 1);
+    expect(records.get('team-y')!.status).toBe('working');
+    expect(member('team-y', 'ana').lastError).toMatch(/stopped on the member's machine/);
+    await stopUltrateam('team-y');
+  });
+
+  it('starts new teams so they can grow while they work (#1889)', async () => {
+    const started = await startUltrateam('chat-9', { goal: 'Write a guide', members: [{ name: 'boss', role: 'lead' }, { name: 'ana', role: 'builder', effort: 'high' }, { name: 'rita', role: 'reviewer' }] }, { title: 'Guide' });
+    expect(board.created[0]).toMatchObject({ growthMode: 'budget-only' });
+    expect(started).toMatchObject({ title: 'Guide', status: 'working' });
+    expect(started.members.find((entry) => entry.name === 'ana')).toMatchObject({ effort: 'high', occupantTurns: 0 });
+    await stopUltrateam(started.teamId);
   });
 
   it.each([
@@ -116,8 +408,8 @@ describe('the Ultrateam runner (#1706)', () => {
     try {
       await ensureUltrateamRunning(records.get('team-o')!);
     } finally { delete process.env.FLUJO_HOSTED_CUSTOMER; }
-    const started = supervisorCalls.filter(([name]) => name === 'factory_start_worker');
-    const cody = records.get('team-o')!.members.find((member) => member.name === 'cody')!;
+    const started = board.supervisorCalls.filter(([name]) => name === 'factory_start_worker');
+    const cody = member('team-o', 'cody');
     if (hostedCustomer) {
       expect(started).toEqual([]);
       expect(cody.lastError).toMatch(/Outside workers .* are not available on this hosted FLUJO/);
@@ -130,19 +422,19 @@ describe('the Ultrateam runner (#1706)', () => {
 
   it('pauses the team when the chat was stopped, instead of spending more', async () => {
     records.set('team-b', record('team-b'));
-    waits.set('ana', [{ reason: 'work', actions: [{ taskId: 'part-1', action: 'claim', candidateId: null }] }]);
+    board.waits.set('ana', [work()]);
     startHelper.mockResolvedValue({ status: 'cancelled', childConversationId: 'c-ana' });
     await ensureUltrateamRunning(records.get('team-b')!);
     await until(() => records.get('team-b')!.status === 'paused');
     expect(records.get('team-b')).toMatchObject({ status: 'paused', pausedBy: 'chat-stopped' });
-    expect(supervisorCalls.some(([name]) => name === 'factory_pause')).toBe(true);
+    expect(board.supervisorCalls.some(([name]) => name === 'factory_pause')).toBe(true);
     await stopUltrateam('team-b');
   });
 
   it('finishes when the reviewer accepted the whole job and brings the lead\'s answer into the chat', async () => {
     records.set('team-c', record('team-c'));
     await ensureUltrateamRunning(records.get('team-c')!);
-    for (const listener of listeners) listener({ events: [{ topic: 'review', type: 'candidate_accepted', taskId: 'goal', agentId: 'boss', details: {}, at: '' }] });
+    for (const listener of board.listeners) listener({ events: [{ topic: 'review', type: 'candidate_accepted', taskId: 'goal', agentId: 'boss', details: {}, at: '' }] });
     await until(() => deliverTeamMessageToChat.mock.calls.length > 0);
     expect(records.get('team-c')).toMatchObject({ status: 'finished' });
     expect(records.get('team-c')!.result).toMatch(/The guide\.[\s\S]*guide\.md[\s\S]*# Guide/);
@@ -154,12 +446,12 @@ describe('the Ultrateam runner (#1706)', () => {
   it('brings a member\'s message to root into the chat', async () => {
     records.set('team-d', record('team-d'));
     await ensureUltrateamRunning(records.get('team-d')!);
-    for (const listener of listeners) listener({ events: [{ topic: 'message', type: 'message_sent', messageId: 'm1', from: 'ana', to: 'root', audience: 'direct', text: 'Which style?', kind: 'question', at: '' }] });
-    await until(() => supervisorCalls.some(([name]) => name === 'factory_inbox'));
+    for (const listener of board.listeners) listener({ events: [{ topic: 'message', type: 'message_sent', messageId: 'm1', from: 'ana', to: 'root', audience: 'direct', text: 'Which style?', kind: 'question', at: '' }] });
+    await until(() => board.supervisorCalls.some(([name]) => name === 'factory_inbox'));
     expect(deliverTeamMessageToChat).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       id: 'ultrateam-message-team-d-m1', kind: 'message', senderConversationId: 'c-ana', content: expect.stringMatching(/\(question\) Which style\?[\s\S]*team_message/),
     }));
-    expect(supervisorCalls).toContainEqual(['factory_inbox', { markRead: ['m1'] }]);
+    expect(board.supervisorCalls).toContainEqual(['factory_inbox', { markRead: ['m1'] }]);
     await stopUltrateam('team-d');
   });
 });

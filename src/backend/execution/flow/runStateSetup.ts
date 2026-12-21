@@ -214,6 +214,7 @@ export async function installRunInputs(installation: RunInputInstallation): Prom
   }
   const harnessInitialVariables = structuredClone(sharedState.variables ?? {});
   if (input.todos?.length && !sharedState.todos?.length) Object.assign(sharedState, { todos: seedTodoItems(input.todos), familyTodos: true });
+  if (input.modelOverrides !== undefined) sharedState.modelOverrides = input.modelOverrides ?? undefined;
   await installUltracodeTurn(sharedState, input, userTurn);
 
   // MCP Apps: each ui/update-model-context request overwrites that app's

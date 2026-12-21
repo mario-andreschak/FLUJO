@@ -55,6 +55,46 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/env': 'workspace',
   '/api/factory-observatory': 'admin', // installation-wide FACTORY connection
   '/api/factory-observatory/fleets': 'admin', // the swarm fleets' connection and controls (#1817)
+  '/api/fleet': 'admin', // the Fleet page: every machine linked with this installation (#1883)
+  '/api/fleet/accounts': 'admin', // installation-wide provider accounts for cloud machines (#1886)
+  '/api/fleet/accounts/[accountId]': 'admin',
+  '/api/fleet/accounts/[accountId]/check': 'admin',
+  '/api/fleet/accounts/modal-profile': 'admin', // imports this computer's Modal login
+  '/api/fleet/copyable-settings': 'admin', // the settings this machine can copy to another one (#1887)
+  '/api/fleet/directory': 'admin', // the person's linked machines and what they offer (#1890)
+  '/api/fleet/events': 'admin', // live fleet events (#1883)
+  '/api/fleet/invites': 'admin', // an invite links another machine with the whole installation (#1883)
+  '/api/fleet/links': 'admin', // linked machines (#1883)
+  '/api/fleet/links/[machineId]': 'admin', // rename, narrow or remove a link (#1883)
+  '/api/fleet/links/preview': 'admin', // reads the card an invite leads to before linking (#1894)
+  '/api/fleet/local/describe': 'admin', // what this machine tells linked machines; they act as an admin here (#1883)
+  '/api/fleet/logins/codex': 'protocol', // a linked machine sends a refreshed Codex login; the fleet principal is checked (#1887)
+  '/api/fleet/machines': 'admin', // makes cloud machines that cost money (#1885)
+  '/api/fleet/machines/[machineId]/actions': 'admin',
+  '/api/fleet/machines/[machineId]/ask': 'admin', // runs an agent on another of the person's machines (#1890)
+  '/api/fleet/machines/[machineId]/copy': 'admin', // sends models, keys and logins to another machine (#1887)
+  '/api/fleet/machines/[machineId]/mcp/[server]': 'protocol', // tool server relay; checks its own relay token (#1884)
+  '/api/fleet/machines/[machineId]/open': 'admin', // opens another FLUJO's whole screen (#1884)
+  '/api/fleet/machines/[machineId]/resources': 'admin', // what another machine offers (#1883)
+  '/api/fleet/machines/[machineId]/teams': 'admin', // starts a team on another machine (#1890)
+  '/api/fleet/machines/[machineId]/teams/[teamId]': 'admin', // a team on another machine (#1890)
+  '/api/fleet/machines/[machineId]/teams/[teamId]/events': 'admin', // the board history of a team on another machine (#1894)
+  '/api/fleet/machines/[machineId]/use': 'admin', // makes another machine's model or tool server usable here (#1884)
+  '/api/fleet/machines/[machineId]/v1/chat/completions': 'protocol', // model relay; checks its own relay token (#1884)
+  '/api/fleet/machines/[machineId]/v1/models': 'protocol', // model relay; checks its own relay token (#1884)
+  '/api/fleet/offers': 'protocol', // what this machine offers, for a linked machine with "read" (#1884)
+  '/api/fleet/protocol/card': 'protocol', // public self-signed card
+  '/api/fleet/protocol/inbox': 'protocol', // fleet signature
+  '/api/fleet/protocol/pair': 'protocol', // invite proof
+  '/api/fleet/protocol/reply': 'protocol', // fleet signature
+  '/api/fleet/protocol/rpc': 'protocol', // fleet signature; runs over loopback with the link's scopes
+  '/api/fleet/protocol/unlink': 'protocol', // fleet signature
+  '/api/fleet/reach': 'admin', // lets other computers, Tailscale or a Cloudflare tunnel reach this FLUJO (#1894)
+  '/api/fleet/reach/address': 'protocol', // the managing machine says where its provider reaches this one; checked first (#1894)
+  '/api/fleet/reach/card': 'protocol', // a linked machine's new addresses, for a linked machine with "read" (#1894)
+  '/api/fleet/receive': 'protocol', // a linked machine copies items here; scopes are checked per item (#1887)
+  '/api/fleet/swarms/[swarmId]/action': 'admin', // pauses, resumes or stops a swarm here or on a linked machine (#1894)
+  '/api/fleet/this': 'admin', // this machine's identity and name (#1883)
   '/api/flow': 'workspace',
   '/api/flow/[id]': 'workspace',
   '/api/flow/[id]/convert-process-to-subflow': 'workspace',
@@ -190,6 +230,10 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/transcription': 'workspace',
   '/api/ultrateam': 'workspace', // a chat's teams of agents and their boards (#1706)
   '/api/ultrateam/[teamId]': 'workspace',
+  '/api/ultrateam/[teamId]/events': 'workspace', // a team's whole board history, for its graph replay (#1870)
+  '/api/ultrateam/[teamId]/members/[member]/board': 'protocol', // fleet principal: the machine a member runs on (#1889)
+  '/api/ultrateam/models': 'workspace', // the AIs and efforts a member can use here or on a linked machine (#1889)
+  '/api/ultrateam/remote/turn': 'protocol', // fleet principal: a linked machine runs its team member's turn here (#1889)
   '/api/ultrateam/settings': 'host', // outside team members run Claude Code or Codex on the server (#1706)
   '/api/update': 'admin', // updates the installation
   '/api/waves': 'workspace',

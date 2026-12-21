@@ -1,0 +1,119 @@
+import { randomUUID } from 'node:crypto';
+import type { Flow } from '@/shared/types/flow';
+import type { Model } from '@/shared/types/model';
+import { materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
+import { getConversationModelCapabilities } from '@/shared/types/model/overrides';
+import { withListedCapabilities } from '@/shared/types/model/listedCapabilities';
+import { getProviderProfile, resolveModelAdapter } from '@/shared/types/model/provider';
+import type { NormalizedModel } from '@/shared/types/model';
+import { quickChatFlowId, synthesizeQuickChatFlow } from '@/utils/shared/quickChat';
+import { saveCollectionItem } from '@/utils/storage/backend';
+import { retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { modelService } from '@/backend/services/model';
+import { buildQuickChatFlow } from '@/backend/services/flow/quickChat';
+import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
+import { unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
+import { persistConversationSummary } from '@/backend/execution/flow/conversationSummaryStore';
+import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import type { SharedState } from '@/backend/execution/flow/types';
+import type { UltrateamModelChoice } from '@/shared/types/ultrateam';
+
+/**
+ * Chats and AIs for teams that start without a chat command (#1889): a team
+ * started through the API gets a chat of its own, and a member that runs on
+ * this machine for a team on another machine hangs its conversations under one
+ * chat per team here. Both are Quick Chats with the team's AI.
+ */
+
+async function storedModels(): Promise<Model[]> {
+  const stored = await modelService.loadModels();
+  return stored.map((model) => materializeFallbackPolicy(model, stored));
+}
+
+/** How long asking Codex or Antigravity for a model's efforts may take; without an answer the general efforts stay. */
+const LISTING_WAIT_MS = 15_000;
+/** Their answers are kept this long, so opening a team does not start the program each time. */
+const LISTING_KEEP_MS = 10 * 60_000;
+
+const listings = globalThis as typeof globalThis & { __flujoTeamModelListings?: Map<string, { at: number; listed: Promise<NormalizedModel | undefined> }> };
+
+/** What Codex or Antigravity list for a model: they refuse any effort they do not list. */
+function listedModel(model: Model): Promise<NormalizedModel | undefined> {
+  const cache = (listings.__flujoTeamModelListings ??= new Map());
+  const key = JSON.stringify([model.id, model.name, model.adapter]);
+  const known = cache.get(key);
+  if (known && Date.now() - known.at < LISTING_KEEP_MS) return known.listed;
+  const profile = getProviderProfile(model.provider, model.adapter);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const listed = Promise.race([
+    modelService.fetchProviderModels(model.baseUrl ?? '', model.id, undefined, undefined, profile.id).then((all) => all.find((candidate) => candidate.id === model.name)),
+    new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), LISTING_WAIT_MS); }),
+  ]).catch(() => undefined).finally(() => clearTimeout(timer));
+  cache.set(key, { at: Date.now(), listed });
+  void listed.then((answer) => { if (!answer) cache.delete(key); });
+  return listed;
+}
+
+/** The AIs a member can use here, each with the efforts it takes (narrowed to what Codex and Antigravity list). */
+export async function listTeamModelChoices(): Promise<UltrateamModelChoice[]> {
+  const models = await storedModels();
+  return Promise.all(models
+    .filter((model) => model.supportsTools !== false)
+    .map(async (model) => {
+      const adapter = resolveModelAdapter(model.provider, model.adapter);
+      let capabilities = getConversationModelCapabilities(model, models);
+      if (!model.fallbackPolicy && (adapter === 'codex-cli' || adapter === 'antigravity-cli')) {
+        capabilities = withListedCapabilities(capabilities, adapter, await listedModel(model));
+      }
+      return {
+        id: model.id, name: model.displayName || model.name || model.id,
+        ...(model.reasoningEffort ? { savedEffort: model.reasoningEffort } : {}),
+        efforts: capabilities.effortLevels ?? [],
+      };
+    }));
+}
+
+/** The AI a named model resolves to (id, display name or name), or the first one that can use tools. */
+export async function resolveTeamModel(ref: string | undefined): Promise<Model | null> {
+  const models = (await storedModels()).filter((model) => model.supportsTools !== false);
+  const wanted = ref?.trim().toLowerCase();
+  if (!wanted) return models[0] ?? null;
+  return models.find((model) => model.id === ref)
+    ?? models.find((model) => model.displayName?.trim().toLowerCase() === wanted || model.name?.trim().toLowerCase() === wanted)
+    ?? null;
+}
+
+async function chatFlow(conversationId: string, modelId: string): Promise<Flow> {
+  const built = await buildQuickChatFlow({ conversationId, modelId });
+  if (built.success) return built.flow;
+  // Without the FLUJO connection the chat still gets the team's AI, only without FLUJO's own discovery tools.
+  const plain = synthesizeQuickChatFlow({ conversationId, modelId }, { models: await storedModels(), servers: [] });
+  if (!plain.flow) throw new Error(plain.error ?? built.error);
+  return plain.flow;
+}
+
+/** Creates a chat for a team (a Quick Chat with the given AI); with a `conversationId` that exists, keeps it. */
+export async function createTeamChat(options: { title: string; modelId: string; conversationId?: string }): Promise<string> {
+  const conversationId = options.conversationId ?? randomUUID();
+  return withConversationExecutionLock(conversationId, async () => {
+    if (options.conversationId && await loadConversationState(conversationId).catch(() => undefined)) return conversationId;
+    const flow = await chatFlow(conversationId, options.modelId);
+    const now = Date.now();
+    const state: SharedState = {
+      conversationId,
+      title: options.title,
+      flowId: quickChatFlowId(conversationId),
+      flowSnapshot: flow,
+      trackingInfo: { executionId: `exec-${conversationId}-${now}`, startTime: now, nodeExecutionTracker: [] },
+      messages: [],
+      status: undefined,
+      createdAt: now,
+      updatedAt: now,
+      source: 'chat',
+    };
+    unmarkConversationDeleted(conversationId);
+    await retryTransientFileOperation(() => saveCollectionItem('conversations', conversationId, state), { label: 'ultrateam-chat-save' });
+    await persistConversationSummary(conversationId, state);
+    return conversationId;
+  });
+}

@@ -1,28 +1,23 @@
-import { loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
-import { retryTransientFileOperation } from '@/utils/transientFileRetry';
-import { workspaceCacheKey } from '@/utils/workspace';
 import { addStepToolSetResolver, registerToolSet, type ToolSetOutcome } from '@/backend/execution/flow/toolSets';
 import type { ToolDefinition } from '@/backend/execution/flow/types';
-import type { UltrateamSettings } from '@/shared/types/ultrateam';
-import { checkUltrateamProposal } from './teamSpec';
-import { isHostedCustomer } from '@/backend/services/security/hostedCustomer';
+import { checkUltrateamProposal, ULTRATEAM_EFFORTS } from './teamSpec';
 import { listChatUltrateams, type UltrateamRecord } from './teamStore';
 import { startUltrateam, stopUltrateam, stopUltrateamMember, withUltrateamBoard } from './teamRunner';
+import { addUltrateamMember, checkMemberMachine, replaceUltrateamMember, retireUltrateamMember, setUltrateamMember } from './teamMembers';
+import { enableUltrateamChat, isUltrateamChat, loadUltrateamSettings, withOutsideFolders } from './teamSettings';
 import { viewUltrateam } from './teamView';
 
 /**
  * The chat's own team tools (#1706 step 5): the agent in a chat proposes a team
- * with `team_start`, watches it, messages it and stops it. They are offered in
- * a chat where the person typed `/ultrateam`, in a chat that has a team, and in
- * any step whose Ultracode setting is "always" (then the AI may choose a team
- * itself).
+ * with `team_start`, watches it, messages it, changes its members and stops it.
+ * They are offered in a chat where the person typed `/ultrateam`, in a chat that
+ * has a team, and in any step whose Ultracode setting is "always" (then the AI
+ * may choose a team itself).
  */
 
 export const ULTRATEAM_TOOL_SET = 'ultrateam';
-const SETTINGS = 'ultrateam-settings';
 
-const host = globalThis as typeof globalThis & { __flujoUltrateamChats?: Set<string>; __flujoUltrateamToolsRegistered?: boolean };
-const enabledChats = (): Set<string> => (host.__flujoUltrateamChats ??= new Set());
+const host = globalThis as typeof globalThis & { __flujoUltrateamToolsRegistered?: boolean };
 
 /** A message the person typed that starts with "/ultrateam" (never one an agent or automation injected). */
 export function askedForTeam(message: { role?: string; content?: unknown; injected?: boolean; agentMessage?: unknown }): boolean {
@@ -32,29 +27,9 @@ export function askedForTeam(message: { role?: string; content?: unknown; inject
   return /^\s*\/ultrateam\b/i.test(text);
 }
 
-export async function loadUltrateamSettings(): Promise<UltrateamSettings> {
-  const saved = await retryTransientFileOperation(() => loadCollectionItem<Partial<UltrateamSettings> | null>(SETTINGS, 'settings', null), { label: 'ultrateam-settings-read' });
-  return { outsideAllowed: saved?.outsideAllowed === true && !isHostedCustomer(), ...(typeof saved?.outsideFolder === 'string' && saved.outsideFolder.trim() ? { outsideFolder: saved.outsideFolder.trim() } : {}) };
-}
-
-export async function saveUltrateamSettings(settings: UltrateamSettings): Promise<UltrateamSettings> {
-  const clean: UltrateamSettings = { outsideAllowed: settings.outsideAllowed === true, ...(settings.outsideFolder?.trim() ? { outsideFolder: settings.outsideFolder.trim() } : {}) };
-  await retryTransientFileOperation(() => saveCollectionItem(SETTINGS, 'settings', clean), { label: 'ultrateam-settings-save' });
-  return clean;
-}
-
 /** After a restart: a chat that has a team keeps its team tools (a typed `/ultrateam` is in its messages anyway). */
 export function loadUltrateamChats(records: UltrateamRecord[]): void {
-  for (const record of records) enabledChats().add(workspaceCacheKey(record.conversationId));
-}
-
-/** An outside member the proposal gave no folder works in the folder from the settings. */
-function withOutsideFolders(args: Record<string, unknown>, folder: string | undefined): Record<string, unknown> {
-  if (!folder || !Array.isArray(args.members)) return args;
-  return { ...args, members: args.members.map((member) => {
-    const outside = member && typeof member === 'object' ? (member as { outside?: unknown }).outside : undefined;
-    return outside && typeof outside === 'object' && !(outside as { folder?: unknown }).folder ? { ...member, outside: { ...outside, folder } } : member;
-  }) };
+  for (const record of records) enableUltrateamChat(record.conversationId);
 }
 
 const memberSchema = {
@@ -63,6 +38,8 @@ const memberSchema = {
     name: { type: 'string', description: 'One word, unique in the team, for example "writer-1".' },
     role: { type: 'string', enum: ['lead', 'builder', 'reviewer'], description: 'lead: splits the job and puts the result together (exactly one). builder: does one piece. reviewer: checks every piece and the whole (exactly one).' },
     model: { type: 'string', description: 'Optional AI for this member (name or id); default: yours.' },
+    effort: { type: 'string', enum: ULTRATEAM_EFFORTS, description: 'Optional reasoning effort for this member\'s AI, if the AI offers it; default: the AI\'s own setting.' },
+    machineId: { type: 'string', description: 'Optional linked machine (its id from the Fleet page) that runs this member with its own AIs; default: this computer. Its model must be one of that machine\'s AIs.' },
     apps: { type: 'array', description: 'Optional apps for this member, only from your own apps; default: all of yours.', items: { type: 'object', properties: { server: { type: 'string' }, tools: { type: 'array', items: { type: 'string' } } }, required: ['server'] } },
     instructions: { type: 'string', description: 'What this member should focus on.' },
     outside: { type: 'object', description: 'Only when the person allowed outside workers: run this builder or reviewer as Claude Code or Codex in a folder, with full access to the computer.', properties: { program: { type: 'string', enum: ['claude', 'codex'] }, folder: { type: 'string' } }, required: ['program', 'folder'] },
@@ -106,6 +83,23 @@ export function buildUltrateamTools(): ToolDefinition[] {
       },
     },
     {
+      name: 'team_member',
+      description: 'Change your team while it works. add: a new builder joins (give the lead a note on what it should do). set: another AI (model), effort, machine or instructions for a member, from its next turn. replace: the member\'s seat gets a fresh agent (a new conversation, optionally with another model, effort or machine) that goes on with everything the seat owns; use it when a member failed or got stuck. retire: a builder leaves; only when it owns no open task (otherwise replace it). An empty text clears model, effort, machineId or instructions.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['add', 'set', 'replace', 'retire'] },
+          name: { type: 'string', description: 'The member\'s name (for add: the new builder\'s name, one word).' },
+          model: { type: 'string', description: 'An AI (name or id).' },
+          effort: { type: 'string', description: `One of ${ULTRATEAM_EFFORTS.join(', ')}, if the member's AI offers it.` },
+          machineId: { type: 'string', description: 'A linked machine\'s id; "" for this computer.' },
+          instructions: { type: 'string', description: 'For add and set: what the member should focus on.' },
+          teamId: { type: 'string' },
+        },
+        required: ['action', 'name'],
+      },
+    },
+    {
       name: 'team_stop',
       description: 'Stop one member (member) or the whole team. A stopped team keeps its board.',
       inputSchema: { type: 'object', properties: { member: { type: 'string' }, teamId: { type: 'string' } } },
@@ -126,8 +120,13 @@ export async function executeUltrateamTool(name: string, args: Record<string, un
     if (!checked.ok) return { success: false, error: `The team was not started:\n- ${checked.errors.join('\n- ')}` };
     const working = (await listChatUltrateams(conversationId)).find((team) => team.status === 'working' || team.status === 'paused');
     if (working) return { success: false, error: `This chat already has a team at work (${working.teamId}). Message it with team_message, or stop it with team_stop first.` };
+    try {
+      for (const member of checked.team.members) if (member.machineId) await checkMemberMachine(member.machineId);
+    } catch (error) {
+      return { success: false, error: `The team was not started: ${error instanceof Error ? error.message : String(error)}` };
+    }
     const record = await startUltrateam(conversationId, checked.team);
-    enabledChats().add(workspaceCacheKey(conversationId));
+    enableUltrateamChat(conversationId);
     return { success: true, data: { teamId: record.teamId, members: record.members.map((member) => ({ name: member.name, role: member.role })),
       note: 'The team is at work. Its members wait without using the AI when they have nothing to do. Members\' questions arrive in this chat; the lead\'s accepted answer comes back here when the reviewer accepted the whole job. You can end your turn now.' } };
   }
@@ -140,6 +139,20 @@ export async function executeUltrateamTool(name: string, args: Record<string, un
         recipient: args.recipient, text: args.text, ...(args.kind ? { kind: args.kind } : {}), ...(args.replyTo ? { replyTo: args.replyTo } : {}),
       }));
       return { success: true, data: sent };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+  if (name === 'team_member') {
+    try {
+      const updated = args.action === 'add' ? await addUltrateamMember(team.teamId, { name: args.name, role: 'builder', model: args.model || undefined, effort: args.effort || undefined, machineId: args.machineId || undefined, instructions: args.instructions || undefined })
+        : args.action === 'set' ? await setUltrateamMember(team.teamId, args)
+          : args.action === 'replace' ? await replaceUltrateamMember(team.teamId, args)
+            : args.action === 'retire' ? await retireUltrateamMember(team.teamId, args.name)
+              : null;
+      if (!updated) return { success: false, error: 'action is add, set, replace or retire.' };
+      const member = updated.members.find((candidate) => candidate.name === args.name);
+      return { success: true, data: { teamId: updated.teamId, member: member && { name: member.name, role: member.role, model: member.model, effort: member.effort, machineId: member.machineId, retired: member.retired === true } } };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
@@ -166,7 +179,7 @@ export function registerUltrateamTools(): void {
   });
   addStepToolSetResolver(({ state, ultracode }) => {
     if (ultracode === 'always') return [ULTRATEAM_TOOL_SET];
-    if (state.conversationId && enabledChats().has(workspaceCacheKey(state.conversationId))) return [ULTRATEAM_TOOL_SET];
+    if (state.conversationId && isUltrateamChat(state.conversationId)) return [ULTRATEAM_TOOL_SET];
     return state.messages?.some(askedForTeam) ? [ULTRATEAM_TOOL_SET] : undefined;
   });
 }

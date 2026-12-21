@@ -11,7 +11,7 @@ import { ensureManagedServerRootDir } from './serverConfigSave';
 import { subscribeModernResource, retireModernSubscriptions } from './modernSubscriptions';
 import { completeRequiredUrlElicitations, requiredUrlElicitationsOf } from './elicitation';
 import { mcpAppsEnabled } from '@/shared/utils/mcpClientFeatures';
-import { getHarnessExecution, replayHarnessTool, harnessResourceSnapshot } from '@/backend/services/harness/executionScope';
+import { getHarnessExecution, harnessResourceSnapshot } from '@/backend/services/harness/executionScope';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } from '../security/bundledFlujoWorkload';
 import { executionApprovalFailure } from './executionApproval';
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -22,6 +22,7 @@ import { bindToCurrentWorkspace, DEFAULT_WORKSPACE, getCurrentWorkspace } from "
 import { isProtectedExecutionServer } from '@/backend/execution/extensions';
 import { assertExecutionExtensionCurrent, assertExecutionServerConfig, assertExecutionToolDispatch, executionExtensionProtectedServer, executionProtectedServerConfig, type ExecutionExtensionContext } from '@/backend/execution/extensions';
 import { assertMcpIsolationDispatch } from './isolation';
+import { answerWithoutServer } from './callWithoutServer';
 import { McpIsolationError } from '../security/isolatedMcp';
 import { ExecutionExtensionError } from '@/backend/execution/extensions';
 import { isMcpTransport, MCP_TRANSPORT_INVALID } from './transportAdmission';
@@ -1778,11 +1779,8 @@ export class MCPService {
     executionExtensionContext?: ExecutionExtensionContext,
   ): Promise<MCPServiceResponse> {
     const protectedDispatch = Boolean(executionExtensionContext) || isProtectedExecutionServer(serverName);
-    if (getHarnessExecution()) {
-      const output = replayHarnessTool(`${serverName}::${toolName}`, args);
-      try { return { success: true, data: JSON.parse(output) }; }
-      catch { return { success: true, data: { content: [{ type: 'text', text: output }] } }; }
-    }
+    const answered = await answerWithoutServer(serverName, toolName, args, () => this.getServerConfig(serverName));
+    if (answered) return answered;
     // The calling chat's project folder and folder limits (shipped bash/filesystem
     // only). Resolved up front because it reads — and on a chat's first call
     // writes — workspace metadata, which must not sit between the dispatch

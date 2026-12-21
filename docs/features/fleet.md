@@ -1,0 +1,1483 @@
+# Fleet: all your FLUJOs, machines and swarms in one place
+
+Status: in development (epic #1894). This page is the design contract for the
+Fleet work. Code that differs from it must change this page in the same pull
+request.
+
+## What the person gets
+
+Fleet is a top-level page (`/fleet`). It shows every machine that belongs to
+the person as one navigable map:
+
+- **This FLUJO** in the middle.
+- **Other FLUJOs** the person linked: desktop installs, Docker containers and
+  cloud FLUJOs on Modal, RunPod and Fly.
+- **Swarms** on any of them: chat teams (Ultrateam) and FACTORY cloud fleets,
+  drawn as constellations of agents around the machine that runs them.
+- **Live activity**: messages and tool calls pulse along the links; sleeping
+  machines are dimmed; failing ones glow red with the reason next to them.
+
+From the map the person can:
+
+1. **Add a machine**
+   - *Another FLUJO*: open Fleet on that FLUJO, press "Add a machine", then
+     "Invite to this FLUJO", copy the invite link and paste it here under
+     "Add a machine" → "Link another FLUJO". Both sides show the same four
+     words so the person can see they are linking the right pair. An invite
+     carries an address the other FLUJO can call. A fresh FLUJO has none yet,
+     so its invite says so and offers one button, "Let FLUJOs on my network
+     reach this one", which switches on the home network and makes the
+     invite again with the address shown; "Other ways: Tailscale or a tunnel"
+     opens those under This FLUJO. Beside the button it says that Windows
+     may ask about the firewall and that home-network calls are not
+     encrypted. When the home network is on but this computer has no
+     address there (a phone hotspot, a guest network), it says so and points
+     to Tailscale or a tunnel instead of offering the button again. A link
+     with a home-network (`http://`) address says what to check when the
+     other FLUJO cannot reach this one: the firewall for private networks.
+     A pasted invite without an address says what to do on the other FLUJO
+     instead of offering Link.
+   - *A cloud FLUJO*: pick Docker, Modal, RunPod or Fly, a size and a power
+     mode (always on, or sleep when idle), and which logins, AI models, agents
+     and tool servers to copy. RunPod offers CPU sizes only today, so the
+     form says that a RunPod machine keeps its data on a network volume
+     (RunPod makes one only with at least $5 in the account); once a size
+     with a GPU is offered, the form lets it keep its data on its own disk
+     instead (see RunPod storage). FLUJO creates the machine, links it and copies
+     what was picked. Progress shows step by step; a failed step shows the
+     provider's own reason and what to do.
+2. **Link provider accounts** once (Modal token, RunPod API key, Fly token,
+   local Docker). Every key is checked live before it is saved, and a refusal
+   says exactly why ("RunPod refused the key: it is read-only. Create a key
+   with Read/Write access at runpod.io → Settings → API Keys").
+3. **Open a machine** ("impersonate"): the other FLUJO's full UI opens in a
+   new window, as if sitting in front of it. Nothing is exposed to the
+   internet for this: the view travels through the signed fleet link.
+4. **Use what another machine has**: its AI models and agents appear in this
+   FLUJO's model picker ("on Studio PC: Claude Haiku"), its tool servers can
+   be added as tool servers here, and agents get fleet tools to ask another
+   machine's agent, start a team there and check on it. The person starts a
+   team from the machine's panel too ("Start a team": a goal and its members,
+   each with a name, a role and an AI on that machine); the new team opens on
+   the map.
+5. **Control swarms**: pause, resume, add or remove members, change each
+   member's AI model and effort, move a member to another machine, hand a
+   failed member's work to a fresh agent, read the board and messages, and
+   replay the conversation as an animated graph.
+6. **Scale machines**: wake, sleep, restart, resize, switch between always on
+   and sleep when idle, delete, and update a machine Fleet made to this
+   FLUJO's version (it restarts). Cost hints show what each choice costs.
+   Each power choice is worded for the machine's provider (`POWER_HELP` in
+   `MachineDialogs.tsx`), including what changes while this computer is off:
+   a Docker machine runs on this
+   computer; a Modal or RunPod machine that sleeps when idle is kept awake by
+   this computer while it works, so with this computer off the provider ends
+   or stops it a while after its last use, even in the middle of long work;
+   Fly sleeps a machine when no requests come in, also mid-work, so long work
+   there needs always on; an always-on Modal machine is started again after
+   Modal's 24 hours only while this computer is on; always-on RunPod and Fly
+   machines cost money all the time.
+7. **Copy**: copy models, logins, agents, tool servers and settings to a
+   machine. Keeping chosen kinds in step is tracked separately (#1892).
+8. **Decide what each machine may do here**: the machine's panel lists every
+   permission in a plain sentence and changes them ("What it may do here"),
+   and shows each address of the machine, whether it worked when last tried
+   and which one was used last.
+
+## Architecture
+
+```
+ browser ── /api/fleet/* (owner, same origin) ──► local FLUJO ─┐
+                                                               │ fleet link (signed)
+                         /api/fleet/protocol/*  ◄──────────────┘  HTTPS direct, or
+                                                                  reverse inbox when
+                                                                  the caller is behind NAT
+```
+
+Code lives in `src/backend/services/fleet/`; shared shapes in
+`src/shared/types/fleet.ts`; routes under `src/app/api/fleet/`; the page in
+`src/app/fleet/` and `src/frontend/components/Fleet/`.
+
+### Machine identity
+
+- Every FLUJO install has one Ed25519 key pair, created on first use with
+  Node's `crypto` and kept in `<data>/fleet/machine.json`. The private key is
+  sealed with the install's system key (`utils/encryption/systemKey.ts`); where
+  no system key exists it is sealed with a key derived from
+  `FLUJO_ENCRYPTION_SECRET`.
+- `machineId` = `m_` + the first 26 characters of the base32 SHA-256 of the
+  raw public key. It never changes for an install.
+- The **machine card** (`FleetMachineCard`) is the public description: id,
+  public key, name, kind, FLUJO version, platform, addresses, protocol
+  version. A card is signed by its own key.
+- Fleet data is installation-wide (`<data>/fleet/`), never inside a workspace
+  folder, so backups, snapshots and team copies never carry fleet authority.
+  Files are written atomically with a `.bak` copy, like `accounts/store.ts`.
+
+### Pairing
+
+1. Machine B creates an invite: `POST /api/fleet/invites` returns a one-time
+   `code` (128 random bits, base32), an `inviteLink`
+   (`flujo-fleet:1:<base64url(json{address?, machineId, code})>`), and the
+   four-word fingerprint. Invites live 15 minutes, are single use, and at most
+   10 are open at a time (older ones are dropped, never refused). The answer
+   also names the `address` the invite carries (the one asked for, else the
+   first address on B's card); it has none when B cannot be reached yet.
+2. Machine A pastes the link: `POST /api/fleet/links {invite}`. A calls B's
+   `POST /api/fleet/protocol/pair` with A's card, the scopes A asks for, and
+   `proof = HMAC-SHA256(code, "flujo-fleet-pair:v1\n" + A.cardJson + "\n" + B.machineId)`.
+3. B checks the code (constant time, single use, not expired), stores the
+   link, and answers with its own card and
+   `proof = HMAC-SHA256(code, "flujo-fleet-pair:v1\n" + B.cardJson + "\n" + A.machineId)`.
+4. A checks B's proof and stores the link. From then on both sides only trust
+   signatures by the stored public keys. The code is never used again.
+5. When B is not reachable from A (B behind NAT and A in the cloud), pairing
+   runs the other way: the invite is created on the reachable side.
+6. An invite without an address cannot be used (`PEER_UNREACHABLE`, when
+   previewing or linking). The advice names the next step: on the machine
+   that made the invite, turn on "Let FLUJOs on my network reach this one"
+   (between two computers at home), Tailscale (on both machines, in the same
+   tailnet) or a Cloudflare tunnel, then make a new invite. A desktop has no address until one of these is on.
+
+Cloud machines created by Fleet are paired automatically: the creating FLUJO
+puts a one-time invite into the new machine's environment
+(`FLUJO_FLEET_JOIN`), waits for the machine to answer on its public address,
+and pairs. The invite expires after 30 minutes and is burned on first use, so
+seeing it in a provider console later is harmless.
+
+How the join works (#1885, #1894): the creating FLUJO makes the code itself
+with the same `newInviteCode()` as every invite (128 random bits, 26
+lower-case base32 characters) and gives the new machine
+`FLUJO_FLEET_JOIN=<code>` and `FLUJO_FLEET_JOIN_EXPIRES_AT=<ISO time>`.
+On start, a FLUJO with `FLUJO_FLEET_JOIN` set (a bare code or a whole invite
+link) holds that code as one open, single-use invite for its own `machineId`
+until it expires (#1883); `registerJoinInvite` answers `registered`, `known`,
+`expired` or `none`. `FLUJO_FLEET_JOIN_EXPIRES_AT` can shorten the time but
+never make it longer than 30 minutes from the machine's first start. The
+creating FLUJO waits for `GET <address>/api/fleet/protocol/card` and takes
+only a `SignedFleetMachineCard` whose signature its own key made
+(`isValidCard`), builds the link with `buildFleetInviteLink({address,
+machineId: card.machineId, code})` and calls
+`linkWithInvite({invite, name, managed})`. The code never leaves the
+creating FLUJO except into the new machine's environment.
+
+Invite links are written and read in one place, `buildFleetInviteLink` and
+`parseFleetInviteLink` in `src/shared/types/fleet.ts`, so the Fleet page, the
+server and machine creation agree on the format; the server then checks the
+machine id, the code (26 lower-case base32 characters) and the address and
+answers `INVITE_INVALID` otherwise. `POST /api/fleet/links/preview {invite}`
+reads the inviting machine's signed card before linking and answers
+`FleetLinkPreview` (machine id, address, four-word fingerprint, name, kind,
+FLUJO version), so the person can compare the words first.
+
+After a wake, restart or resize, Fleet waits for the card again and accepts
+it only when it is signed by the machine's own key and names the same
+`machineId`; a machine that answers as another machine is refused. A new
+address changes only `managed.url` (and the link's address when it was the
+old managed one); the stored signed card is never edited, and `updateLink`
+refuses a change of a link's machine id or public key.
+
+### Scopes
+
+A link grants scopes in each direction separately (`FleetScope`):
+
+| Scope | Allows the other machine to |
+|---|---|
+| `read` | see this machine's card, state, resources (names only) and swarms |
+| `chat` | start, read and continue chats and agent runs (`/v1/chat/**`) |
+| `models` | call models and agents through `/v1/models`, `/v1/chat/completions`, `/v1/responses`, `/v1/messages` |
+| `tools` | use tool servers through `/mcp-proxy/**` and `/mcp-flows` |
+| `manage` | create, change and delete models, tool servers, agents, personas, meetings and settings |
+| `operate` | pause, resume, scale and retask swarms; sleep, wake and restart this machine |
+| `logins` | receive copies of logins and keys, and send fresh logins back |
+| `impersonate` | open this FLUJO's whole UI |
+
+Own devices of the same person get every scope by default; the person can
+narrow them per link. A request outside the granted scopes answers 403
+`SCOPE_DENIED` naming the missing scope. The path-to-scope table is
+`FLEET_SCOPE_RULES` in `src/backend/services/fleet/scopes.ts`; a path that no
+rule names needs `impersonate`. The first rule that matches decides; `*`
+stands for one path segment and a trailing `/**` for everything below.
+Every path Fleet itself reaches on another machine has its rule (#1894,
+`__tests__/fleet/fleetScopes.test.ts` lists them): a member's turn
+(`/api/ultrateam/remote/**`) and its board relay
+(`POST /api/ultrateam/*/members/*/board`) need `chat`;
+`GET /api/fleet/local/describe`, `GET /api/fleet/offers` and reading
+`/api/ultrateam/**` need `read`; changing a team (`/api/ultrateam/**`) and
+`POST /api/fleet/swarms/*/action` need `operate`; a fresh Codex login
+(`POST /api/fleet/logins/codex`) needs `logins`; `POST /api/fleet/receive`
+needs `manage`.
+
+A scope never lends this machine's own links to the caller (#1894). Work a
+linked machine starts here runs marked as that machine's
+(`runForLinkedMachine` in `src/backend/services/fleet/fleetCaller.ts`):
+
+- any request with its fleet pass, unless the link has `impersonate` (that
+  caller already has the whole interface, so its work is the person's own);
+- every member turn of a team it started (`startedByMachine`) and every chat
+  turn a message of that team starts, whoever brought the message; a team
+  the person started stays the person's own even when a linked machine's
+  call set its loop going;
+- a Persona dispatch it submitted (`linkedMachine` on the dispatch record);
+  the dispatcher's pump itself and every other dispatch run unmarked.
+
+In such work the fleet tools of the built-in FLUJO tool server (`fleet_ask`,
+`fleet_start_team`, `fleet_team`, `fleet_power`, `fleet_machines`) answer
+403 with a plain refusal instead of running (`answerWithoutServer` in
+`src/backend/services/mcp/callWithoutServer.ts`), so text a linked machine
+sends an agent here cannot make it act on this machine's other machines.
+The planned-run tools (`create_planned_execution`,
+`update_planned_execution`, `run_planned_execution`) are refused too,
+because a planned run starts later as this machine's own work. The mark
+also crosses the built-in tool server's own calls back into FLUJO
+(`call_mcp_tool`, `execute_flow` and the rest): the call carries
+`_meta.flujo.fleetCaller`, the tool server sends it back as the
+`x-flujo-fleet-caller` header, and the route wrapper marks that request
+again. A fleet pass always wins over the header, so a caller cannot name
+another machine there. The owner routes of Fleet answer marked work 403
+`SCOPE_DENIED` ("only the person on this machine can use its Fleet").
+`/mcp-proxy/flujo` and `GET /api/fleet/offers` leave the built-in FLUJO tool
+server out for a caller without `impersonate`.
+
+### Signed requests
+
+Every peer request carries:
+
+- `X-Flujo-Fleet-From`: caller `machineId`
+- `X-Flujo-Fleet-To`: target `machineId`
+- `X-Flujo-Fleet-Time`: ISO time (allowed skew ±5 minutes; outside it the
+  answer is `CLOCK_SKEW` with both times)
+- `X-Flujo-Fleet-Nonce`: 16 random bytes, base64url (kept 10 minutes to refuse
+  replays). The nonces live in memory, so each FLUJO also keeps, per linked
+  machine, the newest signed time it accepted from it, in that machine's own
+  clock (`<data>/fleet/replay-floors.json`, `replayFloors.ts`). A request runs
+  only once that floor on disk covers it; the floor saved runs a second
+  ahead, so a busy link writes about once a second. After a restart, a
+  request signed at or before the floor of its sender is refused
+  (`REPLAYED`): one recorded before a restart cannot run again, however far
+  the two clocks differ. A request signed while the target was not running
+  (a cloud machine its first request wakes) is not refused. When the floor
+  cannot be saved, the request still runs and the activity list says why.
+- `X-Flujo-Fleet-Signature`: Ed25519 over
+  `flujo-fleet-req:v1\n<METHOD>\n<path?query>\n<time>\n<nonce>\n<to>\n<sha256-hex(body)>`
+
+The target checks the link is present and not revoked, the time, the nonce
+and the signature, then the scope. Responses are not signed separately: they
+come back on the same TLS connection or, on the reverse inbox, inside a signed
+reply.
+
+### Transport
+
+- **Direct**: `POST https://<peer>/api/fleet/protocol/rpc` with a
+  `FleetRpcRequest` (`method`, `path`, `headers`, `body` base64). The target
+  runs the request against **itself** over loopback
+  (`http://127.0.0.1:<own port><path>`) and streams the answer back
+  (status, headers, then the body as it is produced, so SSE chat streams and
+  page assets work). Which of the peer's addresses a call uses is decided by
+  `routes.ts` (`sendDirect`): only addresses checked to answer as that
+  machine, fastest first (see "Routes between machines" below).
+- **How long a call waits**: the caller's own `timeoutMs` bounds only the
+  wait for the answer to start; after that the answer may take as long as it
+  needs and pause as long as it needs. Fleet calls, and the call a machine
+  makes to itself to answer one, go through `patientFetch.ts` (undici with no
+  header or body time limit), because plain `fetch` cuts every answer that has
+  not started, or that pauses, after 5 minutes. The call a machine makes to
+  itself stops when its answer has not started within the caller's
+  `timeoutMs` (an hour and a minute at most) and a minute more: the caller
+  has given up by then, and nothing stays held until a restart.
+- **Answers start at once** (`earlyAnswer.ts`): RunPod's proxy, Cloudflare
+  tunnels and other gateways give up on an answer that has not started within
+  about 100 seconds. Every rpc carries `x-flujo-fleet-early: 1`; the other
+  machine (or relay) answers `200` at once with `x-flujo-fleet-framed: 1`,
+  a newline then and every 15 seconds while the call runs, then one line of
+  JSON with the real status and headers (or the fleet problem, with
+  `undelivered` when a relay could not pass the call on), then the real
+  body. An older FLUJO answers the plain way, which still works.
+- **Answers that do not come from FLUJO** (no `x-flujo-fleet-rpc` mark, from a
+  proxy or gateway in front of the machine): a `504` or `524` means
+  something on the way gave up waiting, so the call fails with
+  `PEER_TIMEOUT` (the other machine may still be working on it). A read goes
+  on to the next route; a change goes on only when the answer proves it never
+  arrived (`404` or `421`: no fleet route at that address, or
+  `x-flujo-fleet-undelivered`), else it fails with `PEER_UNREACHABLE` saying
+  it was not sent again.
+- **Reverse inbox**: a machine that cannot be reached (a desktop behind NAT)
+  keeps `GET https://<peer>/api/fleet/protocol/inbox` open (SSE, signed,
+  re-opened every 50 s because RunPod's proxy cuts requests at 100 s). The
+  peer queues `FleetRpcRequest`s there; the desktop runs them locally and
+  posts `FleetRpcReplyChunk`s to `POST /api/fleet/protocol/reply`. A call to
+  a machine with no open inbox fails at once with `PEER_UNREACHABLE` and the
+  time it was last seen; it is never queued for later (no replayed changes
+  after a reconnect).
+- **Encrypted open lines**: the keeper says in the signed inbox path whether
+  it reached the other machine over an encrypted route
+  (`/api/fleet/protocol/inbox?encrypted=1` for https and this computer
+  itself; nobody can add it without the keeper's key). Calls that can carry
+  keys or logins (`carriesSecrets`) only go down such a line; a line kept
+  over plain http on the home network carries everything else. The keeper
+  tries encrypted addresses first.
+- **Relay** (two desktops behind NAT): both keep an inbox open on a shared
+  always-on machine; requests carry `relayTo` and stay signed end to end by
+  the original caller. The relay passes the call on down the open line the
+  target keeps there, else straight to an address of the target it checked a
+  moment ago (`passOn`; it checks nothing while the caller waits). A machine
+  that keeps an open line on the caller can be the relay too: the call goes
+  down that line with `relayTo`, and that machine
+  passes it on the same way. This is how a cloud machine that sleeps when
+  idle reaches a home desktop that has not used it lately: through the
+  laptop that does. The caller puts its wait in the request
+  (`FleetRpcRequest.timeoutMs`); the relay waits as long for the answer to
+  start, at most an hour and a minute (5 minutes for a caller that does not
+  say). A relay that cannot pass a call on (no open line and no address that
+  answers, or only plain ones for keys and logins) answers with the
+  `x-flujo-fleet-undelivered` mark (or `undelivered` on the answer down an
+  open line), so the caller may try the next relay even with a change. A
+  change whose connection to a relay broke after it was sent is never sent
+  through another relay or route: it fails with `PEER_UNREACHABLE` saying it
+  was not sent again.
+- The loopback call carries `X-Flujo-Fleet-Internal`, an HMAC token over
+  `peerId|scopes|expiry` with the install secret in
+  `<data>/fleet/internal.key`. `src/proxy.ts` and the route handlers accept it
+  as a fleet principal with exactly those scopes, so owner-policy and
+  multi-user installs work too.
+- `/api/fleet/protocol/*` are protocol routes: they skip the exposure-mode
+  Host check and authenticate by signature only. Every other route keeps
+  today's rules. A cloud FLUJO therefore stays in **localhost mode**: the
+  internet reaches only the signed protocol routes; everything else is
+  answered by loopback calls made on behalf of a verified peer.
+
+### Opening another FLUJO (impersonate)
+
+`POST /api/fleet/machines/[machineId]/open` starts (or reuses) a small HTTP
+server inside this FLUJO on `127.0.0.1:<free port>`, bound to the host name
+`<machineId>.localhost` so its cookies never mix with this FLUJO's. Every
+request to it travels through the fleet link to the other FLUJO's root, so
+`/_next/*` assets, API calls and live streams work unchanged. The first URL
+carries a one-time ticket that becomes a cookie for that host; without it
+the server answers 401. The ticket is answered with a small page that sets
+the cookie and moves on by itself, not with a redirect: the window was opened
+from this FLUJO, another site, and a browser keeps a `SameSite=Strict` cookie
+off every hop of that navigation. The server closes after 30 idle minutes.
+`FleetOpenRequest {path?}` chooses the first page (`/chat?conversation=<id>`,
+say); the path must stay on that FLUJO (`normalizeFleetPath`), and the ticket
+is put on it in place of any ticket the path already carried.
+
+### Cloud machines
+
+Provider adapters live in `src/backend/services/fleet/providers/` and share
+one interface (`FleetProviderAdapter`): `check(account)`, `create(spec)`,
+`status(ref)`, `wake(ref)`, `sleep(ref)`, `restart(ref)`, `resize(ref, size)`,
+`remove(ref)`, `logs(ref)`, `costHint(spec)`; also `sizes()`, `bootTimeoutMs`,
+`find(machineKey)` and `cleanup(machineKey)` for resuming after a restart, and
+the optional `keepAlive(ref, until)` (RunPod's `stopAt`, a connection through
+Modal's tunnel), `setPower(ref)` (applies a new power mode on the provider's
+side) and `update(ref, runtime)` (starts the machine again on another image,
+keeping its data).
+
+| Provider | Machine | Address | Sleep when idle | Data |
+|---|---|---|---|---|
+| Docker | container from the official image, memory = memory + swap, `unless-stopped` when always on | `http://127.0.0.1:<port>` | `docker stop` / `start` | named volume `flujo-fleet-<key>` at the image's own `/app/data` (a new volume takes that folder's owner, so FLUJO's `node` user can write) |
+| Modal | Sandbox from the official image, `encryptedPorts` 4200, app `flujo-fleet` | Modal tunnel URL (new on every start; the link's addresses follow through `updateLink`) | terminate (Modal commits the volume when a sandbox ends); wake = new sandbox on the same volume; Modal's own idle timeout (`idleMinutes` + 15) ends an unused sandbox; running sandboxes still wanted are renewed before Modal's 24 h limit, and an always-on machine Modal ended without a sleep action is started again | Modal Volume `flujo-fleet-<key>` at `/data` |
+| RunPod | CPU (or GPU) pod from the official image, port `4200/http`, REST API v2 (`api.runpod.io/v2`) | `https://<pod>-4200.proxy.runpod.net` | stop / start (the data storage is still billed; shown); RunPod's own `stopAt`, pushed forward while used | at `/workspace` (`FLUJO_DATA_DIR=/workspace/flujo`): the pod's own 10 GB volume disk for GPU pods, a 10 GB network volume for CPU pods or when chosen (see "RunPod storage") |
+| Fly | Machine with an https service and `autostop = suspend` (≤ 2 GB) or `stop` | `https://<app>.fly.dev` | Fly's own autostop; autostart on request | Fly volume at `/data`; the machine starts as root, hands `/data` to `node`, then runs FLUJO as `node` |
+
+- The image is always the official `ghcr.io/mario-andreschak/flujo:<this
+  FLUJO's version>`, pinned by digest when the registry gives one
+  (`providers/image.ts` `officialImage()`), or `FLUJO_FLEET_IMAGE` when it is
+  set (an image built from this FLUJO). When the registry answers that this
+  version has no image, making or updating a machine is refused at once with
+  `IMAGE_NOT_PUBLISHED` and what to do (a released version, or
+  `FLUJO_FLEET_IMAGE`), before the provider is asked for anything. A registry
+  that cannot be reached does not stop it: the tag is used and the machine's
+  own start decides.
+- Docker downloads the image only when this computer does not have it yet, so
+  an image built here (`docker build -t <name> .` and
+  `FLUJO_FLEET_IMAGE=<name>`) is used as it is.
+- A machine that answers without Fleet (`VERSION_MISMATCH`) is told apart by
+  the version in its image's tag: older than this FLUJO (use "Update to <version>" on the
+  machine, or fix `FLUJO_FLEET_IMAGE` for a new one), the same version (this
+  FLUJO is a development build newer than the published image: use the next
+  release or `FLUJO_FLEET_IMAGE`), or newer (update FLUJO here).
+- The machine idles to sleep after `idleMinutes` without fleet calls, chats
+  or running swarms (sleep-when-idle mode). The desktop wakes it on demand
+  before a call and shows "waking up" meanwhile.
+- Every provider call has a bounded timeout and is retried on transient
+  errors; a refusal keeps the provider's own words in `FleetProblem.detail`.
+- Cost hints come from the adapter (`costHint`), never from guesses in the UI.
+
+#### RunPod storage (#1885)
+
+`FleetCreateMachineRequest.storage` (`FleetMachineStorage`) says where a
+RunPod machine keeps FLUJO's data while it sleeps. Left out, RunPod machines
+with a GPU keep it on their own disk and machines without one on a network
+volume (`runpodStorage(size, chosen)`); the ref remembers the choice in
+`resources.storage`.
+
+| | `machine-disk` (the pod's own volume disk, `mounts.persistent`) | `network-volume` (`mounts.network`) |
+|---|---|---|
+| Who can have it | GPU pods only: RunPod refuses a volume disk on CPU pods, so asking for one there answers `INVALID_REQUEST` with the next step | every pod |
+| Making it | made with the pod: no second call, no data center to wait for, no minimum balance | made after the pod found its data center; RunPod makes one only with at least $5 in the account |
+| Waking | the pod starts again on the same computer, because its data lives there. When that computer has no free GPU, waking answers `PROVIDER_NO_CAPACITY` with RunPod's words and the next steps: try again in a while, or make a new machine, copy the things over from Fleet and delete this one, or use a network volume next time | any computer of the data center can start the pod |
+| Changing size | refused (`INVALID_REQUEST`): make a new machine and copy | a new pod is made on the same volume |
+| Asleep, 10 GB (December 2026 prices) | $2.00 a month: RunPod bills a stopped pod's disk at $0.20 per GB, twice the running price | $0.90 a month ($0.09 per GB), running or not |
+
+A real RunPod check, `__tests__/fleet/machines/runpodLive.test.ts`, runs only
+with `FLUJO_RUNPOD_LIVE_KEY_FILE` set: it makes a GPU machine on its own
+disk, waits for FLUJO to answer at its address, writes a file to the disk,
+puts the machine to sleep, wakes it, finds the file again and removes
+everything, stopping before it spends `FLUJO_RUNPOD_LIVE_MAX_USD` (default
+$0.10). The key is read from the file and never printed.
+
+#### Making, changing and sleeping cloud machines (#1885)
+
+- `POST /api/fleet/machines` (`FleetCreateMachineRequest`) answers
+  `202 {creationId}` at once. Progress arrives as `machine.step` fleet events
+  with `creationId` and `step` (`prepare`, `create`, `boot`, `link`, `copy`,
+  `done`); a failure carries `problem`. `GET /api/fleet/machines` gives
+  `FleetMachinesInfo`: creations of the last 7 days and each provider's
+  small, medium and large sizes with costs.
+- Every provider call is written to `<data>/fleet/machines-journal.json`
+  before it is made and marked done after. A call whose outcome is unknown is
+  never sent again. After a restart, a creation whose machine was finished and
+  whose join code is still valid continues once the provider confirms the
+  machine exists (`find`); anything else is removed (`cleanup`) and the
+  creation ends as `cleaned-up` with the reason. A creation that cannot be
+  checked yet (the provider or the account cannot be reached) is checked again
+  on every power sweep until it can, and its problem is shown once. A creation
+  that fails removes what it made. When the removal cannot reach the provider
+  for now (`PROVIDER_UNAVAILABLE`, `DOCKER_NOT_RUNNING`, a timeout or a rate
+  limit), the creation stays `cleaning-up` and every power sweep tries the
+  removal again until it is done, during this run and after a restart; its
+  problem says so, names the parts left and is shown once per new reason. When
+  the provider refuses the removal for good (a revoked key, a refusal), the
+  creation ends as `failed` and the problem names the parts left. One that
+  fails before anything was asked of the provider ends as `cleaned-up`
+  without a cleanup call.
+- Each cloud machine gets its own sealing secret (`FLUJO_FLEET_SEAL_SECRET`,
+  kept in the provider's secret store: a Modal Secret, a RunPod secret, a Fly
+  app secret). The creating FLUJO keeps it sealed in the journal, because a
+  Modal wake or a RunPod resize starts a new sandbox or pod on the same data.
+- `POST /api/fleet/machines/[machineId]/actions` (`FleetMachineAction`)
+  answers `FleetMachineActionResult`. Resizing a RunPod machine makes a new
+  pod on the same volume; waking a Modal machine makes a new sandbox. Both
+  move the link's address. Every action reads the link again once it holds
+  the machine's lock, so an action that waited behind a wake acts on the
+  machine the wake made. However an action ends, nothing stays pending in the
+  journal: a failed action can be tried again at once, and the machine's
+  state is read again from the provider. FLUJO works on an action for at most
+  the provider's start time plus 10 minutes, and an update 20 minutes more
+  for downloading the new image (`fleetActionLimitMs`, shared); the page
+  waits a minute longer than that, so a slow update is not shown as timed out
+  while it still runs.
+- `update` (the "Update to <version>" button on a machine Fleet made that runs an older FLUJO) starts the machine
+  again on the image of this FLUJO's version
+  (`officialImage()`, or `FLUJO_FLEET_IMAGE`) and keeps its data; the link
+  stores the image it now runs (`managed.image`). It is refused with
+  `IMAGE_NOT_PUBLISHED` when that image does not exist, before the machine is
+  touched. Docker makes a new container from the new image on the same volume
+  and port (the old one is set aside and put back, named and running as
+  before, when setting it aside or making the new one fails; an update after
+  one that stopped half way finishes it and never removes the machine's own
+  container); Modal starts a new sandbox on the same volume; RunPod sets the pod's
+  image and starts it again; Fly replaces the image in the machine's
+  configuration. An adapter without `update` answers `INVALID_REQUEST` with
+  the way out (a new machine and copying).
+- The event lines of cloud machines name a machine by the name given on this
+  FLUJO (`localName`), otherwise by its own.
+- Optional copying after linking loads `copy.ts` lazily
+  (`await import('./copy')`) and calls
+  `copyToMachine(machineId, FleetCopyRequest): Promise<FleetCopyResult>`
+  (#1887). Items that fail give `COPY_PARTIAL`; the machine is still ready.
+- Sleep when idle (`power.ts`, started at server start and by every fleet
+  route): every minute, a sleep-when-idle machine without fleet calls for
+  `idleMinutes` is asked `GET /api/fleet/local/describe` through
+  `fleetJson`. The answer is read as `FleetLocalBusyState` with
+  `isFleetMachineBusy` (shared, `src/shared/types/fleet.ts`): a `busy`
+  boolean wins; otherwise running chats in `counts` or `resources`, or a
+  working, running or starting team, mean busy (a FACTORY fleet is listed but
+  runs elsewhere, so it does not keep the machine awake). The machine sleeps
+  only when it is not busy, or when it has not answered for three sweeps
+  while its provider reports it running.
+- `GET /api/fleet/local/describe` answers `FleetLocalDescription`: the signed
+  card, `counts`, `swarms` (`listFleetSwarms({ machineId: thisMachineId() })`,
+  teams and FACTORY fleets) and `busy`, which is true while any conversation
+  of any workspace is running or a team works.
+- Use wakes, looking does not: `fleetFetch` wakes a sleeping machine
+  (`ensureAwake`) and counts as use (`noteActivity`) unless the call is made
+  with `background: true`. The sleep sweep's own question and the directory
+  of offers are background calls, and a sweep that sees real use start while
+  it asked leaves the machine awake.
+- `ensureAwake` wakes only a machine its provider reports as not running. A
+  machine that answered within the last minute (the link's `lastSeenAt`) is
+  not asked about again, as long as no action is running on it and its last
+  known state is running or unknown. While a restart, update, resize or sleep
+  runs, a call waits for it and the machine is checked after it; a machine an
+  action left starting or waking is asked about first. When the provider
+  cannot be asked (its API is down, rate-limited, or the key was revoked), the
+  call goes ahead unless the machine is known to be asleep, because a running
+  machine still answers; the provider is asked again after a minute and the
+  problem is shown once.
+- Modal sandboxes end after 24 hours. From 21 hours on, a running Modal
+  machine that is still wanted (always on, or sleep when idle and used) is
+  started again on the same volume at the first sweep where it says it is not
+  working; from 23 hours on, even while it works. A machine that does not
+  answer whether it works counts as working until then, so a busy machine is
+  not cut short. The renewal itself (`renewMachine`) runs under the machine's
+  lock and checks again that the same sandbox still runs, so a sleep,
+  restart or update pressed meanwhile wins. A machine that is asleep, waking
+  or broken is never started by the renewal.
+- A sleep action (the page, the agent tool, or the idle sweep) is remembered
+  in the journal (`sleptAt`) until a wake, restart, update or a resize that
+  leaves the machine running clears it. An always-on Modal machine that is
+  not running without that mark was ended by Modal (its 24-hour limit while
+  this computer was off, a renewal that failed half way, or the idle limit a
+  sandbox keeps from before it was switched to always on); the sweep checks
+  always-on Modal machines at least every five minutes and starts such a
+  machine again (`restoreMachine`, under the machine's lock). One the person
+  put to sleep stays asleep until it is woken.
+- A Modal machine that sleeps when idle gets Modal's own idle timeout of
+  `idleMinutes` plus 15 minutes, so this FLUJO decides first: it asks the
+  machine whether it works before Modal's time runs out, and while the machine
+  is used or working, `keepAlive` opens a connection through its Modal address
+  every ten minutes, which starts Modal's idle time again. A working machine
+  is kept alive at the next sweep after it said so.
+
+#### What needs this computer to be on
+
+Putting machines to sleep and keeping them awake while they work runs in the
+FLUJO that made them. While that computer is off or FLUJO is closed:
+
+| Machine | Asleep when unused | Kept awake while it works |
+|---|---|---|
+| Docker, sleep when idle | only by this FLUJO (it runs on this computer anyway) | yes, it simply keeps running |
+| Modal, sleep when idle | by Modal itself, `idleMinutes` + 15 minutes after the last connection | no: a team working there alone is ended by Modal after that time; its data stays |
+| Modal, always on | never | renewed before the 24-hour limit only while this computer is on; otherwise Modal ends it at 24 hours, and it is started again a minute after this FLUJO is back (or when it is used) |
+| RunPod, sleep when idle | by RunPod itself at its stop time, `idleMinutes` + 30 minutes after the last push | no: it stops at that time even while it works |
+| Fly, sleep when idle | by Fly's own proxy when no requests arrive | no, and not while this computer is on either: Fly decides by incoming requests, not by work, so pick always on for long work there |
+| always on (Docker, RunPod, Fly) | never | yes |
+
+A new power mode reaches a Modal sandbox at its next start (wake, restart,
+update or renewal); until then the running sandbox keeps the idle timeout it
+was started with. A machine switched to always on that Modal ends for that
+reason is started again by the next sweep, without its idle timeout.
+
+### Provider accounts
+
+Stored installation-wide in `<data>/fleet/accounts.json`, every secret
+encrypted with the same sealing as the machine key; secrets never reach the
+browser. `POST /api/fleet/accounts` checks the key with the provider before
+saving and returns a `FleetProblem` on refusal. Modal reads
+`MODAL_TOKEN_ID`/`MODAL_TOKEN_SECRET` or the active `~/.modal.toml` profile as
+an offered import (the person confirms). Docker needs no key; its check says
+whether Docker is running.
+
+Routes (#1886): `GET`/`POST /api/fleet/accounts` (`FleetAccountsInfo`;
+`FleetAccountRequest` → `{account}`), `DELETE /api/fleet/accounts/[accountId]`
+(refused with `ACCOUNT_IN_USE` (409) while machines made with it exist, naming them),
+`POST /api/fleet/accounts/[accountId]/check`, and
+`GET`/`POST /api/fleet/accounts/modal-profile` (`FleetModalProfileOffer`;
+`POST` imports). A refused key is not saved; when the provider cannot be
+reached the account is saved as `unchecked` with the problem. Checks:
+
+- RunPod: the key must create pods, secrets and network volumes (a read-only
+  key is refused with how to make a Read/Write key); identity and balance come
+  from `myself { email clientBalance }`; under $1 a `PROVIDER_BALANCE_LOW`
+  warning links the billing page. Under $5 the same warning says that RunPod
+  makes the data volume of a new machine only with at least $5 in the
+  account (RunPod answers "You must have at least $5 in your account to
+  create a network volume"); a creation refused that way ends as
+  `PROVIDER_BALANCE_LOW` and removes the pod it made.
+- Modal: `TokenInfoGet` names the workspace; a token ID and secret that do not
+  belong together are refused.
+- Fly: `GET /v1/tokens/current`; a deploy token limited to apps is refused,
+  because Fleet makes one app per machine (`fly tokens create org`).
+
+### Copying logins, models and tool servers
+
+`POST /api/fleet/machines/[machineId]/copy` sends the chosen items over the
+link (scope `logins` for secrets, `manage` for the rest). The receiver stores
+them through its own stores, so encryption stays per machine.
+
+- **API keys, models, tool servers (with their environment), agents**: copied
+  as they are. Tool servers that need a program not on the target are
+  reported per server, never silently dropped.
+- **Settings**: the picker lists the plain settings `copyRules.ts` allows
+  (look, voice, tool server checks, how much runs at once and the like) that
+  have a value here, in plain words; a copied setting replaces the same
+  setting there.
+- **Claude (`claude setup-token` saved as a model key)**: copied only between
+  the person's own linked machines, with a notice that it is the person's own
+  subscription.
+- **Codex ChatGPT login**: one machine is the login's **home** (the one that
+  copied it). Machines receive a copy; whenever a copy is refreshed on any
+  machine, the new login is sent back to the home and from there to every
+  other copy, so no copy is left holding a used refresh token. Copies never
+  refresh on a timer of their own.
+- **Antigravity (agy)**: never copied (Google's terms;
+  `docs/corrections/antigravity-never-touch-agy-credentials.md`). The UI offers
+  "Sign in on that machine" through the impersonated UI instead.
+
+### Swarms across machines
+
+- Ultrateam members get `machineId` (default: this machine), `model` and
+  `effort`. A member on another machine runs its turns there through
+  `/v1/chat/conversations` over the link; its board tools come back to this
+  machine's board through the link (`/api/ultrateam/[teamId]/board`).
+- Members can be added, removed, given another model, effort or machine, or
+  "replaced" (a fresh agent takes over the same board seat, which is how a
+  failed member's work moves on, #1880).
+- The team view has tabs **Members**, **Board**, **Messages** and **Graph**
+  (an animated replay of the team's messages, #1870). It also shows a team
+  on a linked machine (#1894): `UltrateamTeamDialog` (and
+  `UltrateamTeamView`) take `machineId`, the machine that hosts the team, and
+  `workspace`, its workspace there. It then reads and changes the team
+  through this machine's `GET|PATCH /api/fleet/machines/[machineId]/teams/[teamId]?teamWorkspace=`
+  and `GET .../events`, with the owner mark on every change; every member
+  change works as for a team here. The machines a member can move to are the
+  ones the team's machine names in its answer (`machines`), not this
+  machine's own links; this machine is shown as "This machine". A linked
+  machine without `impersonate` is offered only the team's machine and
+  itself. The AIs of a machine that only the team's machine is linked to are
+  read through it (`GET /api/ultrateam/models?machineId=&through=`). When
+  the team's machine cannot name its machines, its reason is shown
+  (`machinesProblem`). **Open chat** opens a member's chat where it
+  lives: here as a link, or on the machine that holds it through
+  `POST /api/fleet/machines/[machineId]/open {path: '/chat?conversation=…'}`,
+  with the problem shown when it cannot.
+- FACTORY cloud fleets keep their existing control door
+  (`services/factory/fleetControl.ts`) and appear on the same map.
+- `POST /api/fleet/swarms/[swarmId]/action` (owner, and scope `operate` from
+  a linked machine) takes `FleetSwarmActionRequest`
+  `{machineId, action: 'pause'|'resume'|'stop', workspace?}` and answers
+  `FleetSwarmActionResult` `{ok, swarmId, machineId, action, status?,
+  factoryRequestId?}`. On this machine a team is paused, resumed or stopped
+  in its workspace (every workspace is searched without `workspace`); a
+  FACTORY fleet gets a request through its control door (pause and resume
+  only: stopping a fleet is refused with `INVALID_REQUEST`). On another
+  machine a team goes through that machine's `PATCH /api/ultrateam/[teamId]`
+  and a FACTORY fleet through that machine's own swarm action route. An
+  unknown swarm answers 404 `SWARM_NOT_FOUND`. A linked machine may change
+  only this machine's own swarms: a `machineId` of any other machine answers
+  403 `SCOPE_DENIED`, so its `operate` never reaches a third machine through
+  this one's links. The map event of every action names the swarm
+  (`swarmId`), and so do starting or changing a team on another machine.
+
+### Agent tools
+
+The built-in FLUJO tool server gains: `fleet_machines` (list machines and
+what they offer), `fleet_ask` (run an agent or model on a machine and return
+its answer), `fleet_start_team` (start a team on a machine: exactly one
+`lead`, exactly one `reviewer` and at least one `builder`, each with optional
+`instructions`), `fleet_team` (status, message, pause, resume, stop, and the
+member changes `add-member`, `set-member`, `replace-member`, `retire-member`,
+`stop-member` with `name`, `model`, `effort`, `memberMachineId`,
+`instructions`), `fleet_power` (wake or sleep a machine). They call this
+FLUJO's own `/api/fleet/*` routes and mark every change as the person's own
+(`X-Flujo-Owner-Action: 1`), which those routes require (#1894).
+
+The default FLUJO agent lists them from version 4
+(`DEFAULT_FLUJO_AGENT_VERSION`, `DEFAULT_FLUJO_AGENT_FLEET_TOOLS` in
+`src/backend/services/flow/defaultAgent.ts`). Saved agents move up one
+version at a time (no tools, then the shell note, then the fleet tools); an
+agent the person changed keeps its own tool list. The server still hides the
+fleet tools in worker mode and for a bundled workload credential, and a tool
+the server does not offer is never given to the model.
+
+### Errors
+
+Every failure is a `FleetProblem { code, message, detail?, action?, at }`.
+`message` is plain language for the person; `detail` keeps the provider's or
+peer's own words; `action` says what to do next. Nothing is swallowed: the
+UI shows each problem where it happened (on the machine, the account or the
+step). `ROUTE_MISMATCH` (502) means another machine answered at an address;
+`PROGRAM_MISSING` (424) means a program FLUJO needs (tailscale, cloudflared) is
+not on this computer, with how to install it.
+
+## Provider rules followed
+
+- Anthropic: the Claude login is the person's own and runs the unmodified
+  Claude Code program on the person's own machines.
+- OpenAI Codex: one refreshing home per login (see above); the app-server is
+  never exposed, it runs over stdio inside FLUJO.
+- Google Antigravity: never copied; agy is used as an agent that calls FLUJO
+  tools, never as a raw model endpoint.
+- Modal: data lives on a Modal Volume; running sandboxes that are still
+  wanted are renewed before 24 h by starting a new sandbox on the same volume,
+  and always-on sandboxes Modal ended are started again the same way.
+- RunPod: the proxy address is public, so FLUJO answers there only to signed
+  fleet requests; secrets are never written to volumes in plain text.
+- Fly: suspend only for machines up to 2 GB; larger machines stop.
+
+## Tracked separately in the epic
+
+- Finding your FLUJOs through the GitHub or Google account of the package
+  registry, with one-click linking (#1891).
+- Following another machine's settings, models and tool servers (#1892).
+  Two-way merging of one chat edited on two machines is not planned; chats
+  can be opened remotely, copied and moved.
+
+## Code map
+
+| Module (`src/backend/services/fleet/`) | What | Issue |
+|---|---|---|
+| `errors.ts` | `FleetError`, `fleetProblem`, `problemFrom` | all |
+| `sealing.ts` | `sealFleetSecret`, `openFleetSecret` (machine key, accounts, copied logins) | all |
+| `events.ts` | live fleet events for the page | all |
+| `identity.ts`, `links.ts`, `invites.ts`, `signing.ts`, `replayFloors.ts`, `scopes.ts`, `client.ts` (`fleetFetch`, `passOn`), `protocol/*`, `earlyAnswer.ts`, `inbox.ts`, `internalAuth.ts`, `overview.ts`, `open.ts` | identity, pairing, signed calls, reverse inbox, scopes, overview, opening another FLUJO | #1883, #1884 |
+| `accounts.ts`, `machines.ts`, `providers/{docker,modal,runpod,fly}.ts`, `power.ts` (plus `machineFiles.ts`, `machineRoutes.ts`, `providers/{types,request,image,index}.ts`) | provider accounts, cloud machines, sleep when idle | #1885, #1886 |
+| `copy.ts`, `receive.ts`, `loginRoaming.ts`, `use.ts` | copying items and logins, using another machine's models and tools | #1887, #1884 |
+| `copyRules.ts`, `copyShape.ts`, `programCheck.ts`, `codexLogin.ts`, `offers.ts`, `relayTokens.ts`, `relayHolders.ts`, `remoteWork.ts`, `answers.ts`, `stateFile.ts` | what may be copied and how it is shaped, the Codex login file, offers and the machine directory, relay tokens, asking and teams on another machine, route answers, small state files | #1887, #1884, #1890 |
+| `swarms.ts`, `swarmActions.ts` + `services/ultrateam/*` | swarm summaries, pausing, resuming and stopping swarms on any machine, members across machines | #1889, #1894 |
+| `challenge.ts`, `addressKinds.ts`, `routes.ts`, `listener.ts`, `pull.ts`, `tailscale.ts`, `cloudflared.ts`, `programRun.ts`, `reach.ts`, `reachStore.ts`, `advertised.ts`, `addressNotices.ts` | routes between machines: the address check, the home-network listener, Tailscale, Cloudflare tunnels, telling linked machines about new addresses | #1894 |
+| `mcp-servers/flujo/src/fleet*.ts` | agent tools | #1890 |
+| `src/frontend/components/Fleet/*`, `src/app/fleet/*`, `src/frontend/i18n/catalogs/fleet.ts` | the Fleet page | #1888 |
+
+Other modules call each other only through the exported functions of these
+files (`listLinks`, `getLink`, `createInvite`, `linkWithInvite`, `updateLink`,
+`unlink`, `fleetFetch`, `fleetJson`, `readFleetPrincipal`, `localOrigin`,
+`listAccountViews`, `ensureAwake`, `describeManaged`, `noteActivity`,
+`listFleetSwarms`, `recordFleetEvent`, `sealFleetSecret`, `openFleetSecret`).
+
+The whole of it is checked end to end by `scripts/fleet-two-machines.mjs`
+(`--mode start` after `node scripts/run-next-build.mjs`): two throwaway
+FLUJOs and a local stand-in AI (`scripts/team-journey/team-brain.mjs`, no key
+and no cost). It links them, opens B through the view server, copies a model
+to B without and with its key, uses B's model on A for a streamed chat, lists
+B's tool servers and runs one from A, starts a team on B, finds it on A's map
+and pauses, resumes and stops it from there, runs a team on A with one member
+on B until it finishes, and unlinks. Every step prints PASS or FAIL;
+`--proof-dir` keeps the results and both FLUJOs' logs. The cloud side is
+covered by `__tests__/fleet/fleetCreation.test.ts` (a whole creation against
+a stand-in provider) and the opt-in RunPod check above.
+
+### Addresses of cloud machines
+
+`identity.ts` builds this machine's `addresses` from `FLUJO_FLEET_PUBLIC_URL`
+(comma separated); on RunPod, where the address is known only after the pod
+exists, from `RUNPOD_POD_ID` as `https://<RUNPOD_POD_ID>-4200.proxy.runpod.net`;
+and from the addresses the reach parts found (`advertised.ts`: the home-network
+listener, Tailscale, a Cloudflare tunnel, and the provider address the managing
+machine told it, see "Routes between machines"). An address is an `https`
+origin, or `http` on this computer or a private home-network IPv4 address
+(`fleetAddress`). The card lists them public first, then Tailscale, then the
+home network, then loopback. The kind comes from `FLUJO_FLEET_KIND` (`docker`,
+`modal`, `runpod`, `fly`), otherwise `desktop`.
+
+### Team API used across machines (#1889, #1890)
+
+- `POST /api/ultrateam` `{goal, members[{name, role, model?, effort?, machineId?, instructions?}], checklist?, title?, conversationId?}`
+  starts a team without a chat command and answers `{teamId, conversationId}`
+  (a new chat is created when no `conversationId` is given).
+- `PATCH /api/ultrateam/[teamId]` actions: `pause`, `resume`, `stop`,
+  `message {text}` (to the lead), `add-member {member}`, `set-member {name,
+  model?, effort?, machineId?, instructions?}`, `replace-member {name, model?,
+  effort?, machineId?}`, `retire-member {name}`.
+- `GET /api/ultrateam/[teamId]/events?after=<cursor>&limit=<n>` pages the
+  team's whole event history for the Messages and Graph tabs.
+- `GET /api/ultrateam/[teamId]` answers `{team, machines?, machinesProblem?}`:
+  `machines` (`UltrateamMachineChoice[]`, `{machineId, name}`) are the linked
+  machines a member can be placed on as this machine names them (a linked
+  machine asking sees only itself), and `machinesProblem` is the reason they
+  could not be read.
+- Work a linked machine started can place members only on the team's
+  machine or on that linked machine itself: a team start (`POST`, or the
+  chat's `team_start`), `add-member`, `set-member` and `replace-member` with
+  any other `machineId` answer 403 and change nothing (`checkMemberMachine`
+  in `src/backend/services/ultrateam/teamMembers.ts`).
+
+## Routes between machines (as T3 Code does it)
+
+A machine can have several routes at once. Every route is only a hint: the
+caller checks that the answer is signed by the machine it expects before it
+sends anything that matters, and uses the fastest route that works.
+
+| Route | What sits in between | Needs |
+|---|---|---|
+| Direct | nothing (cloud FLUJOs have a public HTTPS address) | — |
+| Home network | nothing; an opt-in listener that answers only the signed `/api/fleet/protocol/*` routes on the local network | "Let FLUJOs on my network reach this one" |
+| Tailscale | the person's tailnet (`tailscale serve` pointing the machine's tailnet HTTPS name at the protocol-only listener, never at FLUJO's own port) | Tailscale on both machines (free personal plan) |
+| Cloudflare tunnel | Cloudflare's edge via `cloudflared` started by FLUJO; it points at the protocol-only listener, so only the signed protocol routes answer outside requests | `cloudflared` on this computer; nothing else for a quick tunnel, or the person's own Cloudflare named tunnel |
+| Reverse inbox / relay | one of the person's own cloud FLUJOs | a linked cloud FLUJO |
+
+Current addresses are published through the registry device directory (#1891)
+when the person signed in with GitHub or Google there. The registry is only the
+control plane (who belongs to whom, current addresses, link approvals); chats,
+tool calls and screens never pass through it, so it keeps scaling to zero.
+
+### Address check (#1894)
+
+- `GET /api/fleet/protocol/card?challenge=<nonce>&address=<origin>` answers the
+  signed card plus `challenge: FleetRouteChallengeAnswer {nonce, address,
+  signature}`: Ed25519 by the machine key over
+  `flujo-fleet-route:v1\n<nonce>\n<address>`, where `address` is the origin the
+  caller says it used. The nonce is 16 to 64 characters of `A-Z a-z 0-9 _ -`;
+  without a usable nonce or address the plain card comes back.
+- Before the first signed call on an address, and again when a call there did
+  not arrive or 30 minutes passed, the caller sends a fresh challenge (8 s at
+  most) and checks the card's machine id and key against the link
+  (`checkChallengeAnswer` in `challenge.ts`). Checked addresses are kept in
+  memory with how long the check took (`routes.ts`); a newer card in the answer
+  (same key, later `issuedAt`) replaces the stored one.
+- `sendDirect` tries checked addresses fastest first; unchecked ones are
+  checked side by side and used in the order they answer. A call that does not
+  arrive at one address falls back to the next.
+- An address that failed a moment ago is not checked again while a call
+  waits for it: the call goes to the open line first. Once its pause is over
+  (15 s, 1 minute, then 5 minutes after repeated failures) it is checked again
+  in the background, and the next call uses it as soon as it answers. When
+  neither the checked addresses nor the open line took the call, a machine
+  last reached through a relay gets the relays first and then its failed
+  addresses checked; any other machine gets its failed addresses checked
+  first, so one lost call never sends the next one through (and wakes)
+  another machine.
+- Relays are tried in this order: up to three machines that keep an open line
+  here, then up to three machines with an address (in both, the one that passed
+  the call on last time first),
+  checked the same way as the target: first their checked addresses, then,
+  when none took the call, their addresses that failed a moment ago, waiting
+  for that check. A relay that sleeps when idle and was not heard from within
+  its idle minutes is left alone, unless it passed calls on last time.
+- An address where another machine answers is skipped for 10 minutes and
+  reported once as `ROUTE_MISMATCH` (status 502) on the fleet event stream;
+  a learned address that did so is forgotten.
+- Plain-http home-network addresses are not encrypted. Calls that can carry
+  keys or logins never use them (`carriesSecrets`: `/api/fleet/receive`,
+  `/api/fleet/logins/**`, every path that needs `logins` or `manage`, and the
+  whole interface, which needs `impersonate`); those calls use an https route,
+  an encrypted open line or a relay instead. A copy that carries no keys or
+  logins goes to `/api/fleet/receive?keys=none` and may use the home network.
+  When only plain routes of the machine itself were left for such a call (or
+  of a relay, when the machine has no encrypted address of its own), the
+  problem says so: keys, logins and screens only travel over an encrypted
+  route, so turn on Tailscale on both machines (in the same tailnet: a
+  Tailscale address only answers devices in it), or a Cloudflare tunnel on
+  either one.
+- A machine that sleeps when idle and cannot reach another one says why when
+  that one keeps no open line on it: the other machine only keeps the line
+  while it uses this one. The advice is to use this machine from there once,
+  or to set it to always on.
+- When no known address answers, the caller asks up to 3 of its other linked
+  machines, at most once a minute per machine,
+  `GET /api/fleet/reach/card?machineId=<id>` (through any route, scope
+  `read`). Their answers are hints: each new address is checked as above
+  before use and kept on the link as `learnedAddresses` (at most 8). Those
+  calls never start another such search.
+
+### Home-network listener (#1894)
+
+- Setting "Let FLUJOs on my network reach this one", off by default, in
+  `<data>/fleet/reach.json` (installation-wide, with the other fleet files).
+- A small `node:http` server (`listener.ts`) answers only
+  `/api/fleet/protocol/*` with `GET`, `HEAD` or `POST`, plus the pull reads
+  below, by passing each request to this FLUJO's own loopback origin
+  (`localOrigin()`) and streaming both ways, server-sent events included.
+  Everything else answers 404. It drops hop-by-hop headers, `Forwarded`,
+  `X-Forwarded-*`, `X-Real-IP`, `CF-*`, cookies, `Authorization`, owner headers
+  and `X-Flujo-Fleet-Internal` from outside, and sets `Host` to the loopback
+  origin. When this FLUJO does not answer it says 502 without the fleet marks,
+  so a read tries its next route; when FLUJO refused the connection, the 502
+  also carries `x-flujo-fleet-undelivered`, so a change may go on too.
+- Port: the one kept in `reach.json`, else the first free of 4210 to 4219,
+  else any free port; a port where another program already answers on
+  127.0.0.1 is skipped. With the home-network setting on it listens on every
+  address (`0.0.0.0`); when only Tailscale or a tunnel need it, on 127.0.0.1.
+- The card offers `http://<address>:<port>` for each private IPv4 address
+  (10/8, 172.16/12, 192.168/16) of an interface that is up; link-local and
+  Tailscale's 100.64/10 addresses are left out. Real adapters come first, then
+  other Hyper-V switches; switches that only reach this computer's own virtual
+  machines and containers (Hyper-V's Default Switch, WSL, Docker, VirtualBox
+  and VMware host-only networks) are left out when any other address exists.
+- The listener lets this FLUJO think as long as a fleet call may wait (an hour
+  and a minute without a byte); the caller going away ends the call sooner.
+- **Windows may ask once whether to let FLUJO (Node.js) through the firewall.**
+  Allow it for private networks; on a public network the listener stays
+  unreachable from other computers.
+- A listener that stops is started again with a growing pause (1 s doubling to
+  60 s); switching every reach setting off closes it.
+
+### Tailscale (#1894)
+
+- "Reach this FLUJO over Tailscale". FLUJO finds the command line at
+  `FLUJO_TAILSCALE`, on the `PATH`, or where the installers put it
+  (`%ProgramFiles%\Tailscale\tailscale.exe`, the macOS app, `/usr/bin`), reads
+  `tailscale status --json` (signed in when `BackendState` is `Running`), then
+  runs `tailscale serve --bg --https=<port> http://127.0.0.1:<listener port>`.
+  The port is 443, or 8443 or 10000 when the person already serves something
+  else there; FLUJO's own port is never shared.
+- The card offers `https://<machine>.<tailnet>.ts.net` (with `:<port>` when not
+  443). The entry FLUJO added is kept in `reach.json`; turning the setting off
+  runs `tailscale serve --https=<port> off` for that entry only, and only while
+  it still points at the listener.
+- FLUJO reads `tailscale serve status --json` before every change. When that
+  fails, times out or cannot be read, or Tailscale is not connected, FLUJO
+  changes nothing (it never takes a port it cannot see is free and never
+  removes an entry it cannot see is its own), shows the problem and asks
+  again on its next check. While its own entry in `reach.json` points at the
+  same listener, sharing stays on: the tailnet address stays on the card and
+  linked machines are not told about a change, and the problem shows next to
+  it until a check reads the status again.
+- Problems: not installed (`PROGRAM_MISSING`, link to tailscale.com/download),
+  not signed in or not running, Serve or HTTPS certificates not allowed on the
+  tailnet (the link Tailscale prints), and on Linux an operator that may not
+  change Serve ("sudo tailscale set --operator=$USER"). It is checked again
+  every 2 minutes. Tailscale is not installed on the computer this was built
+  on: the tests use a stand-in command line that answers like the real one.
+
+### Cloudflare tunnel (#1894)
+
+- "Reach this FLUJO through a Cloudflare tunnel", quick or named. FLUJO finds
+  `cloudflared` at the path in the setting, `FLUJO_CLOUDFLARED`, on the
+  `PATH`, or where winget, Homebrew or Linux packages put it. It never
+  downloads it: when missing the problem is `PROGRAM_MISSING` (status 424) with
+  "winget install --id Cloudflare.cloudflared" (Homebrew on macOS) and a link to
+  Cloudflare's download page.
+- Quick: `cloudflared tunnel --no-autoupdate --url http://127.0.0.1:<listener
+  port>`; the trycloudflare.com address is read from its output and offered
+  once "Registered tunnel connection" appears. Named: `cloudflared tunnel
+  --no-autoupdate run` with the token in `TUNNEL_TOKEN` (never on the command
+  line); the address is `https://<public host name>`, which the person routes
+  to `http://localhost:<listener port>` in Cloudflare. The token is sealed in
+  `reach.json` and never sent back to the page.
+- A tunnel that stops is started again after 2 s, doubling to 5 minutes (back
+  to 2 s after it ran 2 minutes); the page shows how often. It stops when the
+  setting goes off or FLUJO stops.
+- Cloudflare's edge ends TLS, so Cloudflare can read the calls that pass (they
+  stay signed). Tailscale and the home network do not pass through anyone.
+
+**Quick tunnels hold every answer until it is complete.** Measured on
+2026-12-21 with cloudflared 2026.12.2: headers arrived after about 1.5 s, but
+the body of every streamed answer (server-sent events, NDJSON, octet streams,
+plain text, also 130 KB of padding) arrived only when the answer ended.
+Cloudflare also documents that quick tunnels have no uptime guarantee, allow
+200 requests in flight and get a new address on every start. FLUJO therefore
+reads answers through a `*.trycloudflare.com` address in pieces (`pull.ts`):
+
+- The caller marks the request `x-flujo-fleet-pull: 1`. The listener sends it
+  on and answers at once with a pull id and the first piece; the caller then
+  asks `GET /api/fleet/protocol/pull?id=<id>&offset=<bytes read>`, which ends
+  as soon as there is something new or after 20 s. A piece stays until the next
+  read confirms it by its offset, so a repeated read is safe; `&cancel=1` stops
+  the answer, and answers nobody read for a minute are stopped. The listener
+  holds at most 8 MB per answer and pauses this FLUJO's answer beyond that.
+- A pulled answer is asked from this FLUJO uncompressed (`accept-encoding:
+  identity`): Cloudflare asks for gzip on every call and Next.js would
+  compress, but the caller puts the pieces back together as raw bytes.
+- Chat streams, the open line and team turns arrive while they are produced,
+  a poll later. The page says so and recommends a named tunnel for everyday
+  use; named tunnels and every other route stream directly.
+
+### When addresses change (#1894)
+
+- When this machine's addresses change (a new tunnel address, another
+  home-network address, a cloud machine woken on a new address), every linked
+  machine gets the new signed card: `POST /api/fleet/reach/card` with the
+  `SignedFleetMachineCard`, as a signed fleet call through any route that
+  works (scope `read`, answers `FleetReachCardNoticeResult {updated}`). It takes
+  only the calling machine's own card, signed with the key it linked with.
+  Which machines heard about which addresses is kept in `reach.json`;
+  machines that are away are told again after 30 s, doubling to 10 minutes. A
+  machine that cannot take the notice (an older FLUJO, a narrower link) is
+  asked again only after the next change.
+- A cloud machine cannot see its own provider address (Modal gives a sandbox a
+  new one on every start). The machine that manages it sends
+  `POST /api/fleet/reach/address {address}` (scope `operate`) whenever
+  `managed.url` changes; the cloud machine takes it only when that address
+  answers its own challenge, offers it on its card and checks it again every
+  5 minutes (dropped after 3 failed checks).
+- The same route says how the managing machine set the cloud machine to run:
+  `POST /api/fleet/reach/address {power: {mode, idleMinutes}}`, sent once per
+  change (kept in `reach.json` as `toldPowers`). A machine that sleeps when
+  idle says so on its signed card (`FleetMachineCard.power`, kept as
+  `toldPower` and offered again after a restart while the managing machine
+  is still linked), and the card notice above takes it to every linked
+  machine. They then keep their open line on it only while they used it
+  within its idle minutes, or while an answer to it is still on its way, so
+  other computers never keep it awake around the clock.
+- The caller's side is the search described under "Address check".
+
+### Reach routes (#1894)
+
+| Route | Who | Answer |
+|---|---|---|
+| `GET /api/fleet/reach` | owner (installation-wide) | `FleetReachView`: settings, listener, Tailscale, tunnel, addresses offered, linked machines not told yet |
+| `PATCH /api/fleet/reach` `FleetReachPatch` | owner write | `FleetReachView` after the change was applied |
+| `GET /api/fleet/reach/card?machineId=` | linked machine, `read` | `FleetReachCardAnswer` |
+| `POST /api/fleet/reach/card` `SignedFleetMachineCard` | linked machine, `read` | `FleetReachCardNoticeResult` |
+| `POST /api/fleet/reach/address` `{address?, power?}` | linked machine, `operate` | what it took (`{address?, power?}`) or `ROUTE_MISMATCH` |
+
+The this-machine panel of the Fleet page shows these settings
+(`src/frontend/components/Fleet/ReachSettings.tsx`, words in
+`src/frontend/i18n/catalogs/fleetReach.ts`).
+
+| Module (`src/backend/services/fleet/`) | What |
+|---|---|
+| `challenge.ts`, `addressKinds.ts`, `routes.ts`, `patientFetch.ts` | the address check, kinds of address, which address a call uses, finding a machine again, the transport without a fixed time limit |
+| `listener.ts`, `pull.ts` | the protocol-only listener, reading answers through quick tunnels in pieces |
+| `tailscale.ts`, `cloudflared.ts`, `programRun.ts` | the Tailscale and Cloudflare parts, running their command lines with a bounded wait |
+| `reach.ts`, `reachStore.ts`, `advertised.ts`, `addressNotices.ts` | the reach settings and what runs for them, the addresses on the card, telling linked machines |
+
+## The link part in detail (#1883, #1884)
+
+### Owner routes of the link part (#1883, #1884)
+
+All of them run in the browser of the person who owns this FLUJO (or as a
+linked machine's call with the scope the table above names). They answer
+`FleetProblem` bodies (`{error, problem}`) on failure, with the status from
+`errors.ts`. Every write (`POST`, `PATCH` and `DELETE`, also without a
+body) needs `Content-Type: application/json` and `X-Flujo-Owner-Action: 1`,
+like every other owner write.
+
+| Route | Answer |
+|---|---|
+| `GET /api/fleet` (`?refresh=1` skips the short caches) | `FleetOverview` |
+| `GET /api/fleet/events` (`?after=<event id>`) | server-sent events, `event: fleet`, `data: FleetEvent`; a `: ping` every 15 s; the stream ends after 10 minutes and the page's `EventSource` reopens it with `after` |
+| `POST /api/fleet/invites` `FleetInviteRequest {ttlMinutes?, scopes?, address?}` | 201 `FleetInvite` |
+| `GET /api/fleet/links` | `{links: FleetLinkRecord[]}` (revoked ones left out) |
+| `POST /api/fleet/links` `FleetLinkRequest` | 201 `FleetLinkResult {link, fingerprint, inviteFingerprint}` |
+| `PATCH /api/fleet/links/[machineId]` `{name?, scopesGranted?}` | `{link}` |
+| `DELETE /api/fleet/links/[machineId]` | `FleetUnlinkResult {peerTold, problem?}` |
+| `GET` / `PATCH /api/fleet/this` `{name}` | `FleetThisMachine` (signed card + fingerprint) |
+| `GET /api/fleet/local/describe` | `FleetLocalDescription` (what a linked machine sees with `read`) |
+| `GET /api/fleet/machines/[machineId]/resources` | `FleetRemoteResources` of a linked machine |
+| `POST /api/fleet/machines/[machineId]/open` `FleetOpenRequest {path?}` | `FleetOpenResult {url, expiresAt}` |
+| `POST /api/fleet/links/preview` `{invite}` | `FleetLinkPreview` (read from the inviting machine's signed card; nothing is linked) |
+| `POST /api/fleet/swarms/[swarmId]/action` `FleetSwarmActionRequest` | `FleetSwarmActionResult` |
+
+- `FleetLocalDescription.counts.tools` counts tool servers, not single tools;
+  `resources.tools` lists the tools of connected servers only (each server is
+  asked for at most 3 seconds). A part that could not be read is listed in
+  `problems` instead of failing the whole answer.
+- `resources.meetings` lists the newest 200 meetings (id, title, last change,
+  `running`), as `resources.chats` does for chats. A machine on a FLUJO from
+  before meetings were listed leaves it out; the Fleet page then shows no
+  Meetings tab for it.
+- Unlinking tells the other machine first (at most 8 seconds), then revokes
+  the link here whatever the answer: `peerTold: false` with the `problem`
+  means the other machine still shows the link until it next calls. Revoked
+  links keep their card with every scope removed for 30 days, so a late call
+  is answered `LINK_REVOKED` instead of `NOT_LINKED`.
+- Machine ids use lowercase base32 (`m_` + 26 of `a-z2-7`).
+
+### Calls made by Fleet itself
+
+- `fleetFetch(machineId, path, {background: true})` (and the matching
+  `FleetRpcRequest.background`) marks status reads such as the overview's
+  describe call. They neither wake a sleeping machine nor count as use, so a
+  machine that sleeps when idle is not kept awake by the Fleet page.
+- Reads (`GET`, `HEAD`) are tried again twice (after 0.3 s and 1 s) when the
+  call never reached the other machine; changes are never sent twice. A
+  change that may have arrived fails with `PEER_UNREACHABLE` saying it was
+  not sent again.
+- The route order is direct (checked and new addresses), then the reverse
+  inbox when the other machine keeps one open here, then the relays (up to
+  three machines with an open line here, then up to three machines with an
+  address both are linked with) and the addresses that failed a moment ago and what the
+  machine's other links know, in the order "Address check" describes.
+  `FleetLinkRecord.lastRoute` and `lastSeenAt` record the route that last
+  worked.
+- A machine keeps an inbox open on a linked machine when it has no public
+  address of its own and the other one has one; on a machine that sleeps
+  when idle (as this machine set it up, or as its own card says) only while it
+  was used within its idle minutes or an answer to it is still on its way.
+  Each inbox stream lasts 50 seconds; a call waits at most 10 seconds for the
+  next one.
+- Problems and activity lines name a linked machine the way this machine
+  calls it (its name here, else its own name).
+- In multi-user mode a linked machine's loopback call acts as the
+  installation's first active admin; without one, or with a damaged accounts
+  file, the call is refused with `PEER_REFUSED` saying so.
+- The protocol handlers live in one module, `protocol.ts`; the route files
+  under `src/app/api/fleet/protocol/*/route.ts` only call it.
+- `FLUJO_FLEET_JOIN` is read once when FLUJO starts (`runtime.ts`) and
+  registered as an invite that lives 30 minutes from then.
+
+### Opening another FLUJO: limits
+
+- WebSocket upgrades are not carried; the view answers 501 to them. Pages,
+  API calls and server-sent events work. A FLUJO started with `next dev`
+  therefore loses its live reload inside the view, nothing else.
+- Request bodies are limited to 100 MB; the first byte of an answer may take
+  up to 5 minutes. Cookies set by the other FLUJO are kept on the
+  `<machineId>.localhost` host (their `Domain` is removed).
+- In the desktop app (`desktop/src/links.mjs`) the view of another machine
+  (`http://m_<26 letters>.localhost:<port>`) opens in a window of the app
+  when FLUJO's own page (or that machine's view itself) opens it, also when
+  the page asks for no opener. That window keeps to that machine's view
+  (the same host and port) and FLUJO's own pages; another machine's view, a
+  program on another port and any other address go to the browser.
+  The view never gets the microphone, notifications or files: those stay
+  with FLUJO's own pages.
+- Without a valid cookie the view shows a short page in the person's
+  language saying the link has expired and how to open the machine again.
+- `GET /api/ultrateam/models[?machineId=[&through=]]` lists the AIs a member
+  can use on this machine, or on a linked machine through the link, each
+  with the efforts that AI offers (`UltrateamModelChoice`). With `through`
+  the list is read through that linked machine (the one that hosts a team
+  and is linked to `machineId` itself); `through` without `machineId` is
+  400.
+### Seats, fresh agents and failed members (#1880)
+- A member is a seat on the team's FACTORY board: its name, role and tasks.
+  The agent in the seat is one child conversation. `replace-member` (or the
+  `team_member` tool with `action: "replace"`) gives the seat a fresh child
+  conversation; the board still knows the seat by its name, so the new agent
+  goes on with the seat's open task. Earlier agents are kept in
+  `formerOccupants` and stay readable.
+- A new AI or machine for a member also brings a fresh agent at its next
+  turn, because a conversation keeps the AI it started with. A new effort or
+  new instructions apply to the same conversation from its next turn; the
+  effort reaches the run as `modelOverrides.reasoningEffort`.
+- After 3 failed turns in a row (waits between them double from 30 seconds
+  to at most 10 minutes) the seat gets one fresh agent automatically. When
+  that agent also fails 3 times in a row, the member rests: it is shown as
+  failed with its last error, the lead's chat gets a note naming
+  `team_member {action:"replace"}`, and the rest of the team goes on. After
+  15 minutes (`FAILED_REST_MS`) the sweep lets it try again by itself, so a
+  passing outage never stops it for good (#1894). A member that keeps
+  failing rests longer each time (15, 30, 60 minutes, at most 2 hours:
+  `restAfter`, `FAILED_REST_MAX_MS`; the record keeps `rests` and
+  `failed.restMs`) and only its first rest is told in the chat; one turn
+  that works forgets the rests.
+- `retire-member` takes only a builder with no open task; the answer for a
+  member that owns open work says to replace it instead. The lead, the one
+  reviewer and the last builder stay. The member is marked as leaving before
+  its open work is looked up and the mark is taken back when it owns work,
+  so nothing can be given to it in between. When its open work cannot be
+  looked up, the mark is taken back too and the answer (409) says to try
+  again in a moment. A member who left takes no new
+  work: `factory_assign` to it is refused in plain words, `factory_status`
+  shows its seat as `retired`, and the lead hears once of each open task
+  still given to it (#1894).
+- Each running turn holds its own mark, so an old turn that ends late (after
+  a stop that timed out) never clears the mark of the agent that now holds
+  the seat.
+- `add-member` takes builders only and starts the new member at once: its
+  board tools are registered on the live team and its loop runs.
+### Members on other machines (#1889)
+A member with `machineId` runs its turns on that machine; the team, its
+board and its lead stay on the machine that started the team ("home").
+- Home sends each turn with `fleetFetch(machineId, 'POST
+  /api/ultrateam/remote/turn', RemoteTurnRequest)`. The machine answers a
+  stream of lines (`application/x-ndjson`): `started`, `alive` every 15
+  seconds, and one `result` with the turn's outcome. No line for 90 seconds
+  ends the turn as a lost connection. A machine that cannot be reached, is
+  off, busy or starting, answers 5xx, 408, 423, 425 or 429, loses contact or
+  ends without a result is waited for (`unreachable`, `isPassingProblem` in
+  `remoteMembers.ts`): home tries the same turn again with waits that double
+  from 30 seconds to at most 10 minutes, shows "FLUJO tries again by itself
+  in … seconds" as the member's last error, and never counts it against the
+  agent or gives the seat a fresh one (#1894). When a member's machine stays
+  out of reach for 30 minutes, the chat gets one note per outage naming
+  `team_member {action:"replace", name, machineId:""}` to bring the member
+  home. A lasting refusal (the link is gone, a scope is missing, the request
+  does not fit) and a turn that ran there and failed count as failed turns
+  as usual, so the member rests and the chat hears of it. When a person stops the member, home sends `DELETE
+  /api/ultrateam/remote/turn?teamId=&member=`.
+- The machine runs the turn as a child of one chat per team
+  (`fleet-team-<hash of home and team>`), created on first use with the
+  member's AI, so the turns stay readable there.
+- The member's board tools are a relay: on the machine they are a tool set
+  whose `tools/list` and `tools/call` go home through `fleetFetch` to `POST
+  /api/ultrateam/[teamId]/members/[member]/board` (JSON-RPC, MCP shaped).
+  Home answers only the machine the member runs on and runs every call as
+  that member. A member moved while a turn runs keeps that turn where it
+  started: home also answers the machine of the running turn until it ends.
+- Both routes need the link's `chat` scope; `GET /api/ultrateam/models` needs
+  `read`, and a linked machine may read only this machine's own list (a
+  `machineId` of another machine answers 403 `SCOPE_DENIED`); `PATCH /api/ultrateam/[teamId]` needs `operate`. These are rules for
+  `FLEET_SCOPE_RULES`.
+- These two routes are what the bullets in "Swarms across machines" above
+  call `/v1/chat/conversations` and `/api/ultrateam/[teamId]/board`: a
+  member's turn needs the team's board tools in the same run, which the plain
+  chat API does not carry.
+### Swarm summaries
+`listFleetSwarms({ machineId?, now? })` in `swarms.ts` answers the Ultrateams
+of every workspace on this machine (working and paused ones, and ended ones
+from the last 24 hours) and, when a FACTORY fleet server is set up, its
+fleets. A FACTORY server that cannot be read is recorded once per 10 minutes
+as a fleet `problem` event and leaves the teams in the answer.
+`FleetSwarmSummary.workspace` names a team's workspace when it is not the
+default one.
+### Copy and receive on the wire (#1887)
+- `POST /api/fleet/machines/[machineId]/copy` (owner) takes `FleetCopyRequest`
+  `{items[{kind, id}], withSecrets?}` (1 to 200 items) and answers
+  `FleetCopyResult`: one result per item, each with the name it got on the
+  other machine, who needed it (`neededBy`), a `notice` and what was `leftOut`.
+  When any item failed, `problem` is `COPY_PARTIAL` with the count.
+- What an item needs comes along and is named: an agent brings its models,
+  tool servers and sub-agents; a fallback model its member models; a tool
+  server its sampling model; a Codex model the Codex login (only with
+  secrets). Settings first, then logins, models (members before the model
+  that picks between them), tool servers, agents.
+- Without `withSecrets` every key, secret variable, header, client secret and
+  the user part of a model address is left out and listed in `leftOut`; the
+  receiver keeps a key it already has. With it, keys travel in plain text
+  inside the signed, encrypted link and the receiver encrypts them with its
+  own key.
+- Local-only fields never travel: folders, host path access, "expose as MCP
+  server", OAuth tokens, an owner's credential binding, flow timestamps and
+  persona ownership. Settings are copied only from an allow-list of plain
+  settings (`copyRules.ts`).
+- Personas are refused (`COPY_PARTIAL`): there is no importer for a persona
+  without its package yet.
+- A copy without keys or logins is sent to `/api/fleet/receive?keys=none`,
+  so it may travel over the home network; one with keys or logins only over
+  an encrypted route (see "Address check"). A user name and password inside a
+  model's address or a tool server's address count as a login: without
+  secrets they are left out and listed, with secrets the copy needs an
+  encrypted route.
+- The receiver, `POST /api/fleet/receive` (peer), takes `FleetReceiveRequest`
+  `{withSecrets, items: FleetTransferItem[]}` (up to 400) and needs `manage`;
+  each item carrying a key or login also needs `logins`. Everything lands in
+  the default workspace through the normal stores. A model whose display name
+  is taken gets "(from <machine>)", an agent " from <machine>". A tool server
+  whose program is missing here is saved switched off (or the existing one is
+  kept) and answered as `COPY_PARTIAL` naming the program to install.
+### Logins (#1887)
+- **Codex (ChatGPT login)**: the machine that copies its login out is the
+  login's home; receivers are copies and remember their home (`loginHomes`
+  on the link). The state lives in `<data>/fleet/logins.json`.
+- A watcher reads the login file once a minute (`LOGIN_ROAMING_INTERVAL_MS`).
+  When this machine's login changed (Codex refreshed it), the new login goes
+  to the home (from a copy) or to every copy (from the home) through
+  `POST /api/fleet/logins/codex` (peer, scope `logins`, `FleetLoginEnvelope`
+  in, `FleetLoginPushResult` out).
+- Newer only: a login is kept only when its `last_refresh` is later than the
+  one held. An older one is answered with `kept: 'mine'` and the newer login,
+  which the sender then takes. The refresh token of every replaced login is
+  remembered (as a hash, last 64), so a replaced token is never taken or sent
+  again, even if an old file comes back.
+- Never two refreshers: nobody refreshes on a timer, only Codex itself does
+  when it runs, and every refresh reaches the others within a minute. A
+  machine that is away keeps its place in the pending list and gets the
+  newest login when it is back. A machine that is the home of its own login
+  refuses to become someone else's copy (`LOGIN_NOT_COPYABLE`).
+- Only the home copies the login out. A machine that holds a copy refuses to
+  pass it on (`LOGIN_NOT_COPYABLE`, "copy the Codex login from <home>
+  instead"), so it never becomes a second home that stops taking its home's
+  refreshed logins. Once its home is unlinked, it may copy the login and
+  becomes its home. This is decided once, before the copy: after a copy was
+  delivered, the machine that sent it is always the login's home and keeps
+  the receiver in its list of copies, the same as the receiver records it.
+- **Claude**: `login` item `claude:<modelId>` copies a model whose key is a
+  `claude setup-token`, with the notice that it is the person's own
+  subscription and only travels between their own machines.
+- **Antigravity**: refused with `LOGIN_NOT_COPYABLE` and the action "Sign in
+  on that machine." A copied Antigravity model carries the same notice.
+### Use another machine's models and tool servers here (#1884)
+- `GET /api/fleet/offers` (peer, scope `read`) answers `FleetOffers`: the
+  machine's models and agents under the names its `/v1/models` answers to
+  (`model-<name>`, `flow-<name>`, fallback models by name) and its tool
+  servers. Names only, never a key.
+- `GET /api/fleet/directory` (owner) answers `{machines: FleetDirectoryEntry[]}`
+  for every linked machine. Sleeping, starting or deleting machines are not
+  woken or asked; a machine that does not answer is `offline` with its
+  problem.
+- `POST /api/fleet/machines/[machineId]/use` (owner) takes `FleetUseRequest`
+  `{kind: 'model'|'agent'|'tool-server', id}` and answers `FleetUseResult`.
+  - A model or agent becomes an ordinary OpenAI-compatible model here whose
+    address is this FLUJO's relay `/api/fleet/machines/[machineId]/v1`
+    (`GET /v1/models`, `POST /v1/chat/completions`, streaming passed through as
+    it arrives). Chats, agents and flow steps pick it like any model, and no
+    part of FLUJO had to learn a new kind of model. Using it again updates it.
+  - A tool server becomes a streamable tool server pointing at
+    `/api/fleet/machines/[machineId]/mcp/[server]`, which passes MCP requests
+    (with their session headers) to the other machine's `/mcp-proxy/[server]`.
+  - Both relays accept only the relay token that "use here" created for that
+    machine (`<data>/fleet/relay.json` keeps hashes only). Each token belongs
+    to the one model or tool server it was made for, in its workspace: a
+    model by its id, a tool server by the relay it points at, so renaming the
+    tool server here keeps its token. Using that item here again updates it
+    (a renamed tool server keeps its new name) and replaces its token; the old
+    token stops only once the item is saved with the new one, so a failed save
+    leaves it working. A token works only on the relay that item uses (a tool
+    server's token reaches only its own tool server, never the models). Once
+    the model or tool server is deleted or points elsewhere, its token is
+    refused and forgotten (`relayHolders.ts`); when the models or tool servers
+    cannot be read, the call fails with that problem and the token stays. The
+    model or tool server stores it encrypted like any key. The relays are called over
+    loopback by this FLUJO's own model adapter and tool client, which carry
+    no sign-in; under owner sign-in and in multi-user mode `src/proxy.ts`
+    and `withWorkspaceRoute` let such a call through only with a valid relay
+    token for that machine (`checkFleetRelayRequest`), and only to the two
+    relay routes. Unlinking a machine forgets its relay tokens, so its "use
+    here" models and tool servers stop at once.
+- On the other machine `/mcp-proxy/[server]` lets a linked machine with
+  `tools` use every enabled tool server, exposed or not, except the built-in
+  FLUJO tool server, which needs `impersonate`
+  (`isServerExposed(name, {linkedMachine: scopes})`); ordinary local callers
+  still need "expose as MCP server".
+### Work on another machine (#1890)
+- `POST /api/fleet/machines/[machineId]/ask` takes `FleetAskRequest` and
+  answers `FleetAskResult`. It asks the named agent or model (by name or
+  `callAs`), else the machine's default agent, through that machine's
+  `/v1/chat/completions` without streaming, and waits `timeoutSeconds`
+  (10 to 3600, default 300). `conversationId` continues the same conversation
+  there.
+- `POST /api/fleet/machines/[machineId]/teams` takes `FleetTeamStartRequest`
+  and answers `FleetTeamStartResult` (201) through that machine's
+  `POST /api/ultrateam`.
+- `GET|PATCH /api/fleet/machines/[machineId]/teams/[teamId]` reads a team or
+  sends a `FleetTeamChangeRequest` through that machine's
+  `/api/ultrateam/[teamId]`: `message {text}`, `pause`, `resume`, `stop`,
+  `stop-member {member}`, and the member changes with the same bodies as
+  `PATCH /api/ultrateam/[teamId]` (`add-member {member}`, `set-member`,
+  `replace-member`, `retire-member` by `name`). The other machine checks a
+  change against its `operate` scope. `?teamWorkspace=` names the team's
+  workspace there (`?workspace=` would pick this machine's own workspace).
+- `GET /api/fleet/machines/[machineId]/teams/[teamId]/events?after=&limit=&teamWorkspace=`
+  pages that team's board history through that machine's
+  `GET /api/ultrateam/[teamId]/events`, for the team view's Messages and
+  Graph tabs.
+- `ask`, `copy`, `use`, `teams` and `teams/[teamId]` (PATCH) are owner
+  writes (#1894): each needs `Content-Type: application/json` and
+  `X-Flujo-Owner-Action: 1`, and refuses a cross-site request, like
+  `actions` and `open`. A linked machine reaches them only with
+  `impersonate`.
+- The fleet tools of the built-in FLUJO tool server
+  (`mcp-servers/flujo/src/fleetTools.ts`) call these routes and
+  `POST /api/fleet/machines/[machineId]/actions` (`fleet_power`). A machine is
+  named by its name or id; every failure comes back as text: the message,
+  the other side's words in brackets and "What to do: ...". They are not
+  offered to a worker FLUJO or to a bundled workload credential, whose
+  reviewed tool list does not include them.
+### Owner routes the Fleet page calls (#1888, #1894)
+Every write sends `Content-Type: application/json` and `X-Flujo-Owner-Action: 1`
+(`OWNER_ACTION_HEADERS`), DELETE included. A failure answers a `FleetProblem` in
+one of two shapes, and the page reads both (`problemFromAnswer` in `api.ts`):
+`{ error: message, problem }` (`fleetFailure` in `answers.ts`, `wire.ts`) and
+`{ error: FleetProblem }` (`fleetFailure` in `machineRoutes.ts`: machines,
+actions, accounts, the Modal login). The page never replaces a server problem
+with its own words; problems it makes itself (no answer, a page that is not
+JSON) are marked `madeHere`. The page keeps every path below in one place,
+`FLEET_API` in `src/frontend/components/Fleet/api.ts` (the copy picker also
+reads this FLUJO's own lists: `/api/model`, `/api/flow`, `/api/mcp/servers`),
+and reads every answer with the contract types in `src/shared/types/fleet.ts`.
+| Route | Body | Answer | Built in |
+|---|---|---|---|
+| `GET /api/fleet` | | `FleetOverview`. Descriptions of other machines are kept up to 30 s; `?refresh=1` asks them again, which the page does after a `copy` or `swarm` event and after starting a team. Asked again while a read is on its way, the page reads once more after it (one more at most), so a change just saved always shows | #1883, #1894 |
+| `GET /api/fleet/events` | | Server-sent events (`event: fleet`, one `FleetEvent` per `data:`); the page reconnects with a growing pause (1 s … 30 s) and `?after=<last id>`, and reloads the overview after each reconnect | #1883 |
+| `POST /api/fleet/invites` | `FleetInviteRequest` (`{}`) | `FleetInvite`. Without an address in `inviteLink` the page offers to switch on the home network (`PATCH /api/fleet/reach {network: true}`) and asks again | #1883, #1894 |
+| `GET /api/fleet/reach` | | `FleetReachView` ("How other FLUJOs reach this one"; read when the panel opens, then every 5 s while the tab is shown, skipping a tick while a read is on its way) | #1894 |
+| `PATCH /api/fleet/reach` | `FleetReachPatch` | `FleetReachView`; a refused change stays on screen until the next save. The invite's `{network: true}` reads `settings.network` and `addresses` from the answer: on without a `network` address means this computer has no home-network address | #1894 |
+| `POST /api/fleet/links/preview` | `{ invite }` | `FleetLinkPreview` (the invite's four words before linking). A FLUJO without the route (404 or 405, whatever the body) still links: the page then shows `inviteFingerprint` right after linking | #1883, #1894 |
+| `POST /api/fleet/links` | `FleetLinkRequest` | `FleetLinkResult` | #1883 |
+| `PATCH /api/fleet/links/[machineId]` | `FleetLinkPatch`: `{ name }` (rename) or `{ scopesGranted }` ("What it may do here") | `{ link }` | #1883, #1894 |
+| `DELETE /api/fleet/links/[machineId]` | `{}` | `FleetUnlinkResult` (a cloud machine keeps running) | #1883 |
+| `PATCH /api/fleet/this` | `{ name }` | `FleetThisMachine` (renames this FLUJO) | #1883 |
+| `POST /api/fleet/machines/[machineId]/open` | `FleetOpenRequest` (`{}` opens the start page; `{ path }` asks for a page there: a team's chat, `/models` to sign in, `/automation/waves` for FACTORY) | `FleetOpenResult` | #1884 |
+| `GET /api/fleet/machines/[machineId]/resources` | | `FleetRemoteResources`: models, agents, tool servers, chats, Personas and (`meetings?`) meetings, names only | #1884 |
+| `GET /api/fleet/directory` | | `{ machines: FleetDirectoryEntry[] }`; "Use here" lists the `offers` of the chosen machine | #1884 |
+| `POST /api/fleet/machines/[machineId]/use` | `FleetUseRequest` | `FleetUseResult` (201) | #1884 |
+| `GET /api/fleet/machines` | | `FleetMachinesInfo` (sizes with cost hints, creations in progress) | #1885 |
+| `POST /api/fleet/machines` | `FleetCreateMachineRequest` (`storage?` for RunPod) | 202 `FleetCreateMachineResult`; progress arrives as `machine.step` events with its `creationId`, and the page also reads `GET /api/fleet/machines` every few seconds while a creation runs | #1885 |
+| `POST /api/fleet/machines/[machineId]/actions` | `FleetMachineAction` (`{ action: 'update' }` from "Update to <version>", offered when a machine Fleet made runs an older FLUJO than this one; on or off as the machine's `update` control says) | `FleetMachineActionResult` | #1885, #1894 |
+| `POST /api/fleet/machines/[machineId]/copy` | `FleetCopyRequest` | `FleetCopyResult`, always 200: when some items did not arrive it carries `problem` (`COPY_PARTIAL`) and each item says why | #1887 |
+| `GET /api/fleet/copyable-settings` | | `FleetCopyableSettings`: the storage keys of the allowed settings (`COPYABLE_SETTINGS`) that have a value in this workspace, which the picker offers under "Settings" | #1887 |
+| `POST /api/fleet/machines/[machineId]/teams` | `FleetTeamStartRequest` ("Start a team" on a machine's panel; needs `operate` held there) | 201 `FleetTeamStartResult`; the page selects the team on the map | #1890, #1894 |
+| `GET /api/ultrateam/models?machineId=[&through=]` | | `{ models: UltrateamModelChoice[] }`: the AIs a team member can use on that machine (`through` asks it through the team's own machine) | #1889, #1894 |
+| `GET /api/fleet/accounts` | | `FleetAccountsInfo` | #1886 |
+| `POST /api/fleet/accounts` | `FleetAccountRequest` | `FleetAccountAnswer` | #1886 |
+| `POST /api/fleet/accounts/[accountId]/check` | `{}` | `FleetAccountAnswer` | #1886 |
+| `DELETE /api/fleet/accounts/[accountId]` | `{}` | `{ ok: true }` | #1886 |
+| `GET /api/fleet/accounts/modal-profile` | | `FleetModalProfileOffer` | #1886 |
+| `POST /api/fleet/accounts/modal-profile` | `{}` | `FleetAccountAnswer` | #1886 |
+| `PATCH /api/ultrateam/[teamId]?workspace=` | `{ action: pause \| resume \| stop }` | `{ team }` (teams on this machine) | existing |
+| `PATCH /api/fleet/machines/[machineId]/teams/[teamId]?teamWorkspace=` | `FleetTeamChangeRequest` (`message`, `pause`, `resume`, `stop`, `stop-member` and the member changes) | `{ team }` (teams on another machine) | #1890, #1894 |
+| `GET /api/fleet/machines/[machineId]/teams/[teamId]/events?teamWorkspace=` | | `UltrateamEventsPage` of a team on another machine | #1894 |
+| `POST /api/factory-observatory/fleets` | `{ fleet, kind: pause \| resume, why }` (`why` is required for pause) | 202 `{ fleet, request }`: FACTORY takes the request on its next turn; there is no stop | existing |
+
+The agent tools use `POST /api/fleet/swarms/[swarmId]/action`
+(`FleetSwarmActionRequest` → `FleetSwarmActionResult`, a team or FACTORY fleet
+on any machine); the page calls the team and FACTORY routes above directly.
+
+### The Fleet page (#1888, #1894)
+- `src/app/fleet/page.tsx` renders `src/frontend/components/Fleet`. Its words
+  live in `src/frontend/i18n/catalogs/fleet.ts`, `fleetProblems.ts` and
+  `fleetReach.ts` (7 languages). Why a control is off, cost notes and team
+  roles come as codes (`reason`, `notes`, `role`) and are worded there too.
+- The map is a Canvas 2D drawing (`FleetMap.tsx`); every position, ring, hit
+  test and camera move is a pure function in `layout.ts`, every pulse in
+  `pulses.ts` and every motion in `mapMotion.ts`. Beside it, a list of
+  machines, swarms and agents (buttons with the plain names) mirrors the map
+  for screen readers, keyboards and the test driver.
+- Pulses follow the events the server records: a call out (`toMachineId`) runs
+  from this machine to the other, a call in (`machineId`) runs back, a call
+  between two other machines passes through here. A swarm command runs out to
+  its machine and on to the swarm when the event names it (`swarmId`); each
+  creation step runs out to the machine being built.
+- A cloud machine being made shows on the map and in the list before it has a
+  fleet id (`creations.ts`, id `creation:<creationId>`): a dashed ring that
+  fills step by step, its step under its name, and a panel with the steps. It
+  leaves when it joins; one that failed stays red for 30 minutes with its
+  problem. A waking machine glows and sends out slow rings instead of
+  blinking; with reduced motion everything holds still.
+- Names on the map never cover each other or a machine: a name that would
+  loses its second line, then waits until you zoom in. This machine and the
+  one you picked always keep theirs.
+- With nothing linked yet the page opens on three choices: invite a machine,
+  link another FLUJO, start a cloud FLUJO. Each choice reads out its one-line
+  explanation, and each provider in the cloud form its account state. When a
+  panel opens beside them (This FLUJO's reach settings, from "Other ways"),
+  they move out of its way and stack in one column.
+- An invite without an address (`inviteAddress` in `InvitePane.tsx`) shows
+  "This link can't find this FLUJO yet" instead of waiting, with "Let FLUJOs on
+  my network reach this one" and "Other ways: Tailscale or a tunnel" (This
+  FLUJO's panel, scrolled to its reach settings). Pasting an invite without an address explains what to
+  do on the other FLUJO; a failed invite check has "Try again", and pasting
+  the same link checks again. The joined message names the machine (its name
+  on the map, else "Another FLUJO"), never the activity line.
+- A machine's panel has "What it may do here" (`ScopeEditor.tsx`, one plain
+  sentence per scope), "How this FLUJO reaches it" (`MachineAddresses.tsx`
+  from `FleetMachineView.routes`), "Start a team" (`StartTeamDialog.tsx`;
+  `teamForm.ts` checks one lead, at least one builder, one reviewer and
+  one-word names the board does not use, as the team's machine does) and,
+  for a machine Fleet made on an older FLUJO, "Update to <version>" after a
+  confirmation that it restarts (the one update button: it follows the
+  machine's `update` control, which also says why it is off). "Copy to it"
+  needs "Change settings" held on that machine, since every copy needs it;
+  "Copy logins" is needed on top to send keys and logins.
+- The cloud form asks a RunPod machine where its data sleeps only when a
+  size with a GPU is offered (own disk only for GPU sizes, `runpodStorage` in
+  `CloudPane.tsx`), and then shows each size's sleeping cost for the storage
+  chosen (`runpodSizesFor`). RunPod offers CPU sizes only today
+  (`runpodAdapter.sizes()`, which the page tests' fixture must match), so the
+  form says the data sleeps on a network volume and what that needs. It stops following a
+  creation once reading it shows it failed, and shows a failed read of sizes
+  or creations with "Try again" (the page shows the same above the map). The
+  idle minutes field keeps what is typed and settles it when left.
+- Messages after an action show at the top of the map, clear of This FLUJO's
+  name; machine names on the map sit on a soft backdrop so stars never show
+  through the letters.
+- Problems in the person's language (`problemWords.ts`): the server writes in
+  English. In English the page shows the server's own words; in every other
+  language it shows the plain message and next step for the problem's `code`,
+  and the server's words move behind "Show details". Creation steps show a
+  plain line for the step they are on, with the server's line behind "Show
+  details"; activity lines are written per event kind.
+- "Open team" opens a team on this machine in the team view
+  (`UltrateamTeamDialog`, loaded through `Fleet/teamView.ts`), and a FACTORY
+  fleet here on Waves. A team on another machine is paused, resumed and
+  stopped through that machine and opened there at its chat; a FACTORY fleet
+  on another machine is only shown, its controls stay on that machine.
+- "Use here…" on a machine's panel lists what it shares
+  (`GET /api/fleet/directory`), with the reason when it shares nothing (asleep,
+  a scope not granted, "Allow direct model calls" off there). What it has is
+  shown, never used, in the panel itself: its models, agents, tool servers,
+  chats, Personas and meetings. A chat, agent, Persona or meeting there opens
+  that machine at its page (`/chat?conversation=<id>`, `/flows?flow=<id>`,
+  `/personas/<id>`, `/meetings?meeting=<id>`) through
+  `POST /api/fleet/machines/[machineId]/open`, while "Open" is allowed for
+  it.
+- Copying asks first when keys, passwords or sign-ins would travel and names
+  each one; "Copy without them" leaves sign-ins here. Each item answers on its
+  own. Antigravity sign-ins never travel: the picker offers "Open … to sign
+  in" instead, and a refused sign-in (`LOGIN_NOT_COPYABLE`) gets the same
+  button, which opens that machine at `/models`.
+- `node scripts/fleet-ui-screens.mjs --base <url> --out <folder>` photographs
+  every state of the page on a throwaway FLUJO, with each fleet route answered
+  from `__tests__/fixtures/fleet/`.
+- `node scripts/fleet-ui-real.mjs --out <folder>` (after a production build)
+  starts two throwaway FLUJOs, links them through the page in a real browser
+  and photographs the result on a desktop and a phone.
+  `node scripts/fleet-two-machines.mjs --keep` leaves its linked pair running
+  until Ctrl+C.

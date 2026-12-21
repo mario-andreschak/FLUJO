@@ -42,6 +42,7 @@ import {
 } from '@/backend/services/enduringAgents/runtimeLock';
 import { getPersonaRuntimeClock, type PersonaRuntimeTimer } from '@/backend/services/enduringAgents/runtimeClock';
 import { waitUntil } from '../helpers/waitFor';
+import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 
 /** Persona lock requests and current holders, so a test can see work queue behind a held lock. */
 const mockPersonaLocks = { requested: 0, held: 0 };
@@ -1353,6 +1354,35 @@ describe('Persona Flow dispatcher', () => {
     expect(firstDone.outcome?.outputText).toBe('first');
     expect(secondDone.outcome?.outputText).toBe('second');
     expect(harness.dependencies.runFlow).toHaveBeenCalledTimes(2);
+  });
+
+  it('runs each dispatch as the work of whoever submitted it, never of whoever woke the pump (#1894)', async () => {
+    const linked = 'm_abcdefghijklmnopqrstuvwxyz';
+    const harness = makeHarness(workspace('linked-machine'));
+    const seen: string[] = [];
+    const firstGate = deferred<void>();
+    (harness.dependencies.runFlow as jest.Mock)
+      .mockImplementationOnce(async (input: FlowRunInput) => {
+        seen.push(linkedMachineCaller() ?? 'this machine');
+        await firstGate.promise;
+        return successfulResult(input, 'first');
+      })
+      .mockImplementationOnce(async (input: FlowRunInput) => {
+        seen.push(linkedMachineCaller() ?? 'this machine');
+        return successfulResult(input, 'second');
+      });
+
+    const fromLinked = await runForLinkedMachine(linked, () => harness.dispatcher.submit(dispatchInput('persona_test', 'linked-first')));
+    await waitUntil(() => (harness.dependencies.runFlow as jest.Mock).mock.calls.length === 1);
+    const fromPerson = await harness.dispatcher.submit(dispatchInput('persona_test', 'person-second'));
+    firstGate.resolve();
+    await Promise.all([
+      harness.dispatcher.wait(fromLinked.dispatch.id, { timeoutMs: 10_000 }),
+      harness.dispatcher.wait(fromPerson.dispatch.id, { timeoutMs: 10_000 }),
+    ]);
+    expect(seen).toEqual([linked, 'this machine']);
+    expect(fromLinked.dispatch.linkedMachine).toBe(linked);
+    expect(fromPerson.dispatch.linkedMachine).toBeUndefined();
   });
 
   it('keeps terminal evidence queryable without reconciling settled history again', async () => {

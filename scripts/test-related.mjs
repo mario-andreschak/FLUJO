@@ -166,6 +166,11 @@ export const OPT_IN_JEST_SUITES = [
     requires: 'FLUJO_PERF_TESTS=1',
   },
   {
+    file: '__tests__/fleet/machines/runpodLive.test.ts',
+    enabled: (env) => Boolean(env.FLUJO_RUNPOD_LIVE_KEY_FILE),
+    requires: 'FLUJO_RUNPOD_LIVE_KEY_FILE (a file with a RunPod key; it spends about $0.01)',
+  },
+  {
     file: '__tests__/flow/nativeOriginalHost.live.test.ts',
     enabled: (env) => Boolean(env.FLUJO_LIVE_CODEX_ORIGINAL_RECEIPT),
     requires: 'FLUJO_LIVE_CODEX_ORIGINAL_RECEIPT',

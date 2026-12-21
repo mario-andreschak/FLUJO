@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import test from 'node:test';
 import { RESULT_PREFIX, VOICE_LIMITS } from './container-smoke/inside.mjs';
-import { checkContainerBase, parseOptions, readPhaseResult, summarize } from './smoke-container-image.mjs';
+import { checkContainerBase, fleetCardAnswers, parseOptions, readPhaseResult, summarize } from './smoke-container-image.mjs';
 import { containerBaseRecord } from './verify-ci-node.mjs';
 
 test('options need an image and an absolute report path', () => {
@@ -56,4 +56,36 @@ test('the summary lists every check, the voice timings and the limits they were 
   assert.match(text, /\| tool \| 3000 \| 850 \| 190 \| 1 of 2 \| 1 \| 3 \|/);
   assert.match(text, /Limits: later direct calls and tool turns take the ready Claude process \(1 miss allowed\); .* continued turn saves at most 2 times\./);
   assert.doesNotMatch(summarize({ result: 'failed', checks: [], phases: {} }), /Voice check/);
+});
+
+function signedCard() {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const key = publicKey.export({ format: 'jwk' }).x;
+  const raw = createHash('sha256').update(Buffer.from(key, 'base64url')).digest();
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz234567';
+  let bits = 0; let value = 0; let id = '';
+  for (const byte of raw) { value = (value << 8) | byte; bits += 8; while (bits >= 5) { id += alphabet[(value >>> (bits - 5)) & 31]; bits -= 5; } }
+  const card = { protocol: 1, machineId: `m_${id.slice(0, 26)}`, publicKey: key, name: 'container', kind: 'docker', flujoVersion: '3.50.3',
+    platform: 'linux', addresses: [], issuedAt: '2026-12-21T10:00:00.000Z' };
+  const canonical = JSON.stringify(Object.fromEntries(Object.entries(card).sort(([a], [b]) => (a < b ? -1 : 1))));
+  return { card, signature: sign(null, Buffer.from(canonical), privateKey).toString('base64url') };
+}
+
+const answer = (status, body) => async () => ({ status, json: async () => body });
+
+test('the fleet card check passes on a card signed by the key it names', async () => {
+  const body = signedCard();
+  const calls = [];
+  const fetchImpl = async (url, init) => { calls.push(url); return answer(200, body)(url, init); };
+  assert.deepEqual(await fleetCardAnswers(4321, { fetchImpl }), { machineId: body.card.machineId });
+  assert.deepEqual(calls, ['http://127.0.0.1:4321/api/fleet/protocol/card']);
+});
+
+test('the fleet card check fails without a card, on a wrong signature and on a machine id of another key', async () => {
+  const body = signedCard();
+  await assert.rejects(fleetCardAnswers(1, { fetchImpl: answer(404, { error: 'Not found' }) }), /answered 404/);
+  await assert.rejects(fleetCardAnswers(1, { fetchImpl: answer(200, { error: 'locked' }) }), /not a signed card/);
+  await assert.rejects(fleetCardAnswers(1, { fetchImpl: answer(200, { ...body, card: { ...body.card, name: 'changed' } }) }), /signature does not match/);
+  const other = signedCard();
+  await assert.rejects(fleetCardAnswers(1, { fetchImpl: answer(200, { ...body, card: { ...body.card, machineId: other.card.machineId } }) }), /does not belong to its key/);
 });

@@ -8,13 +8,14 @@ import {
   ListResourcesRequestSchema,
   ListToolsRequestSchema,
   ReadResourceRequestSchema,
-  type CallToolResult,
   type ListResourceTemplatesResult,
   type ListResourcesResult,
   type ListToolsResult,
   type ReadResourceResult,
 } from '@modelcontextprotocol/sdk/types.js';
-import { flujoRequest } from './client.js';
+import { fleetToolsEnabled, flujoRequest } from './client.js';
+import { fleetToolDefinitions } from './fleetTools.js';
+import { answerToolCall } from './toolCall.js';
 import {
   MCP_SKILLS_EXTENSION_ID,
   McpGetSkillRequestSchema,
@@ -25,6 +26,8 @@ import {
 
 export * from './client.js';
 export * from './skills.js';
+export * from './fleetTools.js';
+export * from './toolCall.js';
 
 const server = new Server(
   { name: '@mario.andreschak/mcp-flujo', version: '0.1.0' },
@@ -39,13 +42,11 @@ const server = new Server(
   },
 );
 
-server.setRequestHandler(ListToolsRequestSchema, async () => flujoRequest<ListToolsResult>('listTools'));
-server.setRequestHandler(CallToolRequestSchema, async (request) =>
-  flujoRequest<CallToolResult>('callTool', {
-    name: request.params.name,
-    args: request.params.arguments ?? {},
-  }),
-);
+server.setRequestHandler(ListToolsRequestSchema, async () => {
+  const listed = await flujoRequest<ListToolsResult>('listTools');
+  return fleetToolsEnabled() ? { ...listed, tools: [...listed.tools, ...fleetToolDefinitions()] } : listed;
+});
+server.setRequestHandler(CallToolRequestSchema, async (request) => answerToolCall(request.params));
 server.setRequestHandler(ListResourcesRequestSchema, async (request) =>
   flujoRequest<ListResourcesResult>('listResources', { cursor: request.params?.cursor }),
 );

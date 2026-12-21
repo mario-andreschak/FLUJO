@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Container smoke (#1408). Starts a built FLUJO image the size of a small cloud machine (1 CPU,
 // 2 GB), checks that it ships the declared Node version from the recorded official base, that its
-// own health check turns healthy and that its published port answers. Then
+// own health check turns healthy, that its published port answers and that it hands out its
+// signed fleet card (GET /api/fleet/protocol/card, what another machine reads before linking). Then
 // scripts/container-smoke/inside.mjs runs, inside the container, a first chat and the voice-app
 // check (Claude subscription model through the bundled Claude Code and one MCP tool, held to fixed
 // limits) against local stand-ins. Finally the container is killed and started
@@ -10,7 +11,7 @@
 //
 // Usage: node scripts/smoke-container-image.mjs --image <image id or reference> [--report <file>] [--keep]
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto';
 import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -120,6 +121,50 @@ async function publishedPortAnswers(port) {
   if (response.status !== 200 || body?.success !== true) throw new Error(`The published port answered ${response.status} on /api/cwd.`);
 }
 
+/** Sorted keys, no spaces: the bytes a fleet card is signed over (`canonicalJson` in services/fleet/encoding.ts). */
+function canonicalJson(value) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map((item) => (item === undefined ? 'null' : canonicalJson(item))).join(',')}]`;
+  const entries = Object.entries(value).filter(([, item]) => item !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(',')}}`;
+}
+
+function base32(bytes) {
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz234567';
+  let bits = 0; let value = 0; let out = '';
+  for (const byte of bytes) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) { out += alphabet[(value >>> (bits - 5)) & 31]; bits -= 5; }
+  }
+  return bits > 0 ? out + alphabet[(value << (5 - bits)) & 31] : out;
+}
+
+/** Why a fleet card answer is not a card this machine signed, or null when it is. */
+export function fleetCardProblem(body) {
+  const card = body?.card;
+  if (!card || typeof card !== 'object' || typeof body.signature !== 'string') return 'it is not a signed card';
+  if (card.protocol !== 1 || typeof card.publicKey !== 'string' || !Array.isArray(card.addresses)) return 'the card misses its protocol, key or addresses';
+  const key = Buffer.from(card.publicKey, 'base64url');
+  if (card.machineId !== `m_${base32(createHash('sha256').update(key).digest()).slice(0, 26)}`) return 'its machine id does not belong to its key';
+  try {
+    const publicKey = createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: card.publicKey }, format: 'jwk' });
+    if (verify(null, Buffer.from(canonicalJson(card), 'utf8'), publicKey, Buffer.from(body.signature, 'base64url'))) return null;
+  } catch (error) {
+    return `its key cannot be read (${error.message})`;
+  }
+  return 'its signature does not match the card';
+}
+
+/** The image hands out the signed fleet card another machine reads before it links. */
+export async function fleetCardAnswers(port, { fetchImpl = fetch } = {}) {
+  const response = await fetchImpl(`http://127.0.0.1:${port}/api/fleet/protocol/card`, { redirect: 'error', signal: AbortSignal.timeout(15_000) });
+  const body = await response.json().catch(() => undefined);
+  const problem = response.status === 200 ? fleetCardProblem(body) : `it answered ${response.status}`;
+  if (problem) throw new Error(`The fleet card on /api/fleet/protocol/card is missing: ${problem}.`);
+  return { machineId: body.card.machineId };
+}
+
 const fmt = (value) => (value === undefined ? '-' : String(value));
 
 /** A short Markdown summary of the report, for the log and the CI job summary. */
@@ -197,6 +242,7 @@ export async function main(argv = process.argv.slice(2)) {
       return { healthyAfterMs: await waitHealthy(name, logs) };
     });
     await check('The published port answers', () => publishedPortAnswers(port));
+    await check('The image hands out its signed fleet card', () => fleetCardAnswers(port));
     await phase('A first chat answers through a flow and directly', 'first-chat');
     await phase('The voice check answers within its fixed limits', 'voice');
     await check('A hard stop and a new start keep every finished turn', async () => {

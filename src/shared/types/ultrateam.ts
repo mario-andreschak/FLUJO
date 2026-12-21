@@ -3,13 +3,37 @@
 export type UltrateamViewRole = 'lead' | 'builder' | 'reviewer';
 export type UltrateamViewStatus = 'working' | 'paused' | 'finished' | 'stopped' | 'failed';
 
+/**
+ * working: a turn is running; waiting: no AI in use until the board has something for it; failed: it stopped after
+ * failing again and again (Replace gives its seat a fresh agent); retired: it left the team.
+ */
+export type UltrateamViewMemberState = 'working' | 'waiting' | 'done' | 'stopped' | 'failed' | 'retired';
+
+/** An agent that sat in a member's seat before the current one (#1880). */
+export interface UltrateamViewFormerOccupant {
+  childConversationId: string;
+  reason: 'replaced' | 'failed' | 'model-changed' | 'machine-changed';
+  endedAt: number;
+  model?: string;
+  machineId?: string;
+  turns: number;
+}
+
 export interface UltrateamViewMember {
   name: string;
   role: UltrateamViewRole;
-  /** working: a turn is running; waiting: no AI in use until the board has something for it. */
-  state: 'working' | 'waiting' | 'done' | 'stopped';
+  state: UltrateamViewMemberState;
+  /** The current agent's conversation (Open chat). */
   childConversationId: string;
   model?: string;
+  /** The reasoning effort the member's AI uses; default: the AI's saved setting. */
+  effort?: string;
+  /** The linked machine running this member's turns; absent: this machine. */
+  machineId?: string;
+  instructions?: string;
+  /** Failed turns in a row. */
+  failures?: number;
+  formerOccupants?: UltrateamViewFormerOccupant[];
   /** Set for an outside Claude Code or Codex worker. */
   outside?: 'claude' | 'codex';
   turns: number;
@@ -29,6 +53,13 @@ export interface UltrateamViewTask {
   /** "3 of 5 done" */
   checklist?: string;
   round?: number;
+  /** The whole task as the board has it, for the task's details. */
+  problem?: string;
+  acceptance?: string;
+  checklistItems?: Array<{ content: string; status: 'pending' | 'in_progress' | 'done' | 'cancelled' }>;
+  /** The reviewer's last words on the current hand-in. */
+  reviewNote?: string;
+  reviewAccepted?: boolean;
 }
 
 export interface UltrateamViewMessage {
@@ -39,12 +70,15 @@ export interface UltrateamViewMessage {
   text: string;
   kind?: 'question' | 'answer' | 'progress' | 'blocker' | 'handoff';
   mentions?: string[];
+  /** The message this one answers. */
+  replyTo?: string;
   at: string;
 }
 
 export interface UltrateamView {
   teamId: string;
   conversationId: string;
+  title?: string;
   goal: string;
   status: UltrateamViewStatus;
   pausedBy?: 'person' | 'chat-stopped';
@@ -62,4 +96,71 @@ export interface UltrateamSettings {
   outsideAllowed: boolean;
   /** The folder outside members work in when the proposal names none. */
   outsideFolder?: string;
+}
+
+/** An AI a member can use on one machine, with the reasoning efforts it takes (#1889). */
+/** A machine a team's member can be placed on besides the team's own, as the team's machine names it (#1894). */
+export interface UltrateamMachineChoice {
+  machineId: string;
+  name: string;
+}
+
+export interface UltrateamModelChoice {
+  id: string;
+  name: string;
+  efforts: string[];
+  /** The effort saved on the AI itself (used when the member names none). */
+  savedEffort?: string;
+}
+
+/** One member as POST /api/ultrateam, add-member and team_start take it. */
+export interface UltrateamMemberInput {
+  name: string;
+  role: UltrateamViewRole;
+  model?: string;
+  effort?: string;
+  machineId?: string;
+  instructions?: string;
+}
+
+export interface UltrateamStartRequest {
+  goal: string;
+  members: UltrateamMemberInput[];
+  checklist?: string[];
+  title?: string;
+  /** The chat the team reports to; a new chat is created when it is left out. */
+  conversationId?: string;
+}
+
+export interface UltrateamStartResponse {
+  teamId: string;
+  conversationId: string;
+}
+
+/** PATCH /api/ultrateam/[teamId]. A field left out keeps its value; null (or "") clears model, effort, machine or instructions. */
+export type UltrateamAction =
+  | { action: 'pause' }
+  | { action: 'resume' }
+  | { action: 'stop' }
+  | { action: 'stop-member'; member: string }
+  | { action: 'message'; text: string }
+  | { action: 'add-member'; member: UltrateamMemberInput }
+  | { action: 'set-member'; name: string; model?: string | null; effort?: string | null; machineId?: string | null; instructions?: string | null }
+  | { action: 'replace-member'; name: string; model?: string | null; effort?: string | null; machineId?: string | null }
+  | { action: 'retire-member'; name: string };
+
+/** One event of a team's board, as GET /api/ultrateam/[teamId]/events pages them. */
+export type UltrateamEvent =
+  | { topic: 'task' | 'review'; type: string; taskId: string | null; agentId: string | null; details: Record<string, unknown>; at: string }
+  | { topic: 'message'; type: 'message_sent'; messageId: string; from: string; to: string; audience: 'direct' | 'team'; text: string; kind?: UltrateamViewMessage['kind']; replyTo?: string; groupId?: string; mentions?: string[]; taskId?: string; at: string }
+  | { topic: 'message'; type: 'messages_read'; agentId: string; count: number; messageIds: string[]; at: string }
+  | { topic: 'worker'; type: 'worker_state'; agentId: string; state: string; turns: number; reason?: string; error?: string; at: string }
+  | { topic: 'team'; type: 'paused' | 'resumed'; at: string };
+
+export interface UltrateamEventsPage {
+  events: UltrateamEvent[];
+  /** Give it as `after` for the next page. */
+  cursor: string;
+  /** More events wait after this page. */
+  more: boolean;
 }

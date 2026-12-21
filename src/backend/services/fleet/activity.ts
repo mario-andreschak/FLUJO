@@ -1,0 +1,59 @@
+import { installState } from './store';
+
+/**
+ * When this FLUJO last talked with each linked machine, in either direction. The reverse inbox stays open to a
+ * sleep-when-idle machine only while calls happened within its idle window, and the power part of Fleet can ask
+ * when a linked machine last used this one (`lastIncomingFleetCallAt`). Status reads (`background`) do not count.
+ */
+
+type ActivityListener = (machineId: string) => void;
+
+interface ActivityGlobals {
+  outgoing: Map<string, number>;
+  incoming: Map<string, number>;
+  lastIncoming: number | null;
+  listeners: Set<ActivityListener>;
+}
+
+const shared = (): ActivityGlobals => installState<ActivityGlobals>('activity', () => ({
+  outgoing: new Map(), incoming: new Map(), lastIncoming: null, listeners: new Set(),
+}));
+
+function tell(machineId: string): void {
+  const listeners = shared().listeners;
+  for (const listener of listeners) {
+    queueMicrotask(() => {
+      try { listener(machineId); } catch { listeners.delete(listener); }
+    });
+  }
+}
+
+export function noteOutgoingCall(machineId: string, at = Date.now()): void {
+  shared().outgoing.set(machineId, at);
+  tell(machineId);
+}
+
+export function noteIncomingCall(machineId: string, at = Date.now()): void {
+  const state = shared();
+  state.incoming.set(machineId, at);
+  state.lastIncoming = at;
+  tell(machineId);
+}
+
+/** The last call to or from `machineId` (ms), or 0. */
+export function lastCallWith(machineId: string): number {
+  const state = shared();
+  return Math.max(state.outgoing.get(machineId) ?? 0, state.incoming.get(machineId) ?? 0);
+}
+
+/** The last time a linked machine used this FLUJO through a fleet call (status reads excluded), or null. */
+export function lastIncomingFleetCallAt(): number | null {
+  return shared().lastIncoming;
+}
+
+/** Called (never blocking the caller) after every call to or from a linked machine. */
+export function onFleetActivity(listener: ActivityListener): () => void {
+  const listeners = shared().listeners;
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}

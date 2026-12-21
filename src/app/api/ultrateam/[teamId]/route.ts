@@ -1,14 +1,23 @@
 import { NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { loadUltrateam, pauseUltrateam, resumeUltrateam, stopUltrateam, stopUltrateamMember, viewUltrateam } from '@/backend/services/ultrateam';
+import {
+  addUltrateamMember, loadUltrateam, memberMachineChoices, messageUltrateamLead, pauseUltrateam, replaceUltrateamMember, resumeUltrateam,
+  retireUltrateamMember, setUltrateamMember, stopUltrateam, stopUltrateamMember, viewUltrateam,
+} from '@/backend/services/ultrateam';
+import type { UltrateamRecord } from '@/backend/services/ultrateam/teamStore';
+import { createLogger } from '@/utils/logger';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { answerUltrateamError } from '../_answer';
 
 export const runtime = 'nodejs';
 
+const log = createLogger('app/api/ultrateam/[teamId]');
+
 type Params = { params: Promise<{ teamId: string }> };
 const TEAM_ID = /^team-[a-z0-9]+-[a-f0-9]{8}$/;
+const ACTIONS = 'pause, resume, stop, stop-member {member}, message {text}, add-member {member}, set-member {name, model?, effort?, machineId?, instructions?}, replace-member {name, model?, effort?, machineId?} or retire-member {name}';
 
 async function admit(request: Request, { params }: Params): Promise<{ teamId: string } | NextResponse> {
   const locked = await assertUnlocked();
@@ -20,39 +29,58 @@ async function admit(request: Request, { params }: Params): Promise<{ teamId: st
   return { teamId };
 }
 
-/** One team as its card shows it (#1706). */
+/**
+ * One team as its card shows it (#1706), with `machines`: the machines a member can be placed on besides this one, as
+ * this machine names them (#1894; a linked machine asking sees only itself), or `machinesProblem`, the reason they cannot be read.
+ */
 async function GET_handler(request: Request, context: Params) {
   const admitted = await admit(request, context);
   if (admitted instanceof NextResponse) return admitted;
   const record = await loadUltrateam(admitted.teamId);
   if (!record) return NextResponse.json({ error: 'There is no such team.' }, { status: 404 });
-  return NextResponse.json({ team: await viewUltrateam(record) }, { headers: { 'Cache-Control': 'no-store' } });
+  const machines = await memberMachineChoices().then((list) => ({ machines: list }), (error: unknown) => {
+    log.warn('Could not read the machines a team member can be placed on', { teamId: admitted.teamId, error });
+    return { machinesProblem: error instanceof Error ? error.message : String(error) };
+  });
+  return NextResponse.json({ team: await viewUltrateam(record), ...machines }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 /**
- * The team card's buttons: `{"action":"pause"}`, `"resume"`, `"stop"`, or
- * `{"action":"stop-member","member":"<name>"}`.
+ * The team view's buttons and the team API (#1706, #1870, #1880, #1889). Send JSON with `action`: ACTIONS above.
+ * Every change answers with the team as it is now.
  */
 async function PATCH_handler(request: Request, context: Params) {
   const admitted = await admit(request, context);
   if (admitted instanceof NextResponse) return admitted;
   const body = await readJsonBody(request);
   if (!body.ok) return body.response;
-  const action = body.value?.action;
-  const member = typeof body.value?.member === 'string' ? body.value.member : '';
-  const record = await loadUltrateam(admitted.teamId);
+  const input = (body.value && typeof body.value === 'object' ? body.value : {}) as Record<string, unknown>;
+  const { teamId } = admitted;
+  const record = await loadUltrateam(teamId);
   if (!record) return NextResponse.json({ error: 'There is no such team.' }, { status: 404 });
-  let changed;
-  if (action === 'pause') changed = await pauseUltrateam(admitted.teamId, 'person');
-  else if (action === 'resume') changed = await resumeUltrateam(admitted.teamId);
-  else if (action === 'stop') changed = await stopUltrateam(admitted.teamId);
-  else if (action === 'stop-member') {
-    if (!record.members.some((candidate) => candidate.name === member)) return NextResponse.json({ error: 'The team has no such member.' }, { status: 404 });
-    changed = await stopUltrateamMember(admitted.teamId, member);
-  } else {
-    return NextResponse.json({ error: 'Send JSON with "action": "pause", "resume", "stop" or "stop-member" (with "member").' }, { status: 400 });
+  let changed: UltrateamRecord | null | undefined;
+  try {
+    switch (input.action) {
+      case 'pause': changed = await pauseUltrateam(teamId, 'person'); break;
+      case 'resume': changed = await resumeUltrateam(teamId); break;
+      case 'stop': changed = await stopUltrateam(teamId); break;
+      case 'stop-member': {
+        const member = typeof input.member === 'string' ? input.member : '';
+        if (!record.members.some((candidate) => candidate.name === member)) return NextResponse.json({ error: 'The team has no such member.' }, { status: 404 });
+        changed = await stopUltrateamMember(teamId, member);
+        break;
+      }
+      case 'message': await messageUltrateamLead(teamId, input.text); break;
+      case 'add-member': changed = await addUltrateamMember(teamId, input.member && typeof input.member === 'object' ? { role: 'builder', ...input.member } : input.member); break;
+      case 'set-member': changed = await setUltrateamMember(teamId, input); break;
+      case 'replace-member': changed = await replaceUltrateamMember(teamId, input); break;
+      case 'retire-member': changed = await retireUltrateamMember(teamId, input.name); break;
+      default: return NextResponse.json({ error: `Send JSON with "action": ${ACTIONS}.` }, { status: 400 });
+    }
+  } catch (error) {
+    return answerUltrateamError(error, 'Changing the team');
   }
-  return NextResponse.json({ team: await viewUltrateam(changed ?? record) });
+  return NextResponse.json({ team: await viewUltrateam(changed ?? await loadUltrateam(teamId) ?? record) });
 }
 
 export const GET = withWorkspaceRoute(GET_handler);

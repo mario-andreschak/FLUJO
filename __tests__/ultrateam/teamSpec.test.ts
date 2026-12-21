@@ -1,4 +1,4 @@
-import { checkUltrateamProposal, factoryAgentsFor } from '@/backend/services/ultrateam/teamSpec';
+import { checkUltrateamMember, checkUltrateamProposal, factoryAgentsFor } from '@/backend/services/ultrateam/teamSpec';
 
 const team = {
   goal: 'Write a short guide for new bakers',
@@ -60,5 +60,22 @@ describe('Ultrateam proposals (#1706)', () => {
       if (!checked.ok) expect(checked.errors).toEqual([expect.stringMatching(/^critic: Outside workers .* are not available on this hosted FLUJO\..* Make critic a FLUJO member\.$/)]);
       expect(checkUltrateamProposal(team).ok).toBe(true);
     } finally { delete process.env.FLUJO_HOSTED_CUSTOMER; }
+  });
+  it('takes an effort and a linked machine per member, and names a wrong one (#1889)', () => {
+    const checked = checkUltrateamProposal({ ...team, members: [
+      { name: 'boss', role: 'lead', model: 'gpt-x', effort: 'HIGH' },
+      { name: 'far', role: 'builder', machineId: 'laptop-2', model: 'qwen' },
+      ...team.members.slice(2),
+    ] });
+    expect(checked.ok).toBe(true);
+    if (checked.ok) {
+      expect(checked.team.members[0]).toMatchObject({ name: 'boss', model: 'gpt-x', effort: 'high' });
+      expect(checked.team.members[1]).toMatchObject({ name: 'far', machineId: 'laptop-2' });
+    }
+    const wrong = (member: Record<string, unknown>) => checkUltrateamMember(member, { taken: new Set(['boss']) });
+    expect(wrong({ name: 'x', role: 'builder', effort: 'enormous' })).toEqual({ ok: false, error: expect.stringMatching(/^x: effort is one of minimal, low, medium, high, xhigh, max, ultra\.$/) });
+    expect(wrong({ name: 'x', role: 'builder', machineId: 'no spaces allowed' })).toEqual({ ok: false, error: expect.stringMatching(/machineId is the id of a linked machine/) });
+    expect(wrong({ name: 'x', role: 'builder', machineId: 'laptop-2', apps: ['filesystem'] })).toEqual({ ok: false, error: expect.stringMatching(/apps are this computer's own/) });
+    expect(wrong({ name: 'Boss', role: 'builder' })).toEqual({ ok: false, error: 'Boss: two members have this name.' });
   });
 });

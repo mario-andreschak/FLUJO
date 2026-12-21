@@ -57,6 +57,21 @@ tester.run('no-double-cast', rules['no-double-cast'], {
   ],
 });
 
+tester.run('visually-hidden-from-mui', rules['visually-hidden-from-mui'], {
+  valid: [
+    'const a = { sx: visuallyHidden };',
+    "const b = { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)' };",
+    'const c = { width: 1, height: 1 };',
+  ],
+  invalid: [
+    {
+      code: "const a = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' };",
+      errors: [{ messageId: 'hiddenText' }, { messageId: 'hiddenText' }],
+    },
+    { code: "const b = { width: 1, clipPath: 'inset(50%)' };", errors: [{ messageId: 'hiddenText' }] },
+  ],
+});
+
 tester.run('no-unbounded-child-wait', rules['no-unbounded-child-wait'], {
   valid: [
     'const exit = await registration.settle();',
