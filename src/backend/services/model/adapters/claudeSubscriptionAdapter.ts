@@ -23,6 +23,7 @@ import { boundToolResult } from '@/backend/services/runResources/boundToolResult
 import { withBoundedToolText } from '@/backend/services/runResources/toolResultBound';
 import { resolveToolResultBound, type StepToolResultLimit } from '@/shared/toolResultLimit';
 import { splitToolResultMedia } from '@/backend/services/runResources/toolResultMedia';
+import { toolResultModelText } from '@/shared/toolResultModelText';
 import {
   resolveInvokedToolUiLink,
   toolCancellationReason,
@@ -847,7 +848,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
             }
             return isError
               ? { content: [{ type: 'text', text: resultContent }], isError: true }
-              : { content: [{ type: 'text', text: resultContent }, ...localMedia] };
+              : { content: [{ type: 'text', text: toolResultModelText(resultContent) }, ...localMedia] };
           });
         }
 
