@@ -1,9 +1,9 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
-  buildFleetInviteLink, FLEET_PROVIDERS, type FleetCopyRequest, type FleetCostHint, type FleetCreateMachineRequest,
+  buildFleetInviteLink, FLEET_MACHINE_STORAGES, FLEET_PROVIDERS, type FleetCopyRequest, type FleetCostHint, type FleetCreateMachineRequest,
   type FleetCreateMachineResult, type FleetCreationState, type FleetCreationStep, type FleetLinkRecord, type FleetMachineAction,
   type FleetMachineActionResult, type FleetMachineCard, type FleetMachineCreationView, type FleetMachineSize, type FleetMachineState,
-  type FleetMachinesInfo, type FleetPowerMode, type FleetProblem, type FleetProvider, type FleetProviderMachineRef,
+  type FleetMachinesInfo, type FleetMachineStorage, type FleetPowerMode, type FleetProblem, type FleetProvider, type FleetProviderMachineRef,
 } from '@/shared/types/fleet';
 import { openAccount } from './accounts';
 import { base32 } from './encoding';
@@ -56,6 +56,7 @@ interface CreationRecord {
   power: FleetPowerMode;
   idleMinutes: number;
   copy?: FleetCopyRequest;
+  storage?: FleetMachineStorage;
   image?: string;
   state: FleetCreationState;
   step: FleetCreationStep;
@@ -219,9 +220,13 @@ export function cleanCreateRequest(value: unknown): Omit<CreationRecord, 'creati
     }
     copy = { items: request.copy.items, withSecrets: request.copy.withSecrets };
   }
+  if (request.storage !== undefined && !(FLEET_MACHINE_STORAGES as readonly unknown[]).includes(request.storage)) {
+    throw FleetError.of('INVALID_REQUEST', 'Keep the data on the machine\'s own disk or on a network volume.');
+  }
   return {
     provider: request.provider, accountId: request.accountId, name, size, ...(region ? { region } : {}),
     power: cleanPower(request.power), idleMinutes: cleanIdle(request.idleMinutes), ...(copy && copy.items.length > 0 ? { copy } : {}),
+    ...(request.storage ? { storage: request.storage } : {}),
   };
 }
 
@@ -324,6 +329,7 @@ function stepEvent(record: Pick<CreationRecord, 'creationId'>, step: FleetCreati
 function specFor(record: CreationRecord, image: string, join: string, seal: string) {
   return {
     machineKey: record.machineKey, name: record.name, size: record.size, region: record.region, power: record.power, idleMinutes: record.idleMinutes,
+    ...(record.storage ? { storage: record.storage } : {}),
     image,
     env: { FLUJO_FLEET_JOIN: join, FLUJO_FLEET_JOIN_EXPIRES_AT: record.joinExpiresAt },
     secrets: { FLUJO_FLEET_SEAL_SECRET: seal },
@@ -672,7 +678,8 @@ export async function describeManaged(link: FleetLinkRecord): Promise<{ state?: 
   const ref = link.managed;
   if (!ref) return {};
   const adapter = adapterFor(ref.provider);
-  const cost = adapter.costHint({ size: ref.size, power: ref.power });
+  const storage = ref.resources.storage === 'machine-disk' || ref.resources.storage === 'network-volume' ? ref.resources.storage : undefined;
+  const cost = adapter.costHint({ size: ref.size, power: ref.power, ...(storage ? { storage } : {}) });
   const entry = powerEntry(link.machineId);
   if (entry.waking) return { state: 'waking', cost };
   if (entry.state && entry.stateAt && Date.now() - entry.stateAt < STATUS_FRESH_MS) return { state: entry.state, cost: { ...cost, ...entry.cost } };

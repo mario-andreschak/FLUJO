@@ -258,7 +258,15 @@ test('requests are checked before anything is made', async () => {
   await expect(createCloudMachine({ ...request, name: '' })).rejects.toMatchObject({ problem: { code: 'INVALID_REQUEST' } });
   await expect(createCloudMachine({ ...request, size: { cpus: 2, memoryGb: 0, diskGb: 20 } })).rejects.toMatchObject({ problem: { code: 'INVALID_REQUEST' } });
   await expect(createCloudMachine({ ...request, provider: 'fly' })).rejects.toMatchObject({ problem: { code: 'INVALID_REQUEST', message: expect.stringContaining('belongs to RunPod') } });
+  await expect(createCloudMachine({ ...request, storage: 'floppy' as never })).rejects.toMatchObject({ problem: { code: 'INVALID_REQUEST' } });
   expect(mockAdapter.create).not.toHaveBeenCalled();
+});
+
+test('the chosen storage reaches the provider', async () => {
+  mockAdapter.create.mockImplementation(async (_account: unknown, spec: { machineKey: string }) => ({ ref: refFor(spec.machineKey), address }));
+  const { creationId } = await createCloudMachine({ ...request, storage: 'network-volume' });
+  await settled(creationId);
+  expect(mockAdapter.create.mock.calls[0][1]).toMatchObject({ storage: 'network-volume' });
 });
 
 describe('after FLUJO restarts', () => {

@@ -1,4 +1,4 @@
-import { runpodAdapter, runpodCpuChoices, runpodProblem } from '@/backend/services/fleet/providers/runpod';
+import { runpodAdapter, runpodCpuChoices, runpodProblem, runpodStorage } from '@/backend/services/fleet/providers/runpod';
 import { isFleetError } from '@/backend/services/fleet/errors';
 import type { FleetProviderMachineRef } from '@/shared/types/fleet';
 import { installFakeFetch, json, recordingJournal, type FakeRoute } from './fakeHttp';
@@ -116,7 +116,7 @@ describe('RunPod sizes', () => {
 
   test('the presets show RunPod\'s machine types and costs', () => {
     const [small] = runpodAdapter.sizes();
-    expect(small).toMatchObject({ id: 'small', providerType: 'cpu3c × 2 vCPU', cost: { perHourUsd: 0.06, sleepingPerMonthUsd: 0.7 } });
+    expect(small).toMatchObject({ id: 'small', providerType: 'cpu3c × 2 vCPU', cost: { perHourUsd: 0.06, sleepingPerMonthUsd: 0.9 } });
   });
 });
 
@@ -157,6 +157,40 @@ describe('making a RunPod machine', () => {
     const createCalls = calls.filter((call) => call.url.endsWith('/v2/pods') && call.method === 'POST');
     expect(createCalls.every((call) => call.headers['idempotency-key']?.startsWith('flujo-fleet-abcde12345-'))).toBe(true);
     expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({ mounts: { network: [{ volumeId: 'vol_9', path: '/workspace' }] } });
+  });
+
+  test('a GPU machine keeps its data on its own disk: no volume to make, no data center to wait for', async () => {
+    const calls = fake([
+      { method: 'POST', match: /\/v2\/account\/secrets$/, reply: json(201, { id: 'sec_1', name: 'flujo_fleet_abcde12345_seal' }) },
+      { method: 'POST', match: /\/v2\/pods$/, reply: json(201, { ...POD, status: 'PROVISIONING', dataCenterId: null }) },
+      { method: 'GET', match: /\/v2\/pods\/h7x2k9pod$/, reply: json(200, { ...POD, dataCenterId: 'CA-MTL-1' }) },
+    ]);
+    const { journal, entries } = recordingJournal();
+    const made = await runpodAdapter.create(account, {
+      machineKey: 'abcde12345', name: 'Studio', size: { cpus: 4, memoryGb: 16, diskGb: 40, gpu: 'NVIDIA RTX A4000' }, power: 'sleep-when-idle', idleMinutes: 30,
+      image: 'ghcr.io/mario-andreschak/flujo:3.50.3', env: { FLUJO_FLEET_JOIN: 'joincode' }, secrets: { FLUJO_FLEET_SEAL_SECRET: 'seal-secret-value' },
+    }, { journal });
+    expect(made.ref.resources).toMatchObject({ pod: 'h7x2k9pod', storage: 'machine-disk', dataCenter: 'CA-MTL-1', machineKey: 'abcde12345' });
+    expect(made.ref.resources.volume).toBeUndefined();
+    expect(entries).toEqual([
+      'before create-secret:flujo_fleet_abcde12345_seal', 'after create-secret:flujo_fleet_abcde12345_seal', 'before create-pod:disk', 'after create-pod:disk',
+    ]);
+    const podBody = calls.find((call) => call.method === 'POST' && call.url.endsWith('/v2/pods'))?.body as Record<string, unknown>;
+    expect(podBody).toMatchObject({ gpu: { id: 'NVIDIA RTX A4000', count: 1 }, mounts: { persistent: { size: 10, path: '/workspace' } }, env: { FLUJO_DATA_DIR: '/workspace/flujo' } });
+    expect(podBody).not.toHaveProperty('dataCenterIds');
+    expect(calls.some((call) => call.url.includes('network-volumes') || call.url.endsWith('/graphql'))).toBe(false);
+    expect(runpodAdapter.costHint({ size: { cpus: 4, memoryGb: 16, diskGb: 40, gpu: 'NVIDIA RTX A4000' }, power: 'sleep-when-idle' }))
+      .toMatchObject({ sleepingPerMonthUsd: 2, note: expect.stringContaining('double') });
+  });
+
+  test('a machine without a GPU keeps its data on a network volume, because RunPod gives it no disk of its own', () => {
+    expect(runpodStorage({ cpus: 2, memoryGb: 4, diskGb: 20 })).toBe('network-volume');
+    expect(runpodStorage({ cpus: 2, memoryGb: 4, diskGb: 20, gpu: 'NVIDIA RTX A4000' })).toBe('machine-disk');
+    expect(runpodStorage({ cpus: 2, memoryGb: 4, diskGb: 20, gpu: 'NVIDIA RTX A4000' }, 'network-volume')).toBe('network-volume');
+    let refused: unknown;
+    try { runpodStorage({ cpus: 2, memoryGb: 4, diskGb: 20 }, 'machine-disk'); } catch (error) { refused = error; }
+    expect(isFleetError(refused) && refused.problem).toMatchObject({ code: 'INVALID_REQUEST', action: expect.stringContaining('network volume') });
+    expect(runpodAdapter.costHint({ size: { cpus: 2, memoryGb: 4, diskGb: 20 }, power: 'sleep-when-idle' })).toMatchObject({ sleepingPerMonthUsd: 0.9 });
   });
 
   test('too little balance stops before anything is billed and says where to top up', async () => {
@@ -204,6 +238,21 @@ describe('a RunPod machine\'s life', () => {
     expect(calls.filter((call) => call.method === 'DELETE').map((call) => new URL(call.url).pathname)).toEqual([
       '/v2/pods/h7x2k9pod', '/v2/network-volumes/vol_9', '/v2/network-volumes/vol_9', '/v2/account/secrets/sec_1',
     ]);
+  });
+
+  test('a machine on its own disk whose computer is full says so plainly when woken, and cannot change size', async () => {
+    const diskRef: FleetProviderMachineRef = { ...ref, size: { ...ref.size, gpu: 'NVIDIA RTX A4000' }, resources: { pod: POD.id, storage: 'machine-disk', machineKey: 'abcde12345', name: 'Studio' } };
+    fake([
+      { method: 'POST', match: /\/v2\/pods\/h7x2k9pod\/action$/, reply: json(409, { detail: 'There are not enough free GPUs on the host machine to start this pod.' }) },
+      { method: 'GET', match: /\/v2\/pods\/h7x2k9pod$/, reply: json(200, { ...POD, status: 'EXITED' }) },
+    ]);
+    const woken = await runpodAdapter.wake(account, diskRef, { image: 'img', env: {}, secrets: {} }).catch((caught: unknown) => caught);
+    expect(isFleetError(woken) && woken.problem).toMatchObject({
+      code: 'PROVIDER_NO_CAPACITY', message: expect.stringContaining('keeps Studio\'s data has no free GPU'),
+      detail: expect.stringContaining('not enough free GPUs'), action: expect.stringContaining('Try again in a while'),
+    });
+    const resized = await runpodAdapter.resize(account, diskRef, { cpus: 8, memoryGb: 32, diskGb: 40 }, { image: 'img', env: {}, secrets: {} }).catch((caught: unknown) => caught);
+    expect(isFleetError(resized) && resized.problem).toMatchObject({ code: 'INVALID_REQUEST', action: expect.stringContaining('Make a new machine') });
   });
 
   test('the machine\'s output comes from RunPod\'s log stream', async () => {

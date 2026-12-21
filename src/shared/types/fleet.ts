@@ -468,6 +468,14 @@ export interface FleetTeamStartResult {
 
 export type FleetTeamAction = 'status' | 'message' | 'pause' | 'resume' | 'stop';
 
+/**
+ * Where a cloud machine keeps FLUJO's data while it sleeps (RunPod): `machine-disk` is the machine's own volume disk
+ * (made with it, kept on that one computer); `network-volume` is a separate volume in the data center that any
+ * computer there can start with. Left out, the provider picks what the size allows (docs/features/fleet.md).
+ */
+export type FleetMachineStorage = 'machine-disk' | 'network-volume';
+export const FLEET_MACHINE_STORAGES: readonly FleetMachineStorage[] = ['machine-disk', 'network-volume'];
+
 export interface FleetCreateMachineRequest {
   provider: FleetProvider;
   accountId: string;
@@ -477,6 +485,7 @@ export interface FleetCreateMachineRequest {
   power: FleetPowerMode;
   idleMinutes?: number;
   copy?: FleetCopyRequest;
+  storage?: FleetMachineStorage;
 }
 
 export type FleetMachineAction =
