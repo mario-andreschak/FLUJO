@@ -1,0 +1,170 @@
+/**
+ * Fleet tools of the built-in FLUJO tool server (#1890): each tool calls this FLUJO's `/api/fleet/*` routes,
+ * finds a machine by name or id, and every failure comes back as readable text with what to do.
+ */
+import {
+  FLEET_TOOL_NAMES, callFleetTool, fleetToolDefinitions, isFleetTool,
+} from '../../mcp-servers/flujo/src/fleetTools';
+import { fleetToolsEnabled } from '../../mcp-servers/flujo/src/client';
+
+const MACHINE = 'm_abcdefghijklmnopqrstuvwxyz';
+const OTHER = 'm_zyxwvutsrqponmlkjihgfedcba';
+
+const DIRECTORY = {
+  machines: [
+    {
+      machineId: MACHINE, name: 'GPU Box', kind: 'runpod', isThis: false, state: 'online', scopesHeld: ['read', 'chat'],
+      offers: {
+        models: [{ id: 'q', name: 'Qwen', callAs: 'model-Qwen' }],
+        agents: [{ id: 'default-agent', name: 'FLUJO', callAs: 'flow-FLUJO', isDefault: true }],
+        tools: [{ name: 'github', enabled: true }, { name: 'off', enabled: false }],
+      },
+    },
+    {
+      machineId: OTHER, name: 'Laptop', kind: 'desktop', isThis: false, state: 'offline', scopesHeld: ['read'],
+      problem: { code: 'PEER_UNREACHABLE', message: 'Laptop is not reachable.', action: 'Start FLUJO on it.' },
+    },
+  ],
+};
+
+type Call = { url: string; method: string; body?: unknown; workspace: string | null };
+let calls: Call[];
+let answers: Record<string, () => { status: number; body: unknown }>;
+
+function answer(status: number, body: unknown) {
+  return { ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(body) };
+}
+
+beforeEach(() => {
+  calls = [];
+  answers = {
+    'GET /api/fleet/directory': () => ({ status: 200, body: DIRECTORY }),
+  };
+  global.fetch = jest.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    const path = new URL(url).pathname;
+    calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined, workspace: new Headers(init?.headers).get('x-flujo-workspace') });
+    const make = answers[`${method} ${path}`];
+    if (!make) return answer(404, { error: `no route ${method} ${path}` });
+    const { status, body } = make();
+    return answer(status, body);
+  }) as unknown as typeof fetch;
+  process.env.FLUJO_BASE_URL = 'http://127.0.0.1:4317';
+});
+
+afterEach(() => {
+  delete process.env.FLUJO_BASE_URL;
+  jest.restoreAllMocks();
+});
+
+const textOf = (result: { content: Array<{ type: string; text?: string }> }) => result.content[0].text ?? '';
+
+describe('fleet tool definitions', () => {
+  it('defines the five tools with object schemas and descriptions an agent can follow', () => {
+    const tools = fleetToolDefinitions();
+    expect(tools.map(tool => tool.name)).toEqual([...FLEET_TOOL_NAMES]);
+    for (const tool of tools) {
+      expect(tool.inputSchema.type).toBe('object');
+      expect(tool.description!.length).toBeGreaterThan(80);
+    }
+    expect(tools.find(tool => tool.name === 'fleet_ask')!.inputSchema.required).toEqual(['machine', 'message']);
+    expect(isFleetTool('fleet_ask')).toBe(true);
+    expect(isFleetTool('flujo_list_flows')).toBe(false);
+  });
+
+  it('are offered only outside worker mode', () => {
+    expect(fleetToolsEnabled({ NODE_ENV: 'test' })).toBe(true);
+    expect(fleetToolsEnabled({ NODE_ENV: 'test', FLUJO_WORKER_MODE: '1' })).toBe(false);
+  });
+});
+
+describe('fleet_machines', () => {
+  it('lists machines with what they offer and why one is not reachable', async () => {
+    const result = await callFleetTool('fleet_machines', {});
+    expect(result.isError).toBeUndefined();
+    const listed = JSON.parse(textOf(result));
+    expect(listed.machines).toEqual([
+      { machine: 'GPU Box', id: MACHINE, kind: 'runpod', state: 'online', agents: ['FLUJO (default)'], models: ['Qwen'], toolServers: ['github'] },
+      { machine: 'Laptop', id: OTHER, kind: 'desktop', state: 'offline', problem: 'Laptop is not reachable. What to do: Start FLUJO on it.' },
+    ]);
+    expect(calls[0].url).toBe('http://127.0.0.1:4317/api/fleet/directory');
+    expect(calls[0].workspace).toBeTruthy();
+  });
+
+  it('says how to link a machine when there is none', async () => {
+    answers['GET /api/fleet/directory'] = () => ({ status: 200, body: { machines: [] } });
+    expect(textOf(await callFleetTool('fleet_machines', {}))).toMatch(/Fleet page/);
+  });
+});
+
+describe('fleet_ask', () => {
+  it('finds the machine by name and returns the answer with its conversation', async () => {
+    answers[`POST /api/fleet/machines/${MACHINE}/ask`] = () => ({ status: 200, body: { machineId: MACHINE, asked: 'flow-FLUJO', answer: 'All done.', conversationId: 'c-1' } });
+    const result = await callFleetTool('fleet_ask', { machine: 'gpu box', message: 'Run the tests', timeoutSeconds: 120 });
+    expect(JSON.parse(textOf(result))).toEqual({ machine: 'GPU Box', asked: 'flow-FLUJO', answer: 'All done.', conversationId: 'c-1' });
+    expect(calls[1].body).toEqual({ message: 'Run the tests', timeoutSeconds: 120 });
+  });
+
+  it('accepts a machine id and passes agent, model and conversation on', async () => {
+    answers[`POST /api/fleet/machines/${MACHINE}/ask`] = () => ({ status: 200, body: { asked: 'model-Qwen', answer: 'ok' } });
+    await callFleetTool('fleet_ask', { machine: MACHINE, message: 'hi', model: 'Qwen', conversationId: 'c-1' });
+    expect(calls[1].body).toEqual({ message: 'hi', model: 'Qwen', conversationId: 'c-1', timeoutSeconds: 300 });
+  });
+
+  it('turns a refusal into readable text with what to do', async () => {
+    answers[`POST /api/fleet/machines/${MACHINE}/ask`] = () => ({
+      status: 502,
+      body: { error: 'GPU Box could not answer.', problem: { code: 'PEER_REFUSED', message: 'GPU Box could not answer.', detail: 'Model quota exceeded', action: 'Read the reason, fix it on that machine, then ask again.' } },
+    });
+    const result = await callFleetTool('fleet_ask', { machine: 'GPU Box', message: 'hi' });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toBe('GPU Box could not answer. (Model quota exceeded) What to do: Read the reason, fix it on that machine, then ask again.');
+  });
+
+  it('names the linked machines when the one asked for does not exist', async () => {
+    const result = await callFleetTool('fleet_ask', { machine: 'Toaster', message: 'hi' });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain('There is no linked machine called "Toaster"');
+    expect(textOf(result)).toContain('"Laptop"');
+    expect(textOf(await callFleetTool('fleet_ask', { machine: 'GPU Box' }))).toBe('Say what to ask (message).');
+  });
+
+  it('says so when FLUJO itself cannot be reached', async () => {
+    global.fetch = jest.fn(async () => { throw new TypeError('fetch failed'); }) as unknown as typeof fetch;
+    const result = await callFleetTool('fleet_machines', {});
+    expect(result).toMatchObject({ isError: true });
+    expect(textOf(result)).toBe('fetch failed');
+  });
+});
+
+describe('teams and power', () => {
+  const TEAM = 'team-abc123-0123abcd';
+
+  it('starts a team and points at fleet_team', async () => {
+    answers[`POST /api/fleet/machines/${MACHINE}/teams`] = () => ({ status: 201, body: { machineId: MACHINE, teamId: TEAM, conversationId: 'c-9' } });
+    const members = [{ name: 'Ada', role: 'writes tests' }];
+    const result = JSON.parse(textOf(await callFleetTool('fleet_start_team', { machine: 'GPU Box', goal: 'Ship', members, checklist: ['green'] })));
+    expect(result).toMatchObject({ machine: 'GPU Box', teamId: TEAM, conversationId: 'c-9', next: expect.stringContaining('fleet_team') });
+    expect(calls[1].body).toEqual({ goal: 'Ship', members, checklist: ['green'] });
+  });
+
+  it('reads a team and sends it changes', async () => {
+    answers[`GET /api/fleet/machines/${MACHINE}/teams/${TEAM}`] = () => ({ status: 200, body: { team: { status: 'running' } } });
+    answers[`PATCH /api/fleet/machines/${MACHINE}/teams/${TEAM}`] = () => ({ status: 200, body: { team: { status: 'paused' } } });
+    expect(JSON.parse(textOf(await callFleetTool('fleet_team', { machine: MACHINE, teamId: TEAM, action: 'status' }))).team).toEqual({ status: 'running' });
+    await callFleetTool('fleet_team', { machine: MACHINE, teamId: TEAM, action: 'message', text: 'Focus' });
+    expect(calls.at(-1)).toMatchObject({ method: 'PATCH', body: { action: 'message', text: 'Focus' } });
+    await callFleetTool('fleet_team', { machine: MACHINE, teamId: TEAM, action: 'pause' });
+    expect(calls.at(-1)).toMatchObject({ method: 'PATCH', body: { action: 'pause' } });
+    expect(textOf(await callFleetTool('fleet_team', { machine: MACHINE, teamId: TEAM, action: 'explode' }))).toMatch(/must be status, message/);
+  });
+
+  it('wakes or puts a machine to sleep', async () => {
+    answers[`POST /api/fleet/machines/${MACHINE}/actions`] = () => ({ status: 200, body: { state: 'online' } });
+    const result = JSON.parse(textOf(await callFleetTool('fleet_power', { machine: 'GPU Box', action: 'wake' })));
+    expect(result).toEqual({ machine: 'GPU Box', action: 'wake', result: { state: 'online' } });
+    expect(calls.at(-1)!.body).toEqual({ action: 'wake' });
+    expect(textOf(await callFleetTool('fleet_power', { machine: 'GPU Box', action: 'reboot' }))).toBe('The action must be wake or sleep.');
+  });
+});

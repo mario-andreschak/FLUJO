@@ -367,6 +367,7 @@ step).
 | `identity.ts`, `links.ts`, `invites.ts`, `signing.ts`, `scopes.ts`, `client.ts` (`fleetFetch`), `protocol/*`, `inbox.ts`, `internalAuth.ts`, `overview.ts`, `open.ts` | identity, pairing, signed calls, reverse inbox, scopes, overview, opening another FLUJO | #1883, #1884 |
 | `accounts.ts`, `machines.ts`, `providers/{docker,modal,runpod,fly}.ts`, `power.ts` (plus `machineFiles.ts`, `machineRoutes.ts`, `providers/{types,request,image,index}.ts`) | provider accounts, cloud machines, sleep when idle | #1885, #1886 |
 | `copy.ts`, `receive.ts`, `loginRoaming.ts`, `use.ts` | copying items and logins, using another machine's models and tools | #1887, #1884 |
+| `copyRules.ts`, `copyShape.ts`, `programCheck.ts`, `codexLogin.ts`, `offers.ts`, `relayTokens.ts`, `remoteWork.ts`, `answers.ts`, `stateFile.ts` | what may be copied and how it is shaped, the Codex login file, offers and the machine directory, relay tokens, asking and teams on another machine, route answers, small state files | #1887, #1884, #1890 |
 | `swarms.ts` + `services/ultrateam/*` | swarm summaries, members across machines | #1889 |
 | `mcp-servers/flujo/src/fleet*.ts` | agent tools | #1890 |
 | `src/frontend/components/Fleet/*`, `src/app/fleet/*`, `src/frontend/i18n/catalogs/fleet.ts` | the Fleet page | #1888 |
@@ -545,3 +546,102 @@ fleets. A FACTORY server that cannot be read is recorded once per 10 minutes
 as a fleet `problem` event and leaves the teams in the answer.
 `FleetSwarmSummary.workspace` names a team's workspace when it is not the
 default one.
+### Copy and receive on the wire (#1887)
+- `POST /api/fleet/machines/[machineId]/copy` (owner) takes `FleetCopyRequest`
+  `{items[{kind, id}], withSecrets?}` (1 to 200 items) and answers
+  `FleetCopyResult`: one result per item, each with the name it got on the
+  other machine, who needed it (`neededBy`), a `notice` and what was `leftOut`.
+  When any item failed, `problem` is `COPY_PARTIAL` with the count.
+- What an item needs comes along and is named: an agent brings its models,
+  tool servers and sub-agents; a fallback model its member models; a tool
+  server its sampling model; a Codex model the Codex login (only with
+  secrets). Settings first, then logins, models (members before the model
+  that picks between them), tool servers, agents.
+- Without `withSecrets` every key, secret variable, header, client secret and
+  the user part of a model address is left out and listed in `leftOut`; the
+  receiver keeps a key it already has. With it, keys travel in plain text
+  inside the signed, encrypted link and the receiver encrypts them with its
+  own key.
+- Local-only fields never travel: folders, host path access, "expose as MCP
+  server", OAuth tokens, an owner's credential binding, flow timestamps and
+  persona ownership. Settings are copied only from an allow-list of plain
+  settings (`copyRules.ts`).
+- Personas are refused (`COPY_PARTIAL`): there is no importer for a persona
+  without its package yet.
+- The receiver, `POST /api/fleet/receive` (peer), takes `FleetReceiveRequest`
+  `{withSecrets, items: FleetTransferItem[]}` (up to 400) and needs `manage`;
+  each item carrying a key or login also needs `logins`. Everything lands in
+  the default workspace through the normal stores. A model whose display name
+  is taken gets "(from <machine>)", an agent " from <machine>". A tool server
+  whose program is missing here is saved switched off (or the existing one is
+  kept) and answered as `COPY_PARTIAL` naming the program to install.
+### Logins (#1887)
+- **Codex (ChatGPT login)**: the machine that copies its login out is the
+  login's home; receivers are copies and remember their home (`loginHomes`
+  on the link). The state lives in `<data>/fleet/logins.json`.
+- A watcher reads the login file once a minute (`LOGIN_ROAMING_INTERVAL_MS`).
+  When this machine's login changed (Codex refreshed it), the new login goes
+  to the home (from a copy) or to every copy (from the home) through
+  `POST /api/fleet/logins/codex` (peer, scope `logins`, `FleetLoginEnvelope`
+  in, `FleetLoginPushResult` out).
+- Newer only: a login is kept only when its `last_refresh` is later than the
+  one held. An older one is answered with `kept: 'mine'` and the newer login,
+  which the sender then takes. The refresh token of every replaced login is
+  remembered (as a hash, last 64), so a replaced token is never taken or sent
+  again, even if an old file comes back.
+- Never two refreshers: nobody refreshes on a timer, only Codex itself does
+  when it runs, and every refresh reaches the others within a minute. A
+  machine that is away keeps its place in the pending list and gets the
+  newest login when it is back. A machine that is the home of its own login
+  refuses to become someone else's copy (`LOGIN_NOT_COPYABLE`).
+- **Claude**: `login` item `claude:<modelId>` copies a model whose key is a
+  `claude setup-token`, with the notice that it is the person's own
+  subscription and only travels between their own machines.
+- **Antigravity**: refused with `LOGIN_NOT_COPYABLE` and the action "Sign in
+  on that machine." A copied Antigravity model carries the same notice.
+### Use another machine's models and tool servers here (#1884)
+- `GET /api/fleet/offers` (peer, scope `read`) answers `FleetOffers`: the
+  machine's models and agents under the names its `/v1/models` answers to
+  (`model-<name>`, `flow-<name>`, fallback models by name) and its tool
+  servers. Names only, never a key.
+- `GET /api/fleet/directory` (owner) answers `{machines: FleetDirectoryEntry[]}`
+  for every linked machine. Sleeping, starting or deleting machines are not
+  woken or asked; a machine that does not answer is `offline` with its
+  problem.
+- `POST /api/fleet/machines/[machineId]/use` (owner) takes `FleetUseRequest`
+  `{kind: 'model'|'agent'|'tool-server', id}` and answers `FleetUseResult`.
+  - A model or agent becomes an ordinary OpenAI-compatible model here whose
+    address is this FLUJO's relay `/api/fleet/machines/[machineId]/v1`
+    (`GET /v1/models`, `POST /v1/chat/completions`, streaming passed through as
+    it arrives). Chats, agents and flow steps pick it like any model, and no
+    part of FLUJO had to learn a new kind of model. Using it again updates it.
+  - A tool server becomes a streamable tool server pointing at
+    `/api/fleet/machines/[machineId]/mcp/[server]`, which passes MCP requests
+    (with their session headers) to the other machine's `/mcp-proxy/[server]`.
+  - Both relays accept only the relay token that "use here" created for that
+    machine (`<data>/fleet/relay.json` keeps hashes only); the model or tool
+    server stores it encrypted like any key.
+- On the other machine `/mcp-proxy/[server]` lets a linked machine with
+  `tools` use every enabled tool server, exposed or not
+  (`isServerExposed(name, {linkedMachine})`); ordinary local callers still
+  need "expose as MCP server".
+### Work on another machine (#1890)
+- `POST /api/fleet/machines/[machineId]/ask` takes `FleetAskRequest` and
+  answers `FleetAskResult`. It asks the named agent or model (by name or
+  `callAs`), else the machine's default agent, through that machine's
+  `/v1/chat/completions` without streaming, and waits `timeoutSeconds`
+  (10 to 3600, default 300). `conversationId` continues the same conversation
+  there.
+- `POST /api/fleet/machines/[machineId]/teams` takes `FleetTeamStartRequest`
+  and answers `FleetTeamStartResult` (201) through that machine's
+  `POST /api/ultrateam`.
+- `GET|PATCH /api/fleet/machines/[machineId]/teams/[teamId]` reads a team or
+  sends `{action: 'message'|'pause'|'resume'|'stop', text?}` through that
+  machine's `/api/ultrateam/[teamId]`.
+- The fleet tools of the built-in FLUJO tool server
+  (`mcp-servers/flujo/src/fleetTools.ts`) call these routes and
+  `POST /api/fleet/machines/[machineId]/actions` (`fleet_power`). A machine is
+  named by its name or id; every failure comes back as text: the message,
+  the other side's words in brackets and "What to do: ...". They are not
+  offered to a worker FLUJO or to a bundled workload credential, whose
+  reviewed tool list does not include them.

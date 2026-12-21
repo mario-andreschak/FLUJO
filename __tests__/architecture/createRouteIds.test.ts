@@ -19,6 +19,7 @@ const CREATE_ROUTES: Record<string, IdSource> = {
   'api/planned-executions': { newRecordId: 'src/backend/services/scheduler/index.ts', test: '__tests__/scheduler/schedulerService.test.ts' },
   'api/fleet/links': { reason: "The id is the other machine's own machine id, taken from its signed card." },
   'api/mcp/servers': { reason: 'A server is addressed by its checked name, not an id.' },
+  'api/fleet/machines/[machineId]/teams': { reason: 'Stores nothing here; the other machine\'s Ultrateam makes the team id.' },
   'api/model/antigravity/sign-in': { reason: 'Stores no record; the sign-in service gives each attempt a random id.' },
   'api/tickets': { reason: 'The ticket service always makes the id.' },
   'api/ultrateam': { reason: 'startUltrateam makes the team id; the caller sends no id.' },

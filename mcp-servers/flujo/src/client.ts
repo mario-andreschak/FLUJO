@@ -116,6 +116,14 @@ export function flujoBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
   return result;
 }
 
+/**
+ * Fleet tools call FLUJO's `/api/fleet/*` routes. A bundled workload credential only opens the reviewed
+ * `/api/mcp/flujo/*` actions, and a worker FLUJO is not part of a fleet, so neither offers them.
+ */
+export function fleetToolsEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return !workloadCredential && env.FLUJO_WORKER_MODE !== '1';
+}
+
 export function flujoWorkspace(env: NodeJS.ProcessEnv = process.env): string {
   const configured = env.FLUJO_WORKSPACE?.trim();
   return configured && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(configured)

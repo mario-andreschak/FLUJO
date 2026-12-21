@@ -98,6 +98,19 @@ describe('isServerExposed', () => {
     svc.loadServerConfigs.mockResolvedValue({ error: 'boom' });
     expect(await isServerExposed('a')).toBe(false);
   });
+
+  it('lets a linked machine with the fleet "tools" scope use every enabled server (#1884)', async () => {
+    svc.loadServerConfigs.mockResolvedValue([
+      { name: 'c', disabled: false, exposeAsMcpServer: false },
+      { name: 'd', disabled: false },
+      { name: 'b', disabled: true, exposeAsMcpServer: true },
+    ]);
+    expect(await isServerExposed('c', { linkedMachine: true })).toBe(true);
+    expect(await isServerExposed('d', { linkedMachine: true })).toBe(true);
+    expect(await isServerExposed('b', { linkedMachine: true })).toBe(false);
+    expect(await isServerExposed('missing', { linkedMachine: true })).toBe(false);
+    expect(await isServerExposed('c', { linkedMachine: false })).toBe(false);
+  });
 });
 
 describe('proxyListTools', () => {

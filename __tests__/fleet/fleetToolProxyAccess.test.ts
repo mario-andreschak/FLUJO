@@ -1,0 +1,43 @@
+/**
+ * A linked machine reaches this FLUJO's tool servers through `/mcp-proxy/[server]` (#1884). With the fleet
+ * `tools` scope it may use every enabled server; an ordinary local caller still needs "expose as MCP server".
+ */
+
+jest.mock('@/app/api/_workspace', () => ({ withWorkspaceRoute: (handler: unknown) => handler }));
+jest.mock('@/backend/services/fleet/internalAuth', () => ({ readFleetPrincipal: jest.fn(async () => null) }));
+jest.mock('@/backend/services/mcp/proxyForward', () => ({
+  isLocalRequest: jest.requireActual('@/utils/http/localRequest').isLocalRequest,
+  isServerExposed: jest.fn(async () => false),
+  getProxyCapabilities: jest.fn(async () => ({})),
+  proxyListTools: jest.fn(async () => ({ tools: [] })),
+  proxyCallTool: jest.fn(),
+  proxyListResources: jest.fn(async () => ({ resources: [] })),
+  proxyListResourceTemplates: jest.fn(async () => ({ resourceTemplates: [] })),
+  proxyReadResource: jest.fn(),
+  proxyListSkills: jest.fn(), proxyGetSkill: jest.fn(), proxyReadSkillDirectory: jest.fn(),
+}));
+
+import { POST } from '@/app/mcp-proxy/[server]/route';
+import { isServerExposed } from '@/backend/services/mcp/proxyForward';
+import { readFleetPrincipal } from '@/backend/services/fleet/internalAuth';
+
+const call = () => POST(new Request('http://localhost:4200/mcp-proxy/github', {
+  method: 'POST',
+  headers: { host: 'localhost:4200', 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+  body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+}), { params: Promise.resolve({ server: 'github' }) });
+
+beforeEach(() => jest.clearAllMocks());
+
+it('asks for the linked-machine rule only when the caller holds "tools"', async () => {
+  expect((await call()).status).toBe(404);
+  expect(isServerExposed).toHaveBeenLastCalledWith('github', { linkedMachine: false });
+
+  jest.mocked(readFleetPrincipal).mockResolvedValueOnce({ peerId: 'm_abcdefghijklmnopqrstuvwxyz', scopes: ['read', 'chat'] });
+  await call();
+  expect(isServerExposed).toHaveBeenLastCalledWith('github', { linkedMachine: false });
+
+  jest.mocked(readFleetPrincipal).mockResolvedValueOnce({ peerId: 'm_abcdefghijklmnopqrstuvwxyz', scopes: ['tools'] });
+  await call();
+  expect(isServerExposed).toHaveBeenLastCalledWith('github', { linkedMachine: true });
+});
