@@ -69,6 +69,13 @@ it('lets a RunPod machine on a network volume change size', async () => {
   expect(view.controls?.copy).toEqual({ available: true });
 });
 
+it('offers "Copy to it" only with "Change settings", because every copy needs it, also one that carries logins', async () => {
+  const loginsOnly = await machine.run(() => machineView(runpodLink('network-volume', ['read', 'logins']), 'my-key'));
+  expect(loginsOnly.controls?.copy).toMatchObject({ available: false, reason: 'no-copy-scope', why: expect.stringContaining('"Change settings"') });
+  const manage = await machine.run(() => machineView(runpodLink('network-volume', ['read', 'manage']), 'my-key'));
+  expect(manage.controls?.copy).toEqual({ available: true });
+});
+
 it('lists the addresses this FLUJO knows for the machine, none tried yet', async () => {
   const view = await machine.run(() => machineView(runpodLink('network-volume', ['read']), 'my-key'));
   expect(view.routes).toEqual([{ address: ADDRESS, kind: 'public', state: 'unchecked' }]);

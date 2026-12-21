@@ -255,9 +255,9 @@ function controlsFor(link: FleetLinkRecord, state: FleetMachineState): Record<Fl
       ? no('fixed-disk', 'This RunPod machine keeps its data on its own disk, so it cannot change size. Make a new machine of the size you want and copy to it.')
       : yes,
     'set-power': !managed ? notManaged : yes,
-    copy: link.scopesHeld.includes('manage') || link.scopesHeld.includes('logins')
+    copy: link.scopesHeld.includes('manage')
       ? (reachable || managed ? yes : unreachable)
-      : no('no-copy-scope', 'That machine does not accept copies from this one. On that machine, allow "Change settings" or "Copy logins" for this one in Fleet.'),
+      : no('no-copy-scope', 'That machine does not accept copies from this one. On that machine, allow "Change settings" for this one in Fleet (and "Copy logins" to send keys and logins too).'),
     rename: yes,
     unlink: yes,
     delete: !managed ? notManaged : yes,
