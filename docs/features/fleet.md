@@ -102,6 +102,17 @@ puts a one-time invite into the new machine's environment
 and pairs. The invite expires after 30 minutes and is burned on first use, so
 seeing it in a provider console later is harmless.
 
+How the join works (#1885): the creating FLUJO makes the code itself (128
+random bits, base32, the same form as an invite code) and gives the new
+machine `FLUJO_FLEET_JOIN=<code>` and `FLUJO_FLEET_JOIN_EXPIRES_AT=<ISO time>`.
+On start, a FLUJO with `FLUJO_FLEET_JOIN` set holds that code as one open,
+single-use invite for its own `machineId` until it expires (#1883). The
+creating FLUJO waits for `GET <address>/api/fleet/protocol/card` (the
+machine's card, bare or as `{card, signature}`), builds
+`flujo-fleet:1:<base64url({address, machineId: card.machineId, code})>` and
+calls `linkWithInvite({invite, name, managed})`. The code never leaves the
+creating FLUJO except into the new machine's environment.
+
 ### Scopes
 
 A link grants scopes in each direction separately (`FleetScope`):
@@ -190,10 +201,10 @@ one interface (`FleetProviderAdapter`): `check(account)`, `create(spec)`,
 
 | Provider | Machine | Address | Sleep when idle | Data |
 |---|---|---|---|---|
-| Docker | container from the official image | `http://127.0.0.1:<port>` | `docker stop` / `start` | named volume at `/data` |
-| Modal | Sandbox from the official image, `encrypted_ports` 4200 | Modal tunnel URL | filesystem snapshot, then terminate; wake = new sandbox from the snapshot; always-on sandboxes are renewed the same way before Modal's 24 h limit | snapshot image |
-| RunPod | CPU (or GPU) pod from the official image, port `4200/http` | `https://<pod>-4200.proxy.runpod.net` | stop / start (storage still billed; shown) | pod volume at `/workspace` |
-| Fly | Machine with an https service and `autostop = suspend` (≤ 2 GB) or `stop` | `https://<app>.fly.dev` | Fly's own autostop; autostart on request | Fly volume at `/data` |
+| Docker | container from the official image, memory = memory + swap, `unless-stopped` when always on | `http://127.0.0.1:<port>` | `docker stop` / `start` | named volume `flujo-fleet-<key>` at the image's own `/app/data` (a new volume takes that folder's owner, so FLUJO's `node` user can write) |
+| Modal | Sandbox from the official image, `encryptedPorts` 4200, app `flujo-fleet` | Modal tunnel URL (new on every start; the link's addresses follow through `updateLink`) | terminate (Modal commits the volume when a sandbox ends); wake = new sandbox on the same volume; Modal's own idle timeout ends an unused sandbox; always-on sandboxes are renewed before Modal's 24 h limit | Modal Volume `flujo-fleet-<key>` at `/data` |
+| RunPod | CPU (or GPU) pod from the official image, port `4200/http`, REST API v2 (`api.runpod.io/v2`) | `https://<pod>-4200.proxy.runpod.net` | stop / start (the data volume is still billed; shown); RunPod's own `stopAt`, pushed forward while used | 10 GB network volume at `/workspace` (`FLUJO_DATA_DIR=/workspace/flujo`); CPU pods cannot keep a volume disk |
+| Fly | Machine with an https service and `autostop = suspend` (≤ 2 GB) or `stop` | `https://<app>.fly.dev` | Fly's own autostop; autostart on request | Fly volume at `/data`; the machine starts as root, hands `/data` to `node`, then runs FLUJO as `node` |
 
 - The image is always the official `ghcr.io/mario-andreschak/flujo:<this
   FLUJO's version>`, pinned by digest when the registry gives one.
@@ -204,6 +215,41 @@ one interface (`FleetProviderAdapter`): `check(account)`, `create(spec)`,
   errors; a refusal keeps the provider's own words in `FleetProblem.detail`.
 - Cost hints come from the adapter (`costHint`), never from guesses in the UI.
 
+#### Making, changing and sleeping cloud machines (#1885)
+
+- `POST /api/fleet/machines` (`FleetCreateMachineRequest`) answers
+  `202 {creationId}` at once. Progress arrives as `machine.step` fleet events
+  with `creationId` and `step` (`prepare`, `create`, `boot`, `link`, `copy`,
+  `done`); a failure carries `problem`. `GET /api/fleet/machines` gives
+  `FleetMachinesInfo`: creations of the last 7 days and each provider's
+  small, medium and large sizes with costs.
+- Every provider call is written to `<data>/fleet/machines-journal.json`
+  before it is made and marked done after. A call whose outcome is unknown is
+  never sent again. After a restart, a creation whose machine was finished and
+  whose join code is still valid continues once the provider confirms the
+  machine exists (`find`); anything else is removed (`cleanup`) and the
+  creation ends as `cleaned-up` with the reason. A creation that fails removes
+  what it made; when that fails too, the problem names the parts left.
+- Each cloud machine gets its own sealing secret (`FLUJO_FLEET_SEAL_SECRET`,
+  kept in the provider's secret store: a Modal Secret, a RunPod secret, a Fly
+  app secret). The creating FLUJO keeps it sealed in the journal, because a
+  Modal wake or a RunPod resize starts a new sandbox or pod on the same data.
+- `POST /api/fleet/machines/[machineId]/actions` (`FleetMachineAction`)
+  answers `FleetMachineActionResult`. Resizing a RunPod machine makes a new
+  pod on the same volume; waking a Modal machine makes a new sandbox. Both
+  move the link's address.
+- Optional copying after linking loads `copy.ts` lazily and calls
+  `copyToMachine(machineId, FleetCopyRequest): Promise<FleetCopyResult>`
+  (#1887). Items that fail, or a FLUJO without that module, give
+  `COPY_PARTIAL`; the machine is still ready.
+- Sleep when idle (`power.ts`, started at server start and by every fleet
+  route): every minute, a sleep-when-idle machine without fleet calls for
+  `idleMinutes` is asked `GET /api/fleet/local/describe` through
+  `fleetJson`. The answer is read as `FleetLocalBusyState`; the machine sleeps
+  only when it is not busy (no running chats, no working swarms, `busy` not
+  set), or when it has not answered for three sweeps while its provider
+  reports it running. The sweep's own question does not count as use.
+
 ### Provider accounts
 
 Stored installation-wide in `<data>/fleet/accounts.json`, every secret
@@ -213,6 +259,23 @@ saving and returns a `FleetProblem` on refusal. Modal reads
 `MODAL_TOKEN_ID`/`MODAL_TOKEN_SECRET` or the active `~/.modal.toml` profile as
 an offered import (the person confirms). Docker needs no key; its check says
 whether Docker is running.
+
+Routes (#1886): `GET`/`POST /api/fleet/accounts` (`FleetAccountsInfo`;
+`FleetAccountRequest` → `{account}`), `DELETE /api/fleet/accounts/[accountId]`
+(refused with `MACHINE_BUSY` while machines made with it exist, naming them),
+`POST /api/fleet/accounts/[accountId]/check`, and
+`GET`/`POST /api/fleet/accounts/modal-profile` (`FleetModalProfileOffer`;
+`POST` imports). A refused key is not saved; when the provider cannot be
+reached the account is saved as `unchecked` with the problem. Checks:
+
+- RunPod: the key must create pods, secrets and network volumes (a read-only
+  key is refused with how to make a Read/Write key); identity and balance come
+  from `myself { email clientBalance }`; under $1 a `PROVIDER_BALANCE_LOW`
+  warning links the billing page.
+- Modal: `TokenInfoGet` names the workspace; a token ID and secret that do not
+  belong together are refused.
+- Fly: `GET /v1/tokens/current`; a deploy token limited to apps is refused,
+  because Fleet makes one app per machine (`fly tokens create org`).
 
 ### Copying logins, models and tool servers
 
@@ -273,7 +336,8 @@ step).
   never exposed, it runs over stdio inside FLUJO.
 - Google Antigravity: never copied; agy is used as an agent that calls FLUJO
   tools, never as a raw model endpoint.
-- Modal: sandboxes renewed through filesystem snapshots before 24 h.
+- Modal: data lives on a Modal Volume; sandboxes are renewed before 24 h by
+  starting a new sandbox on the same volume.
 - RunPod: the proxy address is public, so FLUJO answers there only to signed
   fleet requests; secrets are never written to volumes in plain text.
 - Fly: suspend only for machines up to 2 GB; larger machines stop.
@@ -294,7 +358,7 @@ step).
 | `sealing.ts` | `sealFleetSecret`, `openFleetSecret` (machine key, accounts, copied logins) | all |
 | `events.ts` | live fleet events for the page | all |
 | `identity.ts`, `links.ts`, `invites.ts`, `signing.ts`, `scopes.ts`, `client.ts` (`fleetFetch`), `protocol/*`, `inbox.ts`, `internalAuth.ts`, `overview.ts`, `open.ts` | identity, pairing, signed calls, reverse inbox, scopes, overview, opening another FLUJO | #1883, #1884 |
-| `accounts.ts`, `machines.ts`, `providers/{docker,modal,runpod,fly}.ts`, `power.ts` | provider accounts, cloud machines, sleep when idle | #1885, #1886 |
+| `accounts.ts`, `machines.ts`, `providers/{docker,modal,runpod,fly}.ts`, `power.ts` (plus `machineFiles.ts`, `machineRoutes.ts`, `providers/{types,request,image,index}.ts`) | provider accounts, cloud machines, sleep when idle | #1885, #1886 |
 | `copy.ts`, `receive.ts`, `loginRoaming.ts`, `use.ts` | copying items and logins, using another machine's models and tools | #1887, #1884 |
 | `swarms.ts` + `services/ultrateam/*` | swarm summaries, members across machines | #1889 |
 | `mcp-servers/flujo/src/fleet*.ts` | agent tools | #1890 |
